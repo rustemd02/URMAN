@@ -29,6 +29,9 @@ public partial class ClubGramophone : Node3D
     private AudioStreamPlayer3D? _crackle;
     private AudioStreamWav? _crackleStream;
     private Node3D? _anchor;
+    private Node3D? _record;
+    private Node3D? _tonearm;
+    internal bool NeedleRaised { get; private set; }
     private double _now;
     private double _nextSongAt;
     private int _lastSong = -1;
@@ -53,7 +56,9 @@ public partial class ClubGramophone : Node3D
             ?? world.FindChild("*Club*", true, false) as Node3D;
         if (_anchor is not null)
         {
-            _music.GlobalPosition = _anchor.GlobalPosition + new Vector3(0, 1.2f, -1f);
+            _record = _anchor.GetNodeOrNull<Node3D>("ClubTurntable/Record");
+            _tonearm = _anchor.GetNodeOrNull<Node3D>("ClubTurntable/Tonearm");
+            _music.GlobalPosition = _record?.GlobalPosition ?? _anchor.ToGlobal(new(0, 1.2f, -1f));
             _crackle.GlobalPosition = _music.GlobalPosition;
             SetMeta("anchorPath", _anchor.GetPath().ToString());
         }
@@ -70,6 +75,17 @@ public partial class ClubGramophone : Node3D
         GD.Print($"club-gramophone: anchor={AnchorFound} songs={Songs.Length} crackle={_crackleStream is not null}");
     }
 
+    // The local pickup only pauses these two voices. The PA keeps its own
+    // mode and volume override, including its existing priority rules.
+    internal void ToggleNeedle()
+    {
+        NeedleRaised = !NeedleRaised;
+        if (_tonearm is { } arm && IsInstanceValid(arm))
+            arm.RotationDegrees = NeedleRaised ? new(-8f, 35f, 0) : Vector3.Zero;
+        if (_music is not null) _music.StreamPaused = NeedleRaised;
+        if (_crackle is not null) _crackle.StreamPaused = NeedleRaised;
+    }
+
     /// <summary>Starts the next record when the player is near the club.</summary>
     public void Tick(double delta, Vector3 listener, bool audible)
     {
@@ -78,7 +94,7 @@ public partial class ClubGramophone : Node3D
             return;
         }
 
-        _now += Math.Min(delta, .5);
+        if (!NeedleRaised) _now += Math.Min(delta, .5);
         var distance = listener.DistanceTo(_anchor.GlobalPosition);
         if (!audible || distance > AudibleRadiusMeters)
         {
@@ -95,10 +111,15 @@ public partial class ClubGramophone : Node3D
             return;
         }
 
-        if (_music.Playing || _now < _nextSongAt)
+        if (NeedleRaised) return;
+        if (_music.Playing)
         {
+            if (_record is { } disc && IsInstanceValid(disc) && listener.DistanceSquaredTo(disc.GlobalPosition) < 64f)
+                disc.RotateY((float)(-Math.Tau * (100d / 3d) / 60d * delta));
             return;
         }
+        if (_crackle is { Playing: true }) _crackle.Stop();
+        if (_now < _nextSongAt) return;
 
         var index = _random.RandiRange(0, Songs.Length - 1);
         if (index == _lastSong)

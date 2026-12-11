@@ -176,16 +176,21 @@ public partial class Act1ConnectedWorld
                 }
                 else
                 {
-                    SBox(wall, null, $"Glass{index}_{item.Sill:0.0}", new(item.Width - .02f, item.Height - .02f, .03f), new(cx, item.Sill + item.Height * .5f, 0), SquareGlass, shadow: false);
+                    SBox(wall, body, $"Glass{index}_{item.Sill:0.0}", new(item.Width - .02f, item.Height - .02f, .03f), new(cx, item.Sill + item.Height * .5f, 0), SquareGlass, shadow: false);
                     SBox(wall, null, $"Mullion{index}_{item.Sill:0.0}", new(.05f, item.Height, .06f), new(cx, item.Sill + item.Height * .5f, 0), trim);
                     SBox(wall, null, $"Transom{index}_{item.Sill:0.0}", new(item.Width, .05f, .06f), new(cx, item.Sill + item.Height * .62f, 0), trim);
                     foreach (var (fx, fy, fw, fh) in new[] { (cx, item.Sill + .035f, item.Width, .07f), (cx, item.Sill + item.Height - .035f, item.Width, .07f),
                         (column.X0 + .035f, item.Sill + item.Height * .5f, .07f, item.Height), (column.X1 - .035f, item.Sill + item.Height * .5f, .07f, item.Height) })
                     {
-                        SBox(wall, null, $"FrameO{index}_{fx:0.0}_{fy:0.0}", new(fw, fh, .05f), new(fx, fy, thick * .5f + .02f), trim);
-                        SBox(wall, null, $"FrameI{index}_{fx:0.0}_{fy:0.0}", new(fw, fh, .04f), new(fx, fy, -thick * .5f - .015f), trim);
+                        SBox(wall, null, $"FrameO{index}_{fx:0.0}_{fy:0.0}", new(fw, fh, thick * .5f + .04f), new(fx, fy, thick * .25f + .02f), trim);
+                        SBox(wall, null, $"FrameI{index}_{fx:0.0}_{fy:0.0}", new(fw, fh, thick * .5f + .03f), new(fx, fy, -thick * .25f - .015f), trim);
                     }
-                    SBox(wall, null, $"SillO{index}_{item.Sill:0.0}", new(item.Width + .24f, .06f, .2f), new(cx, item.Sill - .03f, thick * .5f + .08f), Mat("e6ebef", "snow_roof"));
+                    SBox(wall, null, $"SillO{index}_{item.Sill:0.0}", new(item.Width + .24f, .045f, .21f),
+                        new(cx, item.Sill - .032f, thick * .5f + .085f), PainterlyMaterialLibrary.ForColor("90948c", "zinc_sheet"), new(5f, 0, 0));
+                    if (VillageSeason.Winter && SquareShellWallNames.Contains(name))
+                        SBox(wall, null, $"SillSnow{index}_{item.Sill:0.0}", new(item.Width + .14f, .032f, .13f),
+                            new(cx, item.Sill + .004f, thick * .5f + .106f),
+                            PainterlyMaterialLibrary.ForColor("e6ebef", "snow_roof"), new(5f, 0, 0), shadow: false);
                     SBox(wall, null, $"SillI{index}_{item.Sill:0.0}", new(item.Width + .1f, .05f, .22f), new(cx, item.Sill - .02f, -thick * .5f - .07f), Mat("efe9dc", "wood_painted_trim"));
                     if (item.Boarded)
                         for (var plank = 0; plank < 3; plank++)
@@ -341,7 +346,7 @@ public partial class Act1ConnectedWorld
         foreach (var x in new[] { -w * .5f + .015f, w * .5f - .015f }) SBox(shelf, null, "Side", new(.03f, h, d), new(x, h * .5f, 0), wood);
         var shelves = Mathf.Max(3, (int)(h / .38f));
         var palette = spines ?? new[] { "8a3b34", "3f5f7a", "d1b46a", "4c6b48", "6b4f7a", "c8c0a8" };
-        var rng = new RandomNumberGenerator { Seed = (ulong)name.GetHashCode() };
+        var rng = new RandomNumberGenerator { Seed = TimberHomeStyle.StableHash(name) };
         for (var level = 0; level <= shelves; level++)
         {
             SBox(shelf, null, "Board", new(w, .03f, d), new(0, level * (h - .03f) / shelves + .015f, 0), wood);

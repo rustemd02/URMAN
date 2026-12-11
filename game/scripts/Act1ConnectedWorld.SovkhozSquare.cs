@@ -13,7 +13,7 @@ public partial class Act1ConnectedWorld
     private static readonly Vector3 SquareRingCentre = new(AgentBAct1Layout.CivicCentre.X, 0, AgentBAct1Layout.CivicCentre.Y);
     // The former central school owns the village's school archive and its
     // existing document IDs. The small school building remains a later annex.
-    private Node3D? _squareSchool;
+    private Node3D? _squareSchool, _squareClub;
 
     private void BuildSovkhozSquare(Node3D core)
     {
@@ -22,34 +22,35 @@ public partial class Act1ConnectedWorld
         square.SetMeta("scope", "central civic square; school/archive and DK enterable; housing continues north and south");
         core.AddChild(square);
 
-        var plaster = PainterlyMaterialLibrary.ForColor("d9cdb4", "plaster");
+        var schoolPlaster = PainterlyMaterialLibrary.ForColor("e2d6b8", "plaster");
+        var clubPlaster = PainterlyMaterialLibrary.ForColor("e8dcc4", "plaster");
         var brick = PainterlyMaterialLibrary.ForColor("9a5a45", "stone");
         var trim = PainterlyMaterialLibrary.ForColor("eeeae0", "wood_painted_trim");
 
         // Small, one-storey village school; rooms are refitted to the smaller shell.
-        var school = SquareBuilding(square, "OldSchool", new(-17.5f, 71.5f), 20f, 11f, 3.4f, 1, PainterlyMaterialLibrary.ForColor("e2d6b8", "plaster"), roofPitch: 16f, hollow: true);
+        var school = SquareBuilding(square, "OldSchool", new(-17.5f, 71.5f), SchoolPlan.Width, SchoolPlan.Depth, SchoolPlan.Height, 1, schoolPlaster, roofPitch: 16f, hollow: true);
         _squareSchool = school;
-        SquareWeatherShelter(school, new(0, 1.7f, 0), new(9.65f, 1.7f, 5.15f));
-        SquarePorch(school, 11f, 3.2f, trim, open: true);
-        BuildSchoolInterior(school, PainterlyMaterialLibrary.ForColor("e2d6b8", "plaster"), PainterlyMaterialLibrary.ForColor("eeeae0", "wood_painted_trim"));
+        ShelterInterior(school, SchoolPlan.Width, SchoolPlan.Depth, SchoolPlan.Height, SchoolPlan.Wall);
+        SquarePorch(school, SchoolPlan.Depth, 3.2f, trim, open: true);
+        BuildSchoolInterior(school, schoolPlaster, trim);
         SquareSign(school, new(0, 3.0f, 5.57f), "КАРА-УРМАН УРТА МӘКТӘБЕ\nКАРА-УРМАНСКАЯ СРЕДНЯЯ ШКОЛА", 62, new Color(.15f, .18f, .28f));
 
         // A village club with a modest timber entrance canopy and low hall.
-        var club = SquareBuilding(square, "HouseOfCulture", new(-37.5f, 48f), 16f, 12f, 4.2f, 1, PainterlyMaterialLibrary.ForColor("e8dcc4", "plaster"), roofPitch: 12f, hollow: true);
-        SquareWeatherShelter(club, new(0, 2.1f, 0), new(7.65f, 2.1f, 5.65f));
-        SquarePorch(club, 12f, 3.2f, trim, open: true);
-        BuildClubInterior(club, PainterlyMaterialLibrary.ForColor("e8dcc4", "plaster"), PainterlyMaterialLibrary.ForColor("eeeae0", "wood_painted_trim"));
+        var club = SquareBuilding(square, "HouseOfCulture", new(-37.5f, 48f), ClubPlan.Width, ClubPlan.Depth, ClubPlan.Height, 1, clubPlaster, roofPitch: 12f, hollow: true);
+        _squareClub = club;
+        ShelterInterior(club, ClubPlan.Width, ClubPlan.Depth, ClubPlan.Height, ClubPlan.Wall);
+        SquarePorch(club, ClubPlan.Depth, 3.2f, trim, open: true);
+        BuildClubInterior(club, clubPlaster, trim);
         SquareSign(club, new(0, 3.3f, 6.08f), "МӘДӘНИЯТ ЙОРТЫ\nДОМ КУЛЬТУРЫ", 54, new Color(.55f, .12f, .1f), plate: false);
         SquarePoster(club, new(-4.4f, 1.65f, 6.07f), "САБАНТУЙ");
 
-        // Relayout v3 stood these shells on the arrival composition's tree line
-        // and on terrain snow relief. Remove every tree whose root is inside a
-        // shell or on its entrance apron, and register the real room volumes so
-        // relief that leans above the floor line cannot rise through the floor.
-        SuppressSquareFoliage(school, 10f, 5.5f, 6.1f);
-        SuppressSquareFoliage(club, 8f, 6f, 6.6f);
-        ClipSnowInside(school, new Vector3(0, 1.7f, 0), new Vector3(10f, 1.7f, 6.1f));
-        ClipSnowInside(club, new Vector3(0, 2.1f, 0), new Vector3(8f, 2.1f, 6.6f));
+        void ShelterInterior(Node3D owner, float width, float depth, float height, float wall)
+        {
+            var centre = new Vector3(0, height * .5f, 0);
+            SquareWeatherShelter(owner, centre, new(width * .5f - wall, centre.Y, depth * .5f - wall));
+            SuppressSquareFoliage(owner, width * .5f, depth * .5f, depth * .5f + .6f);
+            ClipSnowInside(owner, centre, new(width * .5f, centre.Y, depth * .5f + .6f));
+        }
 
         // Former sovkhoz office: two storeys, brick, a faded plaque.
         // It can be entered: a double-height hall, four rooms, and somebody's lamp left on.
@@ -111,14 +112,14 @@ public partial class Act1ConnectedWorld
         var yaw = Mathf.Atan2(toRing.X, toRing.Y);
         var basis = new Basis(Vector3.Up, yaw);
         // Sit on the real ground (no floating): plinth reaches the lowest corner.
-        var low = float.MaxValue; var high = float.MinValue; var sum = 0f; var count = 0;
+        var low = float.MaxValue; var high = float.MinValue;
         for (var ix = -2; ix <= 2; ix++)
         for (var iz = -2; iz <= 2; iz++)
         {
             var local = new Vector3(width * .5f * ix / 2f, 0, depth * .5f * iz / 2f);
             var world = basis * local + new Vector3(centre.X, 0, centre.Y);
             var ground = AgentBAct1HeightField.CollisionGround(world.X, world.Z);
-            low = Mathf.Min(low, ground); high = Mathf.Max(high, ground); sum += ground; count++;
+            low = Mathf.Min(low, ground); high = Mathf.Max(high, ground);
         }
         // Floor clears the highest sampled ground (interiors must never be
         // pierced by terrain); the downhill side gets a taller plinth.
@@ -348,7 +349,7 @@ public partial class Act1ConnectedWorld
         var concrete = RuralPropMaterials.Surface("concrete");
         RuralPropGeometry.Block(pavilion, "Back", new(4.4f, 2.5f, .2f), new(0, 1.25f, -.9f), concrete, .025f);
         RuralPropGeometry.Block(pavilion, "Roof", new(4.8f, .2f, 2.1f), new(0, 2.6f, -.2f), concrete, .025f);
-        Box(pavilion, "RoofSnow", new(4.8f, .14f, 2.1f), new(0, 2.77f, -.2f), PainterlyMaterialLibrary.ForColor("e6ebef", "snow_roof"));
+        if (VillageSeason.Winter) Box(pavilion, "RoofSnow", new(4.8f, .14f, 2.1f), new(0, 2.77f, -.2f), PainterlyMaterialLibrary.ForColor("e6ebef", "snow_roof"));
         foreach (var side in new[] { -2.1f, 2.1f })
             RuralPropGeometry.Block(pavilion, $"Side{side}", new(.2f, 2.5f, 1.4f), new(side, 1.25f, -.35f), concrete, .025f);
         RuralPropModels.Bench(pavilion, "Bench", new(0, 0, -.53f), 0, 3.4f, false);

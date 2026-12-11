@@ -503,13 +503,14 @@ public partial class Act1ConnectedWorld
     internal string PublicInteriorAt(Vector3 point)
     {
         if (!FacilityExteriorActive) return string.Empty;
-        if (_squareSchool is { } centralSchool)
+        static bool Inside(Node3D? building, Vector3 position, float halfX, float halfZ, float height)
         {
-            var schoolLocal = centralSchool.ToLocal(point);
-            if (Math.Abs(schoolLocal.X) < 9.65f && Math.Abs(schoolLocal.Z) < 5.15f
-                && schoolLocal.Y > -.20f && schoolLocal.Y < 3.4f)
-                return "school";
+            if (building is null) return false;
+            var local = building.ToLocal(position);
+            return Math.Abs(local.X) < halfX && Math.Abs(local.Z) < halfZ && local.Y > -.20f && local.Y < height;
         }
+        if (Inside(_squareSchool, point, SchoolPlan.HalfX, SchoolPlan.HalfZ, SchoolPlan.Height)) return "school";
+        if (Inside(_squareClub, point, ClubPlan.HalfX, ClubPlan.HalfZ, ClubPlan.Height)) return "club";
         foreach (var room in _publicBuildings)
         {
             var local = room.Room.ToLocal(point);

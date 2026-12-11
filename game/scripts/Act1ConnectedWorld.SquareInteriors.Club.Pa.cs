@@ -13,11 +13,11 @@ public partial class Act1ConnectedWorld
 {
     // Club-local positions (HouseOfCulture: width 16, depth 12, front at +Z,
     // wall thickness .35, so the exterior wall face sits at z = 6.0).
-    private static readonly Vector3 VillagePaHornAMouth = new(-3.4f, 3.35f, 6.42f);
-    private static readonly Vector3 VillagePaHornBMouth = new(3.4f, 3.35f, 6.42f);
-    private static readonly Vector3 VillagePaClubSpeakerAt = new(0f, 1.4f, -1.9f);
-    private static readonly Vector3 VillagePaSwitchAt = new(1.62f, 1.45f, 6.05f);
-    private static readonly Vector3 VillagePaRadioAt = new(2.9f, 2.35f, 2.65f);
+    private static readonly Vector3 VillagePaHornAMouth = new(-3.4f, 3.35f, ClubPlan.Depth / 2 + .42f);
+    private static readonly Vector3 VillagePaHornBMouth = new(3.4f, 3.35f, ClubPlan.Depth / 2 + .42f);
+    private static readonly Vector3 VillagePaClubSpeakerAt = new(0f, ClubPlan.SpeakerHeight, ClubPlan.SpeakerZ);
+    private static readonly Vector3 VillagePaSwitchAt = new(1.62f, 1.45f, ClubPlan.Depth / 2 + .05f);
+    private static readonly Vector3 VillagePaRadioAt = new(3.03f, 2.10f, ClubPlan.HallFace - .05f);
 
     private bool _villagePaFixturesBuilt;
 
@@ -74,13 +74,16 @@ public partial class Act1ConnectedWorld
         foreach (var (tag, at) in new[] { ("A", VillagePaHornAMouth), ("B", VillagePaHornBMouth) })
         {
             RuralPropGeometry.Block(club, "VillagePaHornBracket" + tag, new(.07f, .30f, .07f),
-                new(at.X, at.Y, 6.03f), boxMetal, .006f);
-            RuralPropGeometry.Part(club, "VillagePaHornThroat" + tag,
-                new CylinderMesh { TopRadius = .055f, BottomRadius = .075f, Height = .10f, RadialSegments = 12 },
-                new(at.X, at.Y, 6.10f), dark, new Vector3(90f, 0f, 0f));
-            RuralPropGeometry.Part(club, "VillagePaSquareHorn" + tag,
-                new CylinderMesh { TopRadius = .17f, BottomRadius = .055f, Height = .34f, RadialSegments = 16, Rings = 1 },
-                new(at.X, at.Y, 6.22f), hornPaint, new Vector3(90f, 0f, 0f));
+                at + Vector3.Forward * .39f, boxMetal, .006f);
+            RuralPropGeometry.Tube(club, "VillagePaHornThroat" + tag, at + Vector3.Forward * .38f,
+                at + Vector3.Forward * .29f, .056f, dark, 12);
+            // The mouth is open. The rolled edge and the inner horn return
+            // to a recessed throat instead of capping the speaker with a disc.
+            var horn = RuralPropGeometry.Lathe("dk-pa-horn",
+                [new(.055f,-.32f), new(.073f,-.19f), new(.116f,-.08f), new(.17f,-.008f),
+                    new(.177f,-.004f), new(.173f,0), new(.165f,0), new(.108f,-.08f),
+                    new(.066f,-.19f), new(.048f,-.32f)], 24);
+            RuralPropGeometry.Part(club, "VillagePaSquareHorn" + tag, horn, at, hornPaint, new(90f, 0f, 0f));
         }
 
         // Foyer radio point on the hall side of the partition, feeding the
@@ -98,7 +101,7 @@ public partial class Act1ConnectedWorld
 
         var zone = GetZoneInstance("village_day");
         var switchTarget = PaTarget("VillagePaSwitch", "urman.chapter1:local/square/ClubPaSwitch",
-            PaPrompt(VillagePaSystem.PaMode.Off), club, zone, new(1.62f, 1.42f, 6.14f), new(.55f, .62f, .38f));
+            PaPrompt(VillagePaSystem.PaMode.Off), club, zone, VillagePaSwitchAt + new Vector3(0, -.03f, .09f), new(.55f, .62f, .38f));
         switchTarget.SetMeta("villagePaTarget", "switch");
         switchTarget.PresentationRepeatAvailable = () => true;
         switchTarget.PresentationRepeat = () =>
@@ -115,7 +118,7 @@ public partial class Act1ConnectedWorld
         };
 
         var radioTarget = PaTarget("VillagePaRadio", "urman.chapter1:local/square/ClubPaRadio",
-            "Осмотреть радиоточку", club, zone, new(2.9f, 2.35f, 2.5f), new(.6f, .6f, .5f));
+            "Осмотреть радиоточку", club, zone, VillagePaRadioAt + Vector3.Forward * .15f, new(.6f, .6f, .5f));
         radioTarget.SetMeta("villagePaTarget", "radio");
         radioTarget.PresentationRepeatAvailable = () => true;
         radioTarget.PresentationRepeat = () =>
@@ -164,7 +167,8 @@ public partial class Act1ConnectedWorld
             "Тумблер щёлкнул. Над входом в клуб ожили рожки — над площадью поплыла запись, с хрипотцой и эхом от домов.",
         VillagePaSystem.PaMode.Club =>
             "Тумблер на «ДК». Площадь замолчала; запись теперь слышно только в клубе, из динамиков над сценой.",
-        _ => "Тумблер вниз. Громкоговоритель выключен — площадь снова слышит только ветер и снег."
+        _ => VillageSeason.Winter ? "Тумблер вниз. Громкоговоритель выключен — площадь снова слышит только ветер и снег."
+            : "Тумблер вниз. На площади снова тихо."
     };
 
     private static string PaRadioThought(VillagePaSystem.PaMode mode) => mode switch
