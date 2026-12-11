@@ -52,18 +52,8 @@ public partial class Act1ConnectedWorld
         {
             AddressFacadeMount.PreparedWorldFaces? preparedWorldFaces = null;
             yield return () => preparedWorldFaces = AddressFacadeMount.PrepareWorldFaces(this);
-            foreach (var file in DirAccess.GetFilesAt(AuthoredWorldDirector.WorldDirectory)
-                .Where(file => file.EndsWith(".world.v1.json", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
-            {
-                using var layout = JsonDocument.Parse(global::Godot.FileAccess.GetFileAsString($"{AuthoredWorldDirector.WorldDirectory}/{file}"));
-                if (!layout.RootElement.TryGetProperty("executor", out var executor) || executor.GetString() != "generic") continue;
-                foreach (var row in layout.RootElement.GetProperty("entities").EnumerateArray())
-                {
-                    if (!row.GetProperty("params").TryGetProperty("address", out _)) continue;
-                    var captured = row.Clone();
-                    yield return () => RegisterAuthoredPlotAddress(captured, preparedWorldFaces!);
-                }
-            }
+            foreach (var (id, address) in AuthoredWorld!.AddressedObjects())
+                yield return () => RegisterAuthoredPlotAddress(id, address, preparedWorldFaces!);
             yield return () => preparedWorldFaces!.ReportProfile();
         }
         foreach (var job in ProfileAuthoredBuildJobs("authored-addresses", AddressJobs()))
@@ -214,40 +204,25 @@ public partial class Act1ConnectedWorld
         yield return () => GD.Print($"world-build-profile|{stage}|{elapsed.Elapsed.TotalSeconds.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)}s");
     }
 
-    private void RegisterAuthoredPlotAddress(JsonElement row, AddressFacadeMount.PreparedWorldFaces preparedWorldFaces)
+    private void RegisterAuthoredPlotAddress(string id, JsonElement address, AddressFacadeMount.PreparedWorldFaces preparedWorldFaces)
     {
-        var address = row.GetProperty("params").GetProperty("address");
-        var id = row.GetProperty("id").GetString()!;
         var root = AuthoredWorld!.ObjectRoot(id) ?? throw new InvalidOperationException("Missing addressed household: " + id);
         if (!TryAddressDoor(root, null, out var door, out var outward))
             throw new InvalidOperationException("New household has no actual door: " + id);
         var addressId = address.GetProperty("id").GetString()!;
-        var gates = FindDescendants<MeshInstance3D>(root).Where(mesh => mesh.Mesh is not null
-            && (mesh.Name.ToString().Contains("_Yard_GateLeft", StringComparison.Ordinal)
-                || mesh.Name.ToString().Contains("_Yard_GateRight", StringComparison.Ordinal)
-                || mesh.Name.ToString().Contains("_Yard_GatePostLeft", StringComparison.Ordinal)
-                || mesh.Name.ToString().Contains("_Yard_GatePostRight", StringComparison.Ordinal))).ToArray();
-        var accessOwner = door;
-        if (gates.Length == 2)
-        {
-            accessOwner = gates.Select(mesh => mesh.ToGlobal(mesh.Mesh.GetAabb().GetCenter())).Aggregate(Vector3.Zero, (a, b) => a + b) / 2;
-            outward = root.GlobalBasis.Z.Normalized();
-        }
-        var access = AddressGround(accessOwner + outward * .72f);
-        root.SetMeta("addressAccessOwner", gates.Length == 2 ? "actual street gate" : "actual dwelling door");
-        Vector3 sign = default, signOutward = default; string owner = "", failure = "";
-        // Behind a street gate the plate belongs on the gate itself, readable from the street;
-        // the house facade stays the fallback when the gate offers no free rail or post.
-        var mount = false;
-        if (gates.Length == 2 && AddressFacadeMount.TryFindOnOwnYardFence(root, accessOwner, outward, this, out sign, out owner, out failure, preparedWorldFaces)) { mount = true; signOutward = outward; }
-        if (!mount) mount = AddressFacadeMount.TryFind(root, door, outward, this, out sign, out signOutward, out owner, out failure,
-            preparedWorldFaces: preparedWorldFaces);
+        // Catalogue gate meshes are retired before registration. A street
+        // approach belongs to the surveyed opening and ends at the actual door.
+        var access = AddressGround(door + outward * 1.20f);
+        var approach = TryYardApproach(addressId, access, out var path, outward) ? path : null;
+        root.SetMeta("addressAccessOwner", "actual dwelling door");
+        var mount = AddressFacadeMount.TryFind(root, door, outward, this, out var sign, out var signOutward,
+            out var owner, out var failure, preparedWorldFaces: preparedWorldFaces);
         root.SetMeta("addressSignMountAvailable", mount);
         root.SetMeta("addressSignMountOwner", owner);
         root.SetMeta("addressSignMountFailure", failure);
         var slug = addressId[4..];
         RegisterAddressedBuilding(new(root, id, "BLD-" + slug, "PAR-" + slug, addressId,
             address.GetProperty("street").GetString()!, address.GetProperty("number").GetString()!,
-            address.GetProperty("cadastral").GetString()!, access, sign, outward, "residential", SignOutward: signOutward));
+            address.GetProperty("cadastral").GetString()!, access, sign, outward, "residential", ApproachPath: approach, SignOutward: signOutward));
     }
 }

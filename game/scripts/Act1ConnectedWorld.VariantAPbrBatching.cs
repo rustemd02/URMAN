@@ -11,14 +11,21 @@ public partial class Act1ConnectedWorld
 {
     private const int VariantAPbrBatchVertexLimit = 3900;
 
+    // Scoped to one family build. Do not retain native buffers across Studio
+    // rebuilds, and keep each culling footprint inside a single building.
+    private sealed class ParcelBatchCache
+    {
+        public readonly Dictionary<(ulong Rid, bool Shadow), WindowBatchChannels> Channels = new();
+        public readonly Dictionary<string, VariantAPbrBatchGeometry> Geometry = new(StringComparer.Ordinal);
+    }
+
     private static void BatchPrivateVariantAStaticMeshes(AuthoredWorldDirector world,
         IReadOnlyList<string> houseIds)
     {
         // Both the imported ArrayMesh and the derived exact batches stay local to
         // this one graft pass. Matching node transforms makes color variants reuse
         // the same generated geometry without a process-wide resource cache.
-        var channels = new Dictionary<(ulong Rid, bool Shadow), WindowBatchChannels>();
-        var sharedGeometry = new Dictionary<string, VariantAPbrBatchGeometry>(StringComparer.Ordinal);
+        var cache = new ParcelBatchCache();
         var sourceCount = 0;
         var batchCount = 0;
         foreach (var houseId in houseIds)
@@ -26,31 +33,30 @@ public partial class Act1ConnectedWorld
             var house = world.ObjectRoot(houseId);
             var candidate = house?.GetNodeOrNull<Node3D>(VariantAPbrDwellingPath + "/" + VariantAPbrMountedRootName);
             if (candidate is null || !candidate.IsVisibleInTree()) continue;
-            var published = BatchVariantAHouseMeshes(candidate, channels, sharedGeometry);
+            var published = BatchParcelMeshes(candidate, VariantAPbrMeshPrefix, cache);
             sourceCount += published.Sources;
             batchCount += published.Batches;
         }
-        GD.Print($"world-build-profile|private-house-render|sources={sourceCount} batches={batchCount} shared_meshes={sharedGeometry.Count}");
+        GD.Print($"world-build-profile|private-house-render|sources={sourceCount} batches={batchCount} shared_meshes={cache.Geometry.Count}");
     }
 
-    private static (int Sources, int Batches) BatchVariantAHouseMeshes(Node3D candidate,
-        Dictionary<(ulong Rid, bool Shadow), WindowBatchChannels> channels,
-        Dictionary<string, VariantAPbrBatchGeometry> sharedGeometry)
+    private static (int Sources, int Batches) BatchParcelMeshes(Node3D candidate, string prefix, ParcelBatchCache cache)
     {
         if (candidate.HasMeta("variantAPbrStaticBatchingComplete")) return (0, 0);
         var sourceCount = 0;
         var batchCount = 0;
         var members = new List<VariantAPbrBatchSource>();
         foreach (var source in candidate.GetChildren().OfType<MeshInstance3D>()
-                     .Where(mesh => mesh.Name.ToString().StartsWith(VariantAPbrMeshPrefix, StringComparison.Ordinal))
+                     .Where(mesh => mesh.Name.ToString().StartsWith(prefix, StringComparison.Ordinal))
                      .OrderBy(mesh => mesh.Name.ToString(), StringComparer.Ordinal))
         {
-            if (!TryReadVariantAPbrBatchSource(source, channels, out var member)) continue;
+            if (!TryReadVariantAPbrBatchSource(source, cache.Channels, out var member)) continue;
             members.Add(member);
         }
 
         foreach (var materialGroup in members.GroupBy(member =>
-                     (MaterialSlot: member.MaterialSlot, MaterialRid: member.Material.GetRid().Id)))
+                     (member.MaterialSlot, MaterialRid: member.Material.GetRid().Id, member.Instance.CastShadow,
+                         member.Render.Layout, ShadowLayout: member.Shadow?.Layout)))
         {
             var ordered = materialGroup.OrderBy(member => member.Instance.Name.ToString(), StringComparer.Ordinal).ToArray();
             if (ordered.Length < 2 || !ShareVariantAPbrRenderContract(ordered)) continue;
@@ -59,7 +65,7 @@ public partial class Act1ConnectedWorld
             {
                 if (chunk.Length < 2) continue;
                 if (TryPublishVariantAPbrBatch(candidate, materialGroup.Key.MaterialSlot,
-                    materialGroup.First().Material, chunk, sharedGeometry))
+                    materialGroup.First().Material, chunk, cache.Geometry))
                 {
                     sourceCount += chunk.Length;
                     batchCount++;
@@ -78,6 +84,9 @@ public partial class Act1ConnectedWorld
         var name = source.Name.ToString();
         if (name.Contains("Door", StringComparison.Ordinal) || name.Contains("Handle", StringComparison.Ordinal)
             || name.EndsWith("_LogCrown", StringComparison.Ordinal)
+            || name.Contains("OpenBay", StringComparison.Ordinal)
+            || name.Contains("Threshold", StringComparison.Ordinal)
+            || name.Contains("EntryStep", StringComparison.Ordinal)
             || source.GetScript().VariantType != Variant.Type.Nil
             || source.GetChildCount() != 0 || source.Skin is not null
             || source.Mesh is not ArrayMesh mesh || mesh.GetSurfaceCount() != 1
@@ -275,7 +284,8 @@ public partial class Act1ConnectedWorld
             var first = members[0].Instance;
             batch = new MeshInstance3D
             {
-                Name = "VariantAPbrStaticBatch_" + candidate.GetChildCount().ToString(CultureInfo.InvariantCulture),
+                Name = (candidate.Name == VariantAPbrMountedRootName ? "VariantAPbrStaticBatch_" : "OutbuildingStaticBatch_")
+                    + candidate.GetChildCount().ToString(CultureInfo.InvariantCulture),
                 Mesh = geometry.Render,
                 MaterialOverride = material,
                 Visible = false,

@@ -25,9 +25,9 @@ public partial class Act1ConnectedWorld
         }
         var front=new List<BabaiShellOpening>
         {
-            new("FrontWest",-4.67f,.74f,.82f,1.4f),new("Front0",-.85f,.74f,1.06f,1.4f),
+            new("FrontWest",-4.67f,.74f,.82f,1.4f),new("Front0",-.85f,1.31f,1.06f,.83f),
             new("Front1",1f,.74f,1.06f,1.4f),new("Front2",2.85f,.74f,1.06f,1.4f),
-            new("FrontEast",5.05f,.74f,1.06f,1.4f),new("Entry",StyleBenchmarkInteriorFactory.DoorX,0,1.30f,2.25f,true),
+            new("FrontEast",5.05f,.74f,1.06f,1.4f),new("Entry",StyleBenchmarkInteriorFactory.DoorX,0,StyleBenchmarkInteriorFactory.DoorWidth,StyleBenchmarkInteriorFactory.DoorHeight,true),
             new("AtticFrontWest",-2.4f,6.4f,.9f,1.2f),new("AtticFrontEast",2.4f,6.4f,.9f,1.2f)
         };
         var rear=new List<BabaiShellOpening> {new("AtticRear",0,6.4f,.9f,1.2f)};
@@ -37,7 +37,7 @@ public partial class Act1ConnectedWorld
             front.Add(new("UpperFront"+i,i==0?-4.1f:upper[i],3.54f,1.06f,1.4f));
             rear.Add(new("UpperRear"+i,i==0?-4.75f:i==2?1f:upper[i],i<2?4f:3.54f,i==0?.84f:1.06f,i<2?1.2f:1.4f));
         }
-        var rearLower=new[]{-4.75f,-2.4f,1.6f,4.7f};
+        var rearLower=new[]{-4.75f,-2.4f,1.10f,4.7f};
         for(var i=0;i<rearLower.Length;i++)rear.Add(new("Rear"+i,rearLower[i],.74f,i==0?.84f:1.06f,1.4f));
         var west=new List<BabaiShellOpening>();var east=new List<BabaiShellOpening>();
         for(var floor=0;floor<2;floor++)
@@ -76,14 +76,23 @@ public partial class Act1ConnectedWorld
             Aabb Hole(BabaiShellOpening o)=>alongX
                 ?new(new Vector3(o.Across-o.Width*.5f,o.Bottom,plane-.4f),new Vector3(o.Width,o.Height,.8f))
                 :new(new Vector3(plane-.4f,o.Bottom,o.Across-o.Width*.5f),new Vector3(.8f,o.Height,o.Width));
-            foreach(var opening in openings)CutBabaiMeshOpening(logs,shell,Hole(opening));
+            // Plane the room face behind the plaster. Round courses otherwise
+            // protrude 39 mm through the lining at each log centre, even in
+            // the kitchen. Keep the outside profile and corner ends round.
+            var shave = alongX
+                ? new Aabb(new(from+.10f, -.10f, plane + (outward>0 ? -.30f : .092f)), new(to-from-.20f, BabaiHousePlan.Eave+.20f, .208f))
+                : new Aabb(new(plane + (outward>0 ? -.30f : .092f), -.10f, from+.10f), new(.208f, BabaiHousePlan.Eave+.20f, to-from-.20f));
+            CutBabaiMeshOpenings(logs,shell,openings.Select(Hole).Append(shave).ToArray());
             // Flat inner skins and physical strips share the same exact holes.
-            var heights=new[]{0f,BabaiHousePlan.Eave}.Concat(openings.SelectMany(o=>new[]{Mathf.Clamp(o.Bottom,0,BabaiHousePlan.Eave),Mathf.Clamp(o.Bottom+o.Height,0,BabaiHousePlan.Eave)}))
+            var heights=new[]{0f,BabaiHousePlan.Storey,BabaiHousePlan.Loft,BabaiHousePlan.Eave}.Concat(openings.SelectMany(o=>new[]{Mathf.Clamp(o.Bottom,0,BabaiHousePlan.Eave),Mathf.Clamp(o.Bottom+o.Height,0,BabaiHousePlan.Eave)}))
                 .Distinct().OrderBy(y=>y).ToArray();
-            using var plaster=new SurfaceTool();plaster.Begin(Mesh.PrimitiveType.Triangles);
+            using var main=new SurfaceTool(); using var upperWall=new SurfaceTool(); using var loftWall=new SurfaceTool();
+            var linings=new[] { main,upperWall,loftWall };
+            foreach(var tool in linings) tool.Begin(Mesh.PrimitiveType.Triangles);
             for(var band=1;band<heights.Length;band++)
             {
                 var bottom=heights[band-1];var top=heights[band];var cursor=from;
+                var plaster=bottom>=BabaiHousePlan.Loft ? loftWall : bottom>=BabaiHousePlan.Storey ? upperWall : main;
                 foreach(var hole in openings.Where(o=>o.Bottom<top&&o.Bottom+o.Height>bottom).OrderBy(o=>o.Across))
                 {Span(cursor,hole.Across-hole.Width*.5f);cursor=hole.Across+hole.Width*.5f;}
                 Span(cursor,to);
@@ -98,13 +107,14 @@ public partial class Act1ConnectedWorld
                     plaster.AppendFrom(new BoxMesh {Size=skin},0,new Transform3D(Basis.Identity,inner));
                 }
             }
-            MeshPart("BabaiInnerLining"+name,plaster.Commit(),Vector3.Zero,lining);
+            for(var level=0;level<linings.Length;level++)
+                MeshPart("BabaiInnerLining"+name+level,linings[level].Commit(),Vector3.Zero,lining);
             foreach(var o in openings.Where(o=>!o.Door))
                 BuildBabaiActiveWindow(shell,o.Name,alongX?new(o.Across,o.Bottom+o.Height*.5f,plane):new(plane,o.Bottom+o.Height*.5f,o.Across),yaw,o.Width,o.Height);
             if(!alongX)return;
             var gable=MeshPart("Babai_Wall_"+name+"Gable",new PrismMesh {Size=new(BabaiHousePlan.Width+.2f,BabaiHousePlan.Ridge-BabaiHousePlan.Eave,.20f),LeftToRight=.5f},
                 new(BabaiHousePlan.CentreX,(BabaiHousePlan.Ridge+BabaiHousePlan.Eave)*.5f,plane),logMaterial);
-            foreach(var o in openings.Where(o=>o.Bottom+o.Height>BabaiHousePlan.Eave))CutBabaiMeshOpening(gable,shell,Hole(o));
+            CutBabaiMeshOpenings(gable,shell,openings.Where(o=>o.Bottom+o.Height>BabaiHousePlan.Eave).Select(Hole).ToArray());
             contacts.AddChild(new CollisionShape3D {Name=name+"GableContact",Transform=gable.Transform,Shape=gable.Mesh.CreateTrimeshShape()});
         }
         Wall("Front",true,BabaiHousePlan.WallFront,BabaiHousePlan.WallWest,BabaiHousePlan.WallEast,1,0,front);
@@ -125,7 +135,7 @@ public partial class Act1ConnectedWorld
             var roof=MeshPart("BabaiRoof"+side,new BoxMesh {Size=new(length,.16f,roofDepth)},centre+normal*.08f,roofMaterial,rotation);
             contacts.AddChild(new CollisionShape3D {Name="RoofContact"+side,Transform=roof.Transform,Shape=new BoxShape3D {Size=new(length,.16f,roofDepth)}});
             MeshPart("LoftRoofLining"+side,new BoxMesh {Size=new(length,.035f,BabaiHousePlan.Depth+.2f)},centre-normal*.0175f,innerRoof,rotation);
-            MeshPart("BabaiRoofSnow"+side,new BoxMesh {Size=new(length,.10f,roofDepth)},centre+normal*.21f,snowMaterial,rotation);
+            if(VillageSeason.Winter) MeshPart("BabaiRoofSnow"+side,new BoxMesh {Size=new(length,.10f,roofDepth)},centre+normal*.21f,snowMaterial,rotation);
             foreach(var (name,z) in new[]{("Front",BabaiHousePlan.Front+.62f),("Back",BabaiHousePlan.Back-.62f)})
                 MeshPart("Babai_"+name+(side<0?"_VergeLeft":"_VergeRight"),new BoxMesh {Size=new(length,.19f,.12f)},
                     centre with {Z=z},trim,rotation);
@@ -134,7 +144,7 @@ public partial class Act1ConnectedWorld
         }
         MeshPart("BabaiRoofRidge",new CylinderMesh {TopRadius=.15f,BottomRadius=.15f,Height=roofDepth,RadialSegments=12},
             new(BabaiHousePlan.CentreX,BabaiHousePlan.Ridge+.12f,BabaiHousePlan.CentreZ),roofMaterial,new(Mathf.Pi*.5f,0,0));
-        MeshPart("BabaiRoofRidgeSnow",new CylinderMesh {TopRadius=.11f,BottomRadius=.11f,Height=roofDepth,RadialSegments=12},
+        if(VillageSeason.Winter) MeshPart("BabaiRoofRidgeSnow",new CylinderMesh {TopRadius=.11f,BottomRadius=.11f,Height=roofDepth,RadialSegments=12},
             new(BabaiHousePlan.CentreX,BabaiHousePlan.Ridge+.24f,BabaiHousePlan.CentreZ),snowMaterial,new(Mathf.Pi*.5f,0,0));
         foreach(var z in new[]{-5f,-2f,1.4f})
         {
@@ -146,9 +156,23 @@ public partial class Act1ConnectedWorld
         }
         // A low landing meets the retained entrance panel/target, without rails
         // across its approach. Terrain/foundation integration remains the caller.
-        var porchSize=new Vector3(2.4f,.16f,1.6f);
-        var porchAt=new Vector3(StyleBenchmarkInteriorFactory.DoorX,-.08f,4.28f);
-        MeshPart("BabaiEntranceLanding",RuralPropGeometry.BevelBox(porchSize,.015f),porchAt,logMaterial);
+        const float porchEnd=5.08f;
+        const float porchStart=BabaiHousePlan.WallFront+.10f;
+        var porchSize=new Vector3(2.4f,.16f,porchEnd-porchStart);
+        var porchAt=new Vector3(StyleBenchmarkInteriorFactory.DoorX,-.08f,(porchStart+porchEnd)*.5f);
+        using var decking=new SurfaceTool();
+        decking.Begin(Mesh.PrimitiveType.Triangles);
+        const int planks=8;
+        var spacing=porchSize.Z/planks;
+        var board=RuralPropGeometry.BevelBox(new(porchSize.X,.049f,spacing-.004f),.005f);
+        for(var i=0;i<planks;i++)
+            decking.AppendFrom(board,0,new Transform3D(Basis.Identity,new(0,.0555f,(i+.5f)*spacing-porchSize.Z*.5f)));
+        var beam=RuralPropGeometry.BevelBox(new(.13f,.111f,porchSize.Z),.006f);
+        foreach(var x in new[]{-1.04f,0f,1.04f})
+            decking.AppendFrom(beam,0,new Transform3D(Basis.Identity,new(x,-.0245f,0)));
+        var apron=RuralPropGeometry.BevelBox(new(2.4f,.109f,.04f),.004f);
+        decking.AppendFrom(apron,0,new Transform3D(Basis.Identity,new(0,-.0245f,porchSize.Z*.5f-.021f)));
+        MeshPart("BabaiEntranceLanding",decking.Commit(),porchAt,logMaterial);
         Contact("EntranceLandingContact",porchSize,porchAt);
     }
 }

@@ -99,11 +99,11 @@ public partial class Act1ConnectedWorld
 
         static (Vector3 Safe, Vector3 Origin, float Yaw) Destination(Vector3 p)
         {
-            if (p.Y >= -27.3f) return (new(5.85f, 5.65f, -2.60f), new(0, 2.8f, -2), 0);
-            if (p.X < -1.5f) return (new(.25f, .05f, -5.55f), new(-2.6f, 0, -8.8f), 90);
-            if (p.Z < .5f) return (new(-2.7f, 2.85f, -3.9f), new(-5, 2.8f, -3.8f), 0);
-            if (p.X > 3.4f) return (new(2.85f, .05f, -5.4f), new(-1, 0, -7.4f), 0);
-            return (new(1, 2.85f, 1), new(0, 2.8f, -.5f), 0);
+            if (p.Y >= -27.3f) return (BabaiHousePlan.LoftArrival, BabaiHousePlan.Attic, 0);
+            if (p.X < -1.5f) return (BabaiHousePlan.KitchenArrival, BabaiHousePlan.Kitchen, BabaiHousePlan.KitchenYaw);
+            if (p.Z < .5f) return (new(-2.7f, 2.85f, -3.9f), BabaiHousePlan.Bedroom, 0);
+            if (p.X > 3.4f) return (new(2.85f, .05f, -5.4f), BabaiHousePlan.Washroom, 0);
+            return (new(1, 2.85f, 1), BabaiHousePlan.Hall, 0);
         }
 
         var original = save.PlayerTransform;
@@ -169,9 +169,11 @@ public partial class Act1ConnectedWorld
                 && local.Y >= stairProgress*2.8f-.03f && local.Y <= 2.8f)
             {
                 var progress = stairProgress;
-                var top = Math.Max(1, Math.Ceiling(progress*18)) * (2.8f/18);
-                mapped = new(5.85f-(local.Z-2.95f),
-                    2.8f+(float)top+(local.Y-progress*2.8f), 3.14f-progress*5.04f);
+                var top = Math.Max(1, Math.Ceiling(progress*BabaiHousePlan.StairCount))
+                    * (BabaiHousePlan.Storey/BabaiHousePlan.StairCount);
+                mapped = new(BabaiHousePlan.StairX-(local.Z-2.95f),
+                    BabaiHousePlan.Storey+(float)top+(local.Y-progress*2.8f),
+                    BabaiHousePlan.StairStart-progress*BabaiHousePlan.StairRun);
                 yawChange = -90;
             }
             // Underground saves first reach the wide house layout, then follow
@@ -283,6 +285,17 @@ public partial class Act1ConnectedWorld
             {
                 if (hit["collider"].AsGodotObject() is not Node body) continue;
                 var name=body.Name.ToString();
+                var owner=body.GetParent()?.Name.ToString();
+                // Only recover a player who actually overlaps a changed solid.
+                // A clear pose or an unrelated blocker must keep its normal
+                // validation, including a crouched save by the low eaves.
+                if (room.IsAncestorOf(body) && (owner is "SeniHeader" or "SeniReturn"
+                    || owner == "ZalBack" && p.X < BabaiHousePlan.ZalWest
+                    || (owner is "ToiletEast" or "ToiletWest" or "BedroomEast") && p.Z < -7.0f
+                    || name is "SeniContacts" or "PantryContact" or "PlasteredChimney" or "LinenCupboard" or "LinenCounter"
+                    || name == "HouseInteriorFurnitureCollision" && p.X < -4f && p.Z < -2.35f
+                    || p.Y > 5.3f && p.Z > 2f && name.StartsWith("Shaft", StringComparison.Ordinal)))
+                    changedObstacle=true;
                 if (name == "BabaiContinuousShellContacts" && p.X < BabaiHousePlan.West+player.BodyRadius+.05f
                     || room.IsAncestorOf(body) && (name is "KitchenCabinets" or "KitchenTableTop"
                         or "BedroomDresser" or "BedFrame" or "BedroomChest" or "BedsideTable"

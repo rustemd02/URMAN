@@ -16,6 +16,31 @@ public partial class Act1ConnectedWorld
     private const string VariantAPbrMountedRootName = "VariantAPbrV2Opaque";
     private const string VariantAPbrMeshPrefix = "VariantA_TimberGable_Dwelling_";
 
+    // Both the early wall builder and the late presentation pass must
+    // agree on the source. User-supplied models keep their own wall treatment.
+    private static bool UsesVariantAPbr(AuthoredWorldDirector world, string id) =>
+        world.IsAddressedCatalogProp(id, VariantAPbrCatalogId) && !world.HasHouseModelOverride(id);
+
+    private static bool HasFourWallCorners(MeshInstance3D[] source, MeshInstance3D[] posts)
+    {
+        if (posts.Length != 4) return false;
+        var walls = source.Where(m => m.Name.ToString().EndsWith("_Wall_LOD0", StringComparison.Ordinal)
+            && !m.Name.ToString().Contains("_Seni", StringComparison.Ordinal)).ToArray();
+        if (walls.Length != 4) return false;
+        var bounds = walls.Select(m => m.Transform * m.GetAabb()).Aggregate((a, b) => a.Merge(b));
+        var positions = 0;
+        foreach (var post in posts)
+        {
+            var centre = post.Transform * post.GetAabb().GetCenter();
+            var east = centre.X > bounds.GetCenter().X;
+            var south = centre.Z > bounds.GetCenter().Z;
+            if (Mathf.Abs(centre.X - (east ? bounds.End.X : bounds.Position.X)) > .01f
+                || Mathf.Abs(centre.Z - (south ? bounds.End.Z : bounds.Position.Z)) > .01f) return false;
+            positions |= 1 << ((east ? 1 : 0) + (south ? 2 : 0));
+        }
+        return positions == 15;
+    }
+
     /// <summary>
     /// Replaces the opaque presentation of current addressed generic Variant A
     /// households after their source geometry has supplied contacts and collision.
@@ -27,8 +52,7 @@ public partial class Act1ConnectedWorld
         var authoredWorld = AuthoredWorld
             ?? throw new InvalidOperationException("The authored world is missing before the Variant A PBR graft.");
         var houseIds = authoredWorld.ObjectIds
-            .Where(id => authoredWorld.IsAddressedCatalogProp(id, VariantAPbrCatalogId)
-                && !authoredWorld.HasHouseModelOverride(id))
+            .Where(id => UsesVariantAPbr(authoredWorld, id))
             .ToArray();
         if (houseIds.Length == 0) return;
 
@@ -42,6 +66,11 @@ public partial class Act1ConnectedWorld
             if (!houseRoot.IsVisibleInTree())
                 throw new InvalidOperationException($"The addressed Variant A house is not visible: {houseId}.");
             GraftVariantAPbr(houseRoot, packed);
+            // The one bespoke Meshy shed has a different measured entrance.
+            // Other storage sheds retain their exact authored panel and frame.
+            if (houseId != H049ObjectId && houseRoot.GetNodeOrNull<Node3D>(H049ComponentPath) is { } shed
+                && shed.IsVisibleInTree())
+                TimberHomeStyle.FitOutbuilding(shed, houseId);
         }
         if (!_studioPreview)
         {
@@ -70,54 +99,26 @@ public partial class Act1ConnectedWorld
         if (sourceMeshes.Any(mesh => mesh.Mesh is null))
             throw new InvalidDataException("The original addressed Variant A dwelling contains an empty semantic mesh node.");
         var sourceNames = UniqueVariantAMeshNames(sourceMeshes, "original addressed Variant A dwelling");
-        var sourceBaseNames = sourceNames
-            .Where(name => !name.EndsWith("_LogCrown", StringComparison.Ordinal))
-            .ToHashSet(StringComparer.Ordinal);
-        if (sourceBaseNames.Count != 122)
-            throw new InvalidDataException($"The original addressed Variant A dwelling has {sourceBaseNames.Count} base meshes; expected 122.");
+        if (sourceNames.Count != 122)
+            throw new InvalidDataException($"The original addressed Variant A dwelling has {sourceNames.Count} base meshes; expected 122.");
+        var sourceGlass = sourceNames.Where(name => name.Contains("Glass", StringComparison.Ordinal)).ToArray();
+        var sourceSnow = sourceNames.Where(name => name.Contains("Snow", StringComparison.Ordinal)).ToArray();
+        // glTF sanitises coordinates in node names. Check the actual four
+        // main wall intersections instead of encoding those coordinates again.
+        var sourceCorners = sourceMeshes.Where(mesh => mesh.Name.ToString()
+            .StartsWith(VariantAPbrMeshPrefix + "Corner_", StringComparison.Ordinal)).ToArray();
+        var preserved = sourceGlass.Concat(sourceSnow).ToHashSet(StringComparer.Ordinal);
+        if (sourceGlass.Length != 9 || sourceSnow.Length != 1 || preserved.Count != 10
+            || !HasFourWallCorners(sourceMeshes, sourceCorners))
+            throw new InvalidDataException("Variant A requires nine windows, one snow layer and four wall corners.");
 
-        var sourceGlass = sourceBaseNames.Where(name => name.Contains("Glass", StringComparison.Ordinal)).ToArray();
-        var sourceSnow = sourceBaseNames.Where(name => name.Contains("Snow", StringComparison.Ordinal)).ToArray();
-        // Godot's glTF import validates node names, replacing decimal points with underscores.
-        var expectedCornerNames = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "VariantA_TimberGable_Dwelling_Corner_-3_0_-1_3_LOD0",
-            "VariantA_TimberGable_Dwelling_Corner_-3_0_4_5_LOD0",
-            "VariantA_TimberGable_Dwelling_Corner_3_0_-1_3_LOD0",
-            "VariantA_TimberGable_Dwelling_Corner_3_0_4_5_LOD0",
-        };
-        var sourceCorners = sourceBaseNames
-            .Where(name => name.StartsWith("VariantA_TimberGable_Dwelling_Corner_", StringComparison.Ordinal))
-            .ToArray();
-        var sourceCornerNames = sourceCorners.ToHashSet(StringComparer.Ordinal);
-        var excludedNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var excluded in sourceGlass.Concat(sourceSnow).Concat(sourceCorners))
-        {
-            if (!excludedNames.Add(excluded))
-                throw new InvalidDataException("The original addressed Variant A glass, snow and corner exclusions overlap.");
-        }
-        if (sourceGlass.Length != 9 || sourceSnow.Length != 1 || sourceCorners.Length != 4
-            || !sourceCornerNames.SetEquals(expectedCornerNames)
-            || excludedNames.Count != 14)
-        {
-            throw new InvalidDataException(
-                $"The original addressed Variant A preserved layer contract changed (glass={sourceGlass.Length}, snow={sourceSnow.Length}, corners={sourceCorners.Length}).");
-        }
-
-        var opaqueNames = sourceBaseNames.Where(name => !excludedNames.Contains(name))
+        var opaqueNames = sourceNames.Except(preserved).Except(sourceCorners.Select(mesh => mesh.Name.ToString()))
             .ToHashSet(StringComparer.Ordinal);
-        if (opaqueNames.Count != 108)
-            throw new InvalidDataException($"The original addressed Variant A opaque contract has {opaqueNames.Count} meshes; expected 108.");
-        var expectedCrowns = opaqueNames
-            .Where(name => name.EndsWith("_Wall_LOD0", StringComparison.Ordinal))
+        var expectedCrowns = opaqueNames.Where(name => name.EndsWith("_Wall_LOD0", StringComparison.Ordinal))
             .Select(name => name.Replace("_Wall_LOD0", "_LogCrown", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);
-        if (expectedCrowns.Count != 7)
-            throw new InvalidDataException($"The original addressed Variant A source exposes {expectedCrowns.Count} wall crowns; expected 7.");
-        var sourceCrowns = sourceNames.Where(name => name.EndsWith("_LogCrown", StringComparison.Ordinal))
-            .ToHashSet(StringComparer.Ordinal);
-        if (sourceCrowns.Count != 7 || !sourceCrowns.SetEquals(expectedCrowns))
-            throw new InvalidDataException("The existing addressed dwelling does not contain exactly the seven expected generated wall crowns.");
+        if (opaqueNames.Count != 108 || expectedCrowns.Count != 7)
+            throw new InvalidDataException("Variant A requires 108 opaque members including seven wall slabs.");
 
         Node3D? importedRoot = null;
         Node3D? candidateRoot = null;
@@ -147,49 +148,17 @@ public partial class Act1ConnectedWorld
             if (candidateNodes.Length != 115 || candidateNodes.Any(mesh => mesh.Mesh is null))
                 throw new InvalidDataException($"The Variant A PBR root has {candidateNodes.Length} mesh nodes; expected 115 non-empty meshes.");
             var candidateNames = UniqueVariantAMeshNames(candidateNodes, "Variant A PBR candidate");
-            if (candidateNames.Any(name => !name.StartsWith(VariantAPbrMeshPrefix, StringComparison.Ordinal)))
-                throw new InvalidDataException("The Variant A PBR candidate contains a mesh outside its authored semantic prefix.");
-            if (candidateNames.Any(name => name.Contains("Glass", StringComparison.Ordinal)
-                    || name.Contains("Snow", StringComparison.Ordinal)
-                    || expectedCornerNames.Contains(name)))
-            {
-                throw new InvalidDataException("The Variant A PBR candidate must leave the existing glass, snow and corners visible.");
-            }
-
-            var candidateCrowns = candidateNames
-                .Where(name => name.EndsWith("_LogCrown", StringComparison.Ordinal))
-                .ToHashSet(StringComparer.Ordinal);
-            var candidateOpaque = candidateNames
-                .Where(name => !name.EndsWith("_LogCrown", StringComparison.Ordinal))
-                .ToHashSet(StringComparer.Ordinal);
             var expectedNames = new HashSet<string>(opaqueNames, StringComparer.Ordinal);
             expectedNames.UnionWith(expectedCrowns);
-            if (candidateOpaque.Count != 108 || candidateCrowns.Count != 7
-                || !candidateOpaque.SetEquals(opaqueNames)
-                || !candidateCrowns.SetEquals(expectedCrowns)
-                || candidateNames.Count != 115 || !candidateNames.SetEquals(expectedNames))
-            {
+            if (!candidateNames.SetEquals(expectedNames))
                 throw new InvalidDataException("The Variant A PBR semantic mesh names do not match the live opaque-plus-crown contract.");
-            }
             if (candidateRoot is CollisionObject3D or CollisionShape3D
                 || FindDescendants<Node>(candidateRoot).Any(node => node is CollisionObject3D or CollisionShape3D))
             {
                 throw new InvalidDataException("The Variant A PBR candidate must remain presentation-only.");
             }
 
-            var sourceReplacementMeshes = sourceMeshes
-                .Where(mesh => candidateNames.Contains(mesh.Name.ToString()))
-                .ToArray();
-            var liveReplacementNames = sourceReplacementMeshes.Select(mesh => mesh.Name.ToString())
-                .ToHashSet(StringComparer.Ordinal);
-            if (sourceReplacementMeshes.Length != 115 || !liveReplacementNames.SetEquals(expectedNames))
-            {
-                throw new InvalidDataException(
-                    $"The live addressed dwelling has {sourceReplacementMeshes.Length} opaque-plus-crown meshes to replace; expected exactly 115.");
-            }
-
-            var liveOpaque = sourceReplacementMeshes
-                .Where(mesh => opaqueNames.Contains(mesh.Name.ToString()))
+            var liveOpaque = sourceMeshes.Where(mesh => opaqueNames.Contains(mesh.Name.ToString()))
                 .ToDictionary(mesh => mesh.Name.ToString(), StringComparer.Ordinal);
             if (liveOpaque.Values.Any(mesh => !ReferenceEquals(mesh.GetParent(), sourceComponent))
                 || candidateNodes.Any(mesh => !ReferenceEquals(mesh.GetParent(), candidateRoot)))
@@ -204,12 +173,23 @@ public partial class Act1ConnectedWorld
                 // placement, keeping the candidate's geometry, UVs and normals.
                 mesh.Transform = live.Transform;
                 mesh.Visible = live.Visible;
+                mesh.CastShadow = live.CastShadow;
+                if (live.HasMeta("householdRoofFinish"))
+                {
+                    for (var slot = 0; slot < Math.Min(live.Mesh!.GetSurfaceCount(), mesh.Mesh!.GetSurfaceCount()); slot++)
+                        if (live.Mesh.SurfaceGetMaterial(slot)?.ResourceName == "URMAN_Roof_WetSlate")
+                            mesh.SetSurfaceOverrideMaterial(slot, live.GetSurfaceOverrideMaterial(slot));
+                }
                 // Regrade also overrides plain timber; only household paint
                 // belongs above the generated PBR materials. Crowns keep their
                 // constructively corrected first-floor geometry and placement.
                 if (name.Contains("_Jamb", StringComparison.Ordinal)
                     || name.Contains("_Rail", StringComparison.Ordinal)
                     || name.Contains("_Verge", StringComparison.Ordinal)
+                    || name.Contains("_BoardedGable_", StringComparison.Ordinal)
+                    || name.Contains("_Eave_", StringComparison.Ordinal)
+                    || name.Contains("_RidgeBeam_", StringComparison.Ordinal)
+                    || name.Contains("_Gutter_", StringComparison.Ordinal)
                     || name.Contains("_Mullion", StringComparison.Ordinal))
                 {
                     mesh.MaterialOverride = live.MaterialOverride;
@@ -243,13 +223,15 @@ public partial class Act1ConnectedWorld
             sourceComponent.AddChild(candidateRoot);
             candidateAttached = true;
 
-            foreach (var mesh in sourceReplacementMeshes)
+            // The imported crossing ends replace the plain corner posts.
+            // Retain every original node for authored paths and physics.
+            foreach (var mesh in liveOpaque.Values.Concat(sourceCorners))
             {
                 hiddenOriginals.Add((mesh, mesh.Visible));
                 mesh.Visible = false;
             }
-            sourceComponent.SetMeta("variantAPbrOpaqueMeshCount", candidateOpaque.Count);
-            sourceComponent.SetMeta("variantAPbrGeneratedCrownCount", candidateCrowns.Count);
+            sourceComponent.SetMeta("variantAPbrOpaqueMeshCount", opaqueNames.Count);
+            sourceComponent.SetMeta("variantAPbrGeneratedCrownCount", expectedCrowns.Count);
             sourceComponent.SetMeta("variantAPbrPreservedGlassCount", sourceGlass.Length);
             sourceComponent.SetMeta("variantAPbrPreservedSnowCount", sourceSnow.Length);
             sourceComponent.SetMeta("variantAPbrPreservedCornerCount", sourceCorners.Length);

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Godot;
 using Urman.Experiments.AgentBAct1;
 
@@ -15,42 +14,7 @@ namespace Urman.Godot;
 /// </summary>
 public partial class Act1ConnectedWorld
 {
-    internal sealed record OpenPartLot(string Id, string Kind, Vector2 Centre, float Yaw, Vector2 Size);
-
-    private static (FarBankRoad[] Roads, OpenPartLot[] Lots, (Vector2 Centre, float Yaw, Vector2 Half)[] Parcels)? _openPart;
-
-    internal static (FarBankRoad[] Roads, OpenPartLot[] Lots, (Vector2 Centre, float Yaw, Vector2 Half)[] Parcels) OpenPartPlot()
-    {
-        if (_openPart is { } cached) return cached;
-        var path = AgentBAct1Layout.OpenPartPlotPath;
-        if (!global::Godot.FileAccess.FileExists(path)) return (_openPart = ([], [], [])).Value;
-        _openPart = ParseOpenPartPlotJson(global::Godot.FileAccess.GetFileAsString(path));
-        return _openPart.Value;
-    }
-
-    private static (FarBankRoad[] Roads, OpenPartLot[] Lots, (Vector2 Centre, float Yaw, Vector2 Half)[] Parcels)
-        ParseOpenPartPlotJson(string json)
-    {
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-        var roads = root.GetProperty("roads").EnumerateArray().Select(road => new FarBankRoad(
-            road.GetProperty("id").GetString()!, road.GetProperty("street").GetString()!,
-            road.GetProperty("points").EnumerateArray().Select(p => new Vector2(p[0].GetSingle(), p[1].GetSingle())).ToArray(),
-            road.GetProperty("width").GetSingle())).ToArray();
-        var lots = root.GetProperty("lots").EnumerateArray().Select(lot => new OpenPartLot(
-            lot.GetProperty("id").GetString()!, lot.GetProperty("kind").GetString()!,
-            new Vector2(lot.GetProperty("position")[0].GetSingle(), lot.GetProperty("position")[1].GetSingle()),
-            lot.GetProperty("yawDegrees").GetSingle(),
-            new Vector2(lot.GetProperty("size")[0].GetSingle(), lot.GetProperty("size")[1].GetSingle()))).ToArray();
-        var parcels = root.GetProperty("entities").EnumerateArray()
-            .Select(e => e.GetProperty("params"))
-            .Where(p => p.TryGetProperty("terrainPad", out _))
-            .Select(p => (new Vector2(p.GetProperty("position")[0].GetSingle(), p.GetProperty("position")[2].GetSingle()),
-                p.GetProperty("yawDegrees").GetSingle(),
-                new Vector2(p.GetProperty("terrainPad").GetProperty("halfSize")[0].GetSingle(),
-                    p.GetProperty("terrainPad").GetProperty("halfSize")[1].GetSingle()))).ToArray();
-        return (roads, lots, parcels);
-    }
+    internal static District OpenPartPlot() => VillagePlan.Current.Open;
 
     /// <summary>Trodden snow streets of the open part and the straight FAP street; the
     /// main street north of z 40 is drawn with the other northern ribbons.</summary>
@@ -88,7 +52,8 @@ public partial class Act1ConnectedWorld
     /// </summary>
     private void ClearOpenPartOfLegacyPresentation()
     {
-        var (roads, lots, parcels) = OpenPartPlot();
+        var survey = OpenPartPlot();
+        var (roads, lots, parcels) = (survey.Roads, survey.Lots, survey.Pads);
         if (lots.Length == 0) return;
         var clearLots = lots.Where(lot => lot.Kind == "parcel").ToArray();
         var bands = roads.Select(road => (Points: road.Points, Half: road.Width * .5f + .4f))
@@ -102,7 +67,7 @@ public partial class Act1ConnectedWorld
         });
         // Мәйдан (relayout stage 3) is cleared like a plot: old yard fences of the arrival stood on it.
         string? LotAt(Vector2 p) => AgentBAct1Layout.InsidePlaza(p) ? "plaza"
-            : clearLots.FirstOrDefault(lot => InsideRect(p, lot.Centre, lot.Yaw, lot.Size * .5f - Vector2.One * .2f))?.Id;
+            : clearLots.FirstOrDefault(lot => Geometry2D.IsPointInPolygon(p, lot.Corners))?.Id;
         bool OnParcel(Vector2 p) => parcels.Any(parcel => InsideRect(p, parcel.Centre, parcel.Yaw, parcel.Half));
         var targets = FindDescendants<InteractionTarget>(this).Where(t => t.IsInsideTree())
             .Select(t => new Vector2(t.GlobalPosition.X, t.GlobalPosition.Z)).ToArray();

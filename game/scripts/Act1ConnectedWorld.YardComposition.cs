@@ -1,41 +1,10 @@
 using Godot;
+using Urman.Experiments.AgentBAct1;
 
 namespace Urman.Godot;
 
-/// <summary>
-/// ACT1-VILLAGE-COMPOSITION, babay's yard (author 2026-09-22: the plot reads
-/// cluttered; 2026-09-25: "убери лишнее"). Four generation passes each laid
-/// their own fence across the yard's street side: within three metres of the
-/// real boundary with the playable side gate stood a front palisade, a fence
-/// stub, two pale rail "street boundaries" and a kit gate planted on the entry
-/// path. Only those duplicates go; the real boundary, its gate and collision,
-/// the well, sled, haystack, woodpile and every interaction stay.
-///
-/// 2026-09-26 note: the inventory's zone A/B duplicates all belonged to the
-/// legacy "Act1AuthoredOutdoorBackbone" yard. That builder is not called on the
-/// connected-world path any more (its root never materializes), so those
-/// duplicates do not exist in the built world and nothing is hidden for them.
-/// </summary>
 public partial class Act1ConnectedWorld
 {
-    internal static readonly (string Name, string Reason)[] BabaiYardDeclutter =
-    [
-        ("BabaiYardFrontPalisade", "second front line 2 m inside the real yard boundary"),
-        ("BabaiEbiHouseApproachFenceEast", "2 m fence stub standing alone inside the entry"),
-        ("BabaiYardStreetWestBoundary", "pale rail run duplicating the yard's street boundary"),
-        ("BabaiYardStreetEastBoundary", "pale rail run duplicating the yard's street boundary"),
-        // These decorative runs belong to the old yard layout. Relocation
-        // marks them as household members, which otherwise exempts them from
-        // RebuildYardFences and leaves extra internal lines and orphan posts.
-        // The playable side gate/RearYardGate and their real fence spans have
-        // separate owners and are not part of these presentation prefixes.
-        ("BabaiYardWestBoundary", "old decorative west line and its detached posts"),
-        ("BabaiYardEastBoundary", "old decorative east line inside the working yard"),
-        ("BabaiYardWattleRun", "two decorative internal fence runs bounding no current household plot"),
-        ("BabaiEbiHouseBackFence", "old approach enclosure behind the relocated household"),
-        ("BabaiEbiHouseApproachFenceWest", "old approach fence fragment beside the working yard")
-    ];
-
     private void ComposeBabaiYard()
     {
         var core = GetNode<Node3D>("Act1CoreWorldGreybox");
@@ -49,34 +18,8 @@ public partial class Act1ConnectedWorld
             HidePresentationNode(node);
             hidden++;
         }
-        foreach (var (name, reason) in BabaiYardDeclutter)
-        {
-            // Fence runs and palisades are loose members named after the run
-            // (rails, posts, snow caps), not one node; take the outermost ones.
-            var members = FindDescendants<Node3D>(core).Where(n => n.Name.ToString().StartsWith(name, StringComparison.Ordinal)
-                && !(n.GetParent()?.Name.ToString().StartsWith(name, StringComparison.Ordinal) ?? false)).ToArray();
-            if (members.Length == 0) throw new InvalidOperationException("Yard composition target is missing: " + name);
-            foreach (var member in members) Hide(member, reason);
-        }
-        // The Agent B village kit laid its own west gate and fence run inside
-        // the yard mouth, 2.5 m behind the authored gate the player actually
-        // walks through, plus two bare saplings in the middle of the working
-        // area. Those go; the real gate, the yard fence line and both yard
-        // trees stay.
-        foreach (var duplicate in new[]
-                 {
-                     ("GateBabai_PostW", "Agent B kit gate post inside the authored yard gate"),
-                     ("GateBabai_PostCapW", "Agent B kit gate cap inside the authored yard gate"),
-                     ("FenceBabaiW_N", "Agent B kit fence run duplicating the yard's west boundary")
-                 })
-        {
-            var targets = FindDescendants<Node3D>(core)
-                .Where(n => n.Name.ToString().StartsWith(duplicate.Item1, StringComparison.Ordinal)).ToArray();
-            if (targets.Length == 0) throw new InvalidOperationException(
-                "Yard composition target is missing: " + duplicate.Item1);
-            foreach (var target in targets) Hide(target, duplicate.Item2);
-        }
-
+        // RetireAgentBBabaiSideFenceSpan already owns the old kit gate,
+        // its north rails and the corresponding physical contacts.
         // Generated Plant indices change when a street gains a real verge.
         // Match source-confirmed variant/root instead of suppressing whichever
         // unrelated sapling happens to inherit the old numerical name.
@@ -175,6 +118,195 @@ public partial class Act1ConnectedWorld
         SetMeta("sawhorseFootCount", trestleFeet);
         GD.Print($"act1-deck-seat: deck={deck.GetPath()} topY={deckTop:F3} seats={seats} trimmed={trimmed} "
             + $"letDown={letDown} worst={worst * 1000f:F1}mm sawhorseFeet={trestleFeet} undersidePiercing={underDeck}");
+    }
+
+    // The catalog's yard and its dwelling have independent scales. In narrow
+    // parcels the original bench or stack ends up across the line to the seni.
+    // Work in metres at the finished wall, before the same meshes are baked
+    // into the parcel's static contact surface. Never move an individual leg.
+    internal static void ArrangeHouseholdYard(Node3D visual, string stableId)
+    {
+        var wall = visual.FindChildren("*_Dwelling_Street_Wall_LOD0", nameof(MeshInstance3D), true, false)
+            .OfType<MeshInstance3D>().FirstOrDefault();
+        var yard = visual.FindChildren("*_Yard", nameof(Node3D), true, false).OfType<Node3D>().FirstOrDefault();
+        if (wall?.Mesh is null || yard is null) return;
+        var pieces = FindDescendants<MeshInstance3D>(yard).Where(m => m.Mesh is not null &&
+            (m.Name.ToString().Contains("_Yard_Bench", StringComparison.Ordinal)
+                || m.Name.ToString().Contains("_Yard_WoodStack", StringComparison.Ordinal))).ToArray();
+        if (pieces.Length == 0) return;
+
+        var face = wall.GetAabb();
+        var origin = wall.ToGlobal(new(face.GetCenter().X, 0, face.End.Z));
+        origin.Y = visual.GlobalPosition.Y + DeckContactClearance;
+        var frame = new Transform3D(wall.GlobalBasis.Orthonormalized(), origin);
+        visual.SetMeta("gardenWallFrame", visual.GlobalTransform.AffineInverse() * frame);
+        var toFrame = frame.AffineInverse();
+        Aabb Extent(MeshInstance3D member) => toFrame * member.GlobalTransform * member.GetAabb();
+        var stack = pieces.FirstOrDefault(m => m.Name.ToString().Contains("WoodStackBase", StringComparison.Ordinal));
+        var seat = pieces.FirstOrDefault(m => m.Name.ToString().Contains("BenchSeat", StringComparison.Ordinal));
+        if (stack is not null)
+        {
+            // Lay the loose lengths flat next to each other on their actual
+            // bearer. The old diagonal pile left the upper length in the air.
+            var baseBox = Extent(stack);
+            var logs = pieces.Where(m => m != stack).OrderBy(m => m.Name.ToString(), StringComparer.Ordinal).ToArray();
+            for (var i = 0; i < logs.Length; i++)
+            {
+                var log = logs[i];
+                log.Basis = Basis.Identity;
+                var box = Extent(log);
+                var z = baseBox.Position.Z + baseBox.Size.Z * ((i + .5f) / logs.Length);
+                log.GlobalPosition += frame.Basis * new Vector3(baseBox.GetCenter().X - box.GetCenter().X,
+                    baseBox.End.Y - box.Position.Y, z - box.GetCenter().Z);
+            }
+        }
+        var bounds = pieces.Select(Extent).Aggregate((a, b) => a.Merge(b));
+        // Leave the left window free for the seasonal table and the right
+        // corner for the return towards the side entrance.
+        var seed = TimberHomeStyle.StableHash(stableId);
+        var x = face.Size.X * wall.GlobalBasis.X.Length() * (.044f + seed % 5 * .024f);
+        var shift = new Vector3(x - bounds.GetCenter().X, -bounds.Position.Y, .16f - bounds.Position.Z);
+        var heightScale = seat is null ? 1f : .47f / Mathf.Max(.1f, Extent(seat).End.Y - bounds.Position.Y);
+        var fit = new Transform3D(Basis.Identity.Scaled(new(1, heightScale, 1)), Vector3.Zero);
+        foreach (var piece in pieces)
+        {
+            var local = toFrame * piece.GlobalTransform;
+            local.Origin += shift;
+            piece.GlobalTransform = frame * fit * local;
+        }
+        yard.SetMeta("yardGroup", stack is null ? "work-seat" : "storage-wood");
+    }
+
+    // A kitchen garden has a sunny strip between the window and the fence.
+    // The cart lane, the doorstep turn, the work table, the side passage to
+    // the shed and the night brazier have priority over a second row.
+    private void PlantHouseholdGardens(Node3D owner, IReadOnlyList<YardLot> lots)
+    {
+        if (AddressRegistry is not { } registry || AuthoredWorld is not { } world) return;
+        var cells = new Dictionary<Vector2I, FrontageMesh>();
+        var planted = 0;
+        foreach (var lot in lots)
+        {
+            if (lot.Kind != "parcel" || FrontEntrance(lot) is not { } entry
+                || !registry.Addresses.TryGetValue(lot.Id, out var address)
+                || !registry.Buildings.TryGetValue(address.BuildingId, out var house)
+                || world.ObjectRoot(house.SourceKey)?.GetNodeOrNull<Node3D>("Visual") is not { } visual
+                || !visual.HasMeta("gardenWallFrame")) continue;
+
+            var seed = TimberHomeStyle.StableHash(lot.Id);
+            if (seed % 5 == 0) continue; // open work yard
+            var frame = visual.GlobalTransform * visual.GetMeta("gardenWallFrame").AsTransform3D();
+            var front = frame.Basis.Z;
+            var right = frame.Basis.X;
+            var gateDepth = (entry.Ground - frame.Origin).Dot(front);
+            var start = seed % 9 == 2 || lot.Id == "ADR-H049" ? 4.42f : 2.45f;
+            var length = Mathf.Min(gateDepth - start - .88f, 2.18f + (seed >> 5) % 4 * .42f);
+            if (length < 1.48f) continue;
+            var across = new Vector2(right.X, right.Z);
+            var down = new Vector2(front.X, front.Z);
+            var bedStart = new Vector2(frame.Origin.X, frame.Origin.Z) + down * start;
+            var count = (seed >> 3) % 3 == 0 ? 2 : 1;
+            for (var i = 0; i < count; i++)
+            {
+                var at = bedStart + across * (-1.18f + i * 1.03f);
+                bool Clear(Vector2 point)
+                {
+                    if ((point - entry.Centre).Dot(entry.Along) > -1.84f) return false;
+                    for (var j = 0; j < lot.Corners.Length; j++)
+                    {
+                        var a = lot.Corners[j];
+                        var b = lot.Corners[(j + 1) % lot.Corners.Length];
+                        if (a.DirectionTo(b).Cross(point - a) > -.58f) return false;
+                    }
+                    return true;
+                }
+                var edge = across * .36f;
+                var end = at + down * length;
+                if (!Clear(at - edge) || !Clear(at + edge) || !Clear(end - edge) || !Clear(end + edge)) break;
+                var cell = new Vector2I(Mathf.FloorToInt(at.X / 40), Mathf.FloorToInt(at.Y / 40));
+                if (!cells.TryGetValue(cell, out var mesh)) cells[cell] = mesh = new FrontageMesh();
+                ShapeGardenRow(mesh, at, across, down, length, seed + (uint)i);
+                planted++;
+            }
+        }
+        if (cells.Count == 0) return;
+        var soil = new StandardMaterial3D
+        {
+            VertexColorUseAsAlbedo = true, Roughness = .96f, CullMode = BaseMaterial3D.CullModeEnum.Disabled
+        };
+        foreach (var (cell, mesh) in cells)
+        {
+            var bed = new MeshInstance3D
+            {
+                Name = $"KitchenGardens_{cell.X}_{cell.Y}", Mesh = mesh.Commit(soil),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 48f
+            };
+            bed.SetMeta("visualOnly", true);
+            owner.AddChild(bed);
+        }
+        owner.SetMeta("kitchenGardenRows", planted);
+    }
+
+    private static void ShapeGardenRow(FrontageMesh mesh, Vector2 start, Vector2 right, Vector2 forward, float length, uint seed)
+    {
+        var snow = VillageSeason.Winter;
+        var autumn = VillageSeason.Autumn;
+        var earth = new Color(snow ? "cbd8e2" : autumn ? "543e2d" : "69513a").SrgbToLinear();
+        var crown = new Color(snow ? "e2e8eb" : autumn ? "705436" : "7a6449").SrgbToLinear();
+        var strokes = Mathf.CeilToInt(length / .38f);
+        Vector3 Ground(float x, float z, float rise)
+        {
+            var p = start + right * x + forward * z;
+            return new(p.X, AgentBAct1HeightField.CollisionGround(p.X, p.Y) + rise, p.Y);
+        }
+        // Low furrows follow the same sampled ground as feet and wheels.
+        // Taper both ends back into it, rather than leaving cut vertical caps.
+        var previous = new Vector3[5];
+        var current = new Vector3[5];
+        var height = snow ? .17f : .103f;
+        for (var i = 0; i <= strokes; i++)
+        {
+            var z = length * i / strokes;
+            var h = i == 0 || i == strokes ? -.015f : height + .012f * Mathf.Sin(i * 3.8f + seed % 17);
+            var w = .331f + .013f * Mathf.Sin(i * 4.4f + seed % 11);
+            current[0] = Ground(-w, z, -.018f);
+            current[1] = Ground(-w * .68f, z, h * .84f);
+            current[2] = Ground(0, z, h);
+            current[3] = Ground(w * .68f, z, h * .84f);
+            current[4] = Ground(w, z, -.018f);
+            if (i > 0)
+                for (var j = 0; j < 4; j++)
+                {
+                    var normal = (current[j] - previous[j]).Cross(previous[j + 1] - previous[j]).Normalized();
+                    mesh.Quad(previous[j], current[j], current[j + 1], previous[j + 1],
+                        normal.Y < 0 ? -normal : normal, j is 0 or 3 ? earth : crown);
+                }
+            (previous, current) = (current, previous);
+        }
+        if (snow) return;
+
+        var broad = seed % 2 == 0;
+        var leaves = new Color(autumn ? "a9874d" : broad ? "748f46" : "849c4b").SrgbToLinear();
+        var dark = new Color(autumn ? "73532f" : broad ? "395b37" : "526d31").SrgbToLinear();
+        var spacing = broad ? .32f : .21f;
+        for (var row = 0; row < 2; row++)
+        for (var z = .37f + row * spacing * .47f; z < length - .32f; z += spacing)
+        {
+            var foot = Ground(row == 0 ? -.14f : .14f, z, .068f);
+            var turn = z * 2.4f + seed % 11;
+            for (var k = 0; k < (autumn ? 3 : 6); k++)
+            {
+                var angle = turn + k * 2.4f;
+                var axis = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+                var side = axis.Cross(Vector3.Up) * (autumn || !broad ? .011f : .048f);
+                var reach = autumn ? .052f : broad ? .14f : .068f;
+                var rise = autumn ? .092f : broad ? .122f : .24f;
+                var heart = foot + axis * (reach * .54f) + Vector3.Up * (rise * .83f);
+                var tip = foot + axis * reach + Vector3.Up * (rise * (1f + .18f * Mathf.Sin(angle)));
+                mesh.Quad(foot, heart + side, tip, heart - side, (Vector3.Up * reach - axis * rise).Normalized(),
+                    k % 2 == 0 ? leaves : dark);
+            }
+        }
     }
 
     // ── VIS-024: one yard's biography through two groups ──────────────────────

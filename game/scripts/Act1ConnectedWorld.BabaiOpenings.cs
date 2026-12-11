@@ -15,7 +15,13 @@ public partial class Act1ConnectedWorld
     // keeps the original perimeter, materials and interpolated UVs; dropping
     // intersecting triangles wholesale would destroy long boards beside a hole.
     internal static void CutBabaiMeshOpening(MeshInstance3D instance, Node3D frame, Aabb opening)
+        => CutBabaiMeshOpenings(instance, frame, [opening]);
+
+    // Process a whole elevation in one CPU pass. Rebuilding the mesh after
+    // every window repeatedly copied untouched log courses through Godot.
+    private static void CutBabaiMeshOpenings(MeshInstance3D instance, Node3D frame, Aabb[] openings)
     {
+        if (openings.Length == 0) return;
         var source = instance.Mesh ?? throw new System.InvalidOperationException("Window source mesh is missing.");
         var transform = instance.GetParent() is null ? instance.Transform
             : frame.GlobalTransform.AffineInverse() * instance.GlobalTransform;
@@ -30,43 +36,68 @@ public partial class Act1ConnectedWorld
             int[] indices = arrays[(int)Mesh.ArrayType.Index].VariantType == Variant.Type.Nil ? [] : arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
             using var surface = new SurfaceTool(); surface.Begin(Mesh.PrimitiveType.Triangles);
             var emitted = 0;
-            for (var offset = 0; offset + 2 < (indices.Length > 0 ? indices.Length : positions.Length); offset += 3)
+            BabaiClipVertex Vertex(int offset)
             {
-                var polygon = new List<BabaiClipVertex>();
-                for (var corner = 0; corner < 3; corner++)
-                {
-                    var index = indices.Length > 0 ? indices[offset + corner] : offset + corner;
-                    polygon.Add(new(positions[index], normals.Length > index ? normals[index] : Vector3.Up,
-                        uvs.Length > index ? uvs[index] : Vector2.Zero, colors.Length > index ? colors[index] : Colors.White));
-                }
-                for (var plane = 0; plane < 6 && polygon.Count >= 3; plane++)
-                {
-                    var axis = plane / 2;
-                    var minimum = plane % 2 == 0;
-                    var limit = minimum ? opening.Position[axis] : opening.End[axis];
-                    float Distance(BabaiClipVertex v) => minimum ? (transform * v.Position)[axis] - limit : limit - (transform * v.Position)[axis];
-                    var inside = new List<BabaiClipVertex>(); var outside = new List<BabaiClipVertex>();
-                    for (var edge = 0; edge < polygon.Count; edge++)
-                    {
-                        var a = polygon[edge]; var b = polygon[(edge + 1) % polygon.Count];
-                        var da = Distance(a); var db = Distance(b);
-                        (da >= 0 ? inside : outside).Add(a);
-                        if ((da >= 0) != (db >= 0))
-                        {
-                            var crossing = a.Between(b, da / (da - db));
-                            inside.Add(crossing); outside.Add(crossing);
-                        }
-                    }
-                    for (var triangle = 1; triangle + 1 < outside.Count; triangle++)
-                    foreach (var v in new[] { outside[0], outside[triangle], outside[triangle + 1] })
-                    {
-                        surface.SetNormal(v.Normal); surface.SetUV(v.Uv); surface.SetColor(v.Color);
-                        surface.AddVertex(v.Position); emitted++;
-                    }
-                    polygon = inside;
-                }
+                var index = indices.Length > 0 ? indices[offset] : offset;
+                return new(positions[index], normals.Length > index ? normals[index] : Vector3.Up,
+                    uvs.Length > index ? uvs[index] : Vector2.Zero, colors.Length > index ? colors[index] : Colors.White);
             }
+            void Emit(BabaiClipVertex v)
+            {
+                surface.SetNormal(v.Normal); surface.SetUV(v.Uv); surface.SetColor(v.Color);
+                surface.AddVertex(v.Position);
+                emitted++;
+            }
+            void Clip(int first, BabaiClipVertex a, BabaiClipVertex b, BabaiClipVertex c)
+            {
+                var pa = transform * a.Position;
+                var pb = transform * b.Position;
+                var pc = transform * c.Position;
+                var min = pa.Min(pb).Min(pc);
+                var max = pa.Max(pb).Max(pc);
+                for (var index = first; index < openings.Length; index++)
+                {
+                    var opening = openings[index];
+                    var start = opening.Position;
+                    var end = opening.End;
+                    if (max.X < start.X || max.Y < start.Y || max.Z < start.Z
+                        || min.X > end.X || min.Y > end.Y || min.Z > end.Z) continue;
+                    var polygon = new List<BabaiClipVertex>(6) { a, b, c };
+                    for (var plane = 0; plane < 6 && polygon.Count >= 3; plane++)
+                    {
+                        var axis = plane / 2;
+                        var minimum = plane % 2 == 0;
+                        var limit = minimum ? start[axis] : end[axis];
+                        if (minimum ? min[axis] >= limit : max[axis] <= limit) continue;
+                        float Distance(BabaiClipVertex v) => minimum
+                            ? (transform * v.Position)[axis] - limit : limit - (transform * v.Position)[axis];
+                        var inside = new List<BabaiClipVertex>(6);
+                        var outside = new List<BabaiClipVertex>(6);
+                        for (var edge = 0; edge < polygon.Count; edge++)
+                        {
+                            var v = polygon[edge]; var next = polygon[(edge + 1) % polygon.Count];
+                            var d = Distance(v); var dn = Distance(next);
+                            (d >= 0 ? inside : outside).Add(v);
+                            if ((d >= 0) != (dn >= 0))
+                            {
+                                var crossing = v.Between(next, d / (d - dn));
+                                inside.Add(crossing); outside.Add(crossing);
+                            }
+                        }
+                        // A surviving fragment can still span another opening.
+                        for (var i = 1; i + 1 < outside.Count; i++)
+                            Clip(index + 1, outside[0], outside[i], outside[i+1]);
+                        polygon = inside;
+                    }
+                    return;
+                }
+                Emit(a); Emit(b); Emit(c);
+            }
+            var count = indices.Length > 0 ? indices.Length : positions.Length;
+            for (var offset = 0; offset + 2 < count; offset += 3)
+                Clip(0, Vertex(offset), Vertex(offset+1), Vertex(offset+2));
             if (emitted == 0) continue;
+            surface.Index();
             surface.Commit(result);
             result.SurfaceSetMaterial(result.GetSurfaceCount() - 1, source.SurfaceGetMaterial(section));
         }

@@ -112,11 +112,6 @@ public partial class Act1ConnectedWorld
         yield return () => ProfileWorldBuildStep("addresses", BuildAddressRegistry);
         yield return () =>
         {
-            // Street faces of the yards: palisadnik, painted gates, board fences.
-            ProfileWorldBuildStep("frontages", BuildStreetFrontages);
-        };
-        yield return () =>
-        {
             // One fence system along the real lot lines replaces every older yard fence.
             ProfileWorldBuildStep("timber-fences", RebuildYardFences);
         };
@@ -449,7 +444,6 @@ public partial class Act1ConnectedWorld
                 }
             };
             yield return () => core.SetMeta("genericFacetedMassSuppressionCount", 11);
-            yield return () => HideCoreBlockoutBuildingVolumes(core);
             yield return () => BuildAct1WetVillageRoadKit(core);
             yield return () => BuildAct1FapClinicKit(core);
             yield return () => BuildAct1ZiratRoadsideKit(core);

@@ -203,6 +203,7 @@ public partial class StyleBenchmarkZone : Node3D
     private void BuildDayStreet()
     {
         var photoWorlds = IsPhotoWorldsCampaign;
+        var standalone = GetParent() is not Act1ConnectedWorld;
         MakeBox("Ground", new(42, 0.25f, 42), new(0, -0.125f, 0), "59604b");
         PainterlyEnvironmentDetails.AddRoadRelief(this, "Road", 5.2f, 42f, Vector3.Zero, "685b49");
         // Per-patch relief contact seating measured against Road (not a
@@ -213,18 +214,24 @@ public partial class StyleBenchmarkZone : Node3D
         // floating above the road crown at its three irregular patch offsets.
         PainterlyEnvironmentDetails.AddPuddleCluster(this, "PuddleFar", new(0.92f, 0.092f, -9.5f), new(0.72f, 1.42f), "536066", [-0.005249664f, -0.007249661f, -0.009249665f]);
 
-        MakeHouse(new(-7.5f, 0, -5), "75634e", "493f36", warmWindow: true);
-        MakeHouse(new(7.7f, 0, -11), "69746b", "3e4440", warmWindow: false);
-        MakeHouse(new(-8.4f, 0, -17), "806d58", "494039", warmWindow: false);
-        // Keep one project-original Blender house in the camera composition so
-        // the benchmark judges the actual imported modular asset, not only the
-        // procedural greybox dressing used to lay out the street.
-        GeneratedModularKitDressing.Attach(
-            this,
-            "style-day-house",
-            ["HouseA_"],
-            new(8.0f, 1.4f, -4.8f));
-        SetMeta("styleImportedModules", "HouseA_project_original");
+        // Connected play mounts its own street. Keep the study buildings and their
+        // foundation and porch contacts entirely inside the standalone scene.
+        if (standalone)
+        {
+            MakeHouse(new(-7.5f, 0, -5), "75634e", "493f36", warmWindow: true);
+            MakeHouse(new(7.7f, 0, -11), "69746b", "3e4440", warmWindow: false);
+            MakeHouse(new(-8.4f, 0, -17), "806d58", "494039", warmWindow: false);
+            // Keep one project-original Blender house in the camera composition so
+            // the benchmark judges the actual imported modular asset, not only the
+            // procedural greybox dressing used to lay out the street.
+            GeneratedModularKitDressing.Attach(
+                this,
+                "style-day-house",
+                ["HouseA_"],
+                new(8.0f, 1.4f, -4.8f));
+            SetMeta("styleImportedModules", "HouseA_project_original");
+        }
+
         var well = GeneratedModularKitDressing.AttachPresentationOnly(
             this,
             "style-day-well",
@@ -237,7 +244,7 @@ public partial class StyleBenchmarkZone : Node3D
         // The connected world mounts a different, grounded well. Its real
         // members own contact there; the old 1.2m-high preview box obstructed
         // the visible mitten hook far above the actual low stone rim.
-        if (GetParent() is not Act1ConnectedWorld)
+        if (standalone)
         {
             var contact = new StaticBody3D { Name = "VillageWellCollision", CollisionLayer = 1, CollisionMask = 1 };
             contact.SetMeta("collisionOwner", "style-benchmark-authored-well");
@@ -264,32 +271,35 @@ public partial class StyleBenchmarkZone : Node3D
         // stay live but invisible about a metre above it and swallow the view
         // ray to the phone and the photograph lying on the real bench.
         MakeBox("BenchByFence", new(1.8f, 0.14f, 0.42f), new(4.9f, 0.7f, 6.1f), "6f543c", surface: "wood",
-            collision: GetParent() is not Act1ConnectedWorld);
+            collision: standalone);
         MakeBox("BenchBack", new(1.8f, 0.7f, 0.12f), new(4.9f, 1.0f, 6.27f), "604a37", surface: "wood", collision: false);
-        MakeFence(-4.4f, -2, 18);
-        MakeFence(4.4f, -8, 16);
-        MakeUtilityPole(new(5.8f, 0, 5.5f));
-        MakeUtilityPole(new(-5.9f, 0, -13.5f));
-        PainterlyEnvironmentDetails.AddCable(this, new Vector3(5.6f, 5.18f, 5.5f), new Vector3(-6.1f, 5.18f, -13.5f));
-        PainterlyEnvironmentDetails.AddCable(this, new Vector3(6.0f, 5.18f, 5.5f), new Vector3(-5.7f, 5.18f, -13.5f));
-
-        for (var index = 0; index < 14; index++)
+        if (standalone)
         {
-            var side = index % 2 == 0 ? -1 : 1;
-            var x = side * (12.5f + (index % 3) * 1.7f);
-            var z = -19 + index * 2.9f;
-            MakePine(new(x, 0, z), 4.2f + (index % 4) * 0.45f);
-        }
+            MakeFence(-4.4f, -2, 18);
+            MakeFence(4.4f, -8, 16);
+            MakeUtilityPole(new(5.8f, 0, 5.5f));
+            MakeUtilityPole(new(-5.9f, 0, -13.5f));
+            PainterlyEnvironmentDetails.AddCable(this, new Vector3(5.6f, 5.18f, 5.5f), new Vector3(-6.1f, 5.18f, -13.5f));
+            PainterlyEnvironmentDetails.AddCable(this, new Vector3(6.0f, 5.18f, 5.5f), new Vector3(-5.7f, 5.18f, -13.5f));
 
-        for (var index = 0; index < 15; index++)
-        {
-            MakePine(new(-18 + index * 2.55f, 0, -20.5f - index % 3 * 0.8f), 5.2f + index % 4 * 0.45f);
-        }
+            for (var index = 0; index < 14; index++)
+            {
+                var side = index % 2 == 0 ? -1 : 1;
+                var x = side * (12.5f + (index % 3) * 1.7f);
+                var z = -19 + index * 2.9f;
+                MakePine(new(x, 0, z), 4.2f + (index % 4) * 0.45f);
+            }
 
-        for (var index = 0; index < 6; index++)
-        {
-            var side = index % 2 == 0 ? -1 : 1;
-            PainterlyEnvironmentDetails.AddBirch(this, new Vector3(side * (8.5f + index), 0, -14 + index * 4.2f), 5.1f + index % 2 * 0.6f);
+            for (var index = 0; index < 15; index++)
+            {
+                MakePine(new(-18 + index * 2.55f, 0, -20.5f - index % 3 * 0.8f), 5.2f + index % 4 * 0.45f);
+            }
+
+            for (var index = 0; index < 6; index++)
+            {
+                var side = index % 2 == 0 ? -1 : 1;
+                PainterlyEnvironmentDetails.AddBirch(this, new Vector3(side * (8.5f + index), 0, -14 + index * 4.2f), 5.1f + index % 2 * 0.6f);
+            }
         }
 
         for (var index = 0; index < 24; index++)
@@ -304,13 +314,13 @@ public partial class StyleBenchmarkZone : Node3D
             AddShrub(new Vector3(side * (5.2f + index % 3 * 1.15f), 0, 9.5f - index * 2.35f), 0.72f + index % 3 * 0.12f);
         }
 
-        // A second, deliberately small dressing layer makes the street read as
-        // a lived-in village rather than a road through a primitive showcase.
-        // These nodes are presentation-only and remain outside the interaction
-        // graph and physics ownership.
-        MakeHouse(new(9.8f, 0, -22.5f), "6f6859", "3f403b", warmWindow: false);
-        MakeFence(-8.8f, 7.5f, 12);
-        MakeFence(8.7f, 1.5f, 10);
+        if (standalone)
+        {
+            MakeHouse(new(9.8f, 0, -22.5f), "6f6859", "3f403b", warmWindow: false);
+            MakeFence(-8.8f, 7.5f, 12);
+            MakeFence(8.7f, 1.5f, 10);
+        }
+
         MakeClothesline(new(-6.0f, 0, 0.7f), new(-6.0f, 3.2f, -4.5f));
         MakeCrateStack(new(5.8f, 0.0f, 5.2f), 3);
         MakeHaySheaf(new(-5.7f, 0.0f, 8.4f), 1.15f);
@@ -519,16 +529,17 @@ public partial class StyleBenchmarkZone : Node3D
         yield return HouseBuildJob("arrival-personal-props", () => ArrivalPersonalProps.Build(this, photoWorlds));
         yield return HouseBuildJob("small-domestic-props", () =>
         {
-        // Small domestic items follow their actual support, independently of
-        // the resized room shell and the unchanged furniture/character scale.
-        MakeBox("HouseThresholdCoatRail", new(.62f, .08f, .10f), new(-1.78f, 2.18f, 3.43f), "5d4a38", collision: false, surface: "wood");
-        MakeBox("HouseThresholdCoatPeg", new(.08f, .20f, .08f), new(-1.78f, 2.04f, 3.39f), "5d4a38", collision: false, surface: "wood");
-        MakeRotatedBox("HouseThresholdMutedCoat", new(.45f, 1.10f, .05f), new(-1.78f, 1.50f, 3.38f), new(0, 0, -3), "58656a", "fabric");
+        // A coat on the return wall of the cold entrance stays outside the
+        // door sweep. The wash pail and towel belong inside, by the stove.
+        MakeBox("HouseThresholdCoatRail", new(.08f, .08f, .65f), new(-1.94f, 1.98f, 2.12f), "5d4a38", collision: false, surface: "wood");
+        MakeBox("HouseThresholdCoatPeg", new(.13f, .08f, .045f), new(-2.01f, 1.96f, 2.12f), "5d4a38", collision: false, surface: "wood");
+        MakeRotatedBox("HouseThresholdMutedCoat", new(.064f, 1.10f, .43f), new(-2.02f, 1.39f, 2.12f), new(-3, 0, 0), "58656a", "fabric");
         MakeBox("HearthFirewoodLogBottom", new(.55f, .13f, .30f), new(-3.15f, .065f, .45f), "8a6b50", collision: false, surface: "wood");
         MakeBox("HearthFirewoodLogTop", new(.48f, .12f, .27f), new(-3.17f, .19f, .47f), "9a7a55", collision: false, surface: "wood");
-        MakeRotatedBox("HouseWashTowel", new(.04f, .52f, .28f), new(-3.97f, 1.52f, 1.40f), new(0, 0, 2), "b3ac9d", "cloth_towel");
-        MakeDisc("HouseWashBucket", new(.26f, .26f, .26f), new(-3.60f, .13f, 1.35f), "6f6d61", "metal");
-        MakeBox("HouseWashBucketHandle", new(.26f, .03f, .03f), new(-3.60f, .29f, 1.35f), "4c4c48", collision: false, surface: "metal");
+        MakeBox("HouseWashTowelRail", new(.08f, .036f, .35f), new(-4.0f, 1.77f, .81f), "645441", collision: false, surface: "wood");
+        MakeRotatedBox("HouseWashTowel", new(.04f, .52f, .28f), new(-3.98f, 1.52f, .81f), new(0, 0, 2), "b3ac9d", "cloth_towel");
+        MakeDisc("HouseWashBucket", new(.26f, .26f, .26f), new(-3.77f, .13f, .81f), "6f6d61", "metal");
+        MakeBox("HouseWashBucketHandle", new(.26f, .03f, .03f), new(-3.77f, .27f, .81f), "4c4c48", collision: false, surface: "metal");
         MakeBox("PcSocketPlate", new(.12f, .16f, .03f), new(.62f, .42f, -3.48f), "c9c2ad", collision: false, surface: "plaster");
         MakeBox("PcCordWallDrop", new(.025f, .34f, .02f), new(.62f, .17f, -3.47f), "2e2c29", collision: false, surface: "fabric");
         MakeBox("PcCordFloorRun", new(.025f, .02f, .77f), new(.62f, .012f, -3.085f), "2e2c29", collision: false, surface: "fabric");
@@ -721,65 +732,40 @@ public partial class StyleBenchmarkZone : Node3D
         });
         yield return HouseBuildJob("home-lights", () =>
         {
-        var lamp = new OmniLight3D
-        {
-            Name = "WarmTableLamp",
-            Position = new(-1.28f, 1.60f, -2.99f),
-            LightColor = Color.FromHtml("f0d5ae"),
-            LightEnergy = 1.70f,
-            OmniRange = 4.75f,
-            ShadowEnabled = true,
-            // P2: a lampshade is not a point; its size softens the penumbra.
-            LightSize = .12f
-        };
-        AddChild(lamp);
-
         AddChild(new OmniLight3D
         {
-            Name = "WindowFill",
-            Position = new(-2.55f, 1.60f, -3.10f),
-            LightColor = Color.FromHtml("92b0d3"),
-            LightEnergy = 0.68f,
-            OmniRange = 5.5f,
-            ShadowEnabled = false
+            Name = "WarmTableLamp", Position = new(-1.28f, 1.60f, -2.99f),
+            LightColor = Color.FromHtml("f0d5ae"), LightEnergy = .74f,
+            OmniRange = 1.68f, ShadowEnabled = false, LightSize = .12f
         });
-
-        // Broad downward room light keeps the low ceiling free of an
-        // unmotivated hotspot while illuminating the occupied room below.
+        // The wall behind the computer is now an interior partition. Daylight
+        // comes in through Front1, while the task light falls on the papers.
         AddChild(new SpotLight3D
         {
-            Name = "RoomFill",
-            Position = new(0, 2.35f, .5f),
-            RotationDegrees = new(-90, 0, 0),
-            LightColor = Color.FromHtml("dfc7a6"),
-            LightEnergy = 1.0f,
-            SpotRange = 8.5f,
-            SpotAngle = 85f,
-            SpotAttenuation = .5f,
+            Name = "WindowFill", Position = new(1f, 1.85f, BabaiHousePlan.Front-.19f),
+            RotationDegrees = new(-31, 0, 0), SpotRange = 4.85f, SpotAngle = 36f,
+            LightColor = Color.FromHtml(VillageSeason.Winter ? "b1c8dc" : VillageSeason.Autumn ? "edc590" : "dfe2bc"),
+            LightEnergy = .74f, ShadowEnabled = false
+        });
+        AddChild(new SpotLight3D
+        {
+            Name = "RoomFill", Position = new(0, 2.02f, -1.30f),
+            RotationDegrees = new(-90, 0, 0), LightColor = Color.FromHtml("dfc7a6"),
+            LightEnergy = .68f, SpotRange = 4.45f, SpotAngle = 68f, SpotAttenuation = .6f,
             ShadowEnabled = false
         });
-
         AddChild(new OmniLight3D
         {
-            Name = "CrtScreenGlow",
-            Position = oldPcAnchor + new Vector3(0, .04f, .24f),
-            LightColor = Color.FromHtml("78a59a"),
-            LightEnergy = 0.78f,
-            OmniRange = 3.8f,
-            ShadowEnabled = false
+            Name = "CrtScreenGlow", Position = oldPcAnchor + new Vector3(0, .04f, .24f),
+            LightColor = Color.FromHtml("78a59a"), LightEnergy = .48f,
+            OmniRange = 1.25f, ShadowEnabled = false
         });
-
-        AddChild(new OmniLight3D
+        AddChild(new SpotLight3D
         {
-            Name = "HouseDocumentTaskLight",
-            Position = new(-1.0f, 1.80f, -2.25f),
-            LightColor = Color.FromHtml("c2a375"),
-            LightEnergy = 0.72f,
-            OmniRange = 2.9f,
-            ShadowEnabled = true,
-            LightSize = .08f
+            Name = "HouseDocumentTaskLight", Position = new(-1.26f, 1.51f, -2.96f),
+            RotationDegrees = new(-46, -157, 0), LightColor = Color.FromHtml("e2be86"),
+            LightEnergy = .72f, SpotRange = 1.85f, SpotAngle = 47f, ShadowEnabled = false
         });
-
         });
         foreach (var job in ArrivalPersonalProps.AddFamilyBookJobs(this, photoWorlds)) yield return job;
         yield return HouseBuildJob("epilogue-presence", () =>
@@ -1977,7 +1963,6 @@ public partial class StyleBenchmarkZone : Node3D
 
     private void MakeHouse(Vector3 origin, string wallColor, string roofColor, bool warmWindow)
     {
-        var previous = GetChildren().ToHashSet();
         MakeBox("House", new(6.2f, 2.8f, 5.2f), origin + new Vector3(0, 1.4f, 0), wallColor, surface: "plaster");
         MakeRotatedBox("RoofLeft", new(3.8f, 0.28f, 5.8f), origin + new Vector3(-1.45f, 3.4f, 0), new(0, 0, 24), roofColor, "wood");
         MakeRotatedBox("RoofRight", new(3.8f, 0.28f, 5.8f), origin + new Vector3(1.45f, 3.4f, 0), new(0, 0, -24), roofColor, "wood");
@@ -1994,18 +1979,6 @@ public partial class StyleBenchmarkZone : Node3D
         MakeBox("PorchStep", new(1.65f, 0.18f, 0.62f), origin + new Vector3(-1.65f, 0.08f, 3.75f), "574636", surface: "wood");
         MakeBox("WindowCrossVertical", new(0.06f, 0.82f, 0.04f), origin + new Vector3(0.9f, 1.55f, 2.68f), "bca884", collision: false);
         MakeBox("WindowCrossHorizontal", new(1.02f, 0.06f, 0.04f), origin + new Vector3(0.9f, 1.55f, 2.68f), "bca884", collision: false);
-        foreach (var member in GetChildren().Where(child => !previous.Contains(child)))
-            member.SetMeta("benchmarkPrimitiveHousePart", true);
-    }
-
-    internal void RetireBenchmarkHouseAssemblies()
-    {
-        // These complete stand-alone benchmark houses are superseded by the
-        // connected world's authored parcels. Retiring only "House" left
-        // invisible Porch/PorchStep/Foundation bodies in the real street.
-        var obsolete = GetChildren().Where(child => child.HasMeta("benchmarkPrimitiveHousePart")).ToArray();
-        foreach (var member in obsolete) member.Free();
-        SetMeta("retiredBenchmarkHouseMembers", obsolete.Length);
     }
 
     private void MakeFence(float x, float z, int count) =>
@@ -2159,8 +2132,7 @@ public partial class StyleBenchmarkZone : Node3D
             body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size } });
         }
 
-        // Preserve semantic families (House2, Foundation2) for the connected
-        // world's explicit legacy suppression; anonymous names evade it.
+        // Keep repeated props addressable by name in standalone captures.
         AddChild(body, forceReadableName: true);
         return body;
     }

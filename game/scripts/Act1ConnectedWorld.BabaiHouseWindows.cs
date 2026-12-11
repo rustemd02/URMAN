@@ -41,7 +41,12 @@ public partial class Act1ConnectedWorld
             // The fixed mullion leaves two genuine views but no player-width
             // passage bypassing the house's existing entrance interaction.
             (new(.038f, height - frame * 2, .12f), Vector3.Zero),
-            (new(width + .10f, .034f, .24f), new(0, -height * .5f - .017f, -.055f))
+            // The through-lining covers cut log ends on all four reveals.
+            // Its inside edges are outside the swept sash and hinge.
+            (new(.026f, height, .26f), new((-width+.026f)*.5f, 0, .012f)),
+            (new(.026f, height, .26f), new((width-.026f)*.5f, 0, .012f)),
+            (new(width-.052f, .026f, .26f), new(0, (height-.026f)*.5f, .012f)),
+            (new(width + .10f, .034f, .33f), new(0, -height * .5f - .017f, -.024f))
         };
         var wood = PainterlyMaterialLibrary.ForColor("d7d2bd", "wood_painted_trim");
         BabaiWindowPieces(root, "Babai_Window" + name + "_StructuralFrame", frameParts, wood);
@@ -68,12 +73,7 @@ public partial class Act1ConnectedWorld
             (new(.048f, rail, leafWidth - rail * 2), new(0, leafHeight - rail * .5f, leafWidth * .5f)),
             (new(.040f, .026f, leafWidth - rail * 2), new(0, leafHeight * .73f, leafWidth * .5f))
         }, wood);
-        _babaiClearWindowGlass ??= new StandardMaterial3D
-        {
-            AlbedoColor = new Color(.76f, .84f, .87f, .11f), Roughness = .19f, MetallicSpecular = .48f,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled
-        };
+        _babaiClearWindowGlass ??= StyleBenchmarkInteriorFactory.WindowGlassMaterial();
         var pane = new MeshInstance3D { Name = "Babai_Window" + name + "_Glass",
             Mesh = new QuadMesh { Size = new(leafWidth - rail * 2, leafHeight - rail * 2) },
             Position = new(0, leafHeight * .5f, leafWidth * .5f), RotationDegrees = new(0, -90, 0),
@@ -83,33 +83,43 @@ public partial class Act1ConnectedWorld
         hinge.AddChild(pane);
         _babaiWindowPanes.Add(pane);
 
+        // A gathered curtain stays outside the moving leaf, even when the
+        // window is restored open. Only inhabited rooms have cloth on rods.
+        if (name is "Front0" or "Front1" or "Front2" or "UpperFront0" or "UpperFront1" or "UpperRear1")
+        {
+            var top = height*.5f+.105f;
+            var rod = width*.5f+.19f;
+            var finish = PainterlyMaterialLibrary.ForColor("66513f", "wood_prop", sheltered:true);
+            RuralPropGeometry.Tube(root, "CurtainPole", new(-rod,top,-.20f), new(rod,top,-.20f), .015f, finish, 8);
+            foreach (var side in new[] { -1, 1 })
+            {
+                var x = side*(width*.5f+.09f);
+                RuralPropGeometry.Tube(root, "PoleBracket", new(x,top,-.10f), new(x,top,-.20f), .013f, finish, 8);
+                StyleBenchmarkInteriorFactory.DrapedFabric(root, side<0 ? "LeftPanel" : "RightPanel",
+                    x, .175f, top, -height*.5f+.035f, -.20f, .021f, 3, false,
+                    name == "UpperRear1" ? "bfa67f" : VillageSeason.Winter ? "78908a" : "b6b190");
+            }
+        }
+
+        // Two hardware batches per opening, one fixed and one moving.
         var brass = PainterlyMaterialLibrary.ForColor("837655", "metal");
+        var fixedStraps = new List<(Vector3 Size, Vector3 At)>();
+        var moving = new List<(Vector3 Size, Vector3 At)>();
         foreach (var y in new[] { leafHeight * .22f, leafHeight * .78f })
         {
-            var pin = new MeshInstance3D { Name = "HingePin",
-                Mesh = new CylinderMesh { TopRadius = .008f, BottomRadius = .008f,
-                    Height = .080f, RadialSegments = 8, Rings = 1 },
-                Position = hinge.Position + new Vector3(0, y, 0), MaterialOverride = brass };
-            root.AddChild(pin);
-            BabaiWindowPieces(root, "FixedHingeStrap", new (Vector3 Size, Vector3 At)[]
-            {
-                (new(.07f, .030f, .036f), hinge.Position + new Vector3(-.026f, y, .018f))
-            }, brass);
-            BabaiWindowPieces(hinge, "SashHingeStrap", new (Vector3 Size, Vector3 At)[]
-            {
-                (new(.010f, .030f, .066f), new(-.028f, y, .028f))
-            }, brass);
+            fixedStraps.Add((new(.016f, .080f, .016f), hinge.Position + new Vector3(0, y, 0)));
+            fixedStraps.Add((new(.07f, .030f, .036f), hinge.Position + new Vector3(-.026f, y, .018f)));
+            moving.Add((new(.010f, .030f, .066f), new(-.028f, y, .028f)));
         }
         foreach (var side in new[] { -1f, 1f })
         {
-            BabaiWindowPieces(hinge, side > 0 ? "InnerLatch" : "OuterPull", new (Vector3 Size, Vector3 At)[]
-            {
-                (new(.012f, .105f, .030f), new(side * .030f, leafHeight * .47f, leafWidth - .073f)),
-                (new(.038f, .018f, .018f), new(side * .049f, leafHeight * .47f - .035f, leafWidth - .073f)),
-                (new(.038f, .018f, .018f), new(side * .049f, leafHeight * .47f + .035f, leafWidth - .073f)),
-                (new(.016f, .105f, .020f), new(side * .069f, leafHeight * .47f, leafWidth - .073f))
-            }, brass);
+            moving.Add((new(.012f, .105f, .030f), new(side * .030f, leafHeight * .47f, leafWidth - .073f)));
+            moving.Add((new(.038f, .018f, .018f), new(side * .049f, leafHeight * .47f - .035f, leafWidth - .073f)));
+            moving.Add((new(.038f, .018f, .018f), new(side * .049f, leafHeight * .47f + .035f, leafWidth - .073f)));
+            moving.Add((new(.016f, .105f, .020f), new(side * .069f, leafHeight * .47f, leafWidth - .073f)));
         }
+        BabaiWindowPieces(root, "FixedHingeStraps", fixedStraps, brass, 16);
+        BabaiWindowPieces(hinge, "SashHardware", moving, brass, 16);
         var body = new StaticBody3D { Name = "SashContact", CollisionLayer = 2, CollisionMask = 0 };
         body.AddChild(new CollisionShape3D { Name = "GlazingAndJoinery",
             Shape = new BoxShape3D { Size = new(.065f, leafHeight - .012f, leafWidth) },
@@ -161,13 +171,13 @@ public partial class Act1ConnectedWorld
     }
 
     private static void BabaiWindowPieces(Node3D owner, string name,
-        IEnumerable<(Vector3 Size, Vector3 At)> pieces, Material material)
+        IEnumerable<(Vector3 Size, Vector3 At)> pieces, Material material, float end = 0)
     {
         using var surface = new SurfaceTool();
         using var cube = new BoxMesh { Size = Vector3.One };
         surface.Begin(Mesh.PrimitiveType.Triangles);
         foreach (var part in pieces)
             surface.AppendFrom(cube, 0, new Transform3D(Basis.Identity.Scaled(part.Size), part.At));
-        owner.AddChild(new MeshInstance3D { Name = name, Mesh = surface.Commit(), MaterialOverride = material });
+        owner.AddChild(new MeshInstance3D { Name = name, Mesh = surface.Commit(), MaterialOverride = material, VisibilityRangeEnd = end });
     }
 }

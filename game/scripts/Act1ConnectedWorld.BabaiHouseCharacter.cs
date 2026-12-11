@@ -6,6 +6,32 @@ namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
+    private readonly List<(Light3D Light, float FullEnergy)> _babaiHouseLamps = new();
+    private StandardMaterial3D? _babaiLampGlass;
+
+    // SetZonePresentation supplies the actual story state on every change.
+    // Always use the authored energy so instant switches never compound it.
+    private void UpdateBabaiHouseLight(bool storyNight)
+    {
+        bool night = VillageSeason.IsNight(storyNight);
+        foreach (var (lamp, full) in _babaiHouseLamps)
+        {
+            if (!IsInstanceValid(lamp)) continue;
+            var gain = lamp.Name.ToString() switch
+            {
+                "WindowFill" => night ? .075f : 1f,
+                "PorchWelcomeLight" => night ? 1f : VillageSeason.Winter ? .12f : 0f,
+                "BedsideGlow" or "AtticBedLamp" => night ? 1f : .10f,
+                "HouseDocumentTaskLight" => night ? 1f : .74f,
+                "SeniBulb" or "ToiletBulb" => night ? 1f : .70f,
+                _ => night ? 1f : VillageSeason.Cozy || VillageSeason.Autumn ? .58f : .42f
+            };
+            lamp.LightEnergy = full * gain;
+        }
+        if (_babaiLampGlass is { } glass && IsInstanceValid(glass))
+            glass.EmissionEnergyMultiplier = night ? 1.15f : .065f;
+    }
+
     private void DressBabaiLandmarkHouse(Node3D shell)
     {
         // One household palette and the existing measured carving language.
@@ -114,7 +140,7 @@ public partial class Act1ConnectedWorld
             var mid = new Vector3(door + side * run * .5f,3.25f-rise*.5f,4.30f);
             Box(petrol,new(length,.065f,1.90f),mid-normal*.035f,true,rotation);
             Box(roof,new(length,.055f,1.90f),mid+normal*.028f,false,rotation);
-            Box(snow,new(length,.065f,1.90f),mid+normal*.096f,false,rotation);
+            if (VillageSeason.Winter) Box(snow,new(length,.065f,1.90f),mid+normal*.096f,false,rotation);
             Box(cream,new(length,.13f,.08f),mid with { Z = 5.26f },rotation:rotation);
             // The familiar short cut teeth follow the rake as actual open
             // gaps, never a texture or a solid triangular panel over the entry.
@@ -132,14 +158,37 @@ public partial class Act1ConnectedWorld
         foreach(var z in new[]{3.92f,4.44f})
             Box(petrol,new(.23f,.43f,.065f),new(door-.91f,.215f,z),true);
 
+        // A weathered limewashed stack rises directly from the masonry in
+        // the loft. Flashing follows the pitch and sits above the roof skin.
+        const float stackX = BabaiHousePlan.FlueX;
+        var stackZ = StyleBenchmarkInteriorFactory.StoveAnchor.Z;
+        const float pitch = (BabaiHousePlan.Ridge-BabaiHousePlan.Eave)/(BabaiHousePlan.Width*.5f);
+        const float penetration = BabaiHousePlan.Ridge-(BabaiHousePlan.CentreX-stackX)*pitch;
+        const float baseY = BabaiHousePlan.Eave+.12f;
+        const float capY = penetration+1.10f;
+        var masonry = PainterlyMaterialLibrary.ForColor("bcaa8f", "plaster_domestic");
+        Box(masonry, new(.34f, capY-baseY, .34f), new(stackX, (capY+baseY)*.5f, stackZ), true);
+        Box(iron, new(.63f, .026f, .56f), new(stackX, penetration+.19f, stackZ), rotation:new(0,0,Mathf.Atan(pitch)));
+        Box(iron, new(.385f, .16f, .385f), new(stackX, penetration+.30f, stackZ));
+        Box(masonry, new(.43f, .09f, .43f), new(stackX, capY, stackZ));
+        Box(iron, new(.26f, .009f, .26f), new(stackX, capY+.048f, stackZ));
+        foreach (var dx in new[] { -.15f, .15f })
+            Box(iron, new(.024f, .16f, .26f), new(stackX+dx, capY+.12f, stackZ));
+        Box(iron, new(.48f, .035f, .48f), new(stackX, capY+.21f, stackZ));
+        if (VillageSeason.Winter) Box(snow, new(.46f, .054f, .46f), new(stackX, capY+.25f, stackZ));
+
         // One warm, shielded everyday porch lamp. No new writing or street prop.
         var lampAt = new Vector3(door+.86f,1.97f,front+.24f);
         Box(iron,new(.09f,.24f,.09f),lampAt + new Vector3(0,0,-.035f));
-        var glass = new StandardMaterial3D { AlbedoColor=new("edcf91"), EmissionEnabled=true,
+        var glass = _babaiLampGlass = new StandardMaterial3D { AlbedoColor=new("edcf91"), EmissionEnabled=true,
             Emission=new Color("e9ba6f"), EmissionEnergyMultiplier=.7f, Roughness=.45f };
         Box(glass,new(.065f,.15f,.025f),lampAt + new Vector3(0,0,.028f));
-        joinery.AddChild(new OmniLight3D { Name="PorchWelcomeLight", Position=lampAt+Vector3.Back*.12f,
-            LightColor=new("f1d5aa"), LightEnergy=.40f, OmniRange=3.2f, ShadowEnabled=false });
+        var porch = new SpotLight3D { Name="PorchWelcomeLight", Position=lampAt+Vector3.Back*.12f,
+            RotationDegrees=new(-57, 145, 0), SpotAngle=51, SpotRange=3.45f,
+            LightColor=new("f1d5aa"), LightEnergy=.92f, ShadowEnabled=false,
+            DistanceFadeEnabled=true, DistanceFadeBegin=24, DistanceFadeLength=8 };
+        joinery.AddChild(porch);
+        _babaiHouseLamps.Add((porch, porch.LightEnergy));
         foreach (var (material,surface) in batches)
         {
             surface.Index();

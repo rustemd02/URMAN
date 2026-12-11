@@ -1,4 +1,6 @@
 using Godot;
+using VillagePlan = Urman.Godot.Act1ConnectedWorld.VillagePlan;
+using ParcelPad = Urman.Godot.Act1ConnectedWorld.ParcelPad;
 
 namespace Urman.Experiments.AgentBAct1;
 
@@ -9,7 +11,11 @@ namespace Urman.Experiments.AgentBAct1;
 /// </summary>
 public static class AgentBAct1HeightField
 {
-    public const int Step = 2;
+    // One metre is small enough to carry the street crown, roadside drainage,
+    // driveway aprons and the 0.8 m walking lanes without pinning a full cell
+    // to either side. The same sampled vertices own the visual field and its
+    // concave contact, so this is a shared surface resolution.
+    public const int Step = 1;
     public const float MinX = -64f;
     // East of the FAP the village continues past the ravine (author, 2026-09-25):
     // the far bank carries the second half of the settlement, so the terrain
@@ -80,35 +86,30 @@ public static class AgentBAct1HeightField
     };
 
     private static ((float X, float Z)[] Points, double HalfWidth)[] RoadAxes = BaseRoadAxes
-        .Concat(PlotRoads(FarBankPlotPath)).Concat(PlotRoads(AgentBAct1Layout.OpenPartPlotPath)).ToArray();
+        .Concat(VillagePlan.Current.TerrainAxes).ToArray();
+
+    private readonly record struct RoadSegment(float AX, float AZ, float DX, float DZ,
+        float LengthSquared, float MinX, float MaxX, float MinZ, float MaxZ, double HalfWidth);
+    private sealed class RoadSpatialIndex(RoadSegment[] segments, Dictionary<Vector2I, int[]> cells,
+        Vector2I minCell, Vector2I maxCell, double reliefRadius)
+    {
+        public readonly RoadSegment[] Segments = segments;
+        public readonly Dictionary<Vector2I, int[]> Cells = cells;
+        public readonly Vector2I MinCell = minCell, MaxCell = maxCell;
+        public readonly double ReliefRadius = reliefRadius;
+    }
+    private const float RoadIndexCellSize = 12f;
+    private static RoadSpatialIndex _roadIndex = BuildRoadSpatialIndex(RoadAxes);
 
     internal static double MaxRoadHalfWidth { get; private set; } = RoadAxes.Max(road => road.HalfWidth);
 
     /// <summary>Streets of the far bank and of the open part live in their plot data with the households they serve.</summary>
     internal const string FarBankPlotPath = "res://content/world/act1_far_bank.world.v1.json";
-    internal static ((float X, float Z)[] Points, double HalfWidth)[] FarBankRoads() => PlotRoads(FarBankPlotPath);
-    internal static ((float X, float Z)[] Points, double HalfWidth)[] PlotRoads(string path)
-    {
-        if (!global::Godot.FileAccess.FileExists(path)) return [];
-        return PlotRoadsFromJson(global::Godot.FileAccess.GetFileAsString(path));
-    }
-
-    internal static ((float X, float Z)[] Points, double HalfWidth)[] PlotRoadsFromJson(string json)
-    {
-        using var doc = System.Text.Json.JsonDocument.Parse(json);
-        if (!doc.RootElement.TryGetProperty("roads", out var roads)) return [];
-        return roads.EnumerateArray().Select(road => (
-            road.GetProperty("points").EnumerateArray().Select(p => (p[0].GetSingle(), p[1].GetSingle())).ToArray(),
-            road.GetProperty("width").GetDouble() * .5)).ToArray();
-    }
-
-    /// <summary>Replace only the two plot-owned road axes for a Studio full reload.</summary>
-    /// <returns>An idempotent rollback restoring the previous axes and cached terrain faces.</returns>
     internal static ((float X, float Z)[] Points, double HalfWidth)[] FixedRoadAxesForStudio =>
         BaseRoadAxes.Select(road => (road.Points.ToArray(), road.HalfWidth)).ToArray();
 
     internal static System.Action ReplacePlotRoadAxesForStudio(
-        ((float X, float Z)[] Points, double HalfWidth)[] plotRoads)
+        ((float X, float Z)[] Points, double HalfWidth)[] plotRoads, ParcelPad[] pads)
     {
         ArgumentNullException.ThrowIfNull(plotRoads);
         if (plotRoads.Any(road => road.Points is null || road.Points.Length < 2
@@ -120,8 +121,13 @@ public static class AgentBAct1HeightField
         var nextMaxRoadHalfWidth = nextRoadAxes.Max(road => road.HalfWidth);
         var previousRoadAxes = RoadAxes;
         var previousMaxRoadHalfWidth = MaxRoadHalfWidth;
+        var previousRoadIndex = _roadIndex;
         var previousCollisionFaces = _collisionFaces;
         var axesChanged = !RoadAxesEqual(previousRoadAxes, nextRoadAxes);
+        var previousPads = HouseholdPads;
+        var terrainChanged = axesChanged || !pads.SequenceEqual(previousPads.Source);
+        var nextIndex = axesChanged ? BuildRoadSpatialIndex(nextRoadAxes) : previousRoadIndex;
+        var nextPads = terrainChanged ? new PadIndex(pads) : previousPads;
         var rolledBack = false;
 
         System.Action rollback = () =>
@@ -129,13 +135,17 @@ public static class AgentBAct1HeightField
             if (rolledBack) return;
             RoadAxes = previousRoadAxes;
             MaxRoadHalfWidth = previousMaxRoadHalfWidth;
+            _roadIndex = previousRoadIndex;
+            HouseholdPads = previousPads;
             _collisionFaces = previousCollisionFaces;
             rolledBack = true;
         };
 
         RoadAxes = nextRoadAxes;
         MaxRoadHalfWidth = nextMaxRoadHalfWidth;
-        if (axesChanged) _collisionFaces = null;
+        _roadIndex = nextIndex;
+        HouseholdPads = nextPads;
+        if (terrainChanged) _collisionFaces = null;
         return rollback;
     }
 
@@ -154,18 +164,166 @@ public static class AgentBAct1HeightField
         return true;
     }
 
-    private static Vector3[]? _collisionFaces;
-    private sealed class HouseholdPad(float x, float z, float halfX, float halfZ, float yaw, float anchorX, float anchorZ, float feather)
+    private static Vector2I RoadIndexCell(float x, float z) => new(
+        Mathf.FloorToInt(x / RoadIndexCellSize), Mathf.FloorToInt(z / RoadIndexCellSize));
+
+    private static RoadSpatialIndex BuildRoadSpatialIndex(
+        ((float X, float Z)[] Points, double HalfWidth)[] roads)
     {
-        public readonly float X = x, Z = z, HalfX = halfX, HalfZ = halfZ, Yaw = yaw, AnchorX = anchorX, AnchorZ = anchorZ, Feather = feather;
+        var segments = new List<RoadSegment>();
+        var unique = new HashSet<(long AX, long AZ, long BX, long BZ, long Width)>();
+        static long Millimetres(float value) => (long)Math.Round(value * 1000.0);
+        foreach (var (points, halfWidth) in roads)
+        for (var point = 0; point + 1 < points.Length; point++)
+        {
+            var a = points[point]; var b = points[point + 1];
+            var dx = b.X - a.X; var dz = b.Z - a.Z;
+            var lengthSquared = dx * dx + dz * dz;
+            if (lengthSquared < .000001f) continue;
+            var forward = a.X < b.X || a.X == b.X && a.Z <= b.Z;
+            var ax = Millimetres(forward ? a.X : b.X); var az = Millimetres(forward ? a.Z : b.Z);
+            var bx = Millimetres(forward ? b.X : a.X); var bz = Millimetres(forward ? b.Z : a.Z);
+            if (!unique.Add((ax, az, bx, bz, Millimetres((float)halfWidth)))) continue;
+            segments.Add(new(a.X, a.Z, dx, dz, lengthSquared,
+                Math.Min(a.X, b.X), Math.Max(a.X, b.X), Math.Min(a.Z, b.Z), Math.Max(a.Z, b.Z), halfWidth));
+        }
+
+        var mutable = new Dictionary<Vector2I, List<int>>();
+        for (var index = 0; index < segments.Count; index++)
+        {
+            var segment = segments[index];
+            var min = RoadIndexCell(segment.MinX, segment.MinZ);
+            var max = RoadIndexCell(segment.MaxX, segment.MaxZ);
+            for (var z = min.Y; z <= max.Y; z++)
+            for (var x = min.X; x <= max.X; x++)
+            {
+                var cell = new Vector2I(x, z);
+                if (!mutable.TryGetValue(cell, out var bucket)) mutable[cell] = bucket = [];
+                bucket.Add(index);
+            }
+        }
+        var cells = mutable.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());
+        var minCell = new Vector2I(cells.Keys.Min(cell => cell.X), cells.Keys.Min(cell => cell.Y));
+        var maxCell = new Vector2I(cells.Keys.Max(cell => cell.X), cells.Keys.Max(cell => cell.Y));
+        var reliefRadius = Math.Max(LaneInfluence + .02, segments.Max(segment => SettleEdge(segment.HalfWidth) + .02));
+        return new(segments.ToArray(), cells, minCell, maxCell, reliefRadius);
+    }
+
+    private struct RoadSample
+    {
+        public double BestDistanceSquared;
+        public double NearestHalfWidth;
+        public double Lane;
+        public double DepthWeight;
+        public double DepthTotal;
+        public double WidthTotal;
+        public double Bank;
+
+        public RoadSample()
+        {
+            BestDistanceSquared = double.MaxValue;
+            NearestHalfWidth = 3.0;
+        }
+
+        public void Add(in RoadSegment segment, float x, float z, bool includeRelief)
+        {
+            var px = x - segment.AX; var pz = z - segment.AZ;
+            var t = (px * segment.DX + pz * segment.DZ) / segment.LengthSquared;
+            t = Math.Clamp(t, 0f, 1f);
+            var ox = px - segment.DX * t; var oz = pz - segment.DZ * t;
+            var distanceSquared = (double)ox * ox + (double)oz * oz;
+            if (distanceSquared < BestDistanceSquared)
+            {
+                BestDistanceSquared = distanceSquared;
+                NearestHalfWidth = segment.HalfWidth;
+            }
+            if (!includeRelief) return;
+            var profileReach = Math.Max(LaneInfluence + .02, SettleEdge(segment.HalfWidth) + .02);
+            if (distanceSquared > profileReach * profileReach) return;
+            var distance = Math.Sqrt(distanceSquared);
+            var occupancy = 1.0 - Smooth(FloorEdge(segment.HalfWidth), WallTop(segment.HalfWidth), distance);
+            if (occupancy > 0.0)
+            {
+                // Crossing lanes share one recess. Weighting by cross-sectional
+                // road area keeps the wider street's crown through a footpath
+                // junction without letting the two cuts add together.
+                var weight = occupancy * Math.Max(.64, segment.HalfWidth * segment.HalfWidth);
+                Lane = 1.0 - (1.0 - Lane) * (1.0 - occupancy);
+                DepthWeight += weight;
+                DepthTotal += LaneDepth(segment.HalfWidth) * weight;
+                WidthTotal += segment.HalfWidth * weight;
+            }
+            Bank = Math.Max(Bank, BankRise(segment.HalfWidth) * CrestOccupancy(distance, segment.HalfWidth));
+        }
+    }
+
+    private static void SampleRoadCell(RoadSpatialIndex index, Vector2I cell, float x, float z,
+        bool includeRelief, ref RoadSample sample)
+    {
+        if (!index.Cells.TryGetValue(cell, out var bucket)) return;
+        foreach (var segment in bucket) sample.Add(index.Segments[segment], x, z, includeRelief);
+    }
+
+    private static Vector3[]? _collisionFaces;
+    private sealed class HouseholdPad(ParcelPad source)
+    {
+        private readonly float _cos = Mathf.Cos(Mathf.DegToRad(source.Yaw));
+        private readonly float _sin = Mathf.Sin(Mathf.DegToRad(source.Yaw));
+        public readonly float AnchorX = source.Street.X, AnchorZ = source.Street.Y, Feather = source.Feather;
         public double Target = double.NaN;
+
+        public Vector2 Bounds
+        {
+            get
+            {
+                var extent = source.Half + Vector2.One * Feather;
+                var c = Mathf.Abs(_cos);
+                var s = Mathf.Abs(_sin);
+                return new(c * extent.X + s * extent.Y, s * extent.X + c * extent.Y);
+            }
+        }
+
         public float Outside(float x, float z)
         {
-            var dx = x - X; var dz = z - Z;
-            var lx = dx * Mathf.Cos(Yaw) - dz * Mathf.Sin(Yaw);
-            var lz = dx * Mathf.Sin(Yaw) + dz * Mathf.Cos(Yaw);
-            return Mathf.Max(0, Mathf.Max(Mathf.Abs(lx) - HalfX, Mathf.Abs(lz) - HalfZ));
+            var dx = x - source.Centre.X;
+            var dz = z - source.Centre.Y;
+            var lx = dx * _cos - dz * _sin;
+            var lz = dx * _sin + dz * _cos;
+            return Mathf.Max(0, Mathf.Max(Mathf.Abs(lx) - source.Half.X, Mathf.Abs(lz) - source.Half.Y));
         }
+    }
+
+    // Keep source order within each cell. At a shared feather two terraces
+    // are blended in survey order, exactly as with a full sequential visit.
+    private sealed class PadIndex
+    {
+        private static int Cell(float x) => Mathf.FloorToInt(x / 16f);
+        private readonly Dictionary<Vector2I, HouseholdPad[]> _cells;
+        public readonly ParcelPad[] Source;
+
+        public PadIndex(ParcelPad[] pads)
+        {
+            Source = pads;
+            var cells = new Dictionary<Vector2I, List<HouseholdPad>>();
+            foreach (var source in pads)
+            {
+                var pad = new HouseholdPad(source);
+                var extent = pad.Bounds;
+                var low = source.Centre - extent;
+                var high = source.Centre + extent;
+                for (var z = Cell(low.Y); z <= Cell(high.Y); z++)
+                for (var x = Cell(low.X); x <= Cell(high.X); x++)
+                {
+                    var key = new Vector2I(x, z);
+                    if (!cells.TryGetValue(key, out var entries)) cells.Add(key, entries = []);
+                    entries.Add(pad);
+                }
+            }
+            _cells = cells.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());
+        }
+
+        public ReadOnlySpan<HouseholdPad> At(float x, float z)
+            => _cells.TryGetValue(new(Cell(x), Cell(z)), out var pads) ? pads : [];
     }
 
     /// <summary>
@@ -211,27 +369,15 @@ public static class AgentBAct1HeightField
     private const float HorseCartParkingAnchorX = .9f;
     private const float HorseCartParkingAnchorZ = -34f;
 
-    private static readonly HouseholdPad[] HouseholdPads = LoadHouseholdPads();
-    private static HouseholdPad[] LoadHouseholdPads()
-    {
-        var result = new System.Collections.Generic.List<HouseholdPad>();
-        foreach (var path in new[] { "res://content/world/act1_north_street.world.v1.json", FarBankPlotPath, AgentBAct1Layout.OpenPartPlotPath })
-        {
-        if (!global::Godot.FileAccess.FileExists(path)) continue;
-        using var doc = System.Text.Json.JsonDocument.Parse(global::Godot.FileAccess.GetFileAsString(path));
-        foreach (var entity in doc.RootElement.GetProperty("entities").EnumerateArray())
-        {
-            var p = entity.GetProperty("params");
-            if (!p.TryGetProperty("terrainPad", out var pad)) continue;
-            var at = p.GetProperty("position"); var size = pad.GetProperty("halfSize"); var anchor = pad.GetProperty("streetAnchor");
-            result.Add(new(at[0].GetSingle(), at[2].GetSingle(), size[0].GetSingle(), size[1].GetSingle(),
-                Mathf.DegToRad(p.GetProperty("yawDegrees").GetSingle()), anchor[0].GetSingle(), anchor[1].GetSingle(), pad.GetProperty("feather").GetSingle()));
-        }
-        }
-        return result.ToArray();
-    }
+    private static PadIndex HouseholdPads = new(VillagePlan.Current.Pads);
+
     internal static bool InsideHouseholdClearance(Vector2 point)
-        => HouseholdPads.Any(pad => pad.Outside(point.X, point.Y) < pad.Feather);
+    {
+        foreach (var pad in HouseholdPads.At(point.X, point.Y))
+            if (pad.Outside(point.X, point.Y) < pad.Feather) return true;
+        return false;
+    }
+
     // Ground queries, the visual mesh and the base collider all use the same
     // sampled grid. Studio road and stroke edits invalidate it at the source.
     internal static ReadOnlySpan<Vector3> TerrainFaces => _collisionFaces ??= BuildTerrainFaces();
@@ -379,7 +525,7 @@ public static class AgentBAct1HeightField
     // are one and the same surface - there is no second mesh to clip against the
     // first, which is what produced the triangular seam VIS-010 reports.
     //
-    // The base mesh is a <see cref="Step"/> = 2 m grid, so every element of the
+    // The base mesh is a <see cref="Step"/> = 1 m grid, so every element of the
     // profile is deliberately wider than one cell: a narrower wall would be
     // aliased away by the grid and would read as a facet edge instead of a bank.
     // Measured from the axis of the nearest segment, for a carriageway of half
@@ -442,36 +588,51 @@ public static class AgentBAct1HeightField
     private static (double Distance, double HalfWidth, double Relief) SampleRoad(
         float x, float z, bool includeRelief)
     {
-        double best = double.MaxValue, width = 3.0, lane = 0.0;
-        foreach (var (points, halfWidth) in RoadAxes)
+        var index = _roadIndex;
+        if (index.Segments.Length == 0) return (double.MaxValue, 3.0, 0.0);
+        var centre = RoadIndexCell(x, z);
+        var sample = new RoadSample();
+        var maxRing = Math.Max(Math.Max(centre.X - index.MinCell.X, index.MaxCell.X - centre.X),
+            Math.Max(centre.Y - index.MinCell.Y, index.MaxCell.Y - centre.Y));
+        var queryX = x / RoadIndexCellSize;
+        var queryZ = z / RoadIndexCellSize;
+        for (var ring = 0; ring <= maxRing; ring++)
         {
-            var floorEdge = includeRelief ? FloorEdge(halfWidth) : 0.0;
-            var wallTop = includeRelief ? WallTop(halfWidth) : 0.0;
-            for (var i = 0; i < points.Length - 1; i++)
+            if (ring == 0) SampleRoadCell(index, centre, x, z, includeRelief, ref sample);
+            else
             {
-                var d = DistanceToSegment(x, z, points[i].X, points[i].Z,
-                    points[i + 1].X, points[i + 1].Z);
-                // The trough is the deepest influence over every route meeting
-                // here, so two lanes that cross cut one recess, never two.
-                if (includeRelief)
+                for (var offset = -ring; offset <= ring; offset++)
                 {
-                    var occupancy = 1.0 - Smooth(floorEdge, wallTop, d);
-                    if (occupancy > lane) lane = occupancy;
+                    SampleRoadCell(index, new(centre.X + offset, centre.Y - ring), x, z, includeRelief, ref sample);
+                    SampleRoadCell(index, new(centre.X + offset, centre.Y + ring), x, z, includeRelief, ref sample);
                 }
-                if (d < best)
+                for (var offset = -ring + 1; offset < ring; offset++)
                 {
-                    best = d;
-                    width = halfWidth;
+                    SampleRoadCell(index, new(centre.X - ring, centre.Y + offset), x, z, includeRelief, ref sample);
+                    SampleRoadCell(index, new(centre.X + ring, centre.Y + offset), x, z, includeRelief, ref sample);
                 }
             }
+
+            var nearestUnsearched = Math.Min(
+                Math.Min(queryX - (centre.X - ring), centre.X + ring + 1 - queryX),
+                Math.Min(queryZ - (centre.Y - ring), centre.Y + ring + 1 - queryZ)) * RoadIndexCellSize;
+            var nearestDistance = Math.Sqrt(sample.BestDistanceSquared);
+            var completeRadius = includeRelief ? index.ReliefRadius : 0.0;
+            if (nearestUnsearched > nearestDistance && nearestUnsearched > completeRadius) break;
+            if (centre.X - ring <= index.MinCell.X && centre.X + ring >= index.MaxCell.X
+                && centre.Y - ring <= index.MinCell.Y && centre.Y + ring >= index.MaxCell.Y) break;
         }
-        if (!includeRelief || best == double.MaxValue) return (best, width, 0.0);
-        // The bank belongs to the nearest route but never stands inside a lane:
-        // that is what cuts the crest away where a route crosses another, so an
-        // intersection stays one recessed surface instead of a wall across it.
-        var crest = CrestOccupancy(best, width);
-        return (best, width,
-            -LaneDepth(width) * lane + BankRise(width) * crest * (1.0 - lane));
+
+        var best = Math.Sqrt(sample.BestDistanceSquared);
+        if (!includeRelief || sample.BestDistanceSquared == double.MaxValue)
+            return (best, sample.NearestHalfWidth, 0.0);
+        var width = sample.DepthWeight > 0.0 ? sample.WidthTotal / sample.DepthWeight : sample.NearestHalfWidth;
+        var depth = sample.DepthWeight > 0.0 ? sample.DepthTotal / sample.DepthWeight : 0.0;
+        // Every route contributes to the same union cross-section. The shared
+        // trough never doubles at crossings, and the bank crest is suppressed
+        // by the union lane so no branch raises a berm across its neighbour.
+        var relief = -depth * sample.Lane + sample.Bank * (1.0 - sample.Lane);
+        return (best, width, relief);
     }
 
     /// <summary>
@@ -503,6 +664,9 @@ public static class AgentBAct1HeightField
 
     private static float ClampToGridX(float x) => System.Math.Clamp(x, MinX + 1f, MaxX - 1f);
     private static float ClampToGridZ(float z) => System.Math.Clamp(z, MinZ + 1f, MaxZ - 1f);
+
+    private static double TerrainJitterMargin(double distance, double halfWidth)
+        => distance < halfWidth + 1.2 ? Step * .375 : Step * .11;
 
     private static Vector2 ClosestRoadPoint(float x, float z)
     {
@@ -711,7 +875,7 @@ public static class AgentBAct1HeightField
         // Real level yard platforms share the adjacent street grade. Author
         // strokes remain the final override in Ground; the river/ravine stay cut.
         if (RiverChannel(x, z) != 0 || RavineChannel(x, z) != 0) return height;
-        foreach (var pad in HouseholdPads)
+        foreach (var pad in HouseholdPads.At(x, z))
         {
             var outside = pad.Outside(x, z);
             if (outside >= pad.Feather) continue;
@@ -801,7 +965,7 @@ public static class AgentBAct1HeightField
     public static double GroundWithJitter(float x, float z)
     {
         var (distance, halfWidth) = RoadInfo(x, z);
-        var margin = distance < halfWidth + 1.2 ? 0.75 : 0.22;
+        var margin = TerrainJitterMargin(distance, halfWidth);
         var jx = (ValueNoise(x * 0.9, z * 0.77) - 0.5) * 2.0 * margin;
         var jy = (ValueNoise(z * 0.9 + 3.1, x * 0.77) - 0.5) * 2.0 * margin;
         return Ground(x + (float)jx, z + (float)-jy * -1f);
@@ -848,7 +1012,7 @@ public static class AgentBAct1HeightField
             {
                 var x = MinX + ix * Step;
                 var (distance, halfWidth) = RoadInfo(x, z);
-                var margin = distance < halfWidth + 1.2f ? 0.75f : 0.22f;
+                var margin = TerrainJitterMargin(distance, halfWidth);
                 var jx = (float)((ValueNoise(x * 0.9, z * 0.77) - 0.5) * 2.0 * margin);
                 var jy = (float)((ValueNoise(z * 0.9 + 3.1, x * 0.77) - 0.5) * 2.0 * margin);
                 var xj = x + jx;

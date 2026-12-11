@@ -52,10 +52,10 @@ public static class VillageWindowMaterials
             vec2 fuv = clamp(UV, vec2(0.0), vec2(1.0));
             fuv.x = mix(fuv.x, 1.0 - fuv.x, step(0.5, pane_seed));
             fuv += fuv * (1.0 - fuv) * vec2(pane_seed - 0.5, curtain_phase * 0.11 - 0.32);
-            vec4 frost = texture(frost_map, fuv);
+            vec4 frost = frost_strength > 0.0 ? texture(frost_map, fuv) : vec4(0.0);
             float rim = min(min(UV.x, 1.0-UV.x), min(UV.y, 1.0-UV.y));
-            float ice = clamp(frost.a * frost_strength
-                + (1.0 - smoothstep(0.0, 0.025, rim)) * 0.18, 0.0, 0.9);
+            float ice = clamp((frost.a + (1.0 - smoothstep(0.0, 0.025, rim)) * 0.24)
+                * frost_strength, 0.0, 0.9);
 
             float transmitted = 0.82;
             float cloth = 0.0;
@@ -84,10 +84,16 @@ public static class VillageWindowMaterials
             } else {
                 transmitted += 0.09 * sin(UV.x * 38.0 + curtain_phase);
             }
-            float tv = .64 + .14 * sin(1.43 * TIME + curtain_phase)
-                + .12 * smoothstep(.3, .8, sin(3.21 * TIME + curtain_phase));
-            vec3 room = mix(room_color.rgb, vec3(.16,.42,.90) * tv, television)
-                * transmitted * occupancy;
+            // A household shares a lamp palette. A side room can be unlit,
+            // and the television stays in one part of the house.
+            float lit = mix(0.12, 1.0, smoothstep(0.12, 0.28, pane_seed));
+            vec3 room = room_color.rgb;
+            if (television > 0.0 && pane_seed > 0.68) {
+                float tv = 0.64 + 0.14 * sin(1.43 * TIME + curtain_phase)
+                    + 0.12 * smoothstep(0.3, 0.8, sin(3.21 * TIME + curtain_phase));
+                room = mix(room, vec3(0.16, 0.42, 0.90) * tv, television);
+            }
+            room *= transmitted * occupancy * lit;
             vec3 warm = room * lamp_energy * day_gain * (1.0 - ice * 0.7);
             EMISSION = min(warm, vec3(emission_ceiling));
             // Keep sky and crystalline highlights in the daylight response.
@@ -95,7 +101,7 @@ public static class VillageWindowMaterials
             ALBEDO = mix(glass, frost.rgb, ice);
             ROUGHNESS = mix(0.14, 0.83, ice);
             SPECULAR = mix(0.61, 0.30, ice);
-            if (frost_normal_used) {
+            if (frost_normal_used && frost_strength > 0.0) {
                 // Frost is a relief on the pane, not a picture of relief: the
                 // perturbation applies only where frost actually sits, so the clear
                 // part of the glass keeps the flat specular of the authored pane.
@@ -107,7 +113,9 @@ public static class VillageWindowMaterials
         }
         """;
     private static Shader? _shader;
-    private static readonly ShaderMaterial[] Materials = new ShaderMaterial[8];
+    private static readonly string[] RoomColors = ["ffb55c", "ed9948", "ffcd7a", "ffc174", "ffa648", "ffc775", "efa363", "ffbb63"];
+    private static readonly ShaderMaterial[] Materials = new ShaderMaterial[RoomColors.Length];
+    private static VillageSeason.Setting _season;
     private static bool _night;
     private static bool _low;
 
@@ -134,24 +142,12 @@ public static class VillageWindowMaterials
     public static ShaderMaterial For(string stableId)
     {
         SetNight(_night);
-        var index = (int)(TimberHomeStyle.StableHash(stableId) % 8);
+        var index = (int)(TimberHomeStyle.StableHash(stableId) % Materials.Length);
         if (Materials[index] is { } cached) return cached;
         var material = new ShaderMaterial { Shader = _shader ??= new Shader {Code=ShaderSource} };
-        string[] colors = ["ffb55c", "ed9948", "ffcd7a", "ffc174", "ffa648", "ffc775", "efa363", "ffbb63"];
-        if (VillageSeason.Summer)
-        {
-            colors[3] = "fff4de";
-            colors[5] = "ffe3b0";
-            material.SetShaderParameter("television", index == 6 ? .96f : 0f);
-            material.SetShaderParameter("occupancy", index is 1 or 7 ? .055f : index == 2 ? .46f : .91f);
-        }
-        material.SetShaderParameter("room_color", Color.FromHtml(colors[index]));
+        ConfigureRoom(material, index);
         material.SetShaderParameter("curtain_phase", index * 0.83f);
-        material.SetShaderParameter("lamp_energy", _night ? NightLampEnergy : DayLampEnergy);
-        material.SetShaderParameter("day_gain", _night ? 1f : DayGain);
         material.SetShaderParameter("emission_ceiling", EmissionCeiling);
-        material.SetShaderParameter("room_detail", !_low);
-        material.SetShaderParameter("frost_strength", VillageSeason.Winter ? .60f + (index % 5) * .07f : 0f);
         material.SetShaderParameter("frost_map", ResourceLoader.Load<Texture2D>("res://assets/textures/painterly/frost_window_v1_albedo.png"));
         // Relief slot is wired but stays off until the map exists (asset request
         // HOUSE-W01): a declared shader path with no file would change the picture
@@ -166,19 +162,35 @@ public static class VillageWindowMaterials
         return Materials[index] = material;
     }
 
+    private static void ConfigureRoom(ShaderMaterial material, int index)
+    {
+        var color = (_season, index) switch
+        {
+            (VillageSeason.Setting.Still or VillageSeason.Setting.Tea, 3) => "fff4de",
+            (VillageSeason.Setting.Still or VillageSeason.Setting.Tea, 5) => "ffe3b0",
+            _ => RoomColors[index]
+        };
+        var occupied = VillageSeason.Summer
+            ? index is 1 or 7 ? .055f : index == 2 ? .46f : .91f
+            : index == 7 ? .32f : 1f;
+        material.SetShaderParameter("room_color", Color.FromHtml(color));
+        material.SetShaderParameter("television", VillageSeason.Summer && index == 6 ? .96f : 0f);
+        material.SetShaderParameter("occupancy", occupied);
+        material.SetShaderParameter("room_detail", !_low);
+        material.SetShaderParameter("lamp_energy", _night ? NightLampEnergy : DayLampEnergy);
+        material.SetShaderParameter("day_gain", _night ? 1f : DayGain);
+        material.SetShaderParameter("frost_strength", VillageSeason.Winter ? .60f + (index % 5) * .07f : 0f);
+    }
+
     public static void SetNight(bool night)
     {
-        // The household director already ticks this at 4 Hz, including after
-        // a graphics preset change during the same time of day.
-        if (_night == night && _low == GraphicsQuality.Low) return;
+        // The fixed cache survives returning to the menu and loading another season.
+        if (_night == night && _low == GraphicsQuality.Low && _season == VillageSeason.Scene) return;
         _night = night;
         _low = GraphicsQuality.Low;
-        foreach (var material in Materials)
-        {
-            material?.SetShaderParameter("room_detail", !_low);
-            material?.SetShaderParameter("lamp_energy", night ? NightLampEnergy : DayLampEnergy);
-            material?.SetShaderParameter("day_gain", night ? 1f : DayGain);
-        }
+        _season = VillageSeason.Scene;
+        for (var index = 0; index < Materials.Length; index++)
+            if (Materials[index] is { } material) ConfigureRoom(material, index);
     }
 
     // Called only after the scene is freed. Production shares this fixed cache
@@ -202,6 +214,9 @@ public static class VillageWindowMaterials
 
     private static void ResetCache()
     {
-        Array.Clear(Materials);_shader=null;_night=false;
+        Array.Clear(Materials);
+        _shader = null;
+        _night = _low = false;
+        _season = default;
     }
 }

@@ -1,7 +1,9 @@
+using Godot;
+
 namespace Urman.Godot;
 
-// Metres in the existing house_old_pc frame. Keep the entrance, story room
-// and full-width stairwell fixed while trimming the unused western strip.
+// Survey in house_old_pc metres. Placed objects, the visible rooms and the
+// adapter for pre-relocation saves use the very same local frames.
 internal static class BabaiHousePlan
 {
     public const float West = -5.3f;
@@ -18,5 +20,32 @@ internal static class BabaiHousePlan
     public const float WallFront = Front + .1f;
     public const float Eave = 7.4f;
     public const float Ridge = 9.9f;
+    public const float Storey = 2.8f;
+    public const float Slab = .16f;
+    public const float Headroom = Storey - Slab;
+    public const float Loft = Storey * 2;
+    public const float LobbyBack = 1.28f;
+    public const float LobbyEast = -1.84f;
+    public const float LobbyPassage = 1.66f;
+    public const float LobbyAxis = -2.76f;
+    public const float FlueX = West + .33f;
+    public const float ZalWest = -4.10f;
+    public const float ZalBack = -3.60f;
+    public const float StairX = 5.85f;
+    public const float StairStart = 3.14f;
+    public const float StairTread = .28f;
+    public const int StairCount = 18;
+    public const float StairRun = StairTread * StairCount;
+    public const float StairEnd = StairStart - StairRun;
+    public const float ShaftWest = 5.15f;
+    public const float ShaftSouth = 3.20f;
+    public const float KitchenYaw = 90f;
+    public static readonly Vector3 Kitchen = new(-2.6f, 0, -8.8f);
+    public static readonly Vector3 Bedroom = new(-5, Storey, -3.8f);
+    public static readonly Vector3 Hall = new(0, Storey, -.5f);
+    public static readonly Vector3 Washroom = new(-1, 0, -7.4f);
+    public static readonly Vector3 Attic = new(0, Storey, -2);
+    public static readonly Vector3 KitchenArrival = new(.25f, .05f, -5.55f);
+    public static readonly Vector3 LoftArrival = new(StairX, Loft + .05f, StairEnd - .70f);
     public const float RoofHalfRun = Width * .5f + .55f;
 }

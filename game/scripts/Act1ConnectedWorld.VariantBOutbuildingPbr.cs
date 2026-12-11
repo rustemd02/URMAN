@@ -8,113 +8,147 @@ namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
-    private const string VariantBOutbuildingPbrPath = "res://assets/models/act1/neighbor-outbuilding-b-pbr-v1.glb";
-    private const string VariantBOutbuildingCatalogId = "urman.catalog:urman_village_exterior_kit/villageparcel-variantb-plasterannex";
-    private const string VariantBOutbuildingName = "VillageParcel_VariantB_PlasterAnnex_Outbuilding";
-    private const string VariantBOutbuildingComponentPath = "Visual/VillageParcel_VariantB_PlasterAnnex/" + VariantBOutbuildingName;
-    private const string VariantBOutbuildingMountedName = "VariantBOutbuildingPbrV1";
+    // One late presentation pass for the two standard outbuildings. Collision,
+    // thresholds and interaction anchors remain on their authored source nodes.
+    private sealed record OutbuildingKit(string Catalog, string Parcel, string Asset, string Mounted,
+        string Prefix, string Atlas, int Triangles)
+    {
+        public string Component => Parcel + "_Outbuilding";
+        public string Path => "Visual/" + Parcel + "/" + Component;
+    }
+
+    private static readonly OutbuildingKit BathhouseKit = new(
+        "urman.catalog:urman_village_exterior_kit/villageparcel-variantb-plasterannex",
+        "VillageParcel_VariantB_PlasterAnnex", "res://assets/models/act1/neighbor-outbuilding-b-pbr-v1.glb",
+        "VariantBOutbuildingPbrV1", "VariantB_Banya_", "URMAN_VariantB_Outbuilding_GeneratedPBR", 452);
     private const string VariantBRearGableName = "VariantB_Banya_GableRear_LOD0";
 
-    // Same post-collision presentation graft as the existing Variant A/H049 owners.
-    // Explicit Studio model overrides retain their own complete visual model.
-    private void GraftPrivateVariantBOutbuildingPbrFamily()
+    private void GraftPrivateVariantBOutbuildingPbrFamily() => MountOutbuildingFamily(BathhouseKit);
+
+    private IEnumerable<(Node3D Source, string Id)> OutbuildingSources(OutbuildingKit kit)
     {
-        using var naming = InvariantNameScope();
-        var authored = AuthoredWorld
-            ?? throw new InvalidOperationException("Variant B outbuilding PBR needs the authored world.");
-        var ids = authored.ObjectIds.Where(id => authored.IsAddressedCatalogProp(id, VariantBOutbuildingCatalogId)
-            && !authored.HasHouseModelOverride(id)).ToArray();
-        if (ids.Length == 0) return;
-        var packed = ResourceLoader.Load<PackedScene>(VariantBOutbuildingPbrPath)
-            ?? throw new InvalidOperationException($"Missing Variant B outbuilding: {VariantBOutbuildingPbrPath}.");
-        foreach (var id in ids)
+        var world = AuthoredWorld ?? throw new InvalidOperationException("Outbuilding PBR needs the authored world.");
+        foreach (var id in world.ObjectIds)
         {
-            var house = authored.ObjectRoot(id)
-                ?? throw new InvalidOperationException($"Missing addressed Variant B household: {id}.");
-            var component = house.GetNodeOrNull<Node3D>(VariantBOutbuildingComponentPath)
-                ?? throw new InvalidOperationException("Variant B household lost its original outbuilding.");
-            // Existing scene dressing deliberately retires some presentations.
-            if (!house.IsVisibleInTree() || !component.IsVisibleInTree()) continue;
-            if (house.GetNodeOrNull<StaticBody3D>("Collision") is not { } collision || collision.GetChildCount() == 0)
-                throw new InvalidOperationException("Variant B outbuilding requires completed original household collision.");
-            GraftVariantBOutbuildingPbr(house, packed);
+            if (!world.IsAddressedCatalogProp(id, kit.Catalog) || world.HasHouseModelOverride(id)) continue;
+            var house = world.ObjectRoot(id) ?? throw new InvalidOperationException($"Missing addressed household: {id}.");
+            var source = house.GetNodeOrNull<Node3D>(kit.Path)
+                ?? throw new InvalidOperationException($"Household {id} lost its original {kit.Component}.");
+            if (!source.IsVisibleInTree()) continue;
+            if (house.GetNodeOrNull<StaticBody3D>("Collision") is not { } body || body.GetChildCount() == 0)
+                throw new InvalidOperationException($"Outbuilding {id} requires completed source collision.");
+            yield return (source, id);
+        }
+
+        // Neighbor parcels are placed by the connected kit, outside the Studio
+        // catalog. Discover the same component there even if its street changes.
+        var neighbors = GetNodeOrNull<Node3D>("Act1CoreWorldGreybox/Act1AuthoredExteriorKitPresentation/NeighborParcels");
+        if (neighbors is null) yield break;
+        foreach (var source in neighbors.FindChildren(kit.Component, nameof(Node3D), true, false).OfType<Node3D>())
+        {
+            if (!source.IsVisibleInTree()) continue;
+            var parcel = source.GetParent();
+            var id = parcel.HasMeta("logicalAnchor") ? parcel.GetMeta("logicalAnchor").AsString() : parcel.GetPath().ToString();
+            yield return (source, id);
         }
     }
 
-    private static void GraftVariantBOutbuildingPbr(Node3D house, PackedScene packed)
+    private void MountOutbuildingFamily(OutbuildingKit kit)
     {
-        var source = house.GetNodeOrNull<Node3D>(VariantBOutbuildingComponentPath)
-            ?? throw new InvalidOperationException("Variant B household lost its original outbuilding.");
-        if (!source.IsVisibleInTree() || source.GetNodeOrNull(VariantBOutbuildingMountedName) is not null)
-            throw new InvalidOperationException("Variant B outbuilding is hidden or already grafted.");
-        var originals = VariantAMeshInstances(source).ToArray();
-        var originalNames = UniqueVariantAMeshNames(originals, "Variant B source outbuilding");
-        var glassNames = new HashSet<string>(StringComparer.Ordinal)
+        using var naming = InvariantNameScope();
+        var cache = new ParcelBatchCache();
+        PackedScene? packed = null;
+        BaseMaterial3D? snowyRoof = null;
+        foreach (var (source, id) in OutbuildingSources(kit))
         {
-            "VariantB_Banya_RearWindow_LOD0", "VariantB_Banya_WindowFront_Inset_LOD0"
-        };
-        if (originals.Length != 20 || originals.Any(mesh => mesh.Mesh is null || mesh.GetParent() != source)
-            || originalNames.Any(name => !name.StartsWith("VariantB_Banya_", StringComparison.Ordinal))
-            || !glassNames.IsSubsetOf(originalNames))
-            throw new InvalidDataException("Variant B source must retain 18 opaque meshes and two original window insets.");
-        var opaque = originals.Where(mesh => !glassNames.Contains(mesh.Name.ToString()))
-            .ToDictionary(mesh => mesh.Name.ToString(), StringComparer.Ordinal);
-        var expectedNames = opaque.Keys.Append(VariantBRearGableName).ToHashSet(StringComparer.Ordinal);
+            packed ??= ResourceLoader.Load<PackedScene>(kit.Asset)
+                ?? throw new InvalidOperationException($"Missing outbuilding: {kit.Asset}.");
+            var mounted = MountOutbuilding(source, kit, packed, ref snowyRoof);
+            TimberHomeStyle.FitOutbuilding(mounted, id);
+            if (!_studioPreview) BatchParcelMeshes(mounted, kit.Prefix, cache);
+        }
+    }
+
+    private static Node3D MountOutbuilding(Node3D source, OutbuildingKit kit, PackedScene packed,
+        ref BaseMaterial3D? snowyRoof)
+    {
+        if (source.GetNodeOrNull(kit.Mounted) is not null)
+            throw new InvalidOperationException($"{kit.Component} already has its PBR presentation.");
+        var originals = VariantAMeshInstances(source).ToArray();
+        if (originals.Any(mesh => mesh.Mesh is null || mesh.GetParent() != source))
+            throw new InvalidDataException($"{kit.Component} requires direct, populated source meshes.");
+        var names = UniqueVariantAMeshNames(originals, kit.Component);
+        var opaque = originals.ToDictionary(mesh => mesh.Name.ToString(), StringComparer.Ordinal);
+        if (kit == BathhouseKit)
+        {
+            if (names.Count != 20 || names.Any(name => !name.StartsWith(kit.Prefix, StringComparison.Ordinal))
+                || !opaque.Remove("VariantB_Banya_RearWindow_LOD0") || !opaque.Remove("VariantB_Banya_WindowFront_Inset_LOD0")
+                || names.Contains(VariantBRearGableName))
+                throw new InvalidDataException("A bathhouse must retain 18 opaque meshes and both original window insets.");
+            names = opaque.Keys.Append(VariantBRearGableName).ToHashSet(StringComparer.Ordinal);
+        }
+        else if (!names.SetEquals(VariantCOutbuildingMeshNames))
+            throw new InvalidDataException("A utility shed requires its original ten semantic meshes.");
+
         Node3D? imported = null;
         Node3D? candidate = null;
         var hidden = new List<(MeshInstance3D Mesh, bool Visible)>();
         try
         {
-            imported = packed.Instantiate<Node3D>()
-                ?? throw new InvalidDataException("Variant B candidate has no 3D root.");
+            imported = packed.Instantiate<Node3D>() ?? throw new InvalidDataException($"{kit.Asset} has no 3D root.");
             var roots = new[] { imported }.Concat(FindDescendants<Node3D>(imported))
-                .Where(node => node.Name == VariantBOutbuildingName).ToArray();
+                .Where(node => node.Name == kit.Component).ToArray();
             if (roots.Length != 1 || !IsIdentityTransform(roots[0].Transform)
                 || !IsIdentityBasis(ComposeImportedAncestorBasis(roots[0])))
-                throw new InvalidDataException("Variant B candidate needs one original outbuilding root with identity transform.");
+                throw new InvalidDataException($"{kit.Asset} needs one original outbuilding root at identity.");
             candidate = roots[0];
             var nodes = new Node[] { candidate }.Concat(FindDescendants<Node>(candidate)).ToArray();
             if (nodes.Any(node => (node.GetType() != typeof(Node3D) && node.GetType() != typeof(MeshInstance3D))
                     || node.GetScript().VariantType != Variant.Type.Nil))
-                throw new InvalidDataException("Variant B candidate must contain plain presentation nodes only.");
-            var meshes = VariantAMeshInstances(candidate).ToArray();
-            if (meshes.Length != 19 || !UniqueVariantAMeshNames(meshes, "Variant B PBR candidate").SetEquals(expectedNames)
-                || meshes.Any(mesh => mesh.GetParent() != candidate))
-                throw new InvalidDataException("Variant B candidate must contain the same 18 opaque meshes plus the rear gable.");
+                throw new InvalidDataException($"{kit.Asset} allows plain presentation nodes only.");
+            var meshes = nodes.OfType<MeshInstance3D>().ToArray();
+            if (!UniqueVariantAMeshNames(meshes, kit.Asset).SetEquals(names) || meshes.Any(mesh => mesh.GetParent() != candidate))
+                throw new InvalidDataException($"{kit.Asset} lost the required semantic mesh set.");
             var triangles = 0;
             foreach (var mesh in meshes)
             {
                 if (mesh.Mesh is not ArrayMesh geometry || geometry.GetSurfaceCount() != 1
                     || geometry.SurfaceGetPrimitiveType(0) != Mesh.PrimitiveType.Triangles
-                    || geometry.SurfaceGetMaterial(0) is not BaseMaterial3D material
-                    || material.ResourceName != "URMAN_VariantB_Outbuilding_GeneratedPBR"
+                    || geometry.SurfaceGetMaterial(0) is not BaseMaterial3D material || material.ResourceName != kit.Atlas
                     || material.Transparency != BaseMaterial3D.TransparencyEnum.Disabled
                     || material.NextPass is not null || mesh.MaterialOverride is not null || mesh.MaterialOverlay is not null
                     || mesh.GetSurfaceOverrideMaterial(0) is not null)
-                    throw new InvalidDataException("Variant B candidate lost its single opaque generated PBR surface.");
-                using var arrays = geometry.SurfaceGetArrays(0);
-                var indices = arrays[(int)Mesh.ArrayType.Index];
-                var count = indices.VariantType == Variant.Type.Nil
-                    ? arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Length : indices.AsInt32Array().Length;
-                if (mesh.Name == VariantBRearGableName && count != 8 * 3)
-                    throw new InvalidDataException("Variant B rear gable must retain the eight source-derived triangles.");
+                    throw new InvalidDataException($"{kit.Asset} requires one opaque generated PBR surface per mesh.");
+                // Read the counts directly. Copying all native vertex buffers
+                // for every household to count triangles dominated this pass.
+                var count = geometry.SurfaceGetArrayIndexLen(0);
+                if (count == 0) count = geometry.SurfaceGetArrayLen(0);
+                var name = mesh.Name.ToString();
+                if (count <= 0 || count % 3 != 0
+                    || (name == VariantBRearGableName && count != 8 * 3)
+                    || (kit == UtilityKit && count != UtilityTriangles(name) * 3))
+                    throw new InvalidDataException($"{kit.Asset} changed source topology on {name}.");
                 triangles += count / 3;
-                if (opaque.TryGetValue(mesh.Name.ToString(), out var live))
+                if (opaque.TryGetValue(name, out var live))
                 {
                     mesh.Transform = live.Transform;
                     mesh.Visible = live.Visible;
+                    mesh.CastShadow = live.CastShadow;
                 }
-                // Share the imported atlas. Snow is the existing roof-only pass,
-                // assigned to a private material so walls keep their PBR surface.
-                if (mesh.Name.ToString() is "VariantB_Banya_Roof_LOD0" or "VariantB_Banya_EntryRoof_LOD0")
+                // The kit shares one atlas. Its roof-only snow pass can also
+                // be shared across the entire family without affecting walls.
+                if (VillageSeason.Winter && name.EndsWith("Roof_LOD0", StringComparison.Ordinal))
                 {
-                    var roof = (BaseMaterial3D)material.Duplicate();
-                    if (VillageSeason.Winter) roof.NextPass = PainterlyMaterialLibrary.ForImportedRoofSnow();
-                    mesh.SetSurfaceOverrideMaterial(0, roof);
+                    if (snowyRoof is null)
+                    {
+                        snowyRoof = (BaseMaterial3D)material.Duplicate();
+                        snowyRoof.NextPass = PainterlyMaterialLibrary.ForImportedRoofSnow();
+                    }
+                    mesh.SetSurfaceOverrideMaterial(0, snowyRoof);
                 }
             }
-            if (triangles != 452)
-                throw new InvalidDataException("Variant B candidate must retain 444 original opaque and eight rear-gable triangles.");
+            if (triangles != kit.Triangles)
+                throw new InvalidDataException($"{kit.Asset} must retain {kit.Triangles} triangles.");
             if (candidate != imported)
             {
                 candidate.GetParent().RemoveChild(candidate);
@@ -124,10 +158,10 @@ public partial class Act1ConnectedWorld
             else ClearExtractedSceneOwnership(candidate);
             imported = null;
             candidate.Transform = Transform3D.Identity;
-            candidate.Name = VariantBOutbuildingMountedName;
+            candidate.Name = kit.Mounted;
             candidate.SetMeta("presentationOnly", true);
             candidate.SetMeta("visualOnly", true);
-            candidate.SetMeta("assetSource", VariantBOutbuildingPbrPath);
+            candidate.SetMeta("assetSource", kit.Asset);
             candidate.SetMeta("collisionOwner", "unchanged original authored household source triangles");
             source.AddChild(candidate);
             foreach (var mesh in opaque.Values)
@@ -135,7 +169,9 @@ public partial class Act1ConnectedWorld
                 hidden.Add((mesh, mesh.Visible));
                 mesh.Visible = false;
             }
+            var mounted = candidate;
             candidate = null;
+            return mounted;
         }
         catch
         {

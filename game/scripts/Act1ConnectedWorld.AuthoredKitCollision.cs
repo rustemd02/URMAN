@@ -28,8 +28,6 @@ public partial class Act1ConnectedWorld
     /// </summary>
     private void BuildAuthoredKitBlockers()
     {
-        if (_zoneInstances.GetValueOrDefault("village_day") is StyleBenchmarkZone village)
-            village.RetireBenchmarkHouseAssemblies();
         GroundZiratRoadsideContacts();
         BuildAuthoredWellContacts();
         var placements = 0;

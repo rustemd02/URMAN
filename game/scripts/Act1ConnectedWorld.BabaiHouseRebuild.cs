@@ -55,9 +55,11 @@ public partial class Act1ConnectedWorld
         BuildBabaiHouseFoundation(shell);
         TimberHomeStyle.DressParcel(facade, "babai-wide-house", allowAddedStorey: false);
         RestoreBabaiActiveWindowGlass();
+        _babaiHouseLamps.Clear();
         DressBabaiLandmarkHouse(shell);
         AttachBabaiHouseOccluder(shell);
-        FadeBabaiIndoorShadowLights(room);
+        RegisterBabaiIndoorLights(room, shell);
+        UpdateBabaiHouseLight(ActiveZoneId == "kara_urman_night");
 
         var weather = GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld");
         // Fit nested shelter bands inside the roof's slopes. A single wide,
@@ -77,14 +79,11 @@ public partial class Act1ConnectedWorld
     {
         var liningMaterial = PainterlyMaterialLibrary.ForColor("d5c9ae", "plaster_domestic", sheltered: true);
         var roofMaterial = PainterlyMaterialLibrary.ForColor("454e50", "roof_metal");
-        var liningNames = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "BabaiInnerLiningFront", "BabaiInnerLiningBack", "BabaiInnerLiningWest", "BabaiInnerLiningEast"
-        };
+        static bool Lining(string name) => name.StartsWith("BabaiInnerLining", StringComparison.Ordinal);
         var roofNames = new HashSet<string>(StringComparer.Ordinal) { "BabaiRoof-1", "BabaiRoof1" };
         var sources = FindDescendants<MeshInstance3D>(shell)
             .Where(mesh => mesh.Mesh is not null
-                && (liningNames.Contains(mesh.Name.ToString()) || roofNames.Contains(mesh.Name.ToString())))
+                && (Lining(mesh.Name.ToString()) || roofNames.Contains(mesh.Name.ToString())))
             .ToArray();
 
         var points = new List<Vector3>();
@@ -93,7 +92,7 @@ public partial class Act1ConnectedWorld
         foreach (var source in sources)
         {
             var name = source.Name.ToString();
-            var expectedMaterial = liningNames.Contains(name) ? liningMaterial : roofMaterial;
+            var expectedMaterial = Lining(name) ? liningMaterial : roofMaterial;
             if (!source.Visible || source.Mesh is null || source.Mesh.GetSurfaceCount() != 1
                 || !IsKnownOpaqueBabaiOccluderSurface(source.GetActiveMaterial(0), expectedMaterial))
                 continue;
@@ -130,13 +129,45 @@ public partial class Act1ConnectedWorld
             && !code.Contains("ALPHA_SCISSOR_THRESHOLD", StringComparison.Ordinal);
     }
 
-    private static void FadeBabaiIndoorShadowLights(Node3D room)
+    private void RegisterBabaiIndoorLights(Node3D room, Node3D shell)
     {
+        // Keep the normal camera / sun layers and add one receiver bit per
+        // floor. Even on low quality a shadowless lamp cannot light the yard
+        // or the room above it through a solid slab.
+        static uint Receiver(float y) => 1u << (y >= BabaiHousePlan.Loft-.10f ? 13
+            : y >= BabaiHousePlan.Storey-.10f ? 12 : 11);
+        var local = room.GlobalTransform.AffineInverse();
+        void RegisterSurface(MeshInstance3D mesh)
+        {
+            if (mesh.Mesh is null || mesh.Layers == 0) return;
+            var centre = local * (mesh.GlobalTransform * mesh.GetAabb().GetCenter());
+            mesh.Layers |= Receiver(centre.Y);
+        }
+        foreach (var mesh in FindDescendants<MeshInstance3D>(room)) RegisterSurface(mesh);
+        foreach (var child in shell.GetChildren())
+        {
+            var name = child.Name.ToString();
+            if (child is MeshInstance3D surface && (name.StartsWith("BabaiInnerLining", StringComparison.Ordinal)
+                || name.StartsWith("Loft", StringComparison.Ordinal))) RegisterSurface(surface);
+            if (name.StartsWith("BabaiActiveWindow", StringComparison.Ordinal))
+                foreach (var part in FindDescendants<MeshInstance3D>(child)) RegisterSurface(part);
+        }
         foreach (var light in FindDescendants<Light3D>(room))
         {
-            if (!light.ShadowEnabled || light is not (OmniLight3D or SpotLight3D)) continue;
+            if (light is not (OmniLight3D or SpotLight3D)) continue;
+            // Keep story-driven glows, the CRT and all interaction cues under
+            // their existing owner. Only real domestic fixtures follow dusk.
+            if (light.Name.ToString() is "WindowFill" or "RoomFill" or "HouseDocumentTaskLight" or "WarmTableLamp"
+                or "CeilingLampLight" or "SeniBulb" or "KitchenBulb" or "HallBulb" or "BedroomBulb"
+                or "ToiletBulb" or "AtticBulb" or "AtticBedLamp" or "BedsideGlow" or "ReadingRoomLight")
+            {
+                _babaiHouseLamps.Add((light, light.LightEnergy));
+                light.LightCullMask = Receiver((local * light.GlobalPosition).Y);
+            }
+            else if (light.Name == "CrtScreenGlow") light.LightCullMask = Receiver(0);
+            else continue;
             light.DistanceFadeEnabled = true;
-            light.DistanceFadeBegin = 26f;
+            light.DistanceFadeBegin = 18f;
             light.DistanceFadeShadow = 12f;
             light.DistanceFadeLength = 8f;
         }

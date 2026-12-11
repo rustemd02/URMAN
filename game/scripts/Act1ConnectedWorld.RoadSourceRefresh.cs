@@ -1,64 +1,156 @@
-using FileAccess = Godot.FileAccess;
+using System.Text.Json;
+using Godot;
 using Urman.Experiments.AgentBAct1;
+using FileAccess = Godot.FileAccess;
 
 namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
-    /// <summary>
-    /// Reread the open-part and far-bank road sources before a Studio full-world
-    /// rebuild. Nothing is published until both source documents parse and all
-    /// road axes validate. The returned action restores all replaced static caches
-    /// if the Studio rebuild has to reattach its previous world.
-    /// </summary>
-    internal static System.Action ReloadRoadSourcesForStudio()
+    // One immutable survey per world build. Mesh jobs, address registration and
+    // collision jobs may run on different frames. None may read a newer revision
+    // halfway through the build. Studio swaps both banks in one transaction.
+    internal sealed record ParcelPad(Vector2 Centre, float Yaw, Vector2 Half, Vector2 Street, float Feather);
+    internal sealed record District(FarBankRoad[] Roads, YardLot[] Lots, ParcelPad[] Pads,
+        JsonElement[] Entities, FarBankPublic[] Buildings, Vector3 Green);
+
+    internal static class ArrivalPaths
     {
-        var openPartPath = AgentBAct1Layout.OpenPartPlotPath;
-        var farBankPath = AgentBAct1HeightField.FarBankPlotPath;
-        if (!FileAccess.FileExists(openPartPath) || !FileAccess.FileExists(farBankPath))
-            throw new InvalidDataException("Both village road source files must exist before a Studio world reload.");
-
-        var openPartJson = FileAccess.GetFileAsString(openPartPath);
-        var farBankJson = FileAccess.GetFileAsString(farBankPath);
-        var nextOpenPart = ParseOpenPartPlotJson(openPartJson);
-        var nextFarBank = ParseFarBankPlotJson(farBankJson);
-        ValidateRoadSources(nextOpenPart.Roads, nextFarBank.Roads);
-
-        // Keep the height field's original double-width parser so an unchanged
-        // JSON source remains bit-for-bit equal to its startup axes.
-        var nextRoadAxes = AgentBAct1HeightField.PlotRoadsFromJson(farBankJson)
-            .Concat(AgentBAct1HeightField.PlotRoadsFromJson(openPartJson)).ToArray();
-        var previousOpenPart = _openPart;
-        var previousFarBank = _farBank;
-        System.Action? rollbackHeightField = null;
-        var published = false;
-        var rolledBack = false;
-        System.Action rollback = () =>
-        {
-            if (!published || rolledBack) return;
-            _openPart = previousOpenPart;
-            _farBank = previousFarBank;
-            rollbackHeightField!();
-            rolledBack = true;
-        };
-
-        rollbackHeightField = AgentBAct1HeightField.ReplacePlotRoadAxesForStudio(nextRoadAxes);
-        _openPart = nextOpenPart;
-        _farBank = nextFarBank;
-        published = true;
-        return rollback;
+        // The west verge links the family gate and the square. A short crossing
+        // comes from the arrival stop. The same junction serves both paths.
+        internal static readonly FarBankRoad WestVerge = new("walk-arrival-square", "tukay",
+            [new(-3.16f, AgentBAct1Layout.HousePathAxis[0].Y), new(-3.14f, 5.75f),
+             new(-3.01f, 11.6f), new(-3.08f, 19.6f), new(-3.05f, 26.4f),
+             new(-3.48f, 30f), new(-4.75f, 33f), AgentBAct1Layout.PlazaWalkAxis[2]], 1.36f);
+        internal static readonly FarBankRoad Crossing = new("walk-stop-crossing", "tukay",
+            [new(3.15f, 6.35f), new(1.47f, 6.12f), new(-.18f, 5.75f), WestVerge.Points[1]], 1.48f);
     }
 
-    private static void ValidateRoadSources(FarBankRoad[] openPartRoads, FarBankRoad[] farBankRoads)
+    internal sealed class VillagePlan
     {
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var road in openPartRoads.Concat(farBankRoads))
+        public const string OpenPath = AgentBAct1Layout.OpenPartPlotPath;
+        public const string FarPath = AgentBAct1HeightField.FarBankPlotPath;
+        private const string NorthPath = "res://content/world/act1_north_street.world.v1.json";
+        public static VillagePlan Current { get; private set; } = new();
+        public readonly District Open, Far;
+        public readonly YardLot[] Lots;
+        public readonly ParcelPad[] Pads;
+        public readonly ((float X, float Z)[] Points, double HalfWidth)[] TerrainAxes;
+        private readonly JsonElement[] _north;
+
+        private VillagePlan()
         {
-            if (string.IsNullOrWhiteSpace(road.Id) || road.Street is null || !ids.Add(road.Id)
-                || road.Points is null || road.Points.Length < 2
-                || !float.IsFinite(road.Width) || road.Width <= 0
-                || road.Points.Any(point => !point.IsFinite()))
-                throw new InvalidDataException("Village road sources contain an invalid or duplicate road.");
+            var roadIds = new HashSet<string>(StringComparer.Ordinal);
+            var lotIds = new HashSet<string>(StringComparer.Ordinal);
+            var entityIds = new HashSet<string>(StringComparer.Ordinal);
+            Open = ReadDistrict(OpenPath);
+            Far = ReadDistrict(FarPath);
+            _north = FileAccess.FileExists(NorthPath) ? ReadEntities(Read(NorthPath)) : [];
+            Lots = [.. Open.Lots, .. Far.Lots];
+            Pads = [.. ReadPads(_north), .. Far.Pads, .. Open.Pads];
+            TerrainAxes = Far.Roads.Concat(Open.Roads).Append(ArrivalPaths.WestVerge).Append(ArrivalPaths.Crossing)
+                .Select(r => (r.Points.Select(p => (p.X, p.Y)).ToArray(), r.TerrainHalfWidth)).ToArray();
+
+            static JsonElement Read(string path)
+            {
+                if (!FileAccess.FileExists(path)) throw new InvalidDataException($"Missing village plan: {path}");
+                using var doc = JsonDocument.Parse(FileAccess.GetFileAsString(path));
+                return doc.RootElement.Clone();
+            }
+
+            JsonElement[] ReadEntities(JsonElement root)
+            {
+                if (root.GetProperty("executor").GetString() != "generic")
+                    throw new InvalidDataException("A settlement plot must be a generic world plot.");
+                var entries = root.GetProperty("entities").EnumerateArray().ToArray();
+                foreach (var e in entries)
+                    if (e.GetProperty("id").GetString() is not { Length: > 0 } id || !entityIds.Add(id))
+                        throw new InvalidDataException("Missing or repeated village entity id.");
+                return entries;
+            }
+
+            District ReadDistrict(string path)
+            {
+                var root = Read(path);
+                var entities = ReadEntities(root);
+                var roads = root.GetProperty("roads").EnumerateArray().Select(row =>
+                {
+                    var id = row.GetProperty("id").GetString();
+                    var street = row.GetProperty("street").GetString();
+                    var width = row.GetProperty("width").GetDouble();
+                    var points = row.GetProperty("points").EnumerateArray().Select(ReadPlanPoint).ToArray();
+                    if (string.IsNullOrWhiteSpace(id) || street is null || !roadIds.Add(id) ||
+                        !float.IsFinite((float)width) || width <= 0 || points.Length < 2 ||
+                        points.Zip(points.Skip(1)).Any(pair => pair.First.DistanceSquaredTo(pair.Second) < .0001f))
+                        throw new InvalidDataException($"Invalid or repeated road '{id}' in {path}.");
+                    return new FarBankRoad(id, street, points, (float)width) { TerrainHalfWidth = width * .5 };
+                }).ToArray();
+                var lots = ReadDistrictLots(root, path);
+                foreach (var lot in lots)
+                    if (!lotIds.Add(lot.Id)) throw new InvalidDataException($"Duplicate lot: {lot.Id}");
+                var buildings = Array.Empty<FarBankPublic>();
+                var green = Vector3.Zero;
+                if (path == FarPath)
+                {
+                    buildings = root.GetProperty("publicBuildings").EnumerateArray().Select(b => new FarBankPublic(
+                        b.GetProperty("id").GetString()!, b.GetProperty("label").GetString()!,
+                        AuthoredWorldPlot.ToVector3(b.GetProperty("position")), b.GetProperty("yawDegrees").GetSingle(),
+                        ReadPlanPoint(b.GetProperty("size")))).ToArray();
+                    var common = root.GetProperty("green");
+                    green = new(common.GetProperty("x").GetSingle(), 0, common.GetProperty("z").GetSingle());
+                    if (!green.IsFinite() || buildings.Any(b => !b.Position.IsFinite() || !float.IsFinite(b.Yaw)
+                        || b.Size.X <= 0 || b.Size.Y <= 0))
+                        throw new InvalidDataException("Invalid far bank public footprint.");
+                }
+                return new(roads, lots, ReadPads(entities).ToArray(), entities, buildings, green);
+            }
+        }
+
+        private static IEnumerable<ParcelPad> ReadPads(IEnumerable<JsonElement> entities)
+        {
+            foreach (var entity in entities)
+            {
+                var p = entity.GetProperty("params");
+                if (!p.TryGetProperty("terrainPad", out var pad)) continue;
+                var at = AuthoredWorldPlot.ToVector3(p.GetProperty("position"));
+                var half = ReadPlanPoint(pad.GetProperty("halfSize"));
+                var anchor = ReadPlanPoint(pad.GetProperty("streetAnchor"));
+                var yaw = p.GetProperty("yawDegrees").GetSingle();
+                var feather = pad.GetProperty("feather").GetSingle();
+                if (!at.IsFinite() || !float.IsFinite(yaw) || !float.IsFinite(feather) || feather <= .7f ||
+                    half.X <= 0 || half.Y <= 0)
+                    throw new InvalidDataException($"Invalid terrain pad for {entity.GetProperty("id")}.");
+                yield return new(new(at.X, at.Z), yaw, half, anchor, feather);
+            }
+        }
+
+        // Preserve the director's support for extra Studio plots and alternate
+        // directories. The two districts and the northern lots already live here.
+        public static IEnumerable<JsonElement> EntitiesAt(string path)
+        {
+            if (path == OpenPath) return Current.Open.Entities;
+            if (path == FarPath) return Current.Far.Entities;
+            if (path == NorthPath) return Current._north;
+            using var doc = JsonDocument.Parse(FileAccess.GetFileAsString(path));
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("executor", out var executor) || executor.GetString() != "generic") return [];
+            return root.GetProperty("entities").Clone().EnumerateArray().ToArray();
+        }
+
+        public static Action Reload()
+        {
+            var previous = Current;
+            var next = new VillagePlan();
+            var restoreTerrain = AgentBAct1HeightField.ReplacePlotRoadAxesForStudio(next.TerrainAxes, next.Pads);
+            Current = next;
+            return () =>
+            {
+                if (!ReferenceEquals(Current, next)) return;
+                Current = previous;
+                restoreTerrain();
+            };
         }
     }
+
+    internal static Action ReloadRoadSourcesForStudio() => VillagePlan.Reload();
 }

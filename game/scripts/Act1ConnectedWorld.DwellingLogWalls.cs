@@ -23,41 +23,101 @@ namespace Urman.Godot;
 public partial class Act1ConnectedWorld
 {
     private const float WallCourse = .26f;
-    private const float WallLogDepth = .18f;
+    private const float WallLogDepth = .245f;
     private const float WallLogProud = .035f;
     private const float WallLogOverhang = .18f;
     private const int WallLogSegments = 14;
     private static readonly string[] MainWallSides = ["_Street_Wall_", "_Rear_Wall_", "_Left_Wall_", "_Right_Wall_"];
-    private static readonly string[] SkippedWallOwners = ["HeroYardShed", "OutbuildingShed", "_Shed_", "Banya"];
+    private static readonly string[] SkippedWallOwners = ["HeroYardShed", "OutbuildingShed", "_Shed_", "_Banya_"];
+
+    // Snapshot the authored members once, before placing any new crowns.
+    // Generated members must never become input to a later wall or opening.
+    private sealed class WallLayout
+    {
+        public readonly Vector3 Centre;
+        public readonly Vector3? EntryCentre;
+        public readonly bool HasFoundation;
+        public readonly List<(MeshInstance3D Mesh, string Name)> Openings = new();
+        public readonly List<MeshInstance3D> Corners = new();
+        public readonly List<MeshInstance3D> HeroTrim = new();
+        public bool CornersHidden;
+
+        public WallLayout(Node3D owner)
+        {
+            var wallSum = Vector3.Zero;
+            var count = 0;
+            var widest = -1f;
+            foreach (var mesh in owner.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+            {
+                if (mesh.Mesh is null) continue;
+                var name = mesh.Name.ToString();
+                if (name.EndsWith("_LogCrown", StringComparison.Ordinal)) continue;
+                if (name.Contains("_Wall_LOD0", StringComparison.Ordinal))
+                {
+                    wallSum += mesh.GlobalTransform * mesh.GetAabb().GetCenter();
+                    count++;
+                }
+                else if (name.EndsWith("_SeniFooting_LOD0", StringComparison.Ordinal))
+                    EntryCentre = mesh.GlobalTransform * mesh.GetAabb().GetCenter();
+                else if (name.Contains("_Foundation_LOD0", StringComparison.Ordinal)
+                    || name.Contains("_FootingCap_LOD0", StringComparison.Ordinal))
+                {
+                    var box = mesh.GetAabb();
+                    var area = box.Size.X * box.Size.Z;
+                    if (area <= widest) continue;
+                    widest = area;
+                    Centre = mesh.GlobalTransform * box.GetCenter();
+                    HasFoundation = true;
+                }
+                else if (name.Contains("Recess", StringComparison.Ordinal)
+                    || name.Contains("_Glass", StringComparison.Ordinal) || name.Contains("_Leaf", StringComparison.Ordinal))
+                    Openings.Add((mesh, name));
+                else if (name.Contains("_Corner_", StringComparison.Ordinal))
+                    Corners.Add(mesh);
+                else if (name.StartsWith("HeroHouse_", StringComparison.Ordinal))
+                    HeroTrim.Add(mesh);
+            }
+            if (!HasFoundation) Centre = count == 0 ? owner.GlobalPosition : wallSum / count;
+        }
+    }
 
     private static int BuildDwellingLogWalls(Node3D root)
     {
+        // Authored Variant A already ships all seven crown meshes. Generating
+        // another full set here only to hide it during the graft wasted the
+        // mesh data and forced every address pass to traverse both layers.
+        if (root.GetParent() is AuthoredWorldDirector world && root.HasMeta(AuthoredWorldPlot.AuthoredIdMeta)
+            && UsesVariantAPbr(world, root.GetMeta(AuthoredWorldPlot.AuthoredIdMeta).AsString())) return 0;
+
         var walls = 0;
         var pieces = 0;
         var ownerless = 0;
         var footed = 0;
-        var meshesByOwner = new Dictionary<Node3D, MeshInstance3D[]>();
-        var ownersRequiringLiveMeshes = new HashSet<Node3D>();
-        foreach (var wall in FindDescendants<MeshInstance3D>(root).ToArray())
+        var layouts = new Dictionary<Node3D, WallLayout>();
+        foreach (var wall in root.FindChildren("*_Wall_LOD0*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
         {
+            if (wall.HasMeta("logCrownBuilt")) continue;
             var name = wall.Name.ToString();
-            if (!name.Contains("_Wall_LOD0", StringComparison.Ordinal) || wall.HasMeta("logCrownBuilt")) continue;
             if (SkippedWallOwners.Any(owner => name.Contains(owner, StringComparison.Ordinal))) continue;
             if (!wall.Visible || wall.Mesh is not ArrayMesh mesh || mesh.GetSurfaceCount() != 1) continue;
             // The hero house (ACT1-DEPTH.9) stands on slabs that carry the log texture
             // itself; its thin course pieces only showed as dark rods along the wall.
             var hero = name.StartsWith("HeroHouse_", StringComparison.Ordinal);
-            if (mesh.SurfaceGetMaterial(0)?.ResourceName != (hero ? "URMAN_Hero_Log" : "URMAN_Wood_Weathered")) continue;
+            // Variant C's *dwelling* shares a yard with a bathhouse. A broad
+            // "Banya" token used to reject its whole house and all its windows.
+            var darkHouse = name.StartsWith("VariantC_BanyaYard_Dwelling_", StringComparison.Ordinal);
+            var materialName = mesh.SurfaceGetMaterial(0)?.ResourceName;
+            if (materialName != (hero ? "URMAN_Hero_Log" : "URMAN_Wood_Weathered")
+                && !(darkHouse && materialName == "URMAN_Wood_WetShadow")) continue;
             if (wall.GetParent() is not Node3D parent) continue;
             // Public buildings borrow dwelling facades but must read as their own
             // type (ACT1-PUBLIC.FACADES): shop, school and council/DK stay unlogged.
             if (IsPublicFacadeWall(wall)) continue;
             wall.SetMeta("logCrownBuilt", true);
 
-            var points = mesh.SurfaceGetArrays(0)[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-            var min = points[0];
-            var max = points[0];
-            foreach (var p in points) { min = min.Min(p); max = max.Max(p); }
+            var bounds = mesh.GetAabb();
+            var min = bounds.Position;
+            var max = bounds.End;
             var size = max - min;
             var alongX = size.X >= size.Z;
             var thickness = alongX ? size.Z : size.X;
@@ -68,64 +128,13 @@ public partial class Act1ConnectedWorld
             // in their own node, so the direct parent alone does not know where "inside" is.
             var owner = DwellingOwner(wall);
             if (owner is null) { ownerless++; owner = parent; }
-            MeshInstance3D[] houseParts;
-            if (ownersRequiringLiveMeshes.Contains(owner))
-            {
-                houseParts = owner.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().ToArray();
-            }
-            else if (meshesByOwner.TryGetValue(owner, out var cachedParts))
-            {
-                houseParts = cachedParts;
-            }
-            else
-            {
-                houseParts = owner.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().ToArray();
-                // Custom asset names can make newly added crowns match later selectors.
-                var snapshotSafe = true;
-                foreach (var part in houseParts)
-                {
-                    var sourceName = part.Name.ToString();
-                    if (!sourceName.Contains("_Wall_LOD0", StringComparison.Ordinal)) continue;
-                    var crownName = sourceName.Replace("_Wall_LOD0", "_LogCrown");
-                    if (crownName.Contains("_Wall_LOD0", StringComparison.Ordinal)
-                        || crownName.Contains("_Foundation_LOD0", StringComparison.Ordinal)
-                        || crownName.Contains("_FootingCap_LOD0", StringComparison.Ordinal)
-                        || crownName.Contains("Recess", StringComparison.Ordinal)
-                        || crownName.Contains("_Glass", StringComparison.Ordinal)
-                        || crownName.Contains("_Leaf", StringComparison.Ordinal)
-                        || crownName.Contains("Log_", StringComparison.Ordinal)
-                        || crownName.Contains("_Corner_", StringComparison.Ordinal))
-                    {
-                        snapshotSafe = false;
-                        break;
-                    }
-                }
-                if (snapshotSafe)
-                    meshesByOwner.Add(owner, houseParts);
-                else
-                    ownersRequiringLiveMeshes.Add(owner);
-            }
-            // The house's own foundation sits exactly under it; averaging every wall
-            // of an owner that also holds entry halls or a neighbour drifted outside
-            // some houses and put their courses on the inner face (round 11 frames).
-            var footing = houseParts.Where(m => m.Name.ToString().Contains("_Foundation_LOD0", StringComparison.Ordinal)
-                    || m.Name.ToString().Contains("_FootingCap_LOD0", StringComparison.Ordinal))
-                .OrderByDescending(m => m.GetAabb().Size.X * m.GetAabb().Size.Z).FirstOrDefault();
-            Vector3 houseCentre;
-            if (footing is not null)
-            {
-                houseCentre = footing.GlobalTransform * footing.GetAabb().GetCenter();
-            }
-            else
-            {
-                var dwelling = houseParts
-                    .Where(m => m.Name.ToString().Contains("_Wall_LOD0", StringComparison.Ordinal))
-                    .Select(m => m.GlobalTransform * m.GetAabb().GetCenter()).ToArray();
-                houseCentre = dwelling.Length > 0
-                    ? dwelling.Aggregate(Vector3.Zero, (a, b) => a + b) / dwelling.Length
-                    : parent.GlobalPosition;
-            }
-            if (footing is not null) footed++;
+            if (!layouts.TryGetValue(owner, out var layout))
+                layouts.Add(owner, layout = new WallLayout(owner));
+            // The annex entry faces the street even when its centre lies
+            // behind the centre of the much larger main house.
+            var annex = name.Contains("_Seni", StringComparison.Ordinal);
+            var houseCentre = annex ? layout.EntryCentre ?? layout.Centre : layout.Centre;
+            if (layout.HasFoundation || (annex && layout.EntryCentre.HasValue)) footed++;
             var toWall = wall.GlobalTransform.AffineInverse();
             var centreLocal = toWall * houseCentre;
             var mid = (min + max) * .5f;
@@ -135,22 +144,13 @@ public partial class Act1ConnectedWorld
             // Openings on this side: every recess/door/glass of the same side prefix.
             var sidePrefix = name[..name.IndexOf("Wall_LOD0", StringComparison.Ordinal)];
             var openings = new List<Aabb>();
-            foreach (var part in houseParts)
-            {
-                var partName = part.Name.ToString();
-                if (!partName.StartsWith(sidePrefix, StringComparison.Ordinal) || partName == name || part.Mesh is null) continue;
-                if (!(partName.Contains("Recess", StringComparison.Ordinal) || partName.Contains("_Glass", StringComparison.Ordinal)
-                    || partName.Contains("_Leaf", StringComparison.Ordinal))) continue;
-                var box = part.GetAabb();
-                var corners = Enumerable.Range(0, 8).Select(i => toWall * (part.GlobalTransform * box.GetEndpoint(i))).ToArray();
-                var local = new Aabb(corners[0], Vector3.Zero);
-                foreach (var c in corners) local = local.Expand(c);
-                openings.Add(local);
-            }
+            foreach (var (part, partName) in layout.Openings)
+                if (partName.StartsWith(sidePrefix, StringComparison.Ordinal))
+                    openings.Add(toWall * part.GlobalTransform * part.GetAabb());
             // The hero portal's jamb/rail names and removable door leaf miss the generic opening-name filter.
             if (name == "HeroHouse_Street_Wall_LOD0")
             {
-                var portalFrame = houseParts.Where(part => part.Mesh is not null && part.Name.ToString() is
+                var portalFrame = layout.HeroTrim.Where(part => part.Name.ToString() is
                     "HeroHouse_Street_Portal0_Jamb-1_LOD0" or "HeroHouse_Street_Portal0_Jamb1_LOD0"
                     or "HeroHouse_Street_Portal0_Rail-1_LOD0" or "HeroHouse_Street_Portal0_Rail1_LOD0").ToArray();
                 if (portalFrame.Length == 4)
@@ -173,42 +173,53 @@ public partial class Act1ConnectedWorld
 
             // The hero house keeps its own notched corner ends, so its crown stops at the corners.
             var main = !hero && MainWallSides.Any(side => name.Contains(side, StringComparison.Ordinal));
-            var sideWall = name.Contains("_Left_Wall_", StringComparison.Ordinal) || name.Contains("_Right_Wall_", StringComparison.Ordinal);
-            var surface = new SurfaceTool();
+            var sideWall = name.Contains("_Left_Wall_", StringComparison.Ordinal)
+                || name.Contains("_Right_Wall_", StringComparison.Ordinal)
+                || name.Contains("_SeniOuter_Wall_", StringComparison.Ordinal);
+            using var surface = new SurfaceTool();
             surface.Begin(Mesh.PrimitiveType.Triangles);
             var courses = Mathf.Max(3, Mathf.RoundToInt(size.Y / WallCourse));
             var course = size.Y / courses;
             var start = (alongX ? min.X : min.Z) - (main ? WallLogOverhang : 0f);
             var end = (alongX ? max.X : max.Z) + (main ? WallLogOverhang : 0f);
-            // On the reference house, reveal the complete round crown rather
-            // than a shallow cap in front of the flat wall slab. Keep its outer
-            // limit in place so the authored casings and reveals stay clear.
             var logRadiusDepth = hero ? .12f : WallLogDepth * .5f;
             var depthCentre = face + outward * (WallLogProud - logRadiusDepth);
             var logs = 0;
-            for (var k = 0; k < courses; k++)
+            // Cut the first and last side course in half at the sill plate
+            // and the wall plate. Simply offsetting full logs by half a course
+            // left two unsupported 13 cm strips at every side wall.
+            var staggered = sideWall && !hero;
+            for (var k = 0; k < courses + (staggered ? 1 : 0); k++)
             {
-                var centreY = min.Y + course * (k + .5f) + (sideWall ? course * .5f : 0f);
-                if (centreY + course * .5f > max.Y + .01f) continue;
-                var cuts = openings
-                    .Where(o => centreY + course * .42f > o.Position.Y && centreY - course * .42f < o.End.Y)
+                var bottom = min.Y + course * (k - (staggered ? .5f : 0f));
+                if (hero && sideWall) bottom += course * .5f;
+                if (hero && bottom + course > max.Y + .01f) continue;
+                var top = Math.Min(max.Y, bottom + course);
+                bottom = Math.Max(min.Y, bottom);
+                var centreY = (bottom + top) * .5f;
+                var radius = (top - bottom) * (hero ? .49f : .518f);
+                var reach = hero ? course * .42f : radius - .002f;
+                var cuts = openings.Where(o => centreY + reach > o.Position.Y && centreY - reach < o.End.Y)
                     .Select(o => alongX ? (o.Position.X - .02f, o.End.X + .02f) : (o.Position.Z - .02f, o.End.Z + .02f))
                     .ToList();
                 foreach (var (from, to) in SubtractSpans(start, end, cuts))
                 {
                     if (to - from < .2f) continue;
-                    AppendWallLog(surface, alongX, from, to, centreY, depthCentre,
-                        course * (hero ? .49f : .64f), logRadiusDepth, hero);
+                    AppendWallLog(surface, alongX, from, to, centreY, depthCentre, radius, logRadiusDepth, hero);
                     logs++;
                 }
             }
             if (logs == 0) continue;
-            surface.SetMaterial(PainterlyMaterialLibrary.ForColor(hero ? "8b7763" : "85715c", "wood_log_uv"));
+            var timber = hero ? "8b7763" : parent.HasMeta("householdWallFinish")
+                ? parent.GetMeta("householdWallFinish").AsString() : "85715c";
+            if (annex && parent.Name.ToString().Contains("PlasterAnnex", StringComparison.Ordinal)) timber = "80705c";
+            surface.SetMaterial(PainterlyMaterialLibrary.ForColor(timber, "wood_log_uv"));
+            surface.Index();
             if (hero)
             {
                 // The old slender courses of this side would poke through as rods.
                 var sideLogs = sidePrefix + "Log";
-                foreach (var oldCourse in houseParts.Where(m =>
+                foreach (var oldCourse in layout.HeroTrim.Where(m =>
                 {
                     var sourceName = m.Name.ToString();
                     return sourceName.StartsWith(sideLogs, StringComparison.Ordinal)
@@ -243,10 +254,12 @@ public partial class Act1ConnectedWorld
             walls++;
             pieces += logs;
 
-            if (!main) continue;
-            foreach (var post in houseParts
-                .Where(m => m.Name.ToString().StartsWith(sidePrefix[..sidePrefix.LastIndexOf('_', sidePrefix.Length - 2)] + "_Corner_", StringComparison.Ordinal)))
+            if (!main || layout.CornersHidden) continue;
+            layout.CornersHidden = true;
+            var cornerPrefix = sidePrefix[..sidePrefix.LastIndexOf('_', sidePrefix.Length - 2)] + "_Corner_";
+            foreach (var post in layout.Corners)
             {
+                if (!post.Name.ToString().StartsWith(cornerPrefix, StringComparison.Ordinal)) continue;
                 post.Visible = false;
                 post.SetMeta("suppressionReason", "crossing log ends replace the plain corner post (ACT1-DEPTH.10/T2)");
             }
@@ -257,14 +270,14 @@ public partial class Act1ConnectedWorld
 
     private static ArrayMesh RemoveHeroWallFront(ArrayMesh source, bool alongX, float face)
     {
-        var arrays = source.SurfaceGetArrays(0);
+        using var arrays = source.SurfaceGetArrays(0);
         var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
         var normals = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
         var uv = arrays[(int)Mesh.ArrayType.TexUV].VariantType == Variant.Type.Nil
             ? Array.Empty<Vector2>() : arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
         var indices = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
         if (indices.Length == 0) indices = Enumerable.Range(0, vertices.Length).ToArray();
-        var tool = new SurfaceTool();
+        using var tool = new SurfaceTool();
         tool.Begin(Mesh.PrimitiveType.Triangles);
         bool OnFront(int i) => Mathf.Abs((alongX ? vertices[i].Z : vertices[i].X) - face) < .001f;
         for (var i = 0; i + 2 < indices.Length; i += 3)
@@ -310,19 +323,17 @@ public partial class Act1ConnectedWorld
 
     private static IEnumerable<(float From, float To)> SubtractSpans(float a, float b, List<(float From, float To)> cuts)
     {
-        var spans = new List<(float, float)> { (a, b) };
-        foreach (var (c0, c1) in cuts)
+        cuts.Sort(static (left, right) => left.From.CompareTo(right.From));
+        var cursor = a;
+        foreach (var (from, to) in cuts)
         {
-            var next = new List<(float, float)>();
-            foreach (var (s0, s1) in spans)
-            {
-                if (c1 <= s0 || c0 >= s1) { next.Add((s0, s1)); continue; }
-                if (c0 > s0) next.Add((s0, c0));
-                if (c1 < s1) next.Add((c1, s1));
-            }
-            spans = next;
+            if (to <= cursor) continue;
+            if (from >= b) break;
+            if (from > cursor) yield return (cursor, from);
+            cursor = to;
+            if (cursor >= b) yield break;
         }
-        return spans;
+        if (cursor < b) yield return (cursor, b);
     }
 
     private static void AppendWallLog(SurfaceTool surface, bool alongX, float from, float to, float y, float d, float ry, float rd, bool referenceHero)
@@ -332,7 +343,9 @@ public partial class Act1ConnectedWorld
         {
             // Godot front faces wind clockwise when seen from the outward normal.
             if ((b.P - a.P).Cross(c.P - a.P).Dot(a.N + b.N + c.N) > 0f) (b, c) = (c, b);
-            foreach (var v in new[] { a, b, c }) { surface.SetNormal(v.N); surface.SetUV(v.U); surface.AddVertex(v.P); }
+            surface.SetNormal(a.N); surface.SetUV(a.U); surface.AddVertex(a.P);
+            surface.SetNormal(b.N); surface.SetUV(b.U); surface.AddVertex(b.P);
+            surface.SetNormal(c.N); surface.SetUV(c.U); surface.AddVertex(c.P);
         }
         var ring = new (float D, float Y, Vector3 N, float Arc)[WallLogSegments + 1];
         var arc = 0f;
@@ -348,9 +361,9 @@ public partial class Act1ConnectedWorld
         {
             var r0 = ring[i];
             var r1 = ring[i + 1];
-            // W01's photographed fibre is vertical in the texture (V).
-            // On the reference house that axis follows the log length.
-            Vector2 Uv(float length, float girth) => referenceHero ? new(girth, length) : new(length, girth);
+            // W01's photographed fibre runs along V. Stagger the seam on
+            // neighbouring courses instead of vertically repeating one knot.
+            Vector2 Uv(float length, float girth) => referenceHero ? new(girth, length) : new(girth + y, length + y * .67f);
             var a = (P(from, d + r0.D, y + r0.Y), r0.N, Uv(from, r0.Arc));
             var b = (P(to, d + r0.D, y + r0.Y), r0.N, Uv(to, r0.Arc));
             var c = (P(to, d + r1.D, y + r1.Y), r1.N, Uv(to, r1.Arc));

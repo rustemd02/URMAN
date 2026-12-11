@@ -115,18 +115,8 @@ public partial class AuthoredWorldDirector : Node3D
 
         foreach (var file in DirAccess.GetFilesAt(PlotDirectory).Where(file => file.EndsWith(".world.v1.json", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
         {
-            using var document = JsonDocument.Parse(global::Godot.FileAccess.GetFileAsString($"{PlotDirectory}/{file}"));
-            var root = document.RootElement;
-            if (!root.TryGetProperty("executor", out var executor) || executor.GetString() != "generic")
-            {
-                continue; // bespoke plots (Tamara's fence) are executed by their own node
-            }
-
-            foreach (var entity in root.GetProperty("entities").EnumerateArray())
-            {
-                var captured = entity.Clone();
-                yield return () => BuildObject(captured);
-            }
+            foreach (var entity in Act1ConnectedWorld.VillagePlan.EntitiesAt($"{PlotDirectory}/{file}"))
+                yield return () => BuildObject(entity);
         }
 
         yield return () =>
@@ -134,6 +124,12 @@ public partial class AuthoredWorldDirector : Node3D
             _contentReady = true;
             GD.Print($"authored-world: {_objects.Count} objects from {PlotDirectory}");
         };
+    }
+
+    internal IEnumerable<(string Id, JsonElement Address)> AddressedObjects()
+    {
+        foreach (var item in _objects.Values)
+            if (item.Params.TryGetProperty("address", out var address)) yield return (item.Id, address);
     }
 
     public override void _Ready()
@@ -582,13 +578,14 @@ public partial class AuthoredWorldDirector : Node3D
         {
             // A complete household parcel contains empty yard and gate space.
             // Its catalogue bounding box cannot serve as a solid collision.
-            OpenYardGateway(visual);
+            var villageParcel = catalogId.Contains("villageparcel", StringComparison.Ordinal);
+            if (!villageParcel) OpenYardGateway(visual);
             // Yard fences of every plot are rebuilt as one village-wide system along the real lot
             // lines (Act1ConnectedWorld.YardFences); the parcel's own short rails would double them.
             // A parcel squeezed into a narrow lot keeps its yard layout, but its house stays
             // full-size: the dwelling and outbuilding grow back about their own base to the
             // ordinary 0.9 kit scale (walls ~2.6 m, not a toy house).
-            if (catalogId.Contains("villageparcel", StringComparison.Ordinal) && visual.Scale.X < .895f)
+            if (villageParcel && visual.Scale.X < .895f)
             {
                 var toVisual = visual.GlobalTransform.AffineInverse();
                 Aabb? Bounds(Node3D root)
@@ -617,23 +614,31 @@ public partial class AuthoredWorldDirector : Node3D
                         piece.Position += piece.GetParent<Node3D>().Basis.Inverse() * shift;
                     }
             }
-            if (catalogId.Contains("villageparcel", StringComparison.Ordinal))
-                TimberHomeStyle.DressParcel(visual, item.Id);
-            if (catalogId.Contains("villageparcel", StringComparison.Ordinal))
+            if (villageParcel)
+            {
+                TimberHomeStyle.DressParcel(visual, item.Id, street:
+                    item.Params.TryGetProperty("address", out var parcelAddress)
+                    && parcelAddress.TryGetProperty("street", out var parcelStreet) ? parcelStreet.GetString() : null);
+                Act1ConnectedWorld.ArrangeHouseholdYard(visual, item.Id);
                 foreach (var rail in visual.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()
                              .Where(mesh => YardFenceMesh.IsMatch(mesh.Name.ToString())).ToArray())
                 {
                     rail.Visible = false;
                     rail.SetMeta("suppressionReason", "yard fences rebuilt along lot lines");
                 }
+            }
             var faces = new List<Vector3>();
+            var toRoot = item.Root.GlobalTransform.AffineInverse();
             foreach (var mesh in visual.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
             {
                 if (mesh.Mesh is null || !mesh.IsVisibleInTree()) continue;
                 var name = mesh.Name.ToString();
                 if (new[] { "_Moss_", "_Sedge_", "_Shrub_", "_Branch_" }.Any(name.Contains)) continue;
-                var relative = item.Root.GlobalTransform.AffineInverse() * mesh.GlobalTransform;
-                faces.AddRange(mesh.Mesh.GetFaces().Select(vertex => relative * vertex));
+                // Thin secondary trim sits on the structural opening. Leaving it
+                // out of the triangle soup keeps door jambs and roof supports solid.
+                if (mesh.HasMeta("exteriorJoineryDetail")) continue;
+                var relative = toRoot * mesh.GlobalTransform;
+                foreach (var vertex in mesh.Mesh.GetFaces()) faces.Add(relative * vertex);
             }
             if (faces.Count == 0) throw new InvalidOperationException("Surface collision has no visible source faces: " + item.Id);
             body.AddChild(new CollisionShape3D { Shape = new ConcavePolygonShape3D { Data = faces.ToArray() } });

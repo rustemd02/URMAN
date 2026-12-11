@@ -148,23 +148,6 @@ public partial class Act1ConnectedWorld : Node3D
         "FapBirchShrubMass"
     ];
 
-    private const string VillageLandmarkKitScenePath =
-        "res://assets/generated/urman_act1_village_landmark_kit.glb";
-    private const string VillageLandmarkKitRootName = "URMAN_Act1_VillageLandmarkKit";
-
-    private static readonly string[] VillageLandmarkGroupNames =
-    [
-        "Arrival",
-        "VillageStreet",
-        "BabaiYard",
-        "HouseExterior",
-        "ConnectiveStreet",
-        "FapExterior",
-        "ReturnStreet",
-        "ZiratBoundary",
-        "KaraApproach"
-    ];
-
     private const string WetVillageRoadKitScenePath =
         "res://assets/models/act1/urman_wet_village_road_kit.glb";
     private const string WetVillageRoadKitRootName = "URMAN_WetVillageRoadKit";
@@ -188,33 +171,6 @@ public partial class Act1ConnectedWorld : Node3D
         "RoadCrown_ApproachWorn"
     ];
 
-    private static readonly (string RelativePath, string Reason)[] ConnectedWorldPresentationSuppressions =
-    [
-        // Babai yard: preserve Act1CoreWorldGreybox, house_old_pc floor/path,
-        // existing InteractionTarget nodes, RuntimeBridge state and spawns.
-        ("Act1AuthoredOutdoorBackbone/HouseYardToolCanopy", "legacy Babai yard tool canopy occludes the house approach"),
-        ("HouseA_Act1Exterior", "legacy generated house roof/facade duplicates the core house approach"),
-        ("URMAN_Act1_VillageLandmarkKit/BabaiYard", "authored Babai yard presentation group duplicates the core yard"),
-        ("URMAN_Act1_VillageLandmarkKit/HouseExterior", "authored house-exterior presentation group duplicates the core house approach"),
-
-        // Connective/return: preserve Act1CoreWorldGreybox, Act1Connectors
-        // traversal collision, route floors/paths, InteractionTarget nodes,
-        // RuntimeBridge state and spawns.
-        ("URMAN_Act1_VillageLandmarkKit/ConnectiveStreet", "legacy connective-street dressing occludes the shared return view"),
-        ("URMAN_Act1_VillageLandmarkKit/ReturnStreet", "legacy return-street dressing occludes the shared return view"),
-        ("ReturnFarHouseWest", "legacy return distant house duplicates the core village horizon mass"),
-        ("ReturnFarHouseEast", "legacy return distant house duplicates the core village horizon mass"),
-
-        // FAP/Kara: preserve their logical zone floors/paths, connector
-        // collision, InteractionTarget nodes, RuntimeBridge state and spawns.
-        ("URMAN_Act1_VillageLandmarkKit/FapExterior", "legacy FAP tree/building group occludes the core FAP exterior"),
-        ("URMAN_Act1_VillageLandmarkKit/KaraApproach", "legacy Kara approach dressing occludes the core forest edge"),
-
-        // Zirat: preserve the road, boundary and interaction owners; remove
-        // only the proven overhead header, not the gate posts or route.
-        ("Act1AuthoredOutdoorBackbone/ZiratApproachOpenGate/GateHeader", "legacy zirat gate header creates an overhead occluder")
-    ];
-
     private sealed record EnvironmentBinding(
         WorldEnvironment Node,
         global::Godot.Environment Resource);
@@ -236,7 +192,6 @@ public partial class Act1ConnectedWorld : Node3D
     private readonly Dictionary<string, IReadOnlyList<EnvironmentBinding>> _environmentsByZone = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlyList<Light3D>> _lightsByZone = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlyList<InteractionBinding>> _interactionsByZone = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Node3D> _interiorLandmarksByZone = new(StringComparer.Ordinal);
     private Node3D? _activeVillageExteriorKitRoot;
     private RuntimeBridge? _runtimeBridge;
     private bool _runtimeBridgeSubscribed;
@@ -515,6 +470,7 @@ public partial class Act1ConnectedWorld : Node3D
 
         ActiveZoneId = zoneId;
         UpdateSummerNight(isKaraNight);
+        UpdateBabaiHouseLight(isKaraNight);
         AuthoredWorld?.SetAmbientNight(isKaraNight);
         UpdateOrdinaryNpcNightPresence(isKaraNight);
         _carryCoordinator?.SetZonePresentation(zoneId, useExteriorAtmosphere);
@@ -567,12 +523,6 @@ public partial class Act1ConnectedWorld : Node3D
                 }
                 instance.SetMeta("activePresentation", isActive);
                 instance.SetMeta("visiblePresentation", instance.Visible);
-            }
-
-            if (_interiorLandmarksByZone.TryGetValue(placement.ZoneId, out var landmark))
-            {
-                landmark.Visible = placement.Interior
-                    && !string.Equals(placement.ZoneId, zoneId, StringComparison.Ordinal);
             }
         }
 
@@ -726,9 +676,6 @@ public partial class Act1ConnectedWorld : Node3D
         }
         else if (string.Equals(zoneId, "village_day", StringComparison.Ordinal))
         {
-            // Repeated benchmark trees receive anonymous Godot names, so
-            // prefix suppression alone leaves invisible trunks across the road.
-            HideBenchmarkTreeBodies(zone);
             // AlignFapClinicArchitecture binds RoadToFap to the live door once
             // the authored exterior exists; the source signpost position never
             // becomes the physical clinic entrance.
@@ -745,24 +692,7 @@ public partial class Act1ConnectedWorld : Node3D
                 "VillageSignArrow",
                 "VillageSignText",
                 "Ground",
-                "Road",
-                "Pine",
-                "Birch",
-                "UtilityPole",
-                "UtilityCable",
-                // The connected world keeps the legacy StyleBenchmarkZone
-                // mounted for its interaction targets, not traversal ground,
-                // but its benchmark houses/fences are hidden presentation
-                // geometry. Suppress their direct-child colliders as well;
-                // otherwise they remain invisible blockers across the
-                // authored Agent B house approach.
-                "House",
-                "Foundation",
-                // The isolated HouseA sample overlaps the connected east
-                // parcel gate. Its visible shell and provisional layer-2
-                // walls are replaced by MainStreetEastNeighborFacade.
-                "GeneratedModularKit",
-                "Fence");
+                "Road");
         }
         else if (string.Equals(zoneId, "kara_urman_night", StringComparison.Ordinal))
         {
@@ -872,118 +802,6 @@ public partial class Act1ConnectedWorld : Node3D
             // second flat collider above the shared terrain.
             HidePresentationNodes(segment, "RoadSurface");
             segment.SetMeta("roadSurfacePresentation", "suppressed; WetVillageRoadKitPresentation owns authored crown where mounted");
-        }
-    }
-
-    private void BuildVillageFraming()
-    {
-        var framing = new Node3D { Name = "Act1DistantVillageFraming" };
-        framing.SetMeta("visualOnly", true);
-        framing.SetMeta("collisionOwner", "none");
-        framing.SetMeta("interactionOwner", "none");
-        framing.SetMeta("purpose", "continuous village silhouette, readable landmarks and forest-edge framing");
-        framing.SetMeta("compositionPolicy", "near parcel edges, mid village masses, far varied forest line; route center remains open");
-        AddChild(framing);
-
-        BuildAuthoredOutdoorBackbone(framing);
-        BuildArrivalAndVillageFraming(framing);
-        BuildHouseExterior(framing);
-        BuildFapExterior(framing);
-        BuildZiratExterior(framing);
-        BuildKaraEdgeFraming(framing);
-        BuildVillageLandmarkKit(framing);
-        BuildAct1VillageInfrastructure(framing);
-    }
-
-    private static void BuildAct1VillageInfrastructure(Node3D parent)
-    {
-        var infrastructure = new Node3D { Name = "Act1VillageInfrastructure" };
-        infrastructure.SetMeta("presentationOnly", true);
-        infrastructure.SetMeta("visualOnly", true);
-        infrastructure.SetMeta("collisionOwner", "none");
-        infrastructure.SetMeta("navigationOwner", "none");
-        infrastructure.SetMeta("interactionOwner", "none");
-        infrastructure.SetMeta("runtimeStateOwnership", "RuntimeBridge");
-        infrastructure.SetMeta(
-            "compositionRole",
-            "quiet utility line and low parcel boundaries give the village a human scale without closing the first-person road window");
-        parent.AddChild(infrastructure);
-
-        // A staggered line of weathered poles is a stronger village landmark
-        // than another row of trees. It remains presentation-only: the route,
-        // collision and narrative owners stay untouched.
-        var poles = new[]
-        {
-            new Vector3(-10.5f, 0f, 29.0f),
-            new Vector3(10.0f, 0f, 13.0f),
-            new Vector3(-9.5f, 0f, -4.5f),
-            new Vector3(10.6f, 0f, -24.5f),
-            new Vector3(-10.8f, 0f, -44.5f)
-        };
-        for (var index = 0; index < poles.Length; index++)
-        {
-            var world = infrastructure.ToGlobal(poles[index]);
-            world.Y = AgentBAct1HeightField.CollisionGround(world.X, world.Z) - .04f;
-            poles[index] = infrastructure.ToLocal(world);
-            AddVisualUtilityPole(infrastructure, $"VillageUtilityPole{index}", poles[index], 5.8f + index % 2 * 0.25f);
-        }
-
-        for (var index = 0; index < poles.Length - 1; index++)
-        {
-            var start = poles[index] + new Vector3(0f, 5.15f, 0f);
-            var end = poles[index + 1] + new Vector3(0f, 5.15f, 0f);
-            var sag = (start + end) * 0.5f + new Vector3(0f, -0.34f, 0f);
-            AddVisualCable(infrastructure, $"VillageUtilityCable{index}A", start, sag);
-            AddVisualCable(infrastructure, $"VillageUtilityCable{index}B", sag, end);
-        }
-
-        // These short, broken boundaries turn the empty lateral fields into
-        // readable parcels while leaving a clear window toward the next zone.
-        AddVisualFenceRun(infrastructure, "ArrivalWestFieldBoundary", new(-22.0f, 0f, 18.5f), new(-34.0f, 0f, 22.0f));
-        AddVisualFenceRun(infrastructure, "ArrivalEastFieldBoundary", new(22.0f, 0f, 18.0f), new(34.0f, 0f, 21.5f));
-        AddVisualFenceRun(infrastructure, "MainStreetWestFieldBoundary", new(-22.5f, 0f, -4.0f), new(-34.0f, 0f, -1.0f));
-        AddVisualFenceRun(infrastructure, "MainStreetEastFieldBoundary", new(22.5f, 0f, -12.5f), new(34.0f, 0f, -9.5f));
-        AddVisualFenceRun(infrastructure, "ReturnWestFieldBoundary", new(-22.0f, 0f, -34.0f), new(-32.0f, 0f, -37.5f));
-        // EX02: the east holding's south boundary has a 1.2 m gap between the
-        // two runs. A carryable crate stands in it - the player either carries
-        // the crate aside (EX01) or walks the long way around the fence's east
-        // end. Two different solutions, one optional local access.
-        AddVisualFenceRun(infrastructure, "ReturnEastFieldBoundaryWest", new(22.0f, 0f, -38.0f), new(25.8f, 0f, -38.8f));
-        AddVisualFenceRun(infrastructure, "ReturnEastFieldBoundaryEast", new(27.0f, 0f, -39.2f), new(32.0f, 0f, -41.5f));
-    }
-
-    private void ApplyConnectedWorldPresentationSuppressions()
-    {
-        var framing = GetNodeOrNull<Node3D>("Act1DistantVillageFraming")
-            ?? throw new InvalidOperationException("Connected Act I framing is missing before presentation suppression.");
-
-        foreach (var (relativePath, reason) in ConnectedWorldPresentationSuppressions)
-        {
-            var node = framing.GetNodeOrNull<Node>(relativePath)
-                ?? throw new InvalidOperationException(
-                    $"Connected Act I presentation suppression target is missing: {relativePath}.");
-
-            if (!HasTrueMeta(node, "visualOnly") && !HasTrueMeta(node, "presentationOnly"))
-            {
-                throw new InvalidOperationException(
-                    $"Connected Act I presentation suppression target is not visual-only: {node.GetPath()}.");
-            }
-
-            var protectedNodes = new[] { node }
-                .Concat(FindDescendants<Node>(node))
-                .Where(IsProtectedGameplayNode)
-                .ToArray();
-            if (protectedNodes.Length > 0)
-            {
-                throw new InvalidOperationException(
-                    $"Connected Act I presentation suppression target owns protected gameplay nodes: {node.GetPath()} => "
-                    + string.Join('|', protectedNodes.Select(protectedNode => protectedNode.GetType().Name)));
-            }
-
-            node.SetMeta("connectedWorldSuppressionReason", reason);
-            GD.Print(
-                $"act1-connected-world: hide presentation path={node.GetPath()} type={node.GetType().Name} reason={reason}");
-            HidePresentationNode(node);
         }
     }
 
@@ -1416,43 +1234,6 @@ public partial class Act1ConnectedWorld : Node3D
         _lifeWait = _lifeRandom.RandfRange(45f, 120f);
         _villageLife.SetMeta("event", 0);
         _villageLife.SetMeta("nextWait", _lifeWait);
-    }
-
-    private static void HideCoreBlockoutBuildingVolumes(Node3D core)
-    {
-        // The authored landmark/exterior kits already provide the village
-        // facades in these parcels. Keeping the older box volumes underneath
-        // them makes first-person views read as stacked greybox houses. This
-        // whitelist is presentation-only; route, collision and interiors stay
-        // owned by their existing systems.
-        foreach (var (relativePath, reason) in new (string RelativePath, string Reason)[]
-                 {
-                     ("Arrival/ArrivalWestHouseVolume", "authored arrival facade replaces the blockout house volume"),
-                     ("Arrival/ArrivalEastBarnVolume", "authored arrival parcel replaces the blockout barn volume"),
-                     ("Arrival/ArrivalWestNearSetbackHouse", "authored near arrival facade replaces the blockout setback house"),
-                     ("Arrival/ArrivalHorizonWestVolume", "authored far village edge replaces the blockout horizon house"),
-                     ("Arrival/ArrivalHorizonEastVolume", "authored far village edge replaces the blockout horizon barn"),
-                     ("MainStreet/MainStreetWestHouseVolume", "authored street facade replaces the blockout west house"),
-                     ("MainStreet/MainStreetEastBarnVolume", "authored street parcel replaces the blockout east barn"),
-                     ("MainStreet/MainStreetWestNearSetbackHouse", "authored near street facade replaces the blockout setback house"),
-                     ("MainStreet/MainStreetWestBackVolume", "authored receding street parcel replaces the blockout back house"),
-                     ("MainStreet/MainStreetEastBackVolume", "authored receding street parcel replaces the blockout back barn"),
-                     ("BabaiEbiYard/BabaiYardBarnVolume", "authored yard parcel replaces the blockout barn"),
-                     ("BabaiEbiYard/BabaiYardBackHouseVolume", "authored yard continuation replaces the blockout back house"),
-                     ("HouseExteriorApproach/BabaiEbiHouseFullVolume", "authored Babai dwelling facade replaces the remaining hero blockout shell"),
-                     ("ConnectiveStreetReturn/ConnectiveWestHouseVolume", "authored connective parcel replaces the blockout house"),
-                     ("ConnectiveStreetReturn/ConnectiveEastBarnVolume", "authored connective parcel replaces the blockout barn"),
-                     ("ConnectiveStreetReturn/ReturnWestFarmVolume", "authored return parcel replaces the blockout farm volume"),
-                     ("ConnectiveStreetReturn/ReturnEastFarmVolume", "authored return parcel replaces the blockout farm volume"),
-                     ("FapExterior/FapClinicFullExteriorVolume", "dedicated authored FAP kit replaces the blockout clinic volume"),
-                     ("ZiratMemoryField/ZiratVillageMemoryHouseWest", "authored zirat boundary replaces the blockout village house"),
-                     ("ZiratMemoryField/ZiratVillageMemoryHouseEast", "authored zirat boundary replaces the blockout village house")
-                 })
-        {
-            HideCorePresentationNode(core, relativePath, reason, required: false);
-        }
-
-        core.SetMeta("coreBlockoutBuildingSuppressionCount", 20);
     }
 
     private static void SuppressAgentBOverlappingRoadDecor(Node3D layer)
@@ -2252,6 +2033,7 @@ public partial class Act1ConnectedWorld : Node3D
                 if (memberName.EndsWith("_SeniRearRoofInfill_LOD0", StringComparison.Ordinal))
                     material = PainterlyMaterialLibrary.PreserveSourceCulling(material, source);
 
+                if (sourceName == "URMAN_Roof_WetSlate" && mesh.HasMeta("householdRoofFinish")) continue;
                 mesh.SetSurfaceOverrideMaterial(surface, material);
                 rebound++;
             }
@@ -2846,7 +2628,7 @@ public partial class Act1ConnectedWorld : Node3D
         // The facade and entry stay on the existing clinic parcel, with the
         // branch-facing apron kept clear so the authored landmark reads from
         // the approach without becoming a doorway or route blocker.
-        var fapAuthoredFacade = AttachAct1ExteriorKitComponent(
+        AttachAct1ExteriorKitComponent(
             presentation,
             components[0].Root!,
             "FapAuthoredFacade",
@@ -2855,7 +2637,6 @@ public partial class Act1ConnectedWorld : Node3D
             Vector3.One,
             "fap_clinic@authored-facade",
             FapClinicKitScenePath);
-        ApplyHeroWarmWindow(fapAuthoredFacade);
         AttachAct1ExteriorKitComponent(
             presentation,
             components[1].Root!,
@@ -2977,72 +2758,7 @@ public partial class Act1ConnectedWorld : Node3D
         HideCorePresentationNode(
             core,
             "FapExterior/FapClinicAuthoredKitPresentation/FapAuthoredBirchShrubMass",
-            "existing FapClinicNearBirch owns this grove; duplicate preview mass uses isolated polyhedron crowns");
-
-        // FapEastHorizonAuthoredHouse now stands across the ravine, on the far
-        // bank (Act1ConnectedWorld.Ravine.cs).
-
-        // Replace only exact overlapping core presentation primitives. The
-        // connector/route path, zone root, collision, navigation, interaction,
-        // camera/light and RuntimeBridge owners stay visible and authoritative.
-        HideCorePresentationNode(
-            core,
-            "FapExterior/FapClinicFullExteriorVolume",
-            "authored clinic facade replaces the overlapping core clinic volume");
-        HideCorePresentationNode(
-            core,
-            "FapExterior/FapClinicServiceStep",
-            "authored entry porch replaces the overlapping core clinic step");
-        HideCorePresentationNode(
-            core,
-            "FapExterior/FapClinicServiceBarnVolume",
-            "authored service shed replaces the overlapping core service barn");
-        HideCorePresentationNode(
-            core,
-            "FapExterior/FapEastNearStorageShed",
-            "authored FAP service shed and east-horizon parcel replace the overlapping storage shed");
-        HideCorePresentationNode(
-            core,
-            "FapExterior/FapEastHorizonHouse",
-            "small authored east-horizon house replaces the remaining core box silhouette");
-        // AddVisualFenceRun emits the rail and posts directly; it does not
-        // create a boundary container node. Keep each fail-closed target
-        // aligned with those exact visual-only children.
-        foreach (var relativePath in new[]
-                 {
-                     "FapExterior/FapClinicWestBoundaryRail",
-                     "FapExterior/FapClinicWestBoundaryPost0",
-                     "FapExterior/FapClinicWestBoundaryPost1",
-                     "FapExterior/FapClinicWestBoundaryPost2",
-                     "FapExterior/FapClinicWestBoundaryPost3",
-                     "FapExterior/FapClinicEastBoundaryRail",
-                     "FapExterior/FapClinicEastBoundaryPost0",
-                     "FapExterior/FapClinicEastBoundaryPost1",
-                     "FapExterior/FapClinicEastBoundaryPost2",
-                     "FapExterior/FapClinicEastBoundaryPost3",
-                     "FapExterior/FapClinicServiceBoundaryRail",
-                     "FapExterior/FapClinicServiceBoundaryPost0",
-                     "FapExterior/FapClinicServiceBoundaryPost1",
-                     "FapExterior/FapClinicServiceBoundaryPost2"
-                 })
-        {
-            HideCorePresentationNode(
-                core,
-                relativePath,
-                "authored service fence replaces the overlapping core boundary mesh");
-        }
-        HideCorePresentationNode(
-            core,
-            "FapExterior/FapClinicOpenServiceGate",
-            "authored open service gate replaces the overlapping core gate cue");
-        HideCorePresentationNode(
-            core,
-            "FapExterior/FapApproachWayfinding",
-            "authored blank wayfinding board replaces the overlapping core landmark cue");
-        HideCorePresentationNode(
-            core,
-            "FapExterior/FapClinicNearBirch",
-            "authored birch/shrub mass replaces the overlapping core near-birch cue");
+            "the clinic grounds use the village tree pass instead of the imported preview crowns");
 
         importedRoot.QueueFree();
     }
@@ -3976,7 +3692,6 @@ public partial class Act1ConnectedWorld : Node3D
             .Single(mesh => mesh.Name == "HeroHouse_StreetDoorClosed_LOD0");
         streetDoorLeaf.Visible = true;
         babaiApproachFacade.SetMeta("streetDoorPolicy", "authored closed leaf visible; entry stays an interaction");
-        AddBabaiRearFacadeDressing(babaiApproachFacade, Vector3.Zero, 0f);
         AttachAct1ExteriorKitComponent(
             presentation,
             components[1].Root!,
@@ -4217,9 +3932,6 @@ public partial class Act1ConnectedWorld : Node3D
                 Vector3.Zero,
                 "zirat_road@village-edge-authored-parcels",
                 "quiet village-to-zirat boundary; authored structures sit outside the road and marker field");
-            // The former ZiratVillageEdgeWestFacade duplicated the standing
-            // full-depth ZiratVillageMemoryHouseWest core volume right behind
-            // it; the fence boundary below still owns the edge read.
             AddAct1AuthoredExteriorParcel(
                 ziratEdgeParcels,
                 new Act1ExteriorParcelComponentPlacement(
@@ -4250,7 +3962,7 @@ public partial class Act1ConnectedWorld : Node3D
             // former .34-scale forward house/shed were camera props.
         }
 
-        BuildAct1AuthoredExteriorNeighborParcels(core, presentation);
+        BuildAct1AuthoredExteriorNeighborParcels(presentation);
 
         // The authored neighbor groups frame the route center, but their
         // sightlines still open into empty perimeter fields on a 180-degree
@@ -4339,16 +4051,18 @@ public partial class Act1ConnectedWorld : Node3D
                 "FenceSegment_RoughPicket", "EastStreetPlotFrontEast",
                 new(28f, 0f, -17f), 0f, new(1.15f, 0.82f, 1f),
                 "village_day@east-street-plot-front-east"));
-        // MainStreetEastNearMidHouse owns this holding, not two miniature
-        // camera-facing dwellings. Leave an open entrance between front runs.
-        using var holdingPath = new Curve3D();
-        holdingPath.AddPoint(new(19f, 0f, -22.5f), Vector3.Zero, new(2f, 0f, 1.4f));
-        holdingPath.AddPoint(new(24f, 0f, -17f), new(0f, 0f, -2f), new(0f, 0f, 2f));
-        holdingPath.AddPoint(new(23f, 0f, -12f), new(.7f, 0f, -1.5f), new(-.7f, 0f, 1.5f));
-        holdingPath.AddPoint(new(21f, 0f, -8.5f), new(.5f, 0f, -1.2f));
-        AddVisualLandformSurface(perimeterParcels, "EastStreetPlotAccessPath",
-            1.1f, .025f, holdingPath.GetBakedLength(), new(0f, .02f, 0f),
-            "cbd3d8", "snow_trampled", 0f, true, holdingPath);
+        // The authored street graph owns these drives when a survey is available.
+        if (OpenPartPlot().Lots.Length == 0)
+        {
+            using var holdingPath = new Curve3D();
+            holdingPath.AddPoint(new(19f, 0f, -22.5f), Vector3.Zero, new(2f, 0f, 1.4f));
+            holdingPath.AddPoint(new(24f, 0f, -17f), new(0f, 0f, -2f), new(0f, 0f, 2f));
+            holdingPath.AddPoint(new(23f, 0f, -12f), new(.7f, 0f, -1.5f), new(-.7f, 0f, 1.5f));
+            holdingPath.AddPoint(new(21f, 0f, -8.5f), new(.5f, 0f, -1.2f));
+            AddVisualLandformSurface(perimeterParcels, "EastStreetPlotAccessPath",
+                1.1f, .025f, holdingPath.GetBakedLength(), new(0f, .02f, 0f),
+                "cbd3d8", "snow_trampled", 0f, true, holdingPath);
+        }
         AddAct1AuthoredExteriorParcel(
             perimeterParcels,
             new Act1ExteriorParcelComponentPlacement(
@@ -4719,73 +4433,6 @@ public partial class Act1ConnectedWorld : Node3D
         AddVisualTree(perimeterParcels, "ZiratEastFieldEdgeBirch", new(31.5f, 0f, -64.5f), 7.1f, VegetationStyle.Birch, "596047");
         AddVisualTree(perimeterParcels, "ZiratEastFieldEdgeConifer", new(34.0f, 0f, -71.0f), 8.0f, VegetationStyle.Conifer, "30483f");
 
-        // These are exact presentation descendants whose anchors and roles
-        // overlap the authored replacements above. Route floors, connector
-        // collision, navigation, interactions, spawns and landmark roots stay
-        // outside this narrow suppression list.
-        HideCorePresentationNode(
-            core,
-            "HouseExteriorApproach/BabaiEbiHouseFullVolume",
-            "authored dwelling facade replaces the overlapping primitive house volume");
-        HideCorePresentationNode(
-            core,
-            "HouseExteriorApproach/BabaiEbiHouseThreshold",
-            "authored dwelling porch/threshold replaces the overlapping primitive threshold");
-        HideCorePresentationNode(
-            core,
-            "HouseExteriorApproach/BabaiEbiHouseWindowGlow",
-            "authored warm window replaces the overlapping primitive window glow");
-        HideCorePresentationNode(
-            core,
-            "HouseExteriorApproach/BabaiEbiHousePorchWarmth",
-            "authored porch replaces the overlapping primitive porch warmth");
-        HideCorePresentationNode(
-            core,
-            "HouseExteriorApproach/BabaiEbiHouseSideOutbuilding",
-            "authored yard shed and fence parcels replace the blockout side outbuilding that reads as a blank box in reverse views");
-        HideCorePresentationNode(
-            core,
-            "BabaiEbiYard/BabaiYardToolShed",
-            "authored shed replaces the overlapping primitive yard shed");
-        HideCorePresentationNode(
-            core,
-            "BabaiEbiYard/BabaiYardOpenGate",
-            "authored gate replaces the overlapping primitive yard gate");
-        HideCorePresentationNode(
-            core,
-            "BabaiEbiYard/BabaiYardWoodpile",
-            "authored woodpile replaces the overlapping primitive yard woodpile");
-        HideCorePresentationNode(
-            core,
-            "BabaiEbiYard/BabaiYardWestBoundary",
-            "authored fence replaces the selected overlapping primitive west boundary",
-            required: false);
-        HideCorePresentationNode(
-            core,
-            "Arrival/ArrivalEastNearParcelShed",
-            "authored arrival east shed replaces the overlapping primitive near-parcel shed",
-            required: false);
-        HideCorePresentationNode(
-            core,
-            "Arrival/ArrivalWestNearSetbackGate",
-            "authored arrival west gate replaces the overlapping primitive near-setback gate");
-        foreach (var (relativePath, reason) in new (string RelativePath, string Reason)[]
-                 {
-                     ("Arrival/ArrivalWestNearSetbackFenceRail", "authored arrival west fence replaces the overlapping primitive near-setback rail"),
-                     ("Arrival/ArrivalWestNearSetbackFencePost0", "authored arrival west fence replaces the overlapping primitive near-setback post"),
-                     ("Arrival/ArrivalWestNearSetbackFencePost1", "authored arrival west fence replaces the overlapping primitive near-setback post"),
-                     ("Arrival/ArrivalWestNearSetbackFencePost2", "authored arrival west fence replaces the overlapping primitive near-setback post"),
-                     ("Arrival/ArrivalWestNearSetbackFencePost3", "authored arrival west fence replaces the overlapping primitive near-setback post"),
-                     ("Arrival/ArrivalEastNearSetbackFenceRail", "authored arrival east fence replaces the overlapping primitive near-setback rail"),
-                     ("Arrival/ArrivalEastNearSetbackFencePost0", "authored arrival east fence replaces the overlapping primitive near-setback post"),
-                     ("Arrival/ArrivalEastNearSetbackFencePost1", "authored arrival east fence replaces the overlapping primitive near-setback post"),
-                     ("Arrival/ArrivalEastNearSetbackFencePost2", "authored arrival east fence replaces the overlapping primitive near-setback post"),
-                     ("Arrival/ArrivalEastNearSetbackFencePost3", "authored arrival east fence replaces the overlapping primitive near-setback post")
-                 })
-        {
-            HideCorePresentationNode(core, relativePath, reason);
-        }
-
         importedRoot.QueueFree();
     }
 
@@ -5089,9 +4736,7 @@ public partial class Act1ConnectedWorld : Node3D
         }
     }
 
-    private static void BuildAct1AuthoredExteriorNeighborParcels(
-        Node3D core,
-        Node3D presentation)
+    private static void BuildAct1AuthoredExteriorNeighborParcels(Node3D presentation)
     {
         // This is a presentation-only submount. Each named parcel below gets
         // its own fresh PackedScene instance because an extracted GLB component
@@ -5111,9 +4756,6 @@ public partial class Act1ConnectedWorld : Node3D
         neighborParcels.SetMeta(
             "roadWindowPolicy",
             "keep the center route, connector/path corridor, reverse view and zirat landmark sightline open");
-        neighborParcels.SetMeta(
-            "suppressionScope",
-            "exact overlapping visual primitives beneath authored arrival, yard, MainStreet, connective, return and zirat parcels only; no route, landmark, gameplay or runtime owners");
         presentation.AddChild(neighborParcels);
 
         var mainStreetParcels = new Node3D { Name = "MainStreet" };
@@ -5373,49 +5015,6 @@ public partial class Act1ConnectedWorld : Node3D
                 82f,
                 Vector3.One * 0.50f,
                 "house_old_pc@west-side-shed"));
-
-        // Restricted suppression is intentionally explicit and zone-scoped:
-        // these are the exact visual primitives replaced by the parcel reads.
-        // HideCorePresentationNode rejects any node that owns route/path,
-        // navigation, interaction, camera/light, spawn or RuntimeBridge state.
-        foreach (var (relativePath, reason) in new (string RelativePath, string Reason)[]
-                 {
-                     ("MainStreet/MainStreetWestNearSetbackHouse", "neighbor west facade replaces the exact overlapping near-setback house primitive"),
-                     ("MainStreet/MainStreetWestNearFenceRail", "neighbor west fence replaces the exact overlapping rail mesh"),
-                     ("MainStreet/MainStreetWestNearFencePost0", "neighbor west fence replaces the exact overlapping post mesh"),
-                     ("MainStreet/MainStreetWestNearFencePost1", "neighbor west fence replaces the exact overlapping post mesh"),
-                     ("MainStreet/MainStreetWestNearFencePost2", "neighbor west fence replaces the exact overlapping post mesh"),
-                     ("MainStreet/MainStreetWestNearFencePost3", "neighbor west fence replaces the exact overlapping post mesh"),
-                     ("MainStreet/MainStreetWestParcelGate", "neighbor west gate replaces the exact overlapping parcel gate primitive"),
-                     ("MainStreet/MainStreetWestShedVolume", "neighbor west shed replaces the exact overlapping shed primitive"),
-                     ("MainStreet/MainStreetEastBarnVolume", "neighbor east facade replaces the exact overlapping east barn primitive"),
-                     ("MainStreet/MainStreetEastNearFenceRail", "neighbor east fence replaces the exact overlapping rail mesh"),
-                     ("MainStreet/MainStreetEastNearFencePost0", "neighbor east fence replaces the exact overlapping post mesh"),
-                     ("MainStreet/MainStreetEastNearFencePost1", "neighbor east fence replaces the exact overlapping post mesh"),
-                     ("MainStreet/MainStreetEastNearFencePost2", "neighbor east fence replaces the exact overlapping post mesh"),
-                     ("MainStreet/MainStreetEastNearFencePost3", "neighbor east fence replaces the exact overlapping post mesh"),
-                     ("MainStreet/MainStreetEastParcelGate", "neighbor east gate replaces the exact overlapping parcel gate primitive"),
-                     ("MainStreet/MainStreetEastNearWorkshop", "neighbor east shed replaces the exact overlapping near workshop primitive"),
-                     ("MainStreet/MainStreetEastShedVolume", "authored Agent B branch parcel replaces the legacy near-FAP shed that occludes the approach"),
-                     ("MainStreet/MainStreetEastBackVolume", "cross-zone FAP approach view is occluded by the legacy east-back building; dedicated FAP parcel owns that sightline"),
-                     ("ConnectiveStreetReturn/ConnectiveWestHouseVolume", "deep neighbor facade replaces the exact overlapping connective house primitive"),
-                     ("ConnectiveStreetReturn/ConnectiveWestHouseEdgeRail", "deep neighbor fence replaces the exact overlapping house-edge rail mesh"),
-                     ("ConnectiveStreetReturn/ConnectiveWestHouseEdgePost0", "deep neighbor fence replaces the exact overlapping house-edge post mesh"),
-                     ("ConnectiveStreetReturn/ConnectiveWestHouseEdgePost1", "deep neighbor fence replaces the exact overlapping house-edge post mesh"),
-                     ("ConnectiveStreetReturn/ConnectiveWestHouseEdgePost2", "deep neighbor fence replaces the exact overlapping house-edge post mesh"),
-                     ("ConnectiveStreetReturn/ConnectiveWestHouseEdgePost3", "deep neighbor fence replaces the exact overlapping house-edge post mesh"),
-                     ("ConnectiveStreetReturn/ConnectiveWestShed", "side outbuilding replaces the exact overlapping connective shed primitive"),
-                     ("ConnectiveStreetReturn/ReturnWestFarmVolume", "distant low facade replaces the exact overlapping return farm primitive"),
-                     ("ConnectiveStreetReturn/ReturnWestParcelFenceRail", "distant fence replaces the exact overlapping return-fence rail mesh"),
-                     ("ConnectiveStreetReturn/ReturnWestParcelFencePost0", "distant fence replaces the exact overlapping return-fence post mesh"),
-                     ("ConnectiveStreetReturn/ReturnWestParcelFencePost1", "distant fence replaces the exact overlapping return-fence post mesh"),
-                     ("ConnectiveStreetReturn/ReturnWestParcelFencePost2", "distant fence replaces the exact overlapping return-fence post mesh"),
-                     ("ConnectiveStreetReturn/ReturnWestParcelFencePost3", "distant fence replaces the exact overlapping return-fence post mesh"),
-                     ("ConnectiveStreetReturn/ReturnWestParcelFencePost4", "distant fence replaces the exact overlapping return-fence post mesh")
-                 })
-        {
-            HideCorePresentationNode(core, relativePath, reason);
-        }
     }
 
     private static Node3D AddAct1ExteriorParcelSubmount(
@@ -5535,28 +5134,15 @@ public partial class Act1ConnectedWorld : Node3D
                     originalComponentName);
                 if (placement.ComponentName.StartsWith("VillageParcel_", StringComparison.Ordinal))
                 {
-                    // Core street parcels used to get warm windows only. Reuse
-                    // the existing T1/T2-measured joinery and roof-edge dressing
-                    // under this stable placement ID. DressParcel finds its
-                    // dwelling descendants and skips each already-dressed one.
+                    // DressParcel fits the joinery and lights its measured panes in one pass.
                     TimberHomeStyle.DressParcel(
                         attached,
                         placement.LogicalAnchor,
                         allowAddedStorey: false);
-
-                    TimberHomeStyle.LightOccupiedWindows(attached, placement.LogicalAnchor);
                 }
                 else if (placement.ComponentName == "DwellingFacade_TimberPlaster")
                 {
                     TimberHomeStyle.LightOccupiedWindows(attached, placement.LogicalAnchor);
-                }
-                if (string.Equals(placement.ComponentName, "DwellingFacade_TimberPlaster", StringComparison.Ordinal))
-                {
-                    AddBabaiRearFacadeDressing(attached, Vector3.Zero, 0f);
-                    if (string.Equals(placement.PlacementName, "ArrivalForwardWestFacade", StringComparison.Ordinal))
-                    {
-                        ApplyHeroWarmWindow(attached);
-                    }
                 }
             }
         }
@@ -5819,17 +5405,8 @@ public partial class Act1ConnectedWorld : Node3D
             "4b5751",
             4.8f);
 
-        AddCoreBuilding(parent, "ArrivalWestHouseVolume", new(-18.0f, 0f, 38.0f), new(9.2f, 3.15f, 6.2f), 3.15f, 180f, "6f6e61", "4b4339", "a18f70", false, true);
-        AddCoreBuilding(parent, "ArrivalEastBarnVolume", new(18.4f, 0f, 39.0f), new(10.6f, 2.65f, 6.8f), 2.65f, 180f, "65685f", "403d38", "93876c", true, false);
-        AddCoreBuilding(parent, "ArrivalWestNearSetbackHouse", new(-12.8f, 0f, 25.8f), new(6.4f, 2.75f, 4.8f), 2.7f, 176f, "746e5b", "4e4438", "aa9472", false, true);
-        AddVisualShed(parent, "ArrivalEastNearParcelShed", new(11.8f, 0f, 25.0f), 0.72f, 184f, "62675f", "403d38");
-        AddCoreBuilding(parent, "ArrivalHorizonWestVolume", new(-29.5f, 0f, 49.5f), new(8.2f, 2.35f, 4.8f), 2.35f, 176f, "59615a", "3e4540", "877d67", false, false);
-        AddCoreBuilding(parent, "ArrivalHorizonEastVolume", new(29.0f, 0f, 50.5f), new(9.0f, 2.55f, 5.2f), 2.55f, 184f, "5d625a", "41423c", "8f836a", true, false);
-
         AddVisualFenceRun(parent, "ArrivalWestParcelBoundary", new(-9.2f, 0f, 25.5f), new(-22.0f, 0f, 44.5f));
         AddVisualFenceRun(parent, "ArrivalEastParcelBoundary", new(9.0f, 0f, 25.0f), new(22.8f, 0f, 45.0f));
-        AddVisualFenceRun(parent, "ArrivalWestNearSetbackFence", new(-5.2f, 0f, 17.0f), new(-10.2f, 0f, 25.0f));
-        AddVisualFenceRun(parent, "ArrivalEastNearSetbackFence", new(5.1f, 0f, 16.5f), new(10.0f, 0f, 24.5f));
         AddVisualFenceRun(parent, "ArrivalWestHorizonBoundary", new(-22.0f, 0f, 44.5f), new(-30.0f, 0f, 50.0f));
         AddVisualFenceRun(parent, "ArrivalEastHorizonBoundary", new(22.8f, 0f, 45.0f), new(30.0f, 0f, 51.0f));
         // Rear and shared side boundaries tie the existing houses into
@@ -5841,7 +5418,6 @@ public partial class Act1ConnectedWorld : Node3D
         AddVisualFenceRun(parent, "ArrivalEastSharedHolding", new(18f, 0f, 30.5f), new(28f, 0f, 30.5f));
         AddVisualFenceRun(parent, "ArrivalEastHoldingReturn", new(18f, 0f, 14f), new(28f, 0f, 14f));
         BuildArrivalKitchenGardens(parent);
-        AddVisualGate(parent, "ArrivalWestNearSetbackGate", new(-6.0f, 0f, 20.0f), 1.55f, 1.15f, 176f);
         // Arrival landmark: a sweep well and wattle run greet the player at
         // the village entrance (authentic winter aвыл pass).
         AddVisualSweepWell(parent, "ArrivalSweepWell", new(-9.6f, 0f, 15.2f), 1.0f, 152f);
@@ -5926,24 +5502,11 @@ public partial class Act1ConnectedWorld : Node3D
             "46514b",
             4.9f);
 
-        AddCoreBuilding(parent, "MainStreetWestHouseVolume", new(-15.8f, 0f, -3.0f), new(8.2f, 3.0f, 5.8f), 3.0f, 90f, "707065", "49433b", "a18f70", false, true);
-        AddCoreBuilding(parent, "MainStreetEastBarnVolume", new(16.2f, 0f, -10.5f), new(8.8f, 2.7f, 5.7f), 2.7f, -90f, "62675f", "403f3a", "95866b", true, false);
-        AddCoreBuilding(parent, "MainStreetWestNearSetbackHouse", new(-11.8f, 0f, 5.2f), new(5.8f, 2.55f, 4.2f), 2.45f, 92f, "786f5e", "4d4037", "b49c78", false, true);
-        AddVisualShed(parent, "MainStreetEastNearWorkshop", new(11.7f, 0f, -2.0f), 0.66f, -88f, "5d635c", "3d403b");
-        AddCoreBuilding(parent, "MainStreetWestBackVolume", new(-20.5f, 0f, -17.8f), new(7.0f, 2.5f, 5.0f), 2.5f, 92f, "676b61", "454039", "927e62", true, false);
-        AddCoreBuilding(parent, "MainStreetEastBackVolume", new(21.0f, 0f, -20.8f), new(8.6f, 2.9f, 5.2f), 2.9f, -88f, "5f655d", "3c403c", "8f846d", false, false);
-
-        AddVisualFenceRun(parent, "MainStreetWestNearFence", new(-8.0f, 0f, 8.5f), new(-9.2f, 0f, -1.0f));
-        AddVisualFenceRun(parent, "MainStreetEastNearFence", new(8.0f, 0f, 8.5f), new(9.5f, 0f, 0.0f));
         AddVisualFenceRun(parent, "MainStreetWestBackFence", new(-11.0f, 0f, -9.0f), new(-19.0f, 0f, -16.0f));
         AddVisualFenceRun(parent, "MainStreetEastBackFence", new(11.0f, 0f, -10.0f), new(19.5f, 0f, -17.5f));
-        AddVisualGate(parent, "MainStreetWestParcelGate", new(-8.7f, 0f, 3.5f), 1.7f, 1.25f, 90f);
-        AddVisualGate(parent, "MainStreetEastParcelGate", new(8.8f, 0f, 2.8f), 1.6f, 1.18f, -90f);
         AddVisualFenceRun(parent, "MainStreetFapBranchParcelEdge", new(5.5f, 0f, -8.8f), new(10.8f, 0f, -13.0f));
         AddVisualLandformSegment(parent, "MainStreetFapBranchApron", new(3.6f, 0.025f, -7.7f), new(8.2f, 0.025f, -11.3f), 1.10f, 0.045f, "6a624d", "earth");
 
-        AddVisualShed(parent, "MainStreetWestShedVolume", new(-12.6f, 0f, -7.2f), 0.78f, 95f, "6f6d60", "433e38");
-        AddVisualShed(parent, "MainStreetEastShedVolume", new(12.8f, 0f, -14.8f), 0.72f, -86f, "5d635c", "3d403b");
         AddVisualTree(parent, "MainStreetNearBirch", new(-7.0f, 0f, 13.0f), 6.4f, VegetationStyle.Birch, "68705a");
         AddVisualTree(parent, "MainStreetNearBroadleaf", new(7.2f, 0f, 12.0f), 5.9f, VegetationStyle.Broadleaf, "53634e");
         AddVisualTree(parent, "MainStreetFarConifer", new(-27.5f, 0f, -17.5f), 9.2f, VegetationStyle.Conifer, "30483f");
@@ -6160,29 +5723,17 @@ public partial class Act1ConnectedWorld : Node3D
 
         AddVisualParcelPatch(parent, "BabaiYardWestGround", origin + side * -6.5f + approach * 0.8f, new(8.4f, 0.16f, 9.2f), "68705a", yaw + 5f);
         AddVisualParcelPatch(parent, "BabaiYardEastWetGround", origin + side * 6.5f - approach * 0.6f, new(7.8f, 0.14f, 8.6f), "53605a", yaw - 7f);
-        AddCoreBuilding(parent, "BabaiYardBarnVolume", origin + side * -9.2f - approach * 2.0f, new(6.8f, 2.75f, 5.6f), 2.75f, yaw + 12f, "6e6d61", "4b4239", "948266", true, false);
-        AddCoreBuilding(parent, "BabaiYardBackHouseVolume", origin + side * 9.5f - approach * 5.0f, new(7.2f, 2.8f, 5.5f), 2.8f, yaw - 16f, "696b63", "463f39", "8f8068", false, false);
-        AddVisualFenceRun(parent, "BabaiYardWestBoundary", origin + side * -11.5f - approach * 5.0f, origin + side * -11.5f + approach * 6.0f);
-        AddVisualFenceRun(parent, "BabaiYardEastBoundary", origin + side * 11.5f - approach * 5.0f, origin + side * 11.5f + approach * 5.8f);
-        AddVisualFenceRun(parent, "BabaiYardStreetWestBoundary", origin + approach * 6.2f + side * -11.5f, origin + approach * 6.2f + side * -2.3f);
-        AddVisualFenceRun(parent, "BabaiYardStreetEastBoundary", origin + approach * 6.2f + side * 2.4f, origin + approach * 6.2f + side * 11.5f);
-        AddVisualGate(parent, "BabaiYardOpenGate", origin + approach * 6.0f, 2.2f, 1.35f, yaw);
-        AddVisualLandformSegment(parent, "BabaiYardClearEntryPath", origin + approach * 6.0f, origin + approach * 0.6f, 1.45f, 0.045f, "685b49", "earth");
-        AddVisualLandformSegment(parent, "BabaiYardToolShedDrive", origin + side * 5.7f + approach * 4.5f, origin + side * 7.0f + approach * 3.8f, 1.05f, 0.035f, "625747", "earth");
-        AddVisualShed(parent, "BabaiYardToolShed", origin + side * 7.0f + approach * 3.8f, 0.66f, yaw - 18f, "62655d", "3f403c");
-        AddVisualWoodpile(parent, "BabaiYardWoodpile", origin + side * -5.7f - approach * 3.0f, 1.05f, yaw + 90f);
-        // Winter/authenticity pass: sweep well, wattle fence, front-garden
-        // palisade and a sled in the yard (decision_log 2026-09-10).
+
+        // The bathhouse inherits the former barn's footprint before household relocation.
+        parent.AddChild(new Marker3D
+        {
+            Name = "BabaiYardBarnVolume",
+            Position = origin - side * 9.2f - approach * 2.0f,
+            RotationDegrees = new Vector3(0f, yaw + 12f, 0f),
+            Visible = false
+        });
         AddVisualSweepWell(parent, "BabaiYardSweepWell", origin + side * -8.4f + approach * 1.4f, 1.0f, yaw + 24f);
-        AddVisualWattleFence(parent, "BabaiYardWattleRun", origin + side * 4.6f + approach * 5.4f, 7, yaw - 6f);
-        AddVisualPalisade(parent, "BabaiYardFrontPalisade", origin + side * -1.9f + approach * 5.6f, 14, yaw + 2f);
         AddVisualSled(parent, "BabaiYardSled", origin + side * -3.2f + approach * 4.2f, yaw + 68f);
-        // The full room now occupies the old diagonal haystack anchor. Keep
-        // this single stack in the front yard, outside the repair approach and
-        // both fence runs and the carryable crate; its complete horizontal
-        // radius is below .80 m and the crate's south approach stays clear.
-        AddVisualHaystack(parent, "BabaiYardHaystack", new(-26.2f, 0f, 3.30f), .58f, yaw - 34f);
-        AddVisualWattleFence(parent, "BabaiYardWattleRunEast", origin + side * 9.4f + approach * 2.4f, 6, yaw + 84f);
         AddVisualTree(parent, "BabaiYardBirchMass", origin + side * -13.2f - approach * 1.5f, 7.3f, VegetationStyle.Birch, "596047");
         AddVisualTree(parent, "BabaiYardBroadleafMass", origin + side * 13.4f + approach * 2.0f, 6.6f, VegetationStyle.Broadleaf, "48553f");
         // Keep the yard's continuation beyond the capture position and gate.
@@ -6194,21 +5745,11 @@ public partial class Act1ConnectedWorld : Node3D
 
     private static void BuildCoreHouseExterior(Node3D parent)
     {
-        if (!Act1WorldLayout.TryGetPlacement("house_old_pc", out var placement))
+        if (!Act1WorldLayout.TryGetPlacement("house_old_pc", out _))
         {
             return;
         }
 
-        var origin = placement.Origin + new Vector3(0f, 0f, -3.4f);
-        AddCoreBuilding(parent, "BabaiEbiHouseFullVolume", origin, new(8.6f, 3.45f, 5.9f), 3.45f, 0f, "62645b", "453f39", "8a7a64", false, true);
-        AddVisualBox(parent, "BabaiEbiHouseThreshold", new(2.8f, 0.16f, 1.20f), placement.Origin + new Vector3(-2.3f, 0.12f, 0.82f), "66503e", "wood");
-        AddVisualBox(parent, "BabaiEbiHouseWindowGlow", new(1.35f, 0.86f, 0.06f), placement.Origin + new Vector3(0.9f, 1.65f, -0.32f), "a88a5f", "glass");
-        AddVisualBox(parent, "BabaiEbiHousePorchWarmth", new(0.54f, 0.34f, 0.05f), placement.Origin + new Vector3(-2.3f, 1.72f, 0.58f), "b89462", "glass");
-        AddVisualLandformSegment(parent, "BabaiEbiHouseEntryPath", placement.Origin + new Vector3(-2.3f, 0.04f, 5.7f), placement.Origin + new Vector3(-2.3f, 0.04f, 0.92f), 1.42f, 0.045f, "685b49", "earth");
-        AddCoreBuilding(parent, "BabaiEbiHouseSideOutbuilding", new(-37.8f, 0f, -5.6f), new(5.5f, 2.3f, 4.3f), 2.3f, 90f, "59625b", "403c37", "817562", true, false);
-        AddVisualFenceRun(parent, "BabaiEbiHouseBackFence", new(-36.0f, 0f, -10.2f), new(-20.0f, 0f, -10.2f));
-        AddVisualFenceRun(parent, "BabaiEbiHouseApproachFenceWest", new(-36.0f, 0f, 0.8f), new(-34.0f, 0f, 5.4f));
-        AddVisualFenceRun(parent, "BabaiEbiHouseApproachFenceEast", new(-22.0f, 0f, 3.0f), new(-22.0f, 0f, 5.3f));
         // The west lateral turn previously ended on a flat field beyond the
         // house wall. A restrained distant parcel keeps that 360-degree read
         // rural and continuous without entering the route or yard envelope.
@@ -6250,50 +5791,6 @@ public partial class Act1ConnectedWorld : Node3D
         facade.SetMeta("litWindowCount",windows.Length);
     }
 
-    private static void AddBabaiRearFacadeDressing(Node3D parent, Vector3 origin, float yawDegrees)
-    {
-        var dressing = new Node3D
-        {
-            Name = "BabaiDwellingRearFacadeDressing",
-            Position = origin,
-            RotationDegrees = new Vector3(0f, yawDegrees, 0f),
-            Scale = Vector3.One * (parent.Name == "BabaiApproachDwellingFacade" ? 1f : .82f)
-        };
-        dressing.SetMeta("presentationOnly", true);
-        dressing.SetMeta("visualOnly", true);
-        dressing.SetMeta("authoredDetailRole", "rear and side lived-in facade detail for first-person 360 review");
-        dressing.SetMeta("collisionOwner", "none");
-        dressing.SetMeta("interactionOwner", "none");
-        parent.AddChild(dressing);
-
-        // The hero dwelling is the one place where a restrained warm source
-        // should survive the reverse turn. Keep it local to the presentation
-        // facade; distant parcel copies stay material-only and do not create a
-        // second global lighting owner.
-        if (string.Equals(parent.Name.ToString(), "BabaiApproachDwellingFacade", StringComparison.Ordinal))
-        {
-            var rearWindowLight = new OmniLight3D
-            {
-                Name = "BabaiRearWindowWarmLight",
-                Position = StyleBenchmarkInteriorFactory.RoomOffset + new Vector3(-2.55f, 1.65f, -3.25f),
-                LightColor = Color.FromHtml("c38d62"),
-                LightEnergy = 0.38f,
-                OmniRange = 4.6f,
-                ShadowEnabled = false
-            };
-            rearWindowLight.SetMeta("presentationOnly", true);
-            rearWindowLight.SetMeta("visualOnly", true);
-            rearWindowLight.SetMeta("lightingRole", "hero dwelling rear window warmth");
-            rearWindowLight.SetMeta("collisionOwner", "none");
-            rearWindowLight.SetMeta("interactionOwner", "none");
-            rearWindowLight.SetMeta("runtimeStateOwnership", "RuntimeBridge");
-            dressing.AddChild(rearWindowLight);
-        }
-
-        // Full side/rear joinery now belongs to the Blender dwelling source.
-        // Do not layer the obsolete .82-scale windows and beams over it.
-    }
-
     private static void BuildCoreConnectiveAndReturn(Node3D parent)
     {
         var connector = GetConnector("house-to-zirat-return");
@@ -6301,23 +5798,18 @@ public partial class Act1ConnectedWorld : Node3D
         AddVisualLandformSegment(parent, "ConnectiveReturnWestBank", new(-4.5f, 0f, -16.0f), new(-7.0f, 0f, -48.0f), 1.10f, 0.10f, "5a6351", "earth", 0.02f);
         AddVisualLandformSegment(parent, "ConnectiveReturnEastBank", new(8.8f, 0f, -17.0f), new(13.0f, 0f, -49.0f), 1.45f, 0.18f, "53604e", "earth", 0.02f);
 
-        AddCoreBuilding(parent, "ConnectiveWestHouseVolume", new(-18.0f, 0f, -29.5f), new(7.4f, 2.65f, 5.0f), 2.65f, 92f, "6d6b60", "47413a", "9f8b6e", false, true);
-        AddCoreBuilding(parent, "ConnectiveEastBarnVolume", new(17.0f, 0f, -34.0f), new(8.4f, 2.5f, 5.6f), 2.5f, -90f, "60655e", "3f413d", "8f826b", true, false);
-        AddCoreBuilding(parent, "ReturnWestFarmVolume", new(-18.5f, 0f, -48.5f), new(8.0f, 2.8f, 5.5f), 2.8f, 88f, "67695f", "433e39", "99886d", false, false);
-        AddCoreBuilding(parent, "ReturnEastFarmVolume", new(18.8f, 0f, -51.0f), new(8.8f, 2.6f, 5.0f), 2.6f, -88f, "5f645c", "3f423d", "8f836c", true, false);
         AddVisualFenceRun(parent, "ConnectiveWestParcelFence", new(-19.5f, 0f, -22.0f), new(-15.0f, 0f, -31.0f));
         AddVisualFenceRun(parent, "ConnectiveEastParcelFence", new(9.0f, 0f, -24.0f), new(17.0f, 0f, -32.0f));
-        AddVisualFenceRun(parent, "ReturnWestParcelFence", new(-12.0f, 0f, -41.5f), new(-6.0f, 0f, -51.0f));
         AddVisualFenceRun(parent, "ReturnEastParcelFence", new(9.0f, 0f, -42.0f), new(18.0f, 0f, -51.0f));
-        AddVisualFenceRun(parent, "ConnectiveWestHouseEdge", new(-20.0f, 0f, -24.0f), new(-15.0f, 0f, -33.0f));
         AddVisualFenceRun(parent, "ReturnEastHouseEdge", new(8.8f, 0f, -46.0f), new(16.8f, 0f, -52.5f));
         AddVisualGate(parent, "ConnectiveWestParcelGate", new(-17.0f, 0f, -29.0f), 1.65f, 1.16f, 154f);
-        AddVisualLandformSegment(parent, "ConnectiveWestHouseDrive", new(-10.0f, 0.025f, -27.2f), new(-16.0f, 0.025f, -29.2f), 1.12f, 0.04f, "625747", "earth");
-        AddVisualLandformSegment(parent, "ReturnEastFarmDrive", new(8.6f, 0.025f, -45.0f), new(16.2f, 0.025f, -49.8f), 1.10f, 0.04f, "625747", "earth");
-        // The same drive continues to the street shoulder: Tamara's breach is
-        // reachable by car, not only by the footpath graph.
+        if (OpenPartPlot().Lots.Length == 0)
+        {
+            AddVisualLandformSegment(parent, "ConnectiveWestHouseDrive", new(-10.0f, 0.025f, -27.2f), new(-16.0f, 0.025f, -29.2f), 1.12f, 0.04f, "625747", "earth");
+            AddVisualLandformSegment(parent, "ReturnEastFarmDrive", new(8.6f, 0.025f, -45.0f), new(16.2f, 0.025f, -49.8f), 1.10f, 0.04f, "625747", "earth");
+        }
+        // Keep the vehicle approach to Tamara's breach in both layouts.
         AddVisualLandformSegment(parent, "TamaraFenceApproach", new(2.3f, 0.025f, -44.1f), new(8.6f, 0.025f, -45.0f), 1.35f, 0.04f, "625747", "earth");
-        AddVisualShed(parent, "ConnectiveWestShed", new(-11.7f, 0f, -36.5f), 0.70f, 92f, "62655d", "3f403b");
         AddVisualShed(parent, "ReturnEastShed", new(11.5f, 0f, -45.0f), 0.68f, -86f, "5d625b", "3c403c");
         AddVisualTree(parent, "ConnectiveWestBirch", new(-25.0f, 0f, -31.0f), 8.1f, VegetationStyle.Birch, "596047");
         AddVisualTree(parent, "ConnectiveEastBroadleaf", new(25.0f, 0f, -36.5f), 7.2f, VegetationStyle.Broadleaf, "48553f");
@@ -6337,38 +5829,10 @@ public partial class Act1ConnectedWorld : Node3D
         var front = HorizontalDirection(branch.End - placement.Origin);
         var side = new Vector3(front.Z, 0f, -front.X);
         var yaw = DirectionYaw(front);
-        var coreOrigin = placement.Origin - front * 1.8f;
 
         AddCoreRouteEnvelope(parent, "FapBranchRoadEnvelope", branch.Start, branch.End, branch.Width, "625747", "46524b", 3.6f);
-
-        AddCoreBuilding(parent, "FapClinicFullExteriorVolume", coreOrigin, new(12.0f, 3.45f, 8.0f), 3.45f, yaw, "858278", "55493f", "b39b72", false, true);
-        AddVisualBox(parent, "FapClinicServiceStep", new(3.8f, 0.16f, 1.35f), placement.Origin + front * 1.6f, "62503d", "wood", yaw);
         AddVisualLandformSegment(parent, "FapClinicEntryPath", placement.Origin + front * 3.4f, placement.Origin + front * 1.0f, 1.65f, 0.045f, "685b49", "earth");
-        AddCoreBuilding(parent, "FapClinicServiceBarnVolume", placement.Origin + side * 9.8f - front * 1.5f, new(6.5f, 2.45f, 4.8f), 2.45f, yaw - 12f, "666a62", "45413c", "95866b", true, false);
-        AddVisualShed(
-            parent,
-            "FapEastNearStorageShed",
-            placement.Origin + side * 12.5f - front * 0.8f,
-            0.72f,
-            yaw - 90f,
-            "5d645d",
-            "3f403b");
-        // The east/back side of the clinic opens toward a blank field in the
-        // first-person 360-degree envelope. Add one varied neighboring parcel
-        // and a restrained tree line here; this is presentation-only and does
-        // not touch the branch route or any gameplay owner.
-        AddCoreBuilding(
-            parent,
-            "FapEastHorizonHouse",
-            placement.Origin + side * 18.0f - front * 7.0f,
-            new(7.2f, 2.65f, 4.8f),
-            2.65f,
-            yaw - 92f,
-            "667067",
-            "4b443d",
-            "a18b6d",
-            true,
-            false);
+
         // The ravine (x ~ 45-56) now runs where the east horizon trees and the
         // parcel fence stood; the far bank is dressed in Act1ConnectedWorld.Ravine.cs.
         // Separate the full-depth neighbor from the clinic's service shed.
@@ -6401,18 +5865,6 @@ public partial class Act1ConnectedWorld : Node3D
             placement.Origin - side * 24.0f - front * 10.0f);
         AddVisualTree(parent, "FapOppositeFieldNeighborBirch", placement.Origin - side * 25.0f - front * 6.0f, 8.2f, VegetationStyle.Birch, "596047");
         AddVisualTree(parent, "FapOppositeFieldNeighborConifer", placement.Origin - side * 25.0f - front * 24.0f, 6.0f, VegetationStyle.Conifer, "30483f");
-        // The capture's fixed right turn looks along the open east field
-        // rather than along the branch vector. Anchor two far silhouettes in
-        // that actual view window so the clinic remains part of a village
-        // parcel instead of ending on a flat horizon.
-        // That east field view is now the ravine and the second half of the
-        // village beyond it (Act1ConnectedWorld.Ravine.cs).
-        AddVisualFenceRun(parent, "FapClinicWestBoundary", placement.Origin + side * -9.2f - front * 4.0f, placement.Origin + side * -9.2f + front * 5.8f);
-        AddVisualFenceRun(parent, "FapClinicEastBoundary", placement.Origin + side * 10.5f - front * 3.6f, placement.Origin + side * 10.5f + front * 5.4f);
-        AddVisualFenceRun(parent, "FapClinicServiceBoundary", placement.Origin + side * 6.5f + front * 5.0f, placement.Origin + side * 12.5f + front * 5.0f);
-        AddVisualGate(parent, "FapClinicOpenServiceGate", placement.Origin + side * 6.5f + front * 4.8f, 1.8f, 1.25f, yaw);
-        AddVisualStreetLandmark(parent, "FapApproachWayfinding", placement.Origin + side * -4.7f + front * 3.2f, yaw, "ФАП");
-        AddVisualTree(parent, "FapClinicNearBirch", placement.Origin + side * -15.5f - front, 6.8f, VegetationStyle.Birch, "68705a");
         AddVisualTree(parent, "FapClinicNearBroadleaf", placement.Origin + side * 13.0f + front * 1.5f, 6.1f, VegetationStyle.Broadleaf, "53634e");
         AddVisualTree(parent, "FapClinicFarConifer", placement.Origin + side * -16.5f - front * 9.0f, 8.8f, VegetationStyle.Conifer, "30483f");
         AddVisualTree(parent, "FapClinicFarBirch", placement.Origin + side * 17.0f - front * 10.0f, 8.3f, VegetationStyle.Birch, "596047");
@@ -6508,8 +5960,9 @@ public partial class Act1ConnectedWorld : Node3D
             new Act1ExteriorParcelComponentPlacement(
                 "Woodpile_StackedLogs", "ZiratWestHoldingWoodpile", new(-29f, 0f, -56.5f),
                 180f, Vector3.One, "zirat_road@last-western-holding-firewood"));
-        using (var access = new Curve3D())
+        if (OpenPartPlot().Lots.Length == 0)
         {
+            using var access = new Curve3D();
             access.AddPoint(new(-3.8f, 0f, -59.5f), Vector3.Zero, new(-3f, 0f, 0f));
             access.AddPoint(new(-12f, 0f, -59.5f), new(2f, 0f, 0f), new(-2f, 0f, -1f));
             access.AddPoint(new(-19f, 0f, -63.2f), new(2f, 0f, .3f), new(-2f, 0f, -.3f));
@@ -6532,8 +5985,6 @@ public partial class Act1ConnectedWorld : Node3D
         AddVisualTree(parent, "ZiratEastOuterFieldConifer", new(35f, 0f, -85f), 8.2f, VegetationStyle.Conifer, "30483f");
         AddCoreFacetedMass(parent, "ZiratForestTransitionWest", origin + new Vector3(-7.5f, 1.8f, -24.0f), new(4.6f, 1.8f, 2.0f), "3f493f");
         AddCoreFacetedMass(parent, "ZiratForestTransitionEast", origin + new Vector3(8.0f, 1.6f, -27.0f), new(5.0f, 1.6f, 2.2f), "3b5042");
-        AddCoreBuilding(parent, "ZiratVillageMemoryHouseWest", new(-17.0f, 0f, -45.5f), new(7.4f, 2.6f, 5.0f), 2.6f, 90f, "686a60", "464039", "97876a", false, false);
-        AddCoreBuilding(parent, "ZiratVillageMemoryHouseEast", new(17.5f, 0f, -47.5f), new(8.0f, 2.7f, 5.2f), 2.7f, -90f, "60665d", "3f423d", "8f826b", true, false);
         AddCoreFacetedMass(parent, "ZiratForestMemoryMass", origin + new Vector3(0f, 2.0f, -36.0f), new(11.0f, 1.7f, 2.2f), "43524b");
 
         // A small authored grouping gives the zirat a visible village boundary
@@ -6884,20 +6335,7 @@ public partial class Act1ConnectedWorld : Node3D
         AddVisualBox(building, "CoreFrontPlasterPanelEast", new(footprint.X * 0.38f, 0.84f, 0.08f), new(footprint.X * 0.20f, 0.97f, frontZ + 0.02f), "6a6658", "plaster", rollDegrees: 1.5f);
         AddVisualBox(building, "CoreFrontDiagonalBrace", new(0.14f, wallHeight * 0.54f, 0.10f), new(-footprint.X * 0.05f, wallHeight * 0.55f, frontZ + 0.08f), trimColor, "wood", rollDegrees: -17f);
         AddVisualBox(building, "CoreFrontOpening", new(1.05f, Mathf.Min(2.05f, wallHeight * 0.68f), 0.08f), new(openingX, 1.05f, frontZ + 0.05f), "4b382c", "wood");
-        var frontWindow = AddVisualBox(building, "CoreFrontWindow", new(1.25f, 0.82f, 0.06f), new(footprint.X * 0.18f, wallHeight * 0.56f, frontZ + 0.08f), "8a7256", "glass");
-        if (string.Equals(name, "BabaiEbiHouseFullVolume", StringComparison.Ordinal))
-        {
-            frontWindow.MaterialOverride = new StandardMaterial3D
-            {
-                AlbedoColor = Color.FromHtml("b6814f"),
-                EmissionEnabled = true,
-                Emission = Color.FromHtml("9b5a32"),
-                EmissionEnergyMultiplier = 0.72f,
-                Roughness = 0.48f
-            };
-            frontWindow.SetMeta("presentationOnly", true);
-            frontWindow.SetMeta("lightingRole", "hero dwelling warm window");
-        }
+        AddVisualBox(building, "CoreFrontWindow", new(1.25f, 0.82f, 0.06f), new(footprint.X * 0.18f, wallHeight * 0.56f, frontZ + 0.08f), "8a7256", "glass");
         AddVisualBox(building, "CoreWindowLintel", new(1.45f, 0.10f, 0.10f), new(footprint.X * 0.18f, wallHeight * 0.56f + 0.47f, frontZ + 0.11f), trimColor, "wood");
         AddVisualBox(building, "CoreWindowSill", new(1.45f, 0.10f, 0.10f), new(footprint.X * 0.18f, wallHeight * 0.56f - 0.47f, frontZ + 0.11f), trimColor, "wood");
         var bandY = Mathf.Clamp(wallHeight * 0.42f, 0.86f, 1.18f);
@@ -7017,556 +6455,6 @@ public partial class Act1ConnectedWorld : Node3D
         // Cylinder +Y is its tapered tip; LookAt points -Z at the endpoint.
         branch.LookAt(parent.ToGlobal(end), Vector3.Up);
         branch.RotateObjectLocal(Vector3.Right, -Mathf.Pi * 0.5f);
-    }
-
-    private static void BuildVillageLandmarkKit(Node3D parent)
-    {
-        var packed = ResourceLoader.Load<PackedScene>(VillageLandmarkKitScenePath)
-            ?? throw new InvalidOperationException($"Act I village landmark kit is missing: {VillageLandmarkKitScenePath}.");
-        var importedRoot = packed.Instantiate<Node3D>()
-            ?? throw new InvalidOperationException($"Act I village landmark kit did not instantiate: {VillageLandmarkKitScenePath}.");
-        var kit = importedRoot;
-
-        // Godot keeps the .glb filename as an import wrapper and retains the
-        // authored root as its only child. Work with that exact authored root
-        // so the contract is independent of the wrapper filename.
-        if (!string.Equals(importedRoot.Name.ToString(), VillageLandmarkKitRootName, StringComparison.Ordinal))
-        {
-            kit = importedRoot.GetNodeOrNull<Node3D>(VillageLandmarkKitRootName)
-                ?? throw new InvalidOperationException(
-                    $"Act I village landmark kit is missing authored root '{VillageLandmarkKitRootName}'.");
-            importedRoot.RemoveChild(kit);
-            importedRoot.Free();
-        }
-
-        var collisionNodes = FindDescendants<Node>(kit)
-            .Where(node => node is CollisionObject3D or CollisionShape3D)
-            .ToArray();
-        if (collisionNodes.Length > 0)
-        {
-            kit.QueueFree();
-            throw new InvalidOperationException(
-                $"Act I village landmark kit must be presentation-only; found {collisionNodes.Length} collision nodes.");
-        }
-
-        kit.SetMeta("assetSource", VillageLandmarkKitScenePath);
-        kit.SetMeta("presentationOnly", true);
-        kit.SetMeta("collisionPolicy", "no collision nodes; existing route floor/path owners remain authoritative");
-        kit.SetMeta("navigationPolicy", "no navigation nodes; existing route navigation remains authoritative");
-        kit.SetMeta("interactionPolicy", "no interaction nodes; existing zone targets remain authoritative");
-        kit.SetMeta("runtimeStateOwnership", "RuntimeBridge");
-        kit.SetMeta("groupPlacementPolicy", "authored linear kit groups re-anchored to deterministic connected-route zones");
-        kit.SetMeta("groupNames", string.Join('|', VillageLandmarkGroupNames));
-        parent.AddChild(kit);
-
-        // The imported ZiratBoundary is the authored replacement for the old
-        // marker/gate enclosure. That enclosure is visual-only; its route
-        // floor and interaction owners live elsewhere and remain untouched.
-        HidePresentationNodes(parent, "ZiratGreyboxEnclosure");
-
-        foreach (var groupName in VillageLandmarkGroupNames)
-        {
-            if (kit.GetNodeOrNull<Node3D>(groupName) is not Node3D group)
-            {
-                kit.QueueFree();
-                throw new InvalidOperationException(
-                    $"Act I village landmark kit is missing required direct group '{groupName}'.");
-            }
-
-            group.SetMeta("presentationOnly", true);
-            group.SetMeta("collisionOwner", "none");
-            group.SetMeta("navigationOwner", "none");
-            group.SetMeta("interactionOwner", "none");
-        }
-
-        // The authored source is a compact linear strip whose group roots run
-        // from Arrival z=-26 to KaraApproach z=65. The connected runtime is a
-        // branched world, so preserve each group's authored local details but
-        // deliberately re-anchor the group roots to the existing route owners.
-        PlaceVillageLandmarkGroup(kit, "Arrival", new(0f, 0f, 22f), 180f, "village_day@arrival");
-        PlaceVillageLandmarkGroup(kit, "VillageStreet", new(0f, 0f, 5f), 180f, "village_day@street");
-        PlaceVillageLandmarkGroup(kit, "BabaiYard", new(-20f, 0f, 0f), HouseApproachYaw(), "house_old_pc@yard");
-        PlaceVillageLandmarkGroup(kit, "HouseExterior", new(-19f, 0f, 8f), HouseApproachYaw(), "house_old_pc@exterior");
-        PlaceVillageLandmarkGroup(kit, "ConnectiveStreet", new(0f, 0f, -20f), 180f, "village_day@connective_street");
-        PlaceVillageLandmarkGroup(kit, "FapExterior", new(28f, 0f, -30f), FapApproachYaw(), "fap_clinic@exterior");
-        PlaceVillageLandmarkGroup(kit, "ReturnStreet", new(0f, 0f, -46f), 180f, "zirat_road@return_street");
-        PlaceVillageLandmarkGroup(kit, "ZiratBoundary", new(7f, 0f, -70f), 180f, "zirat_road@boundary");
-        PlaceVillageLandmarkGroup(kit, "KaraApproach", new(7f, 0f, -115f), 180f, "kara_urman_night@approach");
-    }
-
-    private static void PlaceVillageLandmarkGroup(
-        Node3D kit,
-        string groupName,
-        Vector3 anchor,
-        float yawDegrees,
-        string logicalAnchor)
-    {
-        var group = kit.GetNode<Node3D>(groupName);
-        var authoredOrigin = group.Position;
-        group.Position = anchor;
-        group.RotationDegrees = new Vector3(0f, yawDegrees, 0f);
-        group.SetMeta("authoredLocalOrigin", authoredOrigin);
-        group.SetMeta("worldAnchor", anchor);
-        group.SetMeta("worldYawDegrees", yawDegrees);
-        group.SetMeta("logicalAnchor", logicalAnchor);
-    }
-
-    private static float HouseApproachYaw()
-    {
-        if (!Act1WorldLayout.TryGetPlacement("house_old_pc", out var placement))
-        {
-            throw new InvalidOperationException("Connected Act I layout is missing house_old_pc placement.");
-        }
-
-        var approach = GetConnector("arrival-to-house-yard");
-        return DirectionYaw(HorizontalDirection(approach.End - placement.Origin));
-    }
-
-    private static float FapApproachYaw()
-    {
-        if (!Act1WorldLayout.TryGetPlacement("fap_clinic", out var placement))
-        {
-            throw new InvalidOperationException("Connected Act I layout is missing fap_clinic placement.");
-        }
-
-        var approach = GetConnector("village-to-fap-branch");
-        return DirectionYaw(HorizontalDirection(approach.End - placement.Origin));
-    }
-
-    private void BuildAuthoredOutdoorBackbone(Node3D parent)
-    {
-        var backbone = new Node3D { Name = "Act1AuthoredOutdoorBackbone" };
-        backbone.SetMeta("visualOnly", true);
-        backbone.SetMeta("collisionOwner", "none");
-        backbone.SetMeta("interactionOwner", "none");
-        backbone.SetMeta("runtimeStateOwner", "none");
-        backbone.SetMeta(
-            "compositionPolicy",
-            "near parcel relief, mid village facades, far landmark silhouettes and mixed vegetation; route center stays open");
-        parent.AddChild(backbone);
-
-        BuildRoadsideRelief(backbone);
-        BuildVillageStreetComposition(backbone);
-        BuildHouseYardComposition(backbone);
-        BuildFapComposition(backbone);
-        BuildZiratComposition(backbone);
-        BuildKaraUrmanComposition(backbone);
-    }
-
-    private static void BuildRoadsideRelief(Node3D parent)
-    {
-        foreach (var connector in Act1WorldLayout.Connectors)
-        {
-            var direction = HorizontalDirection(connector.End - connector.Start);
-            var perpendicular = new Vector3(-direction.Z, 0f, direction.X);
-            var routeEdge = connector.Width * 0.5f;
-            var prefix = $"{connector.ConnectorId}-relief";
-            var reliefHeight = connector.Width <= 3.0f ? 0.10f : 0.16f;
-
-            AddVisualLandformSegment(
-                parent,
-                $"{prefix}-shoulder-left",
-                connector.Start + perpendicular * (routeEdge + 0.48f),
-                connector.End + perpendicular * (routeEdge + 0.48f),
-                1.05f,
-                reliefHeight,
-                "746a52",
-                "earth");
-            AddVisualLandformSegment(
-                parent,
-                $"{prefix}-shoulder-right",
-                connector.Start - perpendicular * (routeEdge + 0.48f),
-                connector.End - perpendicular * (routeEdge + 0.48f),
-                1.05f,
-                reliefHeight * 0.92f,
-                "6a624d",
-                "earth");
-
-            AddVisualLandformSegment(
-                parent,
-                $"{prefix}-ditch-left",
-                connector.Start + perpendicular * (routeEdge + 1.24f),
-                connector.End + perpendicular * (routeEdge + 1.24f),
-                0.64f,
-                0.045f,
-                "414b40",
-                "earth",
-                0.025f);
-            AddVisualLandformSegment(
-                parent,
-                $"{prefix}-ditch-right",
-                connector.Start - perpendicular * (routeEdge + 1.24f),
-                connector.End - perpendicular * (routeEdge + 1.24f),
-                0.64f,
-                0.045f,
-                "414b40",
-                "earth",
-                0.025f);
-
-            AddVisualLandformSegment(
-                parent,
-                $"{prefix}-berm-left",
-                connector.Start + perpendicular * (routeEdge + 2.18f),
-                connector.End + perpendicular * (routeEdge + 2.18f),
-                1.35f,
-                reliefHeight * 1.55f,
-                "5e654d",
-                "earth",
-                0.02f);
-            AddVisualLandformSegment(
-                parent,
-                $"{prefix}-berm-right",
-                connector.Start - perpendicular * (routeEdge + 2.18f),
-                connector.End - perpendicular * (routeEdge + 2.18f),
-                1.35f,
-                reliefHeight * 1.35f,
-                "596047",
-                "earth",
-                0.02f);
-        }
-
-        AddVisualParcelPatch(parent, "ArrivalFieldWest", new(-17.5f, 0.08f, 20.5f), new(12.5f, 0.16f, 14.0f), "626954", 4f);
-        AddVisualParcelPatch(parent, "ArrivalFieldEast", new(18.5f, 0.07f, 21.5f), new(13.0f, 0.14f, 15.0f), "596047", -6f);
-        AddVisualParcelPatch(parent, "VillageFieldWest", new(-19.5f, 0.06f, -10.0f), new(11.5f, 0.12f, 18.0f), "6a6d56", -8f);
-        AddVisualParcelPatch(parent, "VillageFieldEast", new(19.0f, 0.06f, -9.0f), new(12.0f, 0.12f, 20.0f), "626954", 7f);
-        AddVisualParcelPatch(parent, "ZiratApproachWest", new(-10.0f, 0.08f, -76.0f), new(8.0f, 0.16f, 24.0f), "596047", -3f);
-        AddVisualParcelPatch(parent, "ZiratApproachEast", new(10.0f, 0.07f, -78.0f), new(8.5f, 0.14f, 26.0f), "646951", 5f);
-    }
-
-    private static void BuildVillageStreetComposition(Node3D parent)
-    {
-        // This legacy source backbone must use the same authored HouseA
-        // family as the connected-world kit. Keeping the anchors and
-        // staggered depths preserves side/reverse closure without reviving
-        // the old box-like AddVillageFacade fallback rhythm.
-        AddAuthoredHouse(parent, "StreetFacadeWestArrival", new(-16.5f, 0f, 28.5f), 0.875f, 174f);
-        AddAuthoredHouse(parent, "StreetFacadeEastArrival", new(17.4f, 0f, 29.8f), 0.95f, 186f);
-        AddAuthoredHouse(parent, "StreetFacadeWestMid", new(-20.8f, 0f, 5.0f), 0.7625f, 92f);
-        AddAuthoredHouse(parent, "StreetFacadeEastMid", new(20.2f, 0f, 2.2f), 0.675f, -88f);
-        AddAuthoredHouse(parent, "StreetFacadeWestReturn", new(-18.4f, 0f, -21.0f), 0.9375f, 90f);
-        AddAuthoredHouse(parent, "StreetFacadeEastReturn", new(18.7f, 0f, -22.5f), 0.75f, -90f);
-
-        AddVisualCanopy(parent, "StreetWoodCanopyWest", new(-10.2f, 0f, 6.4f), 3.2f, 2.8f, 91f, "6d5c47", "4e4539");
-        AddVisualCanopy(parent, "StreetWoodCanopyEast", new(10.4f, 0f, -5.4f), 2.5f, 3.4f, -86f, "7a644b", "504238");
-        AddVisualShed(parent, "StreetShedWest", new(-12.2f, 0f, -2.8f), 0.74f, 102f, "806d58", "4d3e34");
-        AddVisualShed(parent, "StreetShedEast", new(12.6f, 0f, -17.4f), 0.66f, -78f, "69746b", "3e4440");
-        AddVisualWoodpile(parent, "StreetWoodpileWest", new(-10.2f, 0f, 6.4f), 1.1f, 90f);
-        AddVisualWoodpile(parent, "StreetWoodpileEast", new(10.4f, 0f, -5.4f), 0.88f, -78f);
-        AddVisualLandformSurface(parent, "StreetWestWoodApproach", .85f, .018f, 4.2f,
-            new(-8.1f, .015f, 6.4f), "c8d0d6", "snow_trampled", 90f, true);
-        AddVisualLandformSurface(parent, "StreetEastWoodApproach", .65f, .016f, 3.4f,
-            new(8.7f, .015f, -5.4f), "d8dfe3", "snow_trampled", 90f, true);
-
-        AddVisualFenceRun(parent, "StreetParcelWestNear", new(-7.4f, 0f, 10.8f), new(-8.6f, 0f, 17.4f));
-        AddVisualFenceRun(parent, "StreetParcelWestFar", new(-15.2f, 0f, -0.8f), new(-21.4f, 0f, 5.8f));
-        AddVisualFenceRun(parent, "StreetParcelEastNear", new(7.8f, 0f, 9.7f), new(9.0f, 0f, 15.7f));
-        AddVisualFenceRun(parent, "StreetParcelEastFar", new(14.4f, 0f, -3.4f), new(21.6f, 0f, 1.3f));
-        AddVisualFenceRun(parent, "StreetReturnWest", new(-8.0f, 0f, -17.2f), new(-16.6f, 0f, -24.4f));
-        AddVisualFenceRun(parent, "StreetReturnEast", new(8.2f, 0f, -18.2f), new(16.0f, 0f, -25.6f));
-
-        AddVisualStreetLandmark(parent, "VillageStreetLandmark", new(-4.6f, 0f, -3.0f), 0f);
-
-        AddVisualTree(parent, "StreetNearBirchWest", new(-6.8f, 0f, 13.4f), 5.2f, VegetationStyle.Birch, "68705a");
-        AddVisualTree(parent, "StreetNearBroadleafEast", new(7.0f, 0f, 11.8f), 4.7f, VegetationStyle.Broadleaf, "53634e");
-        AddVisualTree(parent, "StreetMidBirchWest", new(-17.6f, 0f, 10.5f), 7.0f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "StreetMidBroadleafEast", new(17.8f, 0f, 12.2f), 6.2f, VegetationStyle.Broadleaf, "48553f");
-        AddVisualTree(parent, "StreetFarConiferWest", new(-27.8f, 0f, -1.0f), 8.6f, VegetationStyle.Conifer, "30483f");
-        AddVisualTree(parent, "StreetFarBirchEast", new(28.4f, 0f, -4.8f), 8.1f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "StreetReturnFarBroadleafWest", new(-28.0f, 0f, -25.0f), 7.2f, VegetationStyle.Broadleaf, "4e5b47");
-        AddVisualTree(parent, "StreetReturnFarConiferEast", new(28.6f, 0f, -27.4f), 8.8f, VegetationStyle.Conifer, "30483f");
-
-        AddVisualShrub(parent, "StreetShrubNearWest", new(-6.5f, 0f, 9.5f), 0.72f, "596047");
-        AddVisualShrub(parent, "StreetShrubNearEast", new(6.3f, 0f, 8.7f), 0.64f, "48553f");
-        AddVisualGrassClump(parent, "StreetGrassNearWest", new(-5.7f, 0f, 6.8f), 0.72f, "68705a");
-        AddVisualGrassClump(parent, "StreetGrassNearEast", new(5.8f, 0f, 5.6f), 0.62f, "596047");
-        AddVisualStoneCluster(parent, "StreetStoneClusterWest", new(-10.8f, 0f, -8.5f), 0.82f, "777669");
-        AddVisualStoneCluster(parent, "StreetStoneClusterEast", new(11.4f, 0f, -11.0f), 0.68f, "6d6c62");
-
-        // The reverse arrival view needs a far village edge as well as the
-        // near street. Keep the horizon occupied without pinching the road
-        // corridor or introducing another gameplay landmark owner.
-        AddAuthoredHouse(parent, "ArrivalReverseHouseWest", new(-14.8f, 0f, 42.0f), 0.775f, 176f);
-        AddAuthoredHouse(parent, "ArrivalReverseHouseEast", new(15.6f, 0f, 43.5f), 0.875f, 184f);
-        AddVisualShed(parent, "ArrivalReverseShedWest", new(-7.8f, 0f, 40.2f), 0.64f, 172f, "806d58", "4d3e34");
-        AddVisualShed(parent, "ArrivalReverseShedEast", new(8.5f, 0f, 41.4f), 0.58f, 188f, "69746b", "3e4440");
-        AddVisualFenceRun(parent, "ArrivalReverseFenceWest", new(-8.2f, 0f, 35.5f), new(-19.0f, 0f, 43.4f));
-        AddVisualFenceRun(parent, "ArrivalReverseFenceEast", new(8.4f, 0f, 35.8f), new(20.0f, 0f, 44.5f));
-        AddVisualTree(parent, "ArrivalReverseBirchWest", new(-22.0f, 0f, 44.0f), 8.0f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "ArrivalReverseBroadleafEast", new(23.0f, 0f, 45.5f), 7.2f, VegetationStyle.Broadleaf, "48553f");
-        AddVisualTree(parent, "ArrivalReverseConiferFarWest", new(-30.0f, 0f, 48.0f), 9.2f, VegetationStyle.Conifer, "30483f");
-        AddVisualTree(parent, "ArrivalReverseBirchFarEast", new(30.0f, 0f, 49.0f), 8.8f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "ArrivalReverseNearBirchWest", new(-10.5f, 0f, 27.0f), 8.6f, VegetationStyle.Birch, "68705a");
-        AddVisualTree(parent, "ArrivalReverseNearBroadleafEast", new(11.2f, 0f, 29.0f), 8.0f, VegetationStyle.Broadleaf, "53634e");
-
-        // The shared terrain ends just beyond the arrival tail. A sparse,
-        // varied tree line closes that real boundary in reverse first-person
-        // views without becoming a repeated wall or a traversal owner.
-        foreach (var (name, position, height, style, color) in new[]
-                 {
-                     ("ArrivalBoundarySpruceWest", new Vector3(-43.0f, 0f, 58.5f), 10.4f, VegetationStyle.Conifer, "30483f"),
-                     ("ArrivalBoundaryBirchWest", new Vector3(-30.5f, 0f, 60.0f), 8.8f, VegetationStyle.Birch, "596047"),
-                     ("ArrivalBoundaryBroadleafWest", new Vector3(-17.0f, 0f, 59.0f), 7.6f, VegetationStyle.Broadleaf, "48553f"),
-                     ("ArrivalBoundaryBroadleafEast", new Vector3(17.0f, 0f, 59.5f), 7.9f, VegetationStyle.Broadleaf, "48553f"),
-                     ("ArrivalBoundaryBirchEast", new Vector3(30.5f, 0f, 60.5f), 9.0f, VegetationStyle.Birch, "596047"),
-                     ("ArrivalBoundarySpruceEast", new Vector3(43.0f, 0f, 58.0f), 10.0f, VegetationStyle.Conifer, "30483f")
-                 })
-        {
-            AddVisualTree(parent, name, position, height, style, color);
-        }
-    }
-
-    private static void BuildHouseYardComposition(Node3D parent)
-    {
-        if (!Act1WorldLayout.TryGetPlacement("house_old_pc", out var placement))
-        {
-            return;
-        }
-
-        var approach = GetConnector("arrival-to-house-yard");
-        var front = HorizontalDirection(approach.End - placement.Origin);
-        var side = new Vector3(front.Z, 0f, -front.X);
-        var origin = placement.Origin;
-        var yaw = DirectionYaw(front);
-
-        AddVisualParcelPatch(parent, "HouseYardWestLawn", origin + side * -6.8f + front * 1.6f, new(8.5f, 0.16f, 7.4f), "68705a", yaw + 6f);
-        AddVisualParcelPatch(parent, "HouseYardEastLawn", origin + side * 6.5f - front * 1.7f, new(7.2f, 0.14f, 8.4f), "596047", yaw - 8f);
-
-        AddVillageFacade(
-            parent,
-            "HouseYardWestFacade",
-            origin + side * -8.0f - front * 1.4f,
-            new(5.8f, 2.8f, 4.4f),
-            2.7f,
-            yaw + 12f,
-            "786f5e",
-            "4d4037",
-            "b49c78",
-            false,
-            true);
-        AddVillageFacade(
-            parent,
-            "HouseYardEastBarn",
-            origin + side * 8.3f - front * 2.1f,
-            new(5.0f, 2.2f, 3.6f),
-            2.1f,
-            yaw - 18f,
-            "69746b",
-            "3f4540",
-            "a28f6e",
-            true,
-            false);
-        AddVisualCanopy(parent, "HouseYardToolCanopy", origin + side * -5.8f + front * 3.2f, 3.4f, 2.8f, yaw - 25f, "6b5844", "4b4238");
-        AddVisualShed(parent, "HouseYardSmallShed", origin + side * 7.2f + front * 3.8f, 0.64f, yaw + 28f, "806d58", "4d3e34");
-        AddVisualWoodpile(parent, "HouseYardWoodpile", origin + side * -4.9f - front * 2.5f, 0.98f, yaw + 90f);
-
-        AddVisualFenceRun(parent, "HouseYardBackWestFence", origin + side * -10.0f - front * 4.0f, origin + side * -10.0f + front * 5.2f);
-        AddVisualFenceRun(parent, "HouseYardBackEastFence", origin + side * 10.0f - front * 4.0f, origin + side * 10.0f + front * 5.2f);
-        AddVisualFenceRun(parent, "HouseYardFrontWestFence", origin + front * 5.7f + side * -10.0f, origin + front * 5.7f + side * -2.1f);
-        AddVisualFenceRun(parent, "HouseYardFrontEastFence", origin + front * 5.7f + side * 2.0f, origin + front * 5.7f + side * 10.0f);
-        AddVisualGate(parent, "HouseYardWestGate", origin + front * 5.7f + side * -1.0f, 1.7f, 1.3f, yaw);
-        AddVisualGate(parent, "HouseYardEastGate", origin + front * 4.6f + side * 4.9f, 1.45f, 1.12f, yaw + 4f);
-
-        AddVisualTree(parent, "HouseYardNearBirch", origin + side * -11.5f - front * 2.5f, 6.5f, VegetationStyle.Birch, "68705a");
-        AddVisualTree(parent, "HouseYardNearBroadleaf", origin + side * 10.8f + front * 1.3f, 5.8f, VegetationStyle.Broadleaf, "53634e");
-        AddVisualTree(parent, "HouseYardMidConifer", origin + side * -14.0f + front * 7.0f, 8.0f, VegetationStyle.Conifer, "30483f");
-        AddVisualTree(parent, "HouseYardMidBirch", origin + side * 13.0f - front * 8.0f, 7.1f, VegetationStyle.Birch, "596047");
-        AddVisualShrub(parent, "HouseYardShrubWest", origin + side * -5.3f + front * 4.5f, 0.74f, "596047");
-        AddVisualShrub(parent, "HouseYardShrubEast", origin + side * 5.8f - front * 2.7f, 0.66f, "48553f");
-        // VIS-028 pilot plot: the west yard edge. This is the one place the card
-        // asks to be decided as real unburied/functional ground rather than as
-        // decoration — the strip between the back fence (side -10) and the woodpile
-        // / tool-canopy line (side -4.9 / -5.8), where the snow is trodden flat
-        // along the wall and stays open all winter. Four groups inside a 10×3 m
-        // plot (the card's 3–5 groups per 10×10 m), 3–5 stems per group, none of
-        // them in the gate passage, the canopy foot or the woodpile.
-        AddUncutVergeGroups(
-            parent,
-            "HouseYardWestEdgeStems",
-            origin + side * -7.0f + front * 0.2f,
-            front,
-            side,
-            4,
-            0.8f,
-            at =>
-            {
-                // Everything below is in the yard's own (side, front) frame, the
-                // same frame the sheds, the gate and the woodpile are placed in.
-                var delta = at - origin;
-                var sx = delta.Dot(side);
-                var fz = delta.Dot(front);
-                bool Near(float px, float pz, float radius)
-                    => new Vector2(sx - px, fz - pz).Length() < radius;
-                return !Near(-1.0f, 5.7f, 1.8f)   // the west gate passage
-                    && !Near(-4.9f, -2.5f, 1.3f)  // the woodpile
-                    && !Near(-5.8f, 3.2f, 1.7f);  // the tool canopy foot
-            });
-        AddVisualGrassClump(parent, "HouseYardGrassEast", origin + side * 4.6f + front * 2.2f, 0.60f, "596047");
-        AddVisualStoneCluster(parent, "HouseYardStoneWest", origin + side * -6.2f - front * 3.6f, 0.72f, "777669");
-        AddVisualStoneCluster(parent, "HouseYardStoneEast", origin + side * 6.0f - front * 3.0f, 0.58f, "6d6c62");
-    }
-
-    private static void BuildFapComposition(Node3D parent)
-    {
-        if (!Act1WorldLayout.TryGetPlacement("fap_clinic", out var placement))
-        {
-            return;
-        }
-
-        var approach = GetConnector("village-to-fap-branch");
-        var front = HorizontalDirection(approach.End - placement.Origin);
-        var side = new Vector3(front.Z, 0f, -front.X);
-        var origin = placement.Origin;
-        var yaw = DirectionYaw(front);
-
-        AddVisualParcelPatch(parent, "FapWestLawn", origin + side * -8.7f + front * 1.8f, new(7.6f, 0.14f, 8.5f), "646951", yaw - 6f);
-        AddVisualParcelPatch(parent, "FapEastLawn", origin + side * 8.6f - front * 1.2f, new(8.0f, 0.16f, 7.6f), "596047", yaw + 8f);
-        AddVillageFacade(
-            parent,
-            "FapServiceFacadeWest",
-            origin + side * -9.5f - front * 2.2f,
-            new(5.6f, 2.35f, 3.8f),
-            2.2f,
-            yaw + 14f,
-            "7d7663",
-            "4b4036",
-            "b39b72",
-            true,
-            false);
-        AddVillageFacade(
-            parent,
-            "FapServiceFacadeEast",
-            origin + side * 10.0f + front * 4.2f,
-            new(6.5f, 2.95f, 4.5f),
-            2.8f,
-            yaw - 10f,
-            "69746b",
-            "55463a",
-            "a58e6e",
-            false,
-            true);
-        AddVisualCanopy(parent, "FapAmbulanceCanopy", origin + side * 5.0f + front * 5.2f, 3.6f, 2.6f, yaw + 7f, "6a5744", "4c443c");
-        AddVisualShed(parent, "FapFuelShed", origin - side * 6.0f - front * 2.8f, 0.70f, yaw - 19f, "806d58", "4d3e34");
-        AddVisualWoodpile(parent, "FapWoodpile", origin + side * 7.8f - front * 3.2f, 0.84f, yaw + 90f);
-
-        AddVisualFenceRun(parent, "FapWestParcelFence", origin + side * -11.2f - front * 3.5f, origin + side * -11.2f + front * 5.5f);
-        AddVisualFenceRun(parent, "FapEastParcelFence", origin + side * 11.0f - front * 1.5f, origin + side * 11.0f + front * 6.0f);
-        AddVisualFenceRun(parent, "FapFrontFenceWest", origin + front * 6.7f + side * -11.0f, origin + front * 6.7f + side * -2.5f);
-        AddVisualFenceRun(parent, "FapFrontFenceEast", origin + front * 6.7f + side * 2.8f, origin + front * 6.7f + side * 11.0f);
-        AddVisualGate(parent, "FapServiceGate", origin + front * 6.7f + side * -1.1f, 1.8f, 1.28f, yaw);
-
-        AddVisualTree(parent, "FapNearBirch", origin + side * -12.4f + front * 2.5f, 6.5f, VegetationStyle.Birch, "68705a");
-        AddVisualTree(parent, "FapNearBroadleaf", origin + side * 12.1f + front * 1.1f, 5.7f, VegetationStyle.Broadleaf, "53634e");
-        AddVisualTree(parent, "FapMidConifer", origin + side * -15.2f - front * 8.0f, 8.2f, VegetationStyle.Conifer, "30483f");
-        AddVisualTree(parent, "FapMidBirch", origin + side * 15.4f - front * 7.5f, 7.4f, VegetationStyle.Birch, "596047");
-        AddVisualShrub(parent, "FapShrubWest", origin + side * -7.2f + front * 4.8f, 0.68f, "596047");
-        AddVisualShrub(parent, "FapShrubEast", origin + side * 7.0f + front * 3.8f, 0.72f, "48553f");
-        AddVisualGrassClump(parent, "FapGrassNearWest", origin + side * -4.5f + front * 2.2f, 0.62f, "68705a");
-        AddVisualGrassClump(parent, "FapGrassNearEast", origin + side * 4.1f + front * 1.4f, 0.68f, "596047");
-        AddVisualStoneCluster(parent, "FapStoneCluster", origin + side * -5.2f - front * 3.8f, 0.64f, "777669");
-
-        // FAP return is a diagonal view back toward the village. These small
-        // service-edge masses give it a legible destination instead of a
-        // bare field, while staying outside the branch and loop surfaces.
-        AddVillageFacade(parent, "FapReturnHouseWest", new(16.0f, 0f, -12.5f), new(5.8f, 2.4f, 4.0f), 2.3f, 88f, "786f5e", "4d4037", "b49c78", false, true);
-        AddVillageFacade(parent, "FapReturnHouseEast", new(33.0f, 0f, -10.5f), new(6.5f, 2.7f, 4.6f), 2.6f, -92f, "69746b", "55463a", "a58e6e", true, false);
-        AddVisualShed(parent, "FapReturnShedWest", new(11.5f, 0f, -16.0f), 0.62f, 84f, "806d58", "4d3e34");
-        AddVisualShed(parent, "FapReturnShedEast", new(36.0f, 0f, -15.0f), 0.60f, -88f, "69746b", "3e4440");
-        AddVisualTree(parent, "FapReturnBirchWest", new(10.8f, 0f, -8.0f), 7.4f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "FapReturnBroadleafEast", new(39.0f, 0f, -7.0f), 6.7f, VegetationStyle.Broadleaf, "48553f");
-        AddVisualTree(parent, "FapReturnConiferFarWest", new(8.0f, 0f, -3.0f), 8.6f, VegetationStyle.Conifer, "30483f");
-        AddVisualTree(parent, "FapReturnBirchFarEast", new(42.0f, 0f, -3.5f), 8.0f, VegetationStyle.Birch, "596047");
-    }
-
-    private static void BuildZiratComposition(Node3D parent)
-    {
-        if (!Act1WorldLayout.TryGetPlacement("zirat_road", out var placement))
-        {
-            return;
-        }
-
-        var origin = placement.Origin;
-        AddVisualParcelPatch(parent, "ZiratQuietWestGround", origin + new Vector3(-10.8f, 0.08f, 0f), new(7.5f, 0.16f, 30f), "596047", -2f);
-        AddVisualParcelPatch(parent, "ZiratQuietEastGround", origin + new Vector3(10.4f, 0.07f, -1.5f), new(7.8f, 0.14f, 28f), "626954", 4f);
-
-        AddVillageFacade(parent, "ZiratReturnFarmhouseWest", origin + new Vector3(-15.8f, 0f, 25.5f), new(6.6f, 2.8f, 4.7f), 2.7f, 88f, "786f5e", "4d4037", "b49c78", false, true);
-        AddVillageFacade(parent, "ZiratReturnFarmhouseEast", origin + new Vector3(16.4f, 0f, 24.0f), new(5.4f, 2.4f, 4.0f), 2.3f, -92f, "69746b", "55463a", "a58e6e", true, false);
-        AddVillageFacade(parent, "ZiratFarFarmhouseWest", origin + new Vector3(-16.8f, 0f, -29.0f), new(6.0f, 2.5f, 4.5f), 2.4f, 92f, "7d7663", "4b4036", "b39b72", false, false);
-        AddVillageFacade(parent, "ZiratFarFarmhouseEast", origin + new Vector3(17.2f, 0f, -31.5f), new(7.0f, 3.0f, 5.2f), 2.9f, -88f, "69746b", "4c443c", "9d9879", false, true);
-
-        AddVisualCanopy(parent, "ZiratCaretakerCanopy", origin + new Vector3(-11.3f, 0f, 13.4f), 2.6f, 2.4f, 90f, "6b5844", "4b4238");
-        AddVisualWoodpile(parent, "ZiratCaretakerWoodpile", origin + new Vector3(11.4f, 0f, 15.0f), 0.72f, 90f);
-        AddVisualFenceRun(parent, "ZiratReturnParcelWest", origin + new Vector3(-14.3f, 0f, 20.0f), origin + new Vector3(-20.5f, 0f, 30.5f));
-        AddVisualFenceRun(parent, "ZiratReturnParcelEast", origin + new Vector3(14.4f, 0f, 19.0f), origin + new Vector3(20.6f, 0f, 28.2f));
-
-        var ziratApproachGate = new Node3D
-        {
-            Name = "ZiratApproachOpenGate",
-            Position = origin + new Vector3(0f, 0f, 7.0f)
-        };
-        ziratApproachGate.SetMeta("visualOnly", true);
-        ziratApproachGate.SetMeta("culturalPlaceholder", "open respectful zirat entrance silhouette; no cross; no inscription; route remains open");
-        parent.AddChild(ziratApproachGate);
-        AddVisualBox(ziratApproachGate, "GatePostWest", new(0.24f, 2.02f, 0.24f), new(-4.25f, 1.01f, 0f), "5e503d", "wood");
-        AddVisualBox(ziratApproachGate, "GatePostEast", new(0.24f, 1.86f, 0.24f), new(4.25f, 0.93f, 0f), "5e503d", "wood");
-        AddVisualBox(ziratApproachGate, "GateHeader", new(8.70f, 0.18f, 0.18f), new(0f, 2.12f, 0f), "5e503d", "wood");
-        AddBoardedLeaf(ziratApproachGate, "GateLeafWest", new(2.55f, 1.02f, 0.10f), new(-5.05f, 0.51f, 0f), "685546").RotationDegrees = new(0f, 0f, -4f);
-        AddBoardedLeaf(ziratApproachGate, "GateLeafEast", new(2.55f, 0.94f, 0.10f), new(5.05f, 0.47f, 0f), "685546").RotationDegrees = new(0f, 0f, 4f);
-
-        AddVisualTree(parent, "ZiratNearBirchWest", origin + new Vector3(-13.4f, 0f, 18.6f), 6.6f, VegetationStyle.Birch, "68705a");
-        AddVisualTree(parent, "ZiratNearBroadleafEast", origin + new Vector3(13.0f, 0f, 16.8f), 5.8f, VegetationStyle.Broadleaf, "53634e");
-        AddVisualTree(parent, "ZiratMidConiferWest", origin + new Vector3(-15.2f, 0f, -5.0f), 8.4f, VegetationStyle.Conifer, "30483f");
-        AddVisualTree(parent, "ZiratMidBirchEast", origin + new Vector3(15.0f, 0f, -8.0f), 7.7f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "ZiratFarBroadleafWest", origin + new Vector3(-17.6f, 0f, -34.0f), 8.0f, VegetationStyle.Broadleaf, "4e5b47");
-        AddVisualTree(parent, "ZiratFarConiferEast", origin + new Vector3(18.3f, 0f, -37.0f), 9.0f, VegetationStyle.Conifer, "30483f");
-        AddVisualTree(parent, "ZiratSideBirchNorth", origin + new Vector3(-20.0f, 0f, 9.5f), 7.2f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "ZiratSideBroadleafSouth", origin + new Vector3(20.4f, 0f, -20.0f), 7.0f, VegetationStyle.Broadleaf, "48553f");
-
-        AddVisualShrub(parent, "ZiratQuietShrubWest", origin + new Vector3(-9.8f, 0f, 8.8f), 0.70f, "596047");
-        AddVisualShrub(parent, "ZiratQuietShrubEast", origin + new Vector3(9.6f, 0f, 5.6f), 0.66f, "48553f");
-        AddVisualGrassClump(parent, "ZiratQuietGrassWest", origin + new Vector3(-5.2f, 0f, 10.8f), 0.62f, "68705a");
-        AddVisualGrassClump(parent, "ZiratQuietGrassEast", origin + new Vector3(5.0f, 0f, 7.6f), 0.58f, "596047");
-        AddVisualStoneCluster(parent, "ZiratQuietStoneWest", origin + new Vector3(-7.5f, 0f, 3.4f), 0.54f, "777669");
-        AddVisualStoneCluster(parent, "ZiratQuietStoneEast", origin + new Vector3(7.7f, 0f, -1.6f), 0.50f, "6d6c62");
-    }
-
-    private static void BuildKaraUrmanComposition(Node3D parent)
-    {
-        if (!Act1WorldLayout.TryGetPlacement("kara_urman_night", out var placement))
-        {
-            return;
-        }
-
-        var origin = placement.Origin;
-        AddVisualLandformSegment(parent, "KaraEdgeWestShoulder", origin + new Vector3(-4.1f, 0f, 13f), origin + new Vector3(-4.1f, 0f, -25f), 1.15f, 0.16f, "4d5545", "earth");
-        AddVisualLandformSegment(parent, "KaraEdgeEastShoulder", origin + new Vector3(4.1f, 0f, 13f), origin + new Vector3(4.1f, 0f, -25f), 1.15f, 0.14f, "4b5245", "earth");
-        AddVisualLandformSegment(parent, "KaraEdgeWestRootBank", origin + new Vector3(-9.8f, 0f, -4f), origin + new Vector3(-13.5f, 0f, -25f), 2.0f, 0.28f, "3e493f", "earth", 0.02f);
-        AddVisualLandformSegment(parent, "KaraEdgeEastRootBank", origin + new Vector3(9.4f, 0f, -5f), origin + new Vector3(13.5f, 0f, -26f), 2.0f, 0.24f, "3d473d", "earth", 0.02f);
-
-        AddVisualTree(parent, "KaraLineNearBirchWest", origin + new Vector3(-8.8f, 0f, 7.5f), 7.4f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "KaraLineNearBroadleafEast", origin + new Vector3(8.8f, 0f, 6.0f), 6.6f, VegetationStyle.Broadleaf, "48553f");
-        AddVisualTree(parent, "KaraLineMidConiferWest", origin + new Vector3(-10.5f, 0f, -1.5f), 9.0f, VegetationStyle.Conifer, "30483f");
-        AddVisualTree(parent, "KaraLineMidBirchEast", origin + new Vector3(11.0f, 0f, -3.8f), 8.2f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "KaraLineMidBroadleafWest", origin + new Vector3(-8.0f, 0f, -11.6f), 8.0f, VegetationStyle.Broadleaf, "4e5b47");
-        AddVisualTree(parent, "KaraLineMidConiferEast", origin + new Vector3(8.4f, 0f, -14.0f), 9.4f, VegetationStyle.Conifer, "30483f");
-        AddVisualTree(parent, "KaraLineFarBirchWest", origin + new Vector3(-16.0f, 0f, -24.0f), 10.5f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "KaraLineFarBroadleafEast", origin + new Vector3(16.6f, 0f, -26.5f), 9.8f, VegetationStyle.Broadleaf, "48553f");
-        AddVisualTree(parent, "KaraLineNearBroadleafWest", origin + new Vector3(-13.0f, 0f, 5.0f), 6.2f, VegetationStyle.Broadleaf, "4e5b47");
-        AddVisualTree(parent, "KaraLineNearBirchEast", origin + new Vector3(13.2f, 0f, 3.0f), 6.8f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "KaraLineFarBroadleafWest", origin + new Vector3(-21.5f, 0f, -31.0f), 8.6f, VegetationStyle.Broadleaf, "48553f");
-        AddVisualTree(parent, "KaraLineFarBirchEast", origin + new Vector3(21.8f, 0f, -33.0f), 9.0f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "KaraLineRoadsideBroadleafWest", origin + new Vector3(-5.8f, 0f, -3.5f), 7.0f, VegetationStyle.Broadleaf, "48553f");
-        AddVisualTree(parent, "KaraLineRoadsideBirchEast", origin + new Vector3(5.9f, 0f, -6.0f), 7.4f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "KaraLineRoadsideBroadleafFarWest", origin + new Vector3(-5.4f, 0f, -17.5f), 8.2f, VegetationStyle.Broadleaf, "4e5b47");
-        AddVisualTree(parent, "KaraLineRoadsideBirchFarEast", origin + new Vector3(5.6f, 0f, -19.0f), 8.4f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "KaraLinePineFarWest", origin + new Vector3(-13.0f, 0f, -18.5f), 10.2f, VegetationStyle.Conifer, "30483f");
-        AddVisualTree(parent, "KaraLinePineFarEast", origin + new Vector3(13.6f, 0f, -21.0f), 9.4f, VegetationStyle.Conifer, "30483f");
-
-        AddVisualShrub(parent, "KaraEdgeShrubWest", origin + new Vector3(-6.2f, 0f, 3.4f), 0.86f, "3f4d40");
-        AddVisualShrub(parent, "KaraEdgeShrubEast", origin + new Vector3(6.4f, 0f, 1.5f), 0.78f, "3b4b3e");
-        AddVisualGrassClump(parent, "KaraEdgeGrassWest", origin + new Vector3(-4.8f, 0f, 8.0f), 0.68f, "53634e");
-        AddVisualGrassClump(parent, "KaraEdgeGrassEast", origin + new Vector3(4.9f, 0f, 6.4f), 0.64f, "48553f");
-        AddVisualStoneCluster(parent, "KaraEdgeStoneWest", origin + new Vector3(-7.0f, 0f, -8.2f), 0.78f, "62675c");
-        AddVisualStoneCluster(parent, "KaraEdgeStoneEast", origin + new Vector3(7.4f, 0f, -10.6f), 0.70f, "596057");
     }
 
     private static void AddVisualLandformSegment(
@@ -7856,136 +6744,6 @@ public partial class Act1ConnectedWorld : Node3D
         return mesh;
     }
 
-    private static Node3D AddVillageFacade(
-        Node3D parent,
-        string name,
-        Vector3 anchor,
-        Vector3 footprint,
-        float wallHeight,
-        float yawDegrees,
-        string wallColor,
-        string roofColor,
-        string trimColor,
-        bool singleSlopeRoof,
-        bool porch)
-    {
-        if (!singleSlopeRoof && footprint.X >= 5.4f)
-        {
-            // Large gabled dwellings use the authored HouseA family so their
-            // first-person silhouette is not another flat facade box. Scale
-            // follows the authored footprint while staying within the proven
-            // near-house range; anchor, yaw and presentation ownership remain
-            // the caller's values.
-            var authoredScale = Mathf.Clamp(footprint.X / 8.0f, 0.55f, 0.95f);
-            var authoredFacade = AddAuthoredHouse(parent, name, anchor, authoredScale, yawDegrees);
-            authoredFacade.SetMeta("visualOnly", true);
-            authoredFacade.SetMeta("collisionOwner", "none");
-            authoredFacade.SetMeta("presentationRole", "varied authored village facade; no gameplay ownership");
-            return authoredFacade;
-        }
-
-        var facade = new Node3D
-        {
-            Name = name,
-            Position = anchor,
-            RotationDegrees = new Vector3(0f, yawDegrees, 0f)
-        };
-        facade.SetMeta("visualOnly", true);
-        facade.SetMeta("collisionOwner", "none");
-        facade.SetMeta("presentationRole", "varied authored village facade; no gameplay ownership");
-        parent.AddChild(facade);
-
-        AddVisualBox(facade, "Wall", new(footprint.X, wallHeight, footprint.Z), new(0f, wallHeight * 0.5f, 0f), wallColor, "wood_facade");
-        if (singleSlopeRoof)
-        {
-            AddVisualBox(
-                facade,
-                "LeanToRoof",
-                new(footprint.X * 0.82f, 0.28f, footprint.Z + 0.38f),
-                new(0.16f, wallHeight + 0.24f, 0f),
-                roofColor,
-                "wood",
-                rollDegrees: 10f);
-            AddVisualBox(
-                facade,
-                "LeanToRidge",
-                new(0.16f, 0.18f, footprint.Z + 0.46f),
-                new(-footprint.X * 0.28f, wallHeight + 0.56f, 0f),
-                roofColor,
-                "wood");
-        }
-        else
-        {
-            AddVisualPitchedRoof(facade, "GabledRoof", footprint.X, footprint.Z, wallHeight, 0.82f, 0.22f, roofColor);
-            AddRoofSnowCap(facade, "GabledRoofSnow", footprint.X, footprint.Z, wallHeight, 0.82f, 0.22f);
-        }
-
-        var frontZ = footprint.Z * 0.5f + 0.05f;
-        var doorX = -footprint.X * 0.25f;
-        AddVisualBox(facade, "Door", new(0.92f, Mathf.Min(2.05f, wallHeight * 0.72f), 0.08f), new(doorX, 0.78f, frontZ), "4b382c", "wood");
-        AddVisualBox(facade, "DoorLintel", new(1.16f, 0.11f, 0.12f), new(doorX, 1.72f, frontZ + 0.03f), trimColor, "wood");
-        AddVisualBox(facade, "Window", new(1.12f, 0.78f, 0.06f), new(footprint.X * 0.18f, wallHeight * 0.56f, frontZ + 0.02f), "6f8079", "glass");
-        AddVisualBox(facade, "WindowTrimTop", new(1.30f, 0.10f, 0.10f), new(footprint.X * 0.18f, wallHeight * 0.56f + 0.47f, frontZ + 0.05f), trimColor, "wood_painted_trim");
-        AddVisualBox(facade, "WindowTrimBottom", new(1.30f, 0.10f, 0.10f), new(footprint.X * 0.18f, wallHeight * 0.56f - 0.47f, frontZ + 0.05f), trimColor, "wood_painted_trim");
-
-        // First-person review reaches the rear of these parcels as often as
-        // the approach sees their front. A restrained rear window pair keeps
-        // the turn authored without turning every house into a decorative
-        // billboard or adding another gameplay owner.
-        var rearZ = -footprint.Z * 0.5f - 0.04f;
-        var rearWindowWidth = Mathf.Min(0.92f, footprint.X * 0.22f);
-        var rearWindowHeight = Mathf.Min(0.68f, wallHeight * 0.24f);
-        var rearWindowY = Mathf.Clamp(wallHeight * 0.56f, 1.15f, 1.72f);
-        foreach (var (offset, suffix) in new[] { (-footprint.X * 0.22f, "Left"), (footprint.X * 0.22f, "Right") })
-        {
-            AddVisualBox(
-                facade,
-                $"RearWindow{suffix}",
-                new(rearWindowWidth, rearWindowHeight, 0.06f),
-                new(offset, rearWindowY, rearZ),
-                "65756e",
-                "glass");
-            AddVisualBox(
-                facade,
-                $"RearWindow{suffix}Top",
-                new(rearWindowWidth + 0.16f, 0.08f, 0.10f),
-                new(offset, rearWindowY + rearWindowHeight * 0.56f, rearZ - 0.03f),
-                trimColor,
-                "wood_painted_trim");
-            AddVisualBox(
-                facade,
-                $"RearWindow{suffix}Bottom",
-                new(rearWindowWidth + 0.16f, 0.08f, 0.10f),
-                new(offset, rearWindowY - rearWindowHeight * 0.56f, rearZ - 0.03f),
-                trimColor,
-                "wood_painted_trim");
-        }
-
-        foreach (var (x, suffix) in new[]
-                 {
-                     (-footprint.X * 0.5f - 0.05f, "West"),
-                     (footprint.X * 0.5f + 0.05f, "East")
-                 })
-        {
-            AddVisualBox(facade, $"SideWindow{suffix}", new(0.06f, rearWindowHeight, 0.86f), new(x, rearWindowY, 0.05f), "65756e", "glass");
-            AddVisualBox(facade, $"SideWindow{suffix}Top", new(0.10f, 0.08f, 1.02f), new(x, rearWindowY + rearWindowHeight * 0.56f, 0.05f), trimColor, "wood_painted_trim");
-            AddVisualBox(facade, $"SideWindow{suffix}Bottom", new(0.10f, 0.08f, 1.02f), new(x, rearWindowY - rearWindowHeight * 0.56f, 0.05f), trimColor, "wood_painted_trim");
-        }
-
-        if (porch)
-        {
-            AddVisualBox(facade, "Porch", new(2.55f, 0.16f, 1.08f), new(doorX, 0.14f, frontZ + 0.40f), "6a4d38", "wood");
-            AddVisualBox(facade, "PorchRoof", new(3.0f, 0.14f, 1.0f), new(doorX, 2.18f, frontZ + 0.48f), roofColor, "wood", rollDegrees: 6f);
-            // VIS-032: the posts take the existing vertical-grain family (object-local
-            // projection, as the roadside fence posts), so the grain runs up the post
-            // instead of across it from the world-triplanar "wood" projection.
-            AddVisualBox(facade, "PorchPostLeft", new(0.11f, 1.95f, 0.11f), new(doorX - 1.05f, 1.08f, frontZ + 0.78f), trimColor, "wood_fence_vertical");
-            AddVisualBox(facade, "PorchPostRight", new(0.11f, 1.95f, 0.11f), new(doorX + 1.05f, 1.08f, frontZ + 0.78f), trimColor, "wood_fence_vertical");
-        }
-
-        return facade;
-    }
-
     private static void AddVisualCanopy(
         Node3D parent,
         string name,
@@ -8064,34 +6822,7 @@ public partial class Act1ConnectedWorld : Node3D
             MaterialOverride = PainterlyMaterialLibrary.ForColor("677579", "metal") });
     }
 
-    private static void AddVisualWoodpile(Node3D parent, string name, Vector3 anchor, float scale, float yawDegrees)
-    {
-        var pile = new Node3D
-        {
-            Name = name,
-            Position = anchor,
-            RotationDegrees = new Vector3(0f, yawDegrees, 0f),
-            Scale = Vector3.One * scale
-        };
-        pile.SetMeta("visualOnly", true);
-        pile.SetMeta("presentationRole", "stacked firewood yard detail");
-        parent.AddChild(pile);
-        var root = pile.GlobalPosition;
-        root.Y = AgentBAct1HeightField.CollisionGround(root.X, root.Z) - .065f;
-        pile.GlobalPosition = root;
-
-        AddVisualBox(pile, "LogBottomA", new(1.65f, 0.18f, 0.24f), new(-0.08f, 0.12f, 0f), "6c5845", "wood_bark", rollDegrees: -4f);
-        AddVisualBox(pile, "LogBottomB", new(1.42f, 0.18f, 0.22f), new(0.12f, 0.32f, 0.08f), "7a6048", "wood_bark", rollDegrees: 5f);
-        AddVisualBox(pile, "LogTopA", new(1.16f, 0.17f, 0.20f), new(-0.02f, 0.52f, -0.03f), "5d4c3e", "wood_bark", rollDegrees: -8f);
-        AddVisualBox(pile, "LogEnd", new(0.20f, 0.26f, 0.26f), new(0.78f, 0.28f, 0.02f), "9b8766", "wood");
-    }
-
-/// <summary>
-    /// Authentic Tatar village yard props (winter Act I): a sweep well with a
-    /// long журавль lever, a woven wattle fence, a low front-garden palisade
-    /// and a wooden sled. Presentation-only, no collision or interaction
-    /// ownership; every prop carries the same muted winter palette.
-    /// </summary>
+    // These are visual supports for the discovery props and the arrival boundary.
     private static void AddVisualSweepWell(Node3D parent, string name, Vector3 anchor, float scale, float yawDegrees)
     {
         var well = new Node3D
@@ -8168,32 +6899,6 @@ public partial class Act1ConnectedWorld : Node3D
 
         AddVisualBox(fence, "WattleSnowCap", new(bays * bay, 0.07f, 0.10f),
             new(bays * bay * 0.5f, 1.28f, 0f), "eef2f6", "snow_ground");
-    }
-
-    private static void AddVisualPalisade(Node3D parent, string name, Vector3 anchor, int pickets, float yawDegrees)
-    {
-        var garden = new Node3D
-        {
-            Name = name,
-            Position = anchor,
-            RotationDegrees = new Vector3(0f, yawDegrees, 0f)
-        };
-        garden.SetMeta("visualOnly", true);
-        garden.SetMeta("presentationRole", "front-garden palisade (палисадник)");
-        parent.AddChild(garden);
-
-        const float step = 0.17f;
-        for (var index = 0; index < pickets; index++)
-        {
-            var height = 0.52f + ((index % 3) - 1) * 0.05f;
-            AddVisualBox(garden, $"PalisadePicket{index}", new(0.07f, height, 0.05f),
-                new(index * step, height * 0.5f, 0f), "8d7a5c", "wood_fence", rollDegrees: (index % 4 - 1.5f) * 2.2f);
-        }
-
-        AddVisualBox(garden, "PalisadeRail", new(pickets * step, 0.06f, 0.05f),
-            new(pickets * step * 0.5f, 0.34f, 0.03f), "7c6a50", "wood_fence");
-        AddVisualBox(garden, "PalisadeSnow", new(pickets * step, 0.05f, 0.08f),
-            new(pickets * step * 0.5f, 0.60f, 0f), "eef2f6", "snow_ground");
     }
 
     private static void AddVisualSled(Node3D parent, string name, Vector3 anchor, float yawDegrees)
@@ -8422,48 +7127,6 @@ public partial class Act1ConnectedWorld : Node3D
 
         complex.SetMeta("mosqueBlockerShapeCount", blocked);
         proxy.SetMeta("mosqueBlockerShapeCount", blocked);
-    }
-
-/// <summary>
-    /// Unreachable winter backdrops: layered village, forest and ridge
-    /// silhouettes beyond the walkable envelope, so the horizon never reads
-    /// as an empty edge. Presentation-only, no collision or interaction.
-    /// </summary>
-    private static void AddDistantHouseRow(Node3D parent, string name, Vector3 origin, int count,
-        float spacing, float yawDegrees, float scale)
-    {
-        var row = new Node3D { Name = name, Position = origin, RotationDegrees = new Vector3(0f, yawDegrees, 0f) };
-        row.SetMeta("presentationOnly", true);
-        row.SetMeta("visualOnly", true);
-        row.SetMeta("collisionOwner", "none");
-        row.SetMeta("navigationOwner", "none");
-        row.SetMeta("interactionOwner", "none");
-        row.SetMeta("presentationRole", "unreachable distant village row");
-        parent.AddChild(row);
-
-        for (var index = 0; index < count; index++)
-        {
-            var x = (index - (count - 1) * .5f) * spacing + Mathf.Sin(index * 2.37f) * 4.5f;
-            var z = Mathf.Sin(index * 1.71f) * 9f;
-            var world = row.ToGlobal(new Vector3(x, 0f, z));
-            world.Y = BackdropGroundHeight(world.X, world.Z) - .04f;
-            var footing = new Node3D { Name = $"House{index}", Position = row.ToLocal(world) };
-            row.AddChild(footing);
-            footing.RotationDegrees = new Vector3(0, Mathf.Sin(index * 2.71f) * 16, 0);
-            footing.SetMeta("groundContactDepth", .04f);
-            var width = 6.4f * scale * (0.85f + (index % 3) * 0.12f);
-            var depth = 5.4f * scale;
-            var height = 2.9f * scale;
-            AddVisualBox(footing, $"DistantHouseWall{index}", new(width, height, depth),
-                new(0f, height * 0.5f, 0f), index % 2 == 0 ? "8b8c84" : "84837a", "plaster");
-            AddVisualPitchedRoof(footing, $"DistantHouseRoof{index}", width, depth, height, 1.25f * scale, .4f, "6e7570");
-            var roofSnow = AddVisualPitchedRoof(footing, $"DistantHouseRoofSnow{index}", width, depth, height + .14f, 1.25f * scale, .37f, "e8edf0");
-            roofSnow.MaterialOverride = PainterlyMaterialLibrary.ForColor("e8edf0", "snow_roof");
-            AddVisualBox(footing, $"DistantHouseChimney{index}", new(0.55f, 1.5f, 0.55f),
-                new(width * 0.24f, height + 0.95f, 0f), "6f6a60", "stone");
-            AddVisualBox(footing, $"DistantHouseFence{index}", new(width * 0.9f, 1.05f, 0.12f),
-                new(0f, 0.52f, depth * 0.62f), "6f6455", "wood_fence");
-        }
     }
 
     private static void AddDistantForestBand(Node3D parent, string name, Vector3 origin, int count,
@@ -8998,209 +7661,6 @@ public partial class Act1ConnectedWorld : Node3D
         return result;
     }
 
-    private static void AddVisualHaystack(Node3D parent, string name, Vector3 anchor, float scale, float yawDegrees)
-    {
-        var stack = new Node3D { Name = name, Position = anchor, RotationDegrees = new Vector3(0f, yawDegrees, 0f),
-            Scale = Vector3.One * scale };
-        stack.SetMeta("visualOnly", true);
-        stack.SetMeta("presentationRole", "winter haystack (стог сена) yard detail");
-        parent.AddChild(stack);
-
-        var ground = stack.GlobalPosition;
-        ground.Y = AgentBAct1HeightField.CollisionGround(ground.X, ground.Z);
-        stack.GlobalPosition = ground;
-        // One packed, oval stack, with its lower skirt seated into the actual
-        // terrain. The former three boxes and horizontal snow strips looked
-        // like shelving and had neither a hay silhouette nor physical contact.
-        const int segments = 18;
-        ArrayMesh Profile((float Height, float Radius)[] rings, bool seatBase)
-        {
-            using var surface = new SurfaceTool();
-            surface.Begin(Mesh.PrimitiveType.Triangles);
-            var points = new Vector3[rings.Length, segments];
-            for (var ring = 0; ring < rings.Length; ring++)
-            for (var index = 0; index < segments; index++)
-            {
-                var angle = Mathf.Tau * index / segments;
-                var irregularity = 1f + .035f * Mathf.Sin(angle * 3f + .7f)
-                    + .022f * Mathf.Cos(angle * 5f);
-                var point = new Vector3(Mathf.Cos(angle) * rings[ring].Radius * irregularity,
-                    rings[ring].Height, Mathf.Sin(angle) * rings[ring].Radius * .84f * irregularity);
-                if (seatBase && ring == 0)
-                {
-                    var world = stack.ToGlobal(point);
-                    world.Y = AgentBAct1HeightField.CollisionGround(world.X, world.Z) - .025f;
-                    point = stack.ToLocal(world);
-                }
-                points[ring, index] = point;
-            }
-            void Vertex(Vector3 point, float u)
-            {
-                surface.SetUV(new Vector2(u, point.Y * .75f));
-                surface.AddVertex(point);
-            }
-            for (var ring = 0; ring < rings.Length - 1; ring++)
-            for (var index = 0; index < segments; index++)
-            {
-                var next = (index + 1) % segments;
-                var u = index / (float)segments * 3f;
-                var v = (index + 1) / (float)segments * 3f;
-                // Godot's clockwise front faces and SurfaceTool normals must
-                // both point out of the packed stack.
-                Vertex(points[ring, index], u); Vertex(points[ring, next], v); Vertex(points[ring + 1, index], u);
-                Vertex(points[ring, next], v); Vertex(points[ring + 1, next], v); Vertex(points[ring + 1, index], u);
-            }
-            for (var index = 0; index < segments; index++)
-            {
-                var next = (index + 1) % segments;
-                Vertex(new Vector3(0, rings[^1].Height, 0), .5f);
-                Vertex(points[rings.Length - 1, index], 0f);
-                Vertex(points[rings.Length - 1, next], 1f);
-                if (seatBase)
-                {
-                    Vertex(new Vector3(0, -.04f, 0), .5f);
-                    Vertex(points[0, next], 1f); Vertex(points[0, index], 0f);
-                }
-            }
-            surface.GenerateNormals();
-            return surface.Commit();
-        }
-        (float Height, float Radius)[] hayProfile =
-            [(0f, 1.30f), (.60f, 1.27f), (1.28f, 1.08f), (1.90f, .76f), (2.34f, .34f), (2.58f, .035f)];
-        // VIS-013: the cap was the hay's own top rings scaled up, a regular white
-        // cone. It is now one asymmetric mass laid over the hay shoulders: thin at
-        // its edge so it sits on the straw, thicker on the windward side, with
-        // three unequal tongues slumping down the shoulder. 24×4 quads + apex fan
-        // = 216 triangles.
-        ArrayMesh SnowCap()
-        {
-            const int capSegments = 24;
-            const int capRings = 5;
-            float HayRadius(float h)
-            {
-                for (var i = 0; i < hayProfile.Length - 1; i++)
-                {
-                    var (h0, r0) = hayProfile[i];
-                    var (h1, r1) = hayProfile[i + 1];
-                    if (h <= h1) return Mathf.Lerp(r0, r1, Mathf.Clamp((h - h0) / (h1 - h0), 0f, 1f));
-                }
-                return hayProfile[^1].Radius;
-            }
-            float Bump(float angle, float centre, float width)
-            {
-                var d = Mathf.Wrap(angle - centre, -Mathf.Pi, Mathf.Pi);
-                return Mathf.Exp(-d * d / (width * width));
-            }
-            using var surface = new SurfaceTool();
-            surface.Begin(Mesh.PrimitiveType.Triangles);
-            var points = new Vector3[capRings, capSegments];
-            const float apexHeight = 2.58f;
-            for (var index = 0; index < capSegments; index++)
-            {
-                var angle = Mathf.Tau * index / capSegments;
-                var irregularity = 1f + .035f * Mathf.Sin(angle * 3f + .7f) + .022f * Mathf.Cos(angle * 5f);
-                // Unequal slumps; no regular ring edge.
-                var edgeHeight = 1.90f - .24f * Bump(angle, .9f, .38f) - .13f * Bump(angle, 2.75f, .30f)
-                    - .18f * Bump(angle, 4.65f, .45f) + .05f * Mathf.Sin(angle * 2f + 1.3f);
-                var windward = .5f + .5f * Mathf.Cos(angle - 1.2f);
-                for (var ring = 0; ring < capRings; ring++)
-                {
-                    var t = ring / (capRings - 1f);
-                    var h = Mathf.Lerp(edgeHeight, apexHeight, Mathf.Pow(t, .85f));
-                    // .025 m at the hugging edge, 0.10–0.19 m once on the shoulder.
-                    var depth = Mathf.Lerp(.025f, .10f + .09f * windward, Mathf.SmoothStep(0f, .38f, t));
-                    // The last ring is a rounded crown over the pole, not a point.
-                    var radius = ring == capRings - 1 ? .17f * irregularity : HayRadius(h) * irregularity + depth;
-                    var y = ring == capRings - 1 ? apexHeight + .10f : h + depth * Mathf.SmoothStep(.4f, 1f, t);
-                    points[ring, index] = new Vector3(Mathf.Cos(angle) * radius, y,
-                        Mathf.Sin(angle) * radius * .84f);
-                }
-            }
-            // The crown leans a little to the lee instead of peaking on the axis.
-            var apex = new Vector3(-.05f, apexHeight + .17f, .03f);
-            void CapVertex(Vector3 point, float u)
-            {
-                surface.SetUV(new Vector2(u, point.Y * .75f));
-                surface.AddVertex(point);
-            }
-            for (var ring = 0; ring < capRings - 1; ring++)
-            for (var index = 0; index < capSegments; index++)
-            {
-                var next = (index + 1) % capSegments;
-                var u = index / (float)capSegments * 3f;
-                var v = (index + 1) / (float)capSegments * 3f;
-                CapVertex(points[ring, index], u); CapVertex(points[ring, next], v); CapVertex(points[ring + 1, index], u);
-                CapVertex(points[ring, next], v); CapVertex(points[ring + 1, next], v); CapVertex(points[ring + 1, index], u);
-            }
-            for (var index = 0; index < capSegments; index++)
-            {
-                var next = (index + 1) % capSegments;
-                CapVertex(apex, .5f);
-                CapVertex(points[capRings - 1, index], 0f);
-                CapVertex(points[capRings - 1, next], 1f);
-            }
-            surface.GenerateNormals();
-            return surface.Commit();
-        }
-        var hayMaterial = PainterlyMaterialLibrary.ForColor("9b978c", "hay_fibers", sheltered: true);
-        var hay = new MeshInstance3D { Name = "HayPackedBody",
-            Mesh = Profile(hayProfile, true),
-            MaterialOverride = hayMaterial };
-        stack.AddChild(hay);
-        var snow = new MeshInstance3D { Name = "HaySnowCap",
-            Mesh = SnowCap(),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("e8edf1", "snow_ground") };
-        stack.AddChild(snow);
-        var pole = AddVisualBox(stack, "HayPole", new(.10f, 2.85f, .10f), new(0, 1.40f, 0), "6b5b46", "wood");
-        var contact = NewKitBlockerProxy();
-        stack.AddChild(contact);
-        contact.AddChild(AuthoredSurfaceContact(contact, hay));
-        contact.AddChild(AuthoredSurfaceContact(contact, snow));
-        contact.AddChild(AuthoredSolidContact(contact, pole, "HayPoleContact"));
-        stack.SetMeta("collisionOwner", "authored-kit-blocker");
-        stack.SetMeta("groundingPolicy", "actual terrain at each lower-ring vertex; packed body and snow share visible triangle contacts");
-    }
-
-    private static void AddVisualStreetLandmark(Node3D parent, string name, Vector3 anchor, float yawDegrees, string labelText = "КАРА-УРМАН")
-    {
-        var landmark = new Node3D
-        {
-            Name = name,
-            Position = anchor,
-            RotationDegrees = new Vector3(0f, yawDegrees, 0f)
-        };
-        landmark.SetMeta("visualOnly", true);
-        landmark.SetMeta("landmarkRole", "village street orientation board; not a quest marker");
-        parent.AddChild(landmark);
-
-        // The pointer posts stand on the terrain, not on the authored Y=0:
-        // the live ФАП sign otherwise floats half a metre above the snow
-        // (audit 2026-10-05, F1), same self-seat as AddVisualGate and
-        // AddVisualWoodpile.
-        var landmarkGround = landmark.GlobalPosition;
-        landmarkGround.Y = AgentBAct1HeightField.CollisionGround(landmarkGround.X, landmarkGround.Z) - .04f;
-        landmark.GlobalPosition = landmarkGround;
-
-        AddVisualBox(landmark, "PostLeft", new(0.14f, 1.95f, 0.14f), new(-1.08f, 0.98f, 0f), "594a39", "wood_fence");
-        AddVisualBox(landmark, "PostRight", new(0.14f, 1.72f, 0.14f), new(1.08f, 0.86f, 0f), "594a39", "wood_fence");
-        AddVisualBox(landmark, "Board", new(2.42f, 1.18f, 0.12f), new(0f, 1.52f, 0f), "75634d", "wood_facade");
-        AddVisualBox(landmark, "BoardCap", new(2.62f, 0.12f, 0.16f), new(0f, 2.16f, 0f), "4e4439", "wood");
-        var label = new Label3D
-        {
-            Name = "VillageName",
-            Text = labelText,
-            Position = new Vector3(-0.75f, 1.48f, 0.08f),
-            Modulate = Color.FromHtml("d2c29f"),
-            OutlineModulate = Color.FromHtml("3c352b"),
-            FontSize = 30,
-            PixelSize = 0.0036f,
-            OutlineSize = 3,
-            DoubleSided = true,
-            Billboard = BaseMaterial3D.BillboardModeEnum.Disabled
-        };
-        landmark.AddChild(label);
-    }
-
     /// <summary>
     /// VIS-028: dry stems as groups, never as a lattice. One call plants
     /// <paramref name="groups"/> clumps inside a plot of about ten metres along
@@ -9345,398 +7805,6 @@ public partial class Act1ConnectedWorld : Node3D
         }
     }
 
-    private void BuildArrivalAndVillageFraming(Node3D parent)
-    {
-        // Keep the road's vanishing point open. Near/mid parcels carry the
-        // composition; trees stay outside the travel corridor so the player
-        // reads gates, facades and the next village landmark first.
-        AddAuthoredHouse(parent, "ArrivalHouseWest", new(-11f, 1.4f, 23f), 0.82f, 180f);
-        AddAuthoredHouse(parent, "ArrivalHouseEast", new(12f, 1.4f, 24f), 0.74f, 180f);
-        AddAuthoredHouse(parent, "VillageSideHouseWest", new(-23f, 1.4f, 16f), 0.54f, 90f);
-        AddAuthoredHouse(parent, "VillageSideHouseEast", new(23f, 1.4f, 16f), 0.54f, -90f);
-
-        AddDistantHouse(parent, new(-14f, 0f, 4f), 90f, "VillageCenterMidHouseWest");
-        AddDistantHouse(parent, new(15f, 0f, 9f), -90f, "VillageCenterMidHouseEast");
-        AddVisualShed(parent, "VillageCenterShedWest", new(-12.2f, 0f, 11.4f), 0.82f, 90f, "806d58", "4d3e34");
-        AddVisualShed(parent, "VillageCenterShedEast", new(12.4f, 0f, 13.1f), 0.76f, -90f, "69746b", "3e4440");
-
-        AddDistantHouse(parent, new(-25f, 0f, 32f), 180f, "ArrivalFarHouseWest");
-        AddDistantHouse(parent, new(26f, 0f, 34f), 180f, "ArrivalFarHouseEast");
-        AddDistantHouse(parent, new(0f, 0f, 31f), 180f, "ArrivalRoadEndHouse");
-        AddDistantHouse(parent, new(-29f, 0f, -43f), 90f, "ReturnFarHouseWest");
-        AddDistantHouse(parent, new(30f, 0f, -45f), -90f, "ReturnFarHouseEast");
-        AddDistantHouse(parent, new(-28f, 0f, -65f), 90f, "ZiratFarHouseWest");
-        AddDistantHouse(parent, new(24f, 0f, -108f), -90f, "ForestFarHouseEast");
-
-        foreach (var (name, origin, height, style) in new[]
-                 {
-                     ("ArrivalBirchWest", new Vector3(-15f, 0f, 28f), 6.9f, VegetationStyle.Birch),
-                     ("ArrivalBroadleafEast", new Vector3(15f, 0f, 29f), 5.8f, VegetationStyle.Broadleaf),
-                     ("ArrivalConiferFarWest", new Vector3(-27f, 0f, 36f), 7.6f, VegetationStyle.Conifer),
-                     ("ArrivalConiferFarEast", new Vector3(29f, 0f, 38f), 7.2f, VegetationStyle.Conifer),
-                     ("ArrivalBirchMidWest", new Vector3(-20f, 0f, 34f), 7.8f, VegetationStyle.Birch),
-                     ("ArrivalBroadleafMidEast", new Vector3(21f, 0f, 35f), 6.4f, VegetationStyle.Broadleaf),
-                     ("ReturnBirchWest", new Vector3(-19f, 0f, -42f), 6.8f, VegetationStyle.Birch),
-                     ("ReturnBroadleafEast", new Vector3(21f, 0f, -48f), 6.1f, VegetationStyle.Broadleaf),
-                     ("ZiratConiferFarWest", new Vector3(-25f, 0f, -82f), 8.1f, VegetationStyle.Conifer),
-                     ("ZiratBirchFarEast", new Vector3(26f, 0f, -94f), 7.3f, VegetationStyle.Birch)
-                 })
-        {
-            AddVisualTree(parent, name, origin, height, style);
-        }
-
-        // Side parcel fences frame the road without adding a rail across its
-        // centerline. Gates and sheds sit on the parcels, not in the sightline.
-        AddVisualFenceRun(parent, "ArrivalParcelFenceWest", new(-7f, 0f, 12f), new(-7f, 0f, 23f));
-        AddVisualFenceRun(parent, "ArrivalParcelFenceEast", new(7f, 0f, 11f), new(7f, 0f, 22f));
-        AddVisualFenceRun(parent, "VillageSideParcelWest", new(-16f, 0f, 8f), new(-16f, 0f, 17f));
-        AddVisualFenceRun(parent, "VillageSideParcelEast", new(16f, 0f, 7f), new(16f, 0f, 16f));
-        AddVisualGate(parent, "ArrivalGateWest", new(-7f, 0f, 16.8f), 1.9f, 1.35f, 90f);
-        AddVisualGate(parent, "ArrivalGateEast", new(7f, 0f, 16.2f), 1.8f, 1.25f, 90f);
-        AddVisualShrub(parent, "VillageCenterShrubWest", new(-8.4f, 0f, 10.8f), 0.68f, "48553f");
-        AddVisualShrub(parent, "VillageCenterShrubEast", new(8.6f, 0f, 12.4f), 0.58f, "596047");
-    }
-
-    private void BuildHouseExterior(Node3D parent)
-    {
-        if (!Act1WorldLayout.TryGetPlacement("house_old_pc", out var placement))
-        {
-            return;
-        }
-
-        var approach = GetConnector("arrival-to-house-yard");
-        var front = HorizontalDirection(approach.End - placement.Origin);
-        var yaw = DirectionYaw(front);
-        var side = new Vector3(front.Z, 0f, -front.X);
-        var house = AddAuthoredHouse(
-            parent,
-            "HouseA_Act1Exterior",
-            // The canonical house entry spawn faces -Z. The old route-relative
-            // offset cancelled its X component and put the imported wall
-            // almost exactly on that forward sightline. Keep the house in the
-            // yard parcel, but bias the presentation anchor to the east side
-            // so the road/apron/fence composition remains readable.
-            placement.Origin + new Vector3(8.8f, 1.4f, -5.0f),
-            0.50f,
-            yaw);
-        house.SetMeta("landmarkRole", "babay-abi-yard-house-front");
-        house.SetMeta("approachDirection", front);
-
-        AddVisualBox(
-            parent,
-            "HouseYardApproachApron",
-            new Vector3(5.8f, 0.06f, 4.8f),
-            placement.Origin + front * 1.9f + new Vector3(0f, 0.04f, 0f),
-            "766957",
-            "earth",
-            yaw);
-
-        AddVisualFenceRun(
-            parent,
-            "HouseYardFenceLeft",
-            placement.Origin + side * -4.3f + front * 0.4f,
-            placement.Origin + side * -4.3f + front * 4.4f);
-        AddVisualFenceRun(
-            parent,
-            "HouseYardFenceRight",
-            placement.Origin + side * 4.3f + front * 0.4f,
-            placement.Origin + side * 4.3f + front * 3.5f);
-
-        AddVisualFenceRun(
-            parent,
-            "HouseYardFrontFenceLeft",
-            placement.Origin + front * 4.7f + side * -4.3f,
-            placement.Origin + front * 4.7f + side * -1.2f);
-        AddVisualFenceRun(
-            parent,
-            "HouseYardFrontFenceRight",
-            placement.Origin + front * 4.7f + side * 1.2f,
-            placement.Origin + front * 4.7f + side * 4.3f);
-        AddVisualGate(parent, "HouseYardSideGate", placement.Origin + side * 4.3f + front * 2.2f, 1.55f, 1.25f, DirectionYaw(side));
-        AddVisualShed(
-            parent,
-            "HouseYardBackShed",
-            placement.Origin + side * 5.8f - front * 1.0f,
-            0.86f,
-            yaw,
-            "6f6859",
-            "3f403b");
-        AddVisualTree(parent, "HouseYardBirch", placement.Origin + side * 7.2f - front * 1.8f, 5.1f, VegetationStyle.Birch, "596047");
-        AddVisualShrub(parent, "HouseYardShrubNear", placement.Origin + side * 5.1f + front * 0.2f, 0.72f, "48553f");
-        AddVisualShrub(parent, "HouseYardShrubFar", placement.Origin + side * -5.0f + front * 3.8f, 0.58f, "596047");
-    }
-
-    private void BuildFapExterior(Node3D parent)
-    {
-        if (!Act1WorldLayout.TryGetPlacement("fap_clinic", out var placement))
-        {
-            return;
-        }
-
-        var approach = GetConnector("village-to-fap-branch");
-        var front = HorizontalDirection(approach.End - placement.Origin);
-        var yaw = DirectionYaw(front);
-        var facade = new Node3D
-        {
-            Name = "FapEntranceFacade",
-            Position = placement.Origin,
-            RotationDegrees = new Vector3(0f, yaw, 0f)
-        };
-        facade.SetMeta("visualOnly", true);
-        facade.SetMeta("landmarkRole", "fap-entrance");
-        facade.SetMeta("approachDirection", front);
-        facade.SetMeta("culturalPlaceholder", "low-poly village clinic frontage");
-        parent.AddChild(facade);
-
-        AddVisualBox(facade, "FapFacadeWall", new(10.5f, 3.2f, 0.28f), new(0f, 1.6f, 0f), "8d887b", "plaster");
-        AddVisualBox(facade, "FapRoofLeft", new(5.7f, 0.3f, 6.1f), new(-2.7f, 3.32f, 0f), "625747", "wood", rollDegrees: 17f);
-        AddVisualBox(facade, "FapRoofRight", new(5.7f, 0.3f, 6.1f), new(2.7f, 3.32f, 0f), "625747", "wood", rollDegrees: -17f);
-        AddVisualBox(facade, "FapDoor", new(1.35f, 2.15f, 0.08f), new(0f, 1.1f, 0.19f), "4b382c", "wood");
-        AddVisualBox(facade, "FapDoorFrameLeft", new(0.12f, 2.35f, 0.12f), new(-0.78f, 1.18f, 0.22f), "6d5845", "wood");
-        AddVisualBox(facade, "FapDoorFrameRight", new(0.12f, 2.35f, 0.12f), new(0.78f, 1.18f, 0.22f), "6d5845", "wood");
-        AddVisualBox(facade, "FapDoorLintel", new(1.7f, 0.14f, 0.12f), new(0f, 2.3f, 0.22f), "6d5845", "wood");
-        AddFapWindow(facade, "FapWindowLeft", new(-3.1f, 1.55f, 0.2f));
-        AddFapWindow(facade, "FapWindowRight", new(3.1f, 1.55f, 0.2f));
-        AddVisualBox(facade, "FapPorch", new(3.6f, 0.18f, 1.25f), new(0f, 0.16f, 0.72f), "6a4d38", "wood");
-        AddVisualBox(facade, "FapStep", new(2.7f, 0.16f, 0.56f), new(0f, 0.08f, 1.42f), "574636", "wood");
-        AddVisualBox(facade, "FapAwning", new(2.5f, 0.16f, 1.05f), new(0f, 2.55f, 0.72f), "554238", "wood", rollDegrees: 7f);
-        AddVisualBox(facade, "FapSignBoard", new(2.2f, 0.55f, 0.08f), new(0f, 2.96f, 0.24f), "786653", "wood");
-        var sign = new Label3D
-        {
-            Name = "FapSignText",
-            Text = "ФАП",
-            Position = new Vector3(-0.55f, 2.93f, 0.30f),
-            Modulate = Color.FromHtml("d2c29f"),
-            OutlineModulate = Color.FromHtml("3c352b"),
-            FontSize = 44,
-            PixelSize = 0.0038f,
-            OutlineSize = 4,
-            DoubleSided = true,
-            Billboard = BaseMaterial3D.BillboardModeEnum.Disabled
-        };
-        sign.SetMeta("wayfindingLandmark", "fap");
-        facade.AddChild(sign);
-
-        AddVisualBox(
-            parent,
-            "FapYardApproachApron",
-            new Vector3(6.0f, 0.06f, 4.4f),
-            placement.Origin + front * 1.8f + new Vector3(0f, 0.04f, 0f),
-            "766957",
-            "earth",
-            yaw);
-
-        var side = new Vector3(front.Z, 0f, -front.X);
-        AddVisualFenceRun(
-            parent,
-            "FapYardFenceLeft",
-            placement.Origin + side * -7.0f + front * 0.2f,
-            placement.Origin + side * -7.0f + front * 5.0f);
-        AddVisualFenceRun(
-            parent,
-            "FapYardFenceRight",
-            placement.Origin + side * 7.0f + front * 0.3f,
-            placement.Origin + side * 7.0f + front * 4.4f);
-        AddVisualGate(parent, "FapYardGate", placement.Origin + side * 5.8f + front * 3.8f, 1.8f, 1.3f, DirectionYaw(front));
-        AddVisualShed(
-            parent,
-            "FapServiceShed",
-            placement.Origin - side * 5.0f - front * 1.6f,
-            0.82f,
-            yaw + 8f,
-            "69746b",
-            "493f36");
-        AddVisualTree(parent, "FapYardBirch", placement.Origin + side * 8.6f - front * 0.8f, 5.8f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "FapYardBroadleaf", placement.Origin - side * 8.8f + front * 3.0f, 5.3f, VegetationStyle.Broadleaf, "48553f");
-        AddVisualShrub(parent, "FapYardShrubLeft", placement.Origin + side * -8.0f + front * 2.0f, 0.62f, "596047");
-        AddVisualShrub(parent, "FapYardShrubRight", placement.Origin + side * 8.0f + front * 1.0f, 0.64f, "48553f");
-        AddDistantHouse(parent, placement.Origin + front * 16f + side * 7.5f, yaw + 90f, "FapReturnRoadHouse");
-        AddVisualShed(parent, "FapReturnRoadHayShed", placement.Origin + front * 18f - side * 7.0f, 0.72f, yaw - 90f, "806d58", "4d3e34");
-    }
-
-    private void BuildZiratExterior(Node3D parent)
-    {
-        if (!Act1WorldLayout.TryGetPlacement("zirat_road", out var placement))
-        {
-            return;
-        }
-
-        var enclosure = new Node3D { Name = "ZiratGreyboxEnclosure" };
-        enclosure.SetMeta("visualOnly", true);
-        enclosure.SetMeta("culturalPlaceholder", "perimeter fence, gate and calm low grave-marker silhouettes; no crosses or inscriptions");
-        parent.AddChild(enclosure);
-
-        var origin = placement.Origin;
-        AddVisualFenceRun(enclosure, "ZiratPerimeterWest", origin + new Vector3(-8.5f, 0f, 16f), origin + new Vector3(-8.5f, 0f, -14f));
-        AddVisualFenceRun(enclosure, "ZiratPerimeterEast", origin + new Vector3(8.5f, 0f, 16f), origin + new Vector3(8.5f, 0f, -14f));
-        AddVisualFenceRun(enclosure, "ZiratGateWest", origin + new Vector3(-8.5f, 0f, 16f), origin + new Vector3(-3.6f, 0f, 16f));
-        AddVisualFenceRun(enclosure, "ZiratGateEast", origin + new Vector3(3.6f, 0f, 16f), origin + new Vector3(8.5f, 0f, 16f));
-        AddVisualBox(enclosure, "ZiratGatePostWest", new(0.24f, 1.8f, 0.24f), origin + new Vector3(-3.6f, 0.9f, 16f), "5e503d", "wood");
-        AddVisualBox(enclosure, "ZiratGatePostEast", new(0.24f, 1.8f, 0.24f), origin + new Vector3(3.6f, 0.9f, 16f), "5e503d", "wood");
-        AddVisualBox(enclosure, "ZiratGateHeader", new(7.2f, 0.18f, 0.18f), origin + new Vector3(0f, 2.08f, 16f), "5e503d", "wood");
-        AddBoardedLeaf(enclosure, "ZiratGateLeafWest", new(2.9f, 1.12f, 0.10f), origin + new Vector3(-5.0f, 0.56f, 15.92f), "685546").RotationDegrees = new(0f, 0f, -3f);
-        AddBoardedLeaf(enclosure, "ZiratGateLeafEast", new(2.9f, 1.12f, 0.10f), origin + new Vector3(5.0f, 0.56f, 15.92f), "685546").RotationDegrees = new(0f, 0f, 3f);
-        AddVisualBox(enclosure, "ZiratRoadEdgeWest", new(0.18f, 0.08f, 34f), origin + new Vector3(-3.05f, 0.05f, 0f), "3d4237", "earth");
-        AddVisualBox(enclosure, "ZiratRoadEdgeEast", new(0.18f, 0.08f, 34f), origin + new Vector3(3.05f, 0.05f, 0f), "3d4237", "earth");
-
-        foreach (var (position, size, yaw) in new[]
-                 {
-                     (new Vector3(-2.8f, 0f, 13.2f), new Vector3(0.96f, 1.42f, 0.46f), -4f),
-                     (new Vector3(2.8f, 0f, 12.4f), new Vector3(0.90f, 1.34f, 0.44f), 8f),
-                     (new Vector3(-2.75f, 0f, 7.2f), new Vector3(0.92f, 1.32f, 0.44f), 12f),
-                     (new Vector3(2.75f, 0f, 6.2f), new Vector3(0.84f, 1.22f, 0.42f), -13f),
-                     (new Vector3(-5.2f, 0f, 7.0f), new Vector3(0.62f, 0.78f, 0.34f), -8f),
-                     (new Vector3(5.1f, 0f, 5.2f), new Vector3(0.48f, 0.62f, 0.30f), 11f),
-                     (new Vector3(-5.8f, 0f, -2.8f), new Vector3(0.52f, 0.68f, 0.30f), 5f),
-                     (new Vector3(5.5f, 0f, -4.4f), new Vector3(0.70f, 0.86f, 0.36f), -12f),
-                     (new Vector3(-4.6f, 0f, -10.6f), new Vector3(0.44f, 0.56f, 0.28f), 17f),
-                     (new Vector3(6.2f, 0f, -12.5f), new Vector3(0.58f, 0.72f, 0.32f), -6f),
-                     (new Vector3(-7.0f, 0f, -17.0f), new Vector3(0.74f, 0.92f, 0.38f), 9f),
-                     (new Vector3(7.3f, 0f, -17.5f), new Vector3(0.46f, 0.64f, 0.30f), -15f)
-                 })
-        {
-            AddGraveMarker(enclosure, origin + position, size, yaw);
-        }
-
-        foreach (var (position, size, yaw) in new[]
-                 {
-                     (new Vector3(-3.65f, 0f, 11.6f), new Vector3(0.82f, 1.0f, 0.40f), -7f),
-                     (new Vector3(3.65f, 0f, 10.2f), new Vector3(0.76f, 0.92f, 0.38f), 10f),
-                     (new Vector3(-3.55f, 0f, 6.8f), new Vector3(0.68f, 0.84f, 0.36f), 14f),
-                     (new Vector3(3.6f, 0f, 5.2f), new Vector3(0.72f, 0.88f, 0.38f), -11f)
-                 })
-        {
-            AddGraveMarker(enclosure, origin + position, size, yaw);
-        }
-
-        foreach (var (position, height, style) in new[]
-                 {
-                     (new Vector3(-11f, 0f, 10f), 6.7f, VegetationStyle.Birch),
-                     (new Vector3(11f, 0f, 7f), 6.1f, VegetationStyle.Broadleaf),
-                     (new Vector3(-12f, 0f, -8f), 7.4f, VegetationStyle.Conifer),
-                     (new Vector3(12f, 0f, -13f), 6.8f, VegetationStyle.Birch),
-                     (new Vector3(-10f, 0f, -21f), 7.7f, VegetationStyle.Broadleaf),
-                     (new Vector3(10f, 0f, -22f), 7.1f, VegetationStyle.Conifer)
-                 })
-        {
-            AddVisualTree(enclosure, "ZiratPerimeterTree", origin + position, height, style);
-        }
-
-        foreach (var (position, size, color) in new[]
-                 {
-                     (new Vector3(-9.5f, 0f, 13.2f), 0.78f, "596047"),
-                     (new Vector3(9.4f, 0f, 11.0f), 0.68f, "48553f"),
-                     (new Vector3(-9.7f, 0f, 0.6f), 0.92f, "596047"),
-                     (new Vector3(9.7f, 0f, -2.4f), 0.76f, "48553f"),
-                     (new Vector3(-9.1f, 0f, -14.8f), 0.72f, "596047"),
-                     (new Vector3(9.0f, 0f, -17.2f), 0.88f, "48553f")
-                 })
-        {
-            AddVisualShrub(enclosure, "ZiratPerimeterShrub", origin + position, size, color);
-        }
-
-        AddDistantHouse(parent, origin + new Vector3(-15f, 0f, -27f), 90f, "ZiratFarHouseSouthWest");
-        AddDistantHouse(parent, origin + new Vector3(15f, 0f, -30f), -90f, "ZiratFarHouseSouthEast");
-        AddVisualShed(parent, "ZiratCaretakerShed", origin + new Vector3(-13.5f, 0f, 13.0f), 0.68f, 90f, "69746b", "493f36");
-
-        // The village-facing reverse view needs a legible right-side edge as
-        // well as the open road. Keep these masses outside the road corridor:
-        // they are visual-only low-poly silhouettes, not new traversal or
-        // interaction owners.
-        AddDistantHouse(parent, origin + new Vector3(12.5f, 0f, 28f), -90f, "ZiratVillageSideHouseEast");
-        AddVisualShed(parent, "ZiratVillageSideShedEast", origin + new Vector3(8.4f, 0f, 25.0f), 0.72f, -90f, "69746b", "493f36");
-        AddVisualFenceRun(
-            parent,
-            "ZiratVillageSideFenceEast",
-            origin + new Vector3(6.4f, 0f, 21f),
-            origin + new Vector3(14.2f, 0f, 31f));
-        AddDistantHouse(parent, origin + new Vector3(-12.5f, 0f, 30f), 90f, "ZiratVillageSideHouseWest");
-        AddVisualShed(parent, "ZiratVillageSideShedWest", origin + new Vector3(-8.4f, 0f, 25.0f), 0.68f, 90f, "806d58", "4d3e34");
-        AddVisualFenceRun(
-            parent,
-            "ZiratVillageSideFenceWest",
-            origin + new Vector3(-6.4f, 0f, 21f),
-            origin + new Vector3(-14.2f, 0f, 31f));
-        AddVisualTree(parent, "ZiratVillageSideBirchEast", origin + new Vector3(16.0f, 0f, 34f), 6.5f, VegetationStyle.Birch, "596047");
-        AddVisualTree(parent, "ZiratVillageSideBroadleafWest", origin + new Vector3(-14.5f, 0f, 31f), 5.8f, VegetationStyle.Broadleaf, "48553f");
-        AddVisualShrub(parent, "ZiratVillageSideShrubEast", origin + new Vector3(13.8f, 0f, 22.5f), 0.82f, "596047");
-        AddVisualShrub(parent, "ZiratVillageSideShrubWest", origin + new Vector3(-13.8f, 0f, 22.5f), 0.76f, "48553f");
-    }
-
-    private void BuildKaraEdgeFraming(Node3D parent)
-    {
-        if (!Act1WorldLayout.TryGetPlacement("kara_urman_night", out var placement))
-        {
-            return;
-        }
-
-        var forest = new Node3D { Name = "KaraUrmanDenseEdge" };
-        forest.SetMeta("visualOnly", true);
-        forest.SetMeta("landmarkRole", "dark forest edge without blocking route");
-        parent.AddChild(forest);
-        var origin = placement.Origin;
-
-        AddVisualFenceRun(forest, "KaraEdgeFenceWest", origin + new Vector3(-5.6f, 0f, 5f), origin + new Vector3(-5.6f, 0f, -10f));
-        AddVisualFenceRun(forest, "KaraEdgeFenceEast", origin + new Vector3(5.6f, 0f, 5f), origin + new Vector3(5.6f, 0f, -10f));
-
-        foreach (var (position, height, style) in new[]
-                 {
-                     (new Vector3(-5.0f, 0f, 7.5f), 6.8f, VegetationStyle.Conifer),
-                     (new Vector3(5.2f, 0f, 6.2f), 6.1f, VegetationStyle.Birch),
-                     (new Vector3(-6.8f, 0f, 0.3f), 7.5f, VegetationStyle.Broadleaf),
-                     (new Vector3(6.7f, 0f, -1.5f), 7.0f, VegetationStyle.Conifer),
-                     (new Vector3(-5.2f, 0f, -7.8f), 8.2f, VegetationStyle.Birch),
-                     (new Vector3(5.0f, 0f, -9.0f), 8.5f, VegetationStyle.Broadleaf),
-                     (new Vector3(-9.0f, 0f, -14.5f), 9.2f, VegetationStyle.Conifer),
-                     (new Vector3(-3.5f, 0f, -16.5f), 7.8f, VegetationStyle.Birch),
-                     (new Vector3(4.6f, 0f, -17.2f), 9.4f, VegetationStyle.Conifer),
-                     (new Vector3(10.5f, 0f, -19.0f), 8.0f, VegetationStyle.Broadleaf),
-                     (new Vector3(-14.5f, 0f, -21.0f), 9.6f, VegetationStyle.Birch),
-                     (new Vector3(14.0f, 0f, -23.0f), 8.8f, VegetationStyle.Conifer)
-                 })
-        {
-            AddVisualTree(forest, "KaraUrmanEdgeTree", origin + position, height, style);
-        }
-
-        AddAuthoredPine(forest, "KaraEdgePineA_West", origin + new Vector3(-6.8f, 1.45f, -7.6f), 0.92f, -16f);
-        AddAuthoredPine(forest, "KaraEdgePineA_East", origin + new Vector3(6.6f, 1.55f, -8.8f), 1.12f, 21f);
-        AddAuthoredPine(forest, "KaraEdgePineA_Far", origin + new Vector3(-10.5f, 1.55f, -16.5f), 1.18f, -8f);
-    }
-
-    private void AddInteriorLandmark(
-        Node3D parent,
-        string zoneId,
-        string name,
-        Vector3 wallSize,
-        string wallColor,
-        string roofColor)
-    {
-        if (!Act1WorldLayout.TryGetPlacement(zoneId, out var placement))
-        {
-            return;
-        }
-
-        var landmark = new Node3D
-        {
-            Name = name,
-            Position = placement.Origin
-        };
-        landmark.SetMeta("visualOnly", true);
-        landmark.SetMeta("landmarkForZone", zoneId);
-        landmark.SetMeta("hiddenWhenZoneActive", true);
-        parent.AddChild(landmark);
-        AddVisualBox(landmark, "Wall", wallSize, new(0f, wallSize.Y * 0.5f, 0f), wallColor, "plaster");
-        AddVisualBox(
-            landmark,
-            "Roof",
-            new Vector3(wallSize.X + 0.8f, 0.34f, wallSize.Z + 0.8f),
-            new(0f, wallSize.Y + 0.28f, 0f),
-            roofColor,
-            "wood",
-            rollDegrees: 16f);
-        _interiorLandmarksByZone[zoneId] = landmark;
-    }
-
     private static void AddVisualStrip(
         Node3D parent,
         string name,
@@ -9769,35 +7837,6 @@ public partial class Act1ConnectedWorld : Node3D
             name == "RoadSurface" ? "515952" : "3e4037",
             name == "RoadSurface" ? "earth" : surface);
         mesh.RotationDegrees = new Vector3(0f, yaw, 0f);
-    }
-
-    private static void AddVisualFencePosts(Node3D parent, Act1WorldLayout.ConnectorPlacement connector)
-    {
-        var direction = new Vector3(connector.End.X - connector.Start.X, 0f, connector.End.Z - connector.Start.Z);
-        var length = direction.Length();
-        if (length <= 8f)
-        {
-            return;
-        }
-
-        var forward = direction.Normalized();
-        var perpendicular = new Vector3(-forward.Z, 0f, forward.X);
-        var count = Math.Clamp((int)(length / 7f), 2, 8);
-        for (var index = 0; index <= count; index++)
-        {
-            var point = connector.Start.Lerp(connector.End, index / (float)count);
-            foreach (var side in new[] { -1f, 1f })
-            {
-                var post = point + perpendicular * (connector.Width * 0.62f * side);
-                AddVisualBox(
-                    parent,
-                    $"ConnectorFencePost{index}_{(side < 0 ? "L" : "R")}",
-                    new Vector3(0.10f, 0.92f, 0.10f),
-                    new Vector3(post.X, 0.46f, post.Z),
-                    "594a39",
-                    "wood");
-            }
-        }
     }
 
     internal sealed record StandaloneFenceRailRecord(PublicFenceMemberRecord Member,
@@ -10178,84 +8217,6 @@ public partial class Act1ConnectedWorld : Node3D
         }
     }
 
-    private static void AddVisualUtilityPole(Node3D parent, string name, Vector3 origin, float height)
-    {
-        var pole = new Node3D
-        {
-            Name = name,
-            Position = origin
-        };
-        pole.SetMeta("visualOnly", true);
-        pole.SetMeta("presentationRole", "weathered village utility pole; no collision or interaction");
-        parent.AddChild(pole);
-
-        var wood = PainterlyMaterialLibrary.ForColor("493d32", "wood_bark");
-        pole.AddChild(new MeshInstance3D
-        {
-            Name = "PoleShaft",
-            Position = new Vector3(0f, height * 0.5f, 0f),
-            Mesh = new CylinderMesh
-            {
-                TopRadius = 0.075f,
-                BottomRadius = 0.13f,
-                Height = height,
-                RadialSegments = 7
-            },
-            MaterialOverride = wood
-        });
-        pole.AddChild(new MeshInstance3D
-        {
-            Name = "PoleCrossbar",
-            Position = new Vector3(0f, height - 0.62f, 0f),
-            Mesh = new BoxMesh { Size = new Vector3(1.55f, 0.11f, 0.11f) },
-            MaterialOverride = wood
-        });
-        foreach (var x in new[] { -0.54f, 0.0f, 0.54f })
-        {
-            pole.AddChild(new MeshInstance3D
-            {
-                Name = "Insulator",
-                Position = new Vector3(x, height - 0.48f, 0f),
-                Mesh = new CylinderMesh
-                {
-                    TopRadius = 0.035f,
-                    BottomRadius = 0.05f,
-                    Height = 0.18f,
-                    RadialSegments = 6
-                },
-                MaterialOverride = wood
-            });
-        }
-    }
-
-    private static void AddVisualCable(Node3D parent, string name, Vector3 start, Vector3 end)
-    {
-        var direction = end - start;
-        if (direction.LengthSquared() <= 0.0001f)
-        {
-            return;
-        }
-
-        var cable = new MeshInstance3D
-        {
-            Name = name,
-            Position = (start + end) * 0.5f,
-            Mesh = new CylinderMesh
-            {
-                TopRadius = 0.016f,
-                BottomRadius = 0.016f,
-                Height = direction.Length(),
-                RadialSegments = 6
-            },
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("202522")
-        };
-        cable.SetMeta("visualOnly", true);
-        cable.SetMeta("presentationRole", "slack utility wire; no collision or interaction");
-        parent.AddChild(cable);
-        cable.LookAt(end, Vector3.Up);
-        cable.RotateObjectLocal(Vector3.Right, Mathf.Pi * 0.5f);
-    }
-
     private static Node3D AddAuthoredHouse(
         Node3D parent,
         string name,
@@ -10283,37 +8244,6 @@ public partial class Act1ConnectedWorld : Node3D
         var house = parent.GetNode<Node3D>(name);
         house.SetMeta("presentationRole", "connected-world-authored-house-family");
         return house;
-    }
-
-    private static Node3D AddAuthoredPine(
-        Node3D parent,
-        string name,
-        Vector3 anchor,
-        float uniformScale,
-        float yawDegrees)
-    {
-        var pine = GeneratedModularKitDressing.AttachPresentationOnly(
-            parent,
-            "act1-forest-pine",
-            ["PineA_"],
-            anchor,
-            uniformScale,
-            yawDegrees);
-        pine.Name = name;
-        pine.SetMeta("presentationRole", "connected-world-authored-forest-family");
-        pine.SetMeta("visualOnly", true);
-        return pine;
-    }
-
-    private static void AddFapWindow(Node3D parent, string name, Vector3 center)
-    {
-        AddVisualBox(parent, $"{name}Glass", new(1.45f, 0.95f, 0.06f), center, "6f8079", "glass");
-        AddVisualBox(parent, $"{name}FrameTop", new(1.62f, 0.10f, 0.10f), center + new Vector3(0f, 0.54f, 0.04f), "806650", "wood");
-        AddVisualBox(parent, $"{name}FrameBottom", new(1.62f, 0.10f, 0.10f), center + new Vector3(0f, -0.54f, 0.04f), "806650", "wood");
-        AddVisualBox(parent, $"{name}FrameLeft", new(0.10f, 1.18f, 0.10f), center + new Vector3(-0.81f, 0f, 0.04f), "806650", "wood");
-        AddVisualBox(parent, $"{name}FrameRight", new(0.10f, 1.18f, 0.10f), center + new Vector3(0.81f, 0f, 0.04f), "806650", "wood");
-        AddVisualBox(parent, $"{name}MullionVertical", new(0.06f, 0.90f, 0.05f), center + new Vector3(0f, 0f, 0.08f), "9d8e72");
-        AddVisualBox(parent, $"{name}MullionHorizontal", new(1.34f, 0.06f, 0.05f), center + new Vector3(0f, 0f, 0.08f), "9d8e72");
     }
 
     private static void AddGraveMarker(Node3D parent, Vector3 position, Vector3 size, float yawDegrees)
@@ -10599,18 +8529,6 @@ public partial class Act1ConnectedWorld : Node3D
         support.Y = AgentBAct1HeightField.CollisionGround(support.X, support.Z) - .04f;
         shed.GlobalPosition = support;
         var wall = AddVisualBox(shed, "Wall", new(3.7f, 2.15f, 2.8f), new(0f, 1.08f, 0f), wallColor, "plaster");
-        if (name == "BabaiYardToolShed")
-        {
-            // W07 is upright timber only on this named receiver. Keep the
-            // cached material untouched and compensate the uniform parent
-            // scale so local projections still repeat at one world metre.
-            var timber = (ShaderMaterial)PainterlyMaterialLibrary.ForColor(wallColor, "wood_shed_dark").Duplicate();
-            timber.SetShaderParameter("upright_texture", true);
-            timber.SetShaderParameter("local_floor_texture", true);
-            timber.SetShaderParameter("texture_scale", Vector2.One * uniformScale);
-            wall.MaterialOverride = timber;
-            wall.SetMeta("painterlyMaterial", "wood_shed_dark/W07/local-metric");
-        }
         using var arrays = wall.Mesh.SurfaceGetArrays(0);
         var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
         for (var i = 0; i < vertices.Length; i++)

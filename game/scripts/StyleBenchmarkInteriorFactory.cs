@@ -77,27 +77,13 @@ public static partial class StyleBenchmarkInteriorFactory
 
     internal static IEnumerable<Action> BuildJobs(Node3D room, HeroHouseRecipe recipe)
     {
-        yield return StyleBenchmarkZone.HouseBuildJob("room-floor-ceiling", () =>
+        yield return StyleBenchmarkZone.HouseBuildJob("room-threshold", () =>
         {
-        var windowClearWidth = recipe.WindowClearWidth;
         room.SetMeta("heroHouseContract", ContractVersion);
-        room.SetMeta("heroHouseWindowClearWidth", windowClearWidth);
+        room.SetMeta("heroHouseWindowClearWidth", recipe.WindowClearWidth);
         room.SetMeta("heroHouseClearDimensions", new Vector3(ClearWidth, CeilingHeight, ClearDepth));
-        Block(room, "Floor", new(8.4f, .18f, 7.4f), new(0, -.09f, 0), "7a4634", "wood_floor_planked");
-        // P2 / VIS-098: whitewashed plaster ceiling, warm off-white so the lamp light bounces.
-        Block(room, "Ceiling", new(8.4f, .16f, 7.4f), new(0, 2.68f, 0), "e6e0d2", "plaster_domestic");
-        });
-        foreach (var windowJob in BuildWindowShellJobs(room, recipe)) yield return windowJob;
-        yield return StyleBenchmarkZone.HouseBuildJob("room-trim", () =>
-        {
-
-        // Exposed beams sit above the clear ceiling datum, never through heads.
-        foreach (var x in new[] { -2.25f, 2.25f })
-            Block(room, "CeilingBeam" + (x < 0 ? "Left" : "Right"), new(.20f, .18f, 7f),
-                new(x, 2.693f, 0), "493629", "wood", collision: false);
-        AddRoomTrim(room);
-        InteriorReflectionProbes.Add(room, "HeroRoomReflectionProbe", new(0, CeilingHeight * .5f, 0),
-            new(ClearWidth, CeilingHeight, ClearDepth));
+        InteriorReflectionProbes.Add(room, "HeroRoomReflectionProbe", new(-.05f, BabaiHousePlan.Headroom * .5f, -.05f),
+            new(ClearWidth, BabaiHousePlan.Headroom, ClearDepth));
 
         // A closed interior leaf is physical even while the route target is
         // unavailable. The thin ray target sits on its room-facing side.
@@ -293,59 +279,14 @@ public static partial class StyleBenchmarkInteriorFactory
         && body.GetNodeOrNull<CollisionShape3D>("Contact") is not null;
 
     /// <summary>
-    /// P2 / VIS-098: the joints of a lived-in Tatar room are finished, not raw: a painted
-    /// skirting board along the floor (broken at the entry door) and a two-step wooden
-    /// cornice under the ceiling. Side runs stop at the front/back runs' depth so no two
-    /// faces are coplanar at the corners. Visual only; collision and openings unchanged.
-    /// </summary>
-    private static void AddRoomTrim(Node3D room)
-    {
-        var halfX = ClearWidth * .5f;
-        var halfZ = ClearDepth * .5f;
-        const float skirtHeight = .10f, skirtDepth = .022f;
-        const string skirtColor = "5d4a38";
-        const string corniceColor = "b8ae98";
-        var doorLeft = DoorX - DoorWidth * .5f - .05f;
-        var doorRight = DoorX + DoorWidth * .5f + .05f;
-        void Run(string name, float fromX, float toX, float z, float y, float height, float depth, string color)
-        {
-            if (toX - fromX < .05f) return;
-            Block(room, name, new(toX - fromX, height, depth), new((fromX + toX) * .5f, y, z - Math.Sign(z) * depth * .5f),
-                color, "wood_painted_trim", collision: false);
-        }
-        void SideRun(string name, float x, float y, float height, float depth, float inset, string color) =>
-            Block(room, name, new(depth, height, ClearDepth - inset * 2f), new(x - Math.Sign(x) * depth * .5f, y, 0),
-                color, "wood_painted_trim", collision: false);
-
-        // Skirting: front wall is broken at the door; the other three run through.
-        Run("SkirtingFrontLeft", -halfX, doorLeft, halfZ, skirtHeight * .5f, skirtHeight, skirtDepth, skirtColor);
-        Run("SkirtingFrontRight", doorRight, halfX, halfZ, skirtHeight * .5f, skirtHeight, skirtDepth, skirtColor);
-        Run("SkirtingBack", -halfX, halfX, -halfZ, skirtHeight * .5f, skirtHeight, skirtDepth, skirtColor);
-        foreach (var x in new[] { -halfX, halfX })
-            SideRun(x < 0 ? "SkirtingLeft" : "SkirtingRight", x, skirtHeight * .5f, skirtHeight, skirtDepth, skirtDepth, skirtColor);
-
-        // Cornice: a deeper upper step and a smaller lower step, so the ceiling line
-        // reads as a moulding with a shadow under it rather than a hard crease.
-        foreach (var (step, height, depth) in new[] { ("Upper", .032f, .085f), ("Lower", .05f, .045f) })
-        {
-            var y = step == "Upper" ? CeilingHeight - height * .5f : CeilingHeight - .032f - height * .5f;
-            Run("Cornice" + step + "Front", -halfX, halfX, halfZ, y, height, depth, corniceColor);
-            Run("Cornice" + step + "Back", -halfX, halfX, -halfZ, y, height, depth, corniceColor);
-            foreach (var x in new[] { -halfX, halfX })
-                SideRun("Cornice" + step + (x < 0 ? "Left" : "Right"), x, y, height, depth, .085f, corniceColor);
-        }
-        room.SetMeta("roomTrim", "skirting 0.10 m, two-step cornice 0.082 m (VIS-098)");
-    }
-
-    /// <summary>
     /// P2: a fabric lampshade (абажур) on a cord over the room, with a soft warm point light.
     /// Shadows follow the existing GraphicsQuality soft-lamp convention (high preset only).
     /// </summary>
     private static void AddCeilingLamp(Node3D room)
     {
         var at = new Vector3(0, 2.05f, -1.30f);
-        room.AddChild(new MeshInstance3D { Name = "CeilingLampCord", Position = new(at.X, 2.42f, at.Z),
-            Mesh = new CylinderMesh { TopRadius = .008f, BottomRadius = .008f, Height = .36f, RadialSegments = 6 },
+        room.AddChild(new MeshInstance3D { Name = "CeilingLampCord", Position = new(at.X, 2.44f, at.Z),
+            Mesh = new CylinderMesh { TopRadius = .008f, BottomRadius = .008f, Height = .40f, RadialSegments = 6 },
             MaterialOverride = PainterlyMaterialLibrary.ForColor("2c2620", "wood_prop", sheltered: true),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         room.AddChild(new MeshInstance3D { Name = "CeilingLampShade", Position = new(at.X, at.Y + .06f, at.Z),
@@ -356,7 +297,7 @@ public static partial class StyleBenchmarkInteriorFactory
                 EmissionEnabled = true, Emission = Color.FromHtml("e0a060"), EmissionEnergyMultiplier = .45f },
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         var light = new OmniLight3D { Name = "CeilingLampLight", Position = at, LightColor = Color.FromHtml("ffc58a"),
-            LightEnergy = 1.9f, OmniRange = 6.5f, LightSize = .15f,
+            LightEnergy = 1.3f, OmniRange = 4.0f, LightSize = .15f,
             ShadowEnabled = GraphicsQuality.Preset == "high" };
         light.AddToGroup(GraphicsQuality.SoftShadowLampGroup);
         room.AddChild(light);
@@ -480,25 +421,28 @@ public static partial class StyleBenchmarkInteriorFactory
         return glazing;
     }
 
-    private static ShaderMaterial WindowGlassMaterial() => new()
+    internal static ShaderMaterial WindowGlassMaterial()
     {
-        Shader = new Shader { Code = """
+        var glass = new ShaderMaterial { Shader = new Shader { Code = """
             shader_type spatial;
             render_mode blend_mix, cull_disabled, diffuse_burley, specular_schlick_ggx;
+            uniform float winter;
             void fragment() {
                 vec2 edge_distance = min(UV, vec2(1.0) - UV);
                 float edge = min(edge_distance.x, edge_distance.y);
                 float scallop = 0.007 * sin(UV.x * 49.0 + sin(UV.y * 23.0));
-                float frost = 1.0 - smoothstep(0.015, 0.075 + scallop, edge);
+                float frost = winter * (1.0 - smoothstep(0.008, 0.053 + scallop, edge));
                 ALBEDO = mix(vec3(0.54, 0.66, 0.69), vec3(0.86, 0.91, 0.90), frost);
                 ROUGHNESS = mix(0.16, 0.79, frost);
                 SPECULAR = mix(0.46, 0.12, frost);
-                ALPHA = mix(0.065, 0.59, frost);
+                ALPHA = mix(0.085, 0.41, frost);
             }
-            """ }
-    };
+            """ } };
+        glass.SetShaderParameter("winter", VillageSeason.Winter ? 1f : 0f);
+        return glass;
+    }
 
-    private static void DrapedFabric(Node3D root, string name, float centerX, float width,
+    internal static void DrapedFabric(Node3D root, string name, float centerX, float width,
         float top, float bottom, float depth, float foldDepth, int folds, bool sheer, string color = "94aaa4")
     {
         const int columns = 24;
@@ -576,7 +520,7 @@ public static partial class StyleBenchmarkInteriorFactory
         kit.SetMeta("visualOnly", true);
         kit.SetMeta("collisionOwner", "none");
         kit.SetMeta("scaledHouseFurnitureMeshCount", 0);
-        kit.SetMeta("houseInteriorCompositionPass", "rigid furniture groups; 8x7 shell is built from the exterior opening contract");
+        kit.SetMeta("houseInteriorCompositionPass", "rigid furniture groups in continuous house; openings owned by exterior");
         });
         yield return StyleBenchmarkZone.HouseBuildJob("cupboard-pbr", () => ApplyHomeCupboardPbr(kit));
         var body = new StaticBody3D { Name = "HouseInteriorFurnitureCollision", CollisionLayer = 1, CollisionMask = 1 };
@@ -612,7 +556,7 @@ public static partial class StyleBenchmarkInteriorFactory
             else if (name.StartsWith("HouseInterior_Hearth", StringComparison.Ordinal))
             { source = new(-5f, 0, .55f); destination = StoveAnchor; }
             else if (name.StartsWith("HouseInterior_LeftWallCupboard", StringComparison.Ordinal))
-            { source = new(-5.62f, 2.10f, 2.65f); destination = new(-3.63f, 1.86f, 2.15f); }
+            { source = new(-5.62f, 2.10f, 2.65f); destination = new(-4.73f, 1.86f, -3.19f); yaw = -90; }
             else if (name.StartsWith("HouseInterior_StorageBasket", StringComparison.Ordinal))
             { source = new(-4.45f, 0, -.70f); destination = new(-3.55f, 0, -1.65f); }
             else if (name.StartsWith("HouseInterior_RugField", StringComparison.Ordinal)
@@ -659,10 +603,20 @@ public static partial class StyleBenchmarkInteriorFactory
                 Shape = member.Mesh.CreateConvexShape(clean: true, simplify: true) });
             count++;
         }
-        Block(room, "HearthFlueToCeiling", new(.20f, 1.30f, .20f), StoveAnchor + new Vector3(0, 1.95f, 0), "3e3934", "metal", false);
-        Block(room, "HearthCeilingFirestop", new(.48f, .035f, .48f), StoveAnchor + new Vector3(0, 2.58f, 0), "777067", "metal", false);
+        // A short offset above the stove carries the exhaust into a masonry
+        // riser. Its axis stays west of the reading table and the attic trunk.
+        const float flue = BabaiHousePlan.FlueX;
+        Block(room, "HearthFlueToCeiling", new(.20f, 1.06f, .20f), StoveAnchor + new Vector3(0, 1.83f, 0), "3e3934", "metal", false);
+        Block(room, "HearthFlueElbow", new(StoveAnchor.X-flue+.2f, .20f, .20f),
+            new((StoveAnchor.X+flue)*.5f, 2.36f, StoveAnchor.Z), "3e3934", "metal", false);
+        Block(room, "HearthCeilingFirestop", new(.48f, .035f, .48f),
+            new(flue, BabaiHousePlan.Headroom-.025f, StoveAnchor.Z), "777067", "metal", false);
+        const float bottom = 2.26f;
+        const float top = BabaiHousePlan.Eave + .12f;
+        Block(room, "PlasteredChimney", new(.34f, top-bottom, .34f),
+            new(flue, (bottom+top)*.5f, StoveAnchor.Z), "bcaa8f", "plaster_domestic");
         room.SetMeta("houseInteriorFloorCollisionProxies", count);
-        room.SetMeta("houseInteriorPresentation", "8x7 opening-matched room; project-original GLB furniture with unchanged dimensions");
+        room.SetMeta("houseInteriorPresentation", "continuous timber home; project-original GLB furniture with unchanged dimensions");
         });
         yield return StyleBenchmarkZone.HouseBuildJob("tablecloth", () => BuildTablecloth(room, kit.FindChildren("*", nameof(MeshInstance3D), true, false)
             .OfType<MeshInstance3D>().Single(mesh => mesh.Name == "HouseInterior_TableTop_LOD0")));

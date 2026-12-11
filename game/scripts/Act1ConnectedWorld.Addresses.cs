@@ -368,6 +368,9 @@ public partial class Act1ConnectedWorld
         node.SetMeta("building_id",id);node.SetMeta("parcel_id",main.ParcelId);node.SetMeta("address_id",main.AddressId!);
         node.SetMeta("addressInherited",true);node.SetMeta("settlement_source_key",source);
     }
+    internal static FarBankRoad ArrivalWalk => ArrivalPaths.WestVerge;
+    internal static FarBankRoad StopCrossing => ArrivalPaths.Crossing;
+
     private void ImportAddressRoads(SettlementRegistry registry,IReadOnlyList<MeshInstance3D> worldMeshes,IReadOnlyList<Node3D> worldNodes)
     {
         void Road(string id,string street,IReadOnlyList<Vector2> points,double width,SettlementTravelMode modes)
@@ -381,6 +384,9 @@ public partial class Act1ConnectedWorld
         var bridgeApproach=AgentBAct1Layout.BridgeApproachAxis.ToArray();
         bridgeApproach[^1]=bridgeApproach[^1]+(bridgeApproach[^2]-bridgeApproach[^1]).Normalized()*1.3f;
         Road("authored/bridge-approach-axis","urman",bridgeApproach,3.8,SettlementTravelMode.All);
+        foreach (var path in new[] { ArrivalWalk, StopCrossing })
+            Road("authored/" + path.Id, path.Street, path.Points, path.Width, SettlementTravelMode.Foot);
+        Road("authored/plaza-drive", "urman", AgentBAct1Layout.PlazaDriveAxis, 4.0, SettlementTravelMode.All);
         Road("authored/plaza-walk","urman",AgentBAct1Layout.PlazaWalkAxis,2.4,SettlementTravelMode.Foot);
         Road("authored/mosque-walk","tukay",AgentBAct1Layout.MosqueWalkAxis,1.6,SettlementTravelMode.Foot);
         // Relayout v3: the cross streets of the open part come from the open-part plot.
