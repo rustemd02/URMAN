@@ -18,6 +18,7 @@ internal static class BabaiHousePlan
     public const float WallEast = East + .1f;
     public const float WallBack = Back - .1f;
     public const float WallFront = Front + .1f;
+    public const float PorchEnd = 5.08f;
     public const float Eave = 7.4f;
     public const float Ridge = 9.9f;
     public const float Storey = 2.8f;
@@ -39,6 +40,8 @@ internal static class BabaiHousePlan
     public const float StairEnd = StairStart - StairRun;
     public const float ShaftWest = 5.15f;
     public const float ShaftSouth = 3.20f;
+    public const float PantryCupboardYaw = -90f;
+    public static readonly Vector3 PantryCupboard = new(-4.73f, 1.86f, -3.19f);
     public const float KitchenYaw = 90f;
     public static readonly Vector3 Kitchen = new(-2.6f, 0, -8.8f);
     public static readonly Vector3 Bedroom = new(-5, Storey, -3.8f);

@@ -19,14 +19,165 @@ public partial class Act1ConnectedWorld
     private const float BabaiServiceGapZ = BabaiSideHingeZ - 1.38f;
     private static Vector3 BabaiFenceStation(float z) => new(BabaiFenceX, 0f, z);
 
-    private static readonly Vector3[] BabaiYardSideGateLoopPoints =
+    // Keep this plan independent of terrain and the scene tree. It is
+    // consumed while constructing the height field, before any house exists.
+    internal static FarBankRoad BabaiPorchWalk => BabaiWalkPlan.Path;
+
+    private static class BabaiWalkPlan
+    {
+        // The retained entry portal in room space: 1.325 * .82 + 2.634.
+        private const float PortalZ = 3.7205f;
+        private const float LandingX = BabaiRelocation.DoorX + BabaiHousePlan.PorchEnd - PortalZ;
+        private const float LandingZ = BabaiRelocation.DoorZ;
+        internal static readonly FarBankRoad Path = new("walk-babai-porch", "tukay",
+            [AgentBAct1Layout.HousePathAxis[^1], new(BabaiFenceX - 1.27f, LandingZ + 3.06f),
+             new(LandingX + 1.39f, LandingZ + 2.59f), new(LandingX + .91f, LandingZ + 1.61f),
+             new(LandingX + .56f, LandingZ + .54f), new(LandingX, LandingZ)], 1.15f);
+    }
+
+    // The arrival path and the fence are in the final street frame. The
+    // opening follows their intersection, including a revised street survey.
+    private static float BabaiEntryZ
+    {
+        get
+        {
+            var axis = AgentBAct1Layout.HousePathAxis;
+            var a = axis[^2];
+            var b = axis[^1];
+            return Mathf.Lerp(a.Y, b.Y, Mathf.InverseLerp(a.X, b.X, BabaiFenceX));
+        }
+    }
+
+    private static Vector3[] BabaiYardSideGateLoopPoints =>
     [
-        new(BabaiFenceX + 1f, 0f, BabaiRelocation.DoorZ),
+        new(BabaiFenceX + 1f, 0f, BabaiEntryZ),
         new(BabaiFenceX + 1f, 0f, BabaiSideHingeZ + .75f),
         new(BabaiFenceX - 1f, 0f, BabaiSideHingeZ + .75f),
-        new(BabaiFenceX - 1f, 0f, BabaiRelocation.DoorZ),
-        new(BabaiFenceX + 1f, 0f, BabaiRelocation.DoorZ)
+        new(BabaiFenceX - 1f, 0f, BabaiEntryZ),
+        new(BabaiFenceX + 1f, 0f, BabaiEntryZ)
     ];
+
+    // The path arrives at the actual deck edge. On a low patch of terrain,
+    // divide only the measured rise into ordinary supported timber treads.
+    private void FitBabaiPorchToPath()
+    {
+        if (_babaiNewExterior is not { } shell) return;
+        var body = shell.GetNode<StaticBody3D>("BabaiContinuousShellContacts");
+        var landing = body.GetNode<CollisionShape3D>("EntranceLandingContact");
+        if (landing.Shape is not BoxShape3D deck || body.HasNode("EntryTread0")) return;
+        var width = deck.Size.X - .14f;
+        var front = landing.Position.Z + deck.Size.Z * .5f;
+        var level = landing.Position.Y + deck.Size.Y * .5f;
+        const float depth = .38f, maxRise = FirstPersonController.MaximumStepHeight - .04f;
+        float GroundAt(float x, float z)
+        {
+            var point = shell.ToGlobal(new(landing.Position.X + x, level, front + z));
+            return shell.ToLocal(GroundedYardPoint(point)).Y;
+        }
+        // Sample both feet along the full approach and just outside each
+        // riser. Include the capsule lead-in when sizing the bottom step.
+        var ground = level;
+        var count = 0;
+        for (var edge = 0; edge <= count; edge++)
+        {
+            var z = edge * depth + .25f;
+            for (var i = -2; i <= 2; i++) ground = Math.Min(ground, GroundAt(i * width * .23f, z));
+            count = Math.Clamp(Mathf.CeilToInt((level - ground) / maxRise) - 1, 0, 4);
+        }
+        if (count == 0) return;
+        var rise = (level - ground) / (count + 1);
+        var planks = PainterlyMaterialLibrary.ForColor("856d50", "wood_floor_planked");
+        var footing = PainterlyMaterialLibrary.ForColor("847d70", "stone");
+        for (var i = 0; i < count; i++)
+        {
+            var top = level - (i + 1) * rise;
+            var at = new Vector3(landing.Position.X, top, front + (i + .5f) * depth);
+            var height = top - ground + .055f;
+            RuralPropGeometry.Block(shell, "EntryTread" + i, new(width, .055f, depth - .003f),
+                at - Vector3.Up * .0275f, planks, .004f);
+            RuralPropGeometry.Block(shell, "EntryRiser" + i, new(width - .046f, height - .055f, depth - .03f),
+                at - Vector3.Up * ((height + .055f) * .5f), footing, .005f);
+            body.AddChild(new CollisionShape3D
+            {
+                Name = "EntryTread" + i, Shape = new BoxShape3D { Size = new(width, height, depth) },
+                Position = at - Vector3.Up * (height * .5f)
+            });
+        }
+    }
+
+    private const string BabaiStreetLeaf = "BabaiOpenYardLeaf";
+
+    private static float FitBabaiStreetGate(Node3D core, StaticBody3D body)
+    {
+        var gate = core.GetNode<Node3D>("Act1AuthoredExteriorKitPresentation/BabaiYardAuthoredGate");
+        gate.SetMeta("babaiRelocated", true);
+        gate.GlobalPosition = GroundedYardPoint(BabaiFenceStation(BabaiEntryZ));
+        gate.GlobalRotationDegrees = new Vector3(0, 90, 0);
+        // Keep the actual kit leaf, including its diagonal repair. It rests
+        // inside the left jamb. The independent loose side board still moves.
+        var hinge = ReparentMainStreetGateLeaf(gate);
+        hinge.Name = BabaiStreetLeaf;
+        var latch = BypassMesh(gate, "Gate_LatchPlate_LOD0");
+        foreach (var member in MeshPair(gate, latch)) member.Reparent(hinge, true);
+        hinge.RotationDegrees = new(0, 105f, 0);
+        var petrol = PainterlyMaterialLibrary.ForColor("365b61", "wood_painted_trim");
+        var ivory = PainterlyMaterialLibrary.ForColor("e1d8bd", "wood_painted_trim");
+        var iron = PainterlyMaterialLibrary.ForColor("474d48", "iron");
+        var oak = PainterlyMaterialLibrary.ForColor("756049", "wood_fence_rail");
+        var left = BypassMesh(gate, "Gate_PostLeft_LOD0");
+        var right = BypassMesh(gate, "Gate_PostRight_LOD0");
+        var header = BypassMesh(gate, "Gate_Header_Crooked_LOD0");
+        var crown = Math.Max(GroundedYardPoint(left.GlobalPosition).Y, GroundedYardPoint(right.GlobalPosition).Y) + 2.26f;
+        var raise = crown - (header.GlobalTransform * header.GetAabb()).Position.Y;
+        foreach (var mesh in FindDescendants<MeshInstance3D>(gate))
+        {
+            var name = mesh.Name.ToString();
+            if (!name.StartsWith("Gate_", StringComparison.Ordinal)) continue;
+            var full = name.EndsWith("_LOD0", StringComparison.Ordinal);
+            if (name.StartsWith("Gate_PostLeft_", StringComparison.Ordinal)
+                || name.StartsWith("Gate_PostRight_", StringComparison.Ordinal))
+            {
+                var old = mesh.GlobalTransform * mesh.GetAabb();
+                var foot = GroundedYardPoint(mesh.GlobalPosition).Y - .045f;
+                var top = old.End.Y + raise;
+                var pose = mesh.GlobalTransform;
+                pose.Basis.Y *= (top - foot) / old.Size.Y;
+                pose.Origin.Y += foot - (pose * mesh.GetAabb()).Position.Y;
+                mesh.GlobalTransform = pose;
+                mesh.MaterialOverride = petrol;
+                if (full) AddBypassMeshCollision(body, mesh);
+            }
+            else if (name.Contains("PostCap", StringComparison.Ordinal) || name.Contains("Header", StringComparison.Ordinal))
+            {
+                mesh.GlobalPosition += Vector3.Up * raise;
+                mesh.MaterialOverride = ivory;
+                if (full) AddBypassMeshCollision(body, mesh);
+            }
+            else if (name.Contains("ThresholdStone", StringComparison.Ordinal))
+            {
+                // A gate sill is sunk flush in the path. Do not introduce a
+                // second raised walking plane under the player's feet.
+                var top = (mesh.GlobalTransform * mesh.GetAabb()).End.Y;
+                mesh.GlobalPosition += Vector3.Up * (GroundedYardPoint(mesh.GlobalPosition).Y + .005f - top);
+                mesh.MaterialOverride = PainterlyMaterialLibrary.ForColor("766f61", "stone");
+            }
+            else if (name.Contains("Hinge", StringComparison.Ordinal) || name.Contains("Handle", StringComparison.Ordinal)
+                     || name.Contains("Latch", StringComparison.Ordinal))
+                mesh.MaterialOverride = iron;
+            else if (name.Contains("Brace", StringComparison.Ordinal))
+                mesh.MaterialOverride = oak;
+            else if (name.Contains("Picket", StringComparison.Ordinal))
+                mesh.MaterialOverride = petrol;
+        }
+        // The open leaf's oriented footprint follows the real pivot. Keep a
+        // single contact under its timber, outside the surveyed walk chain.
+        var leaf = FindDescendants<MeshInstance3D>(hinge)
+            .Where(m => m.Name.ToString().EndsWith("_LOD0", StringComparison.Ordinal))
+            .Select(m => PublicBuildingShell.Bounds(hinge, m)).Aggregate((a, b) => a.Merge(b));
+        AddBabaiFenceContact(body, "OpenStreetLeaf", hinge.ToGlobal(leaf.GetCenter()),
+            hinge.GlobalBasis.Orthonormalized(), leaf.Size * hinge.GlobalBasis.Scale.Abs());
+        return (right.GlobalTransform * right.GetAabb()).Position.Z;
+    }
 
     private Node3D? _babaiYardSideGatePivot;
     private StaticBody3D? _babaiYardSideFenceCollision;
@@ -73,7 +224,6 @@ public partial class Act1ConnectedWorld
         var lowerFenceStart = BabaiFenceStation(BabaiRelocation.DoorZ - BabaiRelocation.YardSideMax);
         var lowerFenceEnd = BabaiFenceStation(BabaiSideHingeZ - .04f);
         var upperFenceStart = BabaiFenceStation(BabaiSideHingeZ + 1.59f);
-        var upperFenceEnd = BabaiFenceStation(BabaiRelocation.DoorZ - 1.6f);
         // EX05.3: the lower run carries one more opening - a service gap into
         // the lower street, banked over with a drift. Nothing on the authored
         // route uses it, so clearing it is a genuine convenience and never a
@@ -164,7 +314,7 @@ public partial class Act1ConnectedWorld
         target.SetMeta("physicalAction", "отвести расшатанный щит");
         target.WorldFoleySample = "door_creak";
         target.SetMeta("targetWorldPosition", target.GlobalPosition);
-        target.SetMeta("routeReconnect", "HouseExteriorApproach/BabaiEbiHouseEntryPath");
+        target.SetMeta("routeReconnect", "Act1AuthoredExteriorKitPresentation/BabaiYardAuthoredGate");
 
         // The new body is under the existing logical zone, like the FAP
         // exploration body. Its shapes are inert in both interiors and are
@@ -173,6 +323,7 @@ public partial class Act1ConnectedWorld
             village,
             "BabaiYardSideFenceCollision");
         _babaiYardSideFenceCollision.SetMeta("babaiRelocated", true);
+        var upperFenceEnd = BabaiFenceStation(FitBabaiStreetGate(core, _babaiYardSideFenceCollision));
         AddYardSideFenceSpan(presentation, _babaiYardSideFenceCollision, "LowerFence", lowerFenceStart, gapSouth);
         AddYardSideFenceSpan(presentation, _babaiYardSideFenceCollision, "LowerFenceGapNorth", gapNorth, lowerFenceEnd);
         AddYardSideFenceSpan(presentation, _babaiYardSideFenceCollision, "UpperFence", upperFenceStart, upperFenceEnd);
@@ -264,64 +415,41 @@ public partial class Act1ConnectedWorld
         var kit = layer.GetNodeOrNull<Node3D>("AgentB_VillageBuildingsKit")
             ?? throw new InvalidOperationException(
                 "Agent B village kit is missing before the Babai side fence opening.");
-        var sourceMeshes = FindDescendants<MeshInstance3D>(kit)
-            .Where(mesh =>
-            {
-                var name = mesh.Name.ToString();
-                return name is "FenceBabaiW_S_RailHigh0"
-                    or "FenceBabaiW_S_RailLow0"
-                    or "FenceBabaiW_S_Brace0"
-                    || name.StartsWith("FenceBabaiW_S_Board0_", StringComparison.Ordinal);
-            })
-            .ToArray();
-        if (sourceMeshes.Length != 6)
-        {
-            throw new InvalidOperationException(
-                "Agent B Babai side fence source contract changed; expected 2 rails, 1 brace and 3 board accents.");
-        }
-
-        // The old gate's E post stood at the end of the retired panel. Its
-        // loose diagonal and leaf were left behind at the opposite end of
-        // the opening. The north rail ran right across the relocated store.
-        // These are preview-kit meshes only. The photo gate and the working
-        // loose-board hinge belong to separate scene roots.
-        var remnants = FindDescendants<MeshInstance3D>(kit).Where(mesh =>
+        var architecture = layer.GetNodeOrNull<StaticBody3D>("AgentB_ArchitectureCollision")
+            ?? throw new InvalidOperationException("Agent B architecture collision is missing before the Babai side fence opening.");
+        // Retire each preview member and its matching contact together. The
+        // photograph gate and the working loose board have independent owners.
+        var removed = new HashSet<string>(StringComparer.Ordinal);
+        var required = new HashSet<string>(StringComparer.Ordinal);
+        const string reason = "Babai frontage rebuilt from the entrance and service openings in the final street frame";
+        foreach (var mesh in kit.FindChildren("*Babai*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
         {
             var name = mesh.Name.ToString();
-            return name.StartsWith("FenceBabaiW_S_Post", StringComparison.Ordinal)
-                || name.StartsWith("FenceBabaiW_N_", StringComparison.Ordinal)
-                || name.StartsWith("FenceBabaiN_", StringComparison.Ordinal)
-                || name.StartsWith("GateBabai_", StringComparison.Ordinal);
-        });
-        var allSourceMeshes = sourceMeshes.Concat(remnants).ToArray();
-        const string reason = "Babai frontage replaced in the final street frame; old kit gate and rails inside the yard retired";
-        foreach (var mesh in allSourceMeshes)
-        {
+            var contact = "Col_" + name;
+            if (name is "FenceBabaiW_S_RailHigh0" or "FenceBabaiW_S_RailLow0" or "FenceBabaiW_S_Brace0"
+                || name.StartsWith("FenceBabaiW_S_Board0_", StringComparison.Ordinal))
+                required.Add(contact);
+            else if (!name.StartsWith("FenceBabaiW_S_Post", StringComparison.Ordinal)
+                && !name.StartsWith("FenceBabaiW_N_", StringComparison.Ordinal)
+                && !name.StartsWith("FenceBabaiN_", StringComparison.Ordinal)
+                && !name.StartsWith("GateBabai_", StringComparison.Ordinal)) continue;
+            removed.Add(contact);
             mesh.Visible = false;
             mesh.SetMeta("agentBPresentationSuppressed", true);
             mesh.SetMeta("suppressionReason", reason);
         }
-
-        var architecture = layer.GetNodeOrNull<StaticBody3D>("AgentB_ArchitectureCollision")
-            ?? throw new InvalidOperationException(
-                "Agent B architecture collision is missing before the Babai side fence opening.");
-        var sourceNames = allSourceMeshes
-            .Select(mesh => "Col_" + mesh.Name.ToString())
-            .ToHashSet(StringComparer.Ordinal);
-        var sourceShapes = FindDescendants<CollisionShape3D>(architecture)
-            .Where(shape => sourceNames.Contains(shape.Name.ToString()))
-            .ToArray();
-        if (sourceMeshes.Any(mesh => !sourceShapes.Any(shape => shape.Name == "Col_" + mesh.Name.ToString())))
+        if (required.Count != 6)
+            throw new InvalidOperationException("Babai's source panel needs two rails, one brace and three board accents.");
+        foreach (var shape in architecture.FindChildren("Col_*Babai*", nameof(CollisionShape3D), true, false).OfType<CollisionShape3D>())
         {
-            throw new InvalidOperationException(
-                "Agent B Babai side fence collision does not mirror its visible source span.");
-        }
-
-        foreach (var shape in sourceShapes)
-        {
+            var name = shape.Name.ToString();
+            if (!removed.Contains(name)) continue;
+            required.Remove(name);
             shape.Disabled = true;
             shape.SetMeta("suppressionReason", reason);
         }
+        if (required.Count != 0)
+            throw new InvalidOperationException("Babai's original fence collision does not mirror its source panel.");
     }
 
     private static void AddYardSideFenceSpan(Node3D parent, StaticBody3D body,

@@ -41,7 +41,7 @@ public partial class Act1ConnectedWorld
         var street = (StyleBenchmarkZone)_zoneInstances["village_day"];
         var core = GetNode<Node3D>("Act1CoreWorldGreybox");
         BuildObservationQuestions(street, core);
-        BuildPhotoPlaceObservation(street, core);
+        // The household observation binds once its final windows and the open yard gate exist.
         BuildSketchPlaceObservation((StyleBenchmarkZone)_zoneInstances["zirat_road"]);
         BuildCuriosityReturns(street);
 
@@ -109,25 +109,30 @@ public partial class Act1ConnectedWorld
         var facade = presentation.GetNode<Node3D>("BabaiApproachDwellingFacade");
         var gate = presentation.GetNode<Node3D>("BabaiYardAuthoredGate");
         var birch = core.GetNode<Node3D>("BabaiEbiYard/BabaiYardBirchMass");
-        var glasses = Enumerable.Range(1, 3).Select(index =>
-            FindDescendants<MeshInstance3D>(facade).Single(mesh =>
-                mesh.Name == $"HeroHouse_Street_Window{index}_Glass_LOD0")).ToArray();
+        var shell = _babaiNewExterior ?? throw new InvalidOperationException("The photograph needs Babai's completed street facade.");
+        // The three stationary frames stay put even when a player opens
+        // a sash. The retired hero glass no longer owns these sight lines.
+        var frames = Enumerable.Range(0, 3).Select(index => shell.GetNode<MeshInstance3D>(
+            $"BabaiActiveWindowFront{index}/Babai_WindowFront{index}_StructuralFrame")).ToArray();
         if (GetTree().GetFirstNodeInGroup("runtime_bridge") is RuntimeBridge { IsPhotoWorldsCampaign: true })
-            BuildHousePhotoEntry(facade, glasses[1]);
-        var brace = FindDescendants<MeshInstance3D>(gate).Single(mesh => mesh.Name == "Gate_CrossBrace_LOD0");
-        var front = ObservationHorizontal(facade.GlobalTransform.Basis.Z).Normalized();
-        var gateCenter = ObservationMeshCenter(brace);
-        var windows = glasses.Select(mesh =>
         {
-            var bounds = mesh.Mesh!.GetAabb();
+            BuildHousePhotoEntry(facade, frames[1]);
+            if (_housePhotoEntryTarget is { } entry) _observationRayExclusions.Add(entry.GetRid());
+        }
+        var hinge = gate.GetNode<Node3D>(BabaiStreetLeaf);
+        var brace = BypassMesh(hinge, "Gate_CrossBrace_LOD0");
+        var front = ObservationHorizontal(shell.GlobalBasis.Z).Normalized();
+        var gateCenter = ObservationMeshCenter(brace);
+        var windows = frames.Select(mesh =>
+        {
+            var bounds = mesh.GetAabb();
             return mesh.GlobalTransform * (bounds.Position + bounds.Size * new Vector3(.5f, .82f, .5f))
-                + front * .06f;
+                + front * .15f;
         }).ToArray();
         var birchPoint = birch.GlobalPosition + Vector3.Up * 1.8f;
 
-        // The shed hides the far window from the gate. The player can inspect
-        // the real facade separately, then compare the entrance with that
-        // remembered observation. No landmark is accepted through a solid wall.
+        // The player can inspect the real facade separately, then compare
+        // the entrance with that remembered observation.
         var facadeSide = ObservationHorizontal(facade.GlobalTransform.Basis.X).Normalized();
         var facadeView = ObservationTarget(street, "observe-photo-facade-windows", new(.60f, .38f, .13f),
             windows[0] + front * .03f);
@@ -137,19 +142,14 @@ public partial class Act1ConnectedWorld
             camera => ObservationHorizontal(camera.GlobalPosition - windows[1]).Dot(front) > .35f
                 && windows.All(point => ObservationFramed(camera, point)));
         facadeView.SetMeta("observationLandmarks", new global::Godot.Collections.Array<Vector3>(windows));
-        // The eye stays at the gate-side corner where a player can actually
-        // stand (centring it puts the capsule inside the yard fence; stepping
-        // further out leaves walkable support). Framing all three windows in
-        // FOV75 needs a slight human turn from the box aim; the flow proof
-        // sweeps for it.
-        facadeView.SetMeta("observationReferenceEye", windows[1] + front * 1.2f - facadeSide * 2.4f);
+        facadeView.SetMeta("observationReferenceEye", windows[1] + front * 3.35f - facadeSide * .55f);
         facadeView.SetMeta("observationLookAt", windows[0]);
 
         // A worn repair is a visible ordinary detail, not an invisible unlock.
         // Its date, maker and relationship to any plot event remain unspecified.
         _photoGateInsert = new Node3D { Name = "ImageGateLowerInsert" };
-        gate.AddChild(_photoGateInsert);
-        _photoGateInsert.Position = new Vector3(0, .29f, .255f);
+        hinge.AddChild(_photoGateInsert);
+        _photoGateInsert.Position = new Vector3(0, .29f, .255f) - hinge.Position;
         AddVisualBox(_photoGateInsert, "PaleWoodInsert", new(1.86f, .22f, .035f), Vector3.Zero, "b39a76", "wood");
         foreach (var x in new[] { -.72f, .72f })
         {
@@ -179,24 +179,22 @@ public partial class Act1ConnectedWorld
             });
         view.SetMeta("observationLandmarks", new global::Godot.Collections.Array<Vector3>(
             new[] { birchPoint, gateCenter }.Concat(windows)));
-        // Probed visibility map (ProbeYardVisibility, B90): the gate-side
-        // corner sees the birch through the new bathhouse front wall, and the
-        // only all-landmarks sector sits south of the gate, where birch+gate
-        // span ~80 degrees. This eye keeps that sector with standing support;
-        // the flow proof sweeps the human aim. Facade windows stay exempt
-        // once observed, exactly as the hint describes.
-        view.SetMeta("observationReferenceEye", gateCenter + new Vector3(2f, 0f, 3.46f));
+        view.SetMeta("observationReferenceEye", gateCenter + front * 3.6f - facadeSide * 2.4f);
         view.SetMeta("observationLookAt", (birchPoint + gateCenter + windows[1]) / 3f);
 
-        var repairPoint = _photoGateInsert.GlobalPosition + front * .07f;
+        var leafNormal = ObservationHorizontal(hinge.GlobalBasis.Z).Normalized();
+        var repairPoint = _photoGateInsert.GlobalPosition + leafNormal * .07f;
         var repair = ObservationTarget(street, "inspect-photo-gate-repair", new(1.95f, .31f, .12f), repairPoint);
-        repair.Rotation = new Vector3(0, facade.GlobalRotation.Y, 0);
+        repair.GlobalRotation = new Vector3(0, hinge.GlobalRotation.Y, 0);
         repair.JournalEntryId = "urman.chapter1:knowledge/clue_photo_gate_repair_checked";
         ObserveGuard(repair, "Подойди к нижней вставке и рассмотри стык с креплениями.",
             camera => ObservationNear(camera, repairPoint, 2.4f)
-                && ObservationHorizontal(camera.GlobalPosition - gateCenter).Dot(front) > .25f);
-        repair.SetMeta("observationReferenceEye", repairPoint + front * 1.05f + Vector3.Up * 1.25f);
+                && ObservationHorizontal(camera.GlobalPosition - gateCenter).Dot(leafNormal) > .25f);
+        repair.SetMeta("observationReferenceEye", repairPoint + leafNormal * 1.05f + Vector3.Up * 1.25f);
         repair.SetMeta("observationLookAt", repairPoint);
+        // These ray-only proxies join the same exclusion set as the earlier
+        // observation pass. Physical gate, facade and yard contacts stay live.
+        foreach (var target in new[] { facadeView, view, repair }) _observationRayExclusions.Add(target.GetRid());
     }
 
     private void BuildSketchPlaceObservation(StyleBenchmarkZone zirat)

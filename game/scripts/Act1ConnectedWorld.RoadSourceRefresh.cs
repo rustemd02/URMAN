@@ -24,7 +24,13 @@ public partial class Act1ConnectedWorld
              new(-3.48f, 30f), new(-4.75f, 33f), AgentBAct1Layout.PlazaWalkAxis[2]], 1.36f);
         internal static readonly FarBankRoad Crossing = new("walk-stop-crossing", "tukay",
             [new(3.15f, 6.35f), new(1.47f, 6.12f), new(-.18f, 5.75f), WestVerge.Points[1]], 1.48f);
+        internal static readonly FarBankRoad[] All = [WestVerge, Crossing, BabaiWalkPlan.Path];
+        internal static readonly ((float X, float Z)[] Points, double HalfWidth)[] TerrainAxes =
+            All.Select(ToTerrainAxis).ToArray();
     }
+
+    private static ((float X, float Z)[] Points, double HalfWidth) ToTerrainAxis(FarBankRoad road)
+        => (road.Points.Select(point => (point.X, point.Y)).ToArray(), road.TerrainHalfWidth);
 
     internal sealed class VillagePlan
     {
@@ -34,22 +40,23 @@ public partial class Act1ConnectedWorld
         public static VillagePlan Current { get; private set; } = new();
         public readonly District Open, Far;
         public readonly YardLot[] Lots;
+        public readonly IReadOnlyDictionary<string, YardLot> LotsById;
         public readonly ParcelPad[] Pads;
         public readonly ((float X, float Z)[] Points, double HalfWidth)[] TerrainAxes;
         private readonly JsonElement[] _north;
 
         private VillagePlan()
         {
-            var roadIds = new HashSet<string>(StringComparer.Ordinal);
-            var lotIds = new HashSet<string>(StringComparer.Ordinal);
+            var roadIds = ArrivalPaths.All.Select(road => road.Id).ToHashSet(StringComparer.Ordinal);
+            var lotsById = new Dictionary<string, YardLot>(StringComparer.Ordinal);
             var entityIds = new HashSet<string>(StringComparer.Ordinal);
             Open = ReadDistrict(OpenPath);
             Far = ReadDistrict(FarPath);
             _north = FileAccess.FileExists(NorthPath) ? ReadEntities(Read(NorthPath)) : [];
             Lots = [.. Open.Lots, .. Far.Lots];
+            LotsById = lotsById;
             Pads = [.. ReadPads(_north), .. Far.Pads, .. Open.Pads];
-            TerrainAxes = Far.Roads.Concat(Open.Roads).Append(ArrivalPaths.WestVerge).Append(ArrivalPaths.Crossing)
-                .Select(r => (r.Points.Select(p => (p.X, p.Y)).ToArray(), r.TerrainHalfWidth)).ToArray();
+            TerrainAxes = Far.Roads.Concat(Open.Roads).Select(ToTerrainAxis).ToArray();
 
             static JsonElement Read(string path)
             {
@@ -81,13 +88,14 @@ public partial class Act1ConnectedWorld
                     var points = row.GetProperty("points").EnumerateArray().Select(ReadPlanPoint).ToArray();
                     if (string.IsNullOrWhiteSpace(id) || street is null || !roadIds.Add(id) ||
                         !float.IsFinite((float)width) || width <= 0 || points.Length < 2 ||
+                        points.Any(p => !InTerrainEnvelope(p)) ||
                         points.Zip(points.Skip(1)).Any(pair => pair.First.DistanceSquaredTo(pair.Second) < .0001f))
                         throw new InvalidDataException($"Invalid or repeated road '{id}' in {path}.");
                     return new FarBankRoad(id, street, points, (float)width) { TerrainHalfWidth = width * .5 };
                 }).ToArray();
                 var lots = ReadDistrictLots(root, path);
                 foreach (var lot in lots)
-                    if (!lotIds.Add(lot.Id)) throw new InvalidDataException($"Duplicate lot: {lot.Id}");
+                    if (!lotsById.TryAdd(lot.Id, lot)) throw new InvalidDataException($"Duplicate lot: {lot.Id}");
                 var buildings = Array.Empty<FarBankPublic>();
                 var green = Vector3.Zero;
                 if (path == FarPath)
@@ -105,6 +113,12 @@ public partial class Act1ConnectedWorld
                 return new(roads, lots, ReadPads(entities).ToArray(), entities, buildings, green);
             }
         }
+
+        // Studio accepts coordinates at the boundary. Do not send an
+        // out-of-world segment through an unbounded range of spatial cells.
+        private static bool InTerrainEnvelope(Vector2 p)
+            => p.X >= AgentBAct1HeightField.MinX && p.X <= AgentBAct1HeightField.MaxX
+               && p.Y >= AgentBAct1HeightField.MinZ && p.Y <= AgentBAct1HeightField.MaxZ;
 
         private static IEnumerable<ParcelPad> ReadPads(IEnumerable<JsonElement> entities)
         {

@@ -340,11 +340,14 @@ public sealed partial class StudioWorldSection(StudioRoot studio) : IStudioSecti
     {
         if (_shuttingDown || _view is null || WorldReady) return Task.CompletedTask;
         if (_loadWorldTask is { IsCompleted: false } loading) return loading;
+        if (_geometryRecoveryPending) return ReloadGeometryAsync();
         return _loadWorldTask = LoadWorldCoreAsync();
     }
 
-    private async Task LoadWorldCoreAsync()
+    private async Task LoadWorldCoreAsync(string? replacementRecipe = null)
     {
+        var previous = _demo;
+        Action? rollbackRoadSources = null;
         var loadStarted = Time.GetTicksMsec();
         var phaseStarted = loadStarted;
         _hint.Text = "Загружается деревня… Это та же сборка мира, что и в игре.";
@@ -363,7 +366,32 @@ public sealed partial class StudioWorldSection(StudioRoot studio) : IStudioSecti
             phaseStarted = Time.GetTicksMsec();
             var packed = ResourceLoader.Load<PackedScene>("res://scenes/act1_demo.tscn")
                 ?? throw new InvalidOperationException("Сцена деревни недоступна.");
-            demo = packed.Instantiate<Act1DemoRoot>();
+            var instance = packed.Instantiate();
+            if (instance is not Act1DemoRoot candidate)
+            {
+                instance?.Free();
+                throw new InvalidOperationException("Сцена деревни не содержит корневой узел Act1DemoRoot.");
+            }
+            demo = candidate;
+            if (replacementRecipe is not null)
+            {
+                // SceneTree groups span viewports. Keep the candidate off-tree
+                // until source checks pass so it cannot bind to the old runtime.
+                ValidateReplacementSources(demo, replacementRecipe);
+                rollbackRoadSources = Act1ConnectedWorld.ReloadRoadSourcesForStudio();
+                EndPointPick();
+                ClearFencePick();
+                _pickedPart = null;
+                studio.ShowProperties();
+
+                // RuntimeBridge disposes its kernel on exit. Reattaching that node
+                // would only look ready. A file rollback must build from restored data.
+                _geometryRecoveryPending = true;
+                _demo = null;
+                previous?.Free();
+                ClearPreviewReferences();
+                KitPlacementTakeover.Reset();
+            }
             var phaseFinished = Time.GetTicksMsec();
             GD.Print($"urman-studio-load-phase|resource-load-instantiate|elapsed_ms={phaseFinished - loadStarted}|delta_ms={phaseFinished - phaseStarted}");
             phaseStarted = phaseFinished;
@@ -405,13 +433,14 @@ public sealed partial class StudioWorldSection(StudioRoot studio) : IStudioSecti
                 collider.DisableMode = CollisionObject3D.DisableModeEnum.KeepActive;
             }
 
-            if (demo.GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
-            {
-                // The preview player is parked: modal, so the game's own focus-loss
-                // pause never covers the editor view when Studio's window loses focus.
-                player.SetModalOpen(true);
-                player.ProcessMode = Node.ProcessModeEnum.Disabled;
-            }
+            // Godot reports child _Ready failures separately. A built world alone
+            // cannot prove that its runtime session and player are usable.
+            var main = demo.DemoMain;
+            if (main.GetNodeOrNull<RuntimeBridge>("RuntimeBridge")?.SessionIdentity is null
+                || main.GetNodeOrNull<FirstPersonController>("Player") is not { } player)
+                throw new InvalidOperationException("Не удалось подготовить игровую сессию для карты Studio.");
+            player.SetModalOpen(true);
+            player.ProcessMode = Node.ProcessModeEnum.Disabled;
 
             demo.ProcessMode = Node.ProcessModeEnum.Disabled;
             Input.MouseMode = Input.MouseModeEnum.Visible;
@@ -429,27 +458,37 @@ public sealed partial class StudioWorldSection(StudioRoot studio) : IStudioSecti
             phaseStarted = phaseFinished;
 
             Refresh();
+            if (replacementRecipe is not null)
+            {
+                UpdateCamera();
+                _houseRecipeShown = replacementRecipe;
+                _geometryRecoveryPending = false;
+            }
             phaseFinished = Time.GetTicksMsec();
             GD.Print($"urman-studio-load-phase|refresh|elapsed_ms={phaseFinished - loadStarted}|delta_ms={phaseFinished - phaseStarted}");
             GD.Print($"urman-studio-preview-ready elapsed_ms={Time.GetTicksMsec() - loadStarted}");
         }
-        catch
+        catch (Exception error)
         {
             Act1ConnectedWorld.StudioPreviewMode = false;
-            if (demo is not null && GodotObject.IsInstanceValid(demo))
+            if (demo is not null && GodotObject.IsInstanceValid(demo)) demo.Free();
+            if (previous is not null && ReferenceEquals(previous, _demo))
             {
-                if (demo.GetParent() is { } parent) parent.RemoveChild(demo);
-                demo.Free();
+                // Validation failed while the original preview was still live.
+                _hint.Visible = false;
             }
-            if (ReferenceEquals(_demo, demo)) _demo = null;
-            _indexedDisplayDemo = null;
-            _liveDisplayNodes.Clear();
-            _ambiguousLiveDisplayIds.Clear();
-            _previewed.Clear();
-            _markers.Clear();
-            _viewport.TransparentBg = true;
-            _hint.Text = "Не удалось загрузить 3D-карту. Повторите попытку кнопкой «Загрузить карту»; остальные разделы Studio доступны.";
-            _hint.Visible = true;
+            else
+            {
+                _demo = null;
+                ClearPreviewReferences();
+                _viewport.TransparentBg = true;
+                _hint.Text = "Не удалось загрузить 3D-карту. Повторите попытку кнопкой «Загрузить карту». Остальные разделы Studio доступны.";
+                _hint.Visible = true;
+            }
+            _camera.MakeCurrent();
+            RequestViewportRender();
+            try { rollbackRoadSources?.Invoke(); }
+            catch (Exception rollbackError) { throw new AggregateException(error, rollbackError); }
             throw;
         }
         finally
@@ -464,6 +503,43 @@ public sealed partial class StudioWorldSection(StudioRoot studio) : IStudioSecti
             }
         }
     }
+
+    private void ClearPreviewReferences()
+    {
+        _indexedDisplayDemo = null;
+        _liveDisplayNodes.Clear();
+        _ambiguousLiveDisplayIds.Clear();
+        _previewed.Clear();
+        _markers.Clear();
+        _routineOverlay = null;
+        foreach (var child in _markerRoot.GetChildren()) child.Free();
+        _ghost.Visible = false;
+    }
+
+    private void ValidateReplacementSources(Act1DemoRoot candidate, string recipeText)
+    {
+        if (ResourceLoader.Load<PackedScene>(candidate.MainScenePath)?.CanInstantiate() != true)
+            throw new InvalidOperationException($"Не удалось загрузить сцену {candidate.MainScenePath}.");
+        // The progress frame may have allowed an external editor to save again.
+        if (ReadHouseRecipe() != recipeText)
+            throw new InvalidOperationException("Рецепт дома изменился во время обновления карты.");
+        var recipe = HeroHouseRecipe.Parse(recipeText);
+        if (recipe.ModelPath is { } model && !ResourceLoader.Exists(model) && !global::Godot.FileAccess.FileExists(model))
+            throw new InvalidDataException($"Не найдена модель дома {model}.");
+
+        var kitPath = KitPlacementTakeover.PlotOverrideForTest ?? KitPlacementTakeover.PlotPath;
+        if (!global::Godot.FileAccess.FileExists(kitPath)) return;
+        foreach (var (id, parameters) in AuthoredWorldPlot.Load(kitPath).EntitiesOfKind("kit-placement"))
+        {
+            if (parameters.GetProperty("logicalAnchor").GetString() is null)
+                throw new InvalidDataException($"Не задана привязка размещения {id}.");
+            if (id != HeroHouseRecipe.EntityId && !AuthoredWorldDirector.TryReadHouseVariantModelPath(parameters, id, out _))
+                throw new InvalidDataException($"Недоступен вариант модели для {id}.");
+        }
+    }
+
+    private string ReadHouseRecipe() =>
+        File.ReadAllText(Path.Combine(studio.Workspace.Root, "game/content/studio/hero_house.recipe.json"));
 
     private void RequestViewportRender()
     {
@@ -475,6 +551,9 @@ public sealed partial class StudioWorldSection(StudioRoot studio) : IStudioSecti
     public StudioAtmospherePanel? Atmosphere { get; private set; }
 
     private bool _reloading;
+    // StudioFileTransaction invokes the same refresh again after restoring files.
+    // Retry an interrupted replacement, while leaving unopened maps lazy.
+    private bool _geometryRecoveryPending;
     private Task? _reloadTask;
     public Task ReloadGeometryAsync() => _reloadTask is { IsCompleted: false } ? _reloadTask
         : _reloadTask = ReloadGeometryCoreAsync();
@@ -483,16 +562,13 @@ public sealed partial class StudioWorldSection(StudioRoot studio) : IStudioSecti
     {
         if (_view is null) return;
         if (_loadWorldTask is { IsCompleted: false } loading) await loading;
-        if (_shuttingDown || _view is null || _demo is null) return;
-        EndPointPick();
+        if (_shuttingDown || _view is null || (_demo is null && !_geometryRecoveryPending)) return;
         _reloading = true;
         var previous = _demo;
-        var recipeFile = Path.Combine(studio.Workspace.Root, "game/content/studio/hero_house.recipe.json");
-        Action? rollbackRoadSources = null;
         try
         {
-            var recipeText = File.ReadAllText(recipeFile);
-            if (_houseRecipeShown is null)
+            var recipeText = ReadHouseRecipe();
+            if (previous is null || _houseRecipeShown is null)
                 GD.Print("hero-window-refresh: skipped=recipe-baseline-missing");
             else if (_houseRecipeShown == recipeText)
                 GD.Print("hero-window-refresh: skipped=recipe-unchanged");
@@ -504,6 +580,7 @@ public sealed partial class StudioWorldSection(StudioRoot studio) : IStudioSecti
                     GD.Print("hero-window-refresh: skipped=connected-world-not-found");
                 else if (world.TryRefreshHeroHouseWindowGeometry(HeroHouseRecipe.Parse(_houseRecipeShown), HeroHouseRecipe.Parse(recipeText)))
                 {
+                    EndPointPick();
                     _houseRecipeShown = recipeText;
                     _indexedDisplayDemo = null;
                     BuildMarkers();
@@ -514,54 +591,11 @@ public sealed partial class StudioWorldSection(StudioRoot studio) : IStudioSecti
                 }
             }
 
-            rollbackRoadSources = Act1ConnectedWorld.ReloadRoadSourcesForStudio();
-            ClearFencePick();
-            _pickedPart = null;
-            studio.ShowProperties();
-            _hint.Text = "Обновляю модель дома…";
-            _hint.Visible = true;
-            if (previous is not null) _viewport.RemoveChild(previous);
-            _demo = null;
-            _previewed.Clear();
-            KitPlacementTakeover.Reset();
-            await LoadWorldAsync();
-            if (_shuttingDown)
-            {
-                if (_demo is { } current && GodotObject.IsInstanceValid(current))
-                {
-                    _viewport.RemoveChild(current);
-                    current.Free();
-                }
-                _demo = null;
-                if (previous is not null && GodotObject.IsInstanceValid(previous)) previous.Free();
-                return;
-            }
-            if (_hint.Visible) throw new InvalidOperationException("Новая сцена дома не загрузилась.");
-            UpdateCamera();
-            previous?.Free();
-            rollbackRoadSources = null;
-            _houseRecipeShown = recipeText;
-        }
-        catch
-        {
-            rollbackRoadSources?.Invoke();
-            if (_demo is not null && !ReferenceEquals(_demo, previous)) { _viewport.RemoveChild(_demo); _demo.Free(); }
-            _demo = previous;
-            if (previous is not null && previous.GetParent() is null) _viewport.AddChild(previous);
-            _hint.Visible = previous is null;
-            _camera.MakeCurrent();
-            throw;
+            await (_loadWorldTask = LoadWorldCoreAsync(recipeText));
         }
         finally
         {
             _reloading = false;
-            if (!_shuttingDown && GodotObject.IsInstanceValid(_loadWorldButton))
-            {
-                var ready = WorldReady;
-                _loadWorldButton.Visible = !ready;
-                _loadWorldButton.Disabled = ready;
-                _loadWorldButton.Text = "Загрузить карту";
-            }
         }
     }
 

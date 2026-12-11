@@ -10,15 +10,8 @@ public partial class Act1ConnectedWorld
     private void BuildCozyBabaiStorage()
     {
         var core=GetNode<Node3D>("Act1CoreWorldGreybox");
-        // Door-fix 2026-10-04: the relocated BabaiBathhouse stands at
-        // (-18.6, 8.7) (BabaiRelocation second offset). The store's old anchor
-        // (-18.0, 7.2) put its shell, floor slab and open leaf across the bath
-        // interior, its firewood cluster and the bath door's 105-sample
-        // outward sweep, so the door refused to open and the yard read as a
-        // timber pile around the banya. The same store, yaw and inventory move
-        // 7.0 m clear: bath shell 2.33 m, bath sweep 3.47 m, firewood 4.78 m,
-        // well rim 0.73 m, outhouse 14.3 m, house envelope 2.6 m
-        // (/tmp/urman_door_fix.md carries the arithmetic).
+        // A separate store facing the yard. Keep the aisle from the
+        // well to the bathhouse free, including the full door swing.
         var x=-11.0f;var z=7.0f;
         var ground=AgentBAct1HeightField.CollisionGround(x,z);
         var shed=new Node3D {Name="BabaiStorageBarn",Position=new(x,ground,z),RotationDegrees=new(0,180,0)};
@@ -27,7 +20,14 @@ public partial class Act1ConnectedWorld
         var body=new StaticBody3D {Name="TimberMembers",CollisionLayer=2,CollisionMask=0};shed.AddChild(body);
         void Piece(string name,Vector3 size,Vector3 at,string paint="87745b",bool solid=true)
         {
-            var mesh=RuralPropGeometry.Block(shed,name,size,at,PainterlyMaterialLibrary.ForColor(paint,"wood_fence"),.004f);
+            var surface = name switch
+            {
+                "Floor" => "wood_floor_planked", "Ridge" => "roof_metal", "Handle" => "iron",
+                "DoorHead" or "OpenDoor" => "wood_painted_trim",
+                _ when name.StartsWith("DoorJamb", StringComparison.Ordinal) => "wood_painted_trim",
+                _ => "wood_fence_vertical"
+            };
+            RuralPropGeometry.Block(shed, name, size, at, PainterlyMaterialLibrary.ForColor(paint, surface), .004f);
             if(solid)body.AddChild(new CollisionShape3D {Name=name+"Contact",Position=at,Shape=new BoxShape3D {Size=size}});
         }
         Piece("Floor",new(5f,.10f,4.4f),new(0,.05f,0));
@@ -40,9 +40,9 @@ public partial class Act1ConnectedWorld
         {
             Piece("Side"+side,new(.10f,2.6f,4.4f),new(side*2.5f,1.35f,0));
             Piece("FrontPier"+side,new(1.65f,2.6f,.10f),new(side*1.675f,1.35f,2.2f));
-            Piece("DoorJamb"+side,new(.10f,2.4f,.15f),new(side*.84f,1.25f,2.23f),"596b59");
+            Piece("DoorJamb"+side,new(.10f,2.4f,.15f),new(side*.84f,1.25f,2.23f),"3f6161");
         }
-        Piece("DoorHead",new(1.78f,.25f,.16f),new(0,2.53f,2.22f),"596b59");
+        Piece("DoorHead",new(1.78f,.25f,.16f),new(0,2.53f,2.22f),"3f6161");
         // A modest pitched barn roof: snow uses its own material, not white wood.
         var pitch=Mathf.Atan2(.75f,2.7f);
         var slopeLength=Mathf.Sqrt(2.7f*2.7f+.75f*.75f);
@@ -55,11 +55,16 @@ public partial class Act1ConnectedWorld
             roof.Rotation=rotation;
             body.AddChild(new CollisionShape3D {Name="RoofContact"+side,Position=centre,Rotation=rotation,
                 Shape=new BoxShape3D {Size=new(slopeLength,.13f,4.8f)}});
-            var snow=RuralPropGeometry.Block(shed,"RoofSnow"+side,new(slopeLength,.05f,4.7f),centre+Vector3.Up*.10f,
-                PainterlyMaterialLibrary.ForColor("e6edf1","snow_roof"),.008f);
-            snow.Rotation=rotation;
+            if (VillageSeason.Winter)
+            {
+                var normal = new Vector3(side * Mathf.Sin(pitch), Mathf.Cos(pitch), 0);
+                var snow = RuralPropGeometry.Block(shed, "RoofSnow" + side, new(slopeLength, .05f, 4.7f),
+                    centre + normal * .087f, PainterlyMaterialLibrary.ForColor("e6edf1", "snow_roof"), .008f);
+                snow.Rotation = rotation;
+            }
         }
-        Piece("Ridge",new(.12f,.14f,4.85f),new(0,3.54f,0),"697960",false);
+        Piece("Ridge", new(.12f, .14f, 4.85f), new(0, 3.54f, 0), "525853", false);
+        FitStorageGables(shed, body, pitch, slopeLength);
         // Open leaf lies beside the entrance, giving a full 1.58m standing doorway.
         Piece("OpenDoor",new(.10f,2.30f,.78f),new(-.87f,1.25f,2.65f),"697960");
         Piece("Handle",new(.055f,.16f,.06f),new(-.80f,1.25f,2.9f),"5b5c52",false);
@@ -114,36 +119,63 @@ public partial class Act1ConnectedWorld
         SetMeta("babaiStorageBuilt",true);
     }
 
-    /// <summary>
-    /// Banya-yard pass (author 2026-10-04: «около бани очень много мусора лежит»).
-    /// The storage barn moved away earlier the same day; what still read as debris
-    /// at the banya was a pre-relayout picket run that travelled with the bath and
-    /// grazed its rear-west shell, plus the EX05 buried-axe drift that sat on the
-    /// door's exit line while its axe item stayed 8.7 m away inside the barn.
-    /// The stranded run is retired like every other leftover kit fence; the whole
-    /// drift/handle/axe group moves to the woodpile's outer end, clear of the door
-    /// band and of the stair landing. All ids, targets and interactions survive.
-    /// </summary>
-    private void TidyBanyaYardAndBuriedAxe(Node3D core,CarryCoordinator carry)
+    private static void FitStorageGables(Node3D shed, StaticBody3D body, float pitch, float slopeLength)
     {
-        // 1. The authored west-yard-boundary run was within the relocation's
-        // 4.6 m bath-cluster radius, so it travelled with the bath and now crosses
-        // the bath's rear-west shell while bounding nothing in the new yard.
-        var stranded=core.GetNodeOrNull<Node3D>("Act1AuthoredExteriorKitPresentation/BabaiYardAuthoredFence");
-        if(stranded is not null)
+        // The underside of each pitched sheet bears on the same pair of
+        // plates. Both gables close against those plates and the ridge.
+        const float span = 5.10f, wallTop = 2.65f;
+        var ridge = 3.50f - .065f / Mathf.Cos(pitch);
+        var rise = span * .5f * Mathf.Tan(pitch);
+        var bed = ridge - rise;
+        var infill = new PrismMesh { Size = new(span, rise, .095f), LeftToRight = .5f };
+        var shape = infill.CreateConvexShape();
+        var boards = PainterlyMaterialLibrary.ForColor("8a755b", "wood_fence_vertical");
+        using var joinery = new SurfaceTool();
+        joinery.Begin(Mesh.PrimitiveType.Triangles);
+        void Member(Vector3 centre, Vector3 size, float angle = 0f)
         {
-            if(FindDescendants<InteractionTarget>(stranded).Any())
-                throw new InvalidOperationException("The stranded yard fence carries gameplay and must not be retired.");
-            HidePresentationNode(stranded);
-            stranded.SetMeta("suppressionReason",
-                "banya yard 2026-10-04: pre-relayout west-boundary picket run (9.99 m, yaw 0 at -16.135,11.027), carried with the bath and crossing its rear-west shell; no boundary counterpart in the relayout v3 yard");
-            SetMeta("banyaYardStrandedFenceRetired",true);
+            var axes = new Basis(Vector3.Back, angle) * Basis.FromScale(size);
+            TimberHomeStyle.AppendChamferedBox(joinery, new(axes, centre), .004f);
         }
-        // 2. EX05 drift + handle + axe. The drift sat at bath-local (3.57,1.35),
-        // 0.47 m off the stair landing and inside the door's Z band; the axe item
-        // itself only took the rigid relocation move and stayed inside the
-        // storage barn. Move the whole group to the woodpile's outer end:
-        // bath-local (4.75,1.10) = +1.18 m local X, -0.25 m local Z.
+        foreach (var side in new[] { -1f, 1f })
+        {
+            var end = new Vector3(0, bed + rise * .5f, side * 2.20f);
+            RuralPropGeometry.Part(shed, "BoardedGable" + side, infill, end, boards);
+            body.AddChild(new CollisionShape3D { Name = "GableContact" + side, Shape = shape, Position = end });
+            var height = bed - wallTop + .015f;
+            var centre = (wallTop + bed) * .5f;
+            Member(new(0, centre, side * 2.2f), new(span, height, .14f));
+            Member(new(side * 2.5f, centre, 0), new(.14f, height, 4.28f));
+            Member(new(side * 2.68f, 2.72f, 0), new(.077f, .155f, 4.79f));
+            foreach (var direction in new[] { -1f, 1f })
+            {
+                Member(new(direction * 1.35f, 3.09f, side * 2.395f), new(slopeLength, .148f, .066f), -direction * pitch);
+                Member(new(direction * 2.50f, 1.368f, side * 2.222f), new(.154f, 2.59f, .11f));
+            }
+        }
+        // The workshop at the rear retains the operable window and its
+        // interactive glass. Case the existing aperture without covering it.
+        foreach (var side in new[] { -1f, 1f })
+            Member(new(side * .70f, 1.49f, -2.265f), new(.09f, 1.05f, .064f));
+        Member(new(0, 1.036f, -2.294f), new(1.59f, .075f, .16f));
+        Member(new(0, 1.955f, -2.275f), new(1.59f, .09f, .11f));
+        // Two rails and a diagonal on the open door, on the outside of
+        // the passage. No boards or leaf contacts across the centre aisle.
+        foreach (var y in new[] { .37f, 2.12f })
+            Member(new(-.94f, y, 2.65f), new(.045f, .119f, .75f));
+        var across = new Vector3(0f, 1.66f, .63f);
+        var basis = new Basis(Vector3.Right, Mathf.Atan2(across.Z, across.Y));
+        TimberHomeStyle.AppendChamferedBox(joinery, new(basis * Basis.FromScale(new(.042f, across.Length(), .103f)),
+            new(-.94f, 1.245f, 2.65f)), .004f);
+        joinery.Index();
+        RuralPropGeometry.Part(shed, "LappedStorageJoinery", joinery.Commit(), Vector3.Zero,
+            PainterlyMaterialLibrary.ForColor("71583f", "wood_fence_rail"));
+    }
+
+    private void TidyBanyaYardAndBuriedAxe(Node3D core, CarryCoordinator carry)
+    {
+        // Keep the entire tool discovery at the woodpile end, clear of the
+        // stairs; the carried item, handle and bank share the final location.
         if(_bathhouse is null)return;
         var drift=core.GetNodeOrNull<Node3D>("ToolSnowPileWood");
         var handle=core.GetNodeOrNull<Node3D>("BuriedAxeHandleTip");
@@ -176,28 +208,88 @@ public partial class Act1ConnectedWorld
         var body=new StaticBody3D {Name="WoodenShell",CollisionLayer=2,CollisionMask=0};root.AddChild(body);
         void Box(string name,Vector3 size,Vector3 p,string colour="9c8565")
         {
-            RuralPropGeometry.Block(root,name,size,p,PainterlyMaterialLibrary.ForColor(colour,"wood_fence"),.004f);
+            var material = name switch { "Roof" => "roof_metal", "DoorHandle" => "iron", _ => "wood_fence_vertical" };
+            RuralPropGeometry.Block(root,name,size,p,PainterlyMaterialLibrary.ForColor(colour,material),.004f);
             body.AddChild(new CollisionShape3D {Position=p,Shape=new BoxShape3D{Size=size}});
         }
         Box("Floor",new(1.40f,.11f,1.5f),new(0,.055f,0));
         Box("Back",new(1.4f,2.18f,.07f),new(0,1.16f,-.75f));
         foreach(var sign in new[]{-1f,1f})Box("Side"+sign,new(.07f,2.18f,1.5f),new(sign*.70f,1.16f,0));
         Box("Roof",new(1.65f,.10f,1.8f),new(0,2.31f,0),"606456");
-        RuralPropGeometry.Block(root,"SnowRoof",new(1.62f,.045f,1.76f),new(0,2.38f,0),PainterlyMaterialLibrary.ForColor("eaf0f4","snow_roof"),.008f);
-        // The crescent is a real opening cut into the mesh, not a yellow decal.
-        const int nx=52,ny=92;const float width=1.25f,height=2.12f;
-        using var surface=new SurfaceTool();surface.Begin(Mesh.PrimitiveType.Triangles);
-        bool Moon(float x,float y)=>x*x+(y-1.66f)*(y-1.66f)<.185f*.185f
-            &&(x-.075f)*(x-.075f)+(y-1.70f)*(y-1.70f)>.165f*.165f;
-        for(var i=0;i<nx;i++)for(var j=0;j<ny;j++)
-        {
-            var x0=(i/(float)nx-.5f)*width;var x1=((i+1)/(float)nx-.5f)*width;
-            var y0=j/(float)ny*height+.13f;var y1=(j+1)/(float)ny*height+.13f;
-            if(Moon((x0+x1)*.5f,(y0+y1)*.5f))continue;
-            TimberHomeStyle.AppendMetricBox(surface,new Transform3D(Basis.Identity.Scaled(new Vector3(x1-x0,y1-y0,.045f)),new((x0+x1)*.5f,(y0+y1)*.5f,.77f)));
-        }
-        surface.Index();var door=new MeshInstance3D {Name="MoonCutTimberDoor",Mesh=surface.Commit(),MaterialOverride=PainterlyMaterialLibrary.ForColor("aa9371","wood_fence")};root.AddChild(door);
+        if (VillageSeason.Winter)
+            RuralPropGeometry.Block(root,"SnowRoof",new(1.62f,.045f,1.76f),new(0,2.38f,0),
+                PainterlyMaterialLibrary.ForColor("eaf0f4","snow_roof"),.008f);
+        const float width = 1.25f, height = 2.12f;
+        RuralPropGeometry.Part(root, "MoonCutTimberDoor", OuthouseDoor(width, height), Vector3.Zero,
+            PainterlyMaterialLibrary.ForColor("aa9371", "wood_fence_vertical"));
         body.AddChild(new CollisionShape3D {Shape=new BoxShape3D {Size=new(width,height,.06f)},Position=new(0,height*.5f+.13f,.77f)});
         Box("DoorHandle",new(.045f,.15f,.045f),new(.46f,1.1f,.82f),"59584e");
+    }
+
+    private static ArrayMesh OuthouseDoor(float width, float height)
+    {
+        // Trace the edges of the original vent from the same two circles.
+        // A radial section contains the centre board, an optional opening,
+        // then the timber up to the perimeter. The cut has actual depth.
+        const float baseY = .13f, faceZ = .7925f, rearZ = .7475f;
+        const float outer = .185f, inner = .165f, patch = .23f;
+        const int steps = 48;
+        var centre = new Vector2(0, 1.66f);
+        var offset = new Vector2(.075f, .04f);
+        using var wood = new SurfaceTool();
+        wood.Begin(Mesh.PrimitiveType.Triangles);
+        void Plank(float x0, float x1, float y0, float y1)
+        {
+            var size = new Vector3(x1 - x0, y1 - y0, faceZ - rearZ);
+            TimberHomeStyle.AppendMetricBox(wood, new(Basis.FromScale(size), new((x0 + x1) * .5f,
+                (y0 + y1) * .5f, (faceZ + rearZ) * .5f)));
+        }
+        Plank(-width * .5f, -patch, baseY, baseY + height);
+        Plank(patch, width * .5f, baseY, baseY + height);
+        Plank(-patch, patch, baseY, centre.Y - patch);
+        Plank(-patch, patch, centre.Y + patch, baseY + height);
+        (Vector2 Core, Vector2 Rim, Vector2 Edge) Section(int i)
+        {
+            var angle = Mathf.Tau * (i % steps) / steps;
+            var ray = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+            var projection = offset.Dot(ray);
+            var radius = projection + Mathf.Sqrt(inner * inner - offset.LengthSquared() + projection * projection);
+            return (centre + ray * Math.Min(radius, outer), centre + ray * outer,
+                centre + ray * (patch / Mathf.Max(Mathf.Abs(ray.X), Mathf.Abs(ray.Y))));
+        }
+        void Vertex(Vector2 p, float z, Vector3 normal)
+        {
+            wood.SetNormal(normal);
+            wood.SetUV(p);
+            wood.AddVertex(new(p.X, p.Y, z));
+        }
+        void Face(Vector2 a, Vector2 b, Vector2 c)
+        {
+            if ((b - a).Cross(c - a) > 0) (b, c) = (c, b);
+            Vertex(a, faceZ, Vector3.Back); Vertex(b, faceZ, Vector3.Back); Vertex(c, faceZ, Vector3.Back);
+            Vertex(a, rearZ, Vector3.Forward); Vertex(c, rearZ, Vector3.Forward); Vertex(b, rearZ, Vector3.Forward);
+        }
+        void Reveal(Vector2 a, Vector2 b)
+        {
+            var normal = new Vector3(b.Y - a.Y, a.X - b.X, 0).Normalized();
+            Vertex(a, faceZ, normal); Vertex(b, faceZ, normal); Vertex(b, rearZ, normal);
+            Vertex(a, faceZ, normal); Vertex(b, rearZ, normal); Vertex(a, rearZ, normal);
+        }
+        var previous = Section(0);
+        for (var i = 1; i <= steps; i++)
+        {
+            var next = Section(i);
+            Face(centre, previous.Core, next.Core);
+            Face(previous.Rim, previous.Edge, next.Edge);
+            Face(previous.Rim, next.Edge, next.Rim);
+            if (previous.Core != previous.Rim || next.Core != next.Rim)
+            {
+                Reveal(previous.Core, next.Core);
+                Reveal(next.Rim, previous.Rim);
+            }
+            previous = next;
+        }
+        wood.Index();
+        return wood.Commit();
     }
 }

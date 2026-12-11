@@ -52,7 +52,7 @@ public partial class Act1ConnectedWorld
             }
             var local = roomInverse * new Vector3(px, py, pz);
             if (IsLegacyBabaiHouseLocal(local)) return true;
-            if (itemState == "placed" && TryMoveCompactBabaiSupport(local, out _)) return true;
+            if (itemState == "placed" && TryMoveCompactBabaiSupport(local, out _, out _)) return true;
         }
         return false;
     }
@@ -130,11 +130,14 @@ public partial class Act1ConnectedWorld
             var oldLocal = room.ToLocal(new(px, py, pz));
             if (!IsLegacyBabaiHouseLocal(oldLocal))
             {
-                if (status.GetString() != "placed" || !TryMoveCompactBabaiSupport(oldLocal, out var compact)) continue;
+                if (status.GetString() != "placed" || !TryMoveCompactBabaiSupport(oldLocal, out var compact, out var rotation)) continue;
                 var compactWorld = room.ToGlobal(compact);
                 state ??= JsonNode.Parse(save.Runtime.State.GetRawText())!.AsObject();
                 var compactRecord = state["world.props"]![property.Name]!.AsObject();
                 compactRecord["x"] = compactWorld.X; compactRecord["y"] = compactWorld.Y; compactRecord["z"] = compactWorld.Z;
+                if (rotation != 0 && record.TryGetProperty("yaw", out var previousYaw)
+                    && previousYaw.ValueKind == JsonValueKind.Number && previousYaw.TryGetSingle(out var previousDegrees))
+                    compactRecord["yaw"] = previousDegrees + rotation;
                 movedItems++;
                 continue;
             }
@@ -178,8 +181,11 @@ public partial class Act1ConnectedWorld
             }
             // Underground saves first reach the wide house layout, then follow
             // the same measured support changes as an already upstairs save.
-            if (status.GetString() == "placed" && TryMoveCompactBabaiSupport(mapped, out var compactMapped))
+            if (status.GetString() == "placed" && TryMoveCompactBabaiSupport(mapped, out var compactMapped, out var supportYaw))
+            {
                 mapped = compactMapped;
+                yawChange += supportYaw;
+            }
             var target = room.ToGlobal(mapped);
             state ??= JsonNode.Parse(save.Runtime.State.GetRawText())!.AsObject();
             var changed = state["world.props"]![property.Name]!.AsObject();
@@ -197,9 +203,10 @@ public partial class Act1ConnectedWorld
         return save;
     }
 
-    private static bool TryMoveCompactBabaiSupport(Vector3 old, out Vector3 destination)
+    private static bool TryMoveCompactBabaiSupport(Vector3 old, out Vector3 destination, out float yaw)
     {
         destination = old;
+        yaw = 0;
         if (!old.IsFinite()) return false;
         // A placed origin is the object's bottom, .006 m above its support.
         // Only the vanished part of each old top qualifies: the intersection
@@ -209,6 +216,16 @@ public partial class Act1ConnectedWorld
         static bool OnTop(Vector3 p, float x0, float x1, float z0, float z1, float top)
             => p.X > x0+.02f && p.X < x1-.02f && p.Z > z0+.02f && p.Z < z1-.02f
                 && Math.Abs(p.Y-top-.006f) < .004f;
+        // The small cupboard moved from the entrance wall to the larder.
+        // Match the top of its tapered collision body, not the overhanging
+        // decorative cap. Rotate the offset and orientation together.
+        if (OnTop(old, -3.90f, -3.36f, 1.68f, 2.62f, 2.32f))
+        {
+            yaw = BabaiHousePlan.PantryCupboardYaw;
+            destination = BabaiHousePlan.PantryCupboard + new Basis(Vector3.Up, Mathf.DegToRad(yaw))
+                * (old - new Vector3(-3.63f, 1.86f, 2.15f));
+            return true;
+        }
         var shift = 0f;
         if (OnTop(old,-6.09f,-5.51f,-6.60f,-3.90f,.84f)) shift=.82f; // Physical cabinet top; worktop has no contact.
         else if (OnTop(old,-3.63f,-3.03f,-5.60f,-4.30f,.765f)) shift=.60f; // Kitchen table's retired strip.

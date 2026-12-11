@@ -25,7 +25,9 @@ public partial class Act1ConnectedWorld
         }
         var front=new List<BabaiShellOpening>
         {
-            new("FrontWest",-4.67f,.74f,.82f,1.4f),new("Front0",-.85f,1.31f,1.06f,.83f),
+            new("FrontWest",-4.67f,.74f,.82f,1.4f),
+            // Let the radio and the open sewing-tin lid fit below the sash.
+            new("Front0",-.85f,1.49f,1.06f,.80f),
             new("Front1",1f,.74f,1.06f,1.4f),new("Front2",2.85f,.74f,1.06f,1.4f),
             new("FrontEast",5.05f,.74f,1.06f,1.4f),new("Entry",StyleBenchmarkInteriorFactory.DoorX,0,StyleBenchmarkInteriorFactory.DoorWidth,StyleBenchmarkInteriorFactory.DoorHeight,true),
             new("AtticFrontWest",-2.4f,6.4f,.9f,1.2f),new("AtticFrontEast",2.4f,6.4f,.9f,1.2f)
@@ -156,10 +158,9 @@ public partial class Act1ConnectedWorld
         }
         // A low landing meets the retained entrance panel/target, without rails
         // across its approach. Terrain/foundation integration remains the caller.
-        const float porchEnd=5.08f;
         const float porchStart=BabaiHousePlan.WallFront+.10f;
-        var porchSize=new Vector3(2.4f,.16f,porchEnd-porchStart);
-        var porchAt=new Vector3(StyleBenchmarkInteriorFactory.DoorX,-.08f,(porchStart+porchEnd)*.5f);
+        var porchSize=new Vector3(2.4f,.16f,BabaiHousePlan.PorchEnd-porchStart);
+        var porchAt=new Vector3(StyleBenchmarkInteriorFactory.DoorX,-.08f,(porchStart+BabaiHousePlan.PorchEnd)*.5f);
         using var decking=new SurfaceTool();
         decking.Begin(Mesh.PrimitiveType.Triangles);
         const int planks=8;

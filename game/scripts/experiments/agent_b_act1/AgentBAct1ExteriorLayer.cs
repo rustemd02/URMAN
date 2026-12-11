@@ -3558,8 +3558,6 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         point.X > SettlementCoreMin.X && point.X < SettlementCoreMax.X
         && point.Y > SettlementCoreMin.Y && point.Y < SettlementCoreMax.Y;
 
-    private static IReadOnlyList<global::Urman.Godot.Act1ConnectedWorld.YardLot>? _residentialLots;
-
     /// <summary>
     /// VIS-084: the core box predates the north street (lots to z 143) and the far
     /// bank (x 63–124). A point within <paramref name="grow"/> metres of any authored
@@ -3567,15 +3565,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     /// </summary>
     private static bool IsInsideResidentialLot(Vector2 point, float grow)
     {
-        _residentialLots ??= global::Urman.Godot.Act1ConnectedWorld.YardLots();
-        foreach (var lot in _residentialLots)
-        {
-            var forward = new Vector2(Mathf.Sin(Mathf.DegToRad(lot.Yaw)), Mathf.Cos(Mathf.DegToRad(lot.Yaw)));
-            var side = new Vector2(forward.Y, -forward.X);
-            var offset = point - lot.Centre;
-            if (Mathf.Abs(offset.Dot(side)) <= lot.Size.X * .5f + grow
-                && Mathf.Abs(offset.Dot(forward)) <= lot.Size.Y * .5f + grow) return true;
-        }
+        foreach (var lot in global::Urman.Godot.Act1ConnectedWorld.VillagePlan.Current.Lots)
+            if (lot.Contains(point, grow)) return true;
         return false;
     }
 

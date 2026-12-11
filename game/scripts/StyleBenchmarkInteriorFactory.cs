@@ -87,8 +87,19 @@ public static partial class StyleBenchmarkInteriorFactory
 
         // A closed interior leaf is physical even while the route target is
         // unavailable. The thin ray target sits on its room-facing side.
-        Block(room, "HouseExitDoorPanel", new(DoorWidth, DoorHeight, .08f),
-            new(DoorX, DoorHeight * .5f, 3.58f), "4b382c", "wood");
+        var leaf = Block(room, "HouseExitDoorPanel", new(DoorWidth, DoorHeight, .08f),
+            new(DoorX, DoorHeight * .5f, BabaiHousePlan.WallFront-.02f), "4b382c", "wood");
+        var panels = new List<(Vector3 Size, Vector3 Centre)>();
+        foreach (var x in new[] { -.30f, .30f })
+        {
+            panels.Add((new(.48f, .94f, .028f), new(x, .50f, -.052f)));
+            panels.Add((new(.48f, .74f, .028f), new(x, -.58f, -.052f)));
+        }
+        BatchedRoomDetail(leaf, "RaisedPanels", panels, .006f, "67513c", "wood_furniture_interior");
+        var iron = PainterlyMaterialLibrary.ForColor("5c5246", "iron", sheltered:true);
+        RuralPropGeometry.Block(leaf,"HandlePlate",new(.068f,.19f,.018f),new(-.56f,-.078f,-.049f),iron,.003f);
+        RuralPropGeometry.Tube(leaf,"HandlePost",new(-.56f,-.04f,-.052f),new(-.56f,-.04f,-.106f),.017f,iron,10);
+        RuralPropGeometry.Tube(leaf,"HandleGrip",new(-.56f,-.04f,-.106f),new(-.42f,-.04f,-.106f),.016f,iron,10);
         foreach (var side in new[] { -1f, 1f })
             Block(room, side < 0 ? "HouseExitDoorFrameLeft" : "HouseExitDoorFrameRight",
                 new(.10f, 2.35f, .15f), new(DoorX + side * .70f, 1.175f, 3.43f), "5d4a38", "wood", false);
@@ -556,7 +567,7 @@ public static partial class StyleBenchmarkInteriorFactory
             else if (name.StartsWith("HouseInterior_Hearth", StringComparison.Ordinal))
             { source = new(-5f, 0, .55f); destination = StoveAnchor; }
             else if (name.StartsWith("HouseInterior_LeftWallCupboard", StringComparison.Ordinal))
-            { source = new(-5.62f, 2.10f, 2.65f); destination = new(-4.73f, 1.86f, -3.19f); yaw = -90; }
+            { source = new(-5.62f, 2.10f, 2.65f); destination = BabaiHousePlan.PantryCupboard; yaw = BabaiHousePlan.PantryCupboardYaw; }
             else if (name.StartsWith("HouseInterior_StorageBasket", StringComparison.Ordinal))
             { source = new(-4.45f, 0, -.70f); destination = new(-3.55f, 0, -1.65f); }
             else if (name.StartsWith("HouseInterior_RugField", StringComparison.Ordinal)

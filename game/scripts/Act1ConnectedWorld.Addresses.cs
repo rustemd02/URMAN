@@ -279,14 +279,39 @@ public partial class Act1ConnectedWorld
     {
         var registry=AddressRegistry!;
         var accessId="ACC-"+r.AddressId;
+        var footprint=AddressFootprint(r.Building);
+        IReadOnlyList<SettlementPoint> parcelPolygon;
+        if (VillagePlan.Current.LotsById.TryGetValue(r.AddressId, out var lot))
+        {
+            // The cadastral edge follows the surveyed posts, including skew
+            // corners shared by two owners. The building envelope is separate.
+            parcelPolygon = lot.Corners.Select(c => new SettlementPoint(c.X, 0, c.Y)).ToArray();
+            static bool Inside(YardLot plot, Vector3 feet) =>
+                plot.Contains(new(feet.X, feet.Z));
+            if (lot.Kind == "kit" && r.Role == "residential" && r.ApproachPath is null
+                && !Inside(lot, r.AccessPoint) && r.Building.HasMeta("addressSignDoor"))
+            {
+                // Relocated kit houses can carry a world-space accessXZ from
+                // the former site. Recover the actual seni landing, leaving
+                // room for the projecting sill on the return wall. The normal
+                // standing-body verifier must still reach this point.
+                var door = r.Building.GetMeta("addressSignDoor").AsVector3();
+                var across = Vector3.Up.Cross(r.Outward).Normalized();
+                var side = (door - r.Building.GlobalPosition).Dot(across);
+                var offset = Mathf.Abs(side) > 1f ? .16f * Mathf.Sign(side) : 0f;
+                r = r with { AccessPoint = AddressGround(door + r.Outward * 1.20f + across * offset) };
+                r.Building.SetMeta("addressAccessOwner", "relocated dwelling door");
+            }
+            if (lot.Kind != "keep" && r.Role == "residential" && !Inside(lot, r.AccessPoint))
+                throw new InvalidOperationException("Residential entrance is outside its surveyed parcel: " + r.AddressId);
+        }
+        else parcelPolygon=AddressParcelPolygon(footprint,AddressPoint(r.AccessPoint));
         if(r.ApproachPath is {Count:>0} approach)
         {
             if(approach.Any(p=>!p.IsFinite())||approach[^1].DistanceTo(r.AccessPoint)>.03f)
                 throw new InvalidOperationException("Authored approach must contain finite world points and finish at its real access point: "+r.AddressId);
             _addressApproachPaths.Add(accessId,approach.ToArray());
         }
-        var footprint=AddressFootprint(r.Building);
-        var parcelPolygon=AddressParcelPolygon(footprint,AddressPoint(r.AccessPoint));
         var parcel=new SettlementParcel(r.ParcelId,r.Cadastral.Split('-')[1],r.Cadastral,r.BuildingId,accessId,parcelPolygon);
         var record=new AddressRecord(r.AddressId,r.BuildingId,r.ParcelId,r.StreetId,r.Number,accessId,[]);
         registry.Register(new(r.BuildingId,r.SourceKey,r.ParcelId,r.AddressId,r.Role,AddressPoint(r.Building.GlobalPosition),footprint),
@@ -384,7 +409,7 @@ public partial class Act1ConnectedWorld
         var bridgeApproach=AgentBAct1Layout.BridgeApproachAxis.ToArray();
         bridgeApproach[^1]=bridgeApproach[^1]+(bridgeApproach[^2]-bridgeApproach[^1]).Normalized()*1.3f;
         Road("authored/bridge-approach-axis","urman",bridgeApproach,3.8,SettlementTravelMode.All);
-        foreach (var path in new[] { ArrivalWalk, StopCrossing })
+        foreach (var path in ArrivalPaths.All)
             Road("authored/" + path.Id, path.Street, path.Points, path.Width, SettlementTravelMode.Foot);
         Road("authored/plaza-drive", "urman", AgentBAct1Layout.PlazaDriveAxis, 4.0, SettlementTravelMode.All);
         Road("authored/plaza-walk","urman",AgentBAct1Layout.PlazaWalkAxis,2.4,SettlementTravelMode.Foot);

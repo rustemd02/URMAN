@@ -11,9 +11,8 @@ namespace Urman.Godot;
 /// <see cref="BabaiRelocation"/>: the house with its interior, the bath, the workshop, gates,
 /// fences, yard props, the interactions standing in the yard and their collision. The ground
 /// under the new footprint is the old yard's own ground (see AgentBAct1HeightField.Ground),
-/// so nothing needs re-seating. The outbuildings are removed, the bath goes to the back of
-/// the yard, the watching-forms edge fragment stands beyond the back fence, and whatever
-/// stood on the new plot before is cleared.
+/// so its anchors share one datum. The entrance aligns to the final approach path,
+/// the bath sits at the back, and the watching-forms fragment stands beyond the fence.
 /// </summary>
 public partial class Act1ConnectedWorld
 {
@@ -21,7 +20,8 @@ public partial class Act1ConnectedWorld
     [
         "AgentB_TerrainRoadKit", "AgentB_TerrainCollision", "AgentB_PlantedFoliage", "AuthoredWorldDirector",
         "SettlementAddressPresentation", "StreetFrontages", "VillageVehicles", "VillageForestGorge", "VillageRavine",
-        "SovkhozSquare", "KaraForestEdge", "TamaraFenceQuest", "MainStreetSnowBanks",
+        "SovkhozSquare", "OpenPartStreets", "NorthContinuousWinterRoads", "RavineFarBank",
+        "KaraForestEdge", "TamaraFenceQuest", "MainStreetSnowBanks",
     ];
 
     private void RelocateBabaiHousehold()
@@ -91,31 +91,30 @@ public partial class Act1ConnectedWorld
 
         IEnumerable<Action> PrepareHousehold()
         {
-            foreach (var path in new[] { "BabaiYardAuthoredShed", "DistantPerimeterParcels/PerimeterWestStreetShed",
+            // The west-boundary kit anchor remains available to Studio. Retire
+            // the obsolete rail before moving the bathhouse and its woodpile.
+            foreach (var path in new[] { "BabaiYardAuthoredFence", "BabaiYardAuthoredShed", "DistantPerimeterParcels/PerimeterWestStreetShed",
                          "DistantPerimeterParcels/BabaiEastDepthParcel", "BabaiYardAuthoredParcels/BabaiYardWestDepthBanyaYardParcel" })
                 yield return () =>
                 {
                     if (kit.GetNodeOrNull(path) is not { } outbuilding) return;
+                    if (path == "BabaiYardAuthoredFence")
+                    {
+                        if (FindDescendants<InteractionTarget>(outbuilding).Any())
+                            throw new InvalidOperationException("The obsolete yard fence carries gameplay.");
+                        SetMeta("banyaYardStrandedFenceRetired", true);
+                    }
                     HidePresentationNode(outbuilding);
                     outbuilding.SetMeta("suppressionReason", "relayout v3 stage 5: babai yard keeps only house, bath, workshop and firewood");
                 };
-            // Keep the scan order without retaining a second array of all descendants.
-            var targets = FindDescendants<Node>(this).GetEnumerator();
-            using (targets)
-            {
-                var done = false;
-                while (!done)
-                    yield return () =>
-                    {
-                        for (var count = 0; count < 128; count++)
-                        {
-                            if (!targets.MoveNext()) { done = true; break; }
-                            if (targets.Current is InteractionTarget target
-                                && target.Name.ToString() is ("Discovery_shed-loft-roofline" or "Discovery_underdeck-rattle"))
-                                RetireInteraction(target, "the loft barn was removed with the other outbuildings");
-                        }
-                    };
-            }
+            // MakeInteractionBox attaches these two ray targets directly to
+            // the village. No traversal of every mesh and NPC is necessary.
+            foreach (var name in new[] { "Discovery_shed-loft-roofline", "Discovery_underdeck-rattle" })
+                yield return () =>
+                {
+                    if (_zoneInstances["village_day"].GetNodeOrNull<InteractionTarget>(name) is { } target)
+                        RetireInteraction(target, "the loft barn was removed with the other outbuildings");
+                };
             yield return () => Move(_zoneInstances["house_old_pc"]);
             foreach (var root in core.GetChildren().OfType<Node3D>().Concat(kit.GetChildren().OfType<Node3D>()))
             {
@@ -128,15 +127,6 @@ public partial class Act1ConnectedWorld
                 foreach (var root in approach.GetChildren().OfType<Node3D>().Where(n => n.Name.ToString().StartsWith("Babai", StringComparison.Ordinal)
                              && !n.Name.ToString().Contains("Neighbor", StringComparison.Ordinal)))
                     yield return () => Move(root);
-            if (core.GetNodeOrNull("BabaiEbiYard") is { } oldYard)
-                foreach (var junk in oldYard.GetChildren().Where(n => n.Name.ToString() is "BabaiYardBarnVolume" or "BabaiYardBackHouseVolume"
-                             or "BabaiYardToolShed" or "BabaiYardHaystack"))
-                    yield return () => HidePresentationNode(junk);
-            yield return () =>
-            {
-                if (core.GetNodeOrNull("HouseExteriorApproach/BabaiEbiHouseSideOutbuilding") is { } sideShed)
-                    HidePresentationNode(sideShed);
-            };
         }
 
         // A resumable depth-first equivalent of the original recursive Inside.
@@ -271,6 +261,7 @@ public partial class Act1ConnectedWorld
             {
                 if (multi.Multimesh is not { } mm) continue;
                 var count = mm.VisibleInstanceCount < 0 ? mm.InstanceCount : mm.VisibleInstanceCount;
+                var frame = multi.GlobalTransform;
                 for (var start = 0; start < count; start += 512)
                 {
                     var from = start;
@@ -279,7 +270,7 @@ public partial class Act1ConnectedWorld
                         for (var index = from; index < Math.Min(from + 512, count); index++)
                         {
                             var pose = mm.GetInstanceTransform(index);
-                            var at = multi.GlobalTransform * pose.Origin;
+                            var at = frame * pose.Origin;
                             if (BabaiRelocation.OutsideNewYard(at.X, at.Z) > .5f) continue;
                             mm.SetInstanceTransform(index, new Transform3D(Basis.Identity.Scaled(Vector3.One * .0001f), pose.Origin + Vector3.Down * 40f));
                         }
@@ -288,18 +279,8 @@ public partial class Act1ConnectedWorld
             }
         }
         foreach (var job in ProfileAuthoredBuildJobs("relocate-babai-foliage", FoliageJobs())) yield return job;
-        IEnumerable<Action> RoadJobs()
-        {
-            if (core.GetNodeOrNull<Node3D>("AgentBExteriorWorld/AgentB_TerrainRoadKit") is not { } roadKit) yield break;
-            foreach (var mesh in FindDescendants<MeshInstance3D>(roadKit).Where(m => m.Name != "Terrain_Main" && m.Mesh is ArrayMesh))
-                yield return () =>
-                {
-                    ClipMeshTriangles(mesh, p => BabaiRelocation.OutsideNewYard(p.X, p.Z) <= 0f);
-                    foreach (var contact in FindDescendants<CollisionShape3D>(mesh).Where(c => c.HasMeta("authoredSourceMesh")))
-                        contact.Shape = mesh.Mesh.CreateTrimeshShape();
-                };
-        }
-        foreach (var job in ProfileAuthoredBuildJobs("relocate-babai-road", RoadJobs())) yield return job;
+        // The road network owns the continuous arrival path, including
+        // the gate. Do not cut its triangles again at the old plot boundary.
         yield return () =>
         {
             if (kit.GetNodeOrNull("NeighborParcels/MainStreet/ForwardWestParcel") is { } h018) HidePresentationNode(h018);
@@ -315,6 +296,8 @@ public partial class Act1ConnectedWorld
                 StyleBenchmarkInteriorFactory.ClearWidth * .5f, StyleBenchmarkInteriorFactory.ClearDepth * .5f)));
         // Recut restores the terrain source; the larger house cut must follow it.
         yield return () => ProfileWorldBuildStep("relocate-babai-rebuilt-house", () => BuildBabaiRebuiltHouse(facade));
+        yield return () => FitBabaiPorchToPath();
+        yield return () => BuildPhotoPlaceObservation((StyleBenchmarkZone)_zoneInstances["village_day"], core);
         yield return () =>
         {
             SetMeta("babaiRelocatedNodes", moved.Count);
@@ -331,32 +314,5 @@ public partial class Act1ConnectedWorld
         target.Visible = false;
         target.CollisionLayer = 0;
         target.CollisionMask = 0;
-    }
-
-    /// <summary>Drops every triangle whose centre satisfies <paramref name="drop"/>.</summary>
-    private static void ClipMeshTriangles(MeshInstance3D mesh, Func<Vector3, bool> drop)
-    {
-        if (mesh.Mesh is not ArrayMesh source) return;
-        var result = new ArrayMesh();
-        var changed = false;
-        for (var s = 0; s < source.GetSurfaceCount(); s++)
-        {
-            using var arrays = source.SurfaceGetArrays(s);
-            var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-            var indices = arrays[(int)Mesh.ArrayType.Index].VariantType == Variant.Type.Nil
-                ? Enumerable.Range(0, vertices.Length).ToArray() : arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
-            var kept = new List<int>(indices.Length);
-            for (var t = 0; t + 2 < indices.Length; t += 3)
-            {
-                var centre = mesh.ToGlobal((vertices[indices[t]] + vertices[indices[t + 1]] + vertices[indices[t + 2]]) / 3f);
-                if (drop(centre)) { changed = true; continue; }
-                kept.AddRange([indices[t], indices[t + 1], indices[t + 2]]);
-            }
-            if (kept.Count == 0) continue;
-            arrays[(int)Mesh.ArrayType.Index] = kept.ToArray();
-            result.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-            result.SurfaceSetMaterial(result.GetSurfaceCount() - 1, source.SurfaceGetMaterial(s));
-        }
-        if (changed) mesh.Mesh = result;
     }
 }

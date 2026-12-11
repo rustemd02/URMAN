@@ -106,6 +106,31 @@ public partial class Act1ConnectedWorld
             }
         }
 
+        // Folded sheet gutters run to the back corners, away from windows,
+        // entry and garden paths. Brackets connect them to the fascia.
+        const float roofPitch = (BabaiHousePlan.Ridge-BabaiHousePlan.Eave)/(BabaiHousePlan.Width*.5f);
+        const float gutterY = BabaiHousePlan.Ridge-BabaiHousePlan.RoofHalfRun*roofPitch-.095f;
+        const float gutterDepth = BabaiHousePlan.Depth+1.24f;
+        var zinc = PainterlyMaterialLibrary.ForColor("747875","roof_metal");
+        foreach (var side in new[] { -1f, 1f })
+        {
+            float x = BabaiHousePlan.CentreX + side*(BabaiHousePlan.RoofHalfRun+.09f);
+            var z = back+.36f;
+            Box(zinc,new(.14f,.014f,gutterDepth),new(x,gutterY,BabaiHousePlan.CentreZ));
+            foreach (var lip in new[] { -.065f,.065f })
+                Box(zinc,new(.012f,.082f,gutterDepth),new(x+lip,gutterY+.041f,BabaiHousePlan.CentreZ));
+            for (var i=0;i<9;i++)
+                Box(iron,new(.25f,.022f,.036f),new(x-side*.05f,gutterY-.012f,back+.20f+i*1.35f));
+            var drainX = (side<0 ? west : east)+side*.245f;
+            var elbow = new Vector3(x-drainX,.43f,0);
+            var pipe = new CylinderMesh { TopRadius=.052f,BottomRadius=.052f,RadialSegments=10,Rings=1,
+                Height=gutterY-.43f-.16f };
+            Piece(zinc,pipe,new(drainX,.16f+pipe.Height*.5f,z));
+            Piece(zinc,new CylinderMesh { TopRadius=.055f,BottomRadius=.052f,Height=elbow.Length()+.03f,
+                RadialSegments=10,Rings=1 },new((x+drainX)*.5f,gutterY-.215f,z),new(0,0,-Mathf.Atan2(elbow.X,elbow.Y)));
+            foreach (var y in new[] { .36f, 2.8f, 5.6f, gutterY-.52f })
+                Box(iron,new(.17f,.03f,.118f),new(drainX-side*.033f,y,z));
+        }
         var door = StyleBenchmarkInteriorFactory.DoorX;
         foreach (var side in new[] { -1f, 1f })
         {
@@ -137,10 +162,10 @@ public partial class Act1ConnectedWorld
         {
             var rotation = new Vector3(0,0,-side * angle);
             var normal = new Vector3(side * Mathf.Sin(angle),Mathf.Cos(angle),0);
-            var mid = new Vector3(door + side * run * .5f,3.25f-rise*.5f,4.30f);
-            Box(petrol,new(length,.065f,1.90f),mid-normal*.035f,true,rotation);
-            Box(roof,new(length,.055f,1.90f),mid+normal*.028f,false,rotation);
-            if (VillageSeason.Winter) Box(snow,new(length,.065f,1.90f),mid+normal*.096f,false,rotation);
+            var mid = new Vector3(door + side * run * .5f,3.25f-rise*.5f,4.455f);
+            Box(petrol,new(length,.065f,1.59f),mid-normal*.035f,true,rotation);
+            Box(roof,new(length,.055f,1.59f),mid+normal*.028f,false,rotation);
+            if (VillageSeason.Winter) Box(snow,new(length,.065f,1.59f),mid+normal*.096f,false,rotation);
             Box(cream,new(length,.13f,.08f),mid with { Z = 5.26f },rotation:rotation);
             // The familiar short cut teeth follow the rake as actual open
             // gaps, never a texture or a solid triangular panel over the entry.
@@ -162,13 +187,12 @@ public partial class Act1ConnectedWorld
         // the loft. Flashing follows the pitch and sits above the roof skin.
         const float stackX = BabaiHousePlan.FlueX;
         var stackZ = StyleBenchmarkInteriorFactory.StoveAnchor.Z;
-        const float pitch = (BabaiHousePlan.Ridge-BabaiHousePlan.Eave)/(BabaiHousePlan.Width*.5f);
-        const float penetration = BabaiHousePlan.Ridge-(BabaiHousePlan.CentreX-stackX)*pitch;
+        const float penetration = BabaiHousePlan.Ridge-(BabaiHousePlan.CentreX-stackX)*roofPitch;
         const float baseY = BabaiHousePlan.Eave+.12f;
         const float capY = penetration+1.10f;
         var masonry = PainterlyMaterialLibrary.ForColor("bcaa8f", "plaster_domestic");
         Box(masonry, new(.34f, capY-baseY, .34f), new(stackX, (capY+baseY)*.5f, stackZ), true);
-        Box(iron, new(.63f, .026f, .56f), new(stackX, penetration+.19f, stackZ), rotation:new(0,0,Mathf.Atan(pitch)));
+        Box(iron, new(.63f, .026f, .56f), new(stackX, penetration+.19f, stackZ), rotation:new(0,0,Mathf.Atan(roofPitch)));
         Box(iron, new(.385f, .16f, .385f), new(stackX, penetration+.30f, stackZ));
         Box(masonry, new(.43f, .09f, .43f), new(stackX, capY, stackZ));
         Box(iron, new(.26f, .009f, .26f), new(stackX, capY+.048f, stackZ));

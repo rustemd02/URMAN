@@ -11,11 +11,10 @@ namespace Urman.Experiments.AgentBAct1;
 /// </summary>
 public static class AgentBAct1HeightField
 {
-    // One metre is small enough to carry the street crown, roadside drainage,
-    // driveway aprons and the 0.8 m walking lanes without pinning a full cell
-    // to either side. The same sampled vertices own the visual field and its
-    // concave contact, so this is a shared surface resolution.
-    public const int Step = 1;
+    // Keep the village-wide surface at 2 m. Street crowns and drainage ease over
+    // several metres; denser terrain is reserved for a measured local need rather
+    // than multiplying every terrain and collision triangle by four.
+    public const int Step = 2;
     public const float MinX = -64f;
     // East of the FAP the village continues past the ravine (author, 2026-09-25):
     // the far bank carries the second half of the settlement, so the terrain
@@ -83,13 +82,14 @@ public static class AgentBAct1HeightField
         (PlazaWalk, 1.2),
         (AgentBAct1Layout.PlazaDriveAxis.Select(p => (p.X, p.Y)).ToArray(), 2.0),
         (AgentBAct1Layout.MosqueWalkAxis.Select(p => (p.X, p.Y)).ToArray(), .8)
-    };
+    }.Concat(Urman.Godot.Act1ConnectedWorld.ArrivalPaths.TerrainAxes).ToArray();
 
     private static ((float X, float Z)[] Points, double HalfWidth)[] RoadAxes = BaseRoadAxes
         .Concat(VillagePlan.Current.TerrainAxes).ToArray();
 
     private readonly record struct RoadSegment(float AX, float AZ, float DX, float DZ,
-        float LengthSquared, float MinX, float MaxX, float MinZ, float MaxZ, double HalfWidth);
+        float LengthSquared, float MinX, float MaxX, float MinZ, float MaxZ,
+        Vector2I MinCell, Vector2I MaxCell, double HalfWidth);
     private sealed class RoadSpatialIndex(RoadSegment[] segments, Dictionary<Vector2I, int[]> cells,
         Vector2I minCell, Vector2I maxCell, double reliefRadius)
     {
@@ -184,16 +184,18 @@ public static class AgentBAct1HeightField
             var ax = Millimetres(forward ? a.X : b.X); var az = Millimetres(forward ? a.Z : b.Z);
             var bx = Millimetres(forward ? b.X : a.X); var bz = Millimetres(forward ? b.Z : a.Z);
             if (!unique.Add((ax, az, bx, bz, Millimetres((float)halfWidth)))) continue;
-            segments.Add(new(a.X, a.Z, dx, dz, lengthSquared,
-                Math.Min(a.X, b.X), Math.Max(a.X, b.X), Math.Min(a.Z, b.Z), Math.Max(a.Z, b.Z), halfWidth));
+            var minX = Math.Min(a.X, b.X); var maxX = Math.Max(a.X, b.X);
+            var minZ = Math.Min(a.Z, b.Z); var maxZ = Math.Max(a.Z, b.Z);
+            segments.Add(new(a.X, a.Z, dx, dz, lengthSquared, minX, maxX, minZ, maxZ,
+                RoadIndexCell(minX, minZ), RoadIndexCell(maxX, maxZ), halfWidth));
         }
 
         var mutable = new Dictionary<Vector2I, List<int>>();
         for (var index = 0; index < segments.Count; index++)
         {
             var segment = segments[index];
-            var min = RoadIndexCell(segment.MinX, segment.MinZ);
-            var max = RoadIndexCell(segment.MaxX, segment.MaxZ);
+            var min = segment.MinCell;
+            var max = segment.MaxCell;
             for (var z = min.Y; z <= max.Y; z++)
             for (var x = min.X; x <= max.X; x++)
             {
@@ -257,11 +259,21 @@ public static class AgentBAct1HeightField
         }
     }
 
-    private static void SampleRoadCell(RoadSpatialIndex index, Vector2I cell, float x, float z,
+    private static void SampleRoadCell(RoadSpatialIndex index, Vector2I cell, Vector2I queryCell, float x, float z,
         bool includeRelief, ref RoadSample sample)
     {
         if (!index.Cells.TryGetValue(cell, out var bucket)) return;
-        foreach (var segment in bucket) sample.Add(index.Segments[segment], x, z, includeRelief);
+        foreach (var segmentIndex in bucket)
+        {
+            var segment = index.Segments[segmentIndex];
+            // A long diagonal or shared plot edge occupies several AABB buckets.
+            // Visit it exactly once, in the closest bucket to this query, so the
+            // soft lane union never compounds its occupancy or bank contribution.
+            var ownerX = Mathf.Clamp(queryCell.X, segment.MinCell.X, segment.MaxCell.X);
+            var ownerZ = Mathf.Clamp(queryCell.Y, segment.MinCell.Y, segment.MaxCell.Y);
+            if (cell.X != ownerX || cell.Y != ownerZ) continue;
+            sample.Add(segment, x, z, includeRelief);
+        }
     }
 
     private static Vector3[]? _collisionFaces;
@@ -525,9 +537,9 @@ public static class AgentBAct1HeightField
     // are one and the same surface - there is no second mesh to clip against the
     // first, which is what produced the triangular seam VIS-010 reports.
     //
-    // The base mesh is a <see cref="Step"/> = 1 m grid, so every element of the
-    // profile is deliberately wider than one cell: a narrower wall would be
-    // aliased away by the grid and would read as a facet edge instead of a bank.
+    // The base mesh is a <see cref="Step"/> = 2 m grid. Carriageway profiles
+    // settle across several cells; the narrowest walking route remains an
+    // analytic relief blended into this shared surface.
     // Measured from the axis of the nearest segment, for a carriageway of half
     // width hw (hw 2.25 m, the main street):
     //
@@ -598,18 +610,18 @@ public static class AgentBAct1HeightField
         var queryZ = z / RoadIndexCellSize;
         for (var ring = 0; ring <= maxRing; ring++)
         {
-            if (ring == 0) SampleRoadCell(index, centre, x, z, includeRelief, ref sample);
+            if (ring == 0) SampleRoadCell(index, centre, centre, x, z, includeRelief, ref sample);
             else
             {
                 for (var offset = -ring; offset <= ring; offset++)
                 {
-                    SampleRoadCell(index, new(centre.X + offset, centre.Y - ring), x, z, includeRelief, ref sample);
-                    SampleRoadCell(index, new(centre.X + offset, centre.Y + ring), x, z, includeRelief, ref sample);
+                    SampleRoadCell(index, new(centre.X + offset, centre.Y - ring), centre, x, z, includeRelief, ref sample);
+                    SampleRoadCell(index, new(centre.X + offset, centre.Y + ring), centre, x, z, includeRelief, ref sample);
                 }
                 for (var offset = -ring + 1; offset < ring; offset++)
                 {
-                    SampleRoadCell(index, new(centre.X - ring, centre.Y + offset), x, z, includeRelief, ref sample);
-                    SampleRoadCell(index, new(centre.X + ring, centre.Y + offset), x, z, includeRelief, ref sample);
+                    SampleRoadCell(index, new(centre.X - ring, centre.Y + offset), centre, x, z, includeRelief, ref sample);
+                    SampleRoadCell(index, new(centre.X + ring, centre.Y + offset), centre, x, z, includeRelief, ref sample);
                 }
             }
 
@@ -644,6 +656,33 @@ public static class AgentBAct1HeightField
     {
         var info = RoadInfo(x, z);
         return info.Distance - info.HalfWidth;
+    }
+
+    /// <summary>Whether any published carriageway or walk lane covers this point.</summary>
+    internal static bool IsVillageRoadAt(float x, float z, float edgeTolerance = .08f)
+    {
+        if (!float.IsFinite(x) || !float.IsFinite(z) || !float.IsFinite(edgeTolerance)) return false;
+        var index = _roadIndex;
+        var tolerance = Math.Max(0f, edgeTolerance);
+        var radius = MaxRoadHalfWidth + tolerance;
+        var centre = RoadIndexCell(x, z);
+        var cellRadius = Mathf.CeilToInt((float)(radius / RoadIndexCellSize)) + 1;
+        for (var cellZ = centre.Y - cellRadius; cellZ <= centre.Y + cellRadius; cellZ++)
+        for (var cellX = centre.X - cellRadius; cellX <= centre.X + cellRadius; cellX++)
+        {
+            if (!index.Cells.TryGetValue(new Vector2I(cellX, cellZ), out var bucket)) continue;
+            foreach (var segmentIndex in bucket)
+            {
+                var segment = index.Segments[segmentIndex];
+                var px = x - segment.AX; var pz = z - segment.AZ;
+                var t = (px * segment.DX + pz * segment.DZ) / segment.LengthSquared;
+                t = Mathf.Clamp(t, 0f, 1f);
+                var ox = px - segment.DX * t; var oz = pz - segment.DZ * t;
+                var reach = segment.HalfWidth + tolerance;
+                if ((double)ox * ox + (double)oz * oz <= reach * reach) return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>VIS-077: the ground gradient (rise per metre) over a short reach, sampled

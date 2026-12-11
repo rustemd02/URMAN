@@ -71,7 +71,7 @@ public partial class Act1BoundaryArchitectureSmokeTest : Node
             }
             if (_scope is "full" or "house")
             {
-                if (_scope == "full") await CheckYardHouseRefit(main.ConnectedWorld!, player);
+                if (_scope == "full") CheckYardHouseRefit(main.ConnectedWorld!, player);
                 await CheckHeroHouse(main.ConnectedWorld!, player);
             }
             if (player.EdgeClamps != 0 || player.FallRecoveries != 0)
@@ -1718,7 +1718,7 @@ public partial class Act1BoundaryArchitectureSmokeTest : Node
         }
     }
 
-    private async Task CheckYardHouseRefit(Act1ConnectedWorld world, FirstPersonController player)
+    private void CheckYardHouseRefit(Act1ConnectedWorld world, FirstPersonController player)
     {
         var room = world.GetZoneInstance("house_old_pc")!;
         var layer = world.GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld");
@@ -1728,9 +1728,9 @@ public partial class Act1BoundaryArchitectureSmokeTest : Node
             .Where(mesh => mesh.Name.ToString().StartsWith("FenceBabaiS_", StringComparison.Ordinal)).ToArray();
         var active = fence.Where(mesh => mesh.Visible).ToArray();
         Check(fence.Length == 23 && active.Length == 13, "The south-fence wing did not retain its explicit supported member set.");
-        var hay = world.FindChild("BabaiYardHaystack", true, false) as Node3D
-            ?? throw new InvalidOperationException("Missing yard haystack.");
-        foreach (var mesh in active.Concat(Descendants(hay).OfType<MeshInstance3D>()))
+        Check(world.FindChild("BabaiYardHaystack", true, false) is null,
+            "The retired yard haystack and its physical skirt were rebuilt.");
+        foreach (var mesh in active)
         {
             var intruding = mesh.Mesh.GetFaces().Select(mesh.ToGlobal).Select(room.ToLocal)
                 .Count(point => Math.Abs(point.X) < 4 && Math.Abs(point.Z) < 3.5f && point.Y > -.15f && point.Y < 3.2f);
@@ -1771,21 +1771,6 @@ public partial class Act1BoundaryArchitectureSmokeTest : Node
             Check(supported, $"South-fence brace end has no common rail/post bearing at {bearingPoint}: brace={braceHit}, post={postHit}, rail={railHit}.");
             _receipt.Add(new { kind = "south-fence-brace-end-bearing", postName, railName, point = Point(bearingPoint),
                 braceHit, postHit, railHit, supported, onBrace = Point(onBrace), onPost = Point(onPost), onRail = Point(onRail) });
-        }
-        var bodyMesh = hay.GetNode<MeshInstance3D>("HayPackedBody");
-        var feet = bodyMesh.Mesh.GetFaces().Select(bodyMesh.ToGlobal)
-            .Where(point => point.Y - AgentBAct1HeightField.CollisionGround(point.X, point.Z) < .01f).Distinct().ToArray();
-        Check(feet.Length >= 18 && feet.All(point => point.Y - AgentBAct1HeightField.CollisionGround(point.X, point.Z) >= -.06f),
-            "The packed haystack skirt lacks its full terrain contact.");
-        var at = new Vector3(-28.2f, AgentBAct1HeightField.CollisionGround(-28.2f, 4.6f) + .04f, 4.6f);
-        var fits = player.CanStandAt(at);
-        Check(fits, "The relocated haystack has no clear southern observation point.");
-        if (fits)
-        {
-            player.ApplyZoneSpawn(at, 0); player.SetModalOpen(false);
-            await PhysicsFrames(6);
-            AimAt(player, hay.GlobalPosition + Vector3.Up * .8f);
-            await Capture(player, "hero_yard_haystack_and_boundary");
         }
     }
 

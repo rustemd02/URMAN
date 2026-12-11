@@ -7,8 +7,6 @@ public partial class Act1ConnectedWorld
 {
     // One survey serves the door verifier, the two hinged leaves and the snow cuts.
     // The address registration runs before the fences have been materialised.
-    private Dictionary<string, YardLot>? _yardSurvey;
-
     private const float HingeInsideJamb = .066f;
     private const float LeafContactHalfDepth = .058f;
 
@@ -40,8 +38,7 @@ public partial class Act1ConnectedWorld
     private bool TryYardApproach(string addressId, Vector3 doorAccess, out Vector3[] path, Vector3? doorOutward = null)
     {
         path = [];
-        _yardSurvey ??= YardLots().ToDictionary(lot => lot.Id, StringComparer.Ordinal);
-        if (!_yardSurvey.TryGetValue(addressId, out var lot) || lot.Kind != "parcel"
+        if (!VillagePlan.Current.LotsById.TryGetValue(addressId, out var lot) || lot.Kind != "parcel"
             || lot.GatePoint is not { } target || YardEntrance.From(lot, target) is not { } entry) return false;
 
         // Walk down the side of the dwelling in the frame of the real seni door.

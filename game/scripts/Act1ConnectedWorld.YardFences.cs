@@ -20,6 +20,22 @@ public partial class Act1ConnectedWorld
     {
         // Front left, front right, rear right, rear left in world X/Z.
         public Vector2[] Corners { get; init; } = [];
+        private Vector2[] EdgeDirections { get; init; } = [];
+
+        public YardLot WithOutline(Vector2[] outline) => this with
+        {
+            Corners = outline,
+            EdgeDirections = outline.Select((a, i) => a.DirectionTo(outline[(i + 1) % outline.Length])).ToArray()
+        };
+
+        // ReadDistrictLots validates convex clockwise contours. Positive
+        // margins grow the four half-planes for vegetation and shared posts.
+        public bool Contains(Vector2 point, float margin = 0)
+        {
+            for (var i = 0; i < Corners.Length; i++)
+                if (EdgeDirections[i].Cross(point - Corners[i]) > margin) return false;
+            return Corners.Length > 0;
+        }
         public Vector2? GatePoint { get; init; }
         public IReadOnlyDictionary<string, int[]> FenceAlignment { get; init; }
             = new Dictionary<string, int[]>(StringComparer.Ordinal);
@@ -162,7 +178,7 @@ public partial class Act1ConnectedWorld
                 || corners.Length != 4 || Enumerable.Range(0, 4).Any(i =>
                     (corners[(i + 1) % 4] - corners[i]).Cross(corners[(i + 2) % 4] - corners[i]) >= 0f))
                 throw new InvalidDataException($"Invalid fence outline in {path} lot {parcel.Id}.");
-            lots.Add(parcel with { Corners = corners });
+            lots.Add(parcel.WithOutline(corners));
         }
         return lots.ToArray();
     }
@@ -181,8 +197,7 @@ public partial class Act1ConnectedWorld
         var front = lot.Centre + face * (lot.Size.Y * .5f);
         var back = lot.Centre - face * (lot.Size.Y * .5f);
         var left = -side * (lot.Size.X * .5f);
-        // The pre-contour open-part plot needed this clearance to the office plinth.
-        var right = -left - (lot.Id == "ADR-H020" ? side * .55f : Vector2.Zero);
+        var right = -left;
         return [front + left, front + right, back + right, back + left];
     }
 
@@ -226,8 +241,7 @@ public partial class Act1ConnectedWorld
 
     private void RebuildYardFences()
     {
-        _yardSurvey ??= YardLots().ToDictionary(lot => lot.Id, StringComparer.Ordinal);
-        var lots = _yardSurvey.Values.ToArray();
+        var lots = VillagePlan.Current.Lots;
         RebuildYardFences(lots, new Node3D { Name = "YardFences" }, studioPreview: false);
         _builtYardLots = lots;
     }
@@ -236,17 +250,6 @@ public partial class Act1ConnectedWorld
     {
         var core = GetNode<Node3D>("Act1CoreWorldGreybox");
         var keep = lots.Where(lot => lot.Kind == "keep").ToArray();
-        bool InLot(YardLot lot, Vector2 p, float grow)
-        {
-            for (var i = 0; i < lot.Corners.Length; i++)
-            {
-                var a = lot.Corners[i];
-                var b = lot.Corners[(i + 1) % lot.Corners.Length];
-                if (a.DirectionTo(b).Cross(p - a) > grow) return false;
-            }
-            return true;
-        }
-
         // Retire only old kit rails in the area the survey now owns.
         var retired = 0;
         if (!studioPreview)
@@ -261,7 +264,7 @@ public partial class Act1ConnectedWorld
                     var box = spatial is VisualInstance3D visual ? visual.GlobalTransform * visual.GetAabb() : new Aabb(at, Vector3.Zero);
                     var centre = box.Size == Vector3.Zero ? new Vector2(at.X, at.Z) : new Vector2(box.GetCenter().X, box.GetCenter().Z);
                     var open = centre.X > -64 && centre.X < 46 && centre.Y > -95 && centre.Y < 160;
-                    if (open || lots.Any(lot => InLot(lot, centre, .8f)))
+                    if (open || lots.Any(lot => lot.Contains(centre, .8f)))
                     {
                         HidePresentationNode(node);
                         node.SetMeta("suppressionReason", "yard fences rebuilt along lot lines (2026-10-02)");
@@ -358,7 +361,7 @@ public partial class Act1ConnectedWorld
             var (distance, halfWidth) = AgentBAct1HeightField.RoadInfo(p.X, p.Y);
             if (distance < halfWidth + .35) return true;
             if (BabaiRelocation.OutsideNewYard(p.X, p.Y) < .4f) return true;
-            if (keep.Any(lot => InLot(lot, p, .4f))) return true;
+            if (keep.Any(lot => lot.Contains(p, .4f))) return true;
             if (standing.Any(r => r.HasPoint(p))) return true;
             // A kit lot is only nominal: its real building may reach past it, so it is never crossed.
             return footprints.Any(fp => (fp.Address != currentLot || currentKind != "parcel") && InPolygon(fp.Polygon, p));
