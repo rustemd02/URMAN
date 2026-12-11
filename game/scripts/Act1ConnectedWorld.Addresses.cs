@@ -455,12 +455,10 @@ public partial class Act1ConnectedWorld
         Road("authored/tamara-fence-approach","tukay",driveway,3.2,SettlementTravelMode.All);
         // Заречье: its streets come from the far-bank plot. The span between the bridge
         // approach and the first far street is the bridge itself (walkable until the night).
-        foreach(var road in FarBankPlot().Roads)
+        foreach(var road in FarBankPlot().Roads.Append(VillagePlan.Current.WellWalk))
             Road("authored/"+road.Id,road.Street,road.Points,road.Width,
                 road.FootOnly ? SettlementTravelMode.Foot : SettlementTravelMode.All);
         var bridgeCentre = RavineCentreX(RavineBridgeZ);
-        var eastLanding = bridgeCentre + 8f;
-        var farEnd = FarBankPlot().Roads.First(road => road.Id == "yar-north").Points[0];
         var deck = new[] { -8f, -5.6f, 5.6f, 8f }.Select(dx =>
         {
             var x = bridgeCentre + dx;
@@ -468,8 +466,8 @@ public partial class Act1ConnectedWorld
         }).ToArray();
         registry.Graph.AddRoad(new("authored/ravine-bridge-span", "yar", deck, 2.8, "wood",
             SettlementTravelMode.Foot, GateKey: "ravine-intact"));
-        Road("authored/ravine-east-landing", "yar", [new(eastLanding, RavineBridgeZ), farEnd],
-            2.8, SettlementTravelMode.Foot);
+        if (FarBankBridgeApproach(FarBankPlot().Roads) is { } approach)
+            Road("authored/" + approach.Id, approach.Street, approach.Points, approach.Width, SettlementTravelMode.Foot);
         registry.Graph.Rebuild(registry.Streets);
         foreach(var (name,street) in new[]{("ZiratWestHoldingAccess","usal"),("EastStreetPlotAccessPath","urman"),("ConnectiveWestHouseDrive","tukay"),("ReturnEastFarmDrive","tukay"),("FapClinicEntryPath","urman")})
         {

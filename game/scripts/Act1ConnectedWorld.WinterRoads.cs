@@ -201,4 +201,271 @@ public partial class Act1ConnectedWorld
         return inside;
     }
 
+    // A cut is the real footprint of a paved section. A wide road owns its
+    // intersection, but never extends beyond its end or into the next apron.
+    // The four corners wind clockwise when viewed from above in Godot.
+    private sealed class LaneFootprint(Vector2 a, Vector2 b, Vector2 c, Vector2 d)
+    {
+        public readonly Vector2[] Corners = [a, b, c, d];
+        public readonly Rect2 Bounds = new Rect2(a, Vector2.Zero).Expand(b).Expand(c).Expand(d);
+    }
+
+    private readonly record struct LaneVertex(Vector2 Point, Vector2 UV)
+    {
+        public LaneVertex Lerp(LaneVertex b, float weight)
+            => new(Point.Lerp(b.Point, weight), UV.Lerp(b.UV, weight));
+    }
+
+    private readonly record struct LaneFace(LaneVertex A, LaneVertex B, LaneVertex C)
+    {
+        public Rect2 Bounds => new Rect2(A.Point, Vector2.Zero).Expand(B.Point).Expand(C.Point);
+        public float Area2 => (B.Point - A.Point).Cross(C.Point - A.Point);
+    }
+
+    // Only the triangles at a junction have to be split. For each edge of
+    // the convex cutting polygon, publish the outside piece and carry just
+    // the inside to the next edge. The final inside piece is already paved.
+    private static void SubtractLane(LaneFace face, LaneFootprint cut, List<LaneFace> visible)
+    {
+        if (!face.Bounds.Intersects(cut.Bounds)) { visible.Add(face); return; }
+        var corners = cut.Corners;
+        var partial = false;
+        for (var edge = 0; edge < 4; edge++)
+        {
+            var a = corners[edge];
+            var d = corners[(edge + 1) % 4] - a;
+            float Distance(Vector2 p) => d.Cross(p - a);
+            var da = Distance(face.A.Point);
+            var db = Distance(face.B.Point);
+            var dc = Distance(face.C.Point);
+            if (da <= 0f && db <= 0f && dc <= 0f) { visible.Add(face); return; }
+            partial |= da < 0f || db < 0f || dc < 0f;
+        }
+        if (!partial) return;
+
+        // A triangle clipped by four half-planes has at most seven corners.
+        Span<LaneVertex> input = stackalloc LaneVertex[8];
+        Span<LaneVertex> inside = stackalloc LaneVertex[8];
+        Span<LaneVertex> outside = stackalloc LaneVertex[8];
+        input[0] = face.A; input[1] = face.B; input[2] = face.C;
+        var n = 3;
+        for (var edge = 0; edge < 4 && n >= 3; edge++)
+        {
+            var start = corners[edge];
+            var direction = corners[(edge + 1) % 4] - start;
+            var previous = input[n - 1];
+            var dp = direction.Cross(previous.Point - start);
+            var kept = 0;
+            var discarded = 0;
+            foreach (var vertex in input[..n])
+            {
+                var dv = direction.Cross(vertex.Point - start);
+                if ((dp < 0 && dv > 0) || (dp > 0 && dv < 0))
+                {
+                    var joint = previous.Lerp(vertex, dp / (dp - dv));
+                    inside[kept++] = joint;
+                    outside[discarded++] = joint;
+                }
+                if (dv >= 0f) inside[kept++] = vertex;
+                if (dv <= 0f) outside[discarded++] = vertex;
+                previous = vertex;
+                dp = dv;
+            }
+            for (var i = 2; i < discarded; i++)
+            {
+                var piece = new LaneFace(outside[0], outside[i - 1], outside[i]);
+                if (piece.Area2 > .0000001f) visible.Add(piece);
+            }
+            n = kept;
+            inside[..n].CopyTo(input);
+        }
+    }
+
+    // Batch the grid in managed memory. Each shared position is sampled and
+    // transformed once, with one upload per surface type on each bank.
+    private sealed class LaneBatch(Transform3D toLocal, bool foot)
+    {
+        private readonly Dictionary<LaneVertex, int> _index = new();
+        private readonly List<Vector3> _positions = [];
+        private readonly List<Vector3> _normals = [];
+        private readonly List<Vector2> _uv = [];
+        private readonly List<Color> _tones = [];
+        private readonly List<int> _indices = [];
+        private readonly List<LaneFace> _first = new(8);
+        private readonly List<LaneFace> _second = new(8);
+
+        public void Add(LaneFace face, float width, List<LaneFootprint> cuts)
+        {
+            if (face.Area2 <= .0000001f) return;
+            var input = _first;
+            var output = _second;
+            input.Clear();
+            input.Add(face);
+            var bounds = face.Bounds;
+            foreach (var cut in cuts)
+            {
+                if (!bounds.Intersects(cut.Bounds)) continue;
+                output.Clear();
+                foreach (var piece in input) SubtractLane(piece, cut, output);
+                if (output.Count == 0) return;
+                (input, output) = (output, input);
+            }
+            foreach (var piece in input)
+            {
+                var a = Vertex(piece.A, width);
+                var b = Vertex(piece.B, width);
+                var c = Vertex(piece.C, width);
+                var normal = (_positions[c] - _positions[a]).Cross(_positions[b] - _positions[a]);
+                _normals[a] += normal; _normals[b] += normal; _normals[c] += normal;
+                _indices.Add(a); _indices.Add(b); _indices.Add(c);
+            }
+        }
+
+        private int Vertex(LaneVertex vertex, float width)
+        {
+            if (_index.TryGetValue(vertex, out var saved)) return saved;
+            var index = _positions.Count;
+            _index.Add(vertex, index);
+            var p = vertex.Point;
+            var y = AgentBAct1HeightField.CollisionGround(p.X, p.Y);
+            _positions.Add(toLocal * new Vector3(p.X, y + .019f, p.Y));
+            _normals.Add(Vector3.Zero);
+            _uv.Add(vertex.UV);
+            if (!foot)
+            {
+                // Compact wheel lines, a dry centre and broken grass margins.
+                var across = Mathf.Abs(vertex.UV.X - .5f) * width;
+                var press = 1f - Mathf.SmoothStep(.025f, .22f, Mathf.Abs(across - .76f));
+                var edge = Mathf.SmoothStep(width * .32f, width * .5f, across);
+                var worn = .85f + .11f * Mathf.Sin(p.X * 1.7f + p.Y * .74f) + .04f * Mathf.Cos(p.Y * 4.12f);
+                var weight = 1f - press * worn * (VillageSeason.Autumn ? .41f : .29f);
+                var verge = VillageSeason.Winter ? new Color(.93f, .96f, 1f) :
+                    VillageSeason.Autumn ? new Color(.75f, .66f, .47f) : new Color(.62f, .82f, .45f);
+                _tones.Add(new Color(weight, weight, weight).Lerp(verge, edge * worn));
+            }
+            return index;
+        }
+
+        public void Publish(Node3D owner, string name, Material material, IEnumerable<string> ids)
+        {
+            if (_indices.Count == 0) return;
+            for (var i = 0; i < _normals.Count; i++) _normals[i] = _normals[i].Normalized();
+            using var arrays = new global::Godot.Collections.Array();
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            arrays[(int)Mesh.ArrayType.Vertex] = _positions.ToArray();
+            arrays[(int)Mesh.ArrayType.Normal] = _normals.ToArray();
+            arrays[(int)Mesh.ArrayType.TexUV] = _uv.ToArray();
+            if (!foot) arrays[(int)Mesh.ArrayType.Color] = _tones.ToArray();
+            arrays[(int)Mesh.ArrayType.Index] = _indices.ToArray();
+            var mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            var lane = new MeshInstance3D
+            {
+                Name = name, Mesh = mesh, MaterialOverride = material,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            };
+            lane.SetMeta("roadIds", string.Join("|", ids));
+            lane.SetMeta("surfaceOwner", nameof(AgentBAct1HeightField));
+            owner.AddChild(lane);
+            NpcWalkSurface.For(owner)?.Add(lane);
+        }
+    }
+
+    private static void DrawVillageLanes(Node3D owner, string prefix, IEnumerable<FarBankRoad> source)
+    {
+        var toLocal = owner.GlobalTransform.AffineInverse();
+        var walks = new LaneBatch(toLocal, foot: true);
+        var main = new LaneBatch(toLocal, foot: false);
+        var lanes = new LaneBatch(toLocal, foot: false);
+        var roads = source.OrderBy(road => road.FootOnly).ThenByDescending(road => road.Width)
+            .ThenBy(road => road.Id, StringComparer.Ordinal).ToArray();
+        var r = AgentBAct1Layout.PlazaRect;
+        var paved = new List<LaneFootprint>
+        {
+            new(new(r.X0, r.Z0), new(r.X1, r.Z0), new(r.X1, r.Z1), new(r.X0, r.Z1))
+        };
+        var cuts = new List<LaneFootprint>();
+        foreach (var road in roads)
+        {
+            var batch = road.FootOnly ? walks : road.Width >= 3.5f ? main : lanes;
+            var points = road.Points;
+            var sides = LaneMiterOffsets(points);
+            var half = road.Width * .5f;
+            // Put samples at the wheel tracks, independently of street width.
+            // A narrow path only needs a centre, two banks and two shoulders.
+            float[] across = road.FootOnly ? [-half, -half * .5f, 0, half * .5f, half]
+                : [-half, -.99f, -.76f, -.53f, 0f, .53f, .76f, .99f, half];
+            if (half <= .99f && !road.FootOnly)
+                across = [-half, -half * .75f, -half * .5f, 0, half * .5f, half * .75f, half];
+
+            var previous = new LaneVertex[across.Length];
+            var next = new LaneVertex[across.Length];
+            var walked = 0f;
+            void Row(LaneVertex[] row, Vector2 centre, Vector2 side, float along)
+            {
+                for (var k = 0; k < row.Length; k++)
+                    row[k] = new(centre + side * across[k], new(.5f + across[k] / road.Width, along));
+            }
+
+            Row(previous, points[0], sides[0], 0);
+            for (var i = 1; i < points.Length; i++)
+            {
+                var start = points[i - 1];
+                var end = points[i];
+                var length = start.DistanceTo(end);
+                if (length < .0001f) continue;
+                var footprint = new LaneFootprint(previous[0].Point, previous[^1].Point,
+                    end + sides[i] * half, end - sides[i] * half);
+                cuts.Clear();
+                foreach (var other in paved)
+                    if (footprint.Bounds.Intersects(other.Bounds)) cuts.Add(other);
+                var count = Mathf.Max(1, Mathf.CeilToInt(length / .4f));
+                for (var section = 1; section <= count; section++)
+                {
+                    if (section == count) Row(next, end, sides[i], walked + length);
+                    else
+                    {
+                        var t = section / (float)count;
+                        Row(next, start.Lerp(end, t), sides[i - 1].Lerp(sides[i], t), walked + t * length);
+                    }
+                    for (var k = 1; k < next.Length; k++)
+                    {
+                        batch.Add(new(previous[k - 1], previous[k], next[k - 1]), road.Width, cuts);
+                        batch.Add(new(previous[k], next[k], next[k - 1]), road.Width, cuts);
+                    }
+                    (previous, next) = (next, previous);
+                }
+                paved.Add(footprint);
+                walked += length;
+            }
+        }
+        walks.Publish(owner, prefix + "Union_Walk", PainterlyMaterialLibrary.ForPath("cbd3d8"),
+            roads.Where(r => r.FootOnly).Select(r => r.Id));
+        main.Publish(owner, prefix + "Union_Carriageway", PainterlyMaterialLibrary.ForColor("cdd6dd", "snow_road"),
+            roads.Where(r => !r.FootOnly && r.Width >= 3.5f).Select(r => r.Id));
+        lanes.Publish(owner, prefix + "Union_Lane", PainterlyMaterialLibrary.ForColor("bec8cf", "snow_road"),
+            roads.Where(r => !r.FootOnly && r.Width < 3.5f).Select(r => r.Id));
+    }
+
+    private static Vector2[] LaneMiterOffsets(Vector2[] points)
+    {
+        var sides = new Vector2[points.Length];
+        var closed = points.Length > 2 && points[0].IsEqualApprox(points[^1]);
+        for (var index = 0; index < points.Length; index++)
+        {
+            var point = points[index];
+            var previous = index == 0 ? (closed ? points[^2] : point) : points[index - 1];
+            var next = index == points.Length - 1 ? (closed ? points[1] : point) : points[index + 1];
+            var incoming = (point - previous).Normalized();
+            var outgoing = (next - point).Normalized();
+            if (incoming == Vector2.Zero) incoming = outgoing;
+            if (outgoing == Vector2.Zero) outgoing = incoming;
+            var incomingSide = new Vector2(incoming.Y, -incoming.X);
+            var outgoingSide = new Vector2(outgoing.Y, -outgoing.X);
+            var miter = (incomingSide + outgoingSide).Normalized();
+            if (miter == Vector2.Zero) miter = outgoingSide;
+            sides[index] = miter / Mathf.Max(.5f, miter.Dot(outgoingSide));
+        }
+        return sides;
+    }
 }

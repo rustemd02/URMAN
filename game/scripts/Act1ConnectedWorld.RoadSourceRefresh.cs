@@ -46,6 +46,7 @@ public partial class Act1ConnectedWorld
         private const string NorthPath = "res://content/world/act1_north_street.world.v1.json";
         public static VillagePlan Current { get; private set; } = new();
         public readonly District Open, Far;
+        public readonly FarBankRoad WellWalk;
         public readonly YardLot[] Lots;
         public readonly IReadOnlyDictionary<string, YardLot> LotsById;
         public readonly ParcelPad[] Pads;
@@ -55,15 +56,27 @@ public partial class Act1ConnectedWorld
         private VillagePlan()
         {
             var roadIds = ArrivalPaths.All.Select(road => road.Id).ToHashSet(StringComparer.Ordinal);
+            roadIds.UnionWith(["walk-well-ring", "ravine-east-landing", "ravine-bridge-approach",
+                "ravine-bridge-span", "bridge-approach-axis", "main-axis", "fap-axis", "house-path",
+                "plaza-drive", "plaza-walk", "mosque-walk", "walk-plaza-school", "walk-plaza-club",
+                "walk-plaza-office", "walk-plaza-post", "zirat-axis", "kara-axis", "tamara-fence-approach"]);
             var lotsById = new Dictionary<string, YardLot>(StringComparer.Ordinal);
             var entityIds = new HashSet<string>(StringComparer.Ordinal);
             Open = ReadDistrict(OpenPath);
             Far = ReadDistrict(FarPath);
+            var ring = new Vector2[17];
+            for (var i = 0; i < ring.Length - 1; i++)
+            {
+                var angle = Mathf.Tau * i / (ring.Length - 1);
+                ring[i] = new(Far.Green.X + Mathf.Cos(angle) * 3.2f, Far.Green.Z + Mathf.Sin(angle) * 3.2f);
+            }
+            ring[^1] = ring[0];
+            WellWalk = new("walk-well-ring", "yar", ring, 1.6f);
             _north = FileAccess.FileExists(NorthPath) ? ReadEntities(Read(NorthPath)) : [];
             Lots = [.. Open.Lots, .. Far.Lots];
             LotsById = lotsById;
             Pads = [.. ReadPads(_north), .. Far.Pads, .. Open.Pads];
-            TerrainAxes = Far.Roads.Concat(Open.Roads).Select(ToTerrainAxis).ToArray();
+            TerrainAxes = Far.Roads.Concat(Open.Roads).Append(WellWalk).Select(ToTerrainAxis).ToArray();
 
             static JsonElement Read(string path)
             {
