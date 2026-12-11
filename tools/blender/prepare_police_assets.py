@@ -2,7 +2,7 @@
 
 Run with pinned Blender: --background --python this-file -- --source DIR --root REPO.
 Sources and licences are recorded in assets/third_party/police/manifest.json.
-No generated car replaces a missing source. Original UVs/material maps survive.
+Original UVs and material maps survive.
 """
 import argparse
 import hashlib
@@ -38,7 +38,7 @@ def flatten_world():
         o.parent = None
         o.matrix_world = Matrix.Identity(4)
         o.data.transform(transform)
-        # Some Collada exports include unused vertices from the opposite tyre.
+        # Unused vertices would distort the bounds used for placement.
         bm = bmesh.new(); bm.from_mesh(o.data)
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
         bm.to_mesh(o.data); bm.free()
@@ -70,76 +70,6 @@ def export(name, source):
                        texture_sizes=[list(i.size) for i in bpy.data.images])
     print('POLICE ASSET', name, stats[name])
 
-
-clear()
-source = cfg.source / 'vaz2106-original.glb'
-bpy.ops.import_scene.gltf(filepath=str(source))
-flatten_world()
-lo, hi = bounds()
-scale = 4.18 / (hi.y-lo.y)
-centre = (lo+hi)/2
-body=max((o for o in meshes() if o.data.materials[0].name=='Steel'),key=lambda o:len(o.data.polygons))
-centre.x=(min(v.co.x for v in body.data.vertices)+max(v.co.x for v in body.data.vertices))*.5
-for o in meshes():
-    for v in o.data.vertices:
-        # Front becomes Blender +Y, then Godot -Z. Floor is Y=0 in Godot.
-        p=v.co.copy(); v.co=Vector((-(p.x-centre.x)*scale, -(p.y-centre.y)*scale, (p.z-lo.z)*scale))
-    bpy.context.view_layer.objects.active=o
-    if len(o.data.polygons)>1200:
-        kind=o.data.materials[0].name
-        mod=o.modifiers.new('Static prop detail reduction','DECIMATE')
-        mod.ratio=.42 if kind=='Steel' else .12
-        bpy.ops.object.modifier_apply(modifier=mod.name)
-    if o.data.materials[0].name=='Rubber':
-        # A parked, deflated front-left tyre has a wider, low contact patch.
-        for v in o.data.vertices:
-            if v.co.x<-.45 and v.co.y>.8 and v.co.z<.53:
-                v.co.z=max(.01, (v.co.z-.30)*.75+.245)
-    o.data.update()
-for mat in bpy.data.materials:
-    if mat.node_tree is None:continue
-    bsdf=next((n for n in mat.node_tree.nodes if n.type=='BSDF_PRINCIPLED'),None)
-    if bsdf is None:
-        image=next((n.image for n in mat.node_tree.nodes if n.type=='TEX_IMAGE'),None)
-        mat.node_tree.nodes.clear()
-        bsdf=mat.node_tree.nodes.new('ShaderNodeBsdfPrincipled')
-        output=mat.node_tree.nodes.new('ShaderNodeOutputMaterial')
-        mat.node_tree.links.new(bsdf.outputs['BSDF'],output.inputs['Surface'])
-        if image:
-            texture=mat.node_tree.nodes.new('ShaderNodeTexImage');texture.image=image
-            mat.node_tree.links.new(texture.outputs['Color'],bsdf.inputs['Base Color'])
-    # The source exports opaque maps as BLEND. Correct that; only actual glass
-    # uses transparency. This also avoids expensive sorting of every body part.
-    for link in list(mat.node_tree.links):
-        if link.to_node==bsdf and link.to_socket.name=='Alpha':mat.node_tree.links.remove(link)
-    bsdf.inputs['Alpha'].default_value=.24 if mat.name=='Glass' else 1
-    bsdf.inputs['Roughness'].default_value={'Glass':.12,'Chrome':.24,'Steel':.57,'Rubber':.9}.get(mat.name,.75)
-    bsdf.inputs['Metallic'].default_value={'Chrome':.9,'Steel':.35,'Metal':.65,'Wheel_steel':.65}.get(mat.name,0)
-    if mat.name=='Glass':mat.surface_render_method='BLENDED'
-    limit=1024 if mat.name=='Steel' else 512 if mat.name in {'Seats','Leather','Plastic','Rubber','Headlights','Wheel_steel'} else 256
-    for node in mat.node_tree.nodes:
-        if node.type=='TEX_IMAGE' and node.image and max(node.image.size)>limit:node.image.scale(limit,limit)
-bpy.ops.object.select_all(action='SELECT')
-bpy.context.view_layer.objects.active=meshes()[0]
-bpy.ops.object.join()
-meshes()[0].name='VAZ2106StaticMesh'
-# A thin settled snow skin follows the real roof/bonnet faces, not box slabs.
-body=meshes()[0];points=[];faces=[]
-for polygon in body.data.polygons:
-    c=polygon.center
-    if polygon.normal.z<.93:continue
-    if not (c.z>1.39 and abs(c.y)<.85):continue
-    face=[]
-    for index in polygon.vertices:
-        face.append(len(points));points.append(tuple(body.data.vertices[index].co+polygon.normal*.006))
-    faces.append(face)
-if faces:
-    mesh=bpy.data.meshes.new('Settled snow');mesh.from_pydata(points,[],faces);mesh.update()
-    skin=bpy.data.objects.new('VAZSettledSnow',mesh);bpy.context.collection.objects.link(skin)
-    mat=bpy.data.materials.new('Settled winter snow');mat.use_nodes=True
-    bsdf=mat.node_tree.nodes.get('Principled BSDF');bsdf.inputs['Base Color'].default_value=(.73,.77,.75,1);bsdf.inputs['Roughness'].default_value=.95
-    mesh.materials.append(mat)
-export('vaz2106_static',source)
 
 for name in ['metal_office_desk','painted_wooden_bench','desk_lamp_arm_01','painted_wooden_cabinet']:
     clear(); source=cfg.source/name/(name+'_1k.gltf')

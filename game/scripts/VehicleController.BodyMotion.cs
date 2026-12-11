@@ -29,7 +29,9 @@ public partial class VehicleController
     private Vector3[]? _wheelRest;
 
     /// <summary>Degrees the driver's view leans with the shell (roll, pitch).</summary>
-    private Vector2 DriverViewLean => new(Mathf.RadToDeg(_bodyRoll) * DriverViewFollow, Mathf.RadToDeg(_bodyPitchAngle) * DriverViewFollow);
+    private Vector2 DriverViewLean => Definition.Kind == VehicleKind.Motorcycle
+        ? new(-Mathf.RadToDeg(_motorcycleLean) * DriverViewFollow, 0f)
+        : new(Mathf.RadToDeg(_bodyRoll) * DriverViewFollow, Mathf.RadToDeg(_bodyPitchAngle) * DriverViewFollow);
 
     private Transform3D NivaBodyTransform(float delta)
     {
@@ -42,7 +44,7 @@ public partial class VehicleController
         if (delta > 0)
         {
             var dt = Math.Min(delta, .05f);
-            var yawRate = -Speed / Definition.WheelBase * Mathf.Tan(_steering);
+            var yawRate = _mechanics?.YawRate ?? -Speed / Definition.WheelBase * Mathf.Tan(_steering);
             var lateral = yawRate * Speed;
             var forward = Mathf.Clamp((Speed - _bodyLastSpeed) / dt, -12f, 12f);
             _bodyLastSpeed = Speed;

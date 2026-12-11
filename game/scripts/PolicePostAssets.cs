@@ -17,7 +17,7 @@ internal static class PolicePostAssets
         parent.AddChild(model);model.SetMeta("licensedAsset",asset);
         foreach(var mesh in model.FindChildren("*",nameof(MeshInstance3D),true,false).OfType<MeshInstance3D>())
         {
-            mesh.VisibilityRangeEnd=asset=="vaz2106_static"?110:55;
+            mesh.VisibilityRangeEnd=55;
             mesh.VisibilityRangeEndMargin=4;
         }
         return model;

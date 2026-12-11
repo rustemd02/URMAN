@@ -55,6 +55,7 @@ public partial class VehicleController : CharacterBody3D
     public bool EngineRunning { get; private set; }
     public bool ParkingBrake { get; private set; } = true;
     public bool Headlights { get; private set; }
+    internal bool ServiceBraking => _mechanics?.ServiceBraking == true;
     /// <summary>
     /// High-beam toggle state. Presentation only: the visual lane drives the
     /// actual light nodes (energy/range/angle). Requires Headlights to matter.
@@ -146,6 +147,7 @@ public partial class VehicleController : CharacterBody3D
         SetMeta("vehicleKind", definition.Kind.ToString());
         SetMeta("stateOwner", "RuntimeBridge world.props; VehicleFleet projects it");
         SetMeta("physicsOwner", "CharacterBody3D; constrained bicycle steering");
+        if (Definition.Kind == VehicleKind.Niva) ConfigureNivaPanels();
     }
 
     public override void _Ready()
@@ -181,6 +183,7 @@ public partial class VehicleController : CharacterBody3D
         if (!restore && !player.TryBeginVehicleControl(out var reason))
         { player.NotifyTraversal(reason); return false; }
         if (restore) player.SetVehicleControl(true);
+        if (Definition.Kind == VehicleKind.Niva) ResetNivaPanels();
         Driver = player; _controlsNeedRelease = true;
         // Dismount parks the bike without stopping its engine. Ordinary entry
         // releases that parking hold; loading keeps the saved brake state.
@@ -220,6 +223,7 @@ public partial class VehicleController : CharacterBody3D
         Driver = null;
         if (_entry is not null) _entry.CollisionLayer = _entry.ActiveCollisionLayer;
         Speed = 0; Velocity = Vector3.Zero;
+        if (Definition.Kind == VehicleKind.Niva) ResetNivaPanels(forSession: true);
         _mechanical?.ResetForSession();
         _mechanics?.Reset();
     }
@@ -252,17 +256,18 @@ public partial class VehicleController : CharacterBody3D
             _mechanics?.Idle(EngineRunning, dt);
             return;
         }
+        if (Definition.Kind == VehicleKind.Niva) TickNivaPanels(dt);
         if (Driver is not { } player)
         {
             // Parked pose belongs to the snapshot; no drift or uncontrolled animal motion.
             Velocity = Vector3.Zero;
-            _mechanical.SetState(Definition.Kind, EngineRunning, 0, 0, false);
             _mechanics?.Idle(EngineRunning, dt);
+            _mechanical.SetState(Definition.Kind, EngineRunning, 0, 0, false, _mechanics?.Rpm);
             UpdateVisuals(dt); return;
         }
         if (player.ModalOpen)
         {
-            Speed = 0; Velocity = Vector3.Zero; _controlsNeedRelease = true;
+            Speed = 0; Velocity = Vector3.Zero; _mechanics?.Block(); _controlsNeedRelease = true;
             _mechanical.SetState(Definition.Kind, EngineRunning, 0, 0, true);
             _mechanics?.Idle(EngineRunning, dt);
             return;
@@ -319,37 +324,48 @@ public partial class VehicleController : CharacterBody3D
         var brake = InputMap.HasAction("jump") && Input.IsActionPressed("jump");
         Advance(dt, throttle, Input.GetAxis("move_left", "move_right"), brake);
         AttachDriver(); UpdateVisuals(dt);
-        _mechanical.SetState(Definition.Kind, EngineRunning, Math.Abs(Speed), Math.Abs(throttle), false);
+        _mechanical.SetState(Definition.Kind, EngineRunning, Math.Abs(Speed),
+            _mechanics?.Accelerator ?? Math.Abs(throttle), false, _mechanics?.Rpm);
     }
 
-    // Arcade steering: quick lock-to-lock at parking speed, calmer and with
-    // less lock at speed, and the wheel centres faster than it winds on.
-    private const float SteerRateSlow = 3.6f;
-    private const float SteerRateFast = 1.9f;
-    private const float SteerCentreBoost = 1.6f;
-    private const float SteerLockAtSpeed = .58f;
-
-    private float SteerToward(float steeringInput, float dt)
+    // Keep full steering lock while parking. At speed the keyboard can demand
+    // far more lateral acceleration than the tyres can deliver, particularly
+    // on the short-wheelbase bike. Limit curvature using a = v² tan(δ) / L.
+    private float SteerToward(float steeringInput, float dt, float corneringLimit)
     {
+        var fullLock = Mathf.DegToRad(Definition.SteeringDegrees);
         if (Definition.Kind == VehicleKind.HorseCart)
-            return Mathf.MoveToward(_steering, steeringInput * Mathf.DegToRad(Definition.SteeringDegrees), dt * 1.6f);
+            return Mathf.MoveToward(_steering, steeringInput * fullLock, dt * 1.6f);
         var pace = Mathf.Clamp(Math.Abs(Speed) / Math.Max(Definition.MaxForwardSpeed, 1f), 0f, 1f);
-        var target = steeringInput * Mathf.DegToRad(Definition.SteeringDegrees) * Mathf.Lerp(1f, SteerLockAtSpeed, pace);
-        var rate = Mathf.Lerp(SteerRateSlow, SteerRateFast, pace);
-        if (Math.Abs(target) < Math.Abs(_steering) || Math.Sign(target) != Math.Sign(_steering)) rate *= SteerCentreBoost;
+        var maxTurn = Mathf.Atan2(corneringLimit * Definition.WheelBase, Speed * Speed);
+        var target = steeringInput * Math.Min(fullLock * Mathf.Lerp(1f, .58f, pace * pace), maxTurn);
+        var rate = Mathf.Lerp(2.9f, 1.15f, pace);
+        if (Math.Abs(target) < Math.Abs(_steering) || target * _steering < 0f) rate *= 1.35f;
+        // Ease the final few degrees without leaving a residual steering angle.
+        rate = Math.Min(rate, .18f + 14f * Math.Abs(target - _steering));
         return Mathf.MoveToward(_steering, target, dt * rate);
     }
 
     private void Advance(float dt, float throttle, float steeringInput, bool footBrake)
     {
-        UpdatePedalVisuals(throttle, footBrake);
         var previous = GlobalPosition;
         var diagnosticBeforePose = _collisionStopDiagnostics ? GlobalTransform : default;
         var diagnosticBeforeSpeed = _collisionStopDiagnostics ? Speed : 0;
         var diagnosticBeforeVelocity = _collisionStopDiagnostics ? Velocity : default;
         var diagnosticBeforeFloor = _collisionStopDiagnostics && IsOnFloor();
+        // Releasing the pedal while backing up must still check the ground
+        // behind us. A direction change first brakes along the current path.
+        var cart = Definition.Kind == VehicleKind.HorseCart;
+        var direction = !cart && Math.Abs(Speed) > .08f ? Speed : throttle;
         var decision = _fleet.EvaluateTravel(this, previous, previous - GlobalBasis.Z * Math.Max(Math.Abs(Speed)*dt,.12f)
-            * (throttle < 0 ? -1 : 1));
+            * (direction < 0 ? -1 : 1));
+        var surface = cart ? VehicleSurfaceKind.Road : _fleet.SurfaceAt(previous, -GlobalBasis.Z * (direction < 0 ? -1 : 1));
+        var corneringLimit = surface switch
+        {
+            VehicleSurfaceKind.Ice => 3f,
+            VehicleSurfaceKind.Snow => 5.2f,
+            _ => 7.5f
+        };
         HorseState = Definition.Kind == VehicleKind.HorseCart ? _fleet.HorseMoodAt(previous) : HorseDisposition.Calm;
         var factor = Mathf.Clamp(decision.SpeedFactor, .1f, 1f);
         if (HorseState == HorseDisposition.Wary) factor = Math.Min(factor, .75f);
@@ -366,10 +382,11 @@ public partial class VehicleController : CharacterBody3D
             // Niva: the vendored drivetrain/tyre model (game/addons/gevp,
             // adapted in VehicleMechanics) produces the planar velocity and
             // yaw; parking, zone gates and collision stops stay unchanged.
-            _steering = ConstrainSteering(SteerToward(steeringInput, dt));
+            _steering = ConstrainSteering(SteerToward(steeringInput, dt, corneringLimit));
             ApplySteeringCollision();
             _mechanics.Step(dt, throttle, _steering, footBrake, ParkingBrake, running,
-                factor, _fleet.SurfaceAt(previous, -GlobalBasis.Z));
+                factor, surface);
+            UpdatePedalVisuals(_mechanics.Accelerator, _mechanics.ServiceBraking);
             Speed = _mechanics.ForwardSpeed;
             lateral = _mechanics.LateralSpeed;
             yaw = _mechanics.YawDelta;
@@ -379,12 +396,17 @@ public partial class VehicleController : CharacterBody3D
         else
         {
             desired = enabled ? throttle * (throttle < 0 ? Definition.ReverseSpeed : Definition.MaxForwardSpeed) * factor : 0;
-            // Opposite throttle is a brake until stopped; reversing never flips velocity instantaneously.
-            braking = footBrake || ParkingBrake || (Math.Sign(throttle) != Math.Sign(Speed) && Math.Abs(Speed) > .25f);
+            // The cart's reins still check the horse on release. The bike
+            // coasts on release and brakes to a stop before changing direction.
+            var reversing = cart
+                ? Math.Sign(throttle) != Math.Sign(Speed) && Math.Abs(Speed) > .25f
+                : throttle * Speed < 0f;
+            braking = footBrake || ParkingBrake || reversing;
             if (braking) desired = 0;
-            Speed = Mathf.MoveToward(Speed, desired, (braking ? Definition.BrakeDeceleration
+            var deceleration = cart ? Definition.BrakeDeceleration : Math.Min(Definition.BrakeDeceleration, corneringLimit);
+            Speed = Mathf.MoveToward(Speed, desired, (braking ? deceleration
                 : Math.Abs(throttle) < .03f || !enabled ? 1.5f : Definition.Acceleration) * dt);
-            _steering = ConstrainSteering(SteerToward(steeringInput, dt));
+            _steering = ConstrainSteering(SteerToward(steeringInput, dt, corneringLimit));
             ApplySteeringCollision();
             yaw = -Speed / Definition.WheelBase * Mathf.Tan(_steering) * dt;
         }
@@ -400,8 +422,11 @@ public partial class VehicleController : CharacterBody3D
         var hoofFraction = PrepareHorseMovement(requestedPose, dt);
         if (yaw != 0) RotateY(yaw * hoofFraction);
         var forward = -GlobalBasis.Z;
+        // Include side slip when checking the final segment against water,
+        // map bounds and story transitions.
+        var travel = forward * Speed + GlobalBasis.X * lateral;
         var finalDecision = _fleet.EvaluateTravel(this, previous,
-            previous + new Vector3(forward.X,0,forward.Z) * Speed * dt);
+            previous + new Vector3(travel.X, 0, travel.Z) * dt);
         if(!finalDecision.Allowed && (Math.Abs(Speed)>.001f||Math.Abs(lateral)>.001f))
         { Speed=0;lateral=0;_mechanics?.BlockMotion();Notice(finalDecision.Reason); }
         var vertical = IsOnFloor() ? -.15f : Velocity.Y - 21.6f * dt;
@@ -649,15 +674,13 @@ public partial class VehicleController : CharacterBody3D
         if(_visual.ParkingBrakeLever is {} parkingBrakeLever)
             parkingBrakeLever.RotationDegrees = new(ParkingBrake ? VehicleVisualFactory.NivaParkingBrakeRaisedXDegrees : 0f,0,0);
         if(_visual.Charm is {} charm)SwingCharm(charm,delta);
-        if(_visual.SpeedNeedle is {} speedNeedle)
-            speedNeedle.RotationDegrees=new(0,0,130-Mathf.Clamp(Math.Abs(Speed)*3.6f/(Definition.Kind==VehicleKind.Niva?160:120),0,1)*260);
-        if(_visual.EngineNeedle is {} engineNeedle)
+        if (Definition.Kind == VehicleKind.Niva)
         {
-            var engineLoad=_mechanics is not null
-                ? Mathf.Clamp(_mechanics.Rpm/_mechanics.MaxRpm,0,1)
-                : (EngineRunning ? .9f+Math.Abs(Speed)*.28f : 0)/8;
-            engineNeedle.RotationDegrees=new(0,0,130-engineLoad*260);
+            var rpm = _mechanics?.Rpm ?? (EngineRunning ? VehicleMechanicalAudio.EstimateRpm(Definition.Kind, Speed, 0) : 0f);
+            VehicleVisualFactory.SetNivaInstruments(_visual, Speed, rpm);
         }
+        else if (_visual.SpeedNeedle is { } speedNeedle)
+            speedNeedle.RotationDegrees = new(0, 0, 130f - Mathf.Clamp(Math.Abs(Speed) * 3.6f / 120f, 0, 1) * 260f);
         if(_visual.RadioDisplay is {} tuning)
         {
             var text=Radio?.Tuning??"— —";

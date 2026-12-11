@@ -136,7 +136,7 @@ public partial class Act1DemoRoot
         PlacePhotoNivaOnApproach(_approachRoad, PhotoNivaApproachStartZ, snap: true);
         _photoNivaDriveAudio = new VehicleMechanicalAudio { Name = "PhotoNivaDriveAudio" };
         visual.Root.AddChild(_photoNivaDriveAudio);
-        _photoNivaDriveAudio.SetState(VehicleKind.Niva, true, PhotoNivaFieldCruise, .35f, false);
+        SetPassengerNivaDrive(visual, _photoNivaDriveSpeed, audio: _photoNivaDriveAudio);
         // The heater glow of an old cabin; it sinks when the forest takes the daylight.
         _photoNivaCabinLight = new OmniLight3D
         {
@@ -282,7 +282,8 @@ public partial class Act1DemoRoot
         var talking = PhotoNivaDialogueOpen;
         SetRideRadioPaused(paused);
         PrologueVoice.SetPaused(paused);
-        _photoNivaDriveAudio?.SetState(VehicleKind.Niva, _photoNivaGateClock < 0f && _photoNivaArrivalFailure is null, _photoNivaDriveSpeed, .35f, paused);
+        SetPassengerNivaDrive(_photoNivaDriveVisual, _photoNivaDriveSpeed,
+            _photoNivaGateClock < 0f && _photoNivaArrivalFailure is null, _photoNivaDriveAudio, paused);
         var metresToStop = (_photoNivaVillageStarted ? 0f : PhotoNivaApproachLength - _photoNivaApproachDistance)
             + (_photoNivaVillageLength - _photoNivaVillageDistance);
         UpdatePhotoNivaScore(delta, paused, metresToStop);
@@ -543,7 +544,7 @@ public partial class Act1DemoRoot
         Array.Clear(_photoNivaGateBeat);
         StopRideRadio(1.4);
         _photoNivaDriveSpeed = 0f;
-        _photoNivaDriveAudio?.SetState(VehicleKind.Niva, false, 0f, 0f, false);
+        SetPassengerNivaDrive(_photoNivaDriveVisual, 0f, running: false, audio: _photoNivaDriveAudio);
     }
 
     private void BeginPhotoNivaParkedGate(VehicleVisualFactory.Visual visual)
@@ -607,7 +608,6 @@ public partial class Act1DemoRoot
             if (g >= 12.3f) CompletePhotoNivaGate();
             return true;
         }
-        _photoNivaDriveAudio?.SetState(VehicleKind.Niva, false, 0f, 0f, false);
         if (At(0, 1.2f)) ShowPrologueCaption("Айдар (про себя): «Сон. Автобус, усталость, дорога. Просто сон».", 3.2);
         if (At(1, 4.9f))
         {
@@ -698,6 +698,7 @@ public partial class Act1DemoRoot
         if (!_photoNivaDriving || !TryPreparePhotoNivaArrival()) return;
         if (_rideNiva is { } niva) niva.GlobalTransform = _photoNivaStopTransform;
         if (_rideCamera is { } camera) camera.Position = RideCameraRest;
+        SetPassengerNivaDrive(_photoNivaDriveVisual, 0f, running: false);
         ReleasePhotoNivaDrive();
         PresentParkedPhotoNiva();
     }

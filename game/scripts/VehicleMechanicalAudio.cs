@@ -17,6 +17,7 @@ public partial class VehicleMechanicalAudio : Node3D
     private VehicleKind _kind;
     private bool _running, _paused;
     private float _speed, _throttle, _gain;
+    private float _targetRpm, _audibleRpm, _load;
     private double _phase, _wheelPhase, _hoofPhase;
     private float _hoofEnvelope, _wood, _lowNoise;
     private uint _noise = 0x7ac831u;
@@ -33,14 +34,23 @@ public partial class VehicleMechanicalAudio : Node3D
         AddChild(_player);
     }
 
-    public void SetState(VehicleKind kind,bool running,float speed,float throttle,bool paused)
-    { _kind=kind;_running=running;_speed=speed;_throttle=throttle;_paused=paused; }
+    // Passenger scenes and the bike have no drivetrain. Keep their sound and
+    // instrument estimates on the same curve.
+    internal static float EstimateRpm(VehicleKind kind, float speed, float throttle)
+        => (kind == VehicleKind.Motorcycle ? 1100f : 780f) + Math.Abs(throttle) * 360f + Math.Abs(speed) * 210f;
+
+    public void SetState(VehicleKind kind, bool running, float speed, float throttle, bool paused, float? rpm = null)
+    {
+        _kind = kind; _running = running; _speed = speed; _throttle = throttle; _paused = paused;
+        _targetRpm = rpm ?? EstimateRpm(kind, speed, throttle);
+    }
 
     public void ResetForSession()
     {
         if(_player is not null){_player.Stop();_player.StreamPaused=false;}
         _playback=null;_running=_paused=false;_gain=_speed=_throttle=0;
         _phase=_wheelPhase=_hoofPhase=0;_hoofEnvelope=_wood=_lowNoise=0;
+        _targetRpm = _audibleRpm = _load = 0f;
     }
 
     public override void _Process(double delta)
@@ -84,14 +94,17 @@ public partial class VehicleMechanicalAudio : Node3D
             var axle=Math.Sin(_wheelPhase*Math.PI*2)*_wood*.35+_lowNoise*Math.Min(_speed,.7f)*.045;
             return (float)((hoof+axle)*_gain*.36);
         }
-        var rpm=(_kind==VehicleKind.Motorcycle?1100f:780f)+_throttle*360f+_speed*210f;
-        var hz=rpm/60f*(_kind==VehicleKind.Motorcycle?1f:2f);
+        // Interpolate the physics snapshots at audio rate. The drivetrain
+        // controls pitch through shifts and wheelspin, the pedal controls load.
+        _audibleRpm += (_targetRpm - _audibleRpm) * (1f / (Rate * .018f));
+        _load += (_throttle - _load) * (1f / (Rate * .045f));
+        var hz=_audibleRpm/60f*(_kind==VehicleKind.Motorcycle?1f:2f);
         _phase=( _phase+hz/Rate )%1;
         _wheelPhase=(_wheelPhase+(_speed*.12+5)/Rate)%1;
         var angle=_phase*Math.PI*2;
         var exhaust=Math.Sin(angle)*.26+Math.Sin(angle*2+.7)*.11+Math.Sin(angle*3+1.2)*.055;
         var valve=noise*Math.Pow(Math.Max(0,Math.Sin(angle)),10)*.11;
-        var load=1+.055*Math.Sin(_wheelPhase*Math.PI*2);
+        var load=.92+.23*_load+.055*Math.Sin(_wheelPhase*Math.PI*2);
         return (float)((exhaust*load+valve+_lowNoise*.10)*_gain*.34);
     }
 

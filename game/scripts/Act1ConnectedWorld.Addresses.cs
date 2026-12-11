@@ -472,15 +472,17 @@ public partial class Act1ConnectedWorld
         registry.AddConstraint(new("forest-ring","forest-edge",[new(min.X,0,min.Y),new(max.X,0,min.Y),new(max.X,0,max.Y),new(min.X,0,max.Y)],SettlementTravelMode.Car|SettlementTravelMode.Motorcycle));
         RegisterCarTravelPolicy(registry,gorgeWest,gorgeEast,ravine);
     }
-    /// <summary>Car drivable envelope (author 2026-10-05: the car may use the
-     /// shoulders and the yards, not only the carriageway). The verge width is
+    /// <summary>Vehicle drive policy. Cars and motorcycles can also use the
+     /// terrain inside the authored settlement boundary. The verge width is
      /// 2.6 m: the largest gap from a carriageway edge to a real lot's front
      /// line is 2.36 m (ADR-H030, Tukay), so the band reaches every fenced
      /// parcel and its open gate; the only larger gaps belong to the two
      /// nominal kit plots with no visible building (3.10 m / 3.75 m). The
      /// gorge/ravine water and the forest ring still refuse, and the bridge
      /// mouth between the two gorge polygons is blocked for cars although the
-     /// foot decks stay out of it.</summary>
+     /// foot decks stay out of it. The horse cart remains on its corridor
+     /// and yards; actual vehicle collision, support and slope checks stay in
+     /// VehicleController.</summary>
     private void RegisterCarTravelPolicy(SettlementRegistry registry,IReadOnlyList<SettlementPoint> gorgeWest,IReadOnlyList<SettlementPoint> gorgeEast,IReadOnlyList<SettlementPoint> ravine)
     {
         var yards=new List<CarDriveLot>();
@@ -503,7 +505,8 @@ public partial class Act1ConnectedWorld
             new(2.5f,0,GorgeFarRim(2.5f)),new(-4.0f,0,GorgeFarRim(-4.0f))
         ];
         var min=AgentBAct1ExteriorLayer.ForestRingInnerMin;var max=AgentBAct1ExteriorLayer.ForestRingInnerMax;
-        registry.Graph.SetCarTravelPolicy(new(2.6,new CarBox(min.X,min.Y,max.X,max.Y),yards,[gorgeWest,gorgeEast,bridgeMouth,ravine]));
+        registry.Graph.SetCarTravelPolicy(new(2.6,new CarBox(min.X,min.Y,max.X,max.Y),yards,[gorgeWest,gorgeEast,bridgeMouth,ravine])
+        {OpenTerrainModes=SettlementTravelMode.Car|SettlementTravelMode.Motorcycle});
     }
     public bool CanVehicleTraverse(Vector3 from,Vector3 to,SettlementTravelMode mode,out string reason)
     {
