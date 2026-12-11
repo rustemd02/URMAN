@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using Godot;
 
 namespace Urman.Godot;
@@ -7,43 +5,32 @@ namespace Urman.Godot;
 public partial class Act1ConnectedWorld
 {
     internal const float MinaretGalleryHeight = 9.60f;
-    // Muted green sheet iron for the hall roof, lantern skirt and tent (rural Tatar timber mosque typology).
-    private const string MosqueIronColour = "466f62";
     private static readonly Vector3 MinaretCentre = new(3.83f, 0, -2.00f);
 
     private void BuildMosqueAccessibleMinaret()
     {
         var room = _mosqueRoom!;
-        var stair = new Node3D { Name = "MosqueMinaretAccess", Position = MinaretCentre };
+        var stair = new MosqueSpiralStair { Name = "MosqueMinaretAccess", Position = MinaretCentre };
         room.AddChild(stair);
         stair.SetMeta("presentationRole",
             "plank-clad octagonal village minaret after the Bolshaya Elga / Moksha published type: framed timber shaft, open railed azanchi lantern with its own skirt roof, slender sheet-metal tent and crescent; no glazed belfry, no white church trim");
         stair.SetMeta("riseMetres", .16f);
         stair.SetMeta("goingMetres", .236f);
-        stair.SetMeta("clearFlightWidth", .81f);
-        stair.SetMeta("entranceDoorClearanceTrim",
-            "treads 0-1 outer radius 1.20 -> 1.14 m (clear width .75 m there); mosque entrance leaf tip samples 1.1536/1.1861 m, full -95-degree arc clear with a real margin; entry tread and rails unchanged");
+        stair.SetMeta("clearFlightWidth", .835f);
         stair.SetMeta("sameLaneVerticalClearance", 3.12f);
         stair.SetMeta("shaftDiameterMetres", 2.60f);
         stair.SetMeta("shaftAcrossFlatsMetres", 2.40f);
         stair.SetMeta("stairPolicy",
-            "riser .16 m within the .22 m controller allowance (FirstPersonController.MaximumStepHeight); walking-radius going .236 m; same-lane headroom 3.12 m above the 1.8 m capsule; handrail and baluster line stays at r=1.22 m; no ramp or teleporter");
+            "riser .16 m within the .22 m controller allowance (FirstPersonController.MaximumStepHeight); walking-radius going .236 m; same-lane headroom 3.12 m above the 1.8 m capsule; handrail and baluster line stays at r=1.245 m; no ramp or teleporter");
         stair.SetMeta("lanternType",
-            "open azanchi arcade: .92 m parapet, timber balusters and corner posts, own skirt roof, drum, 2.00 m tent base and crescent");
+            "open azanchi arcade: .92 m parapet, timber balusters and corner posts, own skirt roof, drum, 2.34 m tent base and crescent");
         const int count = 60, perTurn = 20;
-        const float rise = .16f, inner = .16f, outer = 1.20f, walkingRadius = .75f;
-        // The mosque entrance leaf opens inward to -95 degrees; its full-shape
-        // sweep reaches stair radius 1.1536 m at the tip corner over tread0
-        // and 1.1861 m across the tread1 wedge. Only those two lowest helical
-        // treads are trimmed (1.20 -> 1.14), which leaves 13.6 mm / 46.1 mm of
-        // real surface clearance before the door test's 2 mm query margin.
-        // Entry tread and spiral rails stay intact; the walking line is r=.75 m.
-        const float entranceTreadOuter = 1.14f;
+        const float rise = .16f, inner = .16f, outer = 1.225f, walkingRadius = .75f;
+        using var nosing = new RoofWork();
+        using var turnings = new RoofWork();
         var angle = Mathf.Tau / perTurn;
         var anchors = new global::Godot.Collections.Array<Vector3>();
-        anchors.Add(stair.ToGlobal(new(-.70f, .035f, 1.70f)));
-        // Turn clear of the washroom's south-east corner before approaching
-        // the entry tread; the old straight diagonal clipped a .35 m capsule.
+        // A straight entry is clear now that the washroom is on the lower floor.
         anchors.Add(stair.ToGlobal(new(-.20f, .035f, 1.70f)));
         // A broad first tread allows a normal turn from the vestibule into the
         // fanned flight; it is timber and contact at the same 16cm rise.
@@ -54,19 +41,25 @@ public partial class Act1ConnectedWorld
             var start = Mathf.Pi * .5f - i * angle;
             var end = start - angle;
             var top = (i + 1) * rise;
-            var treadOuter = i < 2 ? entranceTreadOuter : outer;
-            MinaretSectorSolid(stair, "MinaretTread" + i, inner, treadOuter, start, end, top, .08f, "ac8e65", "wood_furniture");
+            MinaretSectorSolid(stair, "MinaretTread" + i, inner, outer, start, end, top, .08f, "ac8e65", "wood_furniture");
+            var radial = RoofRadial(start);
+            var nose = Vector3.Up*(top-.011f);
+            nosing.Run(nose+radial*.39f,nose+radial*1.221f,Vector3.Up,radial.Cross(Vector3.Up),
+                (-.014f,-.015f),(.012f,-.015f),(.012f,.004f),(.006f,.013f),(-.012f,.013f));
             anchors.Add(stair.ToGlobal(new(Mathf.Cos((start + end) * .5f) * walkingRadius, top + .035f,
                 Mathf.Sin((start + end) * .5f) * walkingRadius)));
             // The continuous outer handrail follows the actual helix, with posts between treads.
-            var a = new Vector3(Mathf.Cos(start) * 1.22f, top + .95f - rise * .5f, Mathf.Sin(start) * 1.22f);
-            var b = new Vector3(Mathf.Cos(end) * 1.22f, top + .95f + rise * .5f, Mathf.Sin(end) * 1.22f);
+            var a = new Vector3(Mathf.Cos(start) * 1.245f, top + .95f - rise * .5f, Mathf.Sin(start) * 1.245f);
+            var b = new Vector3(Mathf.Cos(end) * 1.245f, top + .95f + rise * .5f, Mathf.Sin(end) * 1.245f);
             // The first two treads open to the vestibule: a rail across their
             // outside edge would fence off the bottom entrance at chest height.
             if (i >= 2) MinaretContactRail(stair, "SpiralHandrail" + i, a, b);
             if (i >= 2 && i % 2 == 0)
-                FacilityRod(stair, "SpiralBaluster" + i, new(a.X, top, a.Z), a, .018f, "c4b18b");
+                turnings.Turn(new(a.X, top-.08f, a.Z),8,(0,.032f),(.11f,.032f),(.14f,.02f),
+                    (.36f,.019f),(.4f,.03f),(.44f,.025f),(.81f,.018f),(.84f,.03f),(.95f,.03f));
         }
+        turnings.Install(stair,"HelixSpindles","decba1");
+        nosing.Install(stair,"WinderLips","b58b51","metal");
         // Keep the walking lane outside the narrow inner tips of the winders.
         // At a .16 m riser the .35 m capsule reaches .294 m ahead of its centre.
         // Beside the .39 m mast its centre is >= .74 m from the axis: the
@@ -84,55 +77,19 @@ public partial class Act1ConnectedWorld
         mastBody.AddChild(new CollisionShape3D { Shape = new CylinderShape3D { Radius = mastRadius, Height = MinaretGalleryHeight } });
         stair.AddChild(mastBody); _facilityBodies.Add(mastBody);
 
-        // Eight slim timber facets. The two south facets start above the real bottom doorway.
-        // Facet 3 opens only below the washroom soffit, into the enclosed side
-        // alcove beneath the late first turn. Upper shaft and every tread stay intact.
-        // Vertical face battens and corner boards carry the plank framing up the
-        // shaft; the previous church-like white quoins are gone.
+        // Same eight contact walls and three lifted facets at the vestibule.
+        // Cladding and folded collars are outside the contact planes.
         for (var side = 0; side < 8; side++)
         {
             var mid = side * Mathf.Tau / 8 + Mathf.Pi / 8;
             var bottom = side == 3 ? 2.28f : side is 1 or 2 ? 2.25f : 0f;
             var height = MinaretGalleryHeight - bottom;
             FacilitySolid(stair, "TimberShaftFacet" + side, new(1.08f, height, .10f),
-                new(Mathf.Cos(mid) * 1.30f, bottom + height * .5f, Mathf.Sin(mid) * 1.30f), MosqueTimberColour, "wood_facade",
+                new(Mathf.Cos(mid) * 1.30f, bottom + height * .5f, Mathf.Sin(mid) * 1.30f), MosqueHallPaint, "wood_painted_trim",
                 new(0, Mathf.Pi * .5f - mid, 0));
-            // Battens stop .22 m short of the gallery so the balcony deck and its frieze board sit clear of them.
-            var battenHeight = height - .22f;
-            for (var batten = 0; batten < 2; batten++)
-            {
-                var offset = (batten * 2 - 1) * .26f;
-                var tangent = new Vector3(Mathf.Sin(mid), 0, -Mathf.Cos(mid)) * offset;
-                AddVisualBox(stair, "ShaftFaceBatten" + side + "_" + batten, new(.05f, battenHeight, .06f),
-                    new Vector3(Mathf.Cos(mid) * 1.35f, bottom + battenHeight * .5f, Mathf.Sin(mid) * 1.35f) + tangent,
-                    "80674c", "wood_furniture", Mathf.RadToDeg(Mathf.Pi * .5f - mid));
-            }
-            var corner = side * Mathf.Tau / 8;
-            AddVisualBox(stair, "ShaftCornerBatten" + side, new(.09f, battenHeight, .09f),
-                new(Mathf.Cos(corner) * 1.44f, bottom + battenHeight * .5f, Mathf.Sin(corner) * 1.44f),
-                "80674c", "wood_furniture", Mathf.RadToDeg(Mathf.Pi * .5f - corner));
         }
-        // Two horizontal hoops frame the shaft stages of the reference type.
-        for (var band = 0; band < 2; band++)
-        {
-            var y = band == 0 ? 6.15f : 8.82f;
-            for (var side = 0; side < 8; side++)
-            {
-                var mid = side * Mathf.Tau / 8 + Mathf.Pi / 8;
-                AddVisualBox(stair, "ShaftHoop" + band + "_" + side, new(1.14f, .09f, .10f),
-                    new(Mathf.Cos(mid) * 1.33f, y, Mathf.Sin(mid) * 1.33f), "80674c", "wood_furniture",
-                    Mathf.RadToDeg(Mathf.Pi * .5f - mid));
-            }
-        }
-        // Two small slit lights above the roof for the stair lane.
-        for (var slit = 0; slit < 2; slit++)
-        {
-            var side = slit == 0 ? 0 : 4;
-            var mid = side * Mathf.Tau / 8 + Mathf.Pi / 8;
-            AddVisualBox(stair, "ShaftSlit" + slit, new(.10f, .44f, .05f),
-                new(Mathf.Cos(mid) * 1.34f, 7.50f, Mathf.Sin(mid) * 1.34f), "2f3a33", "wood_furniture",
-                Mathf.RadToDeg(Mathf.Pi * .5f - mid));
-        }
+        BuildMinaretStairLining(stair);
+        BuildMinaretSheathing(stair);
         MosquePrintedSign(room, "MosqueMinaretAccessSign", "Минарет", new(3.83f, 2.55f, -.67f), 0, .50f, "signs-main", 4);
         var gallery = new Node3D { Name = "MosqueMinaretGallery", Position = MinaretCentre + Vector3.Up * MinaretGalleryHeight };
         room.AddChild(gallery);
@@ -142,66 +99,16 @@ public partial class Act1ConnectedWorld
             MinaretSectorSolid(gallery, "LanternLanding" + i, inner, outer, Mathf.Pi * .5f - i * angle,
                 Mathf.Pi * .5f - (i + 1) * angle, 0, .08f, "ac8e65", "wood_furniture");
         gallery.SetMeta("openStairwell", "final rising half has no floor above the standing capsule");
-        // Open azanchi arcade: solid parapet, pale timber cap rail, balusters,
-        // corner posts and a header ring. No glass and no white window frames,
-        // so the lantern reads as a village minaret lantern, not a belfry.
+        // The guard remains solid up to .92 m. The posts and carved
+        // spandrels above it leave all eight views from the landing open.
         for (var side = 0; side < 8; side++)
         {
             var mid = side * Mathf.Tau / 8 + Mathf.Pi / 8;
-            var face = new Vector3(Mathf.Cos(mid) * 1.30f, 0, Mathf.Sin(mid) * 1.30f);
-            var yaw = Mathf.Pi * .5f - mid;
-            var yawDegrees = Mathf.RadToDeg(yaw);
-            FacilitySolid(gallery, "LanternTimberApron" + side, new(1.08f, .92f, .10f), face + Vector3.Up * .46f,
-                MosqueTimberColour, "wood_facade", new(0, yaw, 0));
-            AddVisualBox(gallery, "LanternCapRail" + side, new(1.12f, .07f, .13f), face + Vector3.Up * .955f,
-                "d5d0b7", "wood_furniture", yawDegrees);
-            AddVisualBox(gallery, "LanternHeaderRing" + side, new(1.14f, .13f, .12f), face + Vector3.Up * 2.28f,
-                "80674c", "wood_furniture", yawDegrees);
-            for (var baluster = 0; baluster < 3; baluster++)
-            {
-                var tangent = new Vector3(Mathf.Sin(mid), 0, -Mathf.Cos(mid)) * ((baluster - 1) * .27f);
-                var at = face + tangent;
-                FacilityRod(gallery, "LanternBaluster" + side + "_" + baluster,
-                    at + Vector3.Up * .95f, at + Vector3.Up * 2.26f, .016f, "c4b18b");
-            }
+            var face = RoofRadial(mid) * 1.30f;
+            FacilitySolid(gallery, "LanternTimberApron" + side, new(1.08f,.92f,.10f),
+                face + Vector3.Up*.46f,MosqueHallPaint,"wood_painted_trim",new(0,Mathf.Pi*.5f-mid,0));
         }
-        for (var corner = 0; corner < 8; corner++)
-        {
-            var cornerAngle = corner * Mathf.Tau / 8;
-            // The octagon's panel corners project to r~1.41; the post caps that
-            // edge so it reads as a corner board instead of a recessed stick.
-            AddVisualBox(gallery, "LanternCornerPost" + corner, new(.10f, 1.36f, .10f),
-                new(Mathf.Cos(cornerAngle) * 1.36f, 1.60f, Mathf.Sin(cornerAngle) * 1.36f),
-                "80674c", "wood_furniture", Mathf.RadToDeg(Mathf.Pi * .5f - cornerAngle));
-        }
-        // The lantern's own small skirt roof, then an inset drum and the long
-        // straight tent — the published Bolshaya Elga / Moksha silhouette.
-        MinaretOctagonalPiece(gallery, "LanternSkirtRoof", 1.04f, 1.58f, .30f, new(0, 2.49f, 0), MosqueIronColour, "roof_metal");
-        MinaretOctagonalPiece(gallery, "LanternDrum", .96f, .96f, .34f, new(0, 2.81f, 0), MosqueTimberColour, "wood_facade");
-        MinaretOctagonalPiece(gallery, "TentedRoof", .035f, 1.00f, 3.20f, new(0, 4.58f, 0), MosqueIronColour, "roof_metal");
-        FacilityRod(gallery, "FinialRod", new(0, 6.13f, 0), new(0, 6.69f, 0), .017f, "c9b26a");
-        DiscoveryCylinder(gallery, "FinialBead0", .052f, .052f, .055f, new(0, 6.21f, 0), "c9b26a");
-        DiscoveryCylinder(gallery, "FinialBead1", .036f, .036f, .05f, new(0, 6.30f, 0), "c9b26a");
-        // Crescent (ай) opening upward, centre y 6.93, radius .32: a 200-degree arc through the bottom,
-        // thickest at the base and tapering to fine tips. It stands in the YZ plane so it faces the
-        // entrance/approach side. Muted gold; the finial rod rises into its lower belly.
-        var crescentMetal = PainterlyMaterialLibrary.ForColor("b99c52", "metal");
-        const int crescentSegments = 16;
-        float CrescentThickness(int k)
-        {
-            var t = Mathf.Abs((-190f + k * 200f / crescentSegments) + 90f) / 100f;
-            return .008f + .034f * (1f - t * t);
-        }
-        for (var i = 0; i < crescentSegments; i++)
-        {
-            var a0 = Mathf.DegToRad(-190f + i * 200f / crescentSegments); var a1 = Mathf.DegToRad(-190f + (i + 1) * 200f / crescentSegments);
-            var from = new Vector3(0, 6.93f + Mathf.Sin(a0) * .32f, Mathf.Cos(a0) * .32f);
-            var to = new Vector3(0, 6.93f + Mathf.Sin(a1) * .32f, Mathf.Cos(a1) * .32f);
-            var segment = DiscoveryCylinder(gallery, "Crescent" + i, CrescentThickness(i + 1), CrescentThickness(i), (to - from).Length(), (from + to) * .5f, "b99c52");
-            segment.Quaternion = new Quaternion(Vector3.Up, (to - from).Normalized());
-            segment.MaterialOverride = crescentMetal;
-        }
-        BuildMinaretBalcony(gallery);
+        BuildAzanchi(gallery);
         _mosqueAdhanAnchor = new Node3D { Name = "MosqueAdhanAnchor", Position = new(.53f, 0, .53f),
             Rotation = new(0, Mathf.Atan2(MosqueLocalQibla.X, MosqueLocalQibla.Z), 0) };
         gallery.AddChild(_mosqueAdhanAnchor);
@@ -216,7 +123,6 @@ public partial class Act1ConnectedWorld
             FacilityRod(mic, "StandFoot" + a, new(0, .04f, 0), new(Mathf.Cos(a) * .18f, .02f, Mathf.Sin(a) * .18f), .009f, "626967");
         FacilityRod(mic, "Cable", new(-.20f, 1.45f, .01f), new(0, .025f, .05f), .003f, "303936");
         mic.SetMeta("purpose", "author-requested modern microphone at the railed azanchi lantern under its skirt roof; licensed recording start/stop control");
-        BuildMosqueAdhanControl(mic);
         stair.SetMeta("walkAnchors", anchors);
         stair.SetMeta("adhanPoint", _mosqueAdhanAnchor.GlobalPosition);
         // Lamps were buried inside the opaque centre mast. Mount them in the
@@ -225,36 +131,241 @@ public partial class Act1ConnectedWorld
             new(0, 2.65f + i * 3.20f, .99f), "ffe5bd", .22f, 2.20f);
     }
 
-    /// <summary>
-    /// Projecting railed balcony (шэрэфэ) around the azanchi lantern, after the rural Tatar timber minaret
-    /// typology: an octagonal deck on small brackets with a frieze board, and an outer rail with balusters.
-    /// Visual only, two batched draws; the walkable gallery, lantern and collision are unchanged.
-    /// </summary>
-    private static void BuildMinaretBalcony(Node3D gallery)
+    private void BuildMinaretStairLining(Node3D stair)
     {
-        var deck = new List<Transform3D>();
-        var rail = new List<Transform3D>();
-        const float deckCentre = 1.575f, railApothem = 1.70f;
-        for (var side = 0; side < 8; side++)
+        using var field = new RoofWork();
+        using var posts = new RoofWork();
+        using var caps = new RoofWork();
+        for (int i=0;i<8;i++)
         {
-            var mid = side * Mathf.Tau / 8 + Mathf.Pi / 8;
-            var yaw = Mathf.Pi * .5f - mid;
-            var radial = new Vector3(Mathf.Cos(mid), 0, Mathf.Sin(mid));
-            var tangent = new Vector3(Mathf.Sin(mid), 0, -Mathf.Cos(mid));
-            deck.Add(MosqueBoxTransform(radial * deckCentre + Vector3.Up * (-.06f + (side % 2) * .004f), new(1.50f, .08f, .36f), yaw));
-            deck.Add(MosqueBoxTransform(radial * 1.40f + Vector3.Down * .16f, new(1.00f, .12f, .05f), yaw));
-            foreach (var offset in new[] { -.34f, 0f, .34f })
-                deck.Add(MosqueBoxTransform(radial * 1.55f + tangent * offset + Vector3.Down * .19f, new(.07f, .18f, .20f), yaw));
-            rail.Add(MosqueBoxTransform(radial * railApothem + Vector3.Up * .86f, new(1.40f, .05f, .07f), yaw));
-            rail.Add(MosqueBoxTransform(radial * railApothem + Vector3.Up * .48f, new(1.40f, .035f, .04f), yaw));
-            foreach (var offset in new[] { -.45f, -.15f, .15f, .45f })
-                rail.Add(MosqueBoxTransform(radial * railApothem + tangent * offset + Vector3.Up * .42f, new(.03f, .84f, .03f), yaw));
-            var cornerAngle = side * Mathf.Tau / 8;
-            var corner = new Vector3(Mathf.Cos(cornerAngle), 0, Mathf.Sin(cornerAngle)) * (railApothem / Mathf.Cos(Mathf.Pi / 8));
-            rail.Add(MosqueBoxTransform(corner + Vector3.Up * .45f, new(.07f, .90f, .07f), Mathf.Pi * .5f - cornerAngle));
+            float a = (i+.5f)*Mathf.Tau/8;
+            float y0 = i==3 ? 2.28f : i is 1 or 2 ? 2.25f : .012f;
+            var n = RoofRadial(a);
+            var t = Vector3.Up.Cross(n);
+            Vector3 P(float x,float y,float off=0) => n*(1.35f+off)+t*x+Vector3.Up*y;
+            foreach (var (y,h) in new[]{(y0+.073f,.124f),(3.10f,.10f),(3.46f,.125f),(3.55f,.054f)})
+                posts.Beam(P(-.571f,y,.023f),P(.571f,y,.023f),Vector3.Up*(h/2),n*.04f);
+            for (int j=0;j<7;j++)
+            {
+                float x=(j-3)*.153f;
+                field.Beam(P(x,y0+.11f,.011f),P(x,3.415f,.011f),t*.073f,n*.013f);
+            }
+            foreach (int side in new[]{-1,1})
+            {
+                posts.Beam(P(.495f*side,y0,.024f),P(.495f*side,3.46f,.024f),t*.038f,n*.04f);
+                caps.Beam(P(.429f*side,y0+.187f,.032f),P(.429f*side,3.08f,.032f),t*.009f,n*.011f);
+                caps.Beam(P(-.55f,3.23f+side*.112f,.035f),P(.55f,3.23f+side*.112f,.035f),n*.04f,Vector3.Up*.014f);
+            }
         }
-        MosqueBatch(gallery, "MosqueMinaretCrownBalconyDeck", deck, PainterlyMaterialLibrary.ForColor("6e5a40", "wood_facade"));
-        MosqueBatch(gallery, "MosqueMinaretCrownBalconyRail", rail, PainterlyMaterialLibrary.ForColor("e4dcc8", "wood_painted_trim"));
+        field.Install(stair,"TowerPanelling","3d675f");
+        posts.Install(stair,"TowerMoulding","85593e","wood_furniture");
+        caps.Install(stair,"TowerInlay","ceac72","metal");
+    }
+
+    // Octagonal cladding follows the published rural timber type. The
+    // dimensions and profile cuts belong to this fictional building.
+    private static void BuildMinaretSheathing(Node3D stair)
+    {
+        using var paint=new RoofWork();
+        using var frame=new RoofWork();
+        using var trim=new RoofWork();
+        var axis=Vector3.Zero;
+        // A closed outer coat over the butt joints. Each board overhangs
+        // the next by 16 mm. Below the roof the existing timber wall stays.
+        for (int i=0;i<24;i++)
+        {
+            float y=5.20f+i*.166f;
+            paint.Turn(axis,8,(y,1.455f),(y,1.492f),(y+.166f,1.476f));
+        }
+        for (int i=0;i<8;i++)
+        {
+            var radial=RoofRadial(i*Mathf.Pi/4);
+            var tangent=Vector3.Up.Cross(radial);
+            var post=radial*1.465f;
+            frame.Run(post+Vector3.Up*5.20f,post+Vector3.Up*9.235f,radial,tangent,
+                (-.043f,-.076f),(.018f,-.076f),(.053f,-.035f),(.053f,.035f),(.018f,.076f),(-.043f,.076f));
+
+            var n=RoofRadial((i+.5f)*Mathf.Pi/4);
+            var t=Vector3.Up.Cross(n);
+            Vector3 P(float x,float y,float off=0) => n*(1.384f+off)+t*x+Vector3.Up*y;
+            // Each alternating facet gets a narrow ventilated louvre with a
+            // cap over the slats. A slim recessed field occupies the others.
+            if (i%2==0)
+            {
+                frame.Face(P(-.123f,7.46f),P(.123f,7.46f),P(.123f,8.48f),P(-.123f,8.48f),n);
+                for (int j=0;j<10;j++)
+                {
+                    float y=7.46f+.10f*j;
+                    paint.Run(P(-.114f,y),P(.114f,y),n,Vector3.Up,
+                        (.002f,.098f),(.007f,.108f),(.052f,.024f),(.048f,.006f));
+                }
+                foreach (float x in new[]{-.132f,.132f})
+                    trim.Beam(P(x,7.43f,.022f),P(x,8.50f,.022f),n*.049f,t*.024f);
+                trim.Beam(P(-.175f,7.44f,.024f),P(.175f,7.44f,.024f),n*.07f,Vector3.Up*.026f);
+                trim.Beam(P(-.166f,8.49f,.024f),P(.166f,8.49f,.024f),n*.06f,Vector3.Up*.033f);
+                frame.Beam(P(-.19f,8.533f,.03f),P(.19f,8.533f,.03f),n*.074f,Vector3.Up*.016f);
+            }
+            else
+            {
+                foreach (float x in new[]{-.27f,.27f})
+                    frame.Beam(P(x,7.20f),P(x,8.735f),t*.017f,n*.026f);
+            }
+        }
+        frame.Turn(axis,8,(7.108f,1.46f),(7.13f,1.525f),(7.208f,1.525f),(7.24f,1.46f));
+        trim.Turn(axis,8,(7.18f,1.515f),(7.18f,1.537f),(7.218f,1.537f),(7.24f,1.485f));
+        frame.Turn(axis,8,(8.718f,1.46f),(8.752f,1.543f),(8.83f,1.543f),(8.86f,1.455f));
+        trim.Turn(axis,8,(8.824f,1.515f),(8.838f,1.56f),(8.885f,1.56f),(8.91f,1.46f));
+        // Brackets carry the projecting drip course, never a floating
+        // second balcony outside the usable azanchi.
+        for (int i=0;i<8;i++)
+        {
+            var n=RoofRadial(i*Mathf.Pi/4);
+            var t=Vector3.Up.Cross(n);
+            trim.Run(n*1.49f-t*.066f,n*1.49f+t*.066f,n,Vector3.Up,
+                (-.038f,8.89f),(.058f,8.89f),(.104f,9.047f),(.19f,9.13f),
+                (.288f,9.167f),(.288f,9.242f),(-.038f,9.242f));
+        }
+        paint.Install(stair,"MosqueMinaretCrownBoards",MosqueTimberColour);
+        frame.Install(stair,"MosqueMinaretCrownStiles",MosqueRecessPaint);
+        trim.Install(stair,"MosqueMinaretCrownCantilevers",MosqueCornicePaint);
+    }
+
+    private static void BuildAzanchi(Node3D gallery)
+    {
+        using var paint=new RoofWork();
+        using var trim=new RoofWork();
+        using var recess=new RoofWork();
+        using var metal=new RoofWork();
+        using var ribs=new RoofWork();
+        var o=Vector3.Zero;
+        // Profile radii stop inside the 100 mm shell. None of the lower
+        // courses spans the open half of the stairwell.
+        recess.Turn(o,8,(-.49f,1.45f),(-.457f,1.527f),(-.413f,1.527f),(-.37f,1.66f),(-.37f,1.79f),(-.292f,1.79f));
+        trim.Turn(o,8,(-.298f,1.77f),(-.298f,1.828f),(-.22f,1.828f),(-.194f,1.794f));
+        metal.Turn(o,8,(-.253f,1.785f),(-.253f,1.865f),(-.194f,1.865f),(.014f,1.49f),(.048f,1.49f),(.061f,1.41f));
+        recess.Turn(o,8,(.028f,1.425f),(.064f,1.511f),(.164f,1.511f),(.188f,1.451f));
+        paint.Turn(o,8,(.157f,1.434f),(.157f,1.484f),(.856f,1.484f),(.856f,1.442f));
+        recess.Turn(o,8,(.814f,1.46f),(.846f,1.52f),(.922f,1.52f),(.922f,1.38f));
+        trim.Turn(o,8,(.917f,1.355f),(.917f,1.553f),(.965f,1.553f),(.99f,1.523f),
+            (.99f,1.35f),(.924f,1.35f),(.915f,1.37f));
+
+        for (int i=0;i<8;i++)
+        {
+            float corner=i*Mathf.Pi/4;
+            var radial=RoofRadial(corner);
+            var n=RoofRadial(corner+Mathf.Pi/8);
+            var t=Vector3.Up.Cross(n);
+            var post=radial*1.412f;
+            // Turned posts with plinth blocks, necking and capitals.
+            trim.Turn(post,8,(.962f,.094f),(1.063f,.094f),(1.085f,.079f),(1.112f,.084f),
+                (1.147f,.065f),(1.918f,.060f),(1.943f,.074f),(1.977f,.074f),
+                (1.994f,.061f),(2.033f,.061f),(2.108f,.109f),(2.245f,.109f));
+            recess.Turn(post,8,(1.084f,.073f),(1.084f,.086f),(1.113f,.086f),(1.113f,.071f));
+            Vector3 Panel(float x,float y,float depth) => n*depth+t*x+Vector3.Up*y;
+            // A backed balustrade: turnings are bound into both rails.
+            // Behind the turnings, the solid panel matches the collision.
+            foreach (float x in new[]{-.371f,-.1855f,0f,.1855f,.371f})
+                trim.Turn(Panel(x,0,1.384f),8,(.145f,.042f),(.26f,.042f),(.282f,.029f),
+                    (.35f,.024f),(.49f,.054f),(.535f,.052f),(.616f,.026f),(.703f,.026f),
+                    (.74f,.039f),(.864f,.039f));
+            recess.Turn(radial*1.474f,8,(.04f,.068f),(.88f,.068f));
+            // Cut the paired brackets beneath each header from both faces,
+            // including the curved lower reveal seen by the player.
+            foreach (float hand in new[]{-1f,1f})
+            {
+                var curve=new (float W,float Y)[] { (.522f,1.822f),(.446f,1.865f),(.427f,1.955f),
+                    (.374f,2.033f),(.31f,2.08f),(.209f,2.105f),(.171f,2.147f),(0,2.178f) };
+                for (int j=1;j<curve.Length;j++)
+                {
+                    var (a,y)=curve[j-1]; var (b,z)=curve[j];
+                    var p=Panel(hand*a,y,1.349f); var q=Panel(hand*b,z,1.349f);
+                    var u=Panel(hand*a,2.23f,1.349f); var v=Panel(hand*b,2.23f,1.349f);
+                    var inset=n*.083f;
+                    paint.Face(p,q,v,u,n);
+                    paint.Face(p-inset,q-inset,v-inset,u-inset,-n);
+                    trim.Face(p,q,q-inset,p-inset,Vector3.Down);
+                    trim.Face(p+n*.004f,q+n*.004f,q+n*.004f+Vector3.Up*.032f,p+n*.004f+Vector3.Up*.032f,n);
+                }
+            }
+
+            // Raised folds follow the arrises all the way to the ferrule.
+            var tangent=Vector3.Up.Cross(radial);
+            void Hip(float r0,float y0,float r1,float y1,float width)
+            {
+                ribs.Beam(radial*r0+Vector3.Up*y0,radial*r1+Vector3.Up*y1,
+                    tangent*width,(radial*(y1-y0)+Vector3.Up*(r0-r1)).Normalized()*width);
+            }
+            Hip(1.864f,-.195f,1.493f,.014f,.016f);
+            Hip(1.764f,2.437f,1.075f,2.802f,.016f);
+            Hip(1.169f,3.226f,.974f,3.48f,.020f);
+            Hip(.974f,3.48f,.054f,6.886f,.015f);
+        }
+
+        // A boarded soffit closes the crown from below. A separate little
+        // hipped roof shelters the arcade, with a timber drum above.
+        recess.Turn(o,8,(2.21f,1.31f),(2.21f,1.515f),(2.276f,1.515f),(2.30f,1.579f));
+        trim.Turn(o,8,(2.215f,0),(2.215f,1.323f),(2.286f,1.323f),
+            (2.286f,1.57f),(2.308f,1.628f),(2.308f,1.708f),(2.379f,1.708f));
+        metal.Turn(o,8,(2.365f,1.685f),(2.365f,1.767f),(2.437f,1.767f),
+            (2.802f,1.073f),(2.861f,1.073f),(2.861f,.965f));
+        paint.Turn(o,8,(2.84f,1.012f),(3.16f,1.012f));
+        for (int i=0;i<8;i++)
+        {
+            var n=RoofRadial(i*Mathf.Pi/4);
+            var p=n*1.003f;
+            trim.Beam(p+Vector3.Up*2.844f,p+Vector3.Up*3.144f,Vector3.Up.Cross(n)*.039f,n*.027f);
+        }
+        trim.Turn(o,8,(3.086f,1.002f),(3.116f,1.061f),(3.116f,1.125f),(3.184f,1.125f));
+        metal.Turn(o,8,(3.163f,1.103f),(3.163f,1.169f),(3.226f,1.169f),
+            (3.48f,.974f),(6.886f,.054f),(6.91f,0));
+        foreach (float y in new[]{4.26f,5.08f,5.90f})
+        {
+            float r=Mathf.Lerp(.974f,.054f,(y-3.48f)/(6.886f-3.48f));
+            ribs.Turn(o,8,(y,r),(y+.005f,r+.012f),(y+.033f,r+.003f),(y+.04f,r-.015f));
+        }
+        paint.Install(gallery,"LanternDrum",MosqueHallPaint);
+        trim.Install(gallery,"MosqueMinaretCrownBalconyRail",MosqueCornicePaint);
+        recess.Install(gallery,"MosqueMinaretCrownBalconyDeck",MosqueRecessPaint);
+        metal.Install(gallery,"TentedRoof",MosqueIronColour,"roof_metal");
+        ribs.Install(gallery,"LanternSkirtRoof","3e7065","roof_metal");
+        if (VillageSeason.Winter)
+        {
+            using var snow=new RoofWork();
+            snow.Turn(o,8,(-.165f,1.79f),(-.097f,1.79f),(.041f,1.515f),(.04f,1.428f));
+            snow.Turn(o,8,(2.486f,1.65f),(2.543f,1.65f),(2.576f,1.615f),(2.869f,.995f));
+            snow.Install(gallery,"MosqueMinaretCrownSnow","e6ebef","snow_roof").CastShadow=GeometryInstance3D.ShadowCastingSetting.Off;
+        }
+        BuildMinaretFinial(gallery);
+    }
+
+    private static void BuildMinaretFinial(Node3D gallery)
+    {
+        using var brass=new RoofWork();
+        brass.Turn(Vector3.Zero,16,(6.797f,.064f),(6.808f,.086f),(6.864f,.086f),
+            (6.889f,.033f),(6.958f,.033f),(6.982f,.071f),(7.023f,.089f),(7.064f,.079f),
+            (7.10f,.028f),(7.16f,.028f),(7.189f,.054f),(7.222f,.054f),
+            (7.252f,.018f),(7.414f,.018f));
+        // A single tapered, closed metal section, horns up. The flat face
+        // looks along the entrance axis, as in the previous village model.
+        const int steps=32, sides=10;
+        Vector3 Point(int i,int j)
+        {
+            float f=2f*i/steps-1;
+            float a=Mathf.DegToRad(104)*f;
+            var radial=new Vector3(0,-Mathf.Cos(a),Mathf.Sin(a));
+            var width=(1-f*f);
+            float phi=j*Mathf.Tau/sides;
+            return Vector3.Up*7.727f+radial*(.345f+.073f*width*Mathf.Cos(phi))
+                +Vector3.Right*(.033f*width*Mathf.Sin(phi));
+        }
+        for (int i=0;i<steps;i++)
+            for (int j=0;j<sides;j++)
+            {
+                var a=Point(i,j); var b=Point(i+1,j); var c=Point(i+1,j+1); var d=Point(i,j+1);
+                var axis=(Point(i,0)+Point(i,sides/2)+Point(i+1,0)+Point(i+1,sides/2))*.25f;
+                brass.Face(a,b,c,d,(a+b+c+d)*.25f-axis);
+            }
+        brass.Install(gallery,"MosqueMinaretCrownCrescent","d6b570","metal");
     }
 
     private void MinaretSectorSolid(Node3D parent, string name, float inner, float outer,
@@ -269,125 +380,22 @@ public partial class Act1ConnectedWorld
             var normal = (points[c]-points[a]).Cross(points[b]-points[a]).Normalized();
             foreach (var n in new[] { a,b,c,a,c,d }) { mesh.SetNormal(normal); mesh.SetUV(new(points[n].X, points[n].Z)); mesh.AddVertex(points[n]); }
         }
-        parent.AddChild(new MeshInstance3D { Name = name, Mesh = mesh.Commit(), MaterialOverride = PainterlyMaterialLibrary.ForColor(colour, surface) });
+        var tread = mesh.Commit();
+        parent.AddChild(new MeshInstance3D { Name = name, Mesh = tread, MaterialOverride = PainterlyMaterialLibrary.ForColor(colour, surface) });
         var body = new StaticBody3D { Name = name + "Body", CollisionLayer = 2, CollisionMask = 0 };
         body.SetMeta("collisionOwner", "act1-exterior-architecture");
-        body.AddChild(new CollisionShape3D { Name = "Contact", Shape = new ConvexPolygonShape3D { Points = points, Margin = .001f } });
+        // Preserve the exact height of the narrow radial edges under the
+        // rounded player capsule. No convex-hull rounding between risers.
+        var contact = new ConcavePolygonShape3D { BackfaceCollision = true };
+        contact.SetFaces(tread.GetFaces());
+        body.AddChild(new CollisionShape3D { Name = "Contact", Shape = contact });
         parent.AddChild(body); _facilityBodies.Add(body);
     }
-
-    private static void MinaretOctagonalPiece(Node3D parent, string name, float top, float bottom,
-        float height, Vector3 at, string colour, string surface) => parent.AddChild(new MeshInstance3D { Name = name, Position = at,
-            Mesh = new CylinderMesh { TopRadius = top, BottomRadius = bottom, Height = height, RadialSegments = 8 },
-            MaterialOverride = PainterlyMaterialLibrary.ForColor(colour, surface) });
 
     private void MinaretContactRail(Node3D parent, string name, Vector3 from, Vector3 to)
     {
         var delta = to - from;
         FacilitySolid(parent, name, new(.04f, .04f, delta.Length()), (from + to) * .5f, "d5d0b7", "wood_furniture",
             new(-Mathf.Atan2(delta.Y, new Vector2(delta.X, delta.Z).Length()), Mathf.Atan2(delta.X, delta.Z), 0));
-    }
-
-    private void EnlargeMosqueShell(Node3D complex)
-    {
-        void Resize(string name, Vector3 sizeDelta, Vector3 move)
-        {
-            var mesh = complex.GetNode<MeshInstance3D>(name);
-            mesh.Mesh = new BoxMesh { Size = ((BoxMesh)mesh.Mesh).Size + sizeDelta }; mesh.Position += move;
-            var shape = complex.GetNode<CollisionShape3D>("MosqueCollisionProxy/" + name + "_Blocker");
-            shape.Shape = new BoxShape3D { Size = ((BoxShape3D)shape.Shape).Size + sizeDelta }; shape.Position += move;
-        }
-        Resize("MosqueHallWest", new(0, 0, 1.20f), new(-1.40f, 0, 0));
-        Resize("MosqueHallEastLeft", new(0, 0, .60f), new(0, 0, -.30f));
-        Resize("MosqueHallEastRight", new(0, 0, .60f), new(0, 0, .30f));
-    }
-
-    private void BuildMosqueRoofWithStairOpening()
-    {
-        var room = _mosqueRoom!;
-        const float eave = 4.67f, rise = 2.15f, half = 5.32f, snowReach = 3.30f;
-        var profiles = new List<Transform3D>();
-        var overlaps = new List<Transform3D>();
-        using var roof = new SurfaceTool(); roof.Begin(Mesh.PrimitiveType.Triangles);
-        void Patch(float x0, float x1, float z0, float z1)
-        {
-            float Y(float z) => eave + rise * (1 - Math.Abs(z) / half);
-            var a = new Vector3(x0,Y(z0),z0); var b = new Vector3(x1,Y(z0),z0);
-            var c = new Vector3(x1,Y(z1),z1); var d = new Vector3(x0,Y(z1),z1);
-            var normal = (c-a).Cross(b-a).Normalized();
-            foreach (var p in new[] {a,b,c,a,c,d}) { roof.SetNormal(normal); roof.SetUV(new(p.X*.3f,p.Z*.3f)); roof.AddVertex(p); }
-            // Raised sheet profiles follow the slope and stop at the same real
-            // shaft opening as the continuous supporting sheet below them.
-            var slope = (Y(z1) - Y(z0)) / (z1 - z0);
-            var basis = Basis.FromEuler(new Vector3(-Mathf.Atan(slope), 0, 0));
-            foreach (var seamZ in new[] { -3.65f, 3.65f })
-                if (seamZ > z0 + .05f && seamZ < z1 - .05f)
-                    overlaps.Add(new Transform3D(basis * Basis.FromScale(new Vector3(x1-x0, .012f, .09f)),
-                        new((x0+x1)*.5f, Y(seamZ)+.009f, seamZ)));
-            for (var x = Mathf.Ceil(x0 / .44f) * .44f; x < x1 - .025f; x += .44f)
-                profiles.Add(new Transform3D(basis * Basis.FromScale(new Vector3(.035f, .028f,
-                    (z1-z0) * Mathf.Sqrt(1 + slope*slope))), new(x, Y((z0+z1)*.5f)+.014f, (z0+z1)*.5f)));
-        }
-        Patch(-7.4f, 2.43f, -half, 0); Patch(-7.4f,2.43f,0,half);
-        Patch(2.43f,5.23f,-half,-3.40f); Patch(2.43f,5.23f,-.60f,0); Patch(2.43f,5.23f,0,half);
-        Patch(5.23f,6,-half,0); Patch(5.23f,6,0,half);
-        // Green sheet-iron roof; settled snow lies only on the upper slopes (iron sheds it at the eaves).
-        var mesh = new MeshInstance3D { Name = "MosqueGableRoofV4", Mesh = roof.Commit(), MaterialOverride = PainterlyMaterialLibrary.ForColor(MosqueIronColour,"roof_metal") };
-        room.AddChild(mesh);
-        MosqueBatch(room, "MosqueRoofSheetProfiles", profiles, PainterlyMaterialLibrary.ForColor(MosqueIronColour, "roof_metal"));
-        MosqueBatch(room, "MosqueRoofSheetOverlaps", overlaps, PainterlyMaterialLibrary.ForColor(MosqueIronColour, "roof_metal"));
-        // The square opening left triangular daylight gaps beside the octagonal
-        // shaft. Flashing laps .10 m over the roof and terminates within the
-        // existing .10 m shaft wall; nothing projects into its clear stairwell.
-        using var flashing = new SurfaceTool(); flashing.Begin(Mesh.PrimitiveType.Triangles);
-        Vector3 FlashPoint(float angle, bool outerEdge)
-        {
-            var x = Mathf.Cos(angle); var z = Mathf.Sin(angle);
-            var radius = outerEdge ? 1.50f / Mathf.Max(Mathf.Abs(x), Mathf.Abs(z)) : 1.27f / Mathf.Cos(Mathf.Pi / 8);
-            var point = MinaretCentre + new Vector3(x * radius, 0, z * radius);
-            point.Y = eave + rise * (1 - Mathf.Abs(point.Z) / half) + (outerEdge ? .018f : .09f);
-            return point;
-        }
-        for (var side = 0; side < 8; side++)
-        {
-            var a = FlashPoint(side * Mathf.Tau / 8, false);
-            var b = FlashPoint(side * Mathf.Tau / 8, true);
-            var c = FlashPoint((side + 1) * Mathf.Tau / 8, true);
-            var d = FlashPoint((side + 1) * Mathf.Tau / 8, false);
-            var normal = (c-a).Cross(b-a).Normalized();
-            foreach (var p in new[] {a,b,c,a,c,d})
-            { flashing.SetNormal(normal); flashing.SetUV(new(p.X, p.Z)); flashing.AddVertex(p); }
-        }
-        room.AddChild(new MeshInstance3D { Name = "MosqueShaftRoofFlashing", Mesh = flashing.Commit(),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor(MosqueIronColour, "roof_metal") });
-        using var snow = new SurfaceTool(); snow.Begin(Mesh.PrimitiveType.Triangles);
-        void SnowPatch(float x0, float x1, float z0, float z1)
-        {
-            z0 = Math.Max(z0, -snowReach); z1 = Math.Min(z1, snowReach);
-            if (z1 - z0 < .05f) return;
-            float Y(float z) => eave + rise * (1 - Math.Abs(z) / half) + .05f;
-            var a = new Vector3(x0,Y(z0),z0); var b = new Vector3(x1,Y(z0),z0);
-            var c = new Vector3(x1,Y(z1),z1); var d = new Vector3(x0,Y(z1),z1);
-            var normal = (c-a).Cross(b-a).Normalized();
-            foreach (var p in new[] {a,b,c,a,c,d}) { snow.SetNormal(normal); snow.SetUV(new(p.X*.3f,p.Z*.3f)); snow.AddVertex(p); }
-        }
-        // Same panel layout as the roof, so the stairwell opening stays clear.
-        SnowPatch(-7.3f, 2.43f, -half, 0); SnowPatch(-7.3f, 2.43f, 0, half);
-        SnowPatch(2.43f, 5.23f, -half, -3.40f); SnowPatch(2.43f, 5.23f, -.60f, 0); SnowPatch(2.43f, 5.23f, 0, half);
-        SnowPatch(5.23f, 5.9f, -half, 0); SnowPatch(5.23f, 5.9f, 0, half);
-        var snowMesh = new MeshInstance3D { Name = "MosqueRoofSnowCover", Mesh = snow.Commit(),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("e6ebef", "snow_roof"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        snowMesh.SetMeta("visualOnly", true);
-        room.AddChild(snowMesh);
-        mesh.SetMeta("stairOpeningMin",new Vector2(2.43f,-3.40f)); mesh.SetMeta("stairOpeningMax",new Vector2(5.23f,-.60f));
-        foreach (var z in new[] {-half,half}) AddVisualBox(room,"MosqueRoofFascia"+z,new(13.45f,.20f,.15f),new(-.7f,eave-.03f,z),"ece9df","wood_painted_trim");
-        AddVisualBox(room,"MosqueRidgeCap",new(13.4f,.13f,.16f),new(-.7f,eave+rise+.015f,0),"3a5d52","roof_metal");
-        foreach (var x in new[] {-7.22f,5.82f})
-        {
-            using var gable = new SurfaceTool(); gable.Begin(Mesh.PrimitiveType.Triangles);
-            var a = new Vector3(x,eave,-half+.1f); var b = new Vector3(x,eave+rise,0); var c = new Vector3(x,eave,half-.1f);
-            foreach (var p in x < 0 ? new[] {a,b,c} : new[] {a,c,b}) { gable.SetNormal(x<0?Vector3.Left:Vector3.Right); gable.SetUV(new(p.Z*.25f,p.Y*.25f)); gable.AddVertex(p); }
-            room.AddChild(new MeshInstance3D { Name = "MosqueTriangleGable"+x, Mesh = gable.Commit(), MaterialOverride = PainterlyMaterialLibrary.ForColor(MosqueHallPaint,"wood_painted_trim") });
-        }
     }
 }

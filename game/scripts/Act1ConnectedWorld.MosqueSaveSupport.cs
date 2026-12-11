@@ -10,10 +10,13 @@ public partial class Act1ConnectedWorld
     internal bool TryResolveLegacyMosqueCarpetFeet(FirstPersonController player, out Vector3 destination)
     {
         destination = player.GlobalPosition;
+        if (_mosqueRoom is null) return false;
+        var local = _mosqueRoom.ToLocal(destination);
+        string strip = local.Z <= 3f ? "" : local.X < -3.76f ? "Library" : "East";
         if (!FacilityExteriorActive || _mosqueRoom is null || !_mosqueRoom.IsVisibleInTree()
             || player.VehicleControlled
-            || _mosqueRoom.GetNodeOrNull<StaticBody3D>("MosquePrayerCarpetBody") is not { } carpet
-            || _mosqueRoom.GetNodeOrNull<StaticBody3D>("MosqueTimberFloorBody") is not { } timber
+            || _mosqueRoom.GetNodeOrNull<StaticBody3D>("MosquePrayerCarpet" + strip + "Body") is not { } carpet
+            || _mosqueRoom.GetNodeOrNull<StaticBody3D>("MosqueTimberFloor" + strip + "Body") is not { } timber
             || carpet.GetNodeOrNull<CollisionShape3D>("Contact") is not { Disabled: false, Shape: BoxShape3D carpetBox } carpetShape
             || timber.GetNodeOrNull<CollisionShape3D>("Contact") is not { Disabled: false, Shape: BoxShape3D timberBox } timberShape
             || (carpet.CollisionLayer & player.CollisionMask) == 0

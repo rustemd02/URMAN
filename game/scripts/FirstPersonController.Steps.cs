@@ -14,6 +14,34 @@ public partial class FirstPersonController
     private global::Godot.Collections.Array<Rid> _stepRayExclude = null!;
     private ulong _lastStepFrame;
     private float _stepEyeDrop;
+    private float _stepEyeSpeed;
+    private float _stepBlendTime;
+
+    private void RecordStepTravel(float rise, bool climbed)
+    {
+        // Use the resolved travel, including descent via floor snap. Neither
+        // ordinary terrain grades nor landings after a jump start a blend.
+        if (Mathf.Abs(rise) > MaximumStepHeight + StepClearance) return;
+        if (climbed || Mathf.Abs(rise) > .035f) _stepBlendTime = .22f;
+        if (_stepBlendTime <= 0f) return;
+        _stepEyeDrop = Mathf.Clamp(_stepEyeDrop + rise, -.15f, MaximumStepHeight);
+    }
+
+    private void SmoothStepHeight(float dt)
+    {
+        _stepBlendTime = Mathf.Max(0f, _stepBlendTime-dt);
+        if (_stepEyeDrop == 0f && _stepEyeSpeed == 0f) return;
+        // Exact critically damped response. Each new riser keeps the vertical
+        // velocity of the previous one, instead of restarting at a fixed speed.
+        float rate = ReducedMotion ? 16f : 20f;
+        float decay = Mathf.Exp(-rate * dt);
+        float change = (rate * _stepEyeDrop - _stepEyeSpeed) * dt;
+        _stepEyeDrop = (_stepEyeDrop + change) * decay;
+        _stepEyeSpeed = (_stepEyeSpeed + rate * change) * decay;
+        if ((_stepEyeDrop < 0 && IsCrouching && !CanStandAt(GlobalPosition))
+            || (Mathf.Abs(_stepEyeDrop) < .00025f && Mathf.Abs(_stepEyeSpeed) < .004f))
+            _stepEyeDrop = _stepEyeSpeed = 0f;
+    }
     internal int StepsClimbed { get; private set; }
     internal string LastStepRejection { get; private set; } = string.Empty;
     internal ulong LastStepAttemptFrame { get; private set; }
@@ -30,7 +58,7 @@ public partial class FirstPersonController
     private void ResetStepMotion()
     {
         _lastStepFrame = 0;
-        _stepEyeDrop = 0;
+        _stepEyeDrop = _stepEyeSpeed = _stepBlendTime = 0;
         LastStepRejection = string.Empty;
         LastStepAttemptFrame = 0;
     }
@@ -119,7 +147,6 @@ public partial class FirstPersonController
         Velocity = new(walkingVelocity.X, 0, walkingVelocity.Z);
         _lastStepFrame = Engine.GetPhysicsFrames();
         var actualRise = Math.Max(0, GlobalPosition.Y - from.Origin.Y);
-        _stepEyeDrop = Math.Min(MaximumStepHeight, _stepEyeDrop + actualRise);
         _head.Position -= Vector3.Up * actualRise;
         // VIS-047: the carried thing is re-seated from the eye every frame, and the
         // eye is deliberately kept level through a riser (line above). Recorded so

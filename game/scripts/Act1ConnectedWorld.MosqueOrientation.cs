@@ -72,7 +72,7 @@ public partial class Act1ConnectedWorld
         var complex = GetNodeOrNull<Node3D>("Act1CoreWorldGreybox/VillageMosqueComplex");
         if (complex is null || !complex.HasMeta("mosqueQiblaRotationApplied"))
             return;
-        var outward = complex.GlobalBasis * Vector3.Right;
+        var outward = complex.GlobalBasis * Vector3.Left;
         outward.Y = 0;
         if (outward.LengthSquared() < .00000001f)
             return;

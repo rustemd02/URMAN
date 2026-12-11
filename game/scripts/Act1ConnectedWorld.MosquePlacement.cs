@@ -25,10 +25,6 @@ public partial class Act1ConnectedWorld
         }
     }
 
-    private static readonly string[] RetiredMosqueFrontOwners =
-        ["MosqueYardWest", "MosqueYardNorth", "MosqueYardSouth", "MosqueYardGateLeft", "MosqueYardGateRight",
-            "MosqueYardGatePostLeft", "MosqueYardGatePostRight"];
-
     private void PlaceMosqueOnCentralParcel(Node3D complex, Vector3 floorLocal)
     {
         if (complex.HasMeta("centralParcelPlacement"))
@@ -53,37 +49,10 @@ public partial class Act1ConnectedWorld
         // old mesh is hidden by MosqueExterior. Keep the locator with the mosque.
         if (complex.GetParent().GetNodeOrNull<Node3D>("DistantMinaretSilhouette") is { } silhouette)
             silhouette.GlobalPosition = complex.ToGlobal(floorLocal + MinaretCentre);
-        RetireCentralMosqueSnowBank(complex);
-        RetireMosqueFrontPanels(complex);
         var frame = new Node3D { Name = "CentralMosqueGradeFrame", Position = floorLocal };
         complex.AddChild(frame);
         GradeCentralMosqueApproach(frame);
         frame.Free();
-    }
-
-    private static void RetireCentralMosqueSnowBank(Node3D complex)
-    {
-        var bank = complex.GetNode<MeshInstance3D>("MosqueYardSnowBank");
-        bank.Visible = false;
-        bank.SetMeta("replacedByLevelGarden", true);
-    }
-
-    private static void RetireMosqueFrontPanels(Node3D complex)
-    {
-        foreach (var name in RetiredMosqueFrontOwners)
-        {
-            var mesh = complex.GetNode<MeshInstance3D>(name);
-            mesh.Visible = false;
-            mesh.SetMeta("replacedByLevelGarden", true);
-        }
-        var proxy = complex.GetNode<StaticBody3D>("MosqueCollisionProxy");
-        foreach (var shape in proxy.GetChildren().OfType<CollisionShape3D>().Where(shape =>
-            RetiredMosqueFrontOwners.Any(name => shape.Name == name + "_Blocker"
-                || shape.Name == name + "_SurfaceContact")).ToArray())
-        {
-            proxy.RemoveChild(shape);
-            shape.Free();
-        }
     }
 
     // Called after the Babai terrain reset and before the mosque's paired
@@ -94,7 +63,6 @@ public partial class Act1ConnectedWorld
         var room = _mosqueRoom!;
         GradeCentralMosqueApproach(room);
         BuildCentralMosqueAccessPath();
-        RetireMosqueFrontPanels(room.GetParent<Node3D>());
         // Cover both the occupied shell/annex and the new level garden, without
         // suppressing the surrounding square or modifying narrative objects.
         var foliageFrame = new Node3D { Name = "MosqueParcelFoliageFrame", Position = new(1f, 0, 0) };

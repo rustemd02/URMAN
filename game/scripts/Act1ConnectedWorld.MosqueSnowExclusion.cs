@@ -9,18 +9,22 @@ public partial class Act1ConnectedWorld
     private static readonly (Vector3 Centre, Vector3 Half)[] MosqueGroundExclusions =
     [
         (new(-.7f, 0, 0), new(6.20f, 12f, 4.85f)),
-        (new(-7.97f, 0, 2f), new(1.19f, 12f, 1.89f))
+        (new(-8.25f, 0, 2.22f), new(1.35f, 12f, 2.11f))
     ];
+
+    // One shelter covers both floors so flakes cannot cross the open staircase.
+    private static readonly Vector3 MosqueShelterCentre = new(-.7f, .4f, 0);
+    private static readonly Vector3 MosqueShelterHalf = new(6.20f, 3.40f, 4.85f);
 
     private void RegisterMosqueOccupiedSnowVolumes()
     {
         if (_mosqueRoom is not { } room) return;
-        ClipSnowInside(room, new(-.7f, 1.75f, 0), new(6.20f, 2.05f, 4.85f));
-        ClipSnowInside(room, new(-7.97f, 1.45f, 2f), new(1.19f, 1.75f, 1.89f));
+        ClipSnowInside(room, MosqueShelterCentre, MosqueShelterHalf);
+        ClipSnowInside(room, new(-8.25f, 1.45f, 2.22f), new(1.35f, 1.75f, 2.11f));
         ClipSnowInside(room, MinaretCentre + Vector3.Up * (MinaretGalleryHeight * .5f),
             new(1.30f, MinaretGalleryHeight * .5f, 1.30f));
         ClipSnowInside(room.GetNode<Node3D>("MosqueCarvedGardenEntrance"),
-            new(6.70f, 1.35f, 0), new(1.40f, 1.50f, 1.70f));
+            new(-1.29f, 1.35f, 0), new(1.40f, 1.50f, 1.70f));
     }
 
     private void ExcludeMosqueInteriorSnow()
@@ -35,7 +39,10 @@ public partial class Act1ConnectedWorld
                 && (name.StartsWith("Grade_", StringComparison.Ordinal)
                     || name.StartsWith("Ditch_", StringComparison.Ordinal)
                     || name.StartsWith("Apron_", StringComparison.Ordinal)
-                    || name.StartsWith("Road_", StringComparison.Ordinal));
+                    || name.StartsWith("Road_", StringComparison.Ordinal)
+                    || mesh.HasMeta("terrainRole")
+                    || mesh.GetParent()?.Name.ToString() == "URMAN_AgentB_TerrainRoadKit"
+                        && mesh.GetActiveMaterial(0)?.GetMeta("surface", "").AsString() is "grass" or "earth" or "wet_ground");
             if (importedGround || IsSnowRelief(mesh)) ExcludeSnowFromMosqueInterior(mesh);
         }
     }
@@ -117,12 +124,12 @@ public partial class Act1ConnectedWorld
         var weather = GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld");
         if (_mosqueRoom is { } mosque)
         {
-            weather.RegisterWeatherShelter(mosque, new(-.7f, 1.87f, 0), new(6.20f, 1.87f, 4.85f));
-            weather.RegisterWeatherShelter(mosque, new(-7.97f, 1.60f, 2f), new(1.19f, 1.60f, 1.89f));
+            weather.RegisterWeatherShelter(mosque, MosqueShelterCentre, MosqueShelterHalf);
+            weather.RegisterWeatherShelter(mosque, new(-8.25f, 1.60f, 2.22f), new(1.35f, 1.60f, 2.11f));
             weather.RegisterWeatherShelter(mosque, MinaretCentre + Vector3.Up * (MinaretGalleryHeight * .5f),
                 new(1.30f, MinaretGalleryHeight * .5f, 1.30f));
             weather.RegisterWeatherShelter(mosque.GetNode<Node3D>("MosqueCarvedGardenEntrance"),
-                new(6.70f, 1.35f, 0), new(1.40f, 1.35f, 1.70f));
+                new(-1.29f, 1.35f, 0), new(1.40f, 1.35f, 1.70f));
         }
         if (_bathhouse is { } bath) weather.RegisterWeatherShelter(bath, new(0, 1.275f, 0), new(2f, 1.275f, 2.5f));
         if (_policePost is { } police) weather.RegisterWeatherShelter(police, new(0, 1.5f, 0), new(5.8f, 1.5f, 4.3f));

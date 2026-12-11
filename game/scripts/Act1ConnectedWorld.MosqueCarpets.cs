@@ -10,94 +10,114 @@ public partial class Act1ConnectedWorld
     private MeshInstance3D BuildMosquePrayerMatField(Node3D room)
     {
         var timber = room.GetNode<MeshInstance3D>("MosqueTimberFloor");
-        var floor = (BoxMesh)timber.Mesh;
-        var centre = timber.Position;
-        var floorTop = centre.Y + floor.Size.Y * .5f;
-        var carpet = FacilitySolid(room, "MosquePrayerCarpet", new(floor.Size.X, MosqueCarpetThickness, floor.Size.Z),
-            new(centre.X, floorTop + MosqueCarpetThickness*.5f, centre.Z), "4b6257", "fabric");
-        // This exact 2 mm support and body name belong to footwear/save support.
-        var q = MosqueLocalQibla.Normalized(); var across = new Vector3(-q.Z,0,q.X);
-        var x0 = centre.X-floor.Size.X*.5f; var x1 = centre.X+floor.Size.X*.5f;
-        var z0 = centre.Z-floor.Size.Z*.5f; var z1 = centre.Z+floor.Size.Z*.5f;
-        carpet.SetMeta("carpetFloorRect",new Rect2(x0,z0,x1-x0,z1-z0));
-        carpet.SetMeta("carpetTopMetres",floorTop+MosqueCarpetThickness);
-        carpet.SetMeta("qiblaBearingDegrees",MosqueQiblaBearingDegrees);
-        carpet.SetMeta("textureUpDirection",q);
-        carpet.SetMeta("presentationRole","dark woven floor with separate prayer rugs aligned to the existing qibla");
-        using var field=new SurfaceTool();field.Begin(Mesh.PrimitiveType.Triangles);
-        void Quad(SurfaceTool stream,float a,float b,float c,float d,float y)
+        var floorTop = timber.Position.Y + timber.Mesh.GetAabb().End.Y;
+        var q = MosqueLocalQibla.Normalized();
+        var across = new Vector3(-q.Z,0,q.X);
+        var fabric = new StandardMaterial3D
         {
-            foreach(var p in new Vector3[]{new(a,y,b),new(c,y,b),new(c,y,d),new(a,y,b),new(c,y,d),new(a,y,d)})
+            AlbedoTexture = MosqueTexture(MosqueCarpetTexturePath),
+            AlbedoColor = new Color("789a96"), Roughness = .97f, MetallicSpecular = .10f,
+            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
+        };
+        // Each two-millimetre support is paired with its own visible floor.
+        // No hidden carpet or contact bridges the basement stairwell.
+        MeshInstance3D Field(string suffix)
+        {
+            var deck = room.GetNode<MeshInstance3D>("MosqueTimberFloor"+suffix);
+            var bounds = deck.Transform * deck.Mesh.GetAabb();
+            float x0 = bounds.Position.X, z0 = bounds.Position.Z, x1 = bounds.End.X, z1 = bounds.End.Z;
+            var carpet = FacilitySolid(room, "MosquePrayerCarpet" + suffix,
+                new(bounds.Size.X, MosqueCarpetThickness, bounds.Size.Z),
+                new(deck.Position.X, floorTop+MosqueCarpetThickness*.5f, deck.Position.Z), "4b6257", "fabric");
+            carpet.MaterialOverride = MosqueFinish("bookcloth", "748e84", .9f);
+            carpet.SetMeta("carpetFloorRect", new Rect2(x0,z0,x1-x0,z1-z0));
+            carpet.SetMeta("carpetTopMetres", floorTop+MosqueCarpetThickness);
+            carpet.SetMeta("qiblaBearingDegrees", MosqueQiblaBearingDegrees);
+            carpet.SetMeta("textureUpDirection", q);
+            carpet.SetMeta("presentationRole","woven floor with separate prayer rugs aligned to the existing qibla");
+            using var tool = new SurfaceTool();
+            tool.Begin(Mesh.PrimitiveType.Triangles);
+            foreach (var corner in new Vector2[] { new(x0,z0),new(x1,z0),new(x1,z1),new(x0,z0),new(x1,z1),new(x0,z1) })
             {
-                stream.SetNormal(Vector3.Up);
-                stream.SetUV(new(p.Dot(across)/3.6f,-p.Dot(q)/5.5f));
-                stream.AddVertex(p-carpet.Position);
+                var point = new Vector3(corner.X,floorTop+.0029f,corner.Y);
+                tool.SetNormal(Vector3.Up);
+                // The four quiet weft bands line up with the three loose rows.
+                tool.SetUV(new(point.Dot(across)/5.72f,(-point.Dot(q)+1.50f)/5.72f));
+                tool.AddVertex(point-carpet.Position);
+            }
+            var surface = new MeshInstance3D { Name = "MosquePatternedCarpetSurface", Mesh = tool.Commit(),
+                MaterialOverride = fabric, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            surface.SetMeta("textureConsumer",MosqueCarpetTexturePath);
+            surface.SetMeta("textureUpDirection",q);
+            surface.SetMeta("textureTileMetres",new Vector2(5.72f,5.72f));
+            carpet.AddChild(surface);
+            return carpet;
+        }
+        var main = Field("");
+        Field("Library");
+        Field("East");
+
+        // The commissioned two-cell textile already includes the woven arch,
+        // edge binding and flower border. Map one complete cell to each rug.
+        var art = MosqueTexture("res://assets/textures/civic/mosque_prayer_carpet_v2_albedo.png");
+        var shades = new List<Material>();
+        foreach (var tint in new[] { "efdbba", "e1d7c6", "d2ccad", "fff0cf" })
+            shades.Add(new StandardMaterial3D { AlbedoTexture = art, AlbedoColor = new Color(tint),
+                Roughness = .98f, MetallicSpecular = .09f, TextureRepeat = false,
+                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic });
+        var cloth = new[] { PrayerRugMesh(0), PrayerRugMesh(1) };
+        var threads = new List<Transform3D>();
+        void Rug(string name, float x, float z, int cell, int shade)
+        {
+            var pose = new Transform3D(new Basis(Vector3.Up, Mathf.Atan2(-q.X,-q.Z)),new(x,floorTop+.003f,z));
+            var rug = new MeshInstance3D { Name=name, Transform=pose, Mesh=cloth[cell],
+                MaterialOverride=shades[shade], CastShadow=GeometryInstance3D.ShadowCastingSetting.Off };
+            room.AddChild(rug);
+            rug.SetMeta("qiblaLocalDirection",q);
+            foreach (var end in new[] { -1f, 1f })
+            for (int i=0; i<36; i++)
+            {
+                var length = .028f + .006f*Mathf.Sin(3.41f*i);
+                threads.Add(pose * MosqueBoxTransform(new(-.42f+i*.024f,.0009f,end*(.648f+length*.5f)),
+                    new(.009f,.0018f,length),.08f*Mathf.Cos(i*1.76f)));
             }
         }
-        const float frame=.24f;
-        Quad(field,x0+frame,z0+frame,x1-frame,z1-frame,floorTop+.0025f);
-        var shader=new Shader{Code="""
-            shader_type spatial;
-            render_mode diffuse_burley;
-            uniform sampler2D cloth : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-            void fragment() {
-                vec2 mirrored = 1.0 - abs(mod(UV, 2.0) - 1.0);
-                ALBEDO=texture(cloth,mirrored).rgb*vec3(.48,.57,.48);
-                ROUGHNESS=.98; SPECULAR=.12;
-            }
-            """};
-        var material=new ShaderMaterial{Shader=shader};
-        material.SetShaderParameter("cloth",MosqueTexture(MosqueWarmMaterials+"bookcloth-albedo.png"));
-        var surface=new MeshInstance3D{Name="MosquePatternedCarpetSurface",Mesh=field.Commit(),MaterialOverride=material,
-            CastShadow=GeometryInstance3D.ShadowCastingSetting.Off};
-        surface.SetMeta("textureConsumer",MosqueWarmMaterials+"bookcloth-albedo.png");surface.SetMeta("textureUpDirection",q);
-        surface.SetMeta("textureTileMetres",new Vector2(3.6f,5.5f));carpet.AddChild(surface);
-        using var edge=new SurfaceTool();edge.Begin(Mesh.PrimitiveType.Triangles);
-        Quad(edge,x0,z0,x1,z0+frame,floorTop+.0026f);Quad(edge,x0,z1-frame,x1,z1,floorTop+.0026f);
-        Quad(edge,x0,z0+frame,x0+frame,z1-frame,floorTop+.0026f);Quad(edge,x1-frame,z0+frame,x1,z1-frame,floorTop+.0026f);
-        carpet.AddChild(new MeshInstance3D{Name="MosquePrayerCarpetBorder",Mesh=edge.Commit(),
-            MaterialOverride=MosqueFinish("bookcloth","b1a88c",.6f),CastShadow=GeometryInstance3D.ShadowCastingSetting.Off});
-        using var line=new SurfaceTool();line.Begin(Mesh.PrimitiveType.Triangles);
-        const float piping=.018f;
-        Quad(line,x0+frame-piping,z0+frame-piping,x1-frame+piping,z0+frame,floorTop+.0027f);
-        Quad(line,x0+frame-piping,z1-frame,x1-frame+piping,z1-frame+piping,floorTop+.0027f);
-        Quad(line,x0+frame-piping,z0+frame,x0+frame,z1-frame,floorTop+.0027f);
-        Quad(line,x1-frame,z0+frame,x1-frame+piping,z1-frame,floorTop+.0027f);
-        carpet.AddChild(new MeshInstance3D{Name="MosquePrayerCarpetBorderLine",Mesh=line.Commit(),
-            MaterialOverride=PainterlyMaterialLibrary.ForColor("b8a67a","cloth",sheltered:true),CastShadow=GeometryInstance3D.ShadowCastingSetting.Off});
-        for(var row=0;row<3;row++)for(var column=0;column<6;column++)
-            BuildMosqueIndividualRug(room,$"MosquePrayerRug{row}_{column}",new(-4.30f+column*1.05f,floorTop+.0045f,-.65f+row*1.75f),
-                q,column%3==1?"9c8a74":"a5aa8c");
-        BuildMosqueIndividualRug(room,"MosqueImamPrayerRug",new(-.55f,floorTop+.0045f,-2.20f),q,"a6aa89");
-        carpet.SetMeta("individualPrayerRugs",19);
-        return carpet;
+        for (int row=0; row<3; row++)
+        for (int column=0; column<6; column++)
+            Rug($"MosquePrayerRug{row}_{column}",-4.30f+column*1.05f,-.78f+row*1.43f,column%2,(column+row*2)%3);
+        Rug("MosqueImamPrayerRug",-.55f,-2.20f,0,3);
+        MosqueBatch(room,"ShortWovenFringe",threads,MosqueFinish("paper","c2a776",.28f));
+        main.SetMeta("individualPrayerRugs",19);
+        return main;
     }
 
-    private void BuildMosqueIndividualRug(Node3D room,string name,Vector3 at,Vector3 q,string tint)
+    private static ArrayMesh PrayerRugMesh(int cell)
     {
-        var rug=new MeshInstance3D{Name=name,Position=at,Rotation=new(0,Mathf.Atan2(-q.X,-q.Z),0),
-            Mesh=new BoxMesh{Size=new(.76f,.003f,1.30f)},MaterialOverride=MosqueFinish("carpet",tint,1.3f),
-            CastShadow=GeometryInstance3D.ShadowCastingSetting.Off};
-        room.AddChild(rug);rug.SetMeta("qiblaLocalDirection",q);
-        // The existing uninterrupted 2 mm carpet remains the save/footwear
-        // contact. Individual cloths have visual thickness, never step colliders.
-        var border=new MosqueBookSurface();
-        void Strip(Vector2 a,Vector2 b,float width)
+        using var tool = new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+        Vector3 Point(float u,float v) => new((u-.5f)*.90f,.004f,(v-.5f)*1.30f);
+        void Vertex(float u,float v)
         {
-            var normal=new Vector2(-(b-a).Y,(b-a).X).Normalized()*width*.5f;
-            Vector3 P(Vector2 p)=>new(p.X,.0022f,p.Y);
-            border.Quad(P(a-normal),P(b-normal),P(b+normal),P(a+normal),Vector3.Up);
+            tool.SetNormal(Vector3.Up);
+            tool.SetUV(new((u+cell)*.5f,v));
+            tool.AddVertex(Point(u,v));
         }
-        var frame=new[]{new Vector2(-.34f,-.60f),new Vector2(.34f,-.60f),new Vector2(.34f,.60f),new Vector2(-.34f,.60f)};
-        for(var edge=0;edge<4;edge++)Strip(frame[edge],frame[(edge+1)%4],.018f);
-        // A woven pointed head makes orientation legible without script.
-        var head=new[]{new Vector2(-.25f,.48f),new Vector2(-.25f,-.24f),new Vector2(0,-.49f),new Vector2(.25f,-.24f),new Vector2(.25f,.48f)};
-        for(var edge=0;edge<head.Length-1;edge++)Strip(head[edge],head[edge+1],.013f);
-        var mesh=new ArrayMesh();border.Commit(mesh,"WovenBorder",MosqueFinish("paper","aa936b",.3f));
-        rug.AddChild(new MeshInstance3D{Name="BoundEdgeAndPrayerHead",Mesh=mesh,CastShadow=GeometryInstance3D.ShadowCastingSetting.Off});
-        var tassels=new List<Transform3D>();
-        foreach(var end in new[]{-1f,1f})for(var i=0;i<24;i++)
-            tassels.Add(MosqueBoxTransform(new(-.345f+i*.03f,0,end*.666f),new(.004f,.0015f,.032f),0));
-        MosqueBatch(rug,"ShortWovenFringe",tassels,MosqueFinish("paper","9f916f",.3f));
+        // UV origin is at the head (-Z). Neither axis mirrors when tiled.
+        Vertex(0,0); Vertex(1,0); Vertex(1,1);
+        Vertex(0,0); Vertex(1,1); Vertex(0,1);
+        var corners = new Vector2[]{ new(0,0),new(1,0),new(1,1),new(0,1) };
+        for (int i=0; i<4; i++)
+        {
+            var a = corners[i]; var b = corners[(i+1)%4];
+            var left = Point(a.X,a.Y); var right = Point(b.X,b.Y);
+            var down = Vector3.Down*.004f;
+            tool.SetNormal(Vector3.Up.Cross(right-left).Normalized());
+            foreach (var p in new[] { left,left+down,right+down,left,right+down,right })
+            {
+                tool.SetUV(new Vector2((cell+.01f)*.5f,.5f));
+                tool.AddVertex(p);
+            }
+        }
+        return tool.Commit();
     }
 }

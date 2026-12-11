@@ -21,34 +21,83 @@ public partial class Act1ConnectedWorld
     private void BuildMosqueDecoratedCeiling()
     {
         var room = _mosqueRoom!;
-        // Three continuous fields leave the existing minaret opening free.
-        AddVisualBox(room, "MosqueCeiling", new(9.1f, .12f, 9.15f), new(-2.075f, 3.80f, 0), "eee9dc", "wood_painted_trim");
-        AddVisualBox(room, "MosqueVestibuleSouthCeiling", new(2.75f, .12f, 4.20f), new(3.85f, 3.80f, 2.47f), "eee9dc", "wood_painted_trim");
-        AddVisualBox(room, "MosqueVestibuleNorthCeiling", new(2.75f, .12f, 1.45f), new(3.85f, 3.80f, -3.85f), "eee9dc", "wood_painted_trim");
-        var battens = new List<Transform3D>();
-        foreach (var x in new[] { -5.50f, -3.35f, -1.20f, .95f })
-            battens.Add(MosqueBoxTransform(new(x, 3.704f, 0), new(.075f, .068f, 9.10f), 0));
-        foreach (var z in new[] { -4.48f, 4.48f })
+        var pale = MosqueFinish("paper", "e5e3d3", 1.8f);
+        var oak = MosqueFinish("walnut", "eed2aa", 1.32f);
+        var green = HallPaint("385e58");
+        var ivory = HallPaint("e6dfc9");
+        var gold = HallPaint("d0ab71", .39f);
+        var trim = new HallTrim();
+
+        // The hole follows the octagonal shaft, centred over the spiral.
+        // Leave the actual 3.74 m soffit and the entire flight intact.
+        const float radius = 1.407f;
+        float west = MinaretCentre.X - radius;
+        float north = MinaretCentre.Z - radius;
+        float south = MinaretCentre.Z + radius;
+        void Ceiling(string name, float a, float b, float c, float d)
         {
-            battens.Add(MosqueBoxTransform(new(-.7f, 3.64f, z), new(11.8f, .13f, .10f), 0));
-            battens.Add(MosqueBoxTransform(new(-.7f, 3.71f, z), new(11.8f, .035f, .18f), 0));
+            var field = AddVisualBox(room, name, new(c-a, .12f, d-b),
+                new((a+c)*.5f, 3.80f, (b+d)*.5f), "eee9dc", "wood_painted_trim");
+            field.MaterialOverride = pale;
         }
-        MosqueBatch(room, "MosqueCeilingJoinery", battens, MosqueFinish("walnut", "e2d4b8", 1.2f));
-        foreach (var x in new[] { -3.35f, .35f })
+        Ceiling("MosqueCeiling", -6.625f, -4.575f, west, 4.575f);
+        Ceiling("MosqueVestibuleSouthCeiling", west, south, 5.225f, 4.575f);
+        Ceiling("MosqueVestibuleNorthCeiling", west, -4.575f, 5.225f, north);
+        var corners = new MosqueBookSurface();
+        foreach (float x in new[] { -1f, 1f })
+        foreach (float z in new[] { -1f, 1f })
         {
-            var pendant = new Node3D { Name = x < -1 ? "MosqueChandelier" : "MosqueSecondPendant", Position = new(x, 3.20f, -.35f) };
-            room.AddChild(pendant);
-            FacilityRod(pendant, "Suspension", Vector3.Zero, new(0, .52f, 0), .012f, "857751");
-            var shade = DiscoveryCylinder(pendant, "LinenDrum", .32f, .36f, .24f, Vector3.Zero, "e8dfc7");
-            shade.MaterialOverride = MosqueFinish("paper", "ffffff", .55f);
-            foreach (var y in new[] { -.125f, .125f })
+            Vector3 P(float dx, float dz) => MinaretCentre + new Vector3(x*dx, 3.74f, z*dz);
+            float diagonal = radius / Mathf.Sqrt(2);
+            var corner = P(radius, radius);
+            var middle = P(diagonal, diagonal);
+            corners.Triangle(corner, P(radius, 0), middle, Vector3.Down);
+            corners.Triangle(corner, middle, P(0, radius), Vector3.Down);
+        }
+        var junction = new ArrayMesh();
+        corners.Commit(junction, "ShaftSoffit", pale);
+        room.AddChild(new MeshInstance3D { Name = "MosqueCeilingShaftJoint", Mesh = junction });
+
+        // Long, pale boards between timber ribs. Each bay has an inset
+        // painted reveal and a narrow bead along the inside edge.
+        void Bay(float a, float b, float c, float d)
+        {
+            var x = (a+c)*.5f; var z = (b+d)*.5f;
+            var w = c-a; var length = d-b;
+            int boards = Mathf.CeilToInt(w / .19f);
+            for (int i = 1; i < boards; i++)
+                trim.Add(ivory, new(a + w*i/boards, 3.732f, z), new(.018f,.016f,length));
+            void Frame(Material mat, float inset, float depth, float wide)
             {
-                var rim = new MeshInstance3D { Name = y < 0 ? "LowerRim" : "UpperRim", Position = new(0, y, 0),
-                    Mesh = new TorusMesh { InnerRadius = .321f, OuterRadius = .337f, Rings = 24, RingSegments = 8 },
-                    MaterialOverride = PainterlyMaterialLibrary.ForColor("8c7a53", "metal") };
-                pendant.AddChild(rim);
+                foreach (var side in new[] { -1f, 1f })
+                {
+                    trim.Add(mat, new(x+side*(w*.5f-inset),3.74f-depth*.5f,z),
+                        new(wide,depth,length-2*inset+wide));
+                    trim.Add(mat, new(x,3.74f-depth*.5f,z+side*(length*.5f-inset)),
+                        new(w-2*inset-wide,depth,wide));
+                }
             }
+            Frame(green,.045f,.055f,.090f);
+            Frame(ivory,.111f,.041f,.042f);
+            Frame(gold,.143f,.026f,.017f);
         }
+        float[] ribs = [-6.49f,-4.47f,-2.23f,-.53f,1.48f,west-.05f];
+        float[] joists = [-4.44f,-1.34f,1.30f,4.44f];
+        for (int i = 0; i < ribs.Length; i++)
+        {
+            float x = ribs[i];
+            trim.Add(oak,new(x,3.642f,0),new(.115f,.196f,8.98f));
+            trim.Add(green,new(x,3.539f,0),new(.139f,.024f,8.98f));
+            if (i == 0) continue;
+            for (int j = 1; j < joists.Length; j++)
+                Bay(ribs[i-1]+.0575f, joists[j-1]+.04f, x-.0575f, joists[j]-.04f);
+            foreach (float z in joists)
+                trim.Add(oak, new((ribs[i-1]+x)*.5f,3.679f,z), new(x-ribs[i-1]-.115f,.122f,.08f));
+        }
+        Bay(west+.01f, south+.015f, 5.12f,4.40f);
+        Bay(west+.01f, -4.40f, 5.12f,north-.015f);
+        trim.Mount(room, "MosqueCeilingJoinery");
+        HangHallLights(room);
     }
 
     private void BuildMosqueWashCorner()
@@ -72,34 +121,13 @@ public partial class Act1ConnectedWorld
             Rotation = new(0, Mathf.Atan2(-qiblaLocal.X, -qiblaLocal.Z), 0) };
         room.AddChild(prayer);
         prayer.SetMeta("qiblaBearingDegrees", MosqueQiblaBearingDegrees);
-        // A shallow timber-lined niche preserves the established prayer axis.
-        // No added calligraphy or religious symbol is inferred from references.
-        FacilitySolid(prayer, "MihrabBacking", new(1.50f, 2.82f, .12f), new(0, 1.41f, -.24f), "a9b4a0", "wood_painted_trim");
-        AddVisualBox(prayer, "MihrabInset", new(1.16f, 2.34f, .018f), new(0, 1.20f, -.169f), "e5deca", "plaster");
-        foreach (var x in new[] { -.66f, .66f })
-        {
-            MosqueWood(prayer, "MihrabPilaster" + x, new(.11f, 2.02f, .18f), new(x, 1.01f, -.12f), true);
-            MosqueWood(prayer, "MihrabPlinth" + x, new(.16f, .13f, .23f), new(x, .065f, -.10f));
-            MosqueWood(prayer, "MihrabCapital" + x, new(.16f, .09f, .23f), new(x, 2.01f, -.10f));
-        }
-        // Joined curved moulding, a single smooth arch rather than isolated rods.
-        var arch = new MosqueBookSurface();
-        for (var i = 0; i < 32; i++)
-        {
-            var a = Mathf.Pi * i / 32; var b = Mathf.Pi * (i + 1) / 32;
-            Vector3 P(float angle, float r, float depth) => new(Mathf.Cos(angle) * r, 1.98f + Mathf.Sin(angle) * r, depth);
-            arch.Quad(P(a,.60f,-.035f), P(b,.60f,-.035f), P(b,.72f,-.035f), P(a,.72f,-.035f), Vector3.Back);
-            arch.Quad(P(a,.60f,-.20f), P(b,.60f,-.20f), P(b,.60f,-.035f), P(a,.60f,-.035f), new(-Mathf.Cos(a),-Mathf.Sin(a),0));
-            arch.Quad(P(a,.72f,-.035f), P(b,.72f,-.035f), P(b,.72f,-.20f), P(a,.72f,-.20f), new(Mathf.Cos(a),Mathf.Sin(a),0));
-        }
-        var archMesh = new ArrayMesh(); arch.Commit(archMesh, "MouldedArch", MosqueFinish("walnut"));
-        prayer.AddChild(new MeshInstance3D { Name = "MihrabArch", Mesh = archMesh });
+        BuildHallNiche(prayer);
         BuildMosqueMinbar(prayer);
         MosquePrintedSign(room, "MosqueQiblaNotice", "Кыйбла", new(1.30f, 2.43f, -4.55f), 0, .48f, "signs-main", 2);
         MosquePrintedSign(room, "MosqueLibrarySign", "Китапханә\nБиблиотека", new(-5.40f, 2.08f, 4.54f), 180, .75f, "signs-main", 3);
         BuildMosqueLibraryCase(room, "Mosque", new(-5.40f, 0, 4.23f), 1.60f);
         FacilityBench(room, "MosqueReadingBench", new(-5.40f, 0, 3.58f), 1.35f, 0);
-        FacilityLamp(room, "MosqueLibraryLamp", new(-5.1f, 3.35f, 2.5f), "ffe5c2", .38f, 2.6f);
+        FacilityLamp(room, "MosqueLibraryLamp", new(-5.1f, 3.24f, 2.5f), "ffdfad", .72f, 3.8f);
         BuildMosqueDonationBox();
         room.SetMeta("libraryClearSizeMetres", new Vector2(3.14f, 3.70f));
         room.SetMeta("hallClearHeightMetres", 3.74f);
@@ -108,30 +136,46 @@ public partial class Act1ConnectedWorld
 
     private void BuildMosqueMinbar(Node3D prayer)
     {
-        var minbar = new Node3D { Name = "MosqueMinbar", Position = new(1.05f, 0, .10f) };
+        // Keep a gap beside the wider moulded pilaster. The three treads
+        // and the lectern stay to the same side of the prayer axis.
+        var minbar = new Node3D { Name = "MosqueMinbar", Position = new(1.30f, 0, .10f) };
         prayer.AddChild(minbar);
         for (var i = 0; i < 3; i++)
         {
             var top = .16f * (i + 1);
-            MosqueWood(minbar, "MinbarTread" + i, new(.74f, top, .31f), new(0, top * .5f, .88f - i * .29f), true);
-            MosqueWood(minbar, "MinbarNosing" + i, new(.77f, .028f, .045f), new(0, top - .014f, 1.02f - i * .29f));
+            MosqueWood(minbar, "MinbarTread" + i, new(.76f, top, .29f), new(0, top * .5f, .88f - i * .29f), true);
+            MosqueWood(minbar, "MinbarNosing" + i, new(.77f, .027f, .026f), new(0, top - .014f, 1.034f - i * .29f));
+            AddVisualBox(minbar,"MinbarRise"+i,new(.62f,.099f,.012f),new(0,top-.090f,1.028f-i*.29f),
+                "39635a","wood_painted_trim");
         }
-        MosqueWood(minbar, "MinbarPlatform", new(.80f, .48f, .56f), new(0, .24f, -.1f), true);
+        MosqueWood(minbar, "MinbarPlatform", new(.80f, .48f, .53f), new(0, .24f, -.11f), true);
+        var turned = new MosqueBookSurface();
+        var gilding = new MosqueBookSurface();
         foreach (var x in new[] { -.43f, .43f })
         {
             MosqueWood(minbar, "MinbarPost" + x, new(.07f, 1.12f, .07f), new(x, 1.02f, -.28f), true);
-            DiscoveryCylinder(minbar, "PostCap" + x, .055f, .045f, .055f, new(x, 1.61f, -.28f), "a58a61");
-            FacilityRod(minbar, "MinbarRail" + x, new(x, 1.54f, -.28f), new(x, .98f, 1.00f), .027f, "90704a");
+            HallTurning(gilding,new(x,1.58f,-.28f),16,(.05f,0),(.05f,.018f),(.032f,.037f),
+                (.042f,.057f),(.032f,.081f),(0,.095f));
+            HallStrut(turned,new(x,1.54f,-.28f),new(x,.98f,1.00f),.034f);
+            MosqueWood(minbar,"MinbarNewel"+x,new(.078f,.99f,.078f),new(x,.495f,1f));
+            HallTurning(gilding,new(x,.99f,1),16,(.05f,0),(.05f,.018f),(.034f,.037f),(0,.061f));
+            HallStrut(turned,new(x,.48f,.19f),new(x,.16f,1.0f),.046f);
             for (var i = 0; i < 5; i++)
             {
                 var z = .05f + i * .19f;
                 var top = Mathf.Lerp(1.54f, .98f, (z + .28f) / 1.28f);
-                var bottom = .48f - Math.Max(0, z - .20f) * .48f;
-                var post = DiscoveryCylinder(minbar, $"Baluster{x}_{i}", .017f, .024f, top - bottom, new(x, (top + bottom) * .5f, z), "90704a");
-                post.MaterialOverride = MosqueFinish("walnut");
+                var bottom = .48f - Math.Max(0, z - .19f) * (.32f/.81f);
+                var h = top-bottom;
+                HallTurning(turned,new(x,bottom,z),12,(.035f,0),(.035f,.09f),(.021f,.11f),
+                    (.017f,h*.39f),(.034f,h*.48f),(.034f,h*.53f),(.016f,h*.61f),(.028f,h-.10f),(.028f,h));
+                HallTurning(gilding,new(x,bottom,z),12,(.035f,h*.48f),(.037f,h*.5f),(.035f,h*.53f));
             }
-            MosqueWood(minbar, "MinbarSidePanel" + x, new(.035f, .29f, .46f), new(x, .27f, -.08f));
+            MosqueWood(minbar, "MinbarSidePanel" + x, new(.07f, .48f, .55f), new(x, .24f, -.09f));
         }
+        var rails = new ArrayMesh();
+        turned.Commit(rails,"Balusters",MosqueFinish("walnut"));
+        gilding.Commit(rails,"BrassCaps",HallPaint("d2a761",.58f));
+        minbar.AddChild(new MeshInstance3D { Name="MinbarRail", Mesh=rails });
         // A lectern rail, not a chair or throne.
         MosqueWood(minbar, "MinbarReadingRail", new(.79f, .07f, .10f), new(0, 1.53f, -.28f));
     }
@@ -146,20 +190,48 @@ public partial class Act1ConnectedWorld
             var y = .10f + shelf * .49f;
             MosqueWood(parent, prefix + "BookShelf" + shelf, new(width-.12f,.045f,.39f), at + new Vector3(0,y,0), true);
             if (shelf == 3) continue;
-            var count = Mathf.FloorToInt((width - .25f) / .14f);
+            bool hall = prefix == "Mosque";
+            var count = hall ? 17 : Mathf.FloorToInt((width - .25f) / .14f);
+            string[] cloth = ["d3ae86","9ec1b8","f1d8b8","b48468","e2c697","9cad9d"];
             for (var book = 0; book < count; book++)
             {
-                var binding = AddMosqueShelfBook(parent, $"{prefix}Book{book}_{shelf}", new(.058f + (book%2)*.012f,.28f + book%3*.025f,.22f),
-                    at + new Vector3(-width*.5f+.17f+book*.14f,y+.0225f,-.025f), "405d57");
-                MosqueBookFinish(binding, book % 3 == 0 ? "d1bb9d" : "ffffff");
+                float x = hall ? -.667f + book*.081f + (book>=8 ? .044f : 0f)
+                    : -width*.5f+.17f+book*.14f;
+                var height = hall ? .254f+((book+2*shelf)%5)*.032f : .28f+book%3*.025f;
+                var binding = AddMosqueShelfBook(parent, $"{prefix}Book{book}_{shelf}",
+                    new(.058f+(book%2)*.012f,height,.22f),at + new Vector3(x,y+.0225f,-.025f), "405d57");
+                MosqueBookFinish(binding, hall ? cloth[(book+3*shelf)%cloth.Length] : book%3==0?"d1bb9d":"ffffff");
             }
         }
         MosqueWood(parent, prefix + "BookcaseCornice", new(width+.06f,.075f,.43f), at+new Vector3(0,1.72f,0));
+        if (prefix != "Mosque") return;
+        var frames = new HallTrim();
+        var wood = MosqueFinish("walnut","f3d9b6",.88f);
+        var brass = HallPaint("d2ac70",.62f);
+        var glass = MosqueGlazing();
+        foreach (float side in new[] { -1f, 1f })
+        {
+            float x = side*width*.25f;
+            var pane = AddVisualBox(parent,"MosqueLibraryGlass"+side,new(width*.5f-.098f,1.423f,.006f),
+                at+new Vector3(x,.844f,-.209f),"aac3bb","glass");
+            pane.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            pane.MaterialOverride = glass;
+            foreach (float edge in new[] {-1f, 1f})
+                frames.Add(wood,at+new Vector3(x+edge*(width*.25f-.029f),.845f,-.216f),new(.051f,1.49f,.043f));
+            for (int i=0; i<4; i++)
+                frames.Add(wood,at+new Vector3(x,.116f+i*.485f,-.216f),new(width*.5f-.10f,.048f,.043f));
+            frames.Add(brass,at+new Vector3(side*.031f,.82f,-.252f),new(.018f,.108f,.036f));
+            foreach(float y in new[] { .27f,1.40f })
+                frames.Add(brass,at+new Vector3(side*(width*.5f-.022f),y,-.239f),new(.032f,.070f,.012f));
+        }
+        frames.Add(wood,at+new Vector3(0,.046f,-.025f),new(width,.085f,.439f));
+        frames.Add(brass,at+new Vector3(0,1.68f,-.217f),new(width+.04f,.011f,.023f));
+        frames.Mount(parent,"MosqueBookcaseFrame");
     }
 
     private void BuildMosqueDonationBox()
     {
-        var box = new Node3D { Name = "MosqueDonationBox", Position = new(.9f,0,4.38f), RotationDegrees = new(0,180,0) };
+        var box = new Node3D { Name = "MosqueDonationBox", Position = new(4.98f,0,1.95f), RotationDegrees = new(0,-90,0) };
         _mosqueRoom!.AddChild(box);
         box.SetMeta("presentationRole", "locked donation box; no theft interaction");
         MosqueWood(box, "DonationPedestal", new(.44f,.74f,.35f), new(0,.37f,0), true);

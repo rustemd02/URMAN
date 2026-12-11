@@ -92,7 +92,6 @@ public partial class Act1ConnectedWorld
         SetMeta("authoredArchitectureSurfaceCount", exactArchitecture);
         GroundAuthoredBuildingSupports();
         BuildYardSupportContacts();
-        RebuildMosqueSurfaceContacts();
         SetAuthoredKitCollisionEnabled(!Act1WorldLayout.TryGetPlacement(ActiveZoneId, out var activePlacement)
             || !activePlacement.Interior, ActiveZoneId);
     }
@@ -320,28 +319,6 @@ public partial class Act1ConnectedWorld
             body.CollisionLayer = exteriorEnabled ? (uint)body.GetMeta("exteriorOriginalCollisionLayer").AsInt32() : 0;
             body.CollisionMask = exteriorEnabled ? (uint)body.GetMeta("exteriorOriginalCollisionMask").AsInt32() : 0;
         }
-    }
-
-    private void RebuildMosqueSurfaceContacts()
-    {
-        var mosque = GetNode<Node3D>("Act1CoreWorldGreybox/VillageMosqueComplex");
-        var body = mosque.GetNode<StaticBody3D>("MosqueCollisionProxy");
-        foreach (var old in body.GetChildren().OfType<CollisionShape3D>().ToArray())
-        {
-            // The old height cap shortened a 5.2m wall around its midpoint,
-            // leaving its bottom half-metre unsupported. Use the actual wall.
-            var name = old.Name.ToString();
-            if (!name.EndsWith("_Blocker", StringComparison.Ordinal)) continue;
-            var mesh = mosque.GetNode<MeshInstance3D>(name[..^8]);
-            old.Free();
-            body.AddChild(AuthoredSurfaceContact(body, mesh));
-        }
-        foreach (var name in new[] { "MosqueEntranceDoor", "MosqueEntranceStep" })
-            body.AddChild(AuthoredSurfaceContact(body, mosque.GetNode<MeshInstance3D>(name)));
-        var count = body.GetChildCount();
-        body.SetMeta("mosqueBlockerShapeCount", count);
-        mosque.SetMeta("mosqueBlockerShapeCount", count);
-        mosque.SetMeta("contactPolicy", "full visible wall/closed-door/step triangles; no height cap or floating lower edge");
     }
 
     internal static CollisionShape3D AuthoredSurfaceContact(Node3D owner, MeshInstance3D mesh)

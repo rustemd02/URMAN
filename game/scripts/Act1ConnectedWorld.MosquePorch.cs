@@ -1,157 +1,137 @@
-using System.Collections.Generic;
 using Godot;
 
 namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
-    // An artistic proposal in the existing timber language, not a reconstruction
-    // of an unviewed historical building. Decoration is ordinary leaf/woodwork.
     private Vector3[] BuildMosqueGardenEntrance(Node3D complex)
     {
         var room = _mosqueRoom!;
-        HidePresentationNode(complex.GetNode<Node3D>("MosqueEntranceAwning"));
-        var porch = new Node3D { Name = "MosqueCarvedGardenEntrance", Position = new(-1.36f, 0, -1.80f), Rotation = new(0, Mathf.Pi, 0) };
+        var porch = new Node3D { Name="MosqueCarvedGardenEntrance", Position=new(-7.175f,0,-1.8f) };
         room.AddChild(porch);
-        porch.SetMeta("presentationRole", "level garden approach and carved timber entrance; no exterior stair or raised railed platform");
-        const string timber = "92714f", pale = "e7dfca", leaf = "627f6c";
-        // The relocated courtyard terrain meets this continuous contact at Y=0.
-        // It bridges the .03 m plinth/floor joint, without a sill or any step.
-        FacilitySolid(porch, "MosqueGardenWalkContact", new(4.75f, .12f, 2.40f),
-            new(7.625f, -.06f, 0), "a49b85", "stone");
-        var pavers = new List<Transform3D>();
-        for (var row = 0; row < 11; row++)
-        for (var col = 0; col < 4; col++)
-            pavers.Add(MosqueBoxTransform(new(5.47f + row * .425f, -.003f, -.9f + col * .6f),
-                new(.42f, .012f, .58f), 0));
-        MosqueBatch(porch, "MosqueGardenWalkPavers", pavers, PainterlyMaterialLibrary.ForColor("b8ad97", "stone"));
-
-        var details = new List<Transform3D>();
-        var carving = new List<Transform3D>();
-        void WoodSegment(List<Transform3D> batch, Vector3 from, Vector3 to, float width, float depth)
+        using var iron = new RoofWork();
+        using var cream = new RoofWork();
+        using var paint = new RoofWork();
+        using var deep = new RoofWork();
+        using var gold = new RoofWork();
+        using var milk = new RoofWork();
+        using var snow = new RoofWork();
+        var stone = new List<Transform3D>();
+        var brick = new List<Transform3D>();
+        FacilitySolid(porch,"MosqueGardenWalkContact",new(4.375f,.16f,2.85f),
+            new(-1.6375f,-.08f,0),"656357","stone");
+        for (int i=0;i<12;i++)
+        for(int j=0;j<6;j++)
+            ((i+j*3)%7==0 || j==0 || j==5 ? brick : stone).Add(MosqueBoxTransform(
+                new(-3.825f+(i+.5f)*.319f,.003f,(j-2.5f)*.471f),
+                new(.312f,.008f,.462f),0));
+        MosqueBatch(porch,"LimestonePaving",stone,PainterlyMaterialLibrary.ForColor("b1a897","stone"));
+        MosqueBatch(porch,"GraniteBorder",brick,PainterlyMaterialLibrary.ForColor("847c6a","stone"));
+        const float span=1.81f, peak=3.92f, spring=2.76f, front=-2.59f;
+        Vector3 height = Vector3.Up;
+        var posts = new[] {-2.39f, -.34f};
+        foreach(int s in new[]{-1,1})
         {
-            var delta = to - from;
-            var basis = new Basis(new Quaternion(Vector3.Up, delta.Normalized()));
-            batch.Add(new Transform3D(basis * Basis.FromScale(new Vector3(depth, delta.Length(), width)), (from + to) * .5f));
-        }
-        foreach (var z in new[] { -1.55f, 1.55f })
-        {
-            FacilitySolid(porch, "PorchPostStoneFoot" + z, new(.27f, .10f, .27f), new(7.66f, .01f, z), "aaa18c", "stone");
-            FacilitySolid(porch, "PorchTimberPost" + z, new(.18f, 2.68f, .18f), new(7.66f, 1.34f, z), timber, "wood_furniture");
-            foreach (var y in new[] { .18f, .40f, 2.30f, 2.52f })
-                details.Add(MosqueBoxTransform(new(7.66f, y, z), new(.23f, .09f, .23f), 0));
-            // Braces terminate above 2.3 m; the entire central walk stays open.
-            WoodSegment(details, new(7.66f, 2.31f, z), new(7.66f, 2.66f, z - Mathf.Sign(z) * .42f), .09f, .09f);
-            WoodSegment(details, new(7.66f, 2.31f, z), new(7.18f, 2.66f, z), .09f, .09f);
-            FacilitySolid(porch, "PorchSideBeam" + z, new(2.50f, .16f, .15f), new(6.70f, 2.67f, z), timber, "wood_furniture");
-            AddVisualBox(porch, "PorchDoorJamb" + z, new(.10f, 2.31f, .15f), new(5.83f, 1.155f, z * .57f), pale, "wood_painted_trim");
-        }
-        AddVisualBox(porch, "PorchDoorHead", new(.12f, .18f, 1.94f), new(5.84f, 2.34f, 0), pale, "wood_painted_trim");
-        FacilitySolid(porch, "PorchFrontHeader", new(.17f, .18f, 3.45f), new(7.83f, 2.60f, 0), timber, "wood_furniture");
-        AddVisualBox(porch, "PorchCarvedHeaderGround", new(.035f, .19f, 3.48f), new(7.93f, 2.60f, 0), pale, "wood_painted_trim");
-
-        // A real small gable, with sheet iron matching the hall, and exposed
-        // boarded underside. The central front panel is reserved for the sign.
-        const float halfSpan = 1.84f, eaveY = 2.72f, ridgeY = 3.60f;
-        var pitch = Mathf.Atan((ridgeY - eaveY) / halfSpan);
-        var slopeLength = Mathf.Sqrt(halfSpan * halfSpan + (ridgeY - eaveY) * (ridgeY - eaveY));
-        var roofRibs = new List<Transform3D>();
-        foreach (var side in new[] { -1f, 1f })
-        {
-            var rotation = new Vector3(side * pitch, 0, 0);
-            FacilitySolid(porch, "PorchBoardedRoof" + side, new(2.75f, .10f, slopeLength),
-                new(6.655f, (eaveY + ridgeY) * .5f, side * halfSpan * .5f), timber, "wood_furniture", rotation);
-            AddVisualBox(porch, "PorchIronRoof" + side, new(2.87f, .045f, slopeLength + .10f),
-                new(6.685f, (eaveY + ridgeY) * .5f + .074f, side * halfSpan * .5f), MosqueIronColour, "roof_metal").Rotation = rotation;
-            for (var i = 0; i < 8; i++)
-                roofRibs.Add(new Transform3D(Basis.FromEuler(rotation) * Basis.FromScale(new(.027f, .025f, slopeLength + .10f)),
-                    new(5.40f + i * .36f, (eaveY + ridgeY) * .5f + .103f, side * halfSpan * .5f)));
-            WoodSegment(details, new(8.00f, eaveY, side * halfSpan), new(8.00f, ridgeY, 0), .12f, .12f);
-            // Short sawn pendants sit outside the posts, never across a head.
-            for (var i = 0; i < 9; i++)
-                details.Add(MosqueBoxTransform(new(5.55f + i * .28f, 2.61f - (i % 2) * .025f, side * 1.83f), new(.11f, .20f, .045f), 0));
-        }
-        AddVisualBox(porch, "PorchIronRidge", new(2.93f, .07f, .17f), new(6.69f, 3.70f, 0), MosqueIronColour, "roof_metal");
-        using (var front = new SurfaceTool())
-        {
-            front.Begin(Mesh.PrimitiveType.Triangles);
-            foreach (var p in new[] { new Vector3(7.96f, eaveY, -halfSpan), new Vector3(7.96f, eaveY, halfSpan), new Vector3(7.96f, ridgeY, 0) })
-            { front.SetNormal(Vector3.Right); front.SetUV(new(p.Z, p.Y)); front.AddVertex(p); }
-            porch.AddChild(new MeshInstance3D { Name = "PorchTimberGable", Mesh = front.Commit(), MaterialOverride = PainterlyMaterialLibrary.ForColor(timber, "wood_furniture") });
-        }
-        // Paired pointed leaves in relief, no scripts, crests or sacred signs.
-        using (var leaves = new SurfaceTool())
-        {
-            leaves.Begin(Mesh.PrimitiveType.Triangles);
-            for (var i = 0; i < 17; i++)
+            var outwards=Vector3.Back*s;
+            float z=s*1.41f;
+            foreach (float x in posts)
             {
-                var z = -1.60f + i * .20f;
-                WoodSegment(carving, new(7.958f, 2.57f, z - .085f), new(7.958f, 2.57f, z + .085f), .018f, .018f);
-                foreach (var side in new[] { -1f, 1f })
+                var foot=new Vector3(x,0,z);
+                FacilitySolid(porch,$"GraniteFoot{x}_{s}",new(.38f,.37f,.38f),foot+height*.065f,"938676","stone");
+                FacilitySolid(porch,$"Post{x}_{s}",new(.205f,2.48f,.205f),foot+height*1.49f,MosqueRecessPaint,"wood_painted_trim");
+                cream.Turn(foot,8,(.25f,.193f),(.33f,.193f),(.355f,.16f),(.68f,.155f),
+                    (.70f,.18f),(.76f,.183f),(.81f,.153f),(2.18f,.153f),(2.22f,.18f),
+                    (2.27f,.16f),(2.31f,.16f),(2.39f,.203f),(2.46f,.203f),(2.49f,.234f));
+                gold.Turn(foot,8,(.72f,.187f),(.744f,.187f),( .745f,.182f));
+                for (int k=0;k<8;k++)
                 {
-                    var a = new Vector3(7.965f, 2.57f, z);
-                    var b = new Vector3(7.965f, 2.59f + side * .025f, z + .075f);
-                    var c = new Vector3(7.965f, 2.57f + side * .078f, z + .095f);
-                    var d = new Vector3(7.965f, 2.57f + side * .040f, z + .025f);
-                    var reverse = (c-a).Cross(b-a).Dot(Vector3.Right) < 0;
-                    foreach (var p in reverse ? new[] {a,c,b,a,d,c} : new[] {a,b,c,a,c,d})
-                    { leaves.SetNormal(Vector3.Right); leaves.SetUV(new(p.Z, p.Y)); leaves.AddVertex(p); }
+                    var r=RoofRadial((k+.5f)*Mathf.Pi/4);
+                    var p=foot+r*.143f;
+                    paint.Beam(p+height*.86f,p+height*2.15f,r*.006f,height.Cross(r)*.031f);
                 }
+                // Quadrant brackets with real open space beneath the curved knees.
+                void Knee(Vector3 dir)
+                {
+                    Vector3 OnArc(int i)
+                    {
+                        float a=i*Mathf.Pi/20;
+                        return foot+dir*(.78f-.66f*Mathf.Cos(a))+height*(1.9f+.66f*Mathf.Sin(a));
+                    }
+                    for(int i=0;i<10;i++)
+                    {
+                        var a=OnArc(i); var b=OnArc(i+1);
+                        var width=dir.Cross(height);
+                        cream.Beam(a,b,width*.066f,width.Cross(b-a).Normalized()*.045f);
+                        deep.Face(a,b,b with {Y=2.595f},a with {Y=2.595f},width);
+                        deep.Face(a,b,b with {Y=2.595f},a with {Y=2.595f},-width);
+                    }
+                }
+                Knee(x<-1?Vector3.Right:Vector3.Left);
+                if (x<-1) Knee(-outwards);
             }
-            porch.AddChild(new MeshInstance3D { Name = "PorchCarvedLeafRelief", Mesh = leaves.Commit(), MaterialOverride = PainterlyMaterialLibrary.ForColor(leaf, "wood_painted_trim") });
-        }
-        MosqueBatch(porch, "PorchCarvedTimberTrim", details, PainterlyMaterialLibrary.ForColor(pale, "wood_painted_trim"));
-        MosqueBatch(porch, "PorchCarvedLeafStems", carving, PainterlyMaterialLibrary.ForColor(leaf, "wood_painted_trim"));
-        MosqueBatch(porch, "PorchRoofProfiles", roofRibs, PainterlyMaterialLibrary.ForColor(MosqueIronColour, "roof_metal"));
-        BuildMosqueWinterFrontGarden(porch);
-
-        var approach = new[] { porch.ToGlobal(new Vector3(9.62f, .035f, 0)), porch.ToGlobal(new Vector3(8.35f, .035f, 0)),
-            porch.ToGlobal(new Vector3(6.40f, .035f, 0)), porch.ToGlobal(new Vector3(5.90f, .035f, 0)) };
-        room.SetMeta("entryApproach", approach[0]);
-        room.SetMeta("entryApproachPath", approach);
-        room.SetMeta("entryAccessPoint", approach[^1]);
-        room.SetMeta("entryRepair", "level garden walk into timber porch; no exterior stairs or railings");
-        return approach;
-    }
-
-    private void BuildMosqueWinterFrontGarden(Node3D porch)
-    {
-        var twigs = new List<Transform3D>();
-        var edging = new List<Transform3D>();
-        foreach (var side in new[] { -1f, 1f })
-        {
-            var z = side * 2.70f;
-            // Low planted beds are lateral to the 2.4 m path. No fence crosses
-            // the entrance or conceals its door; winter planting stays low.
-            FacilitySolid(porch, "GardenBed" + side, new(.80f, .14f, 1.20f), new(8.70f, -.005f, z), "625b48", "soil");
-            foreach (var edgeZ in new[] { z - .65f, z + .65f })
-                FacilitySolid(porch, "GardenStoneEdge" + side + "_" + edgeZ, new(.90f, .17f, .10f), new(8.70f, .025f, edgeZ), "aaa18c", "stone");
-            foreach (var x in new[] { 8.25f, 9.15f })
-                FacilitySolid(porch, "GardenStoneEnd" + side + "_" + x, new(.10f, .17f, 1.20f), new(x, .025f, z), "aaa18c", "stone");
-            for (var i = 0; i < 2; i++)
+            paint.Beam(new(-2.70f,2.61f,z),new(0,2.61f,z),height*.14f,outwards*.138f);
+            cream.Beam(new(-2.71f,2.485f,z),new(0,2.485f,z),height*.055f,outwards*.162f);
+            var ridge=new Vector3(0,peak,0);
+            var end=new Vector3(0,spring,s*span);
+            var slope=(end-ridge).Normalized();
+            var up=(height*span+outwards*(peak-spring)).Normalized();
+            var left=Vector3.Left;
+            paint.Beam(end*.996f+left*1.36f,ridge+left*1.36f,up*.052f,left*1.36f);
+            iron.Beam(end+left*1.36f+up*.069f,ridge+left*1.36f+up*.069f,up*.02f,left*1.39f);
+            for (int i=0;i<8;i++)
             {
-                var x = 8.70f;
-                var center = new Vector3(x, .29f, z + (i % 2 == 0 ? -.31f : .31f));
-                porch.AddChild(new MeshInstance3D { Name = "GardenLowEvergreen" + side + "_" + i,
-                    Position = center, Scale = new(.70f, .57f, .64f),
-                    Mesh = new SphereMesh { Radius = .44f, Height = .88f, RadialSegments = 12, Rings = 6 },
-                    MaterialOverride = PainterlyMaterialLibrary.ForColor(i % 2 == 0 ? "657568" : "71806a", "foliage") });
-                porch.AddChild(new MeshInstance3D { Name = "GardenShrubSnow" + side + "_" + i,
-                    Position = center + new Vector3(-.03f, .20f, .015f), Scale = new(.74f, .20f, .60f),
-                    Mesh = new SphereMesh { Radius = .33f, Height = .66f, RadialSegments = 12, Rings = 6 },
-                    MaterialOverride = PainterlyMaterialLibrary.ForColor("e4e9e7", "snow_ground") });
-                for (var stem = 0; stem < 3; stem++)
-                {
-                    var from = new Vector3(x + .16f * stem - .16f, .065f, z + (i == 0 ? -.46f : .46f));
-                    var tip = from + new Vector3(.07f * (stem - 1), .34f + .08f * (stem % 2), .08f);
-                    var delta = tip - from;
-                    twigs.Add(new Transform3D(new Basis(new Quaternion(Vector3.Up, delta.Normalized())) * Basis.FromScale(new(.013f, delta.Length(), .013f)), (from + tip) * .5f));
-                }
+                var shift=left*(.10f+i*.36f)+up*.104f;
+                iron.Beam(end+shift,ridge+shift,up*.024f,left*.015f);
             }
-            for (var i = 0; i < 3; i++)
-                edging.Add(MosqueBoxTransform(new(8.40f + i * .30f, .10f, z + side * .62f), new(.25f, .06f, .14f), 0));
+            if(VillageSeason.Winter) snow.Beam(end+left*1.36f+up*.153f,ridge+left*1.36f+up*.153f,up*.061f,left*1.40f);
+            var offset=left*2.704f-up*.065f;
+            cream.Beam(end+offset,ridge+offset,up*.098f,left*.055f);
+            cream.Beam(end+left*1.35f,end+left*1.35f-height*.163f,outwards*.045f,left*1.363f);
+            for(int j=0;j<10;j++)
+            {
+                var at=offset+ridge.Lerp(end,(j+.5f)/10);
+                cream.Beam(at-up*.06f,at-up*.177f,left*.044f,slope*.035f);
+            }
+            cream.Beam(new(-.094f,0,s*.866f),new(-.094f,2.306f,s*.866f),Vector3.Right*.08f,outwards*.089f);
+            deep.Beam(new(-.087f,.006f,s*.782f),new(-.087f,2.21f,s*.782f),Vector3.Right*.174f,outwards*.057f);
+            var lamp=new Vector3(-2.645f,1.67f,z);
+            gold.Beam(lamp+height*.325f,lamp+height*.325f+Vector3.Right*.226f,Vector3.Back*.025f,height*.021f);
+            gold.Turn(lamp,8,(-.17f,.01f),(-.12f,.067f),(-.10f,.128f),(-.074f,.112f));
+            gold.Turn(lamp,8,(.145f,.142f),(.18f,.147f),(.237f,.056f),(.25f,.024f),(.34f,.018f));
+            milk.Turn(lamp,8,(-.086f,.10f),(.15f,.119f));
+            for(int j=0;j<8;j++)
+            {
+                var radial=RoofRadial(j*Mathf.Pi/4);
+                gold.Beam(lamp-height*.096f+radial*.10f,lamp+height*.15f+radial*.12f,radial*.009f,height.Cross(radial)*.008f);
+            }
         }
-        MosqueBatch(porch, "GardenDormantStems", twigs, PainterlyMaterialLibrary.ForColor("93836a", "wood_furniture"));
-        MosqueBatch(porch, "GardenSettledSnowEdges", edging, PainterlyMaterialLibrary.ForColor("e4e9e7", "snow_ground"));
+        deep.Beam(new(front,2.644f,-1.65f),new(front,2.644f,1.65f),height*.136f,Vector3.Right*.10f);
+        cream.Beam(new(front,2.535f,-1.73f),new(front,2.535f,1.73f),height*.036f,Vector3.Right*.131f);
+        for(int j=-12;j<=12;j++)
+        {
+            float z=j*.134f;
+            var top=peak-.054f-(peak-spring)*(Mathf.Abs(z)+.055f)/span;
+            paint.Beam(new(front,2.736f,z),new(front,top,z),Vector3.Right*.032f,Vector3.Back*.066f);
+            cream.Beam(new(front-.10f,2.687f,z),new(front-.10f,2.769f,z),Vector3.Right*.018f,Vector3.Back*.025f);
+        }
+        cream.Beam(new(-.102f,2.289f,-1.01f),new(-.102f,2.289f,1.01f),Vector3.Right*.087f,height*.082f);
+        iron.Install(porch,"CanopySeams",MosqueIronColour,"roof_metal");
+        cream.Install(porch,"CutworkArcade",MosqueCornicePaint);
+        deep.Install(porch,"Spandrels",MosqueRecessPaint);
+        paint.Install(porch,"PorchPanels",MosqueHallPaint);
+        if (VillageSeason.Winter) snow.Install(porch,"PorchSnow","ecf1f0","snow_roof");
+        gold.Install(porch,"CarriageLanterns","997347","metal").MaterialOverride =
+            new StandardMaterial3D { AlbedoColor=new("be8b49"),Metallic=.69f,Roughness=.29f };
+        milk.Install(porch,"Opaline","ffe2a4").MaterialOverride = new StandardMaterial3D {
+            AlbedoColor=new("fff0d6"),EmissionEnabled=true,Emission=new("ffb958"),EmissionEnergyMultiplier=2.4f };
+        var pool=new OmniLight3D {Name="PorchBounce",Position=new(-1.82f,1.94f,0),
+            LightColor=new("ffca80"),LightEnergy=1.55f,OmniRange=3.55f,ShadowEnabled=false};
+        porch.AddChild(pool); _facilityLights.Add(pool);
+        BuildMosqueForecourt(room);
+        var path = new[] {-10.98f,-9.62f,-8.25f,-7.26f}.Select(x=>room.ToGlobal(new Vector3(x,.035f,-1.80f))).ToArray();
+        room.SetMeta("entryApproach",path[0]);
+        room.SetMeta("entryApproachPath",path);
+        room.SetMeta("entryAccessPoint",path[^1]);
+        return path;
     }
 }
