@@ -497,7 +497,12 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         }
         KeepCrouchCameraClearBeforeMove(new Vector2(Velocity.X, Velocity.Z), (float)delta);
         _bodyVerticalSpeedBeforeMove = Velocity.Y;
-        if (Velocity.Y > .05f || !TryWalkUpStep((float)delta)) MoveAndSlide();
+        float oldHeight = GlobalPosition.Y;
+        bool startedOnFloor = IsOnFloor() && Velocity.Y <= .05f;
+        bool climbed = Velocity.Y <= .05f && TryWalkUpStep((float)delta);
+        if (!climbed) MoveAndSlide();
+        if (climbed || (startedOnFloor && IsOnFloor()))
+            RecordStepTravel(GlobalPosition.Y - oldHeight, climbed);
         ClampToAuthoredWorld();
         KeepCrouchCameraClearAfterMove();
         UpdateVisibleBody(delta, moving: false);
@@ -606,7 +611,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
 
     private void UpdateHeadBob(double delta, bool moving)
     {
-        _stepEyeDrop = Math.Max(0f, _stepEyeDrop - (float)delta * 1.8f);
+        SmoothStepHeight((float)delta);
         if (_smoothStancePresentation)
         {
             _headStancePresentationPosition = _headStancePresentationPosition.MoveToward(
@@ -626,9 +631,9 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         var sprint = moving && (IsSprinting || IsSliding) ? 1f : 0f;
         var bobHeight = Mathf.Lerp(WalkBobHeight, SprintBobHeight, sprint) * (IsCrouching ? .5f : 1f);
         // Two dips per stride (one per foot contact) and one side sway per stride.
-        var bobTarget = HeadBobEnabled && moving && !IsSliding
+        var bobTarget = HeadBobEnabled && moving && !IsSliding && _stepBlendTime <= 0f
             ? -Mathf.Abs(Mathf.Sin(StridePhase * Mathf.Tau)) * bobHeight + bobHeight * .5f : 0f;
-        var swayTarget = HeadBobEnabled && moving ? Mathf.Sin(StridePhase * Mathf.Tau) * BobSway : 0f;
+        var swayTarget = HeadBobEnabled && moving && _stepBlendTime <= 0f ? Mathf.Sin(StridePhase * Mathf.Tau) * BobSway : 0f;
         _headBobOffset = Mathf.Lerp(_headBobOffset, bobTarget, Mathf.Clamp(dt * 14f, 0f, 1f));
         _headSwayOffset = Mathf.Lerp(_headSwayOffset, swayTarget, Mathf.Clamp(dt * 10f, 0f, 1f));
 

@@ -80,6 +80,12 @@ public partial class Act1ConnectedWorld
                         ? GeneratedCharacterKitDressing.ClothFor(piece, "363d47") : coatCloth;
                 }
                 var trousers = Piece($"TimurHazrat_Trousers_LOD{lod}");
+                if (trousers.Mesh is ArrayMesh trousersSource && trousersSource.GetAabb().Position.Y > .26f)
+                {
+                    var hem = FitMosqueTrouserHem(trousersSource, trousersSource.GetAabb().Position.Y);
+                    derived.Add(hem);
+                    trousers.Mesh = hem;
+                }
                 trousers.MaterialOverride = GeneratedCharacterKitDressing.HasMetricClothUv(trousers)
                     ? GeneratedCharacterKitDressing.ClothFor(trousers, "2d3136") : trouserCloth;
                 // The wrapped sash reads as a generic fantasy robe belt and
@@ -252,6 +258,34 @@ public partial class Act1ConnectedWorld
         var vertical = (geometry.TopY - geometry.RimY) / geometry.Source.Size.Y;
         return new(direction.X * geometry.RimX * taper / geometry.SourceRim, direction.Y * vertical,
             direction.Z * geometry.RimZ * taper / geometry.SourceRim);
+    }
+
+    // The exported ankle was left open for high boots. The indoor sock ends
+    // at 11 cm, while both trouser hems stop at 33 cm. Extend the calf-bound
+    // rings to the instep on this actor only, preserving the original skin.
+    private static ArrayMesh FitMosqueTrouserHem(ArrayMesh source, float hem)
+    {
+        var result = new ArrayMesh { ResourceName = "TimurIndoorTrousers" };
+        var centre = source.GetAabb().GetCenter().X;
+        for (int s=0; s<source.GetSurfaceCount(); s++)
+        {
+            using var arrays = source.SurfaceGetArrays(s);
+            var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            for (int i=0; i<vertices.Length; i++)
+            {
+                var point = vertices[i];
+                float w = 1f-Mathf.SmoothStep(hem,.505f,point.Y);
+                var axis = centre + Mathf.Sign(point.X-centre)*.119f;
+                vertices[i] = point + new Vector3((point.X-axis)*.23f, .046f-hem, (point.Z+.059f)*.16f) * w;
+            }
+            arrays[(int)Mesh.ArrayType.Vertex] = vertices;
+            using var indices = MosqueSockSurfaceLods(source,s);
+            result.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles,arrays,lods:indices,
+                flags:source.SurfaceGetFormat(s)&Mesh.ArrayFormat.FlagUse8BoneWeights);
+            result.SurfaceSetMaterial(s,source.SurfaceGetMaterial(s));
+        }
+        // The modified mesh casts its own shadow to the same hemline.
+        return result;
     }
 
     private static ArrayMesh DeriveMosqueImamCap(ArrayMesh source, ImamCapGeometry geometry, bool shadow = false)

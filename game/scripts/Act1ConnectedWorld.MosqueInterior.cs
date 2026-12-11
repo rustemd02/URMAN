@@ -54,48 +54,44 @@ public partial class Act1ConnectedWorld
         internal bool Blocked;
     }
 
-    /// <summary>The existing mosque shell and world position remain the owners.</summary>
     private void BuildMosqueInterior()
     {
         var complex = GetNode<Node3D>("Act1CoreWorldGreybox/VillageMosqueComplex");
-        var plinth = complex.GetNode<MeshInstance3D>("MosquePlinth");
-        var floor = plinth.Position + Vector3.Up * (((BoxMesh)plinth.Mesh).Size.Y * .5f + .03f);
-        // Expand westwards into the existing courtyard; preserve the entrance and floor origin.
-        var oldPlinth = (BoxMesh)plinth.Mesh;
-        plinth.Mesh = new BoxMesh { Size = oldPlinth.Size + new Vector3(1.4f, 0, 1.2f) };
-        plinth.Position += new Vector3(-.7f, 0, 0);
-        EnlargeMosqueShell(complex);
-        ExtendMosquePlinthToTerrain(plinth);
-        _mosqueRoom = new Node3D { Name = "MosqueInterior", Position = floor };
+        RotateMosqueComplexToQibla(complex);
+        PlaceMosqueOnCentralParcel(complex, Vector3.Zero);
+        _mosqueRoom = new Node3D { Name = "MosqueInterior" };
         complex.AddChild(_mosqueRoom);
         complex.SetMeta("visualOnly", false);
         complex.SetMeta("navigationOwner", nameof(Act1ConnectedWorld));
         complex.SetMeta("interactionOwner", "InteractionTarget / RuntimeBridge");
-        complex.SetMeta("presentationRole", "existing village mosque with accessible warm hall and vestibule");
+        complex.SetMeta("presentationRole", "two-storey timber mosque, accessible lantern and study");
         complex.SetMeta("safeInterior", true);
         _mosqueRoom.SetMeta("runtimeStateOwner", "RuntimeBridge/world.props");
         _mosqueRoom.SetMeta("culturalReview", "open: room arrangement and religious details require local review; no invented sacred text");
-        foreach (var name in new[] { "MosqueEntranceDoor", "MosqueEntranceRecess", "MosqueEntranceStep",
-            "MosqueAblutionTrough", "MosqueAblutionPost", "MosqueHallNorth", "MosqueHallSouth" })
-            HidePresentationNode(complex.GetNode<Node3D>(name));
-
-        FacilitySolid(_mosqueRoom, "MosqueTimberFloor", new(11.85f, .06f, 9.15f), new(-.7f, -.03f, 0), "ac8e65", "wood_furniture");
-        // P2 / VIS-100: light only — the hall's own warm light on its timber floor and
-        // painted walls; no change to the arrangement under cultural review.
+        BuildMosqueEndWalls(_mosqueRoom);
+        BuildMosqueStairwell(_mosqueRoom);
         InteriorReflectionProbes.Add(_mosqueRoom, "MosqueHallReflectionProbe", new(-.7f, 1.87f, 0), new(11.85f, 3.74f, 9.15f), .7f);
         BuildMosqueDecoratedCeiling();
         for (var side = -1; side <= 1; side += 2)
         {
             var z = side * 4.85f;
-            FacilitySolid(_mosqueRoom, $"MosqueWindowWall{side}Below", new(12.4f, 1.8f, .55f), new(-.7f, .37f, z), "c9c1a9", "wood_painted_trim");
-            FacilitySolid(_mosqueRoom, $"MosqueWindowWall{side}Above", new(12.4f, 2.05f, .55f), new(-.7f, 3.675f, z), "c9c1a9", "wood_painted_trim");
-            foreach (var (x, width) in new[] { (-5.1f, 3.6f), (0f, 3.8f), (4.4f, 2.2f) })
-                FacilitySolid(_mosqueRoom, $"MosqueWindowPier{side}_{x}", new(width, 1.38f, .55f), new(x, 1.96f, z), "c9c1a9", "wood_painted_trim");
-            foreach (var x in new[] { -2.6f, 2.6f })
+            FacilitySolid(_mosqueRoom, $"MosqueWindowWall{side}Below", new(12.4f, 1.51f, .55f), new(-.7f, .225f, z), "c9c1a9", "wood_painted_trim");
+            FacilitySolid(_mosqueRoom, $"MosqueWindowWall{side}Above", new(12.4f, 1.35f, .55f), new(-.7f, 3.865f, z), "c9c1a9", "wood_painted_trim");
+            float start = -6.9f;
+            void Pier(float end)
             {
-                FacilityWindow(_mosqueRoom, $"MosqueWindow{side}_{x}", new(x, 1.96f, z), new(1.4f, 1.38f));
-                FacilityRadiator(_mosqueRoom, $"MosqueRadiator{side}_{x}", new(x, .52f, side * 4.39f), side < 0 ? 0 : 180);
+                var x = (start + end) / 2;
+                FacilitySolid(_mosqueRoom, $"MosqueWindowPier{side}_{x:0.###}", new(end-start, 2.21f, .55f),
+                    new(x, 2.085f, z), "c9c1a9", "wood_painted_trim");
             }
+            foreach (var x in MosqueBays(side))
+            {
+                Pier(x-.70f);
+                FacilityWindow(_mosqueRoom, $"MosqueWindow{side}_{x}", new(x, 2.085f, z), new(1.4f, 2.21f));
+                if (side < 0 && x > -3) FacilityRadiator(_mosqueRoom, $"MosqueRadiator{side}_{x}", new(x, .52f, side * 4.39f), 0);
+                start = x+.70f;
+            }
+            Pier(5.5f);
         }
         BuildMosqueHallFinishes();
         BuildMosqueEntranceFurniture();
@@ -105,9 +101,9 @@ public partial class Act1ConnectedWorld
         BuildMosqueSanctuaryQuran();
         BuildMosqueImamOffice(complex);
         var prayerCarpetTop = prayerCarpet.Position.Y + prayerCarpet.Mesh.GetAabb().End.Y;
-        FacilityLamp(_mosqueRoom, "MosqueHallLamp", new(-3.35f, 3.02f, -.35f), "ffe5c2", .65f, 4.6f);
-        FacilityLamp(_mosqueRoom, "MosqueHallSecondLamp", new(.35f, 3.02f, -.35f), "ffe5c2", .65f, 4.6f);
-        FacilityLamp(_mosqueRoom, "MosqueVestibuleLamp", new(-5.63f, 2.78f, -1.80f), "ffe0b7", .42f, 3.2f);
+        FacilityLamp(_mosqueRoom, "MosqueHallLamp", new(-3.35f, 2.63f, -.35f), "ffe0ad", 1.15f, 5.8f);
+        FacilityLamp(_mosqueRoom, "MosqueHallSecondLamp", new(.35f, 2.63f, -.35f), "ffe0ad", 1.15f, 5.8f);
+        FacilityLamp(_mosqueRoom, "MosqueVestibuleLamp", new(-5.63f, 3.24f, -1.80f), "ffe0b7", .42f, 3.2f);
 
         // The door opens from Tukay directly into the hall. Project either
         // historical swing sign into the same positive inward opening once.
@@ -117,11 +113,7 @@ public partial class Act1ConnectedWorld
         entrance.Hinge.SetMeta("geometryRepair", "west street entrance; positive 90 degree inward sweep; old angle magnitude retained");
         entrance.Hinge.SetMeta("addressAccessPoint", true);
         DressMosqueEntrance(entrance);
-        // Close the former east doorway with the same continuous shell. The
-        // original upper lintel remains; no second entrance or duplicate leaf.
-        FacilitySolid(_mosqueRoom, "MosqueHallEastDoorInfill", new(.55f, 3.60f, 1.70f), new(5.50f, 1.27f, 0), MosqueHallPaint, "wood_painted_trim");
         var mosqueApproach = ExtendCentralMosqueApproach(BuildMosqueGardenEntrance(complex));
-        GroundMosqueCourtyard(complex);
         var mosqueAccess = mosqueApproach[^1];
         // Keep the chosen clear wall explicit after the qibla yaw; the shared
         // mount solver checks its full plate contour, fasteners and sightline.
@@ -238,128 +230,12 @@ public partial class Act1ConnectedWorld
         return true;
     }
 
-    private Vector3[] BuildMosqueEntrySteps(Node3D complex)
-    {
-        var room = _mosqueRoom!;
-        // Address04 measured 2.33 m of empty air below the old approach.
-        // Keep the real plinth/floor and turn the stair within the existing
-        // eastern yard, clear of both the minaret and the north gate pier.
-        const float left = 7.30f, right = 8.80f, center = 8.05f;
-        const float landingNear = -6.00f, flightStart = -5.20f, flightEnd = -.90f;
-        float GroundAt(float x, float z)
-        {
-            var point = room.ToGlobal(new(x, 0, z));
-            return AgentBAct1HeightField.CollisionGround(point.X, point.Z) - room.GlobalPosition.Y;
-        }
-        float TerrainExtreme(float minX, float maxX, float minZ, float maxZ, bool maximum)
-        {
-            var value = maximum ? float.NegativeInfinity : float.PositiveInfinity;
-            var nx = Math.Max(1, Mathf.CeilToInt((maxX - minX) / .25f));
-            var nz = Math.Max(1, Mathf.CeilToInt((maxZ - minZ) / .25f));
-            for (var ix = 0; ix <= nx; ix++) for (var iz = 0; iz <= nz; iz++)
-            {
-                var y = GroundAt(Mathf.Lerp(minX, maxX, ix / (float)nx), Mathf.Lerp(minZ, maxZ, iz / (float)nz));
-                value = maximum ? Math.Max(value, y) : Math.Min(value, y);
-            }
-            return value;
-        }
-        void Stone(string name, float minX, float maxX, float minZ, float maxZ, float top)
-        {
-            var bottom = Math.Min(top - .08f, TerrainExtreme(minX, maxX, minZ, maxZ, maximum: false) - .045f);
-            var mesh = FacilitySolid(room, name, new(maxX - minX, top - bottom, maxZ - minZ),
-                new((minX + maxX) * .5f, (top + bottom) * .5f, (minZ + maxZ) * .5f), "827d6a", "stone");
-            mesh.SetMeta("terrainSupportPolicy", "solid entrance masonry; sampled actual terrain to unchanged mosque floor");
-        }
-        var lower = TerrainExtreme(left, right, landingNear, flightStart, maximum: true) + .012f;
-        var rises = Math.Max(1, Mathf.CeilToInt(-lower / .18f));
-        var going = (flightEnd - flightStart) / Math.Max(1, rises - 1);
-        if (lower >= -.12f || going < .26f)
-            throw new InvalidOperationException("The measured mosque slope no longer fits its authored entrance stair.");
-        Stone("MosqueEntryLowerLanding", left, right, landingNear, flightStart, lower);
-        Stone("MosqueEntryUpperLanding", 5.25f, 8.85f, flightEnd, .22f, 0);
-        Stone("MosqueEntryDoorLanding", 5.25f, 6.15f, .22f, .94f, 0);
-        var approach = new List<Vector3>();
-        var treadCenters = new List<Vector3>();
-        Vector3 On(float x, float y, float z) => room.ToGlobal(new(x, y + .035f, z));
-        var outside = On(center, GroundAt(center, -6.40f), -6.40f);
-        approach.Add(outside);
-        approach.Add(On(center, lower, -5.60f));
-        for (var step = 1; step < rises; step++)
-        {
-            var top = Mathf.Lerp(lower, 0, step / (float)rises);
-            var near = flightStart + (step - 1) * going;
-            Stone("MosqueEntryTread" + (step - 1), left, right, near, near + going, top);
-            treadCenters.Add(On(center, top, near + going * .5f));
-        }
-        // Path anchors are actual places to stand. A capsule on a short tread
-        // may already contact the next riser, so its mesh centre is evidence of
-        // geometry, not a prescribed standing pose. The path verifier checks
-        // the complete flight between these landings at its normal step size.
-        approach.Add(On(center, 0, -.35f));
-        approach.Add(On(7.80f, 0, -.25f));
-
-        void Rail(string name, Vector3 from, Vector3 to)
-        {
-            var direction = to - from;
-            var rotation = new Vector3(-Mathf.Atan2(direction.Y, new Vector2(direction.X, direction.Z).Length()),
-                Mathf.Atan2(direction.X, direction.Z), 0);
-            FacilitySolid(room, name, new(.05f, .05f, direction.Length()), (from + to) * .5f,
-                "626b64", "metal", rotation);
-        }
-        foreach (var x in new[] { left - .025f, right + .025f })
-        {
-            var firstTop = Mathf.Lerp(lower, 0, 1f / rises);
-            var lastTop = Mathf.Lerp(lower, 0, (rises - 1f) / rises);
-            Rail("MosqueStairHandrail" + x, new(x, firstTop + .95f, flightStart + going * .5f),
-                new(x, lastTop + .95f, flightEnd - going * .5f));
-            for (var step = 1; step < rises; step += 3)
-            {
-                var top = Mathf.Lerp(lower, 0, step / (float)rises);
-                FacilitySolid(room, $"MosqueStairPost{x}_{step}", new(.05f, .95f, .05f),
-                    new(x, top + .475f, flightStart + (step - .5f) * going), "626b64", "metal");
-            }
-        }
-        Rail("MosqueLandingNorthHandrail", new(6.19f, .95f, .24f), new(8.87f, .95f, .24f));
-        Rail("MosqueLandingEastHandrail", new(8.87f, .95f, flightEnd), new(8.87f, .95f, .24f));
-        var landingPosts = new[] { new Vector3(6.19f, .475f, .24f), new(7.53f, .475f, .24f),
-            new(8.87f, .475f, .24f), new(8.87f, .475f, flightEnd) };
-        for (var post = 0; post < landingPosts.Length; post++)
-            FacilitySolid(room, "MosqueLandingPost" + post, new(.05f, .95f, .05f), landingPosts[post], "626b64", "metal");
-
-        // This old decorative bank occupied the new lower approach high above
-        // its actual terrain. Retain the rest and clear only this eastern end.
-        var bank = complex.GetNode<MeshInstance3D>("MosqueYardSnowBank");
-        var bankSize = ((BoxMesh)bank.Mesh).Size;
-        bank.Mesh = new BoxMesh { Size = bankSize with { X = 16f } };
-        bank.Position += new Vector3(-.90f, 0, 0);
-        bank.SetMeta("entranceClearanceRepair", "Address04: retain west bank; east edge ends at room X7.10 before actual stair approach");
-        room.SetMeta("entryApproach", outside);
-        room.SetMeta("entryApproachPath", approach.ToArray());
-        room.SetMeta("entryTreadCenters", treadCenters.ToArray());
-        room.SetMeta("entryAccessPoint", approach[^1]);
-        room.SetMeta("entryRiseCount", rises);
-        room.SetMeta("entryRiseHeight", -lower / rises);
-        room.SetMeta("entryTreadDepth", going);
-        room.SetMeta("entryRepair", "Address04: terrain-supported stair and landings; original mosque plinth, floor, door and IDs preserved");
-        return approach.ToArray();
-    }
-
-    /// <summary>Called after the existing authored-contact build, before play.</summary>
     private void FinalizeFacilityContacts()
     {
-        var complex = GetNode<Node3D>("Act1CoreWorldGreybox/VillageMosqueComplex");
-        var proxy = complex.GetNode<StaticBody3D>("MosqueCollisionProxy");
-        var replaced = new[] { "MosqueEntranceDoor", "MosqueEntranceStep", "MosqueHallNorth", "MosqueHallSouth", "MosqueHallWest" };
-        foreach (var shape in proxy.GetChildren().OfType<CollisionShape3D>().Where(shape =>
-            replaced.Any(name => shape.Name == name + "_SurfaceContact" || shape.Name == name + "_Blocker")).ToArray())
-        {
-            proxy.RemoveChild(shape);
-            shape.Free();
-        }
-        CompleteMosqueCourtyardContacts(complex, proxy);
-        complex.SetMeta("contactPolicy", "existing shell/plinth; pierced window walls and explicit hinged door have matching contacts");
-        proxy.SetMeta("mosqueBlockerShapeCount", proxy.GetChildCount());
-        complex.SetMeta("mosqueBlockerShapeCount", proxy.GetChildCount());
+        // The winter relief pass clips imported apron sheets too. During thaw
+        // that pass is skipped, but grass-covered sheets still need the opening.
+        if (!VillageSeason.Winter) ExcludeMosqueInteriorSnow();
+        RegisterMosqueLowerFloor();
         RefreshFacilityState();
     }
 
@@ -369,8 +245,8 @@ public partial class Act1ConnectedWorld
         if (_mosqueRoom is not null)
         {
             var p = _mosqueRoom.ToLocal(point);
-            if ((p.X > -6.60f && p.X < 5.20f && Math.Abs(p.Z) < 4.57f && p.Y > -.25f && p.Y < 3.74f)
-                || (p.X > -8.92f && p.X <= -6.60f && p.Z > .35f && p.Z < 3.65f && p.Y > -.25f && p.Y < 3.20f))
+            if ((p.X > -6.60f && p.X < 5.20f && Math.Abs(p.Z) < 4.57f && p.Y > -3.02f && p.Y < 3.74f)
+                || (p.X > -9.40f && p.X <= -6.60f && p.Z > .31f && p.Z < 4.13f && p.Y > -.25f && p.Y < 3.20f))
                 return "mosque";
         }
         if (_bathhouse is not null)
@@ -508,6 +384,8 @@ public partial class Act1ConnectedWorld
         {
             foreach (var body in _facilityBodies) body.CollisionLayer = exterior ? 2u : 0u;
             foreach (var light in _facilityLights) light.Visible = exterior;
+            var warmth = VillageSeason.IsNight(ActiveZoneId == "kara_urman_night") ? .96f : .07f;
+            foreach (var pane in _mosqueExteriorGlass) pane.SetShaderParameter("warmth", warmth);
             ProjectBabaiWindowContacts();
             _facilityProjectionApplied = true;
             _facilityProjectionExterior = exterior;
@@ -815,6 +693,12 @@ public partial class Act1ConnectedWorld
             LightSize = .17f };
         parent.AddChild(light);
         _facilityLights.Add(light);
+        if (name is "MosqueHallLamp" or "MosqueHallSecondLamp" or "MosqueVestibuleLamp" or "MosqueLibraryLamp")
+        {
+            light.LightSize = .30f;
+            light.LightSpecular = .13f;
+            return;
+        }
         DiscoveryCylinder(parent, name + "Shade", .17f, .22f, .10f, at + Vector3.Up * .08f, "d5cbb1");
         DiscoveryCylinder(parent, name + "Diffuser", .14f, .14f, .025f, at + Vector3.Up * .015f, "f1dfb8");
     }

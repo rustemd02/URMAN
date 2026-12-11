@@ -7,60 +7,95 @@ public partial class Act1ConnectedWorld
     private void BuildMosqueHallFinishes()
     {
         var room = _mosqueRoom!;
-        room.SetMeta("interiorRevision", "warm-hall-2026-11-12");
+        room.SetMeta("interiorRevision", "restored-timber-hall-2026-12");
         room.SetMeta("vestibulePartition", "open hall; clear entrance mat and shoe bench");
-        // Thin linings touch the structural wall; original window apertures,
-        // reveals and radiator clearances are the fixed layout inputs.
-        foreach (var side in new[] { -1f, 1f })
-        {
-            var z = side * 4.565f;
-            void Paper(string name, Vector3 size, Vector3 at)
-            {
-                var mesh = AddVisualBox(room, name, size, at, "eee6d2", "paper");
-                mesh.MaterialOverride = MosqueFinish("wallpaper", "ffffff", 1.20f);
-            }
-            Paper("MosqueWallpaperHead"+side,new(11.85f,1.07f,.012f),new(-.7f,3.19f,z));
-            foreach (var (x, width) in new[] { (-4.9625f,3.325f),(0f,3.78f),(4.25f,1.90f) })
-                Paper($"MosqueWallpaperPier{side}_{x}",new(width,1.64f,.012f),new(x,1.83f,z));
-            Paper("MosqueWallpaperSill"+side,new(11.85f,.25f,.012f),new(-.7f,1.125f,z));
-            MosqueWallPanelling(room,"MosqueDado"+side,new(-.7f,.50f,side*4.54f),11.85f,0);
-            foreach(var x in new[]{-2.6f,2.6f})
-            {
-                MosqueWood(room,$"MosqueInnerSill{side}_{x}",new(1.52f,.045f,.27f),new(x,1.255f,side*4.45f));
-                foreach(var dx in new[]{-.755f,.755f})
-                    AddVisualBox(room,$"MosqueInnerCasing{side}_{x}_{dx}",new(.085f,1.51f,.055f),new(x+dx,1.96f,side*4.535f),"e7deca","wood_painted_trim");
-            }
-        }
-        // Linings stop at both the street entrance and the study opening.
-        foreach(var (z,depth) in new[]{(-3.6125f,1.925f),(-.025f,1.85f),(3.3875f,2.375f)})
-        {
-            var lining=AddVisualBox(room,"MosqueWestWallpaper"+z,new(.012f,2.69f,depth),new(-6.613f,2.375f,z),"eee6d2","paper");
-            lining.MaterialOverride=MosqueFinish("wallpaper","ffffff",1.20f);
-            MosqueWallPanelling(room,"MosqueWestDado"+z,new(-6.59f,.50f,z),depth,Mathf.Pi*.5f);
-        }
-        var overDoor=AddVisualBox(room,"MosqueOfficeDoorWallpaper",new(.012f,1.36f,1.30f),new(-6.613f,3.06f,1.55f),"eee6d2","paper");
-        overDoor.MaterialOverride=MosqueFinish("wallpaper","ffffff",1.20f);
-        var entryHead=AddVisualBox(room,"MosqueStreetDoorWallpaper",new(.012f,1.50f,1.70f),new(-6.613f,2.97f,-1.80f),"eee6d2","paper");
-        entryHead.MaterialOverride=MosqueFinish("wallpaper","ffffff",1.20f);
-        foreach(var (z,depth) in new[]{(-2.765f,3.62f),(2.765f,3.62f)})
-        {
-            var lining=AddVisualBox(room,"MosqueEastWallpaper"+z,new(.012f,2.65f,depth),new(5.215f,2.40f,z),"eee6d2","paper");
-            lining.MaterialOverride=MosqueFinish("wallpaper","ffffff",1.20f);
-        }
-        var eastInfill=AddVisualBox(room,"MosqueEastEntranceWallpaper",new(.012f,2.65f,1.91f),new(5.215f,2.40f,0),"eee6d2","paper");
-        eastInfill.MaterialOverride=MosqueFinish("wallpaper","ffffff",1.20f);
-        MosqueWallPanelling(room,"MosqueEastDado",new(5.19f,.50f,0),9.15f,Mathf.Pi*.5f);
-    }
+        var trim = new HallTrim();
+        var plaster = MosqueFinish("wallpaper", "e6e5d0", 1.48f);
+        var oak = MosqueFinish("walnut","f1d4b0",1.14f);
+        var dark = MosqueFinish("walnut","aa9278",.86f);
+        var pale = HallPaint("ece5cf");
+        var enamel = HallPaint("416c63");
+        var brass = HallPaint("c3a368",.42f);
 
-    private void MosqueWallPanelling(Node3D parent,string name,Vector3 at,float width,float yaw)
-    {
-        var panel=new Node3D{Name=name,Position=at,Rotation=new(0,yaw,0)};parent.AddChild(panel);
-        MosqueWood(panel,"RecessedPanels",new(width,.92f,.024f),Vector3.Zero,tint:"b2a48e");
-        foreach(var y in new[]{-.45f,.44f})MosqueWood(panel,"Rail"+y,new(width,.065f,.052f),new(0,y,0));
-        var stiles=new List<Transform3D>();var count=Mathf.CeilToInt(width/.66f);
-        for(var i=0;i<=count;i++)stiles.Add(MosqueBoxTransform(new(-width*.5f+i*width/count,0,0),new(.035f,.84f,.047f),0));
-        MosqueBatch(panel,"Stiles",stiles,MosqueFinish("walnut","c1b395",.75f));
-        MosqueWood(panel,"TopCap",new(width,.030f,.075f),new(0,.492f,0));
+        // A bay has its own inward normal. Depth is measured from the masonry
+        // face, so trim stops at the reveals even on the opposite wall.
+        void Bay(Vector3 origin, float yaw, float width, float opening = 0, bool window = false)
+        {
+            var basis = new Basis(Vector3.Up,yaw);
+            void Part(Material mat,float x,float y,float depth,float w,float h,float thickness)
+                => trim.Add(mat, origin + basis * new Vector3(x,y,depth*.001f), new(w,h,thickness*.001f),yaw);
+
+            float head = window ? 3.19f : opening;
+            float bottom = Mathf.Max(head, .88f);
+            Part(plaster,0,(3.74f+bottom)*.5f,6,width,3.74f-bottom,12);
+            Part(enamel,0,3.382f,19,width,.098f,14);
+            Part(brass,0,3.337f,29,width,.013f,6);
+            Part(pale,0,3.457f,26,width,.048f,28);
+            Part(oak,0,3.642f,54,width,.13f,108);
+            Part(enamel,0,3.566f,41,width,.027f,82);
+            Part(pale,0,3.713f,65,width,.039f,130);
+            if (opening > 0 && !window) return;
+
+            // The dark recessed panels are separated by solid walnut stiles.
+            // Keep the entire lining behind the lip of the basement stair.
+            int panels = Mathf.Max(1,Mathf.RoundToInt(width/.55f));
+            var step = width / panels;
+            Part(dark,0,.443f,8,width,.87f,16);
+            Part(oak,0,.059f,21,width,.105f,36);
+            Part(enamel,0,.121f,24,width,.022f,32);
+            Part(oak,0,.809f,21,width,.091f,33);
+            Part(enamel,0,.863f,22,width,.025f,40);
+            Part(brass,0,.844f,39,width,.009f,5);
+            Part(oak,0,.889f,22,width,.032f,42);
+            for (int i=0; i<panels; i++)
+            {
+                var x = (i+.5f)*step-width*.5f;
+                Part(oak,x,.446f,19,step-.093f,.553f,10);
+                foreach (float side in new[] { -1f, 1f })
+                    Part(oak,x+side*(step-.022f)*.5f,.446f,24,.022f,.638f,20);
+            }
+            if (!window) return;
+            Part(plaster,0,.939f,6,width,.082f,12);
+            Part(oak,0,.961f,77,width+.31f,.058f,220);
+            Part(enamel,0,.919f,34,width+.20f,.031f,62);
+            Part(oak,0,3.243f,33,width+.27f,.098f,66);
+            Part(pale,0,3.220f,73,width+.23f,.025f,16);
+            Part(enamel,0,3.308f,53,width+.35f,.036f,106);
+            foreach (float s in new[] { -1f, 1f })
+            {
+                var x = s*(width*.5f+.051f);
+                Part(oak,x,2.088f,32,.106f,2.211f,64);
+                Part(pale,x,2.088f,71,.042f,2.211f,16);
+                Part(enamel,x+s*.044f,2.088f,69,.020f,2.211f,11);
+                foreach (float y in new[] { 1.053f,3.129f })
+                    Part(enamel,x,y,83,.127f,.124f,20);
+            }
+        }
+
+        foreach (int side in new[] { -1, 1 })
+        {
+            float yaw = side < 0 ? 0 : Mathf.Pi;
+            float start = -6.625f;
+            foreach (float x in MosqueBays(side))
+            {
+                Bay(new((start+x-.7f)*.5f,0,side*4.575f),yaw,x-.7f-start);
+                Bay(new(x,0,side*4.575f),yaw,1.4f,window:true);
+                start = x+.7f;
+            }
+            Bay(new((start+5.225f)*.5f,0,side*4.575f),yaw,5.225f-start);
+        }
+        foreach (var (a,b,opening) in new[] { (-4.575f,-2.65f,0f),(-2.65f,-.95f,2.22f),
+                     (-.95f,.90f,0f),(.90f,2.20f,2.36f),(2.20f,4.575f,0f) })
+            Bay(new(-6.625f,0,(a+b)*.5f),Mathf.Pi*.5f,b-a,opening);
+        Bay(new(5.225f,0,0),-Mathf.Pi*.5f,9.15f);
+        foreach (var (z,w,h) in new[] { (-1.80f,1.70f,2.22f),(1.55f,1.30f,2.36f) })
+        {
+            foreach (float side in new[] { -1f,1f })
+                trim.Add(oak,new(-6.592f,h*.5f,z+side*(w*.5f+.037f)),new(.066f,h,.074f));
+            trim.Add(oak,new(-6.583f,h+.065f,z),new(.084f,.13f,w+.177f));
+            trim.Add(pale,new(-6.565f,h+.153f,z),new(.11f,.046f,w+.245f));
+        }
+        trim.Mount(room,"MosqueHallPanelling");
     }
 
     private void BuildMosqueEntranceFurniture()
@@ -81,6 +116,18 @@ public partial class Act1ConnectedWorld
         foreach(var z in new[]{-4.34f,-2.76f})
             MosqueWood(room,"MosqueShoeRackUpright"+z,new(.40f,.78f,.06f),new(-6.35f,.39f,z),true);
         MosqueWood(room,"MosqueShoeRackBack",new(.025f,.70f,1.64f),new(-6.51f,.39f,-3.55f));
+        MosqueWood(room,"MosqueShoeRackTop",new(.42f,.039f,1.69f),new(-6.35f,.7995f,-3.55f));
+        MosqueWood(room,"MosqueCoatPegBoard",new(.05f,.142f,1.62f),new(-6.584f,1.59f,-3.55f));
+        var pegs = new MosqueBookSurface();
+        for (int i=0; i<5; i++)
+        {
+            var peg = new Vector3(-6.565f,1.59f,-4.21f+i*.33f);
+            HallStrut(pegs,peg,peg+new Vector3(.078f,.044f,0),.014f);
+            HallTurning(pegs,peg+new Vector3(.078f,.044f,0),10,(0,-.021f),(.021f,-.004f),(.02f,.01f),(0,.021f));
+        }
+        var hooks = new ArrayMesh();
+        pegs.Commit(hooks,"BrassHooks",HallPaint("d6aa67",.58f));
+        room.AddChild(new MeshInstance3D { Name="MosqueCoatHooks",Mesh=hooks });
         var mat=AddVisualBox(room,"MosqueEntranceMat",new(1.80f,.008f,1.35f),new(-5.63f,.006f,-1.80f),"5c635a","fabric");
         mat.MaterialOverride=MosqueFinish("bookcloth","d3c7ad",.45f);
         MosqueWood(room,"MosqueEntranceCourtesyBacking",new(.018f,.32f,.90f),new(-6.57f,1.60f,0));
@@ -98,16 +145,38 @@ public partial class Act1ConnectedWorld
         var leaf=entrance.Hinge.GetNode<MeshInstance3D>("MosqueEntranceLeaf");
         leaf.MaterialOverride=MosqueFinish("walnut","d1c5ac",.85f);
         foreach(var joint in entrance.Hinge.GetChildren().OfType<MeshInstance3D>().Where(n=>n.Name.ToString().StartsWith("MosqueEntrancePlankJoint",StringComparison.Ordinal)))joint.Visible=false;
-        foreach(var face in new[]{-1f,1f})foreach(var y in new[]{.57f,1.58f})
+        var joinery = new HallTrim();
+        var bead = MosqueFinish("walnut","f4d7a1",.62f,.34f);
+        var inset = MosqueFinish("walnut","aa987e",1.14f,.52f);
+        var rim = HallPaint("4e3124");
+        var brass = HallPaint("d2a35a",.66f);
+        foreach (float face in new[]{-1f,1f})
         {
-            MosqueWood(entrance.Hinge,$"RaisedPanel{face}_{y}",new(.010f,.74f,1.11f),new(face*.038f,y,.72f),tint:"e1d2b6");
-            foreach(var z in new[]{.14f,1.30f})MosqueWood(entrance.Hinge,$"PanelStile{face}_{y}_{z}",new(.018f,.80f,.045f),new(face*.043f,y,z));
+            foreach (float z in new[]{.435f,1.005f})
+            foreach (var (y,h) in new[]{(.5f,.56f),(1.485f,1.04f)})
+            {
+                joinery.Add(inset,new(face*.037f,y,z),new(.011f,h+.053f,.462f));
+                joinery.Add(bead,new(face*.046f,y,z),new(.017f,h-.09f,.33f));
+                foreach (float side in new[]{-1f,1f})
+                {
+                    joinery.Add(rim,new(face*.048f,y,z+side*.237f),new(.025f,h+.07f,.033f));
+                    joinery.Add(bead,new(face*.061f,y,z+side*.213f),new(.022f,h+.02f,.034f));
+                    joinery.Add(rim,new(face*.048f,y+side*(h*.5f+.026f),z),new(.025f,.033f,.461f));
+                    joinery.Add(bead,new(face*.061f,y+side*h*.5f,z),new(.022f,.034f,.426f));
+                }
+            }
+            joinery.Add(brass,new(face*.038f,.091f,.72f),new(.012f,.106f,1.348f));
+            joinery.Add(brass,new(face*.060f,.978f,1.285f),new(.013f,.278f,.071f));
+            joinery.Add(rim,new(face*.068f,.888f,1.285f),new(.006f,.029f,.014f));
+            foreach (float y in new[]{.936f,1.044f})
+                joinery.Add(brass,new(face*.082f,y,1.285f),new(.044f,.026f,.024f));
         }
+        joinery.Mount(entrance.Hinge,"EntranceJoinery");
         // Author authorised lettering on 12.11. The supplied proper name is
         // retained; the possessive form is source-checked against Tatarica:
         // https://tatarica.org/tat/razdely/religiya/islam/mechet
         // This source check does not replace a native-language art acceptance.
-        var sign=MosquePrintedSign(_mosqueRoom!,"MosqueNameSign","Кара-Урман мәчете",new(-9.38f,2.98f,-1.80f),-90,1.25f,"signs-main",0);
+        var sign=MosquePrintedSign(_mosqueRoom!,"MosqueNameSign","Кара-Урман мәчете",new(-9.805f,3.105f,-1.80f),-90,1.25f,"signs-main",0);
         sign.SetMeta("languageReview","author wording; мәчете source-checked; native visual review pending");
     }
 }
