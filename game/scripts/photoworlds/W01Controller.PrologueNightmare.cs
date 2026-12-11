@@ -211,15 +211,16 @@ public partial class W01Controller
         if (GetNodeOrNull<WorldEnvironment>("WorldEnvironment") is { } world && world.Environment != _nightmareEnvironment)
             world.Environment = _nightmareEnvironment;
         var sun = GetNodeOrNull<DirectionalLight3D>("Daylight");
-        if (sun is not null && !Mathf.IsEqualApprox(sun.LightEnergy, NightMoonlight))
+        var energy = VillageSeason.Day ? _nightmareSun!.SunEnergy : NightMoonlight;
+        if (sun is not null && !Mathf.IsEqualApprox(sun.LightEnergy, energy))
         {
-            sun.LightEnergy = NightMoonlight;
-            sun.LightColor = new Color("a1bde4");
+            sun.LightEnergy = energy;
+            sun.LightColor = VillageSeason.Day ? _nightmareSun!.SunColor : new Color("a1bde4");
             sun.SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly;
             // Moon shadows of the trunks across the snow are most of the picture.
             sun.ShadowEnabled = true;
             sun.ShadowOpacity = .88f;
-            sun.RotationDegrees = MoonRotation;
+            sun.RotationDegrees = VillageSeason.Day ? _nightmareSun!.SunRotation : MoonRotation;
             // Fog swallows everything past this range, so a longer shadow cascade is wasted draw calls.
             sun.SetMeta(GraphicsQuality.ShadowReachMeta, NightShadowReach);
             GraphicsQuality.ConfigureSun(sun);
@@ -232,7 +233,7 @@ public partial class W01Controller
 
         // Normal depth testing lets the branches cut across the disc. Keep
         // the whole quad inside the current camera's far plane (160 m in play).
-        if (GetViewport().GetCamera3D() is not { } camera) return;
+        if (VillageSeason.Day || GetViewport().GetCamera3D() is not { } camera) return;
         if (_nightMoon is null || !GodotObject.IsInstanceValid(_nightMoon))
         {
             var disc = new Gradient();
@@ -273,7 +274,8 @@ public partial class W01Controller
         _nightMoon.GlobalTransform = new Transform3D(basis, camera.GlobalPosition + toMoon * distance);
     }
 
-    private static Environment BuildNightmareEnvironment(Environment daylight)
+    private AtmosphereProfile? _nightmareSun;
+    private Environment BuildNightmareEnvironment(Environment daylight)
     {
         var night = (Environment)daylight.Duplicate(true);
         if (night.Sky?.SkyMaterial is ProceduralSkyMaterial sky)
@@ -318,6 +320,12 @@ public partial class W01Controller
         night.GlowIntensity = .54f;
         night.GlowStrength = .9f;
         night.GlowHdrThreshold = .95f;
+        if (VillageSeason.Day || !VillageSeason.Winter)
+        {
+            _nightmareSun = VillageSeason.Exterior(true);
+            night.FogMode = Environment.FogModeEnum.Exponential;
+            VillageSeason.LightPhoto(night, null, true);
+        }
         return night;
     }
 

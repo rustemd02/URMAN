@@ -242,7 +242,7 @@ public partial class W01Controller
 
         // What happens on the trail. Each is small and has no owner he can
         // see; they come closer together and stranger as the prints go on.
-        if (DreadScare(1, fraction > .10f, time)) SnowFallsFromABough(progress);
+        if (VillageSeason.Winter && DreadScare(1, fraction > .10f, time)) SnowFallsFromABough(progress);
         if (DreadScare(2, fraction > .22f, time))
         {
             // Behind him: a branch gives way under a weight.
@@ -287,7 +287,7 @@ public partial class W01Controller
         var camera = _fallCamera is { } fall && GodotObject.IsInstanceValid(fall) ? fall : GetViewport().GetCamera3D();
         if (camera is null) return;
         UpdateTorch(player, camera, fraction, delta);
-        UpdateTrailSnow(camera);
+        if (VillageSeason.Winter) UpdateTrailSnow(camera);
         UpdateEyes(player, camera, fraction, time, delta);
         UpdateFingers(delta);
     }

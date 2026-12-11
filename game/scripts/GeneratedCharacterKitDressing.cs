@@ -144,9 +144,18 @@ public static class GeneratedCharacterKitDressing
             throw new InvalidOperationException($"Generated character prefix '{prefix}' selected no meshes.");
         }
 
+        // Preserve the full head and private role costumes. Background
+        // walkers already have a separate hair mesh below the winter hat.
+        bool summerWalker = VillageSeason.Summer && prefix == "Resident" && !sheltered
+            && selected.Any(mesh => NodeName(mesh).Contains("_Hair_LOD0", StringComparison.Ordinal));
+        var coatDye = summerWalker ? (TimberHomeStyle.StableHash(characterId) % 5) switch
+        {
+            0 => "526253", 1 => "865043", 2 => "476677", 3 => "967e57", _ => "675968"
+        } : null;
         foreach (var mesh in meshes)
         {
-            var isSelected = selected.Contains(mesh);
+            var isSelected = selected.Contains(mesh)
+                && !(summerWalker && NodeName(mesh).Contains("_Hat_LOD", StringComparison.Ordinal));
             mesh.Visible = isSelected;
             mesh.SetMeta("generatedCharacterVisible", mesh.Visible);
             if (!mesh.Visible)
@@ -155,7 +164,7 @@ public static class GeneratedCharacterKitDressing
             }
 
             ConfigureVisibilityRange(mesh);
-            if (human) ApplyHumanMaterials(mesh, prefix, sheltered);
+            if (human) ApplyHumanMaterials(mesh, prefix, sheltered, coatDye);
             else ApplyPainterlyMaterial(mesh, prefix, sheltered);
         }
         var dressedAt = Time.GetTicksUsec();
@@ -469,7 +478,7 @@ public static class GeneratedCharacterKitDressing
     /// CC0 albedo under <see cref="SoftSkinResponse"/> — the same soft matte answer the
     /// first kit's faces get, with the scan normal held down (VIS-102).
     /// </summary>
-    private static void ApplyHumanMaterials(MeshInstance3D mesh, string prefix, bool sheltered)
+    private static void ApplyHumanMaterials(MeshInstance3D mesh, string prefix, bool sheltered, string? coatDye)
     {
         var sawCloth = false;
         var sawSoftSkin = false;
@@ -496,7 +505,9 @@ public static class GeneratedCharacterKitDressing
             // the authored skin (and the CC0 eyes and brows that carry no family name).
             var isTexturedSkin = authored is StandardMaterial3D
                 && (!namedFamily || parts[1] == "skin_textured");
-            var key = $"{name}|{sheltered}|{uvCloth}";
+            if (coatDye != null && isCloth && NodeName(mesh).StartsWith("Resident_Coat", StringComparison.Ordinal))
+                parts[0] = coatDye;
+            var key = $"{name}|{sheltered}|{uvCloth}|{parts[0]}";
             if (!HumanMaterials.TryGetValue(key, out var material))
             {
                 if (parts.Length == 2 && parts[0].Length == 6 && parts[1] != "skin_textured")

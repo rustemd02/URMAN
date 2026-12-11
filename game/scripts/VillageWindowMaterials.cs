@@ -114,7 +114,7 @@ public static class VillageWindowMaterials
     /// <summary>Daytime self-glow of a lit pane, as a fraction of its lamp energy.
     /// A warm pane in winter daylight must not compete with the sun; low winter light leaves
     /// a visible amber core in the pane while frost stays blue.</summary>
-    public const float DayGain = .80f;
+    public static float DayGain => VillageSeason.Scene == VillageSeason.Setting.Still ? .18f : .80f;
     /// <summary>Per-channel emission cap. No pane is allowed to reach white
     /// (VIS-096: "no full-white emission").</summary>
     public const float EmissionCeiling = .95f;
@@ -139,7 +139,7 @@ public static class VillageWindowMaterials
         material.SetShaderParameter("day_gain", _night ? 1f : DayGain);
         material.SetShaderParameter("emission_ceiling", EmissionCeiling);
         material.SetShaderParameter("room_detail", !_low);
-        material.SetShaderParameter("frost_strength", .60f + (index % 5) * .07f);
+        material.SetShaderParameter("frost_strength", VillageSeason.Winter ? .60f + (index % 5) * .07f : 0f);
         material.SetShaderParameter("frost_map", ResourceLoader.Load<Texture2D>("res://assets/textures/painterly/frost_window_v1_albedo.png"));
         // Relief slot is wired but stays off until the map exists (asset request
         // HOUSE-W01): a declared shader path with no file would change the picture

@@ -11,6 +11,7 @@ public partial class Act1ConnectedWorld
     // wall nodes still carry the exact transforms after the opaque PBR graft.
     private void BuildWinterLights()
     {
+        if (VillageSeason.Summer && !VillageSeason.Cozy) return;
         if (_studioPreview || AddressRegistry is not { } registry) return;
         var root = new Node3D { Name = "WinterHouseLights" };
         AddChild(root);

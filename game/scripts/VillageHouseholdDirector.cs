@@ -201,8 +201,8 @@ public partial class VillageHouseholdDirector : Node3D
         if(!audible) StopVoices(); // Dialogue/prologue/pause/shelter/ending gate.
         if(_tick<.25) return;
         var elapsed=Math.Min(_tick,.5); _tick=0;
-        VillageWindowMaterials.SetNight(night);
-        UpdateSpills(viewer,night);
+        VillageWindowMaterials.SetNight(VillageSeason.IsNight(night));
+        UpdateSpills(viewer,VillageSeason.IsNight(night));
         if(!audible) return;
         // The deep-dread end of the sound-mood scale keeps the houses dark and
         // silent; only the sound-mood layers carry the village then.

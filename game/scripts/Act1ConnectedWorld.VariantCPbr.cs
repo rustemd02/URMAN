@@ -105,7 +105,7 @@ public partial class Act1ConnectedWorld
                 if (name == "VariantC_Utility_Roof_LOD0")
                 {
                     var roof = (BaseMaterial3D)material.Duplicate();
-                    roof.NextPass = PainterlyMaterialLibrary.ForImportedRoofSnow();
+                    if (VillageSeason.Winter) roof.NextPass = PainterlyMaterialLibrary.ForImportedRoofSnow();
                     mesh.SetSurfaceOverrideMaterial(0, roof);
                 }
             }

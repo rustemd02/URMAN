@@ -1638,6 +1638,7 @@ public partial class Act1ConnectedWorld : Node3D
         var profileId = StudioPreviewProfile ?? zoneProfileId;
         if (StudioPreviewProfile is not null) selectorSource = "studioPreview";
         var profile = AtmosphereProfiles.Get(profileId);
+        if (selectorSource == "zone") profile = VillageSeason.Dress(profile, night);
         indoor |= _mosqueAtmosphereInside;
         core.SetMeta("unifiedAtmosphereIndoorGrade", indoor);
         var sun = layer.GetNodeOrNull<DirectionalLight3D>("AgentBSun");
@@ -8818,7 +8819,6 @@ public partial class Act1ConnectedWorld : Node3D
     // The pitch and the aperture the yard fence builder itself uses, so the snow
     // answers to the fence that will be built rather than to a second set of numbers.
     private const float FencePostSpacing = 2.35f;
-    private const float GateOpeningHalfWidth = 1.8f;
     private const float SnowCatchmentReach = 3.2f;
 
     /// <summary>Every fence line, foundation edge, ditch and abutment the drifts
@@ -8831,23 +8831,17 @@ public partial class Act1ConnectedWorld : Node3D
         foreach (var lot in YardLots())
         {
             if (lot.Kind == "keep") continue;
-            var facing = new Vector2(Mathf.Sin(Mathf.DegToRad(lot.Yaw)), Mathf.Cos(Mathf.DegToRad(lot.Yaw)));
-            var along = new Vector2(facing.Y, -facing.X);
-            var front = lot.Centre + facing * (lot.Size.Y * .5f);
-            var a = front - along * (lot.Size.X * .5f);
-            var b = front + along * (lot.Size.X * .5f);
-            var opening = -1f;
-            if (AddressRegistry is { } registry && registry.Addresses.TryGetValue(lot.Id, out var address)
-                && registry.AccessPoints.TryGetValue(address.AccessId, out var access))
-                opening = (new Vector2((float)access.Position.X, (float)access.Position.Z) - a).Dot(along);
-            if (opening < 0f || lot.Size.X <= 5f)
+            var a = lot.Corners[0];
+            var b = lot.Corners[1];
+            if (FrontGateDistance(lot) is not { } at)
             {
                 catchments.Add(new(a, b, 1f, FencePostSpacing));
                 continue;
             }
-            var at = Mathf.Clamp(opening, 2f, lot.Size.X - 2f);
-            catchments.Add(new(a, a + along * Mathf.Max(0f, at - GateOpeningHalfWidth), 1f, FencePostSpacing));
-            catchments.Add(new(a + along * Mathf.Min(lot.Size.X, at + GateOpeningHalfWidth), b, 1f, FencePostSpacing));
+            var along = (b - a).Normalized();
+            var half = a.DistanceTo(b) > 5f ? CartGatePostOffset + .085f : WicketPostOffset + .07f;
+            catchments.Add(new(a, a + along * (at - half), 1f, FencePostSpacing));
+            catchments.Add(new(a + along * (at + half), b, 1f, FencePostSpacing));
         }
         // Houses, outbuildings and the public buildings, as their own footprints.
         if (AddressRegistry is { } reg)

@@ -14,6 +14,8 @@ public partial class Act1ConnectedWorld
 
     private bool _mosqueAtmosphereInside;
     private string _physicalInterior = string.Empty;
+    internal bool OpenVillageView => ActiveZoneId == "village_day" && _physicalInterior.Length == 0
+        && !_mosqueAtmosphereInside && IsVisibleInTree();
     private AgentBAct1ExteriorLayer? _physicalWeather;
     private bool? _physicalPrecipitationSheltered;
     private AmbientAudioDirector? _physicalAmbience;

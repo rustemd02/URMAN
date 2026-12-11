@@ -98,12 +98,35 @@ public static class GraphicsQuality
         private double _elapsed;
         private int _step, _busy, _spare;
         private bool _timing;
+        private Camera3D? _fogCamera;
+        private float _originalFar;
+        private float _fogFar;
 
-        internal void Tick(Viewport viewport, double delta)
+        // Only shorten the player view where exponential fog has removed
+        // over 98% of the contrast. Never alter photo, flyover or preview rigs.
+        private void UpdateFogRange(Camera3D? camera, bool inVillage)
+        {
+            if (_fogCamera != null && (!inVillage || !Low || camera != _fogCamera))
+            {
+                if (GodotObject.IsInstanceValid(_fogCamera) && Mathf.IsEqualApprox(_fogCamera.Far, _fogFar))
+                    _fogCamera.Far = _originalFar;
+                _fogCamera = null;
+            }
+            if (_fogCamera != null || !inVillage || !Low || !VillageSeason.Autumn
+                || camera is null || camera.GetParent()?.GetParent() is not FirstPersonController) return;
+            _fogFar = VillageSeason.Night ? 86f : 104f;
+            if (camera.Far <= _fogFar) return;
+            _fogCamera = camera;
+            _originalFar = camera.Far;
+            camera.Far = _fogFar;
+        }
+
+        internal void Tick(Viewport viewport, double delta, bool inVillage)
         {
             _elapsed += delta;
             if (_elapsed < .25) return;
             _elapsed = 0;
+            UpdateFogRange(viewport.GetCamera3D(), inVillage);
             var size = RenderSurface(viewport);
             var rid = viewport.GetViewportRid();
             if (!_timing || _preset != Preset || size != _size)
@@ -132,6 +155,7 @@ public static class GraphicsQuality
 
         internal void Suspend(Viewport viewport)
         {
+            UpdateFogRange(null, false);
             if (!_timing) return;
             RenderingServer.ViewportSetMeasureRenderTime(viewport.GetViewportRid(), false);
             _timing = false;

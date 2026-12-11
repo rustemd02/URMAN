@@ -11,6 +11,9 @@ namespace Urman.Godot;
 /// </summary>
 public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
 {
+    private HBoxContainer? _seasonChoices;
+    private OptionButton? _season;
+    private OptionButton? _lighting;
     public const string ContinueSlot = "quick";
 
     /// <summary>SAVE-004: the runtime also maintains a rolling checkpoint
@@ -157,7 +160,7 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
     private void FitToViewport()
     {
         var size = GetViewport().GetVisibleRect().Size;
-        if (_scroll is not null) _scroll.CustomMinimumSize = new Vector2(0, Math.Max(200, Math.Min(560, size.Y - 116)));
+        if (_scroll is not null) _scroll.CustomMinimumSize = new Vector2(0, Math.Max(200, Math.Min(660, size.Y - 116)));
         if (_panel is not null) _panel.CustomMinimumSize = new Vector2(Math.Min(560, size.X - 32), 0);
         // Persona-like composition: the menu column stands left of centre and
         // leaves the illustration open; a narrow window falls back to a gutter.
@@ -250,6 +253,9 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         var focusedSaveAction = _newGameButton?.HasFocus() == true || _continueButton?.HasFocus() == true;
         var saveActionsAvailable = !_sessionBusy && !_saveLookupPending;
         SetButtonAvailable(_newGameButton, saveActionsAvailable);
+        if (_seasonChoices != null) _seasonChoices.Visible = !_resumeAvailable;
+        if (_season != null) _season.Disabled = _sessionBusy || _resumeAvailable;
+        if (_lighting != null) _lighting.Disabled = _sessionBusy || _resumeAvailable;
 
         if (_continueButton is not null)
         {
@@ -420,7 +426,7 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
 
         _scroll = new ScrollContainer { Name = "MenuScroll", FollowFocus = true,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            CustomMinimumSize = new Vector2(0, Math.Min(560, GetViewport().GetVisibleRect().Size.Y - 116)) };
+            CustomMinimumSize = new Vector2(0, Math.Min(660, GetViewport().GetVisibleRect().Size.Y - 116)) };
         margin.AddChild(_scroll);
         var layout = new VBoxContainer
         {
@@ -452,7 +458,28 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         };
         layout.AddChild(_subtitle);
 
-        layout.AddChild(new Control { CustomMinimumSize = new Vector2(0, 18) });
+        _seasonChoices = new HBoxContainer { Name = "VillageLook" };
+        _seasonChoices.AddThemeConstantOverride("separation", 10);
+        layout.AddChild(_seasonChoices);
+        OptionButton Choice(string title, int selected, float stretch, params string[] labels)
+        {
+            var choice = new OptionButton
+            {
+                TooltipText = title, FitToLongestItem = false, ClipText = true,
+                CustomMinimumSize = new Vector2(0, 46), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                SizeFlagsStretchRatio = stretch
+            };
+            choice.AddThemeFontSizeOverride("font_size", 21);
+            foreach (var label in labels) choice.AddItem(label);
+            choice.Selected = selected;
+            _seasonChoices.AddChild(choice);
+            return choice;
+        }
+        _season = Choice("Время года и настроение", (int)VillageSeason.Scene, 1.8f,
+            "Зима", "Лето · Тишина", "Лето · Чаепитие", "Осень · Праздник огней");
+        _lighting = Choice("Освещение мира", (int)VillageSeason.Light, 1f, "По сюжету", "День", "Ночь");
+        _season.ItemSelected += index => VillageSeason.Scene = (VillageSeason.Setting)index;
+        _lighting.ItemSelected += index => VillageSeason.Light = (VillageSeason.Lighting)index;
 
         _resumeButton = MenuButton("ResumeButton", "Вернуться в игру");
         _resumeButton.Pressed += () => { DisarmNewGame(); ResumeRequested?.Invoke(); };

@@ -110,6 +110,7 @@ public partial class Act1ConnectedWorld
     /// </summary>
     private void BuildWinterSnowMass()
     {
+        if (!VillageSeason.Winter) return;
         if (_snowMassBuilt) return;
         _snowMassBuilt = true;
         SnowRefineSkips.Clear();

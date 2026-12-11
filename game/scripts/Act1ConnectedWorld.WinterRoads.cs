@@ -146,7 +146,7 @@ public partial class Act1ConnectedWorld
     /// </summary>
     private void AddShovelHeap(Node3D pathMesh, string accessId, Vector3[] path, float routeLength)
     {
-        if (routeLength < 3.5f) return;
+        if (!VillageSeason.Winter || routeLength < 3.5f) return;
         var target = routeLength - 1.6f;
         var walked = 0f;
         for (var segment = 0; segment < path.Length - 1; segment++)

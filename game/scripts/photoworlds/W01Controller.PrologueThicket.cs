@@ -245,10 +245,8 @@ public partial class W01Controller
         }
         AddThicketBatches(thicket, "MeshyYoungPines", "PineLod1", undergrowth, castShadow: false, cell: 16f, end: 42f, endMargin: 6f);
 
-        // Dead standing snags, leaning; the near ones carry hollows and broken stubs.
+        // Leaning dead snags.
         var snags = new List<Transform3D>();
-        var hollows = new List<Transform3D>();
-        var stubs = new List<Transform3D>();
         for (var index = 0; index < 150; index++)
         {
             var progress = rng.RandfRange(-4f, PrologueRouteLength + 12f);
@@ -266,29 +264,11 @@ public partial class W01Controller
             snags.Add(new Transform3D(basis, root) * dead.Local);
 
             if (Mathf.Abs(PrologueRouteProgress(point).Lateral) > 13f) continue;
-            var axis = (lean * Vector3.Up).Normalized();
-            var toRoute = AlongRoute(PrologueRouteProgress(point).Progress, 0f) - point;
-            var facing = new Vector3(toRoute.X, 0f, toRoute.Y).Normalized();
-            if (facing == Vector3.Zero) facing = Vector3.Forward;
-            if (rng.Randf() < .55f)
-            {
-                // A hollow facing the track, as if something watched from it.
-                var at = root + axis * rng.RandfRange(1.2f, 3.4f) + facing * trunk * .86f;
-                var size = trunk * rng.RandfRange(.55f, .85f);
-                var look = Basis.LookingAt(facing, Vector3.Up);
-                hollows.Add(new Transform3D(look * Basis.FromScale(new Vector3(size * .7f, size * 1.25f, size * .35f)), at));
-            }
-            var stubCount = rng.RandiRange(1, 3);
-            for (var stub = 0; stub < stubCount; stub++)
-            {
-                var around = new Basis(Vector3.Up, rng.RandfRange(0f, Mathf.Tau)) * Vector3.Forward;
-                var upTilt = Mathf.DegToRad(rng.RandfRange(-25f, 35f));
-                var outward = (around * Mathf.Cos(upTilt) + Vector3.Up * Mathf.Sin(upTilt)).Normalized();
-                var length = rng.RandfRange(.35f, 1.1f) * Mathf.Clamp(girth / heightScale, .8f, 1.3f);
-                var at = root + axis * rng.RandfRange(1.8f, Mathf.Min(6f, height * .55f)) + outward * (trunk * .8f + length * .5f);
-                var stubBasis = BasisFromUp(outward) * Basis.FromScale(new Vector3(trunk * .32f, length, trunk * .32f));
-                stubs.Add(new Transform3D(stubBasis, at));
-            }
+            // Imported trunks bend away from their axis. Retire the floating
+            // hollow discs and branch cones, preserving the placement sequence.
+            if (rng.Randf() < .55f) { rng.Randf(); rng.Randf(); }
+            int stubs = rng.RandiRange(1, 3);
+            for (int i = 0; i < stubs * 4; i++) rng.Randf();
         }
         AddThicketBatches(thicket, "DeadSnags", "DeadTree", snags, castShadow: true, cell: 20f, end: 62f, endMargin: 8f);
 
@@ -316,12 +296,28 @@ public partial class W01Controller
         }
         AddThicketBatches(thicket, "Fallen", "DeadTree", fallen, castShadow: false, cell: 20f, end: 50f, endMargin: 8f);
 
-        AddThicketBatches(thicket, "Hollows", "Hollows", hollows, castShadow: false, cell: 20f, end: 40f, endMargin: 6f);
-        AddThicketBatches(thicket, "BrokenStubs", "BrokenStubs", stubs, castShadow: false, cell: 20f, end: 40f, endMargin: 6f);
-
+        if (!VillageSeason.Winter)
+        {
+            EnsureThicketMesh("Meadow");
+            var tufts = new List<Transform3D>();
+            for (int i = 0; i < 520; i++)
+            {
+                float along = rng.RandfRange(3f, PrologueRouteLength);
+                float across = (i % 2 == 0 ? 1f : -1f) * rng.RandfRange(1.45f, 6f);
+                var centre = AlongRoute(along, across);
+                if (!Free(centre, 1.05f)) continue;
+                for (int j = 0; j < 6; j++)
+                {
+                    var p = centre + Vector2.FromAngle(rng.Randf() * Mathf.Tau) * rng.RandfRange(.05f, .43f);
+                    var t = new Basis(Vector3.Up, rng.Randf() * Mathf.Tau).Scaled(Vector3.One * rng.RandfRange(.5f, 1.36f));
+                    tufts.Add(new(t, new(p.X, ForestGroundHeight(p.X,p.Y) - .025f, p.Y)));
+                }
+            }
+            AddThicketBatches(thicket, "Verge", "Meadow", tufts, false, cell: 16f, end: 27f, endMargin: 4f);
+        }
         _thicketTreePlacements = trees;
-        GD.Print($"w01-prologue-thicket: trees={trees} undergrowth={undergrowth.Count} snags={snags.Count} hollows={hollows.Count} "
-            + $"stubs={stubs.Count} fallen={fallen.Count} built={Time.GetTicksMsec() - started}ms");
+        GD.Print($"w01-prologue-thicket: trees={trees} undergrowth={undergrowth.Count} snags={snags.Count} "
+            + $"fallen={fallen.Count} built={Time.GetTicksMsec() - started}ms");
     }
 
     // The stream uses the same AABB centre and ring distances as GeometryInstance3D.
@@ -337,7 +333,7 @@ public partial class W01Controller
     private static readonly string[] ThicketMeshKeys =
     {
         "PineLod0", "PineLod1", "PineLod2", "BirchLod0", "BirchLod1", "BirchLod2",
-        "DeadTree", "Hollows", "BrokenStubs"
+        "DeadTree"
     };
 
     private void LoadThicketMeshLibrary()
@@ -357,25 +353,9 @@ public partial class W01Controller
             "BirchLod1" => LoadMeshFromScene(BirchScenePath, "WinterBirch_LOD1"),
             "BirchLod2" => LoadMeshFromScene(BirchScenePath, "WinterBirch_LOD2"),
             "DeadTree" => LoadMeshFromScene(DeadTreeScenePath, "WinterDeadTree_LOD1"),
-            "Hollows" => (new SphereMesh
-            {
-                Radius = 1f, Height = 2f, RadialSegments = 10, Rings = 6,
-                Material = new StandardMaterial3D { AlbedoColor = new Color(.035f, .028f, .022f), Roughness = 1f }
-            }, Transform3D.Identity),
-            "BrokenStubs" => LoadBrokenStubMesh(),
+            "Meadow" => (Act1ConnectedWorld.Meadow(forest: true), Transform3D.Identity),
             _ => throw new InvalidOperationException($"Unknown thicket mesh {key}.")
         });
-    }
-
-    private static (Mesh Mesh, Transform3D Local) LoadBrokenStubMesh()
-    {
-        var dead = LoadMeshFromScene(DeadTreeScenePath, "WinterDeadTree_LOD1");
-        var bark = dead.Mesh.GetSurfaceCount() > 0 ? dead.Mesh.SurfaceGetMaterial(0) : null;
-        return (new CylinderMesh
-        {
-            TopRadius = .55f, BottomRadius = 1f, Height = 1f, RadialSegments = 6, Rings = 1,
-            Material = bark ?? new StandardMaterial3D { AlbedoColor = new Color(.24f, .2f, .17f), Roughness = 1f }
-        }, Transform3D.Identity);
     }
 
     private void AddThicketLodBatches(Node3D parent, string name, string hero, string near, string far,
@@ -592,7 +572,7 @@ public partial class W01Controller
             var local = Transform3D.Identity;
             for (Node? cursor = node; cursor is Node3D spatial && cursor != root; cursor = cursor.GetParent())
                 local = spatial.Transform * local;
-            return (node.Mesh, local);
+            return (nodeName.StartsWith("WinterPine", StringComparison.Ordinal) ? VillageSeason.Pine(node.Mesh) : node.Mesh, local);
         }
         finally { root.Free(); }
     }
@@ -610,13 +590,5 @@ public partial class W01Controller
         if (radii.Count == 0) return bounds.Size.X * .06f;
         radii.Sort();
         return radii[(int)(radii.Count * .6f)];
-    }
-
-    private static Basis BasisFromUp(Vector3 up)
-    {
-        up = up.Normalized();
-        var side = Mathf.Abs(up.Dot(Vector3.Forward)) > .95f ? Vector3.Right : up.Cross(Vector3.Forward).Normalized();
-        var forward = side.Cross(up).Normalized();
-        return new Basis(side, up, forward);
     }
 }

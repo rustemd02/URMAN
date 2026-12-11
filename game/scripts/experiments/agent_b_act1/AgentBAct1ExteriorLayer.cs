@@ -212,6 +212,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                         mesh.SurfaceSetMaterial(surface, RegionalFoliageMaterial(variant, "bark", region));
                     }
                 }
+                if (pine && generatedVisual) mesh = (ArrayMesh)VillageSeason.Pine(mesh);
                 _foliageMeshes[(pine && !generatedVisual ? "physical/" + names[lod] : names[lod], region)] = mesh;
             }
         }
@@ -529,6 +530,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         yield return BuildForestBoundaryCollision;
         yield return BuildEnvironment;
         yield return BuildKaraAccentLights;
+        if (!VillageSeason.Winter) yield break;
         yield return BuildSnow;
         yield return BuildWindStreaks;
         yield return () =>
@@ -588,7 +590,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         _windowSnowView = windowSnowView;
         if (enabled)
         {
-            ApplyKaraAccents(night);
+            ApplyKaraAccents(VillageSeason.IsNight(night));
         }
 
         if (_sun is not null)
@@ -608,7 +610,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
 
         foreach (var light in _karaAccentLights)
         {
-            light.Visible = enabled && night;
+            light.Visible = enabled && VillageSeason.IsNight(night);
         }
 
         SetMeta("exteriorPresentationEnabled", enabled);
@@ -2278,6 +2280,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                     : name.Contains("Berries", StringComparison.OrdinalIgnoreCase) ? "berries"
                     : new[] { "Trunk", "Branch", "Twig", "Root", "Stump" }.Any(token => name.Contains(token, StringComparison.OrdinalIgnoreCase)) ? "bark"
                     : name.Contains("Stone", StringComparison.OrdinalIgnoreCase) ? "stone" : "foliage";
+                if (kind == "snow" && !VillageSeason.Winter) continue;
                 if (!groups.TryGetValue(kind, out var group)) groups[kind] = group = new();
                 group.Add((mesh, surface));
             }
@@ -3754,7 +3757,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         };
         var day = AtmosphereProfiles.ResolveZoneProfileId("village_day", false)
             ?? throw new InvalidOperationException("Village daylight is missing from " + AtmosphereProfiles.Path);
-        ApplyExteriorLight(environment, sun, AtmosphereProfiles.Get(day));
+        ApplyExteriorLight(environment, sun, VillageSeason.Dress(AtmosphereProfiles.Get(day), false));
         return environment;
     }
 

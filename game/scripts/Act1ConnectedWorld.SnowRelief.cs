@@ -33,6 +33,7 @@ public partial class Act1ConnectedWorld
     {
         if (_snowReliefClipped) return;
         _snowReliefClipped = true;
+        if (!VillageSeason.Winter) return;
         // VIS-077/079, in this order and only once: publish the one exclusion set
         // (RoadInfo + access lines + solids + footprints), lay the large-mass tier while the
         // clipper can still trim it against the buildings, then break and reprofile the
@@ -250,6 +251,7 @@ public partial class Act1ConnectedWorld
     /// </summary>
     private void ReworkStreetSnowBanks()
     {
+        if (!VillageSeason.Winter) return;
         var reworked = 0; var apertures = 0; var residualCrossings = 0; var unparsed = 0;
         var bankVerticesBefore = 0; var bankVerticesAfter = 0;
         SnowRefineSkips.Clear();

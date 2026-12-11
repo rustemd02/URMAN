@@ -116228,7 +116228,7 @@
       "title": "Зафиксировать colorscript и значения профилей",
       "milestone": "PW-M2",
       "status": "in_progress",
-      "active_owner": null,
+      "active_owner": "Codex",
       "owner": "art",
       "priority": "P0",
       "complexity": "medium",
@@ -116276,6 +116276,12 @@
             "winter_clouds_v1": "A seamless wide 3:1 panoramic cloud layer for a game sky, luminous silver-white winter clouds on pure BLACK. Sky only, viewed from the ground, cylindrical 360 degree wrap. Delicate wind-torn high cirrus and a few sculptural banks of low, broad stratocumulus with pearly sunlit upper rims, soft grey-violet interior shadows and rich intricate feathering. Quiet cinematic matte painting, cold clear winter morning. Big areas of open pure black between asymmetric groups, about 65% open sky. Concentrate clouds across the lower middle third, thin diagonal wind streaks above. Fade to pure black at top and bottom, match left and right edges. No sun, moon, stars, horizon line, land, mountains, birds, labels, or text. Opaque additive texture on black, landscape 3072x1024.",
             "moon_disc": "Game texture, square 1024. A single almost full winter moon viewed from Earth, exactly centered on transparent background. The hard lunar disk is 32 percent of the full canvas width. Pale luminous ivory highlands, exquisite blue-grey lunar maria and craters, believable lunar geography, restrained painterly realism. Very subtle soft translucent icy blue atmospheric halo fading smoothly to fully transparent far before the edges. No stars, no sky, no clouds, no lettering or other objects."
           }
+        },
+        {
+          "date": "2026-12-12",
+          "kind": "native_capture",
+          "path": ".codex-captures/winter-1212/",
+          "result": "На Mac проверены меню и старт реальной игры, дневной лес summer-trail/f002_p28_5_27.png, вечер summer-evening/from_stop.png и summer-evening/lantern.png, ранняя версия осенней ночи lanterns/from_stop.png, летняя ночь summer-night/lantern.png и summer-night/east_lights.png. Проверены winter-courts/east_lights.png и winter-courts/yards.png. В деревне 85 контуров, 84 ворот, 11 дополнительных калиток, 62 общие ограды, 31464 детали за 46 групп. Сюжетные часы сохранены, принудительный свет независим от реплик и времени истории. Сборка без ошибок. Под защитой сохранения восстановлены. Медленная загрузка, в части запусков переключение на Low. Остановлены затянувшиеся tea и summer-night, последний после трёх нужных кадров. При выходе Godot сообщает о ресурсах. Проходы в движении, частота кадров, сверчки на слух и все сочетания условий не подтверждены. В обоих GLB жителей отсутствуют лицевые формы. Возможный источник для отдельной работы — https://static.makehumancommunity.org/mpfb/docs/exporting/export_copy.html ."
         }
       ],
       "source_spec": "docs/URMAN_PHOTOWORLDS_SPEC_2026-10-08/data/tasks.spec.json#PW-031",
@@ -116448,8 +116454,8 @@
       },
       "assigned_owner": "claude/visual-reset-2026-10-09",
       "activity": {
-        "state": "released",
-        "reason": "Защищённая съёмка Mac по разрешению автора. Передано на просмотр. Windows и авторская приёмка остаются открыты."
+        "state": "confirmed_active",
+        "reason": "Следующий запрос автора. Видны ли светлячки, разный свет окон, одежда и цельный кузов Нивы, помещается ли фотография? Проверки Mac разрешены автором. Windows, культурная и художественная приёмка остаются открыты."
       },
       "task_type": "engineering",
       "implementation_state": "partial",
@@ -116458,7 +116464,7 @@
         "Миры различаются, но принадлежат одной художественной системе.",
         "Наружная деревня не перекрашивается при изменении внутреннего профиля."
       ],
-      "next_action": "Проверить при движении переход освещения из Нивы к деревне, примыкания западного объезда и проходы садов с камеры игрока, адаптацию разрешения и время кадра на Windows. Затем сравнить контрольные ракурсы остальных фотомиров.",
+      "next_action": "На защищённом прохождении проверить время кадра при повороте камеры с главной улицы на двор бабая, переход из Нивы, проходимость ворот и задних калиток с камеры игрока в садах и на западном объезде. Проверить остаток ресурсов после выгрузки.",
       "blocker": null,
       "external_gates": [
         {

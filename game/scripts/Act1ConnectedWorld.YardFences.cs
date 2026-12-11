@@ -8,10 +8,8 @@ namespace Urman.Godot;
 
 /// <summary>
 /// One fence system for every household lot (author 2026-10-02: «пересобери все заборы»).
-/// Lots come from the open-part and far-bank plot data (position, yaw, width along the street,
-/// depth). The street edge of a lot gets a painted picket fence with an open wicket in front
-/// of the house entrance; sides and back get a plain board fence. Neighbours share one fence:
-/// every edge is sampled at 0.5 m and a stretch already fenced by another lot is skipped.
+/// The two banks share a network of surveyed lot corners. Split edges at T junctions,
+/// build each length just once and seat adjoining rails on the same upright.
 /// Nothing is fenced on a carriageway, in the babai yard (its authored fences carry the yard
 /// mechanics) or on Tamara's plot (her broken fence is a quest). The parcels' own short rails
 /// and the old layout's leftover rails are retired.
@@ -20,6 +18,9 @@ public partial class Act1ConnectedWorld
 {
     internal sealed record YardLot(string Id, string Kind, Vector2 Centre, float Yaw, Vector2 Size, string SourcePath = "")
     {
+        // Front left, front right, rear right, rear left in world X/Z.
+        public Vector2[] Corners { get; init; } = [];
+        public Vector2? GatePoint { get; init; }
         public IReadOnlyDictionary<string, int[]> FenceAlignment { get; init; }
             = new Dictionary<string, int[]>(StringComparer.Ordinal);
     }
@@ -152,15 +153,59 @@ public partial class Act1ConnectedWorld
             using var doc = JsonDocument.Parse(sourceText ?? throw new InvalidDataException($"Source text for '{path}' is unavailable."));
             if (!doc.RootElement.TryGetProperty("lots", out var items)) continue;
             foreach (var lot in items.EnumerateArray())
-                lots.Add(new YardLot(lot.GetProperty("id").GetString()!, lot.GetProperty("kind").GetString()!,
+            {
+                var parcel = new YardLot(lot.GetProperty("id").GetString()!, lot.GetProperty("kind").GetString()!,
                     new Vector2(lot.GetProperty("position")[0].GetSingle(), lot.GetProperty("position")[1].GetSingle()),
                     lot.GetProperty("yawDegrees").GetSingle(),
                     new Vector2(lot.GetProperty("size")[0].GetSingle(), lot.GetProperty("size")[1].GetSingle()), path)
                 {
-                    FenceAlignment = ParseFenceAlignment(lot)
-                });
+                    FenceAlignment = ParseFenceAlignment(lot),
+                    GatePoint = lot.TryGetProperty("gatePoint", out var gate) ? ReadFencePoint(gate) : null
+                };
+                var corners = lot.TryGetProperty("corners", out var polygon)
+                    ? polygon.EnumerateArray().Select(ReadFencePoint).ToArray()
+                    : RectangularFenceCorners(parcel);
+                if (corners.Length != 4 || Enumerable.Range(0, 4).Any(i =>
+                        (corners[(i + 1) % 4] - corners[i]).Cross(corners[(i + 2) % 4] - corners[i]) >= 0f))
+                    throw new InvalidDataException($"Invalid fence outline in {path} lot {parcel.Id}.");
+                lots.Add(parcel with { Corners = corners });
+            }
         }
         return lots;
+    }
+
+    private static Vector2 ReadFencePoint(JsonElement point)
+    {
+        var result = new Vector2(point[0].GetSingle(), point[1].GetSingle());
+        if (!result.IsFinite()) throw new InvalidDataException("A fence point must be finite.");
+        return result;
+    }
+
+    private static Vector2[] RectangularFenceCorners(YardLot lot)
+    {
+        var face = new Vector2(Mathf.Sin(Mathf.DegToRad(lot.Yaw)), Mathf.Cos(Mathf.DegToRad(lot.Yaw)));
+        var side = new Vector2(face.Y, -face.X);
+        var front = lot.Centre + face * (lot.Size.Y * .5f);
+        var back = lot.Centre - face * (lot.Size.Y * .5f);
+        var left = -side * (lot.Size.X * .5f);
+        // The pre-contour open-part plot needed this clearance to the office plinth.
+        var right = -left - (lot.Id == "ADR-H020" ? side * .55f : Vector2.Zero);
+        return [front + left, front + right, back + right, back + left];
+    }
+
+    private const float CartGatePostOffset = 1.72f;
+    private const float WicketPostOffset = .62f;
+
+    private float? FrontGateDistance(YardLot lot)
+    {
+        if (AddressRegistry is not { } registry || !registry.Addresses.TryGetValue(lot.Id, out var address)
+            || !registry.AccessPoints.TryGetValue(address.AccessId, out var access)) return null;
+        var target = lot.GatePoint ?? new Vector2((float)access.Position.X, (float)access.Position.Z);
+        var delta = lot.Corners[1] - lot.Corners[0];
+        var length = delta.Length();
+        if (length <= 4.4f) return null;
+        var margin = Mathf.Min(length * .5f, length > 5f ? 2.6f : 1.6f);
+        return Mathf.Clamp((target - lot.Corners[0]).Dot(delta / length), margin, length - margin);
     }
 
     private static IReadOnlyDictionary<string, int[]> ParseFenceAlignment(JsonElement lot)
@@ -245,17 +290,31 @@ public partial class Act1ConnectedWorld
         var body = new StaticBody3D { Name = "YardFenceBody", CollisionLayer = 2, CollisionMask = 0 };
         body.SetMeta("collisionOwner", "authored-kit-blocker");
         root.AddChild(body);
-        // Points already fenced by earlier edges; an edge commits its own points when done.
-        var claimed = new HashSet<(int, int)>();
-        var pending = new List<(int, int)>();
-        bool Claim(Vector2 p)
+        var nodes = lots.Where(l => l.Kind != "keep").SelectMany(l => l.Corners).Distinct().ToArray();
+        var claimed = new HashSet<(Vector2 Start, Vector2 End)>();
+        var jointPosts = new HashSet<Vector2>();
+        var sharedLengths = 0;
+        var sharedPosts = 0;
+        // A single garden can border two smaller ones. Cut the long edge at
+        // their common post before checking ownership, in either direction.
+        IEnumerable<(Vector2 Start, Vector2 End)> Spans(Vector2 a, Vector2 b)
         {
-            var key = ((int)Mathf.Round(p.X * 2), (int)Mathf.Round(p.Y * 2));
-            for (var dx = -1; dx <= 1; dx++)
-            for (var dz = -1; dz <= 1; dz++)
-                if (claimed.Contains((key.Item1 + dx, key.Item2 + dz))) return false;
-            pending.Add(key);
-            return true;
+            var length = a.DistanceTo(b);
+            var axis = (b - a) / length;
+            var joints = new List<(float T, Vector2 Point)>();
+            foreach (var point in nodes)
+            {
+                var t = (point - a).Dot(axis);
+                if (t > .03f && t < length - .03f && Mathf.Abs((point - a).Cross(axis)) <= .03f)
+                    joints.Add((t, point));
+            }
+            var prev = a;
+            foreach (var joint in joints.OrderBy(j => j.T))
+            {
+                yield return (prev, joint.Point);
+                prev = joint.Point;
+            }
+            yield return (prev, b);
         }
         // Fences that stay (ravine rim, cemetery, Tamara's quest fence, the FAP service yard,
         // the mosque yard, the babai yard) and every building: a lot line stops short of them.
@@ -274,12 +333,23 @@ public partial class Act1ConnectedWorld
         foreach (var name in new[] { "VillageRavine", "TamaraFenceQuest", "ZiratMemoryField", "FapExterior", "VillageMosqueComplex", "SovkhozSquare" })
             if (core.GetNodeOrNull(name) is { } fixedRoot) Standing(fixedRoot, true);
         foreach (var moved in FindDescendants<Node3D>(core).Where(n => n.HasMeta("babaiRelocated")).ToArray()) Standing(moved, true);
+        // The registry stores a world-aligned box, which overhangs its own
+        // plot at bends. The plot generator fits the main catalog houses to
+        // these edges. Keep their conservative boxes for internal access only.
+        var fitted = lots.Where(l => l.Kind == "parcel" && l.GatePoint.HasValue)
+            .Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
         var footprints = new List<(string Address, Vector2[] Polygon)>();
+        var houseBounds = new Dictionary<string, Vector2[]>(StringComparer.Ordinal);
         if (AddressRegistry is { } reg)
             foreach (var building in reg.Buildings.Values)
-                if (building.Footprint.Count >= 3)
-                    footprints.Add((building.AddressId ?? building.BuildingId,
-                        building.Footprint.Select(q => new Vector2((float)q.X, (float)q.Z)).ToArray()));
+            {
+                if (building.Footprint.Count < 3) continue;
+                var polygon = building.Footprint.Select(q => new Vector2((float)q.X, (float)q.Z)).ToArray();
+                if (building.AddressId is { } id && fitted.Contains(id) &&
+                    reg.Addresses.TryGetValue(id, out var owner) && owner.BuildingId == building.BuildingId)
+                    houseBounds[id] = polygon;
+                else footprints.Add((building.AddressId ?? building.BuildingId, polygon));
+            }
         static bool InPolygon(Vector2[] poly, Vector2 p)
         {
             var c = false;
@@ -299,7 +369,65 @@ public partial class Act1ConnectedWorld
             // A kit lot is only nominal: its real building may reach past it, so it is never crossed.
             return footprints.Any(fp => (fp.Address != currentLot || currentKind != "parcel") && InPolygon(fp.Polygon, p));
         }
-        var registry = AddressRegistry;
+        // Clip only around protected geometry and public travel. Endpoints of
+        // intact segments stay exact, including non-integer lengths and gates.
+        IEnumerable<(Vector2 Start, Vector2 End)> ClearSpans(Vector2 a, Vector2 b)
+        {
+            var count = Mathf.Max(1, Mathf.CeilToInt(a.DistanceTo(b) / .32f));
+            var previous = a;
+            var start = a;
+            var blocked = Blocked(a);
+            for (var i = 1; i <= count; i++)
+            {
+                var point = i == count ? b : a.Lerp(b, (float)i / count);
+                var next = Blocked(point);
+                if (blocked != next)
+                {
+                    var lo = previous;
+                    var hi = point;
+                    for (var j = 0; j < 5; j++)
+                    {
+                        var mid = (lo + hi) * .5f;
+                        if (Blocked(mid) == blocked) lo = mid;
+                        else hi = mid;
+                    }
+                    if (blocked) start = hi;
+                    else yield return (start, lo);
+                    blocked = next;
+                }
+                previous = point;
+            }
+            if (!blocked) yield return (start, b);
+        }
+
+        // A garden path can serve the back of a yard. Only admit an exit
+        // where a narrow public trail runs just outside, parallel to the
+        // fence. A neighbour's boundary must never become a shortcut.
+        bool GardenExit(YardLot lot, Vector2 a, Vector2 b, out Vector2 exit)
+        {
+            exit = default;
+            if (lot.Kind != "parcel" || lot.GatePoint is not { } entry || a.DistanceTo(b) < 6f)
+                return false;
+            var axis = (b - a).Normalized();
+            var inward = new Vector2(-axis.Y, axis.X);
+            var t = Mathf.Clamp((entry - a).Dot(axis), 2f, a.DistanceTo(b) - 2f);
+            exit = a + axis * t;
+            foreach (var u in new[] { -1f, 0f, 1f })
+            {
+                var at = exit + axis * u;
+                var outside = at - inward * 1.65f;
+                var (d, half) = AgentBAct1HeightField.RoadInfo(outside.X, outside.Y);
+                if (half > .9 || d > half * .7 || Blocked(at)) return false;
+                for (var k = 1; k <= 4; k++)
+                {
+                    var step = at + inward * (.45f * k);
+                    if (Blocked(step) || (houseBounds.TryGetValue(lot.Id, out var box) && InPolygon(box, step))
+                        || footprints.Any(fp => fp.Address == lot.Id && InPolygon(fp.Polygon, step)))
+                        return false;
+                }
+            }
+            return true;
+        }
         string[] streetColours = ["5f7d5a", "4f6f8c", "a8854a", "8a8f86", "6b8a7a", "7d5a4a"];
         // author photo reference T1 (09.10.2026): painted picket fences — ochre, faded green, faded sky blue, old white.
         string[] paintedStreetColours = ["c9874a", "7f9a74", "8fb0c4", "dcd6c8"];
@@ -328,19 +456,12 @@ public partial class Act1ConnectedWorld
         foreach (var lot in lots.Where(lot => lot.Kind != "keep"))
         {
             currentLot = lot.Id; currentKind = lot.Kind;
-            var f = new Vector2(Mathf.Sin(Mathf.DegToRad(lot.Yaw)), Mathf.Cos(Mathf.DegToRad(lot.Yaw)));
-            var s = new Vector2(f.Y, -f.X);
-            var (hw, hd) = (lot.Size.X * .5f, lot.Size.Y * .5f);
+            var corners = lot.Corners;
             var edges = front
-                ? new[] { (lot.Centre + f * hd - s * hw, lot.Centre + f * hd + s * hw, "front", "front") }
-                : new[] { (lot.Centre - f * hd - s * hw, lot.Centre - f * hd + s * hw, "back", "back"),
-                          (lot.Centre - f * hd - s * hw, lot.Centre + f * hd - s * hw, "side", "side-minus"),
-                          (lot.Centre - f * hd + s * hw, lot.Centre + f * hd + s * hw, "side", "side-plus") };
-            // The wicket stands in front of the house entrance.
-            float? gateAt = null;
-            if (front && registry is not null && registry.Addresses.TryGetValue(lot.Id, out var address)
-                && registry.AccessPoints.TryGetValue(address.AccessId, out var access))
-                gateAt = (new Vector2((float)access.Position.X, (float)access.Position.Z) - (lot.Centre + f * hd - s * hw)).Dot(s);
+                ? new[] { (corners[0], corners[1], "front", "front") }
+                : new[] { (corners[3], corners[2], "back", "back"),
+                          (corners[3], corners[0], "side", "side-minus"),
+                          (corners[2], corners[1], "side", "side-plus") };
             var design = designOf.TryGetValue(lot.Id, out var assigned) ? assigned : StreetDesigns[0];
             // VIS-019: colour came from the same hash as the design, so the design
             // predicted the paint; draw it from independent bits.
@@ -354,41 +475,62 @@ public partial class Act1ConnectedWorld
             {
                 var length = a.DistanceTo(b);
                 var dir = (b - a) / length;
-                // The H020 side-plus lot line nearly touches the Sovkhoz office plinth.
-                // Keep a 1.25 m pedestrian clearance there by setting this one fence
-                // run back into its parcel; its visible carpentry and collider are both
-                // generated from the same shifted sample points below.
-                var fenceSetback = lot.SourcePath == AgentBAct1Layout.OpenPartPlotPath
-                    && lot.Id == "ADR-H020" && edgeRole == "side-plus"
-                    ? -s * .55f
-                    : Vector2.Zero;
-                // A cart gate needs two leaves and the room for a cart; anything
-                // narrower gets a wicket. Both are real entrances, never a hole.
-                var openHalf = length > 5f ? 1.8f : .62f;
-                if (front && gateAt is { } opening && length > 4.4f)
+                var sides = new List<(Vector2 Start, Vector2 End)>(2);
+                if (front && FrontGateDistance(lot) is { } opening)
                 {
-                    var gate = a + dir * Mathf.Clamp(opening, 2f, length - 2f);
+                    var gate = a + dir * opening;
+                    // Work in the actual street line, including skewed frontages.
+                    var inward = new Vector2(dir.Y, -dir.X);
+                    var half = length > 5f ? CartGatePostOffset : WicketPostOffset;
+                    var left = gate - dir * half;
+                    var right = gate + dir * half;
+                    jointPosts.Add(left);
+                    jointPosts.Add(right);
+                    sides.Add((a, left));
+                    sides.Add((right, b));
+                    openings++;
                     if (length > 5f)
                     {
-                        BuildTimberStreetGate(root, body, gate, dir, -f, colour, design, pickets, lot.Id);
+                        BuildTimberStreetGate(root, body, gate, dir, inward, colour, design, pickets, lot.Id);
                         gates++;
                     }
                     else
                     {
-                        BuildYardWicket(root, body, gate, dir, -f, design, colour, pickets, lot.Id);
+                        BuildYardWicket(root, body, gate, dir, inward, design, colour, pickets, lot.Id);
                         wickets++;
                     }
                 }
-                var run = new List<Vector2>();
-                void Flush()
+                else if (kind == "back" && GardenExit(lot, a, b, out var exit))
                 {
-                    if (run.Count >= 3)
+                    var left = exit - dir * WicketPostOffset;
+                    var right = exit + dir * WicketPostOffset;
+                    jointPosts.Add(left);
+                    jointPosts.Add(right);
+                    sides.Add((a, left));
+                    sides.Add((right, b));
+                    BuildYardWicket(root, body, exit, -dir, new(-dir.Y, dir.X), design, colour,
+                        pickets, lot.Id, garden: true);
+                    wickets++;
+                    openings++;
+                }
+                else sides.Add((a, b));
+
+                foreach (var side in sides)
+                foreach (var (start, end) in Spans(side.Start, side.End))
+                {
+                    if (claimed.Contains((end, start)) || !claimed.Add((start, end)))
                     {
-                        // Any edge that faces a street (a corner lot's side) gets the street pickets.
-                        var mid = run[run.Count / 2];
+                        sharedLengths++;
+                        continue;
+                    }
+                    foreach (var (runStart, runEnd) in ClearSpans(start, end))
+                    {
+                        // A clipped orphan shorter than a bay reads as loose debris.
+                        // Keep short returns that actually join two known uprights.
+                        if (runStart.DistanceTo(runEnd) < (start == runStart && end == runEnd ? .30f : 1.15f))
+                            continue;
+                        var mid = (runStart + runEnd) * .5f;
                         var (rd, rh) = AgentBAct1HeightField.RoadInfo(mid.X, mid.Y);
-                        var runStart = run[0];
-                        var runEnd = run[^1];
                         var runId = System.FormattableString.Invariant(
                             $"{lot.SourcePath}|{lot.Id}|{edgeRole}|{runStart.X:R},{runStart.Y:R}|{runEnd.X:R},{runEnd.Y:R}");
                         if (!builtRunIds.Add(runId))
@@ -398,23 +540,16 @@ public partial class Act1ConnectedWorld
                             builtRunIdsByLot[(lot.SourcePath, lot.Id)] = lotRunIds = new HashSet<string>(StringComparer.Ordinal);
                         lotRunIds.Add(runId);
                         var alignedPosts = lot.FenceAlignment.TryGetValue(runId, out var posts) ? posts : Array.Empty<int>();
-                        BuildFenceRun(root, body, run, kind == "front" || rd - rh < 3.2, colour, pickets, design,
-                            TimberHomeStyle.StableHash($"{lot.Id}:{kind}:{runs}"), lot.SourcePath, lot.Id, edgeRole, runId,
-                            alignedPosts);
+                        var firstPost = jointPosts.Add(runStart);
+                        var lastPost = jointPosts.Add(runEnd);
+                        if (!firstPost) sharedPosts++;
+                        if (!lastPost) sharedPosts++;
+                        BuildFenceRun(body, runStart, runEnd, firstPost, lastPost, front || rd - rh < 3.2,
+                            colour, pickets, design, TimberHomeStyle.StableHash(runId), lot.SourcePath,
+                            lot.Id, edgeRole, runId, alignedPosts);
                         runs++;
                     }
-                    run.Clear();
                 }
-                for (var t = 0f; t <= length + .01f; t += .5f)
-                {
-                    var p = a + dir * Mathf.Min(t, length) + fenceSetback;
-                    var inGate = gateAt is { } g && Mathf.Abs(t - Mathf.Clamp(g, 2f, length - 2f)) < openHalf;
-                    if (inGate || Blocked(p) || !Claim(p)) { if (inGate && run.Count > 0) openings++; Flush(); continue; }
-                    run.Add(p);
-                }
-                Flush();
-                foreach (var key in pending) claimed.Add(key);
-                pending.Clear();
             }
         }
         foreach (var lot in lots)
@@ -483,7 +618,7 @@ public partial class Act1ConnectedWorld
         root.SetMeta("entranceUnbuiltHoles", Mathf.Max(0, openings - gates - wickets));
         GD.Print($"act1-yard-fences: lots={lots.Count} runs={runs} gates={gates} wickets={wickets} "
             + $"openings={openings} holes={Mathf.Max(0, openings - gates - wickets)} retired={retired} "
-            + $"designs={StreetDesigns.Length}");
+            + $"designs={StreetDesigns.Length} sharedEdges={sharedLengths} reusedPosts={sharedPosts}");
     }
 
     public void RefreshYardFencesForStudio(IReadOnlyDictionary<string, string> sourceTexts)
@@ -623,7 +758,8 @@ public partial class Act1ConnectedWorld
 
     private static bool SameFenceLotStructure(YardLot first, YardLot second)
         => first.Id == second.Id && first.Kind == second.Kind && first.Centre == second.Centre
-           && first.Yaw == second.Yaw && first.Size == second.Size && first.SourcePath == second.SourcePath;
+           && first.Yaw == second.Yaw && first.Size == second.Size && first.SourcePath == second.SourcePath
+           && first.GatePoint == second.GatePoint && first.Corners.SequenceEqual(second.Corners);
 
     private static bool SameFenceAlignments(IReadOnlyList<YardLot> first, IReadOnlyList<YardLot> second)
     {
@@ -684,7 +820,7 @@ public partial class Act1ConnectedWorld
         var result = new Dictionary<(string Address, string Type, string Variant), Node3D>();
         foreach (var node in root.GetChildren().Where(IsFenceGateAnchor))
         {
-            if (node is not Node3D anchor || !anchor.HasMeta("addressId")
+            if (node is not Node3D anchor || (!anchor.HasMeta("addressId") && !anchor.HasMeta("gardenOf"))
                 || anchor.HasMeta("gateVariant") == anchor.HasMeta("wicketVariant"))
                 throw new InvalidDataException("Generated fence entrance is missing a unique address and gate/wicket type.");
             if (!result.TryAdd(FenceGateAnchorKey(anchor), anchor))
@@ -696,7 +832,8 @@ public partial class Act1ConnectedWorld
     private static (string Address, string Type, string Variant) FenceGateAnchorKey(Node3D anchor)
         => anchor.HasMeta("gateVariant")
             ? (anchor.GetMeta("addressId").AsString(), "gate", anchor.GetMeta("gateVariant").AsString())
-            : (anchor.GetMeta("addressId").AsString(), "wicket", anchor.GetMeta("wicketVariant").AsString());
+            : (anchor.GetMeta(anchor.HasMeta("gardenOf") ? "gardenOf" : "addressId").AsString(),
+                anchor.HasMeta("gardenOf") ? "garden" : "wicket", anchor.GetMeta("wicketVariant").AsString());
 
     /// <summary>VIS-088: the card's numbers are a contract, not a suggestion. A drift
     /// outside it fails loudly in the run log instead of quietly becoming slop.</summary>
@@ -841,7 +978,8 @@ public partial class Act1ConnectedWorld
     // Five real carpentry constructions, with daylight between boards on every
     // boundary. No solid sheet pretending to be wood; the metric UV follows each
     // individual piece.
-    private static void BuildFenceRun(Node3D root, StaticBody3D body, List<Vector2> run, bool street, string colour,
+    private static void BuildFenceRun(StaticBody3D body, Vector2 a, Vector2 b, bool firstPost, bool lastPost,
+        bool street, string colour,
         Dictionary<string, List<Transform3D>> parts, FenceDesign authored, uint seed, string sourcePath, string lotId,
         string edgeRole, string runId, int[] alignedPosts)
     {
@@ -849,9 +987,7 @@ public partial class Act1ConnectedWorld
         // street palisadnik: plain weathered boards with uneven crowns and one bay
         // that was repaired with fresher timber and a patch rail.
         var design = street ? authored : YardBoundaryDesign;
-        var a = run[0]; var b = run[^1];
         var length = a.DistanceTo(b);
-        if (length < .8f) return;
         var dir = (b - a) / length;
         var along = new Vector3(dir.X, 0f, dir.Y);
         var basis = new Basis(Vector3.Up, Mathf.Atan2(dir.X, dir.Y));
@@ -863,7 +999,7 @@ public partial class Act1ConnectedWorld
         var repairBay = design.RepairBay && bays >= 2 ? (int)(seed % (uint)bays) : -1;
         // One settled post per run, and only where the biography says the fence was
         // repaired and had time to settle. Never a random tilt on every board.
-        var settled = design.RepairBay && bays >= 3 ? (int)((seed >> 3) % (uint)(bays + 1)) : -1;
+        var settled = design.RepairBay && bays >= 3 ? 1 + (int)((seed >> 3) % (uint)(bays - 1)) : -1;
         // The street colour is an authored wash over the family's own timber: a
         // painted palisadnik takes the painted trim surface, a wattle or a rail fence
         // stays weathered board and only borrows a little of that colour. A yard
@@ -882,11 +1018,16 @@ public partial class Act1ConnectedWorld
             // (sunk 1.5 cm) instead of a fixed 5 cm below its centre sample, so a
             // post on a cross-slope neither floats at one corner nor sinks deep.
             foot[i] = new Vector3(p.X, SupportBase(p, basis, design.PostSection * .5f, design.PostSection * .5f) - .015f, p.Y);
-            lean[i] = aligned.Contains(i) ? 0f : Mathf.DegToRad(i == settled ? design.SettledLeanDegrees : design.LeanDegrees);
+            // The rails terminate on the common post centreline. End posts
+            // stay plumb even where the interior bays have settled.
+            var terminal = i == 0 || i == bays;
+            lean[i] = terminal || aligned.Contains(i) ? 0f :
+                Mathf.DegToRad(i == settled ? design.SettledLeanDegrees : design.LeanDegrees);
+            if ((i == 0 && !firstPost) || (i == bays && !lastPost)) continue;
             // The post: real section, real height, leaning from its own foot. Its
             // length along the tilted axis is the vertical rise over cos(lean), so
             // the crown lands exactly where the rails are hung.
-            var rise = groundY[i] + design.Height + .11f - foot[i].Y;
+            var rise = groundY[i] + (terminal ? YardBoundaryDesign.Height : design.Height) + .11f - foot[i].Y;
             var centre = PostPointAt(foot[i], along, lean[i], rise * .5f);
             FencePart(parts, palisadnik ? PaintedPalisadnikPartPrefix + $"Palisadnik_Post_{i % 2}|{colour}" : paint,
                 new(design.PostSection, rise / Mathf.Cos(lean[i]), design.PostSection),
@@ -921,14 +1062,18 @@ public partial class Act1ConnectedWorld
             }
 
             // The boards, stakes or uprights of this bay.
-            var count = Mathf.Max(1, Mathf.FloorToInt(bay / design.BoardSpacing));
+            // Leave room for the post, including the near face of an entrance
+            // jamb. Boards meet the rails on their face rather than passing
+            // through them, and continue below the bottom rail.
+            var clearBay = bay - .17f;
+            var count = Mathf.Max(1, Mathf.FloorToInt(clearBay / design.BoardSpacing));
             for (var k = 0; k < count; k++)
             {
-                var t = (k + .5f) / count;
+                var t = (.085f + (k + .5f) * clearBay / count) / bay;
                 var q = p0.Lerp(p1, t);
                 var ground = Mathf.Lerp(groundY[i], groundY[i + 1], t);
                 var crownBase = ground + design.Height;
-                var bottom = ground + design.LowerRailHeight + design.RailDepth * .5f + .01f;
+                var bottom = ground + (street ? .105f : .07f);
                 var top = design switch
                 {
                     // Scalloped palisadnik: one smooth low-high-low wave across the bay.
@@ -952,7 +1097,8 @@ public partial class Act1ConnectedWorld
                 // The piece stays plumb: it is nailed to rails that follow the posts,
                 // so only the two ends of a leaning bay move. A woven stake steps
                 // across the fence line by half its own thickness, front and back.
-                var across = design.Woven ? (k % 2 == 0 ? .03f : -.03f) : 0f;
+                var across = (design.RailThickness + design.BoardThickness) * .5f - .002f;
+                if (design.Woven && k % 2 != 0) across = -across;
                 var offset = basis * new Vector3(across, 0f, 0f);
                 FencePart(parts, palisadnik ? PaintedPalisadnikPartPrefix + $"Palisadnik_Picket_{k % 12:D2}|{colour}"
                         : repaired ? "b9ab8e|wood_fence" : paint,
@@ -968,7 +1114,7 @@ public partial class Act1ConnectedWorld
                 var capFrom = PostPointAt(foot[i], along, lean[i], design.Height);
                 var capTo = PostPointAt(foot[i + 1], along, lean[i + 1], design.Height);
                 FencePart(parts, palisadnik ? PaintedPalisadnikPartPrefix + "Palisadnik_CapRail" : "e3d6b8|wood_painted_trim",
-                    new(.055f, .06f, bay),
+                    new(.055f, .06f, capFrom.DistanceTo(capTo)),
                     new(BeamBasis(capFrom, capTo), (capFrom + capTo) * .5f));
             }
             if (i == repairBay)
@@ -979,7 +1125,7 @@ public partial class Act1ConnectedWorld
                 var patchFrom = PostPointAt(foot[i], along, lean[i], seat);
                 var patchTo = PostPointAt(foot[i + 1], along, lean[i + 1], seat);
                 var centre = patchFrom.Lerp(patchTo, patchT);
-                var side = basis * new Vector3(.033f + design.BoardThickness, 0f, 0f);
+                var side = basis * new Vector3(design.RailThickness * .5f + design.BoardThickness + .012f, 0f, 0f);
                 FencePart(parts, "b9ab8e|wood_fence", new(.03f, .09f, .62f),
                     new(BeamBasis(patchFrom, patchTo), centre + side));
             }
@@ -1011,13 +1157,18 @@ public partial class Act1ConnectedWorld
         // The gate belongs to the same authored fence family as its frontage:
         // weathered families keep weathered timber, while painted families keep
         // the lot's existing wash.
-        var paint = (design.Surface == "wood_fence" ? "9b886b" : colour) + "|" + design.Surface;
+        var paint = colour + "|" + design.Surface;
         // The passage is measured from the two posts' own inner faces, not from the
         // distance between their centres: a cart gate has to clear a person plus the
         // authored 0.15 m (VIS-089), and here it clears a cart.
         const float postHalf = .085f;
-        const float postSpacing = 1.72f;
+        const float postSpacing = CartGatePostOffset;
         var clearWidth = (postSpacing - postHalf) * 2f;
+        // A pair must actually span the opening when shut. Leave a small
+        // centre gap. Keep field gates open above for vehicle clearance.
+        var leafWidth = clearWidth * .5f - .012f;
+        var framed = design.ScallopedTops || design.MixedBoards;
+        var postTopHeight = framed ? 2.14f : 1.80f;
         var anchor = new Node3D { Name = "TimberGate_" + root.GetChildCount(), Position = at };
         anchor.SetMeta("clearWidth", clearWidth);
         anchor.SetMeta("inward", back);
@@ -1036,58 +1187,55 @@ public partial class Act1ConnectedWorld
             // VIS-009: each gate post stands on its own ground. Both used the
             // centre sample, so on a slope one post hung 1.72 m away from it.
             var postBase = SupportBase(new Vector2(post.X, post.Z), basis, postHalf, postHalf) - .015f;
-            // Keep the documented gate-plate band (+1.47 m) on the post, without
-            // repeating the old 2.4 m portal over every ordinary yard entrance.
-            var postTopHeight = Mathf.Max(1.78f, design.Height + .55f);
             var postTop = ground + postTopHeight;
             FencePart(parts, paint, new(.17f, postTop - postBase, .17f), new(basis, new(post.X, (postTop + postBase) * .5f, post.Z)));
-            FencePart(parts, "eadcc0|wood_painted_trim", new(.23f, .055f, .23f), new(basis, post + Vector3.Up * (postTopHeight + .0275f)));
+            if (!framed)
+                FencePart(parts, "eadcc0|wood_painted_trim", new(.23f, .055f, .23f), new(basis, post + Vector3.Up * (postTopHeight + .0275f)));
+            body.AddChild(new CollisionShape3D { Name = $"GateJamb{body.GetChildCount()}",
+                Shape = new BoxShape3D { Size = new(.17f, postTop - postBase, .17f) },
+                Transform = new(basis, new(post.X, (postTop + postBase) * .5f, post.Z)) });
             // Leaves folded 90 degrees into the yard: the street access stays fully open.
-            var leaf = post + back * .65f;
+            var hinge = post + back * postHalf;
+            var leaf = hinge + back * (leafWidth * .5f);
             var leafBasis = new Basis(back, Vector3.Up, right);
             var railHeights = new[] { design.LowerRailHeight, 1.38f }
                 .Concat(design.ExtraRailHeights).Where(y => y < 1.48f).Distinct().OrderBy(y => y).ToArray();
             foreach (var y in railHeights)
-                FencePart(parts, paint, new(1.30f, .09f, .065f), new(leafBasis, leaf + Vector3.Up*y));
-            var boardCount = Mathf.Max(7, Mathf.FloorToInt(1.30f / design.BoardSpacing));
+                FencePart(parts, paint, new(leafWidth, .09f, .065f), new(leafBasis, leaf + Vector3.Up*y));
+            var boardCount = Mathf.Max(7, Mathf.FloorToInt(leafWidth / design.BoardSpacing));
             for (var k = 0; k < boardCount; k++)
             {
                 var t = k / (float)(boardCount - 1);
                 var boardWidth = design.MixedBoards && k % 2 == 1 ? design.BoardWidth * .65f : design.BoardWidth;
-                var wovenOffset = design.Woven ? right * (k % 2 == 0 ? .03f : -.03f) : Vector3.Zero;
+                var faceOffset = right * (-sign * (.031f + design.BoardThickness * .5f));
                 FencePart(parts, paint, new(boardWidth, 1.48f, design.BoardThickness),
-                    new(leafBasis, post + back * (.09f + t * 1.12f) + Vector3.Up * .82f + wovenOffset));
+                    new(leafBasis, hinge + back * (.06f + t * (leafWidth - .12f)) + Vector3.Up * .82f + faceOffset));
             }
             if (design.CapRail)
-                FencePart(parts, "eadcc0|wood_painted_trim", new(1.30f, .06f, .055f),
+                FencePart(parts, "eadcc0|wood_painted_trim", new(leafWidth, .06f, .12f),
                     new(leafBasis, leaf + Vector3.Up * 1.53f));
-            // The diagonal that keeps a 1.3 m leaf square, nailed from the hinge
-            // corner to the far bottom rail end.
-            var braceAngle = Mathf.Atan2(.98f, 1.30f);
-            FencePart(parts, "6f5b45|wood_fence", new(1.55f, .085f, .05f),
-                new(leafBasis * new Basis(Vector3.Forward, braceAngle), leaf + Vector3.Up * .89f));
+            var horizontal = leafWidth - .1f;
+            var rise = 1.38f - design.LowerRailHeight;
+            FencePart(parts, "6f5b45|wood_fence", new(Mathf.Sqrt(horizontal * horizontal + rise * rise), .085f, .05f),
+                new(leafBasis * new Basis(Vector3.Back, Mathf.Atan2(rise, horizontal)),
+                    leaf + Vector3.Up * (1.38f - rise * .5f) + right * (.056f * sign)));
             // Two iron hinge straps wrap the post and bite onto the leaf frame.
             foreach (var y in new[] { .46f, 1.44f })
             {
-                FencePart(parts, "4a4d4a|metal", new(.02f, .07f, .34f), new(leafBasis, post + Vector3.Up * y + back * .02f));
+                FencePart(parts, "4a4d4a|metal", new(.34f, .07f, .02f),
+                    new(leafBasis, hinge + Vector3.Up * y + back * .09f - right * (sign * .068f)));
                 FencePart(parts, "4a4d4a|metal", new(.022f, .055f, .09f), new(basis, post + Vector3.Up * y + right * (-sign * .075f)));
             }
-            // Seat the handle into the 40 mm board skin; a 100 mm offset left it floating.
-            // It remains on the closing edge, at a standing hand height.
             FencePart(parts, "4a4d4a|metal", new(.045f, .19f, .045f), new(basis,
-                post + back * 1.28f + Vector3.Up * 1.06f + right * (-sign * .04f)));
+                hinge + back * (leafWidth - .06f) + Vector3.Up * 1.06f + right * (-sign * (.05f + design.BoardThickness))));
             body.AddChild(new CollisionShape3D { Name=$"OpenGateLeaf{body.GetChildCount()}",
-                Shape=new BoxShape3D {Size=new(1.3f,1.55f,.10f)}, Transform=new(leafBasis,leaf+Vector3.Up*.80f) });
+                Shape=new BoxShape3D {Size=new(leafWidth,1.55f,.165f)}, Transform=new(leafBasis,leaf+Vector3.Up*.80f) });
         }
-        var headerY = Mathf.Max(1.86f, design.Height + .68f);
-        FencePart(parts, paint, new(3.6f,.14f,.19f),new(basis,at+Vector3.Up*headerY));
-        FencePart(parts, "eadcc0|wood_painted_trim",new(3.72f,.065f,.25f),new(basis,at+Vector3.Up*(headerY + .12f)));
-        // Keep the existing restrained capka fan, scaled down with the lower frame.
-        for(var k=0;k<7;k++)
+        if (framed)
         {
-            var angle=(k-3)*.24f;
-            FencePart(parts, "eadcc0|wood_painted_trim", new(.035f,.28f,.04f),
-                new(basis*new Basis(Vector3.Back,angle),at+Vector3.Up*(headerY + .33f)+right*Mathf.Sin(angle)*.16f));
+            FencePart(parts, paint, new(3.62f,.14f,.19f), new(basis, at + Vector3.Up * (postTopHeight + .07f)));
+            FencePart(parts, "eadcc0|wood_painted_trim", new(3.74f,.065f,.25f),
+                new(basis, at + Vector3.Up * (postTopHeight + .1725f)));
         }
     }
 
@@ -1102,27 +1250,30 @@ public partial class Act1ConnectedWorld
     /// without touching the geometry.
     /// </summary>
     private static void BuildYardWicket(Node3D root, StaticBody3D body, Vector2 centre, Vector2 along,
-        Vector2 inward, FenceDesign design, string colour, Dictionary<string, List<Transform3D>> parts, string addressId)
+        Vector2 inward, FenceDesign design, string colour, Dictionary<string, List<Transform3D>> parts, string addressId,
+        bool garden = false)
     {
         var right = new Vector3(along.X, 0, along.Y);
         var back = new Vector3(inward.X, 0, inward.Y);
         var basis = new Basis(right, Vector3.Up, -back);
         var ground = AgentBAct1HeightField.CollisionGround(centre.X, centre.Y);
         var at = new Vector3(centre.X, ground, centre.Y);
-        var paint = colour + "|wood_painted_trim";
+        var paint = colour + "|" + design.Surface;
         const float jambHalf = .07f;
-        const float jambSpacing = .62f;
+        const float jambSpacing = WicketPostOffset;
         var clearWidth = (jambSpacing - jambHalf) * 2f;
         if (clearWidth < .85f)
             GD.PushError($"VIS-089: wicket on {addressId} clears only {clearWidth:F2} m; the contract wants the "
                 + "player capsule plus 0.15 m (0.85 m)");
-        var jambTop = ground + design.Height + .22f;
+        var jambTop = ground + 2.12f;
         var anchor = new Node3D { Name = "YardWicket_" + root.GetChildCount(), Position = at };
         anchor.SetMeta("presentationRole", "yard wicket: the lot's real entrance, hinged leaf with brace, straps, latch and handle");
         anchor.SetMeta("clearWidth", clearWidth);
         anchor.SetMeta("inward", back);
         anchor.SetMeta("along", right);
-        anchor.SetMeta("addressId", addressId);
+        // The street gate owns the address, routine route and lantern.
+        anchor.SetMeta(garden ? "gardenOf" : "addressId", addressId);
+        if (!garden) anchor.AddToGroup("authored_routine_street_gate");
         anchor.SetMeta("timberStyle", design.Style);
         anchor.SetMeta("fenceFamily", design.Id);
         anchor.SetMeta("wicketVariant", design.Woven ? "wattle-wicket" : design.RailWithUprights ? "rail-wicket"
@@ -1138,15 +1289,15 @@ public partial class Act1ConnectedWorld
             var footY = SupportBase(new Vector2(jamb.X, jamb.Z), basis, jambHalf, jambHalf) - .015f;
             FencePart(parts, paint, new(jambHalf * 2f, jambTop - footY, jambHalf * 2f),
                 new(basis, new(jamb.X, (jambTop + footY) * .5f, jamb.Z)));
-            FencePart(parts, "eadcc0|wood_painted_trim", new(.16f, .045f, .16f), new(basis, jamb + Vector3.Up * (jambTop + .0225f)));
             body.AddChild(new CollisionShape3D { Name = $"WicketJamb{body.GetChildCount()}",
                 Shape = new BoxShape3D { Size = new(jambHalf * 2f, jambTop - footY, jambHalf * 2f) },
                 Transform = new Transform3D(basis, new(jamb.X, (jambTop + footY) * .5f, jamb.Z)) });
         }
         // Lintel across the entrance and a worn sill under the feet: the opening
         // has a top and a floor, so it reads as a doorway rather than a hole.
-        FencePart(parts, paint, new(.12f, .14f, jambSpacing * 2f + .14f), new(basis, at + Vector3.Up * (jambTop + .07f)));
-        FencePart(parts, "8d8577|stone_foundation", new(.30f, .05f, clearWidth + .10f),
+        var lintel = new Vector3(at.X, jambTop + .07f, at.Z);
+        FencePart(parts, paint, new(jambSpacing * 2f + .20f, .14f, .15f), new(basis, lintel));
+        FencePart(parts, "8d8577|stone_foundation", new(clearWidth + .10f, .05f, .30f),
             new(basis, new(at.X, ground + .025f, at.Z)));
 
         // The hinged leaf. Authored in the hinge's own frame: local +X is the
@@ -1163,7 +1314,7 @@ public partial class Act1ConnectedWorld
         using var tool = new SurfaceTool();
         tool.Begin(Mesh.PrimitiveType.Triangles);
         void LeafBox(Vector3 size, Vector3 at2, Basis? rotated = null)
-            => TimberHomeStyle.AppendMetricBox(tool, new Transform3D((rotated ?? Basis.Identity).Scaled(size), at2));
+            => TimberHomeStyle.AppendMetricBox(tool, new Transform3D((rotated ?? Basis.Identity) * Basis.Identity.Scaled(size), at2));
         // Two bearing rails and the boards of this family's own construction.
         foreach (var y in new[] { .30f, leafHeight - .26f })
             LeafBox(new(leafWidth, .07f, design.RailThickness), new(leafWidth * .5f + .01f, y, 0f));
@@ -1173,7 +1324,8 @@ public partial class Act1ConnectedWorld
             var x = .02f + (k + .5f) * (leafWidth - .04f) / boards;
             var width = design.MixedBoards && k % 2 == 1 ? design.BoardWidth * .65f : design.BoardWidth;
             var crown = leafHeight - ((k * 5 + design.Style) % 3) * .02f;
-            LeafBox(new(design.BoardThickness, crown - .10f, width), new(x, .05f + (crown - .10f) * .5f, 0f));
+            LeafBox(new(width, crown - .10f, design.BoardThickness),
+                new(x, .05f + (crown - .10f) * .5f, -(design.RailThickness + design.BoardThickness) * .5f));
         }
         // The diagonal brace is what keeps a narrow leaf from racking: it runs from
         // the hinge corner up to the far top rail, on the yard face of the boards.
@@ -1181,7 +1333,7 @@ public partial class Act1ConnectedWorld
         var braceLength = Mathf.Sqrt(leafWidth * leafWidth + rise * rise);
         LeafBox(new(braceLength, .075f, .028f),
             new(leafWidth * .5f + .01f, .30f + rise * .5f, design.RailThickness * .5f + .016f),
-            new Basis(Vector3.Forward, Mathf.Atan2(rise, leafWidth)));
+            new Basis(Vector3.Back, Mathf.Atan2(rise, leafWidth)));
         // Ironwork: two straps clamped over the hinge post, a latch plate on the
         // closing edge and a handle bar at a standing hand height.
         foreach (var y in new[] { .34f, leafHeight - .34f })
@@ -1192,7 +1344,7 @@ public partial class Act1ConnectedWorld
         LeafBox(new(.10f, .055f, .05f), new(leafWidth - .04f, leafHeight - .55f, design.RailThickness * .5f + .026f));
         LeafBox(new(.05f, .18f, .05f), new(leafWidth - .06f, 1.05f, -(design.BoardThickness * .5f + .045f)));
         var leaf = new MeshInstance3D { Name = "WicketLeaf", Mesh = tool.Commit(),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor(colour, "wood_painted_trim") };
+            MaterialOverride = PainterlyMaterialLibrary.ForColor(colour, design.Surface) };
         hinge.AddChild(leaf);
         leaf.SetMeta("wicketJoinery",
             "two rails, family boards, diagonal brace, two hinge straps, latch plate, handle; metric UV per piece");
@@ -1208,8 +1360,8 @@ public partial class Act1ConnectedWorld
         leafContact.SetMeta("authoredSourceMesh", leaf.GetPath().ToString());
         leafBody.AddChild(leafContact);
         body.AddChild(new CollisionShape3D { Name = $"WicketHeader{body.GetChildCount()}",
-            Shape = new BoxShape3D { Size = new(.16f, .16f, jambSpacing * 2f + .14f) },
-            Transform = new Transform3D(basis, at + Vector3.Up * (jambTop + .07f)) });
+            Shape = new BoxShape3D { Size = new(jambSpacing * 2f + .20f, .14f, .15f) },
+            Transform = new Transform3D(basis, lintel) });
         // Open against the yard: the passage between the jambs stays completely
         // free, which is what makes the entrance read as an entrance before any
         // interaction prompt appears.

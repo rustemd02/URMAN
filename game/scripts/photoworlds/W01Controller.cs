@@ -83,6 +83,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         uniform sampler2D snow_grain : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
         uniform sampler2D fresh_snow : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
         uniform sampler2D trampled_snow : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+        uniform int season;
         uniform sampler2D forest_roots : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
         uniform sampler2D forest_leaves : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 
@@ -106,8 +107,9 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             snow = mix(snow, packed, track * 0.94);
             float root_cover = clamp(COLOR.b * 0.48, 0.0, 0.38) * (1.0 - track);
             float leaf_cover = clamp(COLOR.g * 0.30, 0.0, 0.24) * (1.0 - track);
-            vec3 roots = texture(forest_roots, UV2).rgb * vec3(0.84, 0.83, 0.76);
-            vec3 leaves = texture(forest_leaves, UV2).rgb * vec3(0.90, 0.83, 0.69);
+            vec2 woodland = season == 0 ? UV2 : ground_xz * .38;
+            vec3 roots = texture(forest_roots, woodland).rgb * vec3(0.84, 0.83, 0.76);
+            vec3 leaves = texture(forest_leaves, woodland.yx).rgb * vec3(0.90, 0.83, 0.69);
             snow = mix(snow, roots, root_cover);
             snow = mix(snow, leaves, leaf_cover);
             // The same snow field continues out onto the forest skirt. Two
@@ -121,6 +123,14 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             float relief = (1.0 - smoothstep(0.08, 0.29, footprint)) * (1.0 - 0.54 * track);
             vec2 slope = (drift * 0.83 + crystals * 0.48 * close) * relief;
             NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);
+            if (season != 0) {
+                vec3 litter = mix(roots, leaves, 0.4 + 0.5 * COLOR.g);
+                vec3 floor_tint = season == 3 ? vec3(1.38, 0.74, 0.32) : vec3(0.52, 1.21, 0.52);
+                vec3 shade = mix(vec3(.48,.53,.36), vec3(1.27,1.08,.94),
+                    smoothstep(-.4,.4,drift.x + .45 * crystals.y));
+                float trail = smoothstep(.16, .83, track_shoulder + .17 * drift.y);
+                snow = mix(litter * floor_tint * shade, roots * 1.26 + packed * vec3(.32,.18,.07), trail);
+            }
             ALBEDO = snow * mix(1.0, 0.88, COLOR.a) * (1.0 + drift.x * 0.24 * relief);
             ROUGHNESS = mix(0.9, 0.68, track) - 0.08 * close * crystals.y;
             SPECULAR = 0.24;
@@ -1466,6 +1476,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         material.SetShaderParameter("snow_grain", LoadTexture(SnowGrainPath));
         material.SetShaderParameter("fresh_snow", LoadTexture(FreshSnowTexturePath));
         material.SetShaderParameter("trampled_snow", LoadTexture(TrampledSnowTexturePath));
+        material.SetShaderParameter("season", (int)VillageSeason.Scene);
         material.SetShaderParameter("forest_roots", LoadTexture(ForestRootsTexturePath));
         material.SetShaderParameter("forest_leaves", LoadTexture(ForestLeavesTexturePath));
         return material;

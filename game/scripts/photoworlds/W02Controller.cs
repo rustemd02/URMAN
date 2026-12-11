@@ -107,7 +107,10 @@ public partial class W02Controller : Node3D
     public override void _Ready()
     {
         if (GetNodeOrNull<WorldEnvironment>("WorldEnvironment")?.Environment is { } sky)
+        {
             GraphicsQuality.ApplyWinterPalette(sky);
+            VillageSeason.LightPhoto(sky, GetNodeOrNull<DirectionalLight3D>("Daylight"), false);
+        }
         AddToGroup("w02_presentation");
         _world = new Node3D { Name = "W02World", Visible = true };
         AddChild(_world);

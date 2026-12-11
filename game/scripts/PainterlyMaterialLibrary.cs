@@ -140,6 +140,7 @@ public static class PainterlyMaterialLibrary
         uniform float snow_sparkle = 0.0;
         uniform bool snow_material = false;
         uniform bool road_glaze = false;
+        uniform bool summer_verge = false;
         uniform float snow_texture_contrast = 0.12;
         uniform bool has_snow_micro = false;
         uniform sampler2D snow_micro_response : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -712,19 +713,39 @@ public static class PainterlyMaterialLibrary
                 ALBEDO *= mix(vec3(1.0), vec3(0.905, 0.930, 0.985), packed);
                 ROUGHNESS = mix(ROUGHNESS, clamp(0.79, snow_roughness_range.x, snow_roughness_range.y), packed);
             }
-            // Wind-polished ice follows broad patches of compressed road.
+            if (summer_verge) {
+                vec2 patch_uv = world_position.xz;
+                float field = painter_value_noise(patch_uv * .72) * .62
+                    + painter_value_noise(patch_uv * 5.2) * .38;
+                ALBEDO *= mix(vec3(.48,.65,.56), vec3(1.48,1.18,.92), smoothstep(.19,.85,field));
+            }
+            // Wind-polished ice or rainwater along the wheel channels.
             // Keep the banks powdery and the player's fresh prints readable.
             if (road_glaze) {
                 vec2 p = world_position.xz + snow_bend;
                 float field = 0.53 * painter_value_noise(p * vec2(0.87, 0.44))
                     + 0.31 * painter_value_noise(p * 2.71)
                     + 0.16 * painter_value_noise(p * 8.53);
-                float glaze = smoothstep(0.48, 0.71, field) * smoothstep(0.86, 0.99, world_normal.y)
+                float glaze = (snow_material ? smoothstep(.48, .71, field) : smoothstep(.49, .60, field)) * smoothstep(0.86, 0.99, world_normal.y)
                     * (1.0 - clamp(trail.a, 0.0, 1.0));
                 ALBEDO *= mix(vec3(1.0), vec3(0.50, 0.61, 0.72), glaze);
-                ROUGHNESS = mix(ROUGHNESS, 0.21, glaze);
+                if (!snow_material) {
+                    float grazing = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+                    ALBEDO *= .72 + .6 * field;
+                    // Low retains broad sky reflections via the environment cubemap.
+                    SPECULAR = mix(SPECULAR, .82, grazing * glaze);
+                    METALLIC = mix(METALLIC, .24, glaze);
+                }
+                ROUGHNESS = mix(ROUGHNESS, snow_material ? .21 : .09, glaze);
                 SPECULAR = mix(SPECULAR, 0.64, glaze);
             }
+            // A faint ordered grain in the existing 3D pass. Quarter-tones
+            // break up long smooth ramps before FSR, leaving text untouched.
+            vec2 tile = mod(floor(FRAGCOORD.xy), 2.0);
+            float threshold = (2.0 * tile.x + 3.0 * tile.y - 4.0 * tile.x * tile.y + .5) * .25;
+            vec3 tone = sqrt(max(ALBEDO, vec3(0.0)));
+            vec3 ink = floor(tone * 54.0 + threshold) / 54.0;
+            ALBEDO = mix(ALBEDO, ink * ink, .34);
             // Diagnostics must be last: Low, frost, vertex pigment, roof snow
             // and path/trample washes otherwise bypass or repaint the neutral view.
             ALBEDO = mix(ALBEDO, vec3(0.55), diagnostic_neutral);
@@ -1265,6 +1286,7 @@ public static class PainterlyMaterialLibrary
         // The neutral baseline lives in the shader (vec4 0.93,0.95,0.97). Repeated
         // zone crossings re-derive the effective colour from source instead of
         // stacking tints, so an authored state can be left as cleanly as it entered.
+        if (!VillageSeason.Winter) coverageScale = sparkleScale = frostScale = 0f;
         var strength = (float)System.Math.Clamp(tintStrength, 0f, 1f);
         var effective = AtmosphereProfile.NeutralSnowColor.Lerp(tint, strength);
         var coverage = (float)System.Math.Clamp(coverageScale, 0f, 1f);
@@ -1375,6 +1397,7 @@ public static class PainterlyMaterialLibrary
     /// unchanged; the variant remains in the cache for atmosphere/quality updates.</summary>
     public static Material ForFrozenWheelSnow(string htmlColor)
     {
+        if (!VillageSeason.Winter) return ForColor(htmlColor, "snow_trampled");
         var trodden = (ShaderMaterial)ForColor(htmlColor, "snow_trampled");
         const string path = "res://assets/textures/painterly/snow_frozen_dirty_v1_albedo.png";
         if (SuppressTextureLoadsForHeadlessTests || !ResourceLoader.Exists(path)) return trodden;
@@ -1685,6 +1708,7 @@ public static class PainterlyMaterialLibrary
     /// longer owns.</summary>
     public static Material ForPath(string htmlColor)
     {
+        if (!VillageSeason.Winter) return ForColor(htmlColor, "snow_trampled");
         var cacheKey = $"path:{htmlColor}";
         if (Materials.TryGetValue(cacheKey, out var existing)) return existing;
         var tone = Color.FromHtml(htmlColor).Lerp(new Color(.85f, .88f, .92f), .35f);
@@ -1749,7 +1773,8 @@ public static class PainterlyMaterialLibrary
             "wood_floor_planked" => "wood",
             _ => surface
         };
-        var cacheKey = $"{surface}:{htmlColor}:{(sheltered ? "sheltered" : "exposed")}";
+        if (!VillageSeason.Winter) (htmlColor, surface) = VillageSeason.Thaw(htmlColor, surface);
+        var cacheKey = $"{surface}:{htmlColor}:{VillageSeason.Scene}:{(sheltered ? "sheltered" : "exposed")}";
         if (Materials.TryGetValue(cacheKey, out var existing))
         {
             return existing;
@@ -1996,7 +2021,7 @@ public static class PainterlyMaterialLibrary
             "fabric" or "fabric_upholstery" or "cloth" or "cloth_clinic" or "fabric_pattern" or "cloth_towel" => 0.30f,
             _ => 0.0f
         };
-        material.SetShaderParameter("snow_coverage", sheltered ? 0f : snowCoverage);
+        material.SetShaderParameter("snow_coverage", sheltered || !VillageSeason.Winter ? 0f : snowCoverage);
         // VIS-080: the settle band is the shape half of the snow contract. A pitched
         // sheet and a rendered wall only catch a cap where the surface is close to
         // horizontal, so the blanket follows the construction instead of painting a
@@ -2204,7 +2229,8 @@ public static class PainterlyMaterialLibrary
 
         var snowMaterial = surface is "snow_ground" or "snow_road" or "snow_trampled" or "snow_grass" or "snow_roof" or "ice";
         material.SetShaderParameter("snow_material", snowMaterial);
-        material.SetShaderParameter("road_glaze", surface is "snow_road" or "ice");
+        material.SetShaderParameter("road_glaze", surface is "snow_road" or "ice" or "wet_road");
+        material.SetShaderParameter("summer_verge", !VillageSeason.Winter && surface == "grass");
         material.SetShaderParameter("snow_texture_contrast", surface switch
         {
             "snow_ground" => .50f,

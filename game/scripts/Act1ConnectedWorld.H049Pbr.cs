@@ -102,7 +102,7 @@ public partial class Act1ConnectedWorld
             if (roofMaterial is null || roofSurface < 0)
                 throw new InvalidDataException("H049 candidate has no isolated roof surface.");
             var roof = (BaseMaterial3D)roofMaterial.Duplicate();
-            roof.NextPass = PainterlyMaterialLibrary.ForImportedRoofSnow();
+            if (VillageSeason.Winter) roof.NextPass = PainterlyMaterialLibrary.ForImportedRoofSnow();
             meshes[0].SetSurfaceOverrideMaterial(roofSurface, roof);
 
             // The live component already owns parcel growth, clamp and yaw.

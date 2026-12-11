@@ -25,7 +25,10 @@ public partial class W03Controller : Node3D
     public override void _Ready()
     {
         if (GetNodeOrNull<WorldEnvironment>("WorldEnvironment")?.Environment is { } sky)
+        {
             GraphicsQuality.ApplyWinterPalette(sky);
+            VillageSeason.LightPhoto(sky, GetNodeOrNull<DirectionalLight3D>("Daylight"), false);
+        }
         AddToGroup("w03_presentation");
         BuildHouseWorld();
         BuildHouseGameplay();

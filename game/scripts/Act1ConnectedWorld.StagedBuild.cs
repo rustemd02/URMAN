@@ -128,7 +128,7 @@ public partial class Act1ConnectedWorld
             // the gates that actually stand break the shoulder (audit 2026-10-05,
             // F1/F2; VIS-079). Built before the fences, they broke at the retired
             // frontage gates instead.
-            ProfileWorldBuildStep("snow-banks", () => AddMainStreetSnowBanks(GetNode<Node3D>("Act1CoreWorldGreybox")));
+            if (VillageSeason.Winter) ProfileWorldBuildStep("snow-banks", () => AddMainStreetSnowBanks(GetNode<Node3D>("Act1CoreWorldGreybox")));
         };
         yield return () =>
         {
@@ -214,6 +214,8 @@ public partial class Act1ConnectedWorld
         yield return () => GraftPrivateVariantBOutbuildingPbrFamily();
         yield return () => GraftPrivateVariantCOutbuildingPbrFamily();
         yield return () => BuildWinterLights();
+        yield return () => VillageSeason.ClearSnowLayers(this);
+        yield return () => BuildSeasonDetails();
         // These callbacks originally ran deferred after Build set IsBuilt.
         // In particular VillagePa fixtures explicitly require that flag.
         if (DeferBuildOnReady) yield return () => IsBuilt = true;
@@ -224,7 +226,7 @@ public partial class Act1ConnectedWorld
         yield return () => { if (DeferBuildOnReady) ReconcileAddressSignsAfterFrontages(); else CallDeferred(nameof(ReconcileAddressSignsAfterFrontages)); };
         yield return () => { if (DeferBuildOnReady) BuildVillageHouseholds(); else CallDeferred(nameof(BuildVillageHouseholds)); };
         yield return () => RegisterFacilityPrecipitationShelters();
-        yield return () => ProfileWorldBuildStep("snow-trample-bind", () =>
+        if (VillageSeason.Winter) yield return () => ProfileWorldBuildStep("snow-trample-bind", () =>
             GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld").PrepareSnowTrampleSurfaces(this));
         yield return () => IsBuilt = true;
     }

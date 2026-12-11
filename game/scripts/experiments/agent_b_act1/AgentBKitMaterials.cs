@@ -80,7 +80,8 @@ public static class AgentBKitMaterials
 
     public static Material MaterialFor(string name)
     {
-        if (Cache.TryGetValue(name, out var cached))
+        var key = $"{Urman.Godot.VillageSeason.Scene}:{name}";
+        if (Cache.TryGetValue(key, out var cached))
         {
             return cached;
         }
@@ -114,7 +115,7 @@ public static class AgentBKitMaterials
             material = Urman.Godot.PainterlyMaterialLibrary.ForColor(descriptor.Color, descriptor.Surface);
         }
 
-        Cache[name] = material;
+        Cache[key] = material;
         return material;
     }
 

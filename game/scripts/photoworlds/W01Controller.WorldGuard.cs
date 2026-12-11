@@ -77,6 +77,7 @@ public partial class W01Controller
             }
 
             _w01EnvironmentOwner = foundOwner;
+            VillageSeason.LightPhoto(environment, foundDaylight, false);
             _authoredW01Environment = environment;
             _w01Daylight = foundDaylight;
             _prologueClearingMoonlight = clearingMoonlight;
@@ -91,7 +92,7 @@ public partial class W01Controller
         if (projection is { ActiveSceneId: PrologueSceneId })
         {
             if (_prologueAtmosphereApplied) return;
-            var night = AtmosphereProfiles.Get(PrologueNightAtmosphereId);
+            var night = VillageSeason.Dress(AtmosphereProfiles.Get(PrologueNightAtmosphereId), true);
             if (!_prologueW01EnvironmentCreationAttempted)
             {
                 _prologueW01EnvironmentCreationAttempted = true;

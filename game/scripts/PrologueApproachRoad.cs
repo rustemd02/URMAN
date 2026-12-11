@@ -327,7 +327,7 @@ public partial class PrologueApproachRoad : Node3D
             var local = Transform3D.Identity;
             for (Node? cursor = mesh; cursor is Node3D spatial && cursor != root; cursor = cursor.GetParent())
                 local = spatial.Transform * local;
-            return (mesh.Mesh, local);
+            return (node.StartsWith("WinterPine", System.StringComparison.Ordinal) ? VillageSeason.Pine(mesh.Mesh) : mesh.Mesh, local);
         }
         finally { root.Free(); }
     }

@@ -111,7 +111,7 @@ public partial class VehicleImmersionDetails : Node3D
         _vehicle = vehicle;
         _visual = vehicleRoot ?? this;
         BuildVapor();
-        BuildRoofSnow();
+        if (VillageSeason.Winter) BuildRoofSnow();
         BuildFootSnow();
         BuildDash();
         BuildCoolingTicks();

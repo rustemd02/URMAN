@@ -7,6 +7,7 @@ their source plots. Coordinates are metres in the connected world's X/Z plane.
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 
@@ -100,27 +101,146 @@ def publish(doc, axes):
                         pad["streetAnchor"][1] = round(road_z, 3)
 
 
+# Rows are surveyed from one end of a block to the other. Each station is
+# (street X, street Z, garden X, garden Z). Both neighbours use *the same*
+# division, even at a bend. Order here is geographical, not house numbering.
+OPEN_ROWS = [
+    # Gardens on Усал back onto Чишмә across a clear verge. The southern strip
+    # terminates at the footpath between these gardens and Тукай.
+    ("H041 H025 H027", [(-54,-58.25,-53.6,-39.55), (-43.4,-58.05,-43.4,-39.8),
+                        (-33.1,-58.1,-33.1,-39.55), (-22.65,-58.45,-22.65,-38.95)]),
+    ("H021 H073 H024", [(-53.6,-32.55,-53.1,-14), (-43.4,-33.05,-43.4,-13.6),
+                        (-33.1,-32.65,-33.1,-14), (-22.65,-32.1,-22.65,-14)]),
+    ("NS-M-E1", [(-54,-65.8,-53.9,-85), (-40.1,-65.2,-39.4,-83.3)]),
+    ("H029 H026", [(-4,-58.8,-19.35,-58.85), (-4.2,-48.75,-19.45,-48.75),
+                   (-4,-38.65,-19.25,-38.6)]),
+    ("H046", [(-4.75,-32.95,-22.65,-32.1), (-4,-14,-22.65,-14)]),
+    # Tamara's quest owns the entire middle boundary, retained as a keep.
+    ("H030 H023 H028", [(4,-58.9,22.35,-59), (4,-48.085,22.35,-48.085),
+                        (4,-37.415,22.35,-37.415), (3.65,-26.765,22.35,-26.765)]),
+    # Approach to the bridge. The rear division between the two side
+    # streets continues right across the block to the ravine.
+    ("H032 H049", [(4,-21.22,22.35,-21.22), (3.85,-11.1,22.35,-11.1), (4,-1,22.35,-1)]),
+    ("H047 H031", [(22.35,-21.22,22.35,-6.8), (33,-20.65,32.875,-6.8), (43,-20.5,43,-6.8)]),
+    ("H036 H037", [(22.35,8.65,22.35,-6.8), (32.75,8.35,32.875,-6.8), (43,8.8,43,-6.8)]),
+    ("H022", [(5.65,9.95,5.65,-1), (17.35,10.15,17.35,-1)]),
+    ("H035 H038", [(22.65,15.95,22.65,30), (32.75,15.35,32.75,30.5), (43,16.05,43,29.8)]),
+    # BabaiRelocation.DoorZ - YardSideMin. The existing quest fence owns it.
+    ("H018", [(-4.55,12.31685,-20,12.31685), (-4.55,23.45,-20,23.65)]),
+    ("H017", [(4.1,15.4,19.35,15.4), (4.1,28.6,19.35,28.6)]),
+    # Shop roof ends at x=14.96. Keep the 55 cm inset by the office plinth.
+    ("H020", [(5,33.8,15.65,33.8), (5,43.25,15.65,43.25)]),
+    # Beyond the square. A service lane and a footpath skirt the gardens.
+    ("H016 H014", [(4.1,60.25,18.75,60.25), (4,70.55,18.75,70.55), (4,81.35,18.75,81.45)]),
+    ("H012 H042", [(-54.1,80.8,-53.85,62.2), (-43,81,-43,61.8), (-31.95,79.7,-32.1,61.9)]),
+    # H019 eaves end at 32.92, H015 shed starts at 33.164 after the
+    # runtime dwelling scale correction. The post must fit between them.
+    ("H019 H015", [(22.85,80.6,22.85,61.7), (33.04,80,33.04,61), (43,80.35,43.2,62)]),
+    ("H010 H006 H005", [(-4,87.1,-19.45,87), (-4,100.55,-19.45,100.55),
+                        (-4,113.95,-19.35,113.95), (-4,127,-19.35,127.6)]),
+    ("H013 H011 H043", [(4,87.4,19.35,87.65), (4,100.55,19.35,100.55),
+                        (4,113.95,19.45,113.95), (4,127.15,19.45,127.2)]),
+    ("H045 H044 H008", [(-54,88.4,-53.55,105.45), (-43.4,88.25,-43.4,105.4),
+                        (-33.1,87.55,-33.1,105.3), (-22.55,86.9,-22.55,105.4)]),
+    ("H004 H001 H003", [(-54,127.35,-54.1,108.65), (-43.4,128.45,-43.4,108.7),
+                        (-33.1,128.3,-33.1,108.5), (-22.55,127.15,-22.55,108.6)]),
+    ("H009 H040", [(22.55,88.15,22.55,107.5), (32.75,87.25,32.75,107), (43,87.7,43.35,106.4)]),
+    ("H007 H002", [(22.55,126.4,22.55,107.5), (32.75,125.85,32.75,107), (43,126.65,43.35,106.4)]),
+    ("NS-M-W1", [(-4,133.65,-23,134.25), (-4,150,-23.55,151)]),
+    ("NS-E-N1", [(4,133.65,22.55,134), (4,150,22.55,153)]),
+    ("NS-E-S1", [(22.55,134,22.55,153), (34,133.4,35,152.4)]),
+]
+
+FAR_ROWS = [
+    # River gardens. A single spine follows the river bend, instead of
+    # gaps and overlapping rectangles at every change of road tangent.
+    ("NS-M-E5 H033 H034", [(73.35,-84.7,58.4,-85.7), (72.8,-73.23,57.7,-74),
+                           (72.25,-62.58,57.1,-63.35), (71.55,-51.4,56.9,-51.95)]),
+    ("H048 H039 H069 H074 H076 H080 NS-W-N2", [
+        (68.3,-14,54.45,-11.2), (72.35,5.25,57.15,7.3), (73.05,20.4,57.55,21.2),
+        (74,35.35,58.35,35), (72.8,48.95,57.6,47.85), (71.85,62,56.65,61.65),
+        (72.6,77.15,57.3,77.95), (73.4,92.9,58,93.65)]),
+    # Plots in the narrow central block meet along straight back lines.
+    ("H071 H072", [(79.65,3.8,94.45,3.15), (80.4,18,94.45,17.4), (81.05,32,94.85,31.25)]),
+    ("H075 H077 H081 NS-W-N1", [(80.85,39.6,95.3,40.5), (79.95,51.25,95.3,52.3),
+                              (79.25,63.15,95.3,63.3), (80,78.05,95.3,77.25), (80.6,92.5,95.3,91.65)]),
+    ("NS-N-E3 H070", [(108,-60.45,94,-61.1), (107.4,-49,94.14,-49.8),
+                      (106.8,-37.8,94.4,-38.75)]),
+    ("H050 H082 H079", [(106.4,-30.1,91.6,-28.9), (107.35,-17.65,92.45,-16.4),
+                        (108.35,-5.85,94.45,-4.65), (109.35,6.65,94.45,7.8)]),
+    ("H078", [(95.3,40.5,95.3,56.45), (107.45,39.95,108.65,55.25)]),
+    ("NS-N-E1", [(108.75,67.95,95.3,68.65), (109.35,80.5,95.3,81.4)]),
+    ("NS-M-W3", [(95.3,100.45,95.3,85.15), (108.55,100.55,109.2,85.15)]),
+    # Uphill station lines fan out very slightly to absorb both bends.
+    ("NS-M-W5 NS-M-E4B NS-M-W4B NS-N-E2B NS-M-E4 NS-M-W4 NS-N-E2 H083 NS-M-E3B", [
+        (115.3,-60.35,130.3,-59.6), (114.45,-44.85,129.35,-43.95), (113.7,-28.7,128.85,-29.1),
+        (114.8,-16.6,129.9,-17.85), (115.7,-5.65,130.85,-6.95), (116.6,5.95,131.65,5.7),
+        (116,18.95,131.2,19.7), (115.3,31.45,130.55,32.2), (114.7,45,129.75,45),
+        (115.55,59.7,130.4,59.15)]),
+    ("NS-N-E1B NS-M-E3", [(116.05,68.6,130.9,67.8), (116.65,80,131.25,80.2),
+                         (115.6,93,129.45,93.65)]),
+]
+
+
+def lay_out_yards(doc, rows):
+    lots = {lot["id"][4:]: lot for lot in doc["lots"]}
+    houses = {p["address"]["id"][4:]: p for e in doc["entities"]
+              if "address" in (p := e["params"])}
+    for names, stations in rows:
+        names = names.split()
+        if len(stations) != len(names) + 1:
+            raise ValueError(f"Bad yard divisions for {names}")
+        for key, start, end in zip(names, stations, stations[1:]):
+            lot = lots.pop(key)
+            a, b = start[:2], end[:2]
+            c, d = end[2:], start[2:]
+            # Local +Z points into the street. Normalise winding once for all
+            # consumers, including the snow and vehicle frontage rectangle.
+            if (b[0]-a[0])*(d[1]-a[1]) > (b[1]-a[1])*(d[0]-a[0]):
+                a, b, c, d = b, a, d, c
+            corners = [a, b, c, d]
+            for i, (x, z) in enumerate(corners):
+                px, pz = corners[i-1]
+                nx, nz = corners[(i+1) % 4]
+                if (x-px)*(nz-z) >= (z-pz)*(nx-x):
+                    raise ValueError(f"{key}: crossed or concave yard boundary")
+            lot["corners"] = list(map(list, corners))
+            width = math.dist(a, b)
+            sx, sz = (b[0]-a[0])/width, (b[1]-a[1])/width
+            depth = max((x-a[0])*sz - (z-a[1])*sx for x,z in (c,d))
+            lot["position"] = [round((a[0]+b[0]+depth*sz)/2, 4), round((a[1]+b[1]-depth*sx)/2, 4)]
+            lot["size"] = [round(width, 4), round(depth, 4)]
+            lot["yawDegrees"] = round(math.degrees(math.atan2(-sz, sx)), 4)
+            if lot["kind"] != "parcel":
+                lot.pop("gatePoint", None)
+                continue  # kit and quest entrances are resolved on the actual scene
+            house = houses[key]
+            # Gate-post midpoints in urman_village_exterior_kit.glb, relative
+            # to each catalogue origin. Project the approach onto the new line.
+            variant = house["catalogId"].split("villageparcel-variant")[1][0]
+            offset = {"a": 1.92, "b": 3.02, "c": 3.27}[variant] * house["scale"]
+            yaw = math.radians(house["yawDegrees"])
+            x, _, z = house["position"]
+            u, v = math.cos(yaw), -math.sin(yaw)
+            alignment = sx*u + sz*v
+            if alignment <= 0 or width < 5.22:
+                raise ValueError(f"{key}: gate cannot face its street")
+            t = ((x-a[0])*u + (z-a[1])*v + offset) / alignment
+            t = max(2.61, min(width-2.61, t))
+            lot["gatePoint"] = [round(a[0]+sx*t, 4), round(a[1]+sz*t, 4)]
+    if lots:
+        raise ValueError(f"Unassigned yards {sorted(lots)}")
+
+
 def rebuild_open(doc):
     publish(doc, OPEN)
     doc["note"] = "Уличные кварталы от Усал до Кыр. Подходы к площади, проходы между садами и западный объезд. Генератор tools/world/village_blocks.py."
-    # Re-cut only the gardens. A frontage, house transform, address plate,
-    # parked vehicle or gate cannot change as a side effect of a back lane.
-    gardens = ["005","006","010","011","013","014","016","017","026","029","043"]
-    blocks = {f"ADR-H{key}" for key in gardens}
-    for lot in doc["lots"]:
-        if lot["id"] in blocks:
-            side = 1 if lot["position"][0] > 0 else -1
-            depth = 14.8 if lot["id"] in {"ADR-H014", "ADR-H016"} else 15.1
-            lot["position"][0] = side * (4 + depth / 2)
-            lot["size"][1] = depth
-        if lot["id"] in {"ADR-H008", "ADR-H044", "ADR-H045"}:
-            lot["position"][1], lot["size"][1] = 96.1, 16.2
-        if lot["id"] in {"ADR-H001", "ADR-H003", "ADR-H004"}:
-            lot["position"][1], lot["size"][1] = 117.9, 16.2
+    lay_out_yards(doc, OPEN_ROWS)
 
 
 def rebuild_far(doc):
     publish(doc, FAR)
+    lay_out_yards(doc, FAR_ROWS)
     doc["note"] = "Заречье. Подъезды к лесничеству и молокозаводу, верхняя улица и пешеходная связь от колодца к пекарне. Генератор tools/world/village_blocks.py."
 
 

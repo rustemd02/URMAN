@@ -458,7 +458,8 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
 #if DEBUG
             playing &= !_manualViewportTimers;
 #endif
-            if (playing) _frameBudget.Tick(GetViewport(), delta);
+            if (playing) _frameBudget.Tick(GetViewport(), delta,
+                VillageSeason.Autumn && _main?.ConnectedWorld?.OpenVillageView == true);
             else _frameBudget.Suspend(GetViewport());
         }
 #if DEBUG
