@@ -32,6 +32,12 @@ CHARACTERS = (
     ("PactKeeper", (0.24, 0.22, 0.21, 1.0), (0.57, 0.40, 0.27, 1.0), True, True),
 )
 
+# An isolated first-person source profile. It is deliberately kept out of the
+# shared NPC kit until its body is reviewed and the player consumer is switched.
+AIDAR_PLAYER_CHARACTER = (
+    "AidarPlayer", (0.20, 0.27, 0.29, 1.0), (0.10, 0.13, 0.12, 1.0), False, False,
+)
+
 # Deliberate presentation differences keep the six Act I people readable as
 # adults with different roles while retaining the same ground anchor and rig.
 # height, shoulder width, head scale, stance bias, torso width
@@ -45,6 +51,7 @@ SILHOUETTE_PROFILES = {
     "Naila": (0.99, 0.94, 0.86, 0.024, 0.90),        # slim medical worker
     "ArchiveClerk": (1.00, 1.00, 0.89, -0.018, 0.95),
     "PactKeeper": (1.04, 1.05, 0.93, 0.028, 1.04),
+    "AidarPlayer": (1.02, 0.96, 0.90, 0.008, 0.96),
 }
 
 # Lift only the lower coat rings. The upper body, armature targets and foot
@@ -60,6 +67,7 @@ TORSO_BOTTOM_LIFTS = {
     "Naila": 0.135,
     "ArchiveClerk": 0.065,
     "PactKeeper": -0.025,
+    "AidarPlayer": 0.16,
 }
 
 # shoulder width/depth, sleeve fullness, trouser fullness, hem width/depth,
@@ -75,11 +83,21 @@ WARDROBE_PROFILES = {
     "Naila": (0.42, 0.27, 0.90, 0.92, 0.35, 0.25, 0.92),
     "ArchiveClerk": (0.45, 0.29, 0.94, 0.96, 0.40, 0.27, 0.96),
     "PactKeeper": (0.53, 0.35, 1.06, 1.04, 0.49, 0.33, 1.04),
+    "AidarPlayer": (0.47, 0.31, 0.96, 1.00, 0.40, 0.30, 0.96),
+}
+
+TROUSER_COLOR_OVERRIDES = {
+    "AidarPlayer": (0.27, 0.29, 0.27, 1.0),
 }
 
 def arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", required=True)
+    parser.add_argument(
+        "--aidar-player-source-preview-dir",
+        type=Path,
+        help="write only the unintegrated AidarPlayer source candidate into this folder",
+    )
     tokens = []
     if "--" in __import__("sys").argv:
         tokens = __import__("sys").argv[__import__("sys").argv.index("--") + 1 :]
@@ -313,6 +331,8 @@ def foot_shape(
     budget: int,
     width_scale: float = 1.0,
     ankle_shift: float = 0.0,
+    sole_thickness: float = 0.0,
+    sole_surface: bpy.types.Material | None = None,
 ) -> bpy.types.Object:
     """A planted sole, rounded toe and sloping instep meet the trouser ankle."""
     # The old two nearly equal rings made a 20.4 cm wide, 8.5 cm tall block.
@@ -328,14 +348,15 @@ def foot_shape(
     )
     vertices: list[tuple[float, float, float]] = []
     sides = 8
-    for toe_width, heel_width, toe_y, heel_y, corner, center_x, center_y, heights in rings:
+    for ring_index, (toe_width, heel_width, toe_y, heel_y, corner, center_x, center_y, heights) in enumerate(rings):
+        lift = sole_thickness if ring_index in (1, 2) else 0.0
         outline = (
             (-toe_width + corner, toe_y), (toe_width - corner, toe_y),
             (toe_width, toe_y + corner), (heel_width, heel_y - corner),
             (heel_width - corner, heel_y), (-heel_width + corner, heel_y),
             (-heel_width, heel_y - corner), (-toe_width, toe_y + corner),
         )
-        vertices.extend((px * width_scale + center_x, py + center_y, heights[i])
+        vertices.extend((px * width_scale + center_x, py + center_y, heights[i] + lift)
                         for i, (px, py) in enumerate(outline))
     faces: list[tuple[int, ...]] = [tuple(reversed(range(sides)))]
     for ring in range(len(rings) - 1):
@@ -351,6 +372,11 @@ def foot_shape(
     bpy.context.collection.objects.link(obj)
     obj.location = location
     obj.data.materials.append(surface)
+    if sole_surface is not None and sole_thickness > 0.0:
+        obj.data.materials.append(sole_surface)
+        obj.data.polygons[0].material_index = 1
+        for polygon in obj.data.polygons[1 : 1 + sides]:
+            polygon.material_index = 1
     tag(obj, asset_id, budget)
     return obj
 
@@ -920,6 +946,15 @@ def create_character(
             depth_scale=placket_depth_scale,
             sides=6,
         )
+        if prefix == "AidarPlayer":
+            # The first-person consumer keeps this body mesh and omits the
+            # full-character placket node, so make the zipper part of the coat.
+            placket = bpy.context.scene.objects[f"{prefix}_CoatFrontPlacket_LOD0"]
+            bpy.ops.object.select_all(action="DESELECT")
+            torso.select_set(True)
+            placket.select_set(True)
+            bpy.context.view_layer.objects.active = torso
+            bpy.ops.object.join()
     if prefix == "Gulsina":
         faceted_prism(
             f"{prefix}_ApronFront_LOD0",
@@ -948,11 +983,13 @@ def create_character(
         )
     trouser_surface = material(
         f"{prefix}Trousers",
-        tuple(max(0.0, channel * 0.72) for channel in coat_color[:3]) + (1.0,),
+        TROUSER_COLOR_OVERRIDES.get(
+            prefix, tuple(max(0.0, channel * 0.72) for channel in coat_color[:3]) + (1.0,)
+        ),
     )
     # A restrained knee/calf profile breaks the straight winter-trouser tubes.
     # Retain the ankle and existing rigid Leg.L / Leg.R attachment.
-    shaped_trousers = prefix in {"Mansur", "CouncilWitness"}
+    shaped_trousers = prefix in {"Mansur", "CouncilWitness", "AidarPlayer"}
     for side, direction in (("Left", -1), ("Right", 1)):
         if prefix == "Alsu":
             # Hide the upper trouser caps inside her narrow coat; feet stay put.
@@ -960,6 +997,13 @@ def create_character(
                      (0.94, -0.035, 0.47), (0.94, 0.008, 0.30),
                      (0.94, -0.010, 0.095))
             radii = (0.105, 0.112, 0.085, 0.096, 0.065)
+        elif prefix == "AidarPlayer":
+            # A closer urban fit keeps the upper legs from reading as a skirt
+            # under the shorter coat while retaining the runtime's four rings.
+            rings = ((1.0, 0.000, 0.88), (0.98, 0.000, 0.65),
+                     (0.96, -0.025, 0.47), (0.94, 0.008, 0.30),
+                     (0.94, -0.010, 0.095))
+            radii = (0.090, 0.095, 0.076, 0.088, 0.060)
         elif shaped_trousers:
             rings = ((1.0, 0.000, 0.88), (0.98, 0.000, 0.65),
                      (0.96, -0.035, 0.47), (0.94, 0.008, 0.30),
@@ -988,6 +1032,8 @@ def create_character(
             128,
             width_scale=leg_scale,
             ankle_shift=(x - side_x) * 0.06,
+            sole_thickness=0.024 if prefix == "AidarPlayer" else 0.0,
+            sole_surface=materials.get("AidarPlayerBootSole") if prefix == "AidarPlayer" else None,
         )
     gender = "Female" if prefix in {"Gulsina", "Alsu", "Naila"} else "Male"
     hair_style, hair_budget = ("Long", 600) if prefix == "Alsu" else ("Buns", 500) if prefix in {"Gulsina", "Naila"} else ("Buzzed", 250) if has_hat else ("SimpleParted", 400)
@@ -1355,8 +1401,15 @@ def generate_lod1_variants() -> int:
 def main() -> None:
     args = arguments()
     root = Path(args.root).resolve()
-    blend_path = root / "assets" / "source" / "blender" / "urman_character_kit.blend"
-    glb_path = root / "game" / "assets" / "generated" / "urman_character_kit.glb"
+    source_preview = args.aidar_player_source_preview_dir is not None
+    characters = (AIDAR_PLAYER_CHARACTER,) if source_preview else CHARACTERS
+    if source_preview:
+        output_dir = args.aidar_player_source_preview_dir.resolve()
+        blend_path = output_dir / "aidar_player_body_v1.blend"
+        glb_path = output_dir / "aidar_player_body_v1.glb"
+    else:
+        blend_path = root / "assets" / "source" / "blender" / "urman_character_kit.blend"
+        glb_path = root / "game" / "assets" / "generated" / "urman_character_kit.glb"
     blend_path.parent.mkdir(parents=True, exist_ok=True)
     glb_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1373,6 +1426,10 @@ def main() -> None:
         "eye": material("StylizedFaceInk", (0.10, 0.075, 0.065, 1.0)),
         "boot": material("StylizedBoot", (0.12, 0.09, 0.07, 1.0)),
     }
+    if source_preview:
+        materials["AidarPlayerBootSole"] = material(
+            "AidarPlayerBootSole", (0.035, 0.045, 0.045, 1.0)
+        )
     template_path = root / "assets/source/blender/characters/urman_cc0_head_templates.blend"
     names = [f"Quaternius{gender}_{part}" for gender in ("Female", "Male") for part in ("Head", "FaceEyes", "FaceBrows")]
     names += [f"Quaternius_Hair{style}" for style in ("Long", "Buns", "SimpleParted", "Buzzed", "Beard")]
@@ -1381,19 +1438,19 @@ def main() -> None:
             raise RuntimeError("CC0 head source is missing a required template")
         loaded.objects = names
     head_templates = {obj.name: obj for obj in loaded.objects}
-    for index, (prefix, coat, accent, has_hat, has_beard) in enumerate(CHARACTERS):
+    for index, (prefix, coat, accent, has_hat, has_beard) in enumerate(characters):
         create_character(prefix, coat, accent, has_hat, has_beard, index * 2.4, materials, head_templates)
 
     # VIS-104: every character's cloth gets metric rest UVs, not only the player's
     # body (CouncilWitness). The "cloth_uv_units" property travels as glTF node
     # extras; the runtime binds UV cloth only to meshes that carry it.
-    prefixes = tuple(prefix + "_" for prefix, *_rest in CHARACTERS)
+    prefixes = tuple(prefix + "_" for prefix, *_rest in characters)
     for obj in bpy.context.scene.objects:
         if obj.type == "MESH" and obj.name.startswith(prefixes) and not any(
                 part in obj.name for part in ("Hand", "Head", "Hair", "Face", "Ear", "Neck", "Eye", "Brow", "Beard")):
             metric_cloth_uv(obj)
     lod_count = generate_lod1_variants()
-    rigs = [add_animation_rig(prefix, index * 2.4) for index, (prefix, *_rest) in enumerate(CHARACTERS)]
+    rigs = [add_animation_rig(prefix, index * 2.4) for index, (prefix, *_rest) in enumerate(characters)]
     bpy.context.scene["generator"] = "tools/blender/generate_character_kit.py"
     bpy.context.scene["blender_version_lock"] = "4.5 LTS"
     bpy.context.scene["units"] = "meters"
@@ -1402,7 +1459,11 @@ def main() -> None:
     bpy.context.scene["lod1_mesh_count"] = lod_count
     bpy.context.scene["lod0_mesh_count"] = len([obj for obj in bpy.context.scene.objects if obj.type == "MESH" and obj.name.endswith("_LOD0")])
     bpy.context.scene["detail_policy"] = "CC0 Quaternius head derivatives with face landmarks; project-original painterly low-poly tapered torsos, hands, layered clothing and restrained stance variants; faceted sleeves, trousers, boots and role-neutral apron/placket details; authored Idle/Tension rigs; final face/expression and cultural review remains open"
-    bpy.context.scene["animation_policy"] = "nine project-original armatures with Idle/Tension clips; Godot may select clips per presentation state"
+    bpy.context.scene["animation_policy"] = (
+        "one project-original armature with Idle/Tension clips; isolated player source preview"
+        if source_preview else
+        "nine project-original armatures with Idle/Tension clips; Godot may select clips per presentation state"
+    )
     bpy.context.scene["armature_count"] = len(rigs)
     bpy.context.scene["collision_policy"] = "no collision meshes; Godot interaction targets and zone colliders own physics"
     bpy.context.scene.unit_settings.system = "METRIC"
@@ -1411,8 +1472,23 @@ def main() -> None:
     # Validate the completed hierarchy in memory before replacing either asset.
     # The separate verifier also checks a saved .blend when run on its own.
     bpy.context.view_layer.update()
-    runpy.run_path(str(root / "tools/blender/verify_character_kit.py"),
-                   run_name="__urman_character_validation__")
+    if not source_preview:
+        runpy.run_path(str(root / "tools/blender/verify_character_kit.py"),
+                       run_name="__urman_character_validation__")
+    else:
+        for name in (
+            "AidarPlayer_Body_LOD0", "AidarPlayer_CoatHem_LOD0",
+            "AidarPlayer_TrouserLeft_LOD0", "AidarPlayer_TrouserRight_LOD0",
+            "AidarPlayer_BootLeft_LOD0", "AidarPlayer_BootRight_LOD0",
+        ):
+            if bpy.context.scene.objects.get(name) is None:
+                raise RuntimeError(f"AidarPlayer source profile is missing runtime body piece {name}")
+        expected_rings = (0.65, 0.47, 0.30, 0.095)
+        for side in ("Left", "Right"):
+            mesh = bpy.context.scene.objects[f"AidarPlayer_Trouser{side}_LOD0"].data
+            coords = [vertex.co for vertex in mesh.vertices]
+            if any(sum(abs(point.z - height) < 0.035 for point in coords) < 7 for height in expected_rings):
+                raise RuntimeError(f"AidarPlayer {side} trouser no longer contains the runtime knee/ankle profile")
     bpy.ops.wm.save_as_mainfile(filepath=str(blend_path))
     bpy.ops.export_scene.gltf(
         filepath=str(glb_path),
@@ -1426,8 +1502,9 @@ def main() -> None:
         export_force_sampling=True,
         export_extras=True,
     )
-    print(f"URMAN character kit: {blend_path}")
-    print(f"URMAN character kit: {glb_path}")
+    label = "source" if source_preview else "kit"
+    print(f"URMAN character {label}: {blend_path}")
+    print(f"URMAN character {label}: {glb_path}")
     print(f"URMAN character LOD1 variants: {lod_count}")
 
 

@@ -1,0 +1,464 @@
+{
+  "asset_id": "ACT1-AIDAR-MESHY-PLAYER-BODY-V1",
+  "status": "root_approved_bounded_runtime_candidate; not_gameplay_or_final_art_accepted",
+  "source_art_review": {
+    "state": "root_approved_runtime_candidate_with_final_art_and_motion_open",
+    "previous_candidate": "Rejected barrel/topcap reconstruction and nearest-face UV transfer; neither is present in this source candidate.",
+    "current_geometry": "Body and CoatHem use complementary original Meshy torso/jacket faces, preserving per-corner UVs, split normals and source materials. Geometry outside the source-space trunk profile and above the natural shoulder/neck bound is omitted.",
+    "next_step": "Verify the prepared 2K runtime sibling with native Godot import and the existing player gait/motion path; foot contact, controller feel and final author art acceptance remain open.",
+    "runtime_use": "Root approved this original-torso candidate for runtime integration on 19 October; final art and gameplay acceptance remain open."
+  },
+  "source": {
+    "glb": "meshy71-aidar-100k.glb",
+    "sha256": "49d410e7b875455f5cb566da777018b245601c11ec63ce4e790187bf076ff06b",
+    "mesh": "output_unwrapped",
+    "original_vertices": 88054,
+    "original_triangles": 103507,
+    "height_m": 1.902683,
+    "approved_reference": "input-aidar-v1.png",
+    "approved_reference_sha256": "683528302b607c69ee80b3ff9775e98edc92672053461c57d0bb9ac3896d1715"
+  },
+  "rig_template": {
+    "glb": "game/assets/generated/urman_character_kit.glb",
+    "source_prefix": "CouncilWitness",
+    "export_prefix": "AidarPlayer",
+    "bones": [
+      "Arm.L",
+      "Arm.R",
+      "Bone",
+      "Hand.R",
+      "Head",
+      "Leg.L",
+      "Leg.R",
+      "Root",
+      "Spine"
+    ],
+    "required_player_bones": [
+      "Leg.L",
+      "Leg.R",
+      "Root",
+      "Spine"
+    ],
+    "root_to_ground_m": 0.0
+  },
+  "source_geometry": {
+    "method": "Original Meshy source faces split into semantic meshes. Body uses original jacket/torso faces above the hem through source z<=0.59824m (output z<=1.55m); CoatHem uses adjoining original faces at source z[-0.018,0.075]m. Both retain source UV corner values, split normals and material slots. Trouser/boot assignment logic is unchanged.",
+    "discarded": "Original faces above the natural shoulder/neck bound or outside the interpolated anatomical trunk width profile; no synthetic torso surface, topcap, or UV projection is created.",
+    "cuts_source_space_m": {
+      "boot_top_z": -0.665,
+      "trouser_top_z": 0.2,
+      "coat_hem_low_z": -0.018,
+      "coat_hem_high_z": 0.075,
+      "torso_top_z": 0.59824,
+      "torso_half_width_profile_z_x": [
+        [
+          -0.018,
+          0.205
+        ],
+        [
+          0.15,
+          0.23
+        ],
+        [
+          0.3,
+          0.24
+        ],
+        [
+          0.42,
+          0.24
+        ],
+        [
+          0.5,
+          0.23
+        ],
+        [
+          0.56,
+          0.195
+        ],
+        [
+          0.59824,
+          0.16
+        ]
+      ],
+      "trouser_boot_half_width_x": 0.245
+    },
+    "geometric_adjacency": {
+      "classification_tolerance_m": 1e-05,
+      "components": 1,
+      "largest_component_faces": 103507,
+      "smallest_component_faces": 103507,
+      "use": "Source-face connectivity classification only; no vertex welding or corner-attribute rewrite. Original garment faces are retained except disconnected trouser-mask islands of at most 32 faces entirely beyond |x|=0.30m, which are outboard hand fragments."
+    },
+    "lod1_ratio": 0.25,
+    "discarded_outboard_hand_islands": [
+      {
+        "faces": 6,
+        "source_face_indices": [
+          385,
+          420,
+          434,
+          519,
+          625,
+          659
+        ],
+        "source_centroid_bounds_m": {
+          "min": [
+            -0.39887735247612,
+            -0.0034176649060100317,
+            0.020481999963521957
+          ],
+          "max": [
+            -0.3933046758174896,
+            0.010259668342769146,
+            0.02454533241689205
+          ]
+        }
+      },
+      {
+        "faces": 2,
+        "source_face_indices": [
+          559,
+          594
+        ],
+        "source_centroid_bounds_m": {
+          "min": [
+            -0.3942030370235443,
+            -0.02974766492843628,
+            0.03028266876935959
+          ],
+          "max": [
+            -0.39336931705474854,
+            -0.0283339973539114,
+            0.03028867021203041
+          ]
+        }
+      },
+      {
+        "faces": 7,
+        "source_face_indices": [
+          1155,
+          1174,
+          1200,
+          1232,
+          1257,
+          1402,
+          1431
+        ],
+        "source_centroid_bounds_m": {
+          "min": [
+            -0.3804936408996582,
+            -0.05961267277598381,
+            -0.08419166505336761
+          ],
+          "max": [
+            -0.37457966804504395,
+            -0.05770900845527649,
+            -0.06532132625579834
+          ]
+        }
+      },
+      {
+        "faces": 4,
+        "source_face_indices": [
+          1338,
+          1450,
+          1492,
+          1730
+        ],
+        "source_centroid_bounds_m": {
+          "min": [
+            -0.3780929744243622,
+            -0.05400633066892624,
+            0.03248167037963867
+          ],
+          "max": [
+            -0.3688899874687195,
+            -0.04772099852561951,
+            0.033407337963581085
+          ]
+        }
+      },
+      {
+        "faces": 2,
+        "source_face_indices": [
+          99490,
+          99558
+        ],
+        "source_centroid_bounds_m": {
+          "min": [
+            0.3387826383113861,
+            -0.05277632921934128,
+            0.030745668336749077
+          ],
+          "max": [
+            0.3420589864253998,
+            -0.05227799341082573,
+            0.031170666217803955
+          ]
+        }
+      },
+      {
+        "faces": 6,
+        "source_face_indices": [
+          101701,
+          101814,
+          102129,
+          102154,
+          102276,
+          102644
+        ],
+        "source_centroid_bounds_m": {
+          "min": [
+            0.3703399896621704,
+            -0.052944332361221313,
+            0.03203033655881882
+          ],
+          "max": [
+            0.38839802145957947,
+            -0.03776133060455322,
+            0.034036338329315186
+          ]
+        }
+      },
+      {
+        "faces": 3,
+        "source_face_indices": [
+          101890,
+          101971,
+          101984
+        ],
+        "source_centroid_bounds_m": {
+          "min": [
+            0.3754873275756836,
+            -0.05939900875091553,
+            -0.08315832912921906
+          ],
+          "max": [
+            0.3768619894981384,
+            -0.05820700526237488,
+            -0.0794273242354393
+          ]
+        }
+      },
+      {
+        "faces": 4,
+        "source_face_indices": [
+          102082,
+          102086,
+          102108,
+          102125
+        ],
+        "source_centroid_bounds_m": {
+          "min": [
+            0.3790556788444519,
+            -0.06019000709056854,
+            -0.07026898860931396
+          ],
+          "max": [
+            0.38001736998558044,
+            -0.05778167396783829,
+            -0.0648663267493248
+          ]
+        }
+      }
+    ],
+    "discarded_outboard_hand_island_faces": 34,
+    "parts_lod0": {
+      "AidarPlayer_Body_LOD0": {
+        "vertices": 19549,
+        "triangles": 22175,
+        "weighted_bones": [
+          "Spine"
+        ],
+        "original_source_faces": 22175,
+        "source_geometric_components": 1
+      },
+      "AidarPlayer_CoatHem_LOD0": {
+        "vertices": 3273,
+        "triangles": 3617,
+        "weighted_bones": [
+          "Spine"
+        ],
+        "original_source_faces": 3617,
+        "source_geometric_components": 1
+      },
+      "AidarPlayer_TrouserLeft_LOD0": {
+        "vertices": 4138,
+        "triangles": 6044,
+        "weighted_bones": [
+          "Leg.L"
+        ],
+        "original_source_faces": 6044,
+        "source_geometric_components": 1
+      },
+      "AidarPlayer_TrouserRight_LOD0": {
+        "vertices": 4518,
+        "triangles": 6615,
+        "weighted_bones": [
+          "Leg.R"
+        ],
+        "original_source_faces": 6615,
+        "source_geometric_components": 1
+      },
+      "AidarPlayer_BootLeft_LOD0": {
+        "vertices": 7377,
+        "triangles": 8963,
+        "weighted_bones": [
+          "Leg.L"
+        ],
+        "original_source_faces": 8963,
+        "source_geometric_components": 1
+      },
+      "AidarPlayer_BootRight_LOD0": {
+        "vertices": 7883,
+        "triangles": 9427,
+        "weighted_bones": [
+          "Leg.R"
+        ],
+        "original_source_faces": 9427,
+        "source_geometric_components": 1
+      }
+    },
+    "semantic_source_faces_before_body_crop": 56841,
+    "output_lod0_triangles_after_crop": 56841
+  },
+  "previews": {
+    "aidar-body-external-view.png": "a37214258557e50b61830ddcbf542b8d99f2a2b71fbf142061a0ffba434e4682",
+    "aidar-standing-three-quarter.png": "525ffed4589c29d4e3c1f72de2927e49115ce7b87019544856e203ea4b8684c4",
+    "aidar-first-person-lookdown.png": "27d7d857a8bcac038bd401f9fd3bf7daa42c563dc993b0fe372d853e02a21587",
+    "aidar-boots-close.png": "e26e4ad144f1dd851af1ebf7840a27603debbe6f0758647b1443efc2dadc9537"
+  },
+  "preview_camera": {
+    "reference_scene": "game/scenes/player/first_person_player.tscn",
+    "reference_controller": "game/scripts/FirstPersonController.cs",
+    "eye_height_m": 1.7,
+    "forward_offset_from_body_m": 0.24,
+    "downward_pitch_deg": -82.0,
+    "godot_camera_forward_after_pitch": [
+      0.0,
+      -0.9902681,
+      -0.1391731
+    ],
+    "body_rotation_inverse_y_deg": 180.0,
+    "body_local_forward_after_inverse": [
+      0.0,
+      -0.9902681,
+      0.1391731
+    ],
+    "blender_axis_conversion": "Body/Godot (x,y,z) -> Blender (x,z,-y)",
+    "blender_camera_aim_direction": [
+      0.0,
+      -0.1391731,
+      -0.9902681
+    ],
+    "vertical_fov_deg": 75.0,
+    "horizontal_fov_deg": 107.51237689469178,
+    "sensor_fit": "VERTICAL",
+    "sensor_height_mm": 24.0,
+    "lens_mm": 15.63870447409447,
+    "near_clip_m": 0.05,
+    "render_aspect": "16:9",
+    "external_view_renamed": "aidar-body-external-view.png"
+  },
+  "output_glb": {
+    "file": "aidar-meshy-player-body-v1.glb",
+    "sha256": "d4b8d37b2b6ad4fdade3aceb680f316147136fd6d763237bbf244b91b3ea25c6",
+    "bytes": 48356820
+  },
+  "output_blend": {
+    "file": "aidar-meshy-player-body-v1.blend",
+    "sha256": "59c1cec1bd691bda5126dbb48bc487f42bf810c185c6cdf79c1c1d8dc7806f19",
+    "bytes": 59316084
+  },
+  "limits": [
+    "Root approved a bounded runtime candidate; final author art and moving gameplay acceptance remain open.",
+    "The upper torso boundary is an anatomical source-face cutoff near the shoulder/neck; judge its visible edge in the standing and actual-eye frames.",
+    "No runtime prefix/path wiring or C# changes are included in this source producer.",
+    "The existing rig with four required player bones Root/Spine/Leg.L/Leg.R is retained (the actual template has nine bones); runtime still owns knee/ankle creation, source trouser skinning and sole alignment.",
+    "Blender previews verify the source silhouette/materials only; they do not verify the Godot import, moving walk cycle, foot contact, controller feel, or performance.",
+    "The single source mesh is split by texture and source-space garment seams; the inseam and boot-top seam must be checked again under runtime gait before acceptance.",
+    "The static Blender standing/lookdown previews show geometry and materials only; the in-engine gait and foot-contact review remains open."
+  ],
+  "runtime_candidate": {
+    "file": "game/assets/generated/aidar-player-body-meshy-v1.glb",
+    "bytes": 16540240,
+    "sha256": "ec586a9ec7701f17ee62f9ed0bcc4cb958215212c07f051f83a255755acef182",
+    "source_sha256": "d4b8d37b2b6ad4fdade3aceb680f316147136fd6d763237bbf244b91b3ea25c6",
+    "source_bytes": 48356820,
+    "producer": "assets/source/blender/act1/aidar_meshy_v1/prepare_aidar_player_runtime.py",
+    "method": "Only embedded PBR PNGs resized to at most 2048px with Pillow LANCZOS. No Blender geometry re-export, UV rebake or Meshy call.",
+    "images": [
+      {
+        "buffer_view": 6,
+        "before": [
+          4096,
+          4096
+        ],
+        "after": [
+          2048,
+          2048
+        ],
+        "sha256": "87d9945230989a9791d74e52467cd1b7ab0c412391f04420d64b606b9fbe8484"
+      },
+      {
+        "buffer_view": 7,
+        "before": [
+          4096,
+          4096
+        ],
+        "after": [
+          2048,
+          2048
+        ],
+        "sha256": "03ba0ae3d702209622b7420e8731d4b7c686b35fcfa90f9829c8cff4603c8c41"
+      },
+      {
+        "buffer_view": 8,
+        "before": [
+          4096,
+          4096
+        ],
+        "after": [
+          2048,
+          2048
+        ],
+        "sha256": "90a081989f8a044eb7075a96fb8908031d39eea4984b98b7dc7893258a6f86f3"
+      }
+    ],
+    "byte_identical_nonimage_buffer_views": 73,
+    "unchanged_json_sections": [
+      "accessors",
+      "asset",
+      "images",
+      "materials",
+      "meshes",
+      "nodes",
+      "samplers",
+      "scene",
+      "scenes",
+      "skins",
+      "textures"
+    ],
+    "acceptance": "Root approved bounded runtime integration; native import, gait, foot contact, controller feel and final author art remain open.",
+    "additional_meshy_credits": 0,
+    "serialized_geometry_inspection": {
+      "float_accessors": 49,
+      "float_components": 759528,
+      "nonfinite_components": 0,
+      "normal_accessors": 12,
+      "max_normal_unit_error": 1.1920928955078125e-07,
+      "meshes": 12,
+      "skins": 1,
+      "nodes": 23
+    },
+    "producer_sha256": "60e609b00d34d9d423317d99eb51bc6e6397aa4146c738e2c79879c3337493aa"
+  },
+  "source_producer": {
+    "file": "prepare_aidar_player_meshy_source.py",
+    "sha256": "e8e52d4f0dc4037e9e216a184589fdf79ed9184183d9d5d9b8f97543b779ae85",
+    "blender_version": "4.5.12 LTS",
+    "blender_build_hash": "84afd5f785f7",
+    "successful_log": "production-island-cleanup.log",
+    "warning_scope": "Blender glTF exporter emitted evaluated-normal divide/overflow/invalid warnings; final serialized float accessors are finite and normal lengths inspected. No geometry repair was justified by those serialized values."
+  }
+}

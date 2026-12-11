@@ -1,0 +1,260 @@
+{
+  "schema": "urman.asset_candidate.v1",
+  "asset_id": "A-SHURALE",
+  "version": "shurale_v1",
+  "status": "iteration_2_source_candidate_not_accepted; engine import/runtime integration and external review remain pending",
+  "candidate_history": {
+    "iteration": 2,
+    "supersedes": {
+      "state": "rejected_after_offline_art_review; not promoted to runtime",
+      "glb_sha256": "8165172b5d725b6d7ad4638b220966ab9e8b0cb876cbcc5e7cca002d8a4aceb0",
+      "reason": "segmented toy/mannequin construction, cheek and shoulder/hip caps, generic crown shape, and mint-colored uniform surface"
+    },
+    "this_iteration_changes": [
+      "voxel-fused continuous body core with tapered shoulders, elbows, wrists, hips, and ankles",
+      "gaunt asymmetrical face, deep-set heavy stare, and elongated articulated hands",
+      "dark worn organic material palette; no copied monster or folklore iconography",
+      "skinned meshes parented under the rig with four normalized joint influences per vertex"
+    ],
+    "acceptance": "not_claimed; root visual review required before runtime promotion"
+  },
+  "authoring": {
+    "method": "original authored voxel-fused Blender geometry and project-original procedural material maps; no copied model, image, texture, or third-party character source",
+    "generator": "assets/source/blender/photoworlds/W01/shurale_v1.py",
+    "deterministic": "fixed geometry control points and fixed trigonometric map fields; no stochastic placement",
+    "blender": "4.5.12 LTS",
+    "model_reference": "No exact Shurale model sheet is available in the approved local reference pack.",
+    "textual_context": "FOL02, Tatarica / F. I. Urmancheev, used only for forest-spirit context and variant plurality; it does not prescribe this model or make all Shurale safe.",
+    "style_references_viewed": [
+      "REF-AMINOV (source ART02), Su Anasy 1978: broad painted color/woodland context only",
+      "REF-FATKHUTDINOV (source ART02), Su Anasy 1995–1997: broad framed painted-field context only",
+      "REF-KARAMYSHEV (source ART02), Su Anasy 1985: broad flowing painted-form context only",
+      "REF-P1 user-selected painterly image: broad lighting/color context only"
+    ],
+    "rights": "No external image was copied or used as a texture/model source. External rights and author/cultural art acceptance remain pending."
+  },
+  "runtime_contract": {
+    "glb": "game/assets/photoworlds/shurale/shurale_v1.glb",
+    "staged_glb": "assets/source/blender/photoworlds/W01/shurale_v1_candidate.glb",
+    "root_node": "ShuraleRoot",
+    "rig_node": "ShuraleRig",
+    "lod_nodes": [
+      "ShuraleBody_LOD0",
+      "ShuraleBody_LOD1"
+    ],
+    "scale": 1.0,
+    "height_m": 2.35,
+    "origin": "feet at local z=0; neutral standing pose; unscaled metres",
+    "facing": "Blender -Y front; glTF Y-up export maps facing to Godot -Z",
+    "root_motion": "off; root bone remains static in all clips",
+    "collision": "none in GLB; W01 runtime owns interaction and any physical proxy",
+    "animation_player": "Godot importer creates the animation player; integration should find it recursively under ShuraleRoot",
+    "lod_visibility": "Both LOD mesh nodes are in the GLB. Runtime MUST set ShuraleBody_LOD1.visible=false and ShuraleBody_LOD0.visible=true before showing the instance, then switch visibility so exactly one LOD is rendered at a time.",
+    "clips": [
+      {
+        "name": "work",
+        "intent": "small forward attention and coordinated hand work; loop candidate"
+      },
+      {
+        "name": "noticed",
+        "intent": "turn head and shoulders toward the arriving player"
+      },
+      {
+        "name": "gesture",
+        "intent": "one open, non-threatening hand indicates the snagged strap"
+      },
+      {
+        "name": "speak",
+        "intent": "subtle head and chest cadence; no lip-sync dependency"
+      },
+      {
+        "name": "yield",
+        "intent": "open both hands and give the player room"
+      },
+      {
+        "name": "step",
+        "intent": "a short in-place settling step; no root translation"
+      },
+      {
+        "name": "idle",
+        "intent": "quiet restrained breathing and slight head movement; loop candidate"
+      }
+    ],
+    "bones": [
+      "clavicle_l",
+      "clavicle_r",
+      "foot_l",
+      "foot_r",
+      "forearm_l",
+      "forearm_r",
+      "hand_l",
+      "hand_r",
+      "head",
+      "index_l_1",
+      "index_l_2",
+      "index_l_3",
+      "index_r_1",
+      "index_r_2",
+      "index_r_3",
+      "little_l_1",
+      "little_l_2",
+      "little_l_3",
+      "little_r_1",
+      "little_r_2",
+      "little_r_3",
+      "middle_l_1",
+      "middle_l_2",
+      "middle_l_3",
+      "middle_r_1",
+      "middle_r_2",
+      "middle_r_3",
+      "neck",
+      "pelvis",
+      "ring_l_1",
+      "ring_l_2",
+      "ring_l_3",
+      "ring_r_1",
+      "ring_r_2",
+      "ring_r_3",
+      "root",
+      "shin_l",
+      "shin_r",
+      "spine_high",
+      "spine_low",
+      "thigh_l",
+      "thigh_r",
+      "thumb_l_1",
+      "thumb_l_2",
+      "thumb_l_3",
+      "thumb_r_1",
+      "thumb_r_2",
+      "thumb_r_3",
+      "upperarm_l",
+      "upperarm_r"
+    ]
+  },
+  "geometry": {
+    "lod0_triangles": 42812,
+    "lod1_triangles": 18408,
+    "lod0_budget_triangles": [
+      25000,
+      45000
+    ],
+    "continuous_body_core": "LOD0 and LOD1 derive from a single voxel-fused organic body surface; facial eye, brow, nostril, mouth, and temple details remain small joined inlays",
+    "uv": "one packed, non-overlapping smart-UV atlas across both LOD meshes; bark slot uses the 2K albedo atlas and 1K roughness mask, secondary pigment slots use authored material factors",
+    "materials": [
+      "Shurale_bark",
+      "Shurale_bark_dark",
+      "Shurale_lichen",
+      "Shurale_face",
+      "Shurale_warm",
+      "Shurale_deep",
+      "Shurale_eye",
+      "Shurale_glint"
+    ],
+    "textures": {
+      "albedo": {
+        "file": "assets/source/blender/photoworlds/W01/shurale_albedo_2k.png",
+        "size": [
+          2048,
+          2048
+        ],
+        "sha256": "01acee3d56fa79cff44cdf63981b6e45acf2a3f79a586a04d0d42d5f56395570"
+      },
+      "roughness_mask": {
+        "file": "assets/source/blender/photoworlds/W01/shurale_mask_1k.png",
+        "size": [
+          1024,
+          1024
+        ],
+        "sha256": "5efc5542e68aae80679e57bc812d424681d8c20033c63a51ffc79dc4844cc9d5"
+      }
+    }
+  },
+  "verification": {
+    "glb_sha256": "99eedfbb186a50983c7609e347d3be2089ab7175bd8a4b5ee04d0d700c275b56",
+    "glb_bytes": 5732156,
+    "nodes": [
+      "ShuraleBody_LOD0",
+      "ShuraleBody_LOD1",
+      "ShuraleRig",
+      "ShuraleRoot",
+      "clavicle_l",
+      "clavicle_r",
+      "foot_l",
+      "foot_r",
+      "forearm_l",
+      "forearm_r",
+      "hand_l",
+      "hand_r",
+      "head",
+      "index_l_1",
+      "index_l_2",
+      "index_l_3",
+      "index_r_1",
+      "index_r_2",
+      "index_r_3",
+      "little_l_1",
+      "little_l_2",
+      "little_l_3",
+      "little_r_1",
+      "little_r_2",
+      "little_r_3",
+      "middle_l_1",
+      "middle_l_2",
+      "middle_l_3",
+      "middle_r_1",
+      "middle_r_2",
+      "middle_r_3",
+      "neck",
+      "pelvis",
+      "ring_l_1",
+      "ring_l_2",
+      "ring_l_3",
+      "ring_r_1",
+      "ring_r_2",
+      "ring_r_3",
+      "root",
+      "shin_l",
+      "shin_r",
+      "spine_high",
+      "spine_low",
+      "thigh_l",
+      "thigh_r",
+      "thumb_l_1",
+      "thumb_l_2",
+      "thumb_l_3",
+      "thumb_r_1",
+      "thumb_r_2",
+      "thumb_r_3",
+      "upperarm_l",
+      "upperarm_r"
+    ],
+    "clips": [
+      "gesture",
+      "idle",
+      "noticed",
+      "speak",
+      "step",
+      "work",
+      "yield"
+    ],
+    "skins": 1,
+    "images": 2,
+    "materials": 4,
+    "deformation_check": {
+      "bone": "upperarm_l",
+      "max_vertex_displacement_m": 0.131476
+    },
+    "lod_runtime_selection": "Both LOD mesh nodes are in the GLB. Runtime MUST set ShuraleBody_LOD1.visible=false and ShuraleBody_LOD0.visible=true before showing the instance, then switch visibility so exactly one LOD is rendered at a time.",
+    "runtime_path": "game/assets/photoworlds/shurale/shurale_v1.glb",
+    "staged_path": "assets/source/blender/photoworlds/W01/shurale_v1_candidate.glb",
+    "albedo_sha256": "01acee3d56fa79cff44cdf63981b6e45acf2a3f79a586a04d0d42d5f56395570",
+    "mask_sha256": "5efc5542e68aae80679e57bc812d424681d8c20033c63a51ffc79dc4844cc9d5"
+  },
+  "offline_views": [
+    "assets/source/blender/photoworlds/W01/shurale_v1_preview_full.png",
+    "assets/source/blender/photoworlds/W01/shurale_v1_preview_face-hands.png",
+    "assets/source/blender/photoworlds/W01/shurale_v1_preview_working.png"
+  ]
+}

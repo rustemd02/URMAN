@@ -1,0 +1,247 @@
+{
+  "blenderVersion": "4.5.12 LTS",
+  "boundsMeters": {
+    "max": [
+      0.743747353553772,
+      0.1286412477493286,
+      2.3499999046325684
+    ],
+    "min": [
+      -0.743747353553772,
+      -0.4838694632053375,
+      0.0
+    ]
+  },
+  "candidateStatus": "unrigged body-shape donor study; not runtime or art acceptance",
+  "clips": [],
+  "generatorSHA256": "ce634d371b03ec15d11f1b21c624f381c416ccf9c567685596f817fd4c750c6e",
+  "headIdentitySource": "Shurale head study v4; identical macro and head target weights",
+  "heightMeters": 2.3499999046325684,
+  "license": {
+    "mpfbBundledBaseMeshAndTargets": "CC0 1.0 Universal",
+    "mpfbSourceCode": "GPL-3.0-or-later (used locally by generator)",
+    "outputPosition": "MPFB LICENSE.md section D states that generated graphical data and saved models are user data; retain upstream license copies/notice for provenance.",
+    "sourceLicenseFiles": [
+      "LICENSE.md",
+      "LICENSE.CODE.md",
+      "LICENSE.ASSETS.md"
+    ]
+  },
+  "macro": {
+    "age": 0.9,
+    "cupsize": 0.5,
+    "firmness": 0.5,
+    "gender": 1.0,
+    "height": 0.5,
+    "muscle": 0.12,
+    "proportions": 0.5,
+    "race": {
+      "african": 0.33,
+      "asian": 0.33,
+      "caucasian": 0.33
+    },
+    "weight": 0.15
+  },
+  "object": "ShuraleBodyStudyV4",
+  "outputs": [
+    "body-v4-front.png",
+    "body-v4-three-quarter.png",
+    "body-v4-profile.png",
+    "body-v4-head-identity.png",
+    "body-v4-hand-detail.png",
+    "shurale-body-study-v4.blend"
+  ],
+  "rig": null,
+  "runtimePromotion": false,
+  "source": {
+    "archiveRoot": "/private/tmp/urman-shurale-mpfb-v2.0.17/source/makehumancommunity-mpfb2-80919fa",
+    "archiveSHA256": "c8ccfc6269f82cf95661ef81475ddd5a8586f70810ba58940a3d26f7fc281d17",
+    "commit": "80919fa",
+    "name": "MPFB2",
+    "tag": "v2.0.17"
+  },
+  "sourceHeightMeters": 1.7077276351628825,
+  "targets": [
+    {
+      "target": "head/head-fat-decr",
+      "weight": 0.55
+    },
+    {
+      "target": "head/head-age-incr",
+      "weight": 0.4
+    },
+    {
+      "target": "head/head-scale-vert-incr",
+      "weight": 0.1
+    },
+    {
+      "target": "cheek/l-cheek-volume-decr",
+      "weight": 0.45
+    },
+    {
+      "target": "cheek/r-cheek-volume-decr",
+      "weight": 0.5
+    },
+    {
+      "target": "cheek/l-cheek-bones-incr",
+      "weight": 0.3
+    },
+    {
+      "target": "cheek/r-cheek-bones-incr",
+      "weight": 0.38
+    },
+    {
+      "target": "eyes/l-eye-push1-in",
+      "weight": 0.12
+    },
+    {
+      "target": "eyes/r-eye-push1-in",
+      "weight": 0.18
+    },
+    {
+      "target": "nose/nose-hump-incr",
+      "weight": 0.2
+    },
+    {
+      "target": "nose/nose-scale-depth-incr",
+      "weight": 0.1
+    },
+    {
+      "target": "chin/chin-width-decr",
+      "weight": 0.15
+    },
+    {
+      "target": "chin/chin-bones-incr",
+      "weight": 0.15
+    },
+    {
+      "target": "eyebrows/eyebrows-angle-down",
+      "weight": 0.18
+    },
+    {
+      "target": "torso/measure-shoulder-dist-decr",
+      "weight": 0.18
+    },
+    {
+      "target": "torso/measure-waist-circ-decr",
+      "weight": 0.2
+    },
+    {
+      "target": "torso/torso-muscle-dorsi-decr",
+      "weight": 0.15
+    },
+    {
+      "target": "torso/torso-muscle-pectoral-decr",
+      "weight": 0.15
+    },
+    {
+      "target": "arms/measure-upperarm-length-incr",
+      "weight": 0.2
+    },
+    {
+      "target": "arms/measure-lowerarm-length-incr",
+      "weight": 0.2
+    },
+    {
+      "target": "arms/measure-upperarm-circ-decr",
+      "weight": 0.18
+    },
+    {
+      "target": "arms/l-upperarm-fat-decr",
+      "weight": 0.15
+    },
+    {
+      "target": "arms/r-upperarm-fat-decr",
+      "weight": 0.15
+    },
+    {
+      "target": "arms/l-upperarm-muscle-decr",
+      "weight": 0.15
+    },
+    {
+      "target": "arms/r-upperarm-muscle-decr",
+      "weight": 0.15
+    },
+    {
+      "target": "arms/l-upperarm-shoulder-muscle-decr",
+      "weight": 0.2
+    },
+    {
+      "target": "arms/r-upperarm-shoulder-muscle-decr",
+      "weight": 0.2
+    },
+    {
+      "target": "arms/l-lowerarm-fat-decr",
+      "weight": 0.15
+    },
+    {
+      "target": "arms/r-lowerarm-fat-decr",
+      "weight": 0.15
+    },
+    {
+      "target": "arms/l-lowerarm-scale-horiz-decr",
+      "weight": 0.15
+    },
+    {
+      "target": "arms/r-lowerarm-scale-horiz-decr",
+      "weight": 0.15
+    },
+    {
+      "target": "arms/l-lowerarm-scale-depth-decr",
+      "weight": 0.12
+    },
+    {
+      "target": "arms/r-lowerarm-scale-depth-decr",
+      "weight": 0.12
+    },
+    {
+      "target": "hands/measure-wrist-circ-decr",
+      "weight": 0.15
+    },
+    {
+      "target": "hands/l-hand-fingers-length-incr",
+      "weight": 0.25
+    },
+    {
+      "target": "hands/r-hand-fingers-length-incr",
+      "weight": 0.25
+    },
+    {
+      "target": "hands/l-hand-fingers-diameter-decr",
+      "weight": 0.12
+    },
+    {
+      "target": "hands/r-hand-fingers-diameter-decr",
+      "weight": 0.12
+    },
+    {
+      "target": "hands/l-hand-fingers-distance-incr",
+      "weight": 0.08
+    },
+    {
+      "target": "hands/r-hand-fingers-distance-incr",
+      "weight": 0.08
+    },
+    {
+      "target": "legs/l-upperleg-fat-decr",
+      "weight": 0.12
+    },
+    {
+      "target": "legs/r-upperleg-fat-decr",
+      "weight": 0.12
+    },
+    {
+      "target": "legs/l-lowerleg-fat-decr",
+      "weight": 0.12
+    },
+    {
+      "target": "legs/r-lowerleg-fat-decr",
+      "weight": 0.12
+    }
+  ],
+  "topology": {
+    "faces": 13378,
+    "vertices": 13380
+  },
+  "uniformScaleFactor": 1.3760976584394606
+}

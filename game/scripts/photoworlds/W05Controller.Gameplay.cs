@@ -147,7 +147,7 @@ public partial class W05Controller
         for (var index = 0; index < _traceTargets.Length; index++)
             _traceTargets[index].SetPresentationEnabled(!orderKnown && (_seenTraces & (1 << index)) == 0);
         ProjectCellarCarry(active, bridge);
-        _responseTarget.SetPresentationEnabled(!bridge.PhotoWorldFactObserved(ResponseFactId) && CellarResponseReady);
+        ProjectCellarResponseTarget(bridge);
         _nicheTarget.SetPresentationEnabled(!bridge.PhotoWorldFactObserved(NicheFactId));
         ApplyCommittedCellarPoses(bridge);
     }
@@ -157,7 +157,7 @@ public partial class W05Controller
         if (!TryCurrentCellar(out var bridge, out var session) || bridge.IsPhotoWorldPresentationDeferred
             || !ReferenceEquals(_session, session))
         {
-            if (_actionSession is not null) CancelCellarActions();
+            if (_actionSession is not null || _responseSession is not null) CancelCellarActions();
             CancelCellarAudio();
             return;
         }

@@ -1,0 +1,914 @@
+{
+  "candidate": "Shurale anatomy base v1 / canonical v6 rig fit v1",
+  "status": "source-only diagnostic candidate; rig fit is blocked by animated skin deformation and failed branch contact; not canonical or runtime-ready",
+  "scope": "The pinned licensed HM08 anatomy base is fitted to the frozen v6 skeleton, actions, branch, and contact using transferred normalized skin weights. No anatomy, topology, rig, action, canonical asset, or runtime code was edited.",
+  "inputs": {
+    "anatomy_blend": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/shurale_anatomy_base_v1.blend",
+      "sha256": "cc8d5827dffbd514794cc4a5c3958b595ea792f731d44fa0917e9eec510f02b8"
+    },
+    "anatomy_manifest": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/manifest.json",
+      "sha256": "1dbe075dcd03a495a3f2109d40cb139f9b1945f9edae0da70889d8ad2dfc4e34"
+    },
+    "canonical_v6_source_blend": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_character_v6/export-v1/shurale_v1_source.blend",
+      "sha256": "5ecb9e1572f5b5f3671c1a1b5a0331cbd003f78f3a938a73df99822990559620"
+    },
+    "canonical_v6_manifest": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_character_v6/export-v1/manifest.json",
+      "sha256": "8f879c138b2598955fd0f65e9c44147ed068f2b6161ab08e479ded4d38ff934d"
+    },
+    "existing_exporter_helpers": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_character_v4/export-package-v1.py",
+      "sha256": "1401eb09b91127c76bfe9f2c79f1cab49f07a8f1af794a586fc1250010a68f43"
+    }
+  },
+  "coordinate_fit": {
+    "root_transform_before": {
+      "location": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_euler": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "matrix_world": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    "rig_transform_before": {
+      "location": [
+        -0.0,
+        -0.0,
+        0.0
+      ],
+      "rotation_euler": [
+        0.0,
+        0.0,
+        3.141593
+      ],
+      "scale": [
+        1.410657,
+        1.410657,
+        1.410657
+      ],
+      "matrix_world": [
+        [
+          -1.410657048,
+          1.23e-07,
+          0.0,
+          0.0
+        ],
+        [
+          -1.23e-07,
+          -1.410657048,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.410657048,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    "rig_scale_xyz": [
+      1.410657,
+      1.410657,
+      1.410657
+    ],
+    "rig_yaw_degrees_about_z": -179.999991,
+    "coordinate_method": "Source world coordinates are mapped through the actor root, rotated by the preserved rig facing yaw around the actor root, then transformed into the canonical rig-local space. Uniform rig scale and object translation are accounted for by the inverse canonical rig world matrix.",
+    "source_bounds_m_before_fit": {
+      "min": [
+        -0.811718,
+        -0.342713,
+        0.0
+      ],
+      "max": [
+        0.811718,
+        0.342713,
+        2.372882
+      ]
+    },
+    "source_height_m_before_fit": 2.372882,
+    "fitted_root_bounds_m_rest": {
+      "min": [
+        -0.811718,
+        -0.342713,
+        0.0
+      ],
+      "max": [
+        0.811718,
+        0.342713,
+        2.372883
+      ]
+    },
+    "fitted_height_m_rest": 2.372883,
+    "rest_skeleton_landmarks_rig_local": {
+      "head": {
+        "head_rig_local": [
+          0.0,
+          -0.035238,
+          1.554099
+        ],
+        "tail_rig_local": [
+          0.0,
+          -0.038385,
+          1.713603
+        ],
+        "surface_distance_m": {
+          "head": 0.04835,
+          "tail": 0.0932
+        }
+      },
+      "neck_01": {
+        "head_rig_local": [
+          0.0,
+          -0.007295,
+          1.467964
+        ],
+        "tail_rig_local": [
+          0.0,
+          -0.035238,
+          1.554099
+        ],
+        "surface_distance_m": {
+          "head": 0.02221,
+          "tail": 0.04835
+        }
+      },
+      "spine_03": {
+        "head_rig_local": [
+          0.0,
+          0.046592,
+          1.134952
+        ],
+        "tail_rig_local": [
+          0.0,
+          0.062527,
+          1.266494
+        ],
+        "surface_distance_m": {
+          "head": 0.02109,
+          "tail": 0.01438
+        }
+      },
+      "clavicle_l": {
+        "head_rig_local": [
+          0.02287,
+          -0.024222,
+          1.391206
+        ],
+        "tail_rig_local": [
+          0.177872,
+          -0.007458,
+          1.365151
+        ],
+        "surface_distance_m": {
+          "head": 0.07478,
+          "tail": 0.10762
+        }
+      },
+      "clavicle_r": {
+        "head_rig_local": [
+          -0.02287,
+          -0.024222,
+          1.391206
+        ],
+        "tail_rig_local": [
+          -0.177872,
+          -0.007458,
+          1.365151
+        ],
+        "surface_distance_m": {
+          "head": 0.07478,
+          "tail": 0.10762
+        }
+      },
+      "upperarm_l": {
+        "head_rig_local": [
+          0.177872,
+          -0.007458,
+          1.365151
+        ],
+        "tail_rig_local": [
+          0.378891,
+          -0.01839,
+          1.149839
+        ],
+        "surface_distance_m": {
+          "head": 0.10762,
+          "tail": 0.08941
+        }
+      },
+      "upperarm_r": {
+        "head_rig_local": [
+          -0.177872,
+          -0.007458,
+          1.365151
+        ],
+        "tail_rig_local": [
+          -0.378891,
+          -0.01839,
+          1.149839
+        ],
+        "surface_distance_m": {
+          "head": 0.10762,
+          "tail": 0.08941
+        }
+      },
+      "hand_l": {
+        "head_rig_local": [
+          0.514891,
+          -0.230792,
+          1.011803
+        ],
+        "tail_rig_local": [
+          0.525077,
+          -0.258253,
+          0.995897
+        ],
+        "surface_distance_m": {
+          "head": 0.08501,
+          "tail": 0.08774
+        }
+      },
+      "hand_r": {
+        "head_rig_local": [
+          -0.514891,
+          -0.230792,
+          1.011803
+        ],
+        "tail_rig_local": [
+          -0.525077,
+          -0.258253,
+          0.995897
+        ],
+        "surface_distance_m": {
+          "head": 0.08501,
+          "tail": 0.08774
+        }
+      },
+      "thigh_l": {
+        "head_rig_local": [
+          0.11542,
+          0.00726,
+          0.8996
+        ],
+        "tail_rig_local": [
+          0.152384,
+          -0.024246,
+          0.518642
+        ],
+        "surface_distance_m": {
+          "head": 0.06328,
+          "tail": 0.0993
+        }
+      },
+      "thigh_r": {
+        "head_rig_local": [
+          -0.11542,
+          0.00726,
+          0.8996
+        ],
+        "tail_rig_local": [
+          -0.152384,
+          -0.024246,
+          0.518642
+        ],
+        "surface_distance_m": {
+          "head": 0.06377,
+          "tail": 0.0993
+        }
+      },
+      "calf_l": {
+        "head_rig_local": [
+          0.152384,
+          -0.024246,
+          0.518642
+        ],
+        "tail_rig_local": [
+          0.1772,
+          0.002085,
+          0.068301
+        ],
+        "surface_distance_m": {
+          "head": 0.0993,
+          "tail": 0.04035
+        }
+      },
+      "calf_r": {
+        "head_rig_local": [
+          -0.152384,
+          -0.024246,
+          0.518642
+        ],
+        "tail_rig_local": [
+          -0.1772,
+          0.002085,
+          0.068301
+        ],
+        "surface_distance_m": {
+          "head": 0.0993,
+          "tail": 0.04035
+        }
+      },
+      "foot_l": {
+        "head_rig_local": [
+          0.1772,
+          0.002085,
+          0.068301
+        ],
+        "tail_rig_local": [
+          0.179946,
+          -0.124294,
+          0.009232
+        ],
+        "surface_distance_m": {
+          "head": 0.04035,
+          "tail": 0.08896
+        }
+      },
+      "foot_r": {
+        "head_rig_local": [
+          -0.1772,
+          0.002085,
+          0.068301
+        ],
+        "tail_rig_local": [
+          -0.179946,
+          -0.124294,
+          0.009232
+        ],
+        "surface_distance_m": {
+          "head": 0.04035,
+          "tail": 0.08896
+        }
+      },
+      "index_01_l": {
+        "head_rig_local": [
+          0.54298,
+          -0.329726,
+          0.973395
+        ],
+        "tail_rig_local": [
+          0.549652,
+          -0.361622,
+          0.952237
+        ],
+        "surface_distance_m": {
+          "head": 0.12251,
+          "tail": 0.13733
+        }
+      },
+      "index_01_r": {
+        "head_rig_local": [
+          -0.54298,
+          -0.329726,
+          0.973395
+        ],
+        "tail_rig_local": [
+          -0.549652,
+          -0.361622,
+          0.952237
+        ],
+        "surface_distance_m": {
+          "head": 0.12251,
+          "tail": 0.13733
+        }
+      },
+      "thumb_01_l": {
+        "head_rig_local": [
+          0.515083,
+          -0.276339,
+          1.004951
+        ],
+        "tail_rig_local": [
+          0.494322,
+          -0.298554,
+          0.997261
+        ],
+        "surface_distance_m": {
+          "head": 0.10653,
+          "tail": 0.1111
+        }
+      },
+      "thumb_01_r": {
+        "head_rig_local": [
+          -0.515083,
+          -0.276339,
+          1.004951
+        ],
+        "tail_rig_local": [
+          -0.494322,
+          -0.298554,
+          0.997261
+        ],
+        "surface_distance_m": {
+          "head": 0.10653,
+          "tail": 0.1111
+        }
+      }
+    }
+  },
+  "geometry": {
+    "source_components": [
+      {
+        "vertices": 13380,
+        "polygons": 13378,
+        "triangles": 26756,
+        "materials": [
+          "Neutral clay | anatomy source review"
+        ],
+        "bounds_min": [
+          -0.811718,
+          -0.342713,
+          0.0
+        ],
+        "bounds_max": [
+          0.811718,
+          0.342713,
+          2.34
+        ]
+      },
+      {
+        "vertices": 362,
+        "polygons": 384,
+        "triangles": 720,
+        "materials": [
+          "Deep eye clay | no emission"
+        ],
+        "bounds_min": [
+          0.023935,
+          0.042939,
+          2.165118
+        ],
+        "bounds_max": [
+          0.054935,
+          0.073939,
+          2.196119
+        ]
+      },
+      {
+        "vertices": 362,
+        "polygons": 384,
+        "triangles": 720,
+        "materials": [
+          "Pupil clay | no emission"
+        ],
+        "bounds_min": [
+          0.034013,
+          0.038965,
+          2.173819
+        ],
+        "bounds_max": [
+          0.047613,
+          0.052565,
+          2.187418
+        ]
+      },
+      {
+        "vertices": 362,
+        "polygons": 384,
+        "triangles": 720,
+        "materials": [
+          "Pupil clay | no emission"
+        ],
+        "bounds_min": [
+          0.037313,
+          0.041507,
+          2.177119
+        ],
+        "bounds_max": [
+          0.044313,
+          0.048507,
+          2.184119
+        ]
+      },
+      {
+        "vertices": 362,
+        "polygons": 384,
+        "triangles": 720,
+        "materials": [
+          "Deep eye clay | no emission"
+        ],
+        "bounds_min": [
+          -0.054938,
+          0.042939,
+          2.165126
+        ],
+        "bounds_max": [
+          -0.023938,
+          0.073939,
+          2.196126
+        ]
+      },
+      {
+        "vertices": 362,
+        "polygons": 384,
+        "triangles": 720,
+        "materials": [
+          "Pupil clay | no emission"
+        ],
+        "bounds_min": [
+          -0.047615,
+          0.038965,
+          2.173826
+        ],
+        "bounds_max": [
+          -0.034015,
+          0.052565,
+          2.187426
+        ]
+      },
+      {
+        "vertices": 362,
+        "polygons": 384,
+        "triangles": 720,
+        "materials": [
+          "Pupil clay | no emission"
+        ],
+        "bounds_min": [
+          -0.044315,
+          0.041507,
+          2.177126
+        ],
+        "bounds_max": [
+          -0.037315,
+          0.048507,
+          2.184126
+        ]
+      },
+      {
+        "vertices": 99,
+        "polygons": 99,
+        "triangles": 194,
+        "materials": [
+          "Neutral clay | anatomy source review"
+        ],
+        "bounds_min": [
+          -0.026643,
+          0.042549,
+          2.287661
+        ],
+        "bounds_max": [
+          0.004358,
+          0.076479,
+          2.372882
+        ]
+      }
+    ],
+    "body_source_topology": {
+      "vertices": 13380,
+      "polygons": 13378,
+      "triangles": 26756,
+      "connectivity_preserved": true
+    },
+    "retained_optional_geometry": {
+      "eye_globe_components": 2,
+      "horn_components": 1,
+      "removed_iris_pupil": {
+        "components": 4,
+        "vertices": 1448,
+        "polygons": 1536,
+        "reason": "Keep source eye globes and reduce redundant neutral-clay iris/pupil islands within the LOD0 budget; no body surface is erased."
+      }
+    },
+    "lod0": {
+      "vertices": 14203,
+      "polygons": 14245,
+      "triangles": 28390
+    },
+    "lod1": {
+      "vertices": 6111,
+      "polygons": 8709,
+      "triangles": 12206,
+      "decimate_ratio": 0.43
+    }
+  },
+  "skinning": {
+    "method": "Nearest canonical v6 LOD0 rest-surface triangle in armature-local coordinates; barycentrically interpolate the triangle's vertex weights, followed by existing exporter top-four normalized pruning.",
+    "source_vertices": 13524,
+    "source_triangles": 27036,
+    "destination_vertices": 14203,
+    "destination_groups_before_prune": 29,
+    "post_prune": {
+      "max_influences": 4,
+      "histogram": {
+        "3": 2458,
+        "4": 2669,
+        "2": 4717,
+        "1": 4359
+      },
+      "normalized": true,
+      "max_sum_error": 4.156026989221573e-08,
+      "used_bones": [
+        "calf_l",
+        "calf_r",
+        "clavicle_l",
+        "clavicle_r",
+        "foot_l",
+        "foot_r",
+        "hand_l",
+        "hand_r",
+        "head",
+        "lowerarm_l",
+        "lowerarm_r",
+        "neck_01",
+        "pelvis",
+        "pinky_01_l",
+        "pinky_01_r",
+        "pinky_02_l",
+        "pinky_02_r",
+        "pinky_03_l",
+        "pinky_03_r",
+        "spine_01",
+        "spine_02",
+        "spine_03",
+        "thigh_l",
+        "thigh_r",
+        "upperarm_l",
+        "upperarm_r"
+      ]
+    },
+    "lod0": {
+      "max_influences": 4,
+      "histogram": {
+        "3": 2458,
+        "4": 2669,
+        "2": 4717,
+        "1": 4359
+      },
+      "normalized": true,
+      "max_sum_error": 4.156026989221573e-08,
+      "used_bones": [
+        "calf_l",
+        "calf_r",
+        "clavicle_l",
+        "clavicle_r",
+        "foot_l",
+        "foot_r",
+        "hand_l",
+        "hand_r",
+        "head",
+        "lowerarm_l",
+        "lowerarm_r",
+        "neck_01",
+        "pelvis",
+        "pinky_01_l",
+        "pinky_01_r",
+        "pinky_02_l",
+        "pinky_02_r",
+        "pinky_03_l",
+        "pinky_03_r",
+        "spine_01",
+        "spine_02",
+        "spine_03",
+        "thigh_l",
+        "thigh_r",
+        "upperarm_l",
+        "upperarm_r"
+      ]
+    },
+    "lod1": {
+      "max_influences": 4,
+      "histogram": {
+        "3": 929,
+        "4": 1466,
+        "2": 2061,
+        "1": 1655
+      },
+      "normalized": true,
+      "max_sum_error": 4.6566128730773926e-08,
+      "used_bones": [
+        "calf_l",
+        "calf_r",
+        "clavicle_l",
+        "clavicle_r",
+        "foot_l",
+        "foot_r",
+        "hand_l",
+        "hand_r",
+        "head",
+        "lowerarm_l",
+        "lowerarm_r",
+        "neck_01",
+        "pelvis",
+        "pinky_01_l",
+        "pinky_01_r",
+        "pinky_02_l",
+        "pinky_02_r",
+        "pinky_03_l",
+        "pinky_03_r",
+        "spine_01",
+        "spine_02",
+        "spine_03",
+        "thigh_l",
+        "thigh_r",
+        "upperarm_l",
+        "upperarm_r"
+      ]
+    },
+    "normalized": true,
+    "maximum_influences": 4
+  },
+  "preservation_checks": {
+    "bone_count": 53,
+    "bone_hierarchy_and_rest_transforms_unchanged": true,
+    "action_names": [
+      "gesture",
+      "idle",
+      "noticed",
+      "speak",
+      "step",
+      "work",
+      "yield"
+    ],
+    "action_curves_unchanged": true,
+    "root_transform_unchanged": true,
+    "rig_transform_unchanged": true,
+    "work_branch_parent": "ShuraleRig",
+    "work_branch_parent_bone": "hand_l",
+    "work_branch_transform_unchanged": true,
+    "source_contacts": {
+      "work_frame": 15,
+      "left_hand_to_branch": {
+        "branch_point_root_local_m": [
+          -0.279881,
+          0.608525,
+          1.791607
+        ],
+        "hand_point_root_local_m": [
+          -0.284026,
+          0.627102,
+          1.728296
+        ],
+        "distance_m": 0.06611
+      }
+    }
+  },
+  "validation": {
+    "root_feet_z_zero_within_2mm": true,
+    "actor_height_within_2.32_2.48m": true,
+    "lod0_under_30000_triangles": true,
+    "lod1_smaller_than_lod0": true,
+    "skin_normalized_max4": true,
+    "53_bones_7_actions": true,
+    "all_source_vertices_finite": true,
+    "work_branch_physical_hand_contact": false,
+    "animated_skinning_artifact_free": false
+  },
+  "views": [
+    {
+      "path": "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/views/rest-full.png",
+      "view": "full rest pose",
+      "sha256": "ee51ff063a845282078ea8ecbeb22f600b11ce9a13f931977aca8f9787062056"
+    },
+    {
+      "path": "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/views/work-full.png",
+      "view": "work frame 15 / full",
+      "sha256": "fe66dc8db51467614b55ae9de728a3b003b6948e1bfbb0851c3b35a54ddf960d"
+    },
+    {
+      "path": "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/views/work-hands.png",
+      "view": "work frame 15 / hands",
+      "sha256": "4b445aa78db88fbbae24b4f8886dad38130adde5e20b9abbd623d720561affe5"
+    },
+    {
+      "path": "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/views/noticed-full.png",
+      "view": "noticed frame 18 / full",
+      "sha256": "9f8bbf5a9e5a3183ccfa8f8025dcd406db52ca8ef9c619aaf8a974421525af88"
+    },
+    {
+      "path": "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/views/gesture-full.png",
+      "view": "gesture frame 15 / full",
+      "sha256": "9272a651e34641e91b59440a2a9b6ec9e21e566bfd28e7ff540599fb02882241"
+    }
+  ],
+  "output": {
+    "blend": "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/shurale_anatomy_rig_v1.blend",
+    "blend_sha256": "37e9851ef1dc8016c461214f308ed94856a783d1bbc058e1c8cff35c96515380",
+    "manifest": "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/manifest.json",
+    "generator": "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/generate_rig_v1.py",
+    "generator_sha256": "ac7f49a96810540b0194087b44fe7b264ccee47bc68ed7431fc4eb19d137fcd7",
+    "blender_version": "4.5.12 LTS",
+    "elapsed_seconds": 7.186,
+    "attempted_auto_weight_generator": "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/generate_rig_v1.py",
+    "attempted_auto_weight_generator_sha256": "0612f469536e4c0d2744eb84a26936bf43f87314ac2dcb89153dd8398d2a881c",
+    "candidate_blend_generator_note": "The saved candidate was generated by the prior barycentric revision pinned in output.generator_sha256; the current generator records the failed ARMATURE_AUTO attempt above and does not overwrite that saved candidate."
+  },
+  "fit_attempts": [
+    {
+      "attempt": 1,
+      "role": "initial transfer baseline",
+      "method": "Four-nearest canonical v6 LOD0 rest vertices with inverse-square blending and top-four pruning.",
+      "output_blend_sha256": "9689eed682cc79a5721d27e7f67db76adb0cdcfaa63845bb1d665058be0990ff",
+      "work_frame_15_left_hand_to_branch_gap_m": 0.064263,
+      "observed": "Visible shoulder tears and head pull in animated views; hand does not physically support the branch."
+    },
+    {
+      "attempt": 2,
+      "role": "first causal correction",
+      "method": "Nearest rest-surface triangle with barycentric interpolation, followed by existing top-four normalized pruning.",
+      "output_blend_sha256": "37e9851ef1dc8016c461214f308ed94856a783d1bbc058e1c8cff35c96515380",
+      "work_frame_15_left_hand_to_branch_gap_m": 0.06611,
+      "observed": "Shoulder tears and head pull remain; contact gap is 66.110 mm. Candidate and views in this folder represent this attempt."
+    },
+    {
+      "attempt": 3,
+      "role": "second causal correction; no saved candidate",
+      "method": "Blender 4.5.12 ARMATURE_AUTO heat weights; detached eye globes and horn assigned to head.",
+      "generator_sha256": "0612f469536e4c0d2744eb84a26936bf43f87314ac2dcb89153dd8398d2a881c",
+      "result": "Failed before contact evaluation or render: no weighted left hand/finger vertices were assigned.",
+      "groups_created": [
+        "Root",
+        "ball_l",
+        "ball_r",
+        "calf_l",
+        "calf_r",
+        "foot_l",
+        "foot_r",
+        "head",
+        "lowerarm_l",
+        "lowerarm_r",
+        "pelvis",
+        "pinky_03_l",
+        "pinky_03_r",
+        "spine_01",
+        "spine_02",
+        "spine_03",
+        "thigh_l",
+        "thigh_r"
+      ],
+      "missing_required_hand_groups": [
+        "hand_l",
+        "hand_r",
+        "index_01_l/r",
+        "index_02_l/r",
+        "index_03_l/r",
+        "middle_01_l/r",
+        "middle_02_l/r",
+        "middle_03_l/r",
+        "ring_01_l/r",
+        "ring_02_l/r",
+        "ring_03_l/r",
+        "thumb_01_l/r",
+        "thumb_02_l/r",
+        "thumb_03_l/r"
+      ]
+    }
+  ],
+  "engineering_blocker": {
+    "decision": "stop after two causal corrections; do not create more weight/pose/anatomy variants",
+    "cause": "Within the permitted no-rig/no-anatomy-deformation scope, nearest-vertex and surface-barycentric transfers both leave visible shoulder/head deformation and miss the frozen work branch by about 6.4–6.6 cm. Blender ARMATURE_AUTO omits core shoulder, upper-arm, hand, and finger groups; therefore its output cannot provide a measured supporting left hand.",
+    "preserved": "Pinned anatomy base, root/rig transforms, all 53 bone hierarchy/rest matrices, seven action curves, branch parent/local transform, source body topology, and LOD0/LOD1 budgets.",
+    "evidence_views": [
+      "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/views/rest-full.png",
+      "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/views/work-full.png",
+      "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/views/work-hands.png",
+      "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/views/noticed-full.png",
+      "assets/source/blender/photoworlds/W01/shurale_anatomy_base_v1/rig-v1/views/gesture-full.png"
+    ],
+    "next_step": "Further correction requires an explicitly authorized anatomy-to-rig fit or changes to the frozen rig/rest pose, both outside this stage."
+  }
+}

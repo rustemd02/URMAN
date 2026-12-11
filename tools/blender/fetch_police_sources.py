@@ -25,9 +25,8 @@ def download(url,path,digest,algorithm='sha256'):
 
 for entry in manifest['models']:
     name=Path(entry['runtime']).stem
-    if name in {'vaz2106_static','rotary_phone'}:
-        filename='vaz2106-original.glb' if name=='vaz2106_static' else 'rotary-phone-original.glb'
-        download(entry['download'],target/filename,entry['source_sha256'])
+    if name=='rotary_phone':
+        download(entry['download'],target/'rotary-phone-original.glb',entry['source_sha256'])
     elif name.startswith('office_'):
         archive=target/'OfficeSetcc0.zip'
         download(entry['download'],archive,entry['archive_sha256'])

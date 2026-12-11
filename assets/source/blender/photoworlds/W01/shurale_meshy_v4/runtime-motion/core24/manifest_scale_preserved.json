@@ -1,0 +1,3963 @@
+{
+  "schema": "urman.shurale-meshy-v4-core24-motion-candidate.v1",
+  "status": "source-only core-motion pilot; not canonical, not final art, no credible pinch-hold claim",
+  "created_at_utc": "2026-10-18T20:32:42.276591+00:00",
+  "authoring_environment": {
+    "blender_version": "4.5.12 LTS",
+    "retarget_implementation": "assets/source/blender/photoworlds/W01/shurale_meshy_v3/runtime-motion/retarget_meshy_v3_motion.py",
+    "retarget_implementation_sha256": "7361b8f37010da55d1858d065e2fb0331d14842e37f90d9190081592fbdce353"
+  },
+  "inputs": {
+    "rigged_whole_actor": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_meshy_v4/meshy71-wholeactor-100k-rigged.glb",
+      "sha256": "aa2e7d9490083de2b429e1f31bad191062c93668d9e70f09a655ebaf4674559f",
+      "bytes": 72165280,
+      "source_skin_joints": 24,
+      "source_armature_object": "Armature",
+      "source_mesh_object": "char1",
+      "mesh_metrics": {
+        "object": "char1",
+        "vertex_count": 146794,
+        "edge_count": 226083,
+        "face_count": 104090,
+        "triangle_count": 104090,
+        "all_positions_finite": true,
+        "influence_count_histogram": {
+          "1": 28559,
+          "2": 57857,
+          "3": 24556,
+          "4": 35822
+        },
+        "vertices_without_influences": 0,
+        "maximum_influences": 4,
+        "weight_sum_min": 0.9999998765997589,
+        "weight_sum_max": 1.000000111758709,
+        "vertex_group_count": 24
+      }
+    },
+    "canonical_motion": {
+      "path": "game/assets/photoworlds/shurale/shurale_v1.glb",
+      "sha256": "e4476b0e636f2e984bd436bbd878fe004b61cf451c5e0dc9c55942cfa846f191",
+      "bytes": 10007944,
+      "source_bones": 53,
+      "clips": [
+        "work",
+        "noticed",
+        "gesture",
+        "speak",
+        "yield",
+        "step",
+        "idle"
+      ]
+    }
+  },
+  "mapping": {
+    "mapped_source_core_bones": {
+      "pelvis": "Hips",
+      "spine_01": "Spine",
+      "spine_02": "Spine01",
+      "spine_03": "Spine02",
+      "neck_01": "neck",
+      "head": "Head",
+      "clavicle_l": "LeftShoulder",
+      "upperarm_l": "LeftArm",
+      "lowerarm_l": "LeftForeArm",
+      "hand_l": "LeftHand",
+      "thigh_l": "LeftUpLeg",
+      "calf_l": "LeftLeg",
+      "foot_l": "LeftFoot",
+      "ball_l": "LeftToeBase",
+      "clavicle_r": "RightShoulder",
+      "upperarm_r": "RightArm",
+      "lowerarm_r": "RightForeArm",
+      "hand_r": "RightHand",
+      "thigh_r": "RightUpLeg",
+      "calf_r": "RightLeg",
+      "foot_r": "RightFoot",
+      "ball_r": "RightToeBase"
+    },
+    "mapped_count": 22,
+    "unmapped_source_root_and_fingers": [
+      "Root",
+      "index_01_l",
+      "index_01_r",
+      "index_02_l",
+      "index_02_r",
+      "index_03_l",
+      "index_03_r",
+      "middle_01_l",
+      "middle_01_r",
+      "middle_02_l",
+      "middle_02_r",
+      "middle_03_l",
+      "middle_03_r",
+      "pinky_01_l",
+      "pinky_01_r",
+      "pinky_02_l",
+      "pinky_02_r",
+      "pinky_03_l",
+      "pinky_03_r",
+      "ring_01_l",
+      "ring_01_r",
+      "ring_02_l",
+      "ring_02_r",
+      "ring_03_l",
+      "ring_03_r",
+      "thumb_01_l",
+      "thumb_01_r",
+      "thumb_02_l",
+      "thumb_02_r",
+      "thumb_03_l",
+      "thumb_03_r"
+    ],
+    "unmapped_target_helpers": [
+      "head_end",
+      "headfront"
+    ],
+    "joint_translation_policy": "Transfer mapped source local matrix_basis translations relative to the authored work reference, scaled by source/target armature ratio; keep the imported target rest offsets intact.",
+    "target_armature_object_scale": [
+      0.009999999776482582,
+      0.009999999776482582,
+      0.009999999776482582
+    ],
+    "scale_policy": "Mapped target pose scales are explicitly unit for all frames; preserve the imported uniform 0.01 target armature object scale so the 235-unit source mesh evaluates to its authored 2.35 m world height."
+  },
+  "clips": {
+    "work": {
+      "frame_range": [
+        1,
+        30
+      ],
+      "root_delta_samples": [
+        {
+          "frame": 1,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 2,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 3,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 4,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 5,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 6,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 7,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 8,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 9,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 10,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 11,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 12,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 13,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 14,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 15,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 16,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 17,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 18,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 19,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 20,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 21,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 22,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 23,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 24,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 25,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 26,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 27,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 28,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 29,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 30,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "mapped_core_bones": 22,
+      "translation_policy": "Mapped source local matrix_basis translations are transferred as deltas from the authored work reference, scaled by armature ratio; target rest offsets remain intact and target pose scale is held at unit."
+    },
+    "noticed": {
+      "frame_range": [
+        1,
+        32
+      ],
+      "root_delta_samples": [
+        {
+          "frame": 1,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 2,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 3,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 4,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 5,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 6,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 7,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 8,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 9,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 10,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 11,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 12,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 13,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 14,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 15,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 16,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 17,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 18,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 19,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 20,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 21,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 22,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 23,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 24,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 25,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 26,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 27,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 28,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 29,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 30,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 31,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 32,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "mapped_core_bones": 22,
+      "translation_policy": "Mapped source local matrix_basis translations are transferred as deltas from the authored work reference, scaled by armature ratio; target rest offsets remain intact and target pose scale is held at unit."
+    },
+    "gesture": {
+      "frame_range": [
+        1,
+        30
+      ],
+      "root_delta_samples": [
+        {
+          "frame": 1,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 2,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 3,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 4,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 5,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 6,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 7,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 8,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 9,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 10,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 11,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 12,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 13,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 14,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 15,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 16,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 17,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 18,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 19,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 20,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 21,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 22,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 23,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 24,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 25,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 26,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 27,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 28,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 29,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 30,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "mapped_core_bones": 22,
+      "translation_policy": "Mapped source local matrix_basis translations are transferred as deltas from the authored work reference, scaled by armature ratio; target rest offsets remain intact and target pose scale is held at unit."
+    },
+    "speak": {
+      "frame_range": [
+        1,
+        30
+      ],
+      "root_delta_samples": [
+        {
+          "frame": 1,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 2,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 3,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 4,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 5,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 6,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 7,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 8,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 9,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 10,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 11,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 12,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 13,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 14,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 15,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 16,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 17,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 18,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 19,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 20,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 21,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 22,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 23,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 24,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 25,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 26,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 27,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 28,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 29,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 30,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "mapped_core_bones": 22,
+      "translation_policy": "Mapped source local matrix_basis translations are transferred as deltas from the authored work reference, scaled by armature ratio; target rest offsets remain intact and target pose scale is held at unit."
+    },
+    "yield": {
+      "frame_range": [
+        1,
+        32
+      ],
+      "root_delta_samples": [
+        {
+          "frame": 1,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 2,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 3,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 4,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 5,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 6,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 7,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 8,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 9,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 10,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 11,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 12,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 13,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 14,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 15,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 16,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 17,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 18,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 19,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 20,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 21,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 22,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 23,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 24,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 25,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 26,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 27,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 28,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 29,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 30,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 31,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 32,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "mapped_core_bones": 22,
+      "translation_policy": "Mapped source local matrix_basis translations are transferred as deltas from the authored work reference, scaled by armature ratio; target rest offsets remain intact and target pose scale is held at unit."
+    },
+    "step": {
+      "frame_range": [
+        1,
+        32
+      ],
+      "root_delta_samples": [
+        {
+          "frame": 1,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 2,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 3,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 4,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 5,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 6,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 7,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 8,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 9,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 10,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 11,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 12,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 13,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 14,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 15,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 16,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 17,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 18,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 19,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 20,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 21,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 22,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 23,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 24,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 25,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 26,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 27,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 28,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 29,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 30,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 31,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 32,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "mapped_core_bones": 22,
+      "translation_policy": "Mapped source local matrix_basis translations are transferred as deltas from the authored work reference, scaled by armature ratio; target rest offsets remain intact and target pose scale is held at unit."
+    },
+    "idle": {
+      "frame_range": [
+        1,
+        32
+      ],
+      "root_delta_samples": [
+        {
+          "frame": 1,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 2,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 3,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 4,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 5,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 6,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 7,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 8,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 9,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 10,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 11,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 12,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 13,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 14,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 15,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 16,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 17,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 18,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 19,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 20,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 21,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 22,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 23,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 24,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 25,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 26,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 27,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 28,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 29,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 30,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 31,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "frame": 32,
+          "translation_m": [
+            -0.0,
+            -0.0,
+            -0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ],
+      "mapped_core_bones": 22,
+      "translation_policy": "Mapped source local matrix_basis translations are transferred as deltas from the authored work reference, scaled by armature ratio; target rest offsets remain intact and target pose scale is held at unit."
+    }
+  },
+  "branch": {
+    "parent_type": "BONE",
+    "parent_bone": "LeftHand",
+    "relative_to_left_hand": [
+      [
+        -20.91775894165039,
+        20.621164321899414,
+        137.97369384765625,
+        -158.6074676513672
+      ],
+      [
+        -31.410057067871094,
+        -136.63002014160156,
+        15.658339500427246,
+        -64.57049560546875
+      ],
+      [
+        135.92425537109375,
+        -28.399688720703125,
+        24.851572036743164,
+        -38.311832427978516
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "parent_matrix_error": {
+      "world_translation_delta_m": 9.405454300677478e-07,
+      "world_rotation_delta_rad": 0.0,
+      "world_scale_component_delta": 0.0,
+      "maximum_matrix_component_delta": 6.556510925292969e-07
+    },
+    "measured_pinch_hold_solver": "not run",
+    "credible_work_hold": "not claimed; 24-joint rig has no independently weighted digit controls"
+  },
+  "lod1": {
+    "decimate_ratio": 0.43,
+    "position_weld": {
+      "vertices_before": 146794,
+      "vertices_after": 51321,
+      "duplicate_position_groups": 39690,
+      "merged_vertices": 95473,
+      "named_weight_mismatch_groups": 0,
+      "maximum_named_weight_delta": 0.0,
+      "faces_before": 104090,
+      "faces_after": 104090,
+      "connected_components_before": 24989,
+      "connected_components_after": 1,
+      "per_face_corner_uv_signature_unchanged": true,
+      "per_face_corner_uv_signature_sha256": "e6e889fbc400e48884215e0c9e9a7c2ab4c994eab5f5b90c35ca3212a8a36fbf"
+    },
+    "mesh_metrics": {
+      "object": "ShuraleBody_LOD1",
+      "vertex_count": 21654,
+      "edge_count": 67108,
+      "face_count": 44757,
+      "triangle_count": 44757,
+      "all_positions_finite": true,
+      "influence_count_histogram": {
+        "1": 4439,
+        "2": 8453,
+        "3": 3472,
+        "4": 5014,
+        "5": 259,
+        "6": 17
+      },
+      "vertices_without_influences": 0,
+      "maximum_influences": 6,
+      "weight_sum_min": 0.9999998062849045,
+      "weight_sum_max": 1.0000001788139343,
+      "vertex_group_count": 24
+    }
+  },
+  "candidate": {
+    "glb": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_meshy_v4/runtime-motion/core24/shurale_meshy_v4_core24_motion_candidate_scale-preserved.glb",
+      "sha256": "edce3423cb033b6bf8a639048f8c1465c9a5b3031c9352019a34029d39e3fea7",
+      "bytes": 72549140,
+      "verification": {
+        "node_names": [
+          "ShuraleBody_LOD0",
+          "ShuraleBody_LOD1",
+          "ShuraleRig",
+          "ShuraleRoot",
+          "ShuraleWorkBranch"
+        ],
+        "animation_names": [
+          "gesture",
+          "idle",
+          "noticed",
+          "speak",
+          "step",
+          "work",
+          "yield"
+        ],
+        "skin_joint_counts": [
+          24
+        ],
+        "branch_parent": "LeftHand",
+        "root_translation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "root_scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "pbr_material_roles": {
+          "materials": 2,
+          "images": 3,
+          "base_color_textures": 1,
+          "normal_textures": 1,
+          "metallic_roughness_textures": 1
+        },
+        "accessors": {
+          "float_accessor_count": 161,
+          "non_finite_float_values": 0
+        }
+      }
+    },
+    "blend": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_meshy_v4/runtime-motion/core24/shurale_meshy_v4_core24_motion_candidate_scale-preserved.blend",
+      "sha256": "b42992f14f3c8f75e228b88c69a34ef07e54892a94b07b5e2ccf9547f72bb577",
+      "bytes": 78201910
+    },
+    "rendered_review": {
+      "frames": {
+        "work": {
+          "frame": 15,
+          "range": [
+            1,
+            30
+          ],
+          "bounds_min": [
+            -0.4419234,
+            -0.247144,
+            -1e-06
+          ],
+          "bounds_max": [
+            0.4078701,
+            0.8045979,
+            2.2922843
+          ],
+          "body_vertices": 146794,
+          "body_triangles": 104090,
+          "all_positions_finite": true,
+          "head_world": [
+            1e-07,
+            -0.0545942,
+            1.979196
+          ],
+          "hips_world": [
+            0.010139,
+            -0.0584342,
+            1.3047864
+          ],
+          "feet_world": {
+            "LeftFoot": {
+              "head": [
+                -0.2332142,
+                -0.1305168,
+                0.2007554
+              ],
+              "tail": [
+                -5.2803979,
+                18.0140419,
+                -14.8003893
+              ]
+            },
+            "LeftToeBase": {
+              "head": [
+                -0.2836834,
+                0.0509298,
+                0.0507479
+              ],
+              "tail": [
+                -6.3267446,
+                23.3579369,
+                0.0507471
+              ]
+            },
+            "RightFoot": {
+              "head": [
+                0.2398117,
+                -0.0506358,
+                0.2008587
+              ],
+              "tail": [
+                3.4578888,
+                14.6804419,
+                -15.8281345
+              ]
+            },
+            "RightToeBase": {
+              "head": [
+                0.2719919,
+                0.0966766,
+                0.0405697
+              ],
+              "tail": [
+                4.145793,
+                21.7595749,
+                0.0405756
+              ]
+            }
+          },
+          "minimum_body_z_m": -1.0289495548931882e-06,
+          "mapped_core_max_local_translation_m": 0.00011159851264184768,
+          "mapped_core_max_scale_error_from_unit": 3.2782554626464844e-06,
+          "branch_world": [
+            [
+              -1.4106566905975342,
+              2.562999725341797e-06,
+              5.811452865600586e-07,
+              9.044754981994629
+            ],
+            [
+              -2.384185791015625e-06,
+              -1.4106570482254028,
+              -7.636845111846924e-07,
+              39.2918586730957
+            ],
+            [
+              5.513429641723633e-07,
+              -6.07222318649292e-07,
+              1.410656452178955,
+              4.494037628173828
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ]
+        },
+        "noticed": {
+          "frame": 18,
+          "range": [
+            1,
+            32
+          ],
+          "bounds_min": [
+            -0.4419234,
+            -0.2459292,
+            -1e-06
+          ],
+          "bounds_max": [
+            0.4078701,
+            0.8045979,
+            2.2979465
+          ],
+          "body_vertices": 146794,
+          "body_triangles": 104090,
+          "all_positions_finite": true,
+          "head_world": [
+            1e-07,
+            -0.0554307,
+            1.9792402
+          ],
+          "hips_world": [
+            0.010139,
+            -0.0584342,
+            1.3047864
+          ],
+          "feet_world": {
+            "LeftFoot": {
+              "head": [
+                -0.2332142,
+                -0.1305168,
+                0.2007554
+              ],
+              "tail": [
+                -5.2803979,
+                18.0140419,
+                -14.8003893
+              ]
+            },
+            "LeftToeBase": {
+              "head": [
+                -0.2836834,
+                0.0509298,
+                0.0507479
+              ],
+              "tail": [
+                -6.3267446,
+                23.3579369,
+                0.0507471
+              ]
+            },
+            "RightFoot": {
+              "head": [
+                0.2398117,
+                -0.0506358,
+                0.2008587
+              ],
+              "tail": [
+                3.4578888,
+                14.6804419,
+                -15.8281345
+              ]
+            },
+            "RightToeBase": {
+              "head": [
+                0.2719919,
+                0.0966766,
+                0.0405697
+              ],
+              "tail": [
+                4.145793,
+                21.7595749,
+                0.0405756
+              ]
+            }
+          },
+          "minimum_body_z_m": -1.0289495548931882e-06,
+          "mapped_core_max_local_translation_m": 0.00011159851264184768,
+          "mapped_core_max_scale_error_from_unit": 3.2782554626464844e-06,
+          "branch_world": [
+            [
+              -1.4106566905975342,
+              2.562999725341797e-06,
+              5.811452865600586e-07,
+              9.044754981994629
+            ],
+            [
+              -2.384185791015625e-06,
+              -1.4106570482254028,
+              -7.636845111846924e-07,
+              39.2918586730957
+            ],
+            [
+              5.513429641723633e-07,
+              -6.07222318649292e-07,
+              1.410656452178955,
+              4.494037628173828
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ]
+        },
+        "speak": {
+          "frame": 15,
+          "range": [
+            1,
+            30
+          ],
+          "bounds_min": [
+            -0.4419234,
+            -0.2463321,
+            -1e-06
+          ],
+          "bounds_max": [
+            0.4078701,
+            0.8045979,
+            2.2878015
+          ],
+          "body_vertices": 146794,
+          "body_triangles": 104090,
+          "all_positions_finite": true,
+          "head_world": [
+            1e-07,
+            -0.0535724,
+            1.9791322
+          ],
+          "hips_world": [
+            0.010139,
+            -0.0584342,
+            1.3047864
+          ],
+          "feet_world": {
+            "LeftFoot": {
+              "head": [
+                -0.2332142,
+                -0.1305168,
+                0.2007554
+              ],
+              "tail": [
+                -5.2803979,
+                18.0140419,
+                -14.8003893
+              ]
+            },
+            "LeftToeBase": {
+              "head": [
+                -0.2836834,
+                0.0509298,
+                0.0507479
+              ],
+              "tail": [
+                -6.3267446,
+                23.3579369,
+                0.0507471
+              ]
+            },
+            "RightFoot": {
+              "head": [
+                0.2398117,
+                -0.0506358,
+                0.2008587
+              ],
+              "tail": [
+                3.4578888,
+                14.6804419,
+                -15.8281345
+              ]
+            },
+            "RightToeBase": {
+              "head": [
+                0.2719919,
+                0.0966766,
+                0.0405697
+              ],
+              "tail": [
+                4.145793,
+                21.7595749,
+                0.0405756
+              ]
+            }
+          },
+          "minimum_body_z_m": -1.0289495548931882e-06,
+          "mapped_core_max_local_translation_m": 0.00011159851264184768,
+          "mapped_core_max_scale_error_from_unit": 3.2782554626464844e-06,
+          "branch_world": [
+            [
+              -1.4106566905975342,
+              2.562999725341797e-06,
+              5.811452865600586e-07,
+              9.044754981994629
+            ],
+            [
+              -2.384185791015625e-06,
+              -1.4106570482254028,
+              -7.636845111846924e-07,
+              39.2918586730957
+            ],
+            [
+              5.513429641723633e-07,
+              -6.07222318649292e-07,
+              1.410656452178955,
+              4.494037628173828
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ]
+        },
+        "gesture": {
+          "frame": 15,
+          "range": [
+            1,
+            30
+          ],
+          "bounds_min": [
+            -0.408215,
+            -0.2464,
+            -1e-06
+          ],
+          "bounds_max": [
+            0.4078701,
+            0.8045979,
+            2.2866683
+          ],
+          "body_vertices": 146794,
+          "body_triangles": 104090,
+          "all_positions_finite": true,
+          "head_world": [
+            1e-07,
+            -0.0532938,
+            1.9791136
+          ],
+          "hips_world": [
+            0.010139,
+            -0.0584342,
+            1.3047864
+          ],
+          "feet_world": {
+            "LeftFoot": {
+              "head": [
+                -0.2332142,
+                -0.1305168,
+                0.2007554
+              ],
+              "tail": [
+                -5.2803979,
+                18.0140419,
+                -14.8003893
+              ]
+            },
+            "LeftToeBase": {
+              "head": [
+                -0.2836834,
+                0.0509298,
+                0.0507479
+              ],
+              "tail": [
+                -6.3267446,
+                23.3579369,
+                0.0507471
+              ]
+            },
+            "RightFoot": {
+              "head": [
+                0.2398117,
+                -0.0506358,
+                0.2008587
+              ],
+              "tail": [
+                3.4578888,
+                14.6804419,
+                -15.8281345
+              ]
+            },
+            "RightToeBase": {
+              "head": [
+                0.2719919,
+                0.0966766,
+                0.0405697
+              ],
+              "tail": [
+                4.145793,
+                21.7595749,
+                0.0405756
+              ]
+            }
+          },
+          "minimum_body_z_m": -1.0289495548931882e-06,
+          "mapped_core_max_local_translation_m": 0.00011159851264184768,
+          "mapped_core_max_scale_error_from_unit": 3.2782554626464844e-06,
+          "branch_world": [
+            [
+              -1.4106566905975342,
+              2.562999725341797e-06,
+              5.811452865600586e-07,
+              9.044754981994629
+            ],
+            [
+              -2.384185791015625e-06,
+              -1.4106570482254028,
+              -7.636845111846924e-07,
+              39.2918586730957
+            ],
+            [
+              5.513429641723633e-07,
+              -6.07222318649292e-07,
+              1.410656452178955,
+              4.494037628173828
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ]
+        },
+        "step": {
+          "frame": 17,
+          "range": [
+            1,
+            32
+          ],
+          "bounds_min": [
+            -0.4419234,
+            -0.2473764,
+            -3.5e-06
+          ],
+          "bounds_max": [
+            0.4049562,
+            0.8045979,
+            2.289304
+          ],
+          "body_vertices": 146794,
+          "body_triangles": 104090,
+          "all_positions_finite": true,
+          "head_world": [
+            1e-07,
+            -0.0539439,
+            1.9791567
+          ],
+          "hips_world": [
+            0.010139,
+            -0.0584342,
+            1.3047864
+          ],
+          "feet_world": {
+            "LeftFoot": {
+              "head": [
+                -0.2332092,
+                -0.1305021,
+                0.2007522
+              ],
+              "tail": [
+                -5.2804914,
+                18.0140629,
+                -14.8003492
+              ]
+            },
+            "LeftToeBase": {
+              "head": [
+                -0.2836793,
+                0.0509444,
+                0.0507451
+              ],
+              "tail": [
+                -6.3268666,
+                23.3579121,
+                0.0507989
+              ]
+            },
+            "RightFoot": {
+              "head": [
+                0.2368972,
+                0.0104426,
+                0.2542368
+              ],
+              "tail": [
+                3.4550302,
+                14.7415915,
+                -15.7746944
+              ]
+            },
+            "RightToeBase": {
+              "head": [
+                0.269078,
+                0.1577557,
+                0.0939484
+              ],
+              "tail": [
+                4.1429706,
+                21.8206444,
+                0.0940324
+              ]
+            }
+          },
+          "minimum_body_z_m": -3.4569479794299696e-06,
+          "mapped_core_max_local_translation_m": 0.00011159851264184768,
+          "mapped_core_max_scale_error_from_unit": 3.337860107421875e-06,
+          "branch_world": [
+            [
+              -1.4106566905975342,
+              2.562999725341797e-06,
+              5.811452865600586e-07,
+              9.044754981994629
+            ],
+            [
+              -2.384185791015625e-06,
+              -1.4106570482254028,
+              -7.636845111846924e-07,
+              39.2918586730957
+            ],
+            [
+              5.513429641723633e-07,
+              -6.07222318649292e-07,
+              1.410656452178955,
+              4.494037628173828
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ]
+        },
+        "idle": {
+          "frame": 17,
+          "range": [
+            1,
+            32
+          ],
+          "bounds_min": [
+            -0.4419234,
+            -0.2473764,
+            -1e-06
+          ],
+          "bounds_max": [
+            0.4078701,
+            0.8045979,
+            2.289304
+          ],
+          "body_vertices": 146794,
+          "body_triangles": 104090,
+          "all_positions_finite": true,
+          "head_world": [
+            1e-07,
+            -0.0539439,
+            1.9791567
+          ],
+          "hips_world": [
+            0.010139,
+            -0.0584342,
+            1.3047864
+          ],
+          "feet_world": {
+            "LeftFoot": {
+              "head": [
+                -0.2332142,
+                -0.1305168,
+                0.2007554
+              ],
+              "tail": [
+                -5.2803979,
+                18.0140419,
+                -14.8003893
+              ]
+            },
+            "LeftToeBase": {
+              "head": [
+                -0.2836834,
+                0.0509298,
+                0.0507479
+              ],
+              "tail": [
+                -6.3267446,
+                23.3579369,
+                0.0507471
+              ]
+            },
+            "RightFoot": {
+              "head": [
+                0.2398117,
+                -0.0506358,
+                0.2008587
+              ],
+              "tail": [
+                3.4578888,
+                14.6804419,
+                -15.8281345
+              ]
+            },
+            "RightToeBase": {
+              "head": [
+                0.2719919,
+                0.0966766,
+                0.0405697
+              ],
+              "tail": [
+                4.145793,
+                21.7595749,
+                0.0405756
+              ]
+            }
+          },
+          "minimum_body_z_m": -1.0289495548931882e-06,
+          "mapped_core_max_local_translation_m": 0.00011159851264184768,
+          "mapped_core_max_scale_error_from_unit": 3.2782554626464844e-06,
+          "branch_world": [
+            [
+              -1.4106566905975342,
+              2.562999725341797e-06,
+              5.811452865600586e-07,
+              9.044754981994629
+            ],
+            [
+              -2.384185791015625e-06,
+              -1.4106570482254028,
+              -7.636845111846924e-07,
+              39.2918586730957
+            ],
+            [
+              5.513429641723633e-07,
+              -6.07222318649292e-07,
+              1.410656452178955,
+              4.494037628173828
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ]
+        }
+      },
+      "rendered_views": {
+        "work-full-pbr.png": {
+          "path": "views_scale_preserved/work-full-pbr.png",
+          "sha256": "d2e22695dc4bf15db0720a79561430cbe6530f03f4e8586217a5791f22cf431f",
+          "clip": "work",
+          "frame": 15,
+          "pbr": true
+        },
+        "noticed-full-pbr.png": {
+          "path": "views_scale_preserved/noticed-full-pbr.png",
+          "sha256": "af0f9ba6f6387cd887db7808b5a13ed64416e5a9fb8d40703916c726c78f8252",
+          "clip": "noticed",
+          "frame": 18,
+          "pbr": true
+        },
+        "speak-full-pbr.png": {
+          "path": "views_scale_preserved/speak-full-pbr.png",
+          "sha256": "94e4e7f583312c7ba0e34a1b1f86e63d3d879505d179cb5ddfccc51867c65b46",
+          "clip": "speak",
+          "frame": 15,
+          "pbr": true
+        },
+        "gesture-full-pbr.png": {
+          "path": "views_scale_preserved/gesture-full-pbr.png",
+          "sha256": "4d4431c653bbe7258fd7413265ae5f636844d8f806d18330690a5698d6781b6d",
+          "clip": "gesture",
+          "frame": 15,
+          "pbr": true
+        },
+        "step-full-pbr.png": {
+          "path": "views_scale_preserved/step-full-pbr.png",
+          "sha256": "6c71758257acfccf35c60bbcb50087dbd4f2e4850552cc5ad4fd5cb51964fb8a",
+          "clip": "step",
+          "frame": 17,
+          "pbr": true
+        },
+        "idle-full-pbr.png": {
+          "path": "views_scale_preserved/idle-full-pbr.png",
+          "sha256": "1046426bebbcdcae84207d2b47b5f918b3d3dd045b730d27e82e420a7d0ea36b",
+          "clip": "idle",
+          "frame": 17,
+          "pbr": true
+        },
+        "noticed-face-pbr.png": {
+          "path": "views_scale_preserved/noticed-face-pbr.png",
+          "sha256": "0fc44889ecca7b2e127533632cc1581c760243233378f21d4e5fb81393aa0c2f",
+          "clip": "noticed",
+          "frame": 18,
+          "pbr": true,
+          "target": "head, eyes, forehead"
+        }
+      }
+    },
+    "exporter_warnings": [
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      }
+    ],
+    "limitations": [
+      "The candidate preserves the seven named core-motion clips but deliberately omits 30 finger channels and the measured two-finger work-hold solver.",
+      "The branch follows LeftHand as an authored source object; contact, grasp readability, and final motion/art acceptance remain open.",
+      "Source art and PBR are reviewed in exported views only; this is not installed into the game or promoted to canonical."
+    ]
+  }
+}

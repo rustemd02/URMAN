@@ -1,0 +1,234 @@
+{
+  "schema_version": 1,
+  "artifact": "Meshy v3 high-to-low tangent normal bake source candidate",
+  "status": "single source-only bake and neutral Cycles review; not final character art or runtime-ready asset",
+  "created_at_utc": "2026-10-18T13:36:42Z",
+  "blender": {
+    "version": "4.5.12 LTS",
+    "build_hash": "84afd5f785f7",
+    "platform": "darwin"
+  },
+  "inputs": {
+    "high_source": {
+      "path": "../meshy71-original.glb",
+      "sha256": "917d008e2db785f38777e1e16829a565e4262a24fabddf4bca55335ebca05343",
+      "bytes": 44034328,
+      "triangles": 1834984,
+      "world_bounds_min": [
+        -0.41969734,
+        -0.22465296,
+        -0.95106113
+      ],
+      "world_bounds_max": [
+        0.41886261,
+        0.21686715,
+        0.95175374
+      ],
+      "world_matrix": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    "low_target": {
+      "path": "../meshy71-remesh30k.glb",
+      "sha256": "1b9ecf1005a4f835572f86b3737b4cd83136b6d7140044a45c29f055ce84e64e",
+      "bytes": 950972,
+      "vertices": 23878,
+      "faces": 30960,
+      "uv_layer": "UVMap",
+      "world_bounds_min": [
+        -0.41948301,
+        -0.22418216,
+        -0.9506712
+      ],
+      "world_bounds_max": [
+        0.41804299,
+        0.21631517,
+        0.95170313
+      ],
+      "world_matrix": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          -1.3e-07,
+          -1.00000012,
+          0.0
+        ],
+        [
+          0.0,
+          1.00000012,
+          -1.3e-07,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "geometry_edited": false
+    },
+    "rest_alignment": {
+      "method": "Imported unchanged GLBs; compared world-space bounds before bake",
+      "center_delta_m": 0.00034932,
+      "extent_delta_m": 0.00151966
+    }
+  },
+  "bake": {
+    "engine": "Cycles",
+    "device": "CPU",
+    "type": "NORMAL",
+    "normal_space": "TANGENT",
+    "channel_orientation": [
+      "POS_X",
+      "POS_Y",
+      "POS_Z"
+    ],
+    "selected_to_active": true,
+    "source": "../meshy71-original.glb",
+    "target": "../meshy71-remesh30k.glb",
+    "uv_layer": "UVMap",
+    "resolution_px": [
+      2048,
+      2048
+    ],
+    "max_ray_distance_m": 0.08,
+    "cage_extrusion_m": 0.02,
+    "margin_px": 16,
+    "bake_samples": 1,
+    "clear_image_before_bake": true
+  },
+  "outputs": {
+    "normal_map": {
+      "path": "meshy-v3-normal-tangent-2k.png",
+      "sha256": "e1e25f96ac8b1a745b9ca1840f98b6123230b828d9f75a0d2d7512bba5ddbbb9",
+      "bytes": 6816339,
+      "resolution_px": [
+        2048,
+        2048
+      ],
+      "color_space": "Non-Color",
+      "preview_node": "Tangent-space Normal Map, strength 1.0"
+    },
+    "preview_blend": {
+      "path": "meshy-v3-normal-material-preview.blend",
+      "sha256": "75cf20c3892490984185c091c23ebf442de5eb0b6832e5f34e71d58e4fc95d87",
+      "bytes": 8410491
+    },
+    "views": {
+      "full-front-normal-material.png": {
+        "path": "views/full-front-normal-material.png",
+        "sha256": "7e6e8d42c1bf22e3cc6d2de30ca4be24f733c553b2e9bb181f6112c889baba1d",
+        "resolution": [
+          1100,
+          1500
+        ],
+        "camera_direction": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "target": [
+          -0.00041737,
+          -0.00389291,
+          0.0003463
+        ],
+        "ortho_scale": 2.093096,
+        "matched_to": "Meshy v3 original neutral review camera; Cycles gray material with this baked tangent normal"
+      },
+      "face-normal-material.png": {
+        "path": "views/face-normal-material.png",
+        "sha256": "b5727603db8b7b2e913541689bdda39ea1d7047c7851d40d6ababdc05a8a006e",
+        "resolution": [
+          1200,
+          1000
+        ],
+        "camera_direction": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "target": [
+          -0.00041737,
+          -0.00389291,
+          0.70438778
+        ],
+        "ortho_scale": 0.761126,
+        "matched_to": "Meshy v3 original neutral review camera; Cycles gray material with this baked tangent normal"
+      },
+      "hands-normal-material.png": {
+        "path": "views/hands-normal-material.png",
+        "sha256": "6b82d460307c420c00e871135d8cb655d81bf0af906f90f59a2e8e538b7c6e89",
+        "resolution": [
+          1200,
+          1200
+        ],
+        "camera_direction": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "target": [
+          -0.00041737,
+          -0.00389291,
+          -0.15187889
+        ],
+        "ortho_scale": 1.046548,
+        "matched_to": "Meshy v3 original neutral review camera; Cycles gray material with this baked tangent normal"
+      }
+    }
+  },
+  "preview_render": {
+    "engine": "Cycles",
+    "device": "CPU",
+    "samples": 40,
+    "denoising": true,
+    "material": "neutral gray base (0.30, 0.31, 0.32), roughness 0.86, baked normal only",
+    "world_strength": 0.16,
+    "area_lights_watts": {
+      "key": 90,
+      "fill": 45,
+      "rim": 80
+    },
+    "view_transform": "AgX"
+  },
+  "known_limits": [
+    "The normal map preserves surface orientation detail only; it does not repair the remesh silhouette, topology, rig, or deformation.",
+    "The low target remains the unchanged 30K remesh, including its recorded disconnected components and open boundaries.",
+    "Blender reports bake completion but no per-ray hit count; missed-ray and seam acceptance is limited to visual review of the saved map and matched previews.",
+    "The preview is a source candidate for human review, not canon or artistic acceptance."
+  ],
+  "authoring_script": {
+    "path": "bake_meshy_v3_normal.py",
+    "sha256": "76410036bcd48135ab3005a02af45946e9a3484bee4be1167acf84bdd37e302a",
+    "bytes": 16320
+  }
+}

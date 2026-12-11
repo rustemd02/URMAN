@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "artifact": "PW-047 whole-body-v1 raw source candidate",
+  "updated_at_utc": "2026-10-18T09:44:47Z",
+  "scope": "source-only image-to-mesh experiment; no rig, graft, runtime, canonical acceptance, or export",
+  "visual_input": {
+    "reference": "assets/source/blender/photoworlds/W01/shurale-concepts/modern-horror-anatomy-v1.png",
+    "reference_sha256": "edc0ea02d013c8a4f42eac20ac74461d8e5f13d079c91646f35193d4ab3e59b7",
+    "generated_image": "input-whole-body-v1.png",
+    "generated_image_sha256": "215ef5b942ed7d8abcf80c7f7f4721c5d21945cc2020140712d35450dbd6cf58",
+    "generated_image_dimensions": [1024, 1536],
+    "generated_image_mode": "RGBA",
+    "alpha_extrema": [0, 254],
+    "generation_method": "Imagegen edit of the existing original Shurale concept reference",
+    "generation_request_summary": "One complete, original modern-folkloric Shurale from horn to feet; single figure; anatomical ribcage, scapulae and pelvis; one small horn; long low-hanging arms with slender separated fingers; continuous wood-like skin; slight A-pose; neutral studio light and transparent background; no panels, props, crop, or imitation of a specific film character."
+  },
+  "inference": {
+    "engine": "pinned local TripoSR",
+    "source_repository": "VAST-AI-Research/TripoSR",
+    "source_revision": "107cefdc244c39106fa830359024f6a2f1c78871",
+    "source_directory": ".tools/shurale-triposr-v1/source/TripoSR-107cefdc244c39106fa830359024f6a2f1c78871",
+    "existing_local_mesh_only_patch": ".tools/shurale-triposr-v1/triposr-output/mesh-only-cli.patch",
+    "model_snapshot": "5b521936b01fbe1890f6f9baed0254ab6351c04a",
+    "model_checkpoint_sha256": "429e2c6b22a0923967459de24d67f05962b235f79cde6b032aa7ed2ffcd970ee",
+    "model_config_sha256": "74ca708ce086bf68e97709ea6b3d91f14717921c04691e84043f0eb8fcc68e62",
+    "device": "cpu",
+    "network_or_new_download": false,
+    "command_argv": [
+      ".tools/shurale-triposr-v1/venv/bin/python",
+      ".tools/shurale-triposr-v1/source/TripoSR-107cefdc244c39106fa830359024f6a2f1c78871/run.py",
+      "--pretrained-model-name-or-path",
+      "/Users/unterlantas/.cache/huggingface/hub/models--stabilityai--TripoSR/snapshots/5b521936b01fbe1890f6f9baed0254ab6351c04a",
+      "--device",
+      "cpu",
+      "--mc-resolution",
+      "256",
+      "--model-save-format",
+      "obj",
+      "--output-dir",
+      "assets/source/blender/photoworlds/W01/shurale_reconstruction_v1/whole-body-v1/raw",
+      "assets/source/blender/photoworlds/W01/shurale_reconstruction_v1/whole-body-v1/input-whole-body-v1.png"
+    ],
+    "environment": {
+      "OMP_NUM_THREADS": "8",
+      "OPENBLAS_NUM_THREADS": "8",
+      "VECLIB_MAXIMUM_THREADS": "8",
+      "python": "3.12",
+      "torch": "2.14.1",
+      "numpy": "2.5.4",
+      "trimesh": "4.0.5",
+      "transformers": "4.35.0",
+      "torchmcubes_revision": "879926d0ef58e6ce0ac2630fdecb5e53af7ed3ff"
+    },
+    "exit_code": 0,
+    "wall_time_seconds": 18.6,
+    "reported_model_load_seconds": 2.61685,
+    "reported_mesh_extraction_seconds": 7.07036,
+    "reported_obj_export_seconds": 0.0569,
+    "max_rss_bytes": 3653681152,
+    "peak_footprint_bytes": 4255040240
+  },
+  "raw_mesh": {
+    "path": "raw/0/mesh.obj",
+    "sha256": "5c718d783e609a0c726d1e256a15a2d9d2584d392c2d743fcf667028e3faa292",
+    "bytes": 2616878,
+    "format": "Wavefront OBJ",
+    "vertices": 24550,
+    "faces": 49036,
+    "vertices_with_rgb": 24550,
+    "bounds_min": [-0.16532409, -0.18353111, -0.5144493],
+    "bounds_max": [0.22098637, 0.26589668, 0.51274455],
+    "TripoSR_preprocessed_input": {
+      "path": "raw/0/input.png",
+      "sha256": "1c20da7bba62732f34e60c0cceb0d4a77bf3c002fdbb97f88d13c131ac7620f8"
+    }
+  },
+  "neutral_source_review": {
+    "blender_version": "4.5.12 LTS",
+    "blender_build_hash": "84afd5f785f7",
+    "review_script": "render_neutral_views.py",
+    "review_script_sha256": "2bfa6d7c1bfd9482d0362f7535ceeb15e6bc9e96d4c90e063a2788ddaeb1c858",
+    "method": "Imported raw OBJ with forward_axis=NEGATIVE_Y and up_axis=Z; applied neutral clay material in the review scene only; set every polygon use_smooth=true for display; geometry was not edited or exported.",
+    "normals_setting": {
+      "obj_vn_records": 0,
+      "blender_polygon_use_smooth": true,
+      "smooth_polygons": 49036,
+      "geometry_modified": false,
+      "modifiers_or_subdivision": false,
+      "rendered_views": ["front-neutral.png", "front-three-quarter-neutral.png", "profile-neutral.png"]
+    },
+    "orientation_correction": "The initial +X front and front-three-quarter cameras showed the back. Corrected the front cameras to -X and retained +X views with back labels; raw OBJ and profile camera direction were unchanged.",
+    "camera_directions": {
+      "front-neutral.png": [-1.0, 0.0, 0.0],
+      "front-three-quarter-neutral.png": [-0.86, 0.48, 0.16],
+      "profile-neutral.png": [0.0, 1.0, 0.0],
+      "back-neutral.png": [1.0, 0.0, 0.0],
+      "back-three-quarter-neutral.png": [0.86, 0.48, 0.16]
+    },
+    "views": {
+      "front-neutral.png": "e61ae3d02c675791077b0ac095fb639ee1afbfd59e584a4f6c75bd5a79931439",
+      "front-three-quarter-neutral.png": "47ee42e4ebf18fa120eccd43d88893fedcc205bc84fad95d2073065ae40effa6",
+      "profile-neutral.png": "2c4b5402172563ca750384ee882291b7dc17b62f90e51befa5a6012a50e557bf"
+    },
+    "preserved_earlier_flat_shaded_views": {
+      "back-neutral.png": "0d5a8af29e02066a77344dad829ac7ce8f57232e4ec9e0671c86118fe98126ac",
+      "back-three-quarter-neutral.png": "fd607d0dc7c91dac2dbd79e4b5f7b19f01288d846bc6a31871dcefd22f00ac21"
+    }
+  },
+  "review_observation": "The smooth-shaded front, front-three-quarter, and profile views show the face and torso without flat-facet normal display. Surface lumps and deformation remain visible; this is raw technical evidence, not an art-accepted actor."
+}

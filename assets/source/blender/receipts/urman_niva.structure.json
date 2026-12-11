@@ -21,12 +21,10 @@
   "33312d__carpet",
   "3a3833__vinyl",
   "3b2a1f__leather",
-  "485648__paint",
-  "4c5d4c__paint",
-  "596c59__paint",
   "5a5046__cloth",
   "5b5f57__metal",
   "6b3f22__wood_polished",
+  "70211d__enamel",
   "7a2a24__lamp",
   "7b3a2d__wool",
   "83988c__glass",
@@ -35,17 +33,20 @@
   "8f948c__metal",
   "9a8562__sheepskin",
   "9aa8a2__glass",
+  "NivaEnamel",
+  "NivaHeadlamps",
+  "NivaMechanical",
+  "NivaOptics",
+  "NivaTailLamps",
+  "NivaTrim",
   "a0a39b__chrome",
-  "a12b22__lamp",
   "b23a3a__cloth",
   "bfb9a8__vinyl",
   "c9c3b3__headliner",
   "c9cdc6__chrome",
   "d6ae4a__gold",
-  "d9912f__lamp",
   "d9c9a3__wool",
-  "e6ecea__lamp",
-  "e9ece4__lamp",
+  "e6e5db__enamel",
   "eef2f6__snow",
   "efe9d8__cloth"
  ],
@@ -55,151 +56,386 @@
    "primitives": [
     {
      "attributes": [
-      "COLOR_0",
       "NORMAL",
       "POSITION",
-      "TEXCOORD_0"
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
      ],
-     "material": "1b1d1b__plastic",
+     "material": "83988c__glass",
      "mode": 4,
      "positionBounds": {
       "max": [
-       0.050000034272670746,
-       0.20355649292469025,
-       2.943000078201294
+       0.7615975737571716,
+       1.605555772781372,
+       1.392898678779602
       ],
       "min": [
-       -1.4500000476837158,
-       -0.4949999451637268,
-       -1.0350000858306885
+       -0.7615976929664612,
+       1.1285630464553833,
+       -0.5917715430259705
       ]
      },
-     "triangles": 1232,
-     "vertices": 2448
+     "triangles": 132,
+     "vertices": 144
     },
     {
      "attributes": [
-      "COLOR_0",
       "NORMAL",
       "POSITION",
-      "TEXCOORD_0"
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
      ],
-     "material": "596c59__paint",
+     "material": "NivaTrim",
      "mode": 4,
      "positionBounds": {
       "max": [
-       0.15000003576278687,
-       0.6330000162124634,
-       2.9119999408721924
+       1.0278820991516113,
+       1.6759730577468872,
+       2.016124725341797
       ],
       "min": [
-       -1.5499999523162842,
-       -0.6579999327659607,
-       -0.9350000619888306
+       -1.0562824010849,
+       0.3098447322845459,
+       -1.877233862876892
       ]
      },
-     "triangles": 8464,
-     "vertices": 11290
+     "triangles": 16818,
+     "vertices": 13903
     },
     {
      "attributes": [
-      "COLOR_0",
       "NORMAL",
       "POSITION",
-      "TEXCOORD_0"
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "NivaOptics",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.8426740765571594,
+       1.0419857501983643,
+       -1.4425642490386963
+      ],
+      "min": [
+       -0.8426737785339355,
+       0.9165217876434326,
+       -1.72100830078125
+      ]
+     },
+     "triangles": 244,
+     "vertices": 220
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "NivaMechanical",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.8021712303161621,
+       1.6701711416244507,
+       2.0127813816070557
+      ],
+      "min": [
+       -0.8021711707115173,
+       0.19203129410743713,
+       -1.687875509262085
+      ]
+     },
+     "triangles": 42575,
+     "vertices": 41736
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "NivaEnamel",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.8869453072547913,
+       1.7139602899551392,
+       1.9175519943237305
+      ],
+      "min": [
+       -0.8869451880455017,
+       0.3854440450668335,
+       -1.7533683776855469
+      ]
+     },
+     "triangles": 36645,
+     "vertices": 32787
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "NivaHeadlamps",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.6870967149734497,
+       0.849310576915741,
+       -1.7020071744918823
+      ],
+      "min": [
+       -0.6870964169502258,
+       0.7182055115699768,
+       -1.7539442777633667
+      ]
+     },
+     "triangles": 120,
+     "vertices": 80
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "NivaTailLamps",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.5932241082191467,
+       0.7653424739837646,
+       1.9016380310058594
+      ],
+      "min": [
+       -0.5932243466377258,
+       0.6550180912017822,
+       1.8271456956863403
+      ]
+     },
+     "triangles": 68,
+     "vertices": 109
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
      ],
      "material": "262826__plastic",
      "mode": 4,
      "positionBounds": {
       "max": [
-       0.21550001204013824,
-       0.2250000685453415,
-       3.0299999713897705
+       0.7200000286102295,
+       1.065999984741211,
+       1.8310000896453857
       ],
       "min": [
-       -1.6155000925064087,
-       -0.6049999594688416,
-       -1.0300002098083496
+       -0.7200000286102295,
+       0.4960000216960907,
+       -0.7335000038146973
       ]
      },
-     "triangles": 2648,
-     "vertices": 5328
+     "triangles": 200,
+     "vertices": 408
     },
     {
      "attributes": [
-      "COLOR_0",
       "NORMAL",
       "POSITION",
-      "TEXCOORD_0"
-     ],
-     "material": "141614__rubber",
-     "mode": 4,
-     "positionBounds": {
-      "max": [
-       0.09000003337860107,
-       0.21733476221561432,
-       2.880772352218628
-      ],
-      "min": [
-       -1.4900000095367432,
-       -1.059999942779541,
-       -0.7850000262260437
-      ]
-     },
-     "triangles": 1200,
-     "vertices": 2208
-    },
-    {
-     "attributes": [
-      "COLOR_0",
-      "NORMAL",
-      "POSITION",
-      "TEXCOORD_0"
-     ],
-     "material": "d9912f__lamp",
-     "mode": 4,
-     "positionBounds": {
-      "max": [
-       0.12400002777576447,
-       -0.06499996036291122,
-       2.93399977684021
-      ],
-      "min": [
-       -1.5240000486373901,
-       -0.2949999272823334,
-       -0.9550000429153442
-      ]
-     },
-     "triangles": 648,
-     "vertices": 1296
-    },
-    {
-     "attributes": [
-      "COLOR_0",
-      "NORMAL",
-      "POSITION",
-      "TEXCOORD_0"
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
      ],
      "material": "1f2320__rubber",
      "mode": 4,
      "positionBounds": {
       "max": [
-       0.1210000291466713,
-       0.5840001702308655,
-       2.859999895095825
+       0.5605000257492065,
+       0.9300000071525574,
+       1.840499997138977
       ],
       "min": [
-       -1.5210000276565552,
-       -0.5999999046325684,
-       -0.8819999694824219
+       -0.5605000257492065,
+       0.9120000004768372,
+       1.4754999876022339
       ]
      },
-     "triangles": 1668,
-     "vertices": 3336
+     "triangles": 108,
+     "vertices": 216
     },
     {
      "attributes": [
-      "COLOR_0",
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "141614__rubber",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.7400000095367432,
+       0.9329999685287476,
+       1.9280000925064087
+      ],
+      "min": [
+       -0.7400000095367432,
+       0.4624999761581421,
+       -1.9000000953674316
+      ]
+     },
+     "triangles": 624,
+     "vertices": 1248
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "302f2b__vinyl",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.5755000114440918,
+       1.0199999809265137,
+       1.7839999198913574
+      ],
+      "min": [
+       -0.5755000114440918,
+       0.8400000333786011,
+       1.4639999866485596
+      ]
+     },
+     "triangles": 376,
+     "vertices": 768
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "e6e5db__enamel",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.25999999046325684,
+       0.7630000114440918,
+       1.9334999322891235
+      ],
+      "min": [
+       -0.25999999046325684,
+       0.48100000619888306,
+       -1.9054999351501465
+      ]
+     },
+     "triangles": 216,
+     "vertices": 432
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "5b5f57__metal",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.24699999392032623,
+       0.7110000252723694,
+       1.9375500679016113
+      ],
+      "min": [
+       -0.24699999392032623,
+       0.5329999923706055,
+       -1.9095500707626343
+      ]
+     },
+     "triangles": 112,
+     "vertices": 192
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "70211d__enamel",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.02199999988079071,
+       0.8069999814033508,
+       -1.7524999380111694
+      ],
+      "min": [
+       -0.02199999988079071,
+       0.7509999871253967,
+       -1.7575000524520874
+      ]
+     },
+     "triangles": 108,
+     "vertices": 216
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "c9cdc6__chrome",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.01641623117029667,
+       0.800491988658905,
+       -1.757200002670288
+      ],
+      "min": [
+       -0.016183560714125633,
+       0.7665838003158569,
+       -1.7607998847961426
+      ]
+     },
+     "triangles": 92,
+     "vertices": 68
+    }
+   ]
+  },
+  {
+   "name": "NivaBrakePedal",
+   "primitives": [
+    {
+     "attributes": [
       "NORMAL",
       "POSITION",
       "TEXCOORD_0"
@@ -208,306 +444,41 @@
      "mode": 4,
      "positionBounds": {
       "max": [
-       0.06999999284744263,
-       0.7109966278076172,
-       2.9583983421325684
+       0.007999970577657223,
+       0.0013551398878917098,
+       0.07547777891159058
       ],
       "min": [
-       -1.4700000286102295,
-       -0.8049999475479126,
-       -1.0099999904632568
+       -0.008000030182301998,
+       -0.1613549441099167,
+       -0.005477752070873976
       ]
      },
-     "triangles": 684,
-     "vertices": 941
+     "triangles": 108,
+     "vertices": 216
     },
     {
      "attributes": [
-      "COLOR_0",
       "NORMAL",
       "POSITION",
       "TEXCOORD_0"
      ],
-     "material": "1d201d__metal",
+     "material": "1f2320__rubber",
      "mode": 4,
      "positionBounds": {
       "max": [
-       0.05250002443790436,
-       0.6800001263618469,
-       3.1599998474121094
+       0.03500000014901161,
+       -0.14689841866493225,
+       0.10561151802539825
       ],
       "min": [
-       -1.4524999856948853,
-       -0.8499999046325684,
-       -0.24000000953674316
+       -0.03500000014901161,
+       -0.21310152113437653,
+       0.05438852310180664
       ]
      },
-     "triangles": 1276,
-     "vertices": 2460
-    },
-    {
-     "attributes": [
-      "COLOR_0",
-      "NORMAL",
-      "POSITION",
-      "TEXCOORD_0"
-     ],
-     "material": "485648__paint",
-     "mode": 4,
-     "positionBounds": {
-      "max": [
-       0.0599999874830246,
-       0.6000001430511475,
-       2.5799999237060547
-      ],
-      "min": [
-       -1.459999918937683,
-       0.5839998722076416,
-       0.7499998807907104
-      ]
-     },
-     "triangles": 216,
-     "vertices": 432
-    },
-    {
-     "attributes": [
-      "COLOR_0",
-      "NORMAL",
-      "POSITION",
-      "TEXCOORD_0"
-     ],
-     "material": "eef2f6__snow",
-     "mode": 4,
-     "positionBounds": {
-      "max": [
-       -0.010482430458068848,
-       0.670742392539978,
-       2.889758586883545
-      ],
-      "min": [
-       -1.3895175457000732,
-       0.039109669625759125,
-       0.09042215347290039
-      ]
-     },
-     "triangles": 5184,
-     "vertices": 10368
-    },
-    {
-     "attributes": [
-      "COLOR_0",
-      "NORMAL",
-      "POSITION",
-      "TEXCOORD_0"
-     ],
-     "material": "83988c__glass",
-     "mode": 4,
-     "positionBounds": {
-      "max": [
-       0.09054720401763916,
-       0.571792483329773,
-       2.858645439147949
-      ],
-      "min": [
-       -1.4905471801757812,
-       0.05820763111114502,
-       0.3575943112373352
-      ]
-     },
-     "triangles": 72,
-     "vertices": 144
-    },
-    {
-     "attributes": [
-      "COLOR_0",
-      "NORMAL",
-      "POSITION",
-      "TEXCOORD_0"
-     ],
-     "material": "c9cdc6__chrome",
-     "mode": 4,
-     "positionBounds": {
-      "max": [
-       0.13599999248981476,
-       -0.013999976217746735,
-       2.9200000762939453
-      ],
-      "min": [
-       -1.5360000133514404,
-       -0.22899992763996124,
-       -0.9719999432563782
-      ]
-     },
-     "triangles": 1488,
-     "vertices": 2768
-    },
-    {
-     "attributes": [
-      "COLOR_0",
-      "NORMAL",
-      "POSITION",
-      "TEXCOORD_0"
-     ],
-     "material": "9aa8a2__glass",
-     "mode": 4,
-     "positionBounds": {
-      "max": [
-       0.20100000500679016,
-       0.21500006318092346,
-       0.6544999480247498
-      ],
-      "min": [
-       -1.6009999513626099,
-       0.135000079870224,
-       0.5394999384880066
-      ]
-     },
-     "triangles": 24,
-     "vertices": 48
-    },
-    {
-     "attributes": [
-      "COLOR_0",
-      "NORMAL",
-      "POSITION",
-      "TEXCOORD_0"
-     ],
-     "material": "4c5d4c__paint",
-     "mode": 4,
-     "positionBounds": {
-      "max": [
-       0.12400003522634506,
-       -0.05499996244907379,
-       2.565000057220459
-      ],
-      "min": [
-       0.11200002580881119,
-       -0.14499996602535248,
-       2.4749999046325684
-      ]
-     },
-     "triangles": 76,
-     "vertices": 120
-    },
-    {
-     "attributes": [
-      "COLOR_0",
-      "NORMAL",
-      "POSITION",
-      "TEXCOORD_0"
-     ],
-     "material": "e6ecea__lamp",
-     "mode": 4,
-     "positionBounds": {
-      "max": [
-       -0.06099998205900192,
-       -0.05599992722272873,
-       -0.9520001411437988
-      ],
-      "min": [
-       -1.3389999866485596,
-       -0.2139999270439148,
-       -0.9720001220703125
-      ]
-     },
-     "triangles": 952,
-     "vertices": 1600
-    },
-    {
-     "attributes": [
-      "COLOR_0",
-      "NORMAL",
-      "POSITION",
-      "TEXCOORD_0"
-     ],
-     "material": "8f948c__metal",
-     "mode": 4,
-     "positionBounds": {
-      "max": [
-       -0.4399999976158142,
-       -0.20399993658065796,
-       2.925999879837036
-      ],
-      "min": [
-       -0.9599999785423279,
-       -0.4859999418258667,
-       -1.0355000495910645
-      ]
-     },
-     "triangles": 216,
-     "vertices": 384
-    },
-    {
-     "attributes": [
-      "COLOR_0",
-      "NORMAL",
-      "POSITION",
-      "TEXCOORD_0"
-     ],
-     "material": "a12b22__lamp",
-     "mode": 4,
-     "positionBounds": {
-      "max": [
-       0.0350000336766243,
-       -0.14999991655349731,
-       2.93399977684021
-      ],
-      "min": [
-       -1.4350000619888306,
-       -0.25999993085861206,
-       2.9139997959136963
-      ]
-     },
-     "triangles": 216,
-     "vertices": 432
-    },
-    {
-     "attributes": [
-      "COLOR_0",
-      "NORMAL",
-      "POSITION",
-      "TEXCOORD_0"
-     ],
-     "material": "e9ece4__lamp",
-     "mode": 4,
-     "positionBounds": {
-      "max": [
-       0.0350000336766243,
-       -0.2749999463558197,
-       2.93399977684021
-      ],
-      "min": [
-       -1.4350000619888306,
-       -0.3349999487400055,
-       2.9139997959136963
-      ]
-     },
-     "triangles": 216,
-     "vertices": 432
-    },
-    {
-     "attributes": [
-      "COLOR_0",
-      "NORMAL",
-      "POSITION",
-      "TEXCOORD_0"
-     ],
-     "material": "a0a39b__chrome",
-     "mode": 4,
-     "positionBounds": {
-      "max": [
-       -0.675000011920929,
-       -0.43499991297721863,
-       3.1549999713897705
-      ],
-      "min": [
-       -0.7249999642372131,
-       -0.4849999248981476,
-       3.1049997806549072
-      ]
-     },
-     "triangles": 188,
-     "vertices": 352
+     "triangles": 108,
+     "vertices": 216
     }
    ]
   },
@@ -655,6 +626,242 @@
    ]
   },
   {
+   "name": "NivaHandbrake",
+   "primitives": [
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0"
+     ],
+     "material": "1b1d1b__plastic",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.014999999664723873,
+       0.12695935368537903,
+       0.2458801120519638
+      ],
+      "min": [
+       -0.014999999664723873,
+       -0.016959231346845627,
+       -0.005880046170204878
+      ]
+     },
+     "triangles": 108,
+     "vertices": 216
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0"
+     ],
+     "material": "a0a39b__chrome",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.007608452811837196,
+       0.12300004810094833,
+       0.25600001215934753
+      ],
+      "min": [
+       -0.007608452811837196,
+       0.10700003802776337,
+       0.24399997293949127
+      ]
+     },
+     "triangles": 36,
+     "vertices": 60
+    }
+   ]
+  },
+  {
+   "name": "NivaHatch",
+   "primitives": [
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "NivaTrim",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.545254111289978,
+       -0.06106245517730713,
+       0.2802267074584961
+      ],
+      "min": [
+       -0.5452544093132019,
+       -0.3532010316848755,
+       0.053217411041259766
+      ]
+     },
+     "triangles": 564,
+     "vertices": 644
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "NivaEnamel",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.6468325257301331,
+       -0.00734555721282959,
+       0.4500398635864258
+      ],
+      "min": [
+       -0.6468327641487122,
+       -0.6885775923728943,
+       -0.01224052906036377
+      ]
+     },
+     "triangles": 2488,
+     "vertices": 2564
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "83988c__glass",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.5234194993972778,
+       -0.08253264427185059,
+       0.26326537132263184
+      ],
+      "min": [
+       -0.5234197974205017,
+       -0.33848750591278076,
+       0.06561219692230225
+      ]
+     },
+     "triangles": 30,
+     "vertices": 32
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "NivaMechanical",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.4373869001865387,
+       0.05804002285003662,
+       0.06356418132781982
+      ],
+      "min": [
+       -0.4373871386051178,
+       -0.06053125858306885,
+       0.00868213176727295
+      ]
+     },
+     "triangles": 288,
+     "vertices": 350
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "262826__plastic",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.10499999672174454,
+       -0.5705000162124634,
+       0.4455000162124634
+      ],
+      "min": [
+       -0.10499999672174454,
+       -0.6035000085830688,
+       0.40049993991851807
+      ]
+     },
+     "triangles": 108,
+     "vertices": 216
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "a0a39b__chrome",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.012000000104308128,
+       -0.5740001201629639,
+       0.45399999618530273
+      ],
+      "min": [
+       -0.012000000104308128,
+       -0.5980001091957092,
+       0.4419999122619629
+      ]
+     },
+     "triangles": 60,
+     "vertices": 96
+    }
+   ]
+  },
+  {
+   "name": "NivaHood",
+   "primitives": [
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1",
+      "TEXCOORD_2"
+     ],
+     "material": "NivaEnamel",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.852494478225708,
+       0.13169705867767334,
+       0.9874465465545654
+      ],
+      "min": [
+       -0.8524942994117737,
+       -0.04761385917663574,
+       -0.044515013694763184
+      ]
+     },
+     "triangles": 2876,
+     "vertices": 2506
+    }
+   ]
+  },
+  {
    "name": "NivaInterior",
    "primitives": [
     {
@@ -714,17 +921,17 @@
      "positionBounds": {
       "max": [
        1.5186573266983032,
-       0.7114800810813904,
-       0.3858800530433655
+       0.7135125398635864,
+       0.3449999988079071
       ],
       "min": [
        -0.03465739265084267,
-       -0.3069593012332916,
+       -0.21000000834465027,
        -0.5899999737739563
       ]
      },
-     "triangles": 3228,
-     "vertices": 6164
+     "triangles": 3120,
+     "vertices": 5964
     },
     {
      "attributes": [
@@ -834,12 +1041,12 @@
       ],
       "min": [
        -0.023000013083219528,
-       -0.18300001323223114,
+       -0.12283453345298767,
        -0.5799999833106995
       ]
      },
-     "triangles": 1452,
-     "vertices": 2808
+     "triangles": 1416,
+     "vertices": 2748
     },
     {
      "attributes": [
@@ -853,7 +1060,7 @@
       "max": [
        1.3078182935714722,
        0.6963297128677368,
-       -0.28996944427490234
+       -0.13496947288513184
       ],
       "min": [
        0.28199997544288635,
@@ -930,8 +1137,8 @@
        -0.6654777526855469
       ]
      },
-     "triangles": 972,
-     "vertices": 1944
+     "triangles": 756,
+     "vertices": 1512
     },
     {
      "attributes": [
@@ -944,7 +1151,7 @@
      "positionBounds": {
       "max": [
        1.3519999980926514,
-       -0.25665906071662903,
+       -0.2668984532356262,
        0.8459999561309814
       ],
       "min": [
@@ -953,8 +1160,8 @@
        -0.6783076524734497
       ]
      },
-     "triangles": 780,
-     "vertices": 1560
+     "triangles": 564,
+     "vertices": 1128
     },
     {
      "attributes": [
@@ -1129,7 +1336,7 @@
       "max": [
        1.5239999294281006,
        0.6988516449928284,
-       1.6400001049041748
+       1.4049999713897705
       ],
       "min": [
        -0.040000028908252716,
@@ -1173,18 +1380,18 @@
      "mode": 4,
      "positionBounds": {
       "max": [
-       1.472000002861023,
+       1.3589999675750732,
        0.722000002861023,
-       1.475000023841858
+       1.245500087738037
       ],
       "min": [
-       0.011999964714050293,
+       0.125,
        0.7100000381469727,
-       -0.36500000953674316
+       -0.22750002145767212
       ]
      },
      "triangles": 108,
-     "vertices": 192
+     "vertices": 206
     },
     {
      "attributes": [
@@ -1198,12 +1405,12 @@
       "max": [
        1.2519999742507935,
        0.7103468775749207,
-       -0.2800161838531494
+       -0.12501618266105652
       ],
       "min": [
        0.2319999635219574,
        0.6936530470848083,
-       -0.3799838423728943
+       -0.224983811378479
       ]
      },
      "triangles": 216,
@@ -1221,16 +1428,136 @@
       "max": [
        0.8194999694824219,
        0.6770237684249878,
-       -0.39687031507492065
+       -0.23187030851840973
       ],
       "min": [
        0.6644999980926514,
        0.6389760971069336,
-       -0.40512967109680176
+       -0.24012969434261322
       ]
      },
      "triangles": 12,
      "vertices": 24
+    }
+   ]
+  },
+  {
+   "name": "NivaRack",
+   "primitives": [
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0"
+     ],
+     "material": "5b5f57__metal",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       1.089776635169983,
+       0.8314758539199829,
+       1.2454999685287476
+      ],
+      "min": [
+       -0.039127692580223083,
+       -0.08954733610153198,
+       -0.1535000056028366
+      ]
+     },
+     "triangles": 1620,
+     "vertices": 3240
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0"
+     ],
+     "material": "1f2320__rubber",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       1.1153383255004883,
+       0.772315263748169,
+       1.13100004196167
+      ],
+      "min": [
+       -0.02482513152062893,
+       -0.11589578539133072,
+       -0.03999999910593033
+      ]
+     },
+     "triangles": 432,
+     "vertices": 864
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0"
+     ],
+     "material": "8f948c__metal",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.9530587196350098,
+       0.8367506265640259,
+       1.2580000162124634
+      ],
+      "min": [
+       -0.04284942150115967,
+       0.056098222732543945,
+       -0.15700000524520874
+      ]
+     },
+     "triangles": 128,
+     "vertices": 132
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0"
+     ],
+     "material": "eef2f6__snow",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.9404730796813965,
+       0.8003499507904053,
+       1.2488386631011963
+      ],
+      "min": [
+       -0.031247496604919434,
+       0.0528254508972168,
+       -0.15674830973148346
+      ]
+     },
+     "triangles": 2772,
+     "vertices": 5488
+    },
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0"
+     ],
+     "material": "5a5046__cloth",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.7071310877799988,
+       0.6173290014266968,
+       1.2525913715362549
+      ],
+      "min": [
+       0.6548656821250916,
+       0.5664505958557129,
+       1.1971029043197632
+      ]
+     },
+     "triangles": 880,
+     "vertices": 585
     }
    ]
   },
@@ -1448,95 +1775,130 @@
    ]
   },
   {
-   "name": "NivaWheel",
+   "name": "NivaThrottlePedal",
    "primitives": [
     {
      "attributes": [
       "NORMAL",
-      "POSITION"
+      "POSITION",
+      "TEXCOORD_0"
      ],
-     "material": "8f948c__metal",
+     "material": "2e332e__metal",
      "mode": 4,
      "positionBounds": {
       "max": [
-       0.15000000596046448,
-       0.21400000154972076,
-       0.21400007605552673
+       0.00800000037997961,
+       0.0013551398878917098,
+       0.07547777891159058
       ],
       "min": [
-       -0.030000004917383194,
-       -0.2140001654624939,
-       -0.21400025486946106
+       -0.00800000037997961,
+       -0.1613549441099167,
+       -0.005477752070873976
       ]
      },
-     "triangles": 1496,
-     "vertices": 2576
+     "triangles": 108,
+     "vertices": 216
     },
     {
      "attributes": [
       "NORMAL",
-      "POSITION"
+      "POSITION",
+      "TEXCOORD_0"
      ],
      "material": "1f2320__rubber",
      "mode": 4,
      "positionBounds": {
       "max": [
-       0.15489999949932098,
-       0.3425000011920929,
-       0.3425000011920929
+       0.02250000089406967,
+       -0.13665901124477386,
+       0.11278122663497925
       ],
       "min": [
-       -0.0348999984562397,
-       -0.3425000011920929,
-       -0.3425000011920929
+       -0.02250000089406967,
+       -0.22334091365337372,
+       0.047218818217515945
       ]
      },
-     "triangles": 1960,
-     "vertices": 3744
+     "triangles": 108,
+     "vertices": 216
+    }
+   ]
+  },
+  {
+   "name": "NivaWheel",
+   "primitives": [
+    {
+     "attributes": [
+      "NORMAL",
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1"
+     ],
+     "material": "NivaTrim",
+     "mode": 4,
+     "positionBounds": {
+      "max": [
+       0.09485000371932983,
+       0.3449578583240509,
+       0.3442361652851105
+      ],
+      "min": [
+       -0.09411600232124329,
+       -0.3404013216495514,
+       -0.34426626563072205
+      ]
+     },
+     "triangles": 2088,
+     "vertices": 2132
     },
     {
      "attributes": [
       "NORMAL",
-      "POSITION"
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1"
      ],
-     "material": "c9cdc6__chrome",
+     "material": "8f948c__metal",
      "mode": 4,
      "positionBounds": {
       "max": [
-       0.1469999998807907,
-       0.07800000160932541,
-       0.07800000160932541
+       0.08550000190734863,
+       0.08966025710105896,
+       0.08674673736095428
       ],
       "min": [
-       -0.027000004425644875,
-       -0.07800000160932541,
-       -0.07800000160932541
+       0.06849999725818634,
+       -0.07419063150882721,
+       -0.08674673736095428
       ]
      },
-     "triangles": 888,
-     "vertices": 1680
+     "triangles": 1420,
+     "vertices": 2880
     },
     {
      "attributes": [
       "NORMAL",
-      "POSITION"
+      "POSITION",
+      "TEXCOORD_0",
+      "TEXCOORD_1"
      ],
-     "material": "5b5f57__metal",
+     "material": "1f2320__rubber",
      "mode": 4,
      "positionBounds": {
       "max": [
-       0.13099999725818634,
-       0.10362297296524048,
-       0.10799017548561096
+       0.0643313080072403,
+       0.34549999237060547,
+       0.34549999237060547
       ],
       "min": [
-       -0.011000001803040504,
-       -0.10276541113853455,
-       -0.09009130299091339
+       -0.0643313080072403,
+       -0.34549999237060547,
+       -0.34549999237060547
       ]
      },
-     "triangles": 280,
-     "vertices": 480
+     "triangles": 1248,
+     "vertices": 2496
     }
    ]
   }
@@ -1545,10 +1907,10 @@
   {
    "children": [],
    "extras": {
-    "urman_provenance": "project-original procedural VAZ-2121 proportions; tools/blender/generate_niva.py",
-    "urman_triangle_corners": 80004
+    "urman_provenance": "Lada Niva 1600 - ВАЗ-2121 «Нива» by marcteuber, CC BY 4.0, https://sketchfab.com/3d-models/lada-niva-1600-2121-f6f344ba44464afcaecd6e73ac59f50b via Objaverse / AI2. URMAN: fitted, repainted, reduced, rerigged and dressed.",
+    "urman_triangle_corners": 295314
    },
-   "index": 0,
+   "index": 3,
    "mesh": "NivaBody",
    "name": "NivaBody",
    "parent": null,
@@ -1558,19 +1920,19 @@
      1,
      0,
      0,
-     0.699999988079071
+     0
     ],
     [
      0,
      1,
      0,
-     1.059999942779541
+     0
     ],
     [
      0,
      0,
      1,
-     -1.0499999523162842
+     0
     ],
     [
      0,
@@ -1583,10 +1945,48 @@
   {
    "children": [],
    "extras": {
-    "urman_provenance": "project-original procedural VAZ-2121 proportions; tools/blender/generate_niva.py",
+    "urman_provenance": "URMAN / tools/blender/generate_niva.py",
+    "urman_triangle_corners": 648
+   },
+   "index": 8,
+   "mesh": "NivaBrakePedal",
+   "name": "NivaBrakePedal",
+   "parent": null,
+   "parentIndex": null,
+   "transform": [
+    [
+     1,
+     0,
+     0,
+     -0.44999995827674866
+    ],
+    [
+     0,
+     1,
+     0,
+     0.7999999523162842
+    ],
+    [
+     0,
+     0,
+     1,
+     -0.6000000238418579
+    ],
+    [
+     0,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "children": [],
+   "extras": {
+    "urman_provenance": "URMAN / tools/blender/generate_niva.py",
     "urman_triangle_corners": 15372
    },
-   "index": 5,
+   "index": 11,
    "mesh": "NivaCharm",
    "name": "NivaCharm",
    "parent": null,
@@ -1621,10 +2021,124 @@
   {
    "children": [],
    "extras": {
-    "urman_provenance": "project-original procedural VAZ-2121 proportions; tools/blender/generate_niva.py",
-    "urman_triangle_corners": 68400
+    "urman_provenance": "URMAN / tools/blender/generate_niva.py",
+    "urman_triangle_corners": 432
    },
-   "index": 3,
+   "index": 9,
+   "mesh": "NivaHandbrake",
+   "name": "NivaHandbrake",
+   "parent": null,
+   "parentIndex": null,
+   "transform": [
+    [
+     1,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     1,
+     0,
+     0.6299999356269836
+    ],
+    [
+     0,
+     0,
+     1,
+     0.19999995827674866
+    ],
+    [
+     0,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "children": [],
+   "extras": {
+    "urman_provenance": "Lada Niva 1600 - ВАЗ-2121 «Нива» by marcteuber, CC BY 4.0, https://sketchfab.com/3d-models/lada-niva-1600-2121-f6f344ba44464afcaecd6e73ac59f50b via Objaverse / AI2. URMAN: fitted, repainted, reduced, rerigged and dressed.",
+    "urman_triangle_corners": 10614
+   },
+   "index": 1,
+   "mesh": "NivaHatch",
+   "name": "NivaHatch",
+   "parent": null,
+   "parentIndex": null,
+   "transform": [
+    [
+     1,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     1,
+     0,
+     1.590000033378601
+    ],
+    [
+     0,
+     0,
+     1,
+     1.4600000381469727
+    ],
+    [
+     0,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "children": [],
+   "extras": {
+    "urman_provenance": "Lada Niva 1600 - ВАЗ-2121 «Нива» by marcteuber, CC BY 4.0, https://sketchfab.com/3d-models/lada-niva-1600-2121-f6f344ba44464afcaecd6e73ac59f50b via Objaverse / AI2. URMAN: fitted, repainted, reduced, rerigged and dressed.",
+    "urman_triangle_corners": 8628
+   },
+   "index": 2,
+   "mesh": "NivaHood",
+   "name": "NivaHood",
+   "parent": null,
+   "parentIndex": null,
+   "transform": [
+    [
+     1,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     1,
+     0,
+     1.0149999856948853
+    ],
+    [
+     0,
+     0,
+     1,
+     -1.690000057220459
+    ],
+    [
+     0,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "children": [],
+   "extras": {
+    "urman_provenance": "URMAN / tools/blender/generate_niva.py",
+    "urman_triangle_corners": 66672
+   },
+   "index": 6,
    "mesh": "NivaInterior",
    "name": "NivaInterior",
    "parent": null,
@@ -1659,10 +2173,48 @@
   {
    "children": [],
    "extras": {
-    "urman_provenance": "project-original procedural VAZ-2121 proportions; tools/blender/generate_niva.py",
+    "urman_provenance": "URMAN / tools/blender/generate_niva.py",
+    "urman_triangle_corners": 17496
+   },
+   "index": 4,
+   "mesh": "NivaRack",
+   "name": "NivaRack",
+   "parent": null,
+   "parentIndex": null,
+   "transform": [
+    [
+     0.794358081208479,
+     0.607449780450743,
+     0.0,
+     -0.6324999928474426
+    ],
+    [
+     -0.607449780450743,
+     0.794358081208479,
+     -0.0,
+     1.6784999370574951
+    ],
+    [
+     -0.0,
+     0.0,
+     1,
+     0.03500000014901161
+    ],
+    [
+     0,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "children": [],
+   "extras": {
+    "urman_provenance": "URMAN / tools/blender/generate_niva.py",
     "urman_triangle_corners": 6192
    },
-   "index": 2,
+   "index": 5,
    "mesh": "NivaRadio",
    "name": "NivaRadio",
    "parent": null,
@@ -1697,10 +2249,10 @@
   {
    "children": [],
    "extras": {
-    "urman_provenance": "project-original procedural VAZ-2121 proportions; tools/blender/generate_niva.py",
+    "urman_provenance": "URMAN / tools/blender/generate_niva.py",
     "urman_triangle_corners": 14580
    },
-   "index": 4,
+   "index": 10,
    "mesh": "NivaSteering",
    "name": "NivaSteering",
    "parent": null,
@@ -1735,10 +2287,48 @@
   {
    "children": [],
    "extras": {
-    "urman_provenance": "project-original procedural VAZ-2121 proportions; tools/blender/generate_niva.py",
-    "urman_triangle_corners": 13872
+    "urman_provenance": "URMAN / tools/blender/generate_niva.py",
+    "urman_triangle_corners": 648
    },
-   "index": 1,
+   "index": 7,
+   "mesh": "NivaThrottlePedal",
+   "name": "NivaThrottlePedal",
+   "parent": null,
+   "parentIndex": null,
+   "transform": [
+    [
+     1,
+     0,
+     0,
+     -0.3100000023841858
+    ],
+    [
+     0,
+     1,
+     0,
+     0.7999999523162842
+    ],
+    [
+     0,
+     0,
+     1,
+     -0.6000000238418579
+    ],
+    [
+     0,
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "children": [],
+   "extras": {
+    "urman_provenance": "Lada Niva 1600 - ВАЗ-2121 «Нива» by marcteuber, CC BY 4.0, https://sketchfab.com/3d-models/lada-niva-1600-2121-f6f344ba44464afcaecd6e73ac59f50b via Objaverse / AI2. URMAN: fitted, repainted, reduced, rerigged and dressed.",
+    "urman_triangle_corners": 14268
+   },
+   "index": 0,
    "mesh": "NivaWheel",
    "name": "NivaWheel",
    "parent": null,
@@ -1748,7 +2338,7 @@
      1,
      0,
      0,
-     -0.05999999865889549
+     0
     ],
     [
      0,
@@ -1780,16 +2370,22 @@
     2,
     3,
     4,
-    5
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
    ]
   }
  ],
  "schema": "urman.glb_structure_receipt.v2",
  "skins": 0,
  "totals": {
-  "materials": 44,
-  "meshes": 6,
-  "nodes": 6,
-  "triangles": 66140
+  "materials": 45,
+  "meshes": 12,
+  "nodes": 12,
+  "triangles": 150288
  }
 }

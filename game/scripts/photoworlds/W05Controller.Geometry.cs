@@ -271,8 +271,8 @@ public partial class W05Controller
     private void BuildCellarResponse()
     {
         var table = Body(_world, "B04NeighbouringObjectTable", new Vector3(2.55f, .2f, 40.25f));
-        BuildTableMembers(table, new Vector3(1.05f, .66f, 1.15f));
-        _responseObject = Body(table, "NeighbouringWoodenCup", new Vector3(-.25f, .66f, -.15f));
+        BuildTableMembers(table, new Vector3(1.05f, .52f, 1.15f));
+        _responseObject = Body(table, "NeighbouringWoodenCup", new Vector3(-.36f, .52f, -.15f));
         var cup = (StaticBody3D)_responseObject;
         var clay = RuralPropMaterials.Surface("wood", "8d9472");
         // Hollow cup assembled from real wall members; no filled proxy cylinder.
@@ -281,10 +281,13 @@ public partial class W05Controller
             Solid(cup, $"CupSide{x}", new Vector3(.016f, .16f, .17f), new Vector3(x, .098f, 0), clay, .005f);
         foreach (var z in new[] { -.077f, .077f })
             Solid(cup, $"CupEnd{z}", new Vector3(.138f, .16f, .016f), new Vector3(0, .098f, z), clay, .005f);
-        _responseRest = Marker(table, "ResponseCupPlacedPose", new Vector3(.24f, .66f, .15f));
-        _bichuraMount = new Node3D { Name = "BichuraMount", Position = new Vector3(3.6f, .2f, 42.5f) };
-        _bichuraMount.SetMeta("assetState", "missing original imported A-BICHURA; no substitute creature");
+        var shelf = Body(table, "ResponseCupShelf", new Vector3(.80f, 0f, .80f));
+        BuildTableMembers(shelf, new Vector3(.46f, .52f, .50f));
+        _responseRest = Marker(shelf, "ResponseCupPlacedPose", new Vector3(0f, .52f, 0f));
+        _bichuraMount = new Node3D { Name = "BichuraMount", Position = table.Position };
+        _bichuraMount.SetMeta("assetState", "original imported A-BICHURA response; runtime validates rig and clips");
         _world.AddChild(_bichuraMount);
+        BuildBichuraPresentation();
     }
 
     private void BuildCellarNiche()

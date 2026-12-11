@@ -1,0 +1,6055 @@
+{
+  "schema": "urman.shurale-meshy-motion-candidate.v1",
+  "status": "source-only animation retarget candidate for motion review; not canonical, not finished art",
+  "created_at_utc": "2026-10-18T16:18:19.314154+00:00",
+  "authoring_environment": {
+    "blender_version": "4.5.12 LTS",
+    "script": "retarget_meshy_v3_motion.py",
+    "method": "The existing v4 measured-contact path aligns the source work branch to the evaluated Meshy left-index skin, solves the right forearm IK target from actual thumb-surface gaps, and bakes the two-arm hold into Meshy-local pose bases. The branch is parented to mixamorig:LeftHand with matrix_world preserved. Work samples add a restrained right-hand stroke along the measured line between both contact points. The seven frozen clips apply hierarchical local-rotation deltas from the sampled source work reference onto this target hold, retaining Meshy rest offsets and unit scales; only explicit Hips translation deltas transfer. Source Root remains excluded.",
+    "source_to_target_rotation_degrees": 0.0
+  },
+  "inputs": {
+    "meshy_rigged_glb": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_meshy_v3/meshy71-rigged-all.glb",
+      "sha256": "3eb6d7522ed67a2fda347b607568828c420ad0f50642d00eeb586c01d20121aa",
+      "bytes": 3254648,
+      "read_only": true,
+      "source_skin": {
+        "armature": "target_character",
+        "bones": 66,
+        "mesh": "low_poly_unwrapped",
+        "raw_source_metrics": {
+          "object": "low_poly_unwrapped",
+          "vertex_count": 23878,
+          "edge_count": 53825,
+          "face_count": 30960,
+          "triangle_count": 30960,
+          "all_positions_finite": true,
+          "influence_count_histogram": {
+            "1": 4558,
+            "2": 7584,
+            "3": 6399,
+            "4": 4998,
+            "5": 288,
+            "6": 45,
+            "7": 6
+          },
+          "vertices_without_influences": 0,
+          "maximum_influences": 7,
+          "weight_sum_min": 0.9999998658895493,
+          "weight_sum_max": 1.0000001229345798,
+          "vertex_group_count": 66
+        },
+        "weight_pruning": {
+          "policy": "highest four influences per vertex, sorted by descending weight then group name, normalized",
+          "selected_top_four_histogram": {
+            "1": 4558,
+            "2": 7584,
+            "3": 6399,
+            "4": 5337
+          },
+          "after_histogram": {
+            "1": 4558,
+            "2": 7584,
+            "3": 6399,
+            "4": 5337
+          },
+          "maximum_influences": 4,
+          "max_weight_sum_error": 4.470348358154297e-08,
+          "normalized": true
+        },
+        "object": "low_poly_unwrapped",
+        "vertex_count": 23878,
+        "edge_count": 53825,
+        "face_count": 30960,
+        "triangle_count": 30960,
+        "all_positions_finite": true,
+        "influence_count_histogram": {
+          "1": 4558,
+          "2": 7584,
+          "3": 6399,
+          "4": 5337
+        },
+        "vertices_without_influences": 0,
+        "maximum_influences": 4,
+        "weight_sum_min": 0.9999999552965164,
+        "weight_sum_max": 1.0000000447034836,
+        "vertex_group_count": 65
+      }
+    },
+    "canonical_motion_glb": {
+      "path": "game/assets/photoworlds/shurale/shurale_v1.glb",
+      "sha256": "e4476b0e636f2e984bd436bbd878fe004b61cf451c5e0dc9c55942cfa846f191",
+      "bytes": 10007944,
+      "read_only": true,
+      "current_rig": {
+        "armature": "ShuraleRig",
+        "bones": 53
+      },
+      "clips": [
+        "work",
+        "noticed",
+        "gesture",
+        "speak",
+        "yield",
+        "step",
+        "idle"
+      ]
+    }
+  },
+  "retarget": {
+    "mapped_source_bones": 52,
+    "unmapped_source_bones": [
+      "Root"
+    ],
+    "unmapped_target_bones": [
+      "headfront",
+      "mixamorig:HeadTop_End",
+      "mixamorig:LeftHandIndex4",
+      "mixamorig:LeftHandMiddle4",
+      "mixamorig:LeftHandPinky4",
+      "mixamorig:LeftHandRing4",
+      "mixamorig:LeftHandThumb4",
+      "mixamorig:LeftToe_End",
+      "mixamorig:RightHandIndex4",
+      "mixamorig:RightHandMiddle4",
+      "mixamorig:RightHandPinky4",
+      "mixamorig:RightHandRing4",
+      "mixamorig:RightHandThumb4",
+      "mixamorig:RightToe_End"
+    ],
+    "bone_map_source_to_target": {
+      "pelvis": "mixamorig:Hips",
+      "spine_01": "mixamorig:Spine",
+      "spine_02": "mixamorig:Spine1",
+      "spine_03": "mixamorig:Spine2",
+      "neck_01": "mixamorig:Neck",
+      "head": "mixamorig:Head",
+      "clavicle_l": "mixamorig:LeftShoulder",
+      "upperarm_l": "mixamorig:LeftArm",
+      "lowerarm_l": "mixamorig:LeftForeArm",
+      "hand_l": "mixamorig:LeftHand",
+      "thigh_l": "mixamorig:LeftUpLeg",
+      "calf_l": "mixamorig:LeftLeg",
+      "foot_l": "mixamorig:LeftFoot",
+      "ball_l": "mixamorig:LeftToeBase",
+      "thumb_01_l": "mixamorig:LeftHandThumb1",
+      "thumb_02_l": "mixamorig:LeftHandThumb2",
+      "thumb_03_l": "mixamorig:LeftHandThumb3",
+      "index_01_l": "mixamorig:LeftHandIndex1",
+      "index_02_l": "mixamorig:LeftHandIndex2",
+      "index_03_l": "mixamorig:LeftHandIndex3",
+      "middle_01_l": "mixamorig:LeftHandMiddle1",
+      "middle_02_l": "mixamorig:LeftHandMiddle2",
+      "middle_03_l": "mixamorig:LeftHandMiddle3",
+      "ring_01_l": "mixamorig:LeftHandRing1",
+      "ring_02_l": "mixamorig:LeftHandRing2",
+      "ring_03_l": "mixamorig:LeftHandRing3",
+      "pinky_01_l": "mixamorig:LeftHandPinky1",
+      "pinky_02_l": "mixamorig:LeftHandPinky2",
+      "pinky_03_l": "mixamorig:LeftHandPinky3",
+      "clavicle_r": "mixamorig:RightShoulder",
+      "upperarm_r": "mixamorig:RightArm",
+      "lowerarm_r": "mixamorig:RightForeArm",
+      "hand_r": "mixamorig:RightHand",
+      "thigh_r": "mixamorig:RightUpLeg",
+      "calf_r": "mixamorig:RightLeg",
+      "foot_r": "mixamorig:RightFoot",
+      "ball_r": "mixamorig:RightToeBase",
+      "thumb_01_r": "mixamorig:RightHandThumb1",
+      "thumb_02_r": "mixamorig:RightHandThumb2",
+      "thumb_03_r": "mixamorig:RightHandThumb3",
+      "index_01_r": "mixamorig:RightHandIndex1",
+      "index_02_r": "mixamorig:RightHandIndex2",
+      "index_03_r": "mixamorig:RightHandIndex3",
+      "middle_01_r": "mixamorig:RightHandMiddle1",
+      "middle_02_r": "mixamorig:RightHandMiddle2",
+      "middle_03_r": "mixamorig:RightHandMiddle3",
+      "ring_01_r": "mixamorig:RightHandRing1",
+      "ring_02_r": "mixamorig:RightHandRing2",
+      "ring_03_r": "mixamorig:RightHandRing3",
+      "pinky_01_r": "mixamorig:RightHandPinky1",
+      "pinky_02_r": "mixamorig:RightHandPinky2",
+      "pinky_03_r": "mixamorig:RightHandPinky3"
+    },
+    "local_transform_policy": {
+      "rotation": "Hierarchical local rotations mapped through per-bone source/target rest-frame axes.",
+      "translation": "The work hold retains evaluated two-bone IK bake translations; other clip deltas keep those target work-basis translations and transfer only source Hips translation deltas.",
+      "scale": "Meshy rest scales remain unit for mapped bone channels.",
+      "joint_rest_offsets": "Preserved from the original Meshy rig."
+    },
+    "coordinate_alignment": {
+      "root_translation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rig_scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "rig_yaw_degrees": 180.00001
+    },
+    "work_pose_authoring": {
+      "source_work_reference_frame": 1,
+      "measured_contact_solve": {
+        "contact_groups": {
+          "left": "mixamorig:LeftHandIndex1",
+          "right": "mixamorig:RightHandThumb2"
+        },
+        "left_gap_before_m": 6.110253161750734e-05,
+        "right_gap_before_m": 3.155452213832177e-05,
+        "left_gap_after_m": 2.9802322387695312e-08,
+        "right_gap_after_m": 1.1364536476321518e-05,
+        "branch_translation_world_m": [
+          -3.17e-05,
+          -1.9e-06,
+          -5.22e-05
+        ],
+        "right_ik_target_solved_root_local_m": [
+          0.2115881,
+          0.4937438,
+          1.7632862
+        ],
+        "right_thumb_surface_offset_before_m": [
+          -0.0410378,
+          0.0862378,
+          0.0416245
+        ],
+        "right_ik_target_corrections": 0,
+        "work_stroke_axis_world": [
+          0.9999013,
+          -0.0132814,
+          -0.0045812
+        ],
+        "method": "Rigidly aligns the real branch mesh to the evaluated left index skin, then moves only the right IK target using measured thumb-surface offset and bounded closest-surface corrections, matching the existing v4 contact solver.",
+        "left_gap_after_ik_bake_m": 2.9802322387695312e-08,
+        "right_gap_after_ik_bake_m": 1.1854142940137535e-05,
+        "branch_parent_bone": "mixamorig:LeftHand",
+        "branch_parent_matrix_error": 3.7252851825542166e-07,
+        "ik_bake_max_pose_matrix_error": 8.940696716308594e-07,
+        "stroke_frames": [
+          1,
+          8,
+          15,
+          22,
+          30
+        ],
+        "stroke_offsets_m": [
+          0.0,
+          0.012,
+          0.0,
+          -0.012,
+          0.0
+        ],
+        "right_target_motion_axis_root_local": [
+          0.9999013,
+          -0.0132814,
+          -0.0045812
+        ],
+        "pose_bake_policy": "Evaluated 2-bone arm IK is snapshotted into target-local pose bases and then the constraints/helpers are removed; original Meshy joint rest offsets and segment lengths remain unchanged."
+      },
+      "stroke_frames": [
+        1,
+        8,
+        15,
+        22,
+        30
+      ],
+      "right_hand_stroke_offsets_m_along_measured_contact_axis": [
+        0.0,
+        0.012,
+        0.0,
+        -0.012,
+        0.0
+      ],
+      "left_hand_role": "fixed branch support; branch follows evaluated LeftHand matrix",
+      "right_hand_role": "opposed thumb/index support with a small stroke along the branch contact axis",
+      "transition_basis": "noticed, gesture, speak, yield, step, and idle start from the same authored work-hold basis, then receive their matching source clip local-rotation/explicit-Hips deltas; distinct action names remain available to the existing runtime transition path."
+    },
+    "work_branch_attachment": {
+      "copied_geometry_from": "ShuraleWorkBranch",
+      "source_parent_bone": "hand_l",
+      "target_parent_bone": "mixamorig:LeftHand",
+      "target_relative_transform": [
+        [
+          -1.3316364288330078,
+          -0.28422656655311584,
+          0.3686661422252655,
+          -0.22370895743370056
+        ],
+        [
+          0.4100249707698822,
+          -1.2451059818267822,
+          0.5210971832275391,
+          -1.1753904819488525
+        ],
+        [
+          0.22040735185146332,
+          0.59906405210495,
+          1.257972240447998,
+          -1.3892261981964111
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    "clips": {
+      "work": {
+        "frame_range": [
+          1,
+          30
+        ],
+        "root_delta_samples": [
+          {
+            "frame": 1,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 2,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 3,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 4,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 5,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 6,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 7,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 8,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 9,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 10,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 11,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 12,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 13,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 14,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 15,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 16,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 17,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 18,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 19,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 20,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 21,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 22,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 23,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 24,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 25,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 26,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 27,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 28,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 29,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 30,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ],
+        "work_pose_transition_samples": [
+          {
+            "frame": 1,
+            "max_mapped_rotation_delta_rad_from_work_base": 0.0
+          },
+          {
+            "frame": 30,
+            "max_mapped_rotation_delta_rad_from_work_base": 0.0
+          }
+        ],
+        "hips_location_policy": "The baked IK work basis is retained for all mapped bones; only source Hips matrix_basis translation deltas from the work reference are transferred with the source/target armature world-scale ratio.",
+        "source_to_target_distance_scale": 1.4106570482254028
+      },
+      "noticed": {
+        "frame_range": [
+          1,
+          32
+        ],
+        "root_delta_samples": [
+          {
+            "frame": 1,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 2,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 3,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 4,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 5,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 6,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 7,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 8,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 9,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 10,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 11,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 12,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 13,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 14,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 15,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 16,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 17,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 18,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 19,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 20,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 21,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 22,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 23,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 24,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 25,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 26,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 27,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 28,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 29,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 30,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 31,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 32,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ],
+        "work_pose_transition_samples": [
+          {
+            "frame": 1,
+            "max_mapped_rotation_delta_rad_from_work_base": 0.0
+          },
+          {
+            "frame": 32,
+            "max_mapped_rotation_delta_rad_from_work_base": 0.7051438093185425
+          }
+        ],
+        "hips_location_policy": "The baked IK work basis is retained for all mapped bones; only source Hips matrix_basis translation deltas from the work reference are transferred with the source/target armature world-scale ratio.",
+        "source_to_target_distance_scale": 1.4106570482254028
+      },
+      "gesture": {
+        "frame_range": [
+          1,
+          30
+        ],
+        "root_delta_samples": [
+          {
+            "frame": 1,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 2,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 3,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 4,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 5,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 6,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 7,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 8,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 9,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 10,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 11,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 12,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 13,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 14,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 15,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 16,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 17,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 18,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 19,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 20,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 21,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 22,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 23,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 24,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 25,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 26,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 27,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 28,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 29,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 30,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ],
+        "work_pose_transition_samples": [
+          {
+            "frame": 1,
+            "max_mapped_rotation_delta_rad_from_work_base": 0.7051438093185425
+          },
+          {
+            "frame": 30,
+            "max_mapped_rotation_delta_rad_from_work_base": 1.6030060052871704
+          }
+        ],
+        "hips_location_policy": "The baked IK work basis is retained for all mapped bones; only source Hips matrix_basis translation deltas from the work reference are transferred with the source/target armature world-scale ratio.",
+        "source_to_target_distance_scale": 1.4106570482254028
+      },
+      "speak": {
+        "frame_range": [
+          1,
+          30
+        ],
+        "root_delta_samples": [
+          {
+            "frame": 1,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 2,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 3,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 4,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 5,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 6,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 7,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 8,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 9,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 10,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 11,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 12,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 13,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 14,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 15,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 16,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 17,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 18,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 19,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 20,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 21,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 22,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 23,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 24,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 25,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 26,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 27,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 28,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 29,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 30,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ],
+        "work_pose_transition_samples": [
+          {
+            "frame": 1,
+            "max_mapped_rotation_delta_rad_from_work_base": 0.7042491436004639
+          },
+          {
+            "frame": 30,
+            "max_mapped_rotation_delta_rad_from_work_base": 0.7042491436004639
+          }
+        ],
+        "hips_location_policy": "The baked IK work basis is retained for all mapped bones; only source Hips matrix_basis translation deltas from the work reference are transferred with the source/target armature world-scale ratio.",
+        "source_to_target_distance_scale": 1.4106570482254028
+      },
+      "yield": {
+        "frame_range": [
+          1,
+          32
+        ],
+        "root_delta_samples": [
+          {
+            "frame": 1,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 2,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 3,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 4,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 5,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 6,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 7,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 8,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 9,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 10,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 11,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 12,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 13,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 14,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 15,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 16,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 17,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 18,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 19,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 20,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 21,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 22,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 23,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 24,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 25,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 26,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 27,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 28,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 29,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 30,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 31,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 32,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ],
+        "work_pose_transition_samples": [
+          {
+            "frame": 1,
+            "max_mapped_rotation_delta_rad_from_work_base": 1.6030060052871704
+          },
+          {
+            "frame": 32,
+            "max_mapped_rotation_delta_rad_from_work_base": 1.997849941253662
+          }
+        ],
+        "hips_location_policy": "The baked IK work basis is retained for all mapped bones; only source Hips matrix_basis translation deltas from the work reference are transferred with the source/target armature world-scale ratio.",
+        "source_to_target_distance_scale": 1.4106570482254028
+      },
+      "step": {
+        "frame_range": [
+          1,
+          32
+        ],
+        "root_delta_samples": [
+          {
+            "frame": 1,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 2,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 3,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 4,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 5,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 6,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 7,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 8,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 9,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 10,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 11,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 12,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 13,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 14,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 15,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 16,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 17,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 18,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 19,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 20,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 21,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 22,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 23,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 24,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 25,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 26,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 27,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 28,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 29,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 30,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 31,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 32,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ],
+        "work_pose_transition_samples": [
+          {
+            "frame": 1,
+            "max_mapped_rotation_delta_rad_from_work_base": 0.0
+          },
+          {
+            "frame": 32,
+            "max_mapped_rotation_delta_rad_from_work_base": 0.0
+          }
+        ],
+        "hips_location_policy": "The baked IK work basis is retained for all mapped bones; only source Hips matrix_basis translation deltas from the work reference are transferred with the source/target armature world-scale ratio.",
+        "source_to_target_distance_scale": 1.4106570482254028
+      },
+      "idle": {
+        "frame_range": [
+          1,
+          32
+        ],
+        "root_delta_samples": [
+          {
+            "frame": 1,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 2,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 3,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 4,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 5,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 6,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 7,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 8,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 9,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 10,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 11,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 12,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 13,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 14,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 15,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 16,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 17,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 18,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 19,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 20,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 21,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 22,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 23,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 24,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 25,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 26,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 27,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 28,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 29,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 30,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 31,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          {
+            "frame": 32,
+            "translation_m": [
+              -0.0,
+              -0.0,
+              -0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        ],
+        "work_pose_transition_samples": [
+          {
+            "frame": 1,
+            "max_mapped_rotation_delta_rad_from_work_base": 0.0
+          },
+          {
+            "frame": 32,
+            "max_mapped_rotation_delta_rad_from_work_base": 0.0
+          }
+        ],
+        "hips_location_policy": "The baked IK work basis is retained for all mapped bones; only source Hips matrix_basis translation deltas from the work reference are transferred with the source/target armature world-scale ratio.",
+        "source_to_target_distance_scale": 1.4106570482254028
+      }
+    },
+    "root_motion": "No actor-root transform animation; source Root is excluded. Target ShuraleRoot remains identity and target rig has unit scale."
+  },
+  "candidate": {
+    "glb": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_meshy_v3/runtime-motion/shurale_meshy_v3_motion_candidate.glb",
+      "sha256": "a26f4f786484f2946e6ed47b1bef30003487cb40e0c02cc8abb8480932ea49bb",
+      "bytes": 2490200,
+      "verification": {
+        "node_names": [
+          "ShuraleBody_LOD0",
+          "ShuraleBody_LOD1",
+          "ShuraleRig",
+          "ShuraleRoot",
+          "ShuraleWorkBranch"
+        ],
+        "animation_names": [
+          "gesture",
+          "idle",
+          "noticed",
+          "speak",
+          "step",
+          "work",
+          "yield"
+        ],
+        "animation_channel_counts": {
+          "gesture": 198,
+          "idle": 198,
+          "noticed": 198,
+          "speak": 198,
+          "step": 198,
+          "work": 198,
+          "yield": 198
+        },
+        "skin_joint_counts": [
+          66
+        ],
+        "branch_parent": "mixamorig:LeftHand",
+        "root_translation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "root_scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "accessors": {
+          "float_accessor_count": 402,
+          "non_finite_float_values": 0
+        },
+        "triangles_by_mesh": {
+          "ShuraleBody_LOD0Mesh": 30960,
+          "ShuraleWorkBranchMesh.001": 1120,
+          "ShuraleBody_LOD1Mesh.001": 13312
+        }
+      }
+    },
+    "blend": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_meshy_v3/runtime-motion/shurale_meshy_v3_motion_candidate.blend",
+      "sha256": "98478ae5b076b373e28b36b033871de82da01fd65aba42192c83017b3727355f",
+      "bytes": 11728721
+    },
+    "mesh_lods": {
+      "LOD0": {
+        "object": "ShuraleBody_LOD0",
+        "vertex_count": 23878,
+        "edge_count": 53825,
+        "face_count": 30960,
+        "triangle_count": 30960,
+        "all_positions_finite": true,
+        "influence_count_histogram": {
+          "1": 4558,
+          "2": 7584,
+          "3": 6399,
+          "4": 5337
+        },
+        "vertices_without_influences": 0,
+        "maximum_influences": 4,
+        "weight_sum_min": 0.9999999552965164,
+        "weight_sum_max": 1.0000000447034836,
+        "vertex_group_count": 65
+      },
+      "LOD1": {
+        "object": "ShuraleBody_LOD1",
+        "vertex_count": 13666,
+        "edge_count": 25965,
+        "face_count": 13312,
+        "triangle_count": 13312,
+        "all_positions_finite": true,
+        "influence_count_histogram": {
+          "1": 2582,
+          "2": 4336,
+          "3": 3661,
+          "4": 3087
+        },
+        "vertices_without_influences": 0,
+        "maximum_influences": 4,
+        "weight_sum_min": 0.9999999543651938,
+        "weight_sum_max": 1.0000000484287739,
+        "vertex_group_count": 65
+      },
+      "LOD1_decimate_ratio": 0.43,
+      "LOD1_weight_pruning": {
+        "policy": "highest four influences per vertex, sorted by descending weight then group name, normalized",
+        "selected_top_four_histogram": {
+          "1": 2582,
+          "2": 4336,
+          "3": 3661,
+          "4": 3087
+        },
+        "after_histogram": {
+          "1": 2582,
+          "2": 4336,
+          "3": 3661,
+          "4": 3087
+        },
+        "maximum_influences": 4,
+        "max_weight_sum_error": 4.842877388000488e-08,
+        "normalized": true
+      }
+    },
+    "exporter_runtime_warnings": [
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      }
+    ],
+    "rendered_candidate_review": {
+      "frame_metrics": {
+        "work": {
+          "frame": 15,
+          "evaluated_vertices": 23878,
+          "evaluated_triangles": 30960,
+          "all_positions_finite": true,
+          "all_pose_matrices_finite": true,
+          "mapped_bone_local_transform_health": {
+            "mapped_bones": 52,
+            "max_nonhips_local_translation_m": 5.348965239668836e-07,
+            "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+            "selected_bone_segments": {
+              "mixamorig:RightHandIndex2": {
+                "rest_length_m": 0.04235099043643949,
+                "evaluated_length_m": 0.04235098343016483,
+                "local_location": [
+                  -1e-07,
+                  1e-07,
+                  -1e-07
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  1.0000001
+                ]
+              },
+              "mixamorig:RightForeArm": {
+                "rest_length_m": 0.4659966319051601,
+                "evaluated_length_m": 0.46599640506846063,
+                "local_location": [
+                  3e-07,
+                  4e-07,
+                  0.0
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  0.9999997
+                ]
+              },
+              "mixamorig:Hips": {
+                "rest_length_m": 0.15161888901088263,
+                "evaluated_length_m": 0.15161888780479754,
+                "local_location": [
+                  0.0,
+                  -0.0,
+                  -0.0
+                ],
+                "local_scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            }
+          },
+          "world_bounds_min": [
+            -0.4376653,
+            -0.2711978,
+            6e-07
+          ],
+          "world_bounds_max": [
+            0.3990149,
+            0.754431,
+            2.2901397
+          ],
+          "world_dimensions": [
+            0.8366803,
+            1.0256288,
+            2.290139
+          ],
+          "minimum_triangle_area_m2": 1.1157439034585475e-06,
+          "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+          "left_hand_world": [
+            -0.3385577,
+            0.4796234,
+            1.7210016
+          ],
+          "right_hand_world": [
+            0.2115884,
+            0.4937429,
+            1.763286
+          ],
+          "pelvis_world": [
+            -0.0050201,
+            -0.0,
+            1.1857076
+          ],
+          "left_hand_to_pelvis_m": 0.7923544726570562,
+          "right_hand_to_pelvis_m": 0.7901253600076725,
+          "left_toe_world": [
+            -0.3159924,
+            0.1758813,
+            0.0391753
+          ],
+          "right_toe_world": [
+            0.3151985,
+            0.1698931,
+            0.0430173
+          ],
+          "left_foot_world": [
+            -0.2320757,
+            -0.1005501,
+            0.2010816
+          ],
+          "right_foot_world": [
+            0.2228886,
+            -0.100531,
+            0.2011581
+          ],
+          "mesh_ground_clearance_m": 6.173871156534005e-07,
+          "branch_world_matrix": [
+            [
+              -1.4106574058532715,
+              1.125037670135498e-06,
+              1.5795230865478516e-06,
+              0.008963778614997864
+            ],
+            [
+              -1.4230608940124512e-06,
+              -1.4106571674346924,
+              -1.0728836059570312e-06,
+              -0.01293635368347168
+            ],
+            [
+              1.4603137969970703e-06,
+              -1.3709068298339844e-06,
+              1.410656452178955,
+              -0.010515987873077393
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "measured_hand_branch_contact": {
+            "left": {
+              "vertex_group": "mixamorig:LeftHandIndex1",
+              "distance_m": 1.2287812012345967e-07,
+              "branch_point_world": [
+                -0.3744647,
+                0.587221,
+                1.8074079
+              ],
+              "hand_surface_point_world": [
+                -0.3744647,
+                0.587221,
+                1.807408
+              ]
+            },
+            "right": {
+              "vertex_group": "mixamorig:RightHandThumb2",
+              "distance_m": 1.179419177788077e-05,
+              "branch_point_world": [
+                0.1705501,
+                0.5799819,
+                1.8049105
+              ],
+              "hand_surface_point_world": [
+                0.1705422,
+                0.579976,
+                1.8049041
+              ]
+            }
+          }
+        },
+        "noticed": {
+          "frame": 18,
+          "evaluated_vertices": 23878,
+          "evaluated_triangles": 30960,
+          "all_positions_finite": true,
+          "all_pose_matrices_finite": true,
+          "mapped_bone_local_transform_health": {
+            "mapped_bones": 52,
+            "max_nonhips_local_translation_m": 5.686341166189033e-07,
+            "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+            "selected_bone_segments": {
+              "mixamorig:RightHandIndex2": {
+                "rest_length_m": 0.04235099043643949,
+                "evaluated_length_m": 0.04235098343016483,
+                "local_location": [
+                  -1e-07,
+                  1e-07,
+                  -1e-07
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  1.0000001
+                ]
+              },
+              "mixamorig:RightForeArm": {
+                "rest_length_m": 0.4659966319051601,
+                "evaluated_length_m": 0.46599638907996666,
+                "local_location": [
+                  3e-07,
+                  4e-07,
+                  0.0
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  0.9999997
+                ]
+              },
+              "mixamorig:Hips": {
+                "rest_length_m": 0.15161888901088263,
+                "evaluated_length_m": 0.15161888780479754,
+                "local_location": [
+                  0.0,
+                  -0.0,
+                  -0.0
+                ],
+                "local_scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            }
+          },
+          "world_bounds_min": [
+            -0.4376653,
+            -0.271146,
+            6e-07
+          ],
+          "world_bounds_max": [
+            0.3990149,
+            0.754431,
+            2.2999325
+          ],
+          "world_dimensions": [
+            0.8366803,
+            1.0255771,
+            2.2999318
+          ],
+          "minimum_triangle_area_m2": 1.1159887526314275e-06,
+          "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+          "left_hand_world": [
+            -0.3385577,
+            0.4796234,
+            1.7210016
+          ],
+          "right_hand_world": [
+            0.2115885,
+            0.4937429,
+            1.763286
+          ],
+          "pelvis_world": [
+            -0.0050201,
+            -0.0,
+            1.1857076
+          ],
+          "left_hand_to_pelvis_m": 0.7923544726570562,
+          "right_hand_to_pelvis_m": 0.7901254095131673,
+          "left_toe_world": [
+            -0.3159924,
+            0.1758813,
+            0.0391753
+          ],
+          "right_toe_world": [
+            0.3151985,
+            0.1698931,
+            0.0430173
+          ],
+          "left_foot_world": [
+            -0.2320757,
+            -0.1005501,
+            0.2010816
+          ],
+          "right_foot_world": [
+            0.2228886,
+            -0.100531,
+            0.2011581
+          ],
+          "mesh_ground_clearance_m": 6.173871156534005e-07,
+          "branch_world_matrix": [
+            [
+              -1.4106574058532715,
+              1.125037670135498e-06,
+              1.5795230865478516e-06,
+              0.008963778614997864
+            ],
+            [
+              -1.4230608940124512e-06,
+              -1.4106571674346924,
+              -1.0728836059570312e-06,
+              -0.01293635368347168
+            ],
+            [
+              1.4603137969970703e-06,
+              -1.3709068298339844e-06,
+              1.410656452178955,
+              -0.010515987873077393
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "measured_hand_branch_contact": {
+            "left": {
+              "vertex_group": "mixamorig:LeftHandIndex1",
+              "distance_m": 1.2287812012345967e-07,
+              "branch_point_world": [
+                -0.3744647,
+                0.587221,
+                1.8074079
+              ],
+              "hand_surface_point_world": [
+                -0.3744647,
+                0.587221,
+                1.807408
+              ]
+            },
+            "right": {
+              "vertex_group": "mixamorig:RightHandThumb2",
+              "distance_m": 1.1764190276153386e-05,
+              "branch_point_world": [
+                0.1705501,
+                0.5799819,
+                1.8049105
+              ],
+              "hand_surface_point_world": [
+                0.1705422,
+                0.579976,
+                1.8049041
+              ]
+            }
+          }
+        },
+        "gesture": {
+          "frame": 15,
+          "evaluated_vertices": 23878,
+          "evaluated_triangles": 30960,
+          "all_positions_finite": true,
+          "all_pose_matrices_finite": true,
+          "mapped_bone_local_transform_health": {
+            "mapped_bones": 52,
+            "max_nonhips_local_translation_m": 5.905913524472645e-07,
+            "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+            "selected_bone_segments": {
+              "mixamorig:RightHandIndex2": {
+                "rest_length_m": 0.04235099043643949,
+                "evaluated_length_m": 0.04235102422911532,
+                "local_location": [
+                  -1e-07,
+                  1e-07,
+                  -1e-07
+                ],
+                "local_scale": [
+                  1.0000001,
+                  1.0000001,
+                  1.0
+                ]
+              },
+              "mixamorig:RightForeArm": {
+                "rest_length_m": 0.4659966319051601,
+                "evaluated_length_m": 0.4659963730914721,
+                "local_location": [
+                  4e-07,
+                  5e-07,
+                  -1e-07
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  0.9999997
+                ]
+              },
+              "mixamorig:Hips": {
+                "rest_length_m": 0.15161888901088263,
+                "evaluated_length_m": 0.15161888780479754,
+                "local_location": [
+                  0.0,
+                  -0.0,
+                  -0.0
+                ],
+                "local_scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            }
+          },
+          "world_bounds_min": [
+            -0.4376653,
+            -0.2712746,
+            6e-07
+          ],
+          "world_bounds_max": [
+            0.4499528,
+            0.6897863,
+            2.2716513
+          ],
+          "world_dimensions": [
+            0.8876181,
+            0.9610609,
+            2.2716506
+          ],
+          "minimum_triangle_area_m2": 1.1151885671411888e-06,
+          "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+          "left_hand_world": [
+            -0.3385577,
+            0.4796234,
+            1.7210016
+          ],
+          "right_hand_world": [
+            0.2635088,
+            0.4922481,
+            1.6364368
+          ],
+          "pelvis_world": [
+            -0.0050201,
+            -0.0,
+            1.1857076
+          ],
+          "left_hand_to_pelvis_m": 0.7923544726570562,
+          "right_hand_to_pelvis_m": 0.7194253402449867,
+          "left_toe_world": [
+            -0.3159924,
+            0.1758813,
+            0.0391753
+          ],
+          "right_toe_world": [
+            0.3151985,
+            0.1698931,
+            0.0430173
+          ],
+          "left_foot_world": [
+            -0.2320757,
+            -0.1005501,
+            0.2010816
+          ],
+          "right_foot_world": [
+            0.2228886,
+            -0.100531,
+            0.2011581
+          ],
+          "mesh_ground_clearance_m": 6.173871156534005e-07,
+          "branch_world_matrix": [
+            [
+              -1.4106574058532715,
+              1.125037670135498e-06,
+              1.5795230865478516e-06,
+              0.008963778614997864
+            ],
+            [
+              -1.4230608940124512e-06,
+              -1.4106571674346924,
+              -1.0728836059570312e-06,
+              -0.01293635368347168
+            ],
+            [
+              1.4603137969970703e-06,
+              -1.3709068298339844e-06,
+              1.410656452178955,
+              -0.010515987873077393
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "measured_hand_branch_contact": {
+            "left": {
+              "vertex_group": "mixamorig:LeftHandIndex1",
+              "distance_m": 1.2287812012345967e-07,
+              "branch_point_world": [
+                -0.3744647,
+                0.587221,
+                1.8074079
+              ],
+              "hand_surface_point_world": [
+                -0.3744647,
+                0.587221,
+                1.807408
+              ]
+            },
+            "right": {
+              "vertex_group": "mixamorig:RightHandThumb2",
+              "distance_m": 0.1312502920627594,
+              "branch_point_world": [
+                0.2279203,
+                0.5826164,
+                1.7774667
+              ],
+              "hand_surface_point_world": [
+                0.2279098,
+                0.4990058,
+                1.676294
+              ]
+            }
+          }
+        },
+        "step": {
+          "frame": 17,
+          "evaluated_vertices": 23878,
+          "evaluated_triangles": 30960,
+          "all_positions_finite": true,
+          "all_pose_matrices_finite": true,
+          "mapped_bone_local_transform_health": {
+            "mapped_bones": 52,
+            "max_nonhips_local_translation_m": 5.348965239668836e-07,
+            "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+            "selected_bone_segments": {
+              "mixamorig:RightHandIndex2": {
+                "rest_length_m": 0.04235099043643949,
+                "evaluated_length_m": 0.04235098343016483,
+                "local_location": [
+                  -1e-07,
+                  1e-07,
+                  -1e-07
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  1.0000001
+                ]
+              },
+              "mixamorig:RightForeArm": {
+                "rest_length_m": 0.4659966319051601,
+                "evaluated_length_m": 0.46599638907996666,
+                "local_location": [
+                  3e-07,
+                  4e-07,
+                  0.0
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  0.9999997
+                ]
+              },
+              "mixamorig:Hips": {
+                "rest_length_m": 0.15161888901088263,
+                "evaluated_length_m": 0.15161888780479754,
+                "local_location": [
+                  0.0,
+                  -0.0,
+                  -0.0
+                ],
+                "local_scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            }
+          },
+          "world_bounds_min": [
+            -0.4376653,
+            -0.2712368,
+            2.5e-06
+          ],
+          "world_bounds_max": [
+            0.3932644,
+            0.754431,
+            2.2808273
+          ],
+          "world_dimensions": [
+            0.8309297,
+            1.0256678,
+            2.2808249
+          ],
+          "minimum_triangle_area_m2": 1.1154224938035724e-06,
+          "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+          "left_hand_world": [
+            -0.3385577,
+            0.4796234,
+            1.7210016
+          ],
+          "right_hand_world": [
+            0.2115885,
+            0.4937429,
+            1.763286
+          ],
+          "pelvis_world": [
+            -0.0050201,
+            -0.0,
+            1.1857076
+          ],
+          "left_hand_to_pelvis_m": 0.7923544726570562,
+          "right_hand_to_pelvis_m": 0.7901254095131673,
+          "left_toe_world": [
+            -0.3160211,
+            0.175896,
+            0.0391772
+          ],
+          "right_toe_world": [
+            0.3094482,
+            0.2134708,
+            0.0667916
+          ],
+          "left_foot_world": [
+            -0.2321029,
+            -0.1005352,
+            0.2010827
+          ],
+          "right_foot_world": [
+            0.2171369,
+            -0.0569535,
+            0.2249315
+          ],
+          "mesh_ground_clearance_m": 2.465749275870621e-06,
+          "branch_world_matrix": [
+            [
+              -1.4106574058532715,
+              1.125037670135498e-06,
+              1.5795230865478516e-06,
+              0.008963778614997864
+            ],
+            [
+              -1.4230608940124512e-06,
+              -1.4106571674346924,
+              -1.0728836059570312e-06,
+              -0.01293635368347168
+            ],
+            [
+              1.4603137969970703e-06,
+              -1.3709068298339844e-06,
+              1.410656452178955,
+              -0.010515987873077393
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "measured_hand_branch_contact": {
+            "left": {
+              "vertex_group": "mixamorig:LeftHandIndex1",
+              "distance_m": 1.2287812012345967e-07,
+              "branch_point_world": [
+                -0.3744647,
+                0.587221,
+                1.8074079
+              ],
+              "hand_surface_point_world": [
+                -0.3744647,
+                0.587221,
+                1.807408
+              ]
+            },
+            "right": {
+              "vertex_group": "mixamorig:RightHandThumb2",
+              "distance_m": 1.1764190276153386e-05,
+              "branch_point_world": [
+                0.1705501,
+                0.5799819,
+                1.8049105
+              ],
+              "hand_surface_point_world": [
+                0.1705422,
+                0.579976,
+                1.8049041
+              ]
+            }
+          }
+        },
+        "idle": {
+          "frame": 17,
+          "evaluated_vertices": 23878,
+          "evaluated_triangles": 30960,
+          "all_positions_finite": true,
+          "all_pose_matrices_finite": true,
+          "mapped_bone_local_transform_health": {
+            "mapped_bones": 52,
+            "max_nonhips_local_translation_m": 5.348965239668836e-07,
+            "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+            "selected_bone_segments": {
+              "mixamorig:RightHandIndex2": {
+                "rest_length_m": 0.04235099043643949,
+                "evaluated_length_m": 0.04235098343016483,
+                "local_location": [
+                  -1e-07,
+                  1e-07,
+                  -1e-07
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  1.0000001
+                ]
+              },
+              "mixamorig:RightForeArm": {
+                "rest_length_m": 0.4659966319051601,
+                "evaluated_length_m": 0.46599638907996666,
+                "local_location": [
+                  3e-07,
+                  4e-07,
+                  0.0
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  0.9999997
+                ]
+              },
+              "mixamorig:Hips": {
+                "rest_length_m": 0.15161888901088263,
+                "evaluated_length_m": 0.15161888780479754,
+                "local_location": [
+                  0.0,
+                  -0.0,
+                  -0.0
+                ],
+                "local_scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            }
+          },
+          "world_bounds_min": [
+            -0.4376653,
+            -0.2712368,
+            6e-07
+          ],
+          "world_bounds_max": [
+            0.3990149,
+            0.754431,
+            2.2808273
+          ],
+          "world_dimensions": [
+            0.8366803,
+            1.0256678,
+            2.2808266
+          ],
+          "minimum_triangle_area_m2": 1.1154224938035724e-06,
+          "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+          "left_hand_world": [
+            -0.3385577,
+            0.4796234,
+            1.7210016
+          ],
+          "right_hand_world": [
+            0.2115885,
+            0.4937429,
+            1.763286
+          ],
+          "pelvis_world": [
+            -0.0050201,
+            -0.0,
+            1.1857076
+          ],
+          "left_hand_to_pelvis_m": 0.7923544726570562,
+          "right_hand_to_pelvis_m": 0.7901254095131673,
+          "left_toe_world": [
+            -0.3159924,
+            0.1758813,
+            0.0391753
+          ],
+          "right_toe_world": [
+            0.3151985,
+            0.1698931,
+            0.0430173
+          ],
+          "left_foot_world": [
+            -0.2320757,
+            -0.1005501,
+            0.2010816
+          ],
+          "right_foot_world": [
+            0.2228886,
+            -0.100531,
+            0.2011581
+          ],
+          "mesh_ground_clearance_m": 6.173871156534005e-07,
+          "branch_world_matrix": [
+            [
+              -1.4106574058532715,
+              1.125037670135498e-06,
+              1.5795230865478516e-06,
+              0.008963778614997864
+            ],
+            [
+              -1.4230608940124512e-06,
+              -1.4106571674346924,
+              -1.0728836059570312e-06,
+              -0.01293635368347168
+            ],
+            [
+              1.4603137969970703e-06,
+              -1.3709068298339844e-06,
+              1.410656452178955,
+              -0.010515987873077393
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "measured_hand_branch_contact": {
+            "left": {
+              "vertex_group": "mixamorig:LeftHandIndex1",
+              "distance_m": 1.2287812012345967e-07,
+              "branch_point_world": [
+                -0.3744647,
+                0.587221,
+                1.8074079
+              ],
+              "hand_surface_point_world": [
+                -0.3744647,
+                0.587221,
+                1.807408
+              ]
+            },
+            "right": {
+              "vertex_group": "mixamorig:RightHandThumb2",
+              "distance_m": 1.1764190276153386e-05,
+              "branch_point_world": [
+                0.1705501,
+                0.5799819,
+                1.8049105
+              ],
+              "hand_surface_point_world": [
+                0.1705422,
+                0.579976,
+                1.8049041
+              ]
+            }
+          }
+        }
+      },
+      "work_stroke_frame_metrics": {
+        "1": {
+          "frame": 1,
+          "evaluated_vertices": 23878,
+          "evaluated_triangles": 30960,
+          "all_positions_finite": true,
+          "all_pose_matrices_finite": true,
+          "mapped_bone_local_transform_health": {
+            "mapped_bones": 52,
+            "max_nonhips_local_translation_m": 5.348965239668836e-07,
+            "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+            "selected_bone_segments": {
+              "mixamorig:RightHandIndex2": {
+                "rest_length_m": 0.04235099043643949,
+                "evaluated_length_m": 0.04235098343016483,
+                "local_location": [
+                  -1e-07,
+                  1e-07,
+                  -1e-07
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  1.0000001
+                ]
+              },
+              "mixamorig:RightForeArm": {
+                "rest_length_m": 0.4659966319051601,
+                "evaluated_length_m": 0.46599638907996666,
+                "local_location": [
+                  3e-07,
+                  4e-07,
+                  0.0
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  0.9999997
+                ]
+              },
+              "mixamorig:Hips": {
+                "rest_length_m": 0.15161888901088263,
+                "evaluated_length_m": 0.15161888780479754,
+                "local_location": [
+                  0.0,
+                  -0.0,
+                  -0.0
+                ],
+                "local_scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            }
+          },
+          "world_bounds_min": [
+            -0.4376653,
+            -0.2712368,
+            6e-07
+          ],
+          "world_bounds_max": [
+            0.3990149,
+            0.754431,
+            2.2808273
+          ],
+          "world_dimensions": [
+            0.8366803,
+            1.0256678,
+            2.2808266
+          ],
+          "minimum_triangle_area_m2": 1.1154224938035724e-06,
+          "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+          "left_hand_world": [
+            -0.3385577,
+            0.4796234,
+            1.7210016
+          ],
+          "right_hand_world": [
+            0.2115885,
+            0.4937429,
+            1.763286
+          ],
+          "pelvis_world": [
+            -0.0050201,
+            -0.0,
+            1.1857076
+          ],
+          "left_hand_to_pelvis_m": 0.7923544726570562,
+          "right_hand_to_pelvis_m": 0.7901254095131673,
+          "left_toe_world": [
+            -0.3159924,
+            0.1758813,
+            0.0391753
+          ],
+          "right_toe_world": [
+            0.3151985,
+            0.1698931,
+            0.0430173
+          ],
+          "left_foot_world": [
+            -0.2320757,
+            -0.1005501,
+            0.2010816
+          ],
+          "right_foot_world": [
+            0.2228886,
+            -0.100531,
+            0.2011581
+          ],
+          "mesh_ground_clearance_m": 6.173871156534005e-07,
+          "branch_world_matrix": [
+            [
+              -1.4106574058532715,
+              1.125037670135498e-06,
+              1.5795230865478516e-06,
+              0.008963778614997864
+            ],
+            [
+              -1.4230608940124512e-06,
+              -1.4106571674346924,
+              -1.0728836059570312e-06,
+              -0.01293635368347168
+            ],
+            [
+              1.4603137969970703e-06,
+              -1.3709068298339844e-06,
+              1.410656452178955,
+              -0.010515987873077393
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "measured_hand_branch_contact": {
+            "left": {
+              "vertex_group": "mixamorig:LeftHandIndex1",
+              "distance_m": 1.2287812012345967e-07,
+              "branch_point_world": [
+                -0.3744647,
+                0.587221,
+                1.8074079
+              ],
+              "hand_surface_point_world": [
+                -0.3744647,
+                0.587221,
+                1.807408
+              ]
+            },
+            "right": {
+              "vertex_group": "mixamorig:RightHandThumb2",
+              "distance_m": 1.1764190276153386e-05,
+              "branch_point_world": [
+                0.1705501,
+                0.5799819,
+                1.8049105
+              ],
+              "hand_surface_point_world": [
+                0.1705422,
+                0.579976,
+                1.8049041
+              ]
+            }
+          }
+        },
+        "8": {
+          "frame": 8,
+          "evaluated_vertices": 23878,
+          "evaluated_triangles": 30960,
+          "all_positions_finite": true,
+          "all_pose_matrices_finite": true,
+          "mapped_bone_local_transform_health": {
+            "mapped_bones": 52,
+            "max_nonhips_local_translation_m": 5.348965239668836e-07,
+            "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+            "selected_bone_segments": {
+              "mixamorig:RightHandIndex2": {
+                "rest_length_m": 0.04235099043643949,
+                "evaluated_length_m": 0.042351002961830295,
+                "local_location": [
+                  -1e-07,
+                  1e-07,
+                  -1e-07
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  1.0000001
+                ]
+              },
+              "mixamorig:RightForeArm": {
+                "rest_length_m": 0.4659966319051601,
+                "evaluated_length_m": 0.4659964215565945,
+                "local_location": [
+                  3e-07,
+                  4e-07,
+                  0.0
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  0.9999997
+                ]
+              },
+              "mixamorig:Hips": {
+                "rest_length_m": 0.15161888901088263,
+                "evaluated_length_m": 0.15161888780479754,
+                "local_location": [
+                  0.0,
+                  -0.0,
+                  -0.0
+                ],
+                "local_scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            }
+          },
+          "world_bounds_min": [
+            -0.4376653,
+            -0.2712175,
+            6e-07
+          ],
+          "world_bounds_max": [
+            0.3990149,
+            0.7551128,
+            2.2855039
+          ],
+          "world_dimensions": [
+            0.8366803,
+            1.0263302,
+            2.2855031
+          ],
+          "minimum_triangle_area_m2": 7.690053083013232e-07,
+          "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+          "left_hand_world": [
+            -0.3385577,
+            0.4796234,
+            1.7210016
+          ],
+          "right_hand_world": [
+            0.2235871,
+            0.4935833,
+            1.7632309
+          ],
+          "pelvis_world": [
+            -0.0050201,
+            -0.0,
+            1.1857076
+          ],
+          "left_hand_to_pelvis_m": 0.7923544726570562,
+          "right_hand_to_pelvis_m": 0.793359310294768,
+          "left_toe_world": [
+            -0.3159924,
+            0.1758813,
+            0.0391753
+          ],
+          "right_toe_world": [
+            0.3151985,
+            0.1698931,
+            0.0430173
+          ],
+          "left_foot_world": [
+            -0.2320757,
+            -0.1005501,
+            0.2010816
+          ],
+          "right_foot_world": [
+            0.2228886,
+            -0.100531,
+            0.2011581
+          ],
+          "mesh_ground_clearance_m": 6.173871156534005e-07,
+          "branch_world_matrix": [
+            [
+              -1.4106574058532715,
+              1.125037670135498e-06,
+              1.5795230865478516e-06,
+              0.008963778614997864
+            ],
+            [
+              -1.4230608940124512e-06,
+              -1.4106571674346924,
+              -1.0728836059570312e-06,
+              -0.01293635368347168
+            ],
+            [
+              1.4603137969970703e-06,
+              -1.3709068298339844e-06,
+              1.410656452178955,
+              -0.010515987873077393
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "measured_hand_branch_contact": {
+            "left": {
+              "vertex_group": "mixamorig:LeftHandIndex1",
+              "distance_m": 1.2287812012345967e-07,
+              "branch_point_world": [
+                -0.3744647,
+                0.587221,
+                1.8074079
+              ],
+              "hand_surface_point_world": [
+                -0.3744647,
+                0.587221,
+                1.807408
+              ]
+            },
+            "right": {
+              "vertex_group": "mixamorig:RightHandThumb2",
+              "distance_m": 0.0013857176527380943,
+              "branch_point_world": [
+                0.1699276,
+                0.5723662,
+                1.8381478
+              ],
+              "hand_surface_point_world": [
+                0.1690953,
+                0.5712883,
+                1.8378918
+              ]
+            }
+          }
+        },
+        "15": {
+          "frame": 15,
+          "evaluated_vertices": 23878,
+          "evaluated_triangles": 30960,
+          "all_positions_finite": true,
+          "all_pose_matrices_finite": true,
+          "mapped_bone_local_transform_health": {
+            "mapped_bones": 52,
+            "max_nonhips_local_translation_m": 5.348965239668836e-07,
+            "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+            "selected_bone_segments": {
+              "mixamorig:RightHandIndex2": {
+                "rest_length_m": 0.04235099043643949,
+                "evaluated_length_m": 0.04235098343016483,
+                "local_location": [
+                  -1e-07,
+                  1e-07,
+                  -1e-07
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  1.0000001
+                ]
+              },
+              "mixamorig:RightForeArm": {
+                "rest_length_m": 0.4659966319051601,
+                "evaluated_length_m": 0.46599640506846063,
+                "local_location": [
+                  3e-07,
+                  4e-07,
+                  0.0
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  0.9999997
+                ]
+              },
+              "mixamorig:Hips": {
+                "rest_length_m": 0.15161888901088263,
+                "evaluated_length_m": 0.15161888780479754,
+                "local_location": [
+                  0.0,
+                  -0.0,
+                  -0.0
+                ],
+                "local_scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            }
+          },
+          "world_bounds_min": [
+            -0.4376653,
+            -0.2711978,
+            6e-07
+          ],
+          "world_bounds_max": [
+            0.3990149,
+            0.754431,
+            2.2901397
+          ],
+          "world_dimensions": [
+            0.8366803,
+            1.0256288,
+            2.290139
+          ],
+          "minimum_triangle_area_m2": 1.1157439034585475e-06,
+          "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+          "left_hand_world": [
+            -0.3385577,
+            0.4796234,
+            1.7210016
+          ],
+          "right_hand_world": [
+            0.2115884,
+            0.4937429,
+            1.763286
+          ],
+          "pelvis_world": [
+            -0.0050201,
+            -0.0,
+            1.1857076
+          ],
+          "left_hand_to_pelvis_m": 0.7923544726570562,
+          "right_hand_to_pelvis_m": 0.7901253600076725,
+          "left_toe_world": [
+            -0.3159924,
+            0.1758813,
+            0.0391753
+          ],
+          "right_toe_world": [
+            0.3151985,
+            0.1698931,
+            0.0430173
+          ],
+          "left_foot_world": [
+            -0.2320757,
+            -0.1005501,
+            0.2010816
+          ],
+          "right_foot_world": [
+            0.2228886,
+            -0.100531,
+            0.2011581
+          ],
+          "mesh_ground_clearance_m": 6.173871156534005e-07,
+          "branch_world_matrix": [
+            [
+              -1.4106574058532715,
+              1.125037670135498e-06,
+              1.5795230865478516e-06,
+              0.008963778614997864
+            ],
+            [
+              -1.4230608940124512e-06,
+              -1.4106571674346924,
+              -1.0728836059570312e-06,
+              -0.01293635368347168
+            ],
+            [
+              1.4603137969970703e-06,
+              -1.3709068298339844e-06,
+              1.410656452178955,
+              -0.010515987873077393
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "measured_hand_branch_contact": {
+            "left": {
+              "vertex_group": "mixamorig:LeftHandIndex1",
+              "distance_m": 1.2287812012345967e-07,
+              "branch_point_world": [
+                -0.3744647,
+                0.587221,
+                1.8074079
+              ],
+              "hand_surface_point_world": [
+                -0.3744647,
+                0.587221,
+                1.807408
+              ]
+            },
+            "right": {
+              "vertex_group": "mixamorig:RightHandThumb2",
+              "distance_m": 1.179419177788077e-05,
+              "branch_point_world": [
+                0.1705501,
+                0.5799819,
+                1.8049105
+              ],
+              "hand_surface_point_world": [
+                0.1705422,
+                0.579976,
+                1.8049041
+              ]
+            }
+          }
+        },
+        "22": {
+          "frame": 22,
+          "evaluated_vertices": 23878,
+          "evaluated_triangles": 30960,
+          "all_positions_finite": true,
+          "all_pose_matrices_finite": true,
+          "mapped_bone_local_transform_health": {
+            "mapped_bones": 52,
+            "max_nonhips_local_translation_m": 5.348965239668836e-07,
+            "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+            "selected_bone_segments": {
+              "mixamorig:RightHandIndex2": {
+                "rest_length_m": 0.04235099043643949,
+                "evaluated_length_m": 0.042350970319569595,
+                "local_location": [
+                  -1e-07,
+                  1e-07,
+                  -1e-07
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  1.0000001
+                ]
+              },
+              "mixamorig:RightForeArm": {
+                "rest_length_m": 0.4659966319051601,
+                "evaluated_length_m": 0.4659964150612691,
+                "local_location": [
+                  3e-07,
+                  4e-07,
+                  0.0
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  0.9999997
+                ]
+              },
+              "mixamorig:Hips": {
+                "rest_length_m": 0.15161888901088263,
+                "evaluated_length_m": 0.15161888780479754,
+                "local_location": [
+                  0.0,
+                  -0.0,
+                  -0.0
+                ],
+                "local_scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            }
+          },
+          "world_bounds_min": [
+            -0.4376653,
+            -0.2712155,
+            6e-07
+          ],
+          "world_bounds_max": [
+            0.3990149,
+            0.7537026,
+            2.2859688
+          ],
+          "world_dimensions": [
+            0.8366803,
+            1.0249181,
+            2.2859681
+          ],
+          "minimum_triangle_area_m2": 1.115671926287289e-06,
+          "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+          "left_hand_world": [
+            -0.3385577,
+            0.4796234,
+            1.7210016
+          ],
+          "right_hand_world": [
+            0.1995897,
+            0.4939023,
+            1.7633405
+          ],
+          "pelvis_world": [
+            -0.0050201,
+            -0.0,
+            1.1857076
+          ],
+          "left_hand_to_pelvis_m": 0.7923544726570562,
+          "right_hand_to_pelvis_m": 0.7870606225110313,
+          "left_toe_world": [
+            -0.3159924,
+            0.1758813,
+            0.0391753
+          ],
+          "right_toe_world": [
+            0.3151985,
+            0.1698931,
+            0.0430173
+          ],
+          "left_foot_world": [
+            -0.2320757,
+            -0.1005501,
+            0.2010816
+          ],
+          "right_foot_world": [
+            0.2228886,
+            -0.100531,
+            0.2011581
+          ],
+          "mesh_ground_clearance_m": 6.173871156534005e-07,
+          "branch_world_matrix": [
+            [
+              -1.4106574058532715,
+              1.125037670135498e-06,
+              1.5795230865478516e-06,
+              0.008963778614997864
+            ],
+            [
+              -1.4230608940124512e-06,
+              -1.4106571674346924,
+              -1.0728836059570312e-06,
+              -0.01293635368347168
+            ],
+            [
+              1.4603137969970703e-06,
+              -1.3709068298339844e-06,
+              1.410656452178955,
+              -0.010515987873077393
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "measured_hand_branch_contact": {
+            "left": {
+              "vertex_group": "mixamorig:LeftHandIndex1",
+              "distance_m": 1.2287812012345967e-07,
+              "branch_point_world": [
+                -0.3744647,
+                0.587221,
+                1.8074079
+              ],
+              "hand_surface_point_world": [
+                -0.3744647,
+                0.587221,
+                1.807408
+              ]
+            },
+            "right": {
+              "vertex_group": "mixamorig:RightHandThumb2",
+              "distance_m": 0.009344507940113544,
+              "branch_point_world": [
+                0.165313,
+                0.5858049,
+                1.7683426
+              ],
+              "hand_surface_point_world": [
+                0.1632427,
+                0.5798159,
+                1.761475
+              ]
+            }
+          }
+        },
+        "30": {
+          "frame": 30,
+          "evaluated_vertices": 23878,
+          "evaluated_triangles": 30960,
+          "all_positions_finite": true,
+          "all_pose_matrices_finite": true,
+          "mapped_bone_local_transform_health": {
+            "mapped_bones": 52,
+            "max_nonhips_local_translation_m": 5.348965239668836e-07,
+            "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+            "selected_bone_segments": {
+              "mixamorig:RightHandIndex2": {
+                "rest_length_m": 0.04235099043643949,
+                "evaluated_length_m": 0.04235098343016483,
+                "local_location": [
+                  -1e-07,
+                  1e-07,
+                  -1e-07
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  1.0000001
+                ]
+              },
+              "mixamorig:RightForeArm": {
+                "rest_length_m": 0.4659966319051601,
+                "evaluated_length_m": 0.46599638907996666,
+                "local_location": [
+                  3e-07,
+                  4e-07,
+                  0.0
+                ],
+                "local_scale": [
+                  1.0000002,
+                  1.0000001,
+                  0.9999997
+                ]
+              },
+              "mixamorig:Hips": {
+                "rest_length_m": 0.15161888901088263,
+                "evaluated_length_m": 0.15161888780479754,
+                "local_location": [
+                  0.0,
+                  -0.0,
+                  -0.0
+                ],
+                "local_scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              }
+            }
+          },
+          "world_bounds_min": [
+            -0.4376653,
+            -0.2712368,
+            6e-07
+          ],
+          "world_bounds_max": [
+            0.3990149,
+            0.754431,
+            2.2808273
+          ],
+          "world_dimensions": [
+            0.8366803,
+            1.0256678,
+            2.2808266
+          ],
+          "minimum_triangle_area_m2": 1.1154224938035724e-06,
+          "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+          "left_hand_world": [
+            -0.3385577,
+            0.4796234,
+            1.7210016
+          ],
+          "right_hand_world": [
+            0.2115885,
+            0.4937429,
+            1.763286
+          ],
+          "pelvis_world": [
+            -0.0050201,
+            -0.0,
+            1.1857076
+          ],
+          "left_hand_to_pelvis_m": 0.7923544726570562,
+          "right_hand_to_pelvis_m": 0.7901254095131673,
+          "left_toe_world": [
+            -0.3159924,
+            0.1758813,
+            0.0391753
+          ],
+          "right_toe_world": [
+            0.3151985,
+            0.1698931,
+            0.0430173
+          ],
+          "left_foot_world": [
+            -0.2320757,
+            -0.1005501,
+            0.2010816
+          ],
+          "right_foot_world": [
+            0.2228886,
+            -0.100531,
+            0.2011581
+          ],
+          "mesh_ground_clearance_m": 6.173871156534005e-07,
+          "branch_world_matrix": [
+            [
+              -1.4106574058532715,
+              1.125037670135498e-06,
+              1.5795230865478516e-06,
+              0.008963778614997864
+            ],
+            [
+              -1.4230608940124512e-06,
+              -1.4106571674346924,
+              -1.0728836059570312e-06,
+              -0.01293635368347168
+            ],
+            [
+              1.4603137969970703e-06,
+              -1.3709068298339844e-06,
+              1.410656452178955,
+              -0.010515987873077393
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "measured_hand_branch_contact": {
+            "left": {
+              "vertex_group": "mixamorig:LeftHandIndex1",
+              "distance_m": 1.2287812012345967e-07,
+              "branch_point_world": [
+                -0.3744647,
+                0.587221,
+                1.8074079
+              ],
+              "hand_surface_point_world": [
+                -0.3744647,
+                0.587221,
+                1.807408
+              ]
+            },
+            "right": {
+              "vertex_group": "mixamorig:RightHandThumb2",
+              "distance_m": 1.1764190276153386e-05,
+              "branch_point_world": [
+                0.1705501,
+                0.5799819,
+                1.8049105
+              ],
+              "hand_surface_point_world": [
+                0.1705422,
+                0.579976,
+                1.8049041
+              ]
+            }
+          }
+        }
+      },
+      "rendered_views": {
+        "work-full.png": {
+          "path": "views/work-full.png",
+          "sha256": "a0ae60b8b4c9c9421dd1a3b8a256372694751068932a6a25097637b242d0ed4d",
+          "clip": "work",
+          "frame": 15,
+          "evaluated_mesh": {
+            "frame": 15,
+            "evaluated_vertices": 23878,
+            "evaluated_triangles": 30960,
+            "all_positions_finite": true,
+            "all_pose_matrices_finite": true,
+            "mapped_bone_local_transform_health": {
+              "mapped_bones": 52,
+              "max_nonhips_local_translation_m": 5.348965239668836e-07,
+              "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+              "selected_bone_segments": {
+                "mixamorig:RightHandIndex2": {
+                  "rest_length_m": 0.04235099043643949,
+                  "evaluated_length_m": 0.04235098343016483,
+                  "local_location": [
+                    -1e-07,
+                    1e-07,
+                    -1e-07
+                  ],
+                  "local_scale": [
+                    1.0000002,
+                    1.0000001,
+                    1.0000001
+                  ]
+                },
+                "mixamorig:RightForeArm": {
+                  "rest_length_m": 0.4659966319051601,
+                  "evaluated_length_m": 0.46599640506846063,
+                  "local_location": [
+                    3e-07,
+                    4e-07,
+                    0.0
+                  ],
+                  "local_scale": [
+                    1.0000002,
+                    1.0000001,
+                    0.9999997
+                  ]
+                },
+                "mixamorig:Hips": {
+                  "rest_length_m": 0.15161888901088263,
+                  "evaluated_length_m": 0.15161888780479754,
+                  "local_location": [
+                    0.0,
+                    -0.0,
+                    -0.0
+                  ],
+                  "local_scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              }
+            },
+            "world_bounds_min": [
+              -0.4376653,
+              -0.2711978,
+              6e-07
+            ],
+            "world_bounds_max": [
+              0.3990149,
+              0.754431,
+              2.2901397
+            ],
+            "world_dimensions": [
+              0.8366803,
+              1.0256288,
+              2.290139
+            ],
+            "minimum_triangle_area_m2": 1.1157439034585475e-06,
+            "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+            "left_hand_world": [
+              -0.3385577,
+              0.4796234,
+              1.7210016
+            ],
+            "right_hand_world": [
+              0.2115884,
+              0.4937429,
+              1.763286
+            ],
+            "pelvis_world": [
+              -0.0050201,
+              -0.0,
+              1.1857076
+            ],
+            "left_hand_to_pelvis_m": 0.7923544726570562,
+            "right_hand_to_pelvis_m": 0.7901253600076725,
+            "left_toe_world": [
+              -0.3159924,
+              0.1758813,
+              0.0391753
+            ],
+            "right_toe_world": [
+              0.3151985,
+              0.1698931,
+              0.0430173
+            ],
+            "left_foot_world": [
+              -0.2320757,
+              -0.1005501,
+              0.2010816
+            ],
+            "right_foot_world": [
+              0.2228886,
+              -0.100531,
+              0.2011581
+            ],
+            "mesh_ground_clearance_m": 6.173871156534005e-07,
+            "branch_world_matrix": [
+              [
+                -1.4106574058532715,
+                1.125037670135498e-06,
+                1.5795230865478516e-06,
+                0.008963778614997864
+              ],
+              [
+                -1.4230608940124512e-06,
+                -1.4106571674346924,
+                -1.0728836059570312e-06,
+                -0.01293635368347168
+              ],
+              [
+                1.4603137969970703e-06,
+                -1.3709068298339844e-06,
+                1.410656452178955,
+                -0.010515987873077393
+              ],
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            ],
+            "measured_hand_branch_contact": {
+              "left": {
+                "vertex_group": "mixamorig:LeftHandIndex1",
+                "distance_m": 1.2287812012345967e-07,
+                "branch_point_world": [
+                  -0.3744647,
+                  0.587221,
+                  1.8074079
+                ],
+                "hand_surface_point_world": [
+                  -0.3744647,
+                  0.587221,
+                  1.807408
+                ]
+              },
+              "right": {
+                "vertex_group": "mixamorig:RightHandThumb2",
+                "distance_m": 1.179419177788077e-05,
+                "branch_point_world": [
+                  0.1705501,
+                  0.5799819,
+                  1.8049105
+                ],
+                "hand_surface_point_world": [
+                  0.1705422,
+                  0.579976,
+                  1.8049041
+                ]
+              }
+            }
+          }
+        },
+        "noticed-full.png": {
+          "path": "views/noticed-full.png",
+          "sha256": "b23202f0c78ff31774e1c3d151e4a749275c9e185931295241c3accc2c97435a",
+          "clip": "noticed",
+          "frame": 18,
+          "evaluated_mesh": {
+            "frame": 18,
+            "evaluated_vertices": 23878,
+            "evaluated_triangles": 30960,
+            "all_positions_finite": true,
+            "all_pose_matrices_finite": true,
+            "mapped_bone_local_transform_health": {
+              "mapped_bones": 52,
+              "max_nonhips_local_translation_m": 5.686341166189033e-07,
+              "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+              "selected_bone_segments": {
+                "mixamorig:RightHandIndex2": {
+                  "rest_length_m": 0.04235099043643949,
+                  "evaluated_length_m": 0.04235098343016483,
+                  "local_location": [
+                    -1e-07,
+                    1e-07,
+                    -1e-07
+                  ],
+                  "local_scale": [
+                    1.0000002,
+                    1.0000001,
+                    1.0000001
+                  ]
+                },
+                "mixamorig:RightForeArm": {
+                  "rest_length_m": 0.4659966319051601,
+                  "evaluated_length_m": 0.46599638907996666,
+                  "local_location": [
+                    3e-07,
+                    4e-07,
+                    0.0
+                  ],
+                  "local_scale": [
+                    1.0000002,
+                    1.0000001,
+                    0.9999997
+                  ]
+                },
+                "mixamorig:Hips": {
+                  "rest_length_m": 0.15161888901088263,
+                  "evaluated_length_m": 0.15161888780479754,
+                  "local_location": [
+                    0.0,
+                    -0.0,
+                    -0.0
+                  ],
+                  "local_scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              }
+            },
+            "world_bounds_min": [
+              -0.4376653,
+              -0.271146,
+              6e-07
+            ],
+            "world_bounds_max": [
+              0.3990149,
+              0.754431,
+              2.2999325
+            ],
+            "world_dimensions": [
+              0.8366803,
+              1.0255771,
+              2.2999318
+            ],
+            "minimum_triangle_area_m2": 1.1159887526314275e-06,
+            "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+            "left_hand_world": [
+              -0.3385577,
+              0.4796234,
+              1.7210016
+            ],
+            "right_hand_world": [
+              0.2115885,
+              0.4937429,
+              1.763286
+            ],
+            "pelvis_world": [
+              -0.0050201,
+              -0.0,
+              1.1857076
+            ],
+            "left_hand_to_pelvis_m": 0.7923544726570562,
+            "right_hand_to_pelvis_m": 0.7901254095131673,
+            "left_toe_world": [
+              -0.3159924,
+              0.1758813,
+              0.0391753
+            ],
+            "right_toe_world": [
+              0.3151985,
+              0.1698931,
+              0.0430173
+            ],
+            "left_foot_world": [
+              -0.2320757,
+              -0.1005501,
+              0.2010816
+            ],
+            "right_foot_world": [
+              0.2228886,
+              -0.100531,
+              0.2011581
+            ],
+            "mesh_ground_clearance_m": 6.173871156534005e-07,
+            "branch_world_matrix": [
+              [
+                -1.4106574058532715,
+                1.125037670135498e-06,
+                1.5795230865478516e-06,
+                0.008963778614997864
+              ],
+              [
+                -1.4230608940124512e-06,
+                -1.4106571674346924,
+                -1.0728836059570312e-06,
+                -0.01293635368347168
+              ],
+              [
+                1.4603137969970703e-06,
+                -1.3709068298339844e-06,
+                1.410656452178955,
+                -0.010515987873077393
+              ],
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            ],
+            "measured_hand_branch_contact": {
+              "left": {
+                "vertex_group": "mixamorig:LeftHandIndex1",
+                "distance_m": 1.2287812012345967e-07,
+                "branch_point_world": [
+                  -0.3744647,
+                  0.587221,
+                  1.8074079
+                ],
+                "hand_surface_point_world": [
+                  -0.3744647,
+                  0.587221,
+                  1.807408
+                ]
+              },
+              "right": {
+                "vertex_group": "mixamorig:RightHandThumb2",
+                "distance_m": 1.1764190276153386e-05,
+                "branch_point_world": [
+                  0.1705501,
+                  0.5799819,
+                  1.8049105
+                ],
+                "hand_surface_point_world": [
+                  0.1705422,
+                  0.579976,
+                  1.8049041
+                ]
+              }
+            }
+          }
+        },
+        "gesture-full.png": {
+          "path": "views/gesture-full.png",
+          "sha256": "d7cbf31ee7a046cc2a9c0d278f6d9c77efb32f70bcee877f8134cc541d93317d",
+          "clip": "gesture",
+          "frame": 15,
+          "evaluated_mesh": {
+            "frame": 15,
+            "evaluated_vertices": 23878,
+            "evaluated_triangles": 30960,
+            "all_positions_finite": true,
+            "all_pose_matrices_finite": true,
+            "mapped_bone_local_transform_health": {
+              "mapped_bones": 52,
+              "max_nonhips_local_translation_m": 5.905913524472645e-07,
+              "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+              "selected_bone_segments": {
+                "mixamorig:RightHandIndex2": {
+                  "rest_length_m": 0.04235099043643949,
+                  "evaluated_length_m": 0.04235102422911532,
+                  "local_location": [
+                    -1e-07,
+                    1e-07,
+                    -1e-07
+                  ],
+                  "local_scale": [
+                    1.0000001,
+                    1.0000001,
+                    1.0
+                  ]
+                },
+                "mixamorig:RightForeArm": {
+                  "rest_length_m": 0.4659966319051601,
+                  "evaluated_length_m": 0.4659963730914721,
+                  "local_location": [
+                    4e-07,
+                    5e-07,
+                    -1e-07
+                  ],
+                  "local_scale": [
+                    1.0000002,
+                    1.0000001,
+                    0.9999997
+                  ]
+                },
+                "mixamorig:Hips": {
+                  "rest_length_m": 0.15161888901088263,
+                  "evaluated_length_m": 0.15161888780479754,
+                  "local_location": [
+                    0.0,
+                    -0.0,
+                    -0.0
+                  ],
+                  "local_scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              }
+            },
+            "world_bounds_min": [
+              -0.4376653,
+              -0.2712746,
+              6e-07
+            ],
+            "world_bounds_max": [
+              0.4499528,
+              0.6897863,
+              2.2716513
+            ],
+            "world_dimensions": [
+              0.8876181,
+              0.9610609,
+              2.2716506
+            ],
+            "minimum_triangle_area_m2": 1.1151885671411888e-06,
+            "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+            "left_hand_world": [
+              -0.3385577,
+              0.4796234,
+              1.7210016
+            ],
+            "right_hand_world": [
+              0.2635088,
+              0.4922481,
+              1.6364368
+            ],
+            "pelvis_world": [
+              -0.0050201,
+              -0.0,
+              1.1857076
+            ],
+            "left_hand_to_pelvis_m": 0.7923544726570562,
+            "right_hand_to_pelvis_m": 0.7194253402449867,
+            "left_toe_world": [
+              -0.3159924,
+              0.1758813,
+              0.0391753
+            ],
+            "right_toe_world": [
+              0.3151985,
+              0.1698931,
+              0.0430173
+            ],
+            "left_foot_world": [
+              -0.2320757,
+              -0.1005501,
+              0.2010816
+            ],
+            "right_foot_world": [
+              0.2228886,
+              -0.100531,
+              0.2011581
+            ],
+            "mesh_ground_clearance_m": 6.173871156534005e-07,
+            "branch_world_matrix": [
+              [
+                -1.4106574058532715,
+                1.125037670135498e-06,
+                1.5795230865478516e-06,
+                0.008963778614997864
+              ],
+              [
+                -1.4230608940124512e-06,
+                -1.4106571674346924,
+                -1.0728836059570312e-06,
+                -0.01293635368347168
+              ],
+              [
+                1.4603137969970703e-06,
+                -1.3709068298339844e-06,
+                1.410656452178955,
+                -0.010515987873077393
+              ],
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            ],
+            "measured_hand_branch_contact": {
+              "left": {
+                "vertex_group": "mixamorig:LeftHandIndex1",
+                "distance_m": 1.2287812012345967e-07,
+                "branch_point_world": [
+                  -0.3744647,
+                  0.587221,
+                  1.8074079
+                ],
+                "hand_surface_point_world": [
+                  -0.3744647,
+                  0.587221,
+                  1.807408
+                ]
+              },
+              "right": {
+                "vertex_group": "mixamorig:RightHandThumb2",
+                "distance_m": 0.1312502920627594,
+                "branch_point_world": [
+                  0.2279203,
+                  0.5826164,
+                  1.7774667
+                ],
+                "hand_surface_point_world": [
+                  0.2279098,
+                  0.4990058,
+                  1.676294
+                ]
+              }
+            }
+          }
+        },
+        "step-full.png": {
+          "path": "views/step-full.png",
+          "sha256": "72a8f595a3290346b68ed92727ea7520dd1a22283f03c4fbd0ea33bbe4184d24",
+          "clip": "step",
+          "frame": 17,
+          "evaluated_mesh": {
+            "frame": 17,
+            "evaluated_vertices": 23878,
+            "evaluated_triangles": 30960,
+            "all_positions_finite": true,
+            "all_pose_matrices_finite": true,
+            "mapped_bone_local_transform_health": {
+              "mapped_bones": 52,
+              "max_nonhips_local_translation_m": 5.348965239668836e-07,
+              "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+              "selected_bone_segments": {
+                "mixamorig:RightHandIndex2": {
+                  "rest_length_m": 0.04235099043643949,
+                  "evaluated_length_m": 0.04235098343016483,
+                  "local_location": [
+                    -1e-07,
+                    1e-07,
+                    -1e-07
+                  ],
+                  "local_scale": [
+                    1.0000002,
+                    1.0000001,
+                    1.0000001
+                  ]
+                },
+                "mixamorig:RightForeArm": {
+                  "rest_length_m": 0.4659966319051601,
+                  "evaluated_length_m": 0.46599638907996666,
+                  "local_location": [
+                    3e-07,
+                    4e-07,
+                    0.0
+                  ],
+                  "local_scale": [
+                    1.0000002,
+                    1.0000001,
+                    0.9999997
+                  ]
+                },
+                "mixamorig:Hips": {
+                  "rest_length_m": 0.15161888901088263,
+                  "evaluated_length_m": 0.15161888780479754,
+                  "local_location": [
+                    0.0,
+                    -0.0,
+                    -0.0
+                  ],
+                  "local_scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              }
+            },
+            "world_bounds_min": [
+              -0.4376653,
+              -0.2712368,
+              2.5e-06
+            ],
+            "world_bounds_max": [
+              0.3932644,
+              0.754431,
+              2.2808273
+            ],
+            "world_dimensions": [
+              0.8309297,
+              1.0256678,
+              2.2808249
+            ],
+            "minimum_triangle_area_m2": 1.1154224938035724e-06,
+            "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+            "left_hand_world": [
+              -0.3385577,
+              0.4796234,
+              1.7210016
+            ],
+            "right_hand_world": [
+              0.2115885,
+              0.4937429,
+              1.763286
+            ],
+            "pelvis_world": [
+              -0.0050201,
+              -0.0,
+              1.1857076
+            ],
+            "left_hand_to_pelvis_m": 0.7923544726570562,
+            "right_hand_to_pelvis_m": 0.7901254095131673,
+            "left_toe_world": [
+              -0.3160211,
+              0.175896,
+              0.0391772
+            ],
+            "right_toe_world": [
+              0.3094482,
+              0.2134708,
+              0.0667916
+            ],
+            "left_foot_world": [
+              -0.2321029,
+              -0.1005352,
+              0.2010827
+            ],
+            "right_foot_world": [
+              0.2171369,
+              -0.0569535,
+              0.2249315
+            ],
+            "mesh_ground_clearance_m": 2.465749275870621e-06,
+            "branch_world_matrix": [
+              [
+                -1.4106574058532715,
+                1.125037670135498e-06,
+                1.5795230865478516e-06,
+                0.008963778614997864
+              ],
+              [
+                -1.4230608940124512e-06,
+                -1.4106571674346924,
+                -1.0728836059570312e-06,
+                -0.01293635368347168
+              ],
+              [
+                1.4603137969970703e-06,
+                -1.3709068298339844e-06,
+                1.410656452178955,
+                -0.010515987873077393
+              ],
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            ],
+            "measured_hand_branch_contact": {
+              "left": {
+                "vertex_group": "mixamorig:LeftHandIndex1",
+                "distance_m": 1.2287812012345967e-07,
+                "branch_point_world": [
+                  -0.3744647,
+                  0.587221,
+                  1.8074079
+                ],
+                "hand_surface_point_world": [
+                  -0.3744647,
+                  0.587221,
+                  1.807408
+                ]
+              },
+              "right": {
+                "vertex_group": "mixamorig:RightHandThumb2",
+                "distance_m": 1.1764190276153386e-05,
+                "branch_point_world": [
+                  0.1705501,
+                  0.5799819,
+                  1.8049105
+                ],
+                "hand_surface_point_world": [
+                  0.1705422,
+                  0.579976,
+                  1.8049041
+                ]
+              }
+            }
+          }
+        },
+        "idle-full.png": {
+          "path": "views/idle-full.png",
+          "sha256": "ef6e0e2529bd0ad5b396cf1d739903cfcb1554937a284c67e639ef25d8ab4647",
+          "clip": "idle",
+          "frame": 17,
+          "evaluated_mesh": {
+            "frame": 17,
+            "evaluated_vertices": 23878,
+            "evaluated_triangles": 30960,
+            "all_positions_finite": true,
+            "all_pose_matrices_finite": true,
+            "mapped_bone_local_transform_health": {
+              "mapped_bones": 52,
+              "max_nonhips_local_translation_m": 5.348965239668836e-07,
+              "max_mapped_scale_error_from_one": 1.1920928955078125e-05,
+              "selected_bone_segments": {
+                "mixamorig:RightHandIndex2": {
+                  "rest_length_m": 0.04235099043643949,
+                  "evaluated_length_m": 0.04235098343016483,
+                  "local_location": [
+                    -1e-07,
+                    1e-07,
+                    -1e-07
+                  ],
+                  "local_scale": [
+                    1.0000002,
+                    1.0000001,
+                    1.0000001
+                  ]
+                },
+                "mixamorig:RightForeArm": {
+                  "rest_length_m": 0.4659966319051601,
+                  "evaluated_length_m": 0.46599638907996666,
+                  "local_location": [
+                    3e-07,
+                    4e-07,
+                    0.0
+                  ],
+                  "local_scale": [
+                    1.0000002,
+                    1.0000001,
+                    0.9999997
+                  ]
+                },
+                "mixamorig:Hips": {
+                  "rest_length_m": 0.15161888901088263,
+                  "evaluated_length_m": 0.15161888780479754,
+                  "local_location": [
+                    0.0,
+                    -0.0,
+                    -0.0
+                  ],
+                  "local_scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              }
+            },
+            "world_bounds_min": [
+              -0.4376653,
+              -0.2712368,
+              6e-07
+            ],
+            "world_bounds_max": [
+              0.3990149,
+              0.754431,
+              2.2808273
+            ],
+            "world_dimensions": [
+              0.8366803,
+              1.0256678,
+              2.2808266
+            ],
+            "minimum_triangle_area_m2": 1.1154224938035724e-06,
+            "degenerate_triangles_area_le_1e_minus_12_m2": 0,
+            "left_hand_world": [
+              -0.3385577,
+              0.4796234,
+              1.7210016
+            ],
+            "right_hand_world": [
+              0.2115885,
+              0.4937429,
+              1.763286
+            ],
+            "pelvis_world": [
+              -0.0050201,
+              -0.0,
+              1.1857076
+            ],
+            "left_hand_to_pelvis_m": 0.7923544726570562,
+            "right_hand_to_pelvis_m": 0.7901254095131673,
+            "left_toe_world": [
+              -0.3159924,
+              0.1758813,
+              0.0391753
+            ],
+            "right_toe_world": [
+              0.3151985,
+              0.1698931,
+              0.0430173
+            ],
+            "left_foot_world": [
+              -0.2320757,
+              -0.1005501,
+              0.2010816
+            ],
+            "right_foot_world": [
+              0.2228886,
+              -0.100531,
+              0.2011581
+            ],
+            "mesh_ground_clearance_m": 6.173871156534005e-07,
+            "branch_world_matrix": [
+              [
+                -1.4106574058532715,
+                1.125037670135498e-06,
+                1.5795230865478516e-06,
+                0.008963778614997864
+              ],
+              [
+                -1.4230608940124512e-06,
+                -1.4106571674346924,
+                -1.0728836059570312e-06,
+                -0.01293635368347168
+              ],
+              [
+                1.4603137969970703e-06,
+                -1.3709068298339844e-06,
+                1.410656452178955,
+                -0.010515987873077393
+              ],
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            ],
+            "measured_hand_branch_contact": {
+              "left": {
+                "vertex_group": "mixamorig:LeftHandIndex1",
+                "distance_m": 1.2287812012345967e-07,
+                "branch_point_world": [
+                  -0.3744647,
+                  0.587221,
+                  1.8074079
+                ],
+                "hand_surface_point_world": [
+                  -0.3744647,
+                  0.587221,
+                  1.807408
+                ]
+              },
+              "right": {
+                "vertex_group": "mixamorig:RightHandThumb2",
+                "distance_m": 1.1764190276153386e-05,
+                "branch_point_world": [
+                  0.1705501,
+                  0.5799819,
+                  1.8049105
+                ],
+                "hand_surface_point_world": [
+                  0.1705422,
+                  0.579976,
+                  1.8049041
+                ]
+              }
+            }
+          }
+        },
+        "work-hands.png": {
+          "path": "views/work-hands.png",
+          "sha256": "ca5c27be5afd2f4131722e727154f569e956b688d86d926f6222806da4f571f2",
+          "clip": "work",
+          "frame": 15,
+          "target": "both hands, pelvis, and attached work branch"
+        }
+      },
+      "rendered_actor": {
+        "armature": "ShuraleRig",
+        "bone_count": 66,
+        "mesh_objects": [
+          "Icosphere",
+          "ShuraleBody_LOD0",
+          "ShuraleBody_LOD1",
+          "ShuraleWorkBranch"
+        ],
+        "branch_parent_type": "BONE",
+        "branch_parent_bone": "mixamorig:LeftHand"
+      }
+    },
+    "limitations": [
+      "The output is a source candidate only; it has not been installed into the game or reviewed in the native runtime.",
+      "The Meshy model's face, surface, proportions, material fit, and overall horror art remain unaccepted.",
+      "The target skeleton retains all 66 Meshy bones; 52 canonical bones are explicitly mapped, while its 14 extra helper/end-segment bones remain on their own rest transforms.",
+      "Both hand-surface contacts are measured against the imported Meshy LOD0 skin and branch mesh; root visual review is still required for grip readability, stroke, and clip transitions."
+    ]
+  }
+}

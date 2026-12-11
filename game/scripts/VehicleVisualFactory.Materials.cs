@@ -6,17 +6,8 @@ namespace Urman.Godot;
 /// <summary>
 /// VIS-105 — the one place that decides how a vehicle finish answers the light.
 ///
-/// Every transport surface resolves through the village's own painterly response
-/// library (VIS-092) with the metal rules of VIS-095: paint carries no metal at
-/// all, exposed steel and bright trim differ by roughness and highlight shape,
-/// the tyre is the dullest and darkest member of the set. Nothing here is a
-/// colour decision — colours still come from the authored hex — and nothing is
-/// an asset-pack PBR set: no ORM, no 4K obligation, no new render framework.
-///
-/// The old path gave the body a metallic enamel trick and left `metal`, `rubber`
-/// and the fallback a flat untuned default, so a hero closeup could show
-/// material-less grey and the car sat outside the village frame. An unmapped
-/// finish name is now an error at build time instead of a silent grey.
+/// Procedural finishes use the village material library. NivaModel retains
+/// the licensed exterior's UV-mapped paint, steel, optics and mechanical parts.
 /// </summary>
 public static partial class VehicleVisualFactory
 {
@@ -149,74 +140,5 @@ public static partial class VehicleVisualFactory
         material.SetMeta("vehicleSnowBaseColor", color);
         FinishCache[key] = material;
         return material;
-    }
-
-    /// <summary>
-    /// VIS-105 step 1 for the one licensed third-party vehicle in Act I: the
-    /// VAZ-2106 prop arrives with its source PBR set (photo textures, metallic
-    /// steel, a flat grey-green snow patch). Geometry, UV, scale and the CC BY
-    /// attribution stay exactly as ingested; only the material slots are rebinded
-    /// onto the URMAN families, so the parked Zhiguli belongs to the same frame
-    /// as the Niva and the village instead of sitting next to them as an asset
-    /// pack. The source photo maps are not carried into the new families: the
-    /// recipe normalises the response, and a photographic albedo under a painterly
-    /// fence is exactly the salad the reset removes. Mesh resources are shared by
-    /// every instance of the imported scene, so the rebind is an instance-level
-    /// surface override and never edits the licensed source asset.
-    /// </summary>
-    internal static IReadOnlyList<string> RebindThirdPartyVehicleMaterials(Node3D model, string paintColor,
-        List<string> unmapped, string? paintedBodySlot = null)
-    {
-        var rebound = 0;
-        foreach (var node in model.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>())
-        {
-            // The slot names live on the shared Mesh resource; the rebind is written
-            // as an instance surface override, so the licensed source asset is never
-            // edited and the other instances keep their own original look.
-            if (node.Mesh is not { } mesh) continue;
-            for (var surface = 0; surface < mesh.GetSurfaceCount(); surface++)
-            {
-                var name = mesh.SurfaceGetMaterial(surface)?.ResourceName ?? string.Empty;
-                // This import calls its painted shell "Steel"; other steel slots
-                // retain the ordinary bare-metal recipe unless explicitly named.
-                var replacement = paintedBodySlot is not null
-                    && StringComparer.Ordinal.Equals(name, paintedBodySlot)
-                    ? PainterlyFinish(paintColor, "vehicle_paint")
-                    : ThirdPartyFinish(name, paintColor);
-                if (replacement is null)
-                {
-                    if (name.Length > 0 && !unmapped.Contains(name, StringComparer.OrdinalIgnoreCase))
-                        unmapped.Add(name);
-                    continue;
-                }
-                node.SetSurfaceOverrideMaterial(surface, replacement);
-                rebound++;
-            }
-        }
-        model.SetMeta("materialNormalization", FormattableString.Invariant(
-            $"${rebound} slots rebounded onto URMAN vehicle families; source maps dropped (VIS-105)"));
-        return unmapped;
-    }
-
-    private static Material? ThirdPartyFinish(string slotName, string paintColor)
-    {
-        var key = slotName.ToLowerInvariant().Replace(" ", "_");
-        return key switch
-        {
-            // Painted bodywork: the same lacquer-over-steel response as the Niva.
-            "body" or "paint" or "carpaint" or "body_paint" => PainterlyFinish(paintColor, "vehicle_paint"),
-            // Bright trim and the mirror stalk.
-            "chrome" => PainterlyFinish("c9cdc6", "vehicle_trim_metal"),
-            // Steel that is actually bare or stamped: bumpers, wheels, brackets.
-            "steel" or "metal" or "wheel_steel" or "wheel" => PainterlyFinish("8f948c", "vehicle_bare_metal"),
-            "rubber" or "tire" or "tyre" => PainterlyFinish("1f2320", "vehicle_rubber"),
-            "glass" or "windshield" or "window" => GlassFinish("83988c"),
-            "plastic" or "headlights" or "lights" or "lamp"
-                => PainterlyFinish("262826", "vehicle_plastic"),
-            "leather" or "seats" or "seat" => Grain("302f2b", 260f, .06f, .45f, .78f, .3f),
-            "wood" => PainterlyMaterialLibrary.ForColor("6b3f22", "wood_prop", sheltered: true),
-            "settled_winter_snow" or "settled_snow" or "settled_winter_snow_1" => SnowFinish("eef2f6"),
-            _ => null
-        };
     }
 }

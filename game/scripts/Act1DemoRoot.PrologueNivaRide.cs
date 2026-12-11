@@ -624,6 +624,7 @@ public partial class Act1DemoRoot
             var before = _rideNiva.GlobalPosition;
             PlaceOnApproach(approach, 18f - driven, snap: false);
             SpinRideWheels(visual, before);
+            SetPassengerNivaDrive(visual, speed);
             TickRideRoad(delta, speed);
             while (barkIndex < barks.Length && driven >= barks[barkIndex].At)
                 RideBark(bridge, barks[barkIndex++].Id);
@@ -695,6 +696,7 @@ public partial class Act1DemoRoot
             var before = _rideNiva.GlobalPosition;
             PlaceRideAt(MathF.Min(along / villageLength, 1f), eased: false);
             SpinRideWheels(visual, before);
+            SetPassengerNivaDrive(visual, speed);
             TickRideRoad(delta, speed);
             _prologueElapsed += delta;
             if (villageBark < villageBarks.Length && along >= villageBarks[villageBark].At && _prologueElapsed >= nextBarkReady)
@@ -704,6 +706,7 @@ public partial class Act1DemoRoot
                 nextBarkReady = _prologueElapsed + RideBark(bridge, id) + 1.5;
             }
         }
+        if (_rideNiva is not null) SetPassengerNivaDrive(visual, 0f, running: false);
         if (!_prologueSkipRequested) await PrologueWaitAsync(2.2);
         GD.Print($"act1-prologue: village leg {(Time.GetTicksMsec() - villageLegStarted) / 1000.0:0.0}s");
 
@@ -728,6 +731,19 @@ public partial class Act1DemoRoot
         var smoothing = snap ? 1f : 1f - MathF.Exp(-6f * (float)GetProcessDeltaTime());
         _rideNiva.Rotation = new Vector3(Mathf.LerpAngle(_rideNiva.Rotation.X, pitch, smoothing), Mathf.LerpAngle(_rideNiva.Rotation.Y, yaw, smoothing), 0);
         _rideNiva.GlobalPosition = here;
+    }
+
+    // These passenger scenes animate the car along an authored route. Their
+    // motor sound supplies the same RPM estimate to the dial, without running
+    // a second drivetrain or writing to the parked vehicle's saved mileage.
+    private static void SetPassengerNivaDrive(VehicleVisualFactory.Visual? visual, float speed,
+        bool running = true, VehicleMechanicalAudio? audio = null, bool paused = false)
+    {
+        if (!running) speed = 0f;
+        var throttle = running ? .35f : 0f;
+        var rpm = running ? VehicleMechanicalAudio.EstimateRpm(VehicleKind.Niva, speed, throttle) : 0f;
+        audio?.SetState(VehicleKind.Niva, running, speed, throttle, paused, rpm);
+        if (visual is not null) VehicleVisualFactory.SetNivaInstruments(visual, speed, rpm);
     }
 
     private void SpinRideWheels(VehicleVisualFactory.Visual visual, Vector3 before)

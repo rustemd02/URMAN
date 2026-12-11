@@ -72,17 +72,17 @@ public partial class Act1ConnectedWorld
         AddVisualBox(room, "PoliceMailbox", new(.38f, .45f, .14f), new(-1.4f, 1.3f, 4.55f), "4f6568", "metal");
         AddVisualBox(room, "PoliceMailboxSlot", new(.27f, .018f, .025f), new(-1.4f, 1.43f, 4.635f), "242c2d", "metal");
         // Side parking keeps the street and the entire staircase clear.
-        var car = VehicleVisualFactory.BuildDistrictZhiguli();
+        var car = VehicleVisualFactory.BuildDistrictNiva();
         room.AddChild(car);
         var centre = room.ToGlobal(new(7.8f, 0, 1.6f));
         var ground = AgentBAct1HeightField.CollisionGround(centre.X, centre.Z);
         car.GlobalPosition = new(centre.X, ground + .035f, centre.Z);
         car.Rotation = Vector3.Zero;
-        var body = new StaticBody3D { Name = "DistrictZhiguliContact", CollisionLayer = 2, CollisionMask = 0 };
-        body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(1.66f, .79f, 4.16f) }, Position = new(0, .70f, 0) });
-        body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(1.4f, .45f, 1.85f) }, Position = new(0, 1.25f, .03f) });
+        var body = new StaticBody3D { Name = "DistrictNivaContact", CollisionLayer = 2, CollisionMask = 0 };
+        body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(1.74f, .90f, 3.90f) }, Position = new(0, .66f, .07f) });
+        body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(1.49f, .60f, 2.13f) }, Position = new(0, 1.41f, .56f) });
         car.AddChild(body); _facilityBodies.Add(body);
-        var inspect = FacilityTarget("DistrictZhiguliInspect", "presentation.police-car", "Осмотреть старые Жигули", car, new(0, .9f, 0), new(1.7f, 1.4f, 4.2f));
+        var inspect = FacilityTarget("DistrictNivaInspect", "presentation.police-car", "Осмотреть Ниву участкового", car, new(0, .92f, .07f), new(1.79f, 1.48f, 3.96f));
         inspect.PresentationRepeatAvailable = () => FacilityExteriorActive;
         inspect.PresentationRepeat = () => PoliceRemark("carRemark");
         var parking = new Node3D { Name = "PoliceParking" }; room.AddChild(parking);

@@ -1,0 +1,535 @@
+{
+  "schema_version": 1,
+  "artifact": "Shurale Meshy 7.1 remesh-30K source import review",
+  "status": "source-only; pinned remesh imported unchanged for topology and movement-source review; not rigged, fitted, or accepted as final art",
+  "created_at_utc": "2026-10-18T13:14:34Z",
+  "source": {
+    "path": "meshy71-remesh30k.glb",
+    "sha256": "1b9ecf1005a4f835572f86b3737b4cd83136b6d7140044a45c29f055ce84e64e",
+    "bytes": 950972,
+    "input_kind": "Meshy 7.1 remesh output downloaded from the already-authorized job; this task did not run Meshy or spend credits",
+    "source_generation_input": "meshy71-original.glb; remesh result only",
+    "modifications_to_source_glb": false
+  },
+  "import": {
+    "blender_version": "4.5.12 LTS",
+    "blender_build_hash": "84afd5f785f7",
+    "method": "Blender glTF importer; no topology, transform, material, UV, color attribute, or source normal edits. Review cameras/lights and a view-layer material override were added separately.",
+    "review_material_override": {
+      "name": "REMESH30K REVIEW ONLY | neutral gray clay override",
+      "scope": "Cycles view-layer override only; not assigned to imported mesh slots or used to change source material data",
+      "base_color": [
+        0.3,
+        0.31,
+        0.32,
+        1.0
+      ],
+      "roughness": 0.86,
+      "samples": 40,
+      "denoising": true,
+      "world_strength": 0.16,
+      "exposure": 0.0
+    },
+    "gltf_asset": {
+      "generator": "Khronos glTF Blender I/O v4.4.55",
+      "version": "2.0"
+    },
+    "gltf_json_top_level_keys": [
+      "accessors",
+      "asset",
+      "bufferViews",
+      "buffers",
+      "meshes",
+      "nodes",
+      "scene",
+      "scenes"
+    ],
+    "gltf_extras": null,
+    "gltf_primitive_attributes": [
+      {
+        "mesh_index": 0,
+        "mesh_name": "low_poly_unwrapped",
+        "primitive_index": 0,
+        "mode": 4,
+        "material_index": null,
+        "attributes": {
+          "POSITION": {
+            "accessor": 0,
+            "count": 23878,
+            "type": "VEC3",
+            "componentType": 5126,
+            "min": [
+              -0.4194830060005188,
+              -0.21631500124931335,
+              -0.9517030119895935
+            ],
+            "max": [
+              0.41804298758506775,
+              0.22418199479579926,
+              0.9506710171699524
+            ]
+          },
+          "NORMAL": {
+            "accessor": 1,
+            "count": 23878,
+            "type": "VEC3",
+            "componentType": 5126,
+            "min": null,
+            "max": null
+          },
+          "TEXCOORD_0": {
+            "accessor": 2,
+            "count": 23878,
+            "type": "VEC2",
+            "componentType": 5126,
+            "min": null,
+            "max": null
+          }
+        },
+        "index_count": 92880,
+        "morph_target_count": 0
+      }
+    ],
+    "source_scene_content": {
+      "object_type_counts": {
+        "MESH": 1
+      },
+      "armature_objects": [],
+      "action_count": 0,
+      "gltf_skin_count": 0,
+      "gltf_animation_count": 0
+    },
+    "source_blend": {
+      "path": "shurale_meshy_v3_remesh30k_source.blend",
+      "sha256": "4166f7a8bc47ba819b6314c0c2808c23d630697f38499c52fa464a4e80cbd6ae",
+      "bytes": 3258081
+    }
+  },
+  "geometry": {
+    "totals": {
+      "mesh_objects": 1,
+      "vertices": 23878,
+      "edges": 53825,
+      "faces": 30960,
+      "triangles": 30960,
+      "material_count": 0,
+      "uv_layer_count": 1,
+      "connected_component_count": 1013,
+      "boundary_edge_count": 14770,
+      "wire_edge_count": 0,
+      "nonmanifold_edge_count": 14770,
+      "world_bounds_min": [
+        -0.41948301,
+        -0.22418216,
+        -0.9506712
+      ],
+      "world_bounds_max": [
+        0.41804299,
+        0.21631517,
+        0.95170313
+      ],
+      "dimensions": [
+        0.83752596,
+        0.44049734,
+        1.90237427
+      ],
+      "all_imported_loop_normals_finite": true
+    },
+    "meshes": [
+      {
+        "object": "low_poly_unwrapped",
+        "mesh": "low_poly_unwrapped",
+        "vertices": 23878,
+        "edges": 53825,
+        "faces": 30960,
+        "triangles": 30960,
+        "components": {
+          "count": 1013,
+          "largest": [
+            {
+              "vertices": 238,
+              "faces": 395,
+              "triangles": 395
+            },
+            {
+              "vertices": 151,
+              "faces": 246,
+              "triangles": 246
+            },
+            {
+              "vertices": 124,
+              "faces": 209,
+              "triangles": 209
+            },
+            {
+              "vertices": 126,
+              "faces": 205,
+              "triangles": 205
+            },
+            {
+              "vertices": 128,
+              "faces": 196,
+              "triangles": 196
+            },
+            {
+              "vertices": 118,
+              "faces": 193,
+              "triangles": 193
+            },
+            {
+              "vertices": 111,
+              "faces": 190,
+              "triangles": 190
+            },
+            {
+              "vertices": 117,
+              "faces": 186,
+              "triangles": 186
+            },
+            {
+              "vertices": 119,
+              "faces": 173,
+              "triangles": 173
+            },
+            {
+              "vertices": 108,
+              "faces": 171,
+              "triangles": 171
+            },
+            {
+              "vertices": 105,
+              "faces": 171,
+              "triangles": 171
+            },
+            {
+              "vertices": 109,
+              "faces": 170,
+              "triangles": 170
+            }
+          ],
+          "isolated_vertices": 0
+        },
+        "edge_boundaries": {
+          "boundary_edges_one_face": 14770,
+          "wire_edges_zero_faces": 0,
+          "nonmanifold_edges_not_two_faces": 14770
+        },
+        "local_bounds_min": [
+          -0.41948301,
+          -0.95067102,
+          -0.216315
+        ],
+        "local_bounds_max": [
+          0.41804299,
+          0.95170301,
+          0.22418199
+        ],
+        "world_dimensions": [
+          0.83752596,
+          1.90237427,
+          0.44049704
+        ],
+        "world_matrix": [
+          [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            -1.3e-07,
+            -1.00000012,
+            0.0
+          ],
+          [
+            0.0,
+            1.00000012,
+            -1.3e-07,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "materials": [],
+        "uv_layers": [
+          {
+            "name": "UVMap",
+            "loop_value_count": 92880,
+            "finite": true,
+            "minimum": [
+              6.000000212225132e-06,
+              2.8014183044433594e-05
+            ],
+            "maximum": [
+              1.0,
+              0.9984599947929382
+            ]
+          }
+        ],
+        "color_attributes": [],
+        "shape_keys": [],
+        "modifiers": [],
+        "normals": {
+          "imported_loop_normal_count": 92880,
+          "finite": true,
+          "length_min": 0.99999965,
+          "length_max": 1.00000069,
+          "smooth_polygon_count": 30892,
+          "flat_polygon_count": 68
+        }
+      }
+    ],
+    "bilateral_asymmetry_estimate": {
+      "method": "world-space vertex reflection across actor bounds center X followed by nearest source vertex; tessellation-sensitive proxy, not a surface-distance proof",
+      "axis_x": -0.00072001,
+      "sample_count": 23878,
+      "mean_distance": 0.00431873,
+      "median_distance": 0.00365175,
+      "p95_distance": 0.00992795,
+      "max_distance": 0.03024152,
+      "within_5mm_fraction": 0.67468,
+      "within_10mm_fraction": 0.951503
+    },
+    "welded_position_topology_review": {
+      "status": "read-only diagnostic on an in-memory copy; source GLB and saved source blend remain unchanged",
+      "epsilon_m": 1e-06,
+      "duplicate_position_group_count": 6286,
+      "vertices_in_duplicate_position_groups": 14770,
+      "extra_coincident_vertex_count": 8484,
+      "attribute_signature_review": {
+        "method": "For every coincident-position group, compare each source vertex's set of incident corner UV coordinates and loop-normal vectors; UV rounded to 1e-6 and normals to 1e-5 for signature comparison. This classifies attributes at merged locations, not the reason Meshy emitted duplicate vertices.",
+        "uv_layer": "UVMap",
+        "duplicate_position_groups_by_attribute_signature": {
+          "uv_and_normal_signature_differ": 6286
+        },
+        "sample_groups": [
+          {
+            "vertex_indices": [
+              0,
+              873
+            ],
+            "group_size": 2,
+            "uv_signature_count": 2,
+            "normal_signature_count": 2,
+            "category": "uv_and_normal_signature_differ"
+          },
+          {
+            "vertex_indices": [
+              1,
+              890
+            ],
+            "group_size": 2,
+            "uv_signature_count": 2,
+            "normal_signature_count": 2,
+            "category": "uv_and_normal_signature_differ"
+          },
+          {
+            "vertex_indices": [
+              3,
+              889
+            ],
+            "group_size": 2,
+            "uv_signature_count": 2,
+            "normal_signature_count": 2,
+            "category": "uv_and_normal_signature_differ"
+          },
+          {
+            "vertex_indices": [
+              4,
+              357
+            ],
+            "group_size": 2,
+            "uv_signature_count": 2,
+            "normal_signature_count": 2,
+            "category": "uv_and_normal_signature_differ"
+          },
+          {
+            "vertex_indices": [
+              5,
+              358,
+              898
+            ],
+            "group_size": 3,
+            "uv_signature_count": 3,
+            "normal_signature_count": 3,
+            "category": "uv_and_normal_signature_differ"
+          },
+          {
+            "vertex_indices": [
+              7,
+              896
+            ],
+            "group_size": 2,
+            "uv_signature_count": 2,
+            "normal_signature_count": 2,
+            "category": "uv_and_normal_signature_differ"
+          },
+          {
+            "vertex_indices": [
+              8,
+              375
+            ],
+            "group_size": 2,
+            "uv_signature_count": 2,
+            "normal_signature_count": 2,
+            "category": "uv_and_normal_signature_differ"
+          },
+          {
+            "vertex_indices": [
+              9,
+              883,
+              1041
+            ],
+            "group_size": 3,
+            "uv_signature_count": 3,
+            "normal_signature_count": 3,
+            "category": "uv_and_normal_signature_differ"
+          },
+          {
+            "vertex_indices": [
+              11,
+              903
+            ],
+            "group_size": 2,
+            "uv_signature_count": 2,
+            "normal_signature_count": 2,
+            "category": "uv_and_normal_signature_differ"
+          },
+          {
+            "vertex_indices": [
+              14,
+              392
+            ],
+            "group_size": 2,
+            "uv_signature_count": 2,
+            "normal_signature_count": 2,
+            "category": "uv_and_normal_signature_differ"
+          },
+          {
+            "vertex_indices": [
+              17,
+              389
+            ],
+            "group_size": 2,
+            "uv_signature_count": 2,
+            "normal_signature_count": 2,
+            "category": "uv_and_normal_signature_differ"
+          },
+          {
+            "vertex_indices": [
+              19,
+              398
+            ],
+            "group_size": 2,
+            "uv_signature_count": 2,
+            "normal_signature_count": 2,
+            "category": "uv_and_normal_signature_differ"
+          }
+        ]
+      },
+      "welded_topology": {
+        "method": "In-memory BMesh copy of the imported mesh, with bmesh.ops.remove_doubles at the specified Euclidean distance. No source mesh data is written back or saved.",
+        "epsilon_m": 1e-06,
+        "counts_before": {
+          "vertices": 23878,
+          "edges": 53825,
+          "faces": 30960
+        },
+        "counts_after": {
+          "vertices": 15394,
+          "edges": 46440,
+          "faces": 30960
+        },
+        "merged_vertex_count_by_count_delta": 8484,
+        "connected_component_count": 1,
+        "largest_components": [
+          {
+            "vertices": 15394,
+            "faces": 30960,
+            "triangles": 30960
+          }
+        ],
+        "boundary_edges_one_face": 0,
+        "wire_edges_zero_faces": 0,
+        "edges_with_more_than_two_faces": 0,
+        "face_use_histogram": {
+          "2": 46440
+        }
+      },
+      "interpretation": "The original index-topology boundary/component counts are not evidence of geometric holes by themselves. Coincident vertices may be duplicated for UV or normal seams. Compare post-weld components/boundaries and the attribute-signature breakdown; any remaining post-weld boundaries are geometric openings at this tolerance. The signature breakdown is descriptive and does not prove Meshy's export intent."
+    }
+  },
+  "materials": [],
+  "views": {
+    "front-three-quarter-neutral.png": {
+      "path": "views/remesh30k/front-three-quarter-neutral.png",
+      "sha256": "22bc7e744b99c5dce092de4608b3b0fc0512f7680f018e97ce04cb4e66edd7ec",
+      "resolution": [
+        1100,
+        1500
+      ],
+      "camera_direction": [
+        0.423573,
+        -0.887487,
+        0.181531
+      ],
+      "target": [
+        -0.00041737,
+        -0.00389291,
+        0.0003463
+      ],
+      "ortho_scale": 2.093096,
+      "matched_to": "same camera direction, target, ortho scale, and resolution as the corresponding original v3 source view"
+    },
+    "face-neutral.png": {
+      "path": "views/remesh30k/face-neutral.png",
+      "sha256": "4193d42b225aeaa671be87120a106212e4bab066febe2ec764911a53d4d76701",
+      "resolution": [
+        1200,
+        1000
+      ],
+      "camera_direction": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "target": [
+        -0.00041737,
+        -0.00389291,
+        0.70438778
+      ],
+      "ortho_scale": 0.761126,
+      "matched_to": "same camera direction, target, ortho scale, and resolution as the corresponding original v3 source view"
+    },
+    "hands-neutral.png": {
+      "path": "views/remesh30k/hands-neutral.png",
+      "sha256": "c5b9cfadd2409606f05c9a3c617ea0674a4b1d2e3388ca0fe10271df17300309",
+      "resolution": [
+        1200,
+        1200
+      ],
+      "camera_direction": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "target": [
+        -0.00041737,
+        -0.00389291,
+        -0.15187889
+      ],
+      "ortho_scale": 1.046548,
+      "matched_to": "same camera direction, target, ortho scale, and resolution as the corresponding original v3 source view"
+    }
+  },
+  "limitations": [
+    "This is a source import review only; no rig, retarget, sculpt, remesh, texture edit, decimation, canonical promotion, or Meshy generation was performed.",
+    "The imported GLB stays byte-identical to the pinned remesh input; gray clay affects rendering only through a view-layer override.",
+    "Finger, face, and horn visibility/readability remain visual-review observations from the rendered matched views, not automated semantic checks."
+  ]
+}

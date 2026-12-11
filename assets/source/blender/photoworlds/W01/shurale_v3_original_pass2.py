@@ -1,0 +1,485 @@
+"""Build the original Shurale anatomy candidate on Quaternius's CC0 UBC male.
+
+This stage intentionally stops at a neutral, rigged Blender source and offline
+matte previews. It does not make a GLB, LODs, textures, clips, or runtime files.
+
+Run from the repository root with the pinned Blender 4.5 binary:
+  .tools/blender/Blender.app/Contents/MacOS/Blender --background \
+      --factory-startup --offline-mode \
+      --python assets/source/blender/photoworlds/W01/shurale_v3_original.py
+
+The source GLTF is an unmodified local copy of Quaternius Universal Base
+Characters Standard, CC0 1.0 (archive SHA-256 is recorded below and in
+.tools/character-source/provenance.json). All geometry edits in this file are
+derived copies. Vertex groups and the 65-bone armature are retained; the edit
+bone rest points receive the same coordinate warp as their weighted mesh.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from pathlib import Path
+
+import bpy
+from mathutils import Vector
+
+
+VERSION = "shurale_v3_original_pass2"
+UBC_ARCHIVE_SHA256 = "fdbf1804c90dfc1ea03e992bff7da2dfd1a79318e13270a660180f9308455f40"
+SOURCE_RELATIVE = Path(".tools/character-source/ubc/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf")
+HEIGHT_METRES = 2.35
+
+
+def project_root() -> Path:
+    return Path(__file__).resolve().parents[5]
+
+
+def clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
+    return max(low, min(high, value))
+
+
+def smoothstep(value: float) -> float:
+    value = clamp(value)
+    return value * value * (3.0 - 2.0 * value)
+
+
+def gauss(value: float, center: float, width: float) -> float:
+    return math.exp(-((value - center) / width) ** 2)
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def import_character(source: Path):
+    """Use the v2 generator's established glTF import/mesh selection pattern."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(source))
+    imported = [obj for obj in bpy.data.objects if obj not in before]
+    armature = next((obj for obj in imported if obj.type == "ARMATURE"), None)
+    if armature is None:
+        raise RuntimeError(f"UBC source has no armature: {source}")
+
+    body = max(
+        (
+            obj for obj in imported
+            if obj.type == "MESH"
+            and obj.name not in {"Eyes", "Eyebrows"}
+            and not obj.name.startswith(("Eyes", "Eyebrows"))
+            and obj.name not in {"Cube", "Icosphere"}
+        ),
+        key=lambda obj: len(obj.data.polygons),
+        default=None,
+    )
+    eyes = next((obj for obj in imported if obj.type == "MESH" and obj.name == "Eyes"), None)
+    brows = next((obj for obj in imported if obj.type == "MESH" and obj.name == "Eyebrows"), None)
+    if body is None or eyes is None or brows is None:
+        raise RuntimeError(
+            f"Expected UBC body/eyes/brows meshes; got {[obj.name for obj in imported]}"
+        )
+
+    # Same filtering as generate_character_kit_v2.py: keep only body, eyes,
+    # brows and the source armature; importer helper meshes are not character art.
+    for obj in imported:
+        if obj.type == "MESH" and obj not in {body, eyes, brows}:
+            bpy.data.objects.remove(obj, do_unlink=True)
+
+    body.name = f"{VERSION}_Body"
+    body.data.name = f"{VERSION}_BodyMesh"
+    eyes.name = f"{VERSION}_Eyes"
+    eyes.data.name = f"{VERSION}_EyesMesh"
+    brows.name = f"{VERSION}_Brows"
+    brows.data.name = f"{VERSION}_BrowsMesh"
+    armature.name = f"{VERSION}_Rig"
+    armature.data.name = f"{VERSION}_Armature"
+    return armature, body, eyes, brows
+
+
+def object_to_armature(armature: bpy.types.Object, obj: bpy.types.Object) -> tuple[Vector, Vector]:
+    to_arm = armature.matrix_world.inverted() @ obj.matrix_world
+    return to_arm, to_arm.inverted()
+
+
+def set_neutral_clay(objects: list[bpy.types.Object]) -> None:
+    material = bpy.data.materials.new(f"{VERSION}_NeutralClay")
+    material.diffuse_color = (0.42, 0.41, 0.39, 1.0)
+    material.use_nodes = True
+    principled = material.node_tree.nodes.get("Principled BSDF")
+    principled.inputs["Base Color"].default_value = (0.42, 0.41, 0.39, 1.0)
+    principled.inputs["Roughness"].default_value = 0.96
+    for obj in objects:
+        obj.data.materials.clear()
+        obj.data.materials.append(material)
+        for polygon in obj.data.polygons:
+            polygon.use_smooth = True
+
+
+def head_weight(vertex, group_index: int) -> float:
+    return next((item.weight for item in vertex.groups if item.group == group_index), 0.0)
+
+
+def calculate_form(body: bpy.types.Object):
+    head_group = body.vertex_groups.get("Head")
+    if head_group is None:
+        raise RuntimeError("UBC body is missing the Head deform group")
+    head_vertices = [v.co.copy() for v in body.data.vertices if head_weight(v, head_group.index) > 0.5]
+    if not head_vertices:
+        raise RuntimeError("UBC Head deform group has no weighted vertices")
+    head_min = min(v.z for v in head_vertices)
+    head_max = max(v.z for v in head_vertices)
+    body_min = min(v.co.z for v in body.data.vertices)
+    body_max = max(v.co.z for v in body.data.vertices)
+    vertical_scale = HEIGHT_METRES / (body_max - body_min)
+    return head_group.index, head_min, head_max, body_min, vertical_scale
+
+
+def warped_point(point: Vector, head_weight_value: float, face_bounds: tuple[float, float], body_min: float,
+                 vertical_scale: float) -> Vector:
+    """Large-scale anatomy pass on the existing weighted surface, in rest space."""
+    x, y, z = point
+    abs_x = abs(x)
+    side = -1.0 if x < 0.0 else 1.0
+    front = smoothstep((-y - 0.008) / 0.065)
+
+    # Narrow the superhero torso into a gaunt cage: the waist collapses most,
+    # while the upper ribs remain a distinct but depleted plane.
+    torso = 1.0 - smoothstep((abs_x - 0.30) / 0.20)
+    waist = gauss(z, 1.02, 0.17)
+    ribs = gauss(z, 1.30, 0.25)
+    x_scale = 1.0 - torso * (0.31 * waist + 0.20 * ribs)
+    x_new = x * x_scale
+
+    # One shoulder hangs; the opposite clavicle lifts and turns forward.
+    shoulder_band = gauss(z, 1.46, 0.115) * smoothstep((abs_x - 0.16) / 0.09) * (1.0 - smoothstep((abs_x - 0.52) / 0.12))
+    if x < 0.0:
+        x_new *= 1.0 - 0.09 * shoulder_band
+        shoulder_drop = -0.043
+    else:
+        x_new *= 1.0 + 0.035 * shoulder_band
+        shoulder_drop = 0.020
+    z_shift = shoulder_drop * shoulder_band
+
+    # Keep the torso off-axis by a small amount so the silhouette is not mirrored.
+    trunk_twist = gauss(z, 1.17, 0.30) * (1.0 - smoothstep((abs_x - 0.34) / 0.12))
+    x_new += 0.018 * trunk_twist
+
+    # Stretch from the elbow outward. The greater asymmetry is deliberate; the
+    # same mapping is later applied to all 65 rest bones, preserving skin binds.
+    arm_band = gauss(z, 1.455, 0.105) * gauss(y, 0.055, 0.15)
+    if x < 0.0:
+        forearm_stretch = 0.32
+    else:
+        forearm_stretch = 0.22
+    arm_weight = smoothstep((abs_x - 0.43) / 0.11) * (1.0 - smoothstep((1.00 - abs_x) / 0.13))
+    x_new += side * max(0.0, abs_x - 0.43) * forearm_stretch * arm_band * arm_weight
+    finger_weight = smoothstep((abs_x - 0.77) / 0.08) * arm_band
+    x_new += side * max(0.0, abs_x - 0.77) * 0.30 * finger_weight
+
+    y_new = y
+    # Understated, irregular rib planes follow the existing chest topology; no
+    # repeated shelves or added primitive pieces.
+    rib_front = front * torso * gauss(abs_x, 0.12, 0.15)
+    for index, (center, width, amount) in enumerate(
+        ((1.08, 0.033, 0.008), (1.17, 0.037, 0.010), (1.265, 0.039, 0.009), (1.35, 0.044, 0.006))
+    ):
+        asym = 1.0 + (0.22 if x < 0.0 and index % 2 == 0 else -0.12 if x > 0.0 and index % 2 else 0.0)
+        y_new -= amount * asym * gauss(z, center, width) * rib_front
+    y_new += 0.0045 * gauss(z, 1.125, 0.020) * rib_front
+    y_new += 0.0040 * gauss(z, 1.215, 0.023) * rib_front
+    y_new -= 0.0065 * gauss(x, 0.0, 0.042) * gauss(z, 1.24, 0.20) * front * torso
+
+    # Pull in the throat and raise two narrow tendon planes into the clavicles.
+    neck = gauss(z, 1.53, 0.13) * (1.0 - smoothstep((abs_x - 0.15) / 0.10))
+    x_new *= 1.0 - 0.14 * neck
+    for sign in (-1.0, 1.0):
+        tendon_x = sign * (0.043 + 0.018 * clamp((z - 1.45) / 0.20))
+        tendon = gauss(x, tendon_x, 0.022) * gauss(z, 1.53, 0.16) * front
+        y_new -= 0.008 * tendon
+    clavicle = gauss(z, 1.425, 0.040) * gauss(abs_x, 0.17, 0.13) * front
+    y_new -= 0.006 * clavicle
+
+    # Original craniofacial deformation: lengthened crown, hollowed orbits and
+    # cheeks, a forward brow/nasal bridge, narrower jaw and a subtly lowered chin.
+    head_weight_value = clamp(head_weight_value)
+    h_min, h_max = face_bounds
+    h = (z - h_min) / max(1e-5, h_max - h_min)
+    if head_weight_value > 0.0:
+        crown = gauss(h, 0.80, 0.20) * front
+        x_new *= 1.0 - 0.045 * crown * head_weight_value
+        z_shift += 0.025 * crown * head_weight_value
+
+        jaw = gauss(h, 0.18, 0.13) * head_weight_value
+        x_new *= 1.0 - 0.18 * jaw
+        z_shift -= 0.016 * gauss(h, 0.09, 0.075) * head_weight_value
+        y_new -= 0.012 * gauss(h, 0.10, 0.075) * front * head_weight_value
+
+        cheek = gauss(h, 0.37, 0.10) * gauss(abs(x), 0.062, 0.026) * front * head_weight_value
+        x_new += side * 0.010 * cheek
+        y_new -= 0.014 * cheek
+        hollow = gauss(h, 0.27, 0.075) * gauss(abs(x), 0.060, 0.030) * front * head_weight_value
+        y_new += 0.014 * hollow
+
+        orbit = gauss(h, 0.535, 0.065) * gauss(abs(x), 0.040, 0.025) * front * head_weight_value
+        y_new += 0.016 * orbit
+        brow = gauss(h, 0.605, 0.055) * gauss(abs(x), 0.040, 0.034) * front * head_weight_value
+        y_new -= 0.018 * brow
+        z_shift += (0.008 if x > 0 else -0.010) * brow
+
+        nose = gauss(x, 0.0, 0.018) * gauss(h, 0.435, 0.13) * front * head_weight_value
+        y_new -= 0.021 * nose
+        # A mild asymmetric jaw/cheek set avoids a mirrored mask without adding
+        # ungrounded folklore marks or ornamental features.
+        face_asym = gauss(h, 0.30, 0.19) * gauss(abs(x), 0.072, 0.052) * front * head_weight_value
+        z_shift += (0.007 if x < 0 else -0.004) * face_asym
+        x_new += (0.005 if x < 0 else -0.002) * face_asym
+
+    z_new = (z - body_min) * vertical_scale + z_shift
+    return Vector((x_new, y_new, z_new))
+
+
+def warp_mesh(obj: bpy.types.Object, armature: bpy.types.Object, point_warp, group_index: int | None,
+              face_bounds: tuple[float, float], body_min: float, vertical_scale: float) -> None:
+    to_arm, from_arm = object_to_armature(armature, obj)
+    for vertex in obj.data.vertices:
+        point_arm = to_arm @ vertex.co
+        weight = 1.0 if group_index is None else head_weight(vertex, group_index)
+        vertex.co = from_arm @ point_warp(point_arm, weight, face_bounds, body_min, vertical_scale)
+    obj.data.update()
+
+
+def retarget_rest_bones(armature: bpy.types.Object, point_warp, face_bounds: tuple[float, float],
+                        body_min: float, vertical_scale: float) -> None:
+    bpy.context.view_layer.objects.active = armature
+    bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.object.select_all(action="DESELECT")
+    armature.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    for bone in armature.data.edit_bones:
+        original_head = bone.head.copy()
+        original_tail = bone.tail.copy()
+        bone.head = point_warp(original_head, 1.0 if bone.name == "Head" else 0.0,
+                               face_bounds, body_min, vertical_scale)
+        bone.tail = point_warp(original_tail, 1.0 if bone.name == "Head" else 0.0,
+                               face_bounds, body_min, vertical_scale)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    armature.select_set(False)
+
+
+def recess_eyes(eyes: bpy.types.Object, armature: bpy.types.Object, face_bounds: tuple[float, float],
+                body_min: float, vertical_scale: float) -> None:
+    to_arm, from_arm = object_to_armature(armature, eyes)
+    original = [to_arm @ vertex.co for vertex in eyes.data.vertices]
+    warped = [warped_point(point, 1.0, face_bounds, body_min, vertical_scale) for point in original]
+    for side in (-1, 1):
+        indices = [i for i, point in enumerate(original) if (point.x < 0.0) == (side < 0)]
+        if not indices:
+            continue
+        center = sum((warped[i] for i in indices), Vector()) / len(indices)
+        for i in indices:
+            relative = warped[i] - center
+            # Reduce the polished eyeball read; leave enough surface for a heavy stare.
+            warped[i] = center + Vector((relative.x * 0.82, relative.y * 0.76, relative.z * 0.82))
+            warped[i].y += 0.010
+    for vertex, point in zip(eyes.data.vertices, warped):
+        vertex.co = from_arm @ point
+    eyes.data.update()
+
+
+def orient_preview_bone(armature: bpy.types.Object, bone_name: str, desired_direction: Vector) -> None:
+    """Set one preview-only bone direction in armature space, keeping its head."""
+    rest_bone = armature.data.bones[bone_name]
+    pose_bone = armature.pose.bones[bone_name]
+    rest_direction = (rest_bone.tail_local - rest_bone.head_local).normalized()
+    q_delta = rest_direction.rotation_difference(desired_direction.normalized())
+    q_target = q_delta @ rest_bone.matrix_local.to_quaternion()
+    target_matrix = q_target.to_matrix().to_4x4()
+    target_matrix.translation = Vector(pose_bone.head)
+    pose_bone.matrix = target_matrix
+    bpy.context.view_layer.update()
+
+
+def pose_for_previews(armature: bpy.types.Object) -> None:
+    """A low-key reach and a relaxed hanging hand, used only while rendering."""
+    # Right arm bends forward across the lower chest; left arm hangs asymmetrically.
+    for name, direction in (
+        ("upperarm_r", Vector((0.12, -0.43, -0.89))),
+        ("lowerarm_r", Vector((0.34, -0.50, -0.80))),
+        ("hand_r", Vector((0.17, -0.22, -0.96))),
+        ("upperarm_l", Vector((0.32, -0.03, -0.95))),
+        ("lowerarm_l", Vector((0.14, -0.11, -0.98))),
+        ("hand_l", Vector((0.02, -0.12, -0.99))),
+    ):
+        orient_preview_bone(armature, name, direction)
+    bpy.context.view_layer.update()
+
+
+def reset_preview_pose(armature: bpy.types.Object) -> None:
+    for pose_bone in armature.pose.bones:
+        pose_bone.rotation_mode = "QUATERNION"
+        pose_bone.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        pose_bone.location = (0.0, 0.0, 0.0)
+        pose_bone.scale = (1.0, 1.0, 1.0)
+    bpy.context.view_layer.update()
+
+
+def material_and_scene(root: Path, armature: bpy.types.Object, body: bpy.types.Object,
+                       eyes: bpy.types.Object, brows: bpy.types.Object) -> None:
+    scene = bpy.context.scene
+    scene.unit_settings.system = "METRIC"
+    scene.unit_settings.scale_length = 1.0
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.render.resolution_x = 1440
+    scene.render.resolution_y = 1100
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.world.color = (0.035, 0.035, 0.035)
+    scene.display.shading.light = "STUDIO"
+    scene.display.shading.studio_light = "paint.sl"
+    scene.display.shading.color_type = "MATERIAL"
+    scene.display.shading.background_type = "WORLD"
+    scene.display.shading.show_shadows = True
+    scene.display.shading.show_cavity = True
+    scene.display.shading.cavity_type = "WORLD"
+    scene.display.shading.cavity_ridge_factor = 1.2
+    scene.display.shading.cavity_valley_factor = 1.5
+    scene.frame_set(1)
+    set_neutral_clay([body, eyes, brows])
+
+    # Store the source grant on the derived scene, not on any upstream object/file.
+    scene["candidate_version"] = VERSION
+    scene["candidate_status"] = "derived anatomy study; no runtime export, LODs, clips, or materials"
+    scene["source_asset"] = str(SOURCE_RELATIVE)
+    scene["source_license"] = "CC0-1.0; Quaternius Universal Base Characters Standard"
+    scene["source_archive_sha256"] = UBC_ARCHIVE_SHA256
+    scene["source_license_evidence"] = "assets/source/blender/characters/Quaternius_CC0_License.txt"
+    scene["vertex_weights_preserved"] = True
+    scene["retargeted_rest_bones"] = len(armature.data.bones)
+
+    for obj in list(scene.objects):
+        if obj.type in {"CAMERA", "LIGHT"}:
+            bpy.data.objects.remove(obj, do_unlink=True)
+
+    cam_data = bpy.data.cameras.new(f"{VERSION}_Camera")
+    camera = bpy.data.objects.new(f"{VERSION}_Camera", cam_data)
+    scene.collection.objects.link(camera)
+    scene.camera = camera
+    camera.data.type = "ORTHO"
+
+    source_dir = Path(__file__).resolve().parent
+    pose_for_previews(armature)
+    hand_bone = armature.pose.bones["middle_02_r"]
+    hand_target = armature.matrix_world @ ((Vector(hand_bone.head) + Vector(hand_bone.tail)) * 0.5)
+    preview_jobs = (
+        ("head-torso-hand", Vector((0.02, 0.00, 1.77)), Vector((0.16, -4.2, 0.15)), 2.52, 4 / 3),
+        ("face", Vector((0.00, 0.00, 2.10)), Vector((0.42, -2.6, 0.10)), 0.88, 4 / 3),
+        ("hand", hand_target, Vector((0.62, -1.55, 0.28)), 0.68, 4 / 3),
+    )
+    for name, target, offset, scale, aspect in preview_jobs:
+        camera.location = target + offset
+        camera.rotation_euler = (target - camera.location).to_track_quat("-Z", "Y").to_euler()
+        camera.data.ortho_scale = scale
+        scene.render.resolution_x = 1440
+        scene.render.resolution_y = int(1440 / aspect)
+        scene.render.filepath = str(source_dir / f"{VERSION}_{name}.png")
+        bpy.ops.render.render(write_still=True)
+
+    # Keep the .blend as an unposed source mesh/rig; the preview reach is not a clip.
+    reset_preview_pose(armature)
+    scene.render.resolution_x = 1440
+    scene.render.resolution_y = 1100
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.select_all(action="DESELECT")
+    body.select_set(True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(source_dir / f"{VERSION}.blend"))
+
+
+def main() -> None:
+    root = project_root()
+    source = root / SOURCE_RELATIVE
+    license_file = root / "assets/source/blender/characters/Quaternius_CC0_License.txt"
+    if not source.is_file():
+        raise FileNotFoundError(
+            f"Missing local licensed source: {source}. No network fetch is performed by this producer."
+        )
+    if not license_file.is_file():
+        raise FileNotFoundError(f"Missing local CC0 evidence: {license_file}")
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+    for datablocks in (bpy.data.meshes, bpy.data.curves, bpy.data.materials, bpy.data.actions,
+                       bpy.data.images, bpy.data.armatures):
+        for datablock in list(datablocks):
+            if datablock.users == 0:
+                datablocks.remove(datablock)
+
+    armature, body, eyes, brows = import_character(source)
+    if any(min(obj.scale) <= 0.0 for obj in (armature, body, eyes, brows)):
+        raise RuntimeError("Imported UBC objects must have finite positive scales")
+    arm_world = armature.matrix_world.copy()
+    for obj in (body, eyes, brows):
+        if (arm_world.inverted() @ obj.matrix_world).to_scale().x <= 0.0:
+            raise RuntimeError(f"Unexpected object transform on {obj.name}")
+
+    group_index, head_min, head_max, body_min, vertical_scale = calculate_form(body)
+    face_bounds = (head_min, head_max)
+    group_names = tuple(group.name for group in body.vertex_groups)
+    counts = {
+        "body_vertices": len(body.data.vertices),
+        "body_triangles": sum(len(poly.vertices) - 2 for poly in body.data.polygons),
+        "eye_vertices": len(eyes.data.vertices),
+        "brow_vertices": len(brows.data.vertices),
+        "bones": len(armature.data.bones),
+    }
+    expected_fingers = {
+        f"{digit}_{segment:02d}_{side}"
+        for side in ("l", "r")
+        for digit in ("index", "middle", "ring", "pinky", "thumb")
+        for segment in (1, 2, 3)
+    }
+    missing_fingers = expected_fingers - set(armature.data.bones.keys())
+    if missing_fingers:
+        raise RuntimeError(f"UBC finger joint set incomplete: {sorted(missing_fingers)}")
+
+    def point_warp(point: Vector, head_weight_value: float = 0.0,
+                   _face_bounds=face_bounds, _body_min=body_min, _vertical_scale=vertical_scale):
+        return warped_point(point, head_weight_value, _face_bounds, _body_min, _vertical_scale)
+
+    # Apply the same deterministic map to weighted geometry and the rest rig.
+    warp_mesh(body, armature, point_warp, group_index, face_bounds, body_min, vertical_scale)
+    warp_mesh(brows, armature, point_warp, None, face_bounds, body_min, vertical_scale)
+    recess_eyes(eyes, armature, face_bounds, body_min, vertical_scale)
+    retarget_rest_bones(armature, point_warp, face_bounds, body_min, vertical_scale)
+
+    if tuple(group.name for group in body.vertex_groups) != group_names:
+        raise RuntimeError("Body vertex groups changed during geometry deformation")
+    if len(body.data.vertices) != counts["body_vertices"] or len(body.data.polygons) == 0:
+        raise RuntimeError("Body topology unexpectedly changed; this pass must deform the licensed mesh")
+    if len(armature.data.bones) != counts["bones"]:
+        raise RuntimeError("Retarget unexpectedly changed the UBC skeleton")
+    for obj in (armature, body, eyes, brows):
+        if any(not math.isfinite(value) for value in obj.scale) or min(obj.scale) <= 0.0:
+            raise RuntimeError(f"Non-finite or non-positive object scale on {obj.name}")
+
+    scene = bpy.context.scene
+    scene["source_model_sha256"] = sha256(source)
+    scene["source_license_text_sha256"] = sha256(license_file)
+    scene["body_vertices_before_after"] = counts["body_vertices"]
+    scene["body_triangles_before_after"] = counts["body_triangles"]
+    scene["head_weight_group"] = "Head"
+    material_and_scene(root, armature, body, eyes, brows)
+    print(
+        f"{VERSION}: source={source} license=CC0-1.0 archive_sha256={UBC_ARCHIVE_SHA256} "
+        f"body={counts['body_vertices']}v/{counts['body_triangles']}t eyes={counts['eye_vertices']}v "
+        f"brows={counts['brow_vertices']}v bones={counts['bones']} "
+        f"head_group={len(body.vertex_groups)} groups height={HEIGHT_METRES:.2f}m "
+        "weights=preserved rest_bones=warped outputs=blend+3_matte_previews only"
+    )
+
+
+if __name__ == "__main__":
+    main()

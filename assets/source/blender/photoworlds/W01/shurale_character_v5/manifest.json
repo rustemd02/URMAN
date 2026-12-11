@@ -1,0 +1,283 @@
+{
+  "candidateStatus": "v5 source-only art study; root review required; not final art acceptance or runtime",
+  "edits": {
+    "changedRigOrPose": false,
+    "changedThumbIndexContactTargets": false,
+    "changedWeightRecords": false,
+    "existingShapeKeyValuesAfter": {
+      "$md-$af-$ma-$yn": 0.070483,
+      "$md-$af-$ma-old": 0.256283,
+      "$md-$as-$ma-$yn": 0.070483,
+      "$md-$as-$ma-old": 0.256283,
+      "$md-$ca-$ma-$yn": 0.070483,
+      "$md-$ca-$ma-old": 0.256283,
+      "$md-universal-$ma-$yn-$av$mu-$av$wg": 0.017079,
+      "$md-universal-$ma-$yn-$av$mu-min$wg": 0.037364,
+      "$md-universal-$ma-$yn-min$mu-$av$wg": 0.049923,
+      "$md-universal-$ma-$yn-min$mu-min$wg": 0.10922,
+      "$md-universal-$ma-old-$av$mu-$av$wg": 0.0621,
+      "$md-universal-$ma-old-$av$mu-min$wg": 0.135859,
+      "$md-universal-$ma-old-min$mu-$av$wg": 0.181524,
+      "$md-universal-$ma-old-min$mu-min$wg": 0.397131,
+      "Basis": 0.0,
+      "V5_FaceAsymmetry": 1.0,
+      "V5_LongWorkingDigits": 1.0,
+      "V5_NeckScapulaTension": 1.0,
+      "chin-bones-incr": 0.22,
+      "chin-width-decr": 0.24,
+      "eyebrows-angle-down": 0.22,
+      "head-age-incr": 0.56,
+      "head-fat-decr": 0.78,
+      "head-scale-vert-incr": 0.16,
+      "l-cheek-bones-incr": 0.22,
+      "l-cheek-volume-decr": 0.3,
+      "l-eye-push1-in": 0.06,
+      "l-hand-fingers-diameter-incr": 0.06,
+      "l-hand-fingers-distance-incr": 0.08,
+      "l-hand-fingers-length-incr": 0.22,
+      "l-hand-scale-incr": 0.08,
+      "l-lowerarm-scale-depth-incr": 0.06,
+      "l-lowerarm-scale-horiz-incr": 0.08,
+      "l-lowerleg-fat-decr": 0.12,
+      "l-upperarm-fat-decr": 0.24,
+      "l-upperarm-muscle-decr": 0.24,
+      "l-upperarm-shoulder-muscle-decr": 0.34,
+      "l-upperleg-fat-decr": 0.12,
+      "measure-hips-circ-decr": 0.16,
+      "measure-lowerarm-length-incr": 0.18,
+      "measure-shoulder-dist-decr": 0.34,
+      "measure-upperarm-circ-decr": 0.24,
+      "measure-upperarm-length-incr": 0.18,
+      "measure-waist-circ-incr": 0.22,
+      "nose-hump-incr": 0.25,
+      "nose-scale-depth-incr": 0.12,
+      "r-cheek-bones-incr": 0.7,
+      "r-cheek-volume-decr": 0.78,
+      "r-eye-push1-in": 0.3,
+      "r-hand-fingers-diameter-incr": 0.06,
+      "r-hand-fingers-distance-incr": 0.08,
+      "r-hand-fingers-length-incr": 0.22,
+      "r-hand-scale-incr": 0.08,
+      "r-lowerarm-scale-depth-incr": 0.06,
+      "r-lowerarm-scale-horiz-incr": 0.08,
+      "r-lowerleg-fat-decr": 0.12,
+      "r-upperarm-fat-decr": 0.24,
+      "r-upperarm-muscle-decr": 0.24,
+      "r-upperarm-shoulder-muscle-decr": 0.34,
+      "r-upperleg-fat-decr": 0.12,
+      "torso-muscle-dorsi-decr": 0.28,
+      "torso-muscle-pectoral-decr": 0.24
+    },
+    "existingShapeKeyValuesBefore": {
+      "$md-$af-$ma-$yn": 0.070483,
+      "$md-$af-$ma-old": 0.256283,
+      "$md-$as-$ma-$yn": 0.070483,
+      "$md-$as-$ma-old": 0.256283,
+      "$md-$ca-$ma-$yn": 0.070483,
+      "$md-$ca-$ma-old": 0.256283,
+      "$md-universal-$ma-$yn-$av$mu-$av$wg": 0.017079,
+      "$md-universal-$ma-$yn-$av$mu-min$wg": 0.037364,
+      "$md-universal-$ma-$yn-min$mu-$av$wg": 0.049923,
+      "$md-universal-$ma-$yn-min$mu-min$wg": 0.10922,
+      "$md-universal-$ma-old-$av$mu-$av$wg": 0.0621,
+      "$md-universal-$ma-old-$av$mu-min$wg": 0.135859,
+      "$md-universal-$ma-old-min$mu-$av$wg": 0.181524,
+      "$md-universal-$ma-old-min$mu-min$wg": 0.397131,
+      "Basis": 0.0,
+      "chin-bones-incr": 0.15,
+      "chin-width-decr": 0.15,
+      "eyebrows-angle-down": 0.18,
+      "head-age-incr": 0.4,
+      "head-fat-decr": 0.55,
+      "head-scale-vert-incr": 0.1,
+      "l-cheek-bones-incr": 0.3,
+      "l-cheek-volume-decr": 0.45,
+      "l-eye-push1-in": 0.12,
+      "l-hand-fingers-diameter-incr": 0.06,
+      "l-hand-fingers-distance-incr": 0.08,
+      "l-hand-fingers-length-incr": 0.22,
+      "l-hand-scale-incr": 0.08,
+      "l-lowerarm-scale-depth-incr": 0.06,
+      "l-lowerarm-scale-horiz-incr": 0.08,
+      "l-lowerleg-fat-decr": 0.12,
+      "l-upperarm-fat-decr": 0.14,
+      "l-upperarm-muscle-decr": 0.14,
+      "l-upperarm-shoulder-muscle-decr": 0.18,
+      "l-upperleg-fat-decr": 0.12,
+      "measure-hips-circ-decr": 0.12,
+      "measure-lowerarm-length-incr": 0.18,
+      "measure-shoulder-dist-decr": 0.16,
+      "measure-upperarm-circ-decr": 0.16,
+      "measure-upperarm-length-incr": 0.18,
+      "measure-waist-circ-incr": 0.18,
+      "nose-hump-incr": 0.2,
+      "nose-scale-depth-incr": 0.1,
+      "r-cheek-bones-incr": 0.38,
+      "r-cheek-volume-decr": 0.5,
+      "r-eye-push1-in": 0.18,
+      "r-hand-fingers-diameter-incr": 0.06,
+      "r-hand-fingers-distance-incr": 0.08,
+      "r-hand-fingers-length-incr": 0.22,
+      "r-hand-scale-incr": 0.08,
+      "r-lowerarm-scale-depth-incr": 0.06,
+      "r-lowerarm-scale-horiz-incr": 0.08,
+      "r-lowerleg-fat-decr": 0.12,
+      "r-upperarm-fat-decr": 0.14,
+      "r-upperarm-muscle-decr": 0.14,
+      "r-upperarm-shoulder-muscle-decr": 0.18,
+      "r-upperleg-fat-decr": 0.12,
+      "torso-muscle-dorsi-decr": 0.14,
+      "torso-muscle-pectoral-decr": 0.14
+    },
+    "material": {
+      "albedoImage": "Shurale_Body_Albedo_2K",
+      "aoImage": "Shurale_Body_AmbientOcclusion_Mask_1K",
+      "material": "Shurale | baked umber-ash wood-skin",
+      "shader": "existing single Principled BSDF with baked albedo/AO plus source-node color/roughness/bump integration",
+      "woodMask": "post-deformation Geometry.Position bands from lateral neck into one shoulder and upper arm, with procedural edge breakup"
+    },
+    "newGeometry": false,
+    "newOrRemovedVertices": false,
+    "newVertexGroups": false,
+    "sameTopologySculptKeys": [
+      {
+        "max_offset_m": 0.018364,
+        "moved_vertices": 4042,
+        "name": "V5_FaceAsymmetry",
+        "value": 1.0
+      },
+      {
+        "max_offset_m": 0.019737,
+        "moved_vertices": 1925,
+        "name": "V5_NeckScapulaTension",
+        "value": 1.0
+      },
+      {
+        "digits": [
+          "middle",
+          "ring",
+          "pinky"
+        ],
+        "max_offset_m": 0.026892,
+        "moved_vertices": 2088,
+        "name": "V5_LongWorkingDigits",
+        "per_segment_extension_m": 0.009,
+        "thumb_index_contact_digits_unchanged": true,
+        "value": 1.0
+      }
+    ]
+  },
+  "externalAcceptance": {
+    "animationAndRuntimeReview": "separate follow-up; not part of this static study",
+    "authorArtReview": "pending",
+    "languageCultureRightsReview": "not claimed by Blender generation"
+  },
+  "generator": {
+    "path": "prepare-character-look-v5.py",
+    "sha256": "b7f61b50913b1a294d64cd7a2c93bb5bf71eac403efea81a4ba484fe0d55dd2c"
+  },
+  "input": {
+    "conceptReference": "assets/source/blender/photoworlds/W01/shurale-concepts/modern-horror-anatomy-v1.png",
+    "conceptReferenceSHA256": "edc0ea02d013c8a4f42eac20ac74461d8e5f13d079c91646f35193d4ab3e59b7",
+    "sourceBlend": "assets/source/blender/photoworlds/W01/shurale_character_v4/material-v2/shurale-character-look-v4-material-v1.blend",
+    "sourceBlendSHA256": "f4a1fb9fc06d4ad3898fb2aee189fb61600f3e44c98a8c349012217c59b76c02"
+  },
+  "intent": "Original human-derived unsettling forest-worker silhouette with asymmetric face, taut neck/shoulder read, long-looking working hands, and localized bark/skin material integration; no borrowed screen-creature design, gore, emissive eyes, or combat treatment.",
+  "invariants": {
+    "base_edge_count": 37364,
+    "base_face_count": 18486,
+    "base_vertex_count": 19158,
+    "bone_count": 53,
+    "native_rig_sha256": {
+      "after": "9afafb20c2c76d6df4958a4e7114389b0f70369533b0160188d98dea68ff2e47",
+      "before": "9afafb20c2c76d6df4958a4e7114389b0f70369533b0160188d98dea68ff2e47",
+      "unchanged": true
+    },
+    "topology_sha256": {
+      "after": "593858209e08825904ed55a077748fd34e1d49b3e03217d4b61aa4d532abdea3",
+      "before": "593858209e08825904ed55a077748fd34e1d49b3e03217d4b61aa4d532abdea3",
+      "unchanged": true
+    },
+    "weights_sha256": {
+      "after": "aab8a6adcf9ef45d8c545e85971baa8d06c37248de7d7e6681593c01fa935d43",
+      "before": "aab8a6adcf9ef45d8c545e85971baa8d06c37248de7d7e6681593c01fa935d43",
+      "unchanged": true
+    },
+    "working_pose_and_targets_sha256": {
+      "after": "6a1cb208b87c676d71f14d55dfc12eec055b4e34ce9a36ac3470cd71e8b5e099",
+      "before": "6a1cb208b87c676d71f14d55dfc12eec055b4e34ce9a36ac3470cd71e8b5e099",
+      "unchanged": true
+    }
+  },
+  "nativeRig": {
+    "boneCount": 53,
+    "name": "ShuraleCharacterRigV4",
+    "weightsFile": "src/mpfb/data/rigs/standard/weights.game_engine.json",
+    "weightsSHA256": "9f4a773e74ce5ba08415b4f30070338e9f75bae5971b5075b10cd6b9caa58473",
+    "workingPoseAndIK": "unchanged from material-v2 source; same two lower-arm IK constraints and target/pole objects/positions"
+  },
+  "outputSHA256": {
+    "shurale-character-look-v5.blend": "230bf5b98ed38036ce923d39c5fd1d12e7a476d2d274670f61840613ac5ccffa",
+    "shurale-v4-body-albedo-2k.png": "632b2a8a5dadb8d921ca62a4be6ce96b5f56d3bfb574996c152bec748078732d",
+    "shurale-v4-body-mask-ao-1k.png": "cb13b634f9dc3d220ed7decb8cb5ca3346a5bbc25909cd758ffa0b2b1845fee2",
+    "shurale-v5-face-hands.png": "402637c2f7a6fce8513ac6e81c81cab81858c41e3b8c581e71425def08de3a88",
+    "shurale-v5-whole-front.png": "b1c884e8d8f5168305f3dba8969057be48d459368286b8fce9b7d28b8ead68ed",
+    "shurale-v5-whole-three-quarter.png": "9ea30bc67043395b84adf0ae999235b5af6318d3ce5dbdd078ed75da2532e36f"
+  },
+  "outputs": [
+    "shurale-v5-whole-front.png",
+    "shurale-v5-whole-three-quarter.png",
+    "shurale-v5-face-hands.png",
+    "shurale-character-look-v5.blend",
+    "shurale-v4-body-albedo-2k.png",
+    "shurale-v4-body-mask-ao-1k.png"
+  ],
+  "preview": {
+    "blenderVersion": "4.5.12 LTS",
+    "lighting": {
+      "engine": "BLENDER_EEVEE_NEXT",
+      "lights": {
+        "Face lift | broad": {
+          "energy_w": 190.0,
+          "size_m": 2.5
+        },
+        "Fill | cool soft": {
+          "energy_w": 160.0,
+          "size_m": 3.0
+        },
+        "Key | warm overcast": {
+          "energy_w": 420.0,
+          "size_m": 3.4
+        },
+        "Rim | warm neutral": {
+          "energy_w": 320.0,
+          "size_m": 2.8
+        }
+      },
+      "look": "AgX - Medium High Contrast",
+      "resolution": [
+        1200,
+        1500
+      ],
+      "view_transform": "AgX"
+    },
+    "views": [
+      "shurale-v5-whole-front.png",
+      "shurale-v5-whole-three-quarter.png",
+      "shurale-v5-face-hands.png"
+    ]
+  },
+  "runtimePromotion": false,
+  "textures": {
+    "albedo": {
+      "copiedWithoutModification": true,
+      "file": "shurale-v4-body-albedo-2k.png",
+      "sha256": "632b2a8a5dadb8d921ca62a4be6ce96b5f56d3bfb574996c152bec748078732d"
+    },
+    "ao": {
+      "copiedWithoutModification": true,
+      "file": "shurale-v4-body-mask-ao-1k.png",
+      "sha256": "cb13b634f9dc3d220ed7decb8cb5ca3346a5bbc25909cd758ffa0b2b1845fee2"
+    }
+  }
+}

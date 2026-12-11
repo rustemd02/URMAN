@@ -75,7 +75,9 @@ public sealed class VehicleMechanics
     private const float CorneringStiffness = 7.5f;
     private const float DriveEfficiency = .9f;
     private const float YawInertiaFactor = 1.5f;
-    private const float LowSpeedBlend = 1.5f;
+    private const float ParkingSpeed = .8f;
+    private const float DynamicSteeringSpeed = 2.2f;
+    private const float DirectionChangeSpeed = .08f;
     private const float YawDamping = .9f;
     private const float HandbrakeHoldSpeed = .6f;
     private const float PedalCreep = .15f;
@@ -148,6 +150,7 @@ public sealed class VehicleMechanics
     public float SlipAngle => _slipAngle;
     public float TractionLoss => _tractionLoss;
     public bool ServiceBraking => _serviceBraking;
+    public float Accelerator => _serviceBraking ? 0f : Math.Abs(_throttle);
     public bool DriveEngaged => _driveEngaged;
     /// <summary>0..1 near-stop launch-assist level (diagnostic read-out).</summary>
     public float LaunchAssist => _launchAssist;
@@ -215,19 +218,15 @@ public sealed class VehicleMechanics
         };
         var throttle = Math.Clamp(throttleInput, -1f, 1f);
 
-        // GEVP throttle_speed: smoothed pedal keeps small taps from snapping rpm.
-        _throttle = MoveTowards(_throttle, throttle, dt * 5f);
+        // A direction change is a brake command until the car comes to rest.
+        // Cut drive immediately, even while the old pedal input is winding down.
+        var speedAbs = Math.Abs(_forwardSpeed);
+        _serviceBraking = serviceBrake || (!parkingBrake && Math.Abs(throttle) > .05f
+            && throttle * _forwardSpeed < 0 && speedAbs > DirectionChangeSpeed);
+        _throttle = _serviceBraking ? 0f : MoveTowards(_throttle, throttle, dt * 5f);
         _shiftCooldown = Math.Max(0, _shiftCooldown - dt);
 
-        // Brake intent is needed before the torque hand-off below: the
-        // near-stop launch assist must not fight a service brake. GEVP
-        // Brake.max_torque / max_handbrake_torque selection comes later.
-        _serviceBraking = serviceBrake
-            || (!parkingBrake && throttle < -.1f && _forwardSpeed > .4f)
-            || (!parkingBrake && throttle > .1f && _forwardSpeed < -.4f);
-
-        var speedAbs = Math.Abs(_forwardSpeed);
-        var nearRest = speedAbs < .55f && Math.Abs(_lateralSpeed) < .55f;
+        var nearRest = speedAbs <= DirectionChangeSpeed && Math.Abs(_lateralSpeed) < .55f;
         // Shifts follow the ideal (rolling) wheel speed rather than the
         // slipping engine: GEVP lets the tires spin without upshifting.
         var idealGearRpm = speedAbs / _wheelRadius * (float)(60.0 / (Math.PI * 2.0))
@@ -240,21 +239,17 @@ public sealed class VehicleMechanics
             // Small threshold: the authored reverse legs drive with a gentle
             // proportional throttle down to ~0.11, so any deliberate pedal
             // must engage the direction, like the kinematic model did.
-            if (throttle < -.05f && nearRest && _gear >= 0) StartShift(-1);
-            else if (throttle > .05f && _forwardSpeed > -.4f && _gear <= 0) StartShift(1);
-            else if (throttle > .1f && _gear > 1 && speedAbs < .5f)
+            if (!_serviceBraking && nearRest && Math.Abs(throttle) > .05f)
             {
-                // A car stopped in a high gear must be able to pick first; the
-                // rolling branch below never downshifts at rest, so a snow
-                // launch in third would crawl and read as stuck.
-                _gear = 1;
-                _shiftTimer = Math.Max(.1f, _profile.ShiftTime);
-                _shiftCooldown = _profile.ShiftTime + .05f;
+                // Select the requested starting gear in one clutch cycle, even
+                // if the previous stop left the car in a high gear.
+                var startGear = Math.Sign(throttle);
+                if (_gear != startGear) StartShift(startGear);
             }
             else if (_gear > 0 && speedAbs > .5f)
             {
-                if (idealGearRpm > _profile.ShiftUpRpm && _gear < _profile.ForwardGears.Length) StartShift(1);
-                else if (idealGearRpm < _profile.ShiftDownRpm && _gear > 1) StartShift(-1);
+                if (idealGearRpm > _profile.ShiftUpRpm && _gear < _profile.ForwardGears.Length) StartShift(_gear + 1);
+                else if (idealGearRpm < _profile.ShiftDownRpm && _gear > 1) StartShift(_gear - 1);
             }
         }
         var totalRatio = GearRatio(_gear) * _profile.FinalDrive;
@@ -276,7 +271,7 @@ public sealed class VehicleMechanics
         if (clutchIn)
         {
             var target = engineRunning
-                ? _profile.IdleRpm + Math.Max(0, _throttle) * (_profile.MaxRpm - _profile.IdleRpm) * .92f
+                ? _profile.IdleRpm + Accelerator * (_profile.MaxRpm - _profile.IdleRpm) * .92f
                 : 0f;
             _rpm = MoveTowards(_rpm, target, dt * (engineRunning ? 3200f : 2000f));
         }
@@ -318,9 +313,11 @@ public sealed class VehicleMechanics
         engineTorque *= 1f + LaunchAssistBoost * _launchAssist;
         // Engine braking replaces the drive torque outright (never amplified
         // by a still-decaying assist).
-        if (_throttle <= .02f && !clutchIn && speedAbs > .5f)
+        // Use the pedal relative to the selected gear. A held reverse pedal
+        // is negative on the input axis but positive engine torque in reverse.
+        if (trip <= .02f && !clutchIn && speedAbs > .5f)
             engineTorque = -_profile.EngineBrakingTorque;
-        var wheelDrive = clutchIn ? 0f : engineTorque * totalRatio * DriveEfficiency;
+        var wheelDrive = clutchIn || _serviceBraking ? 0f : engineTorque * totalRatio * DriveEfficiency;
         if (_forwardSpeed > forwardLimit && wheelDrive > 0) wheelDrive = 0;
         if (_forwardSpeed < -reverseLimit && wheelDrive < 0) wheelDrive = 0;
 
@@ -357,11 +354,13 @@ public sealed class VehicleMechanics
         var rearLoad = Math.Clamp(staticLoad * frontArm / wheelBase + transfer, staticLoad * .1f, staticLoad * .9f);
 
         // ---- Per-axle tyre slip and forces (GEVP modified brush model) -----
-        var steer = steerRadians;
         var frontLateralVelocity = _lateralSpeed - frontArm * _yawRate;
         var rearLateralVelocity = _lateralSpeed + rearArm * _yawRate;
-        var speedReference = Math.Max(speedAbs, .8f);
-        var slipAngleFront = (float)Math.Atan2(frontLateralVelocity, speedReference) - steer;
+        var speedReference = Math.Max(speedAbs, ParkingSpeed);
+        // Reverse flips the transverse tread velocity. A stationary tyre
+        // cannot generate a cornering force just by turning the steering wheel.
+        var slipAngleFront = (float)Math.Atan2(frontLateralVelocity, speedReference)
+            - steerRadians * (_forwardSpeed / speedReference);
         var slipAngleRear = (float)Math.Atan2(rearLateralVelocity, speedReference);
         var slipRatioFront = (_frontSpin * _wheelRadius - _forwardSpeed) / Math.Max(speedAbs, 1f);
         var slipRatioRear = (_rearSpin * _wheelRadius - _forwardSpeed) / Math.Max(speedAbs, 1f);
@@ -397,7 +396,7 @@ public sealed class VehicleMechanics
         var rollingMagnitude = _profile.RollingResistance * staticLoad
             * (CreepResistanceShare + (1f - CreepResistanceShare)
                 * Math.Clamp(speedAbs / ResistanceFullSpeed, 0, 1));
-        var rolling = speedAbs > .1f ? rollingMagnitude * Math.Sign(_forwardSpeed) : 0;
+        var rolling = Math.Min(rollingMagnitude, mass * speedAbs / dt) * Math.Sign(_forwardSpeed);
         if (_forwardSpeed > forwardLimit) drag += surfaceGrip * mass * OverLimitDragFactor;
         if (_forwardSpeed < -reverseLimit) drag -= surfaceGrip * mass * OverLimitDragFactor;
         var longitudinalForce = frontLongitudinal + rearLongitudinal - drag - rolling;
@@ -406,8 +405,10 @@ public sealed class VehicleMechanics
         var yawInertia = mass * (_wheelBase * _wheelBase + _trackWidth * _trackWidth) / 12f * YawInertiaFactor;
 
         var previousForward = _forwardSpeed;
-        _forwardSpeed += (longitudinalForce / mass + _yawRate * _lateralSpeed) * dt;
-        _lateralSpeed += (lateralForce / mass - _yawRate * _forwardSpeed) * dt;
+        // Local axes are -Z forward, +X right. For a right turn (negative
+        // Godot yaw) the change of frame opposes the rightward tyre force.
+        _forwardSpeed += (longitudinalForce / mass - _yawRate * _lateralSpeed) * dt;
+        _lateralSpeed += (lateralForce / mass + _yawRate * previousForward) * dt;
         _yawRate += yawMoment / yawInertia * dt;
         // Light yaw stabiliser (GEVP stability_yaw_strength analogue): kills the
         // 60 Hz planar oscillation without holding a handbrake turn.
@@ -416,18 +417,18 @@ public sealed class VehicleMechanics
         _yawRate = Math.Clamp(_yawRate, -3f, 3f);
         _longitudinalLoadTransfer = (_forwardSpeed - previousForward) / dt;
 
-        // Low-speed blend with the authored bicycle model: parking and walking
-        // speed handling keeps its existing, tested feel; the slip model takes
-        // over above 1.5 m/s where drifting is actually possible.
-        var blend = Math.Clamp(speedAbs / LowSpeedBlend, 0, 1);
-        var bicycleYaw = -_forwardSpeed / wheelBase * (float)Math.Tan(steer);
+        // Keep parking turns geometric and fade in the slip model smoothly.
+        var blend = Math.Clamp((speedAbs - ParkingSpeed) / (DynamicSteeringSpeed - ParkingSpeed), 0, 1);
+        blend *= blend * (3f - 2f * blend);
+        var bicycleYaw = -_forwardSpeed / wheelBase * (float)Math.Tan(steerRadians);
         _yawRate = _yawRate * blend + bicycleYaw * (1 - blend);
         _lateralSpeed *= blend;
 
         if (Math.Abs(_forwardSpeed) < .02f && Math.Abs(_throttle) < .05f && !serviceBrake && !parkingBrake)
             _forwardSpeed = 0;
 
-        if (parkingBrake && Math.Abs(_forwardSpeed) < .35f && Math.Abs(_lateralSpeed) < .35f)
+        var holdSpeed = parkingBrake ? .35f : DirectionChangeSpeed;
+        if ((parkingBrake || _serviceBraking) && Math.Abs(_forwardSpeed) <= holdSpeed && Math.Abs(_lateralSpeed) <= holdSpeed)
         {
             _forwardSpeed = _lateralSpeed = _yawRate = 0;
             _frontSpin = _rearSpin = 0;
@@ -501,14 +502,11 @@ public sealed class VehicleMechanics
         spin = Math.Clamp(next, -300f, 300f);
     }
 
-    private void StartShift(int direction)
+    private void StartShift(int target)
     {
-        var target = _gear + direction;
         if (target < -1 || target > _profile.ForwardGears.Length) return;
-        // GEVP complete_shift: engaging or leaving neutral is immediate because
-        // the clutch is already out there; only a real gear change takes
-        // shift_time. A short cooldown, not a full shift_time, follows so a
-        // direction reversal at rest (1 -> N -> R) stays responsive.
+        // Leaving neutral is immediate because the clutch is already out.
+        // A change between driving gears takes one shift interval.
         if (_gear == 0)
         {
             _gear = target;

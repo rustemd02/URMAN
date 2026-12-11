@@ -26,7 +26,8 @@ public readonly record struct CarBox(double MinX, double MinZ, double MaxX, doub
  /// 2026-10-05: the car may use shoulders, verges and open yards, while the
  /// settlement boundary and the water cuts still refuse). Its permitted
  /// corridor is shared by cars, motorcycles and horse carts; each mode keeps
- /// its own carriageway footprint radius.
+ /// its own carriageway footprint radius. Only the explicitly listed vehicle
+ /// modes may leave that corridor and drive over the actual terrain.
  /// <para><c>VergeWidth</c>: metres beyond the carriageway half-width the car
  /// centre may reach on every car road (shoulder + verge band).</para>
  /// <para><c>Boundary</c>: keep-inside box of the authored settlement envelope
@@ -37,7 +38,10 @@ public readonly record struct CarBox(double MinX, double MinZ, double MaxX, doub
  /// <para><c>BlockedAreas</c>: water polygons (gorge west/east, the bridge
  /// mouth between them, the ravine cut) that refuse the car inside them.</para>
  /// Foot travel and combined travel flags keep the carriageway corridor rule.</summary>
-public sealed record CarTravelPolicy(double VergeWidth, CarBox? Boundary, IReadOnlyList<CarDriveLot> Yards, IReadOnlyList<IReadOnlyList<SettlementPoint>> BlockedAreas);
+public sealed record CarTravelPolicy(double VergeWidth, CarBox? Boundary, IReadOnlyList<CarDriveLot> Yards, IReadOnlyList<IReadOnlyList<SettlementPoint>> BlockedAreas)
+{
+    public SettlementTravelMode OpenTerrainModes { get; init; }
+}
 
 /// <summary>One imported graph for the notebook, access audit and travel policy.
  /// It never teleports the player, changes terrain, or draws a quest route.</summary>
@@ -696,6 +700,7 @@ public sealed class SettlementRoadGraph
     {
         var radius=TraversalRadius(mode);
         var vehiclePolicy=UsesVehicleEnvelope(mode)?_carPolicy:null;
+        var openTerrain=vehiclePolicy is not null && (vehiclePolicy.OpenTerrainModes & mode) != 0;
         var count=Math.Max(1,(int)Math.Ceiling(from.DistanceXZ(to)/.3));
         for(var i=0;i<=count;i++)
         {
@@ -705,7 +710,10 @@ public sealed class SettlementRoadGraph
             if(!onRoad)
             {
                 if(vehiclePolicy is null){reason="Здесь нет подходящей дороги.";return false;}
-                if(!VehiclePolicyAllows(point,road,vehiclePolicy,out reason))return false;
+                if(!VehiclePolicyAllows(point,road,vehiclePolicy,openTerrain,out reason))return false;
+                // Ground support comes from the physical terrain. A road at a
+                // different elevation cannot decide the height of a snowfield.
+                if(openTerrain)continue;
             }
             if(road is { } level && Math.Abs(point.Y-level.Point.Y)>2.5)
             {reason="Этот проезд находится на другом уровне.";return false;}
@@ -732,15 +740,17 @@ public sealed class SettlementRoadGraph
         mode is SettlementTravelMode.Car or SettlementTravelMode.Motorcycle or SettlementTravelMode.HorseCart;
     /// <summary>Shared vehicle envelope: inside the authored settlement
      /// boundary, outside blocked water, and either within the carriageway +
-     /// verge band of the nearest allowed road or inside an authored yard. The
-     /// nearest road is the one CanTraverse already computed for this sample.</summary>
-    private bool VehiclePolicyAllows(in SettlementPoint point,(SettlementGraphEdge Edge,SettlementPoint Point,double Distance)? nearest,CarTravelPolicy policy,out string reason)
+    /// verge band of the nearest allowed road, inside an authored yard, or in
+    /// open terrain explicitly enabled for this travel mode. The nearest road
+    /// is the one CanTraverse already computed for this sample.</summary>
+    private bool VehiclePolicyAllows(in SettlementPoint point,(SettlementGraphEdge Edge,SettlementPoint Point,double Distance)? nearest,
+        CarTravelPolicy policy,bool allowOpenTerrain,out string reason)
     {
         if(policy.Boundary is { } boundary && !boundary.Contains(point.X,point.Z))
         {reason="За пределами разрешённой территории.";return false;}
         if(CarBlocked(point,policy))
         {reason="Дальше вода или обрыв; проехать нельзя.";return false;}
-        if(nearest is { } road && road.Distance<=road.Edge.Width*.5+policy.VergeWidth)
+        if(allowOpenTerrain || nearest is { } road && road.Distance<=road.Edge.Width*.5+policy.VergeWidth)
         {reason="";return true;}
         if(CarYardContains(point,policy)){reason="";return true;}
         reason=nearest is null
