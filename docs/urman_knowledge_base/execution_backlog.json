@@ -116228,7 +116228,7 @@
       "title": "Зафиксировать colorscript и значения профилей",
       "milestone": "PW-M2",
       "status": "in_progress",
-      "active_owner": "Codex",
+      "active_owner": null,
       "owner": "art",
       "priority": "P0",
       "complexity": "medium",
@@ -116282,6 +116282,30 @@
           "kind": "native_capture",
           "path": ".codex-captures/winter-1212/",
           "result": "На Mac проверены меню и старт реальной игры, дневной лес summer-trail/f002_p28_5_27.png, вечер summer-evening/from_stop.png и summer-evening/lantern.png, ранняя версия осенней ночи lanterns/from_stop.png, летняя ночь summer-night/lantern.png и summer-night/east_lights.png. Проверены winter-courts/east_lights.png и winter-courts/yards.png. В деревне 85 контуров, 84 ворот, 11 дополнительных калиток, 62 общие ограды, 31464 детали за 46 групп. Сюжетные часы сохранены, принудительный свет независим от реплик и времени истории. Сборка без ошибок. Под защитой сохранения восстановлены. Медленная загрузка, в части запусков переключение на Low. Остановлены затянувшиеся tea и summer-night, последний после трёх нужных кадров. При выходе Godot сообщает о ресурсах. Проходы в движении, частота кадров, сверчки на слух и все сочетания условий не подтверждены. В обоих GLB жителей отсутствуют лицевые формы. Возможный источник для отдельной работы — https://static.makehumancommunity.org/mpfb/docs/exporting/export_copy.html ."
+        },
+        {
+          "date": "2026-12-12",
+          "kind": "art_source",
+          "path": "tools/world/village_people.py",
+          "result": "Лица и мимика на прежнем игровом скелете. Конкретные пропорции, одежда и жесты являются художественным предложением. Референсы из public/assets/urman_mvp_remaining — char_alsu_portrait_neutral_ref, char_mansur_portrait_neutral_ref, char_gulsina_portrait_warm. MakeHuman CC0, makehumancommunity/mpfb2 3dd4b202ab5c2f1ac47e391d89302e0258ca3803, LICENSE.ASSETS.md, набор makehuman_system_assets_cc0.zip. Крой и клипы восстанавливаются с помощью village_tailor.py и village_motion.py. Фонарь из Forma 0.4.5, рецепт tools/world/summer_lantern.forma.",
+          "inputs": [
+            {
+              "tool": "image_gen",
+              "file": "game/assets/textures/painterly/village_clothes.png",
+              "prompt": "Create a perfectly flat 1024 x 1024 square PBR diffuse / albedo fabric UV texture atlas for a contemporary cinematic video game set in a Tatar village in summer. Entire image filled edge to edge by exactly FOUR equally sized square fabric panels, accurate 2 by 2 square grid with HARD clean cut lines at 50 percent both axes. No borders, no margins, no gutters, no objects, no people, no mannequin, no text, no mockup, no sewing pattern layout lines. Top left quadrant is a dark deep petrol emerald green fine cotton linen overshirt fabric, subtle tonal slub weave, restrained faded micro stripes, seamless. Top right quadrant is modern muted cinnamon-red and cream small windowpane plaid woven cotton, softly weathered, realistic thread detail, seamless. Bottom left quadrant is a FLAT unfolded long sideband texture of a contemporary elegant Tatar men's tubeteika skullcap: very dark bottle-green velvet; horizontally across the entire centre of this square, at 75 percent of the full atlas height, sew a narrow continuous fine antique-gold and sage silk embroidered vine border with 4 tasteful repeated tiny stylized leaf and tulip bud motifs, round slim stems, quiet expensive precision stitches. This horizontal border is only a third of the quadrant height. Above and below are deep green velvet. No portraits. Bottom right quadrant is dark indigo blue denim chambray twill with subtle fine yarn and tiny speckles, no seams, seamless fabric. Scanned cloth flat plane, realistic macro textile photography under evenly diffuse light, no cast shadows, no highlights, no folds, no perspective. Keep the four corners square and the swatches EXACTLY equal."
+            },
+            {
+              "tool": "image_gen",
+              "file": "game/assets/textures/painterly/village_weaves.png",
+              "prompt": "Create a perfectly flat 1024 by 1024 square game PBR diffuse fabric UV texture atlas. Four EXACTLY equal square swatches in a two by two grid joined with NO spacing at all, crisp cuts at 50 percent horizontal and vertical, full bleed. All four squares have equal lighting and are individually perfectly seamlessly tileable across their edges. Straight overhead orthographic textile scans, no seams, no folds, no shadows, no diagonal perspective, no objects, no margins, no text. Top left is a worn soft indigo slate petrol blue fine cotton headscarf fabric with a little repeating traditional printed floral sprig pattern of small faded ochre four petal flowers and dried olive leaves (12 sprigs across, lots of blue negative space, unassuming fine dainty pattern, elderly Volga Tatar woman everyday headscarf). Top right is a fashionable cool oxblood burgundy washed cotton twill bomber jacket textile with subtle uneven wear across the dyed irregular yarn and fine diagonal ribs, rich, tactile. Bottom left is a charcoal espresso brown merino cardigan wool fine vertical ribbed knit, roughly 38 ribs across, soft, richly textured, subtly mottled yarn. Bottom right is a medium blue washed indigo denim with a grainy natural cross weave and twisted pale threads and stunning soft texture. Perfectly flat, ultra clear, no highlights. These are four game asset maps, not a photograph of stacked fabrics."
+            }
+          ]
+        },
+        {
+          "date": "2026-12-12",
+          "kind": "native_capture",
+          "path": ".codex-captures/winter-1212/",
+          "result": "Mac M5, Godot 4.7.1 .NET, protected_run. В окне 1280×720 у главного меню и загрузки подтверждены рамки после исправления порядка ExpandMode, Texture и Size. Лес summer-check/f002_p28_5_27.png, menu-check/f000_p28_5_27.png. Редкие светлячки, ограда и свет фонаря на summer-verge/from_stop.png, babai_front.png и lamp.png до финальной замены персонажей. Девять комплектов, 36 клипов. Сравнение people-before/people_lineup.png и people-final/people_lineup.png. В walk-town пропадала обувь на проезжей части. После индексации Road_Main и ещё трёх лент на walk-surface/motion-preview.mp4 видны обе пары обуви. Штатный CharacterPoseProbe снял Idle / Talk / Walk с фиксированной точкой персонажа, без проверки пути. Повторный запуск с --urman-smoke-background-input после таймаута Metal. Сборка без ошибок. Завершение с предупреждениями очистки ресурсов, восстановление пользовательских данных подтверждено. Не проверены все маршруты, производительность на Windows, полный диапазон поз, культурная и художественная приёмка."
         }
       ],
       "source_spec": "docs/URMAN_PHOTOWORLDS_SPEC_2026-10-08/data/tasks.spec.json#PW-031",
@@ -116454,8 +116478,8 @@
       },
       "assigned_owner": "claude/visual-reset-2026-10-09",
       "activity": {
-        "state": "confirmed_active",
-        "reason": "Следующий запрос автора. Видны ли светлячки, разный свет окон, одежда и цельный кузов Нивы, помещается ли фотография? Проверки Mac разрешены автором. Windows, культурная и художественная приёмка остаются открыты."
+        "state": "released",
+        "reason": "Срез художественной переработки в codex/urman-art. Автор передал кузов другому исполнителю, его файлы не входят в этот этап. Обязательные внешние проверки остаются открыты."
       },
       "task_type": "engineering",
       "implementation_state": "partial",

@@ -10,14 +10,22 @@ public partial class Act1ConnectedWorld
     private const string BabaiYardSideGateSlug = "babai-yard-loose-side-gate-board";
     private const string BabaiYardSideGateWoodPath = "res://assets/models/act1/babai-side-gate-wood-pbr-2k-v1.glb";
 
-    // The lower side opening uses the existing posts at z=-1.51 and .12.
-    // It clears the house interaction proxy; the original upper gate is the return exit.
+    // This frontage is surveyed in the final street frame. The old line
+    // rotated with the yard, taking one end into the rebuilt window bay and
+    // the moving board across the porch. Lay it parallel to the new facade.
+    // The 1.37 m leaf opens towards the street, clear of the carriageway.
+    private const float BabaiFenceX = BabaiRelocation.DoorX + 4.55f;
+    private const float BabaiSideHingeZ = -6.17f;
+    private const float BabaiServiceGapZ = BabaiSideHingeZ - 1.38f;
+    private static Vector3 BabaiFenceStation(float z) => new(BabaiFenceX, 0f, z);
+
     private static readonly Vector3[] BabaiYardSideGateLoopPoints =
     [
-        new(-24.4f, 0f, 1.70f), new(-24.35f, 0f, -.70f),
-        new(-26.05f, 0f, -.70f), new(-26.05f, 0f, .20f),
-        new(-26.05f, 0f, 2.60f), new(-25.20f, 0f, 2.60f),
-        new(-24.42f, 0f, 2.40f), new(-24.42f, 0f, 1.70f)
+        new(BabaiFenceX + 1f, 0f, BabaiRelocation.DoorZ),
+        new(BabaiFenceX + 1f, 0f, BabaiSideHingeZ + .75f),
+        new(BabaiFenceX - 1f, 0f, BabaiSideHingeZ + .75f),
+        new(BabaiFenceX - 1f, 0f, BabaiRelocation.DoorZ),
+        new(BabaiFenceX + 1f, 0f, BabaiRelocation.DoorZ)
     ];
 
     private Node3D? _babaiYardSideGatePivot;
@@ -41,13 +49,12 @@ public partial class Act1ConnectedWorld
             ?? throw new InvalidOperationException(
                 "Act I exterior layer is missing before the Babai side gate is built.");
 
-        // Agent B owns the real architecture body. Retire only the continuous
-        // W_S rails/brace and their tiny board accents, replacing its posts with matched panel posts;
-        // the separate GateBabai opening stays untouched. The replacement lower span
-        // below is both visible and collidable, so this opening has one owner.
+        // The visible panels and contacts need a single owner. The approach
+        // to the porch stays open even with the loose board still closed.
         RetireAgentBBabaiSideFenceSpan(exteriorLayer);
 
         var presentation = new Node3D { Name = "BabaiYardSideGateExploration" };
+        presentation.SetMeta("babaiRelocated", true);
         presentation.SetMeta("presentationOnly", true);
         presentation.SetMeta("visualOnly", true);
         presentation.SetMeta("presentationOwner", nameof(Act1ConnectedWorld));
@@ -56,30 +63,28 @@ public partial class Act1ConnectedWorld
         presentation.SetMeta("runtimeStateOwner", "RuntimeBridge");
         presentation.SetMeta(
             "routePolicy",
-            "side opening reconnects to the existing HouseExteriorApproach path; GateBabai remains the always-open alternative");
+            "side opening reconnects to the existing HouseExteriorApproach path; the porch approach remains open");
         presentation.SetMeta(
             "loopPolyline",
             string.Join('|', BabaiYardSideGateLoopPoints.Select(
                 point => $"{point.X:0.00},{point.Z:0.00}")));
         core.AddChild(presentation);
 
-        var lowerFenceStart = new Vector3(-25.20f, 0f, -6.40f);
-        var lowerFenceEnd = new Vector3(-25.20f, 0f, -1.51f);
+        var lowerFenceStart = BabaiFenceStation(BabaiRelocation.DoorZ - BabaiRelocation.YardSideMax);
+        var lowerFenceEnd = BabaiFenceStation(BabaiSideHingeZ - .04f);
+        var upperFenceStart = BabaiFenceStation(BabaiSideHingeZ + 1.59f);
+        var upperFenceEnd = BabaiFenceStation(BabaiRelocation.DoorZ - 1.6f);
         // EX05.3: the lower run carries one more opening - a service gap into
         // the lower street, banked over with a drift. Nothing on the authored
         // route uses it, so clearing it is a genuine convenience and never a
         // chore on the critical path, while the snowed-up look still reads as
         // "the yard's own way through is closed for the winter".
-        var gapNorth = new Vector3(-25.20f, 0f, -2.30f);
-        var gapSouth = new Vector3(-25.20f, 0f, -3.40f);
-        AddYardSideFenceVisualSpan(presentation, "LowerFence", lowerFenceStart, gapSouth);
-        AddYardSideFenceVisualSpan(presentation, "LowerFenceGapNorth", gapNorth, lowerFenceEnd);
-        AddYardSideFenceVisualSpan(presentation, "UpperFence", new(-25.2f, 0, .12f), new(-25.2f, 0, 1.75f));
-
+        var gapNorth = BabaiFenceStation(BabaiServiceGapZ + .55f);
+        var gapSouth = BabaiFenceStation(BabaiServiceGapZ - .55f);
         var gate = new Node3D
         {
             Name = "BabaiYardLooseSideGate",
-            Position = presentation.ToLocal(GroundedYardPoint(new(-25.20f, 0f, -1.47f)))
+            Position = presentation.ToLocal(GroundedYardPoint(BabaiFenceStation(BabaiSideHingeZ)))
         };
         gate.SetMeta("presentationOnly", true);
         gate.SetMeta("visualOnly", true);
@@ -130,6 +135,13 @@ public partial class Act1ConnectedWorld
             1.00f,
             new(-.07f, .53f, .02f),
             "49382d");
+        // The loose leaf pivots around its existing donor origin. Bridge
+        // the clearance between the stationary pin and the jamb behind it.
+        foreach (var y in new[] { .27f, .83f })
+            AddVisualBox(gate, "JambStrap", new(.025f, .068f, .20f),
+                new(-.072f, y, -.062f), "4a4d4a", "metal");
+        AddVisualBox(gate, "LatchKeeper", new(.045f, .064f, .41f),
+            new(-.073f, .83f, 1.47f), "4a4d4a", "metal");
         AddVisualBox(
             leafPivot,
             "LooseBoardLatch",
@@ -140,13 +152,14 @@ public partial class Act1ConnectedWorld
 
         // The interaction volume is on the village/east side of the latch. It
         // remains reachable while the board is closed, and the ordinary
-        // GateBabai opening remains available as the no-softlock route.
+        // porch approach stays open independently of the discovery.
         var target = DiscoveryTarget(
             village,
             BabaiYardSideGateSlug,
             new(.60f, .92f, .62f),
-            new(-24.72f, 1.00f, -.47f),
+            village.ToLocal(gate.GlobalPosition + new Vector3(.18f, .83f, 1.24f)),
             journal: false);
+        target.SetMeta("babaiRelocated", true);
         target.SetMeta("targetRole", "yard-side gate latch, approached from the village-side yard");
         target.SetMeta("physicalAction", "отвести расшатанный щит");
         target.WorldFoleySample = "door_creak";
@@ -159,38 +172,10 @@ public partial class Act1ConnectedWorld
         _babaiYardSideFenceCollision = CreateYardCollisionBody(
             village,
             "BabaiYardSideFenceCollision");
-        AddYardCollisionBox(
-            _babaiYardSideFenceCollision,
-            "LowerFenceRailHigh",
-            lowerFenceStart,
-            gapSouth,
-            .18f,
-            1.10f,
-            .55f);
-        AddYardCollisionBox(
-            _babaiYardSideFenceCollision,
-            "LowerFenceRailLow",
-            lowerFenceStart,
-            gapSouth,
-            .12f,
-            .10f,
-            .34f);
-        AddYardCollisionBox(
-            _babaiYardSideFenceCollision,
-            "LowerFenceGapNorthRailHigh",
-            gapNorth,
-            lowerFenceEnd,
-            .18f,
-            1.10f,
-            .55f);
-        AddYardCollisionBox(
-            _babaiYardSideFenceCollision,
-            "LowerFenceGapNorthRailLow",
-            gapNorth,
-            lowerFenceEnd,
-            .12f,
-            .10f,
-            .34f);
+        _babaiYardSideFenceCollision.SetMeta("babaiRelocated", true);
+        AddYardSideFenceSpan(presentation, _babaiYardSideFenceCollision, "LowerFence", lowerFenceStart, gapSouth);
+        AddYardSideFenceSpan(presentation, _babaiYardSideFenceCollision, "LowerFenceGapNorth", gapNorth, lowerFenceEnd);
+        AddYardSideFenceSpan(presentation, _babaiYardSideFenceCollision, "UpperFence", upperFenceStart, upperFenceEnd);
 
         // EX05.3/EX05.4: the drift banked over the service gap. It is the only
         // EX05 barrier with real physics, so clearing it changes a passage; the
@@ -200,14 +185,17 @@ public partial class Act1ConnectedWorld
             presentation,
             "ToolSnowPileServiceGap",
             .72f, .46f, 1.38f,
-            new(-25.20f, 0f, -2.85f),
-            "eef2f6",
-            "snow_ground", 0,
+            BabaiFenceStation(BabaiServiceGapZ),
+            "eef2f6", "snow_ground", 0,
             conformToTerrain: true);
+        // The bank profile tapers into the terrain on all four sides. Keep
+        // the same volume, ray target and saved shovel result in warm weather.
+        if (!VillageSeason.Winter)
+            _ex05PassageDrift.MaterialOverride = PainterlyMaterialLibrary.ForColor("846649", "earth");
         _ex05PassageDrift.SetMeta("visualOnly", false);
-        _ex05PassageDrift.SetMeta("terrainRole", "authored service-gap drift; visible snow surface owns its matching barrier");
+        _ex05PassageDrift.SetMeta("terrainRole", "shovelable service-gap bank; visible surface owns its matching barrier");
         _ex05PassageBarrier = CreateYardCollisionBody(presentation, "Ex05PassageDriftBarrier");
-        _ex05PassageBarrier.SetMeta("footstepSurface", "snow");
+        _ex05PassageBarrier.SetMeta("footstepSurface", VillageSeason.Winter ? "snow" : "earth");
         var driftContact = new CollisionShape3D
         {
             Name = "ServiceGapDriftBlock",
@@ -218,19 +206,14 @@ public partial class Act1ConnectedWorld
         _ex05PassageBarrier.AddChild(driftContact);
         SetYardCollisionEnabled(_ex05PassageBarrier, true);
 
-        AddYardCollisionBox(_babaiYardSideFenceCollision, "UpperFence", new(-25.2f, 0, .12f),
-            new(-25.2f, 0, 1.75f), .18f, 1.10f, .55f);
         _babaiYardSideGateCollision = CreateYardCollisionBody(
             village,
             "BabaiYardSideGateCollision");
-        AddYardCollisionBox(
-            _babaiYardSideGateCollision,
-            "LooseBoardCollision",
-            new(-25.20f, 0f, -1.47f),
-            new(-25.20f, 0f, -.09f),
-            .14f,
-            1.06f,
-            .53f);
+        _babaiYardSideGateCollision.SetMeta("babaiRelocated", true);
+        // Match the eight-member donor's actual hinge datum. A second
+        // terrain sample at mid-leaf could detach the contact on a slope.
+        AddBabaiFenceContact(_babaiYardSideGateCollision, "LooseBoardCollision",
+            gate.GlobalPosition + new Vector3(-.017f, .565f, .69f), Basis.Identity, new(.14f, 1.06f, 1.38f));
         SetYardCollisionEnabled(_babaiYardSideFenceCollision, false);
         SetYardCollisionEnabled(_babaiYardSideGateCollision, false);
     }
@@ -297,16 +280,26 @@ public partial class Act1ConnectedWorld
                 "Agent B Babai side fence source contract changed; expected 2 rails, 1 brace and 3 board accents.");
         }
 
-        var oldPosts = FindDescendants<MeshInstance3D>(kit).Where(mesh =>
-            mesh.Name.ToString().StartsWith("FenceBabaiW_S_Post", StringComparison.Ordinal)).ToArray();
-        var allSourceMeshes = sourceMeshes.Concat(oldPosts).ToArray();
+        // The old gate's E post stood at the end of the retired panel. Its
+        // loose diagonal and leaf were left behind at the opposite end of
+        // the opening. The north rail ran right across the relocated store.
+        // These are preview-kit meshes only. The photo gate and the working
+        // loose-board hinge belong to separate scene roots.
+        var remnants = FindDescendants<MeshInstance3D>(kit).Where(mesh =>
+        {
+            var name = mesh.Name.ToString();
+            return name.StartsWith("FenceBabaiW_S_Post", StringComparison.Ordinal)
+                || name.StartsWith("FenceBabaiW_N_", StringComparison.Ordinal)
+                || name.StartsWith("FenceBabaiN_", StringComparison.Ordinal)
+                || name.StartsWith("GateBabai_", StringComparison.Ordinal);
+        });
+        var allSourceMeshes = sourceMeshes.Concat(remnants).ToArray();
+        const string reason = "Babai frontage replaced in the final street frame; old kit gate and rails inside the yard retired";
         foreach (var mesh in allSourceMeshes)
         {
             mesh.Visible = false;
             mesh.SetMeta("agentBPresentationSuppressed", true);
-            mesh.SetMeta(
-                "suppressionReason",
-                "Act1ConnectedWorld replaces only the lower FenceBabaiW_S rail span with a persistent side-gate opening");
+            mesh.SetMeta("suppressionReason", reason);
         }
 
         var architecture = layer.GetNodeOrNull<StaticBody3D>("AgentB_ArchitectureCollision")
@@ -327,38 +320,75 @@ public partial class Act1ConnectedWorld
         foreach (var shape in sourceShapes)
         {
             shape.Disabled = true;
-            shape.SetMeta(
-                "suppressionReason",
-                "Act1ConnectedWorld replaces only the lower FenceBabaiW_S rail span with a persistent side-gate opening");
+            shape.SetMeta("suppressionReason", reason);
         }
     }
 
-    private static void AddYardSideFenceVisualSpan(
-        Node3D parent, string name, Vector3 start, Vector3 end)
+    private static void AddYardSideFenceSpan(Node3D parent, StaticBody3D body,
+        string name, Vector3 start, Vector3 end)
     {
-        var direction = end - start;
-        var length = new Vector2(direction.X, direction.Z).Length();
-        if (length < .116f) return;
-        var center = GroundedYardPoint((start + end) * .5f);
-        var yaw = Mathf.Atan2(direction.X, direction.Z);
-        var panel = new Node3D { Name = name + "BoardedPanel", Position = center, Rotation = new(0,yaw,0) };
+        // Street-facing boards run along +Z. One set of stations seats
+        // the pickets, the two rails and the matching collision together.
+        const float inset = .075f;
+        var length = end.Z - start.Z - 2f * inset;
+        var bays = Math.Max(1, Mathf.CeilToInt(length / 2.2f));
+        var panel = new Node3D { Name = name + "BoardedPanel", Position = GroundedYardPoint(start) };
         parent.AddChild(panel);
-        // The shown front fence was only two grey rails, interrupted by a much
-        // taller loose gate. A straight boarded panel now follows that gate's
-        // 1.06 m height; its endpoints leave both existing openings unchanged.
-        foreach (var (suffix, height) in new[] { ("RailHigh", .82f), ("RailLow", .30f) })
-            AddVisualBox(panel,name+suffix,new(.10f,.10f,length),new(-.015f,height,0),"806e59","wood_fence_rail");
-        var count = Math.Max(1,Mathf.FloorToInt((length-.10f)/.16f));
-        var pitch = (length-.10f)/count;
-        for(var board=0;board<count;board++)
-            AddVisualBox(panel,name+"Board"+board,new(.055f,1.04f,Mathf.Min(.13f,pitch-.016f)),
-                new(.06f,.55f,-length*.5f+.05f+(board+.5f)*pitch),"8b7966","wood_fence_rail");
-        foreach(var sign in new[]{-1f,1f})
+        var posts = new Vector3[bays + 1];
+        for (var i = 0; i <= bays; i++)
         {
-            AddVisualBox(panel,name+"Post"+sign,new(.13f,1.18f,.13f),new(0,.59f,sign*(length*.5f-.075f)),"74604b","wood_fence_rail");
-            AddVisualBox(panel,name+"Cap"+sign,new(.16f,.05f,.16f),new(0,1.205f,sign*(length*.5f-.08f)),"8b7966","wood_fence_rail");
+            var foot = GroundedYardPoint(start + Vector3.Back * (inset + length * i / bays));
+            posts[i] = foot;
+            var upright = foot + Vector3.Up * .55f;
+            AddVisualBox(panel, name + "Post" + i, new(.14f, 1.22f, .14f),
+                panel.ToLocal(upright), "74604b", "wood_fence_vertical");
+            AddVisualBox(panel, name + "Cap" + i, new(.17f, .055f, .17f),
+                panel.ToLocal(foot + Vector3.Up * 1.185f), "bdad90", "wood_fence_rail");
+            AddBabaiFenceContact(body, name + "Post" + i, upright + Vector3.Up * .025f,
+                Basis.Identity, new(.16f, 1.28f, .16f));
         }
-        panel.SetMeta("routeRole","straight boarded replacement; original side gate and service-gap endpoints retained");
+
+        using var pickets = new SurfaceTool();
+        pickets.Begin(Mesh.PrimitiveType.Triangles);
+        for (var i = 0; i < bays; i++)
+        {
+            var a = posts[i];
+            var b = posts[i + 1];
+            var beam = BeamBasis(a, b);
+            var centre = (a + b) * .5f;
+            var bayLength = a.DistanceTo(b);
+            var prefix = i == 0 ? name : name + i;
+            foreach (var (suffix, height) in new[] { ("RailHigh", .83f), ("RailLow", .27f) })
+            {
+                var rail = AddVisualBox(panel, prefix + suffix, new(.065f, .098f, bayLength),
+                    panel.ToLocal(centre + Vector3.Up * height), "806e59", "wood_fence_rail");
+                rail.GlobalBasis = beam;
+            }
+            AddBabaiFenceContact(body, prefix + "RailHigh", centre + Vector3.Up * .54f,
+                beam, new(.16f, 1.08f, bayLength));
+            var clear = b.Z - a.Z - .14f;
+            var count = Math.Max(1, Mathf.FloorToInt(clear / .155f));
+            var pitch = clear / count;
+            for (var k = 0; k < count; k++)
+            {
+                var z = a.Z + .07f + pitch * (k + .5f);
+                var t = (z - a.Z) / (b.Z - a.Z);
+                var x = start.X + .047f;
+                var bottom = AgentBAct1HeightField.CollisionGround(x, z) + .075f;
+                var top = Mathf.Lerp(a.Y, b.Y, t) + 1.06f - .065f * Mathf.Sin(Mathf.Pi * t);
+                var pose = new Transform3D(Basis.Identity.Scaled(new(.034f, top - bottom, .106f)),
+                    panel.ToLocal(new(x, (top + bottom) * .5f, z)));
+                TimberHomeStyle.AppendMetricBox(pickets, pose);
+            }
+        }
+        pickets.Index();
+        var boards = new MeshInstance3D
+        {
+            Name = name + "Pickets", Mesh = pickets.Commit(),
+            MaterialOverride = PainterlyMaterialLibrary.ForColor("8b7966", "wood_fence_vertical")
+        };
+        boards.SetMeta("visualOnly", true);
+        panel.AddChild(boards);
     }
 
     private StaticBody3D CreateYardCollisionBody(
@@ -374,45 +404,13 @@ public partial class Act1ConnectedWorld
         return body;
     }
 
-    private static void AddYardCollisionBox(
-        StaticBody3D body,
-        string name,
-        Vector3 start,
-        Vector3 end,
-        float thickness,
-        float height,
-        float centreHeight)
+    private static void AddBabaiFenceContact(StaticBody3D body, string name, Vector3 centre, Basis basis, Vector3 size)
     {
-        var direction = end - start;
-        var length = new Vector2(direction.X, direction.Z).Length();
-        if (length < .05f)
+        body.AddChild(new CollisionShape3D
         {
-            return;
-        }
-
-        var center = GroundedYardPoint((start + end) * .5f);
-        center.Y += centreHeight;
-        var yaw = Mathf.RadToDeg(Mathf.Atan2(direction.X, direction.Z));
-        body.AddChild(
-            new CollisionShape3D
-            {
-                Name = name,
-                Position = body.ToLocal(center),
-                RotationDegrees = new Vector3(0f, yaw, 0f),
-                Shape = new BoxShape3D
-                {
-                    Size = new Vector3(thickness, height, length)
-                }
-            },
-            forceReadableName: true);
-        if (name.EndsWith("RailHigh", StringComparison.Ordinal) || name == "UpperFence")
-        {
-            var along = direction.Normalized();
-            foreach (var sign in new[] { -1f, 1f })
-                body.AddChild(new CollisionShape3D { Name = name + "Post" + sign,
-                    Position = body.ToLocal(center + along * (sign * (length * .5f - .075f)) + Vector3.Up * (.615f - centreHeight)),
-                    RotationDegrees = new(0, yaw, 0), Shape = new BoxShape3D { Size = new(.16f, 1.23f, .16f) } });
-        }
+            Name = name, Shape = new BoxShape3D { Size = size },
+            Transform = body.GlobalTransform.AffineInverse() * new Transform3D(basis, centre)
+        });
     }
 
     private static void SetYardCollisionEnabled(StaticBody3D? body, bool enabled)

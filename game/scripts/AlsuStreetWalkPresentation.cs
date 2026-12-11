@@ -78,6 +78,7 @@ public partial class AlsuStreetWalkPresentation : Node3D
     private Vector3 _weightDirection;
     private float _gaitCycleSeconds;
     private float _motionScale = 1f;
+    private AnimationPlayer? _gaitPlayer;
     private float _maxSupportSoleSlide = -1f;
     private Vector3[] _plantedSoleSamples = [];
     private sealed record Foot(int Leg, int Ankle, Transform3D LegRest, Vector3 SoleLocal);
@@ -194,7 +195,6 @@ public partial class AlsuStreetWalkPresentation : Node3D
             if (_actor.GlobalPosition.DistanceTo(_player.GlobalPosition) > 4.0f) { PlayGait(false); return; }
             if (!BeginStep()) { PlayGait(false); return; }
         }
-        PlayGait(true);
         AdvanceStep((float)delta);
         SynchronizeTarget();
     }
@@ -605,6 +605,9 @@ public partial class AlsuStreetWalkPresentation : Node3D
         _stepping = true;
         // VIS-046: the stride just chosen is the tempo the clip has to follow, and
         // the boot that will hold the body is sampled so its slide can be measured.
+        // Select Walk before measuring its period. On the first step the
+        // previous clip is still Idle, with a much longer breathing cycle.
+        PlayGait(true);
         SyncGaitCadence(_turningStep ? .42f : .28f);
         CapturePlantedSoleSamples();
         return true;
@@ -842,6 +845,7 @@ public partial class AlsuStreetWalkPresentation : Node3D
         _humanRig = true;
         _feetModifier = new RinatFootPlacementModifier { Name = "AlsuSupportedFeet", Active = false, Influence = 1 };
         _skeleton.AddChild(_feetModifier);
+        _skeleton.MoveChild(_feetModifier, 0); // Resolve physical steps before the visual sole correction.
         foreach (var (side, suffix) in new[] { ("Left", "l"), ("Right", "r") })
         {
             var thigh = _skeleton.FindBone("thigh_" + suffix);
@@ -890,7 +894,7 @@ public partial class AlsuStreetWalkPresentation : Node3D
     {
         if (!_humanRig || _walkingClip == walking) return;
         _walkingClip = walking;
-        GeneratedCharacterKitDressing.PlayClip(_actor, walking ? "Walk" : "Idle");
+        GeneratedCharacterKitDressing.PlayClip(_actor, walking ? "Walk" : "Idle", .14);
         if (walking) return;
         // VIS-046: standing is not a slowed-down walk. The clip returns to its
         // authored tempo and the weight cue decays through EaseWeightTransfer, so
@@ -914,6 +918,17 @@ public partial class AlsuStreetWalkPresentation : Node3D
         if (_gaitCycleSeconds <= 0f
             && !AnimationCatalog.TrySetMotionScale(_actor, 1, out _, out _gaitCycleSeconds)) return;
         if (_gaitCycleSeconds <= 0f) return;
+        _gaitPlayer ??= _actor.FindChildren("*", nameof(AnimationPlayer), true, false)
+            .OfType<AnimationPlayer>().FirstOrDefault(p => p.HasAnimation("Alsu_Walk"));
+        if (_gaitPlayer is { } gait && gait.CurrentAnimation.ToString() == "Alsu_Walk")
+        {
+            // Left heel lands at phase zero, right heel half a cycle later.
+            // Start the opposite arm with the actual swinging boot, allowing
+            // small timing errors to pass without snapping a blended pose.
+            var start = _swing == 0 ? .5 * _gaitCycleSeconds : 0;
+            var drift = Math.Abs(gait.CurrentAnimationPosition - start);
+            if (Math.Min(drift, _gaitCycleSeconds - drift) > .036) gait.Seek(start);
+        }
         var scale = _gaitCycleSeconds * .5f / footfallSeconds;
         if (AnimationCatalog.TrySetMotionScale(_actor, scale, out var applied, out _)) _motionScale = applied;
         SetMeta("alsuWalkCadenceScale", _motionScale);

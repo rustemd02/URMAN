@@ -38,6 +38,9 @@ public partial class Act1ConnectedWorld
         var cleared = 0;
         void Move(Node3D node)
         {
+            // PrepareHousehold also selects roots by name before Skipped runs.
+            // The street gate is already in its final frame with its latch and contacts.
+            if (node.HasMeta("babaiRelocated")) return;
             node.GlobalTransform = transform * node.GlobalTransform;
             node.SetMeta("babaiRelocated", true);
             moved.Add(node);

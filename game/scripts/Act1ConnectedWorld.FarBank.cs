@@ -12,6 +12,8 @@ namespace Urman.Godot;
 /// </summary>
 public partial class Act1ConnectedWorld
 {
+    internal readonly NpcWalkSurface NpcStreets = new();
+
     internal sealed record FarBankRoad(string Id, string Street, Vector2[] Points, float Width)
     {
         public bool FootOnly => Id.StartsWith("walk-", StringComparison.Ordinal);
@@ -23,9 +25,10 @@ public partial class Act1ConnectedWorld
     {
         using var curve = new Curve3D();
         foreach (var point in road.Points) curve.AddPoint(new Vector3(point.X, 0f, point.Y));
-        AddVisualLandformSurface(owner, prefix + road.Id, road.Width, .025f, curve.GetBakedLength(),
+        var lane = AddVisualLandformSurface(owner, prefix + road.Id, road.Width, .025f, curve.GetBakedLength(),
             new(0f, .02f, 0f), road.FootOnly ? "cbd3d8" : road.Width >= 3.5f ? "afb9c0" : "bec8cf",
             "snow_trampled", 0f, true, curve);
+        NpcWalkSurface.For(owner)?.Add(lane);
     }
     internal sealed record FarBankPublic(string Id, string Label, Vector3 Position, float Yaw, Vector2 Size);
 

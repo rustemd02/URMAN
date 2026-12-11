@@ -514,6 +514,7 @@ public partial class Act1ConnectedWorld : Node3D
             BlendAtmosphereGrade(nextEnvironment, fromGrade with { Fog = nextEnvironment.FogDensity });
 
         ActiveZoneId = zoneId;
+        UpdateSummerNight(isKaraNight);
         AuthoredWorld?.SetAmbientNight(isKaraNight);
         UpdateOrdinaryNpcNightPresence(isKaraNight);
         _carryCoordinator?.SetZonePresentation(zoneId, useExteriorAtmosphere);
@@ -1032,32 +1033,38 @@ public partial class Act1ConnectedWorld : Node3D
         trail.SetMeta("evidenceRole", "authored snow trail; not SnowTrampleField");
         trail.SetMeta("observation", "someone uses this side opening and keeps it clear; identity unconfirmed");
         trail.SetMeta("snowTramplePolicy", "authored and static; survives the session-only trample reset");
+        trail.SetMeta("babaiRelocated", true);
         core.AddChild(trail);
         for (var i = 0; i < 11; i++)
         {
             var t = i / 10f;
-            var x = Mathf.Lerp(-21.6f, -24.42f, t);
-            var z = Mathf.Lerp(2.30f, 0.55f, t);
-            var ground = AgentBAct1HeightField.CollisionGround(x, z);
+            var x = Mathf.Lerp(-1.65f, BabaiFenceX + .35f, t);
+            var z = Mathf.Lerp(BabaiSideHingeZ + 3.2f, BabaiSideHingeZ + .85f, t);
             for (var foot = 0; foot < 2; foot++)
             {
                 var offset = (i % 2 == 0 ? 1f : -1f) * 0.10f;
+                var at = GroundedYardPoint(new(x + (foot == 0 ? offset : -offset), 0f, z + (foot == 0 ? .10f : -.10f)));
                 var print = AddVisualBox(trail, $"Print{i}_{foot}",
-                    new(0.13f, 0.016f, 0.26f),
-                    new(x + (foot == 0 ? offset : -offset), ground + 0.003f, z + (foot == 0 ? 0.10f : -0.10f)),
-                    "aebec9", "snow_trampled", yawDegrees: -58f);
+                    new(0.13f, 0.016f, 0.26f), at + Vector3.Up * .003f,
+                    "aebec9", "snow_trampled", yawDegrees: 51f);
                 print.Mesh = new SphereMesh { Radius = .13f, Height = .012f, RadialSegments = 10, Rings = 2 };
                 print.Scale = new Vector3(.55f, 1f, 1f);
             }
         }
 
-        var gateGround = GroundedYardPoint(new Vector3(-25.20f, 0f, -2.85f));
+        var gateGround = GroundedYardPoint(BabaiFenceStation(BabaiServiceGapZ));
         var gateSnow = _ex05PassageDrift ?? throw new InvalidOperationException("Yard service drift must be built before its shovel target.");
         var gateSwept = AddYardSnowDetail(core, "ToolSnowSweptAtLeaf",
             new(0.62f, 0.03f, 1.30f), gateGround, "c4cdd3", swept: true);
+        gateSwept.SetMeta("babaiRelocated", true);
         gateSwept.Visible = false;
         var gateWorked = AddYardSnowDetail(trail, "ToolSnowWorkedEdge",
-            new(0.34f, 0.05f, 0.40f), GroundedYardPoint(new(-24.62f, 0f, -2.85f)), "dce3e8");
+            new(0.34f, 0.05f, 0.40f), gateGround + Vector3.Right * .58f, "dce3e8");
+        if (!VillageSeason.Winter)
+        {
+            gateSwept.MaterialOverride = PainterlyMaterialLibrary.ForColor("997a53", "earth");
+            gateWorked.MaterialOverride = PainterlyMaterialLibrary.ForColor("806448", "earth");
+        }
         // Keep the buried tool beside the solid logs, not inside their hull.
         // The drift, visible handle and recoverable item share this one anchor.
         var buriedToolPoint = GroundedYardPoint(new(-31.6f, 0f, 4.3f));
@@ -1091,7 +1098,8 @@ public partial class Act1ConnectedWorld : Node3D
         // it: the windrow beside the side opening and the one banking the
         // service gap. The gap's drift is the barrier, so this use is what
         // actually opens the passage below.
-        shovel.AddUse("fence", "Расчистить снег в служебном проходе", gateSnow,
+        shovel.AddUse("fence", VillageSeason.Winter ? "Расчистить снег в служебном проходе"
+            : "Убрать насыпь у калитки", gateSnow,
             visible =>
             {
                 gateSwept.Visible = !visible;
@@ -1462,6 +1470,12 @@ public partial class Act1ConnectedWorld : Node3D
             "Ditch_East"
         };
         var meshes = FindDescendants<MeshInstance3D>(roadKit).ToArray();
+        // These four imported ribbons sit over the recessed terrain. Unlike
+        // new street meshes, they were already built when the world loaded.
+        if (NpcWalkSurface.For(layer) is { } streets)
+            foreach (var ribbon in meshes)
+                if (ribbon.Visible && ribbon.Name.ToString().StartsWith("Road_", StringComparison.Ordinal))
+                    streets.Add(ribbon);
         var missing = requiredNames
             .Where(name => meshes.All(mesh => !string.Equals(mesh.Name.ToString(), name, StringComparison.Ordinal)))
             .ToArray();

@@ -24,6 +24,8 @@ public static class VillageWindowMaterials
         uniform sampler2D frost_normal : hint_normal, repeat_disable;
         uniform bool frost_normal_used = false;
         uniform vec4 room_color : source_color;
+        uniform float television = 0.0;
+        uniform float occupancy = 1.0;
         uniform float lamp_energy = 0.75;
         uniform float curtain_phase = 0.0;
         uniform float day_gain = 1.0;
@@ -82,7 +84,10 @@ public static class VillageWindowMaterials
             } else {
                 transmitted += 0.09 * sin(UV.x * 38.0 + curtain_phase);
             }
-            vec3 room = room_color.rgb * transmitted;
+            float tv = .64 + .14 * sin(1.43 * TIME + curtain_phase)
+                + .12 * smoothstep(.3, .8, sin(3.21 * TIME + curtain_phase));
+            vec3 room = mix(room_color.rgb, vec3(.16,.42,.90) * tv, television)
+                * transmitted * occupancy;
             vec3 warm = room * lamp_energy * day_gain * (1.0 - ice * 0.7);
             EMISSION = min(warm, vec3(emission_ceiling));
             // Keep sky and crystalline highlights in the daylight response.
@@ -133,6 +138,13 @@ public static class VillageWindowMaterials
         if (Materials[index] is { } cached) return cached;
         var material = new ShaderMaterial { Shader = _shader ??= new Shader {Code=ShaderSource} };
         string[] colors = ["ffb55c", "ed9948", "ffcd7a", "ffc174", "ffa648", "ffc775", "efa363", "ffbb63"];
+        if (VillageSeason.Summer)
+        {
+            colors[3] = "fff4de";
+            colors[5] = "ffe3b0";
+            material.SetShaderParameter("television", index == 6 ? .96f : 0f);
+            material.SetShaderParameter("occupancy", index is 1 or 7 ? .055f : index == 2 ? .46f : .91f);
+        }
         material.SetShaderParameter("room_color", Color.FromHtml(colors[index]));
         material.SetShaderParameter("curtain_phase", index * 0.83f);
         material.SetShaderParameter("lamp_energy", _night ? NightLampEnergy : DayLampEnergy);

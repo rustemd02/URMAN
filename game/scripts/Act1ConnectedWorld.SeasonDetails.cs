@@ -18,11 +18,11 @@ public partial class Act1ConnectedWorld
         core.AddChild(garden);
         garden.GlobalTransform = Transform3D.Identity;
         garden.SetMeta("presentationOnly", true);
-        var canopy = new VillageCanopy();
         var layer = core.GetNode<AgentBAct1ExteriorLayer>("AgentBExteriorWorld");
+        var canopy = new VillageCanopy(layer.FoliageMesh("WinterLightBirch", "village"));
 
         // The distant tier is resident even while the two closer tiers stream
-        // in and out. Its branches give one set of attachment points per tree.
+        // in and out. Use its transform, never the corners of a birch billboard.
         foreach (var mesh in layer.GetNode<Node3D>("AgentB_PlantedFoliage")
             .FindChildren("Winter*_LOD2", "MeshInstance3D", true, false).OfType<MeshInstance3D>())
         {
@@ -127,6 +127,7 @@ public partial class Act1ConnectedWorld
         }
         canopy.Publish(garden, cherry);
         if (tables.Count > 0) BuildOutdoorTea(garden, tables);
+        if (VillageSeason.Summer && !VillageSeason.Day) BuildSummerNight(garden);
         if (VillageSeason.Cozy)
         {
             AudioSettingsService.EnsureBuses();

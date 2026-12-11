@@ -28,7 +28,7 @@ public partial class Act1ConnectedWorld
         tables.Add(new(basis, p));
     }
 
-    private static readonly Vector3 TeaLamp = new(.49f, .78f, -.21f);
+    private static readonly Vector3 TeaLamp = new(.49f, .768f, -.21f);
     private static readonly Vector3 TeaUrn = new(-.35f, .771f, -.07f);
     private const float UrnScale = 1.16f;
 
@@ -39,7 +39,6 @@ public partial class Act1ConnectedWorld
         var source = new Node3D { Name = "TeaSettingSource" };
         garden.AddChild(source);
         var wood = RuralPropMaterials.Surface("wood");
-        var brass = RuralPropMaterials.Surface("brass");
         RuralPropGeometry.Block(source, "Table", new(1.32f,.048f,.8f), new(0,.74f,0), wood);
         foreach (var side in new[] { -1f, 1f })
         {
@@ -65,35 +64,23 @@ public partial class Act1ConnectedWorld
             RuralPropGeometry.Part(source, "Tea", RuralPropGeometry.Lathe("yard-tea",
                 [new(.04f, .062f), new(0, .062f)], 16), spot, tea);
         }
-        // A short glass lantern beside the tea throws its light back onto
-        // the brass. The glow source is physically seated on the cloth.
-        RuralPropGeometry.Part(source, "LampFoot", RuralPropGeometry.Lathe("yard-lamp-foot",
-            [new(0,-.01f), new(.074f,-.01f), new(.073f,.018f), new(.055f,.034f), new(0,.034f)], 12), TeaLamp, brass);
-        RuralPropGeometry.Part(source, "LampChimney", RuralPropGeometry.Lathe("yard-lamp-glass",
-            [new(.045f,.03f), new(.062f,.085f), new(.046f,.185f)], 12), TeaLamp,
-            new StandardMaterial3D { AlbedoColor = new("ffbc50"), EmissionEnabled = true,
-                Emission = new("ffad46"), EmissionEnergyMultiplier = 4.7f });
-        RuralPropGeometry.Part(source, "LampHood", RuralPropGeometry.Lathe("yard-lamp-hood",
-            [new(0,.18f), new(.078f,.18f), new(.079f,.192f), new(.03f,.216f), new(.024f,.24f), new(0,.24f)], 12),
-            TeaLamp, brass);
-        foreach (var side in new[] { -1f, 1f })
-            RuralPropGeometry.Tube(source, "LampRib", TeaLamp + new Vector3(side * .066f,.01f,0),
-                TeaLamp + new Vector3(side * .066f,.183f,0), .004f, brass, 8);
+        var model = BakeTeaModel(source);
 
-        var model = new ArrayMesh();
-        // An indexed tube and an unindexed lathed bowl cannot share an
-        // AppendFrom stream. Its index buffer would only reference the tube.
-        foreach (var group in FindDescendants<MeshInstance3D>(source).GroupBy(part =>
-            (part.MaterialOverride, Indexed: part.Mesh is ArrayMesh mesh && mesh.SurfaceGetArrayIndexLen(0) > 0)))
+        // Forma exports one single-surface node per part, with shared glTF
+        // materials. Keep the 36 parts in the source, only five surfaces live.
+        const string lampPath = "res://assets/generated/summer_lantern.glb";
+        var lampScene = ResourceLoader.Load<PackedScene>(lampPath)
+            ?? throw new InvalidOperationException($"Missing summer lantern: {lampPath}");
+        var lamp = lampScene.Instantiate<Node3D>();
+        garden.AddChild(lamp);
+        lamp.GetNode<MeshInstance3D>("Flame").MaterialOverride = new StandardMaterial3D
         {
-            using var tool = new SurfaceTool();
-            tool.Begin(Mesh.PrimitiveType.Triangles);
-            foreach (var member in group)
-                tool.AppendFrom(member.Mesh!, 0, source.GlobalTransform.AffineInverse() * member.GlobalTransform);
-            tool.SetMaterial(group.Key.MaterialOverride);
-            tool.Commit(model);
-        }
-        source.Free();
+            AlbedoColor = new("fff09e"), EmissionEnabled = true,
+            Emission = new("ffad46"), EmissionEnergyMultiplier = 5.2f
+        };
+        lamp.GetNode<MeshInstance3D>("Globe").MaterialOverride =
+            new ShaderMaterial { Shader = new Shader { Code = TeaGlassShader } };
+        var lantern = BakeTeaModel(lamp);
         var steam = new QuadMesh { Size = new(.48f, .74f),
             Material = new ShaderMaterial { Shader = new Shader { Code = SamovarSteamShader } } };
         // A shared radial stain projects only onto the ground below the
@@ -121,11 +108,45 @@ public partial class Act1ConnectedWorld
             setting.AddChild(new MeshInstance3D { Name = "Steam", Mesh = steam,
                 Position = TeaUrn + Vector3.Up * (.44f * UrnScale + .365f),
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 23f });
-            setting.AddChild(new OmniLight3D { Name = "TeaLight", Position = TeaLamp + new Vector3(-.14f,.29f,.08f),
+            setting.AddChild(new MeshInstance3D { Name = "SummerLantern", Mesh = lantern,
+                Position = TeaLamp, RotationDegrees = new(0, 24f, 0),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 22f });
+            setting.AddChild(new OmniLight3D { Name = "TeaLight", Position = TeaLamp + Vector3.Up * .11f,
                 LightColor = new("ffad57"), LightEnergy = .96f, OmniRange = 2.9f, OmniAttenuation = 1f,
                 ShadowEnabled = false, DistanceFadeEnabled = true, DistanceFadeBegin = 14f, DistanceFadeLength = 6f });
         }
     }
+
+    private static ArrayMesh BakeTeaModel(Node3D source)
+    {
+        var model = new ArrayMesh();
+        // An indexed tube and an unindexed lathed bowl cannot share an
+        // AppendFrom stream. Its index buffer would only reference the tube.
+        foreach (var group in FindDescendants<MeshInstance3D>(source).GroupBy(part =>
+            (Material: part.GetActiveMaterial(0), Indexed: part.Mesh is ArrayMesh mesh && mesh.SurfaceGetArrayIndexLen(0) > 0)))
+        {
+            using var tool = new SurfaceTool();
+            tool.Begin(Mesh.PrimitiveType.Triangles);
+            foreach (var member in group)
+                tool.AppendFrom(member.Mesh!, 0, source.GlobalTransform.AffineInverse() * member.GlobalTransform);
+            tool.SetMaterial(group.Key.Material);
+            tool.Commit(model);
+        }
+        source.Free();
+        return model;
+    }
+
+    private const string TeaGlassShader = """
+        shader_type spatial;
+        render_mode unshaded, blend_mix, depth_draw_never;
+        void fragment() {
+            float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
+            float pulse = 1.0 + 0.05 * sin(TIME * 7.3) + 0.035 * sin(TIME * 12.6);
+            ALBEDO = vec3(1.0, 0.49, 0.11) * pulse;
+            EMISSION = mix(vec3(1.35, 0.45, 0.06), vec3(1.4, 1.1, 0.69), rim) * pulse;
+            ALPHA = 0.24 + 0.54 * rim;
+        }
+        """;
 
     private const string TeaClothShader = """
         shader_type spatial;

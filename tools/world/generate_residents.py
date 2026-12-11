@@ -31,9 +31,9 @@ reviewed = {item["id"]: item["params"] for item in
 rng = random.Random(0x5245)  # "RE"
 
 ANIM = {
-    "idle": "urman.anim:idle-plain",
-    "talk": "urman.anim:talk-plain",
-    "kneel": "urman.anim:idle-plain",
+    "idle": "urman.anim:idle",
+    "talk": "urman.anim:talk",
+    "kneel": "urman.anim:idle",
     "sit": "urman.anim:sit",
     "torch": "urman.anim:idle",
 }

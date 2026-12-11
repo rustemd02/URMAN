@@ -113,12 +113,12 @@ internal static class VillageSeason
         };
         if (night) return p with
         {
-            AmbientEnergy = Autumn ? .48f : .51f, AmbientColor = new Color(Cozy ? "8388bc" : "678a9f"),
-            FogColor = new Color(Autumn ? "496273" : Cozy ? "37486c" : "294855"),
+            AmbientEnergy = Autumn ? .48f : Cozy ? .39f : .43f, AmbientColor = new Color(Cozy ? "8388bc" : "678a9f"),
+            FogColor = new Color(Autumn ? "496273" : Cozy ? "373d62" : "264051"),
             FogDensity = Autumn ? .049f : .021f,
             SkyTop = new Color("0d142f"), SkyHorizon = new Color(Cozy ? "b46268" : "456787"),
             GroundHorizon = new Color("293947"), Cover = new Color(.26f,.34f,.52f,.54f),
-            SunColor = new Color("b0d7ff"), SunEnergy = .49f, SunRotation = new Vector3(-32,-42,0)
+            SunColor = new Color("b0d7ff"), SunEnergy = Autumn ? .49f : .36f, SunRotation = new Vector3(-32,-42,0)
         };
         if (Autumn) return p with
         {

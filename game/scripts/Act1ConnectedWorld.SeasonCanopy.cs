@@ -8,36 +8,73 @@ namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
-    internal static Mesh Meadow(bool forest = false)
+    // Both maps use the same curled grass blades and wider, folded woodland leaves.
+    // The roots are buried and stay pinned while gusts travel across cell boundaries.
+    internal static Mesh Meadow(bool fern = false)
     {
         using var tool = new SurfaceTool();
         tool.Begin(Mesh.PrimitiveType.Triangles);
-        tool.SetMaterial(new StandardMaterial3D { CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-            VertexColorUseAsAlbedo = true,
-            AlbedoColor = forest ? new Color(VillageSeason.Autumn ? "b37435" : "879e47") : Colors.White, Roughness = .89f });
-        for (int i = 0; i < 23; i++)
+        var mat = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode cull_disabled, diffuse_lambert_wrap;
+            uniform vec3 green : source_color;
+            uniform vec3 lime : source_color;
+            varying vec3 tint;
+            void vertex() {
+                vec2 patch_pos = MODEL_MATRIX[3].xz;
+                float phase = dot(patch_pos, vec2(.63,.37));
+                float wind = sin(phase + TIME * 1.94) + .43 * sin(phase * 2.7 + TIME * 2.51);
+                VERTEX.xz += vec2(.041,.019) * UV.y * UV.y * wind;
+                float shade = .47 + .28 * sin(phase) + .22 * sin(dot(patch_pos, vec2(3.21,6.11)));
+                tint = mix(green, lime, shade) * mix(.26, 1.28, UV.y) * (.79 + .38 * UV.x);
+            }
+            void fragment() {
+                ALBEDO = tint;
+                BACKLIGHT = tint * .42;
+                SPECULAR = .09;
+                ROUGHNESS = .92;
+            }
+            """ } };
+        mat.SetShaderParameter("green", new Color(VillageSeason.Autumn ? "704329" : fern ? "254d31" : "35502a"));
+        mat.SetShaderParameter("lime", new Color(VillageSeason.Autumn ? "d99a45" : fern ? "82a346" : "b3b755"));
+        tool.SetMaterial(mat);
+        var rng = new Random(207);
+        for (int i = 0; i < (fern ? 10 : GraphicsQuality.Low ? 10 : 16); i++)
         {
             var outwards = new Vector3(Mathf.Cos(i * 2.4f), 0, Mathf.Sin(i * 2.4f));
             var right = outwards.Cross(Vector3.Up);
-            var root = outwards * (.013f * (i % 11));
-            var h = .12f + (i % 8) * .036f;
-            tool.SetNormal((outwards + Vector3.Up).Normalized());
-            tool.SetColor(new Color(.35f,.34f,.26f));
-            tool.AddVertex(root + right * .017f);
-            tool.AddVertex(root - right * .017f);
-            tool.SetColor(new Color(1f,1f,.86f));
-            tool.AddVertex(root + Vector3.Up * h + outwards * (.17f - .28f * h));
+            var f = rng.NextSingle();
+            var root = outwards * (fern ? .03f : rng.NextSingle() * .185f);
+            var h = fern ? .27f + f * .28f : .155f + f * .24f;
+            var spread = fern ? .51f - f * .31f : .07f + rng.NextSingle() * .16f;
+            var elbow = root + Vector3.Up * h * (fern ? .89f : .69f) + outwards * spread * .41f;
+            var tip = root + Vector3.Up * h + outwards * spread;
+            var width = right * (fern ? .094f : .012f);
+            var foot = right * (fern ? .008f : .018f);
+            tool.SetNormal((Vector3.Up + outwards * .55f).Normalized());
+            void V(Vector3 v, float y)
+            {
+                tool.SetUV(new(f, y));
+                tool.AddVertex(v);
+            }
+            V(root - foot, 0); V(root + foot, 0); V(elbow - width, .62f);
+            V(root + foot, 0); V(elbow + width, .62f); V(elbow - width, .62f);
+            V(elbow - width, .62f); V(elbow + width, .62f); V(tip, 1);
         }
         return tool.Commit();
     }
 
-    private sealed class VillageCanopy
+    internal static Mesh ForestLeafCluster() => VillageCanopy.LeafCluster(forest: true);
+    internal static Vector3[] ForestBranchTips(Mesh wood) => VillageCanopy.BranchTips(wood);
+
+    private sealed class VillageCanopy(Mesh birchBranches)
     {
         private readonly record struct Spray(Transform3D Pose, Color Tint);
         private sealed class Grove
         {
             public readonly List<Spray> Leaves = [];
             public readonly List<Spray> Verges = [];
+            public readonly List<Spray> Herbs = [];
             public readonly List<Spray> Saplings = [];
         }
 
@@ -69,7 +106,15 @@ public partial class Act1ConnectedWorld
             if (tree.Mesh is not { } mesh || variant.StartsWith("WinterSpruce", StringComparison.Ordinal)
                 || variant.StartsWith("WinterPine", StringComparison.Ordinal)
                 || variant.StartsWith("WinterDead", StringComparison.Ordinal)) return;
-            Crown(mesh, tree.GlobalTransform, variant);
+            var pose = tree.GlobalTransform;
+            if (variant.StartsWith("WinterBirch", StringComparison.Ordinal))
+            {
+                // LOD2 is only two crossed cards. Fit the shared rooted LOD1
+                // branches to this variant's actual per-axis envelope.
+                pose.Basis *= Basis.FromScale(mesh.GetAabb().Size / birchBranches.GetAabb().Size);
+                mesh = birchBranches;
+            }
+            Crown(mesh, pose, variant);
         }
 
         // Keep a branch end in each compass sector instead of centring every
@@ -77,6 +122,11 @@ public partial class Act1ConnectedWorld
         private Vector3[] Tips(Mesh wood)
         {
             if (_tips.TryGetValue(wood, out var cached)) return cached;
+            return _tips[wood] = BranchTips(wood);
+        }
+
+        public static Vector3[] BranchTips(Mesh wood)
+        {
             const int count = 7;
             var score = new float[count];
             var ends = new Vector3[count];
@@ -96,7 +146,7 @@ public partial class Act1ConnectedWorld
                     ends[slot] = v;
                 }
             }
-            return _tips[wood] = ends.Where(v => v.Y > 0).Append(top).ToArray();
+            return ends.Where(v => v.Y > 0).Append(top).ToArray();
         }
 
         private void Crown(Mesh wood, Transform3D t, string variant)
@@ -113,21 +163,30 @@ public partial class Act1ConnectedWorld
             if (VillageSeason.Autumn && cherry) tree = tree.Lerp(new Color("cf441d"), .47f);
             var tips = Tips(wood);
             var grove = At(p);
+            if (p.Z > -56 || p.Z < -86) GroundCover(p, .68f, 9);
             for (int i = 0; i < tips.Length; i++)
             {
                 var top = i == tips.Length - 1;
                 var tip = t.Basis * tips[i];
-                var centre = p + new Vector3(tip.X * .72f, tip.Y * (top ? .90f : 1f), tip.Z * .72f);
+                var centre = p + new Vector3(tip.X * .83f, tip.Y * (top ? .90f : 1f), tip.Z * .83f);
                 var variation = VegetationHash(centre, 28);
-                var width = h * (birch ? .35f : cherry ? .55f : .45f) * (.86f + variation * .26f);
+                var width = h * (birch ? .38f : cherry ? .60f : .46f) * (.77f + variation * .42f);
                 var depth = width * (.72f + phase * .24f);
-                var rise = h * (willow ? .57f : birch ? .47f : .37f);
+                var rise = h * (willow ? .57f : birch ? .43f : .37f) * (.8f + variation * .36f);
                 var turn = new Basis(Vector3.Up, Mathf.Tau * variation);
                 var pose = new Transform3D(turn * Basis.Identity.Scaled(new(width, rise, depth)), centre);
                 var c = tree.Lerp(_tones[(i + 1) % _tones.Length], .13f);
                 var colour = c.SrgbToLinear() * ((top ? 1.22f : .73f) + variation * .34f);
                 colour.A = 1;
                 grove.Leaves.Add(new(pose, colour));
+            }
+            if (!cherry || h > 2.1f) return;
+            for (int i = 0; i < 4; i++)
+            {
+                var turn = new Basis(Vector3.Up, phase * 6f + i * 2.4f);
+                var centre = p + (turn.X * .19f + Vector3.Up * (.30f + i * .06f)) * h;
+                var pose = new Transform3D(turn * Basis.FromScale(new Vector3(.65f,.59f,.55f) * h), centre);
+                grove.Leaves.Add(new(pose, tree.Darkened(.16f).SrgbToLinear()));
             }
         }
 
@@ -138,7 +197,7 @@ public partial class Act1ConnectedWorld
             const int size = 160;
             var data = new byte[size * size * 2];
             var rng = new Random(1907);
-            for (int twig = 0; twig < 45; twig++)
+            for (int twig = 0; twig < 34; twig++)
             {
                 var angle = rng.NextSingle() * Mathf.Tau;
                 var reach = .5f + rng.NextSingle() * .47f;
@@ -174,10 +233,13 @@ public partial class Act1ConnectedWorld
 
         // A loose shell of inclined sprays has volume even from overhead.
         // Normals follow the crown, so neighbouring leaf cards share shading.
-        private static Mesh LeafCluster()
+        public static Mesh LeafCluster(bool forest = false)
         {
             var material = new ShaderMaterial { Shader = new Shader { Code = LeafShader } };
             material.SetShaderParameter("leaf_mask", LeafSprayMask());
+            material.SetShaderParameter("forest", forest);
+            material.SetShaderParameter("shade", new Color(VillageSeason.Autumn ? "9e4019" : "255435"));
+            material.SetShaderParameter("sun", new Color(VillageSeason.Autumn ? "f2b537" : "91ac39"));
             using var surface = new SurfaceTool();
             surface.Begin(Mesh.PrimitiveType.Triangles);
             surface.SetMaterial(material);
@@ -190,7 +252,8 @@ public partial class Act1ConnectedWorld
                 var across = direction.Cross(tangent);
                 void V(int a, int b)
                 {
-                    var p = direction * .30f + tangent * (.35f * a) + across * (.36f * b);
+                    var p = direction * (.19f + .048f * (i % 4))
+                        + tangent * ((.29f + .052f * (i % 3)) * a) + across * (.37f * b);
                     surface.SetNormal((p + Vector3.Up * .18f).Normalized());
                     surface.SetUV(new Vector2(a * .5f + .5f, b * .5f + .5f));
                     surface.AddVertex(p);
@@ -204,28 +267,60 @@ public partial class Act1ConnectedWorld
         public void Verge(Vector3 gate, Vector3 inward, Vector3 along, float opening)
         {
             // Little tufts collect against fence posts and leave the gate clear.
-            for (int i = 0; i < 28; i++)
+            for (int i = 0; i < 16; i++)
             {
                 float side = i % 2 == 0 ? 1f : -1f;
-                var p = gate + along * (side * (opening + .25f + VegetationHash(gate, 51 + i) * 2.8f))
-                    - inward * (.11f + VegetationHash(gate, 85 + i) * .45f);
+                var p = gate + along * (side * (opening + .61f + VegetationHash(gate, 51 + i) * 4.1f))
+                    - inward * (.23f + VegetationHash(gate, 85 + i) * .62f);
+                GroundCover(p, .49f, 6);
+            }
+        }
+
+        private void GroundCover(Vector3 centre, float radius, int count, float height = 1f)
+        {
+            var phase = VegetationHash(centre, 13);
+            for (int i = 0; i < (GraphicsQuality.Low ? count / 2 : count); i++)
+            {
+                var dir = Vector2.FromAngle(phase * 6f + i * 2.4f);
+                var p = centre + new Vector3(dir.X, 0, dir.Y) * (radius * VegetationHash(centre, 27 + i));
                 var road = AgentBAct1HeightField.RoadInfo(p.X, p.Z);
                 if (road.Distance < road.HalfWidth + .18) continue;
-                p.Y = AgentBAct1HeightField.CollisionGround(p.X, p.Z) - .025f;
+                p.Y = AgentBAct1HeightField.CollisionGround(p.X, p.Z) - .042f;
                 var seed = VegetationHash(p, 32);
-                var size = .46f + VegetationHash(p, 17) * .81f;
-                var t = new Transform3D(new Basis(Vector3.Up, seed * Mathf.Tau).Scaled(Vector3.One * size), p);
-                var tint = VillageSeason.Autumn
-                    ? new Color("85402a").Lerp(new Color("e4b450"), seed)
-                    : new Color("405e2e").Lerp(new Color("abcd58"), seed);
-                At(p).Verges.Add(new(t, tint));
+                var size = .65f + VegetationHash(p, 17) * .69f;
+                var t = new Transform3D(new Basis(Vector3.Up, seed * Mathf.Tau)
+                    * Basis.FromScale(new Vector3(size, height * size * (.64f + phase * .47f), size)), p);
+                var grove = At(p);
+                (i == 0 && phase > .63f ? grove.Herbs : grove.Verges).Add(new(t, Colors.White));
             }
         }
 
         public void Publish(Node3D root, Mesh sapling)
         {
+            // Short grass on the banks of the wheel ruts. RoadInfo also
+            // catches cross streets and the footpaths entering the village.
+            foreach (var axis in new[] { AgentBAct1Layout.MainRoadAxis, AgentBAct1Layout.KaraRoadAxis })
+            for (int i = 1; i < axis.Length; i++)
+            {
+                var a = axis[i - 1];
+                var direction = a.DirectionTo(axis[i]);
+                var length = a.DistanceTo(axis[i]);
+                for (float m = .22f; m < length; m += .91f)
+                {
+                    var centre = a + direction * m;
+                    var halfWidth = (float)AgentBAct1HeightField.RoadInfo(centre.X, centre.Y).HalfWidth;
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        var seed = VegetationHash(new Vector3(centre.X, 0, centre.Y), 43 + side);
+                        if (seed < .27f) continue;
+                        var edge = centre + direction.Orthogonal() * side * (halfWidth + .47f + seed * .61f);
+                        GroundCover(new(edge.X, 0, edge.Y), .6f, 6, .69f);
+                    }
+                }
+            }
             var spray = LeafCluster();
             var meadow = Meadow();
+            var herbs = Meadow(fern: true);
             var bark = new StandardMaterial3D { AlbedoColor = new("624333"), Roughness = .88f };
             foreach (var (key, grove) in _groves)
             {
@@ -241,11 +336,12 @@ public partial class Act1ConnectedWorld
                     }
                     root.AddChild(new MultiMeshInstance3D { Name = $"{kind}_{key.X}_{key.Y}",
                         Multimesh = multi, MaterialOverride = material, ExtraCullMargin = .25f,
-                        VisibilityRangeEnd = mesh == meadow ? 42f : GraphicsQuality.Low ? 96f : 151f,
-                        CastShadow = mesh == meadow || GraphicsQuality.Low ? GeometryInstance3D.ShadowCastingSetting.Off
+                        VisibilityRangeEnd = mesh == meadow || mesh == herbs ? 46f : GraphicsQuality.Low ? 96f : 151f,
+                        CastShadow = mesh == meadow || mesh == herbs || GraphicsQuality.Low ? GeometryInstance3D.ShadowCastingSetting.Off
                             : GeometryInstance3D.ShadowCastingSetting.On });
                 }
                 Batch(meadow, grove.Verges, "Meadow", null);
+                Batch(herbs, grove.Herbs, "Herbs", null);
                 Batch(spray, grove.Leaves, "Leaves", null);
                 Batch(sapling, grove.Saplings, "FruitTrees", bark);
             }
@@ -255,9 +351,16 @@ public partial class Act1ConnectedWorld
             shader_type spatial;
             render_mode cull_disabled, diffuse_lambert_wrap;
             uniform sampler2D leaf_mask : filter_linear_mipmap, repeat_disable;
+            uniform bool forest;
+            uniform vec3 shade : source_color;
+            uniform vec3 sun : source_color;
             varying float lit;
+            varying vec3 tint;
             void vertex() {
                 vec3 centre = MODEL_MATRIX[3].xyz;
+                float tone = .45 + .22 * sin(centre.x * .56 + centre.z * .72) + .19 * sin(centre.z * 3.1)
+                    + .15 * smoothstep(2.0, 9.0, centre.y);
+                tint = forest ? mix(shade, sun, tone) : COLOR.rgb;
                 float gust = sin(dot(centre.xz, vec2(0.35, 0.21)) + TIME * 1.77 + VERTEX.y);
                 VERTEX.xz += vec2(0.019, 0.009) * gust * (0.8 + VERTEX.y);
                 lit = 0.72 + 0.63 * (VERTEX.y + 0.45);
@@ -266,7 +369,7 @@ public partial class Act1ConnectedWorld
                 vec2 leaflet = texture(leaf_mask, UV).rg;
                 ALPHA = leaflet.g;
                 ALPHA_SCISSOR_THRESHOLD = 0.41;
-                ALBEDO = COLOR.rgb * lit * (0.35 + leaflet.r * 1.03);
+                ALBEDO = tint * lit * (0.35 + leaflet.r * 1.03);
                 ROUGHNESS = 0.94;
                 SPECULAR = 0.14;
                 BACKLIGHT = ALBEDO * 0.39;

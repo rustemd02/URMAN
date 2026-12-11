@@ -22,6 +22,7 @@ public partial class Act1ConnectedWorld
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         foreach (var id in _winterAccessMeshes.Keys.Where(id => !accepted.ContainsKey(id)).ToArray())
         {
+            NpcStreets.RemovePath(id);
             _winterAccessMeshes[id].QueueFree();
             _winterAccessMeshes.Remove(id);
             _winterAccessRevisions.Remove(id);
@@ -34,6 +35,7 @@ public partial class Act1ConnectedWorld
             if (_winterAccessMeshes.TryGetValue(id, out var previous))
             {
                 if (previous.GetMeta("routeRevision").AsString() == revision) continue;
+                NpcStreets.RemovePath(id);
                 previous.QueueFree(); _winterAccessMeshes.Remove(id);
                 // A re-committed route no longer owns the corridor it published; the next
                 // lines publish the new one, so snow relief is never held clear of a path
@@ -134,6 +136,7 @@ public partial class Act1ConnectedWorld
             if (SnowReliefStandard.PublishPolyline($"winterPath:{id}", path, WinterRouteCorridorHalf) > 0
                 && _snowReliefClipped) ReworkStreetSnowBanks();
             AddChild(mesh); _winterAccessMeshes.Add(id, mesh);
+            NpcStreets.Add(mesh, id);
             // The heap is conformed through global transforms, so the path is in the tree first.
             AddShovelHeap(mesh, id, path, routeLength);
         }
@@ -261,8 +264,10 @@ public partial class Act1ConnectedWorld
             }
             surface.Index(); surface.GenerateNormals();
             var mesh = surface.Commit();
-            root.AddChild(new MeshInstance3D { Name = name, Mesh = mesh,
-                MaterialOverride = PainterlyMaterialLibrary.ForColor("c2c8c9", "snow_road") });
+            var lane = new MeshInstance3D { Name = name, Mesh = mesh,
+                MaterialOverride = PainterlyMaterialLibrary.ForColor("c2c8c9", "snow_road") };
+            root.AddChild(lane);
+            NpcWalkSurface.For(root)?.Add(lane);
             offset += .001f;
         }
     }

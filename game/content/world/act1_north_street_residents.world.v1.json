@@ -30,9 +30,9 @@
               143.9
             ],
             "yawDegrees": -60.0,
-            "motion": "urman.anim:idle-plain",
-            "walkMotion": "urman.anim:walk-plain",
-            "greetingMotion": "urman.anim:talk-plain",
+            "motion": "urman.anim:idle",
+            "walkMotion": "urman.anim:walk",
+            "greetingMotion": "urman.anim:talk",
             "speed": 1.1,
             "onBlocked": "stay",
             "repeatPauseSeconds": 12,
@@ -86,9 +86,9 @@
               134.37
             ],
             "yawDegrees": 190.0,
-            "motion": "urman.anim:idle-plain",
-            "walkMotion": "urman.anim:walk-plain",
-            "greetingMotion": "urman.anim:talk-plain",
+            "motion": "urman.anim:idle",
+            "walkMotion": "urman.anim:walk",
+            "greetingMotion": "urman.anim:talk",
             "speed": 1.1,
             "onBlocked": "stay",
             "repeatPauseSeconds": 17,
@@ -142,7 +142,7 @@
               -69.5
             ],
             "yawDegrees": -25.0,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-m",
@@ -187,7 +187,7 @@
               89.04
             ],
             "yawDegrees": -64.8,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-m",
@@ -232,7 +232,7 @@
               55.28
             ],
             "yawDegrees": -86.8,
-            "motion": "urman.anim:talk-plain"
+            "motion": "urman.anim:talk"
           }
         ],
         "greeting": "chat",
@@ -278,7 +278,7 @@
               55.39
             ],
             "yawDegrees": 93.2,
-            "motion": "urman.anim:talk-plain"
+            "motion": "urman.anim:talk"
           }
         ],
         "greeting": "chat",
@@ -324,7 +324,7 @@
               2.0
             ],
             "yawDegrees": -75.2,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-m",
@@ -369,7 +369,7 @@
               -34.91
             ],
             "yawDegrees": -118.2,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-m",
@@ -414,7 +414,7 @@
               -81.08
             ],
             "yawDegrees": 87.1,
-            "motion": "urman.anim:talk-plain"
+            "motion": "urman.anim:talk"
           }
         ],
         "greeting": "chat",
@@ -460,7 +460,7 @@
               -80.98
             ],
             "yawDegrees": 267.1,
-            "motion": "urman.anim:talk-plain"
+            "motion": "urman.anim:talk"
           }
         ],
         "greeting": "chat",
@@ -506,7 +506,7 @@
               139.1
             ],
             "yawDegrees": 80.0,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-f",
@@ -551,7 +551,7 @@
               97.5
             ],
             "yawDegrees": -10.0,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-m",
@@ -596,7 +596,7 @@
               15.23
             ],
             "yawDegrees": -63.0,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-f",
@@ -641,7 +641,7 @@
               -19.92
             ],
             "yawDegrees": -265.2,
-            "motion": "urman.anim:talk-plain"
+            "motion": "urman.anim:talk"
           }
         ],
         "greeting": "chat",
@@ -687,7 +687,7 @@
               -20.01
             ],
             "yawDegrees": -85.2,
-            "motion": "urman.anim:talk-plain"
+            "motion": "urman.anim:talk"
           }
         ],
         "greeting": "chat",
@@ -733,7 +733,7 @@
               -49.64
             ],
             "yawDegrees": -93.2,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-m",
@@ -778,7 +778,7 @@
               76.88
             ],
             "yawDegrees": 63.2,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-m",
@@ -823,7 +823,7 @@
               76.75
             ],
             "yawDegrees": 93.2,
-            "motion": "urman.anim:talk-plain"
+            "motion": "urman.anim:talk"
           }
         ],
         "greeting": "chat",
@@ -869,7 +869,7 @@
               76.69
             ],
             "yawDegrees": -86.8,
-            "motion": "urman.anim:talk-plain"
+            "motion": "urman.anim:talk"
           }
         ],
         "greeting": "chat",
@@ -915,7 +915,7 @@
               27.71
             ],
             "yawDegrees": -63.0,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-m",
@@ -960,7 +960,7 @@
               -13.8
             ],
             "yawDegrees": -110.2,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-m",
@@ -1005,7 +1005,7 @@
               -57.03
             ],
             "yawDegrees": 266.8,
-            "motion": "urman.anim:talk-plain"
+            "motion": "urman.anim:talk"
           }
         ],
         "greeting": "chat",
@@ -1051,7 +1051,7 @@
               -57.08
             ],
             "yawDegrees": 86.8,
-            "motion": "urman.anim:talk-plain"
+            "motion": "urman.anim:talk"
           }
         ],
         "greeting": "chat",
@@ -1097,7 +1097,7 @@
               87.84
             ],
             "yawDegrees": -57.1,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-f",
@@ -1142,7 +1142,7 @@
               81.38
             ],
             "yawDegrees": 102.9,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-m",
@@ -1187,7 +1187,7 @@
               62.9
             ],
             "yawDegrees": 302.7,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "kid",
@@ -1232,7 +1232,7 @@
               61.3
             ],
             "yawDegrees": 187.7,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "kid",
@@ -1277,7 +1277,7 @@
               42.8
             ],
             "yawDegrees": 184.0,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "kid",
@@ -1322,7 +1322,7 @@
               39.7
             ],
             "yawDegrees": -60.1,
-            "motion": "urman.anim:idle-plain"
+            "motion": "urman.anim:idle"
           }
         ],
         "greeting": "neighbor-f",
@@ -1367,7 +1367,7 @@
               59.7
             ],
             "yawDegrees": -45.0,
-            "motion": "urman.anim:talk-plain"
+            "motion": "urman.anim:talk"
           }
         ],
         "greeting": "chat",
@@ -1413,7 +1413,7 @@
               61.3
             ],
             "yawDegrees": 135.0,
-            "motion": "urman.anim:talk-plain"
+            "motion": "urman.anim:talk"
           }
         ],
         "greeting": "chat",

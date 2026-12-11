@@ -11,11 +11,16 @@ public partial class Act1ConnectedWorld
     // wall nodes still carry the exact transforms after the opaque PBR graft.
     private void BuildWinterLights()
     {
-        if (VillageSeason.Summer && !VillageSeason.Cozy) return;
+        if (VillageSeason.Summer && !VillageSeason.Cozy && VillageSeason.Day) return;
         if (_studioPreview || AddressRegistry is not { } registry) return;
         var root = new Node3D { Name = "WinterHouseLights" };
         AddChild(root);
         root.GlobalTransform = Transform3D.Identity;
+        if (VillageSeason.Summer)
+        {
+            _summerStreetLights = root;
+            root.Visible = VillageSeason.Cozy || VillageSeason.IsNight(ActiveZoneId == "kara_urman_night");
+        }
         var cells = new Dictionary<Vector2I, WinterLightCell>();
         WinterLightCell Cell(Vector3 p)
         {
@@ -62,6 +67,8 @@ public partial class Act1ConnectedWorld
             var along = Vector3.Up.Cross(outwards);
             // Use the gable's bottom log, with fasteners reaching out past the carved trim.
             var belt = front - Vector3.Up * .065f;
+            if (VillageSeason.Summer && !VillageSeason.Day)
+                _summerWalls[id] = new SummerFacade(belt, along, outwards, half, house);
             cell.Festoon(belt - along * (half - .14f), belt + along * (half - .14f), outwards, seed);
             if (!gates.ContainsKey(id) || seed % 3 == 0)
                 cell.Lantern(root, belt - along * (half - .24f) - Vector3.Up * .43f, outwards);
@@ -122,7 +129,7 @@ public partial class Act1ConnectedWorld
         private static readonly Color Iron = new(.055f, .048f, .044f, 0);
         private static readonly Color[] Glass = [new(1,.54f,.17f), new(1,.29f,.055f), new(1,.72f,.33f), new(1,.41f,.09f)];
 
-        private void Box(Vector3 p, Vector3 along, Vector3 size, Color tint)
+        public void Box(Vector3 p, Vector3 along, Vector3 size, Color tint)
         {
             var z = along.Cross(Vector3.Up).Normalized();
             var y = z.Cross(along);
@@ -185,7 +192,8 @@ public partial class Act1ConnectedWorld
             });
         }
 
-        public void Publish(Node3D root, Mesh mesh, List<(Transform3D Pose, Color Tint)> pieces, string name)
+        public void Publish(Node3D root, Mesh mesh, List<(Transform3D Pose, Color Tint)> pieces, string name,
+            float range = 0, float margin = 1f)
         {
             if (pieces.Count == 0) return;
             var batch = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
@@ -195,8 +203,9 @@ public partial class Act1ConnectedWorld
                 batch.SetInstanceTransform(i, pieces[i].Pose);
                 batch.SetInstanceColor(i, pieces[i].Tint);
             }
-            root.AddChild(new MultiMeshInstance3D { Name = name, Multimesh = batch, VisibilityRangeEnd = GraphicsQuality.Low ? 54f : 82f,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = 1f });
+            root.AddChild(new MultiMeshInstance3D { Name = name, Multimesh = batch,
+                VisibilityRangeEnd = range > 0 ? range : GraphicsQuality.Low ? 54f : 82f,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = margin });
         }
     }
 

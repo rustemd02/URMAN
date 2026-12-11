@@ -154,8 +154,10 @@ public static class GeneratedCharacterKitDressing
         } : null;
         foreach (var mesh in meshes)
         {
-            var isSelected = selected.Contains(mesh)
-                && !(summerWalker && NodeName(mesh).Contains("_Hat_LOD", StringComparison.Ordinal));
+            var hideHat = human && (summerWalker || (prefix == "Alsu" || prefix == "Rinat" && !VillageSeason.Winter))
+                && NodeName(mesh).Contains("_Hat_LOD", StringComparison.Ordinal);
+            var isSelected = selected.Contains(mesh) && !hideHat
+                && !(prefix == "Tamara" && NodeName(mesh) == "Tamara_FaceBrows_LOD0");
             mesh.Visible = isSelected;
             mesh.SetMeta("generatedCharacterVisible", mesh.Visible);
             if (!mesh.Visible)
@@ -205,6 +207,8 @@ public static class GeneratedCharacterKitDressing
                     animationPlayer.GetAnimation($"{prefix}_{suffix}").LoopMode = Animation.LoopModeEnum.Linear;
         }
         animationPlayer.Play(idleClip);
+        if (human && selected.FirstOrDefault(part => part.GetBlendShapeCount() == 4) is { } face)
+            instance.AddChild(new VillageExpression(face, animationPlayer, TimberHomeStyle.StableHash(characterId)));
         // Visible idle life is carried by the authored clip itself, which needs
         // the exported skin to reach the bones (see the skinning note in
         // tools/blender/generate_character_kit.py). Callers that drive their own
@@ -487,6 +491,47 @@ public static class GeneratedCharacterKitDressing
         {
             var authored = mesh.Mesh.SurfaceGetMaterial(surface);
             var name = authored?.ResourceName ?? string.Empty;
+            if (name == "PortraitEyes")
+            {
+                if (!HumanMaterials.TryGetValue(name, out var gaze))
+                {
+                    gaze = new StandardMaterial3D
+                    {
+                        VertexColorUseAsAlbedo = true, VertexColorIsSrgb = false,
+                        Roughness = .38f, MetallicSpecular = .34f,
+                        CullMode = BaseMaterial3D.CullModeEnum.Disabled
+                    };
+                    HumanMaterials[name] = gaze;
+                }
+                mesh.SetSurfaceOverrideMaterial(surface, gaze);
+                continue;
+            }
+            if (name == "KazanCap") continue;
+            var piece = NodeName(mesh).Split('_')[1];
+            if (surface == 0 && piece is "Coat" or "CoatSkirt" or "Skirt" or "Trousers" or "Scarf")
+            {
+                var slot = piece == "Trousers" ? "denim" : piece == "Scarf" ? "scarf" : "jacket";
+                var fabricKey = $"village/{slot}/{prefix}/{coatDye}";
+                if (!HumanMaterials.TryGetValue(fabricKey, out var fabric))
+                    HumanMaterials[fabricKey] = fabric = VillageFabric.Create(prefix, slot, coatDye);
+                mesh.SetSurfaceOverrideMaterial(surface, fabric);
+                sawCloth = uvClothApplied = true;
+                continue;
+            }
+            if (name.StartsWith("portrait_", StringComparison.Ordinal) && authored is StandardMaterial3D skin)
+            {
+                if (!HumanMaterials.TryGetValue(name, out var complexion))
+                {
+                    var face = SoftSkinResponse(skin, prefix);
+                    face.AlbedoColor = new Color("d3c4b8");
+                    face.Rim = .035f;
+                    face.SubsurfScatterStrength = .15f;
+                    HumanMaterials[name] = complexion = face;
+                }
+                mesh.SetSurfaceOverrideMaterial(surface, complexion);
+                sawSoftSkin = true;
+                continue;
+            }
             var uvCloth = prefix == "Alsu" || HasMetricClothUv(mesh);
             var parts = name.Split("__", 2);
             // Blender keeps copied skin/hair resources distinct with a numeric
@@ -556,14 +601,15 @@ public static class GeneratedCharacterKitDressing
     internal static void GroundSolesOnAnchor(Node3D instance)
     {
         if (instance.HasMeta("solesGroundedOnAnchor")) return;
-        // The source foot_shape starts at z=0.010 above its ground Anchor.
-        // On Alsu's sloping snow this display-board clearance adds to the
-        // terrain difference as she turns. Move the whole visual rig together
-        // onto its existing anchor, preserving bone/mesh frames and the actor's
-        // world origin, scale, interaction targets and collision ownership.
-        const float exportedSoleClearance = .010f;
-        foreach (var child in instance.GetChildren().OfType<Node3D>())
-            child.Position -= Vector3.Up * exportedSoleClearance;
+        // Only the original procedural kit has a fixed display-board gap.
+        // Keep the first-person body and the seated driver exactly as staged.
+        var standing = instance.GetMeta("characterKit").AsString() == "human-v2"
+            && instance.GetMeta("characterId").AsString() is not ("prologue-mansur" or "aidar-first-person");
+        var exportedSoleClearance = standing ? 0f : .010f;
+        if (standing) NpcSoleSupport.Attach(instance);
+        else
+            foreach (var child in instance.GetChildren().OfType<Node3D>())
+                child.Position -= Vector3.Up * exportedSoleClearance;
         instance.SetMeta("solesGroundedOnAnchor", true);
         instance.SetMeta("removedSoleClearance", exportedSoleClearance);
     }

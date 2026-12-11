@@ -568,9 +568,13 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
         var brakeDistance = finalFacing.HasValue ? Mathf.Min(.6f, distance) : 0f;
         var cruiseTime = (distance - brakeDistance) / metresPerSecond;
         var brakeTime = 2f * brakeDistance / metresPerSecond;
-        var walkPlayer = finalFacing.HasValue
-            ? actor.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>()
-                .First(player => player.HasAnimation("Tamara_Walk")) : null;
+        // Both in-place clips cover 1.4 metres per second at unit rate.
+        // Use the authored path velocity, including the final deceleration.
+        var clip = actor == _quest.GuyActor ? "PhoneGuy_Walk" : "Tamara_Walk";
+        var walkPlayer = actor.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>()
+            .FirstOrDefault(player => player.HasAnimation(clip) && player.CurrentAnimation.ToString() == clip);
+        var cadence = metresPerSecond / 1.4f * (float)_speed;
+        walkPlayer?.Play(customSpeed: cadence);
         var elapsed = 0f;
         var travelled = 0f;
         var last = Time.GetTicksMsec() / 1000.0;
@@ -585,7 +589,7 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
             if (elapsed >= cruiseTime + brakeTime) travelled = distance;
             else if (elapsed <= cruiseTime) travelled = elapsed * metresPerSecond;
             else travelled = distance - brakeDistance + brakeDistance * (2f * brake - brake * brake);
-            walkPlayer?.Play(customSpeed: (1f - brake) * (float)_speed);
+            if (brake > 0) walkPlayer?.Play(customSpeed: (1f - brake) * cadence);
             var next = path.SampleBaked(travelled, true);
             next.Y = GroundAt(next.X, next.Z);
             actor.GlobalPosition = next;
@@ -594,6 +598,9 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
             FaceTowards(actor, next + tangent);
         }
         CheckContinuation();
+        // His two short moves are followed by pauses without an Idle cue.
+        if (actor == _quest.GuyActor && walkPlayer is not null)
+            GeneratedCharacterKitDressing.PlayClip(actor, "Idle", .16 / _speed);
     }
 
 }

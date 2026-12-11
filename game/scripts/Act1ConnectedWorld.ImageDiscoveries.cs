@@ -296,14 +296,18 @@ public partial class Act1ConnectedWorld
 
         var sled = ObservationExistingTarget("discover-babai-yard-sled-repair");
         var gate = ObservationExistingTarget("discover-babai-yard-loose-side-gate-board");
-        var returnDirection = ObservationHorizontal(gate.GlobalPosition - sled.GlobalPosition).Normalized();
+        // The side opening is already in its final street frame. The sled
+        // travels with the house later, before any camera can inspect it.
+        var sledAt = BabaiRelocation.Transform * sled.GlobalPosition;
+        var returnDirection = ObservationHorizontal(gate.GlobalPosition - sledAt).Normalized();
         var yard = ObservationTarget(street, "return-yard-loop", new(.82f, .82f, 1.1f), sled.GlobalPosition);
         yard.JournalEntryId = "urman.chapter1:knowledge/clue_yard_loop_return";
         ObserveGuard(yard, "Боковой проход выводит обратно к санкам. Посмотри на двор со стороны этого прохода.",
             camera => ObservationNear(camera, sled.GlobalPosition, 3f)
-                && ObservationHorizontal(camera.GlobalPosition - sled.GlobalPosition).Normalized().Dot(returnDirection) > .35f);
-        yard.SetMeta("observationReferenceEye", sled.GlobalPosition + returnDirection * 1.5f + Vector3.Up * .85f);
-        yard.SetMeta("observationLookAt", sled.GlobalPosition);
+                && ObservationHorizontal(camera.GlobalPosition - sled.GlobalPosition).Normalized()
+                    .Dot(ObservationHorizontal(gate.GlobalPosition - sled.GlobalPosition).Normalized()) > .35f);
+        yard.SetMeta("observationReferenceEye", sledAt + returnDirection * 1.5f + Vector3.Up * .85f);
+        yard.SetMeta("observationLookAt", sledAt);
     }
 
     private void BuildHousePhotoEntry(Node3D facade, MeshInstance3D window)

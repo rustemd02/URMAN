@@ -722,6 +722,7 @@ public partial class RinatPresencePresentation : Node3D
     {
         _footModifier = new RinatFootPlacementModifier { Name = "RinatFootPlacement", Active = false, Influence = 1f };
         _skeleton.AddChild(_footModifier);
+        _skeleton.MoveChild(_footModifier, 0); // Keep the physical landing independent of the visible road skin.
         foreach (var (side, suffix) in new[] { ("Left", "l"), ("Right", "r") })
         {
             var thigh = _skeleton.FindBone("thigh_" + suffix);

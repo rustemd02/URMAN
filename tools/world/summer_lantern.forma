@@ -1,0 +1,61 @@
+# Forma 0.4.5, run from the project root:
+# forma eval --scene --strict --out game/assets/generated/summer_lantern.glb tools/world/summer_lantern.forma
+# Datum is the linen surface. Local -Y is the front, exported as Godot +Z.
+units("mm")
+def brass(m) = m | mat("Brass",color=(0.85,0.563,0.224),metallic=0.76,roughness=0.32)
+def enamel(m) = m | mat("Enamel",color=(0.105,0.246,0.238),metallic=0.46,roughness=0.29)
+def iron(m) = m | mat("Iron",color=(0.154,0.147,0.122),metallic=0.67,roughness=0.48)
+
+# Stamped tank, folded foot, shoulder seam and offset filler plug.
+Tank = enamel(revolve([(0,0),(63,0),(68,2),(70,5),(70,11),(66,14),(65,29),(61,37),(52,43),(35,46),(0,46)],segs=24) | smooth(angle=38))
+FootRoll = brass(revolve([(0,6),(70,6),(72,7.5),(72,9.5),(70,11),(0,11)],segs=24))
+ShoulderSeam = brass(revolve([(0,27),(65,27),(67,28),(67,30),(65,31),(0,31)],segs=24))
+FillerNeck = iron(cyl(10,9,segs=16,at=(-24,-45,43)))
+FillerCap = brass(revolve([(0,46),(11,46),(12,47),(12,52),(10,54),(0,54)],segs=16) | move(-24,-45,0))
+FillerGrip = brass(box(2.2,2.1,4.6) | radial(12,r=11.7,axis=z) | move(-24,-45,49.5))
+
+# Burner gallery, slotted air intake, wheel and flat wick.
+AirCollar = iron(cyl(25,11,segs=24,at=(0,0,50)))
+Intake = brass(box(4,6,9) | radial(16,r=32,axis=z) | move(0,0,50))
+Gallery = brass(revolve([(0,54),(37,54),(42,57),(43,60),(42,63),(35,65),(0,65)],segs=24))
+Burner = iron(revolve([(0,64),(23,64),(21,68),(12,74),(10,76),(0,76)],segs=20))
+WickSeat = brass(box(17,7,9,at=(0,0,78)) | bevel(vertical,1.3))
+Wick = iron(box(12,4,8,at=(0,0,85)))
+Spindle = iron(cyl(2.4,32,segs=8,axis=y,at=(15,-38,50)))
+ThumbWheel = brass(cyl(8.5,4,segs=16,axis=y,at=(15,-54,50)))
+WheelHub = iron(cyl(3,3,segs=8,axis=y,at=(15,-56,50)))
+Flame = revolve([(0,0),(6,1),(10,7),(11,14),(9,20),(5,30),(2,40),(0,46)],segs=12)
+  | scale(1,0.72,1) | rot(0,5,0) | move(0,0,88)
+  | mat("Flame",color=(1,0.58,0.12),emissive=(1,0.43,0.045),roughness=0.75)
+
+# Clear blown globe, retained by two hoops and bowed wire guards.
+Globe = revolve([(0,64),(33,64),(39,68),(46,76),(50,88),(52,103),(51,116),(48,132),(42,149),(38,164),(37,181),(39,187),(0,187)],segs=24)
+  | smooth(angle=43)
+  | mat("Globe",color=(1.0,0.73,0.36),alpha=0.19,roughness=0.12)
+LowerHoop = brass(pipe(43,39,3.8,segs=24,at=(0,0,69)))
+UpperHoop = brass(pipe(40,37,3.6,segs=24,at=(0,0,176)))
+def guard(a,b) = iron(tube(nurbs([(a*31,b*22,61),(a*29,b*43,76),(a*25,b*55,105),(-a*11,b*55,144),(-a*24,b*39,161),(-a*29,b*26,186)],segs=12),r=1.75,segs=6))
+WireFrontLeft = guard(-1,-1)
+WireFrontRight = guard(1,-1)
+WireBackLeft = guard(-1,1)
+WireBackRight = guard(1,1)
+
+# Two curved side tubes seat in the shoulders and return under the hood.
+def riser(s) = enamel(tube(nurbs([(s*48,0,35),(s*62,0,43),(s*75,0,61),(s*77,0,91),(s*74,0,153),(s*68,0,182),(s*55,0,197),(s*29,0,197)],segs=15),r=8,segs=8) | smooth(angle=48))
+LeftTube = riser(-1)
+RightTube = riser(1)
+def pivot(s) = brass(cyl(8,19,segs=14,axis=x,at=(s*75,0,174)))
+LeftBoss = pivot(-1)
+RightBoss = pivot(1)
+def pin(s) = iron(cyl(4.3,4,segs=10,axis=x,at=(s*85,0,174)))
+LeftPin = pin(-1)
+RightPin = pin(1)
+Bail = iron(tube(nurbs([(-81,0,174),(-91,0,187),(-94,0,215),(-86,0,265),(-65,0,306),(-32,0,327),(0,0,332),(32,0,327),(65,0,306),(86,0,265),(94,0,215),(91,0,187),(81,0,174)],segs=28),r=2.7,segs=6) | smooth(angle=64))
+
+# Bell hood, open vent cage and folded rain cap.
+Hood = enamel(revolve([(0,183),(51,183),(55,187),(55,191),(51,193),(42,197),(33,207),(29,218),(0,218)],segs=24) | smooth(angle=38))
+HoodRoll = brass(revolve([(0,185),(55,185),(57,187),(57,189),(55,191),(0,191)],segs=24))
+VentSeat = brass(cyl(32,4,segs=24,at=(0,0,218)))
+VentCage = enamel(box(3,7,14) | radial(12,r=26,axis=z) | move(0,0,226))
+RainCap = enamel(revolve([(0,232),(34,232),(36,234),(35,237),(24,242),(9,245),(0,245)],segs=24))
+Finial = brass(revolve([(0,244),(8,244),(8,247),(5,249),(5,254),(0,254)],segs=14))

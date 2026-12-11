@@ -182,7 +182,9 @@ public partial class PolaroidWall : Control
     {
         var pad = PrintWidth * .048f;
         var imageSide = PrintWidth - pad * 2f;
-        var height = pad + imageSide + PrintWidth * .19f;
+        var texture = ResourceLoader.Load<Texture2D>(photo.Path);
+        var imageHeight = imageSide * texture.GetHeight() / texture.GetWidth();
+        var height = pad + imageHeight + PrintWidth * .19f;
         var print = new Control { Name = "Polaroid", CustomMinimumSize = new Vector2(PrintWidth, height), Size = new Vector2(PrintWidth, height), MouseFilter = MouseFilterEnum.Ignore };
 
         var paper = new Panel { MouseFilter = MouseFilterEnum.Ignore, Size = print.Size };
@@ -192,11 +194,13 @@ public partial class PolaroidWall : Control
 
         image = new TextureRect
         {
-            Texture = ResourceLoader.Load<Texture2D>(photo.Path),
-            Position = new Vector2(pad, pad),
-            Size = new Vector2(imageSide, imageSide),
+            // The default minimum size is the source bitmap. Disable it before
+            // assigning Texture or Size, otherwise Godot clamps back to 1536 px.
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            Texture = texture,
+            Position = new Vector2(pad, pad),
+            Size = new Vector2(imageSide, imageHeight),
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             ClipContents = true,
             MouseFilter = MouseFilterEnum.Ignore,
             Material = new ShaderMaterial { Shader = _shader }
@@ -208,9 +212,9 @@ public partial class PolaroidWall : Control
         if (photo.Outdoors)
         {
             var standing = new PolaroidFigureMark { MouseFilter = MouseFilterEnum.Ignore, Modulate = Colors.White with { A = 0 } };
-            var h = imageSide * .13f;
+            var h = imageHeight * .13f;
             standing.Size = new Vector2(h * .32f, h);
-            standing.Position = new Vector2(pad + imageSide * _rng.RandfRange(.56f, .84f), pad + imageSide * .6f - h);
+            standing.Position = new Vector2(pad + imageSide * _rng.RandfRange(.56f, .84f), pad + imageHeight * .6f - h);
             print.AddChild(standing);
             figure = standing;
         }
@@ -229,14 +233,14 @@ public partial class PolaroidWall : Control
         var caption = new Label
         {
             Text = photo.Caption,
-            Position = new Vector2(pad * 1.2f, pad + imageSide + PrintWidth * .02f),
+            Position = new Vector2(pad * 1.2f, pad + imageHeight + PrintWidth * .02f),
             Size = new Vector2(imageSide, PrintWidth * .15f),
             VerticalAlignment = VerticalAlignment.Center,
             ClipText = true,
             MouseFilter = MouseFilterEnum.Ignore
         };
         caption.AddThemeFontOverride("font", UrmanUiTheme.HandBoldFont);
-        caption.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(PrintWidth * .1f));
+        caption.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(PrintWidth * .079f));
         caption.AddThemeColorOverride("font_color", new Color("4b4137"));
         caption.AddThemeColorOverride("font_shadow_color", Colors.Transparent);
         print.AddChild(caption);

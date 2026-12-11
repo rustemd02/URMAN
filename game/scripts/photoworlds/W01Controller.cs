@@ -73,8 +73,12 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     private const string SnowGrainPath = "res://assets/textures/painterly/snow_micro_normal.png";
     private const string FreshSnowTexturePath = "res://assets/textures/painterly/snow_fresh_v1_albedo.png";
     private const string TrampledSnowTexturePath = "res://assets/textures/painterly/snow_trampled_v2_albedo.png";
-    private const string ForestRootsTexturePath = "res://assets/photoworlds/forest_ground/w01_forest_roots_1k.png";
-    private const string ForestLeavesTexturePath = "res://assets/photoworlds/forest_ground/w01_forest_leaves_1k.png";
+    private static string ForestRootsTexturePath => VillageSeason.Winter
+        ? "res://assets/photoworlds/forest_ground/w01_forest_roots_1k.png"
+        : "res://assets/textures/painterly/damp_earth_v6_albedo.png";
+    private static string ForestLeavesTexturePath => VillageSeason.Winter
+        ? "res://assets/photoworlds/forest_ground/w01_forest_leaves_1k.png"
+        : "res://assets/textures/painterly/grass_verge_v2_albedo.png";
     private const string PrologueGroundShaderCode = """
         shader_type spatial;
         render_mode diffuse_burley, specular_schlick_ggx;
@@ -107,7 +111,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             snow = mix(snow, packed, track * 0.94);
             float root_cover = clamp(COLOR.b * 0.48, 0.0, 0.38) * (1.0 - track);
             float leaf_cover = clamp(COLOR.g * 0.30, 0.0, 0.24) * (1.0 - track);
-            vec2 woodland = season == 0 ? UV2 : ground_xz * .38;
+            vec2 woodland = season == 0 ? UV2 : ground_xz * .31 + .064 * sin(ground_xz.yx * 1.12);
             vec3 roots = texture(forest_roots, woodland).rgb * vec3(0.84, 0.83, 0.76);
             vec3 leaves = texture(forest_leaves, woodland.yx).rgb * vec3(0.90, 0.83, 0.69);
             snow = mix(snow, roots, root_cover);
@@ -124,12 +128,17 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             vec2 slope = (drift * 0.83 + crystals * 0.48 * close) * relief;
             NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);
             if (season != 0) {
-                vec3 litter = mix(roots, leaves, 0.4 + 0.5 * COLOR.g);
-                vec3 floor_tint = season == 3 ? vec3(1.38, 0.74, 0.32) : vec3(0.52, 1.21, 0.52);
-                vec3 shade = mix(vec3(.48,.53,.36), vec3(1.27,1.08,.94),
-                    smoothstep(-.4,.4,drift.x + .45 * crystals.y));
-                float trail = smoothstep(.16, .83, track_shoulder + .17 * drift.y);
-                snow = mix(litter * floor_tint * shade, roots * 1.26 + packed * vec3(.32,.18,.07), trail);
+                vec2 patch_uv = mat2(vec2(.43, .29), vec2(-.29, .43)) * woodland;
+                vec3 moss = texture(forest_leaves, patch_uv).rgb;
+                float patchiness = sin(ground_xz.x * .64 + 2.3 * moss.g) * sin(ground_xz.y * .83)
+                    + drift.x + .62 * crystals.y;
+                vec3 green = season == 3 ? vec3(1.94,.89,.52) : vec3(.95,1.36,.98);
+                vec3 floor_color = mix(leaves, moss, .31) * green;
+                float humus = smoothstep(.46,1.36, patchiness + COLOR.b * .48);
+                floor_color = mix(floor_color, roots * .74, humus * .63);
+                floor_color *= mix(.64, 1.35, smoothstep(-.84,.93, patchiness));
+                float trail = smoothstep(.39, .90, COLOR.r + .11 * drift.y + .08 * patchiness);
+                snow = mix(floor_color, roots * 1.77 + vec3(.058,.034,.013), trail);
             }
             ALBEDO = snow * mix(1.0, 0.88, COLOR.a) * (1.0 + drift.x * 0.24 * relief);
             ROUGHNESS = mix(0.9, 0.68, track) - 0.08 * close * crystals.y;
@@ -1467,6 +1476,9 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
                 origin, representativeHeight, transforms, cell, heightBand);
         }
 
+        if (!VillageSeason.Winter)
+            BuildEpisodeWoodland(_forestVisual, birchMeshes[1],
+                placedTreeRoots.Concat(selectedClusterCandidates.Select(c => c.Position)), RouteDistance, TouchesPhotoSightline);
         kit.QueueFree();
     }
 

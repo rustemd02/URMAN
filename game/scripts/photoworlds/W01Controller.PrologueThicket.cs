@@ -261,7 +261,7 @@ public partial class W01Controller
             var yaw = new Basis(Vector3.Up, rng.RandfRange(0f, Mathf.Tau));
             var basis = lean * yaw * Basis.FromScale(new Vector3(girth, heightScale, girth));
             var root = new Vector3(point.X, ForestGroundHeight(point.X, point.Y) - deadBounds.Position.Y * heightScale - .1f, point.Y);
-            snags.Add(new Transform3D(basis, root) * dead.Local);
+            snags.Add(new Transform3D(basis, root));
 
             if (Mathf.Abs(PrologueRouteProgress(point).Lateral) > 13f) continue;
             // Imported trunks bend away from their axis. Retire the floating
@@ -288,33 +288,23 @@ public partial class W01Controller
                 clear = Free(point + direction * length * sample, 2.3f);
             if (!clear) continue;
             var yaw = Mathf.Atan2(direction.X, direction.Y);
-            var basis = new Basis(Vector3.Up, yaw) * new Basis(Vector3.Right, Mathf.DegToRad(rng.RandfRange(82f, 88f)))
+            var tilt = Mathf.DegToRad(rng.RandfRange(82f, 88f));
+            if (!VillageSeason.Winter)
+            {
+                var end = point + direction * length;
+                var rise = ForestGroundHeight(end.X, end.Y) - ForestGroundHeight(point.X, point.Y);
+                tilt = Mathf.Pi * .5f - Mathf.Atan2(rise, length);
+            }
+            var basis = new Basis(Vector3.Up, yaw) * new Basis(Vector3.Right, tilt)
                 * new Basis(Vector3.Up, rng.RandfRange(0f, Mathf.Tau))
                 * Basis.FromScale(new Vector3(girth, heightScale, girth));
             var y = ForestGroundHeight(point.X, point.Y) + deadTrunkRadius * girth * .55f;
-            fallen.Add(new Transform3D(basis, new Vector3(point.X, y, point.Y)) * dead.Local);
+            fallen.Add(new Transform3D(basis, new Vector3(point.X, y, point.Y)));
         }
         AddThicketBatches(thicket, "Fallen", "DeadTree", fallen, castShadow: false, cell: 20f, end: 50f, endMargin: 8f);
 
         if (!VillageSeason.Winter)
-        {
-            EnsureThicketMesh("Meadow");
-            var tufts = new List<Transform3D>();
-            for (int i = 0; i < 520; i++)
-            {
-                float along = rng.RandfRange(3f, PrologueRouteLength);
-                float across = (i % 2 == 0 ? 1f : -1f) * rng.RandfRange(1.45f, 6f);
-                var centre = AlongRoute(along, across);
-                if (!Free(centre, 1.05f)) continue;
-                for (int j = 0; j < 6; j++)
-                {
-                    var p = centre + Vector2.FromAngle(rng.Randf() * Mathf.Tau) * rng.RandfRange(.05f, .43f);
-                    var t = new Basis(Vector3.Up, rng.Randf() * Mathf.Tau).Scaled(Vector3.One * rng.RandfRange(.5f, 1.36f));
-                    tufts.Add(new(t, new(p.X, ForestGroundHeight(p.X,p.Y) - .025f, p.Y)));
-                }
-            }
-            AddThicketBatches(thicket, "Verge", "Meadow", tufts, false, cell: 16f, end: 27f, endMargin: 4f);
-        }
+            BuildWoodland(thicket, birches, AlongRoute, shoulder, threshold, window, shelterEye);
         _thicketTreePlacements = trees;
         GD.Print($"w01-prologue-thicket: trees={trees} undergrowth={undergrowth.Count} snags={snags.Count} "
             + $"fallen={fallen.Count} built={Time.GetTicksMsec() - started}ms");
@@ -353,7 +343,9 @@ public partial class W01Controller
             "BirchLod1" => LoadMeshFromScene(BirchScenePath, "WinterBirch_LOD1"),
             "BirchLod2" => LoadMeshFromScene(BirchScenePath, "WinterBirch_LOD2"),
             "DeadTree" => LoadMeshFromScene(DeadTreeScenePath, "WinterDeadTree_LOD1"),
-            "Meadow" => (Act1ConnectedWorld.Meadow(forest: true), Transform3D.Identity),
+            "Meadow" => (Act1ConnectedWorld.Meadow(), Transform3D.Identity),
+            "Herbs" => (Act1ConnectedWorld.Meadow(fern: true), Transform3D.Identity),
+            "Leaves" => (Act1ConnectedWorld.ForestLeafCluster(), Transform3D.Identity),
             _ => throw new InvalidOperationException($"Unknown thicket mesh {key}.")
         });
     }
@@ -572,6 +564,18 @@ public partial class W01Controller
             var local = Transform3D.Identity;
             for (Node? cursor = node; cursor is Node3D spatial && cursor != root; cursor = cursor.GetParent())
                 local = spatial.Transform * local;
+            if (!VillageSeason.Winter && scenePath == DeadTreeScenePath)
+            {
+                var snag = (Mesh)node.Mesh.Duplicate();
+                snag.SurfaceSetMaterial(0, new StandardMaterial3D
+                {
+                    AlbedoTexture = LoadTexture("res://assets/textures/painterly/bark_pine_v1_albedo.png"),
+                    Uv1Scale = new Vector3(1.42f, 3.8f, 1f),
+                    AlbedoColor = new Color("b4a790"), Roughness = .96f,
+                    CullMode = BaseMaterial3D.CullModeEnum.Disabled
+                });
+                return (snag, local);
+            }
             return (nodeName.StartsWith("WinterPine", StringComparison.Ordinal) ? VillageSeason.Pine(node.Mesh) : node.Mesh, local);
         }
         finally { root.Free(); }

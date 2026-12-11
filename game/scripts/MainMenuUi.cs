@@ -395,7 +395,7 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
             ClipContents = true,
             Slots = new[] { new Vector3(.28f, .18f, -7f), new Vector3(.72f, .42f, 5f), new Vector3(.40f, .78f, -2f) },
             ReducedMotion = _accessibility.ReducedMotion,
-            PrintWidth = 250f
+            PrintWidth = 396f
         };
         screen.AddChild(_polaroids);
 
