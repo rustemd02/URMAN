@@ -4,14 +4,9 @@ using Urman.Experiments.AgentBAct1;
 namespace Urman.Godot;
 
 /// <summary>
-/// The ravine that splits Kyrlay in two (author, 2026-09-25: "строй по схеме",
-/// "пролёт обрушен"). A frozen stream runs north from the river east of the
-/// FAP. The accessible half of Act I lies west of it; the far bank carries the
-/// second half of the village along its own lane, seen across the ravine. The
-/// only bridge has lost its middle span: both ends still stand, the stringers
-/// hang into the ravine, and villagers have set trestles across the near end.
-/// The ravine sides are the boundary, as the river banks are; the rim fence
-/// and the trestles make that visible and keep a player from sliding in.
+/// The ravine separates the clinic and the far-bank quarter. Its stream
+/// joins the southern gorge. The shared rim guards meet the same bridge
+/// approach in the intact prologue and after the middle span falls.
 /// </summary>
 public partial class Act1ConnectedWorld
 {
@@ -22,9 +17,9 @@ public partial class Act1ConnectedWorld
     private const float RavineFenceGap = 1.9f;
 
     /// <summary>Trampled lane from the corner of the FAP service loop to the bridge.</summary>
-    internal static readonly Vector2[] RavineBridgeApproach =
+    internal static Vector2[] RavineBridgeApproach =>
     [
-        new(41.5f, RavineBridgeZ), new(43.5f, -25.1f), new(45.3f, RavineBridgeZ)
+        AgentBAct1Layout.BridgeApproachAxis[^3], new(RavineCentreX(RavineBridgeZ) - 8f, RavineBridgeZ)
     ];
 
 
@@ -38,137 +33,161 @@ public partial class Act1ConnectedWorld
         ravine.SetMeta("navigationOwner", "none");
         ravine.SetMeta("interactionOwner", "none");
         ravine.SetMeta("presentationRole",
-            "ravine with a frozen stream splitting the village; accessible half west, second half on the far bank");
+            "seasonal stream between the village and the far-bank quarter");
         core.AddChild(ravine);
         var proxy = new StaticBody3D { Name = "RavineCollisionProxy", CollisionLayer = 2, CollisionMask = 0 };
         proxy.SetMeta("collisionOwner", "ravine-blocker");
         proxy.SetMeta("collisionStatus", "authored-blocker-layer-2");
         ravine.AddChild(proxy);
 
-        AddRavineStream(ravine);
+        AddChannelReach(ravine, gorge: false);
         AddRavineBanks(ravine);
         AddRavineRimFence(ravine, proxy);
         AddCollapsedRavineBridge(ravine, proxy);
         _collapsedOpeningBridge = ravine.GetNode<Node3D>("RavineBridgeCollapsed");
         _openingBridgeTrestle = proxy.GetNode<CollisionShape3D>("RavineBridgeTrestleBlocker");
         BuildIntactOpeningBridge(ravine);
+        // A return from the far quarter can reach the broken end behind
+        // the west trestle. Tie the last two surviving east rail posts.
+        // The broken approach already follows the same state as the planks.
+        const float lastPost = 8f - 3 * 1.45f;
+        var eastDeck = OpeningBridgeRoadHeight(RavineCentreX(RavineBridgeZ) + 5.6f);
+        foreach (var sign in new[] { -1, 1 })
+            AddRavineLog(_collapsedOpeningBridge, $"EastEndBrace{sign}",
+                new(lastPost + .071f, eastDeck + .22f, sign * 1.55f),
+                new(lastPost - .11f, eastDeck + .94f, -sign * 1.55f), .052f, "806d53");
+        _collapsedOpeningApproach!.AddChild(new CollisionShape3D
+        {
+            Name = "EastEndBraceContact",
+            Position = new(RavineCentreX(RavineBridgeZ) + lastPost, eastDeck + .49f, RavineBridgeZ),
+            Shape = new BoxShape3D { Size = new(.23f, 1.03f, 3.14f) }
+        });
+        // The intact ramp lands at grade, below the later damaged approach.
+        // Keep its bearing with the visible state so the higher shoulder
+        // cannot protrude through the road during the prologue.
+        var cx = RavineCentreX(RavineBridgeZ);
+        foreach (var side in new[] { -1, 1 })
+        {
+            var crib = cx + side * 5.6f;
+            var landing = cx + side * 8f;
+            AddDeckLandBearing(_intactOpeningBridge!, $"IntactLandBearing_{side}",
+                new(crib, RavineBridgeZ), new(landing, RavineBridgeZ), Vector2.Down,
+                OpeningBridgeRoadHeight(crib) - .06f, OpeningBridgeRoadHeight(landing) - .06f,
+                1.6f, boardThickness: .12f);
+        }
         AddRavineFarBank(ravine);
     }
 
-    private static void AddRavineStream(Node3D ravine)
+    // The west bank adjoins both the photo trail and the new footpaths.
+    // On the east bank a surveyed parcel comes within .204 m of the lip.
+    // Keep the post and contact on the stream side of that boundary.
+    private static float RavineGuardX(float z, int side)
     {
-        var ice = PainterlyMaterialLibrary.ForColor("5c6f74", "ice");
-        var water = PainterlyMaterialLibrary.ForColor("33463f", "water");
-        var index = 0;
-        for (var z = -84f; z <= 66f; z += 3f, index++)
-        {
-            var x = RavineCentreX(z);
-            var heading = Mathf.RadToDeg(Mathf.Atan2(RavineCentreX(z + 1.5f) - RavineCentreX(z - 1.5f), 3f));
-            var slab = new MeshInstance3D
-            {
-                Name = $"RavineIce_{index}",
-                Position = new Vector3(x, (float)AgentBAct1HeightField.Ground(x, z) + .06f, z),
-                RotationDegrees = new Vector3(0f, heading, 0f),
-                Mesh = new BoxMesh { Size = new Vector3(1.9f + .5f * Mathf.Sin(z * .7f), .16f, 3.4f) },
-                MaterialOverride = index % 5 == 2 ? water : ice
-            };
-            slab.SetMeta("visualOnly", true);
-            ravine.AddChild(slab);
-        }
+        var setback = side < 0 ? RavineRimOffset : (float)AgentBAct1HeightField.RavineHalfWidth + .08f;
+        return RavineCentreX(z) + side * setback;
     }
 
-    /// <summary>
-    /// The slopes hold less snow than the fields: dark earth and dry grass
-    /// low down by the stream, grey thin snow higher up, and bare willow scrub
-    /// on the bed. Without them the cut reads as flat white from the rim.
-    /// </summary>
-    private static void AddRavineBanks(Node3D ravine)
-    {
-        foreach (var side in new[] { -1f, 1f })
-        foreach (var (name, inner, outer, colour, surface) in new[]
-                 {
-                     ("Lower", .9f, 2.7f, "5e584c", "earth"),
-                     ("Upper", 2.7f, 4.7f, "a4adb2", "snow_ground")
-                 })
-        {
-            const float step = 1.5f;
-            const int across = 4;
-            var rows = Mathf.CeilToInt((68f + 86f) / step) + 1;
-            var tool = new SurfaceTool();
-            tool.Begin(Mesh.PrimitiveType.Triangles);
-            Vector3 Point(int row, int column)
-            {
-                var z = -86f + row * step;
-                var d = Mathf.Lerp(inner, outer, column / (float)across);
-                var x = RavineCentreX(z) + side * d;
-                return new Vector3(x, AgentBAct1HeightField.CollisionGround(x, z) + .05f, z);
-            }
-            for (var row = 0; row < rows - 1; row++)
-            for (var column = 0; column < across; column++)
-            {
-                var a = Point(row, column); var b = Point(row, column + 1);
-                var c = Point(row + 1, column); var d = Point(row + 1, column + 1);
-                // Both windings: the strip is seen from the rim and from the bed.
-                var quad = new[] { a, c, b, b, c, d, a, b, c, b, d, c };
-                foreach (var vertex in quad)
-                {
-                    tool.SetUV(new Vector2(vertex.X * .25f, vertex.Z * .25f));
-                    tool.AddVertex(vertex);
-                }
-            }
-            tool.GenerateNormals();
-            var bank = new MeshInstance3D
-            {
-                Name = $"RavineBank{name}_{(side < 0 ? "West" : "East")}",
-                Mesh = tool.Commit(),
-                MaterialOverride = PainterlyMaterialLibrary.ForColor(colour, surface)
-            };
-            bank.SetMeta("visualOnly", true);
-            ravine.AddChild(bank);
-        }
-        var index = 0;
-        for (var z = -80f; z <= 64f; z += 6.5f, index++)
-        {
-            var side = index % 2 == 0 ? -1f : 1f;
-            var x = RavineCentreX(z) + side * (1.6f + .5f * Mathf.Sin(z));
-            AddVisualTree(ravine, $"RavineWillow_{index}", new Vector3(x, 0f, z), 2.4f + .8f * Mathf.Abs(Mathf.Sin(z * .37f)),
-                VegetationStyle.Broadleaf, "4a4a3e");
-        }
-    }
-
-    /// <summary>
-    /// An old rail fence where the gardens end at the ravine. It runs from the
-    /// river bank to the north forest and opens only at the bridge, where the
-    /// trestles close the gap.
-    /// </summary>
     private static void AddRavineRimFence(Node3D ravine, StaticBody3D proxy)
     {
-        const float step = 4f;
-        var index = 0;
-        for (var z = -80f; z < 70f; z += step, index++)
+        foreach (var side in new[] { -1, 1 })
         {
-            var z0 = z;
-            var z1 = Math.Min(z + step, 70f);
-            // Open only across the bridge approach.
-            if (z1 > RavineBridgeZ - RavineFenceGap && z0 < RavineBridgeZ + RavineFenceGap)
-            {
-                if (z0 < RavineBridgeZ - RavineFenceGap) z1 = RavineBridgeZ - RavineFenceGap;
-                else if (z1 > RavineBridgeZ + RavineFenceGap) z0 = RavineBridgeZ + RavineFenceGap;
-                else continue;
-            }
-            var a = new Vector3(RavineCentreX(z0) - RavineRimOffset, 0f, z0);
-            var b = new Vector3(RavineCentreX(z1) - RavineRimOffset, 0f, z1);
-            AddVisualFenceRun(ravine, $"RavineRimFence_{index}", a, b);
-            var middle = (a + b) * .5f;
-            var length = new Vector2(b.X - a.X, b.Z - a.Z).Length();
-            proxy.AddChild(new CollisionShape3D
-            {
-                Name = $"RavineRimBlocker_{index}",
-                Position = new Vector3(middle.X, AgentBAct1HeightField.CollisionGround(middle.X, middle.Z) + .7f, middle.Z),
-                RotationDegrees = new Vector3(0f, Mathf.RadToDeg(Mathf.Atan2(b.X - a.X, b.Z - a.Z)), 0f),
-                Shape = new BoxShape3D { Size = new Vector3(.3f, 1.4f, length + .3f) }
-            });
+            var bank = side < 0 ? "West" : "East";
+            var mouth = RavineMouth(side);
+            Vector2 Point(float z) => new(RavineGuardX(z, side), z);
+            AddBankGuard(ravine, proxy, $"RavineRimFence_{bank}_South", mouth.Y,
+                RavineBridgeZ - RavineFenceGap, Point, firstPost: false);
+            AddBankGuard(ravine, proxy, $"RavineRimFence_{bank}_North", RavineBridgeZ + RavineFenceGap,
+                AgentBAct1HeightField.MaxZ - .16f, Point);
         }
+    }
+
+    // Only dress the slopes outside the travelled surfaces. Locate sightlines
+    // using the exported footways, so a slight road edit moves the framing too.
+    private static void AddRavineBanks(Node3D ravine)
+    {
+        var walks = OpenPartPlot().Roads.Concat(FarBankPlot().Roads)
+            .Where(road => road.Id is "walk-lookout" or "walk-willow" or "walk-river-meadow");
+        var views = new List<Vector2>();
+        foreach (var walk in walks)
+        {
+            var stop = walk.Points.MinBy(p => Mathf.Abs(p.X - RavineCentreX(p.Y)));
+            views.Add(stop);
+            // Frame, rather than fill, each view. Short clumps sit below the
+            // near rail, a taller crown grows across the water at the bend.
+            var side = stop.X < RavineCentreX(stop.Y) ? -1 : 1;
+            var z = stop.Y + (side < 0 ? 4.7f : -5.2f);
+            var x = RavineCentreX(z) - side * 2.61f;
+            AddVisualTree(ravine, $"RavineBend_{walk.Id}", new(x, 0, z), 4.15f, VegetationStyle.Broadleaf);
+            AddRavineRushes(ravine, walk.Id, stop.Y, side);
+        }
+
+        // Recesses in the banks hold small stands. Leave both bridge shoulders,
+        // the old photograph and the openings between the stands unobstructed.
+        var index = 0;
+        for (var z = -78f; z < 167f; z += 8.6f + 2.8f * Mathf.Cos(index * 2.83f), index++)
+        {
+            if (Mathf.Abs(z - RavineBridgeZ) < 6f || Mathf.Abs(z - PhotoBankApproachEntryZ) < 5f
+                || views.Any(p => Mathf.Abs(z - p.Y) < 6.1f)) continue;
+            var side = Mathf.Sin(z * .45f) < 0 ? -1 : 1;
+            var x = RavineCentreX(z) + side * (2.43f + .41f * Mathf.Sin(z * 1.3f));
+            AddVisualTree(ravine, $"RavineThicket_{index}", new(x, 0, z),
+                2.9f + 1.1f * Mathf.Sin(z * .37f), VegetationStyle.Broadleaf);
+            if (index % 3 == 2) AddVisualShrub(ravine, $"RavineBrush_{index}",
+                new(x + side * .24f, AgentBAct1HeightField.CollisionGround(x + side * .24f, z + 1.23f), z + 1.23f),
+                1.12f, "72704c");
+        }
+    }
+
+    private static void AddRavineRushes(Node3D ravine, string id, float focus, int side)
+    {
+        // Two low banks of bent reeds, all rooted in the real sloping bed.
+        // Tapered ribbons share a material and a local culling box per bend.
+        using var tool = new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+        var origin = new Vector3(RavineCentreX(focus), 0, focus);
+        // The shared grass material bends positive local heights only.
+        origin.Y = AgentBAct1HeightField.CollisionGround(origin.X + side * 1.8f, focus) + .1f;
+        for (var clump = 0; clump < 8; clump++)
+        {
+            var z = focus + (clump - 3.5f) * 1.7f + Mathf.Cos(clump * 2.2f);
+            var x = RavineCentreX(z) + (clump % 3 == 0 ? -side : side) * (1.72f + .33f * Mathf.Sin(z));
+            for (var blade = 0; blade < 13; blade++)
+            {
+                var a = blade * 2.4f + z;
+                var radial = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                var p = new Vector3(x, 0, z) + radial * (.055f + blade * .015f);
+                p.Y = AgentBAct1HeightField.CollisionGround(p.X, p.Z) - .085f;
+                var foot = p - origin;
+                var h = (VillageSeason.Winter ? .42f : .65f) * (1f + .35f * Mathf.Cos(a * 2.7f));
+                var joint = foot + Vector3.Up * (h * .72f) + radial * .065f;
+                var tip = foot + Vector3.Up * h + radial * (.17f + .11f * Mathf.Cos(blade * 1.5f));
+                var across = radial.Cross(Vector3.Up) * .019f;
+                void Face(Vector3 u, Vector3 v, Vector3 w)
+                {
+                    var normal = (w - u).Cross(v - u).Normalized();
+                    void Emit(Vector3 q)
+                    {
+                        tool.SetUV(new Vector2(q.Dot(across.Normalized()), q.Y));
+                        tool.AddVertex(q);
+                    }
+                    tool.SetNormal(normal);
+                    Emit(u); Emit(v); Emit(w);
+                    tool.SetNormal(-normal);
+                    Emit(w); Emit(v); Emit(u);
+                }
+                Face(foot - across, foot + across, joint + across * .76f);
+                Face(foot - across, joint + across * .76f, joint - across * .76f);
+                Face(joint - across * .76f, joint + across * .76f, tip);
+            }
+        }
+        tool.Index();
+        var tint = VillageSeason.Winter ? "98815c" : VillageSeason.Autumn ? "a27a40" : "647641";
+        var part = RuralPropGeometry.Part(ravine, "RavineReeds_" + id, tool.Commit(), origin,
+            PainterlyMaterialLibrary.ForColor(tint, "grass_tuft"));
+        part.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        part.VisibilityRangeEnd = 38f;
+        part.VisibilityRangeEndMargin = 5f;
+        part.SetMeta("visualOnly", true);
     }
 
     private static void AddCollapsedRavineBridge(Node3D ravine, StaticBody3D proxy)
@@ -251,19 +270,11 @@ public partial class Act1ConnectedWorld
                 AddRavineLog(bridge, $"Bridge{label}HandrailSpan_{railZ:0.0}",
                     new Vector3(cribX, deck + .96f, railZ), new Vector3(railEnd, deck + .9f, railZ * 1.04f), .05f, "6b5a45");
             }
-            // VIS-015: the joint where this deck end lands on the bank. The boards run on a
-            // flat line 34 cm over the crib ground while the bank rises away from the lip, so
-            // the abutment met the snowfield in a technical step. One conformed snow bearing —
-            // medium edge, capped at 12 cm, spanning only the crib-to-land run — closes it to
-            // the measured gap and keeps the ravine itself open: nothing here is stuffed into
-            // the cut, so what is under the span stays depth rather than a new white block.
-            // It is parented to the ravine, not to the deck: the bank stays whether the middle
-            // span stands (the intact opening bridge) or has fallen (this node is hidden then).
-            // The bearing arguments are XZ points, so the unit vector across this deck — which
-            // runs along X at a fixed Z — is the world Z axis, i.e. (0,1) in that convention.
-            AddDeckLandBearing(ravine, $"Bridge{label}LandBearing",
+            // Both bearing heights follow the board centres above, including the
+            // fall from the crib to its sill. The Z axis runs across this deck.
+            AddDeckLandBearing(bridge, $"Bridge{label}LandBearing",
                 new Vector2(cx + cribX, z), new Vector2(cx + landX, z), new Vector2(0f, 1f),
-                deck - .01f, deck - .01f, 1.6f);
+                deck - .04f, landDeck - .04f, 1.6f);
         }
 
         // The fallen middle: stringers hang from the near end to the bed, one
@@ -313,18 +324,7 @@ public partial class Act1ConnectedWorld
         farBank.SetMeta("presentationOnly", true);
         farBank.SetMeta("presentationRole", "Заречье: second half of the village beyond the ravine (relayout v3)");
         ravine.AddChild(farBank);
-        // The trodden lane stops where the bridge's deck ramp begins instead of running under it
-        // (with the current ravine the ramp already reaches the FAP loop corner: no lane at all).
-        var deckStart = RavineCentreX(RavineBridgeZ) - 8.2f;
-        var lane = RavineBridgeApproach.Where(point => point.X < deckStart).ToList();
-        if (lane.Count >= 1 && lane[^1].X < deckStart - .5f) lane.Add(new(deckStart, RavineBridgeZ));
-        if (lane.Count >= 2)
-        {
-            using var curve = new Curve3D();
-            foreach (var point in lane) curve.AddPoint(new Vector3(point.X, 0f, point.Y));
-            AddVisualLandformSurface(farBank, "RavineBridgeApproachLane", 1.8f, .025f, curve.GetBakedLength(), new(0f, .02f, 0f),
-                "cbd3d8", "snow_trampled", 0f, true, curve);
-        }
+        // The common road ribbons already run to the two landing edges.
         // Households are generic parcels of the far-bank plot; streets, green and public
         // buildings come from the same data.
         AddFarBankQuarter(farBank);

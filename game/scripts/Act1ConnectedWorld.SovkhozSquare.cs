@@ -5,15 +5,14 @@ namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
-    // Relayout v3 stage 3: the civic square Мәйдан lies west of the main street in the middle of
-    // the open part (plan.json); DK, school and post face it, the office faces it across the street.
-    // Civic square is surrounded by old and new inhabited quarters. School and
-    // DK have real interiors; office/post are closed. All transforms and terrain
-    // clearances move together with the connected road and prologue route.
+    // All four frontages face the same ring. The landing, wayfinding and
+    // address graph use the same measured entrance as the building itself.
     private static readonly Vector3 SquareRingCentre = new(AgentBAct1Layout.CivicCentre.X, 0, AgentBAct1Layout.CivicCentre.Y);
     // The former central school owns the village's school archive and its
     // existing document IDs. The small school building remains a later annex.
     private Node3D? _squareSchool, _squareClub;
+    private FarBankRoad[] _civicApproaches = [];
+    private const float CivicCanopyDepth = 1.74f;
 
     private void BuildSovkhozSquare(Node3D core)
     {
@@ -31,18 +30,18 @@ public partial class Act1ConnectedWorld
         var school = SquareBuilding(square, "OldSchool", new(-17.5f, 71.5f), SchoolPlan.Width, SchoolPlan.Depth, SchoolPlan.Height, 1, schoolPlaster, roofPitch: 16f, hollow: true);
         _squareSchool = school;
         ShelterInterior(school, SchoolPlan.Width, SchoolPlan.Depth, SchoolPlan.Height, SchoolPlan.Wall);
-        SquarePorch(school, SchoolPlan.Depth, 3.2f, trim, open: true);
+        var schoolPorch = SquarePorch(school, SchoolPlan.Depth, 3.2f, trim, open: true);
         BuildSchoolInterior(school, schoolPlaster, trim);
-        SquareSign(school, new(0, 3.0f, 5.57f), "КАРА-УРМАН УРТА МӘКТӘБЕ\nКАРА-УРМАНСКАЯ СРЕДНЯЯ ШКОЛА", 62, new Color(.15f, .18f, .28f));
+        CanopySign(schoolPorch, "КАРА-УРМАН УРТА МӘКТӘБЕ\nКАРА-УРМАНСКАЯ СРЕДНЯЯ ШКОЛА", new(2.1f, .70f));
 
         // A village club with a modest timber entrance canopy and low hall.
         var club = SquareBuilding(square, "HouseOfCulture", new(-37.5f, 48f), ClubPlan.Width, ClubPlan.Depth, ClubPlan.Height, 1, clubPlaster, roofPitch: 12f, hollow: true);
         _squareClub = club;
         ShelterInterior(club, ClubPlan.Width, ClubPlan.Depth, ClubPlan.Height, ClubPlan.Wall);
-        SquarePorch(club, ClubPlan.Depth, 3.2f, trim, open: true);
+        var clubPorch = SquarePorch(club, ClubPlan.Depth, 3.2f, trim, open: true);
         BuildClubInterior(club, clubPlaster, trim);
-        SquareSign(club, new(0, 3.3f, 6.08f), "МӘДӘНИЯТ ЙОРТЫ\nДОМ КУЛЬТУРЫ", 54, new Color(.55f, .12f, .1f), plate: false);
-        SquarePoster(club, new(-4.4f, 1.65f, 6.07f), "САБАНТУЙ");
+        CanopySign(clubPorch, "МӘДӘНИЯТ ЙОРТЫ\nДОМ КУЛЬТУРЫ", new(3f, 1.0f));
+        SquarePoster(club, new(-4.4f, 1.65f, clubPorch.Front + .07f));
 
         void ShelterInterior(Node3D owner, float width, float depth, float height, float wall)
         {
@@ -56,48 +55,58 @@ public partial class Act1ConnectedWorld
         // It can be entered: a double-height hall, four rooms, and somebody's lamp left on.
         var office = SquareBuilding(square, "SovkhozOffice", RelocatedSovkhozOfficeCentre, 14f, 9f, 3.2f, 2, brick, roofPitch: 22f, hollow: true);
         SquareWeatherShelter(office, new(0, 3.2f, 0), new(6.65f, 3.2f, 4.15f));
-        SquarePorch(office, 9f, 2.6f, trim, open: true);
+        var officePorch = SquarePorch(office, 9f, 2.6f, trim, open: true);
         BuildOfficeInterior(office, brick, trim);
-        SquareSign(office, new(2.9f, 2.2f, 4.58f), "«КАРА УРМАН» СОВХОЗЫ\nИДАРӘСЕ · КОНТОРА", 30, new Color(.15f, .15f, .15f));
+        CivicSurfaceLibrary.Sign(office, "«КАРА УРМАН» СОВХОЗЫ\nИДАРӘСЕ · КОНТОРА",
+            new(2.9f, 2.2f, officePorch.Front + .08f), 0, new(2.4f, .8f));
 
         // The closed post office: boarded door and a note about letters.
         var post = SquareBuilding(square, "PostOffice", new(-15.5f, 27f), 9f, 7f, 3.1f, 1, PainterlyMaterialLibrary.ForColor("aebfcf", "wood_painted_blue"), roofPitch: 28f);
-        SquareWindows(post, 9f, 7f, 3.1f, 1, 2, trim, lit: _ => false, boarded: (_, _) => true);
-        SquarePorch(post, 7f, 2.3f, trim, boardedDoor: true);
-        SquareSign(post, new(0, 2.7f, 3.62f), "ПОЧТА", 120, new Color(.12f, .25f, .55f));
-        SquareSign(post, new(.95f, 1.2f, 3.64f), "Почта ябык.\nХатлар — кибеттә,\nРазиләдә.\n\nПочта закрыта.\nПисьма — в магазине,\nу Разили.", 18, new Color(.1f, .1f, .12f), paper: true);
+        BoardedPostWindows(post, trim);
+        var postPorch = SquarePorch(post, 7f, 2.3f, trim, boardedDoor: true);
+        CanopySign(postPorch, "ПОЧТА", new(1.8f, .6f));
+        var note = CivicSurfaceLibrary.FramedFace(post, "PostClosureNotice",
+            new(-1.145f, 1.43f, postPorch.Front + .026f), 0, new(.675f, .54f),
+            CivicSurfaceLibrary.Face("postal_closure_v1_basecolor.png"));
+        note.SetMeta("readableText", "Почта ябык.\nХатлар — кибеттә,\nРазиләдә.\n\nПочта закрыта.\nПисьма — в магазине,\nу Разили.");
 
         // The plate hangs on a real wall piece between openings (never over a
         // window); `surface` names that piece so the mount check reads its triangles.
-        void Address(Node3D owner, string suffix, string number, string cadastral, float signX, string surface, float depth, float apron, string role,
-            IReadOnlyList<Vector3>? approach = null)
+        void Address(CivicEntrance porch, string suffix, string number, string cadastral, float signX, string surface, string role)
         {
-            var access = approach is { Count: > 0 } ? approach[^1] : AddressGround(owner.ToGlobal(new Vector3(0, 0, depth * .5f + apron + 1.05f)));
-            var sign = owner.ToGlobal(new Vector3(signX, 1.65f, depth * .5f + .035f));
+            var owner = porch.Owner;
+            var sign = owner.ToGlobal(new Vector3(signX, 1.65f, porch.Front + .035f));
             var outward = owner.GlobalBasis.Z.Normalized();
             RegisterAddressedBuilding(new(owner, "act1/square/" + suffix, "BLD-SQUARE-" + suffix,
                 "PAR-SQUARE-" + suffix, "ADR-SQUARE-" + suffix, "urman", number,
-                cadastral, access, sign, outward, role, ApproachPath: approach, SignSurfaceName: surface));
+                cadastral, porch.Landing, sign, outward, role, ApproachPath: [porch.Foot, porch.Landing],
+                SignSurfaceName: surface));
         }
-        const float schoolFront = 5.5f;
-        var schoolFoot = AddressGround(school.ToGlobal(new Vector3(0, 0,
-            schoolFront + SquareStepsRun(school, schoolFront) + .5f)));
-        var schoolLanding = school.ToGlobal(new Vector3(0, .01f, schoolFront + .8f));
-        Address(school, "SCHOOL", "12", "URM-Q03-P0001", -6.5f, "Pier1Skin", 11f, 1.3f,
-            "school", new[] { schoolFoot, schoolLanding });
-        // Entrance apron and steps follow the new shallow canopy, not the former portico.
-        var clubFoot = AddressGround(club.ToGlobal(new Vector3(0, 0, 6f + SquareStepsRun(club, 6f) + .5f)));
-        var clubLanding = club.ToGlobal(new Vector3(0, .01f, 6.8f));
-        Address(club, "DK", "14", "URM-Q03-P0002", 4.4f, "Pier4Skin", 12f, 1.3f, "culture", new[] { clubFoot, clubLanding });
-        Address(office, "OFFICE", "16", "URM-Q03-P0003", -4.2f, "Pier1Skin", 9f, 1.3f, "office");
-        Address(post, "POST", "18", "URM-Q03-P0004", -3.7f, "Walls", 7f, 1.3f, "post");
+        Address(schoolPorch, "SCHOOL", "12", "URM-Q03-P0001", -6.5f, "Pier1Skin", "school");
+        Address(clubPorch, "DK", "14", "URM-Q03-P0002", 4.4f, "Pier4Skin", "culture");
+        Address(officePorch, "OFFICE", "16", "URM-Q03-P0003", -4.2f, "Pier1Skin", "office");
+        Address(postPorch, "POST", "18", "URM-Q03-P0004", -3.7f, "Walls", "post");
+
+        // Continue through the square to the actual foot of each stair. The
+        // office follows the lane north of the post, never through its shell.
+        Vector2 Foot(CivicEntrance entrance)
+        {
+            var foot = square.ToLocal(entrance.Foot);
+            return new(foot.X, foot.Z);
+        }
+        FarBankRoad Approach(string id, CivicEntrance entrance)
+            => new("walk-plaza-" + id, "urman", [AgentBAct1Layout.CivicCentre, Foot(entrance)], 1.65f);
+        _civicApproaches =
+        [
+            Approach("school", schoolPorch), Approach("club", clubPorch), Approach("post", postPorch),
+            new("walk-plaza-office", "urman", [AgentBAct1Layout.PlazaWalkAxis[3], Foot(officePorch)], 1.65f)
+        ];
 
         // Where the bus used to turn: a concrete pavilion by the road.
         BuildBusPavilion(square, new(-4.4f, 20f));
-        BuildPlazaPaving(square);
-        BuildWinterCivicGarden(square, new[] { school, club, office, post });
-        BuildNorthWinterRoads(core);
-        AddOpenPartStreets(core);
+        BuildPlazaPaving(square, _civicApproaches);
+        BuildCivicGarden(square);
+        AddOpenPartStreets(core, _civicApproaches);
     }
 
     private void SquareWeatherShelter(Node3D owner, Vector3 centre, Vector3 half)
@@ -145,7 +154,7 @@ public partial class Act1ConnectedWorld
         for (var floor = 1; floor < floors; floor++)
             Course($"Belt{floor}", floor * floorHeight, .18f, .12f);
         Course("Cornice", wallHeight + .15f, .3f, .4f);
-        // Gable roof along the width, snow on both slopes.
+        // The zinc folds and gutter remain visible below the winter snow line.
         var rise = Mathf.Tan(Mathf.DegToRad(roofPitch)) * (depth * .5f + .4f);
         var slope = Mathf.Sqrt((depth * .5f + .4f) * (depth * .5f + .4f) + rise * rise);
         foreach (var side in new[] { -1f, 1f })
@@ -154,12 +163,31 @@ public partial class Act1ConnectedWorld
             {
                 Name = side < 0 ? "RoofBack" : "RoofFront",
                 Mesh = new BoxMesh { Size = new Vector3(width + .8f, .16f, slope) },
-                MaterialOverride = PainterlyMaterialLibrary.ForColor("e6ebef", "snow_roof"),
+                MaterialOverride = VillageSeason.Winter ? PainterlyMaterialLibrary.ForColor("e6ebef", "snow_roof")
+                    : PainterlyMaterialLibrary.ForColor(name switch
+                    {
+                        "OldSchool" => "526f68", "HouseOfCulture" => "854b3b", "PostOffice" => "606f7c", _ => "656358"
+                    }, "roof_metal"),
                 Position = new Vector3(0, wallHeight + .3f + rise * .5f, side * (depth * .5f + .4f) * .5f),
                 RotationDegrees = new Vector3(side * roofPitch, 0, 0)
             };
             building.AddChild(roof);
+            var zinc = PainterlyMaterialLibrary.ForColor("7d8786", "zinc_sheet");
+            Box(building, side < 0 ? "BackGutter" : "FrontGutter", new(width + .84f, .105f, .14f),
+                new(0, wallHeight + .21f, side * (depth * .5f + .43f)), zinc);
+            var drainX = side * (width * .5f - .29f);
+            var drainZ = side * (depth * .5f + .14f);
+            var foot = building.ToGlobal(new Vector3(drainX, 0, drainZ));
+            var outlet = AgentBAct1HeightField.CollisionGround(foot.X, foot.Z) - floorY + .15f;
+            Box(building, $"Downpipe{side}", new(.09f, wallHeight - outlet, .09f),
+                new(drainX, (wallHeight + outlet) * .5f, drainZ), zinc);
+            Box(building, $"GutterElbow{side}", new(.095f, .095f, .42f),
+                new(drainX, wallHeight + .09f, side * (depth * .5f + .284f)), zinc, new(-side * 34, 0, 0));
+            Box(building, $"DrainShoe{side}", new(.094f, .094f, .34f),
+                new(drainX, outlet - .053f, drainZ + side * .14f), zinc, new(side * 22, 0, 0));
         }
+        Box(building, "RidgeFlashing", new(width + .87f, .13f, .31f), new(0, wallHeight + .37f + rise, 0),
+            PainterlyMaterialLibrary.ForColor(VillageSeason.Winter ? "cfd9dd" : "7f8987", "zinc_sheet"));
         foreach (var side in new[] { -1f, 1f })
         {
             var gable = new MeshInstance3D
@@ -194,147 +222,149 @@ public partial class Act1ConnectedWorld
     private static void Box(Node3D parent, string name, Vector3 size, Vector3 position, Material material, Vector3? rotation = null) =>
         parent.AddChild(new MeshInstance3D { Name = name, Mesh = RuralPropGeometry.Box(size), Position = position, RotationDegrees = rotation ?? Vector3.Zero, MaterialOverride = material });
 
-    private static void SquareWindows(Node3D building, float width, float depth, float floorHeight, int floors, int perRow,
-        Material trim, Func<int, bool> lit, Func<int, int, bool>? boarded = null, bool tall = false)
+    private static void BoardedPostWindows(Node3D post, Material trim)
     {
-        var glass = PainterlyMaterialLibrary.ForColor("37424c", "frost_window");
-        var warm = new StandardMaterial3D { AlbedoColor = new Color(1f, .78f, .45f), EmissionEnabled = true, Emission = new Color(1f, .7f, .4f), EmissionEnergyMultiplier = .8f };
-        var planks = PainterlyMaterialLibrary.ForColor("6e5a45", "wood");
-        var windowHeight = tall ? floorHeight * .62f : 1.45f;
-        var windowWidth = tall ? 1.3f : 1.15f;
-        for (var floor = 0; floor < floors; floor++)
-        for (var side = 0; side < 2; side++)
-        for (var index = 0; index < perRow; index++)
+        const float width = 1.15f, height = 1.45f;
+        Material glass = VillageSeason.Winter
+            ? PainterlyMaterialLibrary.ForColor("37424c", "frost_window")
+            : new StandardMaterial3D { AlbedoColor = new("46545a"), Roughness = .36f, Metallic = .15f };
+        var boards = PainterlyMaterialLibrary.ForColor("6e5a45", "wood");
+        var sill = VillageSeason.Winter ? PainterlyMaterialLibrary.ForColor("e6ebef", "snow_roof")
+            : PainterlyMaterialLibrary.ForColor("80878a", "zinc_sheet");
+        foreach (var face in new[] { -1, 1 })
+        foreach (var side in new[] { -1, 1 })
         {
-            var x = -width * .5f + width * (index + .5f) / perRow;
-            // The front centre keeps room for the door and porch.
-            if (side == 0 && floor == 0 && Mathf.Abs(x) < 1.6f) continue;
-            var y = floor * floorHeight + floorHeight * (tall ? .52f : .55f);
-            var z = (side == 0 ? 1 : -1) * (depth * .5f + .04f);
-            var frame = new Node3D { Position = new Vector3(x, y, z), RotationDegrees = new Vector3(0, side == 0 ? 0 : 180, 0) };
-            building.AddChild(frame);
-            Box(frame, "Frame", new(windowWidth + .16f, windowHeight + .16f, .06f), Vector3.Zero, trim);
-            var isBoarded = boarded?.Invoke(floor, index) == true;
-            var isLit = side == 0 && floor == 0 && lit(index);
-            // The office and post are deliberately closed, non-enterable shells:
-            // their exterior glazing is the frosted `frost_window` surface (with
-            // one warm pane where lit), not a transparent interior window. The
-            // enterable school and club use the shared transparent SquareGlass.
-            frame.SetMeta("glazingPolicy", isBoarded
-                ? "boarded exterior window; closed building"
-                : isLit
-                    ? "frost_window glaze plus a warm emissive pane; closed building, exterior view only"
-                    : "frost_window glaze; closed building, exterior view only");
-            Box(frame, "Glass", new(windowWidth, windowHeight, .07f), new(0, 0, .01f), isLit ? warm : glass);
-            Box(frame, "Mullion", new(.06f, windowHeight, .08f), new(0, 0, .02f), trim);
-            Box(frame, "Sill", new(windowWidth + .3f, .07f, .22f), new(0, -windowHeight * .5f - .06f, .08f), PainterlyMaterialLibrary.ForColor("e6ebef", "snow_roof"));
-            if (isBoarded)
-                for (var plank = 0; plank < 3; plank++)
-                    Box(frame, $"Board{plank}", new(windowWidth + .25f, .16f, .04f), new(0, (plank - 1) * windowHeight * .32f, .07f), planks, new Vector3(0, 0, plank == 1 ? -9 : 4));
+            var frame = new Node3D
+            {
+                Name = $"PostFrame_{face}_{side}", Position = new(side * 2.25f, 1.705f, face * 3.54f),
+                RotationDegrees = new(0, face == 1 ? 0 : 180, 0)
+            };
+            post.AddChild(frame);
+            frame.SetMeta("glazingPolicy", "boarded exterior window; closed building");
+            Box(frame, "Frame", new(width + .16f, height + .16f, .06f), Vector3.Zero, trim);
+            Box(frame, "Glass", new(width, height, .07f), new(0, 0, .01f), glass);
+            Box(frame, "Mullion", new(.06f, height, .08f), new(0, 0, .02f), trim);
+            Box(frame, "Sill", new(width + .3f, .07f, .22f), new(0, -height * .5f - .06f, .08f), sill);
+            for (var n = 0; n < 3; n++)
+                Box(frame, $"Board{n}", new(width + .25f, .16f, .04f),
+                    new(0, (n - 1) * height * .32f, .08f), boards, new(0, 0, n == 1 ? -9 : 4));
         }
     }
 
-    private static void SquarePorch(Node3D building, float depth, float width, Material trim, bool boardedDoor = false, bool open = false)
+    private static void CivicMember(SurfaceTool target, Vector3 centre, Vector3 size,
+        Basis? axes = null, float edge = 0f)
     {
+        var placement = new Transform3D((axes ?? Basis.Identity) * Basis.FromScale(size), centre);
+        if (edge > 0) TimberHomeStyle.AppendChamferedBox(target, placement, edge);
+        else TimberHomeStyle.AppendMetricBox(target, placement);
+    }
+
+    private readonly record struct CivicEntrance(Node3D Owner, float Front, Vector3 Foot, Vector3 Landing);
+
+    // Every landing, apron, address and canopy is measured from the front
+    // wall. The upper horizontal landing is deep enough to open either leaf.
+    private static CivicEntrance SquarePorch(Node3D building, float depth, float width, Material trim,
+        bool boardedDoor = false, bool open = false)
+    {
+        const float landing = 1.35f, tread = .395f, maxRise = .165f;
         var front = depth * .5f;
-        SquareSteps(building, front, width);
-        if (!open)
+        var edge = front + landing;
+        Vector3 GroundAt(float z) => AddressGround(building.ToGlobal(new Vector3(0, 0, z)));
+        var count = 1;
+        var drop = 0f;
+        for (var pass = 0; pass < 10; pass++)
         {
-            Box(building, "Door", new(1.2f, 2.2f, .08f), new(0, 1.1f, front + .05f), PainterlyMaterialLibrary.ForColor("5b4636", "wood"));
-            Box(building, "DoorFrame", new(1.45f, 2.4f, .05f), new(0, 1.2f, front + .02f), trim);
+            var sample = building.ToGlobal(new Vector3(0, 0, edge + (count - 1) * tread + .12f));
+            drop = Mathf.Max(.01f, building.GlobalPosition.Y - AgentBAct1HeightField.CollisionGround(sample.X, sample.Z));
+            var required = Mathf.CeilToInt(drop / maxRise);
+            if (required <= count) break;
+            count = required;
         }
-        Box(building, "Canopy", new(width + .4f, .12f, 1.3f), new(0, 2.65f, front + .65f), PainterlyMaterialLibrary.ForColor("e6ebef", "snow_roof"));
-        foreach (var side in new[] { -1f, 1f })
-            Box(building, $"CanopyPost{side}", new(.1f, 2.65f, .1f), new(side * (width * .5f), 1.33f, front + 1.2f), trim);
-        if (boardedDoor)
-        {
-            var planks = PainterlyMaterialLibrary.ForColor("6e5a45", "wood");
-            Box(building, "DoorBoardA", new(1.6f, .18f, .05f), new(0, 1.4f, front + .12f), planks, new Vector3(0, 0, 24));
-            Box(building, "DoorBoardB", new(1.6f, .18f, .05f), new(0, .9f, front + .12f), planks, new Vector3(0, 0, -20));
-        }
-    }
 
-    // A tread must be deeper than the capsule's rounded toe so a standing body settles on it.
-    private const float SquareTreadDepth = .45f;
-
-    private static int SquareStepCount(Node3D building, float front, out float drop)
-    {
-        float Ground(float z)
-        {
-            var at = building.ToGlobal(new Vector3(0, 0, z));
-            return AgentBAct1HeightField.CollisionGround(at.X, at.Z);
-        }
-        drop = building.GlobalPosition.Y - Ground(front + 1.4f);
-        // Where the ground falls away the lowest tread must still start one ordinary
-        // riser above the ground at the foot of the flight, not above the ground at its head.
-        for (var pass = 0; pass < 3 && drop >= .02f; pass++)
-        {
-            var count = Mathf.Clamp(Mathf.CeilToInt(drop / .17f), 1, 10);
-            drop = Mathf.Max(drop, building.GlobalPosition.Y - Ground(front + count * SquareTreadDepth + .2f));
-        }
-        return drop < .02f ? 0 : Mathf.Clamp(Mathf.CeilToInt(drop / .17f), 1, 10);
-    }
-
-    /// <summary>Horizontal run of the steps that <see cref="SquareSteps"/> builds from `front`.</summary>
-    private static float SquareStepsRun(Node3D building, float front) => SquareStepCount(building, front, out _) * SquareTreadDepth;
-
-    // Solid steps from the door sill down to the real ground in front of it.
-    private static void SquareSteps(Node3D building, float front, float width)
-    {
-        var count = SquareStepCount(building, front, out var drop);
-        if (count == 0) return;
         var stone = PainterlyMaterialLibrary.ForColor("8c877d", "stone_foundation");
-        var body = new StaticBody3D { Name = "SquareStepsBody", CollisionLayer = 2, CollisionMask = 0 };
-        building.AddChild(body);
+        var steel = PainterlyMaterialLibrary.ForColor("657473", "zinc_sheet");
+        var paint = PainterlyMaterialLibrary.ForColor(building.Name.ToString() switch
+        {
+            "OldSchool" => "426b60", "HouseOfCulture" => "793e34", "PostOffice" => "4d647f", _ => "655c52"
+        }, "wood_painted_trim");
+        var body = SBody(building, "SquareStepsBody");
+        var bed = -Mathf.Max(drop, building.GetMeta("plinthDrop").AsSingle()) - .16f;
         for (var i = 0; i < count; i++)
         {
-            var top = -drop + (i + 1) * drop / count;
-            var depth = SquareTreadDepth * (count - i);
-            var height = top + drop + .3f;
-            var size = new Vector3(width, height, depth);
-            var at = new Vector3(0, top - height * .5f, front + depth * .5f);
-            Box(building, $"Step{i}", size, at, stone);
-            body.AddChild(new CollisionShape3D { Name = $"Step{i}Shape", Position = at, Shape = new BoxShape3D { Size = size } });
+            var top = -drop * i / count;
+            var run = i == 0 ? landing - .15f : tread;
+            var z = i == 0 ? edge - run * .5f : edge + (i - .5f) * tread;
+            var at = new Vector3(0, (top + bed) * .5f, z);
+            var size = new Vector3(width, top - bed, run);
+            SBox(building, body, $"Step{i}", size, at, stone);
         }
-    }
 
-    private static void SquarePortico(Node3D building, float width, float depth, float height, Material trim, bool open = false)
-    {
-        var front = depth * .5f;
-        var column = PainterlyMaterialLibrary.ForColor("efe9dc", "plaster");
-        var porticoBody = new StaticBody3D { Name = "PorticoFloorBody", CollisionLayer = 2, CollisionMask = 0 };
-        porticoBody.AddChild(new CollisionShape3D { Position = new(0, -.175f, front + 1.5f), Shape = new BoxShape3D { Size = new(10f, .35f, 3f) } });
-        building.AddChild(porticoBody);
-        Box(building, "PorticoFloor", new(10f, .35f, 3f), new(0, -.175f, front + 1.5f), PainterlyMaterialLibrary.ForColor("8c877d", "stone_foundation"));
-        SquareSteps(building, front + 3f, 6f);
-        var columnMesh = new CylinderMesh { TopRadius = .24f, BottomRadius = .28f, Height = height - .3f, RadialSegments = 12 };
-        foreach (var x in new[] { -3.9f, -1.3f, 1.3f, 3.9f })
-            building.AddChild(new MeshInstance3D { Name = $"Column{x:0.0}", Mesh = columnMesh, Position = new Vector3(x, (height - .3f) * .5f + .1f, front + 2.6f), MaterialOverride = column });
-        Box(building, "Entablature", new(10.2f, .6f, 3.2f), new(0, height + .05f, front + 1.5f), trim);
-        building.AddChild(new MeshInstance3D { Name = "Pediment", Mesh = new PrismMesh { Size = new Vector3(10.2f, 1.9f, .5f) }, Position = new Vector3(0, height + 1.3f, front + 2.85f), MaterialOverride = trim });
-        if (!open)
-            foreach (var x in new[] { -.9f, .9f })
-                Box(building, $"DoubleDoor{x}", new(.85f, 2.8f, .08f), new(x * .5f, 1.4f, front + .05f), PainterlyMaterialLibrary.ForColor("6a4a33", "wood"));
-        var body = new StaticBody3D { Name = "PorticoBody" };
-        foreach (var x in new[] { -3.9f, -1.3f, 1.3f, 3.9f })
-            body.AddChild(new CollisionShape3D { Position = new Vector3(x, height * .5f, front + 2.6f), Shape = new CylinderShape3D { Radius = .3f, Height = height } });
-        building.AddChild(body);
-    }
-
-    private static void SquareSign(Node3D building, Vector3 at, string text, int fontSize, Color color, bool plate = true, bool paper = false)
-    {
-        if (paper)
+        // Joinery and sheet-metal folds are batched per finish. All posts
+        // rest on the slab, outside the two door swing arcs.
+        using var joinery = new SurfaceTool();
+        using var flashing = new SurfaceTool();
+        joinery.Begin(Mesh.PrimitiveType.Triangles);
+        flashing.Begin(Mesh.PrimitiveType.Triangles);
+        float postZ = edge - .19f;
+        const float reach = CivicCanopyDepth;
+        var pitch = new Basis(Vector3.Right, Mathf.DegToRad(7f));
+        CivicMember(joinery, new(0, 2.56f, postZ), new(width + .1f, .115f, .15f));
+        CivicMember(joinery, new(0, 2.68f, front + .076f), new(width + .08f, .13f, .14f));
+        foreach (var side in new[] { -1f, 1f })
         {
-            var note = CivicSurfaceLibrary.FramedFace(building,"PostClosureNotice",at,0,new(.72f,.54f),CivicSurfaceLibrary.Face("postal_closure_v1_basecolor.png"));
-            note.SetMeta("readableText",text); return;
+            var x = side * (width * .5f - .14f);
+            SBox(building, body, $"CanopyPost{side}", new(.115f, 2.51f, .115f),
+                new(x, 1.255f, postZ), trim);
+            CivicMember(joinery, new(x, .12f, postZ), new(.148f, .24f, .148f), edge: .006f);
+            CivicMember(joinery, new(x, 2.433f, postZ), new(.176f, .14f, .19f), edge: .007f);
+            CivicMember(joinery, new(x - side * .205f, 2.305f, postZ), new(.082f, .582f, .085f),
+                new Basis(Vector3.Back, side * .7854f), .003f);
+            CivicMember(joinery, new(x, 2.67f, front + .82f), new(.105f, .13f, reach), pitch);
         }
-        var size = building.Name.ToString() switch {
-            "OldSchool" => new Vector2(2.1f,.70f), "HouseOfCulture" => new Vector2(3.0f,1.0f),
-            "SovkhozOffice" => new Vector2(2.4f,.8f), _ => new Vector2(1.8f,.6f) };
-        CivicSurfaceLibrary.Sign(building,text,at,0,size);
+        var cap = new Vector3(0, 2.745f, front + reach * .5f);
+        CivicMember(flashing, cap, new(width + .42f, .056f, reach + .064f), pitch);
+        CivicMember(flashing, new(0, 2.583f, front + reach), new(width + .45f, .116f, .11f));
+        var seams = Mathf.CeilToInt(width / .53f);
+        for (var i = 0; i <= seams; i++)
+            CivicMember(flashing, cap + new Vector3(width * (i / (float)seams - .5f), .035f, 0),
+                new(.022f, .026f, reach), pitch);
+        building.AddChild(new MeshInstance3D { Name = "CanopyJoinery", Mesh = joinery.Commit(), MaterialOverride = paint });
+        building.AddChild(new MeshInstance3D { Name = "Canopy", Mesh = flashing.Commit(), MaterialOverride = steel });
+        if (VillageSeason.Winter)
+            Box(building, "CanopySnow", new(width + .33f, .072f, reach - .045f),
+                cap + Vector3.Up * .065f, PainterlyMaterialLibrary.ForColor("e6ebef", "snow_roof"), new(7, 0, 0));
+        if (!open)
+        {
+            var planks = PainterlyMaterialLibrary.ForColor("6e5a45", "wood");
+            Box(building, "Door", new(1.2f, 2.2f, .08f), new(0, 1.1f, front + .05f), planks);
+            Box(building, "DoorFrame", new(1.45f, 2.4f, .05f), new(0, 1.2f, front + .02f), trim);
+            if (boardedDoor)
+            {
+                Box(building, "DoorBoardA", new(1.6f, .18f, .05f), new(0, 1.4f, front + .12f), planks, new(0, 0, 24));
+                Box(building, "DoorBoardB", new(1.6f, .18f, .05f), new(0, .9f, front + .12f), planks, new(0, 0, -20));
+            }
+        }
+        return new(building, front, GroundAt(edge + (count - 1) * tread + .48f),
+            building.ToGlobal(new Vector3(0, .01f, front + .855f)));
     }
 
-    private static void SquarePoster(Node3D building, Vector3 at, string text)
+    private static void CanopySign(CivicEntrance entrance, string text, Vector2 size)
+    {
+        // The lean-to obscures a wall plate from eye height. Hang the board
+        // on two angle irons fixed to the front rail, above the clear opening.
+        var z = entrance.Front + CivicCanopyDepth;
+        const float bottom = 2.535f;
+        var metal = PainterlyMaterialLibrary.ForColor("555954", "metal");
+        foreach (var side in new[] { -1f, 1f })
+        {
+            var x = side * size.X * .36f;
+            Box(entrance.Owner, $"PlateBracket{side}", new(.046f, size.Y, .045f),
+                new(x, bottom + size.Y * .5f, z + .078f), metal);
+        }
+        CivicSurfaceLibrary.Sign(entrance.Owner, text, new(0, bottom + size.Y * .5f, z + .126f), 0, size);
+    }
+
+    private static void SquarePoster(Node3D building, Vector3 at)
     {
         // The source atlas cell is 2:1. Preserve that ratio on a solid pier.
         var poster = CivicSurfaceLibrary.FramedFace(building,"SabantuyPoster",at,0,new(1.2f,.60f),CivicSurfaceLibrary.Face("notices_v2_atlas.png",2,4,4));
@@ -371,154 +401,193 @@ public partial class Act1ConnectedWorld
         pavilion.AddChild(body);
     }
 
-    // The square's surface: packed, swept winter snow over the paving, laid on the levelled
-    // terrain (AgentBAct1HeightField.LevelPlaza) as a top surface with no collider of its own.
-    private static void BuildPlazaPaving(Node3D square)
+    // One surface, including the swept paths, the turn of the drive, the old
+    // concrete panels and their patchwork repairs. Distances are sampled once
+    // at construction, so there is no per-frame loop over streets or footsteps.
+    private static void BuildPlazaPaving(Node3D square, FarBankRoad[] approaches)
     {
+        static float Distance(Vector2 p, Vector2[] axis)
+        {
+            var closest = float.PositiveInfinity;
+            for (var i = 1; i < axis.Length; i++)
+                closest = Mathf.Min(closest, SegmentDistance(p, axis[i - 1], axis[i]));
+            return closest;
+        }
         var r = AgentBAct1Layout.PlazaRect;
-        const float cell = 1f;
+        // The edges of the paving clip the lane meshes. Carry their wear
+        // through to the garden walk on this side of the same boundary.
+        var walks = OpenPartPlot().Roads.Where(road => road.FootOnly &&
+                road.Points.Any(p => AgentBAct1Layout.InsidePlaza(p, road.Width * .5f)))
+            .Concat(approaches).Append(ArrivalPaths.WestVerge).ToArray();
+        const float spacing = .5f;
+        int columns = Mathf.CeilToInt((r.X1 - r.X0) / spacing);
+        int rows = Mathf.CeilToInt((r.Z1 - r.Z0) / spacing);
         using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
-        Vector3 P(float x, float z) => new(x, AgentBAct1HeightField.CollisionGround(x, z) + .02f, z);
-        for (var z = r.Z0; z < r.Z1 - .001f; z += cell)
-        for (var x = r.X0; x < r.X1 - .001f; x += cell)
+        for (var j = 0; j <= rows; j++)
+        for (var i = 0; i <= columns; i++)
         {
-            var x1 = Mathf.Min(x + cell, r.X1); var z1 = Mathf.Min(z + cell, r.Z1);
-            foreach (var v in new[] { P(x, z), P(x1, z1), P(x, z1), P(x, z), P(x1, z), P(x1, z1) })
-            {
-                surface.SetUV(new Vector2(v.X, v.Z) * .25f);
-                surface.AddVertex(v);
-            }
+            var x = Mathf.Lerp(r.X0, r.X1, i / (float)columns);
+            var z = Mathf.Lerp(r.Z0, r.Z1, j / (float)rows);
+            var point = new Vector2(x, z);
+            var drive = Distance(point, AgentBAct1Layout.PlazaDriveAxis);
+            var walk = Distance(point, AgentBAct1Layout.PlazaWalkAxis) - 1.2f;
+            foreach (var path in walks)
+                walk = Mathf.Min(walk, Distance(point, path.Points) - path.Width * .5f);
+            surface.SetUV(point - AgentBAct1Layout.CivicCentre);
+            surface.SetUV2(new(drive, walk));
+            surface.AddVertex(new(x, AgentBAct1HeightField.CollisionGround(x, z) + .019f, z));
+            if (i == 0 || j == 0) continue;
+            var d = j * (columns + 1) + i;
+            var a = d - columns - 2;
+            surface.AddIndex(a); surface.AddIndex(a + 1); surface.AddIndex(d);
+            surface.AddIndex(a); surface.AddIndex(d); surface.AddIndex(d - 1);
         }
-        surface.Index();
         surface.GenerateNormals();
+        var material = new ShaderMaterial { Shader = new Shader { Code = PlazaPavingShader } };
+        var winter = VillageSeason.Winter;
+        material.SetShaderParameter("paving", ResourceLoader.Load<Texture2D>(
+            "res://assets/textures/painterly/" + (winter ? "snow_trampled_v2_albedo.png" : "mossy_stone_v3_albedo.png")));
+        material.SetShaderParameter("winter", winter);
+        material.SetShaderParameter("wet", VillageSeason.Autumn);
         var paving = new MeshInstance3D
         {
-            Name = "MaidanPaving", Mesh = surface.Commit(),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("d5d8d8", "snow_trampled"),
+            Name = "MaidanPaving", Mesh = surface.Commit(), MaterialOverride = material,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         paving.SetMeta("presentationOnly", true);
         paving.SetMeta("collisionOwner", "AgentB_TerrainCollision");
         paving.SetMeta("mapLabel", "Мәйдан");
         square.AddChild(paving);
-        // A low stone kerb marks the edge of the square where it meets the yards.
-        var kerb = PainterlyMaterialLibrary.ForColor("8f8a82", "stone");
-        foreach (var (a, b) in new[] { (new Vector2(r.X0, r.Z0), new Vector2(r.X1, r.Z0)), (new Vector2(r.X0, r.Z1), new Vector2(r.X1, r.Z1)),
-                     (new Vector2(r.X0, r.Z0), new Vector2(r.X0, r.Z1)) })
-        {
-            var mid = (a + b) * .5f; var length = a.DistanceTo(b);
-            var along = b - a; var yaw = Mathf.Atan2(along.X, along.Y);
-            var y = AgentBAct1HeightField.CollisionGround(mid.X, mid.Y);
-            var piece = new MeshInstance3D
-            {
-                Name = "MaidanKerb" + square.GetChildCount(), Mesh = new BoxMesh { Size = new Vector3(.25f, .12f, length) },
-                MaterialOverride = kerb, Position = new Vector3(mid.X, y + .04f, mid.Y), Rotation = new Vector3(0, yaw, 0)
-            };
-            piece.SetMeta("presentationOnly", true);
-            square.AddChild(piece);
-        }
+        NpcWalkSurface.For(square)?.Add(paving);
     }
 
-    // A winter village square: a modest permanent gathering platform and a
-    // planted perimeter, not a working fountain. Everything is within the ring's
-    // car-free inner island (the vehicle lane starts outside radius 6.1 m).
-    private void BuildWinterCivicGarden(Node3D square, IReadOnlyList<Node3D> buildings)
+    private const string PlazaPavingShader = """
+        shader_type spatial;
+        render_mode diffuse_burley, specular_schlick_ggx;
+        uniform sampler2D paving : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+        uniform bool winter;
+        uniform bool wet;
+        void fragment() {
+            vec2 p = UV;
+            vec3 grain = texture(paving, p * 0.53).rgb;
+            float patina = texture(paving, mat2(vec2(0.083, 0.064), vec2(-0.064, 0.083)) * p).g;
+            float wear = (grain.g - patina) * 0.54;
+            float lane = 1.0 - smoothstep(1.86, 2.13, UV2.x + wear);
+            float seam = abs(UV2.x - 0.78);
+            float rut = 1.0 - smoothstep(0.08, 0.23, seam + wear * 0.4);
+            float swept = 1.0 - smoothstep(-0.18, 0.17, UV2.y + wear);
+            float radius = length(p);
+            float ring = 1.0 - smoothstep(0.12, 0.16, abs(radius - 4.1));
+            vec2 grid = p / vec2(0.64, 0.38);
+            vec2 aa = max(fwidth(grid), vec2(0.005));
+            grid.x += mod(floor(grid.y), 2.0) * 0.5;
+            vec2 joint = abs(fract(grid) - 0.5);
+            vec2 cut = smoothstep(vec2(0.481) - aa * 0.5, vec2(0.498) + aa * 0.5, joint);
+            float grout = max(cut.x, cut.y) * (1.0 - smoothstep(0.07, 0.55, max(aa.x, aa.y)));
+            float tint = fract(dot(floor(grid), vec2(0.381966, 0.75488)));
+            vec3 base = mix(vec3(0.262,0.231,0.192), vec3(0.34,0.309,0.25), tint);
+            base = mix(base, vec3(0.418,0.35,0.26), swept * 0.66);
+            base = mix(base, vec3(0.325,0.142,0.087), ring);
+            base *= (1.0 - grout * 0.43);
+            base = mix(base, vec3(0.181,0.164,0.137), lane);
+            float puddle = wet ? smoothstep(0.11, 0.29, patina + wear * 0.4) * max(rut, lane * 0.48) : 0.0;
+            base *= 0.67 + 0.79 * grain.g + 0.23 * patina;
+            if (winter) {
+                base = mix(vec3(0.695,0.765,0.810), vec3(0.49,0.546,0.57), max(lane, swept * 0.75));
+                base *= 0.68 + 0.41 * grain.g + 0.09 * patina;
+                base *= 1.0 - (grout * 0.09 + ring * 0.08) * (1.0 - lane);
+            }
+            ALBEDO = base * (1.0 - rut * 0.13 - puddle * 0.31);
+            ROUGHNESS = mix(winter ? 0.82 : 0.91, 0.24, puddle);
+        }
+        """;
+
+    // Three pairs of open-backed planting crescents and inward-facing
+    // seats leave the centre free for gatherings and all four radial routes.
+    private static void BuildCivicGarden(Node3D square)
     {
-        var centre = new Vector2(SquareRingCentre.X,SquareRingCentre.Z);
-        var garden = new Node3D { Name = "WinterCivicGarden", Position = new(centre.X,0,centre.Y) };
-        garden.SetMeta("scope","low winter festival platform; radius 4.75 m maximum furniture envelope; paths to actual entrances");
+        var centre = AgentBAct1Layout.CivicCentre;
+        var garden = new Node3D { Name = "WinterCivicGarden", Position = new(centre.X, 0, centre.Y) };
         square.AddChild(garden);
-        var high = AgentBAct1HeightField.CollisionGround(centre.X,centre.Y); var low = high;
-        for(var i=0;i<48;i++)
+        var body = SBody(garden, "CivicSeats");
+        var beds = new FrontageMesh();
+        var snow = VillageSeason.Winter;
+        var autumn = VillageSeason.Autumn;
+        var earth = new Color(snow ? "e2e8eb" : "564130").SrgbToLinear();
+        var border = new Color(snow ? "a4a8a6" : "94765b").SrgbToLinear();
+        var bark = new Color("694935").SrgbToLinear();
+        var dark = new Color(autumn ? "8a5025" : "405d35").SrgbToLinear();
+        var light = new Color(autumn ? "c38332" : "879e50").SrgbToLinear();
+        var bloom = new Color(autumn ? "a8441f" : "c76134").SrgbToLinear();
+        Vector3 Point(float angle, float radius, float height)
         {
-            var angle = i/48f*Mathf.Tau;
-            var height = AgentBAct1HeightField.CollisionGround(centre.X+Mathf.Cos(angle)*3.5f,centre.Y+Mathf.Sin(angle)*3.5f);
-            high = Mathf.Max(high,height); low = Mathf.Min(low,height);
+            float x = Mathf.Cos(angle) * radius, z = Mathf.Sin(angle) * radius;
+            var y = AgentBAct1HeightField.CollisionGround(centre.X + x, centre.Y + z);
+            return new(x, y + height, z);
         }
-        var top = high+.02f;
-        var body = new StaticBody3D { Name = "FestivalPlatformBody", CollisionLayer = 2, CollisionMask = 0 };
-        garden.AddChild(body);
-        var stone = RuralPropMaterials.Surface("concrete");
-        // Broad 6 cm risers are walkable in winter and retain actual support down to the ground.
-        foreach(var (radius,rise) in new[] { (3.5f,0f),(3.2f,0f) })
+        foreach (var angle in new[] { .77f, 2.34f, 5.52f })
         {
-            var height=top+rise-low+.2f; var y=top+rise-height*.5f;
-            RuralPropGeometry.Part(garden,"PlatformStep"+radius,
-                RuralPropGeometry.Lathe("FestivalStep"+radius,new[] { new Vector2(0,-height*.5f),new Vector2(radius-.018f,-height*.5f),new Vector2(radius,-height*.5f+.02f),new Vector2(radius,height*.5f-.008f),new Vector2(radius-.012f,height*.5f),new Vector2(0,height*.5f) },96),
-                new(0,y,0),stone);
-            // No solid column under the platform: a walker could end up inside it and stay there. Visual only.
-        }
-        // A restrained wooden apron gives the centre a tangible human scale.
-        var deck = new Node3D { Name = "FestivalDeck", Position = new(0,top,0) }; garden.AddChild(deck);
-        for(var i=-8;i<=8;i++)
-        {
-            var x=i*.34f; var length=2*Mathf.Sqrt(Mathf.Max(0,2.95f*2.95f-x*x));
-            if(length<.15f)continue;
-            RuralPropGeometry.Block(deck,"OakDeckBoard"+i,new(.332f,.035f,length),new(x,-.0175f,0),RuralPropMaterials.Surface("wood"),.004f);
-        }
-        foreach(var angle in new[] { .80f,2.08f,2.88f,4.73f })
-        {
-            var x=Mathf.Cos(angle)*4.3f; var z=Mathf.Sin(angle)*4.3f;
-            var ground=AgentBAct1HeightField.CollisionGround(centre.X+x,centre.Y+z);
-            var bench=RuralPropModels.Bench(garden,"SquareBench"+angle,new(x,ground,z),Mathf.RadToDeg(-angle)-90,1.3f);
-            RuralPropGeometry.AttachMemberContacts(bench,body);
-        }
-        // Bare winter shrubs retain branching silhouettes and leave every approach clear.
-        foreach(var angle in new[] { .38f,1.25f,3.66f,5.35f })
-        {
-            var p=new Vector2(Mathf.Cos(angle),Mathf.Sin(angle))*4.1f;
-            var y=AgentBAct1HeightField.CollisionGround(centre.X+p.X,centre.Y+p.Y);
-            var shrub=new Node3D { Name="WinterSpirea"+angle,Position=new(p.X,y,p.Y) };garden.AddChild(shrub);
-            for(var i=0;i<9;i++)
+            var bench = RuralPropModels.Bench(garden, "SquareBench" + garden.GetChildCount(),
+                Point(angle, 2.84f, .019f), -90f - Mathf.RadToDeg(angle), 1.58f);
+            RuralPropGeometry.AttachMemberContacts(bench, body);
+            BatchSquareFurniture(bench, "CivicBench158");
+            const int bays = 12;
+            const float arc = .68f;
+            for (var i = 0; i < bays; i++)
             {
-                var a=i/9f*Mathf.Tau;var tip=new Vector3(Mathf.Cos(a)*.20f,.25f+(i%3)*.045f,Mathf.Sin(a)*.20f);
-                var joint=new Vector3(tip.X*.42f,.13f,tip.Z*.42f);
-                RuralPropGeometry.Tube(shrub,"Stem"+i,new(0,0,0),joint,.006f,RuralPropMaterials.Surface("wood"),8);
-                RuralPropGeometry.Tube(shrub,"Twig"+i,joint,tip,.003f,RuralPropMaterials.Surface("wood"),8);
-            }
-        }
-        // Paths are top surfaces conforming to the same collision terrain, not
-        // raised roadside plates. Their actual endpoints are the entrance aprons.
-        foreach(var building in buildings)
-        {
-            var depth=building.Name.ToString() switch { "OldSchool"=>11f,"HouseOfCulture"=>12f,"SovkhozOffice"=>9f,_=>7f };
-            var apron=building.Name.ToString()=="HouseOfCulture" ? SquareStepsRun(building,6f)+.5f : 1.7f;
-            var target=building.ToGlobal(new Vector3(0,0,depth*.5f+apron));
-            var direction=(new Vector2(target.X,target.Z)-centre).Normalized();
-            // A short broad ramp bridges the level platform to its downhill
-            // approach instead of leaving a tall concrete lip on uneven ground.
-            using(var ramp=new SurfaceTool())
-            {
-                ramp.Begin(Mesh.PrimitiveType.Triangles);
-                var rampTangent=new Vector2(-direction.Y,direction.X)*.78f;
-                Vector3 P(float distance,float side,bool bottom=false)
+                var a = angle - arc * .5f + i * arc / bays;
+                var b = a + arc / bays;
+                var level = snow ? .16f : .103f;
+                beds.Quad(Point(a, 3.28f, level), Point(b, 3.28f, level), Point(b, 3.88f, level),
+                    Point(a, 3.88f, level), Vector3.Up, earth);
+                var along = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                var tangent = along.Cross(Vector3.Up);
+                foreach (var radius in new[] { 3.28f, 3.88f })
+                    beds.Bar(Point(a, radius, .073f), Point(b, radius, .073f), .129f, along, border);
+                if (i == 0 || i == bays - 1)
                 {
-                    var p=centre+direction*distance+rampTangent*side;
-                    var y=distance<3.3f ? top :AgentBAct1HeightField.CollisionGround(p.X,p.Y)+.016f;
-                    return new(p.X-centre.X,bottom ? low-.1f : y,p.Y-centre.Y);
+                    var end = i == 0 ? a : b;
+                    beds.Bar(Point(end, 3.28f, .073f), Point(end, 3.88f, .073f), .129f, tangent, border);
                 }
-                void RampVertex(Vector3 p){ramp.SetUV(new(p.X,p.Z));ramp.AddVertex(p);}
-                var a=P(3.15f,-1);var b=P(3.15f,1);var c=P(4.35f,1);var d=P(4.35f,-1);
-                RampVertex(a);RampVertex(b);RampVertex(c);RampVertex(a);RampVertex(c);RampVertex(d);
-                foreach(var (e,f) in new[]{(a,d),(c,b),(d,c)})
-                {var eb=new Vector3(e.X,low-.1f,e.Z);var fb=new Vector3(f.X,low-.1f,f.Z);RampVertex(e);RampVertex(f);RampVertex(fb);RampVertex(e);RampVertex(fb);RampVertex(eb);}
-                ramp.Index();ramp.GenerateNormals();var mesh=ramp.Commit();
-                garden.AddChild(new MeshInstance3D { Name=building.Name+"PlatformRamp",Mesh=mesh,MaterialOverride=stone });
-                // The ramp is a visual slope to the square: no solid collider overlapping the platform.
+                var foot = Point((a + b) * .5f, 3.56f + .11f * Mathf.Sin(i * 2.32f), level);
+                for (var k = 0; k < 5; k++)
+                {
+                    var turn = 2.4f * k + i * 1.83f;
+                    var axis = new Vector3(Mathf.Cos(turn), 0, Mathf.Sin(turn));
+                    var heart = foot + axis * .07f + Vector3.Up * (.112f + .042f * Mathf.Cos(i * 2.7f));
+                    var tip = heart + axis * .094f + Vector3.Up * (.113f + .08f * Mathf.Cos(turn));
+                    if (snow)
+                    {
+                        if (i % 3 != 0) continue;
+                        beds.Bar(foot, heart, .013f, axis.Cross(Vector3.Up), bark);
+                        beds.Bar(heart, tip, .009f, axis.Cross(Vector3.Up), bark);
+                        continue;
+                    }
+                    var side = axis.Cross(Vector3.Up) * .064f;
+                    beds.Quad(foot, heart - side, tip, heart + side, (Vector3.Up - axis).Normalized(), k % 2 == 0 ? dark : light);
+                    if (i % 3 == 0 || k != 1) continue;
+                    var flower = tip + Vector3.Up * .065f;
+                    beds.Bar(heart, flower, .011f, side.Normalized(), dark);
+                    for (var petal = 0; petal < 6; petal++)
+                    {
+                        var outward = axis.Rotated(Vector3.Up, petal * Mathf.Tau / 6f);
+                        var width = outward.Cross(Vector3.Up) * .024f;
+                        var end = flower + outward * .061f + Vector3.Up * .022f;
+                        beds.Quad(flower, end - width, end + outward * .012f, end + width, Vector3.Up,
+                            petal % 2 == 0 ? bloom : new Color("e9ab37").SrgbToLinear());
+                    }
+                }
             }
-            var from=centre+direction*4.35f; var to=new Vector2(target.X,target.Z);
-            using var s=new SurfaceTool();s.Begin(Mesh.PrimitiveType.Triangles);
-            var length=from.DistanceTo(to);var count=Mathf.Max(1,Mathf.CeilToInt(length/.6f));var tangent=new Vector2(-direction.Y,direction.X)*.78f;
-            void V(int i,float side)
-            {
-                var p=from.Lerp(to,i/(float)count)+tangent*side;
-                s.SetUV(new(side*.78f,i/(float)count*length));
-                s.AddVertex(new(p.X-centre.X,AgentBAct1HeightField.CollisionGround(p.X,p.Y)+.012f,p.Y-centre.Y));
-            }
-            for(var i=0;i<count;i++){V(i,-1);V(i,1);V(i+1,1);V(i,-1);V(i+1,1);V(i+1,-1);}
-            s.Index();s.GenerateNormals();garden.AddChild(new MeshInstance3D { Name=building.Name+"ApproachPath",Mesh=s.Commit(),MaterialOverride=stone,CastShadow=GeometryInstance3D.ShadowCastingSetting.Off });
         }
+        garden.AddChild(new MeshInstance3D
+        {
+            Name = "CrescentBeds", Mesh = beds.Commit(new StandardMaterial3D
+            {
+                VertexColorUseAsAlbedo = true, Roughness = .98f, CullMode = BaseMaterial3D.CullModeEnum.Disabled
+            }),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = 68f
+        });
     }
 
     // The school and club shells stand on the arrival composition's tree line:

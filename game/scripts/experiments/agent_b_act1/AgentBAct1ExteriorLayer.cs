@@ -714,6 +714,12 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                     mesh.Visible = false;
                     mesh.SetMeta("agentBPresentationSuppressed", "canonical-terrain-replaces-preview-snow-sheets");
                 }
+                if (name is "Road_Main" or "Road_FapBranch" or "Road_HousePath")
+                {
+                    mesh.Visible = false;
+                    mesh.SetMeta("agentBPresentationSuppressed", "shared-district-road-union-replaces-kit-ribbon");
+                    return;
+                }
                 var shoulder = name == "Grade_Street_West";
                 // Other authored grades only follow the southern gorge down (relayout v3); elsewhere they stay as authored.
                 var gorgeOnly = !shoulder && name.StartsWith("Grade_", StringComparison.Ordinal);
@@ -740,7 +746,6 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                         using var sourceArrays = original.SurfaceGetArrays(index);
                         using var arrays = sourceArrays.Duplicate(true);
                         var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-                        var pathUv = name == "Road_HousePath" ? new Vector2[vertices.Length] : null;
                         var inCut = new bool[vertices.Length];
                         for (var i = 0; i < vertices.Length; i++)
                         {
@@ -755,29 +760,9 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                                 point.Y = Mathf.Lerp(ground + .005f, point.Y, Mathf.SmoothStep(0, 1, endDistance / 3f));
                             }
                             else if (!gorgeOnly) point.Y += ground - (float)AgentBAct1HeightField.Ground(point.X, point.Z);
-                            if (pathUv is not null)
-                            {
-                                var world = ToGlobal(point);
-                                var position = new Vector2(world.X, world.Z);
-                                var nearest = float.MaxValue;
-                                var across = 0f;
-                                var axis = AgentBAct1Layout.HousePathAxis;
-                                for (var segment = 0; segment < axis.Length - 1; segment++)
-                                {
-                                    var edge = axis[segment + 1] - axis[segment];
-                                    var offset = position - axis[segment];
-                                    var onAxis = axis[segment] + edge * Mathf.Clamp(offset.Dot(edge) / edge.LengthSquared(), 0f, 1f);
-                                    var delta = position - onAxis;
-                                    if (delta.LengthSquared() >= nearest) continue;
-                                    nearest = delta.LengthSquared();
-                                    across = edge.Normalized().Cross(delta);
-                                }
-                                pathUv[i] = new Vector2(Mathf.Clamp(.5f + across / 3f, 0f, 1f), 0f);
-                            }
                             vertices[i] = mesh.ToLocal(ToGlobal(point));
                         }
                         arrays[(int)Mesh.ArrayType.Vertex] = vertices;
-                        if (pathUv is not null) arrays[(int)Mesh.ArrayType.TexUV] = pathUv;
                         // The authored road ribbons and grades predate the southern gorge (relayout v3):
                         // every triangle touching the cut is dropped, so no sheet or slab spans the void
                         // or pierces its slopes; the suspension bridge carries the path across.

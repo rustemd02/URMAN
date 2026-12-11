@@ -57,6 +57,9 @@ public partial class Act1ConnectedWorld
         RestoreBabaiActiveWindowGlass();
         _babaiHouseLamps.Clear();
         DressBabaiLandmarkHouse(shell);
+        // Only now are the final deck and yard ground in place. Keep the
+        // movable discovery out of the retired facade mesh set above.
+        BuildBabaiPorchNook(facade, shell);
         AttachBabaiHouseOccluder(shell);
         RegisterBabaiIndoorLights(room, shell);
         UpdateBabaiHouseLight(ActiveZoneId == "kara_urman_night");

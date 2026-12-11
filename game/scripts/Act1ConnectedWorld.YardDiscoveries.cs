@@ -44,10 +44,6 @@ public partial class Act1ConnectedWorld
         var activeSled = yard.GetNodeOrNull<Node3D>("BabaiYardSled")
             ?? throw new InvalidOperationException(
                 "Act I active yard is missing BabaiYardSled.");
-        var activeFacade = core.GetNodeOrNull<Node3D>(
-                "Act1AuthoredExteriorKitPresentation/BabaiApproachDwellingFacade")
-            ?? throw new InvalidOperationException(
-                "Act I authored yard is missing BabaiApproachDwellingFacade.");
 
         activeWoodpile.SetMeta(
             "yardDiscoveryProp",
@@ -197,26 +193,35 @@ public partial class Act1ConnectedWorld
             journal: false);
         sledTarget.SetMeta("activePropPath", "Act1CoreWorldGreybox/BabaiEbiYard/BabaiYardSled");
         sledTarget.SetMeta("physicalAction", "inspect the two repairs on the runners");
+    }
 
+    private void BuildBabaiPorchNook(Node3D activeFacade, Node3D shell)
+    {
+        var village = (StyleBenchmarkZone)_zoneInstances["village_day"];
+        var landing = shell.GetNode<CollisionShape3D>("BabaiContinuousShellContacts/EntranceLandingContact");
+        if (landing.Shape is not BoxShape3D deck)
+            throw new InvalidOperationException("The porch discovery needs the actual landing footprint.");
+
+        // Fit the crate beside the west edge of the finished landing. Its lid
+        // is .88 m wide. Both ends of the slide follow the relocated ground.
+        Vector3 BesideLanding(float dx, float dz = 0f)
+        {
+            var point = landing.ToGlobal(new Vector3(-deck.Size.X * .5f - .57f + dx, 0f, dz));
+            return activeFacade.ToLocal(GroundedYardPoint(point));
+        }
+        _porchNookBoxAtRest = BesideLanding(0f);
+        _porchNookBoxMoved = BesideLanding(-.72f);
         activeFacade.SetMeta(
             "yardDiscoveryProp",
             "active authored replacement; legacy HouseExteriorApproach/BabaiEbiHousePorchWarmth is suppressed");
         _porchNookBox = new Node3D
         {
             Name = "HouseExteriorPorchNookBox",
-            // Imported GLB local +Z is the facade approach (source Blender
-            // local -Y). Keep the crate outside the front wall at the visible
-            // threshold; its body extends 0.30 m toward -Z.
-            Position = new Vector3(-2.60f, .28f, 1.72f)
+            Position = _porchNookBoxAtRest
         };
         _porchNookBox.SetMeta("presentationOnly", true);
         _porchNookBox.SetMeta("physicalAction", "move the porch crate aside");
         activeFacade.AddChild(_porchNookBox);
-        var crateGround = _porchNookBox.GlobalPosition;
-        crateGround.Y = AgentBAct1HeightField.CollisionGround(crateGround.X, crateGround.Z);
-        _porchNookBox.GlobalPosition = crateGround;
-        _porchNookBoxAtRest = _porchNookBox.Position;
-        _porchNookBoxMoved = _porchNookBoxAtRest - new Vector3(.72f, 0f, 0f);
         AddVisualBox(_porchNookBox, "CrateBody", new(.82f, .42f, .60f),
             new(0f, .21f, 0f), "80684f", "wood");
         AddVisualBox(_porchNookBox, "CrateLid", new(.88f, .075f, .64f),
@@ -226,7 +231,7 @@ public partial class Act1ConnectedWorld
         _porchNookMitten = new Node3D
         {
             Name = "StoredMendedMitten",
-            Position = _porchNookBoxAtRest + new Vector3(.22f, .08f, .04f),
+            Position = BesideLanding(.22f, .04f) + Vector3.Up * .08f,
             Visible = false
         };
         _porchNookMitten.SetMeta("presentationOnly", true);
@@ -338,8 +343,8 @@ public partial class Act1ConnectedWorld
                 _porchNookMove = CreateTween();
                 _porchNookMove.TweenProperty(
                     _porchNookBox,
-                    "position:x",
-                    _porchNookBoxMoved.X,
+                    "position",
+                    _porchNookBoxMoved,
                     .45f);
             }
             else

@@ -72,177 +72,245 @@ public partial class Act1ConnectedWorld
         gorge.SetMeta("presentationRole", "deep gorge between the village and the Kara-Urman forest; one suspension bridge");
         gorge.SetMeta("collisionOwner", "terrain walls; rim fences on layer 2");
         core.AddChild(gorge);
-        var rock = PainterlyMaterialLibrary.ForColor("4a4641", "stone");
-        // One frozen stream winds along the bottom, following the bed; rock shelves break the walls.
-        using (var bed = new Curve3D { BakeInterval = .5f })
-        {
-            for (var x = AgentBAct1HeightField.MinX + 2f; x <= AgentBAct1HeightField.MaxX - 2f; x += 2.5f)
-                bed.AddPoint(new Vector3(x, 0f, GorgeCentreZ(x) + .8f * Mathf.Sin(x / 7f)));
-            var stream = AddVisualLandformSurface(gorge, "GorgeStream", 1.5f, .03f, bed.GetBakedLength(),
-                new(0f, .04f, 0f), "5c6f74", "ice", 0f, true, bed);
-            stream.SetMeta("visualOnly", true);
-        }
-        for (var x = AgentBAct1HeightField.MinX + 2f; x <= AgentBAct1HeightField.MaxX - 2f; x += 5f)
-        {
-            var z = GorgeCentreZ(x);
-            foreach (var side in new[] { -1f, 1f })
-            {
-                if (Mathf.Abs(Mathf.Sin(x * .37f + side)) < .45f) continue;
-                // Rock breaks out of the wall partway down: a faceted outcrop half buried in the
-                // slope and tilted with it, not a box laid on top of the snow.
-                var depth = .55f + .25f * Mathf.Sin(x * 1.7f + side);
-                var wallZ = z + side * (float)AgentBAct1HeightField.GorgeHalfWidth * depth;
-                var size = new Vector3(1.5f + .5f * Mathf.Sin(x * 2.3f), .8f + .25f * Mathf.Cos(x), 1.1f + .3f * Mathf.Sin(x * .9f));
-                var shelf = new MeshInstance3D
-                {
-                    Name = $"GorgeRock_{x:0}_{(side < 0 ? "far" : "near")}",
-                    Position = new Vector3(x, (float)AgentBAct1HeightField.Ground(x, wallZ) - size.Y * .35f, wallZ),
-                    RotationDegrees = new Vector3(side * 34f, 47f * Mathf.Sin(x), 0),
-                    Scale = size, Mesh = GorgeRockMesh((int)(x * 7 + side * 3)), MaterialOverride = rock
-                };
-                shelf.SetMeta("visualOnly", true);
-                gorge.AddChild(shelf);
-            }
-        }
-        // Rim fences keep the edge readable and keep a walker out of the cut. Both rims
-        // leave a gap only where the bridge deck actually passes: the rope-wall
-        // collision sits at ±0.8 m, so the fence is clipped at the deck edge and tied
-        // into it with a short return leg. Skipping the whole 4 m segment (the old
-        // behaviour) left a ~4.0 m hole in the fence — a ~1.1 m open strip on each side
-        // of the 1.4 m deck where a walker could step around the bridge and fall in.
-        const float deckHalfWidth = .8f;
-        var nearDeckZ = GorgeNearRim(SuspensionBridgeX) + .8f;   // first deck section
-        var farDeckZ = GorgeFarRim(SuspensionBridgeX) - .8f;
+        AddChannelReach(gorge, gorge: true);
+        // Stop the near guard at the two banks of the tributary, without
+        // continuing the rails down the channel at the confluence.
+        const float gap = .8f;
         var fence = new StaticBody3D { Name = "GorgeRimFenceBody", CollisionLayer = 2, CollisionMask = 0 };
         fence.SetMeta("collisionOwner", "gorge-rim-fence");
         gorge.AddChild(fence);
+        var west = RavineMouth(-1);
+        var east = RavineMouth(1);
         foreach (var near in new[] { true, false })
         {
-            var offset = near ? 1.6f : -1.6f;
-            var start = AgentBAct1HeightField.MinX + 2f;
-            for (var x = start; x < AgentBAct1HeightField.MaxX - 2f; x += 4f)
+            var end = near ? "near" : "far";
+            var sign = near ? 1f : -1f;
+            Vector2 Point(float x) => new(x, (near ? GorgeNearRim(x) : GorgeFarRim(x)) + sign * 1.6f);
+            var min = AgentBAct1HeightField.MinX + .16f;
+            var max = AgentBAct1HeightField.MaxX - .16f;
+            AddBankGuard(gorge, fence, $"GorgeRimFence_{end}_W", min, SuspensionBridgeX - gap, Point);
+            AddBankGuard(gorge, fence, $"GorgeRimFence_{end}_E", SuspensionBridgeX + gap, near ? west.X : max, Point);
+            if (near) AddBankGuard(gorge, fence, "GorgeRimFence_Dairy", east.X, max, Point);
+
+            // Turn both guards into the hand-rope walls, overlapping the first
+            // and last moving collision sections by the original 30 cm.
+            foreach (var side in new[] { -1, 1 })
             {
-                var x1 = Mathf.Min(x + 4f, AgentBAct1HeightField.MaxX - 2f);
-                // Run pieces outside the deck gap; a run fully inside it yields none.
-                foreach (var (from, to, suffix) in ClipSuspensionFenceGap(x, x1, deckHalfWidth))
-                {
-                    var a = new Vector3(from, 0, (near ? GorgeNearRim(from) : GorgeFarRim(from)) + offset);
-                    var b = new Vector3(to, 0, (near ? GorgeNearRim(to) : GorgeFarRim(to)) + offset);
-                    var end = near ? "near" : "far";
-                    AddVisualFenceRun(gorge, $"GorgeRimFence_{end}_{x:0}{suffix}", a, b, false);
-                    var mid = (a + b) * .5f; mid.Y = AgentBAct1HeightField.CollisionGround(mid.X, mid.Z) + .6f;
-                    fence.AddChild(new CollisionShape3D
-                    {
-                        Name = $"GorgeRimFenceShape_{end}_{x:0}{suffix}", Position = mid,
-                        Rotation = new Vector3(0, Mathf.Atan2(b.X - a.X, b.Z - a.Z), 0),
-                        Shape = new BoxShape3D { Size = new Vector3(.18f, 1.2f, a.DistanceTo(b) + .1f) }
-                    });
-                }
-            }
-            // Return legs close the corner between the fence line and the bridge:
-            // each runs in Z at x = ±0.8 from the fence line to 0.3 m past the deck
-            // end, overlapping the first rope-wall box, and reads as village fencing
-            // joined to the bridge anchor posts.
-            for (var side = -1; side <= 1; side += 2)
-            {
-                var x = SuspensionBridgeX + side * deckHalfWidth;
-                var fenceZ = (near ? GorgeNearRim(x) : GorgeFarRim(x)) + offset;
-                var deckZ = near ? nearDeckZ - .3f : farDeckZ + .3f;
-                var a = new Vector3(x, 0, fenceZ);
-                var b = new Vector3(x, 0, deckZ);
-                var end = near ? "near" : "far";
-                AddVisualFenceRun(gorge, $"GorgeRimFenceReturn_{end}_{(side < 0 ? "w" : "e")}", a, b, false);
-                var mid = (a + b) * .5f; mid.Y = AgentBAct1HeightField.CollisionGround(mid.X, mid.Z) + .6f;
-                fence.AddChild(new CollisionShape3D
-                {
-                    Name = $"GorgeRimFenceReturnShape_{end}_{(side < 0 ? "w" : "e")}", Position = mid,
-                    Rotation = new Vector3(0, Mathf.Atan2(b.X - a.X, b.Z - a.Z), 0),
-                    Shape = new BoxShape3D { Size = new Vector3(.18f, 1.2f, a.DistanceTo(b) + .1f) }
-                });
+                var x = SuspensionBridgeX + side * gap;
+                var deck = (near ? GorgeNearRim(SuspensionBridgeX) : GorgeFarRim(SuspensionBridgeX)) + sign * .5f;
+                AddBankGuard(gorge, fence, $"GorgeRimFenceReturn_{end}_{side}", Point(x).Y, deck,
+                    z => new Vector2(x, z), firstPost: false);
             }
         }
-        BatchGorgeFencePosts(gorge);
         BuildSuspensionBridge(gorge);
         GD.Print($"act1-gorge: halfWidth={AgentBAct1HeightField.GorgeHalfWidth} depth={AgentBAct1HeightField.GorgeDepth} bridge=suspension@({SuspensionBridgeX},{GorgeCentreZ(SuspensionBridgeX):0.0})");
         GD.Print($"act1-gorge-bridge: planks={_suspensionDeckPlanks} patchBoards={_suspensionPatchBoards} apronBoards=10 sections={SuspensionDeckSections} deckHoles=0");
     }
 
-    private static void BatchGorgeFencePosts(Node3D gorge)
+    // One point chain supplies the timber, post feet and sloped physical guard.
+    // Small local batches preserve culling. A post at a panel joint is emitted
+    // once, including at the junction between the ravine and the gorge.
+    private static void AddBankGuard(Node3D owner, StaticBody3D body, string name, float from, float to,
+        Func<float, Vector2> station, bool firstPost = true)
     {
-        // Match the four-metre authored runs while keeping frustum/shadow bounds local.
-        const float cellSize = 4f;
-        var posts = gorge.GetChildren().OfType<MeshInstance3D>()
-            .Where(node => node.Name.ToString().StartsWith("GorgeRimFence", StringComparison.Ordinal)
-                && node.Name.ToString().Contains("Post", StringComparison.Ordinal))
-            .ToArray();
-        if (posts.Length < 2) return;
-
-        var mesh = posts[0].Mesh ?? throw new InvalidOperationException("Gorge fence post has no visual mesh.");
-        var material = posts[0].MaterialOverride
-            ?? throw new InvalidOperationException("Gorge fence post has no material override.");
-        foreach (var cell in posts.GroupBy(post => new Vector2I(
-                     Mathf.FloorToInt(post.Position.X / cellSize),
-                     Mathf.FloorToInt(post.Position.Z / cellSize))))
+        // Plot fences query the bounds of each ravine panel. Keep those
+        // bounds tight around bends by the gardens.
+        var groupSize = owner.Name == "VillageRavine" ? 3 : 8;
+        var bays = Math.Max(1, Mathf.CeilToInt(Mathf.Abs(to - from) / 2.12f));
+        var finish = PainterlyMaterialLibrary.ForColor("8b806b", "wood_fence_uv");
+        Vector3 Foot(int index)
         {
-            var members = cell.ToArray();
-            if (members.Length < 2) continue;
-
-            var origin = new Vector3((cell.Key.X + .5f) * cellSize, 0f,
-                (cell.Key.Y + .5f) * cellSize);
-            var multimesh = new MultiMesh
+            var p = station(Mathf.Lerp(from, to, index / (float)bays));
+            return new Vector3(p.X, AgentBAct1HeightField.CollisionGround(p.X, p.Y), p.Y);
+        }
+        var a = Foot(0);
+        for (var start = 0; start < bays; start += groupSize)
+        {
+            using var tool = new SurfaceTool();
+            tool.Begin(Mesh.PrimitiveType.Triangles);
+            var origin = a;
+            for (var bay = start; bay < Math.Min(start + groupSize, bays); bay++)
             {
-                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-                Mesh = mesh,
-                InstanceCount = members.Length
-            };
-            for (var index = 0; index < members.Length; index++)
-            {
-                var transform = members[index].Transform;
-                transform.Origin -= origin;
-                multimesh.SetInstanceTransform(index, transform);
+                var b = Foot(bay + 1);
+                var axis = (b - a).Normalized();
+                var across = Vector3.Up.Cross(axis).Normalized();
+                var frame = new Basis(across, axis.Cross(across), axis);
+                var upright = new Basis(across, Vector3.Up, across.Cross(Vector3.Up));
+                var length = a.DistanceTo(b);
+                var mid = (a + b) * .5f;
+                void Post(Vector3 at)
+                {
+                    var top = 1.18f + .043f * Mathf.Sin(at.X * 1.7f + at.Z * .87f);
+                    var size = new Vector3(.146f, top + .17f, .146f);
+                    TimberHomeStyle.AppendChamferedBox(tool,
+                        new Transform3D(upright * Basis.FromScale(size), at - origin + Vector3.Up * ((top - .17f) * .5f)), .009f);
+                }
+                if (bay == 0 && firstPost) Post(a);
+                Post(b);
+                void Rail(float height, float thickness, float width)
+                {
+                    var pose = new Transform3D(frame * Basis.FromScale(new(thickness, width, length + .018f)),
+                        mid - origin + Vector3.Up * height);
+                    TimberHomeStyle.AppendMetricBox(tool, pose);
+                }
+                Rail(.31f, .073f, .105f);
+                var witness = Mathf.Abs(mid.Z - PhotoBankApproachEntryZ) < 3.5f
+                    && Mathf.Abs(mid.X - RavineGuardX(mid.Z, -1)) < .35f;
+                if (!witness) Rail(.72f, .073f, .103f);
+                Rail(1.075f, .122f, .093f);
+                // Old repairs interrupt the rhythm without covering the view
+                // over the water. Use the same beam, planted flush to the rail.
+                if (!witness && Mathf.Abs(Mathf.Sin(mid.X * .47f + mid.Z * .83f)) > .935f)
+                {
+                    var brace = b - a + Vector3.Up * .77f;
+                    var tangent = brace.Normalized();
+                    var basis = new Basis(across, tangent.Cross(across), tangent);
+                    TimberHomeStyle.AppendMetricBox(tool, new Transform3D(basis * Basis.FromScale(new(.042f, .105f, brace.Length())),
+                        mid - origin + Vector3.Up * .69f + across * .061f));
+                }
+                body.AddChild(new CollisionShape3D
+                {
+                    Name = $"{name}Contact{bay}",
+                    Transform = new Transform3D(frame, mid + Vector3.Up * .54f),
+                    Shape = new BoxShape3D { Size = new(.175f, 1.31f, length + .105f) }
+                });
+                a = b;
             }
-
-            var batch = new MultiMeshInstance3D
-            {
-                Name = $"GorgeRimFencePosts_Cell{cell.Key.X}_{cell.Key.Y}",
-                Position = origin,
-                Multimesh = multimesh,
-                MaterialOverride = material,
-                CastShadow = posts[0].CastShadow,
-                Layers = posts[0].Layers
-            };
-            batch.SetMeta("visualOnly", true);
-            batch.SetMeta("spatialCellSize", cellSize);
-            gorge.AddChild(batch);
-            foreach (var post in members)
-            {
-                gorge.RemoveChild(post);
-                post.Free();
-            }
+            tool.Index();
+            var mesh = RuralPropGeometry.Part(owner, $"{name}Rail{start}", tool.Commit(), origin, finish);
+            mesh.SetMeta("visualOnly", true);
         }
     }
 
-    /// <summary>
-    /// Splits one rim-fence run around the suspension-deck opening
-    /// (SuspensionBridgeX ± <paramref name="halfWidth"/>). Runs that do not reach
-    /// the opening are returned whole with no suffix; a run that straddles it is
-    /// returned as its outside pieces, so the fence ends flush with the deck
-    /// instead of leaving the whole 4 m segment open. A run fully inside the
-    /// opening yields nothing.
-    /// </summary>
-    private static IEnumerable<(float From, float To, string Suffix)> ClipSuspensionFenceGap(
-        float from, float to, float halfWidth)
+    // The confluence is the intersection of the actual two rim curves.
+    // Share the resulting posts instead of continuing a guard down the cut.
+    private static Vector2 RavineMouth(int side)
     {
-        var gapMin = SuspensionBridgeX - halfWidth;
-        var gapMax = SuspensionBridgeX + halfWidth;
-        if (to <= gapMin || from >= gapMax)
+        var z = GorgeNearRim(50f) + 1.6f;
+        for (var i = 0; i < 5; i++)
+            z = GorgeNearRim(RavineGuardX(z, side)) + 1.6f;
+        return new Vector2(RavineGuardX(z, side), z);
+    }
+
+    private static float GorgeStreamZ(float x) => GorgeCentreZ(x) + .8f * Mathf.Sin(x / 7f);
+
+    // Water is level across each section, even where one side of the channel
+    // rises sharply. Banks and gravel use the physical terrain triangles. The
+    // same reach continues through the willow paths north of the old map.
+    private static void AddChannelReach(Node3D owner, bool gorge)
+    {
+        var start = gorge ? AgentBAct1HeightField.MinX + .25f : GorgeStreamZ(RavineCentreX(-97));
+        var end = gorge ? AgentBAct1HeightField.MaxX - .25f : AgentBAct1HeightField.MaxZ - .25f;
+        var name = gorge ? "Gorge" : "Ravine";
+        var across = gorge ? Vector2.Down : Vector2.Right;
+        var count = Mathf.CeilToInt((end - start) / .70f);
+        var rock = PainterlyMaterialLibrary.ForColor("60584e", "stone");
+        var wet = PainterlyMaterialLibrary.ForColor(VillageSeason.Autumn ? "634b35" : "645846", "wet_ground");
+        var water = PainterlyMaterialLibrary.ForColor(VillageSeason.Autumn ? "495149" : "3d5959", "water");
+        var edge = VillageSeason.Winter ? PainterlyMaterialLibrary.ForColor("859da5", "ice") : water;
+        var shapes = new[] { GorgeRockMesh(3), GorgeRockMesh(17), GorgeRockMesh(61) };
+
+        Vector2 Axis(float d) => gorge ? new Vector2(d, GorgeStreamZ(d)) : new Vector2(RavineCentreX(d), d);
+        Vector3 Seat(Vector2 p, float lift) => new(p.X, AgentBAct1HeightField.CollisionGround(p.X, p.Y) + lift, p.Y);
+        void Row(int index, Vector3[] row)
         {
-            yield return (from, to, string.Empty);
-            yield break;
+            var d = Mathf.Lerp(start, end, index / (float)count);
+            var centre = Axis(d);
+            var level = Seat(centre, gorge ? .092f : .164f).Y;
+            var pulse = Mathf.Sin(d * .47f) * .17f + .24f * Mathf.Sin(d * .19f);
+            var half = (gorge ? 1.05f : .88f) + pulse * .59f;
+            // Small open leads interrupt ice around the faster bends.
+            var open = VillageSeason.Winter ? Mathf.SmoothStep(-.16f, .52f,
+                Mathf.Sin(d * .29f) * .51f + pulse) * .72f : 1f;
+            var shift = Mathf.Sin(d * .61f) * .083f;
+            foreach (var side in new[] { -1, 1 })
+            {
+                var j = side < 0 ? 0 : 7;
+                var lip = half + side * shift;
+                var p = centre + across * (side * lip);
+                var thread = centre + across * (side * lip * open);
+                row[j] = Seat(centre + across * (side * (gorge ? 2.46f + pulse : 2.32f + pulse)), -.018f);
+                row[j - side] = Seat(centre + across * (side * (lip + .36f)), .048f);
+                row[j - 2 * side] = new Vector3(p.X, level, p.Y);
+                row[j - 3 * side] = new Vector3(thread.X, level, thread.Y);
+            }
         }
-        var split = from < gapMin && to > gapMax;
-        if (from < gapMin) yield return (from, gapMin, split ? "_w" : string.Empty);
-        if (to > gapMax) yield return (gapMax, to, split ? "_e" : string.Empty);
+
+        // Local tiles keep the hidden portions of both cuts out of the draw
+        // list. Boundary rows are shared exactly and all faces point upward.
+        var last = new Vector3[8];
+        var next = new Vector3[8];
+        Row(0, last);
+        for (var offset = 0; offset < count; offset += 40)
+        {
+            using var flow = new SurfaceTool();
+            using var crust = new SurfaceTool();
+            using var shingle = new SurfaceTool();
+            using var stones = new SurfaceTool();
+            foreach (var tool in new[] { flow, crust, shingle, stones }) tool.Begin(Mesh.PrimitiveType.Triangles);
+            var flowCount = 0;
+            var rockCount = 0;
+            void Triangle(SurfaceTool target, Vector3 a, Vector3 b, Vector3 c)
+            {
+                var n = (c - a).Cross(b - a);
+                if (Mathf.Abs(n.Y) < .000001f) return;
+                if (n.Y < 0) { (b, c) = (c, b); n = -n; }
+                n = n.Normalized();
+                void V(Vector3 v)
+                {
+                    target.SetNormal(n);
+                    target.SetUV(new Vector2(v.X, v.Z));
+                    target.AddVertex(v);
+                }
+                V(a); V(b); V(c);
+                if (target == flow) flowCount++;
+            }
+            for (var i = offset + 1; i <= Math.Min(count, offset + 40); i++)
+            {
+                Row(i, next);
+                for (var j = 0; j < 7; j++)
+                {
+                    var target = j switch { 2 or 4 => crust, 3 => flow, _ => shingle };
+                    Triangle(target, last[j], last[j + 1], next[j]);
+                    Triangle(target, next[j], last[j + 1], next[j + 1]);
+                }
+                (last, next) = (next, last);
+                if (i % 5 != 2) continue;
+                var d = Mathf.Lerp(start, end, i / (float)count);
+                var side = Mathf.Sin(d * .71f) < 0 ? -1 : 1;
+                var bend = Mathf.Sin(d * .32f);
+                // Keep the crossing, its existing abutments and the fallen
+                // boards clear. A few wet cobbles collect on the inside bends.
+                if (!gorge && Mathf.Abs(d - RavineBridgeZ) < 3.8f) continue;
+                for (var k = 0; k < (gorge ? 3 : 2); k++)
+                {
+                    var outcrop = gorge && k == 2;
+                    var radius = outcrop ? 1.22f + .39f * bend : .24f + .12f * Mathf.Sin(d * 2.4f + k);
+                    var distance = outcrop ? 5.3f + .81f * bend : .98f + k * .57f + .24f * bend;
+                    var p = Axis(d + k * .51f) + across * (side * distance);
+                    var at = Seat(p, -radius * .21f);
+                    var basis = new Basis(Vector3.Up, d * .83f) * Basis.FromScale(new(radius * 1.32f, radius * .72f, radius));
+                    stones.AppendFrom(shapes[(i + k) % shapes.Length], 0, new Transform3D(basis, at));
+                    rockCount++;
+                }
+            }
+            void Publish(SurfaceTool tool, string part, Material finish)
+            {
+                tool.Index();
+                var result = RuralPropGeometry.Part(owner, $"{name}{part}_{offset}", tool.Commit(), Vector3.Zero, finish);
+                result.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                result.SetMeta("visualOnly", true);
+                if (tool == stones && !gorge)
+                {
+                    result.VisibilityRangeEnd = 52f;
+                    result.VisibilityRangeEndMargin = 6f;
+                }
+            }
+            if (flowCount > 0) Publish(flow, "Stream", water);
+            if (VillageSeason.Winter) Publish(crust, "Ice", edge);
+            Publish(shingle, "WetBank", wet);
+            if (rockCount > 0) Publish(stones, "Rock", rock);
+        }
     }
 
     private static float SuspensionDeckHeight(float t, float nearY, float farY) =>
@@ -415,14 +483,17 @@ public partial class Act1ConnectedWorld
             // dynamics never collects it (its prefixes are planks, ropes and deck shapes).
             AddDeckLandBearing(root, $"SuspensionRimBearing_{end}",
                 new Vector2(x, rimZ), new Vector2(x, outerZ), Vector2.Right, endY, outerY, .95f);
-            var from = rimPoint + new Vector3(0, 0, -sign * .35f);   // under the first moving box
-            var to = outerPoint + new Vector3(0, 0, sign * .15f);    // over the rim
+            // Extend along the actual slope. Extending just Z flattened the
+            // collision ramp relative to its five visible planks.
+            var rampDirection = (outerPoint - rimPoint) / apronLength;
+            var from = rimPoint - rampDirection * .35f;
+            var to = outerPoint + rampDirection * .15f;
             var rampA = from.Z > to.Z ? from : to;
             var rampB = from.Z > to.Z ? to : from;
             var rampMid = (rampA + rampB) * .5f;
             _suspensionDeckBody.AddChild(new CollisionShape3D
             {
-                Name = $"SuspensionApronShape_{end}", Position = rampMid - Vector3.Up * .02f,
+                Name = $"SuspensionApronShape_{end}", Position = rampMid - Vector3.Up * (.02f / Mathf.Cos(rampTilt)),
                 Rotation = new Vector3(Mathf.Atan2(rampB.Y - rampA.Y, rampA.Z - rampB.Z), 0, 0),
                 // VIS-015: same top as the apron boards it carries (see SuspensionDeckShape).
                 Shape = new BoxShape3D { Size = new Vector3(1.5f, .10f, rampA.DistanceTo(rampB) + .10f) }
@@ -437,15 +508,16 @@ public partial class Act1ConnectedWorld
                 AddVisualBox(_suspensionBroken, $"SuspensionHangingPlank_{end}_{k}", new(1.3f, .06f, .3f),
                     new(x + (k % 2 == 0 ? .1f : -.1f), y - .45f - k * .5f, z + dir * .25f), "4a3d30", "wood", rollDegrees: k * 7f);
         // Once it is gone, the two posts with the torn hand ropes close the gap in each rim fence.
-        _suspensionGapBlocker = new StaticBody3D { Name = "SuspensionGapBlocker", CollisionLayer = 0, CollisionMask = 0 };
-        _suspensionBroken.AddChild(_suspensionGapBlocker);
+        _suspensionGapBlocker = new StaticBody3D { Name = "SuspensionGapBlocker", CollisionLayer = 0, CollisionMask = 0, Visible = false };
+        root.AddChild(_suspensionGapBlocker);
         foreach (var (z, y, end) in new[] { (nearZ - .1f, nearY, "near"), (farZ + .1f, farY, "far") })
         {
-            AddRavineLog(_suspensionBroken, $"SuspensionTornRope_{end}", new Vector3(x - .95f, y + .95f, z), new Vector3(x + .95f, y + .7f, z), .03f, "9c8a6a");
+            AddRavineLog(_suspensionGapBlocker, $"SuspensionTornRope_{end}", new Vector3(x - .95f, y + .95f, z), new Vector3(x + .95f, y + .7f, z), .03f, "9c8a6a").MaterialOverride = rope;
+            AddRavineLog(_suspensionGapBlocker, $"SuspensionTornStay_{end}", new Vector3(x - .95f, y + .35f, z), new Vector3(x + .95f, y + 1.07f, z), .026f, "9c8a6a").MaterialOverride = rope;
             _suspensionGapBlocker.AddChild(new CollisionShape3D
             {
                 Name = $"SuspensionGapShape_{end}", Position = new Vector3(x, y + .6f, z),
-                Shape = new BoxShape3D { Size = new Vector3(3.4f, 1.2f, .3f) }
+                Shape = new BoxShape3D { Size = new Vector3(2.04f, 1.2f, .3f) }
             });
         }
         foreach (var part in _suspensionIntact.GetChildren().OfType<Node3D>()) _suspensionRest[part] = part.Transform;
@@ -489,11 +561,11 @@ public partial class Act1ConnectedWorld
     /// walkable surface stays the planks and their collision strip.
     /// <paramref name="rim"/> and <paramref name="outer"/> are XZ points at the deck end and at
     /// the landward end of its approach; <paramref name="lateral"/> is the unit vector across
-    /// the deck; the deck heights are its walking tops.
+    /// the deck; the deck heights are the centres of its boards.
     /// </summary>
     private static MeshInstance3D AddDeckLandBearing(Node3D parent, string name, Vector2 rim, Vector2 outer,
         Vector2 lateral, float rimDeckY, float outerDeckY, float halfWidth,
-        float jointGap = RimJointTargetGap, float crestCap = SnowReliefStandard.EdgeHeightMax)
+        float jointGap = RimJointTargetGap, float crestCap = SnowReliefStandard.EdgeHeightMax, float boardThickness = .06f)
     {
         const int stations = 9;
         const int columns = 5;
@@ -505,7 +577,7 @@ public partial class Act1ConnectedWorld
         {
             var t = s / (float)(stations - 1);              // 0 at the deck end, 1 landward
             var centre = rim.Lerp(outer, t);
-            var underside = Mathf.Lerp(rimDeckY, outerDeckY, t) - .03f;
+            var underside = Mathf.Lerp(rimDeckY, outerDeckY, t) - boardThickness * .5f;
             for (var c = 0; c < columns; c++)
             {
                 var offset = (c / (float)(columns - 1) * 2 - 1) * halfWidth;
@@ -515,7 +587,7 @@ public partial class Act1ConnectedWorld
                 var crest = Mathf.Clamp(underside - ground - jointGap, 0f, crestCap)
                     * (1f - .35f * Mathf.Pow(Mathf.Abs(offset) / halfWidth, 2f));
                 crestMax = Mathf.Max(crestMax, crest);
-                points[s, c] = new Vector3(px, ground + crest, pz);
+                points[s, c] = new Vector3(px, ground + (crest > 0 ? crest : -.012f), pz);
                 // The walking line is what the joint is measured on: the open slot before the
                 // bearing, and what of it is left after, must both be reported honestly.
                 if (c != columns / 2) continue;
@@ -534,16 +606,20 @@ public partial class Act1ConnectedWorld
         for (var s = 0; s < stations - 1; s++)
         for (var c = 0; c < columns - 1; c++)
         {
-            // Both windings: the bearing is read from the bank and from under the deck edge.
-            Vertex(s, c); Vertex(s, c + 1); Vertex(s + 1, c);
-            Vertex(s, c + 1); Vertex(s + 1, c + 1); Vertex(s + 1, c);
+            // Approaches on opposite banks run in opposite directions. A
+            // fixed winding turned one bearing downwards on each bridge.
+            var left = lateral.Cross(outer - rim) > 0 ? c : c + 1;
+            var right = left == c ? c + 1 : c;
+            Vertex(s, left); Vertex(s, right); Vertex(s + 1, left);
+            Vertex(s, right); Vertex(s + 1, right); Vertex(s + 1, left);
         }
         tool.GenerateNormals();
         var bearing = new MeshInstance3D
         {
             Name = name,
             Mesh = tool.Commit(),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("e4eaee", "snow_ground"),
+            MaterialOverride = VillageSeason.Winter ? PainterlyMaterialLibrary.ForColor("e4eaee", "snow_ground")
+                : PainterlyMaterialLibrary.ForColor(VillageSeason.Autumn ? "776047" : "887152", "earth"),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         bearing.SetMeta("visualOnly", true);
@@ -591,7 +667,14 @@ public partial class Act1ConnectedWorld
         _suspensionIntact.Visible = !broken;
         _suspensionBroken.Visible = broken;
         _suspensionDeckBody.CollisionLayer = broken ? 0u : 1u;
-        if (_suspensionGapBlocker is not null) _suspensionGapBlocker.CollisionLayer = broken ? 2u : 0u;
+        SetSuspensionGapClosed(broken);
+    }
+
+    private void SetSuspensionGapClosed(bool closed)
+    {
+        if (_suspensionGapBlocker is null) return;
+        _suspensionGapBlocker.Visible = closed;
+        _suspensionGapBlocker.CollisionLayer = closed ? 2u : 0u;
     }
 
     internal bool SuspensionBridgeBroken => _runtimeBridge is { IsPhotoWorldsCampaign: false } bridge
@@ -622,6 +705,9 @@ public partial class Act1ConnectedWorld
     private async void CollapseSuspensionBridge()
     {
         _suspensionCollapsing = true;
+        // Close both ends before dropping support. Waiting for the tween and
+        // the saved state used to leave a walk into open air for several seconds.
+        SetSuspensionGapClosed(true);
         _suspensionDeckBody!.CollisionLayer = 0u;
         var centre = new Vector3(SuspensionBridgeX, (float)AgentBAct1HeightField.CollisionGround(SuspensionBridgeX, GorgeNearRim(0)), GorgeCentreZ(0));
         UiFoley.PlayWorld(this, centre, "forest/branch_crack", -6f, 60f, 1f);

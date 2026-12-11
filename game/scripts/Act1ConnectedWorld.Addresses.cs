@@ -393,8 +393,6 @@ public partial class Act1ConnectedWorld
         node.SetMeta("building_id",id);node.SetMeta("parcel_id",main.ParcelId);node.SetMeta("address_id",main.AddressId!);
         node.SetMeta("addressInherited",true);node.SetMeta("settlement_source_key",source);
     }
-    internal static FarBankRoad ArrivalWalk => ArrivalPaths.WestVerge;
-    internal static FarBankRoad StopCrossing => ArrivalPaths.Crossing;
 
     private void ImportAddressRoads(SettlementRegistry registry,IReadOnlyList<MeshInstance3D> worldMeshes,IReadOnlyList<Node3D> worldNodes)
     {
@@ -402,33 +400,49 @@ public partial class Act1ConnectedWorld
         {
             registry.Graph.AddRoad(new(id,street,points.Select(p=>AddressPoint(AddressGround(new(p.X,0,p.Y)))).ToArray(),width,"snow_trampled",modes));
         }
-        Road("authored/main-axis","tukay",AgentBAct1Layout.MainRoadAxis,4.5,SettlementTravelMode.All);
+        // Surface strips stop at the main road's shoulder. Navigation needs
+        // the centreline junction even when the carriageways already overlap.
+        var main = AgentBAct1Layout.MainRoadAxis;
+        Vector2 MainJoin(Vector2 tip)
+        {
+            for (var i = 1; i < main.Length; i++)
+            {
+                var a = main[i - 1];
+                var b = main[i];
+                if (tip.Y <= a.Y && tip.Y >= b.Y && a.Y > b.Y)
+                    return a.Lerp(b, (tip.Y - a.Y) / (b.Y - a.Y));
+            }
+            throw new InvalidDataException($"Street junction outside Tukay: {tip}");
+        }
+        Road("authored/main-axis", "tukay", main, 4.5, SettlementTravelMode.All);
         Road("authored/fap-axis","urman",AgentBAct1Layout.FapBranchAxis,3.8,SettlementTravelMode.All);
-        // The graph stops 1.3 m before the first deck board: while the bridge stands, a standing
-        // body anchored on the board edge is inside its collision.
-        var bridgeApproach=AgentBAct1Layout.BridgeApproachAxis.ToArray();
-        bridgeApproach[^1]=bridgeApproach[^1]+(bridgeApproach[^2]-bridgeApproach[^1]).Normalized()*1.3f;
-        Road("authored/bridge-approach-axis","urman",bridgeApproach,3.8,SettlementTravelMode.All);
-        foreach (var path in ArrivalPaths.All)
-            Road("authored/" + path.Id, path.Street, path.Points, path.Width, SettlementTravelMode.Foot);
-        Road("authored/plaza-drive", "urman", AgentBAct1Layout.PlazaDriveAxis, 4.0, SettlementTravelMode.All);
-        Road("authored/plaza-walk","urman",AgentBAct1Layout.PlazaWalkAxis,2.4,SettlementTravelMode.Foot);
-        Road("authored/mosque-walk","tukay",AgentBAct1Layout.MosqueWalkAxis,1.6,SettlementTravelMode.Foot);
-        // Relayout v3: the cross streets of the open part come from the open-part plot.
+        var bridgeApproach = AgentBAct1Layout.BridgeApproachAxis;
+        Road("authored/bridge-approach-axis", "urman", bridgeApproach[..^2], 3.8, SettlementTravelMode.All);
+        foreach (var path in ArrivalPaths.All.Concat(_civicApproaches))
+        {
+            // The old parcel now holds the office. Its stable road key is
+            // retained. The mosque has its own surveyed approach across Tukay.
+            var id = path.Id == "walk-plaza-office" ? "mosque-walk" : path.Id;
+            Road("authored/" + id, path.Street, path.Points, path.Width, SettlementTravelMode.Foot);
+        }
+        var drive = AgentBAct1Layout.PlazaDriveAxis;
+        var walk = AgentBAct1Layout.PlazaWalkAxis;
+        Road("authored/plaza-drive", "urman", [MainJoin(drive[0]), .. drive, MainJoin(drive[^1])], 4.0, SettlementTravelMode.All);
+        Road("authored/plaza-walk", "urman", [MainJoin(walk[0]), .. walk], 2.4, SettlementTravelMode.Foot);
         foreach(var road in OpenPartPlot().Roads)
             Road("authored/"+road.Id,road.Street,road.Points,road.Width,
                 road.FootOnly ? SettlementTravelMode.Foot : SettlementTravelMode.All);
         Road("authored/zirat-axis","tukay",AgentBAct1Layout.ZiratRoadAxis,3.8,SettlementTravelMode.All);
         Road("authored/kara-axis","",AgentBAct1Layout.KaraRoadAxis,3.5,SettlementTravelMode.Foot);  // crosses on the suspension bridge
-        Road("authored/house-path","tukay",AgentBAct1Layout.HousePathAxis,1.15,SettlementTravelMode.Foot);
+        var family = AgentBAct1Layout.HousePathAxis;
+        Road("authored/house-path", "tukay", [MainJoin(family[0]), .. family], 1.15, SettlementTravelMode.Foot);
         foreach(var connector in Act1WorldLayout.Connectors)
             Road("connector/"+connector.ConnectorId,connector.ConnectorId.Contains("fap",StringComparison.Ordinal)?"urman":connector.ConnectorId.Contains("kara",StringComparison.Ordinal)?"":"tukay",
                 [new(connector.Start.X,connector.Start.Z),new(connector.End.X,connector.End.Z)],connector.Width,
                 connector.ConnectorId.Contains("kara",StringComparison.Ordinal)?SettlementTravelMode.Foot:SettlementTravelMode.All);
-        // The foot lane likewise ends before the first deck board (see the bridge approach above).
-        var footApproach=RavineBridgeApproach.ToArray();
-        footApproach[^1]=footApproach[^1]+(footApproach[^2]-footApproach[^1]).Normalized()*1.3f;
-        Road("authored/ravine-bridge-approach","urman",footApproach,1.8,SettlementTravelMode.Foot);
+        // A bank stays reachable after the middle span falls. Only the
+        // sloping deck edges follow the opening bridge's live state.
+        Road("authored/ravine-bridge-approach", "urman", RavineBridgeApproach, 3.8, SettlementTravelMode.All);
         // Tamara Gennadievna's driveway: the car may turn into the breach.
         // The graph ends 1.3 m short of the fence face: its tip is where a standing
         // body is anchored, and inside the intact panels there is no such point.
@@ -439,13 +453,23 @@ public partial class Act1ConnectedWorld
             driveway[^1]=tip+(back-tip).Normalized()*Mathf.Min(1.3f,tip.DistanceTo(back)*.5f);
         }
         Road("authored/tamara-fence-approach","tukay",driveway,3.2,SettlementTravelMode.All);
-        // The far bank's lane is its own piece of graph: the bridge span is gone.
         // Заречье: its streets come from the far-bank plot. The span between the bridge
         // approach and the first far street is the bridge itself (walkable until the night).
         foreach(var road in FarBankPlot().Roads)
             Road("authored/"+road.Id,road.Street,road.Points,road.Width,
                 road.FootOnly ? SettlementTravelMode.Foot : SettlementTravelMode.All);
-        Road("authored/ravine-bridge-span","yar",[new(44.0f,RavineBridgeZ),new(62f,-25f)],2.8,SettlementTravelMode.Foot);
+        var bridgeCentre = RavineCentreX(RavineBridgeZ);
+        var eastLanding = bridgeCentre + 8f;
+        var farEnd = FarBankPlot().Roads.First(road => road.Id == "yar-north").Points[0];
+        var deck = new[] { -8f, -5.6f, 5.6f, 8f }.Select(dx =>
+        {
+            var x = bridgeCentre + dx;
+            return new SettlementPoint(x, OpeningBridgeRoadHeight(x) + .035f, RavineBridgeZ);
+        }).ToArray();
+        registry.Graph.AddRoad(new("authored/ravine-bridge-span", "yar", deck, 2.8, "wood",
+            SettlementTravelMode.Foot, GateKey: "ravine-intact"));
+        Road("authored/ravine-east-landing", "yar", [new(eastLanding, RavineBridgeZ), farEnd],
+            2.8, SettlementTravelMode.Foot);
         registry.Graph.Rebuild(registry.Streets);
         foreach(var (name,street) in new[]{("ZiratWestHoldingAccess","usal"),("EastStreetPlotAccessPath","urman"),("ConnectiveWestHouseDrive","tukay"),("ReturnEastFarmDrive","tukay"),("FapClinicEntryPath","urman")})
         {
@@ -473,8 +497,13 @@ public partial class Act1ConnectedWorld
             var gate=node.Name.ToString().Contains("MainStreet",StringComparison.Ordinal)?"main-service-gate":"connective-service-gate";
             registry.Graph.AddRoad(new("route/"+node.Name,"",points,1.04,"snow_trampled",SettlementTravelMode.Foot,false,gate));
         }
-        registry.Graph.GateIsOpen=key=>key switch{"main-service-gate"=>_mainStreetServiceGateCollision?.Disabled==true,
-            "connective-service-gate"=>_connectiveShedBypassGateCollision?.Disabled==true,_=>false};
+        registry.Graph.GateIsOpen = key => key switch
+        {
+            "main-service-gate" => _mainStreetServiceGateCollision?.Disabled == true,
+            "connective-service-gate" => _connectiveShedBypassGateCollision?.Disabled == true,
+            "ravine-intact" => _intactOpeningBridge is { Visible: true },
+            _ => false
+        };
         registry.Graph.Rebuild(registry.Streets);
     }
     private void ImportAddressConstraints(SettlementRegistry registry)

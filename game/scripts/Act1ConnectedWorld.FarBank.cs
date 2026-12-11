@@ -19,16 +19,371 @@ public partial class Act1ConnectedWorld
         public bool FootOnly => Id.StartsWith("walk-", StringComparison.Ordinal);
     }
 
-    // Both banks publish the same road axes to the notebook, snow relief
-    // and terrain. Keep the narrow paths visually lighter than cart tracks.
-    private static void DrawVillageLane(Node3D owner, string prefix, FarBankRoad road)
+    private readonly record struct LaneAxisSegment(Vector2 A, Vector2 Delta, float LengthSquared,
+        float MinX, float MaxX, float MinZ, float MaxZ);
+    private readonly record struct LaneVertex(Vector3 Position, Vector2 Uv);
+    private readonly record struct LaneCut(int Axis, float Boundary, bool KeepLess);
+
+    private sealed record LaneGeometry(FarBankRoad Road, LaneAxisSegment[] Segments,
+        float MinX, float MaxX, float MinZ, float MaxZ)
     {
-        using var curve = new Curve3D();
-        foreach (var point in road.Points) curve.AddPoint(new Vector3(point.X, 0f, point.Y));
-        var lane = AddVisualLandformSurface(owner, prefix + road.Id, road.Width, .025f, curve.GetBakedLength(),
-            new(0f, .02f, 0f), road.FootOnly ? "cbd3d8" : road.Width >= 3.5f ? "afb9c0" : "bec8cf",
-            "snow_trampled", 0f, true, curve);
-        NpcWalkSurface.For(owner)?.Add(lane);
+        public float HalfWidth => Road.Width * .5f;
+        public int SurfaceClass => Road.FootOnly ? 0 : Road.Width >= 3.5f ? 1 : 2;
+    }
+
+    /// <summary>One ribbon builder for both banks. Shared edges are partitioned by
+    /// signed distance to the source routes, then all vertices sit on the same
+    /// collision field. That removes independently raised, intersecting ribbons.</summary>
+    private static void DrawVillageLanes(Node3D owner, string prefix, IEnumerable<FarBankRoad> sourceRoads)
+    {
+        var roads = BuildLaneGeometries(sourceRoads);
+        if (roads.Length == 0) return;
+
+        using var walk = new SurfaceTool();
+        using var carriageway = new SurfaceTool();
+        using var lane = new SurfaceTool();
+        walk.Begin(Mesh.PrimitiveType.Triangles);
+        carriageway.Begin(Mesh.PrimitiveType.Triangles);
+        lane.Begin(Mesh.PrimitiveType.Triangles);
+        var surfaces = new[] { walk, carriageway, lane };
+        var triangles = new int[3];
+        const int crossSections = 9;
+        const float stationSpacing = .4f;
+
+        foreach (var road in roads)
+        {
+            var points = road.Road.Points;
+            var sides = LaneMiterOffsets(points);
+            var previous = new LaneVertex[crossSections];
+            var next = new LaneVertex[crossSections];
+            var walked = 0f;
+            var surface = surfaces[road.SurfaceClass];
+            for (var segment = 0; segment < points.Length - 1; segment++)
+            {
+                var start = points[segment];
+                var end = points[segment + 1];
+                var length = start.DistanceTo(end);
+                if (length < .001f) continue;
+                var sections = Mathf.Max(1, Mathf.CeilToInt(length / stationSpacing));
+                FillLaneRow(start, end, sides[segment], sides[segment + 1], road.Road.Width, 0f, walked, previous);
+                for (var section = 0; section < sections; section++)
+                {
+                    var t = (section + 1f) / sections;
+                    FillLaneRow(start, end, sides[segment], sides[segment + 1], road.Road.Width,
+                        t, walked + t * length, next);
+                    for (var across = 0; across < crossSections - 1; across++)
+                    {
+                        // Match the clockwise, up-facing front-face winding used by the village meshes.
+                        triangles[road.SurfaceClass] += AddLaneTriangle(surface, owner, road, roads,
+                            previous[across], previous[across + 1], next[across]);
+                        triangles[road.SurfaceClass] += AddLaneTriangle(surface, owner, road, roads,
+                            previous[across + 1], next[across + 1], next[across]);
+                    }
+                    (previous, next) = (next, previous);
+                }
+                walked += length;
+            }
+        }
+
+        var colors = new[] { "cbd3d8", "afb9c0", "bec8cf" };
+        var names = new[] { "Walk", "Carriageway", "Lane" };
+        for (var index = 0; index < surfaces.Length; index++)
+        {
+            if (triangles[index] == 0) continue;
+            var surface = surfaces[index];
+            surface.Index();
+            surface.GenerateNormals();
+            var mesh = surface.Commit();
+            var laneMesh = new MeshInstance3D
+            {
+                Name = prefix + "Union_" + names[index],
+                Mesh = mesh,
+                MaterialOverride = PainterlyMaterialLibrary.ForPath(colors[index]),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            };
+            laneMesh.SetMeta("roadIds", string.Join("|", roads.Where(road => road.SurfaceClass == index)
+                .Select(road => road.Road.Id)));
+            laneMesh.SetMeta("surfaceOwner", nameof(AgentBAct1HeightField));
+            owner.AddChild(laneMesh);
+            NpcWalkSurface.For(owner)?.Add(laneMesh);
+        }
+    }
+
+    private static LaneGeometry[] BuildLaneGeometries(IEnumerable<FarBankRoad> sourceRoads)
+    {
+        var byId = new Dictionary<string, FarBankRoad>(StringComparer.Ordinal);
+        foreach (var road in sourceRoads)
+        {
+            if (road is null || road.Points is null || road.Points.Length < 2
+                || string.IsNullOrWhiteSpace(road.Id) || !float.IsFinite(road.Width) || road.Width <= .05f)
+                continue;
+            byId.TryAdd(road.Id, road);
+        }
+
+        var result = new List<LaneGeometry>(byId.Count);
+        foreach (var road in byId.Values.OrderBy(road => road.Id, StringComparer.Ordinal))
+        {
+            var segments = new List<LaneAxisSegment>(road.Points.Length - 1);
+            var minX = float.PositiveInfinity; var maxX = float.NegativeInfinity;
+            var minZ = float.PositiveInfinity; var maxZ = float.NegativeInfinity;
+            for (var index = 0; index < road.Points.Length; index++)
+            {
+                var point = road.Points[index];
+                minX = Mathf.Min(minX, point.X); maxX = Mathf.Max(maxX, point.X);
+                minZ = Mathf.Min(minZ, point.Y); maxZ = Mathf.Max(maxZ, point.Y);
+                if (index == 0) continue;
+                var a = road.Points[index - 1];
+                var delta = point - a;
+                var lengthSquared = delta.LengthSquared();
+                if (lengthSquared < .000001f) continue;
+                segments.Add(new(new(a.X, a.Y), delta, lengthSquared,
+                    Mathf.Min(a.X, point.X), Mathf.Max(a.X, point.X),
+                    Mathf.Min(a.Y, point.Y), Mathf.Max(a.Y, point.Y)));
+            }
+            if (segments.Count == 0) continue;
+            var half = road.Width * .5f;
+            result.Add(new(road, segments.ToArray(), minX - half, maxX + half, minZ - half, maxZ + half));
+        }
+        return result.ToArray();
+    }
+
+    private static Vector2[] LaneMiterOffsets(Vector2[] points)
+    {
+        var sides = new Vector2[points.Length];
+        var closed = points.Length > 2 && points[0].IsEqualApprox(points[^1]);
+        for (var index = 0; index < points.Length; index++)
+        {
+            var point = points[index];
+            var previous = index == 0 ? (closed ? points[^2] : point) : points[index - 1];
+            var next = index == points.Length - 1 ? (closed ? points[1] : point) : points[index + 1];
+            var incoming = (point - previous).Normalized();
+            var outgoing = (next - point).Normalized();
+            if (incoming == Vector2.Zero) incoming = outgoing;
+            if (outgoing == Vector2.Zero) outgoing = incoming;
+            var incomingSide = new Vector2(incoming.Y, -incoming.X);
+            var outgoingSide = new Vector2(outgoing.Y, -outgoing.X);
+            var miter = (incomingSide + outgoingSide).Normalized();
+            if (miter == Vector2.Zero) miter = outgoingSide;
+            sides[index] = miter / Mathf.Max(.5f, miter.Dot(outgoingSide));
+        }
+        return sides;
+    }
+
+    private static void FillLaneRow(Vector2 start, Vector2 end, Vector2 sideStart, Vector2 sideEnd,
+        float width, float t, float walked, LaneVertex[] row)
+    {
+        var centre = start.Lerp(end, t);
+        var side = sideStart.Lerp(sideEnd, t);
+        for (var across = 0; across < row.Length; across++)
+        {
+            var profile = across / (float)(row.Length - 1) - .5f;
+            var x = centre.X + side.X * width * profile;
+            var z = centre.Y + side.Y * width * profile;
+            row[across] = new(new Vector3(x, 0f, z), new Vector2(profile + .5f, walked));
+        }
+    }
+
+    private static int AddLaneTriangle(SurfaceTool surface, Node3D owner, LaneGeometry road,
+        LaneGeometry[] roads, LaneVertex a, LaneVertex b, LaneVertex c)
+    {
+        if (LaneSignedArea(a.Position, b.Position, c.Position) <= .000001f) return 0;
+        Span<LaneVertex> first = stackalloc LaneVertex[128];
+        Span<LaneVertex> second = stackalloc LaneVertex[128];
+        first[0] = a; first[1] = b; first[2] = c;
+        var count = 3;
+        var inFirst = true;
+        var minX = Mathf.Min(a.Position.X, Mathf.Min(b.Position.X, c.Position.X));
+        var maxX = Mathf.Max(a.Position.X, Mathf.Max(b.Position.X, c.Position.X));
+        var minZ = Mathf.Min(a.Position.Z, Mathf.Min(b.Position.Z, c.Position.Z));
+        var maxZ = Mathf.Max(a.Position.Z, Mathf.Max(b.Position.Z, c.Position.Z));
+
+        foreach (var rival in roads)
+        {
+            if (ReferenceEquals(rival, road) || rival.Road.Id == road.Road.Id
+                || rival.MaxX < minX || rival.MinX > maxX || rival.MaxZ < minZ || rival.MinZ > maxZ)
+                continue;
+            var input = inFirst ? first : second;
+            var output = inFirst ? second : first;
+            count = ClipLaneOwnership(input, count, output, road, rival);
+            inFirst = !inFirst;
+            if (count < 3) return 0;
+        }
+
+        var polygon = inFirst ? first : second;
+        return EmitOutsidePlaza(surface, owner, polygon, count);
+    }
+
+    private static int ClipLaneOwnership(Span<LaneVertex> input, int inputCount, Span<LaneVertex> output,
+        LaneGeometry owner, LaneGeometry rival)
+    {
+        var written = 0;
+        var previous = input[inputCount - 1];
+        var previousValue = LaneOwnershipValue(previous.Position, owner, rival);
+        var previousInside = OwnsLaneBoundary(previousValue, owner, rival);
+        for (var index = 0; index < inputCount; index++)
+        {
+            var current = input[index];
+            var currentValue = LaneOwnershipValue(current.Position, owner, rival);
+            var currentInside = OwnsLaneBoundary(currentValue, owner, rival);
+            if (previousInside != currentInside)
+            {
+                var denominator = previousValue - currentValue;
+                var fraction = Mathf.Abs(denominator) < .000001f ? .5f
+                    : Mathf.Clamp(previousValue / denominator, 0f, 1f);
+                if (written >= output.Length) return 0;
+                output[written++] = LerpLaneVertex(previous, current, fraction);
+            }
+            if (currentInside)
+            {
+                if (written >= output.Length) return 0;
+                output[written++] = current;
+            }
+            previous = current;
+            previousValue = currentValue;
+            previousInside = currentInside;
+        }
+        return written;
+    }
+
+    private static float LaneOwnershipValue(Vector3 point, LaneGeometry owner, LaneGeometry rival)
+        => LaneClearance(point, owner) - LaneClearance(point, rival);
+
+    private static bool OwnsLaneBoundary(float value, LaneGeometry owner, LaneGeometry rival)
+        => Mathf.Abs(value) <= .00001f
+            ? string.CompareOrdinal(owner.Road.Id, rival.Road.Id) <= 0
+            : value < 0f;
+
+    private static float LaneClearance(Vector3 point, LaneGeometry road)
+    {
+        var best = float.PositiveInfinity;
+        foreach (var segment in road.Segments)
+        {
+            if (point.X < segment.MinX - road.HalfWidth || point.X > segment.MaxX + road.HalfWidth
+                || point.Z < segment.MinZ - road.HalfWidth || point.Z > segment.MaxZ + road.HalfWidth)
+                continue;
+            var offset = new Vector2(point.X, point.Z) - segment.A;
+            var t = Mathf.Clamp(offset.Dot(segment.Delta) / segment.LengthSquared, 0f, 1f);
+            best = Mathf.Min(best, offset.DistanceSquaredTo(segment.Delta * t));
+        }
+        if (float.IsPositiveInfinity(best))
+        {
+            // A long, bent route can have a broad overall AABB with empty gaps.
+            // Resolve those rare cells exactly instead of letting Infinity-Infinity
+            // make the ownership interpolation NaN.
+            var position = new Vector2(point.X, point.Z);
+            foreach (var segment in road.Segments)
+            {
+                var offset = position - segment.A;
+                var t = Mathf.Clamp(offset.Dot(segment.Delta) / segment.LengthSquared, 0f, 1f);
+                best = Mathf.Min(best, offset.DistanceSquaredTo(segment.Delta * t));
+            }
+        }
+        return Mathf.Sqrt(best) - road.HalfWidth;
+    }
+
+    private static LaneVertex LerpLaneVertex(LaneVertex a, LaneVertex b, float t)
+        => new(a.Position + (b.Position - a.Position) * t, a.Uv + (b.Uv - a.Uv) * t);
+
+    private static int EmitOutsidePlaza(SurfaceTool surface, Node3D owner, Span<LaneVertex> polygon, int count)
+    {
+        var rect = AgentBAct1Layout.PlazaRect;
+        var minX = float.PositiveInfinity; var maxX = float.NegativeInfinity;
+        var minZ = float.PositiveInfinity; var maxZ = float.NegativeInfinity;
+        for (var index = 0; index < count; index++)
+        {
+            minX = Mathf.Min(minX, polygon[index].Position.X); maxX = Mathf.Max(maxX, polygon[index].Position.X);
+            minZ = Mathf.Min(minZ, polygon[index].Position.Z); maxZ = Mathf.Max(maxZ, polygon[index].Position.Z);
+        }
+        if (maxX <= rect.X0 || minX >= rect.X1 || maxZ <= rect.Z0 || minZ >= rect.Z1)
+            return EmitLanePolygon(surface, owner, polygon, count);
+
+        var emitted = 0;
+        emitted += EmitLaneRegion(surface, owner, polygon, count, new(0, rect.X0, true), default, default, 1);
+        emitted += EmitLaneRegion(surface, owner, polygon, count, new(0, rect.X1, false), default, default, 1);
+        emitted += EmitLaneRegion(surface, owner, polygon, count,
+            new(0, rect.X0, false), new(0, rect.X1, true), new(1, rect.Z0, true), 3);
+        emitted += EmitLaneRegion(surface, owner, polygon, count,
+            new(0, rect.X0, false), new(0, rect.X1, true), new(1, rect.Z1, false), 3);
+        return emitted;
+    }
+
+    private static int EmitLaneRegion(SurfaceTool surface, Node3D owner, Span<LaneVertex> source, int sourceCount,
+        LaneCut firstCut, LaneCut secondCut, LaneCut thirdCut, int cutCount)
+    {
+        Span<LaneVertex> first = stackalloc LaneVertex[128];
+        Span<LaneVertex> second = stackalloc LaneVertex[128];
+        source[..sourceCount].CopyTo(first);
+        var count = sourceCount;
+        var inFirst = true;
+        for (var index = 0; index < cutCount; index++)
+        {
+            var cut = index switch { 0 => firstCut, 1 => secondCut, _ => thirdCut };
+            var input = inFirst ? first : second;
+            var output = inFirst ? second : first;
+            count = ClipLaneHalfPlane(input, count, output, cut);
+            inFirst = !inFirst;
+            if (count < 3) return 0;
+        }
+        var polygon = inFirst ? first : second;
+        return EmitLanePolygon(surface, owner, polygon, count);
+    }
+
+    private static int EmitLanePolygon(SurfaceTool surface, Node3D owner, Span<LaneVertex> polygon, int count)
+    {
+        var emitted = 0;
+        for (var index = 1; index + 1 < count; index++)
+        {
+            var a = polygon[0]; var b = polygon[index]; var c = polygon[index + 1];
+            if (LaneSignedArea(a.Position, b.Position, c.Position) <= .000001f) continue;
+            AddLaneVertex(surface, owner, a);
+            AddLaneVertex(surface, owner, b);
+            AddLaneVertex(surface, owner, c);
+            emitted++;
+        }
+        return emitted;
+    }
+
+    private static float LaneSignedArea(Vector3 a, Vector3 b, Vector3 c)
+        => (b.X - a.X) * (c.Z - a.Z) - (b.Z - a.Z) * (c.X - a.X);
+
+    private static int ClipLaneHalfPlane(Span<LaneVertex> input, int inputCount, Span<LaneVertex> output, LaneCut cut)
+    {
+        var written = 0;
+        var previous = input[inputCount - 1];
+        var previousValue = (cut.Axis == 0 ? previous.Position.X : previous.Position.Z) - cut.Boundary;
+        var previousInside = cut.KeepLess ? previousValue <= 0f : previousValue >= 0f;
+        for (var index = 0; index < inputCount; index++)
+        {
+            var current = input[index];
+            var currentValue = (cut.Axis == 0 ? current.Position.X : current.Position.Z) - cut.Boundary;
+            var currentInside = cut.KeepLess ? currentValue <= 0f : currentValue >= 0f;
+            if (previousInside != currentInside)
+            {
+                var denominator = previousValue - currentValue;
+                var fraction = Mathf.Abs(denominator) < .000001f ? .5f
+                    : Mathf.Clamp(previousValue / denominator, 0f, 1f);
+                if (written >= output.Length) return 0;
+                output[written++] = LerpLaneVertex(previous, current, fraction);
+            }
+            if (currentInside)
+            {
+                if (written >= output.Length) return 0;
+                output[written++] = current;
+            }
+            previous = current;
+            previousValue = currentValue;
+            previousInside = currentInside;
+        }
+        return written;
+    }
+
+    private static void AddLaneVertex(SurfaceTool surface, Node3D owner, LaneVertex vertex)
+    {
+        var point = vertex.Position;
+        point.Y = AgentBAct1HeightField.CollisionGround(point.X, point.Z) + .026f;
+        surface.SetUV(vertex.Uv);
+        surface.SetColor(Colors.White);
+        surface.AddVertex(owner.ToLocal(point));
     }
     internal sealed record FarBankPublic(string Id, string Label, Vector3 Position, float Yaw, Vector2 Size);
 
@@ -38,18 +393,51 @@ public partial class Act1ConnectedWorld
         return (district.Roads, district.Buildings, district.Green);
     }
 
+    private static Vector2[] FapToNearDeckAxis()
+    {
+        var source = AgentBAct1Layout.FapBranchAxis
+            .Concat(AgentBAct1Layout.BridgeApproachAxis.Skip(1)).ToArray();
+        var deckStart = (float)AgentBAct1HeightField.RavineCentre(RavineBridgeZ) - 8.2f;
+        var result = new List<Vector2>(source.Length) { source[0] };
+        for (var index = 1; index < source.Length; index++)
+        {
+            var previous = source[index - 1];
+            var current = source[index];
+            if (current.X < deckStart)
+            {
+                result.Add(current);
+                continue;
+            }
+            var deltaX = current.X - previous.X;
+            if (Mathf.Abs(deltaX) > .0001f && previous.X <= deckStart)
+                result.Add(previous.Lerp(current, (deckStart - previous.X) / deltaX));
+            break;
+        }
+        return result.ToArray();
+    }
+
+    private static FarBankRoad? FarBankBridgeApproach(FarBankRoad[] roads)
+    {
+        var north = roads.FirstOrDefault(road => road.Id == "yar-north" && road.Points.Length > 0);
+        if (north is null) return null;
+        var deckEnd = new Vector2((float)AgentBAct1HeightField.RavineCentre(RavineBridgeZ) + 8.2f, RavineBridgeZ);
+        var landing = north.Points[0];
+        if (deckEnd.DistanceTo(landing) < .05f) return null;
+        return new FarBankRoad("bridge-east-approach", north.Street, [deckEnd, landing], Mathf.Min(3.2f, north.Width));
+    }
+
     private static void AddFarBankQuarter(Node3D farBank)
     {
         var (roads, buildings, green) = FarBankPlot();
-        foreach (var road in roads) DrawVillageLane(farBank, "FarBankStreet_", road);
-        // The green at the bridgehead: a trampled round with the well in it.
-        using (var ring = new Curve3D())
+        var unified = new List<FarBankRoad>(roads);
+        var ring = Enumerable.Range(0, 17).Select(index =>
         {
-            for (var a = 0; a <= 360; a += 20)
-                ring.AddPoint(green + new Vector3(Mathf.Cos(Mathf.DegToRad(a)) * 3.2f, 0, Mathf.Sin(Mathf.DegToRad(a)) * 3.2f));
-            AddVisualLandformSurface(farBank, "FarBankGreenPath", 1.6f, .02f, ring.GetBakedLength(), new(0f, .02f, 0f),
-                "c6cfd3", "snow_trampled", 0f, true, ring);
-        }
+            var angle = Mathf.Tau * index / 16f;
+            return new Vector2(green.X + Mathf.Cos(angle) * 3.2f, green.Z + Mathf.Sin(angle) * 3.2f);
+        }).ToArray();
+        unified.Add(new("walk-well-ring", "yar", ring, 1.6f));
+        if (FarBankBridgeApproach(roads) is { } approach) unified.Add(approach);
+        DrawVillageLanes(farBank, "FarBankStreet_", unified);
         foreach (var building in buildings) AddFarBankPublicBuilding(farBank, building);
     }
 
@@ -174,7 +562,7 @@ public partial class Act1ConnectedWorld
         FarBankContact(body, new(0, height * .5f, 0), new(width, height, depth));
         var footing = new Vector3(width + .18f, foundation, depth + .18f);
         var footCentre = new Vector3(0, -foundation * .5f, 0);
-        FarBankMember(stone, footCentre, footing, edge: .012f);
+        CivicMember(stone, footCentre, footing, edge: .012f);
         FarBankContact(body, footCentre, footing);
 
         void Elevation(float angle, float span, float offset, float[] windows, float opening, bool street = false)
@@ -182,7 +570,7 @@ public partial class Act1ConnectedWorld
             var frame = new Basis(Vector3.Up, angle);
             Vector3 P(float x, float y, float outwards) => frame * new Vector3(x, y, offset + outwards);
             void Part(SurfaceTool group, float x, float y, float z, float w, float h, float d, float bevel = 0)
-                => FarBankMember(group, P(x, y, z), new(w, h, d), frame, bevel);
+                => CivicMember(group, P(x, y, z), new(w, h, d), frame, bevel);
             void Fill(float left, float right, float low, float high)
             {
                 if (right - left < .005f || high - low < .005f) return;
@@ -298,14 +686,6 @@ public partial class Act1ConnectedWorld
         }
     }
 
-    private static void FarBankMember(SurfaceTool target, Vector3 centre, Vector3 size,
-        Basis? axes = null, float edge = 0f)
-    {
-        var placement = new Transform3D((axes ?? Basis.Identity) * Basis.FromScale(size), centre);
-        if (edge > 0) TimberHomeStyle.AppendChamferedBox(target, placement, edge);
-        else TimberHomeStyle.AppendMetricBox(target, placement);
-    }
-
     private static void FarBankContact(StaticBody3D body, Vector3 centre, Vector3 size)
         => body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size }, Position = centre });
 
@@ -335,29 +715,29 @@ public partial class Act1ConnectedWorld
             var face = RuralPropGeometry.Part(building, "Gable" + side, gable, frame * end, infill);
             face.Basis = frame;
             var vent = new Vector3(0, height + .49f * rise, side * depth * .5f);
-            FarBankMember(paint, frame * (vent + new Vector3(0, 0, side * .025f)), new(1.09f, .68f, .07f), frame);
+            CivicMember(paint, frame * (vent + new Vector3(0, 0, side * .025f)), new(1.09f, .68f, .07f), frame);
             for (var i = -2; i <= 2; i++)
-                FarBankMember(trim, frame * (vent + new Vector3(0, i * .112f, side * .088f)),
+                CivicMember(trim, frame * (vent + new Vector3(0, i * .112f, side * .088f)),
                     new(.96f, .057f, .105f), frame * new Basis(Vector3.Right, side * .38f), .003f);
 
             var plane = frame * new Basis(Vector3.Back, -side * pitch);
             var centre = frame * new Vector3(side * run * .5f, ridge - run * .5f * slope, 0);
             var normal = plane.Y;
-            FarBankMember(sheet, centre + normal * .067f, new(rafter + .025f, .14f, length), plane);
-            FarBankMember(trim, frame * new Vector3(side * (run - .046f), ridge - (run - .046f) * slope, 0),
+            CivicMember(sheet, centre + normal * .067f, new(rafter + .025f, .14f, length), plane);
+            CivicMember(trim, frame * new Vector3(side * (run - .046f), ridge - (run - .046f) * slope, 0),
                 new(.092f, .198f, length), frame, .006f);
             foreach (var edge in new[] { -1f, 1f })
-                FarBankMember(trim, centre + frame.Z * (edge * (length * .5f - .037f)),
+                CivicMember(trim, centre + frame.Z * (edge * (length * .5f - .037f)),
                     new(rafter + .042f, .19f, .086f), plane, .005f);
             if (snow is not null)
-                FarBankMember(snow, centre + normal * .187f, new(rafter, .10f, length - .036f), plane, .013f);
+                CivicMember(snow, centre + normal * .187f, new(rafter, .10f, length - .036f), plane, .013f);
             else
                 for (var at = -.5f * length + .38f; at < .5f * length - .16f; at += .64f)
-                    FarBankMember(sheet, centre + normal * .151f + frame.Z * at, new(rafter, .04f, .027f), plane);
+                    CivicMember(sheet, centre + normal * .151f + frame.Z * at, new(rafter, .04f, .027f), plane);
         }
-        FarBankMember(sheet, new(0, ridge + .124f, 0), new(.26f, .11f, length + .03f), frame, .028f);
+        CivicMember(sheet, new(0, ridge + .124f, 0), new(.26f, .11f, length + .03f), frame, .028f);
         if (snow is not null)
-            FarBankMember(snow, new(0, ridge + .225f, 0), new(.29f, .099f, length - .03f), frame, .029f);
+            CivicMember(snow, new(0, ridge + .225f, 0), new(.29f, .099f, length - .03f), frame, .029f);
 
         if (!bakery) return;
         // The oven stack rises from below the roof plane. Apron flashing follows
@@ -367,16 +747,16 @@ public partial class Act1ConnectedWorld
         var brick = PainterlyMaterialLibrary.ForColor("935e49", "stone");
         RuralPropGeometry.Block(building, "BakeryChimney", new(.69f, top - height, .82f),
             stack with { Y = (height + top) * .5f }, brick, .012f);
-        FarBankMember(steel, stack with { Y = ridge - stack.X * slope + .166f },
+        CivicMember(steel, stack with { Y = ridge - stack.X * slope + .166f },
             new(1.15f, .065f, 1.17f), new Basis(Vector3.Back, -pitch));
-        FarBankMember(trim, stack with { Y = top - .095f }, new(.79f, .102f, .93f), edge: .012f);
-        FarBankMember(steel, stack with { Y = top + .01f }, new(.55f, .04f, .69f));
+        CivicMember(trim, stack with { Y = top - .095f }, new(.79f, .102f, .93f), edge: .012f);
+        CivicMember(steel, stack with { Y = top + .01f }, new(.55f, .04f, .69f));
         foreach (var dx in new[] { -.27f, .27f })
         foreach (var dz in new[] { -.325f, .325f })
-            FarBankMember(steel, new(stack.X + dx, top + .145f, stack.Z + dz), new(.034f, .3f, .034f));
-        FarBankMember(sheet, stack with { Y = top + .318f }, new(.87f, .066f, 1f), edge: .012f);
+            CivicMember(steel, new(stack.X + dx, top + .145f, stack.Z + dz), new(.034f, .3f, .034f));
+        CivicMember(sheet, stack with { Y = top + .318f }, new(.87f, .066f, 1f), edge: .012f);
         if (snow is not null)
-            FarBankMember(snow, stack with { Y = top + .381f }, new(.85f, .07f, .97f), edge: .014f);
+            CivicMember(snow, stack with { Y = top + .381f }, new(.85f, .07f, .97f), edge: .014f);
     }
 
     private static void AddFarBankWorkshopPorch(Node3D building, FarBankPublic spec, StaticBody3D body,
@@ -404,7 +784,7 @@ public partial class Act1ConnectedWorld
         {
             var at = new Vector3(0, (baseY + top) * .5f, z);
             var size = new Vector3(w, top - baseY, d);
-            FarBankMember(stone, at, size, edge: .006f);
+            CivicMember(stone, at, size, edge: .006f);
             FarBankContact(body, at, size);
         }
         Slab(front + (landing + .09f) * .5f, 2.56f, landing - .09f, 0);
@@ -418,20 +798,20 @@ public partial class Act1ConnectedWorld
         foreach (var x in new[] { -1.09f, 1.09f })
         {
             var post = new Vector3(x, 1.165f, front + 1.2f);
-            FarBankMember(paint, post, new(.131f, 2.33f, .131f), edge: .006f);
+            CivicMember(paint, post, new(.131f, 2.33f, .131f), edge: .006f);
             FarBankContact(body, post, new(.131f, 2.33f, .131f));
-            FarBankMember(trim, new(x, .12f, post.Z), new(.175f, .24f, .175f), edge: .008f);
-            FarBankMember(paint, new(x, 2.22f, front + .95f),
+            CivicMember(trim, new(x, .12f, post.Z), new(.175f, .24f, .175f), edge: .008f);
+            CivicMember(paint, new(x, 2.22f, front + .95f),
                 new(.093f, .748f, .093f), new Basis(Vector3.Right, -.75f), .005f);
         }
-        FarBankMember(paint, new(0, 2.341f, front + 1.2f), new(2.68f, .125f, .14f), edge: .005f);
-        FarBankMember(paint, new(0, 2.541f, front + .07f), new(2.68f, .122f, .14f));
+        CivicMember(paint, new(0, 2.341f, front + 1.2f), new(2.68f, .125f, .14f), edge: .005f);
+        CivicMember(paint, new(0, 2.541f, front + .07f), new(2.68f, .122f, .14f));
         FarBankLeanRoof(sheet, snow, 0, front, 2.65f, 2.93f, 1.61f);
 
         // Keep the original label and board node as first-level children.
         // Set the name on the fascia, where the covering cannot hide it.
         var boardAt = new Vector3(0, 2.273f, front + 1.624f);
-        FarBankMember(paint, boardAt + new Vector3(0, 0, -.057f), new(2.94f, .39f, .08f), edge: .007f);
+        CivicMember(paint, boardAt + new Vector3(0, 0, -.057f), new(2.94f, .39f, .08f), edge: .007f);
         var pigment = spec.Id == "far-dairy" ? "eef0ec" : spec.Id == "far-bakery" ? "efe6d4" : "d9c9ad";
         AddVisualBox(building, "NameBoard", new(2.85f, .331f, .055f), boardAt, pigment, "wood_painted_trim");
         building.AddChild(new Label3D
@@ -449,12 +829,12 @@ public partial class Act1ConnectedWorld
         var frame = new Basis(Vector3.Right, pitch);
         var at = new Vector3(x, high - run * Mathf.Tan(pitch) * .5f, front + run * .5f - .018f);
         var length = run / Mathf.Cos(pitch);
-        FarBankMember(sheet, at, new(width, .093f, length), frame, .006f);
+        CivicMember(sheet, at, new(width, .093f, length), frame, .006f);
         if (snow is not null)
-            FarBankMember(snow, at + frame.Y * .081f, new(width - .026f, .074f, length - .024f), frame, .009f);
+            CivicMember(snow, at + frame.Y * .081f, new(width - .026f, .074f, length - .024f), frame, .009f);
         else
             for (var i = 1; i < 6; i++)
-                FarBankMember(sheet, at + frame.Y * .052f + Vector3.Right * (width * (i / 6f - .5f)),
+                CivicMember(sheet, at + frame.Y * .052f + Vector3.Right * (width * (i / 6f - .5f)),
                     new(.026f, .022f, length), frame);
     }
 
@@ -482,17 +862,17 @@ public partial class Act1ConnectedWorld
             var ground = Foot(postX, front + .803f);
             var at = new Vector3(postX, (ground + y) * .5f, front + .803f);
             var post = new Vector3(.081f, y - ground, .081f);
-            FarBankMember(frame, at, post, edge: .004f);
+            CivicMember(frame, at, post, edge: .004f);
             FarBankContact(body, at, post);
-            FarBankMember(frame, new(postX, high - .338f, front + .60f), new(.065f, .62f, .065f),
+            CivicMember(frame, new(postX, high - .338f, front + .60f), new(.065f, .62f, .065f),
                 new Basis(Vector3.Right, -.75f), .003f);
             var rear = Mathf.Min(Foot(postX, front + .17f), shelf - .1f);
-            FarBankMember(frame, new(postX, (rear + shelf) * .5f, front + .17f),
+            CivicMember(frame, new(postX, (rear + shelf) * .5f, front + .17f),
                 new(.08f, shelf - rear, .08f));
-            FarBankMember(frame, new(postX, shelf - .118f, front + .49f), new(.084f, .106f, .736f));
+            CivicMember(frame, new(postX, shelf - .118f, front + .49f), new(.084f, .106f, .736f));
         }
-        FarBankMember(frame, new(x, high - .24f, front + .801f), new(w, .11f, .08f));
-        FarBankMember(dairy ? steel : wood, new(x, shelf - .035f, front + .494f), new(w, .07f, .794f), edge: .005f);
+        CivicMember(frame, new(x, high - .24f, front + .801f), new(w, .11f, .08f));
+        CivicMember(dairy ? steel : wood, new(x, shelf - .035f, front + .494f), new(w, .07f, .794f), edge: .005f);
         FarBankContact(body, new(x, shelf - .035f, front + .494f), new(w, .07f, .794f));
 
         if (forestry)
@@ -503,11 +883,11 @@ public partial class Act1ConnectedWorld
             {
                 var y = shelf + layer * .126f;
                 foreach (var gap in new[] { -.72f, .72f })
-                    FarBankMember(paint, new(x + gap, y + .021f, front + .454f), new(.052f, .042f, .586f));
+                    CivicMember(paint, new(x + gap, y + .021f, front + .454f), new(.052f, .042f, .586f));
                 for (var row = 0; row < 3; row++)
                 {
                     var cut = ((layer * 5 + row * 3) % 7) * .053f;
-                    FarBankMember(wood, new(x + cut * .34f, y + .084f, front + .248f + row * .193f),
+                    CivicMember(wood, new(x + cut * .34f, y + .084f, front + .248f + row * .193f),
                         new(2.135f - cut, .084f, .178f), edge: .004f);
                 }
             }
@@ -529,12 +909,12 @@ public partial class Act1ConnectedWorld
             {
                 var at = new Vector3(x + (i - 1) * .572f, shelf, front + (i == 1 ? .391f : .568f));
                 cans.SetInstanceTransform(i, new Transform3D(Basis.Identity, at));
-                FarBankMember(steel, at + new Vector3(0, .619f, 0), new(.29f, .026f, .035f), edge: .004f);
+                CivicMember(steel, at + new Vector3(0, .619f, 0), new(.29f, .026f, .035f), edge: .004f);
                 foreach (var side in new[] { -1f, 1f })
                 {
                     foreach (var level in new[] { .331f, .42f })
-                        FarBankMember(steel, at + new Vector3(side * .193f, level, 0), new(.07f, .018f, .024f));
-                    FarBankMember(steel, at + new Vector3(side * .224f, .375f, 0), new(.018f, .096f, .024f));
+                        CivicMember(steel, at + new Vector3(side * .193f, level, 0), new(.07f, .018f, .024f));
+                    CivicMember(steel, at + new Vector3(side * .224f, .375f, 0), new(.018f, .096f, .024f));
                 }
                 FarBankContact(body, at + Vector3.Up * .30f, new(.36f, .6f, .36f));
             }
@@ -555,13 +935,13 @@ public partial class Act1ConnectedWorld
             for (var row = 0; row < count; row++)
             {
                 var at = new Vector3(centre, shelf + .175f * row, front + .49f);
-                FarBankMember(wood, at + Vector3.Up * .014f, new(.654f, .028f, .508f));
+                CivicMember(wood, at + Vector3.Up * .014f, new(.654f, .028f, .508f));
                 foreach (var sign in new[] { -1f, 1f })
                 {
-                    FarBankMember(wood, at + new Vector3(sign * .31f, .101f, 0), new(.034f, .147f, .508f));
+                    CivicMember(wood, at + new Vector3(sign * .31f, .101f, 0), new(.034f, .147f, .508f));
                     var face = at + new Vector3(0, 0, sign * .235f);
-                    FarBankMember(wood, face + Vector3.Up * .055f, new(.586f, .054f, .038f));
-                    FarBankMember(wood, face + Vector3.Up * .154f, new(.586f, .042f, .038f), edge: .004f);
+                    CivicMember(wood, face + Vector3.Up * .055f, new(.586f, .054f, .038f));
+                    CivicMember(wood, face + Vector3.Up * .154f, new(.586f, .042f, .038f), edge: .004f);
                 }
             }
             FarBankContact(body, new(centre, shelf + .0875f * count, front + .49f), new(.654f, .175f * count, .508f));

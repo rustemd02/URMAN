@@ -18,8 +18,15 @@ public partial class Act1ConnectedWorld
     {
         // The west verge links the family gate and the square. A short crossing
         // comes from the arrival stop. The same junction serves both paths.
+        private static Vector2 FamilyPathJunction()
+        {
+            var a = AgentBAct1Layout.HousePathAxis[0];
+            var b = AgentBAct1Layout.HousePathAxis[1];
+            return a.Lerp(b, Mathf.Clamp(Mathf.InverseLerp(a.X, b.X, -3.16f), 0f, 1f));
+        }
+
         internal static readonly FarBankRoad WestVerge = new("walk-arrival-square", "tukay",
-            [new(-3.16f, AgentBAct1Layout.HousePathAxis[0].Y), new(-3.14f, 5.75f),
+            [FamilyPathJunction(), new(-3.14f, 5.75f),
              new(-3.01f, 11.6f), new(-3.08f, 19.6f), new(-3.05f, 26.4f),
              new(-3.48f, 30f), new(-4.75f, 33f), AgentBAct1Layout.PlazaWalkAxis[2]], 1.36f);
         internal static readonly FarBankRoad Crossing = new("walk-stop-crossing", "tukay",
@@ -100,6 +107,8 @@ public partial class Act1ConnectedWorld
                 var green = Vector3.Zero;
                 if (path == FarPath)
                 {
+                    if (!roads.Any(road => road.Id == "yar-north"))
+                        throw new InvalidDataException("Missing far-bank bridge landing on yar-north.");
                     buildings = root.GetProperty("publicBuildings").EnumerateArray().Select(b => new FarBankPublic(
                         b.GetProperty("id").GetString()!, b.GetProperty("label").GetString()!,
                         AuthoredWorldPlot.ToVector3(b.GetProperty("position")), b.GetProperty("yawDegrees").GetSingle(),

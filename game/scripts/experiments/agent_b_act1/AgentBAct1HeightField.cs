@@ -51,37 +51,22 @@ public static class AgentBAct1HeightField
     private static readonly (float X, float Z)[] MainAxis =
         AgentBAct1Layout.MainRoadAxis.Select(point => (point.X, point.Y)).ToArray();
 
-    private static readonly (float X, float Z)[] ZiratAxis =
+    private const float MainHalfWidth = 2.25f;
+    private static ((float X, float Z)[] Points, double HalfWidth) Grade(Vector2[] line, double halfWidth)
+        => (line.Select(p => (p.X, p.Y)).ToArray(), halfWidth);
+
+    // Earthworks extend past the narrow worn surface at the family gate
+    // and under the abutments. They use the actual road control points.
+    private static readonly ((float X, float Z)[] Points, double HalfWidth)[] BaseRoadAxes = new[]
     {
-        (-0.4f, -53.5f), (0.3f, -64f), (0f, -76f), (-0.6f, -89.5f)
-    };
-
-    private static readonly (float X, float Z)[] KaraAxis =
-    {
-        (-0.6f, -89.5f), (0.9f, -96f), (-0.4f, -103f), (1.1f, -110f),
-        (0f, -117f), (0.6f, -122.5f)
-    };
-
-    private static readonly (float X, float Z)[] FapAxis =
-        AgentBAct1Layout.FapBranchAxis.Select(point => (point.X, point.Y)).ToArray();
-
-    // Relayout v3 stage 5: the babai street gate is a few steps off the carriageway.
-    private static readonly (float X, float Z)[] HouseAxis =
-        AgentBAct1Layout.HousePathAxis.Select(p => (p.X, p.Y)).ToArray();
-
-    private static readonly (float X, float Z)[] PlazaWalk =
-        AgentBAct1Layout.PlazaWalkAxis.Select(point => (point.X, point.Y)).ToArray();
-
-    private static readonly float[] HalfWidths = { 2.25f, 1.90f, 1.4f, 1.90f, 1.75f, 2.0f, 1.75f, 2.1f };
-
-    private static readonly ((float X, float Z)[] Points, double HalfWidth)[] BaseRoadAxes = new ((float X, float Z)[] Points, double HalfWidth)[]
-    {
-        (MainAxis, HalfWidths[0]), (FapAxis, HalfWidths[1]),
-        (AgentBAct1Layout.BridgeApproachAxis.Select(p => (p.X, p.Y)).ToArray(), 2.3),
-        (HouseAxis, HalfWidths[2]), (ZiratAxis, HalfWidths[3]), (KaraAxis, HalfWidths[4]),
-        (PlazaWalk, 1.2),
-        (AgentBAct1Layout.PlazaDriveAxis.Select(p => (p.X, p.Y)).ToArray(), 2.0),
-        (AgentBAct1Layout.MosqueWalkAxis.Select(p => (p.X, p.Y)).ToArray(), .8)
+        (Points: MainAxis, HalfWidth: (double)MainHalfWidth),
+        Grade(AgentBAct1Layout.FapBranchAxis, 1.9),
+        Grade(AgentBAct1Layout.BridgeApproachAxis, 2.3),
+        Grade(AgentBAct1Layout.HousePathAxis, 1.4),
+        Grade(AgentBAct1Layout.ZiratRoadAxis, 1.9),
+        Grade(AgentBAct1Layout.KaraRoadAxis, 1.75),
+        Grade(AgentBAct1Layout.PlazaWalkAxis, 1.2),
+        Grade(AgentBAct1Layout.PlazaDriveAxis, 2.0)
     }.Concat(Urman.Godot.Act1ConnectedWorld.ArrivalPaths.TerrainAxes).ToArray();
 
     private static ((float X, float Z)[] Points, double HalfWidth)[] RoadAxes = BaseRoadAxes
@@ -670,10 +655,14 @@ public static class AgentBAct1HeightField
         for (var cellZ = centre.Y - cellRadius; cellZ <= centre.Y + cellRadius; cellZ++)
         for (var cellX = centre.X - cellRadius; cellX <= centre.X + cellRadius; cellX++)
         {
-            if (!index.Cells.TryGetValue(new Vector2I(cellX, cellZ), out var bucket)) continue;
+            var cell = new Vector2I(cellX, cellZ);
+            if (!index.Cells.TryGetValue(cell, out var bucket)) continue;
             foreach (var segmentIndex in bucket)
             {
                 var segment = index.Segments[segmentIndex];
+                var ownerX = Mathf.Clamp(centre.X, segment.MinCell.X, segment.MaxCell.X);
+                var ownerZ = Mathf.Clamp(centre.Y, segment.MinCell.Y, segment.MaxCell.Y);
+                if (cell.X != ownerX || cell.Y != ownerZ) continue;
                 var px = x - segment.AX; var pz = z - segment.AZ;
                 var t = (px * segment.DX + pz * segment.DZ) / segment.LengthSquared;
                 t = Mathf.Clamp(t, 0f, 1f);
@@ -892,7 +881,7 @@ public static class AgentBAct1HeightField
         var toMain = double.MaxValue;
         for (var i = 0; i < MainAxis.Length - 1; i++)
             toMain = System.Math.Min(toMain, DistanceToSegment(x, z, MainAxis[i].X, MainAxis[i].Z, MainAxis[i + 1].X, MainAxis[i + 1].Z));
-        blend *= Mathf.SmoothStep(0f, 1f, Mathf.Clamp(((float)toMain - (HalfWidths[0] + .4f)) / 1.2f, 0f, 1f));
+        blend *= Mathf.SmoothStep(0f, 1f, Mathf.Clamp(((float)toMain - (MainHalfWidth + .4f)) / 1.2f, 0f, 1f));
         // The generated parking support owns this small level patch. Fade the
         // relocated yard's contribution out across the same support feather.
         blend *= 1f - NivaParking.Blend(x, z);

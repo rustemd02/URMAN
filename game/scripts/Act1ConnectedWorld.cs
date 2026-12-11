@@ -1251,8 +1251,8 @@ public partial class Act1ConnectedWorld : Node3D
             "Ditch_East"
         };
         var meshes = FindDescendants<MeshInstance3D>(roadKit).ToArray();
-        // These four imported ribbons sit over the recessed terrain. Unlike
-        // new street meshes, they were already built when the world loaded.
+        // Register just the remaining forest road. The district meshes
+        // register their own faces when each bank is constructed.
         if (NpcWalkSurface.For(layer) is { } streets)
             foreach (var ribbon in meshes)
                 if (ribbon.Visible && ribbon.Name.ToString().StartsWith("Road_", StringComparison.Ordinal))
@@ -1273,7 +1273,7 @@ public partial class Act1ConnectedWorld : Node3D
             mesh.SetMeta("agentBPresentationSuppressed", true);
             mesh.SetMeta(
                 "suppressionReason",
-                "continuous Road_Main owns the road surface; separate strip decor is redundant; terrain heightfield/collision remains unchanged");
+                "district road surfaces use the shared terrain heightfield");
             hidden++;
         }
 
@@ -1293,7 +1293,7 @@ public partial class Act1ConnectedWorld : Node3D
         roadKit.SetMeta("suppressedOverlappingRoadDecorMeshCount", hidden);
         roadKit.SetMeta(
             "roadPresentationOwner",
-            "continuous Road_Main/Road_FapBranch/Road_HousePath/Road_KaraPath own road surfaces; wet-road kit retains vegetation only");
+            "district meshes own village streets, the exterior kit retains the forest road");
     }
 
     /// <summary>Scoped by Studio while its isolated world preview is initialized.</summary>
@@ -1976,10 +1976,6 @@ public partial class Act1ConnectedWorld : Node3D
                         "URMAN_Metal_Dulled" => PainterlyMaterialLibrary.ForColor("595d57", "iron"),
                         _ => material
                     };
-                }
-                else if (memberName == "Road_HousePath" && sourceName == "AB_road_pigment")
-                {
-                    material = PainterlyMaterialLibrary.ForPath("b6c4cc");
                 }
                 else if (memberName.StartsWith("HeroYardShed_LoftBoard_", StringComparison.Ordinal))
                 {
@@ -2873,7 +2869,7 @@ public partial class Act1ConnectedWorld : Node3D
             ZiratRoadsideKitScenePath);
 
         // Retain contact vegetation and cultural components; only these
-        // flat duplicate road prisms conflict with the continuous Road_Main.
+        // flat duplicate road prisms conflict with the district road mesh.
         foreach (var relativePath in new[]
                  {
                      "ZiratWetRoadShoulderLeft/WetRoadShoulder_Left/WetRoadShoulder_Left_RoadBand_LOD0",
@@ -7205,7 +7201,6 @@ public partial class Act1ConnectedWorld : Node3D
         ("Kara", AgentBAct1Layout.KaraRoadAxis, 1.75f),
         ("Plaza", AgentBAct1Layout.PlazaWalkAxis, 1.20f),
         ("PlazaDrive", AgentBAct1Layout.PlazaDriveAxis, 2.00f),
-        ("Mosque", AgentBAct1Layout.MosqueWalkAxis, 0.80f),
     ];
 
     /// <summary>Walks one route at metre spacing, keeps both shoulders on the crest

@@ -20,7 +20,7 @@ public partial class Act1ConnectedWorld
     [
         "AgentB_TerrainRoadKit", "AgentB_TerrainCollision", "AgentB_PlantedFoliage", "AuthoredWorldDirector",
         "SettlementAddressPresentation", "StreetFrontages", "VillageVehicles", "VillageForestGorge", "VillageRavine",
-        "SovkhozSquare", "OpenPartStreets", "NorthContinuousWinterRoads", "RavineFarBank",
+        "SovkhozSquare", "OpenPartStreets", "RavineFarBank",
         "KaraForestEdge", "TamaraFenceQuest", "MainStreetSnowBanks",
     ];
 
