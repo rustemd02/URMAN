@@ -1,0 +1,117 @@
+{
+  "candidateStatus": "v8 source-only whole-form sculpt study; review required; not final art acceptance or runtime",
+  "sourceBlend": {
+    "path": "assets/source/blender/photoworlds/W01/shurale_character_v6/shurale-character-look-v6.blend",
+    "sha256": "8c49565c415b416ca962259da7f8f43e617835ee746a91abade95fe2d56ef9f2"
+  },
+  "surfaceMaterialSource": {
+    "path": "assets/source/blender/photoworlds/W01/shurale_surface_v1/shurale-surface-v3.blend",
+    "sha256": "258f0cdb64d6d47f12cf25e56c4d7b781afc63110a2dd537d40a3222dcaaf335",
+    "imageNodes": [
+      "shurale-surface-v3-albedo-2k.png",
+      "shurale-surface-v3-normal-tangent-2k.png",
+      "shurale-surface-v3-ao-1k.png"
+    ],
+    "packedImages": [
+      "shurale-surface-v3-albedo-2k.png",
+      "shurale-surface-v3-normal-tangent-2k.png",
+      "shurale-surface-v3-ao-1k.png"
+    ]
+  },
+  "concept": {
+    "path": "assets/source/blender/photoworlds/W01/shurale-concepts/modern-horror-anatomy-v1.png",
+    "sha256": "edc0ea02d013c8a4f42eac20ac74461d8e5f13d079c91646f35193d4ab3e59b7",
+    "use": "form guide only; not copied"
+  },
+  "artIntent": "original adult psychologically unsettling forest worker with asymmetrical woody shoulder/clavicle masses, visible continuous ribcage, sinewy neck, heavy gaunt face, and a bony pelvis; noncombat; no borrowed creature or folklore design",
+  "preview": {
+    "engine": "BLENDER_EEVEE_NEXT",
+    "viewTransform": "AgX",
+    "look": "AgX - Medium High Contrast",
+    "images": [
+      "shurale-v8-working-three-quarter.png",
+      "shurale-v8-face.png"
+    ]
+  },
+  "meshIntegrity": {
+    "vertices": 19158,
+    "faces": 18486,
+    "topologyBeforeSHA256": "8298449a901127d6f967f94435f7bf9945b0fe2c53de6c1851502c7146c229bc",
+    "topologyAfterSHA256": "8298449a901127d6f967f94435f7bf9945b0fe2c53de6c1851502c7146c229bc",
+    "topologyUnchanged": true,
+    "weightsBeforeSHA256": "aab8a6adcf9ef45d8c545e85971baa8d06c37248de7d7e6681593c01fa935d43",
+    "weightsAfterSHA256": "aab8a6adcf9ef45d8c545e85971baa8d06c37248de7d7e6681593c01fa935d43",
+    "weightsUnchanged": true,
+    "v6AnatomyKeySHA256Preserved": "3d49771c2852ceebfdf141fb94c051972b30d77f3305103ac858a7cd46eea286",
+    "v8ActiveRelativeKey": "V8_WholeForm",
+    "relativeKey": "V6_Anatomy",
+    "sculpt": {
+      "operation": "one additive same-topology V8_WholeForm key sculpted over evaluated V6_Anatomy; all fields are bounded by existing native skin weights",
+      "changedVertexCountsByRegion": {
+        "whole": 9591,
+        "shoulderAndClavicle": 2072,
+        "ribcage": 4150,
+        "neck": 1755,
+        "face": 4637,
+        "pelvis": 1871
+      },
+      "maximumCombinedLocalOffsetMeters": 0.040475,
+      "maximumObservedFieldOffsetsMeters": {
+        "shoulderAndClavicle": 0.040475,
+        "ribcage": 0.040475,
+        "neck": 0.035748,
+        "face": 0.017381,
+        "pelvis": 0.040475
+      },
+      "shapeKeyEvaluated": true,
+      "method": "continuous 3D displacement fields on an additive relative key: asymmetrical shoulder/clavicle volume, broad rib-cage transition with four rib shelves, long tendon neck and skull-plane face, and an iliac/abdominal pelvic shell",
+      "noSeparateFormsAdded": true
+    }
+  },
+  "rigAndContact": {
+    "rigName": "ShuraleCharacterRigV6",
+    "bones": 53,
+    "workIKTargetsPreserved": true,
+    "workingPoseAndBranchPreserved": true,
+    "contactGuard": "evaluated posed hand/finger skin positions before/after sculpt; no geometry edits are permitted to hand/finger weighted vertices",
+    "handFingerVertexCount": 3688,
+    "maximumEvaluatedHandFingerDisplacementMeters": 0.0,
+    "noRuntimeExport": true
+  },
+  "visibleBoundsMeters": {
+    "min": [
+      -0.32563,
+      -0.71355,
+      -0.00435
+    ],
+    "max": [
+      0.42632,
+      0.11895,
+      2.39261
+    ],
+    "height": 2.39696
+  },
+  "outputs": [
+    "shurale-v8-working-three-quarter.png",
+    "shurale-v8-face.png",
+    "shurale-character-look-v8.blend"
+  ],
+  "generator": {
+    "path": "sculpt-shurale-v8.py",
+    "sha256": "b6678cf6a36f9653b0f7ff96242cd772b37fe0c3e879e928c959ed4135bb979d"
+  },
+  "outputIntegrity": {
+    "shurale-v8-working-three-quarter.png": {
+      "sha256": "9e758e2fadeab78f2b4529975c5a5188ac788bcf4f4e79992762bc6f7ea68ef7",
+      "bytes": 1966513
+    },
+    "shurale-v8-face.png": {
+      "sha256": "20dab16708cb1318446a45500b8d5e46e52791cba85e7cebef0592ae3e1321f2",
+      "bytes": 2166499
+    },
+    "shurale-character-look-v8.blend": {
+      "sha256": "50cf7acc1cbaddb0bbfbc5a61377a05ef9aef70c62bd1137658c6ce8fc3b24e1",
+      "bytes": 26319913
+    }
+  }
+}

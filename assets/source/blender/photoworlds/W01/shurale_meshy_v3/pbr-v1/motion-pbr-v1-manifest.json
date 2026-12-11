@@ -1,0 +1,1065 @@
+{
+  "bake": {
+    "cage_extrusion_m": 0.02,
+    "channel_contract": {
+      "base_color": "sRGB",
+      "metallic_roughness": "glTF packed R=1, G=roughness, B=metallic; Non-Color",
+      "normal": "Tangent-space POS_X/POS_Y/POS_Z"
+    },
+    "device": "CPU",
+    "engine": "Cycles",
+    "map_size_px": [
+      2048,
+      2048
+    ],
+    "maps": {
+      "base_color": {
+        "bytes": 3160510,
+        "path": "motion-lod1-base-color-2k.png",
+        "resolution_px": [
+          2048,
+          2048
+        ],
+        "sha256": "384f4d81b4cffe36fccceba9a3383c6f4d83e986bcc7e0b1785db99e65adde87"
+      },
+      "metallic_roughness": {
+        "bytes": 2177957,
+        "path": "motion-lod1-metallic-roughness-2k.png",
+        "resolution_px": [
+          2048,
+          2048
+        ],
+        "sha256": "dad5124072f0ea315e77c0f3910646599004a4afe29ffd6694f42fc3c957fe78"
+      },
+      "normal": {
+        "bytes": 2674323,
+        "path": "motion-lod1-normal-tangent-2k.png",
+        "resolution_px": [
+          2048,
+          2048
+        ],
+        "sha256": "39a9ef3e5babea5d7f9e36d34423f016e05063500b912c835fb333a227a5b6e9"
+      }
+    },
+    "margin_px": 16,
+    "max_ray_distance_m": 0.08,
+    "selected_to_active": true,
+    "source": "Frozen LOD0 with the exact-UV-validated returned PBR material",
+    "target": "Frozen LOD1 with fresh Smart UV Project atlas"
+  },
+  "blender": {
+    "build_hash": "84afd5f785f7",
+    "version": "4.5.12 LTS"
+  },
+  "causal_review": {
+    "cause": "Frozen LOD1 source geometry/topology is the dominant cause of the shard-like folds in this comparison; the tangent normal map is not the primary cause.",
+    "conditions": [
+      {
+        "condition": "LOD1 direct neutral material-slot replacement; LOD0 hidden",
+        "view": {
+          "bytes": 1640240,
+          "camera_direction": [
+            -0.423573,
+            0.887487,
+            0.181531
+          ],
+          "clip": "work",
+          "distance": 6.0,
+          "frame": 15,
+          "ortho_scale": 2.95,
+          "path": "views/motion-pbr-v1/motion-work-15-lod1-neutral.png",
+          "resolution_px": [
+            1100,
+            1500
+          ],
+          "sha256": "8b37125bb0783404df60afde4e21b76c8255199ea3fcddd94c9cc106b33f4cb9",
+          "target": [
+            0.0,
+            0.0,
+            1.19
+          ]
+        }
+      },
+      {
+        "condition": "LOD1 PBR material with only the tangent Normal-to-Principled link disconnected; LOD0 hidden",
+        "view": {
+          "bytes": 1683123,
+          "camera_direction": [
+            -0.423573,
+            0.887487,
+            0.181531
+          ],
+          "clip": "work",
+          "distance": 6.0,
+          "frame": 15,
+          "ortho_scale": 2.95,
+          "path": "views/motion-pbr-v1/motion-work-15-lod1-pbr-no-normal.png",
+          "resolution_px": [
+            1100,
+            1500
+          ],
+          "sha256": "5213a0ec5b867dde99a05cc7f5a50af4fd1f9d6a99dee831573865a4dad25c82",
+          "target": [
+            0.0,
+            0.0,
+            1.19
+          ]
+        }
+      },
+      {
+        "condition": "LOD0 original PBR material; LOD1 hidden",
+        "view": {
+          "bytes": 1763231,
+          "camera_direction": [
+            -0.423573,
+            0.887487,
+            0.181531
+          ],
+          "clip": "work",
+          "distance": 6.0,
+          "frame": 15,
+          "ortho_scale": 2.95,
+          "path": "views/motion-pbr-v1/motion-work-15-lod0-pbr.png",
+          "resolution_px": [
+            1100,
+            1500
+          ],
+          "sha256": "0f0c73064d24c268ce93eb5500ac2984bf6af32e0640c346fe59a3cf551f24f6",
+          "target": [
+            0.0,
+            0.0,
+            1.19
+          ]
+        }
+      }
+    ],
+    "exported_candidate_sha256_unchanged": "fb972143a1f7c2a364a92fd0182001a00b6b7a3ab4016fc2aec82784045a9f10",
+    "interpretation": "Shard-like forms persist on LOD1 with a neutral direct material-slot replacement and change little when only its tangent-normal link is disconnected, while same-camera LOD0 PBR appears visibly smoother. The evaluated export/reimport surfaces remain within the existing frozen-source bounds; this isolates the visible difference to the pre-existing LOD1 surface, not PBR export mutation. This is a source diagnosis, not art acceptance.",
+    "lod1_pbr_control": {
+      "bytes": 1688921,
+      "camera_direction": [
+        -0.423573,
+        0.887487,
+        0.181531
+      ],
+      "clip": "work",
+      "distance": 6.0,
+      "frame": 15,
+      "ortho_scale": 2.95,
+      "path": "views/motion-pbr-v1/motion-work-15-full.png",
+      "resolution_px": [
+        1100,
+        1500
+      ],
+      "sha256": "4bce45ace2d9d070da1717d9d23432cd681ca2f4ecc497dccc6fd8694e750f85",
+      "target": [
+        0.0,
+        0.0,
+        1.19
+      ]
+    },
+    "method": "Same camera, work action frame 15, 1100x1500, Cycles CPU, 40 samples, AgX Medium High Contrast; direct material-slot replacement only; no bake or export."
+  },
+  "derived": {
+    "blend": "shurale-meshy-v3-motion-pbr-v1.blend",
+    "blend_bytes": 43961553,
+    "blend_sha256": "d33316454a0ca7ba7bce052ed0cdeeb250a447684f80a0c172fa36c406898332"
+  },
+  "exported_candidate": {
+    "bytes": 43934336,
+    "gltf_contract": {
+      "branch_parent": "mixamorig:LeftHand",
+      "clips": {
+        "gesture": {
+          "channels": 198,
+          "samplers": 198
+        },
+        "idle": {
+          "channels": 198,
+          "samplers": 198
+        },
+        "noticed": {
+          "channels": 198,
+          "samplers": 198
+        },
+        "speak": {
+          "channels": 198,
+          "samplers": 198
+        },
+        "step": {
+          "channels": 198,
+          "samplers": 198
+        },
+        "work": {
+          "channels": 198,
+          "samplers": 198
+        },
+        "yield": {
+          "channels": 198,
+          "samplers": 198
+        }
+      },
+      "mesh_primitives": {
+        "ShuraleBody_LOD0": [
+          {
+            "attributes": [
+              "JOINTS_0",
+              "NORMAL",
+              "POSITION",
+              "TEXCOORD_0",
+              "WEIGHTS_0"
+            ],
+            "index_count": 92880,
+            "material_index": 0,
+            "position_count": 23878,
+            "uv_count": 23878
+          }
+        ],
+        "ShuraleBody_LOD1": [
+          {
+            "attributes": [
+              "JOINTS_0",
+              "NORMAL",
+              "POSITION",
+              "TEXCOORD_0",
+              "WEIGHTS_0"
+            ],
+            "index_count": 39936,
+            "material_index": 2,
+            "position_count": 24040,
+            "uv_count": 24040
+          }
+        ],
+        "ShuraleWorkBranch": [
+          {
+            "attributes": [
+              "NORMAL",
+              "POSITION",
+              "TEXCOORD_0"
+            ],
+            "index_count": 3360,
+            "material_index": 1,
+            "position_count": 638,
+            "uv_count": 638
+          }
+        ]
+      },
+      "node_names": [
+        "mixamorig:HeadTop_End",
+        "headfront",
+        "mixamorig:Head",
+        "mixamorig:Neck",
+        "mixamorig:LeftHandThumb4",
+        "mixamorig:LeftHandThumb3",
+        "mixamorig:LeftHandThumb2",
+        "mixamorig:LeftHandThumb1",
+        "mixamorig:LeftHandPinky4",
+        "mixamorig:LeftHandPinky3",
+        "mixamorig:LeftHandPinky2",
+        "mixamorig:LeftHandPinky1",
+        "mixamorig:LeftHandIndex4",
+        "mixamorig:LeftHandIndex3",
+        "mixamorig:LeftHandIndex2",
+        "mixamorig:LeftHandIndex1",
+        "mixamorig:LeftHandRing4",
+        "mixamorig:LeftHandRing3",
+        "mixamorig:LeftHandRing2",
+        "mixamorig:LeftHandRing1",
+        "mixamorig:LeftHandMiddle4",
+        "mixamorig:LeftHandMiddle3",
+        "mixamorig:LeftHandMiddle2",
+        "mixamorig:LeftHandMiddle1",
+        "ShuraleWorkBranch",
+        "mixamorig:LeftHand",
+        "mixamorig:LeftForeArm",
+        "mixamorig:LeftArm",
+        "mixamorig:LeftShoulder",
+        "mixamorig:RightHandThumb4",
+        "mixamorig:RightHandThumb3",
+        "mixamorig:RightHandThumb2",
+        "mixamorig:RightHandThumb1",
+        "mixamorig:RightHandIndex4",
+        "mixamorig:RightHandIndex3",
+        "mixamorig:RightHandIndex2",
+        "mixamorig:RightHandIndex1",
+        "mixamorig:RightHandPinky4",
+        "mixamorig:RightHandPinky3",
+        "mixamorig:RightHandPinky2",
+        "mixamorig:RightHandPinky1",
+        "mixamorig:RightHandRing4",
+        "mixamorig:RightHandRing3",
+        "mixamorig:RightHandRing2",
+        "mixamorig:RightHandRing1",
+        "mixamorig:RightHandMiddle4",
+        "mixamorig:RightHandMiddle3",
+        "mixamorig:RightHandMiddle2",
+        "mixamorig:RightHandMiddle1",
+        "mixamorig:RightHand",
+        "mixamorig:RightForeArm",
+        "mixamorig:RightArm",
+        "mixamorig:RightShoulder",
+        "mixamorig:Spine2",
+        "mixamorig:Spine1",
+        "mixamorig:Spine",
+        "mixamorig:LeftToe_End",
+        "mixamorig:LeftToeBase",
+        "mixamorig:LeftFoot",
+        "mixamorig:LeftLeg",
+        "mixamorig:LeftUpLeg",
+        "mixamorig:RightToe_End",
+        "mixamorig:RightToeBase",
+        "mixamorig:RightFoot",
+        "mixamorig:RightLeg",
+        "mixamorig:RightUpLeg",
+        "mixamorig:Hips",
+        "ShuraleBody_LOD0",
+        "ShuraleBody_LOD1",
+        "ShuraleRig",
+        "ShuraleRoot"
+      ],
+      "required_nodes": [
+        "ShuraleBody_LOD0",
+        "ShuraleBody_LOD1",
+        "ShuraleRig",
+        "ShuraleRoot",
+        "ShuraleWorkBranch"
+      ],
+      "root_transform": {
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "translation": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "skin_joint_count": 66,
+      "skin_joint_names": [
+        "mixamorig:Hips",
+        "mixamorig:Spine",
+        "mixamorig:Spine1",
+        "mixamorig:Spine2",
+        "mixamorig:Neck",
+        "mixamorig:Head",
+        "mixamorig:HeadTop_End",
+        "headfront",
+        "mixamorig:LeftShoulder",
+        "mixamorig:LeftArm",
+        "mixamorig:LeftForeArm",
+        "mixamorig:LeftHand",
+        "mixamorig:LeftHandThumb1",
+        "mixamorig:LeftHandThumb2",
+        "mixamorig:LeftHandThumb3",
+        "mixamorig:LeftHandThumb4",
+        "mixamorig:LeftHandPinky1",
+        "mixamorig:LeftHandPinky2",
+        "mixamorig:LeftHandPinky3",
+        "mixamorig:LeftHandPinky4",
+        "mixamorig:LeftHandIndex1",
+        "mixamorig:LeftHandIndex2",
+        "mixamorig:LeftHandIndex3",
+        "mixamorig:LeftHandIndex4",
+        "mixamorig:LeftHandRing1",
+        "mixamorig:LeftHandRing2",
+        "mixamorig:LeftHandRing3",
+        "mixamorig:LeftHandRing4",
+        "mixamorig:LeftHandMiddle1",
+        "mixamorig:LeftHandMiddle2",
+        "mixamorig:LeftHandMiddle3",
+        "mixamorig:LeftHandMiddle4",
+        "mixamorig:RightShoulder",
+        "mixamorig:RightArm",
+        "mixamorig:RightForeArm",
+        "mixamorig:RightHand",
+        "mixamorig:RightHandThumb1",
+        "mixamorig:RightHandThumb2",
+        "mixamorig:RightHandThumb3",
+        "mixamorig:RightHandThumb4",
+        "mixamorig:RightHandIndex1",
+        "mixamorig:RightHandIndex2",
+        "mixamorig:RightHandIndex3",
+        "mixamorig:RightHandIndex4",
+        "mixamorig:RightHandPinky1",
+        "mixamorig:RightHandPinky2",
+        "mixamorig:RightHandPinky3",
+        "mixamorig:RightHandPinky4",
+        "mixamorig:RightHandRing1",
+        "mixamorig:RightHandRing2",
+        "mixamorig:RightHandRing3",
+        "mixamorig:RightHandRing4",
+        "mixamorig:RightHandMiddle1",
+        "mixamorig:RightHandMiddle2",
+        "mixamorig:RightHandMiddle3",
+        "mixamorig:RightHandMiddle4",
+        "mixamorig:LeftUpLeg",
+        "mixamorig:LeftLeg",
+        "mixamorig:LeftFoot",
+        "mixamorig:LeftToeBase",
+        "mixamorig:LeftToe_End",
+        "mixamorig:RightUpLeg",
+        "mixamorig:RightLeg",
+        "mixamorig:RightFoot",
+        "mixamorig:RightToeBase",
+        "mixamorig:RightToe_End"
+      ]
+    },
+    "path": "shurale-meshy-v3-motion-pbr-v1.glb",
+    "sha256": "fb972143a1f7c2a364a92fd0182001a00b6b7a3ab4016fc2aec82784045a9f10"
+  },
+  "inputs": {
+    "frozen_motion_candidate": {
+      "bytes": 2490200,
+      "path": "runtime-motion/shurale_meshy_v3_motion_candidate.glb",
+      "sha256": "a26f4f786484f2946e6ed47b1bef30003487cb40e0c02cc8abb8480932ea49bb"
+    },
+    "returned_pbr_donor": {
+      "bytes": 34025420,
+      "path": "meshy-retxt-4k-keepuv.glb",
+      "sha256": "b86fd7d83c93c3eef4c14555d1f94cda9f54f8a98cbf88b8d97b605e69a19917"
+    }
+  },
+  "limitations": [
+    "The old head is art-rejected; this material/body result does not approve the head or character art.",
+    "LOD0 is hidden only for review so the target LOD1 atlas is visible.",
+    "This is source-only and not canonical/runtime approval; a later replacement head may retain the below-neck body material."
+  ],
+  "reimport_validation": {
+    "animation_names": [
+      "gesture",
+      "idle",
+      "noticed",
+      "speak",
+      "step",
+      "work",
+      "yield"
+    ],
+    "armature_bones": 66,
+    "bone_rest_pose_roundtrip": {
+      "bone_names_match": true,
+      "max_pose_matrix_delta": {
+        "absolute_value": 6.9141387939453125e-06,
+        "bone": "mixamorig:LeftToeBase"
+      },
+      "max_rest_matrix_or_head_tail_delta": {
+        "absolute_value": 1.1444091796875e-05,
+        "bone": "mixamorig:LeftToe_End"
+      },
+      "missing_or_extra_bones": [],
+      "pose_state_contract_matches": true,
+      "roundtrip_deltas_recorded_not_exact_hash_gated": true,
+      "source_active_action": "gesture",
+      "source_pose_position": "POSE",
+      "target_active_action": "gesture",
+      "target_pose_position": "POSE"
+    },
+    "branch_parent_bone": "mixamorig:LeftHand",
+    "geometry_and_weights_within_measured_bounds": true,
+    "lod0_material_roles": {
+      "Base Color": [
+        4096,
+        4096
+      ],
+      "Metallic": [
+        2048,
+        2048
+      ],
+      "Normal": [
+        4096,
+        4096
+      ],
+      "Roughness": [
+        2048,
+        2048
+      ]
+    },
+    "lod1_material_roles": {
+      "Base Color": [
+        2048,
+        2048
+      ],
+      "Metallic": [
+        2048,
+        2048
+      ],
+      "Normal": [
+        2048,
+        2048
+      ],
+      "Roughness": [
+        2048,
+        2048
+      ]
+    },
+    "modifier_contract_match": {
+      "ShuraleBody_LOD0": true,
+      "ShuraleBody_LOD1": true,
+      "ShuraleWorkBranch": true
+    },
+    "reimport_mesh_states": {
+      "ShuraleBody_LOD0": {
+        "edges": 53825,
+        "faces": 30960,
+        "geometry_sha256": "35d061488539f8d8287b1baba97ca48acbe9678c878a4d92bd3a20eb90efb12e",
+        "influence_count_histogram": {
+          "1": 4558,
+          "2": 7584,
+          "3": 6399,
+          "4": 5337
+        },
+        "mesh": "ShuraleBody_LOD0Mesh",
+        "object": "ShuraleBody_LOD0",
+        "triangles": 30960,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "uv_loops": 92880,
+        "uv_sha256": "1b1de3d4bbb462aab5c284efbcfa2ad31a4f20c080b24f1f6408c1b53a2fa129",
+        "vertex_group_count": 66,
+        "vertices": 23878,
+        "weight_sha256": "2f6d6a0b9c1c416259b63a7a94487e8d31cb6792e63d11fd6b4723480dc8dd3f",
+        "world_bounds": [
+          [
+            -0.51729739,
+            -0.27207252,
+            7.9e-07
+          ],
+          [
+            0.51729709,
+            0.27207294,
+            2.35000062
+          ]
+        ],
+        "world_transform": [
+          [
+            -1.0,
+            8.7e-08,
+            0.0,
+            0.0
+          ],
+          [
+            -8.7e-08,
+            -1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      },
+      "ShuraleBody_LOD1": {
+        "edges": 31907,
+        "faces": 13312,
+        "geometry_sha256": "fce8be6ed544a524eb11104d5f9b7becc7233007ffde6e3e6915640b320ec233",
+        "influence_count_histogram": {
+          "1": 4313,
+          "2": 7676,
+          "3": 6575,
+          "4": 5476
+        },
+        "mesh": "ShuraleBody_LOD1Mesh.001",
+        "object": "ShuraleBody_LOD1",
+        "triangles": 13312,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "uv_loops": 39936,
+        "uv_sha256": "490d4eb24097049ea98f172268d40551bc8eefd7190988d1aedb4d2f0e94f61c",
+        "vertex_group_count": 66,
+        "vertices": 24040,
+        "weight_sha256": "8dbb1214694fa8bcfc683eb695093b1dec03d746882d9213c6d11a40ee49b180",
+        "world_bounds": [
+          [
+            -0.51568621,
+            -0.27258688,
+            -0.00228884
+          ],
+          [
+            0.51663661,
+            0.27109924,
+            2.34891748
+          ]
+        ],
+        "world_transform": [
+          [
+            -1.0,
+            8.7e-08,
+            0.0,
+            0.0
+          ],
+          [
+            -8.7e-08,
+            -1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      },
+      "ShuraleWorkBranch": {
+        "edges": 1756,
+        "faces": 1120,
+        "geometry_sha256": "60b24d33635b7b6c272575cd4920591b13d94398fff135734de4f2e42f3bc014",
+        "influence_count_histogram": {
+          "0": 638
+        },
+        "mesh": "ShuraleWorkBranchMesh.001",
+        "object": "ShuraleWorkBranch",
+        "triangles": 1120,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "uv_loops": 3360,
+        "uv_sha256": "874307126fb09459feefd662cf969d6ff1b21906116f54dc9f60bafb30e99722",
+        "vertex_group_count": 0,
+        "vertices": 638,
+        "weight_sha256": "8bc21b6e575863b80d28e216b1aeaf4a49103c124f5012ea64577251ad2acb45",
+        "world_bounds": [
+          [
+            -0.49953553,
+            0.56099588,
+            1.75986266
+          ],
+          [
+            0.60180527,
+            0.60261434,
+            1.84452963
+          ]
+        ],
+        "world_transform": [
+          [
+            -1.410657644,
+            9.83e-07,
+            1.46e-06,
+            0.008963689
+          ],
+          [
+            -1.065e-06,
+            -1.410657048,
+            -1.729e-06,
+            -0.012935877
+          ],
+          [
+            1.162e-06,
+            -1.729e-06,
+            1.410656571,
+            -0.010515928
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      }
+    },
+    "rounded_signature_diagnostic_only": {
+      "ShuraleBody_LOD0": {
+        "geometry_round_5dp": {
+          "extra_triangles": 4069,
+          "missing_triangles": 4069
+        },
+        "used_as_diagnostic_only": true,
+        "weights_position_round_5dp_and_value_round_6dp": {
+          "changed_influence_sets": 72,
+          "extra_positions": 715,
+          "missing_positions": 715
+        }
+      },
+      "ShuraleBody_LOD1": {
+        "geometry_round_5dp": {
+          "extra_triangles": 1825,
+          "missing_triangles": 1825
+        },
+        "used_as_diagnostic_only": true,
+        "weights_position_round_5dp_and_value_round_6dp": {
+          "changed_influence_sets": 55,
+          "extra_positions": 505,
+          "missing_positions": 505
+        }
+      },
+      "ShuraleWorkBranch": {
+        "geometry_round_5dp": {
+          "extra_triangles": 312,
+          "missing_triangles": 312
+        },
+        "used_as_diagnostic_only": true,
+        "weights_position_round_5dp_and_value_round_6dp": {
+          "changed_influence_sets": 0,
+          "extra_positions": 57,
+          "missing_positions": 57
+        }
+      }
+    },
+    "source_mesh_states": {
+      "ShuraleBody_LOD0": {
+        "edges": 53825,
+        "faces": 30960,
+        "geometry_sha256": "a5f9e583b2e1b4b313e8a681049dda6be9005a9359564335d72a9c0e971eeb95",
+        "influence_count_histogram": {
+          "1": 4558,
+          "2": 7584,
+          "3": 6399,
+          "4": 5337
+        },
+        "mesh": "ShuraleBody_LOD0Mesh",
+        "object": "ShuraleBody_LOD0",
+        "triangles": 30960,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "uv_loops": 92880,
+        "uv_sha256": "1b1de3d4bbb462aab5c284efbcfa2ad31a4f20c080b24f1f6408c1b53a2fa129",
+        "vertex_group_count": 66,
+        "vertices": 23878,
+        "weight_sha256": "5f97f5cd1aa763a61fd117582e222edaf87367d179fdfac99bac0fb704bf66bf",
+        "world_bounds": [
+          [
+            -0.51729727,
+            -0.27207258,
+            9.6e-07
+          ],
+          [
+            0.51729739,
+            0.27207279,
+            2.35000062
+          ]
+        ],
+        "world_transform": [
+          [
+            -1.0,
+            8.7e-08,
+            0.0,
+            0.0
+          ],
+          [
+            -8.7e-08,
+            -1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      },
+      "ShuraleBody_LOD1": {
+        "edges": 25950,
+        "faces": 13312,
+        "geometry_sha256": "d49ff1517cb85f915597354f3feee484ff2969e79d358749c31eb883ffdb2251",
+        "influence_count_histogram": {
+          "1": 2587,
+          "2": 4341,
+          "3": 3673,
+          "4": 3047
+        },
+        "mesh": "ShuraleBody_LOD1Mesh.001",
+        "object": "ShuraleBody_LOD1",
+        "triangles": 13312,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "uv_loops": 39936,
+        "uv_sha256": "08cbadc33b66cc1d7c69ddc3bb76bc40bd6fc7e33cb889a2ab34aae56bbf27a7",
+        "vertex_group_count": 66,
+        "vertices": 13648,
+        "weight_sha256": "4917d973b75fef85b43b73bde7dcde5097e97c5c8c6f20b92d47d28da8509811",
+        "world_bounds": [
+          [
+            -0.51568609,
+            -0.27258694,
+            -0.00228864
+          ],
+          [
+            0.51663691,
+            0.2710987,
+            2.34891748
+          ]
+        ],
+        "world_transform": [
+          [
+            -1.0,
+            8.7e-08,
+            0.0,
+            0.0
+          ],
+          [
+            -8.7e-08,
+            -1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      },
+      "ShuraleWorkBranch": {
+        "edges": 1756,
+        "faces": 1120,
+        "geometry_sha256": "60b24d33635b7b6c272575cd4920591b13d94398fff135734de4f2e42f3bc014",
+        "influence_count_histogram": {
+          "0": 638
+        },
+        "mesh": "ShuraleWorkBranchMesh.001",
+        "object": "ShuraleWorkBranch",
+        "triangles": 1120,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "uv_loops": 3360,
+        "uv_sha256": "874307126fb09459feefd662cf969d6ff1b21906116f54dc9f60bafb30e99722",
+        "vertex_group_count": 0,
+        "vertices": 638,
+        "weight_sha256": "8bc21b6e575863b80d28e216b1aeaf4a49103c124f5012ea64577251ad2acb45",
+        "world_bounds": [
+          [
+            -0.49953523,
+            0.56099641,
+            1.7598623
+          ],
+          [
+            0.60180533,
+            0.6026147,
+            1.84452915
+          ]
+        ],
+        "world_transform": [
+          [
+            -1.410657406,
+            1.125e-06,
+            1.58e-06,
+            0.008963779
+          ],
+          [
+            -1.423e-06,
+            -1.410657167,
+            -1.073e-06,
+            -0.012936354
+          ],
+          [
+            1.46e-06,
+            -1.371e-06,
+            1.410656452,
+            -0.010515988
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      }
+    },
+    "surface_and_named_weight_invariance": {
+      "ShuraleBody_LOD0": {
+        "corner_displacements_within_limit": true,
+        "corners_with_position_delta": 92574,
+        "corners_with_weight_delta": 4972,
+        "matched_triangles": 30960,
+        "max_abs_axis_delta_m": [
+          1.2367963790893555e-06,
+          5.811452865600586e-07,
+          8.940696716308594e-07
+        ],
+        "max_corner_displacement_m": 1.4069581096655316e-06,
+        "max_matched_centroid_displacement_m": 1.3933980653746403e-06,
+        "max_weight_delta": 1.1920928955078125e-07,
+        "min_nonzero_axis_delta_m": 4.3655745685100555e-11,
+        "nonzero_axis_deltas": 247697,
+        "passed": true,
+        "position_delta_limit_m": 2e-06,
+        "source_polygon_count": 30960,
+        "source_triangle_count": 30960,
+        "source_vertex_count": 23878,
+        "source_vertex_group_count": 66,
+        "target_polygon_count": 30960,
+        "target_triangle_count": 30960,
+        "target_vertex_count": 23878,
+        "target_vertex_group_count": 66,
+        "target_vertex_splits_from_uv_atlas": 0,
+        "triangle_topology_counts_match": true,
+        "triangles_with_position_delta": 30955,
+        "unmatched_source_triangles": 0,
+        "unmatched_target_triangles": 0,
+        "uv_duplicate_vertices_are_permitted_only_with_surface_and_weight_match": true,
+        "vertex_group_count_match": true,
+        "weight_delta_limit": 2e-07,
+        "weight_group_set_mismatch_corners": 0,
+        "weight_values_within_limit": true
+      },
+      "ShuraleBody_LOD1": {
+        "corner_displacements_within_limit": true,
+        "corners_with_position_delta": 39817,
+        "corners_with_weight_delta": 2379,
+        "matched_triangles": 13312,
+        "max_abs_axis_delta_m": [
+          1.2367963790893555e-06,
+          5.811452865600586e-07,
+          8.940696716308594e-07
+        ],
+        "max_corner_displacement_m": 1.4130210744829086e-06,
+        "max_matched_centroid_displacement_m": 1.3832232070853934e-06,
+        "max_weight_delta": 1.1920928955078125e-07,
+        "min_nonzero_axis_delta_m": 4.3655745685100555e-11,
+        "nonzero_axis_deltas": 106926,
+        "passed": true,
+        "position_delta_limit_m": 2e-06,
+        "source_polygon_count": 13312,
+        "source_triangle_count": 13312,
+        "source_vertex_count": 13648,
+        "source_vertex_group_count": 66,
+        "target_polygon_count": 13312,
+        "target_triangle_count": 13312,
+        "target_vertex_count": 24040,
+        "target_vertex_group_count": 66,
+        "target_vertex_splits_from_uv_atlas": 10392,
+        "triangle_topology_counts_match": true,
+        "triangles_with_position_delta": 13308,
+        "unmatched_source_triangles": 0,
+        "unmatched_target_triangles": 0,
+        "uv_duplicate_vertices_are_permitted_only_with_surface_and_weight_match": true,
+        "vertex_group_count_match": true,
+        "weight_delta_limit": 2e-07,
+        "weight_group_set_mismatch_corners": 0,
+        "weight_values_within_limit": true
+      },
+      "ShuraleWorkBranch": {
+        "corner_displacements_within_limit": true,
+        "corners_with_position_delta": 3360,
+        "corners_with_weight_delta": 0,
+        "matched_triangles": 1120,
+        "max_abs_axis_delta_m": [
+          3.2782554626464844e-07,
+          5.960464477539062e-07,
+          5.960464477539062e-07
+        ],
+        "max_corner_displacement_m": 8.513246093443454e-07,
+        "max_matched_centroid_displacement_m": 8.476652055833256e-07,
+        "max_weight_delta": 0.0,
+        "min_nonzero_axis_delta_m": 5.960464477539063e-08,
+        "nonzero_axis_deltas": 10080,
+        "passed": true,
+        "position_delta_limit_m": 2e-06,
+        "source_polygon_count": 1120,
+        "source_triangle_count": 1120,
+        "source_vertex_count": 638,
+        "source_vertex_group_count": 0,
+        "target_polygon_count": 1120,
+        "target_triangle_count": 1120,
+        "target_vertex_count": 638,
+        "target_vertex_group_count": 0,
+        "target_vertex_splits_from_uv_atlas": 0,
+        "triangle_topology_counts_match": true,
+        "triangles_with_position_delta": 1120,
+        "unmatched_source_triangles": 0,
+        "unmatched_target_triangles": 0,
+        "uv_duplicate_vertices_are_permitted_only_with_surface_and_weight_match": true,
+        "vertex_group_count_match": true,
+        "weight_delta_limit": 2e-07,
+        "weight_group_set_mismatch_corners": 0,
+        "weight_values_within_limit": true
+      }
+    }
+  },
+  "review_views": [
+    {
+      "bytes": 1688921,
+      "camera_direction": [
+        -0.423573,
+        0.887487,
+        0.181531
+      ],
+      "clip": "work",
+      "distance": 6.0,
+      "frame": 15,
+      "ortho_scale": 2.95,
+      "path": "views/motion-pbr-v1/motion-work-15-full.png",
+      "resolution_px": [
+        1100,
+        1500
+      ],
+      "sha256": "4bce45ace2d9d070da1717d9d23432cd681ca2f4ecc497dccc6fd8694e750f85",
+      "target": [
+        0.0,
+        0.0,
+        1.19
+      ]
+    },
+    {
+      "bytes": 1237389,
+      "camera_direction": [
+        -0.423573,
+        0.887487,
+        0.181531
+      ],
+      "clip": "work",
+      "distance": 3.4,
+      "frame": 15,
+      "ortho_scale": 1.55,
+      "path": "views/motion-pbr-v1/motion-work-15-hands.png",
+      "resolution_px": [
+        1100,
+        1000
+      ],
+      "sha256": "a5c7b16a5ddd535193679245c15d00dab87bb4b8f5c8316336e3ae105aa94ba1",
+      "target": [
+        -0.063485,
+        0.486683,
+        1.742144
+      ]
+    }
+  ],
+  "schema": "urman.shurale-motion-pbr-composition.v1",
+  "scope": "Reimport continuation of the single completed Cycles CPU bake/export. LOD0 retains returned maps; only LOD1 UV atlas/maps were authored. Frozen geometry, skin weights, rig, branch, root, and seven clips remain unchanged.",
+  "status": "source-only motion candidate; not canonical or art accepted"
+}

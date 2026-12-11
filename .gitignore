@@ -45,6 +45,9 @@ __pycache__/
 graphify-out/manifest.json
 graphify-out/cost.json
 graphify-out/cache/
+graphify-out/.graphify_labels.json
+graphify-out/GRAPH_REPORT.md
+graphify-out/graph.json
 
 # Local ZCode session state (plans, agent notes)
 .zcode/
@@ -132,3 +135,21 @@ docs/production/ai_visual_reset_2026-10-07/screenshots_extra/
 /evidence/
 /docs/production/act1_takeover_evidence_2026-09-16/
 /docs/production/evidence_archive/
+
+# Generated Blender review renders; keep source models, recipes and runtime assets.
+/assets/source/blender/**/renders*/
+/assets/source/blender/**/views*/
+/assets/source/blender/photoworlds/W01/shurale_character_v4/motion-study/
+/assets/source/blender/**/*.glb
+/assets/source/blender/**/*preview*.png
+/assets/source/blender/**/*working*.png
+/assets/source/blender/**/attempt-*/*.png
+/assets/source/blender/**/*_pass*.png
+/assets/source/blender/**/*wholebody*.png
+/assets/source/blender/**/*inspection*.json
+/assets/source/blender/**/inspection-report.txt
+/assets/source/blender/**/balance-*.json
+
+# Raw model-generation archives are retained in the local artifact archive.
+/assets/source/blender/**/*.zip
+/assets/source/blender/**/*.tar.xz

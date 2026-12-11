@@ -1,0 +1,111 @@
+{
+  "blenderVersion": "4.5.12 LTS",
+  "candidateStatus": "r04 shape study; not runtime or art acceptance; supersedes r01-r03 framing attempts",
+  "faces": 4426,
+  "generatorSHA256": "aa0b731f1cb923dcf52615d5acb2ba1ffced5c12964039c7a53c421dfaba08ad",
+  "license": {
+    "mpfbBundledBaseMeshAndTargets": "CC0 1.0 Universal",
+    "mpfbSourceCode": "GPL-3.0-or-later (used locally by generator)",
+    "outputPosition": "MPFB LICENSE.md section D states that generated graphical data and saved models are user data; retain upstream license copies/notice for provenance.",
+    "sourceLicenseFiles": [
+      "LICENSE.md",
+      "LICENSE.CODE.md",
+      "LICENSE.ASSETS.md"
+    ]
+  },
+  "macro": {
+    "age": 0.9,
+    "cupsize": 0.5,
+    "firmness": 0.5,
+    "gender": 1.0,
+    "height": 0.5,
+    "muscle": 0.12,
+    "proportions": 0.5,
+    "race": {
+      "african": 0.33,
+      "asian": 0.33,
+      "caucasian": 0.33
+    },
+    "weight": 0.15
+  },
+  "neckCutZ": 1.4277276706695556,
+  "object": "ShuraleHeadStudyV4",
+  "outputs": [
+    "head-v4-front.png",
+    "head-v4-three-quarter.png",
+    "head-v4-profile.png",
+    "shurale-head-study-v4.blend"
+  ],
+  "previousStudies": [
+    "attempt-01-shoulder-crop/ preserves the first head-shape render and blend",
+    "attempt-02-shoulder-framing/ preserves the second crop with an oversized portrait vertical span",
+    "attempt-03-profile-crop/ preserves the correctly framed front and quarter plus the profile with a clipped nose"
+  ],
+  "source": {
+    "archiveRoot": "/private/tmp/urman-shurale-mpfb-v2.0.17/source/makehumancommunity-mpfb2-80919fa",
+    "archiveSHA256": "c8ccfc6269f82cf95661ef81475ddd5a8586f70810ba58940a3d26f7fc281d17",
+    "commit": "80919fa",
+    "name": "MPFB2",
+    "tag": "v2.0.17"
+  },
+  "targets": [
+    {
+      "target": "head/head-fat-decr",
+      "weight": 0.55
+    },
+    {
+      "target": "head/head-age-incr",
+      "weight": 0.4
+    },
+    {
+      "target": "head/head-scale-vert-incr",
+      "weight": 0.1
+    },
+    {
+      "target": "cheek/l-cheek-volume-decr",
+      "weight": 0.45
+    },
+    {
+      "target": "cheek/r-cheek-volume-decr",
+      "weight": 0.5
+    },
+    {
+      "target": "cheek/l-cheek-bones-incr",
+      "weight": 0.3
+    },
+    {
+      "target": "cheek/r-cheek-bones-incr",
+      "weight": 0.38
+    },
+    {
+      "target": "eyes/l-eye-push1-in",
+      "weight": 0.12
+    },
+    {
+      "target": "eyes/r-eye-push1-in",
+      "weight": 0.18
+    },
+    {
+      "target": "nose/nose-hump-incr",
+      "weight": 0.2
+    },
+    {
+      "target": "nose/nose-scale-depth-incr",
+      "weight": 0.1
+    },
+    {
+      "target": "chin/chin-width-decr",
+      "weight": 0.15
+    },
+    {
+      "target": "chin/chin-bones-incr",
+      "weight": 0.15
+    },
+    {
+      "target": "eyebrows/eyebrows-angle-down",
+      "weight": 0.18
+    }
+  ],
+  "topZ": 1.7077276706695557,
+  "vertices": 4453
+}

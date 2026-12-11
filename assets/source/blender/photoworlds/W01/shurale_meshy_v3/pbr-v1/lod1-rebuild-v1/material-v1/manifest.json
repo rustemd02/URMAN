@@ -1,0 +1,612 @@
+{
+  "bake": {
+    "atlas": {
+      "angle_limit_degrees": 68.0,
+      "bounds": [
+        [
+          0.00569423,
+          0.00569426
+        ],
+        [
+          0.9873988,
+          0.99430567
+        ]
+      ],
+      "degenerate_triangle_count": 0,
+      "island_margin_normalized": 0.008,
+      "loop_count": 39933,
+      "method": "Blender Smart UV Project on frozen LOD1; no geometry operations",
+      "triangle_count": 13311,
+      "uv_layer": "UVMap"
+    },
+    "cage_extrusion_m": 0.02,
+    "channel_contract": {
+      "base_color": "LOD0 Principled Base Color emitted to sRGB atlas",
+      "metallic_roughness": "Packed RGB: R=1, G=LOD0 roughness, B=LOD0 metallic; Non-Color",
+      "normal": "Tangent-space POS_X/POS_Y/POS_Z Cycles bake"
+    },
+    "map_size_px": [
+      2048,
+      2048
+    ],
+    "maps": {
+      "base_color": {
+        "bytes": 3271891,
+        "color_space": "sRGB",
+        "path": "lod1-connected-base-color-2k.png",
+        "resolution_px": [
+          2048,
+          2048
+        ],
+        "sha256": "e8ae31b3b4b4d71ee31442a244dddf77ec4d2a6d8fd57d568ccb08ef273973f6"
+      },
+      "metallic_roughness": {
+        "bytes": 2230193,
+        "color_space": "Non-Color",
+        "path": "lod1-connected-metallic-roughness-2k.png",
+        "resolution_px": [
+          2048,
+          2048
+        ],
+        "sha256": "da9ae5b7dce11c7fe4dc28daead47b11b8c5df2aa89b681772579643cf890f65"
+      },
+      "normal": {
+        "bytes": 2973502,
+        "color_space": "Non-Color",
+        "path": "lod1-connected-normal-tangent-2k.png",
+        "resolution_px": [
+          2048,
+          2048
+        ],
+        "sha256": "ea757ed108e8fb93b20c863d7cf44ed7b3638eef6d0cd889658979bcb6235fc3"
+      }
+    },
+    "margin_px": 16,
+    "max_ray_distance_m": 0.08,
+    "method": "Existing attach_shurale_pbr_v1 selected-to-active Cycles CPU bake helpers",
+    "passes": {
+      "base_color": {
+        "cage_extrusion_m": 0.02,
+        "channel_min_max": {
+          "B": [
+            0.0,
+            0.67451
+          ],
+          "G": [
+            0.0,
+            0.772549
+          ],
+          "R": [
+            0.0,
+            0.870588
+          ]
+        },
+        "margin_px": 16,
+        "max_ray_distance_m": 0.08,
+        "pass_filter": null,
+        "resolution_px": [
+          2048,
+          2048
+        ],
+        "selected_to_active": true,
+        "source_object": "ShuraleBody_LOD0",
+        "target_object": "ShuraleBody_LOD1",
+        "type": "EMIT",
+        "uv_layer": "UVMap"
+      },
+      "metallic_roughness": {
+        "cage_extrusion_m": 0.02,
+        "channel_min_max": {
+          "B": [
+            0.0,
+            0.329412
+          ],
+          "G": [
+            0.0,
+            0.662745
+          ],
+          "R": [
+            0.0,
+            1.0
+          ]
+        },
+        "margin_px": 16,
+        "max_ray_distance_m": 0.08,
+        "pass_filter": null,
+        "resolution_px": [
+          2048,
+          2048
+        ],
+        "selected_to_active": true,
+        "source_object": "ShuraleBody_LOD0",
+        "target_object": "ShuraleBody_LOD1",
+        "type": "EMIT",
+        "uv_layer": "UVMap"
+      },
+      "normal": {
+        "cage_extrusion_m": 0.02,
+        "channel_min_max": {
+          "B": [
+            0.0,
+            1.0
+          ],
+          "G": [
+            0.0,
+            1.0
+          ],
+          "R": [
+            0.003922,
+            0.996078
+          ]
+        },
+        "margin_px": 16,
+        "max_ray_distance_m": 0.08,
+        "pass_filter": null,
+        "resolution_px": [
+          2048,
+          2048
+        ],
+        "selected_to_active": true,
+        "source_object": "ShuraleBody_LOD0",
+        "target_object": "ShuraleBody_LOD1",
+        "type": "NORMAL",
+        "uv_layer": "UVMap"
+      }
+    },
+    "selected_to_active": true,
+    "source": "unchanged ShuraleBody_LOD0 with its original PBR material",
+    "source_pose_position": "REST during bake; restored before export",
+    "target": "connected ShuraleBody_LOD1 with freshly authored Smart UV Project atlas"
+  },
+  "blender": {
+    "build_hash": "84afd5f785f7",
+    "version": "4.5.12 LTS"
+  },
+  "export": {
+    "bytes": 44391628,
+    "contract_preserved": true,
+    "mesh_accessor_counts": {
+      "ShuraleBody_LOD0": {
+        "input": [
+          {
+            "attributes": [
+              "JOINTS_0",
+              "NORMAL",
+              "POSITION",
+              "TEXCOORD_0",
+              "WEIGHTS_0"
+            ],
+            "index_count": 92880,
+            "material_index": 0,
+            "position_count": 23878,
+            "uv_count": 23878
+          }
+        ],
+        "output": [
+          {
+            "attributes": [
+              "JOINTS_0",
+              "NORMAL",
+              "POSITION",
+              "TEXCOORD_0",
+              "WEIGHTS_0"
+            ],
+            "index_count": 92880,
+            "material_index": 0,
+            "position_count": 23878,
+            "uv_count": 23878
+          }
+        ]
+      },
+      "ShuraleBody_LOD1": {
+        "input": [
+          {
+            "attributes": [
+              "JOINTS_0",
+              "NORMAL",
+              "POSITION",
+              "TEXCOORD_0",
+              "WEIGHTS_0"
+            ],
+            "index_count": 39933,
+            "material_index": 2,
+            "position_count": 12904,
+            "uv_count": 12904
+          }
+        ],
+        "output": [
+          {
+            "attributes": [
+              "JOINTS_0",
+              "NORMAL",
+              "POSITION",
+              "TEXCOORD_0",
+              "WEIGHTS_0"
+            ],
+            "index_count": 39933,
+            "material_index": 2,
+            "position_count": 23905,
+            "uv_count": 23905
+          }
+        ]
+      },
+      "ShuraleWorkBranch": {
+        "input": [
+          {
+            "attributes": [
+              "NORMAL",
+              "POSITION",
+              "TEXCOORD_0"
+            ],
+            "index_count": 3360,
+            "material_index": 1,
+            "position_count": 638,
+            "uv_count": 638
+          }
+        ],
+        "output": [
+          {
+            "attributes": [
+              "NORMAL",
+              "POSITION",
+              "TEXCOORD_0"
+            ],
+            "index_count": 3360,
+            "material_index": 1,
+            "position_count": 638,
+            "uv_count": 638
+          }
+        ]
+      }
+    },
+    "path": "shurale-meshy-v3-motion-lod1-rebuild-material-v1.glb",
+    "sha256": "d12ae64c461897ced484ac916d2614ed2f8de84ed00a08bc261722f58f94f3d1",
+    "warnings": [
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul"
+      }
+    ]
+  },
+  "input": {
+    "bytes": 35343128,
+    "connected_lod1_mesh_state_before_atlas": {
+      "edges": 25264,
+      "faces": 13311,
+      "geometry_sha256": "eee248600a4617b02dfbfc854b9d700abc9d95682841d8334b61627cdbe483df",
+      "influence_count_histogram": {
+        "1": 2284,
+        "2": 4084,
+        "3": 3484,
+        "4": 3052
+      },
+      "mesh": "ShuraleBody_LOD1Mesh_connected",
+      "object": "ShuraleBody_LOD1",
+      "triangles": 13311,
+      "uv_layers": [
+        "UVMap"
+      ],
+      "uv_loops": 39933,
+      "uv_sha256": "6a06b735bb8f6ebaeea3cda8d0af4f76a08dc8293353e618697357306cf99e22",
+      "vertex_group_count": 66,
+      "vertices": 12904,
+      "weight_sha256": "bf5a9c6d8f99fcd5f1458347332a3c110ef74aa6d6c2f6f56236a5beeef3e930",
+      "world_bounds": [
+        [
+          -0.51679188,
+          -0.27318144,
+          -0.00035638
+        ],
+        [
+          0.51663697,
+          0.27286935,
+          2.35029697
+        ]
+      ],
+      "world_transform": [
+        [
+          -1.0,
+          8.7e-08,
+          0.0,
+          0.0
+        ],
+        [
+          -8.7e-08,
+          -1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    "lod0_mesh_state": {
+      "edges": 53825,
+      "faces": 30960,
+      "geometry_sha256": "9e8f6949b4a97b580714ab931c021830e5ef2c09d25a799d3fc0f9b6fb362710",
+      "influence_count_histogram": {
+        "1": 4558,
+        "2": 7584,
+        "3": 6399,
+        "4": 5337
+      },
+      "mesh": "ShuraleBody_LOD0Mesh",
+      "object": "ShuraleBody_LOD0",
+      "triangles": 30960,
+      "uv_layers": [
+        "UVMap"
+      ],
+      "uv_loops": 92880,
+      "uv_sha256": "1b1de3d4bbb462aab5c284efbcfa2ad31a4f20c080b24f1f6408c1b53a2fa129",
+      "vertex_group_count": 66,
+      "vertices": 23878,
+      "weight_sha256": "55f6b75845b6e3ca0e0e128c684e15ce43c775ca432ccdd29243ead1bd520b6f",
+      "world_bounds": [
+        [
+          -0.51729727,
+          -0.2720724,
+          1.08e-06
+        ],
+        [
+          0.51729745,
+          0.27207264,
+          2.35000038
+        ]
+      ],
+      "world_transform": [
+        [
+          -1.0,
+          8.7e-08,
+          0.0,
+          0.0
+        ],
+        [
+          -8.7e-08,
+          -1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    "path": "pbr-v1/lod1-rebuild-v1/shurale-meshy-v3-motion-lod1-rebuild-v1.glb",
+    "sha256": "2f3124614effc58a583916762aaa26b05ea769f726e27b586e178fb24c2d2437"
+  },
+  "limitations": [
+    "This material stage does not decide whether remaining bark plates are acceptable art.",
+    "The existing head is art-rejected; the candidate does not approve the head or character art.",
+    "The new LOD1 atlas bakes the current source head and may need rebaking after head replacement.",
+    "This source candidate does not modify the frozen runtime-motion or canonical assets."
+  ],
+  "preservation": {
+    "branch_mesh_state_identical_through_bake": true,
+    "branch_parent_bone": "mixamorig:LeftHand",
+    "clips": [
+      "gesture",
+      "idle",
+      "noticed",
+      "speak",
+      "step",
+      "work",
+      "yield"
+    ],
+    "connected_lod1_geometry_weights_transform_bounds_identical_through_bake": true,
+    "lod0_mesh_state_identical_through_bake": true,
+    "lod1_uv_changed_to_fresh_atlas": true,
+    "rig_bones": 66
+  },
+  "reimport": {
+    "action_ranges_before": {
+      "gesture": [
+        1.0,
+        30.0
+      ],
+      "idle": [
+        1.0,
+        32.0
+      ],
+      "noticed": [
+        1.0,
+        32.0
+      ],
+      "speak": [
+        1.0,
+        30.0
+      ],
+      "step": [
+        1.0,
+        32.0
+      ],
+      "work": [
+        1.0,
+        30.0
+      ],
+      "yield": [
+        1.0,
+        32.0
+      ]
+    },
+    "branch_parent_bone": "mixamorig:LeftHand",
+    "clips": [
+      "gesture",
+      "idle",
+      "noticed",
+      "speak",
+      "step",
+      "work",
+      "yield"
+    ],
+    "connected_lod1_pbr_role_sizes": {
+      "Base Color": [
+        2048,
+        2048
+      ],
+      "Metallic": [
+        2048,
+        2048
+      ],
+      "Normal": [
+        2048,
+        2048
+      ],
+      "Roughness": [
+        2048,
+        2048
+      ]
+    },
+    "lod0_pbr_role_sizes_after": {
+      "Base Color": [
+        4096,
+        4096
+      ],
+      "Metallic": [
+        2048,
+        2048
+      ],
+      "Normal": [
+        4096,
+        4096
+      ],
+      "Roughness": [
+        2048,
+        2048
+      ]
+    },
+    "lod0_pbr_role_sizes_before": {
+      "Base Color": [
+        4096,
+        4096
+      ],
+      "Metallic": [
+        2048,
+        2048
+      ],
+      "Normal": [
+        4096,
+        4096
+      ],
+      "Roughness": [
+        2048,
+        2048
+      ]
+    },
+    "rig_bones": 66
+  },
+  "review_views": [
+    {
+      "bytes": 1681764,
+      "camera_direction": [
+        -0.423573,
+        0.887487,
+        0.181531
+      ],
+      "clip": "work",
+      "condition": "Connected LOD1 with baked PBR; LOD0 hidden for review only",
+      "distance": 6.0,
+      "frame": 15,
+      "ortho_scale": 2.95,
+      "path": "lod1-rebuild-v1/material-v1/views/work-15-connected-lod1-pbr.png",
+      "resolution_px": [
+        1100,
+        1500
+      ],
+      "sha256": "7618b916fca9e53361e85581ce33880af9c3a8cb852e04353e9357b8e2303345",
+      "target": [
+        0.0,
+        0.0,
+        1.19
+      ]
+    },
+    {
+      "bytes": 1630003,
+      "camera_direction": [
+        -0.423573,
+        0.887487,
+        0.181531
+      ],
+      "clip": "work",
+      "condition": "Unchanged LOD0 geometry, direct neutral material-slot replacement; LOD1 hidden for review only; not exported",
+      "distance": 6.0,
+      "frame": 15,
+      "ortho_scale": 2.95,
+      "path": "lod1-rebuild-v1/material-v1/views/work-15-lod0-neutral-control.png",
+      "resolution_px": [
+        1100,
+        1500
+      ],
+      "sha256": "fad97ce86fa7301131e24b720f05229395125a46d0e2fca0ab0d184e8170ae73",
+      "target": [
+        0.0,
+        0.0,
+        1.19
+      ]
+    }
+  ],
+  "schema": "urman.shurale-connected-lod1-pbr-material.v1",
+  "status": "source-only material review candidate; not canonical or art accepted"
+}

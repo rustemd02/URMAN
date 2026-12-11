@@ -1,0 +1,45 @@
+{
+  "recordType": "post-hoc preservation inventory, not the original v2 bake manifest",
+  "candidate": "Shurale surface v2; retained as rejected source-only study after v3 was frozen",
+  "createdDate": "2026-10-18",
+  "originalV2ManifestPreserved": false,
+  "originalV2ManifestRecovery": "The original manifest was overwritten by the v3 bake and was not available for exact recovery. This inventory does not reconstruct its historical metadata or hashes from memory.",
+  "hashesComputedFromCurrentFiles": true,
+  "pinnedBlender": "4.5.12 LTS",
+  "v6InputBlendSha256": "8c49565c415b416ca962259da7f8f43e617835ee746a91abade95fe2d56ef9f2",
+  "barkSourceSha256": "adae33c905c2058d9fc9875e23f71a1da514ba8b961b05415b6292226db34420",
+  "preservedFiles": {
+    "source/original-ashwood-bark-albedo.png": {
+      "sha256ComputedFromCurrentFile": "adae33c905c2058d9fc9875e23f71a1da514ba8b961b05415b6292226db34420",
+      "sizeBytes": 4315147
+    },
+    "shurale-surface-v2-albedo-2k.png": {
+      "sha256ComputedFromCurrentFile": "22b5acc65ab3c1cdc395cb2001e20f1ef3af91341cb7b1c036032ea7f81850b2",
+      "sizeBytes": 2623815
+    },
+    "shurale-surface-v2-normal-tangent-2k.png": {
+      "sha256ComputedFromCurrentFile": "c6e7d3af1e80300b22137d030c9b6c47b76410990a57959ed485d79fac6ca39b",
+      "sizeBytes": 2328097
+    },
+    "shurale-surface-v2-ao-1k.png": {
+      "sha256ComputedFromCurrentFile": "6c0f830415176aa45196919fb7c057490b1f66eeb1143fda91b88469440e7de3",
+      "sizeBytes": 754175
+    },
+    "shurale-surface-v2-overview.png": {
+      "sha256ComputedFromCurrentFile": "bdd44f0fd1354de83d00d1132cc4b7a767d7e4c0229809ec522b3baed7c91a1b",
+      "sizeBytes": 1611917
+    },
+    "shurale-surface-v2-face.png": {
+      "sha256ComputedFromCurrentFile": "b5e16cd5ff75e75907987981ed4c666a28beef0f5f8d24da8a1b13bb6cc90505",
+      "sizeBytes": 2017153
+    },
+    "shurale-surface-v2-hands.png": {
+      "sha256ComputedFromCurrentFile": "bc632ef7abd9e322e060fa531eb7fdd0f7ce645a7ab6c9057006f71e6490018f",
+      "sizeBytes": 2270465
+    },
+    "shurale-surface-v2.blend": {
+      "sha256ComputedFromCurrentFile": "82221640f60fa5d7029fef21d5136dbc6fd2e42a18b6e797fd87579dc204dbfd",
+      "sizeBytes": 23341118
+    }
+  }
+}

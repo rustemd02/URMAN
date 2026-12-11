@@ -1,0 +1,635 @@
+{
+  "schema": "urman.shurale-face-graft-candidate.v1",
+  "status": "one source-only closed donor head/upper-neck graft for root review; not canonical or final-art approved",
+  "created_at_utc": "2026-10-18T18:15:32Z",
+  "authoring": {
+    "blender": "4.5.12 LTS",
+    "script": "build_face_graft_v1.py",
+    "script_sha256": "fff94a54eaf22adb961b3de6f8d4d271894d06612d8100136f1b6c5ba9e6fadf",
+    "method": "Cut frozen LOD0 above the measured upper-neck ring; position-weld donor GLTF render splits at 1e-6 m; at the donor seam only, weld cut-plane vertices within 5e-5 m to remove a measured 4e-5 m dangling edge; uniformly match cut perimeters in actor-local rest space; bridge the two main contours and cap only smaller cut-plane contours. No old face remains above the target cut.",
+    "donor_orientation": "Identity local yaw; donor and actor fronts both use local -Y. Actor root yaw/scale are inherited by the joined LOD0 once.",
+    "neck_weighting": "Only existing mixamorig:Neck and mixamorig:Head groups on donor vertices; smoothstep Neck-to-Head over the first 0.075 m above the seam.",
+    "bridge_uv": "Donor cut-edge FaceRedesignUV values are interpolated by perimeter fraction onto the short bridge; no nearest-surface UV transfer.",
+    "body_material": "Copied from the separately validated PBR candidate and applied against the frozen LOD0 UVMap; donor 4K PBR is isolated on FaceRedesignUV.",
+    "unrelated_actions_discarded_with_pbr_import": 7,
+    "source_donor_surface_triangles_retained_above_seam": 19631,
+    "source_donor_corner_normal_loops_restored": 51186,
+    "source_donor_faces_without_matching_normal_signature": 2569
+  },
+  "inputs": {
+    "frozen_hold_actor": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_meshy_v3/runtime-motion/shurale_meshy_v3_motion_candidate.glb",
+      "sha256": "a26f4f786484f2946e6ed47b1bef30003487cb40e0c02cc8abb8480932ea49bb",
+      "read_only": true,
+      "lod0": {
+        "object": "ShuraleBody_LOD0",
+        "vertices": 23878,
+        "edges": 53825,
+        "faces": 30960,
+        "triangles": 30960,
+        "vertex_groups": 66,
+        "weights_sha256": "c7bd5fa4f06893334055b3533c417b3415b431e4783085090f3d5e2166e70371",
+        "material_slots": [],
+        "uv_layers": [
+          "UVMap"
+        ],
+        "all_vertex_positions_finite": true
+      },
+      "lod1": {
+        "object": "ShuraleBody_LOD1",
+        "vertices": 13648,
+        "edges": 25950,
+        "faces": 13312,
+        "triangles": 13312,
+        "vertex_groups": 66,
+        "weights_sha256": "b5c90489f15b14e574f806f94c72f6fc06240054fc94724c81a3094809a30539",
+        "material_slots": [],
+        "uv_layers": [
+          "UVMap"
+        ],
+        "all_vertex_positions_finite": true
+      }
+    },
+    "face_redesign_100k_remesh": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_meshy_v3/face-redesign-v1/meshy71-face-redesign-remesh-100k.glb",
+      "sha256": "a7f3dc948440a6169d4c223201882cce6e3084b3ff1546e54fcaf3735102e162",
+      "read_only": true,
+      "local_bounds": [
+        [
+          -0.951714038848877,
+          0.9491509795188904
+        ],
+        [
+          -0.7525089383125305,
+          0.77885901927948
+        ],
+        [
+          -0.9098310470581055,
+          0.8764780759811401
+        ]
+      ],
+      "triangles": 103716,
+      "uv_layer": "UVMap",
+      "material": "BakedMaterial"
+    },
+    "validated_body_pbr": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_meshy_v3/pbr-v1/shurale-meshy-v3-motion-pbr-v1.glb",
+      "sha256": "fb972143a1f7c2a364a92fd0182001a00b6b7a3ab4016fc2aec82784045a9f10",
+      "read_only": true,
+      "image_count": 3
+    }
+  },
+  "graft": {
+    "target_cut_local_z": 1.460312,
+    "donor_cut_local_z": 0.1,
+    "neck_gap_world_m": 0.012,
+    "actor_body_world_scale_mean": 1.0000000000000024,
+    "target_ring_before_transform": {
+      "vertices": 142,
+      "perimeter": 0.9698093749678445,
+      "center": [
+        0.0002887847482449782,
+        0.008733930636826955,
+        1.460312008857727
+      ],
+      "dimensions": [
+        0.2771190106868744,
+        0.20065931230783463,
+        0.0
+      ],
+      "signed_xy_area": 0.043686290517241
+    },
+    "target_cut_plane_weld": {
+      "plane_vertices_before": 435,
+      "coincident_groups": 67,
+      "duplicate_vertices_welded": 67,
+      "skin_weights_equal_within_1e-6": true
+    },
+    "target_small_cut_loops_capped": 4,
+    "donor_ring_before_transform": {
+      "vertices": 513,
+      "perimeter": 3.2033213349157874,
+      "center": [
+        0.018533580235730256,
+        -0.001535820950832051,
+        0.10000000149011612
+      ],
+      "dimensions": [
+        0.5349461436271667,
+        0.7634783983230591,
+        1.4901161193847656e-08
+      ],
+      "signed_xy_area": 0.2607188134121435
+    },
+    "donor_cut_plane_weld": {
+      "cut_plane_only": true,
+      "tolerance_m": 5e-05,
+      "vertices_before": 720,
+      "vertices_after": 716,
+      "vertices_welded": 4
+    },
+    "donor_small_cut_loops_capped": 12,
+    "uniform_actor_local_donor_scale": 0.3027511990124275,
+    "bridge": {
+      "lower_vertices": 142,
+      "upper_vertices": 513,
+      "triangles": 655
+    },
+    "triangles_after_graft": 44499,
+    "vertex_count_after_graft": 27222,
+    "uv_layers_after_graft": [
+      "UVMap",
+      "FaceRedesignUV"
+    ],
+    "materials_after_graft": [
+      "Shurale validated body PBR | frozen LOD0 UV",
+      "Shurale face redesign | donor PBR 4K"
+    ],
+    "donor_original_triangle_signature_count": 22519
+  },
+  "preserved_contract": {
+    "bones": 66,
+    "bone_rest_sha256": "8ea33835d22f7d3e83b859d8733e41f22740f5d54fdf594238737b9b33fcf962",
+    "action_names": [
+      "gesture",
+      "idle",
+      "noticed",
+      "speak",
+      "step",
+      "work",
+      "yield"
+    ],
+    "action_channel_counts": {
+      "gesture": 198,
+      "idle": 198,
+      "noticed": 198,
+      "speak": 198,
+      "step": 198,
+      "work": 198,
+      "yield": 198
+    },
+    "branch_parent": "mixamorig:LeftHand",
+    "root_branch_transform_deltas": {
+      "shared_named_nodes": 71,
+      "max_absolute_delta_by_transform": {
+        "translation": 3.655441105365753e-07,
+        "rotation": 2.205371856689453e-06,
+        "scale": 1.7821788787841797e-05
+      },
+      "node_with_maximum_delta_by_transform": {
+        "translation": "mixamorig:LeftArm",
+        "rotation": "mixamorig:LeftToe_End",
+        "scale": "mixamorig:LeftUpLeg"
+      },
+      "roundtrip_tolerance": 2e-05
+    },
+    "lod1_before_after": {
+      "before": {
+        "object": "ShuraleBody_LOD1",
+        "vertices": 13648,
+        "edges": 25950,
+        "faces": 13312,
+        "triangles": 13312,
+        "vertex_groups": 66,
+        "weights_sha256": "b5c90489f15b14e574f806f94c72f6fc06240054fc94724c81a3094809a30539",
+        "material_slots": [],
+        "uv_layers": [
+          "UVMap"
+        ],
+        "all_vertex_positions_finite": true
+      },
+      "after": {
+        "object": "ShuraleBody_LOD1",
+        "vertices": 13648,
+        "edges": 25950,
+        "faces": 13312,
+        "triangles": 13312,
+        "vertex_groups": 66,
+        "weights_sha256": "b5c90489f15b14e574f806f94c72f6fc06240054fc94724c81a3094809a30539",
+        "material_slots": [],
+        "uv_layers": [
+          "UVMap"
+        ],
+        "all_vertex_positions_finite": true
+      }
+    },
+    "exporter_runtime_warnings": [
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul",
+        "file": "/Users/unterlantas/Documents/GitHub/URMAN/.tools/blender/Blender.app/Contents/Resources/4.5/scripts/addons_core/io_scene_gltf2/blender/exp/primitive_extract.py",
+        "line": 73,
+        "source_line": null
+      }
+    ],
+    "finite_float_accessors": {
+      "float_accessor_count": 419,
+      "non_finite_float_values": 0
+    }
+  },
+  "candidate": {
+    "glb": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_meshy_v3/face-redesign-v1/graft-v1/shurale-meshy-v3-face-graft-v1.glb",
+      "sha256": "90ffbf5fd474ce84148dc3a80ab2c6e490b663e6f6727b378a3acddfe12b1f98",
+      "bytes": 100703116,
+      "contract": {
+        "node_names": [
+          "mixamorig:HeadTop_End",
+          "headfront",
+          "mixamorig:Head",
+          "mixamorig:Neck",
+          "mixamorig:LeftHandThumb4",
+          "mixamorig:LeftHandThumb3",
+          "mixamorig:LeftHandThumb2",
+          "mixamorig:LeftHandThumb1",
+          "mixamorig:LeftHandPinky4",
+          "mixamorig:LeftHandPinky3",
+          "mixamorig:LeftHandPinky2",
+          "mixamorig:LeftHandPinky1",
+          "mixamorig:LeftHandIndex4",
+          "mixamorig:LeftHandIndex3",
+          "mixamorig:LeftHandIndex2",
+          "mixamorig:LeftHandIndex1",
+          "mixamorig:LeftHandRing4",
+          "mixamorig:LeftHandRing3",
+          "mixamorig:LeftHandRing2",
+          "mixamorig:LeftHandRing1",
+          "mixamorig:LeftHandMiddle4",
+          "mixamorig:LeftHandMiddle3",
+          "mixamorig:LeftHandMiddle2",
+          "mixamorig:LeftHandMiddle1",
+          "ShuraleWorkBranch",
+          "mixamorig:LeftHand",
+          "mixamorig:LeftForeArm",
+          "mixamorig:LeftArm",
+          "mixamorig:LeftShoulder",
+          "mixamorig:RightHandThumb4",
+          "mixamorig:RightHandThumb3",
+          "mixamorig:RightHandThumb2",
+          "mixamorig:RightHandThumb1",
+          "mixamorig:RightHandIndex4",
+          "mixamorig:RightHandIndex3",
+          "mixamorig:RightHandIndex2",
+          "mixamorig:RightHandIndex1",
+          "mixamorig:RightHandPinky4",
+          "mixamorig:RightHandPinky3",
+          "mixamorig:RightHandPinky2",
+          "mixamorig:RightHandPinky1",
+          "mixamorig:RightHandRing4",
+          "mixamorig:RightHandRing3",
+          "mixamorig:RightHandRing2",
+          "mixamorig:RightHandRing1",
+          "mixamorig:RightHandMiddle4",
+          "mixamorig:RightHandMiddle3",
+          "mixamorig:RightHandMiddle2",
+          "mixamorig:RightHandMiddle1",
+          "mixamorig:RightHand",
+          "mixamorig:RightForeArm",
+          "mixamorig:RightArm",
+          "mixamorig:RightShoulder",
+          "mixamorig:Spine2",
+          "mixamorig:Spine1",
+          "mixamorig:Spine",
+          "mixamorig:LeftToe_End",
+          "mixamorig:LeftToeBase",
+          "mixamorig:LeftFoot",
+          "mixamorig:LeftLeg",
+          "mixamorig:LeftUpLeg",
+          "mixamorig:RightToe_End",
+          "mixamorig:RightToeBase",
+          "mixamorig:RightFoot",
+          "mixamorig:RightLeg",
+          "mixamorig:RightUpLeg",
+          "mixamorig:Hips",
+          "ShuraleBody_LOD0",
+          "ShuraleBody_LOD1",
+          "ShuraleRig",
+          "ShuraleRoot"
+        ],
+        "animation_names": [
+          "gesture",
+          "idle",
+          "noticed",
+          "speak",
+          "step",
+          "work",
+          "yield"
+        ],
+        "animation_channel_counts": {
+          "gesture": 198,
+          "idle": 198,
+          "noticed": 198,
+          "speak": 198,
+          "step": 198,
+          "work": 198,
+          "yield": 198
+        },
+        "skin_joint_counts": [
+          66
+        ],
+        "branch_parent": "mixamorig:LeftHand",
+        "root_translation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "root_scale": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "triangles_by_mesh": {
+          "ShuraleBody_LOD0Mesh": 44499,
+          "ShuraleWorkBranchMesh.001": 1120,
+          "ShuraleBody_LOD1Mesh.001": 13312
+        },
+        "triangles_by_node": {
+          "ShuraleWorkBranch": 1120,
+          "ShuraleBody_LOD0": 44499,
+          "ShuraleBody_LOD1": 13312
+        },
+        "float_accessors": {
+          "float_accessor_count": 419,
+          "non_finite_float_values": 0
+        }
+      }
+    },
+    "blend": {
+      "path": "assets/source/blender/photoworlds/W01/shurale_meshy_v3/face-redesign-v1/graft-v1/shurale-meshy-v3-face-graft-v1.blend",
+      "sha256": "223f0e6ca849517ccd58a27280e9e70053866af6607372a70f997141e291012a",
+      "bytes": 107694048
+    },
+    "reimported_views": {
+      "armature": "ShuraleRig",
+      "bone_count": 66,
+      "mesh_objects": [
+        "Icosphere",
+        "ShuraleBody_LOD0",
+        "ShuraleBody_LOD1",
+        "ShuraleWorkBranch"
+      ],
+      "branch_parent_type": "BONE",
+      "branch_parent_bone": "mixamorig:LeftHand",
+      "head_material_bounds_world_m": {
+        "minimum": [
+          -0.14079878,
+          -0.10740998,
+          1.46031165
+        ],
+        "maximum": [
+          0.13803294,
+          0.21862435,
+          1.7073915
+        ]
+      },
+      "head_bone_head_world_m": [
+        -0.0045898,
+        -0.04492181,
+        2.07410479
+      ],
+      "head_bounds_center_to_pivot_m": 0.5004643536654345,
+      "head_neutral_view": {
+        "path": "views/face-neutral-close.png",
+        "sha256": "d99b3e2e2bb8d12d3b8a4b39fab747ac61dd40fbe3808f171e739908d5001423",
+        "resolution": [
+          1400,
+          1200
+        ],
+        "camera_target_world_m": [
+          -0.00138292,
+          0.05560719,
+          1.58385158
+        ],
+        "ortho_scale": 0.46,
+        "review_material_method": "temporary direct material-slot replacement; no scene save or GLB export"
+      },
+      "head_pbr_view": {
+        "path": "views/face-pbr-close.png",
+        "sha256": "df91a66d2a92a27254e013223efcf23cba32e08247056124dc9cd64966a7b9b2",
+        "resolution": [
+          1400,
+          1200
+        ],
+        "camera_target_world_m": [
+          -0.00138292,
+          0.05560719,
+          1.58385158
+        ],
+        "ortho_scale": 0.46,
+        "review_material_method": "re-imported candidate PBR slots; no material override"
+      },
+      "pose_views": {
+        "noticed": {
+          "clip": "noticed",
+          "frame": 18,
+          "bounds_min": [
+            -0.43766534,
+            -0.20445825,
+            4.8e-07
+          ],
+          "bounds_max": [
+            0.39901456,
+            0.75443125,
+            1.86817789
+          ],
+          "dimensions": [
+            0.83667994,
+            0.95888948,
+            1.86817741
+          ],
+          "mesh_ground_clearance_m": 4.82164921322692e-07,
+          "neck_bone_head_world_m": [
+            -0.0045898,
+            -0.07266136,
+            1.90567565
+          ],
+          "head_bone_head_world_m": [
+            -0.00458981,
+            -0.02613118,
+            2.07105899
+          ],
+          "head_neck_pivot_distance_m": 0.1718042706317589,
+          "branch_world_matrix": [
+            [
+              -1.4106576442718506,
+              9.611248970031738e-07,
+              1.564621925354004e-06,
+              0.008963629603385925
+            ],
+            [
+              -1.087784767150879e-06,
+              -1.4106569290161133,
+              -1.7285346984863281e-06,
+              -0.012935757637023926
+            ],
+            [
+              1.1920928955078125e-06,
+              -1.7285346984863281e-06,
+              1.410656452178955,
+              -0.010515749454498291
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "path": "views/noticed-full.png",
+          "sha256": "bef394cb55d1a58d06dafbce7c3ad8c5ae1142389b6f35f84adc1f468a40d482",
+          "resolution": [
+            1100,
+            1500
+          ],
+          "review_material_method": "temporary direct material-slot replacement; no scene save or GLB export"
+        },
+        "work": {
+          "clip": "work",
+          "frame": 15,
+          "bounds_min": [
+            -0.43766534,
+            -0.20445825,
+            4.8e-07
+          ],
+          "bounds_max": [
+            0.39901456,
+            0.75443107,
+            1.86817789
+          ],
+          "dimensions": [
+            0.83667994,
+            0.95888931,
+            1.86817741
+          ],
+          "mesh_ground_clearance_m": 4.82164921322692e-07,
+          "neck_bone_head_world_m": [
+            -0.0045898,
+            -0.07266136,
+            1.90567565
+          ],
+          "head_bone_head_world_m": [
+            -0.00458981,
+            -0.0248337,
+            2.07068872
+          ],
+          "head_neck_pivot_distance_m": 0.1718045403180802,
+          "branch_world_matrix": [
+            [
+              -1.4106576442718506,
+              9.611248970031738e-07,
+              1.564621925354004e-06,
+              0.008963629603385925
+            ],
+            [
+              -1.087784767150879e-06,
+              -1.4106569290161133,
+              -1.7285346984863281e-06,
+              -0.012935757637023926
+            ],
+            [
+              1.1920928955078125e-06,
+              -1.7285346984863281e-06,
+              1.410656452178955,
+              -0.010515749454498291
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "path": "views/work-hold-full.png",
+          "sha256": "6d42c982c821ad41102e01a59ce62c2fb71d25ec6c7cbb56d0ddf889c39affff",
+          "resolution": [
+            1100,
+            1500
+          ],
+          "review_material_method": "temporary direct material-slot replacement; no scene save or GLB export"
+        }
+      }
+    }
+  },
+  "limitations": [
+    "This is a source candidate for parent visual review, not canonical promotion or completed horror art.",
+    "The unchanged LOD1 still contains the previous head; its separately owned rebuild is not included in this graft review.",
+    "The donor mesh retains service-generated surface detail and may need art-direction changes after this first graft review."
+  ]
+}

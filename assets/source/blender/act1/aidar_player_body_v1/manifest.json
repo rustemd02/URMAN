@@ -1,0 +1,46 @@
+{
+  "asset_id": "ACT1-AIDAR-PLAYER-BODY-V1",
+  "status": "isolated_source_candidate_not_integrated_or_art_accepted",
+  "source": "tools/blender/generate_character_kit.py --aidar-player-source-preview-dir assets/source/blender/act1/aidar_player_body_v1",
+  "blender": "4.5.12 LTS, hash 84afd5f785f7",
+  "character": "Aidar, 19-20, urban Tatar from Kazan; winter clothing for the 2026 return to Kara-Urman",
+  "profile": {
+    "silhouette": [1.02, 0.96, 0.90, 0.008, 0.96],
+    "coat_hem_lift_m_vs_council_witness_source": 0.127,
+    "front_zipper": "joined into AidarPlayer_Body_LOD0 so the existing first-person mesh selection retains it",
+    "trouser_ring_heights_m": [0.88, 0.65, 0.47, 0.30, 0.095],
+    "trouser_radii_m": [0.090, 0.095, 0.076, 0.088, 0.060],
+    "runtime_sample_rings_m": [0.65, 0.47, 0.30, 0.095],
+    "boot_sole_thickness_m": 0.024,
+    "boot_ground_contact_plane": "source minimum vertex preserved"
+  },
+  "lod1_meshes": 28,
+  "license": {
+    "clothing_and_rig": "Project-original",
+    "head_templates": "CC0 Quaternius Universal Base Characters derivatives"
+  },
+  "files": {
+    "aidar_player_body_v1.glb": {
+      "bytes": 1477084,
+      "sha256": "699f403ddb6c55a58705a524a6e99a6b06e9ba1c414fc83510610be92afd9566"
+    },
+    "aidar_player_body_v1.blend": {
+      "bytes": 4545986,
+      "sha256": "4d115681827e8cf0ec7998c7aec2abe21ea10f94c0a03e49c57dff745c740e66"
+    },
+    "aidar-player-standing-3q.png": {
+      "bytes": 1196969,
+      "sha256": "c3ba44cbcbea7769c928e9773fd868e30a985e70930ee661119ad494d59d7bf7"
+    },
+    "aidar-player-lookdown.png": {
+      "bytes": 1214777,
+      "sha256": "eecd4b0ab15b72022249daf564ba7dd0fec00c1db28291ce137b277a2215e6e6"
+    }
+  },
+  "limits": [
+    "The default nine-character NPC kit is unchanged; this profile is exported only to the source-preview folder.",
+    "The Blender lookdown shows the six meshes selected by the current first-person body path and rotates the rig to face the camera, but does not run Godot's runtime trouser tailoring or gait.",
+    "Lighting, material response, movement, foot contacts, native game rendering, and final art approval remain unverified.",
+    "The existing Blender glTF exporter emits warnings on inherited CC0 face fragments; this candidate has not been imported into Godot."
+  ]
+}

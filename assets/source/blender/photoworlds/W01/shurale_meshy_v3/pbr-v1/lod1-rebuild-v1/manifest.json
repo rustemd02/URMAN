@@ -1,0 +1,180 @@
+{
+  "cause_evidence": {
+    "components_after_exact_position_weld": 1,
+    "components_before_weld": 1013,
+    "duplicate_groups_with_named_weight_mismatch": 0,
+    "duplicate_groups_with_uv_discontinuity": 6282,
+    "duplicate_position_groups": 6282,
+    "exact_unique_positions": 15402,
+    "lod0_vertices": 23878,
+    "maximum_duplicate_named_weight_delta": 0.0,
+    "producer": "runtime-motion/retarget_meshy_v3_motion.py make_lod1: copies raw LOD0 mesh and applies Decimate ratio 0.43 directly without position welding",
+    "redundant_vertices": 8476
+  },
+  "decimate": {
+    "applied_before_armature": true,
+    "lod1_metrics": {
+      "all_positions_finite": true,
+      "edge_count": 19982,
+      "face_count": 13311,
+      "maximum_influences": 4,
+      "object": "ShuraleBody_LOD1",
+      "triangle_count": 13311,
+      "vertex_count": 6577,
+      "vertex_group_count": 65,
+      "vertices_without_influences": 0,
+      "weight_sum_max": 1.0000000447034836,
+      "weight_sum_min": 0.9999999543651938
+    },
+    "modifier": "DECIMATE",
+    "post_decimate_components": 1,
+    "ratio": 0.43,
+    "uv_loop_count": 39933,
+    "uv_name": "UVMap",
+    "weight_pruning": {
+      "policy": "same as the frozen retarget producer: highest four named bone weights, normalized",
+      "selected_influence_histogram": {
+        "1": 1063,
+        "2": 2078,
+        "3": 1777,
+        "4": 1659
+      },
+      "stored_max_influences": 4,
+      "stored_max_weight_sum_error": 4.563480615615845e-08
+    }
+  },
+  "export": {
+    "bytes": 35343128,
+    "exporter_warnings": [
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "divide by zero encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "overflow encountered in matmul"
+      },
+      {
+        "category": "RuntimeWarning",
+        "message": "invalid value encountered in matmul"
+      }
+    ],
+    "motion_contract_preserved": true,
+    "path": "shurale-meshy-v3-motion-lod1-rebuild-v1.glb",
+    "sha256": "2f3124614effc58a583916762aaa26b05ea769f726e27b586e178fb24c2d2437"
+  },
+  "frozen_source_unchanged": {
+    "actions": [
+      "gesture",
+      "idle",
+      "noticed",
+      "speak",
+      "step",
+      "work",
+      "yield"
+    ],
+    "branch_parent_bone": "mixamorig:LeftHand",
+    "lod0_mesh_state_match_after": true,
+    "lod0_mesh_state_sha256": "35d061488539f8d8287b1baba97ca48acbe9678c878a4d92bd3a20eb90efb12e",
+    "source_rig_bones": 66
+  },
+  "input": {
+    "bytes": 43934336,
+    "original_lod1_mesh_name": "ShuraleBody_LOD1Mesh.001",
+    "path": "pbr-v1/shurale-meshy-v3-motion-pbr-v1.glb",
+    "sha256": "fb972143a1f7c2a364a92fd0182001a00b6b7a3ab4016fc2aec82784045a9f10"
+  },
+  "limitations": [
+    "The neutral frame is for geometry review only; no PBR bake was run.",
+    "This source candidate does not replace or modify the frozen/canonical motion asset.",
+    "The replacement head and art acceptance remain separate."
+  ],
+  "review": {
+    "base_color_linear_rgba": [
+      0.42,
+      0.45,
+      0.47,
+      1.0
+    ],
+    "lod0_hidden_for_review_only": true,
+    "material": "LOD1 rebuild source review | neutral",
+    "pbr_bake": "not run",
+    "view": {
+      "bytes": 1610334,
+      "camera_direction": [
+        -0.423573,
+        0.887487,
+        0.181531
+      ],
+      "clip": "work",
+      "distance": 6.0,
+      "frame": 15,
+      "ortho_scale": 2.95,
+      "path": "lod1-rebuild-v1/views/neutral-work-15.png",
+      "resolution_px": [
+        1100,
+        1500
+      ],
+      "sha256": "4c55f805a96407be4a43f6d41f12e5474bc84085dd2f20eca6789f51a8109adc",
+      "target": [
+        0.0,
+        0.0,
+        1.19
+      ]
+    },
+    "visible_mesh": "ShuraleBody_LOD1"
+  },
+  "schema": "urman.shurale-lod1-connected-rebuild.v1",
+  "status": "source-only neutral review candidate; not canonical or art accepted",
+  "weld": {
+    "connected_components_after": 1,
+    "connected_components_before": 1013,
+    "duplicate_groups_with_uv_discontinuity": 6282,
+    "duplicate_position_groups": 6282,
+    "faces_after": 30960,
+    "faces_before": 30960,
+    "maximum_named_weight_delta": 0.0,
+    "merged_vertices": 8476,
+    "named_weight_mismatch_groups": 0,
+    "per_face_corner_uv_signature_sha256": "5406f59cfc6776250ec6c0a38ce859a98db492ca22e504571f8bbba6631e0eba",
+    "per_face_corner_uv_signature_unchanged": true,
+    "vertices_after": 15402,
+    "vertices_before": 23878
+  }
+}

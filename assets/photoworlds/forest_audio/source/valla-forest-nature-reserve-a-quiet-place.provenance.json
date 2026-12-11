@@ -1,0 +1,28 @@
+{
+  "title": "Valla forest Nature reserve – A quiet place",
+  "recordist": "Fredrik Johansson",
+  "recording_date": "2018-07-11",
+  "source_page_url": "https://www.soundsofchanges.eu/sound/valla-forest-nature-reserve-a-quiet-place/",
+  "source_original_file": "tystnaden med cykel.wav",
+  "download_url": "https://www.soundsofchanges.eu/soundfiles/5b7/5b7bb19ebf5fe.mp3",
+  "downloaded_file": "valla-forest-nature-reserve-a-quiet-place.mp3",
+  "license": "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+  "license_url": "https://www.soundsofchanges.eu/use-the-sounds/",
+  "observed_date": "2026-10-19",
+  "sha256": "be912f6fe9a6169b446904af4185cb1c0d5a542a39d19f44de7413c57238a609",
+  "size_bytes": 7814145,
+  "downloaded_media": {
+    "container_codec": "MP3 (MPEG Layer III)",
+    "duration_seconds": 325.584,
+    "sample_rate_hz": 48000,
+    "channels": 2,
+    "bit_rate_bps": 192000
+  },
+  "modifications": "None; downloaded directly from the source page's MP3 link.",
+  "known_caveats": [
+    "The source describes one cyclist passing during the recording.",
+    "The source notes traffic is generally difficult to avoid in this reserve.",
+    "The downloaded file has not been auditioned; absence of speech or music is unverified."
+  ],
+  "status": "NOT_AUDITIONED_NOT_RUNTIME"
+}

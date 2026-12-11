@@ -341,13 +341,21 @@ public partial class JournalUi
 
     private static PlayerMission? LaterCampaignMission(RuntimeBridge bridge)
     {
-        if (PhotoWorldQuestStatus(bridge.SelectRuntimeState(), "urman.fullgame:quest/pw-w04") == "completed")
-            return FinaleMission(bridge);
+        var state = bridge.SelectRuntimeState();
         var photos = bridge.PhotoBookPhotos();
+        if (PhotoWorldQuestStatus(state, "urman.fullgame:quest/pw-w04") == "completed")
+        {
+            if (bridge.ActiveSceneId == "urman.fullgame:scene/pw-home"
+                && photos.Any(photo => photo.PhotoId == "S-NOW")
+                && MissionKnowledgeConfirmed(state, "urman.fullgame:knowledge/pw-marat-death-question-remains-open")
+                && bridge.PhotoWorldFactObserved("family_box_opened")
+                && PhotoWorldQuestStatus(state, "urman.fullgame:quest/pw-w05") != "completed")
+                return PhotoBookCellarMission(bridge);
+            return FinaleMission(bridge);
+        }
         var common = photos.FirstOrDefault(photo => photo.PhotoId == "P-COMMON");
         // The two outside confirmations are compulsory inputs to the common file.
         // Evaluate their authored condition, rather than inferring from a visit.
-        var state = bridge.SelectRuntimeState();
         if (!MissionEvidenceConfirmed(state, "E-BANK-OUTSIDE"))
             return BankEvidenceMission(bridge);
         if (!MissionEvidenceConfirmed(state, "E-PHOTOGRAPHER-OUTSIDE"))

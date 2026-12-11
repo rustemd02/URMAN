@@ -1,0 +1,1278 @@
+{
+  "schema": "urman.asset_candidate.v1",
+  "asset_id": "photoworld.w01.shurale",
+  "version": "shurale_v1_source_stage",
+  "status": "source-only export candidate; current work grip visually rejected and physical thumb/index-pad opposition unverified; not runtime; visual/art acceptance and native runtime integration remain open",
+  "source": {
+    "input_blend": "assets/source/blender/photoworlds/W01/shurale_character_v4/material-v2/shurale-character-look-v4-material-v1.blend",
+    "input_blend_sha256": "f4a1fb9fc06d4ad3898fb2aee189fb61600f3e44c98a8c349012217c59b76c02",
+    "input_material_manifest": "assets/source/blender/photoworlds/W01/shurale_character_v4/material-v2/manifest.json",
+    "base_asset_name": "MakeHuman Community MPFB2",
+    "source_version": "v2.0.17",
+    "source_commit": "80919fa",
+    "base_mesh_targets_rig_and_weights_license": "CC0 1.0 Universal",
+    "source_code_license_scope": "GPL-3.0-or-later (local generator/API source only)",
+    "generated_output_rights_note": "MPFB LICENSE.md section D treats generated graphical data and saved models as user data",
+    "source_archive_sha256": "c8ccfc6269f82cf95661ef81475ddd5a8586f70810ba58940a3d26f7fc281d17",
+    "authoring": "Derived only from the reviewed, locally generated MPFB2 body/53-bone rig and project-authored material-v2 images. No source model or reference image is modified or copied into runtime. Working branch is the existing authored staging prop, baked to mesh.",
+    "external_rights_or_art_acceptance": "pending; this package is not final art acceptance"
+  },
+  "runtime_contract": {
+    "source_stage_glb": "assets/source/blender/photoworlds/W01/shurale_character_v4/export-v1/shurale_v1_candidate.glb",
+    "runtime_copy_target_after_root_review_only": "game/assets/photoworlds/shurale/shurale_v1.glb",
+    "root_node": "ShuraleRoot",
+    "root_transform": "identity scale/rotation/translation; feet rest at local z=0",
+    "rig_node": "ShuraleRig",
+    "rig_type": "native MPFB game_engine armature; 53 bones",
+    "visual_lod_nodes": [
+      "ShuraleBody_LOD0",
+      "ShuraleBody_LOD1"
+    ],
+    "lod_visibility_before_instance_is_shown": "Set ShuraleBody_LOD0.visible=true and ShuraleBody_LOD1.visible=false, then switch visibility so exactly one LOD renders.",
+    "origin": "feet at local z=0; neutral standing pose; metres in the root coordinate space",
+    "facing": "Godot -Z; source face is Blender -Y, corrected by a 180-degree Blender-Z yaw on ShuraleRig while ShuraleRoot remains identity",
+    "facing_correction": {
+      "node": "ShuraleRig",
+      "source_axis": "Blender -Y",
+      "export_yaw_degrees_about_Blender_Z": 180,
+      "target_axis": "Godot -Z"
+    },
+    "root_motion": "off; ShuraleRoot and the root rig bone have no translation or scale animation",
+    "animation_playback": {
+      "looping_clips": [
+        "work",
+        "idle"
+      ],
+      "one_shot_clips": [
+        "noticed",
+        "gesture",
+        "speak",
+        "yield",
+        "step"
+      ],
+      "handoff_contract": "Seven names and frame ranges are present, but the current work pose is visually rejected and thumb/index pad opposition is unverified. Gesture/yield arm release and step motion are also not authored; do not treat clip names or nearest-surface proximity values as completed interaction motion or grip acceptance.",
+      "note": "glTF animation clips do not carry Godot loop modes; set these modes on the imported AnimationPlayer during integration.",
+      "unresolved_motion": [
+        "noticed shoulder follow",
+        "gesture hand indication",
+        "yield open hands",
+        "measured in-place step/weightshift"
+      ]
+    },
+    "collision": "none in visual GLB; W01 runtime owns physical and interaction proxies",
+    "animation_player": "Godot importer creates it; integration should find the AnimationPlayer recursively under ShuraleRoot",
+    "work_prop": {
+      "node": "ShuraleWorkBranch",
+      "parent": "ShuraleRig/hand_l",
+      "intent": "separate staging branch prop; the current exported work pose is visually rejected because the branch crosses the wrists/backs of hands while fingers hang below rather than grasping it; physical pad opposition is unverified",
+      "visibility": "keep visible throughout the Shurale interaction; hide only when the actor is hidden",
+      "is_world_root_support": false,
+      "is_f14_bag_snag_anchor": false
+    },
+    "clips": [
+      {
+        "name": "work",
+        "loop": true,
+        "intent": "holds the current source-stage pose with the staging branch visible; the root rejected the work-grip appearance (branch across wrists/backs of hands, fingers below without grasp), and physical thumb/index pad opposition is unverified"
+      },
+      {
+        "name": "noticed",
+        "loop": false,
+        "intent": "currently changes head/neck over the current rejected work-arm pose; shoulder follow remains unimplemented and work-grip contact is not accepted"
+      },
+      {
+        "name": "gesture",
+        "loop": false,
+        "intent": "currently glances toward the strap over the current rejected work-arm pose; hand indication awaits reviewed arm samples and physical grip remains unverified"
+      },
+      {
+        "name": "speak",
+        "loop": false,
+        "intent": "subtle head/neck cadence; no lip-sync dependency"
+      },
+      {
+        "name": "yield",
+        "loop": false,
+        "intent": "currently changes head/neck over the current rejected work-arm pose; open-hand yielding motion remains unimplemented and work-grip contact is not accepted"
+      },
+      {
+        "name": "step",
+        "loop": false,
+        "intent": "currently holds the planted work pose; measured in-place weightshift remains unimplemented"
+      },
+      {
+        "name": "idle",
+        "loop": true,
+        "intent": "small, restrained head/neck movement"
+      }
+    ],
+    "clip_frames_at_fps": {
+      "work": [
+        1,
+        30
+      ],
+      "noticed": [
+        1,
+        32
+      ],
+      "gesture": [
+        1,
+        30
+      ],
+      "speak": [
+        1,
+        30
+      ],
+      "yield": [
+        1,
+        32
+      ],
+      "step": [
+        1,
+        32
+      ],
+      "idle": [
+        1,
+        32
+      ]
+    }
+  },
+  "geometry": {
+    "lod_triangles": {
+      "ShuraleBody_LOD0": 27036,
+      "ShuraleBody_LOD1": 11624
+    },
+    "lod0_target_triangles": 27000,
+    "native_bone_count": 53,
+    "maximum_skin_influences": 4,
+    "weights_normalized": true,
+    "weight_histograms": {
+      "ShuraleBody_LOD0": {
+        "1": 6732,
+        "2": 4144,
+        "4": 1287,
+        "3": 1361
+      },
+      "ShuraleBody_LOD1": {
+        "1": 2327,
+        "2": 1791,
+        "3": 809,
+        "4": 891
+      }
+    },
+    "uv_layer": "UVMap",
+    "skin_albedo": {
+      "file": "assets/source/blender/photoworlds/W01/shurale_character_v4/material-v2/shurale-v4-body-albedo-2k.png",
+      "sha256": "632b2a8a5dadb8d921ca62a4be6ce96b5f56d3bfb574996c152bec748078732d",
+      "size": [
+        2048,
+        2048
+      ]
+    },
+    "surface_mask": {
+      "file": "assets/source/blender/photoworlds/W01/shurale_character_v4/material-v2/shurale-v4-body-mask-ao-1k.png",
+      "sha256": "cb13b634f9dc3d220ed7decb8cb5ca3346a5bbc25909cd758ffa0b2b1845fee2",
+      "size": [
+        1024,
+        1024
+      ],
+      "usage": "non-color grayscale texture linked to PBR roughness for stable glTF embedding"
+    },
+    "eye_material": {
+      "emissive": false,
+      "roughness": 0.1
+    }
+  },
+  "verification": {
+    "sha256": "fc342d0b5a0333f60fae083a1d209688ba119572560c012abd6777ba6db4fed3",
+    "bytes": 3305128,
+    "node_names": [
+      "Root",
+      "ShuraleBody_LOD0",
+      "ShuraleBody_LOD1",
+      "ShuraleRig",
+      "ShuraleRoot",
+      "ShuraleWorkBranch",
+      "ball_l",
+      "ball_r",
+      "calf_l",
+      "calf_r",
+      "clavicle_l",
+      "clavicle_r",
+      "foot_l",
+      "foot_r",
+      "hand_l",
+      "hand_r",
+      "head",
+      "index_01_l",
+      "index_01_r",
+      "index_02_l",
+      "index_02_r",
+      "index_03_l",
+      "index_03_r",
+      "lowerarm_l",
+      "lowerarm_r",
+      "middle_01_l",
+      "middle_01_r",
+      "middle_02_l",
+      "middle_02_r",
+      "middle_03_l",
+      "middle_03_r",
+      "neck_01",
+      "pelvis",
+      "pinky_01_l",
+      "pinky_01_r",
+      "pinky_02_l",
+      "pinky_02_r",
+      "pinky_03_l",
+      "pinky_03_r",
+      "ring_01_l",
+      "ring_01_r",
+      "ring_02_l",
+      "ring_02_r",
+      "ring_03_l",
+      "ring_03_r",
+      "spine_01",
+      "spine_02",
+      "spine_03",
+      "thigh_l",
+      "thigh_r",
+      "thumb_01_l",
+      "thumb_01_r",
+      "thumb_02_l",
+      "thumb_02_r",
+      "thumb_03_l",
+      "thumb_03_r",
+      "upperarm_l",
+      "upperarm_r"
+    ],
+    "animation_names": [
+      "gesture",
+      "idle",
+      "noticed",
+      "speak",
+      "step",
+      "work",
+      "yield"
+    ],
+    "animation_durations_seconds": {
+      "gesture": 1.25,
+      "idle": 1.3333,
+      "noticed": 1.3333,
+      "speak": 1.25,
+      "step": 1.3333,
+      "work": 1.25,
+      "yield": 1.3333
+    },
+    "skins": 1,
+    "joint_count": 53,
+    "node_transform_determinant_range": [
+      0.9999965429326778,
+      2.8071416591577534
+    ],
+    "inverse_bind_matrix_count": 53,
+    "inverse_bind_determinant_range": [
+      0.3562341332435608,
+      0.35623544454574585
+    ],
+    "embedded_images": 2,
+    "embedded_image_dimensions": [
+      [
+        2048,
+        2048
+      ],
+      [
+        1024,
+        1024
+      ]
+    ],
+    "material_count": 3,
+    "lod_runtime_selection": "Both visual LODs are present. Runtime must set ShuraleBody_LOD0.visible=true and ShuraleBody_LOD1.visible=false before showing the instance; later switch visibility so only one LOD is rendered.",
+    "branch_runtime_selection": "ShuraleWorkBranch is a separate child of ShuraleRig/hand_l; keep visible throughout the Shurale interaction and hide only when the actor is hidden. It is not a world-root or F14 bag-support anchor.",
+    "root_motion_tracks": [],
+    "constant_root_transform_tracks": [
+      [
+        "gesture",
+        "Root",
+        "translation"
+      ],
+      [
+        "gesture",
+        "Root",
+        "scale"
+      ],
+      [
+        "idle",
+        "Root",
+        "translation"
+      ],
+      [
+        "idle",
+        "Root",
+        "scale"
+      ],
+      [
+        "noticed",
+        "Root",
+        "translation"
+      ],
+      [
+        "noticed",
+        "Root",
+        "scale"
+      ],
+      [
+        "speak",
+        "Root",
+        "translation"
+      ],
+      [
+        "speak",
+        "Root",
+        "scale"
+      ],
+      [
+        "step",
+        "Root",
+        "translation"
+      ],
+      [
+        "step",
+        "Root",
+        "scale"
+      ],
+      [
+        "work",
+        "Root",
+        "translation"
+      ],
+      [
+        "work",
+        "Root",
+        "scale"
+      ],
+      [
+        "yield",
+        "Root",
+        "translation"
+      ],
+      [
+        "yield",
+        "Root",
+        "scale"
+      ]
+    ],
+    "lod_triangles": {
+      "ShuraleBody_LOD0": 27036,
+      "ShuraleBody_LOD1": 11624
+    },
+    "root_scale": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "rig_scale": [
+      1.4106570482254028,
+      1.4106570482254028,
+      1.4106570482254028
+    ],
+    "normalization_scale_absorbed_from_source_root": 1.4106570482254028,
+    "working_pose_bake_max_matrix_error": 5.364418029785156e-07,
+    "working_pose_channels": {
+      "spine_03": {
+        "rotation": [
+          0.04500000178813934,
+          -0.0,
+          0.0
+        ],
+        "location": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "clavicle_l": {
+        "rotation": [
+          -3.4931586512243484e-09,
+          -0.019999993965029716,
+          -1.490414192062417e-08
+        ],
+        "location": [
+          1.1920928955078125e-07,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.9999999403953552,
+          0.9999999403953552,
+          1.0
+        ]
+      },
+      "upperarm_l": {
+        "rotation": [
+          0.48384925723075867,
+          0.3822861313819885,
+          -0.3918752670288086
+        ],
+        "location": [
+          1.1920928955078125e-07,
+          -5.960464477539063e-08,
+          3.725290298461914e-09
+        ],
+        "scale": [
+          1.0000001192092896,
+          1.000000238418579,
+          1.000000238418579
+        ]
+      },
+      "lowerarm_l": {
+        "rotation": [
+          -0.4576050639152527,
+          -0.005365011747926474,
+          -0.023037144914269447
+        ],
+        "location": [
+          -1.1920928955078125e-07,
+          0.0,
+          -5.960464477539063e-08
+        ],
+        "scale": [
+          0.9999995827674866,
+          0.9999998807907104,
+          0.9999998807907104
+        ]
+      },
+      "index_01_l": {
+        "rotation": [
+          0.6000000238418579,
+          -4.470348358154297e-08,
+          2.9802322387695312e-08
+        ],
+        "location": [
+          5.960464477539063e-08,
+          5.960464477539063e-08,
+          5.960464477539063e-08
+        ],
+        "scale": [
+          1.0,
+          0.9999999403953552,
+          1.0000001192092896
+        ]
+      },
+      "index_02_l": {
+        "rotation": [
+          0.720000147819519,
+          -0.0,
+          2.9802318834981634e-08
+        ],
+        "location": [
+          0.0,
+          5.960464477539063e-08,
+          0.0
+        ],
+        "scale": [
+          1.0000001192092896,
+          1.0,
+          1.0000001192092896
+        ]
+      },
+      "index_03_l": {
+        "rotation": [
+          0.6199999451637268,
+          -0.0,
+          1.4901159417490817e-08
+        ],
+        "location": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0000001192092896,
+          1.0000001192092896,
+          1.0
+        ]
+      },
+      "middle_01_l": {
+        "rotation": [
+          0.5199999809265137,
+          -7.450580596923828e-09,
+          2.9802322387695312e-08
+        ],
+        "location": [
+          5.960464477539063e-08,
+          0.0,
+          5.960464477539063e-08
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "middle_02_l": {
+        "rotation": [
+          0.6399999856948853,
+          -2.9802322387695312e-08,
+          0.0
+        ],
+        "location": [
+          0.0,
+          5.960464477539063e-08,
+          1.4901161193847656e-08
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "middle_03_l": {
+        "rotation": [
+          0.5400000214576721,
+          8.940696716308594e-08,
+          -2.9802322387695312e-08
+        ],
+        "location": [
+          5.960464477539063e-08,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0000001192092896
+        ]
+      },
+      "pinky_01_l": {
+        "rotation": [
+          0.5199999213218689,
+          -4.353933036327362e-08,
+          0.0
+        ],
+        "location": [
+          2.9802322387695312e-08,
+          5.960464477539063e-08,
+          2.9802322387695312e-08
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "pinky_02_l": {
+        "rotation": [
+          0.6399999856948853,
+          1.4901161193847656e-08,
+          0.0
+        ],
+        "location": [
+          2.9802322387695312e-08,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "pinky_03_l": {
+        "rotation": [
+          0.5400000810623169,
+          2.980232594040899e-08,
+          7.450581485102248e-09
+        ],
+        "location": [
+          8.940696716308594e-08,
+          2.9802322387695312e-08,
+          -1.1920928955078125e-07
+        ],
+        "scale": [
+          0.9999999403953552,
+          1.0,
+          1.0000001192092896
+        ]
+      },
+      "ring_01_l": {
+        "rotation": [
+          0.5199999213218689,
+          -1.862645149230957e-08,
+          0.0
+        ],
+        "location": [
+          5.960464477539063e-08,
+          0.0,
+          5.960464477539063e-08
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "ring_02_l": {
+        "rotation": [
+          0.64000004529953,
+          -5.960464477539063e-08,
+          2.9802322387695312e-08
+        ],
+        "location": [
+          5.960464477539063e-08,
+          0.0,
+          -2.2351741790771484e-08
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "ring_03_l": {
+        "rotation": [
+          0.5400000214576721,
+          -2.9802322387695312e-08,
+          -2.2351741790771484e-08
+        ],
+        "location": [
+          5.960464477539063e-08,
+          5.960464477539063e-08,
+          -5.960464477539063e-08
+        ],
+        "scale": [
+          1.0,
+          1.0000001192092896,
+          1.0
+        ]
+      },
+      "thumb_01_l": {
+        "rotation": [
+          0.5500000715255737,
+          -2.9802322387695312e-08,
+          2.9802322387695312e-08
+        ],
+        "location": [
+          -1.4901161193847656e-08,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          0.9999999403953552,
+          1.0
+        ]
+      },
+      "thumb_02_l": {
+        "rotation": [
+          0.6399999856948853,
+          -1.4901162970204496e-08,
+          0.0
+        ],
+        "location": [
+          -2.9802322387695312e-08,
+          5.960464477539063e-08,
+          5.960464477539063e-08
+        ],
+        "scale": [
+          0.9999999403953552,
+          0.9999998807907104,
+          1.0
+        ]
+      },
+      "thumb_03_l": {
+        "rotation": [
+          0.4400000274181366,
+          -2.0489096641540527e-08,
+          -7.450580596923828e-09
+        ],
+        "location": [
+          -2.9802322387695312e-08,
+          1.1920928955078125e-07,
+          -1.4901161193847656e-08
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0000001192092896
+        ]
+      },
+      "clavicle_r": {
+        "rotation": [
+          -3.4931586512243484e-09,
+          0.019999993965029716,
+          1.490414192062417e-08
+        ],
+        "location": [
+          -1.1920928955078125e-07,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          0.9999999403953552,
+          0.9999999403953552,
+          1.0
+        ]
+      },
+      "upperarm_r": {
+        "rotation": [
+          0.6063529253005981,
+          -0.26980674266815186,
+          0.6922523975372314
+        ],
+        "location": [
+          -1.1920928955078125e-07,
+          -5.960464477539063e-08,
+          3.725290298461914e-09
+        ],
+        "scale": [
+          1.0000001192092896,
+          1.0000001192092896,
+          1.000000238418579
+        ]
+      },
+      "lowerarm_r": {
+        "rotation": [
+          -0.758497953414917,
+          0.01429715845733881,
+          0.03587063029408455
+        ],
+        "location": [
+          1.1920928955078125e-07,
+          0.0,
+          1.1920928955078125e-07
+        ],
+        "scale": [
+          0.9999995827674866,
+          1.0,
+          0.9999998807907104
+        ]
+      },
+      "index_01_r": {
+        "rotation": [
+          0.6599999666213989,
+          -1.4901161193847656e-08,
+          -5.960464477539063e-08
+        ],
+        "location": [
+          -1.1920928955078125e-07,
+          -5.960464477539063e-08,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "index_02_r": {
+        "rotation": [
+          0.7600000500679016,
+          -0.0,
+          2.9802318834981634e-08
+        ],
+        "location": [
+          0.0,
+          0.0,
+          -2.2351741790771484e-08
+        ],
+        "scale": [
+          1.0000001192092896,
+          1.0,
+          1.0
+        ]
+      },
+      "index_03_r": {
+        "rotation": [
+          0.64000004529953,
+          8.940696716308594e-08,
+          0.0
+        ],
+        "location": [
+          -1.1920928955078125e-07,
+          5.960464477539063e-08,
+          -5.960464477539063e-08
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "middle_01_r": {
+        "rotation": [
+          0.24000005424022675,
+          -0.0,
+          0.0
+        ],
+        "location": [
+          -5.960464477539063e-08,
+          1.1920928955078125e-07,
+          1.4901161193847656e-08
+        ],
+        "scale": [
+          1.0,
+          0.9999999403953552,
+          1.0
+        ]
+      },
+      "middle_02_r": {
+        "rotation": [
+          0.3199999928474426,
+          -0.0,
+          2.980232594040899e-08
+        ],
+        "location": [
+          -1.1920928955078125e-07,
+          5.960464477539063e-08,
+          2.2351741790771484e-08
+        ],
+        "scale": [
+          0.9999998807907104,
+          1.0,
+          0.9999998807907104
+        ]
+      },
+      "middle_03_r": {
+        "rotation": [
+          0.2600000202655792,
+          2.9802322387695312e-08,
+          -2.9802322387695312e-08
+        ],
+        "location": [
+          -1.1920928955078125e-07,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          0.9999999403953552,
+          1.0
+        ]
+      },
+      "pinky_01_r": {
+        "rotation": [
+          0.24000005424022675,
+          -7.4505797087454084e-09,
+          1.4901159417490817e-08
+        ],
+        "location": [
+          -2.9802322387695312e-08,
+          5.960464477539063e-08,
+          -3.725290298461914e-09
+        ],
+        "scale": [
+          1.0000001192092896,
+          1.0,
+          1.0000001192092896
+        ]
+      },
+      "pinky_02_r": {
+        "rotation": [
+          0.31999993324279785,
+          2.980232594040899e-08,
+          -1.4901162970204496e-08
+        ],
+        "location": [
+          -5.960464477539063e-08,
+          -5.960464477539063e-08,
+          -2.9802322387695312e-08
+        ],
+        "scale": [
+          0.9999999403953552,
+          0.9999999403953552,
+          0.9999998807907104
+        ]
+      },
+      "pinky_03_r": {
+        "rotation": [
+          0.25999996066093445,
+          2.9802322387695312e-08,
+          -2.2351741790771484e-08
+        ],
+        "location": [
+          0.0,
+          0.0,
+          -5.960464477539063e-08
+        ],
+        "scale": [
+          1.0,
+          0.9999999403953552,
+          0.9999998807907104
+        ]
+      },
+      "ring_01_r": {
+        "rotation": [
+          0.24000000953674316,
+          -7.450580596923828e-09,
+          2.9802322387695312e-08
+        ],
+        "location": [
+          0.0,
+          1.1920928955078125e-07,
+          2.9802322387695312e-08
+        ],
+        "scale": [
+          1.0,
+          0.9999999403953552,
+          0.9999999403953552
+        ]
+      },
+      "ring_02_r": {
+        "rotation": [
+          0.31999996304512024,
+          2.980232594040899e-08,
+          0.0
+        ],
+        "location": [
+          -5.960464477539063e-08,
+          0.0,
+          -1.4901161193847656e-08
+        ],
+        "scale": [
+          0.9999999403953552,
+          0.9999999403953552,
+          0.9999999403953552
+        ]
+      },
+      "ring_03_r": {
+        "rotation": [
+          0.2600000500679016,
+          2.980232594040899e-08,
+          0.0
+        ],
+        "location": [
+          -5.960464477539063e-08,
+          5.960464477539063e-08,
+          -2.9802322387695312e-08
+        ],
+        "scale": [
+          0.9999999403953552,
+          1.0,
+          0.9999998807907104
+        ]
+      },
+      "thumb_01_r": {
+        "rotation": [
+          0.5199999809265137,
+          2.9802318834981634e-08,
+          -2.9802318834981634e-08
+        ],
+        "location": [
+          2.9802322387695312e-08,
+          -1.4901161193847656e-08,
+          1.1920928955078125e-07
+        ],
+        "scale": [
+          1.0000001192092896,
+          1.0,
+          1.0
+        ]
+      },
+      "thumb_02_r": {
+        "rotation": [
+          0.6199999451637268,
+          -0.0,
+          0.0
+        ],
+        "location": [
+          -1.4901161193847656e-08,
+          2.9802322387695312e-08,
+          -5.960464477539063e-08
+        ],
+        "scale": [
+          1.0,
+          0.9999999403953552,
+          0.9999999403953552
+        ]
+      },
+      "thumb_03_r": {
+        "rotation": [
+          0.4999999701976776,
+          -3.259629011154175e-09,
+          0.0
+        ],
+        "location": [
+          2.2351741790771484e-08,
+          1.1920928955078125e-07,
+          2.9802322387695312e-08
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          0.9999999403953552
+        ]
+      },
+      "neck_01": {
+        "rotation": [
+          0.054999951273202896,
+          -0.0,
+          0.0
+        ],
+        "location": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "head": {
+        "rotation": [
+          0.10999998450279236,
+          -0.0,
+          0.0
+        ],
+        "location": [
+          0.0,
+          0.0,
+          1.4901161193847656e-08
+        ],
+        "scale": [
+          1.0,
+          0.9999999403953552,
+          0.9999999403953552
+        ]
+      }
+    },
+    "working_ik_targets_root_local_m": {
+      "targets": {
+        "l": [
+          -0.30000001192092896,
+          0.4300000071525574,
+          1.350000023841858
+        ],
+        "r": [
+          0.16230224072933197,
+          0.47695431113243103,
+          1.2802494764328003
+        ]
+      },
+      "poles": {
+        "l": [
+          -0.48,
+          0.7,
+          1.12
+        ],
+        "r": [
+          0.48,
+          0.7,
+          1.12
+        ]
+      }
+    },
+    "branch_reparent_max_matrix_error": 2.688826441499259e-07,
+    "weight_limits": {
+      "ShuraleBody_LOD0": {
+        "max_influences": 4,
+        "histogram": {
+          "1": 6732,
+          "2": 4144,
+          "4": 1287,
+          "3": 1361
+        },
+        "normalized": true,
+        "max_sum_error": 4.842877388000488e-08,
+        "used_bones": [
+          "ball_l",
+          "ball_r",
+          "calf_l",
+          "calf_r",
+          "clavicle_l",
+          "clavicle_r",
+          "foot_l",
+          "foot_r",
+          "hand_l",
+          "hand_r",
+          "head",
+          "index_01_l",
+          "index_01_r",
+          "index_02_l",
+          "index_02_r",
+          "index_03_l",
+          "index_03_r",
+          "lowerarm_l",
+          "lowerarm_r",
+          "middle_01_l",
+          "middle_01_r",
+          "middle_02_l",
+          "middle_02_r",
+          "middle_03_l",
+          "middle_03_r",
+          "neck_01",
+          "pelvis",
+          "pinky_01_l",
+          "pinky_01_r",
+          "pinky_02_l",
+          "pinky_02_r",
+          "pinky_03_l",
+          "pinky_03_r",
+          "ring_01_l",
+          "ring_01_r",
+          "ring_02_l",
+          "ring_02_r",
+          "ring_03_l",
+          "ring_03_r",
+          "spine_01",
+          "spine_02",
+          "spine_03",
+          "thigh_l",
+          "thigh_r",
+          "thumb_01_l",
+          "thumb_01_r",
+          "thumb_02_l",
+          "thumb_02_r",
+          "thumb_03_l",
+          "thumb_03_r",
+          "upperarm_l",
+          "upperarm_r"
+        ]
+      },
+      "ShuraleBody_LOD1": {
+        "max_influences": 4,
+        "histogram": {
+          "1": 2327,
+          "2": 1791,
+          "3": 809,
+          "4": 891
+        },
+        "normalized": true,
+        "max_sum_error": 4.470348358154297e-08,
+        "used_bones": [
+          "ball_l",
+          "ball_r",
+          "calf_l",
+          "calf_r",
+          "clavicle_l",
+          "clavicle_r",
+          "foot_l",
+          "foot_r",
+          "hand_l",
+          "hand_r",
+          "head",
+          "index_01_l",
+          "index_01_r",
+          "index_02_l",
+          "index_02_r",
+          "index_03_l",
+          "index_03_r",
+          "lowerarm_l",
+          "lowerarm_r",
+          "middle_01_l",
+          "middle_01_r",
+          "middle_02_l",
+          "middle_02_r",
+          "middle_03_l",
+          "middle_03_r",
+          "neck_01",
+          "pelvis",
+          "pinky_01_l",
+          "pinky_01_r",
+          "pinky_02_l",
+          "pinky_02_r",
+          "pinky_03_l",
+          "pinky_03_r",
+          "ring_01_l",
+          "ring_01_r",
+          "ring_02_l",
+          "ring_02_r",
+          "ring_03_l",
+          "ring_03_r",
+          "spine_01",
+          "spine_02",
+          "spine_03",
+          "thigh_l",
+          "thigh_r",
+          "thumb_01_l",
+          "thumb_01_r",
+          "thumb_02_l",
+          "thumb_02_r",
+          "thumb_03_l",
+          "thumb_03_r",
+          "upperarm_l",
+          "upperarm_r"
+        ]
+      }
+    },
+    "root_bounds_m": {
+      "min": [
+        -0.771639,
+        -0.131923,
+        0.0
+      ],
+      "max": [
+        0.771639,
+        0.512211,
+        2.409018
+      ]
+    },
+    "branch_working_proximity_only": {
+      "acceptance_decision": "grip_not_verified",
+      "missing_evidence": "opposing thumb-pad/index-pad contact is not established; current branch overlaps the wrists/backs of the hands while fingers hang below it",
+      "metric_scope": "Raw nearest-surface proximity only. Distances below came from nearest branch-vertex to a broad weighted skin-face search; they do not prove thumb/index pad opposition, opposing contact normals, finger wrap, or a physical grasp.",
+      "visual_review": {
+        "decision": "rejected",
+        "reviewer": "root author",
+        "evidence": [
+          "assets/source/blender/photoworlds/W01/shurale_character_v4/export-v1/reimport-review/waist-current/work-full.png",
+          "assets/source/blender/photoworlds/W01/shurale_character_v4/export-v1/reimport-review/waist-current/work-contact.png"
+        ],
+        "finding": "branch passes across wrists/backs of hands; fingers hang below and do not grasp"
+      },
+      "raw_nearest_surface_proximity_measurements": {
+        "left_search_vertex_group": "index_01_l",
+        "right_search_vertex_group": "thumb_02_r",
+        "left_nearest_surface_distance_before_m": 0.4924035370349884,
+        "right_nearest_surface_distance_before_m": 0.3741145730018616,
+        "left_nearest_surface_distance_after_m": 6.664001972467304e-08,
+        "right_nearest_surface_distance_after_m": 0.0002084200968965888,
+        "branch_translation_m": [
+          -0.035490021109580994,
+          -0.07138383388519287,
+          -0.4859074354171753
+        ],
+        "right_ik_target_initial_root_local_m": [
+          0.25,
+          0.4441100060939789,
+          1.3923200368881226
+        ],
+        "right_ik_target_solved_root_local_m": [
+          0.16230224072933197,
+          0.47695431113243103,
+          1.2802494764328003
+        ],
+        "left_ik_target_root_local_m": [
+          -0.30000001192092896,
+          0.4300000071525574,
+          1.350000023841858
+        ],
+        "right_thumb_surface_offset_initial_m": [
+          -0.04211254417896271,
+          0.07423654198646545,
+          0.02313542366027832
+        ],
+        "right_ik_corrections": 1,
+        "method": "Rigid translation placed the branch at one nearest skin point in the broad index_01_l weighted face region; the right IK target used a nearest thumb_02_r surface offset and one nearest-surface correction. This is raw proximity measurement only, not a same-hand thumb/index pad opposition or grip test.",
+        "left_nearest_surface_distance_after_bake_m": 3.816559512870299e-07,
+        "right_nearest_surface_distance_after_bake_m": 0.00020858489733655006
+      },
+      "future_acceptance_requires": "On an approved base, retarget the branch and both complete hand world transforms rigidly, preserve the authored finger channels, then verify opposed thumb/index pad surfaces and contact normals in the evaluated pose."
+    },
+    "runtime_status": "source-only candidate; GLB SHA-256 fc342d0b5a0333f60fae083a1d209688ba119572560c012abd6777ba6db4fed3; not promoted to game runtime"
+  },
+  "source_blend": "assets/source/blender/photoworlds/W01/shurale_character_v4/export-v1/shurale_v1_source.blend",
+  "offline_views": [
+    "assets/source/blender/photoworlds/W01/shurale_character_v4/export-v1/shurale_v1_working.png",
+    "assets/source/blender/photoworlds/W01/shurale_character_v4/export-v1/shurale_v1_noticed_head-pause.png",
+    "assets/source/blender/photoworlds/W01/shurale_character_v4/export-v1/shurale_v1_noticed_shoulders.png"
+  ],
+  "candidate_review": "Engineering package only. Root reviewed the current waist work full/contact renders and rejected the visible grip; nearest-surface distances are raw proximity only. Do not promote this GLB to runtime until an approved-base pose shows opposing thumb/index pad contact and root reviews the exported source and GLB. PW047 art acceptance and final cultural/author review are not claimed."
+}

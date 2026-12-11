@@ -15,7 +15,7 @@ public partial class W05Controller : Node3D
     private bool _active;
     private object? _session;
 
-    internal bool ActionInProgress => _committing
+    internal bool ActionInProgress => _committing || CellarResponseInProgress
         || (_carryAttached && _carryCoordinator.ActionInProgress)
         || HasPendingEarnedBoxPlacement;
     internal bool IsCarryingFamilyBox => _carryAttached && _carryCoordinator.HeldItem is not null;

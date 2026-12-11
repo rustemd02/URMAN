@@ -1,0 +1,638 @@
+{
+  "artifact": "Shurale original 66-joint source with returned 4K PBR material attachment",
+  "blender": {
+    "build_hash": "84afd5f785f7",
+    "version": "4.5.12 LTS"
+  },
+  "decision": "Attached only the returned 4K PBR maps to the original skinned body after exact UV triangle coverage matched. Original mesh geometry, UV loops, weights, transform, rig nodes and source animation clips were left unchanged; donor geometry and hierarchy were discarded.",
+  "derived": {
+    "attached_material": "Shurale Meshy PBR v1 | source review",
+    "blend": "shurale-meshy-v3-pbr-v1.blend",
+    "blend_bytes": 45830647,
+    "blend_sha256": "3e776cc686eb375a38344d6d1b52a12952fc4a41f145a1f807d160a285d4cb71",
+    "review_views": [
+      {
+        "bytes": 1837438,
+        "camera_direction": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "ortho_scale": 2.585,
+        "path": "views/pbr-v1-full-front.png",
+        "resolution_px": [
+          1100,
+          1500
+        ],
+        "sha256": "b28dc7f57f8bb2fd80597e4241abb6bf94e58139eb09c6f3e6e4239392ae5695",
+        "target": [
+          -0.0,
+          -0.0,
+          1.175
+        ]
+      },
+      {
+        "bytes": 1513194,
+        "camera_direction": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "ortho_scale": 0.94,
+        "path": "views/pbr-v1-face.png",
+        "resolution_px": [
+          1200,
+          1000
+        ],
+        "sha256": "4b903fab028e1a88ef616da700fb1b2047d7817ee79ce14b036feb8778111ab9",
+        "target": [
+          -0.0,
+          -0.0,
+          2.0445
+        ]
+      },
+      {
+        "bytes": 1787722,
+        "camera_direction": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "ortho_scale": 1.2925,
+        "path": "views/pbr-v1-hands.png",
+        "resolution_px": [
+          1200,
+          1200
+        ],
+        "sha256": "2e0aaabcbcd6b42b8c9a7183b2c9a11adf7b3ddcadfb3792adbce9e1ab56ba52",
+        "target": [
+          -0.0,
+          -0.0,
+          0.987
+        ]
+      }
+    ]
+  },
+  "inputs": {
+    "original_rigged_glb": {
+      "bytes": 3254648,
+      "gltf_inventory": {
+        "animations": [
+          {
+            "channel_count": 132,
+            "name": "Running",
+            "sampler_count": 132
+          },
+          {
+            "channel_count": 132,
+            "name": "Walking",
+            "sampler_count": 132
+          },
+          {
+            "channel_count": 132,
+            "name": "Red_Carpet_Walk",
+            "sampler_count": 132
+          }
+        ],
+        "mesh_node_names": [
+          "low_poly_unwrapped"
+        ],
+        "meshes": [
+          {
+            "name": "low_poly_unwrapped",
+            "primitives": [
+              {
+                "attributes": [
+                  "JOINTS_0",
+                  "JOINTS_1",
+                  "NORMAL",
+                  "POSITION",
+                  "TEXCOORD_0",
+                  "WEIGHTS_0",
+                  "WEIGHTS_1"
+                ],
+                "index_count": 92880,
+                "material_index": null
+              }
+            ]
+          }
+        ],
+        "node_names": [
+          "mixamorig:HeadTop_End",
+          "headfront",
+          "mixamorig:Head",
+          "mixamorig:Neck",
+          "mixamorig:LeftHandThumb4",
+          "mixamorig:LeftHandThumb3",
+          "mixamorig:LeftHandThumb2",
+          "mixamorig:LeftHandThumb1",
+          "mixamorig:LeftHandPinky4",
+          "mixamorig:LeftHandPinky3",
+          "mixamorig:LeftHandPinky2",
+          "mixamorig:LeftHandPinky1",
+          "mixamorig:LeftHandIndex4",
+          "mixamorig:LeftHandIndex3",
+          "mixamorig:LeftHandIndex2",
+          "mixamorig:LeftHandIndex1",
+          "mixamorig:LeftHandRing4",
+          "mixamorig:LeftHandRing3",
+          "mixamorig:LeftHandRing2",
+          "mixamorig:LeftHandRing1",
+          "mixamorig:LeftHandMiddle4",
+          "mixamorig:LeftHandMiddle3",
+          "mixamorig:LeftHandMiddle2",
+          "mixamorig:LeftHandMiddle1",
+          "mixamorig:LeftHand",
+          "mixamorig:LeftForeArm",
+          "mixamorig:LeftArm",
+          "mixamorig:LeftShoulder",
+          "mixamorig:RightHandThumb4",
+          "mixamorig:RightHandThumb3",
+          "mixamorig:RightHandThumb2",
+          "mixamorig:RightHandThumb1",
+          "mixamorig:RightHandIndex4",
+          "mixamorig:RightHandIndex3",
+          "mixamorig:RightHandIndex2",
+          "mixamorig:RightHandIndex1",
+          "mixamorig:RightHandPinky4",
+          "mixamorig:RightHandPinky3",
+          "mixamorig:RightHandPinky2",
+          "mixamorig:RightHandPinky1",
+          "mixamorig:RightHandRing4",
+          "mixamorig:RightHandRing3",
+          "mixamorig:RightHandRing2",
+          "mixamorig:RightHandRing1",
+          "mixamorig:RightHandMiddle4",
+          "mixamorig:RightHandMiddle3",
+          "mixamorig:RightHandMiddle2",
+          "mixamorig:RightHandMiddle1",
+          "mixamorig:RightHand",
+          "mixamorig:RightForeArm",
+          "mixamorig:RightArm",
+          "mixamorig:RightShoulder",
+          "mixamorig:Spine2",
+          "mixamorig:Spine1",
+          "mixamorig:Spine",
+          "mixamorig:LeftToe_End",
+          "mixamorig:LeftToeBase",
+          "mixamorig:LeftFoot",
+          "mixamorig:LeftLeg",
+          "mixamorig:LeftUpLeg",
+          "mixamorig:RightToe_End",
+          "mixamorig:RightToeBase",
+          "mixamorig:RightFoot",
+          "mixamorig:RightLeg",
+          "mixamorig:RightUpLeg",
+          "mixamorig:Hips",
+          "low_poly_unwrapped",
+          "target_character"
+        ],
+        "skins": [
+          {
+            "joint_count": 66,
+            "name": "SmartRigArmature"
+          }
+        ]
+      },
+      "imported_blender_actions": [
+        "Red_Carpet_Walk",
+        "Running",
+        "Walking"
+      ],
+      "path": "meshy71-rigged-all.glb",
+      "sha256": "3eb6d7522ed67a2fda347b607568828c420ad0f50642d00eeb586c01d20121aa",
+      "skinned_mesh_state_before_attachment": {
+        "edges": 53825,
+        "faces": 30960,
+        "geometry_sha256": "b225b1047d00738752ebb60dc53fb38c4202dc3c7aa96ca475feda7889e33974",
+        "influence_count_histogram": {
+          "1": 4558,
+          "2": 7584,
+          "3": 6399,
+          "4": 4998,
+          "5": 288,
+          "6": 45,
+          "7": 6
+        },
+        "mesh": "low_poly_unwrapped",
+        "object": "low_poly_unwrapped",
+        "triangles": 30960,
+        "uv_layers": [
+          "UVMap"
+        ],
+        "uv_loops": 92880,
+        "uv_sha256": "1b1de3d4bbb462aab5c284efbcfa2ad31a4f20c080b24f1f6408c1b53a2fa129",
+        "vertex_group_count": 66,
+        "vertices": 23878,
+        "weight_sha256": "53584b636111c7650ba1a8d2c49eb3fa0a04a5bc6f57dad0ac8155eccfb93d4c",
+        "world_bounds": [
+          [
+            -0.51729733,
+            -0.27207261,
+            -2e-08
+          ],
+          [
+            0.51729721,
+            0.27207255,
+            2.3499999
+          ]
+        ],
+        "world_transform": [
+          [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      }
+    },
+    "returned_pbr_glb": {
+      "bytes": 34025420,
+      "imported_material": {
+        "bindings": {
+          "Base Color": [
+            "Image_0"
+          ],
+          "Metallic": [
+            "Image_1"
+          ],
+          "Normal": [
+            "Image_2"
+          ],
+          "Roughness": [
+            "Image_1"
+          ]
+        },
+        "images": [
+          {
+            "channels": 4,
+            "colorspace": "sRGB",
+            "name": "Image_0",
+            "size_px": [
+              4096,
+              4096
+            ],
+            "source": "FILE"
+          },
+          {
+            "channels": 4,
+            "colorspace": "Non-Color",
+            "name": "Image_1",
+            "size_px": [
+              2048,
+              2048
+            ],
+            "source": "FILE"
+          },
+          {
+            "channels": 4,
+            "colorspace": "Non-Color",
+            "name": "Image_2",
+            "size_px": [
+              4096,
+              4096
+            ],
+            "source": "FILE"
+          }
+        ],
+        "material_name": "Material_0",
+        "principled_bsdf": true,
+        "resolution_px_by_role": {
+          "Base Color": {
+            "image": "Image_0",
+            "size_px": [
+              4096,
+              4096
+            ]
+          },
+          "Metallic": {
+            "image": "Image_1",
+            "size_px": [
+              2048,
+              2048
+            ]
+          },
+          "Normal": {
+            "image": "Image_2",
+            "size_px": [
+              4096,
+              4096
+            ]
+          },
+          "Roughness": {
+            "image": "Image_1",
+            "size_px": [
+              2048,
+              2048
+            ]
+          }
+        }
+      },
+      "material_map_roles": {
+        "base_color": {
+          "image_index": 0,
+          "mime_type": "image/jpeg",
+          "texture_index": 0
+        },
+        "metallic_roughness": {
+          "image_index": 1,
+          "mime_type": "image/jpeg",
+          "texture_index": 1
+        },
+        "normal": {
+          "image_index": 2,
+          "mime_type": "image/jpeg",
+          "texture_index": 2
+        }
+      },
+      "path": "meshy-retxt-4k-keepuv.glb",
+      "sha256": "b86fd7d83c93c3eef4c14555d1f94cda9f54f8a98cbf88b8d97b605e69a19917"
+    }
+  },
+  "schema_version": 1,
+  "scope": "Source review candidate only; donor normalized geometry/rig ignored; no runtime-motion, canonical promotion, or art acceptance.",
+  "source_preservation": {
+    "armature_bone_count": 66,
+    "imported_blender_actions_before_attachment": [
+      "Red_Carpet_Walk",
+      "Running",
+      "Walking"
+    ],
+    "mesh_state_identical_before_after_material_binding": true,
+    "source_gltf_nodes_skins_clips": {
+      "animations": [
+        {
+          "channel_count": 132,
+          "name": "Running",
+          "sampler_count": 132
+        },
+        {
+          "channel_count": 132,
+          "name": "Walking",
+          "sampler_count": 132
+        },
+        {
+          "channel_count": 132,
+          "name": "Red_Carpet_Walk",
+          "sampler_count": 132
+        }
+      ],
+      "mesh_node_names": [
+        "low_poly_unwrapped"
+      ],
+      "meshes": [
+        {
+          "name": "low_poly_unwrapped",
+          "primitives": [
+            {
+              "attributes": [
+                "JOINTS_0",
+                "JOINTS_1",
+                "NORMAL",
+                "POSITION",
+                "TEXCOORD_0",
+                "WEIGHTS_0",
+                "WEIGHTS_1"
+              ],
+              "index_count": 92880,
+              "material_index": null
+            }
+          ]
+        }
+      ],
+      "node_names": [
+        "mixamorig:HeadTop_End",
+        "headfront",
+        "mixamorig:Head",
+        "mixamorig:Neck",
+        "mixamorig:LeftHandThumb4",
+        "mixamorig:LeftHandThumb3",
+        "mixamorig:LeftHandThumb2",
+        "mixamorig:LeftHandThumb1",
+        "mixamorig:LeftHandPinky4",
+        "mixamorig:LeftHandPinky3",
+        "mixamorig:LeftHandPinky2",
+        "mixamorig:LeftHandPinky1",
+        "mixamorig:LeftHandIndex4",
+        "mixamorig:LeftHandIndex3",
+        "mixamorig:LeftHandIndex2",
+        "mixamorig:LeftHandIndex1",
+        "mixamorig:LeftHandRing4",
+        "mixamorig:LeftHandRing3",
+        "mixamorig:LeftHandRing2",
+        "mixamorig:LeftHandRing1",
+        "mixamorig:LeftHandMiddle4",
+        "mixamorig:LeftHandMiddle3",
+        "mixamorig:LeftHandMiddle2",
+        "mixamorig:LeftHandMiddle1",
+        "mixamorig:LeftHand",
+        "mixamorig:LeftForeArm",
+        "mixamorig:LeftArm",
+        "mixamorig:LeftShoulder",
+        "mixamorig:RightHandThumb4",
+        "mixamorig:RightHandThumb3",
+        "mixamorig:RightHandThumb2",
+        "mixamorig:RightHandThumb1",
+        "mixamorig:RightHandIndex4",
+        "mixamorig:RightHandIndex3",
+        "mixamorig:RightHandIndex2",
+        "mixamorig:RightHandIndex1",
+        "mixamorig:RightHandPinky4",
+        "mixamorig:RightHandPinky3",
+        "mixamorig:RightHandPinky2",
+        "mixamorig:RightHandPinky1",
+        "mixamorig:RightHandRing4",
+        "mixamorig:RightHandRing3",
+        "mixamorig:RightHandRing2",
+        "mixamorig:RightHandRing1",
+        "mixamorig:RightHandMiddle4",
+        "mixamorig:RightHandMiddle3",
+        "mixamorig:RightHandMiddle2",
+        "mixamorig:RightHandMiddle1",
+        "mixamorig:RightHand",
+        "mixamorig:RightForeArm",
+        "mixamorig:RightArm",
+        "mixamorig:RightShoulder",
+        "mixamorig:Spine2",
+        "mixamorig:Spine1",
+        "mixamorig:Spine",
+        "mixamorig:LeftToe_End",
+        "mixamorig:LeftToeBase",
+        "mixamorig:LeftFoot",
+        "mixamorig:LeftLeg",
+        "mixamorig:LeftUpLeg",
+        "mixamorig:RightToe_End",
+        "mixamorig:RightToeBase",
+        "mixamorig:RightFoot",
+        "mixamorig:RightLeg",
+        "mixamorig:RightUpLeg",
+        "mixamorig:Hips",
+        "low_poly_unwrapped",
+        "target_character"
+      ],
+      "skins": [
+        {
+          "joint_count": 66,
+          "name": "SmartRigArmature"
+        }
+      ]
+    },
+    "state_after": {
+      "edges": 53825,
+      "faces": 30960,
+      "geometry_sha256": "b225b1047d00738752ebb60dc53fb38c4202dc3c7aa96ca475feda7889e33974",
+      "influence_count_histogram": {
+        "1": 4558,
+        "2": 7584,
+        "3": 6399,
+        "4": 4998,
+        "5": 288,
+        "6": 45,
+        "7": 6
+      },
+      "mesh": "low_poly_unwrapped",
+      "object": "low_poly_unwrapped",
+      "triangles": 30960,
+      "uv_layers": [
+        "UVMap"
+      ],
+      "uv_loops": 92880,
+      "uv_sha256": "1b1de3d4bbb462aab5c284efbcfa2ad31a4f20c080b24f1f6408c1b53a2fa129",
+      "vertex_group_count": 66,
+      "vertices": 23878,
+      "weight_sha256": "53584b636111c7650ba1a8d2c49eb3fa0a04a5bc6f57dad0ac8155eccfb93d4c",
+      "world_bounds": [
+        [
+          -0.51729733,
+          -0.27207261,
+          -2e-08
+        ],
+        [
+          0.51729721,
+          0.27207255,
+          2.3499999
+        ]
+      ],
+      "world_transform": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    "state_before": {
+      "edges": 53825,
+      "faces": 30960,
+      "geometry_sha256": "b225b1047d00738752ebb60dc53fb38c4202dc3c7aa96ca475feda7889e33974",
+      "influence_count_histogram": {
+        "1": 4558,
+        "2": 7584,
+        "3": 6399,
+        "4": 4998,
+        "5": 288,
+        "6": 45,
+        "7": 6
+      },
+      "mesh": "low_poly_unwrapped",
+      "object": "low_poly_unwrapped",
+      "triangles": 30960,
+      "uv_layers": [
+        "UVMap"
+      ],
+      "uv_loops": 92880,
+      "uv_sha256": "1b1de3d4bbb462aab5c284efbcfa2ad31a4f20c080b24f1f6408c1b53a2fa129",
+      "vertex_group_count": 66,
+      "vertices": 23878,
+      "weight_sha256": "53584b636111c7650ba1a8d2c49eb3fa0a04a5bc6f57dad0ac8155eccfb93d4c",
+      "world_bounds": [
+        [
+          -0.51729733,
+          -0.27207261,
+          -2e-08
+        ],
+        [
+          0.51729721,
+          0.27207255,
+          2.3499999
+        ]
+      ],
+      "world_transform": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    "vertex_group_count": 66
+  },
+  "status": "source_only_pbr_attached",
+  "uv_triangle_coverage": {
+    "exact": true,
+    "extra_in_returned": 0,
+    "method": "Counter of sorted imported UV loop-coordinate triangles rounded to 7 decimal places; multiplicity retained.",
+    "missing_from_returned": 0,
+    "returned_triangles": 30960,
+    "returned_uv_loops": 92880,
+    "source_triangles": 30960,
+    "source_uv_loops": 92880
+  }
+}
