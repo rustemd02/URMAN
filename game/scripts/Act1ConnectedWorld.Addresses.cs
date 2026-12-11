@@ -385,7 +385,8 @@ public partial class Act1ConnectedWorld
         Road("authored/mosque-walk","tukay",AgentBAct1Layout.MosqueWalkAxis,1.6,SettlementTravelMode.Foot);
         // Relayout v3: the cross streets of the open part come from the open-part plot.
         foreach(var road in OpenPartPlot().Roads)
-            Road("authored/"+road.Id,road.Street,road.Points,road.Width,SettlementTravelMode.All);
+            Road("authored/"+road.Id,road.Street,road.Points,road.Width,
+                road.FootOnly ? SettlementTravelMode.Foot : SettlementTravelMode.All);
         Road("authored/zirat-axis","tukay",AgentBAct1Layout.ZiratRoadAxis,3.8,SettlementTravelMode.All);
         Road("authored/kara-axis","",AgentBAct1Layout.KaraRoadAxis,3.5,SettlementTravelMode.Foot);  // crosses on the suspension bridge
         Road("authored/house-path","tukay",AgentBAct1Layout.HousePathAxis,1.15,SettlementTravelMode.Foot);
@@ -411,7 +412,8 @@ public partial class Act1ConnectedWorld
         // Заречье: its streets come from the far-bank plot. The span between the bridge
         // approach and the first far street is the bridge itself (walkable until the night).
         foreach(var road in FarBankPlot().Roads)
-            Road("authored/"+road.Id,road.Street,road.Points,road.Width,SettlementTravelMode.All);
+            Road("authored/"+road.Id,road.Street,road.Points,road.Width,
+                road.FootOnly ? SettlementTravelMode.Foot : SettlementTravelMode.All);
         Road("authored/ravine-bridge-span","yar",[new(44.0f,RavineBridgeZ),new(62f,-25f)],2.8,SettlementTravelMode.Foot);
         registry.Graph.Rebuild(registry.Streets);
         foreach(var (name,street) in new[]{("ZiratWestHoldingAccess","usal"),("EastStreetPlotAccessPath","urman"),("ConnectiveWestHouseDrive","tukay"),("ReturnEastFarmDrive","tukay"),("FapClinicEntryPath","urman")})

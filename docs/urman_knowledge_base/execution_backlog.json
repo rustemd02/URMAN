@@ -116260,6 +116260,22 @@
           "kind": "native_capture",
           "path": "evidence/PW-044/visual-capture-2026-10-09/receipt.json",
           "result": "Нативная съёмка станции UNTERPC (GTX 970, Vulkan Forward+, engine-errors.log пуст, PASS, 399 с): C1_arrival_street и C2_hero_house, 1920x1080, scale 0.9, FOV 70, дерево 06db3774; снимок со скриптом runner версии bd22574c (хеш 1853e63f…) — станционной. Колорскрипт: профиль village-winter-frost читается как задумано (холодное небо, голубая тень снега, тёплые окна). Чтение кадров: вместо тёмного плоского сине-серого вида 07.10 — морозный день, голубой снег с длинными тенями и сугробами, срубные дома с бирюзовыми резными наличниками и сосульками, сосны в дымке. Дефекты: на C1 в центре улицы стоит безголовое тело игрока из коробок (камера съёмки у игрока); на C2 ворота — плоская плита; низкий контраст, фасады всё ещё без глубины; draw calls 25 474 (C1) и 20 440 (C2) — тяжело для GTX 970. Не PASS по done_when: нужны приёмка автора, парные High/Low, движение."
+        },
+        {
+          "date": "2026-12-12",
+          "kind": "native_capture",
+          "path": ".codex-captures/winter-1212/",
+          "result": "Локально, Godot 4.7.1 Metal, protected_run. art-night/f002_p28_5_27.png — новая игра, свет сторожки. village/painted_street_east_high.png → final-high/painted_street_east_high.png — один вид до и после нового профиля, гирлянд и перестройки улиц. art/east_lights.png, art/north_snow.png и art/blocks.png — Low после срабатывания защиты при тяжёлой загрузке. art/west_loop.png — неверная высота обзорной камеры под землёй, кадр отброшен. river2/godot_w02_vista_1080p.png — рельеф и вода до общей тоновой кривой. 31 ось двух берегов вместо 16, 17 садов изменены с тыла, дома и адреса сохранены. Сборка без ошибок. Сохранения и права восстановлены. При выходе Godot сообщает о неосвобождённых ресурсах. Поездка целиком, новые проходы в движении, загрузка старых позиций, W03–W05, устойчивый FPS, авторская и культурная приёмка не подтверждены."
+        },
+        {
+          "date": "2026-12-12",
+          "kind": "art_source",
+          "path": "game/assets/textures/painterly/winter_clouds_v1.png",
+          "result": "Встроенный ImageGen, новые текстуры для неба. Луна — game/assets/textures/prologue/moon_disc.png.",
+          "prompts": {
+            "winter_clouds_v1": "A seamless wide 3:1 panoramic cloud layer for a game sky, luminous silver-white winter clouds on pure BLACK. Sky only, viewed from the ground, cylindrical 360 degree wrap. Delicate wind-torn high cirrus and a few sculptural banks of low, broad stratocumulus with pearly sunlit upper rims, soft grey-violet interior shadows and rich intricate feathering. Quiet cinematic matte painting, cold clear winter morning. Big areas of open pure black between asymmetric groups, about 65% open sky. Concentrate clouds across the lower middle third, thin diagonal wind streaks above. Fade to pure black at top and bottom, match left and right edges. No sun, moon, stars, horizon line, land, mountains, birds, labels, or text. Opaque additive texture on black, landscape 3072x1024.",
+            "moon_disc": "Game texture, square 1024. A single almost full winter moon viewed from Earth, exactly centered on transparent background. The hard lunar disk is 32 percent of the full canvas width. Pale luminous ivory highlands, exquisite blue-grey lunar maria and craters, believable lunar geography, restrained painterly realism. Very subtle soft translucent icy blue atmospheric halo fading smoothly to fully transparent far before the edges. No stars, no sky, no clouds, no lettering or other objects."
+          }
         }
       ],
       "source_spec": "docs/URMAN_PHOTOWORLDS_SPEC_2026-10-08/data/tasks.spec.json#PW-031",
@@ -116432,8 +116448,8 @@
       },
       "assigned_owner": "claude/visual-reset-2026-10-09",
       "activity": {
-        "state": "not_active",
-        "reason": "Immediate retiring environment handoff compiled; full world colorscript/art checks remain open."
+        "state": "released",
+        "reason": "Защищённая съёмка Mac по разрешению автора. Передано на просмотр. Windows и авторская приёмка остаются открыты."
       },
       "task_type": "engineering",
       "implementation_state": "partial",
@@ -116442,7 +116458,7 @@
         "Миры различаются, но принадлежат одной художественной системе.",
         "Наружная деревня не перекрашивается при изменении внутреннего профиля."
       ],
-      "next_action": "Native entry/return confirms one active Environment and profile handoff. Full Village/W01–W05 profile data/colorscript still requires preserving existing distinct fog/sky/ambient parameters and actual control views; no arbitrary swatch conversion.",
+      "next_action": "Проверить при движении переход освещения из Нивы к деревне, примыкания западного объезда и проходы садов с камеры игрока, адаптацию разрешения и время кадра на Windows. Затем сравнить контрольные ракурсы остальных фотомиров.",
       "blocker": null,
       "external_gates": [
         {

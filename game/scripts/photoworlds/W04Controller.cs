@@ -19,6 +19,8 @@ public partial class W04Controller : Node3D
 
     public override void _Ready()
     {
+        if (GetNodeOrNull<WorldEnvironment>("WorldEnvironment")?.Environment is { } sky)
+            GraphicsQuality.ApplyWinterPalette(sky);
         AddToGroup("w04_presentation");
         BuildCommonWorld();
         BuildCommonGameplay();

@@ -39,6 +39,7 @@ public partial class W01Controller
     private Environment? _nightmareEnvironment;
     private float _daylightEnergy = -1f;
     private Color _daylightColor;
+    private DirectionalLight3D.SkyModeEnum _daylightSkyMode;
     private bool _nightmareMoodApplied;
 
     // The trodden trail. It wanders a few metres either side of the straight
@@ -144,6 +145,9 @@ public partial class W01Controller
         var sun = GetNodeOrNull<DirectionalLight3D>("Daylight");
         var moon = GetNodeOrNull<OmniLight3D>("PrologueClearingMoonlight");
         if (world?.Environment is null) return;
+        // The guard remembers the authored sun and sky on its first call. Let
+        // it see daylight before swapping in the dream on a cold start.
+        if (nightmare && _authoredW01Environment is null) ApplyW01AtmosphereProjection(null);
         _nightmareMoodApplied = nightmare;
         SetPrologueThicketVisible(nightmare);
         _hutDoorTarget?.SetPresentationEnabled(nightmare && !_prologueHutExtinguished);
@@ -152,6 +156,7 @@ public partial class W01Controller
         {
             _daylightEnergy = sun.LightEnergy;
             _daylightColor = sun.LightColor;
+            _daylightSkyMode = sun.SkyMode;
         }
 
         if (!nightmare)
@@ -162,6 +167,7 @@ public partial class W01Controller
             {
                 sun.LightEnergy = _daylightEnergy;
                 sun.LightColor = _daylightColor;
+                sun.SkyMode = _daylightSkyMode;
                 if (sun.HasMeta(GraphicsQuality.ShadowReachMeta))
                 {
                     sun.RemoveMeta(GraphicsQuality.ShadowReachMeta);
@@ -183,10 +189,11 @@ public partial class W01Controller
     }
 
     // ---- Night look: tune here ------------------------------------------------------------
-    // About three metres of sight around the walker, the torch beam, and the
-    // sky: a moon and the black crowns against it. Everything else is dark.
-    private const float NightAmbient = .16f;
-    private const float NightMoonlight = .55f;
+    // The F00 sightline towards the hut runs 20 degrees east of +Z. The
+    // moon sits just to one side of the window, above the far pines.
+    private static readonly Vector3 MoonRotation = new(-28f, 24f, 0f);
+    private const float NightAmbient = .19f;
+    private const float NightMoonlight = .66f;
     private const float NightSightRadius = 5f;
     private const float NightSightEnergy = .3f;
     private const float NightFogEnd = 75f;
@@ -207,11 +214,12 @@ public partial class W01Controller
         if (sun is not null && !Mathf.IsEqualApprox(sun.LightEnergy, NightMoonlight))
         {
             sun.LightEnergy = NightMoonlight;
-            sun.LightColor = new Color(.5f, .62f, 1f);
+            sun.LightColor = new Color("a1bde4");
+            sun.SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly;
             // Moon shadows of the trunks across the snow are most of the picture.
             sun.ShadowEnabled = true;
-            sun.ShadowOpacity = .92f;
-            sun.RotationDegrees = new Vector3(-38f, 152f, 0f);
+            sun.ShadowOpacity = .88f;
+            sun.RotationDegrees = MoonRotation;
             // Fog swallows everything past this range, so a longer shadow cascade is wasted draw calls.
             sun.SetMeta(GraphicsQuality.ShadowReachMeta, NightShadowReach);
             GraphicsQuality.ConfigureSun(sun);
@@ -222,7 +230,8 @@ public partial class W01Controller
         if (!_prologueThicketFailed && _forestVisual is { } forest && GodotObject.IsInstanceValid(forest) && forest.Visible)
             forest.Visible = false;
 
-        // The moon rides with the viewer, so it never gets nearer.
+        // Normal depth testing lets the branches cut across the disc. Keep
+        // the whole quad inside the current camera's far plane (160 m in play).
         if (GetViewport().GetCamera3D() is not { } camera) return;
         if (_nightMoon is null || !GodotObject.IsInstanceValid(_nightMoon))
         {
@@ -236,13 +245,12 @@ public partial class W01Controller
             _nightMoon = new MeshInstance3D
             {
                 Name = "PrologueMoon",
-                Mesh = new QuadMesh { Size = new Vector2(46f, 46f) },
+                Mesh = new QuadMesh { Size = Vector2.One },
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                 MaterialOverride = new StandardMaterial3D
                 {
                     ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
                     Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                    BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled,
                     DisableFog = true,
                     AlbedoTexture = PrologueTextureSlot("moon_disc", null) ?? new GradientTexture2D
                     {
@@ -255,10 +263,14 @@ public partial class W01Controller
             _nightMoon.SetMeta("presentationOnly", true);
             AddChild(_nightMoon);
         }
-        var toMoon = sun is not null && sun.GlobalBasis.Z.Y > .2f
-            ? sun.GlobalBasis.Z.Normalized() : new Vector3(.45f, .55f, .7f).Normalized();
+        var toMoon = sun is not null ? sun.GlobalBasis.Z.Normalized()
+            : Basis.FromEuler(MoonRotation * (Mathf.Pi / 180f)).Z;
+        var distance = camera.Far * .86f;
+        // The luminous part occupies 37% of the plate. Keep its apparent
+        // diameter close to three degrees, even with a different far clip.
+        var basis = Basis.LookingAt(toMoon, Vector3.Up).Scaled(Vector3.One * (distance * .14f));
         _nightMoon.Visible = true;
-        _nightMoon.GlobalPosition = camera.GlobalPosition + toMoon * 420f;
+        _nightMoon.GlobalTransform = new Transform3D(basis, camera.GlobalPosition + toMoon * distance);
     }
 
     private static Environment BuildNightmareEnvironment(Environment daylight)
@@ -267,10 +279,11 @@ public partial class W01Controller
         if (night.Sky?.SkyMaterial is ProceduralSkyMaterial sky)
         {
             // A sky that is lighter than the forest, so crowns read against it.
-            sky.SkyTopColor = new Color(.035f, .055f, .12f);
-            sky.SkyHorizonColor = new Color(.1f, .14f, .24f);
-            sky.GroundBottomColor = new Color(.01f, .012f, .02f);
-            sky.GroundHorizonColor = new Color(.06f, .08f, .14f);
+            sky.SkyTopColor = new Color("0d142c");
+            sky.SkyHorizonColor = new Color("335268");
+            sky.SkyCoverModulate = new Color(.27f, .34f, .45f, .48f);
+            sky.GroundBottomColor = new Color("070c16");
+            sky.GroundHorizonColor = new Color("243a50");
             sky.SunAngleMax = 0f;
         }
         // Screen-space effects read a near-black frame here: all cost, no picture.
@@ -280,28 +293,29 @@ public partial class W01Controller
         night.SdfgiEnabled = false;
         night.VolumetricFogEnabled = false;
         night.AmbientLightSource = Environment.AmbientSource.Color;
-        night.AmbientLightColor = new Color(.3f, .38f, .6f);
+        night.AmbientLightColor = new Color("536f90");
         night.AmbientLightEnergy = NightAmbient;
         night.AmbientLightSkyContribution = 0f;
-        // The dark swallows the torch a few trunks away; the sky stays clear.
+        // Leave the boot prints clear, then separate the distant silhouettes
+        // with blue-grey air between the trees. The window is 43 m from F00.
         night.FogEnabled = true;
         night.FogMode = Environment.FogModeEnum.Depth;
-        night.FogLightColor = new Color(.02f, .035f, .075f);
+        night.FogLightColor = new Color("22384e");
         night.FogLightEnergy = 1f;
         night.FogDensity = 1f;
         night.FogDepthBegin = 8f;
         night.FogDepthEnd = NightFogEnd;
-        night.FogDepthCurve = .85f;
+        night.FogDepthCurve = 1.05f;
         night.FogSkyAffect = 0f;
         night.FogSunScatter = 0f;
-        night.FogAerialPerspective = 0f;
+        night.FogAerialPerspective = .18f;
         night.AdjustmentEnabled = true;
         night.AdjustmentSaturation = .95f;
         night.AdjustmentContrast = 1.04f;
         night.AdjustmentBrightness = 1f;
         // Only eyes, the moon and the torch's hot spot are bright enough to bloom.
-        night.GlowEnabled = true;
-        night.GlowIntensity = .35f;
+        GraphicsQuality.ApplyWinterPalette(night);
+        night.GlowIntensity = .54f;
         night.GlowStrength = .9f;
         night.GlowHdrThreshold = .95f;
         return night;
@@ -319,7 +333,7 @@ public partial class W01Controller
         _nightmareEyeLight = new OmniLight3D
         {
             Name = "PrologueAdaptedEyes",
-            LightColor = new Color(.74f, .8f, 1f),
+            LightColor = new Color("c2d5ed"),
             LightEnergy = NightSightEnergy,
             OmniRange = NightSightRadius,
             OmniAttenuation = 1.6f,

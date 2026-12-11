@@ -1,27 +1,39 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource path="res://scripts/photoworlds/W03Controller.cs" type="Script" id="1_w03"]
 
-[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_W03Summer"]
-sky_top_color = Color(0.32, 0.48, 0.62, 1)
-sky_horizon_color = Color(0.83, 0.75, 0.64, 1)
-ground_bottom_color = Color(0.24, 0.3, 0.24, 1)
-ground_horizon_color = Color(0.57, 0.55, 0.43, 1)
+[ext_resource type="Shader" path="res://assets/materials/act1/winter_sky.gdshader" id="2_sky"]
+[ext_resource type="Texture2D" path="res://assets/textures/painterly/winter_clouds_v1.png" id="3_clouds"]
 
-[sub_resource type="Sky" id="Sky_W03Summer"]
-sky_material = SubResource("ProceduralSkyMaterial_W03Summer")
+[sub_resource type="ShaderMaterial" id="Material_W03"]
+shader = ExtResource("2_sky")
+shader_parameter/clouds = ExtResource("3_clouds")
+shader_parameter/sky_top = Color(0.2627, 0.4314, 0.5686, 1)
+shader_parameter/sky_horizon = Color(1.0, 0.8078, 0.5961, 1)
+shader_parameter/ground_horizon = Color(0.7569, 0.7137, 0.5451, 1)
+shader_parameter/ground_bottom = Color(0.2392, 0.302, 0.251, 1)
+shader_parameter/cloud_tint = Color(1.0, 0.8627, 0.6863, 0.69)
+shader_parameter/longitude = 0.42
+shader_parameter/key_color = Color(1.0, 0.8588, 0.6706, 1)
+shader_parameter/key_direction = Vector3(-0.491651, 0.515038, -0.702150)
+shader_parameter/key_energy = 1.46
+shader_parameter/sun_angle = 1.7
+shader_parameter/sun_curve = 0.12
+
+[sub_resource type="Sky" id="Sky_W03"]
+sky_material = SubResource("Material_W03")
 
 [sub_resource type="Environment" id="Environment_W03Summer"]
 background_mode = 2
-sky = SubResource("Sky_W03Summer")
+sky = SubResource("Sky_W03")
 ambient_light_source = 3
-ambient_light_color = Color(0.79, 0.73, 0.65, 1)
-ambient_light_energy = 0.82
+ambient_light_color = Color(0.7608, 0.7804, 0.7922, 1)
+ambient_light_energy = 0.66
 tonemap_mode = 3
 tonemap_exposure = 1.0
 fog_enabled = true
-fog_light_color = Color(0.76, 0.73, 0.64, 1)
-fog_density = 0.0016
+fog_light_color = Color(0.8941, 0.7961, 0.6392, 1)
+fog_density = 0.0035
 fog_height = 1.5
 fog_height_density = 0.018
 fog_aerial_perspective = 0.42
@@ -35,11 +47,11 @@ script = ExtResource("1_w03")
 environment = SubResource("Environment_W03Summer")
 
 [node name="Daylight" type="DirectionalLight3D" parent="."]
-rotation_degrees = Vector3(-38, -145, 0)
-light_color = Color(1, 0.94, 0.82, 1)
-light_energy = 1.12
+rotation_degrees = Vector3(-31, -145, 0)
+light_color = Color(1.0, 0.8588, 0.6706, 1)
+light_energy = 1.46
 shadow_enabled = true
-shadow_opacity = 0.38
+shadow_opacity = 0.75
 
 [node name="Anchors" type="Node3D" parent="."]
 

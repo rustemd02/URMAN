@@ -59,16 +59,10 @@ public partial class Act1ConnectedWorld
         var root = new Node3D { Name = "OpenPartStreets" };
         root.SetMeta("plotOwner", AgentBAct1Layout.OpenPartPlotPath);
         core.AddChild(root);
-        var streets = OpenPartPlot().Roads.Select(road => (road.Id, road.Points, road.Width))
-            .Append(("fap-street", AgentBAct1Layout.FapBranchAxis.Concat(AgentBAct1Layout.BridgeApproachAxis.Skip(1)).ToArray(), 4.6f))
-            .Append(("mosque-walk", AgentBAct1Layout.MosqueWalkAxis, 1.6f));
-        foreach (var (id, points, width) in streets)
-        {
-            using var curve = new Curve3D();
-            foreach (var point in points) curve.AddPoint(new Vector3(point.X, 0f, point.Y));
-            AddVisualLandformSurface(root, "OpenPartStreet_" + id, width, .025f, curve.GetBakedLength(),
-                new(0f, .02f, 0f), "cbd3d8", "snow_trampled", 0f, true, curve);
-        }
+        foreach (var road in OpenPartPlot().Roads) DrawVillageLane(root, "OpenPartStreet_", road);
+        DrawVillageLane(root, "OpenPartStreet_", new("fap-street", "urman",
+            AgentBAct1Layout.FapBranchAxis.Concat(AgentBAct1Layout.BridgeApproachAxis.Skip(1)).ToArray(), 4.6f));
+        DrawVillageLane(root, "OpenPartStreet_", new("mosque-walk", "tukay", AgentBAct1Layout.MosqueWalkAxis, 1.6f));
     }
 
     private static bool InsideRect(Vector2 point, Vector2 centre, float yawDegrees, Vector2 half)

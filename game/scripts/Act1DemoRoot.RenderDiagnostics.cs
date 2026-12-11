@@ -74,6 +74,7 @@ public partial class Act1DemoRoot
             _manualPhotoWorldMovementFrames = 0;
             if (!_rendererTimersOwned)
             {
+                _frameBudget.Suspend(GetViewport());
                 RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);
                 _manualViewportTimers = true;
             }

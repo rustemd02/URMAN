@@ -12,7 +12,21 @@ namespace Urman.Godot;
 /// </summary>
 public partial class Act1ConnectedWorld
 {
-    internal sealed record FarBankRoad(string Id, string Street, Vector2[] Points, float Width);
+    internal sealed record FarBankRoad(string Id, string Street, Vector2[] Points, float Width)
+    {
+        public bool FootOnly => Id.StartsWith("walk-", StringComparison.Ordinal);
+    }
+
+    // Both banks publish the same road axes to the notebook, snow relief
+    // and terrain. Keep the narrow paths visually lighter than cart tracks.
+    private static void DrawVillageLane(Node3D owner, string prefix, FarBankRoad road)
+    {
+        using var curve = new Curve3D();
+        foreach (var point in road.Points) curve.AddPoint(new Vector3(point.X, 0f, point.Y));
+        AddVisualLandformSurface(owner, prefix + road.Id, road.Width, .025f, curve.GetBakedLength(),
+            new(0f, .02f, 0f), road.FootOnly ? "cbd3d8" : road.Width >= 3.5f ? "afb9c0" : "bec8cf",
+            "snow_trampled", 0f, true, curve);
+    }
     internal sealed record FarBankPublic(string Id, string Label, Vector3 Position, float Yaw, Vector2 Size);
 
     private static (FarBankRoad[] Roads, FarBankPublic[] Buildings, Vector3 Green)? _farBank;
@@ -45,13 +59,7 @@ public partial class Act1ConnectedWorld
     private static void AddFarBankQuarter(Node3D farBank)
     {
         var (roads, buildings, green) = FarBankPlot();
-        foreach (var road in roads)
-        {
-            using var curve = new Curve3D();
-            foreach (var point in road.Points) curve.AddPoint(new Vector3(point.X, 0f, point.Y));
-            AddVisualLandformSurface(farBank, "FarBankStreet_" + road.Id, road.Width, .025f, curve.GetBakedLength(),
-                new(0f, .02f, 0f), "cbd3d8", "snow_trampled", 0f, true, curve);
-        }
+        foreach (var road in roads) DrawVillageLane(farBank, "FarBankStreet_", road);
         // The green at the bridgehead: a trampled round with the well in it.
         using (var ring = new Curve3D())
         {

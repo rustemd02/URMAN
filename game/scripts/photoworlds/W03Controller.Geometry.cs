@@ -41,6 +41,7 @@ public partial class W03Controller
         var house = BuildImportedHeroHouse();
         BuildHouseGround();
         BuildHouseDistantTreeLine();
+        BuildGardenVerge();
         BuildHousePassageFrames();
         BuildHouseYardFences();
         BuildH04AppleTree();
@@ -57,9 +58,10 @@ public partial class W03Controller
     {
         var columns = Mathf.RoundToInt((HouseGroundMaxX - HouseGroundMinX) / HouseGroundStep) + 1;
         var rows = Mathf.RoundToInt((HouseGroundMaxZ - HouseGroundMinZ) / HouseGroundStep) + 1;
-        var surface = new SurfaceTool();
+        using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
         var faces = new List<Vector3>((columns - 1) * (rows - 1) * 6);
+        var points = new Vector3[columns * rows];
 
         Vector3 Point(int column, int row)
         {
@@ -78,25 +80,36 @@ public partial class W03Controller
             return new Vector3(-dx, 1f, -dz).Normalized();
         }
 
-        void Emit(Vector3 a, Vector3 b, Vector3 c)
+        // Share the painted ground samples between adjacent triangles. Keep
+        // the original unindexed face order for the physical support below.
+        for (var row = 0; row < rows; row++)
+        for (var column = 0; column < columns; column++)
         {
-            foreach (var point in new[] { a, b, c })
-            {
-                surface.SetNormal(NormalAt(point));
-                surface.SetColor(HouseGroundColor(point.X, point.Z));
-                surface.SetUV(new Vector2(point.X, point.Z) * .12f);
-                surface.AddVertex(point);
-                faces.Add(point);
-            }
+            var point = Point(column, row);
+            points[row * columns + column] = point;
+            surface.SetNormal(NormalAt(point));
+            surface.SetColor(HouseGroundColor(point.X, point.Z));
+            surface.SetUV(new Vector2(point.X, point.Z) * .12f);
+            surface.AddVertex(point);
+        }
+
+        void Emit(int a, int b, int c)
+        {
+            surface.AddIndex(a);
+            surface.AddIndex(b);
+            surface.AddIndex(c);
+            faces.Add(points[a]);
+            faces.Add(points[b]);
+            faces.Add(points[c]);
         }
 
         for (var row = 0; row + 1 < rows; row++)
         for (var column = 0; column + 1 < columns; column++)
         {
-            var a = Point(column, row);
-            var b = Point(column, row + 1);
-            var c = Point(column + 1, row);
-            var d = Point(column + 1, row + 1);
+            var a = row * columns + column;
+            var b = a + columns;
+            var c = a + 1;
+            var d = b + 1;
             // Keep the same clockwise upward ground winding used by W02.
             Emit(a, d, b);
             Emit(a, c, d);
@@ -153,13 +166,27 @@ public partial class W03Controller
                 ("DistantForestMass_Low", new(2f, 0f, 105f), 180f, new(1.75f, 1.55f, 1.5f)),
                 ("DistantForestMass_Low", new(44f, 0f, 101f), -9f, new(1.78f, 1.38f, 1.45f)),
                 ("BirchEdgeMass", new(-31f, 0f, 102f), 24f, Vector3.One * 1.28f),
-                ("BirchEdgeMass", new(26f, 0f, 101f), -27f, Vector3.One * 1.40f)
+                ("BirchEdgeMass", new(26f, 0f, 101f), -27f, Vector3.One * 1.40f),
+                // Looking back from the garden used to expose the end of the
+                // ground behind the house. Carry the tree line around the yard.
+                ("DistantForestMass_Tall", new(-30f, 0f, -39f), 168f, new(1.7f, 1.22f, 1.52f)),
+                ("DistantForestMass_Low", new(15f, 0f, -31f), 191f, new(1.96f, 1.32f, 1.25f)),
+                ("BirchEdgeMass", new(37f, 0f, -20f), -19f, Vector3.One * 1.26f),
+                ("DistantForestMass_Low", new(-69f, 0f, 5f), 86f, new(1.96f, 1.26f, 1.4f)),
+                ("DistantForestMass_Tall", new(-81f, 0f, 53f), 99f, new(1.83f, 1.46f, 1.6f)),
+                ("BirchEdgeMass", new(-57f, 0f, 44f), 72f, Vector3.One * 1.34f),
+                ("DistantForestMass_Low", new(-67f, 0f, 84f), 83f, new(1.65f, 1.02f, 1.3f)),
+                ("DistantForestMass_Tall", new(75f, 0f, 14f), -94f, new(1.9f, 1.44f, 1.7f)),
+                ("DistantForestMass_Low", new(69f, 0f, 55f), -77f, new(1.72f, 1.16f, 1.22f)),
+                ("BirchEdgeMass", new(58f, 0f, 62f), -102f, Vector3.One * 1.15f),
+                ("DistantForestMass_Tall", new(78f, 0f, 94f), -111f, new(1.85f, 1.28f, 1.6f))
             ];
             foreach (var (name, position, yaw, scale) in placements)
             {
                 var component = FindNamedNode<Node3D>(source, name)
                     ?? throw new InvalidOperationException($"The W03 distant forest kit is missing {name}.");
-                var placement = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(yaw)) * Basis.FromScale(scale), position);
+                var basePoint = position + Vector3.Up * (MeadowHeight(position.X, position.Z) - .18f);
+                var placement = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(yaw)) * Basis.FromScale(scale), basePoint);
                 // Published forest kit components have a ground pivot and direct mesh children.
                 foreach (var part in component.GetChildren().OfType<MeshInstance3D>())
                 {
@@ -199,21 +226,62 @@ public partial class W03Controller
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
 
-        // The rear apron seats the distant trees visually. The playable
-        // ground mesh still owns both collision and world bounds.
+        // Continue all four edges on a coarser grid. The rim samples the same
+        // height as the yard and never extends its collision or guard bounds.
         using var apron = new SurfaceTool();
         apron.Begin(Mesh.PrimitiveType.Triangles);
-        var near = HouseGroundMaxZ - .1f;
-        var left = new Vector3(-88f, -.025f, near);
-        var right = new Vector3(88f, -.025f, near);
-        var farLeft = new Vector3(-88f, -.025f, 144f);
-        var farRight = new Vector3(88f, -.025f, 144f);
-        foreach (var vertex in new[] { left, farRight, farLeft, left, right, farRight })
+        const float spacing = HouseGroundStep * 4f;
+        const int border = 20;
+        var width = Mathf.RoundToInt((HouseGroundMaxX - HouseGroundMinX) / spacing);
+        var depth = Mathf.RoundToInt((HouseGroundMaxZ - HouseGroundMinZ) / spacing);
+        var stride = width + border * 2 + 1;
+        for (var row = -border; row <= depth + border; row++)
+        for (var col = -border; col <= width + border; col++)
         {
+            var x = HouseGroundMinX + spacing * col;
+            var z = HouseGroundMinZ + spacing * row;
+            var dx = MeadowHeight(x - 1, z) - MeadowHeight(x + 1, z);
+            var dz = MeadowHeight(x, z - 1) - MeadowHeight(x, z + 1);
+            apron.SetNormal(new Vector3(dx, 2, dz).Normalized());
+            apron.SetColor(HouseGroundColor(x, z));
+            apron.SetUV(new Vector2(x, z) * .12f);
+            apron.AddVertex(new Vector3(x, MeadowHeight(x, z), z));
+        }
+        // The eastern grade is the one non-flat edge. Match each of its
+        // quarter-steps so a grazing view cannot see through the join.
+        var eastEdge = stride * (depth + border * 2 + 1);
+        for (var i = 0; i <= depth * 4; i++)
+        {
+            var x = HouseGroundMaxX;
+            var z = HouseGroundMinZ + i * HouseGroundStep;
             apron.SetNormal(Vector3.Up);
-            apron.SetColor(HouseGroundColor(vertex.X, vertex.Z));
-            apron.SetUV(new Vector2(vertex.X, vertex.Z) * .12f);
-            apron.AddVertex(vertex);
+            apron.SetColor(HouseGroundColor(x, z));
+            apron.SetUV(new Vector2(x, z) * .12f);
+            apron.AddVertex(new Vector3(x, HouseGroundHeightAt(x, z), z));
+        }
+        for (var row = -border; row < depth + border; row++)
+        for (var col = -border; col < width + border; col++)
+        {
+            if (row >= 0 && row < depth && col >= 0 && col < width) continue;
+            var a = (row + border) * stride + col + border;
+            if (col == width && row >= 0 && row < depth)
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    apron.AddIndex(eastEdge + row * 4 + i);
+                    apron.AddIndex(a + stride + 1);
+                    apron.AddIndex(eastEdge + row * 4 + i + 1);
+                }
+            }
+            else
+            {
+                apron.AddIndex(a);
+                apron.AddIndex(a + stride + 1);
+                apron.AddIndex(a + stride);
+            }
+            apron.AddIndex(a);
+            apron.AddIndex(a + 1);
+            apron.AddIndex(a + stride + 1);
         }
         _world.AddChild(new MeshInstance3D
         {
@@ -222,6 +290,14 @@ public partial class W03Controller
             MaterialOverride = PainterlyMaterialLibrary.ForColor("ded5c1", "terrain", sheltered: true),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
+    }
+
+    private float MeadowHeight(float x, float z)
+    {
+        var outside = Mathf.Max(Mathf.Abs(x) - HouseGroundMaxX, Mathf.Max(HouseGroundMinZ - z, z - HouseGroundMaxZ));
+        var rise = HouseSmoothRange(0, 27, outside);
+        var ridge = 3.5f + 1.32f * Mathf.Sin(x * .096f + z * .063f) + .98f * Mathf.Sin(z * .135f - x * .084f);
+        return HouseGroundHeightAt(x, z) + rise * ridge;
     }
 
     private float HouseGroundHeightAt(float x, float z)
@@ -251,14 +327,56 @@ public partial class W03Controller
     private static Color HouseGroundColor(float x, float z)
     {
         var routeDistance = HouseWalkRouteDistance(new Vector2(x, z));
-        var path = 1f - HouseSmoothRange(1.12f, 2.15f, routeDistance);
-        var wash = .5f + .5f * Mathf.Sin(x * .095f + z * .073f) * Mathf.Sin(z * .12f - x * .047f);
-        var meadow = new Color(.43f + wash * .035f, .49f + wash * .038f, .34f + wash * .030f);
-        var earth = new Color(.59f + wash * .055f, .50f + wash * .045f, .38f + wash * .035f);
+        var fringe = Mathf.Sin(1.63f * x - .86f * z) * Mathf.Cos(.79f * x + 1.36f * z);
+        var path = 1f - HouseSmoothRange(.76f, 1.92f, routeDistance + .34f * fringe);
+        var wash = .5f + .30f * Mathf.Sin(x * .29f + z * .19f)
+            + .20f * Mathf.Sin(z * .52f - x * .34f + fringe);
+        var meadow = new Color(.23f, .34f, .19f).Lerp(new Color(.60f, .62f, .28f), wash);
+        var earth = new Color(.62f + wash * .11f, .48f + wash * .10f, .31f + wash * .06f);
         var frontApron = 1f - HouseSmoothRange(.85f, 2.4f, routeDistance);
         var apronBlend = frontApron * (1f - HouseSmoothRange(10f, 14f, z));
         var stone = new Color(.69f, .62f, .51f);
         return meadow.Lerp(earth, path * .78f).Lerp(stone, apronBlend * .44f);
+    }
+
+    private void BuildGardenVerge()
+    {
+        // A single opaque batch. Cut the grass short beside the route, leave
+        // taller straw at the pickets, and keep both camera studies clear.
+        var grass = new SummerVerge();
+        var random = new Random(43011);
+        void Tuft(Vector2 centre, float height)
+        {
+            if (HouseWalkRouteDistance(centre) < 1.18f
+                || (Mathf.Abs(centre.X) < 7f && centre.Y is > 9f and < 20f)
+                || (centre.X is > 26f and < 34f && centre.Y is > 38f and < 56f)) return;
+            var origin = new Vector3(centre.X, HouseGroundHeightAt(centre.X, centre.Y), centre.Y);
+            var hue = random.NextSingle();
+            grass.Add(random, origin, height, hue * hue);
+        }
+
+        foreach (var route in HouseWalkRoutes)
+        for (var i = 1; i < route.Length; i++)
+        {
+            var delta = route[i] - route[i - 1];
+            var side = new Vector2(delta.Y, -delta.X).Normalized();
+            for (var j = 0; j < delta.Length() * 2.5f; j++)
+            {
+                var patch = route[i - 1] + delta * random.NextSingle()
+                    + side * ((j % 2 == 0 ? 1f : -1f) * (1.42f + random.NextSingle() * 3.2f));
+                for (var k = 0; k < 5; k++)
+                    Tuft(patch + Vector2.FromAngle(random.NextSingle() * Mathf.Tau) * random.NextSingle() * .65f,
+                        .13f + random.NextSingle() * .23f);
+            }
+        }
+        for (var i = 0; i < 520; i++)
+        {
+            var centre = i < 340
+                ? new Vector2((i % 2 == 0 ? -1f : 1f) * (2.35f + random.NextSingle() * 11f), 5.13f + random.NextSingle() * .94f)
+                : new Vector2(-29.62f + random.NextSingle() * .95f, 32f + random.NextSingle() * 15f);
+            Tuft(centre, .16f + .37f * random.NextSingle());
+        }
+        grass.Plant(_world, "GardenVerge");
     }
 
     private static float HouseWalkRouteDistance(Vector2 point)
@@ -926,8 +1044,25 @@ public partial class W03Controller
 
     private static void AddTreeCrown(Node3D root, string name, Vector3 at, Vector3 scale, Material material)
     {
-        var sphere = new SphereMesh { Radius = .78f, Height = 1.56f, RadialSegments = 9, Rings = 5 };
-        RuralPropGeometry.Part(root, name, sphere, at, material).Scale = scale;
+        // Keep the original bough and crown centres. Smaller fans of foliage
+        // break up the silhouette without adding a mesh instance per spray.
+        using var foliage = new SurfaceTool();
+        foliage.Begin(Mesh.PrimitiveType.Triangles);
+        var cluster = new SphereMesh { Radius = .5f, Height = 1f, RadialSegments = 7, Rings = 3 };
+        var random = new Random(Mathf.RoundToInt((at.X * 83f + at.Y * 71f + at.Z * 53f) * 100f));
+        foliage.AppendFrom(cluster, 0, new Transform3D(Basis.FromScale(new Vector3(1.05f, .97f, 1f)), Vector3.Zero));
+        for (var i = 0; i < 13; i++)
+        {
+            var yaw = i * 2.4f + random.NextSingle() * .28f;
+            var y = (i - 6) / 7f;
+            var radius = Mathf.Sqrt(1f - y * y);
+            var spread = new Vector3(Mathf.Cos(yaw) * radius, y, Mathf.Sin(yaw) * radius);
+            var size = new Vector3(.69f, .44f + random.NextSingle() * .2f, .58f);
+            var basis = new Basis(Vector3.Up, -yaw) * Basis.FromScale(size);
+            foliage.AppendFrom(cluster, 0, new Transform3D(basis, spread * (.44f + random.NextSingle() * .11f)));
+        }
+        foliage.Index();
+        RuralPropGeometry.Part(root, name, foliage.Commit(), at, material).Scale = scale;
     }
 
     private static bool IsW03WinterDecoration(string nodeName) =>

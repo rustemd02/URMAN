@@ -20,41 +20,82 @@ public static class VillageWindowMaterials
     private const string ShaderSource = """
         shader_type spatial;
         render_mode diffuse_burley, specular_schlick_ggx;
-        uniform sampler2D frost_map : source_color, filter_linear_mipmap_anisotropic; // VIS-096: mips for distance
-        uniform sampler2D frost_normal : hint_normal;
+        uniform sampler2D frost_map : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+        uniform sampler2D frost_normal : hint_normal, repeat_disable;
         uniform bool frost_normal_used = false;
         uniform vec4 room_color : source_color;
         uniform float lamp_energy = 0.75;
         uniform float curtain_phase = 0.0;
         uniform float day_gain = 1.0;
         uniform float frost_strength = 0.75;
-        uniform vec2 frost_uv = vec2(1.0, 1.0);
-        uniform vec2 frost_offset = vec2(0.0, 0.0);
+        uniform bool room_detail = true;
         uniform float emission_ceiling = 0.95;
+        varying vec3 pane_eye;
+        varying float pane_seed;
+        void vertex() {
+            // The kit rotates each pane, including side windows, with local +Z
+            // outwards. Interpolate the eye vector before dividing by depth.
+            pane_eye = vec3(0.0);
+            if (room_detail) {
+                vec3 eye = -(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+                pane_eye = vec3(dot(eye, normalize(MODELVIEW_MATRIX[0].xyz)),
+                                dot(eye, normalize(MODELVIEW_MATRIX[1].xyz)),
+                                dot(eye, normalize(MODELVIEW_MATRIX[2].xyz)));
+            }
+            pane_seed = fract(dot(MODEL_MATRIX[3].xz, vec2(0.327, 0.583)) + curtain_phase);
+        }
         void fragment() {
-            // One texture, reused with a per-house scale, offset and density.
-            vec2 fuv = UV * frost_uv + frost_offset;
+            // The painted frost has a heavy lower edge. Mirror horizontally
+            // and warp inside the pane, keeping all four edges on the frame.
+            vec2 fuv = clamp(UV, vec2(0.0), vec2(1.0));
+            fuv.x = mix(fuv.x, 1.0 - fuv.x, step(0.5, pane_seed));
+            fuv += fuv * (1.0 - fuv) * vec2(pane_seed - 0.5, curtain_phase * 0.11 - 0.32);
             vec4 frost = texture(frost_map, fuv);
-            // Room light filtered through cloth and real frost alpha. The dark
-            // RGB in fully transparent texels must never darken the glass.
-            float folds = 0.82 + 0.09 * sin(UV.x * 38.0 + curtain_phase);
             float rim = min(min(UV.x, 1.0-UV.x), min(UV.y, 1.0-UV.y));
             float ice = clamp(frost.a * frost_strength
                 + (1.0 - smoothstep(0.0, 0.025, rim)) * 0.18, 0.0, 0.9);
-            vec3 room = room_color.rgb * folds;
+
+            float transmitted = 0.82;
+            float cloth = 0.0;
+            float sheen = 0.29;
+            if (room_detail) {
+                // Looking through a vertical opening: V increases downwards.
+                // The cloth sits just inside the glass. The pool of lamplight
+                // on the back wall shifts farther as the viewer walks by.
+                vec2 ray = pane_eye.xy * vec2(-1.0, 0.70) / max(abs(pane_eye.z), 0.08);
+                vec2 curtain = UV + ray * 0.11;
+                vec2 wall = UV + ray * 0.85;
+                vec2 lamp = (wall - vec2(0.24 + 0.52 * pane_seed, 0.42)) * vec2(1.1, 1.7);
+                float glow = 1.0 / (1.0 + 2.8 * dot(lamp, lamp));
+                float framing = smoothstep(0.0, 0.085, rim);
+                float gather = curtain.y - 0.68;
+                float slit = 0.32 - 0.33 * gather * gather + 0.09 * (pane_seed - 0.5);
+                float side = abs(curtain.x - 0.47 - 0.06 * pane_seed);
+                cloth = smoothstep(slit - 0.018, slit + 0.018, side);
+                float pleat = (side - slit) * 55.0 + curtain_phase;
+                float weave = sin(pleat) * (1.0 - smoothstep(1.3, 3.14, fwidth(pleat)));
+                transmitted = mix(0.44 + 0.65 * glow, 0.53 + 0.25 * glow + 0.13 * weave, cloth);
+                transmitted *= 0.70 + 0.30 * framing;
+                float grazing = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+                sheen = 0.16 + 0.47 * grazing * grazing;
+                transmitted *= 1.0 - 0.48 * grazing * grazing;
+            } else {
+                transmitted += 0.09 * sin(UV.x * 38.0 + curtain_phase);
+            }
+            vec3 room = room_color.rgb * transmitted;
             vec3 warm = room * lamp_energy * day_gain * (1.0 - ice * 0.7);
             EMISSION = min(warm, vec3(emission_ceiling));
-            // By day the same surface is glass: a dim room behind it, a cold sky
-            // sheen and frost on top. Cold is material response, never emission.
-            vec3 sky_ice = mix(vec3(0.62, 0.71, 0.80), frost.rgb, ice);
-            ALBEDO = mix(mix(room * 0.16, sky_ice, 0.35), frost.rgb, ice);
-            ROUGHNESS = mix(0.42, 0.83, ice);
-            SPECULAR = mix(0.30, 0.52, ice);
+            // Keep sky and crystalline highlights in the daylight response.
+            vec3 glass = mix(room * (0.13 + 0.14 * cloth), vec3(0.55, 0.68, 0.82), sheen);
+            ALBEDO = mix(glass, frost.rgb, ice);
+            ROUGHNESS = mix(0.14, 0.83, ice);
+            SPECULAR = mix(0.61, 0.30, ice);
             if (frost_normal_used) {
                 // Frost is a relief on the pane, not a picture of relief: the
                 // perturbation applies only where frost actually sits, so the clear
                 // part of the glass keeps the flat specular of the authored pane.
                 vec3 fn = texture(frost_normal, fuv).xyz * 2.0 - 1.0;
+                fn.x *= 1.0 - 2.0 * step(0.5, pane_seed);
                 NORMAL_MAP = normalize(vec3(fn.xy * 0.55, max(fn.z, 0.25))) * 0.5 + 0.5;
                 NORMAL_MAP_DEPTH = ice;
             }
@@ -63,6 +104,7 @@ public static class VillageWindowMaterials
     private static Shader? _shader;
     private static readonly ShaderMaterial[] Materials = new ShaderMaterial[8];
     private static bool _night;
+    private static bool _low;
 
     /// <summary>Authored lamp energies (K03). Read as the source values, they are
     /// the pair the A/B has to keep; the day value additionally carries
@@ -70,9 +112,9 @@ public static class VillageWindowMaterials
     public const float DayLampEnergy = .72f;
     public const float NightLampEnergy = 1.20f;
     /// <summary>Daytime self-glow of a lit pane, as a fraction of its lamp energy.
-    /// A warm pane in winter daylight must not compete with the sun; 0.22 keeps a
-    /// hint of life in the glass while the albedo and frost carry the read.</summary>
-    public const float DayGain = .22f;
+    /// A warm pane in winter daylight must not compete with the sun; low winter light leaves
+    /// a visible amber core in the pane while frost stays blue.</summary>
+    public const float DayGain = .80f;
     /// <summary>Per-channel emission cap. No pane is allowed to reach white
     /// (VIS-096: "no full-white emission").</summary>
     public const float EmissionCeiling = .95f;
@@ -86,20 +128,17 @@ public static class VillageWindowMaterials
 
     public static ShaderMaterial For(string stableId)
     {
+        SetNight(_night);
         var index = (int)(TimberHomeStyle.StableHash(stableId) % 8);
         if (Materials[index] is { } cached) return cached;
         var material = new ShaderMaterial { Shader = _shader ??= new Shader {Code=ShaderSource} };
-        string[] colors = ["ffd09a", "edc79b", "ffdaa8", "e8d3af", "f4c58b", "f7d6aa", "ecc9a3", "ffd5a0"];
+        string[] colors = ["ffb55c", "ed9948", "ffcd7a", "ffc174", "ffa648", "ffc775", "efa363", "ffbb63"];
         material.SetShaderParameter("room_color", Color.FromHtml(colors[index]));
         material.SetShaderParameter("curtain_phase", index * 0.83f);
         material.SetShaderParameter("lamp_energy", _night ? NightLampEnergy : DayLampEnergy);
         material.SetShaderParameter("day_gain", _night ? 1f : DayGain);
         material.SetShaderParameter("emission_ceiling", EmissionCeiling);
-        // Eight frost reads from one map: mirrored, shifted and with a bounded
-        // density difference, so a street of houses never repeats one pattern.
-        material.SetShaderParameter("frost_uv",
-            new Vector2(index % 2 == 0 ? 1f : -1f, 1f + (index % 3) * .18f));
-        material.SetShaderParameter("frost_offset", new Vector2((index * .17f) % 1f, (index * .29f) % 1f));
+        material.SetShaderParameter("room_detail", !_low);
         material.SetShaderParameter("frost_strength", .60f + (index % 5) * .07f);
         material.SetShaderParameter("frost_map", ResourceLoader.Load<Texture2D>("res://assets/textures/painterly/frost_window_v1_albedo.png"));
         // Relief slot is wired but stays off until the map exists (asset request
@@ -117,10 +156,14 @@ public static class VillageWindowMaterials
 
     public static void SetNight(bool night)
     {
-        if (_night == night) return;
+        // The household director already ticks this at 4 Hz, including after
+        // a graphics preset change during the same time of day.
+        if (_night == night && _low == GraphicsQuality.Low) return;
         _night = night;
+        _low = GraphicsQuality.Low;
         foreach (var material in Materials)
         {
+            material?.SetShaderParameter("room_detail", !_low);
             material?.SetShaderParameter("lamp_energy", night ? NightLampEnergy : DayLampEnergy);
             material?.SetShaderParameter("day_gain", night ? 1f : DayGain);
         }

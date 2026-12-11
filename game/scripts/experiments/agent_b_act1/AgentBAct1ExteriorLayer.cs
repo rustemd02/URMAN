@@ -2827,9 +2827,12 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         instance.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
         instance.VisibilityRangeBegin = rangeScale * (lod switch { 1 => 24, 2 => 60, _ => 0 });
         instance.VisibilityRangeBeginMargin = rangeScale * (lod switch { 1 => 2, 2 => 4, _ => 0 });
-        instance.VisibilityRangeEnd = rangeScale * (lod switch
-            { 0 => 26, 1 => 64, _ => groundCover ? GroundCoverVisibleRangeEnd : 0 });
-        instance.VisibilityRangeEndMargin = rangeScale * (lod switch { 0 => 2, 1 => 4, _ => groundCover ? 5 : 0 });
+        // Past the last handoff the canopy dissolves into the haze. Keep
+        // another full band beyond LOD1 even for the tallest legacy trees.
+        instance.VisibilityRangeEnd = lod >= 2 && !groundCover ? 96f + 64f * rangeScale
+            : rangeScale * (lod switch { 0 => 26, 1 => 64, _ => GroundCoverVisibleRangeEnd });
+        instance.VisibilityRangeEndMargin = lod >= 2 && !groundCover ? 32f
+            : rangeScale * (lod switch { 0 => 2, 1 => 4, _ => 5 });
         instance.SetMeta("visibilityRangeTier", lod);
         instance.SetMeta("visibilityRangeScale", rangeScale);
     }
@@ -3732,63 +3735,104 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         return value - Mathf.Floor(value);
     }
 
-    internal static DirectionalLight3D CreateExteriorSun()
+    // Both the staged drive and the loaded village start in the same daylight.
+    // Private uniforms allow Studio to preview a different phase without leaking
+    // it into another viewport. Godot shares the texture and shader resources.
+    internal static global::Godot.Environment CreateExteriorEnvironment(DirectionalLight3D sun)
     {
-        return new DirectionalLight3D
+        var sky = new ShaderMaterial
         {
-            Name = "AgentBSun",
-            LightColor = Color.FromHtml("c7d3d1"),
-            LightEnergy = 1.04f,
-            ShadowEnabled = true,
-            ShadowOpacity = 0.30f,
-            RotationDegrees = new Vector3(-48f, 32f, 0f)
+            Shader = ResourceLoader.Load<Shader>("res://assets/materials/act1/winter_sky.gdshader")
         };
-    }
-
-    internal static global::Godot.Environment CreateExteriorEnvironment()
-    {
-        var skyMaterial = new ProceduralSkyMaterial
-        {
-            // Keep the rainy day cold and readable. A lower-value sky
-            // gradient gives the near village a clear silhouette while
-            // the directional/ambient fill keeps facades and wet ground
-            // readable instead of flattening them into black cutouts.
-            SkyTopColor = Color.FromHtml("3b5662"),
-            SkyHorizonColor = Color.FromHtml("80999a"),
-            GroundBottomColor = Color.FromHtml("1a2729"),
-            GroundHorizonColor = Color.FromHtml("5b726f"),
-            // Painterly overcast bands: soft, sparse, no volumetrics.
-            SkyCover = CreatePainterlySkyCover(),
-            SkyCoverModulate = new Color(0.93f, 0.95f, 0.96f, 0.52f)
-        };
-        var sky = new Sky
-        {
-            SkyMaterial = skyMaterial
-        };
-        return new global::Godot.Environment
+        sky.SetShaderParameter("clouds",
+            ResourceLoader.Load<Texture2D>("res://assets/textures/painterly/winter_clouds_v1.png"));
+        var environment = new global::Godot.Environment
         {
             BackgroundMode = global::Godot.Environment.BGMode.Sky,
-            Sky = sky,
-            AmbientLightSource = global::Godot.Environment.AmbientSource.Sky,
-            AmbientLightEnergy = 0.80f,
-            TonemapMode = global::Godot.Environment.ToneMapper.Aces,
-            TonemapExposure = 0.98f,
-            FogEnabled = true,
-            FogLightColor = Color.FromHtml("5f7477"),
-            FogDensity = 0.0034f,
-            FogHeight = 1.0f,
-            FogHeightDensity = 0.048f,
-            FogAerialPerspective = 0.54f,
-            FogSkyAffect = 0.18f,
-            FogSunScatter = 0.10f
+            Sky = new Sky { SkyMaterial = sky },
+            FogEnabled = true
         };
+        var day = AtmosphereProfiles.ResolveZoneProfileId("village_day", false)
+            ?? throw new InvalidOperationException("Village daylight is missing from " + AtmosphereProfiles.Path);
+        ApplyExteriorLight(environment, sun, AtmosphereProfiles.Get(day));
+        return environment;
+    }
+
+    internal static void ApplyExteriorLight(global::Godot.Environment environment, DirectionalLight3D? sun,
+        AtmosphereProfile profile, bool indoor = false, bool mosque = false)
+    {
+        environment.AmbientLightEnergy = profile.AmbientEnergy;
+        environment.AmbientLightSource = global::Godot.Environment.AmbientSource.Color;
+        environment.AmbientLightColor = profile.AmbientColor;
+        environment.AmbientLightSkyContribution = profile.AmbientSky;
+        environment.FogLightColor = profile.FogColor;
+        environment.FogDensity = profile.FogDensity;
+        environment.FogHeight = profile.FogHeight;
+        environment.FogHeightDensity = profile.FogHeightDensity;
+        environment.FogAerialPerspective = profile.FogAerial;
+        environment.FogSkyAffect = profile.FogSkyAffect;
+        environment.FogSunScatter = profile.FogSunScatter;
+        environment.TonemapMode = global::Godot.Environment.ToneMapper.Agx;
+        environment.TonemapExposure = profile.Exposure;
+        // Shelter grading is neutral in ordinary buildings. The mosque alone
+        // adds the warm, brighter bounce, including its enclosed minaret shaft.
+        if (indoor)
+        {
+            environment.FogDensity = profile.FogDensity * .15f;
+            environment.AmbientLightEnergy = profile.AmbientEnergy * .80f;
+            environment.TonemapExposure = profile.Exposure + .15f;
+        }
+        if (mosque)
+        {
+            environment.AmbientLightColor = profile.AmbientColor.Lerp(new Color("c9b696"), .42f);
+            environment.AmbientLightEnergy = profile.AmbientEnergy * .70f;
+            environment.TonemapExposure = profile.Exposure * .88f;
+        }
+
+        // Contact shading stays local; broad halos and full-frame grading
+        // are unnecessary after the snow/foliage geometry pass.
+        environment.GlowEnabled = false;
+        environment.SsaoEnabled = true;
+        environment.SsaoIntensity = indoor ? Mathf.Max(profile.SsaoIntensity, 1.3f) : profile.SsaoIntensity;
+        environment.SsaoRadius = profile.SsaoRadius;
+        // A light final grade (author pass 12.11): a touch of contrast and
+        // saturation so snow, timber and warm windows separate. Tune here.
+        environment.AdjustmentEnabled = true;
+        environment.AdjustmentBrightness = 1f;
+        environment.AdjustmentSaturation = indoor ? 1.05f : 1.18f;
+        environment.AdjustmentContrast = indoor ? 1.06f : 1.025f;
+        GraphicsQuality.ConfigureEnvironment(environment, authoredSsao: true);
+
+        if (environment.Sky?.SkyMaterial is ShaderMaterial sky)
+        {
+            sky.SetShaderParameter("sky_top", profile.SkyTop);
+            sky.SetShaderParameter("sky_horizon", profile.SkyHorizon);
+            sky.SetShaderParameter("ground_horizon", profile.GroundHorizon);
+            sky.SetShaderParameter("ground_bottom", profile.GroundBottom);
+            sky.SetShaderParameter("cloud_tint", profile.Cover);
+            sky.SetShaderParameter("key_color", profile.SunColor);
+            sky.SetShaderParameter("key_energy", profile.SunEnergy);
+            sky.SetShaderParameter("key_direction", Basis.FromEuler(profile.SunRotation * (Mathf.Pi / 180f)).Z);
+            sky.SetShaderParameter("sun_angle", profile.SunAngleMax);
+            sky.SetShaderParameter("sun_curve", profile.SunCurve);
+        }
+
+        if (sun is not null)
+        {
+            sun.LightColor = profile.SunColor;
+            sun.LightEnergy = profile.SunEnergy;
+            sun.ShadowOpacity = profile.ShadowOpacity;
+            sun.ShadowEnabled = true;
+            sun.RotationDegrees = profile.SunRotation;
+            GraphicsQuality.ConfigureSun(sun);
+        }
     }
 
     private void BuildEnvironment()
     {
-        _sun = CreateExteriorSun();
+        _sun = new DirectionalLight3D { Name = "AgentBSun" };
         AddChild(_sun);
-        var environment = CreateExteriorEnvironment();
+        var environment = CreateExteriorEnvironment(_sun);
         _environmentResource = environment;
         _environment = new WorldEnvironment { Name = "AgentBEnvironment", Environment = environment };
         AddChild(_environment);
@@ -3941,56 +3985,6 @@ public partial class AgentBAct1ExteriorLayer : Node3D
 
         SetMeta("karaAccentLightCount", _karaAccentLights.Count);
         SetMeta("karaAccentLightPolicy", "restrained cool bounce cues plus one dim deep amber anomaly (VIS-074), visible only for exterior Kara presentation; no point-light hotspots, no red");
-    }
-
-    /// <summary>
-    /// Builds the painterly overcast cover used by the procedural sky.
-    /// Sampled on a cylinder so the bands wrap the horizon without a seam.
-    /// A low-frequency mask gathers the fBm into 2-3 soft horizontal bands;
-    /// the alpha stays soft so the cover reads as painted washes, not clouds
-    /// with hard edges. Presentation-only: no lighting or gameplay owners.
-    /// </summary>
-    private static ImageTexture CreatePainterlySkyCover()
-    {
-        const int width = 512;
-        const int height = 256;
-        var bandNoise = new FastNoiseLite
-        {
-            Seed = 20260909,
-            NoiseType = FastNoiseLite.NoiseTypeEnum.SimplexSmooth,
-            FractalType = FastNoiseLite.FractalTypeEnum.Fbm,
-            FractalOctaves = 3,
-            Frequency = 0.55f
-        };
-        var detailNoise = new FastNoiseLite
-        {
-            Seed = 4711,
-            NoiseType = FastNoiseLite.NoiseTypeEnum.SimplexSmooth,
-            FractalType = FastNoiseLite.FractalTypeEnum.Fbm,
-            FractalOctaves = 4,
-            Frequency = 1.9f
-        };
-
-        var image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
-        for (var y = 0; y < height; y++)
-        {
-            // Vertical squash keeps the washes in a narrow, calm band set.
-            var v = y / (float)height;
-            for (var x = 0; x < width; x++)
-            {
-                var angle = (x / (float)width) * Mathf.Tau;
-                var cx = Mathf.Cos(angle) * 1.8f;
-                var cz = Mathf.Sin(angle) * 1.8f;
-                var mask = bandNoise.GetNoise3D(cx, v * 12.0f, cz);
-                var detail = detailNoise.GetNoise3D(cx * 1.4f, v * 18.0f, cz * 1.4f);
-                var bands = Mathf.SmoothStep(-0.15f, 0.45f, mask);
-                var wisps = Mathf.SmoothStep(0.02f, 0.62f, detail);
-                var alpha = Mathf.Clamp(bands * Mathf.Lerp(0.35f, 1f, wisps), 0f, 0.82f);
-                image.SetPixel(x, y, Color.Color8(255, 255, 255, (byte)(alpha * 255f)));
-            }
-        }
-
-        return ImageTexture.CreateFromImage(image);
     }
 
     private static QuadMesh CreateSnowflakeMesh() => WinterParticleSurfaces.Snow(.026f, .50f, roomExclusion: true);

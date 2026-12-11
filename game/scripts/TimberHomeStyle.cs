@@ -131,7 +131,7 @@ public static class TimberHomeStyle
         var seed=StableHash(stableId); var variant=(int)(seed%5);
         // Casing paint after the 09.10 photo references T1-T3: white, faded sky
         // blue, shop green, warm white, village blue.
-        string[] paints=["e4e0d4","9fbccd","6f9a74","e9e3d4","86aac2"];
+        string[] paints=["ffefc8","82bbd5","539f8c","f5dbad","5c9cb7"];
         var paint=paints[variant];
         foreach(var dwelling in visual.FindChildren("*","Node3D",true,false).OfType<Node3D>()
             .Where(n=>n.Name.ToString().EndsWith("_Dwelling",StringComparison.Ordinal)).ToArray())

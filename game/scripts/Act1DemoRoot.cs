@@ -130,6 +130,7 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
     private ulong _staticPerformanceFirstFailureFrame;
     private bool _performanceFinishing;
     private bool _startupPerformanceGuard;
+    private readonly GraphicsQuality.FrameBudget _frameBudget = new();
     private int _startupGuardWarmupFrames;
     private ulong _startupGuardLastTicks;
     private double _startupGuardElapsed;
@@ -449,6 +450,17 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             return;
         }
         if (StudioPreviewMode) return;
+        // Fixed-scale diagnostics own their own viewport timers.
+        if (UsesPhotoWorldsCampaign && !_performanceProbe)
+        {
+            var playing = _playerSessionSelected && !MainMenuVisible && !_menuBusy
+                && !GetTree().Paused && !_startupPerformanceGuard && DisplayServer.WindowIsFocused();
+#if DEBUG
+            playing &= !_manualViewportTimers;
+#endif
+            if (playing) _frameBudget.Tick(GetViewport(), delta);
+            else _frameBudget.Suspend(GetViewport());
+        }
 #if DEBUG
         RecordManualPhotoWorldFrameSample();
 #endif

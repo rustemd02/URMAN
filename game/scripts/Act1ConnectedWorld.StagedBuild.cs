@@ -213,6 +213,7 @@ public partial class Act1ConnectedWorld
         yield return () => GraftH049OutbuildingPbr();
         yield return () => GraftPrivateVariantBOutbuildingPbrFamily();
         yield return () => GraftPrivateVariantCOutbuildingPbrFamily();
+        yield return () => BuildWinterLights();
         // These callbacks originally ran deferred after Build set IsBuilt.
         // In particular VillagePa fixtures explicitly require that flag.
         if (DeferBuildOnReady) yield return () => IsBuilt = true;

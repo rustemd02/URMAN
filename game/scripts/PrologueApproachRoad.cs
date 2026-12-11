@@ -60,6 +60,18 @@ public partial class PrologueApproachRoad : Node3D
         BuildEdgeFigure();
     }
 
+    private static float FieldSurface(float px, float pz)
+    {
+        // Keep the coarse field below both tyre channels even on a bend.
+        var offset = Mathf.Abs(px - RoadX(pz));
+        var rolls = Mathf.Sin(px * .086f + pz * .042f) * .46f
+            + Mathf.Sin(px * .053f - pz * .108f) * .26f;
+        var field = Ground(px, pz) + rolls * Mathf.SmoothStep(28f, 75f, offset)
+            * Mathf.SmoothStep(0f, 24f, FieldHalfWidth - Mathf.Abs(px))
+            * Mathf.SmoothStep(RoadEndZ, RoadEndZ + 80f, pz);
+        return Mathf.Lerp(.16f, field, Mathf.SmoothStep(5f, 10f, offset));
+    }
+
     private void BuildGround()
     {
         const float cell = 5f;
@@ -69,10 +81,11 @@ public partial class PrologueApproachRoad : Node3D
         for (var z = 40f; z > groundEndZ; z -= cell)
         for (var x = -FieldHalfWidth; x < FieldHalfWidth; x += cell)
         {
-            Vector3 P(float px, float pz) => new(px, Ground(px, pz), pz);
+            Vector3 P(float px, float pz) => new(px, FieldSurface(px, pz), pz);
             var a = P(x, z); var b = P(x + cell, z); var c = P(x, z - cell); var d = P(x + cell, z - cell);
             foreach (var v in new[] { a, c, b, b, c, d }) { st.SetUV(new Vector2(v.X, v.Z) * .08f); st.AddVertex(v); }
         }
+        st.Index();
         st.GenerateNormals();
         AddChild(new MeshInstance3D { Name = "ApproachFields", Mesh = st.Commit(), MaterialOverride = PainterlyMaterialLibrary.ForColor("d7dde2", "snow_ground") });
     }
@@ -91,8 +104,10 @@ public partial class PrologueApproachRoad : Node3D
         const float fieldStartZ = 40f;
         const float innerHalfWidth = FieldHalfWidth;
         const int sideCellsX = 68;   // 5 m samples, matching ApproachFields
-        const int sideCellsZ = 144;  // 5 m samples, matching ApproachFields
-        const int radialRings = 36;
+        var sideCellsZ = TrimGroundAtRoadEnd ? 144 : 148;  // 5 m samples, matching ApproachFields
+        // Spend the triangles close to the car. Preserve the first ~5 m
+        // spacing at the rim and coarsen the rings beyond the visible fields.
+        const int radialRings = 23;
         const float outerHalfWidth = 6500f;
         const float outerHalfDepth = 6500f;
 
@@ -118,7 +133,7 @@ public partial class PrologueApproachRoad : Node3D
             var t = ring / (float)radialRings;
             // Dense rings preserve the 5 m field edge and the first few hundred
             // metres; the far end becomes coarse only well beyond the fog band.
-            var spread = t * t;
+            var spread = t * t * (.4f + .6f * t);
             var halfWidth = Mathf.Lerp(innerHalfWidth, outerHalfWidth, spread);
             var halfDepth = Mathf.Lerp(innerHalfDepth, outerHalfDepth, spread);
             var currentRing = new Vector3[boundary.Length];
@@ -157,6 +172,7 @@ public partial class PrologueApproachRoad : Node3D
                 }
 
                 var height = DistantGroundHeight(x, z, centreZ, innerHalfWidth, innerHalfDepth);
+                if (ring == 0) height = FieldSurface(x, z);
                 currentRing[i] = new Vector3(x, height, z);
             }
 
@@ -223,46 +239,82 @@ public partial class PrologueApproachRoad : Node3D
 
     private void BuildRoad()
     {
-        var st = new SurfaceTool();
-        var banks = new SurfaceTool();
-        var ruts = new SurfaceTool();
-        st.Begin(Mesh.PrimitiveType.Triangles);
+        using var road = new SurfaceTool();
+        using var banks = new SurfaceTool();
+        using var ruts = new SurfaceTool();
+        road.Begin(Mesh.PrimitiveType.Triangles);
         banks.Begin(Mesh.PrimitiveType.Triangles);
         ruts.Begin(Mesh.PrimitiveType.Triangles);
-        const float step = 3f;
-        for (var z = 40f; z > RoadEndZ; z -= step)
+
+        // A single continuous cross-section from the snowy crown to the
+        // field. The wheel channels share edges with the packed snow, so
+        // there are no overlaid strips flickering at shallow viewing angles.
+        const int samples = 15;
+        void Profile(Vector3[] row, float z, float side)
         {
-            Vector3 E(float zz, float side) { var x = RoadX(zz) + side; return new Vector3(x, Ground(x, zz) + .04f, zz); }
-            var z2 = Mathf.Max(RoadEndZ, z - step);
-            var l0 = E(z, -2.8f); var r0 = E(z, 2.8f); var l1 = E(z2, -2.8f); var r1 = E(z2, 2.8f);
-            foreach (var v in new[] { l0, l1, r0, r0, l1, r1 }) { st.SetUV(new Vector2(v.X, v.Z) * .3f); st.AddVertex(v); }
-            // Continuous wheel tracks belong to the travelled road; the snow
-            // thrown onto its shoulders keeps its own light snow material.
-            foreach (var track in new[] { -1.75f, -.28f, .28f, 1.75f })
+            var axis = RoadX(z);
+            var wind = Mathf.Sin(z * .117f + side * 2f);
+            var drift = Mathf.Sin(z * .33f - side) * .55f + wind * .45f;
+            var settle = Mathf.SmoothStep(RoadEndZ, RoadEndZ + 52f, z);
+            var pile = (.38f + .115f * wind + .075f * Mathf.Cos(z * .61f + side)) * settle;
+            Vector3 Point(float offset, float y) => new(axis + side * offset, .2f + y, z);
+            row[0] = Point(0f, .09f + .014f * Mathf.Sin(z * .18f));
+            // PhotoNivaApproachPoint follows the +1.35 m lane. Wheel
+            // centres on the presentation vehicle are 0.78 m either side.
+            for (var wheel = 0; wheel < 2; wheel++)
             {
-                var a = E(z, track - .11f) + Vector3.Up * .006f;
-                var b = E(z, track + .11f) + Vector3.Up * .006f;
-                var c = E(z2, track - .11f) + Vector3.Up * .006f;
-                var d = E(z2, track + .11f) + Vector3.Up * .006f;
-                foreach (var v in new[] { a, c, b, b, c, d })
-                { ruts.SetUV(new Vector2(v.X, v.Z) * .3f); ruts.AddVertex(v); }
+                var centre = 1.35f + (wheel == 0 ? -.78f : .78f) + .048f * drift;
+                var width = .135f + .024f * Mathf.Sin(z * .42f + wheel + side);
+                var lip = .074f + .012f * wind;
+                var i = 1 + wheel * 4;
+                row[i] = Point(centre - width - .105f, lip);
+                row[i + 1] = Point(centre - width, .044f);
+                row[i + 2] = Point(centre + width, .044f);
+                row[i + 3] = Point(centre + width + .105f, lip);
             }
-            foreach (var side in new[] { -1f, 1f })
+            row[9] = Point(2.78f + .12f * drift, .085f + .02f * wind);
+            row[10] = Point(3.12f + .13f * drift, .08f + pile * .70f);
+            row[11] = Point(3.54f + .19f * drift, .065f + pile);
+            row[12] = Point(3.98f + .23f * drift, .06f + pile * .87f);
+            row[13] = Point(4.62f + .30f * drift, .04f + pile * .45f);
+            row[14] = Point(6.4f, -.34f);
+        }
+
+        static void Emit(SurfaceTool surface, Vector3 v)
+        {
+            surface.SetUV(new Vector2(v.X, v.Z) * .3f);
+            surface.AddVertex(v);
+        }
+
+        foreach (var side in new[] { -1f, 1f })
+        {
+            var previous = new Vector3[samples];
+            var current = new Vector3[samples];
+            Profile(previous, 40f, side);
+            for (var z = 37f; z >= RoadEndZ; z -= 3f)
             {
-                float Height(float zz) => Mathf.Lerp(.12f, .35f, Mathf.SmoothStep(RoadEndZ, RoadEndZ + 55f, zz))
-                    + .035f * Mathf.Sin(zz * .19f + side);
-                var i0 = E(z, side * 2.8f); var o0 = E(z, side * 4.1f) + Vector3.Up * Height(z);
-                var i1 = E(z2, side * 2.8f); var o1 = E(z2, side * 4.1f) + Vector3.Up * Height(z2);
-                foreach (var v in side < 0 ? new[] { o0, o1, i0, i0, o1, i1 } : new[] { i0, i1, o0, o0, i1, o1 })
-                { banks.SetUV(new Vector2(v.X, v.Z) * .3f); banks.AddVertex(v); }
+                Profile(current, z, side);
+                for (var i = 0; i < samples - 1; i++)
+                {
+                    var surface = i >= 9 ? banks : i is 2 or 6 ? ruts : road;
+                    var left = side < 0 ? i + 1 : i;
+                    var right = side < 0 ? i : i + 1;
+                    Emit(surface, previous[left]); Emit(surface, current[left]); Emit(surface, previous[right]);
+                    Emit(surface, previous[right]); Emit(surface, current[left]); Emit(surface, current[right]);
+                }
+                (previous, current) = (current, previous);
             }
         }
-        st.GenerateNormals();
-        banks.GenerateNormals();
-        ruts.GenerateNormals();
-        AddChild(new MeshInstance3D { Name = "ApproachRoad", Mesh = st.Commit(), MaterialOverride = PainterlyMaterialLibrary.ForColor("b2b7b9", "snow_road") });
-        AddChild(new MeshInstance3D { Name = "ApproachSnowbanks", Mesh = banks.Commit(), MaterialOverride = PainterlyMaterialLibrary.ForColor("d9dfe2", "snow_ground") });
-        AddChild(new MeshInstance3D { Name = "ApproachWheelRuts", Mesh = ruts.Commit(), MaterialOverride = PainterlyMaterialLibrary.ForColor("91999c", "snow_road") });
+        void Finish(SurfaceTool surface, string name, string color, string material)
+        {
+            surface.Index();
+            surface.GenerateNormals();
+            AddChild(new MeshInstance3D { Name = name, Mesh = surface.Commit(),
+                MaterialOverride = PainterlyMaterialLibrary.ForColor(color, material) });
+        }
+        Finish(road, "ApproachRoad", "bcc4c9", "snow_road");
+        Finish(banks, "ApproachSnowbanks", "d9dfe2", "snow_ground");
+        Finish(ruts, "ApproachWheelRuts", "929ea6", "snow_road");
     }
 
     private static (Mesh Mesh, Transform3D Local)? TreeMesh(string scene, string node)
@@ -299,16 +351,17 @@ public partial class PrologueApproachRoad : Node3D
             if (birch is null || birchNear is null) { Tree(x, z, height, true); return; }
             var width = height * _rng.RandfRange(.34f, .48f);
             var pose = new Transform3D(new Basis(Vector3.Up, _rng.RandfRange(0, Mathf.Tau))
-                * Basis.FromScale(new Vector3(width, height, width)), new(x, Ground(x, z) - .04f, z));
+                * Basis.FromScale(new Vector3(width, height, width)), new(x, FieldSurface(x, z) - .10f, z));
             (Mathf.Abs(x - RoadX(z)) < 27f ? roadsideBirches : fieldBirches).Add(pose);
         }
-        void Tree(float x, float z, float height, bool leafless)
+        void Tree(float x, float z, float height, bool leafless, bool sapling = false)
         {
             var girth = height * (leafless ? _rng.RandfRange(.36f, .50f) : _rng.RandfRange(.30f, .43f));
+            if (sapling) girth *= 1.55f;
             var t = new Transform3D(new Basis(Vector3.Up, _rng.RandfRange(0, Mathf.Tau)) * Basis.FromScale(new Vector3(girth, height, girth)),
-                new Vector3(x, Ground(x, z) - .1f, z));
+                new Vector3(x, FieldSurface(x, z) - .12f, z));
             if (leafless) bare.Add(t);
-            else if (Mathf.Abs(x - RoadX(z)) < 22f) near.Add(t);
+            else if (!sapling && Mathf.Abs(x - RoadX(z)) < 22f) near.Add(t);
             else far.Add(t);
         }
         // Field groves: birch-like leafless clumps and small pine islands.
@@ -320,7 +373,15 @@ public partial class PrologueApproachRoad : Node3D
             var leafless = _rng.Randf() < .55f;
             for (var index = 0; index < 5 + _rng.RandiRange(0, 6); index++)
             {
-                var x = gx + _rng.RandfRange(-9f, 9f); var z = gz + _rng.RandfRange(-9f, 9f);
+                // Open up the far groves into staggered windbreaks. Keep
+                // the near islands and the strip under the power line clear.
+                var x = gx + _rng.RandfRange(-9f, 9f);
+                var z = gz + _rng.RandfRange(-9f, 9f);
+                if (Mathf.Abs(gx - RoadX(gz)) > 60f)
+                {
+                    z += (index - 3) * 5.3f;
+                    x = Mathf.Clamp(x + (z - gz) * .35f * side, -165f, 165f);
+                }
                 if (leafless) Birch(x, z, _rng.RandfRange(8f, 14f));
                 else Tree(x, z, _rng.RandfRange(11f, 19f), false);
             }
@@ -371,6 +432,20 @@ public partial class PrologueApproachRoad : Node3D
                 if (Mathf.Abs(roadOffset - 11f) < 3f) continue;
 
                 var species = _rng.Randf();
+                // Bring a few distant conifers into loose groups of young
+                // growth below the tall canopy. Reuse their original LOD2
+                // slots and random draws. Leave the figure's approach, the
+                // second clearing and the final reveal open.
+                if (lane >= 3 && species >= .36f && z > RoadEndZ + villageRevealLength
+                    && (side > 0f || z < ForestStart - 45f)
+                    && Mathf.Abs(z - sightlineWindowZ) > sightlineWindowHalfLength + 5f
+                    && Mathf.Sin(rowZ * .19f + side * 2f) > -.28f)
+                {
+                    var nearZ = z + (lane - 4f) * 2.4f;
+                    var verge = (side > 0 ? 7f : 8.5f) + laneJitter * .45f;
+                    Tree(RoadX(nearZ) + side * verge, nearZ, _rng.RandfRange(1.45f, 4.1f), false, sapling: true);
+                    continue;
+                }
                 if (species < .28f) Birch(x, z, _rng.RandfRange(11f, 17f));
                 else if (species < .36f) Tree(x, z, _rng.RandfRange(10f, 15f), true);
                 else Tree(x, z, _rng.RandfRange(16f, 23f), false);
@@ -423,10 +498,16 @@ public partial class PrologueApproachRoad : Node3D
         for (var z = 30f; z > RoadEndZ + 5f; z -= 46f)
         {
             var x = RoadX(z) + 11f;
-            var foot = new Vector3(x, Ground(x, z), z);
-            AddChild(new MeshInstance3D { Name = $"Pole{(int)-z}", Position = foot + Vector3.Up * 4.2f, RotationDegrees = new Vector3(_rng.RandfRange(-2, 2), 0, _rng.RandfRange(-3, 3)), Mesh = new CylinderMesh { TopRadius = .1f, BottomRadius = .14f, Height = 8.4f, RadialSegments = 7 }, MaterialOverride = wood });
-            AddChild(new MeshInstance3D { Position = foot + Vector3.Up * 7.9f, Mesh = new BoxMesh { Size = new Vector3(1.6f, .1f, .1f) }, MaterialOverride = wood });
-            var top = foot + Vector3.Up * 7.95f;
+            var foot = new Vector3(x, FieldSurface(x, z) - .12f, z);
+            var pole = new MeshInstance3D { Name = $"Pole{(int)-z}",
+                RotationDegrees = new Vector3(_rng.RandfRange(-2, 2), 0, _rng.RandfRange(-3, 3)),
+                Mesh = new CylinderMesh { TopRadius = .1f, BottomRadius = .14f, Height = 8.4f, RadialSegments = 7 },
+                MaterialOverride = wood };
+            pole.Position = foot + pole.Basis.Y * 4.2f;
+            AddChild(pole);
+            var crossarm = foot + pole.Basis.Y * 7.9f;
+            AddChild(new MeshInstance3D { Position = crossarm, Mesh = new BoxMesh { Size = new Vector3(1.6f, .1f, .1f) }, MaterialOverride = wood });
+            var top = crossarm + Vector3.Up * .05f;
             if (previous is { } last)
             {
                 foreach (var side in new[] { -.7f, .7f })
@@ -471,7 +552,7 @@ public partial class PrologueApproachRoad : Node3D
     {
         const float z = -205f;
         var x = RoadX(z) + 4.6f;
-        var sign = new Node3D { Name = "VillageSign", Position = new Vector3(x, Ground(x, z), z) };
+        var sign = new Node3D { Name = "VillageSign", Position = new Vector3(x, FieldSurface(x, z), z) };
         AddChild(sign);
         var post = PainterlyMaterialLibrary.ForColor("7c858c", "wood");
         foreach (var side in new[] { -.7f, .7f })

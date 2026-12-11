@@ -18,6 +18,8 @@ import json
 import math
 from pathlib import Path
 
+from village_blocks import rebuild_far
+
 ROOT = Path(__file__).resolve().parents[2]
 PLAN = ROOT / "docs/production/village_relayout_2026-10-01/plan.json"
 OUT = ROOT / "game/content/world/act1_far_bank.world.v1.json"
@@ -167,6 +169,7 @@ doc = {"schemaVersion": 1, "kind": "urman.world-plot", "id": "urman.world:act1/f
        "note": "Заречье за оврагом: две изгибающиеся улицы с задами двор к двору, переулки, тупик и спуск к оврагу. "
                "Генератор tools/world/generate_far_bank.py по утверждённой схеме v3.",
        "green": g, "roads": far_roads, "publicBuildings": public, "lots": lots, "entities": entities}
+rebuild_far(doc)
 OUT.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 # --- residents follow their yard ----------------------------------------------------------------

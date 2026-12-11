@@ -81,6 +81,7 @@ public partial class W02Controller : Node3D
 
     private RuntimeBridge? _bridge;
     private Node3D? _world;
+    private ShaderMaterial _bankGrass = null!;
     private Vector3 _oldApproachWitness;
     private readonly List<StaticBody3D> _worldBodies = [];
     private readonly List<InteractionTarget> _targets = [];
@@ -105,11 +106,13 @@ public partial class W02Controller : Node3D
 
     public override void _Ready()
     {
+        if (GetNodeOrNull<WorldEnvironment>("WorldEnvironment")?.Environment is { } sky)
+            GraphicsQuality.ApplyWinterPalette(sky);
         AddToGroup("w02_presentation");
         _world = new Node3D { Name = "W02World", Visible = true };
         AddChild(_world);
-        BuildTerrain();
-        BuildWater();
+        var riverDepth = BuildTerrain();
+        BuildWater(riverDepth);
         BuildWalkingRibbon();
         BuildDryBoardwalk();
         BuildViewPlatform();
@@ -428,7 +431,22 @@ public partial class W02Controller : Node3D
         return new Vector3(-dx, 1f, -dz).Normalized();
     }
 
-    private void BuildTerrain()
+    // Broad washes continue across all three pieces of the floodplain. The
+    // bank dries from dark wet silt through sedge green into sunlit hay.
+    private static Color BankPigment(Vector3 point)
+    {
+        var x = point.X;
+        var z = point.Z;
+        var patch = Relief(x, z);
+        var dry = Smooth(.4f + .48f * patch + .23f * MathF.Sin(.053f * x - .078f * z)
+            + .12f * (point.Y - 2f));
+        var meadow = new Color(.36f, .58f, .41f).Lerp(new Color(.98f, .91f, .55f), dry);
+        var wet = new Color(.26f, .29f, .27f).Lerp(new Color(.65f, .48f, .36f),
+            Smooth(.6f + patch * .65f));
+        return wet.Lerp(meadow, Smooth((point.Y - WaterLevel + patch * .36f) / .86f));
+    }
+
+    private Texture2D BuildTerrain()
     {
         var columns = Mathf.CeilToInt((TerrainMaxX - TerrainMinX) / RenderStep) + 1;
         var rows = Mathf.CeilToInt((TerrainMaxZ - TerrainMinZ) / RenderStep) + 1;
@@ -443,24 +461,42 @@ public partial class W02Controller : Node3D
             heights[row * columns + column],
             TerrainMinZ + row * RenderStep);
 
-        var surface = new SurfaceTool();
-        surface.Begin(Mesh.PrimitiveType.Triangles);
-        var faces = new List<Vector3>((columns - 1) * (rows - 1) * 6);
-        void Emit(Vector3 a, Vector3 b, Vector3 c)
+        // Root the bay grasses on the displayed triangles, not the analytic
+        // bank, which can differ substantially on a steep 1.5 m grid.
+        float GroundAt(Vector2 point)
         {
-            var normal = AnalyticNormal(a.X, a.Z);
-            surface.SetNormal(normal);
-            surface.SetUV(new Vector2(a.X, a.Z) * 0.06f);
-            surface.AddVertex(a);
-            surface.SetNormal(normal);
-            surface.SetUV(new Vector2(b.X, b.Z) * 0.06f);
-            surface.AddVertex(b);
-            surface.SetNormal(normal);
-            surface.SetUV(new Vector2(c.X, c.Z) * 0.06f);
-            surface.AddVertex(c);
-            faces.Add(a);
-            faces.Add(b);
-            faces.Add(c);
+            var uv = (point - new Vector2(TerrainMinX, TerrainMinZ)) / RenderStep;
+            var x = Mathf.FloorToInt(uv.X);
+            var z = Mathf.FloorToInt(uv.Y);
+            var u = uv.X - x;
+            var v = uv.Y - z;
+            var middle = u > v ? Point(x + 1, z) : Point(x, z + 1);
+            return Point(x, z).Y * (1f - Mathf.Max(u, v)) + middle.Y * Mathf.Abs(u - v)
+                + Point(x + 1, z + 1).Y * Mathf.Min(u, v);
+        }
+        BuildBayGrasses(GroundAt);
+
+        // One sample per terrain vertex doubles as the depth map for the
+        // water. No screen copy, depth prepass or second camera.
+        var depths = new byte[heights.Length];
+        using var surface = new SurfaceTool();
+        surface.Begin(Mesh.PrimitiveType.Triangles);
+        for (var row = 0; row < rows; row++)
+        for (var column = 0; column < columns; column++)
+        {
+            var p = Point(column, row);
+            depths[row * columns + column] = (byte)Mathf.RoundToInt(
+                Mathf.Clamp(.5f + (WaterLevel - p.Y) / 5f, 0f, 1f) * 255f);
+            surface.SetNormal(AnalyticNormal(p.X, p.Z));
+            surface.SetColor(BankPigment(p));
+            surface.SetUV(new Vector2(p.X, p.Z) * .06f);
+            surface.AddVertex(p);
+        }
+        var faces = new List<Vector3>((columns - 1) * (rows - 1) * 6);
+        void Emit(int index)
+        {
+            surface.AddIndex(index);
+            faces.Add(Point(index % columns, index / columns));
         }
 
         for (var row = 0; row + 1 < rows; row++)
@@ -468,19 +504,21 @@ public partial class W02Controller : Node3D
         {
             // Upward-facing quads keep the engine's clockwise front-face order
             // established by the shipped interior lining: (a, d, b), (a, c, d).
-            var a = Point(column, row);
-            var b = Point(column, row + 1);
-            var c = Point(column + 1, row);
-            var d = Point(column + 1, row + 1);
-            Emit(a, d, b);
-            Emit(a, c, d);
+            var a = row * columns + column;
+            var b = a + columns;
+            var c = a + 1;
+            var d = b + 1;
+            Emit(a); Emit(d); Emit(b);
+            Emit(a); Emit(c); Emit(d);
         }
 
+        _bankGrass = (ShaderMaterial)Snowless("9f9e70", "grass").Duplicate();
+        _bankGrass.SetShaderParameter("vertex_pigment", true);
         var terrain = new MeshInstance3D
         {
             Name = "W02Terrain",
             Mesh = surface.Commit(),
-            MaterialOverride = Snowless("6f7f52", "grass")
+            MaterialOverride = _bankGrass
         };
         terrain.SetMeta("presentationRole", "walking summer bank; one river west of the route");
         terrain.SetMeta("footstepSurface", "grass");
@@ -504,11 +542,46 @@ public partial class W02Controller : Node3D
             }
         });
         GD.Print($"w02-terrain: {columns}x{rows} rendered, {faces.Count / 3} collision triangles");
+        using var image = Image.CreateFromData(columns, rows, false, Image.Format.R8, depths);
+        return ImageTexture.CreateFromImage(image);
     }
 
-    private void BuildWater()
+    private void BuildBayGrasses(Func<Vector2, float> ground)
+    {
+        var shore = new SummerVerge();
+        var random = new Random(6021);
+        var line = new[] { new Vector2(0, 14.8f), new Vector2(-6.5f, 18.2f),
+            new Vector2(-12.5f, 21.7f), new Vector2(-16, 25) };
+        for (var leg = 1; leg < line.Length; leg++)
+        {
+            var run = line[leg] - line[leg - 1];
+            var across = run.Orthogonal().Normalized();
+            for (var i = 0; i < 80; i++)
+            {
+                var point = line[leg - 1] + run * random.NextSingle();
+                var side = i % 2 == 0 ? 1f : -1f;
+                var spread = .98f + random.NextSingle() * 1.38f;
+                for (var j = 0; j < 5; j++)
+                {
+                    var p = point + across * side * (spread + .36f * random.NextSingle())
+                        + run.Normalized() * random.NextSingle() * .55f;
+                    if (p.DistanceTo(line[^1]) < 2.25f || p.DistanceTo(line[0]) < 2.1f) continue;
+                    var y = ground(p);
+                    if (y < WaterLevel - .09f) continue;
+                    var height = .15f + (spread - .9f) * .28f * random.NextSingle();
+                    shore.Add(random, new Vector3(p.X, y, p.Y), height, random.NextSingle() * .73f);
+                }
+            }
+        }
+        shore.Plant(_world!, "BaySedge");
+    }
+
+    private void BuildWater(Texture2D depth)
     {
         var material = new ShaderMaterial { Shader = new Shader { Code = WaterShaderCode } };
+        material.SetShaderParameter("river_depth", depth);
+        material.SetShaderParameter("grid_origin", new Vector2(TerrainMinX, TerrainMinZ));
+        material.SetShaderParameter("grid_step", RenderStep);
         var water = new MeshInstance3D
         {
             Name = "W02Water",
@@ -525,12 +598,15 @@ public partial class W02Controller : Node3D
         shader_type spatial;
         render_mode blend_mix, cull_disabled, specular_schlick_ggx;
 
-        uniform vec3 deep_color : source_color = vec3(0.14, 0.3, 0.28);
-        uniform vec3 shelf_color : source_color = vec3(0.34, 0.54, 0.46);
-        uniform vec3 sky_color : source_color = vec3(0.64, 0.78, 0.8);
-        uniform float alpha_base : hint_range(0.0, 1.0) = 0.62;
+        uniform sampler2D river_depth : filter_linear, repeat_disable;
+        uniform vec2 grid_origin;
+        uniform float grid_step = 1.5;
+        uniform vec3 deep_color : source_color = vec3(0.09, 0.31, 0.33);
+        uniform vec3 shelf_color : source_color = vec3(0.46, 0.61, 0.45);
+        uniform vec3 sky_color : source_color = vec3(0.32, 0.58, 0.65);
+        uniform float alpha_base : hint_range(0.0, 1.0) = 0.71;
         uniform float alpha_fresnel : hint_range(0.0, 1.0) = 0.34;
-        uniform float flow_speed : hint_range(0.0, 0.5) = 0.035;
+        uniform float flow_speed : hint_range(0.0, 0.5) = 0.18;
 
         varying vec3 world_position;
 
@@ -558,19 +634,40 @@ public partial class W02Controller : Node3D
                     + 0.10 * cos(phase_c) * 0.23 - 0.06 * cos(phase_d) * 0.19,
                 0.23 * cos(phase_a) * 0.075 + 0.17 * cos(phase_b) * 0.17
                     - 0.10 * cos(phase_c) * 0.12 - 0.06 * cos(phase_d) * 0.085);
-            vec3 ripple_normal = normalize(vec3(
-                -ripple_slope.x * 2.2,
-                1.0,
-                -ripple_slope.y * 2.2));
-            NORMAL = normalize(mix(NORMAL, ripple_normal, 0.34));
+            vec2 grid_uv = ((p - grid_origin) / grid_step + 0.5) / vec2(textureSize(river_depth, 0));
+            float depth = (texture(river_depth, grid_uv).r - 0.5) * 5.0;
+            float shallows = 1.0 - smoothstep(0.02, 1.95, depth);
 
-            float fresnel = pow(1.0 - clamp(dot(NORMAL, normalize(VIEW)), 0.0, 1.0), 3.0);
-            vec3 color = mix(deep_color, shelf_color, 0.40 + 0.16 * broad_ripple);
-            color = mix(color, sky_color, fresnel * 0.55);
-            ALBEDO = color;
-            ALPHA = clamp(alpha_base + fresnel * alpha_fresnel, 0.0, 0.94);
-            ROUGHNESS = 0.24;
-            SPECULAR = 0.42;
+            // Keep the mirrored board, the three posts and the responding rings
+            // in sheltered water. Filter the short waves before they alias.
+            float shelter = 1.0 - smoothstep(2.4, 5.6,
+                min(distance(p, vec2(5.8, 33.4)), distance(p, vec2(32.4, 84.9))));
+            float detail = (1.0 - shelter) * (1.0 - smoothstep(0.055, 0.24, length(fwidth(p))));
+            // Bend the wave fronts with the slower current. The gust pattern
+            // breaks up long highlights and leaves patches of quieter water.
+            vec2 q = p + 0.21 * sin(p.yx * vec2(1.9, 2.4) + t * vec2(1.1, -0.8));
+            float gust = 0.61 + 0.26 * cos(dot(p, vec2(1.1, 0.7)) - t)
+                + 0.13 * sin(dot(p, vec2(-2.2, 1.9)) + t * 1.4);
+            float swell = dot(q, vec2(4.5, 6.8)) - t * 5.5 + broad_ripple * 7.0;
+            float wind = dot(q, vec2(-8.6, 11.8)) - t * 8.0 + 1.7 * sin(swell * 0.37);
+            float capillary = dot(q, vec2(23.4, 17.9)) - t * 12.0 + 1.8 * cos(wind);
+            vec2 chop = gust * (vec2(0.036, 0.051) * cos(swell)
+                + vec2(-0.037, 0.053) * cos(wind) + vec2(0.031, 0.024) * sin(capillary)
+                * (1.0 - smoothstep(0.025, 0.10, length(fwidth(p)))));
+            vec2 slope = ripple_slope * (1.0 - 0.7 * shelter) + chop * detail;
+            vec3 wave = normalize(vec3(-slope.x, 1.0, -slope.y));
+            // Lighting and VIEW use view space. The current stays fixed in the world.
+            NORMAL = (VIEW_MATRIX * vec4(wave, 0.0)).xyz;
+            float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+            vec3 sky_ray = reflect(-(INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz, wave);
+            float open_sky = smoothstep(0.02, 0.23, sky_ray.y + (broad_ripple - 0.5) * 0.15);
+            vec3 bank = vec3(0.033, 0.085, 0.045) * (0.65 + broad_ripple);
+            vec3 reflection = mix(bank, sky_color, open_sky);
+            float shelf = clamp(0.10 + 0.72 * shallows + 0.20 * broad_ripple, 0.0, 1.0);
+            ALBEDO = mix(mix(deep_color, shelf_color, shelf), reflection, fresnel * 0.74);
+            ALPHA = clamp(alpha_base + fresnel * alpha_fresnel - 0.15 * shallows - 0.05 * shelter, 0.0, 0.94);
+            ROUGHNESS = mix(0.31, 0.21, detail);
+            SPECULAR = mix(0.47, 0.19, shelter);
         }
         """;
 
@@ -1178,6 +1275,7 @@ public partial class W02Controller : Node3D
     {
         using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
+        surface.SetSmoothGroup(uint.MaxValue); // Opposite faces must not average their normals.
         var sectionY = new[] { 0f, 0.24f, 0.52f, 0.79f, 1f };
         var halfWidths = new[] { 0.018f, 0.082f, 0.068f, 0.035f, 0.004f };
         var centerZ = new[] { 0f, 0.035f, 0.11f, 0.17f, 0.20f };
@@ -1252,9 +1350,33 @@ public partial class W02Controller : Node3D
         return false;
     }
 
+    // Keep the old stem's centred, one-metre envelope. Four tapered,
+    // two-sided blades cost sixteen triangles per existing instance.
+    private static ArrayMesh BuildGrassFan(float width, float spread)
+    {
+        using var surface = new SurfaceTool();
+        surface.Begin(Mesh.PrimitiveType.Triangles);
+        surface.SetSmoothGroup(uint.MaxValue);
+        for (var blade = 0; blade < 4; blade++)
+        {
+            var angle = blade * 2.4f;
+            var outward = new Vector3(MathF.Cos(angle), 0f, MathF.Sin(angle));
+            var across = outward.Cross(Vector3.Up) * width;
+            var root = Vector3.Down * .5f + outward * spread * .08f;
+            var bend = outward * spread * (.09f + blade * .08f);
+            var tip = Vector3.Up * (.5f - blade * .075f) + outward * spread * (.22f + blade * .26f);
+            var left = bend - across;
+            var right = bend + across;
+            foreach (var point in new[] { root, left, right, right, left, tip, root, right, left, left, right, tip })
+                surface.AddVertex(point);
+        }
+        surface.GenerateNormals();
+        return surface.Commit();
+    }
+
     private void BuildBankRushes()
     {
-        var bladeMesh = new CylinderMesh { TopRadius = 0.016f, BottomRadius = 0.045f, Height = 1f, RadialSegments = 5 };
+        var bladeMesh = BuildGrassFan(.035f, .29f);
         var fresh = Snowless("6f8f4f", "grass_tuft");
         var deep = Snowless("55743f", "grass_tuft");
         var straw = Snowless("93894f", "grass_tuft");
@@ -1432,7 +1554,7 @@ public partial class W02Controller : Node3D
     private void BuildFieldDressing()
     {
         var random = new Random(20261019);
-        var tuftMesh = new CylinderMesh { TopRadius = 0.006f, BottomRadius = 0.028f, Height = 1f, RadialSegments = 4 };
+        var tuftMesh = BuildGrassFan(.023f, .14f);
         var tuftPlacements = new List<Transform3D>();
         var flowerPlacements = new List<Transform3D>();
         for (var leg = MainRoute.Length - 3; leg + 1 < MainRoute.Length; leg++)
@@ -1527,15 +1649,15 @@ public partial class W02Controller : Node3D
         {
             var center = farShoreStands[tree / 10];
             var angle = (float)farRandom.NextDouble() * Mathf.Tau;
-            var radius = 0.8f + (float)farRandom.NextDouble() * 4.2f;
+            var radius = 1.4f + (float)farRandom.NextDouble() * 6.8f;
             var x = center.X + MathF.Cos(angle) * radius;
             var z = center.Y + MathF.Sin(angle) * radius * 1.55f;
             var ground = TerrainHeight(x, z);
             if (ground < WaterLevel + 0.4f) continue;
-            var height = 3.8f + (float)farRandom.NextDouble() * 5.4f;
+            var height = 2.1f + (float)farRandom.NextDouble() * 6.7f;
             var yaw = (float)farRandom.NextDouble() * Mathf.Tau;
-            // Fit the rotated cross to the former 3 m spherical crown width.
-            var width = 2.1f + (float)farRandom.NextDouble() * 1.6f;
+            // Low spreading crowns overlap along the bank, with taller trees behind.
+            var width = height * (0.92f + (float)farRandom.NextDouble() * 0.52f);
             var horizontal = width / (farBounds.Size.X * Mathf.Max(Mathf.Abs(Mathf.Cos(yaw)), Mathf.Abs(Mathf.Sin(yaw))));
             willowPlacements.Add(new Transform3D(
                 Basis.Identity.Rotated(Vector3.Up, yaw).Scaled(new Vector3(horizontal, height * 1.06f / visibleSourceHeight, horizontal)),
@@ -1644,16 +1766,16 @@ public partial class W02Controller : Node3D
         void AddVertex(Vector3 point, Vector3 normal)
         {
             surface.SetNormal(normal);
+            surface.SetColor(BankPigment(point));
             surface.SetUV(new Vector2(point.X, point.Z) * 0.06f);
             surface.AddVertex(point);
         }
 
         void Emit(Vector3 a, Vector3 b, Vector3 c)
         {
-            var normal = Normal((a.X + b.X + c.X) / 3f, (a.Z + b.Z + c.Z) / 3f);
-            AddVertex(a, normal);
-            AddVertex(b, normal);
-            AddVertex(c, normal);
+            AddVertex(a, Normal(a.X, a.Z));
+            AddVertex(b, Normal(b.X, b.Z));
+            AddVertex(c, Normal(c.X, c.Z));
         }
 
         for (var row = 0; row + 1 < rows; row++)
@@ -1665,15 +1787,16 @@ public partial class W02Controller : Node3D
             var b = Point(xs[column], z1);
             var c = Point(xs[column + 1], z0);
             var d = Point(xs[column + 1], z1);
-            Emit(a, d, b);
-            Emit(a, c, d);
+            // This strip runs west, opposite to the terrain grid.
+            Emit(a, b, d);
+            Emit(a, d, c);
         }
 
         _world!.AddChild(new MeshInstance3D
         {
             Name = "SummerFloodplainFarRoll",
             Mesh = surface.Commit(),
-            MaterialOverride = Snowless("6f7f52", "grass"),
+            MaterialOverride = _bankGrass,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
         GD.Print($"w02-far-bank-roll: columns={xs.Length} rows={rows} triangles={(xs.Length - 1) * (rows - 1) * 2} collisions=0");
@@ -1713,16 +1836,16 @@ public partial class W02Controller : Node3D
         void AddVertex(Vector3 point, Vector3 normal)
         {
             surface.SetNormal(normal);
+            surface.SetColor(BankPigment(point));
             surface.SetUV(new Vector2(point.X, point.Z) * 0.06f);
             surface.AddVertex(point);
         }
 
         void Emit(Vector3 a, Vector3 b, Vector3 c)
         {
-            var normal = Normal((a.X + b.X + c.X) / 3f, (a.Z + b.Z + c.Z) / 3f);
-            AddVertex(a, normal);
-            AddVertex(b, normal);
-            AddVertex(c, normal);
+            AddVertex(a, Normal(a.X, a.Z));
+            AddVertex(b, Normal(b.X, b.Z));
+            AddVertex(c, Normal(c.X, c.Z));
         }
 
         for (var column = 0; column + 1 < xs.Count; column++)
@@ -1740,7 +1863,7 @@ public partial class W02Controller : Node3D
         {
             Name = "SummerEastLandContinuation",
             Mesh = surface.Commit(),
-            MaterialOverride = Snowless("6f7f52", "grass"),
+            MaterialOverride = _bankGrass,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
 

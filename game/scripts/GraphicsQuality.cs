@@ -4,11 +4,8 @@ using Godot;
 namespace Urman.Godot;
 
 /// <summary>
-/// What each graphics preset costs beyond materials. All presets below high
-/// render 3D under a pixel budget (FSR 1 upscaling), use FXAA instead of MSAA,
-/// two shadow cascades and half-resolution cheap-sample SSAO/SSIL. "low" is for
-/// weak and integrated GPUs: a smaller budget, a shorter shadow range, coarser
-/// mesh LOD, no SSAO/SSIL. High keeps the full authored look.
+/// Reconstruct a soft, lower-resolution world with a bounded GPU budget. The viewport and its canvas stay
+/// at native size for subtitles, controls, the journal and camera overlays.
 /// </summary>
 public static class GraphicsQuality
 {
@@ -25,11 +22,11 @@ public static class GraphicsQuality
     // must show the same string on both sides, otherwise the two runs measured
     // different budgets and the comparison is void (the card forbids comparing
     // presets against each other).
-    private static float _meshLodThreshold = 2.2f;
-    private static int _directionalShadowAtlas = 4096;
+    private static float _meshLodThreshold = 1.65f;
+    private static int _directionalShadowAtlas = 2048;
     private static int _positionalShadowAtlas = 1024;
     private static float _presetShadowDistance = 56f;
-    private static float _scaling3DScale = .85f;
+    private static float _scaling3DScale = .78f;
     private static string _msaa = "Disabled";
     private static string _shadowFilter = "SoftVeryLow";
 
@@ -62,64 +59,108 @@ public static class GraphicsQuality
             || (adapter == RenderingDevice.DeviceType.IntegratedGpu && !appleSilicon) ? "low" : "medium";
     }
 
-    // Pixel budget: the 3D render target never exceeds this many pixels, however
-    // large the window or the Retina backing store is. A full-screen Retina window
-    // is 4+ megapixels; shading, fog, SSAO and shadows all scale with that number,
-    // while FSR 1 hides the lower internal resolution. Presets still cap the scale
-    // from above, so a small window keeps its higher scale.
-    private static long PixelBudget(string preset) => preset switch
-    {
-        "low" => 1_300_000L,
-        "high" => 0L,
-        _ => 2_000_000L
-    };
-
     private static readonly HashSet<ulong> HookedViewports = new();
 
     private static Vector2I RenderSurface(Viewport viewport) =>
         viewport is Window window ? window.Size : (Vector2I)viewport.GetVisibleRect().Size;
 
-    private static float BudgetedScale(Viewport viewport, float presetScale)
+    private static float BaseScale(Viewport viewport)
     {
-        var budget = PixelBudget(Preset);
-        if (budget <= 0) return presetScale;
-        var surface = RenderSurface(viewport);
-        var pixels = (long)surface.X * surface.Y;
-        if (pixels <= 0) return presetScale;
-        var fitted = Mathf.Sqrt((float)budget / pixels);
-        return Mathf.Clamp(Mathf.Min(presetScale, fitted), .5f, 1f);
+        var size = RenderSurface(viewport);
+        var (limit, pixels) = Preset switch
+        {
+            "low" => (.63f, 530_000f),
+            "high" => (.94f, 1_800_000f),
+            _ => (.78f, 1_020_000f)
+        };
+        var count = Mathf.Max(1f, (float)size.X * size.Y);
+        return Mathf.Clamp(Mathf.Sqrt(pixels / count), .5f, limit);
     }
 
-    private static void ApplyScale(Viewport viewport, float presetScale)
+    private static void ApplyScale(Viewport viewport, int reduction = 0)
     {
-        var scale = ProbeScaleOverride() ?? BudgetedScale(viewport, presetScale);
-        // FSR 1 keeps edges sharp at a reduced scale where bilinear blurs them.
-        viewport.Scaling3DMode = scale < .995f && Preset != "high" ? Viewport.Scaling3DModeEnum.Fsr : Viewport.Scaling3DModeEnum.Bilinear;
+        var scale = ProbeScaleOverride() ?? Mathf.Max(.5f, BaseScale(viewport) - reduction * .07f);
+        viewport.Scaling3DMode = Viewport.Scaling3DModeEnum.Fsr;
+        viewport.FsrSharpness = Low ? .65f : .45f;
         viewport.Scaling3DScale = scale;
-        _scaling3DScale = scale;
+        _scaling3DScale = viewport.Scaling3DScale;
     }
 
-    private static float PresetScale() => Preset switch { "low" => .65f, "high" => 1f, _ => .85f };
+    /// <summary>
+    /// Use the GPU time of the 3D viewport, independent of CPU stalls, menus and
+    /// v-sync. Short spikes cannot resize the buffers. Restore detail gradually
+    /// after several seconds of spare time. Never write the user's preset.
+    /// </summary>
+    internal sealed class FrameBudget
+    {
+        private string? _preset;
+        private Vector2I _size;
+        private double _elapsed;
+        private int _step, _busy, _spare;
+        private bool _timing;
+
+        internal void Tick(Viewport viewport, double delta)
+        {
+            _elapsed += delta;
+            if (_elapsed < .25) return;
+            _elapsed = 0;
+            var size = RenderSurface(viewport);
+            var rid = viewport.GetViewportRid();
+            if (!_timing || _preset != Preset || size != _size)
+            {
+                if (RenderingServer.GetRenderingDevice() is null) return;
+                RenderingServer.ViewportSetMeasureRenderTime(rid, true);
+                _timing = true;
+                _preset = Preset;
+                _size = size;
+                _step = _busy = _spare = 0;
+                return;
+            }
+
+            var ms = RenderingServer.ViewportGetMeasuredRenderTimeGpu(rid);
+            if (ms <= 0 || !double.IsFinite(ms)) return;
+            _busy = ms > 19 ? _busy + 1 : 0;
+            _spare = ms < 11 ? _spare + 1 : 0;
+            var next = _step;
+            if (_busy >= 6 && _step < 3 && BaseScale(viewport) - .07f * _step > .51f) next++;
+            if (_spare >= 20 && _step > 0) next--;
+            if (next == _step) return;
+            _step = next;
+            _spare = _busy = 0;
+            ApplyScale(viewport, _step);
+        }
+
+        internal void Suspend(Viewport viewport)
+        {
+            if (!_timing) return;
+            RenderingServer.ViewportSetMeasureRenderTime(viewport.GetViewportRid(), false);
+            _timing = false;
+            if (_step > 0) ApplyScale(viewport);
+        }
+    }
 
     public static void Apply(Viewport viewport, string preset)
     {
         Preset = preset is "low" or "high" ? preset : "medium";
-        // Medium and low drop MSAA for FXAA: MSAA multiplies the cost of every
-        // overdraw-heavy foliage pass, FXAA is one cheap post pass.
+        // Only high multisamples foliage and railings. The FSR pass on
+        // medium and low reconstructs edges without rendering extra samples.
         var (msaa, lodThreshold, atlas, positionalAtlas) = Preset switch
         {
-            "low" => (Viewport.Msaa.Disabled, 4f, 2048, 1024),
-            "high" => (Viewport.Msaa.Msaa4X, 1f, 4096, 4096),
-            _ => (Viewport.Msaa.Disabled, 2.2f, 4096, 1024)
+            "low" => (Viewport.Msaa.Disabled, 2.4f, 1024, 1024),
+            "high" => (Viewport.Msaa.Msaa2X, 1f, 4096, 2048),
+            _ => (Viewport.Msaa.Disabled, 1.65f, 2048, 1024)
         };
-        ApplyScale(viewport, PresetScale());
+        ApplyScale(viewport);
         if (viewport.GetInstanceId() is var id && HookedViewports.Add(id))
+        {
             viewport.SizeChanged += () =>
             {
-                if (GodotObject.IsInstanceValid(viewport)) ApplyScale(viewport, PresetScale());
+                if (GodotObject.IsInstanceValid(viewport)) ApplyScale(viewport);
             };
+            viewport.TreeExited += () => HookedViewports.Remove(id);
+        }
         viewport.Msaa3D = msaa;
-        viewport.ScreenSpaceAA = Preset == "high" ? Viewport.ScreenSpaceAAEnum.Disabled : Viewport.ScreenSpaceAAEnum.Fxaa;
+        viewport.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
         viewport.MeshLodThreshold = lodThreshold;
         viewport.PositionalShadowAtlasSize = positionalAtlas;
         RenderingServer.DirectionalShadowAtlasSetSize(atlas, true);
@@ -256,57 +297,43 @@ public static class GraphicsQuality
         var interior = interiorGi ?? environment.GetMeta(scopeKey, false).AsBool();
         environment.SetMeta(scopeKey, interior);
 
-        // Screen-space indirect light: soft colour bounce and contact warmth from
-        // lit walls, floors and snow. Medium and high; low keeps its budget.
-        environment.SsilEnabled = !Low;
-        environment.SsilRadius = Preset == "high" ? 5f : 3f;
-        environment.SsilIntensity = Preset == "high" ? 1.15f : 0.95f;
-        environment.SsilSharpness = 0.98f;
+        // A painted ambient fill remains stable at low resolutions. Keep a
+        // short bounce pass for enclosed rooms at the highest preset only.
+        environment.SsilEnabled = Preset == "high" && interior;
+        environment.SsilRadius = 3f;
+        environment.SsilIntensity = .8f;
+        environment.SsilSharpness = .98f;
         environment.SsilNormalRejection = 1f;
+        environment.SdfgiEnabled = false;
+        environment.AmbientLightEnergy = authoredAmbient;
+        ApplyWinterPalette(environment);
 
-        // Signed-distance GI on high only: real multi-bounce light in rooms and off
-        // the snow. With GI carrying the fill, the flat ambient floor is lowered so
-        // the scene does not simply get brighter; shadows gain colour, not grey.
-        var sdfgi = Preset == "high";
-        environment.SdfgiEnabled = sdfgi;
-        if (sdfgi)
-        {
-            environment.SdfgiUseOcclusion = true;
-            environment.SdfgiReadSkyLight = !interior;
-            environment.SdfgiBounceFeedback = interior ? 0.45f : 0.3f; // docs: > 0.5 risks a feedback loop
-            environment.SdfgiCascades = interior ? 2 : 4;
-            environment.SdfgiMinCellSize = interior ? 0.08f : 0.2f;
-            environment.SdfgiEnergy = 1f;
-            environment.SdfgiNormalBias = 1.1f;
-            environment.SdfgiProbeBias = 1.1f;
-        }
-        environment.AmbientLightEnergy = authoredAmbient * (sdfgi ? 0.6f : 1f);
-
-        // P2: a restrained bloom on high only, so lit windows and lamps bleed a little
-        // into the night. The HDR threshold sits above any diffuse surface, so only
-        // emissive glass and lamp discs bloom; the owner's own glow switch is still
-        // honoured for every other preset (Glow stays off on medium and low).
-        var glow = Preset == "high";
-        environment.GlowEnabled = glow;
-        if (glow)
-        {
-            environment.GlowIntensity = 0.55f;
-            environment.GlowStrength = 0.85f;
-            environment.GlowBloom = 0f;
-            environment.GlowHdrThreshold = 1.15f;
-            environment.GlowHdrScale = 1.5f;
-            environment.GlowBlendMode = global::Godot.Environment.GlowBlendModeEnum.Softlight;
-        }
-
-        // Screen-space reflections: varnished parquet and glass in closed rooms on high.
-        environment.SsrEnabled = Preset == "high" && interior;
+        // Reflect the actual nearby lamps and buildings on glass and ice.
+        // Low still has the filtered sky reflection and local highlights.
+        environment.SsrEnabled = !Low;
         if (environment.SsrEnabled)
         {
-            environment.SsrMaxSteps = 48;
-            environment.SsrFadeIn = 0.15f;
+            environment.SsrMaxSteps = Preset == "high" ? 40 : 18;
+            environment.SsrFadeIn = .15f;
             environment.SsrFadeOut = 2f;
-            environment.SsrDepthTolerance = 0.2f;
+            environment.SsrDepthTolerance = .2f;
         }
+    }
+
+    internal static void ApplyWinterPalette(global::Godot.Environment environment)
+    {
+        // Shape all three colour channels in the existing tonemapper. Leave
+        // absolute black and white intact for camera fades and bright cores.
+        environment.AdjustmentColorCorrection ??= ResourceLoader.Load<GradientTexture1D>(
+            "res://assets/materials/act1/winter_light.tres");
+        environment.AdjustmentEnabled = true;
+        environment.GlowEnabled = !Low;
+        environment.GlowIntensity = .68f;
+        environment.GlowStrength = .94f;
+        environment.GlowBloom = 0f;
+        environment.GlowHdrThreshold = .92f;
+        environment.GlowHdrScale = 1.35f;
+        environment.GlowBlendMode = global::Godot.Environment.GlowBlendModeEnum.Screen;
     }
 
     public static void ConfigureSun(DirectionalLight3D sun)
@@ -315,7 +342,7 @@ public static class GraphicsQuality
         // winter sun disc widens the PCSS blur with distance from the caster (real
         // sun ≈ 0.53°; a hazy winter sky spreads it). Low filters without angular penumbrae.
         // PCSS blocker search is paid per shadowed pixel; only high keeps it.
-        sun.LightAngularDistance = Preset == "high" ? 1.6f : 0f;
+        sun.LightAngularDistance = Preset == "high" ? 1.2f : 0f;
         if (!sun.ShadowEnabled) return;
         // Each cascade re-draws every caster in its range, so the split count is
         // the biggest shadow lever in a forest. Below high: two cascades.

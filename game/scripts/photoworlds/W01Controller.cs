@@ -36,6 +36,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         yield return ProloguePhotoTexturePath;
         yield return PrologueHutLogMaterialPath;
         yield return FreshSnowTexturePath;
+        yield return SnowGrainPath;
         yield return TrampledSnowTexturePath;
         yield return ForestRootsTexturePath;
         yield return ForestLeavesTexturePath;
@@ -69,6 +70,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     private const float RootPassageExitSweepDistance = 0.36f;
     private const float RootPassagePlaneSideEpsilon = 0.05f;
     private const float PrologueBranchHintQuestionDistance = 18f;
+    private const string SnowGrainPath = "res://assets/textures/painterly/snow_micro_normal.png";
     private const string FreshSnowTexturePath = "res://assets/textures/painterly/snow_fresh_v1_albedo.png";
     private const string TrampledSnowTexturePath = "res://assets/textures/painterly/snow_trampled_v2_albedo.png";
     private const string ForestRootsTexturePath = "res://assets/photoworlds/forest_ground/w01_forest_roots_1k.png";
@@ -77,10 +79,16 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         shader_type spatial;
         render_mode diffuse_burley, specular_schlick_ggx;
 
+        varying vec2 ground_xz;
+        uniform sampler2D snow_grain : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
         uniform sampler2D fresh_snow : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
         uniform sampler2D trampled_snow : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
         uniform sampler2D forest_roots : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
         uniform sampler2D forest_leaves : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+
+        void vertex() {
+            ground_xz = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+        }
 
         void fragment() {
             // ForestMasks is exported as COLOR_0; R is the packed walking track.
@@ -102,9 +110,20 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             vec3 leaves = texture(forest_leaves, UV2).rgb * vec3(0.90, 0.83, 0.69);
             snow = mix(snow, roots, root_cover);
             snow = mix(snow, leaves, leaf_cover);
-            ALBEDO = snow * mix(1.0, 0.88, COLOR.a);
-            ROUGHNESS = mix(0.94, 0.86, track);
-            SPECULAR = 0.16;
+            // The same snow field continues out onto the forest skirt. Two
+            // scales of wind-scoured powder flatten under the packed trail.
+            float footprint = max(length(dFdx(ground_xz)), length(dFdy(ground_xz)));
+            vec2 drift_uv = ground_xz * vec2(0.17, 0.31)
+                + 0.09 * sin(ground_xz.yx * vec2(0.83, 0.46));
+            vec2 drift = texture(snow_grain, drift_uv).rg * 2.0 - 1.0;
+            vec2 crystals = texture(snow_grain, ground_xz * 0.87).rg * 2.0 - 1.0;
+            float close = 1.0 - smoothstep(0.012, 0.055, footprint);
+            float relief = (1.0 - smoothstep(0.08, 0.29, footprint)) * (1.0 - 0.54 * track);
+            vec2 slope = (drift * 0.83 + crystals * 0.48 * close) * relief;
+            NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);
+            ALBEDO = snow * mix(1.0, 0.88, COLOR.a) * (1.0 + drift.x * 0.24 * relief);
+            ROUGHNESS = mix(0.9, 0.68, track) - 0.08 * close * crystals.y;
+            SPECULAR = 0.24;
         }
         """;
     private static readonly Vector3 BranchF01 = new(12f, 1f, 50f);
@@ -1444,6 +1463,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     private static ShaderMaterial CreatePrologueGroundMaterial()
     {
         var material = new ShaderMaterial { Shader = new Shader { Code = PrologueGroundShaderCode } };
+        material.SetShaderParameter("snow_grain", LoadTexture(SnowGrainPath));
         material.SetShaderParameter("fresh_snow", LoadTexture(FreshSnowTexturePath));
         material.SetShaderParameter("trampled_snow", LoadTexture(TrampledSnowTexturePath));
         material.SetShaderParameter("forest_roots", LoadTexture(ForestRootsTexturePath));

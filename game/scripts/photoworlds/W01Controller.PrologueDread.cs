@@ -82,6 +82,7 @@ public partial class W01Controller
     }
 
     private SpotLight3D? _torch;
+    private CpuParticles3D? _trailSnow;
     private float _torchDip;
     private float _torchNextDip;
     private float _torchFailure;
@@ -121,6 +122,7 @@ public partial class W01Controller
         }
         ReleaseFallCamera(null);
         if (_torch is { } torch && GodotObject.IsInstanceValid(torch)) torch.Visible = false;
+        StopTrailSnow();
         HideDreadActors();
         StopNightmareSound(ref _dreadDrone, 0);
         StopNightmareSound(ref _dreadHeart, 0);
@@ -151,6 +153,7 @@ public partial class W01Controller
         _torchNextDip = 12;
         _torchFailure = 0;
         _torchOverride = null;
+        StopTrailSnow();
         ReleaseFallCamera(null);
         HideDreadActors();
         if (_torch is { } torch && GodotObject.IsInstanceValid(torch))
@@ -173,13 +176,13 @@ public partial class W01Controller
         _torch = new SpotLight3D
         {
             Name = "PrologueHandTorch",
-            LightColor = new Color(1f, .93f, .8f),
+            LightColor = new Color("ffe1b3"),
             LightEnergy = TorchEnergy,
             SpotRange = TorchRange,
             SpotAngle = TorchAngle,
             SpotAngleAttenuation = .75f,
             SpotAttenuation = .55f,
-            LightSpecular = .25f,
+            LightSpecular = .16f,
             ShadowEnabled = true,
             ShadowBias = .06f,
             ShadowBlur = 1.4f
@@ -284,8 +287,60 @@ public partial class W01Controller
         var camera = _fallCamera is { } fall && GodotObject.IsInstanceValid(fall) ? fall : GetViewport().GetCamera3D();
         if (camera is null) return;
         UpdateTorch(player, camera, fraction, delta);
+        UpdateTrailSnow(camera);
         UpdateEyes(player, camera, fraction, time, delta);
         UpdateFingers(delta);
+    }
+
+    // The shelter has its own lamp snow. Past the road the same flakes
+    // pick up the hand torch, then fall back into blue shadow as it turns.
+    // Only the emitter follows Aidar. Falling snow stays in world space.
+    private void UpdateTrailSnow(Camera3D camera)
+    {
+        if (!_stopLeft || GraphicsQuality.Low || _accessibility.ReducedMotion)
+        {
+            StopTrailSnow();
+            return;
+        }
+
+        if (_trailSnow is null)
+        {
+            _trailSnow = new CpuParticles3D
+            {
+                Name = "PrologueTrailSnow", Amount = 360, Lifetime = 4f, LocalCoords = false,
+                EmissionShape = CpuParticles3D.EmissionShapeEnum.Box,
+                EmissionBoxExtents = new Vector3(8f, 1.6f, 8f),
+                Direction = new Vector3(-.26f, -1f, .12f).Normalized(), Spread = 24f,
+                InitialVelocityMin = .45f, InitialVelocityMax = 1.05f,
+                Gravity = new Vector3(-.11f, -.26f, .04f),
+                ScaleAmountMin = .45f, ScaleAmountMax = 1.25f,
+                ColorRamp = WinterParticleSurfaces.Fade(),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                Mesh = new QuadMesh
+                {
+                    Size = new Vector2(.034f, .043f),
+                    Material = new StandardMaterial3D
+                    {
+                        AlbedoTexture = SoftDot(), AlbedoColor = new Color(.96f, .98f, 1f, .8f),
+                        VertexColorUseAsAlbedo = true, Roughness = 1f, MetallicSpecular = 0f,
+                        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                        BillboardMode = BaseMaterial3D.BillboardModeEnum.Particles,
+                        DistanceFadeMode = BaseMaterial3D.DistanceFadeModeEnum.PixelAlpha,
+                        DistanceFadeMinDistance = .7f, DistanceFadeMaxDistance = 1.65f
+                    }
+                }
+            };
+            _trailSnow.SetMeta("presentationOnly", true);
+            AddChild(_trailSnow);
+        }
+        _trailSnow.GlobalPosition = camera.GlobalPosition + Vector3.Up * 1.6f;
+    }
+
+    private void StopTrailSnow()
+    {
+        if (_trailSnow is null) return;
+        _trailSnow.QueueFree();
+        _trailSnow = null;
     }
 
     private static Texture2D? _softDot;

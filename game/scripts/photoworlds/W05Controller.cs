@@ -27,6 +27,8 @@ public partial class W05Controller : Node3D
 
     public override void _Ready()
     {
+        if (GetNodeOrNull<WorldEnvironment>("WorldEnvironment")?.Environment is { } cellar)
+            GraphicsQuality.ApplyWinterPalette(cellar);
         AddToGroup("w05_presentation");
         BuildCellarWorld();
         BuildCellarGameplay();

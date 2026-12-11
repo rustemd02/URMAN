@@ -1638,71 +1638,10 @@ public partial class Act1ConnectedWorld : Node3D
         var profileId = StudioPreviewProfile ?? zoneProfileId;
         if (StudioPreviewProfile is not null) selectorSource = "studioPreview";
         var profile = AtmosphereProfiles.Get(profileId);
-        environment.AmbientLightEnergy = profile.AmbientEnergy;
-        environment.AmbientLightSource = global::Godot.Environment.AmbientSource.Color;
-        environment.AmbientLightColor = profile.AmbientColor;
-        environment.AmbientLightSkyContribution = profile.AmbientSky;
-        environment.FogLightColor = profile.FogColor;
-        environment.FogDensity = profile.FogDensity;
-        environment.FogHeight = profile.FogHeight;
-        environment.FogHeightDensity = profile.FogHeightDensity;
-        environment.FogAerialPerspective = profile.FogAerial;
-        environment.FogSkyAffect = profile.FogSkyAffect;
-        environment.FogSunScatter = profile.FogSunScatter;
-        environment.TonemapMode = global::Godot.Environment.ToneMapper.Agx;
-        environment.TonemapExposure = profile.Exposure;
-        // Shelter grading is neutral in ordinary buildings. The mosque alone
-        // adds the warm, brighter bounce, including its enclosed minaret shaft.
         indoor |= _mosqueAtmosphereInside;
-        if (indoor)
-        {
-            environment.FogDensity = profile.FogDensity * .15f;
-            environment.AmbientLightEnergy = profile.AmbientEnergy * .80f;
-            environment.TonemapExposure = profile.Exposure + .15f;
-        }
-        if (_mosqueAtmosphereInside)
-        {
-            environment.AmbientLightColor = profile.AmbientColor.Lerp(new Color("c9b696"), .42f);
-            environment.AmbientLightEnergy = profile.AmbientEnergy * .70f;
-            environment.TonemapExposure = profile.Exposure * .88f;
-        }
         core.SetMeta("unifiedAtmosphereIndoorGrade", indoor);
-
-        // Contact shading stays local; broad halos and full-frame grading
-        // are unnecessary after the snow/foliage geometry pass.
-        environment.GlowEnabled = false;
-        environment.SsaoEnabled = true;
-        environment.SsaoIntensity = indoor ? Mathf.Max(profile.SsaoIntensity, 1.3f) : profile.SsaoIntensity;
-        environment.SsaoRadius = profile.SsaoRadius;
-        // A light final grade (author pass 12.11): a touch of contrast and
-        // saturation so snow, timber and warm windows separate. Tune here.
-        environment.AdjustmentEnabled = true;
-        environment.AdjustmentBrightness = 1f;
-        environment.AdjustmentSaturation = 1.05f;
-        environment.AdjustmentContrast = 1.06f;
-        GraphicsQuality.ConfigureEnvironment(environment, authoredSsao: true);
-
-        if (environment.Sky?.SkyMaterial is ProceduralSkyMaterial sky)
-        {
-            sky.SkyTopColor = profile.SkyTop;
-            sky.SkyHorizonColor = profile.SkyHorizon;
-            sky.GroundHorizonColor = profile.GroundHorizon;
-            sky.GroundBottomColor = profile.GroundBottom;
-            sky.SunAngleMax = profile.SunAngleMax;
-            sky.SunCurve = profile.SunCurve;
-            sky.SkyCoverModulate = profile.Cover;
-        }
-
         var sun = layer.GetNodeOrNull<DirectionalLight3D>("AgentBSun");
-        if (sun is not null)
-        {
-            sun.LightColor = profile.SunColor;
-            sun.LightEnergy = profile.SunEnergy;
-            sun.ShadowOpacity = profile.ShadowOpacity;
-            sun.ShadowEnabled = true;
-            sun.RotationDegrees = profile.SunRotation;
-            GraphicsQuality.ConfigureSun(sun);
-        }
+        AgentBAct1ExteriorLayer.ApplyExteriorLight(environment, sun, profile, indoor, _mosqueAtmosphereInside);
         // The authored snow/ground colour response rides the existing painterly
         // material owner (STYLE RECIPE W1/W3, VIS-068/070): it tints the snow that
         // is already there, adding no geometry, light owner or post-process.

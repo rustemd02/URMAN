@@ -44,12 +44,9 @@ public partial class Act1DemoRoot
     private void BuildPhotoNivaStagingLight()
     {
         if (!_photoNivaStagedArrival || _rideCamera is not { } camera) return;
-        camera.Environment = AgentBAct1ExteriorLayer.CreateExteriorEnvironment();
-        GraphicsQuality.ConfigureEnvironment(camera.Environment);
-        _photoNivaStagingSun = AgentBAct1ExteriorLayer.CreateExteriorSun();
-        _photoNivaStagingSun.Name = "PhotoNivaApproachSun";
+        _photoNivaStagingSun = new DirectionalLight3D { Name = "PhotoNivaApproachSun" };
+        camera.Environment = AgentBAct1ExteriorLayer.CreateExteriorEnvironment(_photoNivaStagingSun);
         _main.AddChild(_photoNivaStagingSun);
-        GraphicsQuality.ConfigureSun(_photoNivaStagingSun);
     }
 
     private void ReleasePhotoNivaStagingLight()

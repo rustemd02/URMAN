@@ -1,0 +1,226 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace Urman.Godot;
+
+public partial class Act1ConnectedWorld
+{
+    // Both the address import and the house moves must have finished. The original
+    // wall nodes still carry the exact transforms after the opaque PBR graft.
+    private void BuildWinterLights()
+    {
+        if (_studioPreview || AddressRegistry is not { } registry) return;
+        var root = new Node3D { Name = "WinterHouseLights" };
+        AddChild(root);
+        root.GlobalTransform = Transform3D.Identity;
+        var cells = new Dictionary<Vector2I, WinterLightCell>();
+        WinterLightCell Cell(Vector3 p)
+        {
+            var key = new Vector2I(Mathf.FloorToInt(p.X / 32), Mathf.FloorToInt(p.Z / 32));
+            if (!cells.TryGetValue(key, out var cell)) cells.Add(key, cell = new WinterLightCell());
+            return cell;
+        }
+
+        var gates = new Dictionary<string, Vector3>(StringComparer.Ordinal);
+        var fences = GetNode<Node3D>("Act1CoreWorldGreybox/YardFences");
+        foreach (var gate in fences.GetChildren().OfType<Node3D>())
+        {
+            if (!gate.HasMeta("gateVariant") || gate.GetMeta("gateVariant").AsString() != "cart-double-leaf") continue;
+            var id = gate.GetMeta("addressId").AsString();
+            if (!registry.Addresses.TryGetValue(id, out var address)
+                || registry.Buildings[address.BuildingId].Role != "residential") continue;
+            var outward = -gate.GetMeta("inward").AsVector3();
+            // The opposite post can carry the address. Both posts reach at least 1.78 m.
+            var post = gate.GlobalPosition - gate.GetMeta("along").AsVector3() * 1.72f;
+            gates[id] = gate.GlobalPosition;
+            if (TimberHomeStyle.StableHash(id) % 3 != 0)
+                Cell(post).Lantern(root, post + Vector3.Up * 1.64f + outward * .085f, outward);
+        }
+
+        var decorated = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var wall in FindChildren("*_Street_Wall_LOD0", "MeshInstance3D", true, false).OfType<MeshInstance3D>())
+        {
+            if (wall.Mesh is null || wall.GetParent().Name == VariantAPbrMountedRootName) continue;
+            Node? owner = wall.GetParent();
+            while (owner != null && !owner.HasMeta("building_id")) owner = owner.GetParent();
+            if (owner is not Node3D house || !house.IsVisibleInTree()
+                || !registry.Buildings.TryGetValue(house.GetMeta("building_id").AsString(), out var building)
+                || building.Role != "residential" || building.AddressId is not { } id
+                || id == "ADR-BABAI" || !decorated.Add(id)) continue;
+
+            var t = wall.GlobalTransform;
+            var box = wall.GetAabb();
+            var front = t * new Vector3(box.GetCenter().X, box.End.Y, box.End.Z);
+            var outwards = t.Basis.Z.Normalized();
+            var half = box.Size.X * t.Basis.X.Length() * .5f;
+            if (half < 1.45f || half > 8f) continue;
+            var seed = TimberHomeStyle.StableHash(id);
+            var cell = Cell(front);
+            var along = Vector3.Up.Cross(outwards);
+            // Use the gable's bottom log, with fasteners reaching out past the carved trim.
+            var belt = front - Vector3.Up * .065f;
+            cell.Festoon(belt - along * (half - .14f), belt + along * (half - .14f), outwards, seed);
+            if (!gates.ContainsKey(id) || seed % 3 == 0)
+                cell.Lantern(root, belt - along * (half - .24f) - Vector3.Up * .43f, outwards);
+
+            // Some households carry the strand up the two bargeboards. Read the
+            // roof itself because the occasional second storey lifts it by 2.4 m.
+            var roof = wall.GetParent().GetNodeOrNull<MeshInstance3D>(
+                wall.Name.ToString().Replace("_Street_Wall_", "_Roof_", StringComparison.Ordinal));
+            if (seed % 2 == 0 && roof?.Mesh != null)
+            {
+                var r = roof.GetAabb();
+                var apex = roof.ToGlobal(new(r.GetCenter().X, r.End.Y - .04f, r.End.Z));
+                var left = roof.ToGlobal(new(r.Position.X + .04f, r.Position.Y + .02f, r.End.Z));
+                var right = roof.ToGlobal(new(r.End.X - .04f, r.Position.Y + .02f, r.End.Z));
+                cell.Festoon(left, apex, outwards, seed + 1, rake: true);
+                cell.Festoon(apex, right, outwards, seed + 2, rake: true);
+            }
+
+            // Side-on lots also get a return under the long eave. Stay clear of
+            // the enclosed entrance on the right, which occupies the rear half.
+            var street = gates.TryGetValue(id, out var gateAt) ? gateAt - front : -front;
+            var side = street.Dot(along) < 0 ? -1f : 1f;
+            if (Mathf.Abs(street.Dot(along)) < Mathf.Abs(street.Dot(outwards)) * .65f) continue;
+            var sideWall = wall.GetParent().GetNodeOrNull<MeshInstance3D>(
+                wall.Name.ToString().Replace("_Street_", side < 0 ? "_Left_" : "_Right_", StringComparison.Ordinal));
+            if (sideWall?.Mesh is null) continue;
+            var depth = sideWall.GetAabb().Size.Z * sideWall.GlobalBasis.Z.Length();
+            var start = belt + along * (half * side) - outwards * .14f;
+            cell.Festoon(start, start - outwards * (depth * (side < 0 ? 1f : .45f) - .28f), along * side, seed);
+        }
+
+        if (_babaiNewExterior is { } shell)
+        {
+            var cell = Cell(shell.GlobalPosition);
+            var outward = shell.GlobalBasis.Z.Normalized();
+            // The upper belt is continuous. The lower one breaks at the porch roof.
+            Vector3 Belt(float x, float y) => shell.ToGlobal(new(x, y, BabaiHousePlan.WallFront + .188f));
+            var door = StyleBenchmarkInteriorFactory.DoorX;
+            cell.Festoon(Belt(BabaiHousePlan.West, 5.6f), Belt(BabaiHousePlan.East, 5.6f), outward, 3);
+            cell.Festoon(Belt(BabaiHousePlan.West, 2.8f), Belt(door - 1.48f, 2.8f), outward, 3);
+            cell.Festoon(Belt(door + 1.48f, 2.8f), Belt(BabaiHousePlan.East, 2.8f), outward, 3);
+            cell.Lantern(root, shell.ToGlobal(new(door - 1.04f, 2.13f, 4.88f)), outward);
+        }
+
+        var hardware = new BoxMesh { Material = new ShaderMaterial { Shader = new Shader { Code = WinterFixtureShader } } };
+        var glow = new QuadMesh { Material = new ShaderMaterial { Shader = new Shader { Code = WinterHaloShader } } };
+        foreach (var (key, cell) in cells)
+        {
+            cell.Publish(root, hardware, cell.Parts, $"Fixtures_{key.X}_{key.Y}");
+            cell.Publish(root, glow, cell.Halos, $"Halos_{key.X}_{key.Y}");
+        }
+    }
+
+    private sealed class WinterLightCell
+    {
+        public readonly List<(Transform3D Pose, Color Tint)> Parts = [];
+        public readonly List<(Transform3D Pose, Color Tint)> Halos = [];
+        private static readonly Color Iron = new(.055f, .048f, .044f, 0);
+        private static readonly Color[] Glass = [new(1,.54f,.17f), new(1,.29f,.055f), new(1,.72f,.33f), new(1,.41f,.09f)];
+
+        private void Box(Vector3 p, Vector3 along, Vector3 size, Color tint)
+        {
+            var z = along.Cross(Vector3.Up).Normalized();
+            var y = z.Cross(along);
+            Parts.Add((new Transform3D(new Basis(along * size.X, y * size.Y, z * size.Z), p), tint));
+        }
+
+        private void Bulb(Vector3 p, Vector3 along, Vector3 size, Color colour, float diameter)
+        {
+            Box(p, along, size, colour);
+            Halos.Add((new Transform3D(Basis.Identity.Scaled(Vector3.One * diameter), p), colour));
+        }
+
+        public void Festoon(Vector3 a, Vector3 b, Vector3 normal, uint seed, bool rake = false)
+        {
+            var length = a.DistanceTo(b);
+            if (length < 1f || length > 16f) return;
+            var along = a.DirectionTo(b);
+            int spans = Math.Max(1, Mathf.RoundToInt(length / 2.8f));
+            int steps = Math.Max(4, Mathf.RoundToInt(length / spans / (.30f + seed % 3 * .035f)));
+            float sag = Mathf.Min(.24f, length / spans * (rake ? .032f : .07f));
+            float offset = rake ? .125f : .235f;
+            Vector3 Point(int i)
+            {
+                var u = (i % steps) / (float)steps;
+                return a.Lerp(b, i / (float)(steps * spans)) + normal * offset - Vector3.Up * (4 * sag * u * (1 - u));
+            }
+            for (int i = 0; i <= spans * steps; i++)
+            {
+                var p = Point(i);
+                if (i % steps == 0) Box(p - normal * (offset * .5f), along, new(.036f,.044f,offset + .06f), Iron);
+                if (i == 0) continue;
+                var q = Point(i - 1);
+                Box((p + q) * .5f, q.DirectionTo(p), new(p.DistanceTo(q) + .005f,.017f,.017f), Iron);
+                var socket = (p + q) * .5f;
+                var horizontal = Vector3.Up.Cross(normal);
+                Box(socket - Vector3.Up * .033f, horizontal, new(.043f,.073f,.043f), Iron);
+                Bulb(socket - Vector3.Up * .105f, horizontal, new(.081f,.094f,.081f), Glass[(seed + i) % 4], .64f);
+            }
+        }
+
+        public void Lantern(Node3D root, Vector3 mount, Vector3 normal)
+        {
+            var along = Vector3.Up.Cross(normal);
+            var p = mount + normal * .36f;
+            Box(mount, along, new(.11f,.27f,.10f), Iron);
+            Box(mount + normal * .18f + Vector3.Up * .10f, along, new(.062f,.055f,.43f), Iron);
+            Box(p + Vector3.Up * .065f, along, new(.15f,.085f,.15f), Iron);
+            Box(p, along, new(.33f,.055f,.33f), Iron);
+            Box(p - Vector3.Up * .31f, along, new(.23f,.044f,.23f), Iron);
+            for (var x = -1; x <= 1; x += 2)
+            for (var z = -1; z <= 1; z += 2)
+                Box(p + (along * x + normal * z) * .094f - Vector3.Up * .16f, along, new(.019f,.30f,.019f), Iron);
+            var centre = p - Vector3.Up * .16f;
+            Bulb(centre, along, new(.174f,.277f,.174f), Glass[2], 1.65f);
+            root.AddChild(new OmniLight3D
+            {
+                Position = centre + normal * .12f, LightColor = new("ffb564"), LightEnergy = 2.3f,
+                OmniRange = 4.9f, OmniAttenuation = 1.22f, ShadowEnabled = false,
+                DistanceFadeEnabled = true, DistanceFadeBegin = 18f, DistanceFadeLength = 9f
+            });
+        }
+
+        public void Publish(Node3D root, Mesh mesh, List<(Transform3D Pose, Color Tint)> pieces, string name)
+        {
+            if (pieces.Count == 0) return;
+            var batch = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                UseColors = true, Mesh = mesh, InstanceCount = pieces.Count };
+            for (int i = 0; i < pieces.Count; i++)
+            {
+                batch.SetInstanceTransform(i, pieces[i].Pose);
+                batch.SetInstanceColor(i, pieces[i].Tint);
+            }
+            root.AddChild(new MultiMeshInstance3D { Name = name, Multimesh = batch, VisibilityRangeEnd = GraphicsQuality.Low ? 54f : 82f,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = 1f });
+        }
+    }
+
+    private const string WinterFixtureShader = """
+        shader_type spatial;
+        void fragment() {
+            ALBEDO = COLOR.rgb;
+            EMISSION = COLOR.rgb * COLOR.a * 4.4;
+            ROUGHNESS = 0.64;
+        }
+        """;
+
+    private const string WinterHaloShader = """
+        shader_type spatial;
+        render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+        void vertex() {
+            vec3 centre = MODELVIEW_MATRIX[3].xyz;
+            POSITION = PROJECTION_MATRIX * vec4(centre + vec3(VERTEX.xy, 0.0) * length(MODEL_MATRIX[0].xyz), 1.0);
+        }
+        void fragment() {
+            vec2 p = abs(floor((UV - 0.5) * 25.0 + 0.5) / 12.5);
+            float r = dot(p,p);
+            float star = (1.0 - step(0.06, min(p.x, p.y))) * max(0.0, 1.0 - r * 2.6);
+            ALBEDO = COLOR.rgb;
+            ALPHA = 0.48 * max(0.0, exp(-5.5 * r) - 0.005) + 0.22 * star;
+        }
+        """;
+}

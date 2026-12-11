@@ -5,7 +5,9 @@ namespace Urman.Godot;
 public static class PainterlyMaterialLibrary
 {
     private const string PainterValueNoise = """
-        float painter_value_noise(vec2 p) {
+        // The last two components are the analytic slope of the same cubic
+        // interpolation. Scalar callers only need the first component.
+        vec3 painter_value_gradient(vec2 p) {
             vec2 i = floor(p);
             vec2 f = fract(p);
             vec2 u = f * f * (3.0 - 2.0 * f);
@@ -13,7 +15,14 @@ public static class PainterlyMaterialLibrary
             float b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
             float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
             float d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
-            return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+            float lower = mix(a, b, u.x);
+            float upper = mix(c, d, u.x);
+            vec2 gradient = 6.0 * f * (1.0 - f) * vec2(mix(b - a, d - c, u.y), upper - lower);
+            return vec3(mix(lower, upper, u.y), gradient);
+        }
+
+        float painter_value_noise(vec2 p) {
+            return painter_value_gradient(p).x;
         }
         """;
 
@@ -130,6 +139,7 @@ public static class PainterlyMaterialLibrary
         // Live frost sparkle: view-dependent micro-glints on snow surfaces.
         uniform float snow_sparkle = 0.0;
         uniform bool snow_material = false;
+        uniform bool road_glaze = false;
         uniform float snow_texture_contrast = 0.12;
         uniform bool has_snow_micro = false;
         uniform sampler2D snow_micro_response : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -303,6 +313,8 @@ public static class PainterlyMaterialLibrary
             vec3 pigment_position = bound_uv_pigment ? vec3(UV, 0.0)
                 : (local_wood_texture ? local_wood_position : world_position);
             float wet_factor = clamp(wet_grade, 0.0, 1.0);
+            vec2 snow_bend = vec2(0.0);
+            vec2 snow_slope = vec2(0.0);
             if (edge_frost && has_albedo_texture) {
                 // RGBA edge pigment overlays intact glass, including on Low.
                 vec2 frost_sample_uv = UV;
@@ -373,6 +385,27 @@ public static class PainterlyMaterialLibrary
             float upward = clamp(dot(normalize(world_normal), vec3(0.0, 1.0, 0.0)) * 0.08 + 0.92, 0.84, 1.0);
             vec3 albedo_position = (local_wood_texture || local_floor_texture) ? local_wood_position : world_position;
             vec3 albedo_normal = (local_wood_texture || local_floor_texture) ? local_wood_normal : world_normal;
+            // The metre-scale grain used to repeat in straight rows across the
+            // street. Bend the paint and grain together in world space. Keep the
+            // footprint field and ribbon edges on their exact physical coordinates.
+            float macro_value;
+            if (trample_ground_surface && has_snow_micro) {
+                vec2 wind_axis = vec2(0.8, 0.6);
+                vec2 cross_axis = vec2(-0.6, 0.8);
+                vec2 field = vec2(dot(world_position.xz, wind_axis), dot(world_position.xz, cross_axis));
+                vec2 bend = sin(field.yx * vec2(0.91, 1.17) + vec2(broad_stroke, stroke));
+                snow_bend = 0.32 * bend;
+                albedo_position.xz += snow_bend;
+                // Long, shallow folds extend along the wind. Reuse the macro
+                // pigment noise for lighting, with no extra texture reads.
+                vec2 frequency = vec2(0.46, 1.24);
+                vec3 drift = painter_value_gradient(field * frequency + bend * vec2(0.09, 0.24));
+                macro_value = drift.x;
+                vec2 tilt = frequency * drift.yz;
+                snow_slope = -(wind_axis * tilt.x + cross_axis * tilt.y) * 0.075;
+            } else {
+                macro_value = painter_value_noise(pigment_position.xz * macro_scale.x + pigment_position.y * macro_scale.y);
+            }
             vec3 texture_color = has_albedo_texture
                 ? (authored_uv_texture
                     ? texture(albedo_texture, UV * texture_scale).rgb
@@ -427,8 +460,7 @@ public static class PainterlyMaterialLibrary
             // VIS-094 makes the wavelength and its strength declared per family so a
             // civic facade can hold 2..8 m heterogeneity instead of inheriting one
             // shared number, while macro_gain=1 keeps every existing building as-is.
-            float macro_stain = mix(0.93, 1.05,
-                painter_value_noise(pigment_position.xz * macro_scale.x + pigment_position.y * macro_scale.y));
+            float macro_stain = mix(0.93, 1.05, macro_value);
             macro_stain = 1.0 + (macro_stain - 1.0) * macro_gain;
             // Grounding: darken the first metres above the ground line so
             // facades/fences sit into the dirt instead of floating on it.
@@ -615,14 +647,20 @@ public static class PainterlyMaterialLibrary
                     // The vertex amplitude stays (r-0.5)*0.004, i.e. +/-0.002 m, the
                     // value measured for real winded snow microrelief [K02]; making the
                     // period bigger is a pattern decision, not a dune substitute.
-                    vec2 micro_uv = world_position.xz * snow_micro_scale;
+                    vec2 micro_uv = (world_position.xz + snow_bend) * snow_micro_scale;
                     vec3 response = texture(snow_micro_response, micro_uv).rgb;
                     float pixel_metres = max(length(dFdx(world_position.xz)), length(dFdy(world_position.xz)));
                     float detail = 1.0 - smoothstep(0.006, 0.03, pixel_metres);
                     vec3 micro = texture(snow_micro_normal, micro_uv).rgb * 2.0 - 1.0;
-                    vec3 slope = vec3(micro.x, 0.0, micro.y) / max(micro.z, 0.2);
-                    vec3 surface_normal = normalize(world_normal + slope * snow_relief_scale
-                        * smoothstep(0.45, 0.85, world_normal.y) * detail);
+                    vec2 slope = micro.xy * detail / max(micro.z, 0.2);
+                    if (trample_ground_surface) {
+                        // Wind-shaped powder still catches light after individual
+                        // crystals vanish. Compression softens the folds on paths.
+                        float folds = 1.0 - smoothstep(0.12, 0.44, pixel_metres);
+                        slope += snow_slope * folds;
+                    }
+                    vec3 surface_normal = normalize(world_normal + vec3(slope.x, 0.0, slope.y) * snow_relief_scale
+                        * smoothstep(0.45, 0.85, world_normal.y));
                     NORMAL = normalize((VIEW_MATRIX * vec4(surface_normal, 0.0)).xyz);
                     float grain = response.b * detail * snow_sparkle;
                     if (sparkle_grazing_only) {
@@ -646,6 +684,13 @@ public static class PainterlyMaterialLibrary
                 float prints = smoothstep(0.4, 0.8, painter_value_noise(world_position.xz * vec2(3.9, 4.3)));
                 vec3 packed_snow = ALBEDO * (1.0 - 0.1 * lines * prints) * mix(1.0, 0.96, painter_value_noise(world_position.xz * 0.8));
                 vec3 fresh = snow_color.rgb * (0.96 + 0.05 * painter_value_noise(world_position.xz * 1.9));
+                if (!low_quality && has_snow_micro) {
+                    // The harder crust is coolest and smoothest along the two
+                    // broken walking lines. Leave the loose shoulders matte.
+                    float wear = lines * (0.35 + 0.65 * prints);
+                    packed_snow *= mix(vec3(1.0), vec3(0.91, 0.955, 0.995), wear);
+                    ROUGHNESS = mix(ROUGHNESS, snow_roughness_range.x, wear * 0.8);
+                }
                 ALBEDO = mix(fresh, packed_snow, trodden);
                 ROUGHNESS = mix(0.93, ROUGHNESS, trodden);
             }
@@ -666,6 +711,19 @@ public static class PainterlyMaterialLibrary
                 // toward blue so a footprint stays inside the snow family.
                 ALBEDO *= mix(vec3(1.0), vec3(0.905, 0.930, 0.985), packed);
                 ROUGHNESS = mix(ROUGHNESS, clamp(0.79, snow_roughness_range.x, snow_roughness_range.y), packed);
+            }
+            // Wind-polished ice follows broad patches of compressed road.
+            // Keep the banks powdery and the player's fresh prints readable.
+            if (road_glaze) {
+                vec2 p = world_position.xz + snow_bend;
+                float field = 0.53 * painter_value_noise(p * vec2(0.87, 0.44))
+                    + 0.31 * painter_value_noise(p * 2.71)
+                    + 0.16 * painter_value_noise(p * 8.53);
+                float glaze = smoothstep(0.48, 0.71, field) * smoothstep(0.86, 0.99, world_normal.y)
+                    * (1.0 - clamp(trail.a, 0.0, 1.0));
+                ALBEDO *= mix(vec3(1.0), vec3(0.50, 0.61, 0.72), glaze);
+                ROUGHNESS = mix(ROUGHNESS, 0.21, glaze);
+                SPECULAR = mix(SPECULAR, 0.64, glaze);
             }
             // Diagnostics must be last: Low, frost, vertex pigment, roof snow
             // and path/trample washes otherwise bypass or repaint the neutral view.
@@ -1683,7 +1741,14 @@ public static class PainterlyMaterialLibrary
     {
         // VIS-038: "fabric" and "cloth" wrote byte-identical parameters (same map,
         // scale, brush, finish and snow); one cache entry serves both names.
-        if (surface == "fabric") surface = "cloth";
+        surface = surface switch
+        {
+            "fabric" => "cloth",
+            "snow" => "snow_roof",
+            "soil" => "earth",
+            "wood_floor_planked" => "wood",
+            _ => surface
+        };
         var cacheKey = $"{surface}:{htmlColor}:{(sheltered ? "sheltered" : "exposed")}";
         if (Materials.TryGetValue(cacheKey, out var existing))
         {
@@ -2139,6 +2204,7 @@ public static class PainterlyMaterialLibrary
 
         var snowMaterial = surface is "snow_ground" or "snow_road" or "snow_trampled" or "snow_grass" or "snow_roof" or "ice";
         material.SetShaderParameter("snow_material", snowMaterial);
+        material.SetShaderParameter("road_glaze", surface is "snow_road" or "ice");
         material.SetShaderParameter("snow_texture_contrast", surface switch
         {
             "snow_ground" => .50f,

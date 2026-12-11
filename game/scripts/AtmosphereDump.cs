@@ -18,7 +18,8 @@ public static class AtmosphereDump
         bool blackFrameRisk = false)
     {
         if (System.Environment.GetEnvironmentVariable("URMAN_ATMOSPHERE_DUMP") is not { Length: > 0 } path) return;
-        var sky = environment.Sky?.SkyMaterial as ProceduralSkyMaterial;
+        var sky = environment.Sky?.SkyMaterial as ShaderMaterial;
+        string? Colour(string parameter) => sky?.GetShaderParameter(parameter).AsColor().ToHtml();
         var entry = new JsonObject
         {
             ["appliedProfile"] = profile,
@@ -33,8 +34,8 @@ public static class AtmosphereDump
             ["fogDensity"] = environment.FogDensity, ["fogHeight"] = environment.FogHeight, ["fogHeightDensity"] = environment.FogHeightDensity,
             ["fogAerial"] = environment.FogAerialPerspective, ["fogSky"] = environment.FogSkyAffect, ["fogSun"] = environment.FogSunScatter,
             ["exposure"] = environment.TonemapExposure, ["ssao"] = environment.SsaoIntensity,
-            ["skyTop"] = sky?.SkyTopColor.ToHtml(), ["skyHorizon"] = sky?.SkyHorizonColor.ToHtml(), ["groundHorizon"] = sky?.GroundHorizonColor.ToHtml(),
-            ["groundBottom"] = sky?.GroundBottomColor.ToHtml(), ["skyAngle"] = sky?.SunAngleMax, ["cover"] = sky?.SkyCoverModulate.ToHtml(),
+            ["skyTop"] = Colour("sky_top"), ["skyHorizon"] = Colour("sky_horizon"), ["groundHorizon"] = Colour("ground_horizon"),
+            ["groundBottom"] = Colour("ground_bottom"), ["skyAngle"] = sky?.GetShaderParameter("sun_angle").AsSingle(), ["cover"] = Colour("cloud_tint"),
             ["sunColor"] = sun?.LightColor.ToHtml(), ["sunEnergy"] = sun?.LightEnergy, ["shadowOpacity"] = sun?.ShadowOpacity,
             ["sunRotation"] = sun is null ? null : $"{sun.RotationDegrees.X:0.###},{sun.RotationDegrees.Y:0.###}"
         };

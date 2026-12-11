@@ -28,6 +28,8 @@ import math
 import re
 from pathlib import Path
 
+from village_blocks import rebuild_open
+
 ROOT = Path(__file__).resolve().parents[2]
 PLAN = ROOT / "docs/production/village_relayout_2026-10-01/plan.json"
 OUT = ROOT / "game/content/world/act1_open_part.world.v1.json"
@@ -329,6 +331,7 @@ doc = {"schemaVersion": 1, "kind": "urman.world-plot", "id": "urman.world:act1/o
        "note": "Открытая часть по утверждённой схеме v3: прямая Тукай урамы, поперечные улицы Яңа, Чишмә, Усал, Бакча, Кыр, "
                "участки с садом за домом. Генератор tools/world/generate_open_part.py; положения можно править в Studio.",
        "openArea": list(OPEN_AREA), "roads": out_roads, "lots": lots, "entities": entities}
+rebuild_open(doc)
 OUT.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 # --- kit: retire old houses and yard pieces of the open part, move the three public houses ------

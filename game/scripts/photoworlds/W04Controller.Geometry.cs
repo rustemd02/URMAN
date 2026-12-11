@@ -47,6 +47,7 @@ public partial class W04Controller
         BuildCommonGround();
         BuildCommonHorizon();
         BuildCommonFoliage();
+        BuildCommonVerge();
         BuildCommonHouse();
         BuildCommonFrames();
         BuildCommonClothAndSupport();
@@ -80,14 +81,18 @@ public partial class W04Controller
         using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
         var faces = new List<Vector3>((columns - 1) * (rows - 1) * 6);
-        void Emit(int index)
+        for (var index = 0; index < positions.Length; index++)
         {
             var point = positions[index];
             surface.SetNormal(normals[index]);
             surface.SetColor(colors[index]);
             surface.SetUV(new Vector2(point.X, point.Z) * .12f);
             surface.AddVertex(point);
-            faces.Add(point);
+        }
+        void Emit(int index)
+        {
+            surface.AddIndex(index);
+            faces.Add(positions[index]);
         }
 
         for (var row = 0; row + 1 < rows; row++)
@@ -101,16 +106,14 @@ public partial class W04Controller
             Emit(a); Emit(c); Emit(d);
         }
 
+        var meadow = (ShaderMaterial)PainterlyMaterialLibrary.WithoutSnow(
+            (ShaderMaterial)PainterlyMaterialLibrary.ForColor("c4b686", "grass")).Duplicate();
+        meadow.SetShaderParameter("vertex_pigment", true);
         var ground = new MeshInstance3D
         {
             Name = "W04GroundSurface",
             Mesh = surface.Commit(),
-            MaterialOverride = new StandardMaterial3D
-            {
-                VertexColorUseAsAlbedo = true,
-                Roughness = .96f,
-                CullMode = BaseMaterial3D.CullModeEnum.Disabled
-            },
+            MaterialOverride = meadow,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         ground.SetMeta("presentationRole", "continuous shaped meadow and all ten broad walking links");
@@ -191,11 +194,42 @@ public partial class W04Controller
     private static Color CommonGroundColor(float x, float z)
     {
         var distance = CommonRouteDistance(new Vector2(x, z));
-        var track = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp((distance - 1.2f) / 2f, 0f, 1f));
-        var brush = .5f + .5f * Mathf.Sin(x * .083f + z * .061f) * Mathf.Sin(z * .097f - x * .039f);
-        var meadow = new Color(.38f + brush * .035f, .48f + brush * .035f, .36f + brush * .03f);
-        var path = new Color(.56f + brush * .045f, .48f + brush * .035f, .37f + brush * .03f);
-        return meadow.Lerp(path, track * .78f);
+        var edge = Mathf.Sin(1.43f * z - .86f * x) * Mathf.Sin(.79f * z + 1.36f * x);
+        var track = 1f - Mathf.SmoothStep(1.15f, 3.28f, distance + edge * .42f);
+        var brush = .5f + .3f * Mathf.Sin(x * .083f + z * .061f + .46f * edge)
+            + .2f * Mathf.Sin(z * .197f - x * .139f);
+        var meadow = new Color(.26f, .52f, .24f).Lerp(new Color(.94f, .88f, .41f), brush);
+        var path = new Color(.85f + brush * .15f, .64f + brush * .15f, .48f + brush * .17f);
+        return meadow.Lerp(path, track);
+    }
+
+    private void BuildCommonVerge()
+    {
+        var random = new Random(4108);
+        var grasses = new SummerVerge();
+        foreach (var route in CommonWalkRoutes)
+        {
+            var run = route[1] - route[0];
+            var across = run.Orthogonal().Normalized();
+            for (var i = 0; i < run.Length() * 3.2f; i++)
+            {
+                var point = route[0] + run * random.NextSingle();
+                var side = i % 2 == 0 ? 1f : -1f;
+                var band = random.NextSingle();
+                point += across * side * (2f + band * band * 7f);
+                var dry = .5f + .28f * Mathf.Sin(point.X * .18f - point.Y * .31f);
+                for (var j = 0; j < 5; j++)
+                {
+                    var p = point + Vector2.FromAngle(random.NextSingle() * Mathf.Tau) * random.NextSingle();
+                    var distance = CommonRouteDistance(p);
+                    if (distance < 1.8f) continue;
+                    var height = .13f + Mathf.SmoothStep(1.8f, 3.7f, distance) * (.15f + random.NextSingle() * .28f);
+                    grasses.Add(random, new Vector3(p.X, CommonGroundHeightAt(p.X, p.Y), p.Y),
+                        height, dry + random.NextSingle() * .2f);
+                }
+            }
+        }
+        grasses.Plant(_world, "CommonVerge");
     }
 
     private static float CommonRouteDistance(Vector2 point)

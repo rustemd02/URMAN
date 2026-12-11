@@ -423,27 +423,29 @@ public partial class Act1ConnectedWorld
                     || !builtRunIdsByLot.TryGetValue((lot.SourcePath, lot.Id), out var lotRunIds)
                     || !lotRunIds.Contains(runId))
                     throw new InvalidDataException($"fenceAlignment refers to unknown run '{runId}' in {lot.SourcePath} lot {lot.Id}.");
-        // One mesh per material: picket instances and boxes alike are baked into a single surface.
+        // Share the material, not one map-wide culling bound. Reserve at most
+        // 32 additional surfaces across the entire village, weighted by cost.
+        var totalPieces = pickets.Values.Sum(items => items.Count);
+        var batchCount = 0;
+        var materialCount = 0;
+        void Publish(string name, Material material, List<FenceTimber> pieces)
+        {
+            var extra = 32 * pieces.Count / Math.Max(1, totalPieces);
+            batchCount += PublishFenceBatches(root, name, material, pieces, extra);
+            materialCount++;
+        }
         foreach (var (key, transforms) in pickets.Where(part => !part.Key.StartsWith(PaintedPalisadnikBatchPrefix, StringComparison.Ordinal)))
         {
             var parts = key[4..].Split('|');
-            using var tool = new SurfaceTool();
-            tool.Begin(Mesh.PrimitiveType.Triangles);
-            foreach (var t in transforms) TimberHomeStyle.AppendMetricBox(tool, t);
-            tool.Index();
-            root.AddChild(new MeshInstance3D { Name = "FenceParts_" + parts[0] + "_" + parts[1], Mesh = tool.Commit(),
-                MaterialOverride = PainterlyMaterialLibrary.ForColor(parts[0], parts[1]) });
+            Publish("FenceParts_" + parts[0] + "_" + parts[1], PainterlyMaterialLibrary.ForColor(parts[0], parts[1]),
+                transforms.ConvertAll(t => new FenceTimber(t, null, Colors.White)));
         }
         var palisadnikParts = pickets.Where(part => part.Key.StartsWith(PaintedPalisadnikBatchPrefix, StringComparison.Ordinal)).ToArray();
         if (palisadnikParts.Length > 0)
         {
             var material = ResourceLoader.Load<ShaderMaterial>(PaintedPalisadnikMaterialPath)
                 ?? throw new InvalidDataException("The painted-palisadnik atlas material is missing.");
-            using var tool = new SurfaceTool();
-            tool.Begin(Mesh.PrimitiveType.Triangles);
-            // RGBFloat retains tint ratios above 1; packed vertex COLOR would clip
-            // the pale/blue lot pigments. Cost: 12 bytes per indexed vertex.
-            tool.SetCustomFormat(0, SurfaceTool.CustomFormat.RgbFloat);
+            var painted = new List<FenceTimber>();
             foreach (var (key, transforms) in palisadnikParts)
             {
                 var fields = key[PaintedPalisadnikBatchPrefix.Length..].Split('|');
@@ -462,13 +464,11 @@ public partial class Act1ConnectedWorld
                     pigment = new Color(target.R / PaintedPalisadnikSourcePigment.R,
                         target.G / PaintedPalisadnikSourcePigment.G, target.B / PaintedPalisadnikSourcePigment.B);
                 }
-                foreach (var transform in transforms) AppendPaintedPalisadnikBox(tool, transform, uv, pigment);
+                foreach (var transform in transforms) painted.Add(new FenceTimber(transform, uv, pigment));
             }
-            tool.Index();
-            tool.GenerateTangents();
-            root.AddChild(new MeshInstance3D { Name = "FenceParts_PaintedPalisadnikPbr", Mesh = tool.Commit(),
-                MaterialOverride = material });
+            Publish("FenceParts_PaintedPalisadnikPbr", material, painted);
         }
+        GD.Print($"act1-fence-render: pieces={totalPieces} materials={materialCount} batches={batchCount}");
         if (!studioPreview)
         {
             MountTimberGateAddressPlates(root);
@@ -741,21 +741,79 @@ public partial class Act1ConnectedWorld
     private const string PaintedPalisadnikMaterialPath = "res://assets/materials/act1/painted_palisadnik_pbr_v1/painted_palisadnik.tres";
     private static readonly Color PaintedPalisadnikSourcePigment = Color.FromHtml("7f9a74").SrgbToLinear();
 
-    // Same six quads and winding as AppendMetricBox; these UVs belong to the paid
-    // source member's atlas islands and must never be scaled by world metres.
-    private static void AppendPaintedPalisadnikBox(SurfaceTool tool, Transform3D transform, Vector2[] uv, Color pigment)
+    private readonly record struct FenceTimber(Transform3D Pose, Vector2[]? Atlas, Color Pigment);
+
+    private static int PublishFenceBatches(Node3D root, string name, Material material,
+        List<FenceTimber> pieces, int extra)
     {
+        // One stable child per material keeps the Studio replacement contract
+        // independent of splits. Rendering and shadow passes cull each leaf.
+        var group = new Node3D { Name = name };
+        root.AddChild(group);
+        var painted = pieces[0].Atlas is not null;
+        var batches = 0;
+        void Emit(int first, int count, int budget)
+        {
+            if (budget > 1 && count >= 800)
+            {
+                var min = pieces[first].Pose.Origin;
+                var max = min;
+                for (var i = first + 1; i < first + count; i++)
+                {
+                    var point = pieces[i].Pose.Origin;
+                    min = min.Min(point);
+                    max = max.Max(point);
+                }
+                var extent = max - min;
+                if (Mathf.Max(extent.X, extent.Z) > 56f)
+                {
+                    // Split along the widest axis at the median. Dense streets
+                    // cost more than empty fields even at the same map scale.
+                    var axis = extent.X > extent.Z ? 0 : 2;
+                    pieces.Sort(first, count, Comparer<FenceTimber>.Create((a, b) =>
+                        a.Pose.Origin[axis].CompareTo(b.Pose.Origin[axis])));
+                    var left = count / 2;
+                    Emit(first, left, budget / 2);
+                    Emit(first + left, count - left, budget - budget / 2);
+                    return;
+                }
+            }
+            using var tool = new SurfaceTool();
+            tool.Begin(Mesh.PrimitiveType.Triangles);
+            // RGBFloat preserves the original lot tint ratios above one.
+            if (painted) tool.SetCustomFormat(0, SurfaceTool.CustomFormat.RgbFloat);
+            for (var i = first; i < first + count; i++) AppendFenceBox(tool, pieces[i]);
+            tool.Index();
+            if (painted) tool.GenerateTangents();
+            group.AddChild(new MeshInstance3D
+            {
+                Name = "FenceSection" + batches++, Mesh = tool.Commit(), MaterialOverride = material
+            });
+        }
+        Emit(0, pieces.Count, 1 + extra);
+        return batches;
+    }
+
+    // Both finishes share AppendMetricBox's winding. Compute each normal
+    // once per face, and keep the atlas islands independent of metric UVs.
+    private static void AppendFenceBox(SurfaceTool tool, FenceTimber piece)
+    {
+        var transform = piece.Pose;
+        var normalMatrix = transform.Basis.Inverse().Transposed();
+        var uv = piece.Atlas;
+        if (uv is not null) tool.SetCustom(0, piece.Pigment);
         var face = 0;
         foreach (var (normal, u, v) in new[] {
             (Vector3.Right, Vector3.Back, Vector3.Up), (Vector3.Left, Vector3.Forward, Vector3.Up),
             (Vector3.Up, Vector3.Right, Vector3.Back), (Vector3.Down, Vector3.Right, Vector3.Forward),
             (Vector3.Back, Vector3.Left, Vector3.Up), (Vector3.Forward, Vector3.Right, Vector3.Up) })
         {
+            tool.SetNormal((normalMatrix * normal).Normalized());
+            var width = (transform.Basis * u).Length();
+            var height = (transform.Basis * v).Length();
             void Vertex(float x, float y, int corner)
             {
-                tool.SetNormal((transform.Basis.Inverse().Transposed() * normal).Normalized());
-                tool.SetUV(uv[face * 4 + corner]);
-                tool.SetCustom(0, pigment);
+                tool.SetUV(uv is null ? new Vector2(x * width, y * height) : uv[face * 4 + corner]);
                 tool.AddVertex(transform * (normal * .5f + u * x + v * y));
             }
             Vertex(-.5f, -.5f, 0); Vertex(.5f, -.5f, 1); Vertex(.5f, .5f, 2);

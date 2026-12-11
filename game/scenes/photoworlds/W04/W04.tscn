@@ -1,27 +1,39 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource path="res://scripts/photoworlds/W04Controller.cs" type="Script" id="1_w04"]
 
-[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_W04Common"]
-sky_top_color = Color(0.31, 0.39, 0.56, 1)
-sky_horizon_color = Color(0.79, 0.68, 0.72, 1)
-ground_bottom_color = Color(0.25, 0.31, 0.31, 1)
-ground_horizon_color = Color(0.55, 0.51, 0.57, 1)
+[ext_resource type="Shader" path="res://assets/materials/act1/winter_sky.gdshader" id="2_sky"]
+[ext_resource type="Texture2D" path="res://assets/textures/painterly/winter_clouds_v1.png" id="3_clouds"]
 
-[sub_resource type="Sky" id="Sky_W04Common"]
-sky_material = SubResource("ProceduralSkyMaterial_W04Common")
+[sub_resource type="ShaderMaterial" id="Material_W04"]
+shader = ExtResource("2_sky")
+shader_parameter/clouds = ExtResource("3_clouds")
+shader_parameter/sky_top = Color(0.2118, 0.2431, 0.4471, 1)
+shader_parameter/sky_horizon = Color(1.0, 0.6784, 0.5255, 1)
+shader_parameter/ground_horizon = Color(0.5765, 0.5098, 0.6078, 1)
+shader_parameter/ground_bottom = Color(0.2039, 0.2039, 0.3216, 1)
+shader_parameter/cloud_tint = Color(1.0, 0.6941, 0.6275, 0.69)
+shader_parameter/longitude = 0.73
+shader_parameter/key_color = Color(1.0, 0.7686, 0.6078, 1)
+shader_parameter/key_direction = Vector3(-0.585529, 0.309017, 0.749443)
+shader_parameter/key_energy = 1.49
+shader_parameter/sun_angle = 1.7
+shader_parameter/sun_curve = 0.12
+
+[sub_resource type="Sky" id="Sky_W04"]
+sky_material = SubResource("Material_W04")
 
 [sub_resource type="Environment" id="Environment_W04Common"]
 background_mode = 2
-sky = SubResource("Sky_W04Common")
+sky = SubResource("Sky_W04")
 ambient_light_source = 3
-ambient_light_color = Color(0.77, 0.71, 0.77, 1)
-ambient_light_energy = 0.86
+ambient_light_color = Color(0.7059, 0.6941, 0.8275, 1)
+ambient_light_energy = 0.72
 tonemap_mode = 3
 tonemap_exposure = 1.0
 fog_enabled = true
-fog_light_color = Color(0.73, 0.69, 0.77, 1)
-fog_density = 0.0012
+fog_light_color = Color(0.8118, 0.7137, 0.7569, 1)
+fog_density = 0.003
 fog_height = 2.0
 fog_height_density = 0.014
 fog_aerial_perspective = 0.36
@@ -35,11 +47,11 @@ script = ExtResource("1_w04")
 environment = SubResource("Environment_W04Common")
 
 [node name="Daylight" type="DirectionalLight3D" parent="."]
-rotation_degrees = Vector3(-32, -38, 0)
-light_color = Color(1, 0.9, 0.88, 1)
-light_energy = 1.08
+rotation_degrees = Vector3(-18, -38, 0)
+light_color = Color(1.0, 0.7686, 0.6078, 1)
+light_energy = 1.49
 shadow_enabled = true
-shadow_opacity = 0.34
+shadow_opacity = 0.72
 
 [node name="Anchors" type="Node3D" parent="."]
 
