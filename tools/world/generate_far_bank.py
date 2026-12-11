@@ -18,7 +18,7 @@ import json
 import math
 from pathlib import Path
 
-from village_blocks import rebuild_far
+from village_blocks import FAR, rebuild_far
 
 ROOT = Path(__file__).resolve().parents[2]
 PLAN = ROOT / "docs/production/village_relayout_2026-10-01/plan.json"
@@ -51,7 +51,7 @@ OLD_FAR = {  # address id -> kit/source name of the presentation-only house it r
 plan = json.loads(PLAN.read_text(encoding="utf-8"))
 manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
 north = json.loads(NORTH.read_text(encoding="utf-8"))
-roads = plan["roads"]
+roads = {key: points for key, (_, _, points) in FAR.items()}
 
 
 def along(points, x, z):
@@ -161,14 +161,11 @@ for e in plan["plan"]:
     t = e["to"]
     public.append({"id": e["id"].lower(), "label": e["label"], "position": [t["x"], 0, t["z"]], "yawDegrees": t["yaw"],
                    "size": [t["w"], t["d"]]})
-far_roads = [{"id": name, "street": STREET_OF.get(name, "yar"), "points": [[round(x, 2), round(z, 2)] for x, z in pts],
-              "width": 3.6 if "cross" in name or "tykryk" in name else 4.2}
-             for name, pts in roads.items() if name.startswith("yar-")]
 doc = {"schemaVersion": 1, "kind": "urman.world-plot", "id": "urman.world:act1/far-bank", "name": "Заречье",
        "executor": "generic",
        "note": "Заречье за оврагом: две изгибающиеся улицы с задами двор к двору, переулки, тупик и спуск к оврагу. "
                "Генератор tools/world/generate_far_bank.py по утверждённой схеме v3.",
-       "green": g, "roads": far_roads, "publicBuildings": public, "lots": lots, "entities": entities}
+       "green": g, "roads": [], "publicBuildings": public, "lots": lots, "entities": entities}
 rebuild_far(doc)
 OUT.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -202,4 +199,4 @@ kit["entities"] = [e for e in kit["entities"] if e["params"]["logicalAnchor"] no
 KIT.write_text(json.dumps(kit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 print(f"far bank: {len(households)} households ({sum(1 for h in households if h['plan']['id'].startswith('NEW-'))} new), "
-      f"{len(public)} public buildings, {len(far_roads)} roads; residents moved {moved}")
+      f"{len(public)} public buildings, {len(doc['roads'])} roads; residents moved {moved}")

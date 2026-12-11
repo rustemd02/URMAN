@@ -37,9 +37,9 @@ OPEN = {
     # A continuous western lane skirts the allotments, former sovkhoz office
     # and club. The little transverse lane behind the club reaches the square.
     "west-lane": ("chishma", 3.25, [(-57,-62), (-57.3,-50), (-57,-36), (-57.15,-22),
-        (-56,-12), (-53.5,-1), (-52.25,11), (-52.6,25), (-52,34), (-50.8,46),
+        (-56,-12), (-54.35,-5), (-53.5,-1), (-52.22,4.7), (-52.25,11), (-52.6,25), (-52,34), (-50.8,46),
         (-51.4,54), (-54.5,59.1), (-56.5,60.9), (-57.1,64), (-57.2,74), (-57,84)]),
-    "field-lane": ("kyr", 3.1, [(-57,84), (-57.3,96), (-57,107), (-56.8,120), (-57,130)]),
+    "field-lane": ("kyr", 3.1, [(-57,84), (-57.8,90), (-58.45,96), (-57.95,101), (-57,107), (-56.65,114), (-57.55,122), (-57,130)]),
     "walk-club": ("urman", 1.65, [(-54.5,59.1), (-44,59.4), (-36,59.8), (-29.8,60), (-21.8,60)]),
     "walk-school": ("bakcha", 1.65, [(-29.8,60), (-29.95,66), (-29.9,75), (-28,83.25)]),
     # Behind the store there is room for a service lane along the east of
@@ -47,58 +47,100 @@ OPEN = {
     "east-lane": ("yana", 2.8, [(0,31.25), (7,31.2), (14,31.25), (21,31.85), (25,32.43),
         (27,34), (27.8,40), (27,49), (23.2,56), (21.1,59), (20.88,64), (20.8,73), (21,84.5)]),
     "walk-arrival": ("yana", 1.7, [(21,12.45), (21,18), (20.8,26), (21,31.85)]),
-    "walk-west-gardens": ("bakcha", 1.7, [(-21,83), (-21,94), (-21,107), (-20.85,119), (-21,130.75)]),
-    "walk-east-gardens": ("bakcha", 1.7, [(21,84.5), (21,95), (21,107), (21.05,120), (21,130.2)]),
-    "walk-apple-row": ("kyr", 1.6, [(-57,107), (-46,107.1), (-35,106.9), (-21,107)]),
+    "walk-west-gardens": ("bakcha", 1.7, [(-21,83), (-20.62,91), (-20.91,98), (-21,107), (-21.22,114), (-20.85,119), (-21,130.75)]),
+    "walk-east-gardens": ("bakcha", 1.7, [(21,84.5), (21.15,92), (20.88,99), (21,107), (21.24,114), (21.05,120), (21,130.2)]),
+    "walk-apple-row": ("kyr", 1.6, [(-57,107), (-50,107.34), (-44,107.16), (-36,106.85), (-29,106.52), (-21,107)]),
     "walk-south-gardens": ("chishma", 1.7, [(-21,-35.6), (-21,-44), (-21.1,-54), (-21,-62.2)]),
+    # A pedestrian alley follows the rear of the gardens and reaches the main
+    # street in the gap between the family yard and the next row of fences.
+    "walk-bath-lane": ("chishma", 1.32, [(-56,-12),(-51.5,-11.8),(-44,-11.65),
+        (-37,-12.1),(-30,-12.35),(-24,-12.48),(-21.7,-12.94),(-13,-12.94),(-5,-12.96),(-.6,-13.5)]),
+    # North field circuit. The grain lorry turns outside the last gardens.
+    # No road is driven along the narrowing ledge above the ravine.
+    "hay-loop": ("kyr", 3.2, [(0,150),(1.2,153),(5,155.55),(12,156.1),(20,156.95),
+        (28,156.7),(34,155.95),(38.4,153.6),(40.1,149),(40.4,142),(41,135),(42,130.2)]),
+    "walk-hayfields": ("kyr", 1.65, [(-57,130),(-53.8,137.5),(-47,143.5),(-38,148),
+        (-30,152.6),(-24.4,154.6),(-16,154),(-8.5,153.15),(-4.3,152.8),(0,150)]),
+    "walk-lookout": ("yana", 1.55, [(42,12.5),(44.6,12.65),(45.68,15.45),(44.93,19.5),(44.67,25.9),
+        (44.56,29.8),(43.48,31.48),(41.1,32.4),(36.5,33.6),(31.6,33.15),(27,34)]),
+    # A foot connection to the north side of the school grounds and the shop
+    # frontage. Neither axis cuts through a yard to shorten a route.
+    "walk-school-east": ("bakcha", 1.6, [(-5.5,60),(-4.25,64.4),(-4.1,72.7),
+        (-4.65,79.8),(-6,84)]),
+    "walk-willow": ("bakcha", 1.38, [(42,84),(44.1,85.6),(44.92,88.6),
+        (44.7,93.1),(44.56,96.9),(44.55,101.4),(44.61,105.5)]),
 }
 
 FAR = {
-    # All ends actually intersect the two existing winding axes. Never edit
-    # yar-north here: its exact point order is also the passenger camera path.
-    "yar-cross-1": ("yar", 3.5, [(69.5,-36), (77,-35.7), (85,-35.25), (92,-35.5), (102,-35.25), (110.5,-34)]),
-    "yar-cross-2": ("yar", 3.5, [(77.5,34), (85,34.65), (94,37), (102,37.4), (111.6,36)]),
-    "yar-cross-3": ("tau", 3.5, [(76.4,104), (83,103.6), (90,103.95), (97,104.25), (104,104.3), (111,104)]),
-    "yar-tykryk": ("tau", 3.1, [(111.8,62), (118,62.2), (125,63), (131,64.4), (133.4,66.5)]),
+    # The passenger camera consumes this exact yar-north station sequence.
+    "yar-north": ("yar", 4.2, [(62,-25),(72,-16),(76,4),(77.5,34),(75.5,62),(77,92),(76,120)]),
+    "yar-east": ("tau", 4.2, [(112,-66),(110,-30),(113,6),(111,44),(113,80),(111,104)]),
+    "yar-south": ("yar", 4.2, [(62,-25),(75,-44),(77,-84)]),
+    "yar-cross-1": ("yar", 3.5, [(69.52632,-36), (77,-35.7), (85,-35.25), (92,-35.5), (102,-35.25), (110.22222,-34)]),
+    "yar-cross-2": ("yar", 3.5, [(77.5,34), (85,34.65), (94,37), (102,37.4), (111.42105,36)]),
+    "yar-cross-3": ("tau", 3.5, [(76.57143,104), (83,103.6), (90,103.95), (97,104.25), (104,104.3), (111,104)]),
+    "yar-tykryk": ("tau", 3.1, [(112,62), (118,62.45), (122,63.1), (125,63.45), (131,64.4), (133.4,66.5)]),
     "yar-forestry": ("yar", 3.5, [(76,120), (81,123.5), (87,124.8), (94,125.3),
         (101,124.9), (107,122), (110,117), (111,110), (111,104)]),
     "yar-high-lane": ("tau", 3.1, [(133.4,66.5), (133.8,73), (133.65,83), (133.4,92),
         (129.5,98), (124.5,101.7), (118,103.5), (111,104)]),
     "yar-dairy": ("tuben", 3.4, [(77,-84), (84,-83.3), (93,-83.6), (101,-83.8),
         (107.5,-82.4), (111.6,-78), (112.4,-72), (112,-66)]),
-    "yar-lower": ("tuben", 4.2, [(75.65,-62), (83,-62.8), (92,-64.25), (98,-64.6), (106,-65.35), (112,-66)]),
+    "yar-lower": ("tuben", 4.2, [(75.9,-62), (83,-62.8), (92,-64.25), (98,-64.6), (106,-65.35), (112,-66)]),
     "walk-well": ("yar", 1.6, [(67.6,-33.5), (70.8,-31), (72.15,-27), (71.7,-23), (68.95,-18.5)]),
     "walk-bakery": ("yar", 1.7, [(70.8,-31), (76,-29), (81,-29.3), (85,-31), (85,-35.25)]),
+    # The upper row needs a rear service route for deliveries. Its south end
+    # comes off the creamery road; the north end shares the uphill turning.
+    "hill-service": ("tau", 2.95, [(112,-66),(118,-66.35),(125,-65.8),(130,-64.7),
+        (133,-61.2),(134.1,-54.5),(133.95,-42),(133.2,-28),(134.2,-15),(135.2,-2),
+        (135.6,9),(135.1,19),(134.2,31),(133.7,45),(134.25,56),(133.4,66.5)]),
+    "walk-river-meadow": ("yar", 1.65, [(77,92),(73.3,96),(68,97.3),(62,99.55),
+        (59,103.3),(58.7,108),(61,112.8),(66.5,115.75),(72,117),(76,120)]),
+    "walk-high-gardens": ("tau", 1.5, [(77,92),(81,95.3),(88,95.7),(92.3,95.95),
+        (93.2,99.6),(94,104.12)]),
+    "walk-creamery": ("tuben", 1.8, [(77,-84),(80.5,-78.2),(82.9,-72.6),(86,-68),
+        (88.25,-65.9),(92,-64.25)]),
+    "walk-bread-run": ("yar", 1.65, [(75,-44),(79.5,-46.8),(82,-50.5),(85.5,-52.25),
+        (88,-52.25),(91.5,-51.8),(92,-55.9),(92,-64.25)]),
 }
 
 
 def publish(doc, axes):
     by_id = {r["id"]: r for r in doc["roads"]}
+    if len(by_id) != len(doc["roads"]):
+        raise ValueError(f"{doc['id']}: duplicate road id")
     for key, (street, width, points) in axes.items():
-        by_id[key] = dict(id=key, street=street, points=[list(p) for p in points], width=width)
+        if width <= 0 or len(points) < 2 or any(math.dist(a, b) < .01 for a, b in zip(points, points[1:])):
+            raise ValueError(f"{key}: invalid road profile")
+        # Preserve Studio annotations and any additional hand-authored roads.
+        by_id.setdefault(key, {}).update(id=key, street=street, points=[list(p) for p in points], width=width)
     doc["roads"] = list(by_id.values())
-    # Move the height sample with its frontage. A new lane behind the house
-    # must never take ownership of the pad or shift the building itself.
+    # Project onto the frontage the surveyor selected. A new lane behind
+    # the house cannot capture its level, even on a bend. Studio owns building
+    # transforms and authored anchors on the main road, FAP and bridge axes.
     for entity in doc["entities"]:
-        pad = entity["params"].get("terrainPad")
-        if not pad:
+        params = entity["params"]
+        pad = params.get("terrainPad")
+        if not pad or "address" not in params:
             continue
         x, z = pad["streetAnchor"]
-        if axes is OPEN:
-            if x == 0:
+        best = 2.5
+        landing = None
+        for road in doc["roads"]:
+            if road["street"] != params["address"]["street"] or road["id"].startswith("walk-"):
                 continue
-            frontage = ("lane-36", "arrival-east", "cross-62-west", "cross84-west",
-                        "cross84-east", "cross130-west", "cross130-east")
-        else:
-            house = entity["id"].split("/")[-1]
-            frontage = {"h078-house": ("yar-cross-2",), "ns-m-w3-house": ("yar-cross-3",)}.get(house, ())
-        for key in frontage:
-            points = by_id[key]["points"]
-            for (ax, az), (bx, bz) in zip(points, points[1:]):
-                if min(ax, bx) <= x <= max(ax, bx) and ax != bx:
-                    road_z = az + (bz - az) * (x - ax) / (bx - ax)
-                    if abs(road_z - z) < 3:
-                        pad["streetAnchor"][1] = round(road_z, 3)
+            for (ax, az), (bx, bz) in zip(road["points"], road["points"][1:]):
+                dx, dz = bx-ax, bz-az
+                span = dx*dx + dz*dz
+                if span < .0001:
+                    raise ValueError(f"{road['id']}: coincident road stations")
+                t = max(0, min(1, ((x-ax)*dx + (z-az)*dz)/span))
+                px, pz = ax+t*dx, az+t*dz
+                distance = math.hypot(x-px, z-pz)
+                if distance < best:
+                    best, landing = distance, [round(px, 3), round(pz, 3)]
+        if landing is not None and best > .001:
+            pad["streetAnchor"] = landing
 
 
 # Rows are surveyed from one end of a block to the other. Each station is
@@ -234,20 +276,26 @@ def lay_out_yards(doc, rows):
 
 def rebuild_open(doc):
     publish(doc, OPEN)
-    doc["note"] = "Уличные кварталы от Усал до Кыр. Подходы к площади, проходы между садами и западный объезд. Генератор tools/world/village_blocks.py."
+    doc["note"] = "От Усал до Кыр. Объезд через сенокос, проходы к школе и садам, выходы к берегу. Генератор tools/world/village_blocks.py."
     lay_out_yards(doc, OPEN_ROWS)
 
 
 def rebuild_far(doc):
     publish(doc, FAR)
     lay_out_yards(doc, FAR_ROWS)
-    doc["note"] = "Заречье. Подъезды к лесничеству и молокозаводу, верхняя улица и пешеходная связь от колодца к пекарне. Генератор tools/world/village_blocks.py."
+    doc["note"] = "Заречье. Хозяйственный проезд за верхней улицей, луга у лесничества и тропы к пекарне и молокозаводу. Генератор tools/world/village_blocks.py."
 
 
 if __name__ == "__main__":
     world = Path(__file__).resolve().parents[2] / "game/content/world"
+    # Prepare the pair before publishing either district. A bad boundary or
+    # missing parcel on bank two must not leave the first one half-updated.
+    pending = {}
     for filename, rebuild in (("open_part", rebuild_open), ("far_bank", rebuild_far)):
         path = world / f"act1_{filename}.world.v1.json"
         plot = json.loads(path.read_text(encoding="utf-8"))
         rebuild(plot)
-        path.write_text(json.dumps(plot, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        pending[path] = json.dumps(plot, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    for path, data in pending.items():
+        if path.read_text(encoding="utf-8") != data:
+            path.write_text(data, encoding="utf-8")

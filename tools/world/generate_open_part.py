@@ -28,7 +28,7 @@ import math
 import re
 from pathlib import Path
 
-from village_blocks import rebuild_open
+from village_blocks import OPEN, rebuild_open
 
 ROOT = Path(__file__).resolve().parents[2]
 PLAN = ROOT / "docs/production/village_relayout_2026-10-01/plan.json"
@@ -117,7 +117,10 @@ plan = json.loads(PLAN.read_text(encoding="utf-8"))
 manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
 north = json.loads(NORTH.read_text(encoding="utf-8"))
 kit = json.loads(KIT.read_text(encoding="utf-8"))
-roads = {name: [tuple(p) for p in plan["roads"][name]] for name in ROADS}
+# Numbering follows the original street direction. Geometry, including
+# the split at Tukay, is published once by village_blocks.rebuild_open.
+roads = {key: OPEN[key][2] if key in OPEN else
+         list(reversed(OPEN[key+"-west"][2])) + OPEN[key+"-east"][2][1:] for key in ROADS}
 previous = {}
 if OUT.exists():
     for e in json.loads(OUT.read_text(encoding="utf-8"))["entities"]:
@@ -311,26 +314,11 @@ for name, (x, z, yaw) in SQUARE_MOVES.items():
 
 lots = [{"id": h["id"], "kind": h["kind"], "position": [h["to"]["x"], h["to"]["z"]], "yawDegrees": h["to"]["yaw"],
          "size": [h["to"]["w"], h["to"]["d"]], "street": h["street"], "number": h.get("number")} for h in households]
-# A street that crosses the main street is two roads from the junction, so the road graph
-# joins both halves at the crossing (it links an end lying on another road, not mid-crossings).
-out_roads = []
-for name, pts in roads.items():
-    (ax, az), (bx, bz) = pts[0], pts[-1]
-    halves = [(name + "-west", [(0.0, az), (ax, az)]), (name + "-east", [(0.0, bz), (bx, bz)])] \
-        if len(pts) == 2 and az == bz and ax < 0 < bx else [(name, pts)]
-    for road_id, half in halves:
-        # A graph node every few metres: a door's road anchor is the nearest node of its edge.
-        dense = [half[0]]
-        for (ax, az), (bx, bz) in zip(half, half[1:]):
-            n = max(1, math.ceil(math.hypot(bx - ax, bz - az) / 6.0))
-            dense += [(ax + (bx - ax) * k / n, az + (bz - az) * k / n) for k in range(1, n + 1)]
-        out_roads.append({"id": road_id, "street": ROADS[name], "points": [[round(x, 2), round(z, 2)] for x, z in dense],
-                          "width": ROAD_WIDTH})
 doc = {"schemaVersion": 1, "kind": "urman.world-plot", "id": "urman.world:act1/open-part", "name": "Открытая часть деревни",
        "executor": "generic",
        "note": "Открытая часть по утверждённой схеме v3: прямая Тукай урамы, поперечные улицы Яңа, Чишмә, Усал, Бакча, Кыр, "
                "участки с садом за домом. Генератор tools/world/generate_open_part.py; положения можно править в Studio.",
-       "openArea": list(OPEN_AREA), "roads": out_roads, "lots": lots, "entities": entities}
+       "openArea": list(OPEN_AREA), "roads": [], "lots": lots, "entities": entities}
 rebuild_open(doc)
 OUT.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -469,5 +457,5 @@ for h in households:
 for p in problems: print("CHECK:", p)
 
 counts = {k: sum(1 for h in households if h["kind"] == k) for k in ("parcel", "kit", "keep")}
-print(f"open part: {counts['parcel']} parcels, {counts['kit']} kit moves, {counts['keep']} kept; {len(out_roads)} roads; "
+print(f"open part: {counts['parcel']} parcels, {counts['kit']} kit moves, {counts['keep']} kept; {len(doc['roads'])} roads; "
       f"retired kit rows {len(retired)}; residents moved {moved}; problems {len(problems)}")
