@@ -106,7 +106,7 @@ public partial class Act1PublicBuildingsSmokeTest : Node
         var book = Target("urman.chapter1:interaction/shop-account-book");
         Aim(book.GlobalPosition); await Frames(3);
         Require(book.DocumentId == "urman.chapter1:document/shop-account-book" && book.IsAvailable() && RayTarget(book),
-            "shop: debt notebook readable on the customer side");
+            "shop: customer account screen reachable from the aisle");
         await WalkTo(At(0,2.14f), "shop: return to central aisle");
         await WalkTo(market.Outside, "shop: walk down ramp");
         Require(_world.PublicInteriorAt(_player.GlobalPosition) != "shop", "shop: ordinary exit reaches the exterior");

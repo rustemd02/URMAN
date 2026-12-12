@@ -24,6 +24,24 @@ public partial class MilashMarket : Node3D
         BuildShell();
         BuildCheckout();
         BuildShelves();
+        BuildSurveillance();
+    }
+
+    internal Node3D BuildAccountDisplay()
+    {
+        var mount = new Node3D { Name = "CustomerAccount", Position = new(3.783f, 1.048f, 3.17f),
+            RotationDegrees = new(-18f, 162f, 0) };
+        AddChild(mount);
+        var trim = TillFinish("282e31", .54f);
+        var lcd = ShellGlow("12352e", .46f);
+        ShellPanel(this, "AccountBase", new(3.78f,.891f,3.211f), new(.208f,.022f,.163f), trim);
+        ShellPanel(this, "AccountStand", new(3.78f,.964f,3.212f), new(.042f,.14f,.041f), trim);
+        ShellPanel(mount, "Bezel", Vector3.Zero, new(.274f,.177f,.047f), trim);
+        ShellPanel(mount, "LCD", new(0,.006f,.025f), new(.248f,.14f,.005f), lcd, false);
+        ShellPanel(mount, "Power", new(.105f,-.076f,.024f), new(.012f,.004f,.003f), ShellGlow("7cf4a1", 1.15f), false);
+        Caption(mount, new(0,.035f,.029f), "ХИСАП", .137f, new Color("b1ffc0"));
+        Caption(mount, new(0,-.021f,.029f), "Мансур", .098f, new Color("f7f4be"));
+        return mount;
     }
 
     internal bool ContainsPoint(Vector3 point)
@@ -113,6 +131,7 @@ public partial class MilashMarket : Node3D
         {
             _session = _bridge.ProjectionSessionIdentity;
             _taken.Clear();
+            foreach (var fx in _fractures) StopFracture(fx);
             ResetColdAisle();
             var ids = _bridge.SavedMilashCart();
             LoadCart(ids);
@@ -121,6 +140,7 @@ public partial class MilashMarket : Node3D
                 && pane.TryGetProperty("broken", out var broken) && broken.ValueKind == System.Text.Json.JsonValueKind.True);
         }
         if (!IsInstanceValid(_player)) _player = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
+        TickSurveillance(delta);
         if (_player == null || !Active || _player.GlobalPosition.DistanceSquaredTo(GlobalPosition) > 225)
         {
             if (_heldTrolley != null) ReleaseCart();

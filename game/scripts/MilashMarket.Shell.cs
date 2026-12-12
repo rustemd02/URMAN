@@ -341,9 +341,17 @@ public partial class MilashMarket
     private void TickShell(double delta, Vector3 localPlayer)
     {
         TickEntranceBell(localPlayer, (float)delta);
-        var approach = Mathf.Abs(localPlayer.X) < 1.62f && Mathf.Abs(localPlayer.Z - ShellDoorTrack) < 2.55f
-            && localPlayer.Y is > -1.1f and < 2.35f;
-        if (approach) _shellHold = 1.12f;
+        // Detect a diagonal arrival at the apron, and keep the opening clear
+        // for the basket ahead of a customer leaving the shop.
+        var dz = localPlayer.Z - ShellDoorTrack;
+        bool approach = localPlayer.Y is > -1.45f and < 2.35f && dz is > -2.45f and < 2.96f
+            && Mathf.Abs(localPlayer.X) < (Mathf.Abs(dz) < 1.1f ? 2.29f : 1.85f);
+        if (_heldTrolley is { } cart)
+        {
+            var p = cart.Body.Position;
+            approach |= Mathf.Abs(p.X) < 1.64f && Mathf.Abs(p.Z - ShellDoorTrack) < 2.2f;
+        }
+        if (approach) _shellHold = 1.65f;
         else _shellHold = Mathf.Max(0, _shellHold - (float)delta);
         if (_shellTravel == 0 && _shellHold == 0) return;
         if (_shellHold == 0)
@@ -354,7 +362,7 @@ public partial class MilashMarket
                     break;
                 }
         var previous = _shellTravel;
-        _shellTravel = Mathf.MoveToward(_shellTravel, _shellHold > 0 ? 1f : 0f, (float)delta * (_shellHold > 0 ? 2.3f : 1.15f));
+        _shellTravel = Mathf.MoveToward(_shellTravel, _shellHold > 0 ? 1f : 0f, (float)delta * (_shellHold > 0 ? 2.85f : .91f));
         if (_shellTravel == previous) return;
         float offset = ShellDoorHalf * .5f + 1.105f * _shellTravel * _shellTravel * (3 - 2 * _shellTravel);
         _shellLeaves[0].Position = new(-offset, 0, ShellDoorTrack);

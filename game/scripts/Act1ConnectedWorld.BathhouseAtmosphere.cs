@@ -2,536 +2,223 @@ using Godot;
 
 namespace Urman.Godot;
 
-/// <summary>
-/// The old family мунча as the author asked for it: dark boards scrubbed clean
-/// and old, a stone каменка with a cast-iron door whose two draught holes glow
-/// like eyes, babay's morning embers still smouldering and a thread of smoke
-/// from the pipe, dry birch whisks in the changing room, a tiered полок in the
-/// wet room, and in the dark corner behind the stove the мунча иясе, the bath's
-/// owner, with a bit of soap and water left for it. Presentation only: every
-/// door, target, collider and saved state of the bathhouse stays as it was.
-/// </summary>
 public partial class Act1ConnectedWorld
 {
-    private MeshInstance3D[] _bathStoveEyes = [];
-    private OmniLight3D? _bathSmoulderLight;
-    private CpuParticles3D? _bathSmoulderSmoke;
     private float _bathFlicker;
-    private StandardMaterial3D? _bathStoveSpill;
+    private StandardMaterial3D? _munchaGlow;
+    private MeshInstance3D? _munchaPrint, _munchaMirror, _munchaWhisk, _munchaRinse;
+    private AudioStreamPlayer3D? _munchaRadio;
+    private OmniLight3D? _munchaWetLight, _munchaDryLight;
+    private StandardMaterial3D? _munchaWetBulb, _munchaDryBulb;
+    private float _mirrorTime, _printTime, _powerDip, _radioTime;
+    private readonly Dictionary<string, Texture2D> _munchaDecals = new();
+
+    private Texture2D MunchaTexture(string name, bool timber=false)
+    {
+        if (_munchaDecals.TryGetValue(name, out var cached)) return cached;
+        var path = "res://assets/textures/"+(timber?"painterly/":"act1/muncha/")+name+".png";
+        Texture2D texture;
+        if (ResourceLoader.Exists(path)) texture = ResourceLoader.Load<Texture2D>(path);
+        else
+        {
+            using var png = Image.LoadFromFile(path);
+            png.GenerateMipmaps();
+            texture = ImageTexture.CreateFromImage(png);
+        }
+        return _munchaDecals[name] = texture;
+    }
+
+    private MeshInstance3D MunchaDecal(Node3D owner, string name, string file, Vector3 at, Vector2 size, Vector3 angles)
+    {
+        var cutout = file == "venik";
+        var sheet = new MeshInstance3D {
+            Name = name, Position = at, RotationDegrees = angles, Mesh = new QuadMesh { Size = size },
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd = cutout ? 20 : 8,
+            MaterialOverride = new StandardMaterial3D {
+                AlbedoTexture = MunchaTexture(file), CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+                Transparency = cutout ? BaseMaterial3D.TransparencyEnum.AlphaScissor : BaseMaterial3D.TransparencyEnum.Alpha,
+                AlphaScissorThreshold = .46f, Roughness = .86f, RenderPriority = cutout ? 0 : 4,
+                ShadingMode = cutout ? BaseMaterial3D.ShadingModeEnum.PerPixel : BaseMaterial3D.ShadingModeEnum.Unshaded
+            }
+        };
+        owner.AddChild(sheet);
+        return sheet;
+    }
+
+    private void DressMunchaDoors(Node3D outer, Node3D inner)
+    {
+        // Stops sit just inside the outward-swinging leaf. Seal the
+        // daylight gap on both sides without narrowing the walking line.
+        var bath=outer.GetParent<Node3D>();
+        foreach (var z in new[]{.994f,2.173f})
+            AddVisualBox(bath,"DoorRebate",new(.079f,2.119f,.13f),new(1.938f,1.0595f,z),"624939","wood");
+        foreach (var door in new[] { outer, inner })
+        {
+            var entry = door == outer;
+            var leaf = door.GetNode<MeshInstance3D>(entry ? "BathEntranceLeaf" : "BathWetRoomDoorLeaf");
+            leaf.MaterialOverride = BathTimber(entry?"457569":"ab875e",.47f,2);
+            using var straps = new RoofWork();
+            foreach (float y in new[] { .25f,entry?1.85f:1.75f })
+            {
+                straps.Run(new(-.043f,y,.03f),new(-.043f,y,.52f),Vector3.Right*.007f,Vector3.Up*.034f,
+                    (-1,-.72f),(0,-1),(1,-1),(1,1),(0,1),(-1,.72f));
+                foreach(float z in new[]{.12f,.25f,.46f})
+                    straps.Beam(new(-.061f,y,z),new(-.049f,y,z),Vector3.Up*.012f,Vector3.Back*.012f);
+            }
+            straps.Install(door,"ForgedHinges","322b24","metal");
+            if(entry) continue;
+            var ring = new MeshInstance3D { Name="PullRing", Mesh=new TorusMesh {
+                InnerRadius=.065f,OuterRadius=.081f,Rings=24,RingSegments=8 },
+                Position=new(-.104f,.875f,.94f), RotationDegrees=new(0,0,90),
+                MaterialOverride=HallPaint("664637",.74f) };
+            inner.AddChild(ring);
+        }
+    }
+
+    private void BuildMunchaIronwork(Node3D bath)
+    {
+        var stove = bath.GetNode<MeshInstance3D>("BathStoveFirebox");
+        stove.MaterialOverride=PainterlyMaterialLibrary.ForColor("332b26","metal",sheltered:true);
+        using var iron = new RoofWork();
+        foreach (float y in new[]{.24f,.795f,.954f})
+        {
+            float half=y>.9f?.417f:.37f;
+            iron.Beam(new(-1.33f-half,y,-.741f),new(-1.33f+half,y,-.741f),Vector3.Up*.018f,Vector3.Back*.027f);
+            foreach(float sign in new[]{-1f,1f})
+                iron.Beam(new(-1.33f+sign*half,y,-.74f),new(-1.33f+sign*half,y,-1.43f),Vector3.Right*.016f,Vector3.Up*.018f);
+        }
+        foreach(float y in new[]{1.43f,2.50f,3.54f,3.84f})
+            iron.Turn(new(-1.58f,y,-1.31f),20,(-.03f,.094f),(-.02f,.114f),(.02f,.114f),(.03f,.094f));
+        iron.Turn(new(-1.58f,2.53f,-1.31f),20,(-.025f,.105f),(-.012f,.22f),(.019f,.23f));
+        iron.Install(bath,"KamenkaIronBands","423830","metal");
+        AddVisualBox(bath,"BathFireboxDoorFrame", new(.52f,.36f,.044f),new(-1.33f,.57f,-.741f),"1e1b19","metal");
+        AddVisualBox(bath,"BathStoveIronDoor",new(.46f,.306f,.024f),new(-1.33f,.57f,-.714f),"4a3930","metal");
+        using var rivets=new RoofWork();
+        foreach(float y in new[]{.44f,.70f})
+        {
+            rivets.Beam(new(-1.55f,y,-.697f),new(-1.11f,y,-.697f),Vector3.Up*.009f,Vector3.Back*.009f);
+            foreach(float x in new[]{-1.534f,-1.123f})
+                rivets.Turn(new(x,y,-.687f),10,(-.014f,.012f),(.014f,.012f));
+        }
+        for(int i=0;i<6;i++) rivets.Beam(new(-1.505f+i*.07f,.503f,-.687f),new(-1.505f+i*.07f,.646f,-.687f),
+            Vector3.Back*.012f,Vector3.Right*.009f);
+        rivets.Install(bath,"FireboxCastings","261e19","metal");
+        _munchaGlow=new StandardMaterial3D { AlbedoColor=new("9a3914"),EmissionEnabled=true,Emission=new("ff7d29"),Roughness=.86f };
+        _bathEmbers=AddVisualBox(bath,"BathFireboxEmbers",new(.335f,.124f,.009f),new(-1.33f,.575f,-.698f),"e57831","metal");
+        _bathEmbers.MaterialOverride=_munchaGlow;
+        // Irregular, closely bedded stones, in two courses with a clear flue.
+        var rng=new RandomNumberGenerator { Seed=1889 };
+        using var stone=new RoofWork();
+        for(int row=0;row<5;row++)
+        for(int j=0;j<(row<3?4:3);j++)
+        {
+            float x=-1.33f+(j-(row<3?1.5f:1f))*.193f;
+            float z=-1.09f+(row<3?row-1:row-3.5f)*.211f;
+            var p=new Vector3(x, row<3?1.012f:1.122f,z);
+            if(p.DistanceSquaredTo(new(-1.58f,p.Y,-1.31f))<.035f) continue;
+            var seed=rng.RandfRange(0,5);
+            Vector3 Rim(int i,int h)
+            {
+                float a=i*Mathf.Tau/11+seed;
+                float r=(h is 0 or 4?.018f:h is 1 or 3?.084f:.11f)*(1+.09f*Mathf.Sin(3*a+seed));
+                return p+new Vector3(Mathf.Cos(a)*r+.009f*h,(h-2)*.037f+.008f*Mathf.Sin(a+seed),Mathf.Sin(a)*r);
+            }
+            for(int i=0;i<11;i++)
+            {
+                for(int h=0;h<4;h++) stone.Face(Rim(i,h),Rim(i+1,h),Rim(i+1,h+1),Rim(i,h+1),Rim(i,h)-p);
+                stone.Face(Rim(i,4),Rim(i+1,4),p+Vector3.Up*.074f,p+Vector3.Up*.074f,Vector3.Up);
+            }
+        }
+        stone.Install(bath,"WaterWornStones","4c4540","stone").MaterialOverride=HallPaint("464242");
+    }
+
+    private void BuildMunchaDew(Node3D frame)
+    {
+        var rng=new RandomNumberGenerator {Seed=782};
+        using var beads=new RoofWork();
+        for(int i=0;i<132;i++)
+        {
+            var p=new Vector3(rng.RandfRange(.417f,.883f),rng.RandfRange(1.569f,1.89f),-2.472f);
+            float r=rng.RandfRange(.0014f,.0047f);
+            beads.Turn(p,5,(-r,0),(0,r),(r*(i%9==0?9:1.6f),.0004f));
+        }
+        beads.Install(frame,"RainOnGlass","bacbd1","glass").MaterialOverride=new StandardMaterial3D {
+            AlbedoColor=new(.62f,.76f,.82f,.66f),Transparency=BaseMaterial3D.TransparencyEnum.Alpha,
+            Roughness=.08f, MetallicSpecular=.88f,RenderPriority=3 };
+    }
 
     private void BuildBathAtmosphere()
     {
-        var bath = _bathhouse!;
-        var rng = new RandomNumberGenerator { Seed = 7121 };
-
-        // Каменка: rough stones laid round the iron firebox, soot on the top courses.
-        for (var row = 0; row < 8; row++)
+        var bath=_bathhouse!;
+        foreach(var z in new[]{.44f,.74f})
         {
-            var y = .07f + row * .12f;
-            var soot = row / 7f;
-            void Stone(float x, float z, float sx, float sz)
-            {
-                var shade = Mathf.Lerp(.42f, .16f, soot) * rng.RandfRange(.8f, 1.15f);
-                var colour = new Color(shade, shade * .97f, shade * .92f).ToHtml(false);
-                var block = AddVisualBox(bath, $"BathKamenkaStone{row}_{x:0.00}_{z:0.00}",
-                    new(sx * rng.RandfRange(.85f, 1.05f), .115f * rng.RandfRange(.85f, 1.1f), sz * rng.RandfRange(.85f, 1.05f)),
-                    new(x + rng.RandfRange(-.01f, .01f), y, z), colour, "stone", rng.RandfRange(-6f, 6f));
-                block.MaterialOverride = PainterlyMaterialLibrary.ForColor(colour, "stone", sheltered: true);
-            }
-            for (var z = -1.40f; z <= -.80f; z += .2f) { Stone(-1.74f, z, .16f, .2f); Stone(-.92f, z, .16f, .2f); }
-            for (var x = -1.62f; x <= -1.04f; x += .2f) Stone(x, -1.47f, .2f, .15f);
-            // Front cheeks either side of the iron door.
-            Stone(-1.65f, -.75f, .15f, .13f); Stone(-1.01f, -.75f, .15f, .13f);
-            if (row >= 5) Stone(-1.33f, -.75f, .5f, .13f);
+            float h=z<.5f?.55f:.47f;
+            MunchaDecal(bath,"PorchWhisk","venik",new(2.19f,1.89f-h/2,z),new(h*.66f,h),new(0,90,z<.5f?-6:4));
         }
-        // A heap of heater stones piled high over the tray.
-        for (var i = 0; i < 16; i++)
+        _munchaWhisk=MunchaDecal(bath,"WetBirch","venik",new(1.17f,.466f,-.94f),new(.31f,.50f),new(-90,7,0));
+        for(int i=1;i<=3;i++)
         {
-            var a = i * 2.4f; var r = .1f + (i % 5) * .05f;
-            var stone = new MeshInstance3D
-            {
-                Name = "BathKamenkaHeapStone" + i,
-                Mesh = new SphereMesh { Radius = .09f + (i % 3) * .025f, Height = .13f + (i % 2) * .05f, RadialSegments = 7, Rings = 4 },
-                Position = new(-1.33f + Mathf.Cos(a) * r, 1.09f + (5 - i % 5) * .035f, -1.09f + Mathf.Sin(a) * r * .9f),
-                RotationDegrees = new(i * 17f, i * 41f, 0),
-                MaterialOverride = PainterlyMaterialLibrary.ForColor(i % 3 == 0 ? "2f2d29" : i % 3 == 1 ? "4a4740" : "3b3934", "stone", sheltered: true)
-            };
-            bath.AddChild(stone);
+            var layer=MunchaDecal(bath,"BirchLeaves","venik",new(1.17f,.466f+.01f*i,-.94f),new(.31f-.028f*i,.50f-.019f*i),
+                new(-90+2.1f*i,7+(i%2==0?6:-4),0));
+            layer.MaterialOverride=_munchaWhisk.MaterialOverride;
         }
-        // Cast-iron door: a plate with two round draught holes and a slot below.
-        // It closes the old open grille, whose bars and frame now stand behind it.
-        foreach (var child in bath.GetChildren().OfType<Node3D>())
-            if (child.Name.ToString().StartsWith("BathFireboxGrille", StringComparison.Ordinal) || child.Name == "BathFireboxDoorFrame")
-                HidePresentationNode(child);
-        AddVisualBox(bath, "BathStoveIronDoor", new(.46f, .32f, .02f), new(-1.33f, .60f, -.698f), "1b1b19", "metal");
-        AddVisualBox(bath, "BathStoveIronDoorRim", new(.5f, .025f, .025f), new(-1.33f, .77f, -.695f), "2a2926", "metal");
-        if (_bathEmbers is not null) _bathEmbers.Position = _bathEmbers.Position with { Z = -.76f };
-        var glow = new StandardMaterial3D
-        {
-            AlbedoColor = new Color("3a1a0c"), EmissionEnabled = true, Emission = new Color("ff7a26"),
-            EmissionEnergyMultiplier = 1.4f, Roughness = 1f
-        };
-        var eyes = new List<MeshInstance3D>();
-        foreach (var x in new[] { -1.44f, -1.22f })
-            eyes.Add(new MeshInstance3D
-            {
-                Name = "BathStoveDraughtHole" + (x < -1.3f ? "Left" : "Right"),
-                Mesh = new CylinderMesh { TopRadius = .042f, BottomRadius = .042f, Height = .008f, RadialSegments = 14 },
-                Position = new(x, .66f, -.686f), RotationDegrees = new(90, 0, 0), MaterialOverride = glow
-            });
-        eyes.Add(new MeshInstance3D
-        {
-            Name = "BathStoveDraughtSlot", Mesh = new BoxMesh { Size = new(.22f, .026f, .008f) },
-            Position = new(-1.33f, .51f, -.686f), MaterialOverride = glow
-        });
-        foreach (var eye in eyes) bath.AddChild(eye);
-        _bathStoveEyes = eyes.ToArray();
-        // Soot licks up the wall and across the ceiling above the stove.
-        AddVisualBox(bath, "BathSootWall", new(.01f, 1.3f, .9f), new(-1.893f, 1.7f, -1.09f), "120f0d", "wood");
-        AddVisualBox(bath, "BathSootCeiling", new(1.1f, .01f, 1.2f), new(-1.35f, 2.545f, -1.15f), "15120f", "wood");
-        _bathSmoulderLight = new OmniLight3D
-        {
-            Name = "BathSmoulderLight", Position = new(-1.33f, .6f, -.6f), LightColor = new Color("ff8a3a"),
-            LightEnergy = .08f, OmniRange = 1.6f, ShadowEnabled = false
-        };
-        bath.AddChild(_bathSmoulderLight);
-        _bathSmoulderSmoke = BathMist("BathChimneySmoulder", new(-1.58f, 3.95f, -1.31f), 7, 6f, .26f, new Color(.5f, .5f, .5f, .14f));
-
-        // Changing room: dry birch whisks on a pole, felt caps on the hooks.
-        FacilityRod(bath, "BathWhiskPole", new(-1.86f, 2.22f, .55f), new(-1.86f, 2.22f, 1.95f), .018f, "4a3a2b");
-        for (var i = 0; i < 5; i++)
-        {
-            var z = .7f + i * .28f;
-            var top = new Vector3(-1.86f, 2.2f, z);
-            FacilityRod(bath, $"BathWhiskStem{i}", top, top + new Vector3(0, -.2f, 0), .018f, "6b5537");
-            // A whisk hangs head down: a fan of twigs opening from the tie, dry leaves thick on them.
-            var tilt = (i % 3 - 1) * 6f;
-            var twigs = new MeshInstance3D
-            {
-                Name = $"BathWhiskTwigs{i}",
-                Mesh = new CylinderMesh { TopRadius = .03f, BottomRadius = .1f, Height = .42f, RadialSegments = 9, Rings = 2 },
-                Position = top + new Vector3(0, -.42f, 0), RotationDegrees = new(tilt, i * 37f, 0), Scale = new(1, 1, .55f),
-                MaterialOverride = PainterlyMaterialLibrary.ForColor(i % 2 == 0 ? "4c4526" : "574d2a", "foliage", sheltered: true)
-            };
-            bath.AddChild(twigs);
-            for (var leaf = 0; leaf < 6; leaf++)
-            {
-                var a = leaf * 1.05f + i;
-                var clump = new MeshInstance3D
-                {
-                    Name = $"BathWhiskLeaf{i}_{leaf}",
-                    Mesh = new SphereMesh { Radius = .045f, Height = .07f, RadialSegments = 6, Rings = 3 },
-                    Position = top + new Vector3(Mathf.Cos(a) * .06f, -.46f - (leaf % 3) * .06f, Mathf.Sin(a) * .035f),
-                    MaterialOverride = PainterlyMaterialLibrary.ForColor(leaf % 2 == 0 ? "5a5330" : "6b6036", "foliage", sheltered: true)
-                };
-                bath.AddChild(clump);
-            }
-            FacilityRod(bath, $"BathWhiskTie{i}", top + new Vector3(-.03f, -.2f, 0), top + new Vector3(.03f, -.2f, 0), .026f, "8a2020");
-        }
-        foreach (var (x, colour) in new[] { (-1.15f, "8f8a7e"), (-.45f, "a09482") })
-        {
-            var cap = new MeshInstance3D
-            {
-                Name = "BathFeltCap" + x, Mesh = new CylinderMesh { TopRadius = .06f, BottomRadius = .12f, Height = .16f, RadialSegments = 12 },
-                Position = new(x, 1.66f, 2.27f), RotationDegrees = new(-12, 0, 0), MaterialOverride = PainterlyMaterialLibrary.ForColor(colour, "fabric", sheltered: true)
-            };
-            bath.AddChild(cap);
-        }
-
-        // Wet room: a two-tier полок of slats against the back wall, a tub, a whisk soaking.
-        foreach (var (y, zMid, depth, tier) in new[] { (.95f, -2.13f, .5f, "Upper"), (.52f, -1.70f, .36f, "Lower") })
-        {
-            // Scrubbed pale linden benches, a step lighter than the wall lining; the
-            // slats carry a small chamfer so every board edge catches the lamp.
-            for (var slat = 0; slat < 5; slat++)
-            {
-                var board = AddVisualBox(bath, $"BathPolok{tier}Slat{slat}", new(1.7f, .04f, depth / 5f - .012f),
-                    new(.12f, y, zMid - depth * .5f + (slat + .5f) * depth / 5f), tier == "Upper" ? "caa06a" : "c19863", "wood_furniture");
-                board.Mesh = RuralPropGeometry.InteriorBox(new(1.7f, .04f, depth / 5f - .012f), "wood_furniture");
-            }
-            foreach (var x in new[] { -.68f, .9f })
-                AddVisualBox(bath, $"BathPolok{tier}Leg{x}", new(.06f, y, .06f), new(x, y * .5f, zMid), "6e4a2c", "wood");
-        }
-        FacilityVessel(bath, "BathOakTub", new(1.62f, .23f, -.08f), .24f, .45f, "5b4633", true);
-        for (var hoop = 0; hoop < 2; hoop++)
-            AddVisualBox(bath, "BathOakTubHoop" + hoop, new(.5f, .02f, .5f), new(1.62f, .12f + hoop * .22f, -.08f), "2b2a27", "metal");
-        var soaking = new MeshInstance3D
-        {
-            Name = "BathWhiskSoaking", Mesh = new SphereMesh { Radius = .09f, Height = .3f, RadialSegments = 8, Rings = 5 },
-            Position = new(1.37f, .66f, -1.86f), RotationDegrees = new(0, 0, 70),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("4f5230", "foliage", sheltered: true)
-        };
-        bath.AddChild(soaking);
-
-        // What is left for the bath's owner: soap on a saucer and a little water.
-        FacilityVessel(bath, "BathOfferingSaucer", new(-1.52f, .012f, -1.72f), .075f, .015f, "cfc6b0", false);
-        AddVisualBox(bath, "BathOfferingSoap", new(.07f, .028f, .045f), new(-1.52f, .036f, -1.72f), "d8c9a0", "paper");
-        FacilityVessel(bath, "BathOfferingCup", new(-1.40f, .03f, -1.80f), .04f, .055f, "b9b3a3", true);
-
-        BuildBathVibeProps();
-        BuildBathSteamLining();
-        BuildBathSteamLampAndProps();
-
-        // Мунча иясе, redrawn (BathSpirit.cs): a tall, still silhouette in the
-        // washing-room corner behind the stove. The node builds here; the
-        // owner's presentation tick calls Initialize/Tick (ForestEdgePresence
-        // contract). The vibe props above stay clear of its corner and the
-        // local haze quads never cover it (BathhouseSteamAtmosphere).
-        var spirit = new BathSpirit { Name = "MunchaIyase", Position = new(-1.66f, 0, -2.02f), RotationDegrees = new(0, 38, 0) };
-        bath.AddChild(spirit);
-        spirit.Initialize(bath);
-        _bathSpirit = spirit;
-        // Indoors nothing carries settled snow on its top faces.
-        foreach (var mesh in FindDescendants<MeshInstance3D>(bath))
-            if (mesh.MaterialOverride is { } material) mesh.MaterialOverride = PainterlyMaterialLibrary.Sheltered(material);
-        bath.SetMeta("bathAtmosphere", "dark old boards, stone kamenka with glowing draught holes, whisks, polok, мунча иясе behind the stove; presentation only");
+        _munchaPrint=MunchaDecal(bath,"InsideGlass","trace",new(.77f,1.732f,-2.467f),new(.133f,.172f),new(0,0,-12));
+        _munchaMirror=MunchaDecal(bath,"ReflectedCoat","iyase",new(-.52f,1.48f,.512f),new(.43f,.645f),Vector3.Zero);
+        _munchaMirror.Visible=_munchaPrint.Visible=false;
+        _munchaRinse=AddVisualBox(bath,"WetBenchSheen",new(.294f,.001f,.63f),new(1.17f,.462f,-1.66f),"816041","glass");
+        _munchaRinse.MaterialOverride=new StandardMaterial3D { AlbedoColor=new(.16f,.105f,.068f,.32f),
+            Transparency=BaseMaterial3D.TransparencyEnum.Alpha,Roughness=.095f,MetallicSpecular=.87f };
+        _munchaRinse.Visible=false;
+        _munchaWetLight=bath.GetNode<OmniLight3D>("BathShieldedWetLamp");
+        _munchaDryLight=bath.GetNode<OmniLight3D>("BathChangingLamp");
+        _munchaWetBulb=bath.GetNode<MeshInstance3D>("BathWetLampGlobe").MaterialOverride as StandardMaterial3D;
+        _munchaDryBulb=bath.GetNode<MeshInstance3D>("BathChangingLampBulb").MaterialOverride as StandardMaterial3D;
+        _bathSpirit=new BathSpirit { Name="MunchaIyase", Position=new(-1.34f,.008f,-2.04f),RotationDegrees=new(0,37,0) };
+        bath.AddChild(_bathSpirit);
+        _bathSpirit.Initialize(this);
+        _bathSpirit.Sign += OnBanyaSign;
+        foreach(var mesh in FindDescendants<MeshInstance3D>(bath))
+            if(mesh.Position.Y<2.55f && mesh.MaterialOverride is ShaderMaterial paint && paint.HasMeta("surface"))
+                mesh.MaterialOverride=PainterlyMaterialLibrary.Sheltered(paint);
     }
 
-    /// <summary>
-    /// What sells the smell of an old steam bath: two soaked birch whisks
-    /// (веники) hanging on the partition, a wooden ladle left in the oak tub,
-    /// a full bucket of cold water by the stove, soap on a small shelf above
-    /// the basin, a birch-bark туес on the bench, damp lower boards and a thin
-    /// wet sheen on the wet-room floor. All primitives and existing painterly
-    /// material families — no imagegen, no new textures. Presentation only; the
-    /// only new contact is the bucket rest the changing-room bucket already
-    /// uses, so the walking shapes stay the same.
-    /// </summary>
-    private void BuildBathVibeProps()
+    private void OnBanyaSign(string sign)
     {
-        var bath = _bathhouse!;
-        // Two soaked whisks, head down on the wet face of the partition.
-        foreach (var (x, y, tilt, shade) in new[]
-                 {
-                     (-1.52f, 2.02f, -7f, "4a4a22"),
-                     (-1.22f, 1.96f, 6f, "54562a"),
-                 })
-        {
-            FacilityRod(bath, $"BathSoakedWhiskStem{x:0.00}", new(x, y, .245f), new(x, y - .34f, .245f), .017f, "6b5537");
-            var twigs = new MeshInstance3D
-            {
-                Name = $"BathSoakedWhiskTwigs{x:0.00}",
-                Mesh = new CylinderMesh { TopRadius = .028f, BottomRadius = .095f, Height = .44f, RadialSegments = 9, Rings = 2 },
-                Position = new(x, y - .58f, .245f), RotationDegrees = new(tilt, 0, 0), Scale = new(1f, 1f, .6f),
-                MaterialOverride = PainterlyMaterialLibrary.ForColor(shade, "foliage", sheltered: true)
-            };
-            bath.AddChild(twigs);
-            for (var leaf = 0; leaf < 3; leaf++)
-            {
-                var a = leaf * 2.1f + (x < -1.4f ? 0f : 1f);
-                var clump = new MeshInstance3D
-                {
-                    Name = $"BathSoakedWhiskLeaf{x:0.00}_{leaf}",
-                    Mesh = new SphereMesh { Radius = .05f, Height = .08f, RadialSegments = 6, Rings = 3 },
-                    Position = new(x + Mathf.Cos(a) * .065f, y - .62f - leaf % 2 * .07f, .245f + Mathf.Sin(a) * .04f),
-                    MaterialOverride = PainterlyMaterialLibrary.ForColor(leaf % 2 == 0 ? shade : "5d6030", "foliage", sheltered: true)
-                };
-                bath.AddChild(clump);
-            }
-            FacilityRod(bath, $"BathSoakedWhiskTie{x:0.00}", new(x - .03f, y - .34f, .245f), new(x + .03f, y - .34f, .245f), .024f, "8a2020");
-        }
-        // Wooden ladle resting in the existing oak tub (rim at y .455).
-        var ladleBowl = new MeshInstance3D
-        {
-            Name = "BathTubLadleBowl",
-            Mesh = new CylinderMesh { TopRadius = .075f, BottomRadius = .055f, Height = .075f, RadialSegments = 12, CapTop = false, CapBottom = true },
-            Position = new(1.52f, .42f, -.02f), RotationDegrees = new(14f, 0, -8f),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("a1723f", "wood_prop", sheltered: true)
-        };
-        bath.AddChild(ladleBowl);
-        FacilityRod(bath, "BathTubLadleHandle", new(1.50f, .47f, -.02f), new(1.24f, .60f, .12f), .015f, "8a6236");
-        // A full bucket of cold water stands by the stove.
-        FacilityVessel(bath, "BathStoveWaterBucket", new(-.92f, .30f, -.16f), .22f, .40f, "8f9895", true);
-        FacilityRod(bath, "BathStoveBucketHandleLeft", new(-1.135f, .11f, -.16f), new(-1.06f, .34f, -.16f), .009f, "696f65");
-        FacilityRod(bath, "BathStoveBucketHandleTop", new(-1.06f, .34f, -.16f), new(-.78f, .34f, -.16f), .009f, "696f65");
-        FacilityRod(bath, "BathStoveBucketHandleRight", new(-.78f, .34f, -.16f), new(-.705f, .11f, -.16f), .009f, "696f65");
-        FacilitySolid(bath, "BathStoveWaterBucketRest", new(.55f, .085f, .50f), new(-.92f, .045f, -.16f), "45372a", "wood_furniture");
-        // Soap and a small dish on a shelf above the wash basin.
-        FacilitySolid(bath, "BathSoapShelf", new(.30f, .025f, .17f), new(1.76f, 1.02f, -1.62f), "4d3b2a", "wood_furniture");
-        foreach (var z in new[] { -1.71f, -1.53f })
-            AddVisualBox(bath, $"BathSoapShelfBracket{z:0.00}", new(.05f, .14f, .025f), new(1.865f, .94f, z), "3a2c20", "wood");
-        AddVisualBox(bath, "BathSoapDish", new(.13f, .014f, .085f), new(1.76f, 1.040f, -1.62f), "b7b3a6", "paper");
-        AddVisualBox(bath, "BathSoapBar", new(.085f, .028f, .055f), new(1.76f, 1.062f, -1.62f), "ddd0ae", "paper");
-        // Birch-bark туес (box) on the changing bench (seat top y .4825).
-        var tues = new MeshInstance3D
-        {
-            Name = "BathBirchBarkBox",
-            Mesh = new CylinderMesh { TopRadius = .085f, BottomRadius = .075f, Height = .13f, RadialSegments = 12 },
-            Position = new(-1.39f, .55f, 1.62f),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("d9d5c6", "bark_birch", sheltered: true)
-        };
-        bath.AddChild(tues);
-        var lid = new MeshInstance3D
-        {
-            Name = "BathBirchBarkBoxLid",
-            Mesh = new CylinderMesh { TopRadius = .092f, BottomRadius = .092f, Height = .018f, RadialSegments = 12 },
-            Position = new(-1.39f, .624f, 1.62f),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("cfcaba", "bark_birch", sheltered: true)
-        };
-        bath.AddChild(lid);
-        FacilityRod(bath, "BathBirchBarkBoxHandle", new(-1.45f, .636f, 1.62f), new(-1.33f, .636f, 1.62f), .012f, "8a6b45");
-        // Damp lower boards: darker and glossier than the dry upper courses
-        // (the wood family already carries the higher wet grade and gloss).
-        AddVisualBox(bath, "BathDampBoardsRear", new(3.78f, .80f, .02f), new(0f, .42f, -2.389f), "6e4a2c", "wood");
-        AddVisualBox(bath, "BathDampBoardsEast", new(.02f, .80f, 2.46f), new(1.884f, .42f, -1.18f), "6e4a2c", "wood");
-        AddVisualBox(bath, "BathDampBoardsWetPartition", new(1.84f, .78f, .02f), new(-.98f, .40f, .272f), "6e4a2c", "wood");
-        AddVisualBox(bath, "BathDampBoardsWetPartitionRight", new(.70f, .78f, .02f), new(1.52f, .40f, .272f), "6e4a2c", "wood");
-        // Thin wet sheen on the wet-room walking floor; two triangles.
-        var sheen = new MeshInstance3D
-        {
-            Name = "BathWetFloorSheen",
-            Mesh = new PlaneMesh { Size = new(1.8f, 1.7f) },
-            Position = new(.86f, .0045f, -.80f),
-            MaterialOverride = new StandardMaterial3D
-            {
-                AlbedoColor = new Color(.40f, .46f, .45f, .10f),
-                Roughness = .30f,
-                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                CullMode = BaseMaterial3D.CullModeEnum.Disabled
-            },
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        };
-        sheen.SetMeta("visualOnly", true);
-        bath.AddChild(sheen);
+        if(sign=="mirror") _mirrorTime=1.65f;
+        else if(sign=="glass") _printTime=6;
+        else if(sign=="bulb") _powerDip=.61f;
     }
 
-    /// <summary>
-    /// P2 steam-room lining (visual only, no collision). The old walls are single
-    /// dark slabs; this lays warm aged linden/aspen boards (honey b88a55..a5773f,
-    /// smoked 7d5732 near the stove and on the ceiling) over the wet-room faces
-    /// above the damp lower boards, in ONE four-surface mesh. Boards are 14-18 cm
-    /// with a 6 mm gap through which the dark wall shows, so the plank rhythm is
-    /// real depth; a darker batten caps the damp boards and runs under the
-    /// ceiling. Openings (vent, window, wet door, chimney, soot patch, stove wall
-    /// with its heat shield) are cut out so no existing piece is covered.
-    /// </summary>
-    private void BuildBathSteamLining()
+    private static void RevealBathImage(MeshInstance3D? image,float time,float duration,float strength)
     {
-        var bath = _bathhouse!;
-        string[] tones = ["b88a55", "a5773f", "7d5732", "5c3f25"];
-        // Keep the four wall tones separate from the four ceiling tones: only
-        // wall surfaces use the authored board UV orientation below.
-        var tools = new SurfaceTool[tones.Length * 2];
-        var counts = new int[tools.Length];
-        for (var i = 0; i < tools.Length; i++) { tools[i] = new SurfaceTool(); tools[i].Begin(Mesh.PrimitiveType.Triangles); }
-        var rng = new RandomNumberGenerator { Seed = 5521 };
-
-        void Box(int surface, Vector3 min, Vector3 max, bool verticalWall)
-        {
-            var st = tools[surface];
-            var c = (min + max) * .5f;
-            var h = (max - min) * .5f;
-            Vector3 Scale(Vector3 a) => new(a.X * h.X, a.Y * h.Y, a.Z * h.Z);
-            void Face(Vector3 n, Vector3 u, Vector3 v)
-            {
-                var fc = c + Scale(n);
-                var uu = Scale(u);
-                var vv = Scale(v);
-                Vector3[] p = [fc - uu - vv, fc + uu - vv, fc + uu + vv, fc - uu + vv];
-                st.SetNormal(n);
-                foreach (var k in new[] { 0, 2, 1, 0, 3, 2 })
-                {
-                    // W10's painted grain runs along texture V. World projection
-                    // can swap its axes between the rotated bath's wall faces.
-                    // Give the lining its own local metre-space UVs:
-                    // V follows wall height on both wall orientations, while the
-                    // small top/bottom faces retain the original cap mapping.
-                    var uv = verticalWall && Mathf.Abs(n.Y) < .5f
-                        ? new Vector2(Mathf.Abs(n.X) > .5f ? p[k].Z : p[k].X, p[k].Y)
-                        : new Vector2(p[k].X + p[k].Z, -p[k].Y);
-                    st.SetUV(uv);
-                    st.AddVertex(p[k]);
-                }
-                counts[surface] += 6;
-            }
-            Face(Vector3.Right, Vector3.Up, Vector3.Back);
-            Face(Vector3.Left, Vector3.Back, Vector3.Up);
-            Face(Vector3.Up, Vector3.Back, Vector3.Right);
-            Face(Vector3.Down, Vector3.Right, Vector3.Back);
-            Face(Vector3.Back, Vector3.Right, Vector3.Up);
-            Face(Vector3.Forward, Vector3.Up, Vector3.Right);
-        }
-
-        static List<(float, float)> Cut(float a, float b, IEnumerable<(float lo, float hi)> cuts)
-        {
-            var parts = new List<(float, float)> { (a, b) };
-            foreach (var (lo, hi) in cuts)
-            {
-                var next = new List<(float, float)>();
-                foreach (var (p, q) in parts)
-                {
-                    if (hi <= p || lo >= q) { next.Add((p, q)); continue; }
-                    if (lo > p) next.Add((p, lo));
-                    if (hi < q) next.Add((hi, q));
-                }
-                parts = next;
-            }
-            return parts.Where(part => part.Item2 - part.Item1 > .02f).ToList();
-        }
-
-        // box(u0,u1,v0,v1,extra): u runs across the boards, v along them; extra = additional proud depth.
-        void Wall(Func<float, float, float, float, float, (Vector3, Vector3)> box, float uMin, float uMax, float vMin, float vMax,
-            (float u0, float u1, float v0, float v1)[] holes, Func<float, int> tone, float[] railV, bool verticalSurface)
-        {
-            for (var u = uMin; u < uMax - .03f;)
-            {
-                var width = Mathf.Min(rng.RandfRange(.14f, .18f), uMax - u);
-                var ub = u + width;
-                var cuts = holes.Where(hole => hole.u1 > u && hole.u0 < ub).Select(hole => (hole.v0, hole.v1)).OrderBy(c => c.v0);
-                foreach (var (va, vb) in Cut(vMin, vMax, cuts))
-                {
-                    var (min, max) = box(u, ub, va, vb, 0);
-                    Box(tone((u + ub) * .5f) + (verticalSurface ? 0 : tones.Length), min, max, verticalSurface);
-                }
-                u = ub + .006f;
-            }
-            // Darker battens: cap over the damp boards and a rail under the ceiling.
-            foreach (var rail in railV)
-            {
-                var cuts = holes.Where(hole => hole.v1 > rail - .02f && hole.v0 < rail + .02f).Select(hole => (hole.u0, hole.u1)).OrderBy(c => c.u0);
-                foreach (var (ua, ub) in Cut(uMin, uMax, cuts))
-                {
-                    var (min, max) = box(ua, ub, rail - .02f, rail + .02f, .012f);
-                    Box(3 + (verticalSurface ? 0 : tones.Length), min, max, verticalSurface);
-                }
-            }
-        }
-
-        const float top = 2.538f;
-        // Rear wall (face z -2.4): boards run up from the damp boards; the vent and window stay open.
-        Wall((u0, u1, v0, v1, e) => (new(u0, v0, -2.4f), new(u1, v1, -2.378f + e)),
-            -1.9f, 1.9f, .82f, top,
-            [(-1.52f, -1.08f, 1.86f, 2.24f), (.30f, 1.0f, 1.43f, 2.02f)],
-            x => x < -.95f ? 2 : rng.Randf() < .5f ? 0 : 1, [.82f, 2.48f], true);
-        // East wall (face x 1.9): across z, the lamp side of the room, so the lightest boards.
-        Wall((u0, u1, v0, v1, e) => (new(1.878f - e, v0, u0), new(1.9f, v1, u1)),
-            -2.4f, .264f, .82f, top, [], z => z < -1.6f ? 1 : rng.Randf() < .6f ? 0 : 1, [.82f, 2.48f], true);
-        // Wet face of the partition (face z .28): thin, so the soaked whisks hang clear of it. The door leaf is left bare.
-        Wall((u0, u1, v0, v1, e) => (new(u0, v0, .264f - e), new(u1, v1, .28f)),
-            -1.9f, 1.9f, .82f, top, [(-.06f, 1.16f, 0f, 2.08f)],
-            x => rng.Randf() < .5f ? 0 : 1, [.82f, 2.48f], true);
-        // Ceiling boards along z, smoked; the chimney collar and the soot patch over the stove stay untouched.
-        Wall((u0, u1, v0, v1, e) => (new(u0, 2.55f - .018f, v0), new(u1, 2.55f, v1)),
-            -1.9f, 1.9f, -2.4f, .264f, [(-1.72f, -1.44f, -1.45f, -1.17f), (-1.92f, -.79f, -1.77f, -.53f)],
-            x => rng.Randf() < .35f ? 1 : 2, [], false);
-
-        var mesh = new ArrayMesh();
-        for (var i = 0; i < tools.Length; i++)
-        {
-            if (counts[i] == 0) continue;
-            tools[i].Commit(mesh);
-            var isVerticalWall = i < tones.Length;
-            var surfaceMaterial = PainterlyMaterialLibrary.ForColor(tones[i % tones.Length], "wood_bath_light", sheltered: true);
-            if (isVerticalWall && surfaceMaterial is ShaderMaterial sharedShader)
-            {
-                // The library's cached W10 keeps its world projection for every
-                // other consumer. Only these explicitly UV-mapped lining surfaces
-                // switch to the board-oriented UVs above.
-                var liningShader = (ShaderMaterial)sharedShader.Duplicate();
-                liningShader.SetShaderParameter("authored_uv_texture", true);
-                surfaceMaterial = liningShader;
-            }
-            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, surfaceMaterial);
-        }
-        var lining = new MeshInstance3D { Name = "BathSteamRoomLining", Mesh = mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        lining.SetMeta("visualOnly", true);
-        bath.AddChild(lining);
+        if(image is null) return;
+        image.Visible=time>0;
+        if(image.Visible) image.Transparency=1-strength*Mathf.SmoothStep(0,.35f,Math.Min(time,duration-time));
     }
 
-    /// <summary>
-    /// The steam room's single warm lamp (the existing BathShieldedWetLamp, now
-    /// amber, caged, and on the interior soft-shadow convention), a faint warm
-    /// spill from the iron stove door on the hearth, and one pair of dry oak
-    /// whisks on a peg rail. Visual only: the lamp keeps its name so the steam
-    /// atmosphere owner still flickers it.
-    /// </summary>
-    private void BuildBathSteamLampAndProps()
-    {
-        var bath = _bathhouse!;
-        if (bath.GetNodeOrNull<OmniLight3D>("BathShieldedWetLamp") is { } lamp)
-        {
-            lamp.LightColor = new Color("ffb978");
-            lamp.LightEnergy = .34f;
-            lamp.OmniRange = 3.5f;
-            lamp.ShadowEnabled = GraphicsQuality.Preset == "high";
-            lamp.AddToGroup(GraphicsQuality.SoftShadowLampGroup);
-            var globe = new MeshInstance3D
-            {
-                Name = "BathWetLampGlobe", Mesh = new SphereMesh { Radius = .06f, Height = .12f, RadialSegments = 12, Rings = 6 },
-                Position = lamp.Position + new Vector3(0, -.05f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                MaterialOverride = new StandardMaterial3D
-                {
-                    AlbedoColor = new Color("ffd7a0"), EmissionEnabled = true, Emission = new Color("ffb978"),
-                    EmissionEnergyMultiplier = 1.5f, Roughness = .4f
-                }
-            };
-            bath.AddChild(globe);
-            // Iron cage: two thin rings round the globe.
-            foreach (var (name, y) in new[] { ("Upper", -.012f), ("Lower", -.095f) })
-                bath.AddChild(new MeshInstance3D
-                {
-                    Name = "BathWetLampCage" + name, Mesh = new TorusMesh { InnerRadius = .072f, OuterRadius = .082f, Rings = 16, RingSegments = 6 },
-                    Position = lamp.Position + new Vector3(0, y, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                    MaterialOverride = PainterlyMaterialLibrary.ForColor("2b2a27", "metal", sheltered: true)
-                });
-        }
-
-        // Faint warm spill from the stove door across the hearth: additive, no light.
-        var radial = new GradientTexture2D
-        {
-            Width = 64, Height = 64, Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(.5f, .5f), FillTo = new Vector2(.5f, 1f),
-            Gradient = new Gradient { Colors = [Colors.White, new Color(1, 1, 1, 0)], Offsets = [0, 1] }
-        };
-        _bathStoveSpill = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(1f, .56f, .24f, .28f), AlbedoTexture = radial, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha, BlendMode = BaseMaterial3D.BlendModeEnum.Add,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled, DisableReceiveShadows = true
-        };
-        var spill = new MeshInstance3D
-        {
-            Name = "BathStoveDoorGlowSpill", Mesh = new PlaneMesh { Size = new Vector2(.74f, .34f) },
-            Position = new(-1.33f, .031f, -.54f), MaterialOverride = _bathStoveSpill,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        };
-        spill.SetMeta("visualOnly", true);
-        bath.AddChild(spill);
-
-        // Two dry oak whisks on a peg rail, rear wall between the vent and the window.
-        AddVisualBox(bath, "BathSteamPegRail", new(.62f, .07f, .03f), new(-.38f, 2.12f, -2.363f), "6e4a2c", "wood");
-        foreach (var (i, x) in new[] { (0, -.55f), (1, -.21f) })
-        {
-            FacilityRod(bath, "BathSteamPeg" + i, new(x, 2.12f, -2.35f), new(x, 2.12f, -2.27f), .014f, "4a3a2b");
-            bath.AddChild(new MeshInstance3D
-            {
-                Name = "BathSteamOakWhisk" + i,
-                Mesh = new CylinderMesh { TopRadius = .03f, BottomRadius = .1f, Height = .42f, RadialSegments = 9, Rings = 2 },
-                Position = new(x, 1.88f, -2.27f), RotationDegrees = new(i == 0 ? 4f : -5f, i * 53f, 0), Scale = new(1, 1, .55f),
-                MaterialOverride = PainterlyMaterialLibrary.ForColor(i == 0 ? "5f5b30" : "6b6538", "foliage", sheltered: true)
-            });
-        }
-    }
-
-    /// <summary>Stove glow: embers always smoulder; a lit fire flickers bright and smokes hard.</summary>
     private void TickBathAtmosphere(bool burning, double delta)
     {
-        if (_bathStoveEyes.Length == 0) return;
-        _bathFlicker += (float)delta;
-        var flicker = burning
-            ? 2.2f + .9f * Mathf.Sin(_bathFlicker * 13f) + .5f * Mathf.Sin(_bathFlicker * 31f)
-            : 1.3f + .35f * Mathf.Sin(_bathFlicker * 1.3f) + .15f * Mathf.Sin(_bathFlicker * 4.1f);
-        if (_bathStoveEyes[0].MaterialOverride is StandardMaterial3D glow) glow.EmissionEnergyMultiplier = flicker;
-        if (_bathStoveSpill is not null)
-            _bathStoveSpill.AlbedoColor = new Color(1f, .56f, .24f, Mathf.Clamp(.10f + flicker * .09f, 0f, .62f));
-        if (_bathSmoulderLight is not null)
+        var dt=(float)delta;
+        _bathFlicker+=dt;
+        if (_fillTime > 0 && _tapStream != null)
         {
-            _bathSmoulderLight.Visible = FacilityExteriorActive;
-            _bathSmoulderLight.LightEnergy = burning ? .22f + .08f * Mathf.Sin(_bathFlicker * 17f) : .06f + .02f * Mathf.Sin(_bathFlicker * 1.3f);
+            _fillTime=Mathf.Max(0,_fillTime-dt);
+            _tapStream.Visible=_fillTime>0;
+            float radius=Mathf.Min(_fillTime*5,1) * (1+.075f*Mathf.Sin(29*_bathFlicker));
+            _tapStream.Scale=new(radius,1,radius);
         }
-        if (_bathSmoulderSmoke is not null)
-        {
-            _bathSmoulderSmoke.Emitting = !burning && FacilityExteriorActive;
-            _bathSmoulderSmoke.Visible = FacilityExteriorActive;
-        }
+        _powerDip=Mathf.Max(0,_powerDip-dt);
+        _mirrorTime=Mathf.Max(0,_mirrorTime-dt);
+        _printTime=Mathf.Max(0,_printTime-dt);
+        RevealBathImage(_munchaMirror,_mirrorTime,1.65f,.73f);
+        RevealBathImage(_munchaPrint,_printTime,6,.45f);
+        if(_munchaGlow is not null) _munchaGlow.EmissionEnergyMultiplier=burning?1.86f+.49f*Mathf.Sin(_bathFlicker*12):.39f;
+        if(_radioTime>0 && (_radioTime-=dt)<=0) _munchaRadio?.Stop();
+        if(_munchaRadio is {Playing:true} radio) radio.StreamPaused=delta<=0 || !FacilityExteriorActive;
+        bool on=FacilityExteriorActive && _powerDip<=0;
+        if(_munchaWetLight!=null) _munchaWetLight.Visible=on && !_wetOff;
+        if(_munchaDryLight!=null) _munchaDryLight.Visible=on && !_dryOff;
+        if(_munchaWetBulb!=null) _munchaWetBulb.EmissionEnabled=on&&!_wetOff;
+        if(_munchaDryBulb!=null) _munchaDryBulb.EmissionEnabled=on&&!_dryOff;
     }
 }

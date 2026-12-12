@@ -120,17 +120,16 @@ public partial class MilashMarket
     private void BuildTillScanner(Node3D owner, Material steel, Material dark, Material glass)
     {
         var lens = TillFinish("0e1e25", .15f);
-        var light = ShellGlow("f74125", .36f);
+        var light = ShellGlow("cf301d", .21f);
         var scan = new ShellBatch();
         TillPart(owner, "ScannerGasket", new(ScanX,.885f,3.25f), new(.248f,.01f,.399f), dark);
         TillPart(owner, "ScannerSteel", new(ScanX,.89f,3.25f), new(.24f,.006f,.388f), steel);
         TillPart(owner, "OpticalBed", new(ScanX,.892f,3.25f), new(.178f,.003f,.266f), lens);
-        for (int i = -1; i <= 1; i++)
-        {
-            scan.Rod(light, new(ScanX + .034f*i,.8938f,3.137f), new(ScanX - .034f*i,.8938f,3.363f), .00056f);
-            scan.Rod(light, new(ScanX - .072f,.8938f,3.25f + .037f*i),
-                new(ScanX + .072f,.8938f,3.25f - .037f*i), .00055f);
-        }
+        // Recessed slit and lens below the front of the glass, in the same
+        // physical coordinate frame as the moving optical plane.
+        scan.Box(steel, new(ScanX,.8937f,3.126f), new(.073f,.0006f,.009f));
+        scan.Box(lens, new(ScanX,.894f,3.126f), new(.064f,.0004f,.005f));
+        scan.Rod(light, new(ScanX-.016f,.8943f,3.126f), new(ScanX+.016f,.8943f,3.126f), .00065f);
         foreach (float s in new[] { -1, 1 })
         foreach (float t in new[] { -1, 1 })
         {
@@ -139,9 +138,7 @@ public partial class MilashMarket
             scan.Box(steel, screw + Vector3.Up*.0017f, new(.005f,.0006f,.001f));
         }
         TillPart(owner, "ScannerGlass", new(ScanX,.8942f,3.25f), new(.184f,.0013f,.274f), glass);
-        _scanFlash = TillPart(owner, "ScannerPulse", new(ScanX,.896f,3.25f), new(.005f,.001f,.247f),
-            ShellGlow("ff2c16", 2.4f));
-        _scanFlash.Visible = false;
+        BuildOpticalPlane(owner);
         // A low upright reader at the operator side, clear of the tallest pack.
         TillPart(owner, "ScannerHead", new(ScanX,.971f,3.494f), new(.217f,.181f,.085f), dark, .016f);
         TillPart(owner, "OpticalRecess", new(ScanX,.98f,3.45f), new(.183f,.099f,.012f), lens);
@@ -152,8 +149,9 @@ public partial class MilashMarket
             scan.Rod(light, new(ScanX+x,.98f,3.439f), new(ScanX+x,.98f,3.4375f), .007f);
         }
         TillPart(owner, "ReaderGlass", new(ScanX,.98f,3.436f), new(.182f,.098f,.002f), glass);
-        TillPart(_scanFlash, "ReadIndicator", new(0,.15f,.201f), new(.081f,.006f,.003f),
+        _scanFlash = TillPart(owner, "ReadIndicator", new(ScanX,1.043f,3.450f), new(.081f,.006f,.003f),
             ShellGlow("41ed78", 1.4f));
+        _scanFlash.Visible = false;
         scan.Mount(owner, "Diodes");
         var display = new Node3D { Name = "CustomerDisplay", Position = new(2.708f,1.321f,3.491f),
             RotationDegrees = new(9,0,0) };
@@ -164,8 +162,73 @@ public partial class MilashMarket
         TillPart(display, "VfdTrim", new(0,0,-.031f), new(.361f,.122f,.005f), steel);
         TillPart(display, "Filter", new(0,0,-.034f), new(.352f,.113f,.005f), TillFinish("071a1a",.2f));
         _customerItem = TillText(display, new(0,.027f,-.038f), "МИЛӘШ    •    КАССА 01", .00074f, new Color("8adda6"));
-        _customerTotal = TillText(display, new(0,-.021f,-.038f), "0 ₽", .00152f, new Color("bdffcf"));
+        _customerTotal = TillText(display, new(0,-.021f,-.038f), "0 сум", .00152f, new Color("bdffcf"));
         TillPart(display, "Acrylic", new(0,0,-.04f), new(.349f,.11f,.001f), glass);
+    }
+
+    private static readonly Vector3 LaserOrigin = new(ScanX,.8951f,3.126f);
+    private MeshInstance3D _scanFan = null!;
+    private ShaderMaterial _scanLine = null!;
+
+    private void BuildOpticalPlane(Node3D owner)
+    {
+        // The translucent sheet only shows the faint in-air scatter. The bright
+        // line is drawn on the package mesh, including pale paper and glossy white labels.
+        using var triangle = new SurfaceTool();
+        triangle.Begin(Mesh.PrimitiveType.Triangles);
+        triangle.SetColor(new Color(1,.055f,.012f,.16f));
+        triangle.AddVertex(Vector3.Zero);
+        triangle.SetColor(new Color(1,.025f,.008f,.035f));
+        triangle.AddVertex(new(-1,1,0));
+        triangle.AddVertex(new(1,1,0));
+        _scanFan = new MeshInstance3D
+        {
+            Name = "ScannerPulse", Visible = false, Mesh = triangle.Commit(),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = new StandardMaterial3D
+            {
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha, BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+                CullMode = BaseMaterial3D.CullModeEnum.Disabled
+            }
+        };
+        owner.AddChild(_scanFan);
+        _scanLine = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled;
+            uniform vec4 plane_local;
+            varying float distance_to_plane;
+            void vertex() {
+                distance_to_plane = dot(plane_local, vec4(VERTEX, 1.0));
+            }
+            void fragment() {
+                float d = abs(distance_to_plane);
+                float aa = max(0.0004, fwidth(distance_to_plane));
+                float line = 1.0 - smoothstep(0.0007, 0.0007 + aa, d);
+                float glow = 1.0 - smoothstep(0.0, 0.005, d);
+                ALBEDO = vec3(1.0, 0.035, 0.009);
+                EMISSION = vec3(0.55, 0.012, 0.004) * line;
+                ALPHA = 0.82 * line + 0.17 * glow;
+            }
+            """ } };
+    }
+
+    private void SweepLaser(Purchase item, float fraction)
+    {
+        var mesh = (MeshInstance3D)item.Pack;
+        var centre = mesh.Transform * item.Cargo.Center;
+        var span = (mesh.Basis * item.Cargo.Size).Abs();
+        float t = Mathf.SmoothStep(0,1,fraction);
+        var aim = new Vector3(ScanX, centre.Y + (.62f * t - .31f) * span.Y,
+            centre.Z - .31f * span.Z);
+        var beam = aim - LaserOrigin;
+        var normal = Vector3.Right.Cross(beam).Normalized();
+        var local = mesh.Basis.Transposed() * normal;
+        _scanLine.SetShaderParameter("plane_local", new Vector4(local.X, local.Y, local.Z,
+            normal.Dot(mesh.Position - LaserOrigin)));
+        if (!_scanFan.Visible) mesh.MaterialOverlay = _scanLine;
+        _scanFan.Transform = new(new Basis(Vector3.Right * (span.X * .47f),beam,normal),LaserOrigin);
+        _scanFan.Visible = true;
     }
 
     private void BuildTillPayment(Node3D owner, Material steel, Material dark, Material glass)
@@ -187,7 +250,7 @@ public partial class MilashMarket
         TillPart(body, "Gasket", new(0,0,-.023f), new(.165f,.23f,.017f), black, .008f);
         TillPart(body, "DisplayBezel", new(0,.049f,-.031f), new(.151f,.097f,.007f), key);
         TillPart(body, "LCD", new(0,.049f,-.035f), new(.141f,.086f,.005f), ShellGlow("163034", .35f));
-        _bill = TillText(body, new(0,.055f,-.039f), "0 ₽", .00086f, new Color("eeffea"));
+        _bill = TillText(body, new(0,.055f,-.039f), "0 сум", .00086f, new Color("eeffea"));
         _paymentStatus = TillText(body, new(0,.024f,-.039f), "МИЛӘШ", .00039f, new Color("b0edbd"));
         TillPart(body, "LCDGlass", new(0,.049f,-.04f), new(.141f,.086f,.001f), glass);
         var keypad = new ShellBatch();
@@ -315,7 +378,7 @@ public partial class MilashMarket
     private void ShowTillIdle()
     {
         _customerItem.Text = "МИЛӘШ    •    КАССА 01";
-        _customerTotal.Text = _bill.Text = "0 ₽";
+        _customerTotal.Text = _bill.Text = "0 сум";
         _paymentStatus.Text = "МИЛӘШ";
         _cardLeds.Visible = false;
     }
@@ -323,13 +386,13 @@ public partial class MilashMarket
     private static string TillLine(int id)
     {
         var name = MilashStock.Get(id).Name;
-        return (name.Length > 14 ? name[..13] + "…" : name) + "   " + ItemPrice(id) + " ₽";
+        return (name.Length > 14 ? name[..13] + "…" : name) + "   " + ItemPrice(id) + " сум";
     }
 
     private void PrintSlip(int[] ids, int total)
     {
         _printRows = ["МИЛӘШ   •   01", "----------------------", .. ids.Select(TillLine),
-            "----------------------", $"БАРЛЫГЫ    {total} ₽", "ТҮЛӘНДЕ", "РӘХМӘТ!"];
+            "----------------------", $"БАРЛЫГЫ    {total} сум", "ТҮЛӘНДЕ", "РӘХМӘТ!"];
         _printed = 0;
         _paperFeed = 0;
         _receiptText.Text = "";

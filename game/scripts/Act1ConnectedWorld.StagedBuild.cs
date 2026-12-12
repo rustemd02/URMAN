@@ -90,6 +90,7 @@ public partial class Act1ConnectedWorld
         foreach (var job in ProfileAuthoredBuildJobs("authored", BuildAuthoredWorldJobs())) yield return job;
         yield return () => ProfileWorldBuildStep("clear-open", ClearOpenPartOfLegacyPresentation);
         foreach (var job in ProfileAuthoredBuildJobs("relocate-babai", RelocateBabaiHouseholdJobs())) yield return job;
+        yield return SeatBathhouseInYard;
         yield return () =>
         {
             // Relocation rebuilds the base field to fill the old house footprint.

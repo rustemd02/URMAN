@@ -7,7 +7,8 @@ namespace Urman.Godot;
 
 public partial class MilashMarket : Node3D
 {
-    private sealed record Trolley(StaticBody3D Body, InteractionTarget Handle, Vector3 Bay, MultiMesh Wheels)
+    private sealed record Trolley(StaticBody3D Body, InteractionTarget Handle, CollisionShape3D BasketGrab,
+        Vector3 Bay, MultiMesh Wheels)
     {
         internal readonly float[] Swivel = new float[4];
         internal readonly float[] Roll = new float[4];
@@ -26,7 +27,10 @@ public partial class MilashMarket : Node3D
         new(-.195f, .05f, .25f), new(.195f, .05f, .25f)
     ];
     private Vector3 _cartVelocity;
-    private float _cartYawRate, _groutCooldown;
+    private float _cartYawRate, _groutCooldown, _gripTime;
+    private bool _cartHintShown;
+    private RayCast3D? _pusherRay;
+    private readonly PhysicsRayQueryParameters3D _behindCart = new() { CollisionMask = 7 };
     private AudioStreamPlayer3D _wheelClick = null!;
     private PhysicsShapeQueryParameters3D _cartSweep = null!;
 
@@ -94,21 +98,31 @@ public partial class MilashMarket : Node3D
             var handle = new Vector3(0, .92f, .358f);
             RuralPropGeometry.Tube(cart, "RowanHandle", handle - Vector3.Right * .235f, handle + Vector3.Right * .235f, .023f, grip);
             int index = i;
-            var ray = Target(cart, $"cart-{i}", "Взять тележку", handle, new(.50f, .18f, .16f), () => TakeCart(_trolleys[index]));
-            var trolley = new Trolley(cart, ray, bay, wheels);
+            var ray = Target(cart, $"cart-{i}", "Взять тележку · ЛКМ", handle, new(.55f, .16f, .17f),
+                () => TakeCart(_trolleys[index]));
+            // Same target on the whole rim, including the end facing the aisle.
+            // It extends past the chassis collider, which the player's ray also sees.
+            var basketGrab = new CollisionShape3D { Name = "GrabRim", Position = new Vector3(0,.59f,0) - handle,
+                Shape = new BoxShape3D { Size = new(.564f,.59f,.818f) } };
+            ray.AddChild(basketGrab);
+            var trolley = new Trolley(cart, ray, basketGrab, bay, wheels);
             _trolleys.Add(trolley);
             AnimateCasters(trolley, cart.Transform, 0);
         }
-        _returnItem = Target(this, "cart-return", "Вернуть последний товар", Vector3.Zero, new(.40f, .15f, .48f), ReturnLastProduct);
+        _returnItem = Target(this, "cart-return", "Вернуть последний товар", Vector3.Zero, new(.40f, .24f, .44f), ReturnLastProduct);
         _returnItem.SetPresentationEnabled(false);
     }
 
+    private bool CartGamepad => _player?.InteractionHint == InputBindingService.ActionHint("interact", true);
+    private string CartAction => CartGamepad ? _player!.InteractionHint
+        : $"{InputBindingService.ActionHint("interact", false)} или ЛКМ";
+
     private void TakeCart(Trolley cart)
     {
-        if (_heldTrolley == cart) { ReleaseCart(); return; }
+        if (_heldTrolley == cart) { ReleaseCart(); Hint("Тележка осталась на месте."); return; }
         if (_loadedTrolley != null && _loadedTrolley != cart)
         {
-            Hint("В другой тележке уже есть продукты. Возьмите её за ручку.");
+            Hint("Возьмите тележку с покупками за ручку или корзину.");
             return;
         }
         if (GetTree().GetFirstNodeInGroup("carry_coordinator") is CarryCoordinator { HeldItem: not null })
@@ -118,6 +132,8 @@ public partial class MilashMarket : Node3D
         }
         ReleaseCart();
         _heldTrolley = cart;
+        cart.BasketGrab.Disabled = true;
+        _gripTime = 0;
         if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
         {
             // Handle contact is tested separately in cart space. Starting a sweep
@@ -125,42 +141,80 @@ public partial class MilashMarket : Node3D
             var skip = new global::Godot.Collections.Array<Rid> { cart.Body.GetRid(), player.GetRid() };
             using var skipOwner = (global::Godot.Collections.Array)skip;
             _cartSweep.Exclude = skip;
+            _pusherRay = player.GetNode<RayCast3D>("Head/Camera3D/InteractionRay");
+            _pusherRay.AddException(cart.Body);
+            skip.Add(cart.Handle.GetRid());
+            skip.Add(_returnItem.GetRid());
+            _behindCart.Exclude = skip;
         }
         cart.Handle.Prompt = "Отпустить тележку";
         UiFoley.PlayWorld(this, cart.Handle.GlobalPosition, "metal_rattle", -22f, 5f, 1f);
-        Hint("Подойдите к полке и выберите товар. Чтобы отпустить тележку, нажмите на ручку.");
+        _cartHintShown = true;
+        Hint($"{CartAction} на товаре — взять. {InputBindingService.ActionHint("carry_place", CartGamepad)} — отпустить тележку.");
     }
 
     private void ReleaseCart()
     {
         if (_heldTrolley is not { } cart) return;
-        cart.Handle.Prompt = cart == _loadedTrolley ? "Взять свою тележку" : "Взять тележку";
+        if (IsInstanceValid(_pusherRay)) _pusherRay!.RemoveException(cart.Body);
+        _pusherRay = null;
+        cart.BasketGrab.Disabled = false;
+        cart.Handle.SetPresentationEnabled(true);
+        _returnItem.SetPresentationEnabled(false);
+        cart.Handle.Prompt = cart == _loadedTrolley ? "Взять свою тележку" : "Взять тележку · ЛКМ";
         _cartVelocity = Vector3.Zero;
         _cartYawRate = 0;
         _heldTrolley = null;
     }
 
+    private bool PrioritiseShopTarget(Trolley held)
+    {
+        // The normal interaction ray includes the solid world and local repeat
+        // actions. Look past the grip, never through an intervening solid shelf.
+        bool aiming = false;
+        if (IsInstanceValid(_pusherRay))
+        {
+            var ray = _pusherRay!;
+            _behindCart.From = ray.GlobalPosition;
+            _behindCart.To = ray.ToGlobal(ray.TargetPosition);
+            using var hit = GetWorld3D().DirectSpaceState.IntersectRay(_behindCart);
+            aiming = hit.Count > 0 && hit["collider"].AsGodotObject() is InteractionTarget target
+                && !target.InteractionId.StartsWith("urman.chapter1:local/milash-cart-", StringComparison.Ordinal)
+                && target.IsAvailable();
+        }
+        if (held.Handle.PresentationEnabled == aiming) held.Handle.SetPresentationEnabled(!aiming);
+        var canReturn = !aiming && _loadedTrolley == held && _tillState == TillState.Shopping && _basket.Count != 0;
+        if (_returnItem.PresentationEnabled != canReturn) _returnItem.SetPresentationEnabled(canReturn);
+        return aiming;
+    }
+
     private bool TryAddToCart(int id)
     {
         if (_tillState != TillState.Shopping) { Hint("Сначала завершите покупку на кассе."); return false; }
-        if (_heldTrolley is null) { Hint("Возьмите тележку за красную ручку у входа."); return false; }
+        if (_heldTrolley is null) { Hint($"У входа нажмите {CartAction} на корзину или красную ручку тележки."); return false; }
         if (_basket.Count >= BasketLimit) { Hint("Тележка полная. Верните последний товар или подойдите к кассе."); return false; }
-        PutInBasket(_heldTrolley, id, dropping: true);
-        Hint($"{ItemTitle(id)} · {ItemPrice(id)} ₽. В тележке на {BasketTotal()} ₽.");
+        if (!PutInBasket(_heldTrolley, id, dropping: true))
+        {
+            Hint("Упаковка не помещается. Верните последний товар или подойдите к кассе.");
+            return false;
+        }
+        Hint($"{ItemTitle(id)} · {ItemPrice(id)} сум. В тележке на {BasketTotal()} сум.");
         return true;
     }
 
-    private void PutInBasket(Trolley cart, int id, bool dropping = false)
+    private bool PutInBasket(Trolley cart, int id, bool dropping = false)
     {
+        var cargo = AddBasketBody(id, dropping);
+        if (cargo is null) return false;
         var pack = Product(id);
         cart.Body.AddChild(pack);
-        var cargo = AddBasketBody(id, dropping);
         pack.Transform = cargo.PackPose;
         _basket.Add(new(id, pack, cargo));
         _loadedTrolley = cart;
-        _returnItem.Transform = cart.Body.Transform.TranslatedLocal(Vector3.Up * .78f);
+        _returnItem.Transform = cart.Body.Transform.TranslatedLocal(Vector3.Up * .63f);
         _returnItem.Prompt = "Вернуть на полку — " + ItemTitle(id);
-        _returnItem.SetPresentationEnabled(true);
+        _returnItem.SetPresentationEnabled(cart == _heldTrolley && cart.Handle.PresentationEnabled);
+        return true;
     }
 
     private void ReturnLastProduct()
@@ -178,7 +232,7 @@ public partial class MilashMarket : Node3D
         }
         else _returnItem.Prompt = "Вернуть на полку — " + ItemTitle(_basket[^1].Id);
         CartChanged();
-        Hint($"{ItemTitle(last.Id)} снова на полке. В тележке на {BasketTotal()} ₽.");
+        Hint($"{ItemTitle(last.Id)} снова на полке. В тележке на {BasketTotal()} сум.");
     }
 
     private int[] CartItems() => _tillState == TillState.Paying ? [] : _basket.Select(p => p.Id).ToArray();
@@ -267,43 +321,70 @@ public partial class MilashMarket : Node3D
         _groutCooldown -= dt;
         if (_heldTrolley is not { } held)
         {
+            if (!_cartHintShown && !player.InteractionNoticeActive && _tillState == TillState.Shopping
+                && _basket.Count == 0 && feet.X is > -4 and < .45f && feet.Z is > 2.3f and < 4.38f)
+            {
+                _cartHintShown = true;
+                Hint($"{CartAction} на красной ручке или корзине — взять тележку.");
+            }
             SettleBasket(dt, Vector3.Zero, 0);
             return;
         }
         var cart = held.Body;
         var flat = new Vector3(feet.X, 0, feet.Z);
         var fromPlayer = cart.Position - flat;
+        _gripTime += dt;
+        // The ray reaches the *near edge* of a parked trolley at 2.7 m.
+        // Let it roll into reach before enforcing the normal grip distance.
+        float reach = _gripTime < 1.3f ? 3.18f : 2.04f;
         if (Math.Abs(feet.Y) > 1 || Math.Abs(feet.X) > 4.15f || Math.Abs(feet.Z) > 4.45f
-            || fromPlayer.LengthSquared() > 1.8f * 1.8f || Input.IsActionJustPressed("carry_place"))
+            || fromPlayer.LengthSquared() > reach * reach || Input.IsActionJustPressed("carry_place"))
         {
             ReleaseCart();
             Hint("Тележка осталась на месте.");
+            SettleBasket(dt, Vector3.Zero, 0);
             return;
         }
-        var load = _tillState == TillState.Shopping
+        bool aiming = PrioritiseShopTarget(held);
+        if (_tillState is TillState.Unloading or TillState.Loaded or TillState.Running)
+        {
+            _cartVelocity = Vector3.Zero;
+            _cartYawRate = 0;
+            return;
+        }
+        var load = _basketSpace != null
             ? .3f * _basket.Count / BasketLimit + .7f * Mathf.Min(1, _basketMass / 5f) : 0;
         player.HoldPaceScale(.85f - .15f * load);
         var before = cart.Transform;
         var dir = GlobalBasis.Inverse() * -player.GlobalBasis.Z;
-        var heading = Mathf.Atan2(-dir.X, -dir.Z);
+        var walking = GlobalBasis.Inverse() * player.Velocity;
+        walking.Y = 0;
+        // Browse while stopped: looking sideways at a label should not swing
+        // a moving cage across it. Walking and free turns steer normally.
+        bool browse = aiming && _gripTime > .4f && walking.LengthSquared() < .0225f;
+        var heading = browse ? cart.Rotation.Y : Mathf.Atan2(-dir.X, -dir.Z);
         var yaw = cart.Rotation.Y;
         var yawError = Mathf.AngleDifference(yaw, heading);
         var maxRate = 3.55f - load * .83f;
         _cartYawRate = Mathf.MoveToward(_cartYawRate, Mathf.Clamp(yawError * 8, -maxRate, maxRate), (23f - load * 7f) * dt);
-        var turnLimit = Mathf.Min(.067f, Mathf.Abs(_cartYawRate * dt));
-        var orientation = new Basis(Vector3.Up, yaw + Mathf.Clamp(yawError, -turnLimit, turnLimit));
+        float turn = Mathf.Clamp(_cartYawRate * dt, -.067f, .067f);
+        if (turn * yawError >= 0 && Mathf.Abs(turn) > Mathf.Abs(yawError)) turn = yawError;
+        var orientation = new Basis(Vector3.Up, yaw + turn);
 
         // Move along an arc around the pusher rather than cutting across the
         // capsule when the player turns sharply. Damped tracking preserves the
         // small overrun of a loaded basket without slowing the camera.
         var radial = Mathf.Atan2(-fromPlayer.X, -fromPlayer.Z);
-        var orbit = radial + Mathf.Clamp(Mathf.AngleDifference(radial, heading), -.34f, .34f);
-        var gap = flat - new Basis(Vector3.Up, orbit).Z * .92f - cart.Position;
-        var walking = GlobalBasis.Inverse() * player.Velocity;
-        walking.Y = 0;
+        var orbit = radial + Mathf.Clamp(Mathf.AngleDifference(radial, heading), -.31f, .31f);
+        var gap = browse ? Vector3.Zero : flat - new Basis(Vector3.Up, orbit).Z * .92f - cart.Position;
         var oldVelocity = _cartVelocity;
-        var desired = (gap * 10 + walking * .74f).LimitLength(4.5f);
-        var speed = oldVelocity.MoveToward(desired, (21f - 6f * load) * dt);
+        float catchUp = Mathf.SmoothStep(0, .32f, _gripTime);
+        var desired = (gap * (8.5f - load) + walking * .92f).LimitLength(4.5f);
+        // Ease the first pull and the last few centimetres. Limit acceleration,
+        // not displacement alone, so a full basket has a longer braking distance.
+        float response = 1 - Mathf.Exp(-(28 - load * 6) * dt);
+        var speed = oldVelocity.MoveToward(oldVelocity.Lerp(desired, response),
+            Mathf.Lerp(6, 21f - 6f * load, catchUp) * dt);
         var move = (speed * dt).LimitLength(.13f);
         if (move.LengthSquared() > 1e-9f || Mathf.Abs(yawError) > .0001f)
         {
@@ -313,7 +394,7 @@ public partial class MilashMarket : Node3D
             _cartVelocity = (step.Origin - before.Origin) / dt;
             if (step != before) AnimateCasters(held, before, dt);
             if (held == _loadedTrolley && _tillState == TillState.Shopping)
-                _returnItem.Transform = step.TranslatedLocal(Vector3.Up * .78f);
+                _returnItem.Transform = step.TranslatedLocal(Vector3.Up * .63f);
         }
         else _cartVelocity = Vector3.Zero;
         var actualTurn = before.Basis.Z.SignedAngleTo(cart.Basis.Z, Vector3.Up);
@@ -334,7 +415,11 @@ public partial class MilashMarket : Node3D
         bool Clear(Basis turn, Vector3 at)
         {
             var extent = turn.X.Abs() * half.X + turn.Z.Abs() * half.Z;
-            if (Mathf.Abs(at.X) + extent.X > 4.14f || Mathf.Abs(at.Z) + extent.Z > 4.44f) return false;
+            // The real shop-window sill starts at 4.49. Let the sweep hit it
+            // instead of stopping at the doorway's invisible travel limit.
+            var front = at.X is >= -4.05f and <= -2.65f ? 4.58f : 4.44f;
+            if (Mathf.Abs(at.X) + extent.X > 4.14f || at.Z + extent.Z > front || at.Z - extent.Z < -4.44f)
+                return false;
             // Contact left by MoveAndSlide may be tighter than the target
             // gap. Allow the wheels to roll away from it, never into it.
             if (Clearance(turn, at) < Mathf.Min(currentGap - .00001f, playerRadius + .01f)) return false;
@@ -347,9 +432,12 @@ public partial class MilashMarket : Node3D
         // At most 3.84 degrees per tick. Test the corner arc as well as the
         // endpoint, then sweep the full oriented volume through the translation.
         var basis = desired;
-        if (!Clear(basis, start.Origin) ||
-            (!basis.IsEqualApprox(start.Basis) && !Clear(start.Basis.Slerp(basis, .5f), start.Origin)))
-            basis = start.Basis;
+        if (!basis.IsEqualApprox(start.Basis))
+        {
+            var middle = start.Basis.Slerp(basis, .5f);
+            if (!Clear(middle, start.Origin)) basis = start.Basis;
+            else if (!Clear(basis, start.Origin)) basis = middle;
+        }
         Vector3 Slide(Vector3 shift)
         {
             if (shift.LengthSquared() < 1e-9f) return Vector3.Zero;
@@ -358,6 +446,9 @@ public partial class MilashMarket : Node3D
             var fractions = space.CastMotion(query);
             if (fractions.Length < 2) return Vector3.Zero;
             var travel = shift * fractions[0];
+            if (fractions[0] < 1) travel = travel.MoveToward(Vector3.Zero, .001f);
+            if (Clearance(basis, start.Origin + travel * .5f)
+                < Mathf.Min(currentGap - .00001f, playerRadius + .01f)) return Vector3.Zero;
             return Clear(basis, start.Origin + travel) ? travel : Vector3.Zero;
         }
         var step = Slide(motion);

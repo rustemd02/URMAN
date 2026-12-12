@@ -70,10 +70,10 @@ public partial class BathhouseSteamAtmosphere : Node3D
     private static readonly Vector3 CornerAnchorLocal = new(1.50f, 1.30f, -2.02f);
     private static readonly Vector3 BurstAnchorLocal = new(.06f, 1.06f, .10f);
     private static readonly Vector3 BedAnchorLocal = new(0f, 1.5f, .5f);
-    private static readonly Vector3 DripAnchorLocal = new(1.62f, .55f, -.08f);
+    private static readonly Vector3 DripAnchorLocal = new(1.59f, 1.02f, -.98f);
     private static readonly Vector3 StoveCueAnchorLocal = new(-1.33f, .7f, -.8f);
     private static readonly Vector3 DoorCueAnchorLocal = new(.2f, 1.2f, .1f);
-    private static readonly Vector3 TubCueAnchorLocal = new(1.62f, .62f, -.08f);
+    private static readonly Vector3 TubCueAnchorLocal = new(1.56f, 1.22f, -1.83f);
 
     private bool _initialized;
     private bool _headless;
@@ -208,7 +208,7 @@ public partial class BathhouseSteamAtmosphere : Node3D
         _prevSteamy = Steamy;
     }
 
-    /// <summary>Water-scoop cue for the presentation-only "Зачерпнуть воды" target.</summary>
+    /// <summary>Water-scoop cue for the "Зачерпнуть воды" target.</summary>
     public void PlayWaterScoop()
     {
         if (PausedAtListener()) return;

@@ -2487,7 +2487,7 @@
     },
     {
       "id": "ADR-H020",
-      "kind": "kit",
+      "kind": "keep",
       "position": [
         10.325,
         38.525

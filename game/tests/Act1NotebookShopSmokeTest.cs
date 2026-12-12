@@ -403,7 +403,7 @@ public partial class Act1NotebookShopSmokeTest : Node
             var id = Enumerable.Range(0, MilashStock.Count).Single(i => MilashStock.Get(i).Sku == sku);
             var product = MilashStock.Get(id);
             var shelf = market.FindChildren("Use-slot-*", "", true, false).OfType<InteractionTarget>()
-                .Single(t => t.Prompt.StartsWith($"{product.Name} · {product.Unit} · {product.Price} ₽", StringComparison.Ordinal));
+                .Single(t => t.Prompt.StartsWith($"{product.Name} · {product.Unit} · {product.Price} сум", StringComparison.Ordinal));
             var stock = shelf.GetParent().GetNode<MultiMeshInstance3D>(product.Model).Multimesh;
             var count = stock.VisibleInstanceCount;
             Require(count > 0 && prompt.GetThemeFontSize("font_size") > 20
@@ -437,16 +437,16 @@ public partial class Act1NotebookShopSmokeTest : Node
         var takeReceipt = market.GetNode<InteractionTarget>("Checkout/Use-receipt");
         var total = ids.Sum(i => MilashStock.Get(i).Price);
         await AimAndPress(counter);
-        Require(counter.Prompt == "Запустить ленту", "unload-real-basket-onto-belt");
+        await WaitFor(() => counter.Prompt == "Запустить ленту", "unload-real-basket-onto-belt");
         await AimAndPress(counter);
-        await WaitFor(() => payment.Prompt == $"Оплатить {total} ₽", "scan both products and show exact total");
+        await WaitFor(() => payment.Prompt == $"Оплатить {total} сум", "scan both products and show exact total");
         Require(!receipt.Visible && _bridge.SavedMilashCart().SequenceEqual(ids)
             && _bridge.ShopLedger().Count == 0, "scanning-does-not-charge-until-confirmed");
         await AimAndPress(payment);
         await WaitFor(() => receipt.Visible && takeReceipt.IsAvailable() && _bridge.SavedMilashCart().Length == 0,
             "printed receipt and cleared cart");
         var printed = receipt.GetChildren().OfType<Label3D>().Single().Text;
-        Require(printed.Contains($"{total} ₽", StringComparison.Ordinal) && printed.Contains("ТҮЛӘНДЕ", StringComparison.Ordinal)
+        Require(printed.Contains($"{total} сум", StringComparison.Ordinal) && printed.Contains("ТҮЛӘНДЕ", StringComparison.Ordinal)
             && ids.All(id => printed.Contains(MilashStock.Get(id).Name, StringComparison.Ordinal))
             && _bridge.ShopLedger().Count == 2, "receipt-and-ledger-match-the-purchase");
         foreach (var sku in new[] { "tea", "matches" })
