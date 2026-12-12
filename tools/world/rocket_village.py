@@ -46,6 +46,10 @@ EXPRESSIONS = {"Blink": (23, 24), "Open": (10,), "Smile": (58, 59), "Concern": (
                "Round": (13,), "Press": (1,), "Spread": (11,), "Squint": (33, 34),
                "LookLeft": (30, 29), "LookRight": (28, 31), "LookUp": (35, 36),
                "LookDown": (25, 26)}
+# Paired F07 ocular morphs measured on both corneas in the +Z bind.
+# Each pair moves the pupils together in the actor's X/Y directions.
+ALSU_EXPRESSIONS = {**EXPRESSIONS, "LookLeft": (28, 29),
+                    "LookRight": (27, 30), "LookUp": (31, 32)}
 DTYPE = {5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 SIZE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 UP = np.array([[1., 0, 0], [0, 0, 1], [0, -1, 0]])
@@ -208,7 +212,7 @@ class Actor:
             self.nodes.append({"name": name, "mesh": len(self.d["meshes"]), "skin": 0})
             self.d["meshes"].append(mesh)
 
-    def cloth(self, name, bone, points, faces, rgb):
+    def cloth(self, name, bone, points, faces, rgb, uv=None):
         points, faces = np.array(points), np.array(faces, dtype=int)
         normals = np.zeros_like(points)
         a, b, c = points[faces].transpose(1, 0, 2)
@@ -226,9 +230,11 @@ class Actor:
             joints[:,1] = self.bones["Bip01 Neck"]-2
             joints[:,2] = self.bones["Bip01 Spine2"]-2
             joints[weights==0] = 0
-        self.mesh(name, {"POSITION": points, "NORMAL": unit(normals), "COLOR_0": np.clip(rgb, 0, 1),
-                         "JOINTS_0": joints, "WEIGHTS_0": weights},
-                  faces, self.material(name+"Fabric"))
+        chart = {"POSITION": points, "NORMAL": unit(normals), "COLOR_0": np.clip(rgb, 0, 1),
+                 "JOINTS_0": joints, "WEIGHTS_0": weights}
+        if uv is not None:
+            chart["TEXCOORD_0"] = uv
+        self.mesh(name, chart, faces, self.material(name+"Fabric"))
 
     def motions(self, clips):
         for name, (length, tracks) in clips.items():
@@ -288,17 +294,51 @@ def features(role, points, shapes):
         if shapes:
             points += .11*shapes["Smile"]+.095*shapes["Squint"]
     if role.startswith("Alsu"):
-        # Broader cheeks tapering to a neat jaw. Keep the two outfits identical.
-        front = smooth((z+.036)/.055)
-        points[:, 0] *= 1+front*(.033*np.exp(-((y-1.566)/.035)**2)-.046*np.exp(-((y-1.508)/.024)**2))
-        points[:, 2] += front*.003*np.exp(-((y-1.534)/.012)**2-(x/.023)**2)
+        # F07's cheeks, chin, lips and nasal tip share the same neutral
+        # deformation in both outfits. Keep the rear seam and lobes fixed.
+        front = smooth((z+.021)/.061)
+        cheek = np.exp(-((y-1.575)/.032)**2)
+        points[:,0] *= 1 + .051*front*cheek
+        points[:,1] += .0055*front*np.exp(-((y-1.51)/.029)**2)
+        points[:,2] += front * (.0055*cheek*np.exp(-((abs(x)-.038)/.023)**2)
+                                  + .0025*np.exp(-((y-1.54)/.024)**2-(x/.036)**2))
+        nose = front*np.exp(-(x/.019)**2-((y-1.577)/.021)**2)
+        points[:,2] -= .0043*nose*smooth((z-.050)/.026)
+        points[:,1] += .0021*nose
+        # Lift the mouth corners independently of the jaw. Carry adjacent
+        # cheek tissue with the arc to avoid a crease at the lip seam.
+        lip_area = front*np.exp(-((y-1.549)/.013)**2)
+        points[:,0] *= 1+.067*lip_area*np.exp(-(x/.036)**4)
+        points[:,1] += .00165*lip_area*np.exp(-((abs(x)-.024)/.014)**2)*(1-.14*np.tanh(100*x))
+        # Soften the mental crease and carry the jaw into the chin.
+        points[:,2] += front*np.exp(-(x/.022)**2)*(
+            .00195*np.exp(-((y-1.532)/.006)**2)-.0012*np.exp(-((y-1.522)/.008)**2))
+        # Relax the glabella instead of frowning in repose.
+        points[:,2] -= .002*front*np.exp(-((y-1.634)/.016)**2-(x/.027)**2)
         if shapes:
-            points += .112*shapes["Smile"]+.17*shapes["Squint"]
-        # Shorten the tip in profile and soften the cheek-hollow transition.
-        points[:,2] -= .004*smooth((z-.053)/.022)*np.exp(-((y-1.578)/.018)**2)
-        points[:,2] += .0035*front*np.exp(-((y-1.549)/.019)**2-((abs(x)-.038)/.024)**2)
-        points[:,0] *= 1+.038*front*np.exp(-((y-1.54)/.034)**2)
-        points[:,2] += .003*front*np.exp(-((y-1.568)/.025)**2-((abs(x)-.038)/.03)**2)
+            points += .043*shapes["Smile"]+.027*shapes["Squint"]
+            # The captured smile moves the lip loops very well but hardly
+            # carries the cheek. Link the cheek pad and lower lid to it.
+            pad = front*np.exp(-((abs(x)-.033)/.021)**2-((y-1.583)/.020)**2)
+            shapes["Smile"][:,1] += .005*pad
+            shapes["Smile"][:,2] += .003*pad
+            shapes["Smile"][:,1] += .0036*lip_area*np.exp(-((abs(x)-.024)/.014)**2)
+            # The captured U retains the wide resting lip line. Draw
+            # corners in and outwards from the teeth, leave the hinge free.
+            purse = front*np.exp(-((y-1.549)/.014)**2-(x/.036)**4)
+            shapes["Round"][:,0] -= .0126*np.tanh(64*x)*purse
+            shapes["Round"][:,2] += .005*purse
+            shapes["Round"][:,1] += purse*(.0028*np.tanh((y-1.549)*380)
+                                            - .0048*np.exp(-((abs(x)-.025)/.014)**2))
+            shapes["Open"][:,1] -= .0037*pad
+            shapes["Open"][:,1] -= .004*lip_area*np.exp(-((abs(x)-.025)/.013)**2)
+            shapes["Open"][:,2] -= .0024*pad
+            # Close the two opposing inner lip loops a fraction of a
+            # millimetre in rest. Speech still separates them normally.
+            lip = smooth((z-.034)/.016)*np.exp(-((y-1.549)/.0038)**2-(x/.023)**4)
+            lower = smooth((-shapes["Open"][:,1]-.005)/.008)
+            points[:,1] += lip*(.00125*lower-.00046)
+            points[:,2] += .0013*front*np.exp(-((y-1.546)/.006)**2-(x/.018)**2)
     if role == "TimurHazrat":
         cheek = np.exp(-((y-1.636)/.046)**2)*smooth((z+.014)/.091)
         points[:,0] *= 1+.115*cheek
@@ -352,30 +392,6 @@ def tint(role, xyz, tri):
     return color
 
 
-def cowl():
-    levels = [(1.342,.078,.099),(1.361,.115,.129),(1.371,.112,.123),(1.383,.115,.135),
-              (1.398,.107,.116),(1.411,.121,.118),(1.425,.115,.112),(1.437,.108,.103),
-              (1.444,.091,.088),(1.432,.070,.080)]
-    points, faces, rgb = [], [], []
-    n = 64
-    for i, (height, w, d) in enumerate(levels):
-        for j in range(n):
-            t = np.pi*2*j/n
-            s, c = np.sin(t), np.cos(t)
-            radius = 1+.017*np.sin(t*8+i*.36)
-            y = height+.017*s*np.cos(i*.38)+.009*np.sin(2*t+.45*i)-.035*c
-            # The loose front hangs below the braid, the rolled back stays
-            # clear of the root of the plait and the lapel seam.
-            points.append((s*w*radius*1.09, y+.006, d*c*radius*1.04-.029))
-            tone = [.52,.82,.60,.90,.68,1,.93,1,.94,.46][i]
-            rgb.append(np.array([.029,.064,.043])*tone*(1+.085*(j%2)))
-            if i:
-                a = (i-1)*n+j
-                b = (i-1)*n+(j+1)%n
-                faces.extend(((a,b,a+n),(a+n,b,b+n)))
-    return points, faces, np.array(rgb)
-
-
 def build(path, output, role):
     prefix, suit, portrait = CAST[role]
     body = Source(path/"source", suit)
@@ -386,7 +402,7 @@ def build(path, output, role):
         src = body if part=="body" else head
         # Under the wrapped cap use the cropped hair on the head texture.
         # The source actor also has a separate long, swept-back hairstyle.
-        if role=="TimurHazrat" and part=="opacity":
+        if part=="opacity" and (role=="TimurHazrat" or role.startswith("Alsu")):
             continue
         if part not in src.parts:
             continue
@@ -407,11 +423,18 @@ def build(path, output, role):
                 amount = smooth((y-.79)/.32)*smooth((1.62-y)/.27)*smooth((.59-abs(x))/.28)
                 xyz[:,0] += .034*np.tanh(7*x)*amount
                 xyz[:,2] += (.14*z+.009)*amount
+            if role.startswith("Alsu"):
+                import rocket_alsu_fit
+                rocket_alsu_fit.fit(role, xyz, tri, data)
             body_points = xyz
             data["COLOR_0"] = tint(role, xyz, tri)
+            if role.startswith("Alsu"):
+                import rocket_alsu_style
+                tri = rocket_alsu_style.dress(role, actor, data, tri, xyz)
             if role == "Gulsina":
                 import rocket_skirt
                 tri = rocket_skirt.dress(actor, data, tri, xyz)
+            body_data = data
             # Derive two fully weighted boot surfaces for the terrain sampler.
             # The imam's sock has to preserve the last 15 mm below the cuff.
             if role == "TimurHazrat":
@@ -419,27 +442,35 @@ def build(path, output, role):
                 tri = rocket_chapan.dress(actor, data, tri, xyz)
                 y = xyz[:,1]
                 y += .012 * np.exp(-((y-.126)/.044)**2)
-            sole = xyz[tri,1].max(axis=1)<.153
-            left = xyz[tri,0].mean(axis=1)>0
+            sole = data["POSITION"][tri,1].max(axis=1)<.153
+            left = data["POSITION"][tri,0].mean(axis=1)>0
             actor.mesh("BootLeft", data, tri[sole & left], material)
             actor.mesh("BootRight", data, tri[sole & ~left], material)
             actor.mesh("Body", data, tri[~sole], material)
             continue
         shapes = {}
-        for expression, indices in EXPRESSIONS.items():
+        expressions = ALSU_EXPRESSIONS if role.startswith("Alsu") else EXPRESSIONS
+        for expression, indices in expressions.items():
             shapes[expression] = sum(world(src.read(prim["targets"][i]["POSITION"])) for i in indices)
         if part=="head":
-            rocket_faces.register(role, xyz, panels(xyz, tri), data)
-        if prefix == "Alsu" and role.startswith("Alsu"):
             groups = panels(xyz, tri)
-            if part == "opacity":
-                tri = tri[xyz[tri,2].mean(1)>0]  # lashes only
-            else:
-                tri = tri[~np.isin(groups[tri[:,0]],[1,2])]  # replace the ponytail
+            rocket_faces.register(role, xyz, groups, data)
+            if role.startswith("Alsu"):
+                tri = tri[~np.isin(groups[tri[:,0]], [1,2])]  # replace the ponytail
         features(role, xyz, shapes)
         heads.append(xyz)
-        if part=="opacity" and role.startswith("Alsu"):
-            data["COLOR_0"] = np.tile([.52,.46,.43], (len(xyz),1))
+        if role.startswith("Alsu") and part == "head":
+            # Round carries the inner corners with the lip seam. The
+            # tongue rests behind the teeth, with a slight domed centre.
+            tongue = np.isin(groups, (7,8,11))
+            xyz[tongue,1] += .0013*np.exp(-(xyz[tongue,0]/.010)**2)
+            import rocket_alsu_choker
+            rocket_alsu_choker.make(actor, data, tri, xyz)
+            if role == "AlsuSummer":
+                rocket_alsu_choker.nape(actor, data, tri, xyz, body_data)
+            import rocket_alsu_lashes
+            rocket_alsu_lashes.make(actor, data, tri, shapes, xyz, groups)
+            tri = rocket_faces.refine_chin(data, tri, shapes, groups)
         actor.mesh("FaceEyes" if part=="head" else "Hair", data, tri, material,
                    shapes if part=="head" or np.max(np.abs(shapes["Blink"]))>.0001 else None)
 
@@ -448,11 +479,13 @@ def build(path, output, role):
             actor.cloth(name, "Bip01 Head", pos, tri, rgb)
     if role.startswith("Alsu"):
         import rocket_braid
-        for name, pos, tri, rgb in [rocket_silver.pieces()]+rocket_braid.pieces(heads[0], collar=role=='Alsu'):
-            actor.cloth(name, "Bip01 Head", pos, tri, rgb)
-    if role=="Alsu":
-        # Ribbed, loosely folded wool at the open neckline of the autumn jacket.
-        actor.cloth("Cowl", "Bip01 Spine2", *cowl())
+        import rocket_alsu_comb
+        clasp, *gold = rocket_alsu_comb.piece(heads[0])
+        actor.cloth(clasp, "Bip01 Head", *gold)
+        jewelry, *silver = rocket_silver.pieces()
+        actor.cloth(jewelry, "Bip01 Head", *silver)
+        for name, *ribbons in rocket_braid.pieces(heads[0], collar=False, with_uv=True):
+            actor.cloth(name, "Bip01 Head", *ribbons)
     for name, pos, tri, rgb in rocket_headwear.pieces(role, np.vstack(heads)):
         actor.cloth("Hat" if name=="Turban" else name, "Bip01 Head", pos, tri, rgb)
     if role.startswith("Kid"):
@@ -461,7 +494,23 @@ def build(path, output, role):
             if item[0]=="Knit" and role=="Kid3":
                 item[2][:,1] += .008
             actor.cloth(*item)
-    actor.motions(rocket_motion.adapt(prefix if role=="AlsuSummer" else role, dict(body.clips())))
+    motions = rocket_motion.adapt(prefix if role=="AlsuSummer" else role, dict(body.clips()))
+    if role.startswith("Alsu"):
+        # The captured eye rotations would add a second gaze on top of
+        # VillageExpression. Keep the two seasonal outfits on a single aim.
+        for clip, (_, tracks) in motions.items():
+            tracks.pop(("Bip01 MJaw", "rotation"), None)
+            for side in ("L", "R"):
+                for part in ("Eye", "Upperlip", "MouthBottom", "MouthCorner"):
+                    tracks.pop(("Bip01 " + side + part, "rotation"), None)
+            if clip == "Idle":
+                rocket_motion._turn(tracks, "Head", 0, -7)
+                rocket_motion._turn(tracks, "Head", 2, -3)
+            if clip == "Talk":
+                rocket_motion._turn(tracks, "Head", 1, -4.5)
+        import rocket_alsu_motion
+        rocket_alsu_motion.refine(motions)
+    actor.motions(motions)
     if role == "Gulsina":
         rocket_skirt.sweep(actor)
     actor.save(output/(role+".glb"))

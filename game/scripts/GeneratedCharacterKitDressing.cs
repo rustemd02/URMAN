@@ -349,7 +349,7 @@ public static class GeneratedCharacterKitDressing
                 surface.VertexColorIsSrgb = false;
                 surface.MetallicSpecular = face ? .16f : .22f;
                 surface.Roughness = face ? .74f : .81f;
-                if (piece == "Silver")
+                if (piece is "Silver" or "Comb")
                 {
                     surface.Metallic = .62f;
                     surface.MetallicSpecular = .68f;
@@ -364,7 +364,13 @@ public static class GeneratedCharacterKitDressing
                     _ => null
                 };
                 mat = surface;
-                if (face && atlas != null)
+                if (atlas == "alsu" && piece is "Braid" or "Wisps")
+                {
+                    mat = new ShaderMaterial {
+                        Shader = ResourceLoader.Load<Shader>("res://assets/third_party/rocketbox/alsu_hair.gdshader")
+                    };
+                }
+                else if (face && atlas != null)
                 {
                     var portrait = new ShaderMaterial {
                         Shader = ResourceLoader.Load<Shader>("res://assets/third_party/rocketbox/portrait.gdshader")

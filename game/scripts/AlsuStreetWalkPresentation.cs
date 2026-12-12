@@ -65,7 +65,7 @@ public partial class AlsuStreetWalkPresentation : Node3D
     private Vector3[] _landingSoles = [];
     private bool _turningStep;
     private bool _humanRig;
-    private bool _walkingClip;
+    private bool _walkingClip, _heldWalk;
     // VIS-046: weight, not pixels. Three things the walk owner keeps for itself:
     // how far the pelvis shifts onto the planted leg, the clip tempo that matches
     // her real footfalls, and the measured slide of a boot that must not move.
@@ -176,9 +176,11 @@ public partial class AlsuStreetWalkPresentation : Node3D
         if ((_demoPrologueRoot ??= GetTree().GetFirstNodeInGroup("act1_demo_root") as Act1DemoRoot) is { IntroVisible: true }
             || _player.ModalOpen || _player.VehicleControlled || _bridge.CurrentZoneId != "village_day")
         {
+            HoldWalk(true);
             _stepSound.StreamPaused = true;
             return;
         }
+        HoldWalk(false);
         _stepSound.StreamPaused = false;
         if (_committing || _saving) return;
         if (_photoBankMeetingMode) { PlayGait(false); return; }
@@ -888,6 +890,23 @@ public partial class AlsuStreetWalkPresentation : Node3D
             pose.Origin += Vector3.Up * lift;
             _feetModifier.SetWorldPose(foot.Ankle, pose);
         }
+    }
+
+    // While interaction freezes the physical step, retain its exact
+    // animation phase. Never resume over an idle or another owner's clip.
+    private void HoldWalk(bool hold)
+    {
+        if (_heldWalk == hold) return;
+        bool walking = _walkingClip && IsInstanceValid(_gaitPlayer)
+            && _gaitPlayer!.AssignedAnimation == "Alsu_Walk";
+        if (hold)
+        {
+            if (!walking || !_gaitPlayer!.IsPlaying()) return;
+            _gaitPlayer.Pause();
+        }
+        else if (walking && !_gaitPlayer!.IsPlaying())
+            _gaitPlayer.Play();
+        _heldWalk = hold;
     }
 
     private void PlayGait(bool walking)

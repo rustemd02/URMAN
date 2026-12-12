@@ -28,6 +28,7 @@ public partial class Act1ConnectedWorld
         var textId = lines[state.Next % lines.Count];
         var line = bridge.ResolveText(textId);
         _lifePlayer.ShowRemark(DialogueUi.SpeakerName(characterId.Replace('_', '-')), line);
+        VillageExpression.BeginLine(GetTree(), characterId, textId, line, 0);
         _ = bridge.ObserveVocabularyTextAsync(line, textId);
         _greetings[characterId] = (state.Next + 1, now + GreetingCooldownMsec);
         npc.SetMeta("lastGreeting", textId);

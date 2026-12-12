@@ -30,6 +30,13 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
     public string? CurrentSpeakerRole => CurrentDialogueId is not null ? _node?.SpeakerRole : null;
     public string? CurrentNodeId => CurrentDialogueId is not null ? _node?.Id : null;
 
+    private VillageExpression? _speakingFace;
+    private void EndLine()
+    {
+        if (IsInstanceValid(_speakingFace)) _speakingFace!.EndLine();
+        _speakingFace = null;
+    }
+
     /// <summary>Raised after the runtime accepted a dialogue answer (dialogue id, choice id).</summary>
     internal static event Action<string, string>? ChoiceAccepted;
 
@@ -44,6 +51,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
 
     public override void _ExitTree()
     {
+        EndLine();
         _openingRevision++;
         _choicePending = false;
         UnbindRefitSignals();
@@ -172,6 +180,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
     {
         if (bridge.SessionIdentity is not { } session) return;
         var dialogue = bridge.RequireDialogue(dialogueId);
+        EndLine();
         var revision = ++_openingRevision;
         ClearFamilyEvidence();
         _choicePending = false;
@@ -213,6 +222,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
 
     private void ShowUnavailableLine(string text)
     {
+        EndLine();
         _speaker.Text = "…";
         _line.Text = text;
         ClearChoices();
@@ -232,6 +242,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
             || !OwnsOpening(revision, bridge, session)) return false;
 
         _node = node;
+        EndLine();
         if (dialogue.Id == "urman.fullgame:dialogue/pw-first-world-home" &&
             node.Id.StartsWith("forest-return", StringComparison.Ordinal) && bridge.HasForestFieldPrint)
         {
@@ -248,7 +259,8 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         _speaker.Text = SpeakerName(node.SpeakerRole);
         _line.Text = bridge.ResolveText(node.TextId);
         // Synthetic preview voice, when a clip exists for this text id (silent otherwise).
-        PrologueVoice.PlayText(this, node.TextId, bridge.TatarLanguageLevel);
+        var duration = PrologueVoice.PlayText(this, node.TextId, bridge.TatarLanguageLevel);
+        _speakingFace = VillageExpression.BeginLine(GetTree(), node.SpeakerRole, node.TextId, _line.Text, duration);
         // ACT1-LANG.2: a heard line auto-collects unknown Tatar words.
         _ = bridge.ObserveVocabularyTextAsync(_line.Text, node.TextId);
         ClearChoices();
@@ -379,6 +391,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
 
     private void Close()
     {
+        EndLine();
         _openingRevision++;
         _choicePending = false;
         PrologueVoice.Stop();
