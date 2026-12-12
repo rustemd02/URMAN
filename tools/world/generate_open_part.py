@@ -197,7 +197,9 @@ for e in open_plan + [centre_plan["ADR-H020"]]:
     to.setdefault("d", 18.0)
     street, pts, front = lot_street(to)
     households.append(dict(plan=e, id=e["id"], to=to, street=street, front=front,
-                           kind="kit" if e["id"] in KIT_MOVES or e["id"] == "ADR-H020" else "keep" if e["id"] in KEEP_IN_PLACE else "parcel"))
+                           # No domestic gate on the public shop ramp. Its folded leaves reach the sales floor.
+                           kind="keep" if e["id"] == "ADR-H020" or e["id"] in KEEP_IN_PLACE
+                           else "kit" if e["id"] in KIT_MOVES else "parcel"))
 
 # --- numbering --------------------------------------------------------------------------------
 babai_front = (-4.5, -1.0)
@@ -246,7 +248,7 @@ entities, retired, kit_moves, residents_follow = [], set(), {}, {}
 variants = "ABCBACCABCAB"
 for i, h in enumerate(sorted(households, key=lambda h: h["id"])):
     aid, to = h["id"], h["to"]
-    if h["kind"] == "keep" or aid == "ADR-H020":  # MilashMarket owns the whole H020 building.
+    if h["kind"] == "keep":  # MilashMarket owns the whole H020 building.
         continue
     if h["kind"] == "kit":
         # Move the kit house and its yard pieces by one rigid transform onto the plan plot.

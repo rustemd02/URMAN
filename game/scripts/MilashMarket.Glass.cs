@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Godot;
 
 namespace Urman.Godot;
@@ -9,7 +8,8 @@ public partial class MilashMarket
     private Node3D _pane = null!, _paneStubs = null!;
     private StaticBody3D _paneBody = null!;
     private InteractionTarget _paneUse = null!;
-    private Node3D? _paneFx;
+    private Node3D _paneFist = null!;
+    private bool _paneBusy;
     private Vector2 _paneHalf;
     private bool _paneOpen;
     private ShaderMaterial _paneFinish = null!;
@@ -58,6 +58,10 @@ public partial class MilashMarket
             PanePrism(rim, a, b, a.Lerp(b, rng.NextSingle()) + inward * (.009f + .12f * Mathf.Pow(rng.NextSingle(), 4)));
         }
         PaneMesh(_paneStubs, rim.Commit(), _paneFinish);
+        _paneFist = PaneFist();
+        _paneFist.Visible = false;
+        _pane.AddChild(_paneFist);
+        BuildFractures();
     }
 
     private static void PaneMesh(Node3D owner, Mesh mesh, Material material) =>
@@ -79,8 +83,9 @@ public partial class MilashMarket
     private void SetGlassBroken(bool broken)
     {
         // A load can also replace an intact pane during the wind-up.
-        if (IsInstanceValid(_paneFx)) _paneFx!.QueueFree();
-        _paneFx = null;
+        foreach (var fx in _fractures) StopFracture(fx);
+        _paneFist.Visible = false;
+        _paneBusy = false;
         ProjectPane(broken);
     }
 
@@ -90,12 +95,12 @@ public partial class MilashMarket
         _paneBody.Visible = !broken;
         _paneBody.CollisionLayer = broken ? 0u : 2u;
         _paneStubs.Visible = broken;
-        _paneUse.SetPresentationEnabled(!broken && _paneFx == null);
+        _paneUse.SetPresentationEnabled(!broken && !_paneBusy);
     }
 
     private void PunchDisplay()
     {
-        if (_paneOpen || _paneFx != null || GetViewport().GetCamera3D() is not { } camera) return;
+        if (_paneOpen || _paneBusy || GetViewport().GetCamera3D() is not { } camera) return;
         if (_heldTrolley != null || GetTree().GetFirstNodeInGroup("carry_coordinator") is CarryCoordinator { HeldItem: not null })
         {
             Hint("Сначала освободите руки.");
@@ -117,73 +122,17 @@ public partial class MilashMarket
             Hint("Подойдите к стеклу ближе.");
             return;
         }
-        if (_bridge?.SessionIdentity is not { } session) return;
-        var fx = new Node3D { Name = "GlassImpact" };
-        _paneFx = fx;
-        _pane.AddChild(fx);
-        _paneUse.SetPresentationEnabled(false);
-        var sound = new AudioStreamPlayer3D { Name = "ContactAndFall", Position = hit, Stream = PaneSound(),
-            Bus = AudioSettingsService.SfxBus, VolumeDb = -5, UnitSize = 2, MaxDistance = 16 };
-        fx.AddChild(sound);
-        var core = new Node3D { Name = "CrushCone", Visible = false };
-        var outer = new Node3D { Name = "RunningCracks", Visible = false };
-        fx.AddChild(core);
-        fx.AddChild(outer);
-        var pieces = PaneFracture(core, outer, hit, _paneHalf);
-        bool CanStrike()
-        {
-            if (_paneFx != fx) return false;
-            if (ReferenceEquals(session, _bridge?.SessionIdentity) && Active) return true;
-            SetGlassBroken(false);
-            return false;
-        }
-        var beat = fx.CreateTween();
-        if (_player?.ReducedMotion != true)
-        {
-            var glove = PaneFist();
-            fx.AddChild(glove);
-            void Swing(float t)
-            {
-                if (!IsInstanceValid(camera)) return;
-                var contact = camera.ToLocal(_pane.ToGlobal(hit));
-                var ready = new Vector3(.238f, -.29f, -.16f);
-                var fist = ready.Lerp(contact, t) + Vector3.Up * (.045f * Mathf.Sin(Mathf.Pi * t));
-                var twist = Basis.FromEuler(new(-.26f * (1f - t), .19f * (1f - t), -.54f + .45f * t));
-                glove.GlobalTransform = camera.GlobalTransform * new Transform3D(twist, fist);
-            }
-            Swing(0);
-            beat.TweenMethod(Callable.From<float>(Swing), 0f, 1f, .16).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
-            var recoil = glove.CreateTween();
-            recoil.TweenMethod(Callable.From<float>(Swing), 1f, 0f, .27).SetDelay(.174)
-                .SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
-            recoil.TweenCallback(Callable.From(glove.QueueFree));
-        }
-        beat.TweenCallback(Callable.From(() =>
-        {
-            if (!CanStrike()) return;
-            core.Visible = true;
-            sound.VolumeDb = -17;
-            sound.Play();
-            GlassAudio(fx, hit, 1);
-        }));
-        beat.TweenInterval(.027);
-        beat.TweenCallback(Callable.From(() => outer.Visible = true));
-        beat.TweenInterval(.056);
-        beat.TweenCallback(Callable.From(() =>
-        {
-            if (!CanStrike()) return;
-            core.QueueFree();
-            outer.QueueFree();
-            ProjectPane(true);
-            PaneScatter(fx, pieces, hit, Math.Sign(aim.Z));
-            MarkGlassBroken();
-        }));
-        beat.TweenInterval(3.2);
-        beat.TweenCallback(Callable.From(() =>
-        {
-            if (_paneFx == fx) _paneFx = null;
-            fx.QueueFree();
-        }));
+        StartFracture(null, hit, Math.Sign(aim.Z), punch: true);
+    }
+
+    private void SwingFist(Vector3 hit, float t)
+    {
+        if (GetViewport().GetCamera3D() is not { } camera) return;
+        var contact = camera.ToLocal(_pane.ToGlobal(hit));
+        var ready = new Vector3(.238f, -.29f, -.16f);
+        var fist = ready.Lerp(contact, t) + Vector3.Up * (.045f * Mathf.Sin(Mathf.Pi * t));
+        var twist = Basis.FromEuler(new(-.26f * (1f - t), .19f * (1f - t), -.54f + .45f * t));
+        _paneFist.GlobalTransform = camera.GlobalTransform * new Transform3D(twist, fist);
     }
 
     private static Node3D PaneFist()
@@ -253,144 +202,10 @@ public partial class MilashMarket
         Edge(c, a);
     }
 
-    private readonly record struct PanePiece(Vector3 A, Vector3 B, Vector3 C)
-    {
-        internal Vector3 Centre => (A + B + C) / 3;
-    }
-
-    // Both the fracture lines and the airborne triangles use these exact vertices.
-    private List<PanePiece> PaneFracture(Node3D core, Node3D outer, Vector3 hit, Vector2 half)
-    {
-        const int rays = 24;
-        var rng = new Random(19877);
-        var pieces = new List<PanePiece>();
-        var previous = new Vector3[rays];
-        var ends = new Vector3[rays];
-        for (int i = 0; i < rays; i++)
-        {
-            previous[i] = hit;
-            ends[i] = PaneBoundary((i + (i % 6 == 0 ? 0 : .66f * rng.NextSingle() - .33f)) / 6f, half);
-        }
-        using var close = new SurfaceTool();
-        using var far = new SurfaceTool();
-        close.Begin(Mesh.PrimitiveType.Triangles);
-        far.Begin(Mesh.PrimitiveType.Triangles);
-        var lines = close;
-        void Crack(Vector3 a, Vector3 b, float width)
-        {
-            var n = Vector3.Back.Cross(b - a).Normalized() * width;
-            lines.SetColor(new Color("375057"));
-            lines.AddVertex(a - n); lines.AddVertex(b - n); lines.AddVertex(b);
-            lines.AddVertex(a - n); lines.AddVertex(b); lines.AddVertex(a);
-            lines.SetColor(new Color("dffbff"));
-            lines.AddVertex(a); lines.AddVertex(b); lines.AddVertex(b + n);
-            lines.AddVertex(a); lines.AddVertex(b + n); lines.AddVertex(a + n);
-        }
-        foreach (var t in new[] { .052f, .156f, .35f, .63f, 1f })
-        {
-            if (t > .2f) lines = far;
-            var current = new Vector3[rays];
-            for (int i = 0; i < rays; i++)
-            {
-                var radius = t == 1 ? 1 : t * (.78f + .44f * rng.NextSingle());
-                var neighbor = ends[(i + 1) % rays];
-                var tip = t == 1 ? ends[i] : ends[i].Lerp(neighbor, .30f * rng.NextSingle());
-                current[i] = hit.Lerp(tip, radius);
-                Crack(previous[i], current[i], .00065f + .00082f * rng.NextSingle());
-            }
-            for (int i = 0; i < rays; i++)
-            {
-                int j = (i + 1) % rays;
-                pieces.Add(new(previous[i], current[i], current[j]));
-                if (previous[i] != hit)
-                {
-                    pieces.Add(new(previous[i], current[j], previous[j]));
-                    if (rng.NextSingle() < .41f) Crack(previous[i], current[j], .00048f);
-                }
-                if (t < 1) Crack(current[i], current[j], .00038f + .00054f * rng.NextSingle());
-            }
-            previous = current;
-        }
-        var finish = new StandardMaterial3D { VertexColorUseAsAlbedo = true,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
-        PaneMesh(core, close.Commit(), finish);
-        PaneMesh(outer, far.Commit(), finish);
-        return pieces;
-    }
-
-    private void PaneScatter(Node3D fx, List<PanePiece> pieces, Vector3 hit, int direction)
-    {
-        var rng = new Random(7154);
-        var bounce = new PhysicsMaterial { Friction = .48f, Bounce = .26f };
-        var chips = new List<(Vector3 Centre, Basis Shape, Vector3 Velocity, Vector3 Axis, float Spin)>();
-        int solids = 0;
-        for (int i = 0; i < pieces.Count; i++)
-        {
-            var p = pieces[i];
-            var centre = p.Centre;
-            var ab = p.B - p.A;
-            var ac = p.C - p.A;
-            var area = ab.Cross(ac).Length() * .5f;
-            if (area < .000008f) continue;
-            var radial = centre - hit;
-            var impulse = 1f / (1 + radial.LengthSquared() * 6);
-            var velocity = radial.Normalized() * (.34f + rng.NextSingle()) * impulse
-                + Vector3.Back * (direction * (.55f + impulse * rng.NextSingle() * 2.45f));
-            if (i % 7 == 0) velocity.Z *= -.42f;
-            var spin = new Vector3(rng.NextSingle() - .5f, rng.NextSingle() - .5f, rng.NextSingle() - .5f) * 31;
-            if (solids < 12 && i % 4 == 0 && area > .006f)
-            {
-                solids++;
-                var shard = new RigidBody3D { Name = "FallingShard" + solids, Position = centre, Mass = area * 15,
-                    CollisionLayer = 0, CollisionMask = 3, PhysicsMaterialOverride = bounce, ContinuousCd = true,
-                    LinearVelocity = fx.GlobalBasis * velocity, AngularVelocity = fx.GlobalBasis * spin };
-                var a = p.A - centre; var b = p.B - centre; var c = p.C - centre;
-                using var mesh = new SurfaceTool();
-                mesh.Begin(Mesh.PrimitiveType.Triangles);
-                PanePrism(mesh, a, b, c);
-                PaneMesh(shard, mesh.Commit(), _paneFinish);
-                var z = Vector3.Back * .004f;
-                shard.AddChild(new CollisionShape3D { Shape = new ConvexPolygonShape3D {
-                    Points = [a + z, b + z, c + z, a - z, b - z, c - z], Margin = .001f } });
-                fx.AddChild(shard);
-                if (_player != null) shard.AddCollisionExceptionWith(_player);
-            }
-            else
-            {
-                chips.Add((centre, new Basis(ab, ac, Vector3.Back), velocity, spin.Normalized(), spin.Length()));
-            }
-        }
-        // The small fragments fly in one instanced draw. No extra physics contacts.
-        using var unit = new SurfaceTool();
-        unit.Begin(Mesh.PrimitiveType.Triangles);
-        var origin = new Vector3(-1f / 3, -1f / 3, 0);
-        PanePrism(unit, origin, origin + Vector3.Right, origin + Vector3.Up);
-        var batch = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            Mesh = unit.Commit(), InstanceCount = chips.Count };
-        var sparks = new MultiMeshInstance3D { Name = "SmallFragments", Multimesh = batch,
-            MaterialOverride = _paneFinish, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        fx.AddChild(sparks);
-        void Fall(float t)
-        {
-            for (int i = 0; i < chips.Count; i++)
-            {
-                var chip = chips[i];
-                var at = chip.Centre + chip.Velocity * t + Vector3.Down * (4.905f * t * t);
-                var scale = Mathf.Clamp((ToLocal(fx.GlobalPosition).Y + at.Y) * 5, 0, 1);
-                var shape = new Basis(chip.Axis, chip.Spin * t) * chip.Shape;
-                batch.SetInstanceTransform(i, new(shape.Scaled(Vector3.One * scale), at));
-            }
-        }
-        Fall(0);
-        var fall = sparks.CreateTween();
-        fall.TweenMethod(Callable.From<float>(Fall), 0f, .96f, .96);
-        fall.TweenCallback(Callable.From(sparks.QueueFree));
-    }
-
     private static AudioStreamWav PaneSound()
     {
         const int rate = 32000;
-        var wave = new float[rate * 2];
+        var wave = new float[rate * 5 / 2];
         var rng = new Random(21541);
         void Ring(float start, float frequency, float level, float decay, float snap)
         {
@@ -413,12 +228,12 @@ public partial class MilashMarket
         Ring(.003f, 337, .33f, .018f, 1.3f);
         Ring(.008f, 1370, .19f, .055f, .36f);
         for (int i = 0; i < 38; i++)
-            Ring(.012f + rng.NextSingle() * .145f, 1880 + rng.NextSingle() * 8200,
+            Ring(.18f + rng.NextSingle() * .34f, 1880 + rng.NextSingle() * 8200,
                 .06f + .12f * rng.NextSingle(), .013f + .041f * rng.NextSingle(), 1.62f);
         for (int i = 0; i < 74; i++)
         {
             var delay = rng.NextSingle();
-            var moment = .425f + delay * delay * .92f;
+            var moment = .76f + delay * delay * 1.12f;
             var pitch = 1830f + rng.NextSingle() * 6150f;
             var gain = (.16f - .11f * delay) * (.4f + .6f * rng.NextSingle());
             Ring(moment, pitch, gain, .031f + rng.NextSingle() * .046f, .32f);

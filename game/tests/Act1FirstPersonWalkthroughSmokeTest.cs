@@ -83,6 +83,30 @@ public partial class Act1FirstPersonWalkthroughSmokeTest : Node
         // The prologue-watch mode needs the teaser's natural path, so the
         // ordinary one-press skip below would cut it short before the mode
         // could observe anything.
+        if (OS.GetEnvironment("URMAN_DISCOVERY_ROUTE_ONLY") == "prologue-watch")
+        {
+            await RunAsyncPrologueWatch(demo, player);
+            return;
+        }
+
+        await SkipPrologueLikePlayer(demo);
+        demo._UnhandledInput(new InputEventKey
+        {
+            Keycode = Key.E,
+            PhysicalKeycode = Key.E,
+            Pressed = true,
+            Echo = false
+        });
+        await Frames(2);
+        if (demo.IntroVisible || player.ModalOpen)
+        {
+            Fail("Act 1 walkthrough could not dismiss the intro card with E.");
+            return;
+        }
+        var settleBridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
+        for (var frame = 0; frame < 600 && settleBridge?.CurrentZoneId != "village_day"; frame++)
+            await Frames(1);
+
         if (OS.GetEnvironment("URMAN_DISCOVERY_ROUTE_ONLY") == "bath-door")
         {
             // R125: opening the bathhouse door while standing on its porch.
@@ -120,30 +144,6 @@ public partial class Act1FirstPersonWalkthroughSmokeTest : Node
             GetTree().Quit(0);
             return;
         }
-
-        if (OS.GetEnvironment("URMAN_DISCOVERY_ROUTE_ONLY") == "prologue-watch")
-        {
-            await RunAsyncPrologueWatch(demo, player);
-            return;
-        }
-
-        await SkipPrologueLikePlayer(demo);
-        demo._UnhandledInput(new InputEventKey
-        {
-            Keycode = Key.E,
-            PhysicalKeycode = Key.E,
-            Pressed = true,
-            Echo = false
-        });
-        await Frames(2);
-        if (demo.IntroVisible || player.ModalOpen)
-        {
-            Fail("Act 1 walkthrough could not dismiss the intro card with E.");
-            return;
-        }
-        var settleBridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
-        for (var frame = 0; frame < 600 && settleBridge?.CurrentZoneId != "village_day"; frame++)
-            await Frames(1);
 
         // Narrow mode still starts through the ordinary menu/arrival and walks
         // every metre. It verifies the optional loop without replaying dialogue.

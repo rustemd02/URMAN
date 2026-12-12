@@ -18,9 +18,6 @@ public partial class MilashMarket
     private readonly StandardMaterial3D _rail = TillFinish("a3acaa", .28f, .62f);
     private readonly StandardMaterial3D _crate = TillFinish("ac2628", .42f);
     private readonly StandardMaterial3D _basketWood = TillFinish("be8653", .87f);
-    private readonly StandardMaterial3D _pricePaper = TillFinish("fffbea", .79f);
-    private readonly StandardMaterial3D _localPaper = TillFinish("ffdf62", .79f);
-    private readonly StandardMaterial3D _barcode = TillFinish("25312c",.62f);
     private readonly StandardMaterial3D _wood = TillFinish("ad713e", .79f);
 
     private Mesh ProductMesh(int id)
@@ -72,14 +69,14 @@ public partial class MilashMarket
     private void BuildShelves()
     {
         BuildColdAisle();
-        BuildRack(24, "ИПИ", -3.90f, -2.16f, 90);
-        BuildRack(32, "ТӘМ-ТОМ", -3.90f, .18f, 90);
-        BuildRack(40, "КОРАЛЛАР", 3.90f, -2.16f, -90);
-        BuildRack(48, "МӘКТӘП", 3.90f, .18f, -90);
-        BuildRack(56, "ЯРМАЛАР", -1.625f, -.31f, -90);
-        BuildRack(64, "КОНСЕРВЛАР", -1.275f, -.31f, 90);
-        BuildRack(80, "ЧӘЙ", 1.275f, -.31f, -90);
-        BuildRack(72, "КӨНКҮРЕШ", 1.625f, -.31f, 90);
+        BuildRack(24, -3.90f, -2.16f, 90);
+        BuildRack(32, -3.90f, .18f, 90);
+        BuildRack(40, 3.90f, -2.16f, -90);
+        BuildRack(48, 3.90f, .18f, -90);
+        BuildRack(56, -1.625f, -.31f, -90);
+        BuildRack(64, -1.275f, -.31f, 90);
+        BuildRack(80, 1.275f, -.31f, -90);
+        BuildRack(72, 1.625f, -.31f, 90);
         var end = Rack("Idel", -1.45f, 1.43f, 0, .71f, 1.19f, .36f);
         var bins = new ShellBatch();
         for (int j=0; j<3; j++)
@@ -109,17 +106,50 @@ public partial class MilashMarket
             for (int i = -7; i <= 7; i++)
                 bins.Box(_crate, new(i*.043f,y+.005f,.178f), new(.006f,.135f,.008f));
             int sku = k switch { 0=>90, 1=>88, _=>91 };
-            Caption(end,new(0,y+.042f,.185f),"ИДЕЛ   "+ItemPrice(sku)+" ₽",.40f,Colors.White);
             Display(end,bins,sku,0,y,.18f,.638f,3,crate:true);
         }
         bins.Mount(end,"RedCrate",true);
+        BuildTeaEnd();
+        MountPrint(false);
+        MountPrint(true);
+        _printQueue.Clear();
     }
 
-    private void BuildRack(int first, string name, float x, float z, float angle)
+    private void BuildTeaEnd()
+    {
+        var end = Rack("TeaTable",1.45f,1.43f,0,.70f,1.685f,.36f);
+        var parts = new ShellBatch();
+        parts.Box(_wood,new(0,.847f,-.163f),new(.698f,1.676f,.034f));
+        parts.Box(_pine,new(0,.085f,0),new(.696f,.17f,.356f));
+        parts.Box(_pine,new(0,1.625f,0),new(.70f,.122f,.36f));
+        PrintCard(end,parts,new(0,1.625f,.19f),11,true,.661f);
+        foreach (var side in new[]{-1f,1f})
+        {
+            parts.Box(_basketWood,new(side*.339f,.867f,.156f),new(.023f,1.41f,.029f));
+            parts.Box(_rail,new(side*.339f,.871f,.174f),new(.009f,1.39f,.007f));
+        }
+        // Two pairs of tea and two pairs of honey sweets, with a matching
+        // price for each row and a separate interaction for each product.
+        int[] offer = [94,98,95,99];
+        for (int k=0;k<offer.Length;k++)
+        {
+            var y=.21f+k*.353f;
+            parts.Box(_basketWood,new(0,y-.017f,0),new(.696f,.034f,.36f));
+            parts.Box(_pine,new(0,y-.032f,.181f),new(.696f,.068f,.011f));
+            parts.Box(_rail,new(0,y-.003f,.187f),new(.696f,.007f,.01f));
+            foreach(var side in new[]{-1f,1f})
+                for(int l=0;l<2;l++)
+                    parts.Box(_wood,new(side*.337f,y+.048f+.051f*l,0),new(.017f,.034f,.344f));
+            Display(end,parts,offer[k],0,y,.18f,.64f,3);
+        }
+        parts.Mount(end,"TeaStand",true);
+    }
+
+    private void BuildRack(int first, float x, float z, float angle)
     {
         bool wall = Mathf.Abs(x) > 2, bread = first == 24;
         float width = wall ? 2.29f : 3.10f, depth = wall ? .51f : .35f, front = depth / 2;
-        var rack = Rack("Rack"+first,x,z,angle,width,1.75f,depth);
+        var rack = Rack("Rack"+first,x,z,angle,width,1.815f,depth);
         var batch = new ShellBatch();
         var body = bread ? _wood : _enamel;
         batch.Box(body,new(0,.855f,.016f-front),new(width,1.71f,.032f));
@@ -147,13 +177,37 @@ public partial class MilashMarket
                 batch.Box(vents,new((col-22)*(width-.102f)/44,.24f+row*.069f,-front+.033f),new(.008f,.016f,.002f));
         }
         batch.Box(_rail,new(0,.068f,front+.009f),new(width,.022f,.027f));
-        batch.Box(_pine,new(0,1.68f,0),new(width,.144f,depth));
-        Caption(rack,new(0,1.682f,front+.004f),name,Mathf.Min(.99f,name.Length*.063f),new Color("ffecc4"));
+        batch.Box(_pine,new(0,1.701f,0),new(width,.224f,depth));
+        batch.Box(_rail,new(0,1.813f,.004f),new(width+.008f,.009f,depth+.019f));
+        batch.Box(_rail,new(0,1.595f,front),new(width,.011f,.023f));
+        PrintCard(rack,batch,new(0,1.701f,front+.011f),first/8,true,wall ? 1.59f : 1.71f);
+        var light = ShellGlow(bread ? "ffdda0" : "fff3d4", .96f);
+        var endColour = bread ? _basketWood : _pine;
+        foreach(float side in new[]{-1f,1f})
+        {
+            float edge = side*(width*.5f-.015f);
+            batch.Box(endColour,new(edge,.889f,-front+.03f),new(.042f,1.483f,.078f));
+            batch.Box(_rail,new(edge,.873f,-front+.073f),new(.021f,1.441f,.014f));
+            batch.Box(_rail,new(edge,.08f,front-.027f),new(.061f,.126f,.057f));
+            for(int cut=0;cut<3;cut++)
+                batch.Box(_slotRubber,new(side*(width*.5f-.083f-.035f*cut),1.702f,front+.003f),
+                    new(.015f,.074f,.007f),-.22f);
+        }
         for (int k = 0; k < 4; k++)
         {
             var y = .21f + k*.353f;
             batch.Box(body,new(0,y-.016f,0),new(width,.032f,depth));
-            batch.Box(_pine,new(0,y-.03f,front),new(width,.051f,.016f));
+            batch.Box(endColour,new(0,y-.031f,front),new(width,.06f,.016f));
+            batch.Box(_slotRubber,new(0,y-.032f,front+.008f),new(width,.031f,.005f));
+            batch.Box(light,new(0,y-.036f,front-.048f),new(width-.09f,.008f,.021f));
+            if (!bread)
+                for(int i=-1;i<=1;i++)
+                {
+                    float edge=i*(width*.5f-.012f);
+                    batch.Box(_rail,new(edge,y+.011f,.007f),new(.008f,.02f,depth-.072f));
+                    batch.Rod(_rail,new(edge,y+.034f,front-.009f),new(edge,y+.034f,-front+.06f),.003f);
+                    batch.Rod(_rail,new(edge,y+.034f,front-.009f),new(edge,y,front-.009f),.003f);
+                }
             batch.Box(_rail,new(0,y-.006f,front+.006f),new(width,.005f,.016f));
             batch.Box(_rail,new(0,y-.056f,front+.006f),new(width,.005f,.016f));
             if (bread)
@@ -163,84 +217,123 @@ public partial class MilashMarket
                 for (int i=-1;i<=1;i++) batch.Box(body,new(i*(width/2-.019f),y+.041f,0),new(.034f,.082f,depth));
                 batch.Rod(_rail,new(-width/2,y+.04f,front),new(width/2,y+.04f,front),.008f);
             }
-            for (int j = 0; j < 2; j++)
-                Display(rack,batch,first+2*k+j,(j-.5f)*width/2,y,front,width/2-.09f,wall?3:2);
+            int[] row = first==56 && k==0 ? [96,56,97,57] : [first+2*k,first+2*k+1];
+            float slot=width/row.Length;
+            for (int j=0;j<row.Length;j++)
+                Display(rack,batch,row[j],(j-(row.Length-1)*.5f)*slot,y,front,slot-.048f,wall?4:3);
         }
         batch.Mount(rack,"Upright",true);
     }
 
-    // The local pivot is on the bottom seam, facing +Z. Cakes, trays and
-    // folded packets rest on their backs. Small hardware hangs from steel hooks.
-    private void Display(Node3D rack, ShellBatch batch, int id, float x, float y, float front, float width, int rows, bool crate=false)
+    // The local pivot lies on the bottom seam, facing +Z. Position by
+    // rotated bounds, so every style has a supporting shelf, tray or peg.
+    private void Display(Node3D rack, ShellBatch batch, int id, float x, float y, float front,
+        float width, int rows, bool crate=false, bool cold=false)
     {
         var item = MilashStock.Get(id);
         var mesh = ProductMesh(id);
-        var size = mesh.GetAabb().Size;
-        bool flat = id is 19 or 22 or 24 or 26 or 48 or 28 or 29 or 30 or 31 or 32 or 33 or 36 or 37 or 38 or 39 or 49 or 50 or 73 or 76;
+        var bounds = mesh.GetAabb();
+        var size = bounds.Size;
         bool hook = id is 40 or 41 or 42 or 44 or 45 or 47 or 51 or 52 or 54;
-        float pitch = flat ? -Mathf.Pi*.5f : hook ? -.025f : 0f;
-        float length = flat ? size.Y + .23f*size.Z : size.Z;
-        float gap = item.Shape == "r" ? .012f : .021f;
-        int n = Math.Clamp((int)(width/(size.X+gap)),1,crate?6:14);
-        var rng = new Random(id+103);
+        bool tilted = id is 22 or 26 or 28 or 29 or 30 or 31 or 32 or 33 or 48 or 49 or 50 or 55 or 98 or 99 or 101 or 103;
+        bool soft = item.Shape=="p" && !hook && !tilted;
+        bool flat = !tilted && (id is 19 or 24 or 36 or 37 or 38 or 39 or 73 or 76 || (soft && y<1.14f));
+        float pitch = tilted ? (id==103 ? -.86f : -.584f) : flat ? -Mathf.Pi*.5f : 0f;
+        var basis = new Basis(Vector3.Right,pitch);
+        var extent = (new Transform3D(basis,Vector3.Zero)*bounds).Size;
+        float usableDepth = front*2-(cold ? .105f : crate ? .053f : .103f);
+        float clearance = cold ? .343f : crate ? .318f : .278f;
+        float padding = item.Shape=="r" ? .008f : .013f;
+        int n = Math.Clamp((int)(width/(size.X+padding)),1,crate?8:16);
+        float step = width/n;
         var copies = new List<Transform3D>();
-        float step = Mathf.Min(width/n, size.X+gap+.022f);
-        int stack = flat ? Math.Clamp((int)(.19f/(size.Z+.012f)),1,4) : 1;
-        if (flat) rows = 1;
+        float stepZ = extent.Z + (hook ? .019f : .011f);
+        rows = Math.Clamp((int)((usableDepth+.01f)/stepZ),1,rows);
+        bool cans = id is >=64 and <=71 or 91;
+        bool stacks = !hook && !tilted && (flat || cans || item.Shape=="b" || id is 11 or 15 or 78 or 80 or 94);
+        int stack = stacks ? Math.Clamp((int)(clearance/(extent.Y+.001f)),1,4) : 1;
+        // The extra depth is useful for large, single-height bottles. Avoid
+        // four full layers of hidden back stock behind dense can towers.
+        if (!crate && (n >= 9 || stack>1 || hook)) rows=Math.Min(2,rows);
+        else if (!crate) rows=Math.Min(3,rows);
+        var rng = new Random(id+103);
+        float face = front-(crate ? .022f : .027f);
+        // Raked shelves have a timber or steel back rest and an upturned foot.
+        // Set the foot on the deck; every next row is individually supported.
+        if (tilted)
+        {
+            rows = Math.Min(2,rows);
+            for (int j=0;j<rows;j++)
+            {
+                float bottomZ = face - j*stepZ - basis.Z.Z*size.Z;
+                var lip = new Vector3(x,y+.008f,bottomZ);
+                var board = cold ? _rail : _basketWood;
+                var centre = lip + basis.Y*(size.Y*.5f) - basis.Z*.004f;
+                batch.Box(board,centre,new(width,.008f,size.Y),0,pitch+Mathf.Pi*.5f);
+                batch.Box(board,lip+basis.Z*(size.Z*.49f),new(width,.015f,size.Z+.01f),0,pitch);
+                float rise = size.Y*.78f*basis.Y.Y;
+                foreach(float side in new[]{-1f,1f})
+                    batch.Box(board,new(x+side*(width*.5f-.019f),y+rise*.5f,bottomZ+basis.Y.Z*size.Y*.78f),
+                        new(.021f,rise,.017f));
+            }
+        }
+        else if (soft || flat || id==18)
+        {
+            // Low wire bins keep the sealed ends of the packs out of the aisle.
+            float h = soft ? .064f : .032f;
+            batch.Rod(_rail,new(x-width*.5f,y+h,front-.011f),new(x+width*.5f,y+h,front-.011f),.003f);
+            for(int i=0;i<=n;i++)
+            {
+                float u=x-width*.5f+i*step;
+                batch.Rod(_rail,new(u,y+.002f,front-.011f),new(u,y+h,front-.011f),.0025f);
+                batch.Rod(_rail,new(u,y+h,front-.011f),new(u,y+h,front-.011f-usableDepth),.0025f);
+            }
+        }
         for (int i=0;i<n;i++)
         {
             float lane = x + (i-(n-1)*.5f)*step;
             if (hook)
             {
-                batch.Rod(_rail,new(lane,y+.293f,-front+.035f),new(lane,y+.293f,front-.027f),.004f);
-                batch.Rod(_rail,new(lane,y+.293f,front-.027f),new(lane,y+.308f,front-.024f),.004f);
+                float top = y+Mathf.Max(.257f,size.Y-.012f);
+                batch.Rod(_rail,new(lane,top,-front+.03f),new(lane,top,face+.007f),.003f);
+                batch.Rod(_rail,new(lane,top,face+.007f),new(lane,top+.011f,face+.010f),.003f);
             }
-            var layers = stack > 1 && (i+id)%3==0 ? stack-1 : stack;
-            for (int k=0;k<layers;k++)
+            int layers = stack>2 && (i+id)%5==0 ? stack-1 : stack;
             for (int j=0;j<rows;j++)
+            for (int k=0;k<layers;k++)
             {
-                if (j==0 && !crate && n>=5 && i == (id*7+1)%n && id%3==1) continue;
-                float yaw = (rng.NextSingle()-.5f)*(item.Shape=="r"?.35f:.091f);
-                float bottom = hook ? .301f-size.Y : flat ? size.Z*.5f+.001f+k*(size.Z+.005f) : 0;
-                float z = front - (flat ? .05f : .024f+.5f*length) - j*(length+.01f) - rng.NextSingle()*.007f;
-                if (id == 18)
+                float lift = hook ? Mathf.Max(.257f,size.Y-.012f)+.012f-size.Y : tilted ? .016f : .001f;
+                float z = face - j*stepZ - .5f*extent.Z;
+                float yaw = tilted || hook ? 0 : (rng.NextSingle()-.5f)*(item.Shape=="r" ? .29f : .06f);
+                if (!hook && !tilted) z-=rng.NextSingle()*.004f;
+                if (id==18)
                 {
-                    // Wire collar at the wide part of each ice cream cone.
-                    float height = size.Y*.67f, radius = .354f*size.X;
-                    Vector3 OnRing(int segment) {
-                        float a = Mathf.Tau * segment / 10;
-                        return new(lane+radius*Mathf.Cos(a), y+height, z+radius*Mathf.Sin(a));
+                    float height=size.Y*.67f, radius=.354f*size.X;
+                    Vector3 OnRing(int segment)
+                    {
+                        float a=Mathf.Tau*segment/10;
+                        return new(lane+radius*Mathf.Cos(a),y+height,z+radius*Mathf.Sin(a));
                     }
-                    for (int q=0;q<10;q++) batch.Rod(_rail,OnRing(q),OnRing(q+1),.002f);
+                    for(int q=0;q<10;q++) batch.Rod(_rail,OnRing(q),OnRing(q+1),.002f);
                     foreach(var q in new[]{0,5})
                         batch.Rod(_rail,OnRing(q),OnRing(q)-Vector3.Up*height,.0025f);
                 }
-                copies.Add(new(new Basis(Vector3.Up,yaw)*new Basis(Vector3.Right,pitch),new(lane,y+bottom,z)));
+                var rotation = new Basis(Vector3.Up,yaw)*basis;
+                var centre = new Vector3(lane,y+lift+extent.Y*.5f+k*(extent.Y+.0005f),z);
+                copies.Add(new(rotation,centre-rotation*bounds.GetCenter()));
             }
         }
-        // Remove the nearest visible pack first, then the one behind it.
+        // Rear stock first. At equal depth remove from the top of a stack.
         copies.Sort((a,b) => (a.Origin.Z+a.Origin.Y).CompareTo(b.Origin.Z+b.Origin.Y));
         var display = new MultiMesh { TransformFormat=MultiMesh.TransformFormatEnum.Transform3D,
             Mesh=mesh, InstanceCount=copies.Count, VisibleInstanceCount=copies.Count };
         for (int i=0;i<copies.Count;i++) display.SetInstanceTransform(i,copies[i]);
         rack.AddChild(new MultiMeshInstance3D { Name=item.Model, Multimesh=display,
-            CastShadow=GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd=21 });
-        if (!crate)
-        {
-            float tagWidth = Mathf.Min(width-.008f, .32f);
-            var paper = item.Origin=="Село" ? _localPaper : _pricePaper;
-            batch.Box(paper,new(x,y-.026f,front+.011f),new(tagWidth,.063f,.005f));
-            var ink=new Color("192520");
-            Caption(rack,new(x-.048f,y-.015f,front+.015f),item.Name,Mathf.Min(.185f,item.Name.Length*.012f+.03f),ink);
-            Caption(rack,new(x+.096f,y-.026f,front+.015f),item.Price+" ₽",.097f,ink);
-            Caption(rack,new(x-.071f,y-.043f,front+.015f),item.Unit,.054f,ink);
-            for (int line=0;line<15;line++)
-                batch.Box(_barcode,new(x-.03f+line*.004f,y-.043f,front+.014f),
-                    new(line%3==0?.0027f:.0013f,.013f,.001f));
-        }
+            CastShadow=GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd=14 });
+        PrintCard(rack,batch,new(x,y+(crate ? .04f : -.029f),front+.017f),id);
         int index = _facings.Count;
-        var target = Target(rack,"slot-"+index,$"{item.Name} · {item.Unit} · {item.Price} ₽  —  в тележку",
-            new(x,y+.126f,front+.034f),new(width,.341f,.058f),() => TakeFacing(index));
+        var target = Target(rack,"slot-"+index,$"{item.Name} · {item.Unit} · {item.Price} сум  —  в тележку",
+            new(x,y+(cold ? .143f : .107f),front+.036f),new(width,cold ? .417f : .347f,.056f),() => TakeFacing(index));
         _inspectable[target.InteractionId] = id;
         _facings.Add(new(id,display,target));
     }
@@ -248,8 +341,52 @@ public partial class MilashMarket
     private void TakeFacing(int index)
     {
         var slot = _facings[index];
+        int last = slot.Display.VisibleInstanceCount - 1;
+        if (last < 0 || !slot.Ray.PresentationEnabled) return;
+        var rack = slot.Ray.GetParent<Node3D>();
+        float x = slot.Ray.Position.X;
+        if (GetViewport().GetCamera3D() is { } camera)
+        {
+            var origin = rack.ToLocal(camera.GlobalPosition);
+            var view = rack.GlobalBasis.Inverse() * -camera.GlobalBasis.Z;
+            if (view.Z < -.01f) x = origin.X + (slot.Ray.Position.Z-origin.Z)*view.X/view.Z;
+        }
+        // The click selects a lane, not an arbitrary matching SKU. Swap the
+        // top/front item with the hidden tail so returning it restores its pose.
+        int selected = last;
+        float best = float.MaxValue;
+        var pivot = slot.Display.Mesh.GetAabb().GetCenter();
+        for (int i=0;i<=last;i++)
+        {
+            var at = slot.Display.GetInstanceTransform(i)*pivot;
+            float score = Mathf.Abs(x-at.X) - (at.Z+at.Y)*.0005f;
+            if (score >= best) continue;
+            best = score;
+            selected = i;
+        }
+        var from = slot.Display.GetInstanceTransform(selected);
         _taken.Add(slot);
-        if (!Pick(slot.Product)) _taken.RemoveAt(_taken.Count-1);
+        if (!Pick(slot.Product))
+        {
+            _taken.RemoveAt(_taken.Count-1);
+            return;
+        }
+        if (selected != last)
+        {
+            slot.Display.SetInstanceTransform(selected,slot.Display.GetInstanceTransform(last));
+            slot.Display.SetInstanceTransform(last,from);
+        }
+        if (_player?.ReducedMotion == true) return;
+        var purchase = _basket[^1];
+        var cargo = purchase.Cargo;
+        cargo.PickupStart = rack.Transform*from;
+        cargo.ShelfNormal = rack.Basis.Z;
+        cargo.Clearance = Mathf.Max(.12f,slot.Ray.Position.Z-(from*pivot).Z+Mathf.Abs(from.Basis.Z.Z)*cargo.Size.Z*.5f
+            + Mathf.Abs(from.Basis.Y.Z)*cargo.Size.Y*.5f);
+        cargo.Flight = .32f + Mathf.Min(.17f,MilashStock.Get(slot.Product).Grams*.000065f);
+        cargo.Body.Freeze = true;
+        purchase.Pack.GlobalTransform = rack.GlobalTransform*from;
+        UiFoley.PlayWorld(this, purchase.Pack.GlobalPosition, cargo.Sound, -28, 4f, .97f);
     }
 
     private void RefreshStock(int[] ids)
@@ -282,7 +419,7 @@ public partial class MilashMarket
             {
                 _sample.Mesh=mesh;
                 var item=MilashStock.Get(id);
-                Hint($"{item.Name} · {item.Title} · {item.Unit} · {item.Origin} · {item.Price} ₽");
+                Hint($"{item.Name} · {item.Title} · {item.Unit} · {item.Origin} · {item.Price} сум");
             }
             var bounds = mesh.GetAabb();
             var scale=.162f/bounds.Size[(int)bounds.Size.MaxAxisIndex()];
