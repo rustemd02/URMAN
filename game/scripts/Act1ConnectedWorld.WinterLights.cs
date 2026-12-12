@@ -144,6 +144,10 @@ public partial class Act1ConnectedWorld
         private readonly float[] _levels = new float[Capacity];
         private double _elapsed = 1;
         private float _energy;
+        private Vector3 _previousEye, _lastEye, _lastLead;
+        private ulong _cameraId;
+        private int _lastLimit;
+        private bool _fading;
 
         public void AddLamp(Vector3 position) => _points.Add(position);
 
@@ -170,14 +174,40 @@ public partial class Act1ConnectedWorld
             SetProcess(_lights.Count > 0);
         }
 
-        private void SelectLights(Vector3 eye)
+        private void SelectLights(Camera3D camera)
         {
+            var eye = ToLocal(camera.GlobalPosition);
+            var id = camera.GetInstanceId();
+            var motion = eye - _previousEye;
+            motion.Y = 0;
+            _previousEye = eye;
+            // Cover the fade and the next sample. Ignore walking bob, cuts and stalls.
+            var lead = Vector3.Zero;
+            if (id == _cameraId && _elapsed <= .3)
+            {
+                var velocity = motion / (float)_elapsed;
+                var speed = velocity.Length();
+                if (speed > 5f && speed < 50f)
+                    lead = velocity * (Mathf.Min(7f, (speed - 5f) * .28f) / speed);
+            }
             var limit = Math.Min(_lights.Count, GraphicsQuality.Preset switch { "low" => 6, "high" => Capacity, _ => 10 });
+            if (id == _cameraId && limit == _lastLimit && eye.DistanceSquaredTo(_lastEye) < .04f
+                && lead.DistanceSquaredTo(_lastLead) < .04f) return;
+            _cameraId = id;
+            _lastEye = eye;
+            _lastLead = lead;
+            _lastLimit = limit;
+            _fading = true;
+            var ahead = eye + lead;
             Array.Fill(_nearest, -1);
             Array.Fill(_scores, float.PositiveInfinity);
             for (var i = 0; i < _points.Count; i++)
             {
                 var score = _points[i].DistanceSquaredTo(eye);
+                // Keep nearby pools stable and prepare the next posts before their
+                // distance fade starts. Never move a lit source to another post.
+                if (score > 9f * 9f && lead != Vector3.Zero)
+                    score = Mathf.Min(score, Mathf.Max(9f * 9f, _points[i].DistanceSquaredTo(ahead)));
                 if (score > 27f * 27f) continue;
                 if (Array.IndexOf(_bound, i) >= 0) score *= .80f;
                 if (score >= _scores[limit - 1]) continue;
@@ -211,14 +241,17 @@ public partial class Act1ConnectedWorld
 
         public override void _Process(double delta)
         {
-            if (_lights.Count == 0 || !IsVisibleInTree()) return;
+            if (_lights.Count == 0) return;
+            if (!IsVisibleInTree()) { _cameraId = 0; _elapsed = 1; return; }
             _elapsed += delta;
             if (_elapsed >= .1)
             {
                 if (GetViewport().GetCamera3D() is not { } camera) return;
-                SelectLights(ToLocal(camera.GlobalPosition));
+                SelectLights(camera);
                 _elapsed = 0;
             }
+            if (!_fading) return;
+            _fading = false;
             var step = _energy * Mathf.Min((float)delta, .05f) / .16f;
             for (var i = 0; i < _lights.Count; i++)
             {
@@ -229,6 +262,7 @@ public partial class Act1ConnectedWorld
                     {
                         _levels[i] -= step;
                         lamp.LightEnergy = _levels[i];
+                        _fading = true;
                         continue;
                     }
                     _levels[i] = 0;
@@ -245,6 +279,7 @@ public partial class Act1ConnectedWorld
                 {
                     _levels[i] = Mathf.Min(_energy, _levels[i] + step);
                     lamp.LightEnergy = _levels[i];
+                    _fading |= _levels[i] < _energy;
                 }
             }
         }
