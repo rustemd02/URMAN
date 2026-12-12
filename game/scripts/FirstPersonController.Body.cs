@@ -121,6 +121,10 @@ public partial class FirstPersonController
             PrepareBodyLeg(selected.Single(mesh => mesh.Name == $"{BodyPrefix}_Trouser{side}_LOD0"),
                 selected.Single(mesh => mesh.Name == $"{BodyPrefix}_Boot{side}_LOD0"), side);
         InitializeFootwearPresentation(selected);
+        // The indoor pair shares the fitted last. Add the outdoor trim only
+        // after that copy is made, so a sock never inherits laces or eyelets.
+        for (var i = 0; i < _bodyFootwear.Count; ++i)
+            LaceBodyBoot(_bodyFootwear[i].Boots, _bodyLegs[i].Sole, i == 0 ? -1 : 1);
         _bodyFloorExclude = new() { GetRid() };
         VisibleBodyMeshCount = selected.Length;
         _visibleBody.SetMeta("sourcePolicy", "project character kit; continuous trouser pelvis, articulated coat, knee and ankle skinning");
@@ -197,88 +201,177 @@ public partial class FirstPersonController
 
     private readonly record struct ClothPoint(Vector3 Position, Vector2 Uv, Vector4 Weights);
 
-    // One indexed surface per fabric. Generate in the rest pose only. Columns
-    // run around the garment, rows towards the neck (or towards the shoe).
-    // Reverse the mirrored leg to retain Godot's clockwise exterior faces.
-    private static void SewPanel(ArrayMesh mesh, string dye, int rows, int columns,
-        Func<int, int, ClothPoint> sample, bool mirror = false, Material? finish = null, bool closeBottom = false)
+    // All pieces of one finish are sewn into one indexed surface. Zipper
+    // teeth, cord tips and stitches do not add nodes or individual draws.
+    // The CPU constructs these only once, then the existing bones move them.
+    private sealed class GarmentPanel
     {
-        using var panel = new SurfaceTool();
-        panel.Begin(Mesh.PrimitiveType.Triangles);
-        panel.SetSmoothGroup(0);
-        panel.SetMaterial(finish ?? PainterlyMaterialLibrary.ForMovingCloth(dye));
-        int[] bones = { 0, 1, 2, 3 };
-        var weights = new float[4];
+        private readonly List<Vector3> _points = new();
+        private readonly List<Vector3> _normals = new();
+        private readonly List<Vector2> _uv = new();
+        private readonly List<float> _weights = new();
+        private readonly List<int> _indices = new();
 
-        for (var r = 0; r < rows; ++r)
-        for (var c = 0; c < columns; ++c)
+        public void Grid(int rows, int columns, Func<int, int, ClothPoint> sample,
+            bool mirror = false, bool closeBottom = false, bool wrap = false)
         {
-            var p = sample(r, c);
-            for (var i = 0; i < 4; ++i) weights[i] = p.Weights[i];
-            panel.SetBones(bones);
-            panel.SetWeights(weights);
-            panel.SetUV(p.Uv);
-            panel.AddVertex(p.Position);
-        }
-        for (var r = 1; r < rows; ++r)
-        for (var c = 1; c < columns; ++c)
-        {
-            var d = r * columns + c;
-            var a = d - columns - 1;
-            var b = mirror ? a + 1 : d - 1;
-            var e = mirror ? d - 1 : a + 1;
-            panel.AddIndex(a); panel.AddIndex(b); panel.AddIndex(d);
-            panel.AddIndex(a); panel.AddIndex(d); panel.AddIndex(e);
-        }
-        if (closeBottom)
-            for (int c = 1; c < columns - 2; c++)
+            var start = _points.Count;
+            for (var r = 0; r < rows; ++r)
+            for (var c = 0; c < columns; ++c)
             {
-                panel.AddIndex(0); panel.AddIndex(c); panel.AddIndex(c+1);
+                var point = sample(r,c);
+                _points.Add(point.Position);
+                _normals.Add(Vector3.Zero);
+                _uv.Add(point.Uv);
+                for (var i = 0; i < 4; ++i) _weights.Add(point.Weights[i]);
+                if (r == 0 || c == 0) continue;
+                var d = _points.Count - 1;
+                var a = d - columns - 1;
+                Face(a, mirror ? a + 1 : d - 1, d);
+                Face(a, d, mirror ? d - 1 : a + 1);
             }
-        panel.GenerateNormals();
-        panel.Commit(mesh);
+            if (closeBottom)
+                for (int c = 1; c < columns - 2; ++c) Face(start, start+c, start+c+1);
+            if (!wrap) return;
+            for (int r = 0; r < rows; ++r)
+            {
+                // Duplicate UVs at the inseam without splitting its normals.
+                var a = start + columns*r;
+                var b = a + columns - 1;
+                _normals[a] = _normals[b] = _normals[a] + _normals[b];
+            }
+        }
+
+        private void Face(int a, int b, int c)
+        {
+            // Clockwise is front in Godot. Sum unit normals so a narrow
+            // turned edge keeps its influence against a broad cloth panel.
+            var n = (_points[c] - _points[a]).Cross(_points[b] - _points[a]).Normalized();
+            _normals[a] += n;
+            _normals[b] += n;
+            _normals[c] += n;
+            _indices.Add(a); _indices.Add(b); _indices.Add(c);
+        }
+
+        public void Sew(ArrayMesh mesh, Material material)
+        {
+            var binds = new int[_weights.Count];
+            for (var i = 0; i < binds.Length; ++i) binds[i] = i % 4;
+            using var arrays = new global::Godot.Collections.Array();
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            arrays[(int)Mesh.ArrayType.Vertex] = _points.ToArray();
+            arrays[(int)Mesh.ArrayType.Normal] = _normals.Select(v => v.Normalized()).ToArray();
+            arrays[(int)Mesh.ArrayType.TexUV] = _uv.ToArray();
+            arrays[(int)Mesh.ArrayType.Bones] = binds;
+            arrays[(int)Mesh.ArrayType.Weights] = _weights.ToArray();
+            arrays[(int)Mesh.ArrayType.Index] = _indices.ToArray();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
+        }
+    }
+
+    private static Material BodyFabric(string dye) => PainterlyMaterialLibrary.ForMovingCloth(dye);
+
+    private static Material BodyHardware(string color) => new StandardMaterial3D
+    {
+        AlbedoColor = new Color(color), Metallic = .58f, Roughness = .46f
+    };
+
+    // Both the sole and indoor derivative retain the original ankle, cuff
+    // height, width limits and 20 mm welt. The arch is deeper on the inside.
+    private static readonly (float Y, float Half, float Back, float Toe)[] BootLast =
+    {
+        (0,.036f,-.060f,.060f), (0,.069f,-.136f,.136f), (.003f,.074f,-.139f,.139f),
+        (.016f,.074f,-.139f,.139f), (.020f,.075f,-.140f,.140f), (.022f,.071f,-.136f,.138f),
+        (.036f,.071f,-.135f,.136f), (.051f,.069f,-.133f,.129f), (.061f,.067f,-.131f,.107f),
+        (.077f,.064f,-.130f,.063f), (.096f,.061f,-.129f,.035f), (.118f,.057f,-.126f,.015f),
+        (.134f,.056f,-.126f,.010f), (.141f,.059f,-.128f,.013f),
+        (.145f,.055f,-.124f,.009f), (.145f,.045f,-.114f,-.001f)
+    };
+
+    private static ClothPoint BootSurface(Vector3 sole, float height, int side, float row, float angle, float lift = 0)
+    {
+        var i = Mathf.Min((int)row, BootLast.Length - 2);
+        var a = BootLast[i];
+        var b = BootLast[i+1];
+        float Mix(float x, float y) => Mathf.Lerp(x,y,row-i);
+        var h = Mix(a.Y,b.Y);
+        h += (height - .145f) * Mathf.SmoothStep(.118f, .134f, h);
+        var s = Mathf.Sin(angle);
+        var c = Mathf.Cos(angle);
+        var u = .5f + .5f * Mathf.Sign(c) * Mathf.Pow(Mathf.Abs(c), .78f);
+        var arch = (.15f - .065f * side * s) * Mathf.Exp(-Mathf.Pow((u-.35f)/.18f, 2));
+        var reach = row == 0 ? 0f : 1 - Mathf.SmoothStep(.07f, .13f, h);
+        var x = Mix(a.Half,b.Half) * Mathf.Sign(s) * Mathf.Pow(Mathf.Abs(s), .73f)
+            * (1 + reach * (.069f*c - arch)) - side * .005f * u*u*u * reach;
+        var pos = sole + new Vector3(x, h + lift, Mathf.Lerp(Mix(a.Back,b.Back), Mix(a.Toe,b.Toe), u) + lift);
+        return new(pos, new(angle * .092f, h), new(1,0,0,0));
     }
 
     private static ArrayMesh ShapeBodyBoot(Vector3 sole, float height, int side)
     {
-        // Keep the 20 mm welt used for the indoor sock. The last narrows
-        // at the inside arch, then opens towards the ball of the foot.
-        (float Y, float Half, float Back, float Toe)[] last = {
-            (0,.036f,-.060f,.060f), (0,.069f,-.136f,.136f), (.003f,.074f,-.139f,.139f),
-            (.016f,.074f,-.139f,.139f), (.020f,.075f,-.140f,.140f), (.022f,.071f,-.136f,.138f),
-            (.036f,.071f,-.135f,.136f), (.051f,.069f,-.133f,.129f), (.061f,.067f,-.131f,.107f),
-            (.077f,.064f,-.130f,.063f), (.096f,.061f,-.129f,.035f), (.118f,.057f,-.126f,.015f),
-            (height-.011f,.056f,-.126f,.010f), (height-.004f,.059f,-.128f,.013f),
-            (height,.055f,-.124f,.009f), (height,.045f,-.114f,-.001f)
-        };
         const int steps = 32;
-        ClothPoint Point(int row, float angle, float lift = 0)
-        {
-            var (h, half, back, toe) = last[row];
-            var s = Mathf.Sin(angle);
-            var c = Mathf.Cos(angle);
-            var u = .5f + .5f * Mathf.Sign(c) * Mathf.Pow(Mathf.Abs(c), .78f);
-            var arch = (.15f - .065f * side * s) * Mathf.Exp(-Mathf.Pow((u-.35f)/.18f, 2));
-            var reach = row == 0 ? 0f : 1 - Mathf.SmoothStep(.07f, .13f, h);
-            var x = half * Mathf.Sign(s) * Mathf.Pow(Mathf.Abs(s), .73f)
-                * (1 + reach * (.069f*c - arch)) - side * .005f * u*u*u * reach;
-            var pos = sole + new Vector3(x, h + lift, Mathf.Lerp(back, toe, u) + lift);
-            return new(pos, new(angle * .092f, h), new(1,0,0,0));
-        }
-        ClothPoint Row(int r, int c) => Point(r, Mathf.Tau * c / steps);
+        ClothPoint Row(int r, int c) => BootSurface(sole,height,side,r,Mathf.Tau*c/steps);
         var boot = new ArrayMesh();
-        SewPanel(boot, "28282a", 6, steps + 1, Row, closeBottom: true);
-        SewPanel(boot, "49392f", last.Length - 5, steps + 1, (r,c) => Row(r+5,c),
-            finish: PainterlyMaterialLibrary.ForColor("49392f", "leather"));
-        // Narrow laces sit across the curved instep. Keep them on the
-        // ankle so that toe roll and the stored pair use identical geometry.
-        for (int row = 8; row <= 11; row++)
-            SewPanel(boot, "877861", 2, 9, (r,c) =>
-            {
-                var point = Point(row, (c - 4) * .14f, .003f);
-                return point with { Position = point.Position + new Vector3(0, .003f, -.003f) * r };
-            });
+        var soleBand = new GarmentPanel();
+        var leather = new GarmentPanel();
+        soleBand.Grid(6, steps+1, Row, closeBottom: true, wrap: true);
+        leather.Grid(BootLast.Length-5, steps+1, (r,c) => Row(r+5,c), wrap: true);
+        soleBand.Sew(boot, BodyFabric("28282a"));
+        leather.Sew(boot, PainterlyMaterialLibrary.ForColor("49392f", "leather"));
         return boot;
+    }
+
+    private static void LaceBodyBoot(ArrayMesh boot, Vector3 sole, int side)
+    {
+        var leather = new GarmentPanel();
+        var laces = new GarmentPanel();
+        var metal = new GarmentPanel();
+        var height = boot.GetAabb().Size.Y;
+        ClothPoint At(float row, float angle, float lift) => BootSurface(sole,height,side,row,angle,lift);
+        // Rolled toe seam, tongue and the two leather facings.
+        leather.Grid(4,17,(r,c) =>
+        {
+            var t = (c-8)*.127f;
+            return At(7.78f + .36f*t*t + .055f*r, t, r is 1 or 2 ? .0019f : .0003f);
+        });
+        laces.Grid(2,17,(r,c) =>
+        {
+            var t = (c-8)*.127f;
+            return At(7.84f + .36f*t*t + .039f*r, t, .0021f);
+        });
+        leather.Grid(10,11,(r,c) => At(8f + .485f*r, (c-5)*.084f, .0015f));
+        for (var edge = -1; edge <= 1; edge += 2)
+        {
+            leather.Grid(10,5,(r,c) => At(8.15f+.45f*r, edge*(.325f+.086f*c),
+                c switch { 0 => .0005f, 1 => .0035f, 4 => .0003f, _ => .0027f }), mirror: edge < 0);
+            for (int level = 0; level < 4; level++)
+            {
+                var row = 8.44f + .98f*level;
+                // Rim in the tangent plane of the instep. Each upper
+                // crossing arches just above the lower tape in its middle.
+                metal.Grid(2,9,(r,c) =>
+                {
+                    float t = Mathf.Tau*c/8;
+                    float radius = r == 0 ? .0044f : .0021f;
+                    var p = At(row, edge*.435f, .0043f);
+                    return p with { Position = p.Position + new Vector3(
+                        Mathf.Cos(t), .707f*Mathf.Sin(t), -.707f*Mathf.Sin(t)) * radius };
+                }, wrap: true);
+                if (level == 3) continue;
+                laces.Grid(3,13,(r,c) =>
+                {
+                    float u = c/12f;
+                    var t = .435f * (2*u-1);
+                    var v = row + .98f * (edge > 0 ? u : 1-u) + (r-1)*.095f;
+                    var lift = .0042f + (.001f + .001f*edge)*Mathf.Sin(Mathf.Pi*u);
+                    return At(v,t,lift + (r==1 ? .0008f : 0));
+                });
+            }
+        }
+        leather.Sew(boot, PainterlyMaterialLibrary.ForColor("352c27", "leather"));
+        laces.Sew(boot, BodyFabric("927953"));
+        metal.Sew(boot, BodyHardware("726254"));
     }
 
     private void PrepareBodyCoat(MeshInstance3D coat, MeshInstance3D hem)
@@ -290,61 +383,232 @@ public partial class FirstPersonController
             _bodySkeleton.FindBone("Leg.L"), _bodySkeleton.FindBone("Leg.R"));
         var jacket = new ArrayMesh();
         var edging = new ArrayMesh();
-        // Keep the source collar height and front envelope for the grip.
-        // Narrow the waist, then let the shell fall loose over the hips.
+        var shell = new GarmentPanel();
+        var hoodie = new GarmentPanel();
+        var facing = new GarmentPanel();
+        var binding = new GarmentPanel();
+        var brass = new GarmentPanel();
+        var cords = new GarmentPanel();
+
+        // Cross sections in metres. The lower front opens over each thigh.
+        // Narrow the waist, then build out the yoke and roll the collar back.
         (float Y, float Width, float Depth)[] cut = {
-            (.772f,.218f,.149f), (.777f,.219f,.150f), (.785f,.218f,.149f),
-            (.799f,.216f,.148f), (.824f,.214f,.146f), (.856f,.210f,.144f),
-            (.900f,.201f,.139f), (.935f,.195f,.135f), (.957f,.194f,.138f),
-            (.987f,.190f,.131f), (1.020f,.190f,.136f), (1.060f,.191f,.135f),
-            (1.130f,.196f,.143f), (1.210f,.203f,.149f), (1.300f,.207f,.146f),
-            (1.363f,.211f,.141f), (1.399f,.154f,.112f), (1.421f,.097f,.080f),
-            (1.442f,.074f,.063f)
+            (.772f,.218f,.146f), (.777f,.219f,.148f), (.785f,.218f,.147f),
+            (.799f,.216f,.146f), (.824f,.214f,.144f), (.846f,.210f,.143f),
+            (.869f,.207f,.142f), (.890f,.203f,.141f), (.914f,.198f,.139f),
+            (.935f,.195f,.135f), (.951f,.194f,.135f), (.968f,.192f,.133f),
+            (.987f,.190f,.131f), (1.004f,.190f,.133f), (1.021f,.190f,.135f),
+            (1.040f,.190f,.136f), (1.060f,.191f,.135f), (1.085f,.192f,.136f),
+            (1.110f,.194f,.139f), (1.134f,.196f,.141f), (1.151f,.198f,.142f),
+            (1.174f,.200f,.144f), (1.195f,.202f,.146f), (1.216f,.204f,.147f),
+            (1.237f,.205f,.148f), (1.258f,.207f,.147f), (1.280f,.209f,.146f),
+            (1.302f,.211f,.145f), (1.323f,.213f,.144f), (1.343f,.214f,.142f),
+            (1.363f,.211f,.139f), (1.384f,.192f,.131f), (1.399f,.154f,.112f),
+            (1.415f,.119f,.096f), (1.427f,.099f,.083f), (1.442f,.074f,.065f)
         };
-        ClothPoint Shell(int row, float angle, float lift = 0)
+        (float Width, float Depth) SizeAt(float h)
         {
-            var (h, width, depth) = cut[row];
-            var x = Mathf.Sin(angle);
-            var z = Mathf.Cos(angle);
-            var loose = 1f - Mathf.SmoothStep(.772f, .982f, h);
-            var side = Mathf.Abs(x);
-            var slack = .004f * Mathf.Cos(7 * angle + 5 * h)
-                      + .0035f * Mathf.Sin(11 * angle - 7 * h);
-            var folds = loose * slack + side * .0035f * Mathf.Cos(3 * angle + h * 42)
-                * (1f - Mathf.SmoothStep(.93f, 1.15f, h));
-            var y = h + loose * (.015f * x*x + .018f*z + .004f * Mathf.Sin(5*angle+.3f))
-                - .020f * x*x * Mathf.SmoothStep(1.25f,1.36f,h);
-            var point = new Vector3(x * (width + folds + lift), y, z * (depth + folds + lift));
-            // The outside front of each skirt rides lightly on the matching
-            // thigh during a step. Keep the centre zipped to the spine.
-            var ride = .31f * loose * Mathf.SmoothStep(.04f, .63f, side) * Mathf.SmoothStep(-.2f, .5f, z);
-            var upper = Mathf.SmoothStep(.85f, 1.23f, h);
-            return new(point, new(angle * .169f, 1.442f - h),
-                new(1f - upper - ride, upper, x < 0 ? ride : 0f, x > 0 ? ride : 0f));
+            var i = 1;
+            while (i < cut.Length-1 && h > cut[i].Y) ++i;
+            var a = cut[i-1];
+            var b = cut[i];
+            var t = Mathf.Clamp((h-a.Y)/(b.Y-a.Y),0f,1f);
+            return (Mathf.Lerp(a.Width,b.Width,t), Mathf.Lerp(a.Depth,b.Depth,t));
         }
 
-        // Two front edges roll in towards a visible strip of the hoodie.
-        // Both openings meet at the back, without a flat plate across the waist.
-        float Opening(int row) => .070f + .41f * Mathf.SmoothStep(1.13f, 1.42f, cut[row].Y)
-            + .105f * (1f - Mathf.SmoothStep(.772f, .88f, cut[row].Y));
-        const int steps = 48;
-        ClothPoint Outer(int row, int column) =>
-            Shell(row, Mathf.Lerp(Opening(row), Mathf.Tau - Opening(row), (float)column / steps));
-        SewPanel(jacket, "414549", cut.Length - 2, steps + 1, (r, c) => Outer(r + 2, c));
-        SewPanel(edging, "34393b", 3, steps + 1, Outer);
-        SewPanel(jacket, "495d54", cut.Length, 9, (r, c) =>
-            Shell(r, (Opening(r) + .11f) * (c / 4f - 1f), -.009f));
-        // Fold the shell around the zip tape. Its narrow peaks catch light
-        // down the front when viewed almost vertically in first person.
-        for (var side = -1; side <= 1; side += 2)
+        // A raised ridge with a shorter compression shadow on one side.
+        static float Fold(float distance, float width)
         {
-            float[] relief = { -.012f, -.002f, .003f, .0035f, .001f };
-            SewPanel(edging, "545956", cut.Length, relief.Length, (r,c) =>
-            {
-                var j = side > 0 ? c : relief.Length - 1 - c;
-                return Shell(r, side * (Opening(r) + .020f * (j - 1)), relief[j]);
-            });
+            var t = distance / width;
+            return Mathf.Exp(-t*t) - .58f*Mathf.Exp(-1.6f*(t+1.32f)*(t+1.32f));
         }
+
+        ClothPoint Shell(float h, float angle, float lift = 0f)
+        {
+            var (width,depth) = SizeAt(h);
+            var x = Mathf.Sin(angle);
+            var z = Mathf.Cos(angle);
+            var side = Mathf.Abs(x);
+            var loose = 1f - Mathf.SmoothStep(.772f,.982f,h);
+            var ease = .004f*Mathf.Cos(7*angle + 5*h) + .0035f*Mathf.Sin(11*angle - 7*h);
+            // Diagonal buckles from pocket corners and elbows fade away
+            // towards the stiffer centre tape. Keep the two sides distinct.
+            var tension = Mathf.SmoothStep(.04f,.46f,side);
+            var folds = loose*ease + tension * (
+                .0080f * Fold(h - .932f + .116f*side - .024f*x, .021f)
+              + .0065f * Fold(h - .968f - .066f*side + .025f*x, .020f)
+              + .0090f * Fold(h - 1.056f + .101f*side + .018f*x, .025f)
+              + .0050f * Fold(h - 1.188f + .085f*side - .040f*x, .032f)
+              + .0060f * Fold(h - 1.218f - .074f*side + .018f*x, .037f));
+            var y = h + loose*(.015f*x*x + .018f*z + .004f*Mathf.Sin(5*angle+.3f))
+                - .022f*x*x*Mathf.SmoothStep(1.25f,1.36f,h);
+            var point = new Vector3(x*(width+folds+lift), y, z*(depth+folds+lift));
+            var ride = .74f * loose * Mathf.SmoothStep(.08f,.50f,side) * Mathf.SmoothStep(-.28f,.42f,z);
+            // Crouching shortens the upper torso. Distribute that compression
+            // over the waist without inverting closely spaced zipper rows.
+            var upper = 1f - Mathf.Exp(-Mathf.Max(0,h-.85f)/.065f);
+            ride *= 1f - upper;
+            return new(point, new(angle*.169f, 1.442f-h),
+                new(1f-upper-ride, upper, x < 0 ? ride : 0f, x > 0 ? ride : 0f));
+        }
+
+        const float stop = 1.151f;
+        float Opening(float h)
+        {
+            var open = Mathf.SmoothStep(stop,1.405f,h);
+            return .0072f + .081f*open - .044f*Mathf.SmoothStep(1.383f,1.442f,h)
+                + .014f*(1f-Mathf.SmoothStep(.772f,.815f,h));
+        }
+        float Angle(float h, float x) => Mathf.Asin(Mathf.Clamp(x/SizeAt(h).Width,-.98f,.98f));
+        ClothPoint Front(float h, float x, float lift) => Shell(h, Angle(h,x), lift);
+        const int steps = 52;
+        ClothPoint Outer(int row, int column)
+        {
+            var h = cut[row].Y;
+            var a = Angle(h,Opening(h));
+            return Shell(h, Mathf.Lerp(a,Mathf.Tau-a,(float)column/steps));
+        }
+        shell.Grid(cut.Length-2, steps+1, (r,c) => Outer(r+2,c));
+        facing.Grid(3,steps+1,Outer);
+
+        // Independent, softer knit behind both zip tapes. It bunches under
+        // the opening and turns in at the collar instead of capping the neck.
+        ClothPoint Knit(float h, float x, float lift = 0f)
+        {
+            var angle = Angle(h, x*(Opening(h)+.014f));
+            var knit = .0065f*Fold(h-1.223f+.025f*x,.022f)
+                     + .0070f*Fold(h-1.312f-.042f*x,.029f)
+                     + .0045f*Fold(h-1.355f+.013f*x,.016f)
+                     + .0025f*Mathf.Sin(8*x+7*h);
+            return Shell(h,angle,-.014f+knit*(1-x*x)+lift);
+        }
+        hoodie.Grid(cut.Length,17,(r,c) => Knit(cut[r].Y,(c-8)/8f));
+        // Raised ribbed neck, turned back on itself at the throat.
+        float[] rib = { -.003f,.002f,.004f,.003f,.006f,.009f,.009f,.005f,-.003f };
+        hoodie.Grid(rib.Length,25,(r,c) =>
+        {
+            var x = (c-12)/12f;
+            return Knit(1.386f+.0058f*r+.011f*x*x,x,rib[r]);
+        });
+        binding.Grid(2,25,(r,c) =>
+        {
+            var x = (c-12)/12f;
+            return Knit(1.395f+.0013f*r+.011f*x*x,x,.0043f);
+        });
+
+        // Turned collar, with a different lining on the inside. The root
+        // of the roll enters the shoulder directly under the facing.
+        (float Height, float Lift)[] collar = {
+            (1.365f,-.004f), (1.369f,.004f), (1.375f,.011f), (1.392f,.017f),
+            (1.409f,.024f), (1.421f,.029f), (1.424f,.024f), (1.417f,.014f)
+        };
+        ClothPoint Collar(int row, int column)
+        {
+            var (h,lift) = collar[row];
+            var a = Angle(h, Opening(h)+.012f);
+            var angle = Mathf.Lerp(a, Mathf.Tau-a, column/40f);
+            var p = Shell(h,angle,lift);
+            var roll = Mathf.SmoothStep(1.365f,1.421f,h);
+            return p with { Position = p.Position + Vector3.Up*(roll*(.035f-.054f*Mathf.Cos(angle))) };
+        }
+        shell.Grid(6,41,Collar);
+        facing.Grid(3,41,(r,c) => Collar(r+5,c));
+
+        for (int side = -1; side <= 1; side += 2)
+        {
+            // Pocket welts follow the same folds and weights as the shell.
+            // A recessed centre and raised lips leave a narrow shadow line.
+            float[] welt = { -.004f,.003f,.006f,.004f,.001f,.002f,.006f,.005f,-.003f };
+            ClothPoint Pocket(int r, float offset, float lift)
+            {
+                float u = r/14f;
+                var h = .849f + .157f*u - .22f*offset;
+                var angle = side*(.552f+.426f*u+offset/.175f);
+                return Shell(h,angle,lift*Mathf.SmoothStep(0,.1f,Mathf.Min(u,1-u))+.0015f);
+            }
+            facing.Grid(15,9,(r,c) => Pocket(r,(c-4)*.0037f,welt[c]), mirror: side < 0);
+            binding.Grid(15,2,(r,c) => Pocket(r,-.009f+c*.0014f,.0069f), mirror: side < 0);
+
+            // Tape, placket and a narrow line of topstitching.
+            (float X, float Z)[] tape = {
+                (-.0073f,-.017f),(-.0073f,-.005f),(-.0068f,-.001f),(-.002f,.001f),(.001f,.004f),
+                (.005f,.005f),(.012f,.004f),(.015f,.002f),(.017f,-.002f)
+            };
+            facing.Grid(cut.Length,tape.Length,(r,c) =>
+            {
+                var h = cut[r].Y;
+                var fold = Front(h, side*(Opening(h)+tape[c].X), tape[c].Z);
+                if (c != 0) return fold;
+                return Knit(h,side*(Opening(h)-.0073f)/(Opening(h)+.014f),-.0007f);
+            }, mirror: side < 0);
+            binding.Grid(cut.Length,2,(r,c) =>
+            {
+                var h = cut[r].Y;
+                return Front(h, side*(Opening(h)+.010f+c*.0011f),.0051f);
+            }, mirror: side < 0);
+
+            // Stagger the short teeth so the two rows meet up to the slider.
+            for (float tooth = .814f+side*.00135f; tooth < 1.391f; tooth += .0054f)
+                brass.Grid(3,3,(r,c) =>
+                {
+                    var h = tooth+r*.00132f;
+                    return Front(h,side*(Opening(h)-.0076f+c*.00255f),
+                        .0004f + (r==1 ? .0013f : 0) - (c==2 ? .001f : 0));
+                }, mirror: side < 0);
+
+            // Drawcords fall from the inner neck. Ends differ in length and
+            // sit forward of the knit. Each short metal ferrule covers a knot.
+            const float eye = 1.378f;
+            float tip = side < 0 ? 1.229f : 1.248f;
+            var eyeAt = Knit(eye,side*.475f);
+            brass.Grid(4,17,(r,c) =>
+            {
+                var t = c*Mathf.Tau/16;
+                var radius = r switch { 0 => .0090f, 1 => .0078f, 2 => .0048f, _ => .0042f };
+                return Knit(eye+Mathf.Sin(t)*radius,side*.475f+Mathf.Cos(t)*radius/.096f,
+                    r is 1 or 2 ? .0032f : -.001f);
+            },wrap:true);
+            ClothPoint Cord(float h, int column, float radius)
+            {
+                var t = column*Mathf.Tau/8;
+                var u = (h-tip)/(eye-tip);
+                var bend = Mathf.SmoothStep(.75f,1f,u);
+                var x = side*(.022f+.018f*u+.006f*Mathf.Sin(5*u+side));
+                var p = Front(h,x,.002f+.005f*(1-u));
+                // Turn the cord through the eyelet rather than leaving a
+                // horizontal cut facing the camera at its upper end.
+                var centre = p.Position;
+                centre.X = Mathf.Lerp(centre.X,eyeAt.Position.X,bend);
+                centre.Z = Mathf.Lerp(centre.Z,eyeAt.Position.Z-.002f,bend);
+                var arc = bend*1.25f;
+                var normal = new Vector3(Mathf.Sin(t),Mathf.Cos(t)*Mathf.Sin(arc),Mathf.Cos(t)*Mathf.Cos(arc));
+                return p with { Position = centre + normal*radius, Uv = new(t*radius,h) };
+            }
+            cords.Grid(20,9,(r,c) => Cord(Mathf.Lerp(tip,eye,r/19f),c,.0036f),wrap:true);
+            brass.Grid(5,9,(r,c) => Cord(tip-.001f+.0035f*r,c,
+                r switch { 0 => .0006f, 1 or 2 or 3 => .0046f, _ => .0039f }),wrap:true);
+        }
+
+        // Form a recessed pull loop around an opening. It hangs slightly to
+        // one side, with the bridge resting on the two interlocked rows.
+        brass.Grid(5,5,(r,c) => Front(stop+(r-2)*.005f,(c-2)*.0046f,
+            .005f + (c is 1 or 2 or 3 ? .003f : -.002f)));
+        brass.Grid(4,17,(r,c) =>
+        {
+            var angle = Mathf.Tau*c/16;
+            var rx = r is 0 or 1 ? .008f : .004f;
+            var ry = r is 0 or 1 ? .019f : .013f;
+            var h = stop-.017f + ry*Mathf.Sin(angle);
+            var x = rx*Mathf.Cos(angle) + (h-stop)*.145f;
+            return Front(h,x,r is 1 or 2 ? .012f : .008f);
+        },wrap:true);
+
+        shell.Sew(jacket, VillageFabric.ForPlayer("454949","canvas"));
+        hoodie.Sew(jacket, VillageFabric.ForPlayer("4b6154","knit"));
+        facing.Sew(edging, VillageFabric.ForPlayer("333b3d","canvas"));
+        binding.Sew(edging, BodyFabric("6e746d"));
+        cords.Sew(edging, BodyFabric("92937c"));
+        brass.Sew(edging, BodyHardware("9b8767"));
         coat.MaterialOverride = hem.MaterialOverride = null;
         coat.Mesh = jacket;
         hem.Mesh = edging;
@@ -367,22 +631,22 @@ public partial class FirstPersonController
             source.Where(point => Math.Abs(point.Y - height) < .035f).ToArray()).ToArray();
         if (sourceRings.Any(ring => ring.Length != 7))
             throw new InvalidOperationException("Aidar's source trouser profile no longer matches the imported character kit.");
-        // Sample each seven-point source contour just once. The extra rows
-        // put fabric at the kneecap and the boot break even at full extension.
+        // Sample each seven-point contour once. Densest rows sit just below
+        // the kneecap and above the shoe, where moving cloth breaks sharply.
         var sign = side == "Left" ? -1f : 1f;
-        const int sides = 24;
-        float[] levels = { .99f, .714f, .65f, .600f, .557f, .532f, .510f, .489f,
-            .470f, .454f, .437f, .418f, .393f, .360f, .300f, .249f, .218f, .198f,
-            .179f, .166f, .155f, .144f, .131f, .118f, .095f };
+        const int sides = 28;
+        float[] levels = { .99f, .714f, .680f, .650f, .624f, .592f, .566f, .539f,
+            .513f, .493f, .473f, .456f, .439f, .423f, .407f, .392f, .375f, .354f,
+            .330f, .300f, .267f, .243f, .223f, .207f, .193f, .181f, .169f, .155f,
+            .144f, .131f, .119f, .110f, .105f, .098f, .095f };
         var shape = new ArrayMesh();
         var sections = new Vector3[sides, 4];
-        // Split UVs along the inseam. Closely spaced columns on either
-        // side of the outseam form a pressed double fold.
         var angles = new float[sides + 1];
         for (var c = 0; c <= sides; ++c)
         {
             var a = (c - sides / 2) * Mathf.Tau / sides;
-            if (Math.Abs(c - sides / 2) == 1) a *= .19f;
+            if (Math.Abs(c - sides / 2) == 1) a *= .24f;
+            if (Math.Abs(c - sides / 2) == 2) a *= .39f;
             angles[c] = a;
             if (c == sides) break;
             var direction = Mathf.Atan2(Mathf.Sin(a), sign * Mathf.Cos(a));
@@ -412,30 +676,54 @@ public partial class FirstPersonController
                 _ => (.30f - h) / .205f
             };
             var v = sections[j, span].Lerp(sections[j, span + 1], Mathf.Max(0f, t));
-            // Bring the upper leg in to the hip rather than continuing the
-            // boot's wider stance straight through the jacket.
+            // Fit the thigh under the jacket and take excess width out
+            // of the calf. Leave enough fabric for the bent knee.
             var seat = Mathf.SmoothStep(.49f, .714f, h);
-            v.X -= sign * seat * (.037f + x * .022f);
-            v.Z *= 1f - .12f * seat;
+            var calf = 1f - Mathf.SmoothStep(.03f,.16f,Mathf.Abs(h-.28f));
+            v.X -= sign * (seat * (.037f + x * .022f) + .008f*calf*x);
+            v.Z *= 1f - .12f * seat - .073f*calf;
             v.Y += h - Mathf.Min(h, .65f);
-            // Diagonal compression folds below the knee, shorter, staggered
-            // creases where the cuff settles on the upper. Keep the front
-            // of the kneecap smooth so crouching stretches it naturally.
-            var kneeFold = 1f - Mathf.SmoothStep(.018f, .105f, Mathf.Abs(h - .466f));
-            var bootFold = 1f - Mathf.SmoothStep(.015f, .081f, Mathf.Abs(h - .162f));
-            var wrinkle = kneeFold * (.0045f - .0025f * z) * Mathf.Sin(92*h + 2.6f*x + sign)
-                + bootFold * (.005f * Mathf.Sin(126*h - 2*x + .75f*sign)
-                    + .0025f * Mathf.Sin(78*h + 3*z))
-                + .002f * Mathf.Cos(4*a + 3*h + sign);
+            var kneeFold = 1f - Mathf.SmoothStep(.02f,.101f,Mathf.Abs(h-.434f));
+            var bootFold = 1f - Mathf.SmoothStep(.016f,.085f,Mathf.Abs(h-.173f));
+            // Stretch across the patella and gather in the hollow behind
+            // it. Two different pitches break up the folds at the ankle.
+            var diagonal = h - .034f*x + .018f*z + .011f*sign;
+            var wrinkle = kneeFold * (.006f-.0038f*z) * Mathf.Sin(98*diagonal)
+                + bootFold * (.0068f*Mathf.Sin(128*h - 2.2f*x + sign)
+                    + .0034f*Mathf.Sin(93*h + 3*z - 1.7f*sign))
+                + .0022f*Mathf.Cos(4*a+3*h+sign)
+                + seat * .0045f*Mathf.Sin(72*h + 3.9f*x + sign);
+            // The broad break over the top of the thigh remains visible in
+            // first person on a raised knee. Bias the pulls to the outseam.
+            var pull = (h-.590f+.052f*x-.022f*z+.011f*sign)/.022f;
+            var release = (h-.550f-.021f*x-.014f*z)/.018f;
+            wrinkle += (.004f + .004f*z) * (Mathf.Exp(-pull*pull) - .81f*Mathf.Exp(-release*release));
             var seam = j == sides / 2 ? .0032f : Math.Abs(j - sides / 2) == 1 ? -.0015f : 0f;
-            var relief = wrinkle + seam + .0055f * bootFold;
-            v += new Vector3(sign*x, 0, z) * relief;
+            var cuff = h is .098f or .105f ? .0028f : 0f;
+            var breakAtShoe = 1f - Mathf.SmoothStep(.118f,.178f,h);
+            var relief = wrinkle + seam + cuff + .006f*bootFold + .008f*breakAtShoe;
+            v += new Vector3(sign*x,0,z)*relief;
+            v.Z += .010f * breakAtShoe;
+            v.Y += .011f * breakAtShoe * Mathf.Max(0,z);
             v.X = sign * Mathf.Max(.010f, v.X * sign);
             var upper = Mathf.SmoothStep(.405f, .546f, v.Y);
             return new(v, uv, new(upper, 1f - upper, 0, 0));
         }
 
-        SewPanel(shape, "363e48", levels.Length, sides + 1, Leg, mirror: sign < 0);
+        var denim = new GarmentPanel();
+        var stitching = new GarmentPanel();
+        denim.Grid(levels.Length, sides+1, Leg, mirror: sign < 0, wrap: true);
+        // Flat-felled outer seam, including a narrow second row of thread.
+        for (var edge = -1; edge <= 1; edge += 2)
+            stitching.Grid(levels.Length-2,2,(r,c) =>
+            {
+                var p = Leg(r+1,sides/2);
+                var q = Leg(r+1,sides/2+edge);
+                return p with { Position = p.Position.Lerp(q.Position, .32f + .29f*c)
+                    + new Vector3(sign*.001f,0,edge*.0005f) };
+            }, mirror: edge*sign < 0);
+        denim.Sew(shape, VillageFabric.ForPlayer("384654","denim"));
+        stitching.Sew(shape, BodyFabric("746553"));
         trouser.MaterialOverride = null;
         trouser.Mesh = shape;
         trouser.Skin = BodyClothSkin(thigh, knee, _bodySpine, _bodyUpperCoat);

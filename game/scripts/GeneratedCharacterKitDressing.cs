@@ -161,6 +161,17 @@ public static class GeneratedCharacterKitDressing
         }
         if (portrait.Length != 0)
             FitSchoolchild(selected, portrait == "Older" ? 1.10f : 1.16f);
+        // The named adult has her own cut, shoes and hair. Preserve the
+        // schoolchild and village extras on the shared rig in both LODs.
+        var lead = prefix == "Alsu" && VillageFabric.IsAlsu(characterId);
+        if (lead)
+        {
+            foreach (var panel in selected.Where(m => NodeName(m).StartsWith("Alsu_Lead", StringComparison.Ordinal)))
+            {
+                var name = NodeName(panel).Replace("_Lead", "_", StringComparison.Ordinal);
+                selected.Single(m => NodeName(m) == name).Mesh = panel.Mesh;
+            }
+        }
         if (bench && prefix == "Mansur")
         {
             // Swap the cut, keeping the normal material names and the
@@ -189,10 +200,14 @@ public static class GeneratedCharacterKitDressing
             {
                 piece = name.Split('_')[1];
                 isSelected = !piece.StartsWith("BenchCoat", StringComparison.Ordinal)
+                    && !piece.StartsWith("Lead", StringComparison.Ordinal)
+                    && !(lead && piece is "WinterWrap" or "Hat")
                     && !(summerWalker && piece == "Hat") && !(prefix == "Tamara" && piece == "FaceBrows")
                     && VillageFabric.WearLayer(prefix, piece, characterId, sheltered);
                 if (piece.EndsWith("FaceBrows", StringComparison.Ordinal) || piece.EndsWith("FaceEyes", StringComparison.Ordinal))
                     isSelected &= piece == portrait + "FaceBrows" || piece == portrait + "FaceEyes";
+                if ((prefix is "PhoneGuy" or "Alsu") && piece.EndsWith("Hair", StringComparison.Ordinal))
+                    isSelected &= piece == portrait + "Hair";
             }
             mesh.Visible = isSelected;
             mesh.SetMeta("generatedCharacterVisible", mesh.Visible);
@@ -245,8 +260,10 @@ public static class GeneratedCharacterKitDressing
                     animationPlayer.GetAnimation($"{prefix}_{suffix}").LoopMode = Animation.LoopModeEnum.Linear;
         }
         animationPlayer.Play(idleClip);
-        if (human && selected.FirstOrDefault(part => part.Visible && part.GetBlendShapeCount() == 4) is { } face)
-            instance.AddChild(new VillageExpression(face, animationPlayer, TimberHomeStyle.StableHash(characterId)));
+        if (human && selected.FirstOrDefault(part => part.Visible && part.GetBlendShapeCount() == 8) is { } face
+            && selected.FirstOrDefault(part => part.Visible && part.GetBlendShapeCount() == 7) is { } eyes)
+            instance.AddChild(new VillageExpression(face, eyes, animationPlayer, TimberHomeStyle.StableHash(characterId),
+                portrait.Length != 0, prefix == "Alsu" && lead));
         // Visible idle life is carried by the authored clip itself, which needs
         // the exported skin to reach the bones (see the skinning note in
         // tools/blender/generate_character_kit.py). Callers that drive their own
@@ -311,6 +328,16 @@ public static class GeneratedCharacterKitDressing
                 var pivot = bind.AffineInverse().Origin + new Vector3(0, .105f, .045f);
                 var fit = new Transform3D(Basis.FromScale(Vector3.One * headScale), pivot * (1f - headScale));
                 skin.SetBindPose(i, bind * fit);
+                // All weighted facial bones must scale about this same
+                // point, including jaw, teeth and the outer lip corners.
+                for (int j = 0; j < skin.GetBindCount(); j++)
+                {
+                    var joint = skin.GetBindName(j).ToString();
+                    if (joint.Length == 0 && skin.GetBindBone(j) >= 0)
+                        joint = rig.GetBoneName(skin.GetBindBone(j));
+                    if (joint.StartsWith("Face_", StringComparison.Ordinal))
+                        skin.SetBindPose(j, skin.GetBindPose(j) * fit);
+                }
                 foreach (var piece in group) piece.Skin = skin;
                 break;
             }
@@ -713,6 +740,102 @@ public static class GeneratedCharacterKitDressing
     /// CC0 albedo under <see cref="SoftSkinResponse"/> — the same soft matte answer the
     /// first kit's faces get, with the scan normal held down (VIS-102).
     /// </summary>
+    // The entire face, ears and neck share one native HM08 chart.
+    // The four additional swatches carry only skin grain. Landmarks,
+    // pigment and animation all follow the anatomical mesh.
+    // The two hemispheres of brownlight_eye use separate UV islands. Keep
+    // the limbus dark even in full sun without tinting the whites brown.
+    private static readonly Shader IrisShader = new()
+    {
+        Code = """
+            shader_type spatial;
+            render_mode diffuse_burley, cull_disabled;
+            uniform sampler2D iris_map : source_color, filter_linear_mipmap;
+            uniform float hazel;
+            void fragment() {
+                vec2 a = UV - vec2(.293,.703);
+                vec2 b = UV - vec2(.705,.297);
+                vec2 st = dot(a,a) < dot(b,b) ? a : b;
+                float r = length(st);
+                vec3 source = texture(iris_map,UV).rgb;
+                vec3 iris = mix(vec3(.245,.148,.109),vec3(.37,.267,.172),hazel);
+                iris *= 1. - .56*smoothstep(.077,.110,r);
+                vec3 eye = source * mix(iris,vec3(.76,.72,.69),smoothstep(.110,.123,r));
+                float shade = smoothstep(-.093,.055,st.y);
+                ALBEDO = eye * mix(.54,1.,shade);
+                ROUGHNESS = .47;
+                SPECULAR = .13;
+            }
+            """
+    };
+
+    private static readonly Shader BrowShader = new()
+    {
+        Code = """
+            shader_type spatial;
+            render_mode cull_disabled;
+            uniform sampler2D strand_map : source_color, filter_linear_mipmap;
+            uniform float density;
+            void fragment() {
+                vec4 hair = texture(strand_map, UV);
+                ALBEDO = hair.rgb * .42 + vec3(.016,.008,.004);
+                ALPHA = min(hair.a * density, .91) * COLOR.a;
+                ROUGHNESS = .84;
+                SPECULAR = .11;
+            }
+            """
+    };
+
+    private static readonly Shader PortraitShader = new()
+    {
+        Code = """
+            shader_type spatial;
+            render_mode diffuse_burley, cull_disabled;
+            uniform sampler2D skin_map : source_color, filter_linear_mipmap_anisotropic;
+            uniform sampler2D detail : source_color, filter_linear_mipmap;
+            uniform vec2 swatch;
+            uniform vec3 tone;
+            uniform float amount;
+            void fragment() {
+            vec3 base = texture(skin_map, UV).rgb * COLOR.rgb * tone;
+                vec2 st = vec2(-UV.y, UV.x) * 8.3;
+                vec2 tile = swatch + vec2(.01) + .48*fract(st);
+                vec3 grain = textureGrad(detail, tile, .48*dFdx(st), .48*dFdy(st)).rgb;
+                float pore = clamp(grain.g * 4.1 - 1., -.55, .55);
+                ALBEDO = base * (1. + pore * amount);
+                ROUGHNESS = .69 - .16*pore;
+                SPECULAR = .155;
+                SSS_STRENGTH = .055;
+            }
+            """
+    };
+
+    private static Material Complexion(string prefix, string piece, StandardMaterial3D skin)
+    {
+        var child = piece.StartsWith("Kid", StringComparison.Ordinal)
+            || piece.StartsWith("Older", StringComparison.Ordinal);
+        var key = $"skin|{prefix}|{piece}|{skin.ResourceName}";
+        if (HumanMaterials.TryGetValue(key, out var saved)) return saved;
+        var (swatch, tone, amount) = child
+            ? (new Vector2(.5f, .5f), new Vector3(.69f,.58f,.505f), .26f)
+            : prefix switch
+            {
+                "Gulsina" or "Tamara" => (new Vector2(0, .5f), new Vector3(.80f,.69f,.60f), .56f),
+                "Mansur" => (new Vector2(0, .5f), new Vector3(.75f,.63f,.56f), .67f),
+                "Alsu" => (Vector2.Zero, new Vector3(.68f,.55f,.49f), .60f),
+                "Naila" => (Vector2.Zero, new Vector3(.73f,.63f,.59f), .55f),
+                _ => (new Vector2(.5f, 0), new Vector3(.73f,.64f,.58f), .74f)
+            };
+        var material = new ShaderMaterial { Shader = PortraitShader };
+        material.SetShaderParameter("skin_map", skin.AlbedoTexture);
+        material.SetShaderParameter("detail", ResourceLoader.Load<Texture2D>(
+            "res://assets/textures/characters/urman_skin_detail.png"));
+        material.SetShaderParameter("swatch", swatch);
+        material.SetShaderParameter("tone", tone);
+        material.SetShaderParameter("amount", amount);
+        return HumanMaterials[key] = material;
+    }
+
     private static void ApplyHumanMaterials(MeshInstance3D mesh, string prefix, string characterId,
         string piece, bool sheltered, string? coatDye)
     {
@@ -723,6 +846,43 @@ public static class GeneratedCharacterKitDressing
         {
             var authored = mesh.Mesh.SurfaceGetMaterial(surface);
             var name = authored?.ResourceName ?? string.Empty;
+            bool iris = name == "PortraitIrisBrown";
+            if ((iris || name.StartsWith("PortraitBrow", StringComparison.Ordinal) || name == "PortraitLashes")
+                && authored is StandardMaterial3D detail)
+            {
+                var detailKey = $"anatomy|{name}|{prefix}|{piece}";
+                if (!HumanMaterials.TryGetValue(detailKey, out var saved))
+                {
+                    var mat = new ShaderMaterial { Shader = iris ? IrisShader : BrowShader };
+                    mat.SetShaderParameter(iris ? "iris_map" : "strand_map", detail.AlbedoTexture);
+                    if (iris) mat.SetShaderParameter("hazel", prefix is "Alsu" or "Gulsina" or "Rinat" ? .75f : .12f);
+                    else mat.SetShaderParameter("density", name == "PortraitLashes" ? 1.38f :
+                        piece.StartsWith("Kid") || piece.StartsWith("Older") ? 1.48f :
+                        prefix is "Mansur" or "Gulsina" or "Tamara" ? 1.42f : 1.27f);
+                    HumanMaterials[detailKey] = saved = mat;
+                }
+                mesh.SetSurfaceOverrideMaterial(surface, saved);
+                continue;
+            }
+            // These authored surfaces already carry their own colour and
+            // transparency. Keep an explicit override on every dressed surface.
+            if (name is "PortraitCornea" or "PortraitTeeth" or "KazanCap")
+            {
+                mesh.SetSurfaceOverrideMaterial(surface, authored);
+                continue;
+            }
+            if (name == "PortraitHair")
+            {
+                if (!HumanMaterials.TryGetValue(name, out var locks))
+                    HumanMaterials[name] = locks = new StandardMaterial3D
+                    {
+                        VertexColorUseAsAlbedo = true, VertexColorIsSrgb = false,
+                        Roughness = .76f, MetallicSpecular = .18f,
+                        CullMode = BaseMaterial3D.CullModeEnum.Disabled
+                    };
+                mesh.SetSurfaceOverrideMaterial(surface, locks);
+                continue;
+            }
             if (name == "PortraitEyes")
             {
                 if (!HumanMaterials.TryGetValue(name, out var gaze))
@@ -738,7 +898,6 @@ public static class GeneratedCharacterKitDressing
                 mesh.SetSurfaceOverrideMaterial(surface, gaze);
                 continue;
             }
-            if (name == "KazanCap") continue;
             if (VillageFabric.ForPiece(prefix, characterId, piece, surface, coatDye) is { } fabric)
             {
                 mesh.SetSurfaceOverrideMaterial(surface, fabric);
@@ -747,17 +906,7 @@ public static class GeneratedCharacterKitDressing
             }
             if (name.StartsWith("portrait_", StringComparison.Ordinal) && authored is StandardMaterial3D skin)
             {
-                if (!HumanMaterials.TryGetValue(name, out var complexion))
-                {
-                    var face = SoftSkinResponse(skin, prefix);
-                    face.AlbedoColor = new Color("e2d4c8");
-                    face.VertexColorUseAsAlbedo = true;
-                    face.VertexColorIsSrgb = false;
-                    face.Rim = .035f;
-                    face.SubsurfScatterStrength = .15f;
-                    HumanMaterials[name] = complexion = face;
-                }
-                mesh.SetSurfaceOverrideMaterial(surface, complexion);
+                mesh.SetSurfaceOverrideMaterial(surface, Complexion(prefix, piece, skin));
                 sawSoftSkin = true;
                 continue;
             }

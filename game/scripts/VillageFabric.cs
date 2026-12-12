@@ -15,15 +15,16 @@ internal static class VillageFabric
             uniform vec2 patch;
             uniform vec3 dye : source_color;
             uniform float checks;
+            uniform float yarn_gain;
             uniform float print_scale;
             uniform float print_weight;
             void fragment() {
                 vec2 st = UV * print_scale;
                 vec2 uv = patch + .015 + .47 * fract(st);
                 vec3 yarn = textureGrad(bolt, uv, .47*dFdx(st), .47*dFdy(st)).rgb;
-                float thread = clamp(dot(yarn, vec3(.27,.58,.15)) * 29.0, .45, 1.55);
-                vec3 base = dye * mix(vec3(.58 + .42*thread), .27 + 1.42*yarn, checks);
-                ALBEDO = mix(base, yarn * 1.23, print_weight);
+                float thread = clamp(dot(yarn, vec3(.27,.58,.15)) * yarn_gain, .42, 1.65);
+                vec3 base = dye * mix(vec3(.45 + .55*thread), .27 + 1.42*yarn, checks);
+                ALBEDO = COLOR.rgb * mix(base, yarn * 1.23, print_weight);
                 ROUGHNESS = .87;
                 SPECULAR = .19;
                 RIM = .12;
@@ -39,6 +40,14 @@ internal static class VillageFabric
     private static readonly Dictionary<Swatch, ShaderMaterial> Materials = new();
     internal static void ClearCache() => Materials.Clear();
 
+    internal static bool IsAlsu(string id) => id is "alsu" or AlsuStreetWalkPresentation.CharacterId;
+
+    internal static Material ForPlayer(string dye, string weave) => Get(new(weave switch
+    {
+        "canvas" => Textile.Canvas, "knit" => Textile.Knit,
+        "denim" => Textile.Denim, _ => Textile.Twill
+    }, dye, 2.4f));
+
     internal static bool WearLayer(string prefix, string piece, string characterId, bool sheltered)
     {
         var clinic = prefix == "Naila" && sheltered && characterId == "naila";
@@ -51,7 +60,7 @@ internal static class VillageFabric
             "Coat" or "CoatSkirt" or "Sash" => !clinic && !workJacket,
             "Hat" when prefix is "Rinat" or "Alsu" => VillageSeason.Winter && !sheltered,
             "Hat" when prefix == "PhoneGuy" => !VillageSeason.Summer,
-            "Cap" => VillageSeason.Summer,
+            "Cap" => VillageSeason.Summer && characterId != "resident-kid-3",
             "Schoolbag" => characterId.StartsWith("resident-kid-", StringComparison.Ordinal),
             "WinterWrap" => VillageSeason.Winter && !sheltered && characterId != "police-duty-officer",
             _ => true
@@ -69,13 +78,14 @@ internal static class VillageFabric
         var child = id.StartsWith("resident-kid-", StringComparison.Ordinal);
         return prefix switch
         {
-            "Mansur" => new(Textile.Twill, variation ?? (summer ? "817054" : "695339"), 2f),
-            "Gulsina" => new(Textile.Knit, variation ?? "794859", 2.45f, .18f),
+            "Mansur" => new(Textile.Canvas, variation ?? (summer ? "886f52" : "67432e"), 2.25f),
+            "Gulsina" => new(Textile.Knit, variation ?? "765043", 2.6f, .08f),
             "TimurHazrat" => new(Textile.Twill, "164637", 2.25f),
             "Naila" => new(Textile.Knit, variation ?? "ab8359", 2.45f, .18f),
             "Alsu" => new(Textile.Twill, variation ?? (summer ? "b9634d" : "9f4f3d"), 2f),
             "Tamara" => new(Textile.Twill, variation ?? "33566b", 2f),
             "Rinat" => new(Textile.Plaid, variation ?? (summer ? "66858c" : "526880"), 1.6f),
+            "PhoneGuy" when id == "resident-kid-3" => new(Textile.Twill, "405777", 2.6f),
             "PhoneGuy" => new(Textile.Twill, variation ?? (rain ? "96613c" : "405850"), child ? 3f : 2f),
             "Resident" when id != "police-duty-officer" =>
                 new(summer ? Textile.Plaid : Textile.Twill, variation ?? "546450", summer ? 1.24f : 2f),
@@ -85,8 +95,33 @@ internal static class VillageFabric
 
     internal static Material? ForPiece(string prefix, string id, string piece, int surface, string? dye = null)
     {
+        if (prefix == "TimurHazrat" && surface <= 1)
+        {
+            var colour = piece switch
+            {
+                "Hat" => surface == 0 ? "f5eddb" : "133e30",
+                "Coat" or "CoatSkirt" => surface == 0 ? "164637" : "113b2e",
+                "Sash" => surface == 0 ? "103a2d" : "c6a262",
+                _ => null
+            };
+            if (colour != null) return Get(new(Textile.Twill, colour, 2.8f));
+        }
+        if (prefix == "Alsu" && IsAlsu(id))
+        {
+            switch (piece)
+            {
+                case "Coat":
+                    return Get(new(Textile.Twill, surface == 0 ? "283337" : "182126", 2.6f));
+                case "CoatSkirt":
+                    return Get(new(Textile.Knit, surface == 0 ? "683743" : "482633", 3.2f));
+                case "Trousers":
+                    return Get(new(Textile.Denim, surface == 0 ? "26354a" : "36455a", 3f, .055f));
+                case "Sash" when surface == 0:
+                    return Get(new(Textile.Knit, "ab4529", 2.25f, .045f));
+            }
+        }
         if (surface == 1 && piece == "Skirt" && prefix == "Gulsina")
-            return Get(new(Textile.Print, "37534c", 3f, .35f));
+            return Get(new(Textile.Print, "334d56", 3.65f, .72f));
         // Secondary surfaces are the facing, the lining, fasteners, pocket
         // welts or shoe construction. They keep their individual finishes.
         if (surface != 0) return null;
@@ -104,7 +139,7 @@ internal static class VillageFabric
             case "Apron":
                 return Get(new(Textile.Canvas, "486d60", 2f));
             case "Scarf":
-                return Get(new(Textile.Print, dye ?? "45555d", 3f, dye is null ? .60f : .45f));
+                return Get(new(Textile.Print, dye ?? "45555d", 3.5f, dye is null ? .86f : .45f));
             case "WinterWrap":
                 return Get(new(Textile.Knit, dye ?? (prefix switch
                 {
@@ -137,17 +172,24 @@ internal static class VillageFabric
         if (Materials.TryGetValue(swatch, out var saved)) return saved;
         var material = new ShaderMaterial { Shader = Weave };
         var textile = swatch.Textile;
-        var atlas = textile is Textile.Print or Textile.Knit or Textile.Denim
+        var atlas = textile is Textile.Print or Textile.Knit or Textile.Denim or Textile.Canvas
             ? "village_weaves" : "village_clothes";
         var patch = textile switch
         {
             Textile.Denim => new Vector2(.5f, .5f),
             Textile.Plaid => new Vector2(.5f, 0f),
             Textile.Knit => new Vector2(0f, .5f),
-            Textile.Canvas => new Vector2(0f, .5f),
+            Textile.Canvas => new Vector2(.5f, 0f),
             _ => Vector2.Zero
         };
         material.SetShaderParameter("bolt", ResourceLoader.Load<Texture2D>($"res://assets/textures/painterly/{atlas}.png"));
+        // The blue denim and dark twill have different base luminance.
+        // Match their midpoint before applying the per-role colour.
+        material.SetShaderParameter("yarn_gain", textile switch
+        {
+            Textile.Denim => 9f, Textile.Print => 16f, Textile.Canvas => 37f,
+            Textile.Knit => 34f, _ => 46f
+        });
         material.SetShaderParameter("print_scale", swatch.Scale);
         material.SetShaderParameter("print_weight", swatch.Print);
         material.SetShaderParameter("patch", patch);

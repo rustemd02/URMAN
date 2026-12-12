@@ -47,6 +47,7 @@ internal partial class VillageGarmentMotion : VisibleOnScreenNotifier3D, IAccess
             "Tamara" => new(.823f, .968f, .009f, ["Coat", "Skirt"]),
             "Rinat" => new(.905f, 1.066f, .011f, ["Coat", "CoatSkirt"]),
             "PhoneGuy" => new(.936f, 1.068f, .007f, ["Coat", "CoatSkirt"]),
+            "Alsu" when VillageFabric.IsAlsu(id) => new(.944f, 1.105f, .004f, ["Coat"]),
             "Alsu" => new(.964f, 1.152f, .006f, ["Coat", "CoatSkirt", "Sash"]),
             "Naila" when Worn("Apron") is not null => new(.589f, .868f, .017f, ["Apron"]),
             "Naila" when Worn("Clinic") is not null => new(.787f, .952f, .009f, ["Clinic"]),

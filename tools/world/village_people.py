@@ -3,7 +3,8 @@
 For a clothing-only revision run "python3 tools/world/village_people.py --wardrobe".
 This uses the checked-in portraits, hands, motion, and inverse bind matrices.
 
-For a new base:
+For a new base (Python with NumPy and Pillow, MPFB2 data including
+rigs/standard/{rig,weights}.default.json):
 git show 1828bec:game/assets/generated/urman_character_kit_v2.glb > $PACK/body-input.glb
 python3 tools/world/village_people.py $PACK
 $PACK/mpfb-data is makehumancommunity/mpfb2 at 3dd4b202ab5c2f1ac47e391d89302e0258ca3803
@@ -41,7 +42,7 @@ def put(x):
     d['bufferViews'].append(dict(buffer=0,byteOffset=len(out),byteLength=x.nbytes))
     out.extend(x.tobytes())
     out.extend(bytes(-len(out)%4))
-    a=dict(bufferView=view,componentType=ct,count=len(x),type={1:'SCALAR',2:'VEC2',3:'VEC3',4:'VEC4'}[x.shape[1]])
+    a=dict(bufferView=view,componentType=ct,count=len(x),type={1:'SCALAR',2:'VEC2',3:'VEC3',4:'VEC4',16:'MAT4'}[x.shape[1]])
     if ct==5126 and x.shape[1]==3:
         a.update(min=x.min(0).tolist(),max=x.max(0).tolist())
     d['accessors'].append(a)
@@ -182,13 +183,9 @@ def distant_portraits():
 def write_kit(doc, payload):
     if not wardrobe:
         # Downsample the original topology. The conversation meshes then
-        # get a separate curvature pass while keeping all four expressions.
+        # get a separate curvature pass while keeping all eight expressions.
         distant_portraits()
-        from village_portrait import close_up
-        for hero, (points, centre, offsets, mat) in portraits.items():
-            face, triangles, uv, color, shapes = close_up(
-                hero, points, centre, tris.reshape(-1,3), faceUV, offsets)
-            sculpt(hero+'_FaceBrows_LOD0',face,triangles,mat,uv,color,shapes,centre[1])
+        finish_faces()
     out=compact(doc,payload)
     doc['buffers'][0]['byteLength']=len(out)
     js=json.dumps(doc,separators=(',',':')).encode()
@@ -311,6 +308,7 @@ def hat(name,c,tilt):
 
 def gaze(name,centers,skin,gray,contrast):
     p,t,col=[],[],[]
+    child = '_KidFaceEyes' in name or '_OlderFaceEyes' in name
     # Aim the pupils through the lid opening without shifting the eyeball.
     pitch = -.093 if name.startswith(('Mansur_', 'TimurHazrat_')) else -.041 if gray else 0
     sn,cs = np.sin(pitch),np.cos(pitch)
@@ -319,6 +317,11 @@ def gaze(name,centers,skin,gray,contrast):
         for theta,rgb in [(0.001,[.007,.005,.004]),(.206,[.01,.006,.003]),(.24,[.145,.066,.028]),
                           (.357,[.07,.037,.015]),(.414,[.024,.016,.009]),(.432,[.56,.489,.44]),
                           (.65,[.58,.54,.48]),(.96,[.48,.415,.38]),(1.33,[.36,.26,.23]),(1.88,[.27,.20,.18])]:
+            if theta<=.432:
+                if child:
+                    theta *= 1.16 if '_Kid' in name else 1.105
+                elif name=='Alsu_FaceEyes_LOD0':
+                    theta *= 1.067
             if theta>.01: ribbon(t,len(p)-33,32)
             for u in np.linspace(0,2*np.pi,33):
                 x,y=np.sin(theta)*np.cos(u),-np.sin(theta)*np.sin(u)
@@ -330,12 +333,14 @@ def gaze(name,centers,skin,gray,contrast):
                 if .22 < theta < .4:
                     colour *= (.78-.38*np.sin(u)+.14*np.cos(13*u+.8))
                 if theta > .42:
-                    colour *= np.clip(.93-y*.34,.57,1)
+                    colour *= .58*np.clip(.85-y*.70,.39,1)
+                elif theta>.22:
+                    colour *= .66
                 col.append([*colour,1])
         edge=len(p)
         for a in np.linspace(0,2*np.pi,10):
-            p.append(c+[.002+.00114*np.cos(a),.002+.0143*sn+.00098*np.sin(a),.0158])
-            col.append([.95,.91,.81,1])
+            p.append(c+[.0018+.00094*np.cos(a),.0017+.0143*sn+.00086*np.sin(a),.0158])
+            col.append([.79,.74,.66,1])
         for k in range(1,8): t.append((edge,edge+k,edge+k+1))
         sign=1 if c[0]>centers[:,0].mean() else -1
         # Project onto the real forehead in bind pose. Nearest vertices alone
@@ -346,12 +351,19 @@ def gaze(name,centers,skin,gray,contrast):
             x=c[0]+sign*(u-.465)*.045
             y=c[1]+.016+.005*np.sin(u*np.pi-.38)-.002*u
             if gray: y+=.004*(1-u)-.003*u
+            if child:
+                # The medial brow sits a little higher and farther
+                # from the lid than on the adult donor.
+                y+=.0025+.004*(1-u)+.001*np.cos(u*4)
+                x-=sign*(u-.5)*.004
             thickness=(.0037-.0033*u*u)*contrast*(.28+.72*min(1,u*7))
             for side in (-1,1):
                 yy=y+side*thickness*(1+.11*np.sin(u*48+side))
                 z=surface(x,yy)
                 p.append([x,yy,z+(.0027 if gray else .0016)])
                 tint=np.array([.125,.10,.079] if gray else [.031,.016,.009])
+                if child:
+                    tint=np.array([.084,.041,.018] if name.startswith('PhoneGuy_Kid') else [.052,.029,.016])
                 col.append([*(tint*(1+.25*np.sin(41*u)+.27*side)),1])
             i=len(p)-4
             if i>=start: t.extend([(i,i+1,i+2),(i+1,i+3,i+2)])
@@ -365,10 +377,17 @@ vertices=pairs[:,0]
 faceUV=np.asarray(uvs)[pairs[:,1]]
 def exp(name):
     return morph('expression/units/caucasian/'+name)[vertices]
+# Talk shapes articulate the lips. The actual opening of the mouth
+# comes from the jaw joint so tongue and teeth travel with the mandible.
 expr={'Blink':exp('eye-left-closure')+exp('eye-right-closure'),
-      'Talk':exp('mouth-open')*.48+exp('mouth-parling')*.18,
-      'Warmth':exp('mouth-corner-puller')*.53+exp('eyebrows-right-inner-up')*.21,
-      'Concern':exp('eyebrows-left-inner-up')*.7+exp('eyebrows-right-inner-up')*.7+exp('mouth-depression')*.42}
+      'Talk':exp('mouth-parling')*.24+exp('mouth-open')*.08,
+      'Warmth':exp('mouth-corner-puller')*.60+exp('eyebrows-right-inner-up')*.13,
+      'Concern':(exp('eyebrows-left-inner-up')+exp('eyebrows-right-inner-up'))*.55+
+                exp('mouth-depression')*.42,
+      'Round':exp('mouth-pursing')*.66+exp('mouth-protusion')*.22,
+      'Press':exp('mouth-compression')*.58,
+      'Wide':exp('mouth-retraction')*.5,
+      'Squint':(exp('eye-right-slit')+exp('eye-left-slit'))*.49}
 
 # Art direction from public/assets/urman_mvp_remaining/char_{alsu,mansur,gulsina}_portrait*.
 # Shape each portrait separately. Width of chin, cheekbone, cheek volume,
@@ -376,62 +395,150 @@ expr={'Blink':exp('eye-left-closure')+exp('eye-right-closure'),
 profiles={
     'Mansur':(.36,.44,-.13,.47,.09,-.03,1.17),
     'Gulsina':(-.10,.35,.68,.16,.04,.06,.87),
-    'Alsu':(-.31,.27,.11,.31,-.105,-.05,1.01),
+    'Alsu':(-.15,.36,.25,.10,-.10,.06,1.01),
     'Naila':(.05,.13,.28,-.09,.03,.067,.91),
-    'TimurHazrat':(.18,.17,.07,.56,-.03,.01,1.00),
+    'TimurHazrat':(.18,.17,.07,.31,-.03,.01,1.00),
     'Rinat':(.32,.33,-.12,.14,-.036,.025,.85),
     'Tamara':(-.06,.08,.54,.11,-.04,.07,.87),
     'Resident':(.18,.02,.22,.07,.10,.03,1.0),
-    'PhoneGuy':(-.22,.20,-.26,.11,-.05,.08,.90),
-    'PhoneGuy_Kid':(-.26,.06,.62,.47,-.10,-.06,.57),
-    'PhoneGuy_Older':(-.04,.10,.35,.37,-.055,.024,.65),
-    'Alsu_Kid':(-.31,.04,.51,.28,-.09,-.046,.58)
+    'PhoneGuy':(-.22,.20,-.26,.28,-.05,.08,.90),
+    'PhoneGuy_Kid':(-.26,.06,.74,.36,-.10,-.06,.57),
+    'PhoneGuy_Older':(-.04,.10,.35,.29,-.055,.024,.65),
+    'Alsu_Kid':(-.31,.04,.59,.22,-.09,-.046,.58)
 }
 
 def likeness(head,who):
+    # Work in the model's parametric space. Keep the unmodified orbital
+    # loops, mandible and lips seated together as age and build change.
     jaw,cheek,volume,lid,nose,mouth,_=profiles[who]
-    def sculpt_target(key,w):
+    def target(key,w):
         head[:]+=abs(w)*morph(key+('-incr' if w>0 else '-decr'))
-    sculpt_target('chin/chin-width',jaw)
+    target('chin/chin-width',jaw*.80)
+    target('nose/nose-nostrils-width',nose)
     if who=='Mansur':
-        head+=.30*morph('head/head-square')
-        sculpt_target('head/head-age',.34)
-        sculpt_target('nose/nose-point-width',.25)
-        sculpt_target('chin/chin-prominent',.15)
+        head+=.20*morph('head/head-square')
+        target('head/head-age',.21)
+        target('nose/nose-point-width',.24)
     elif who=='Gulsina':
-        head+=.39*morph('head/head-round')
-        sculpt_target('head/head-fat',.36)
-        sculpt_target('nose/nose-scale-depth',-.17)
-        sculpt_target('chin/chin-height',-.20)
-        head+=.43*morph('expression/units/caucasian/mouth-corner-puller')
+        head+=.29*morph('head/head-round')
+        target('head/head-fat',.31)
+        target('nose/nose-scale-depth',-.12)
     elif who=='Alsu':
-        head+=.39*morph('head/head-oval')
-        sculpt_target('chin/chin-height',-.16)
-        sculpt_target('mouth/mouth-cupidsbow',.25)
-        sculpt_target('mouth/mouth-lowerlip-volume',.13)
-        sculpt_target('nose/nose-nostrils-width',-.12)
+        head+=.23*morph('head/head-oval')
+        target('nose/nose-scale-depth',-.20)
+        target('chin/chin-height',-.20)
+        target('chin/chin-prominent',-.15)
+        target('mouth/mouth-cupidsbow',.25)
+        target('mouth/mouth-lowerlip-volume',.38)
+        target('mouth/mouth-upperlip-volume',.33)
+        target('mouth/mouth-upperlip-height',.20)
+        target('mouth/mouth-lowerlip-height',.16)
     elif who=='TimurHazrat':
-        head+=.18*morph('head/head-oval')
-        head+=.16*morph('expression/units/caucasian/mouth-corner-puller')
-        sculpt_target('nose/nose-scale-depth',-.14)
-        sculpt_target('chin/chin-height',-.20)
-        sculpt_target('mouth/mouth-scale-horiz',-.08)
+        head+=.16*morph('head/head-oval')
+        target('nose/nose-scale-depth',-.08)
     for side in ['r','l']:
-        if who in ('Mansur','Gulsina'):
-            sculpt_target(f'eyes/{side}-eye-bag',.38 if who=='Mansur' else .23)
-        sculpt_target(f'cheek/{side}-cheek-bones',cheek)
-        sculpt_target(f'cheek/{side}-cheek-volume',volume)
-        sculpt_target(f'eyes/{side}-eye-height2',lid)
-        if who in ('Mansur','Rinat','PhoneGuy','Resident','TimurHazrat','PhoneGuy_Kid','PhoneGuy_Older'):
-            sculpt_target(f'eyes/{side}-eye-height1',.33)
-            sculpt_target(f'eyes/{side}-eye-height3',.28)
-    origin=head[eye].mean(0)
-    x=head[:,0]
-    y=head[:,1]-origin[1]
-    z=head[:,2]-origin[2]
-    def area(h,w,dy):
-        return np.exp(-((x/w)**2+((y-h)/dy)**2))*np.clip((z+.14)/.19,0,1)
-    head[:,0]*=1+nose*area(-.31,.27,.25)+mouth*area(-.67,.43,.13)
+        target(f'cheek/{side}-cheek-bones',cheek*.65)
+        target(f'cheek/{side}-cheek-volume',volume*.72)
+        target(f'eyes/{side}-eye-height2',lid*.38)
+        if who=='Alsu':
+            head+=.36*morph(f'eyes/{side}-eye-corner2-up')
+            head+=.17*morph(f'eyes/{side}-eye-scale-incr')
+    target('mouth/mouth-scale-horiz',mouth)
+    smile={'Gulsina':.23,'Alsu':.155,'TimurHazrat':.085,
+           'Alsu_Kid':.14,'PhoneGuy_Kid':.096,'PhoneGuy_Older':.055}.get(who,.035)
+    head+=smile*morph('expression/units/caucasian/mouth-corner-puller')
+    # The source mesh rests with a roughly 1.5 mm gap between the lips.
+    # Close it with the original jaw field, including the dental helpers.
+    school = who.endswith(('_Kid','_Older'))
+    head-=morph('expression/units/caucasian/mouth-open')*(.052 if school else .041)
+    if school:
+        head+=.095*morph('expression/units/caucasian/mouth-compression')
+
+
+def neck_fit(points,anchor,child=False):
+    # Limit the adjustment to the actual neck. The tip and underside of
+    # the chin also descend below 6.22 on HM08, well ahead of the neck.
+    neck=base[vertices]
+    amount=np.clip((6.22-neck[:,1])/.35,0,1)*np.clip((1.-neck[:,2])/.22,0,1)
+    points[:,1]-=(.063 if child else .055)*amount
+    points[:,0]+=(anchor[0]-points[:,0])*(.30 if child else .115)*amount
+    points[:,2]+=.009*amount
+
+
+def finish_faces():
+    from village_face_rig import PortraitRig,refine
+    from village_mouth import shade_mouth,build_mouth
+    from village_eyes import add_eyes
+    rig=PortraitRig(pack,vertices)
+    enamel=material('PortraitTeeth')
+    for stem,(head,scale,c,centres,p,shapes,head_name,mat) in portraits.items():
+        who=stem.split('_')[0]
+        child=stem!=who
+        if not child:
+            rig.attach(d,who,(head-head[13606:13622].mean(0))*scale+c,ids,arr,put)
+        eye_name=stem+('FaceEyes_LOD0' if child else '_FaceEyes_LOD0')
+        add_eyes(d,arr,put,eye_name,head,scale,c,centres,p,shapes,pack)
+        tint=shade_mouth(vertices,np.ones_like(p))
+        x,y,z=(p-c).T
+        forward=np.clip((z+.031)/.031,0,1)
+        def ellipse(dx,dy,rx,ry):
+            return forward*np.exp(-((abs(x)-dx)/rx)**2-((y-dy)/ry)**2)
+        tint*=1-ellipse(.041,-.028,.024,.021)[:,None]*([.01,.22,.15] if child else [.01,.136,.092])
+        socket=ellipse(.030,.003,.022,.011)[:,None]
+        if child:
+            # The adult diffuse has a warm, dark line around the lower lid.
+            tint*=1+socket*[.07,.23,.26]
+        else:
+            tint*=1-socket*[.15,.17,.18]
+        tint*=1-ellipse(0,-.061,.021,.009)[:,None]*([.03,.30,.21] if who=='Alsu' and not child else [.02,.14,.12])
+        if stem=='Alsu':
+            # Rose lips, warm cheek colour and a narrow lash line which
+            # follows the upper eyelid, including a full blink.
+            tint*=1-ellipse(.046,-.032,.024,.021)[:,None]*[0,.122,.058]
+            tint*=1-ellipse(0,-.061,.020,.008)[:,None]*[.11,.41,.25]
+            lash=.005-.0045*((abs(x)-.03)/.015)**2+.13*(abs(x)-.03)
+            edge=np.exp(-((y-lash)/.002)**2-((abs(x)-.032)/.014)**6)*forward
+            tint*=1-edge[:,None]*[.64,.72,.68]
+        primary=stem in ('Mansur','Gulsina','TimurHazrat','Alsu')
+        face,t,uv,color,shapes,weights=refine(p,tris.reshape(-1,3),faceUV,tint,shapes,rig.weights,vertices,primary)
+        sculpt(head_name,face,t,mat,uv,color,shapes,c[1])
+        surfaces=m[head_name]['primitives']
+        rig.bind(who,surfaces[0],weights,put)
+        # One extra surface on the same close mesh. Far LODs have no
+        # articulated mouth and carry neither enamel nor the tongue.
+        if primary or child:
+            origin=np.array([head[ids(f'joint-{side}-eye')].mean(0) for side in ('r','l')])
+            v,col,tri,w=build_mouth(head,scale,c,origin,pack)
+            joints=np.zeros((len(w),4),'H')
+            joints[:,0]=6
+            joints[:,1]=rig.jaw(who)
+            wt=np.zeros_like(joints,dtype='f')
+            wt[:,0]=1-w
+            wt[:,1]=w
+            # Even a vertex-coloured morph surface needs UVs when the
+            # Godot importer generates per-shape tangents.
+            dental_uv=(v[:,[0,1]]-c[[0,1]])*10+[.5,1.]
+            attrs=dict(POSITION=put(v),NORMAL=put(normals(v,tri)),COLOR_0=put(col),TEXCOORD_0=put(dental_uv),
+                       JOINTS_0=put(joints),WEIGHTS_0=put(wt))
+            zero=put(np.zeros_like(v))
+            surfaces.append(dict(attributes=attrs,material=enamel,indices=put(tri.flatten()),
+                                 targets=[dict(POSITION=zero,NORMAL=zero) for _ in shapes]))
+        if who=='TimurHazrat':
+            for lod in (0,1):
+                beard=m[f'TimurHazrat_Beard_LOD{lod}']['primitives'][0]
+                a=beard['attributes']
+                x,y,z=(arr(a['POSITION'])-c).T
+                # Fade from the lower lip and chin to the fixed sideburn.
+                blend=np.clip((-y-.061)/.031,0,1)*np.clip((.077-abs(x))/.028,0,1)
+                from village_portrait import MOUSTACHE_VERTICES
+                blend[-MOUSTACHE_VERTICES[lod]:]=0
+                j=arr(a['JOINTS_0'])
+                w=arr(a['WEIGHTS_0'])
+                j[:,1]=rig.jaw(who)
+                w[:,0]=1-blend
+                w[:,1]=blend
+                a.update(JOINTS_0=put(j),WEIGHTS_0=put(w))
+
 
 def front_surface(skin):
     a,b,dv=skin[tris.reshape(-1,3)].transpose(1,0,2)
@@ -446,24 +553,6 @@ def front_surface(skin):
         visible=(v>=0)&(w>=0)&(v+w<=1)
         return np.max((a[:,2]+v*ab[:,2]+w*ac[:,2])[visible])
     return at
-
-def whiskers(name,face,c):
-    # Two wings of a short grey moustache that follow the philtrum.
-    surface=front_surface(face)
-    p,t,col=[],[],[]
-    for sign in (-1,1):
-        for i,u in enumerate(np.linspace(0,1,53)):
-            x=c[0]+sign*(.0001+.034*u)
-            y=c[1]-.048-.017*u*u
-            for j,v in enumerate(np.linspace(0,1,6)):
-                yy=y-v*(.012+.006*np.sin(np.pi*u)+.001*np.sin(76*u))*(1-.8*u**8)
-                z=surface(x,yy)+.0007+.0038*np.sin(v*np.pi)
-                k=len(p)
-                p.append([x+sign*.0032*v*u*(1-u),yy,z])
-                tone=.24+.042*np.cos(139*u+2*v)+.051*np.cos(59*u+.7*v)+.072*v
-                col.append([tone,tone*.94,tone*.84,1])
-                if i*j: t.extend([(k-7,k-6,k),(k-7,k,k-1)])
-    sculpt(name,p,t,eyes,color=col)
 
 def kerchief(name,c):
     # A folded square over the ears, drawn forward under the chin. The front
@@ -490,9 +579,11 @@ def kerchief(name,c):
             roll=np.exp(-(min(u,1-u)*steps)**2)*min(1,start*4)
             r=1+(.011+.031*drape)*np.sin(a*11+row*.48)+.043*roll
             yy=y+(.009*np.sin(a*5+row*.38)-.028*(1-cs)*.5)*drape
-            # Clear the standing edge of the cardigan at the nape.
-            nape = .011*drape*max(0.,-cs)**2
-            p.append(c+[rx*sn*r,yy,-.072+rz*cs*r+tuck+.004*roll-nape])
+            # Fold the lower back edge inwards under the cardigan, keeping
+            # the full cut over the crown and the ears.
+            fold = np.clip((-y-.036)/.092,0,1)*max(0.,-cs)
+            yy += .024*fold
+            p.append(c+[rx*sn*r,yy,-.072+rz*cs*r+tuck+.004*roll+.049*fold])
             uv.append([a*.103,.13-y])
 
     # The front knot and its two short flaring tails share the scarf print.
@@ -536,7 +627,7 @@ for who,sex,age,width,scale in [
     ('Mansur','male',.93,1.04,.101),('Gulsina','female',.84,1.03,.095),
     ('Resident','male',.38,1.00,.096),('Naila','female',.28,.97,.099),
     ('TimurHazrat','male',.47,.96,.104),('Rinat','male',.19,1.055,.10),
-    ('PhoneGuy','male',.36,.98,.101),('Alsu','female',.05,.987,.096),
+    ('PhoneGuy','male',.36,.98,.101),('Alsu','female',.05,1.012,.097),
     ('Tamara','female',.68,1.059,.098)]:
     prefix=who+'_'
     c=pos(prefix+'FaceEyes_LOD0').mean(0).astype(float)
@@ -562,19 +653,19 @@ for who,sex,age,width,scale in [
                 hair[:,2]+=.011*np.clip((hair[:,1]-c[1]+.016)/.036,0,1)
                 hair[:,1]+=.004*np.clip((hair[:,1]-c[1])/.085,0,1)
             a['POSITION']=put(hair)
+    if who=='Alsu':
+        c[1]-=.013
     head=base.copy()
     for year,w in [('old',age),('young',1-age)]:
-        head+=morph(f'macrodetails/caucasian-{sex}-{year}')*w
+        mix={'Mansur':.38,'Gulsina':.40,'Alsu':.37,'TimurHazrat':.31,
+             'Naila':.45,'Rinat':.21,'Tamara':.06}.get(who,.15)
+        head+=w*((1-mix)*morph(f'macrodetails/caucasian-{sex}-{year}')+
+                 mix*morph(f'macrodetails/asian-{sex}-{year}'))
     likeness(head,who)
     centers=np.array([head[ids(f'joint-{side}-eye')].mean(0) for side in ('r','l')])
     s=np.array([scale*width,scale,scale])
     p=(head[vertices]-centers.mean(0))*s+c
-    # Carry the last two neck rings under the moving collar. The original
-    # extraction plane otherwise leaves a visible gap when the chin lifts.
-    amount=np.clip((6.22-base[vertices,1])/.35,0,1)
-    p[:,1]-=.055*amount
-    p[:,0]=c[0]+(p[:,0]-c[0])*(1-.115*amount)
-    p[:,2]+=.009*amount
+    neck_fit(p,c)
     centers=(centers-centers.mean(0))*s+c
     body=prefix+'Body_LOD0'
     prim=m[body]['primitives'][0]
@@ -585,19 +676,19 @@ for who,sex,age,width,scale in [
     headMesh=prefix+('Head_LOD0' if who=='Tamara' else 'FaceBrows_LOD0')
     sculpt(headMesh,p,tris.reshape(-1,3),skins[sex,'old' if age>.56 else 'young'],faceUV,
            expressions={k:v*s for k,v in expr.items()},neck=c[1])
-    if who in ('Mansur','Gulsina','Alsu','TimurHazrat'):
-        portraits[who]=(p,c,{k:v*s for k,v in expr.items()},m[headMesh]['primitives'][0]['material'])
+    portraits[who]=(head,s,c,centers,p,{k:v*s for k,v in expr.items()},
+                    headMesh,m[headMesh]['primitives'][0]['material'])
     gaze(prefix+'FaceEyes_LOD0',centers,p,age>.65,profiles[who][-1])
     if who=='Gulsina':
         for lod in ('0','1'): kerchief(prefix+'Scarf_LOD'+lod,c)
-    if who=='TimurHazrat':
-        from village_portrait import trimmed_beard
+    if who in ('TimurHazrat','Mansur'):
+        from village_portrait import trimmed_beard,whiskers
+        cut=trimmed_beard if who=='TimurHazrat' else whiskers
         front=front_surface(p)
         for lod in ('0','1'):
-            points,faces,tones=trimmed_beard(p,tris.reshape(-1,3),c,front,lod=='0')
+            points,faces,tones=cut(p,tris.reshape(-1,3),c,front,lod=='0')
             sculpt(prefix+'Beard_LOD'+lod,points,faces,eyes,color=tones)
     if who=='Mansur':
-        for lod in ('0','1'): whiskers(prefix+'Beard_LOD'+lod,p,c)
         for lod in ('0','1'): hat(prefix+'Hat_LOD'+lod,c,.09)
     elif prefix+'Hat_LOD0' in m and who!='TimurHazrat':
         for lod in ('0','1'):
@@ -621,8 +712,17 @@ def school_portrait(hero, variant, sex, maturity, size):
 
     head = base.copy()
     for stage,weight in [('child',1-maturity),('young',maturity)]:
-        head += morph(f'macrodetails/caucasian-{sex}-{stage}')*weight
+        mix={'PhoneGuy_Kid':.38,'Alsu_Kid':.44,'PhoneGuy_Older':.27}[stem]
+        head += weight*((1-mix)*morph(f'macrodetails/caucasian-{sex}-{stage}')+
+                        mix*morph(f'macrodetails/asian-{sex}-{stage}'))
     likeness(head,stem)
+    if variant=='Kid':
+        head+=(.24 if sex=='male' else .15)*morph('head/head-round')
+        head+=.12*morph('chin/chin-height-decr')
+        for side in ('r','l'):
+            head+=.095*morph(f'eyes/{side}-eye-scale-incr')
+    else:
+        head+=.13*morph('head/head-square')
     centres = np.array([head[ids(f'joint-{side}-eye')].mean(0) for side in ('r','l')])
     # The eye mesh starts with a pupil vertex on each side. Use the actual
     # eye axis, without the bias introduced by the brows and catchlights.
@@ -631,22 +731,12 @@ def school_portrait(hero, variant, sex, maturity, size):
     scale = np.array(size)
     p = (head[vertices]-centres.mean(0))*scale+anchor
     centres = (centres-centres.mean(0))*scale+anchor
-    # Keep the collar seam below the jacket through neck turns.
-    # Select the neck on the undeformed topology. A world-space cut here
-    # would stretch the boys' chin along with the collar.
-    blend = np.clip((6.22-base[vertices,1])/.35,0,1)
-    p[:,1] -= .063*blend
-    p[:,0] += (anchor[0]-p[:,0])*.30*blend
-    p[:,2] += .008*blend
-    if sex == 'male':
-        # A shorter lower face and a rounder jaw below the cheekbones.
-        lower = np.clip((anchor[1]-p[:,1]-.014)/.091,0,1)*(1-blend)
-        p[:,1] += (.017 if variant=='Kid' else .012)*lower
-        p[:,0] += (p[:,0]-anchor[0])*.08*lower
-    # The smooth atlas has no beard shadow. Skinning and morphs are private
-    # to this portrait, so blinking never deforms a hidden adult face.
-    sculpt(stem+'FaceBrows_LOD0',p,tris.reshape(-1,3),skins['female','young'],faceUV,
-           expressions={k:v*scale*.86 for k,v in expr.items()},neck=anchor[1])
+    neck_fit(p,anchor,True)
+    shapes={k:v*scale*(1.075 if k=='Blink' else .86) for k,v in expr.items()}
+    head_name=stem+'FaceBrows_LOD0'
+    mat=skins['female','young']
+    sculpt(head_name,p,tris.reshape(-1,3),mat,faceUV,expressions=shapes,neck=anchor[1])
+    portraits[stem]=(head,scale,anchor,centres,p,shapes,head_name,mat)
     gaze(stem+'FaceEyes_LOD0',centres,p,False,profiles[stem][-1])
 
 
@@ -670,6 +760,12 @@ for lod in (0,1):
     sculpt(name,points,arr(hair['indices']).reshape(-1,3),hair['material'],arr(hair['attributes']['TEXCOORD_0']))
 
 tailor(d,arr,put)
+from village_hair import refine_hair
+refine_hair(d,arr,put)
+from village_groom import groom
+from village_school_hair import school_hair
+groom(d,arr,put)
+school_hair(d,arr,put)
 from village_motion import animate
 animate(d,arr,put)
 write_kit(d, out)
