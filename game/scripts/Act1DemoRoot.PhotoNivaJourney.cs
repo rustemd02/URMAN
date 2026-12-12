@@ -6,8 +6,10 @@ public partial class Act1DemoRoot
 {
     private bool _photoNivaKeepRiding;
     private bool _photoNivaArrivalRequested;
+    private float _photoNivaLanguageOfferUntil;
     private float _photoNivaJourneyCut = -1f;
     private float _photoNivaJourneyCutDuration;
+    private float _photoNivaCutFromBlack, _photoNivaCutFromBars;
     private bool _photoNivaJourneyCutPlaced;
     private bool _photoNivaJourneyShowsTitle;
 
@@ -15,6 +17,7 @@ public partial class Act1DemoRoot
     {
         _photoNivaKeepRiding = false;
         _photoNivaArrivalRequested = false;
+        _photoNivaLanguageOfferUntil = -1f;
         _photoNivaBookRechecked = _photoNivaBookClosedForHome = false;
         _photoNivaJourneyCut = -1f;
         _photoNivaJourneyCutPlaced = false;
@@ -29,22 +32,33 @@ public partial class Act1DemoRoot
         if (!TryPreparePhotoNivaArrival()) return;
         _photoNivaEvidenceClock = -1f;
         _photoNivaJourneyCut = 0f;
+        _rideActionElapsed = -1f;
+        _photoNivaCutFromBlack = _prologueBlackout?.Color.A ?? 0f;
+        _photoNivaCutFromBars = _photoNivaBars;
         _photoNivaJourneyCutPlaced = false;
         _photoNivaJourneyShowsTitle = _photoNivaTitleClock < 0f;
         _photoNivaJourneyCutDuration = _photoNivaJourneyShowsTitle ? PhotoNivaTitleSeconds + .8f : 1.3f;
         if (_photoNivaEvidenceCue is { } cue) cue.Visible = false;
         ShowPrologueCaption(string.Empty, .01);
         StopRideRadio(.35);
+        PrologueDreamCut.Cancel();
         PrologueVoice.Stop();
     }
 
     private bool UpdatePhotoNivaJourney(float delta)
     {
+        // The second inspection usually ends after the 16 s montage gate.
+        // Leave time to answer when the player first looks up from the print.
+        if (_photoNivaBookRechecked && _photoNivaLanguageOfferUntil < 0f
+            && !_photoNivaBookClosedForHome && _photoNivaDriveElapsed >= _photoNivaNextBarkReady
+            && !PhotoNivaBookInUse && _bridge is { HasNivaLanguageResponse: false })
+            _photoNivaLanguageOfferUntil = _photoNivaDriveElapsed + 7f;
         if (_photoNivaJourneyCut < 0f && !_photoNivaKeepRiding && _photoNivaWoke
             && _photoNivaGateClock < 0f && !PhotoNivaDialogueOpen && !_photoNivaLanguageActive
             && _photoNivaEvidenceClock < 0f && _photoNivaDriveElapsed >= _photoNivaNextBarkReady
             && (_photoNivaArrivalRequested
-                || !PhotoNivaBookInUse && _photoNivaDriveElapsed >= _photoNivaWokeAt + 16f))
+                || !PhotoNivaBookInUse && _photoNivaDriveElapsed >= _photoNivaLanguageOfferUntil
+                    && _photoNivaDriveElapsed >= _photoNivaWokeAt + 16f))
             BeginPhotoNivaJourneyCut();
         if (_photoNivaJourneyCut < 0f) return false;
         _photoNivaJourneyCut += delta;
@@ -59,15 +73,19 @@ public partial class Act1DemoRoot
             _photoNivaApproachDistance = PhotoNivaApproachLength;
             _photoNivaVillageDistance = _photoNivaVillageLength;
             _photoNivaDriveSpeed = 0f;
-            _rideLook = PhotoNivaRoadGaze;
+            // The new sightline is established only on the fully covered
+            // frame. Keep a deliberate look when arriving without a gate scene.
+            if (!_rideLookManual || PhotoNivaGatePending)
+                _rideLook = PhotoNivaGatePending ? PhotoNivaRoadGaze : PassengerSpeakerLook();
             ApplyPrologueRideLook();
             if (_photoNivaJourneyShowsTitle) _photoNivaTitleClock = 0f;
         }
         var fadeOutAt = _photoNivaJourneyCutDuration - .45f;
-        var alpha = t < .4f ? Mathf.Clamp(t / .4f, 0f, 1f)
-            : 1f - Mathf.Clamp((t - fadeOutAt) / .45f, 0f, 1f);
+        var close = Mathf.SmoothStep(0f, .4f, t);
+        var alpha = t < .4f ? Mathf.Lerp(_photoNivaCutFromBlack, 1f, close)
+            : 1f - Mathf.SmoothStep(fadeOutAt, _photoNivaJourneyCutDuration, t);
         if (_prologueBlackout is { } blackout) blackout.Color = Colors.Black with { A = alpha };
-        _photoNivaBars = 0f;
+        _photoNivaBars = _photoNivaCutFromBars * (1f - close);
         LayoutPhotoNivaFrame();
         if (t < _photoNivaJourneyCutDuration) return true;
         _photoNivaJourneyCut = -1f;
@@ -95,6 +113,7 @@ public partial class Act1DemoRoot
         var visible = !MainMenuVisible && !_menuBusy && _pauseMenu?.IsOpen != true
             && !PhotoNivaDialogueOpen && _photoNivaPlayer?.UiModalOpen == false
             && GetTree().GetFirstNodeInGroup("settings_ui") is not SettingsUi { IsOpen: true };
+        if (visible && !PhotoNivaDrivePaused) TickPassengerCaption(Mathf.Clamp(delta, 0f, .1f));
         if (_prologueOverlay is { } overlay) overlay.Visible = visible;
         if (_photoNivaEvidenceCue is { } cue && IsInstanceValid(cue))
         {

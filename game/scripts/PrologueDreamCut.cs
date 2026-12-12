@@ -5,9 +5,8 @@ namespace Urman.Godot;
 
 /// <summary>
 /// Covers the handover from the forest dream to waking in the Niva while the
-/// village is prepared. The black
-/// lives on the scene root so it survives the photo-world unmount and the
-/// arrival loading; the Niva ride takes it over once its own blackout covers
+/// village is prepared. The cover lives on the scene root so it survives
+/// the photo-world unmount. The ride takes over once its own blackout covers
 /// the frame. It writes no story or save state and frees itself if nothing
 /// takes it over.
 /// </summary>
@@ -15,16 +14,17 @@ internal static class PrologueDreamCut
 {
     private const double SafetyReleaseSeconds = 25.0;
     private static CanvasLayer? _layer;
-    private static ulong _shownAtMsec;
+    private static Tween? _coverFade;
 
     internal static bool IsActive(SceneTree? tree) =>
-        tree is not null && _layer is { } layer && GodotObject.IsInstanceValid(layer) && layer.IsInsideTree();
+        tree is not null && _layer is { } layer && GodotObject.IsInstanceValid(layer)
+        && layer.IsInsideTree() && !layer.IsQueuedForDeletion() && layer.GetTree() == tree;
 
     /// <summary>Covers the frame before the world is replaced.</summary>
     internal static void Show(SceneTree tree, double fadeSeconds)
     {
         if (IsActive(tree)) return;
-        _layer = new CanvasLayer { Name = "PrologueDreamCut", Layer = 120 };
+        var layer = _layer = new CanvasLayer { Name = "PrologueDreamCut", Layer = 120 };
         var black = new ColorRect
         {
             Name = "Black",
@@ -33,28 +33,30 @@ internal static class PrologueDreamCut
             AnchorRight = 1f,
             AnchorBottom = 1f
         };
-        _layer.AddChild(black);
-        tree.Root.AddChild(_layer);
-        _shownAtMsec = Time.GetTicksMsec();
-        black.CreateTween().TweenProperty(black, "color:a", 1f, fadeSeconds);
+        layer.AddChild(black);
+        tree.Root.AddChild(layer);
+        _coverFade = black.CreateTween();
+        _coverFade.TweenProperty(black, "color:a", 1f, fadeSeconds)
+            .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
 
-        var safety = tree.CreateTimer(SafetyReleaseSeconds);
-        var shownAt = _shownAtMsec;
-        safety.Timeout += () =>
+        tree.CreateTimer(SafetyReleaseSeconds).Timeout += () =>
         {
-            if (shownAt == _shownAtMsec) Release(fadeSeconds: .6);
+            if (ReferenceEquals(layer, _layer)) Release(fadeSeconds: .6);
         };
     }
 
     private const string VoiceDir = "res://assets/audio/act1/voice_preview/";
     private const string FriendBus = "PrologueDreamFriend";
     private const string BabaiBus = "PrologueDreamBabai";
-    private static ulong _morphEndsAtMsec;
+    private static bool _babaiPending, _voicesPaused;
+    private static Tween? _friendFade, _babaiRise;
     private static AudioStreamPlayer? _friendVoice, _babaiVoice;
 
-    /// <summary>Seconds left until the friend-to-babai voice blend has finished.</summary>
-    internal static double MorphRemainingSeconds =>
-        Math.Max(0, ((long)_morphEndsAtMsec - (long)Time.GetTicksMsec()) / 1000.0);
+    // The tween can be delayed by a synchronous load. Follow the actual
+    // audio player through both the pending start and the last spoken frame.
+    internal static bool MorphActive => _babaiVoice is { } voice
+        && GodotObject.IsInstanceValid(voice) && !voice.IsQueuedForDeletion() && voice.IsInsideTree()
+        && (_babaiPending || voice.Playing || voice.StreamPaused);
 
     /// <summary>
     /// In the black after the unanswered call, Marat's «Айдар…» sinks under a closing
@@ -87,13 +89,18 @@ internal static class PrologueDreamCut
         babaiPlayer.Finished += babaiPlayer.QueueFree;
 
         const double friendAt = .25, babaiAt = 1.0, blend = 2.2;
-        _morphEndsAtMsec = Time.GetTicksMsec() + (ulong)((babaiAt + babai.GetLength()) * 1000);
-        var fade = friendPlayer.CreateTween().SetParallel();
+        _babaiPending = true;
+        var fade = _friendFade = friendPlayer.CreateTween().SetParallel();
         fade.TweenCallback(Callable.From(() => friendPlayer.Play())).SetDelay(friendAt);
         fade.TweenProperty(friendFilter, "cutoff_hz", 420f, blend).SetDelay(friendAt + .3).SetTrans(Tween.TransitionType.Sine);
         fade.TweenProperty(friendPlayer, "volume_db", -36f, blend).SetDelay(friendAt + .4).SetTrans(Tween.TransitionType.Sine);
-        var rise = babaiPlayer.CreateTween().SetParallel();
-        rise.TweenCallback(Callable.From(() => babaiPlayer.Play())).SetDelay(babaiAt);
+        var rise = _babaiRise = babaiPlayer.CreateTween().SetParallel();
+        rise.TweenCallback(Callable.From(() =>
+        {
+            if (!ReferenceEquals(babaiPlayer, _babaiVoice)) return;
+            _babaiPending = false;
+            babaiPlayer.Play();
+        })).SetDelay(babaiAt);
         rise.TweenProperty(babaiPlayer, "volume_db", -2f, 1.6).SetDelay(babaiAt).SetTrans(Tween.TransitionType.Sine);
         rise.TweenProperty(babaiFilter, "cutoff_hz", 11000f, 2.2).SetDelay(babaiAt + .2).SetTrans(Tween.TransitionType.Expo).SetEase(Tween.EaseType.In);
     }
@@ -105,15 +112,39 @@ internal static class PrologueDreamCut
         Release(fadeSeconds);
     }
 
+    // The blend lives on the scene root, outside the car's audio subtree.
+    // Pause its delayed starts, filters and playback at the same instant.
+    internal static void SetVoicePaused(bool paused)
+    {
+        if (paused == _voicesPaused) return;
+        _voicesPaused = paused;
+        static void SetVoice(AudioStreamPlayer? voice, Tween? tween, bool hold)
+        {
+            if (voice is null || !GodotObject.IsInstanceValid(voice) || voice.IsQueuedForDeletion()) return;
+            voice.StreamPaused = hold;
+            if (tween is null || !GodotObject.IsInstanceValid(tween) || !tween.IsValid()) return;
+            if (hold) tween.Pause();
+            else tween.Play();
+        }
+        SetVoice(_friendVoice, _friendFade, paused);
+        SetVoice(_babaiVoice, _babaiRise, paused);
+    }
+
     private static void StopVoiceMorph()
     {
-        _morphEndsAtMsec = 0;
-        foreach (var voice in new[] { _friendVoice, _babaiVoice })
+        _babaiPending = _voicesPaused = false;
+        static void Stop(AudioStreamPlayer? voice, Tween? tween)
         {
-            if (voice is null || !GodotObject.IsInstanceValid(voice)) continue;
+            // A queued node survives the input frame. Kill the delayed Play
+            // callback before releasing a cancelled or replaced session.
+            if (tween is not null && GodotObject.IsInstanceValid(tween) && tween.IsValid()) tween.Kill();
+            if (voice is null || !GodotObject.IsInstanceValid(voice)) return;
             voice.Stop();
-            voice.QueueFree(); // Also destroys its bound filter/volume tweens.
+            voice.QueueFree();
         }
+        Stop(_friendVoice, _friendFade);
+        Stop(_babaiVoice, _babaiRise);
+        _friendFade = _babaiRise = null;
         _friendVoice = _babaiVoice = null;
     }
 
@@ -139,6 +170,8 @@ internal static class PrologueDreamCut
     {
         var layer = _layer;
         _layer = null;
+        if (_coverFade is { } cover && GodotObject.IsInstanceValid(cover) && cover.IsValid()) cover.Kill();
+        _coverFade = null;
         if (layer is null || !GodotObject.IsInstanceValid(layer)) return;
         if (fadeSeconds <= 0 || !layer.IsInsideTree() || layer.GetNodeOrNull<ColorRect>("Black") is not { } black)
         {
@@ -146,7 +179,8 @@ internal static class PrologueDreamCut
             return;
         }
         var fade = layer.CreateTween();
-        fade.TweenProperty(black, "color:a", 0f, fadeSeconds);
+        fade.TweenProperty(black, "color:a", 0f, fadeSeconds)
+            .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
         fade.TweenCallback(Callable.From(layer.QueueFree));
     }
 }

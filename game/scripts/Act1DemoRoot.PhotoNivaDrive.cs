@@ -30,7 +30,6 @@ public partial class Act1DemoRoot
     private const float PhotoNivaTitleSeconds = 6.5f;
 
     private double _photoNivaWakeHold = PhotoNivaBlinkAfterVoice;
-    private double _photoNivaVoiceDelay;
     private bool _photoNivaVoiceStarted;
     private double _photoNivaWakeVoiceEnds;
     private bool _photoNivaDriving;
@@ -162,11 +161,9 @@ public partial class Act1DemoRoot
         PrologueVoice.SetPaused(false);
         // The dream's voice blend may still be finishing: babai's «уян» follows it,
         // never on top of it, and the eyes open just after he speaks.
-        _photoNivaVoiceDelay = PrologueDreamCut.MorphRemainingSeconds;
         _photoNivaVoiceStarted = false;
-        _photoNivaWakeHold = _photoNivaVoiceDelay + PhotoNivaBlinkAfterVoice;
         _photoNivaNextBarkReady = double.PositiveInfinity;
-        if (_photoNivaVoiceDelay <= .05) StartPhotoNivaWakeVoice();
+        if (!PrologueDreamCut.MorphActive) StartPhotoNivaWakeVoice();
         HideRouteCue();
         GD.Print($"act1-photo-niva-ride: approach={PhotoNivaApproachLength:0}m village={_photoNivaVillageLength:0}m");
     }
@@ -282,6 +279,8 @@ public partial class Act1DemoRoot
         var talking = PhotoNivaDialogueOpen;
         SetRideRadioPaused(paused);
         PrologueVoice.SetPaused(paused);
+        PrologueDreamCut.SetVoicePaused(paused);
+        if (!paused && !talking) TickPassengerCaption(Mathf.Clamp(delta, 0f, .1f));
         SetPassengerNivaDrive(_photoNivaDriveVisual, _photoNivaDriveSpeed,
             _photoNivaGateClock < 0f && _photoNivaArrivalFailure is null, _photoNivaDriveAudio, paused);
         var metresToStop = (_photoNivaVillageStarted ? 0f : PhotoNivaApproachLength - _photoNivaApproachDistance)
@@ -310,7 +309,6 @@ public partial class Act1DemoRoot
         {
             UpdatePhotoNivaWake(t);
             UpdatePhotoNivaEvidence(delta);
-            UpdatePhotoNivaGaze(delta);
         }
         if (_photoNivaTitleClock >= 0f) _photoNivaTitleClock += delta;
         if (UpdatePhotoNivaJourney(delta)) return;
@@ -441,19 +439,37 @@ public partial class Act1DemoRoot
         }
     }
 
-    /// <summary>After the photograph, his head comes up to the road by itself — unless the player is already looking.</summary>
     private void UpdatePhotoNivaGaze(float delta)
     {
-        if (_photoNivaGazeTaken || _photoNivaGaze >= 1f || !_photoNivaWoke) return;
-        if (Input.GetVector("look_left", "look_right", "look_up", "look_down").LengthSquared() > .04f
-            || _rideLook.DistanceTo(PhotoNivaLapGaze.Lerp(PhotoNivaRoadGaze, Mathf.SmoothStep(0f, 1f, _photoNivaGaze))) > 3f)
+        if (!_photoNivaWoke || _rideLookManual) return;
+        if (_rideActionElapsed >= 0f)
         {
-            _photoNivaGazeTaken = true;
+            UpdatePassengerAction(delta);
             return;
         }
-        if (_photoNivaDriveElapsed < _photoNivaWokeAt + PhotoNivaGazeDelay) return;
-        _photoNivaGaze = Mathf.Min(1f, _photoNivaGaze + delta / (_player?.ReducedMotion == true ? .4f : PhotoNivaGazeSeconds));
-        _rideLook = PhotoNivaLapGaze.Lerp(PhotoNivaRoadGaze, Mathf.SmoothStep(0f, 1f, _photoNivaGaze));
+        if (_photoNivaGazeTaken) return;
+        var since = _photoNivaDriveElapsed - _photoNivaWokeAt - PhotoNivaGazeDelay;
+        if (since < 0f) return;
+        // Keep the entire first reading interval. Then pick up Mansur at the
+        // wheel before following the road into the next shot. No lens zoom.
+        var still = _photoNivaPlayer?.ReducedMotion == true;
+        if (still && _photoNivaGaze >= 1f) return;
+        _photoNivaGaze = Mathf.Min(1f, _photoNivaGaze + delta / (still ? .4f : PhotoNivaGazeSeconds));
+        if (still)
+        {
+            _rideLook = PhotoNivaLapGaze.Lerp(PhotoNivaRoadGaze, Mathf.SmoothStep(0f, 1f, _photoNivaGaze));
+        }
+        else if (since < 6.9f)
+        {
+            var driver = PhotoNivaRoadGaze.Lerp(PassengerSpeakerLook(), .78f);
+            var held = PhotoNivaLapGaze.Lerp(driver, Mathf.SmoothStep(0f, 1f, _photoNivaGaze));
+            _rideLook = held.Lerp(PassengerRoadLook(), Mathf.SmoothStep(3.9f, 6.9f, since));
+        }
+        else
+        {
+            var lead = _rideLook.Lerp(PassengerRoadLook(), 1f - Mathf.Exp(-2.2f * delta));
+            _rideLook = _rideLook.MoveToward(lead, 22f * delta);
+        }
         ApplyPrologueRideLook();
     }
 
@@ -463,6 +479,7 @@ public partial class Act1DemoRoot
     private void StartPhotoNivaWakeVoice()
     {
         _photoNivaVoiceStarted = true;
+        _photoNivaWakeHold = _photoNivaDriveElapsed + PhotoNivaBlinkAfterVoice;
         var waking = PrologueVoice.PlayClip(this, "forest-wake-v2");
         _photoNivaWakeVoiceEnds = _photoNivaDriveElapsed + waking;
         _photoNivaNextBarkReady = _photoNivaWakeVoiceEnds + 3.2;
@@ -472,7 +489,11 @@ public partial class Act1DemoRoot
 
     private void UpdatePhotoNivaWake(float t)
     {
-        if (!_photoNivaVoiceStarted && t >= _photoNivaVoiceDelay) StartPhotoNivaWakeVoice();
+        if (!_photoNivaVoiceStarted)
+        {
+            if (PrologueDreamCut.MorphActive) return;
+            StartPhotoNivaWakeVoice();
+        }
         if (_prologueBlackout is { } blackout)
         {
             // Two lids: a first heavy blink, a second, and the cabin stays.
@@ -480,9 +501,9 @@ public partial class Act1DemoRoot
             var since = t - (float)_photoNivaWakeHold;
             if (_player?.ReducedMotion == true) alpha = 1f - Mathf.Clamp(since / .5f, 0f, 1f);
             else if (since < 0f) alpha = 1f;
-            else if (since < .22f) alpha = Mathf.Lerp(1f, .32f, since / .22f);
-            else if (since < .4f) alpha = Mathf.Lerp(.32f, .86f, (since - .22f) / .18f);
-            else alpha = Mathf.Lerp(.86f, 0f, Mathf.Clamp((since - .4f) / .75f, 0f, 1f));
+            else if (since < .22f) alpha = Mathf.Lerp(1f, .44f, Mathf.SmoothStep(0f, .22f, since));
+            else if (since < .4f) alpha = Mathf.Lerp(.44f, .82f, Mathf.SmoothStep(.22f, .4f, since));
+            else alpha = .82f * (1f - Mathf.SmoothStep(.4f, 1.15f, since));
             blackout.Color = Colors.Black with { A = Mathf.Max(alpha, _photoNivaGateBlack) };
         }
         if (_photoNivaWoke || t < _photoNivaWakeHold) return;
@@ -540,6 +561,8 @@ public partial class Act1DemoRoot
     private void BeginPhotoNivaGate()
     {
         _photoNivaGateClock = 0f;
+        _rideGateFrom = _rideActionElapsed >= 0f ? _rideFramedLook : _rideLook;
+        _rideActionElapsed = -1f;
         _photoNivaGateCut = false;
         Array.Clear(_photoNivaGateBeat);
         StopRideRadio(1.4);
@@ -602,9 +625,7 @@ public partial class Act1DemoRoot
             if (At(1, 3.7f)) ShowPrologueCaption("Мансур бабай: «Убери. Әби не показывай».", 2.8);
             if (At(2, 6.9f))
                 ShowPrologueCaption("Мансур бабай: «Я тебя не на остановке подобрал, улым.\nТы вышел на дорогу из леса. Сам».", 5.0);
-            _rideLook = _rideLook.Lerp(g < 3.7f ? new Vector2(4f, -40f) : new Vector2(38f, -3f),
-                1f - Mathf.Exp(-(_player?.ReducedMotion == true ? 9f : 2.6f) * delta));
-            ApplyPrologueRideLook();
+            FrameGateExchange(g, reveal: .2f, answer: 3.7f);
             if (g >= 12.3f) CompletePhotoNivaGate();
             return true;
         }
@@ -625,13 +646,7 @@ public partial class Act1DemoRoot
             if (_rideCamera is { } ear) UiFoley.PlayWorld(this, ear.GlobalPosition, "forest/dread_drone", -14f, 6f, 3f);
             ShowPrologueCaption("Мансур бабай: «Я тебя не на остановке подобрал, улым.\nТы вышел на дорогу из леса. Сам».", 4.8);
         }
-        // His eyes: down to what is in his hand, then to the old man, who is not looking back.
-        if (g >= 4.6f && g < PhotoNivaGateCutAt)
-        {
-            var target = g < 12.6f ? new Vector2(4f, -40f) : new Vector2(38f, -3f);
-            _rideLook = _rideLook.Lerp(target, 1f - Mathf.Exp(-(_player?.ReducedMotion == true ? 9f : 2.6f) * delta));
-            ApplyPrologueRideLook();
-        }
+        if (g < PhotoNivaGateCutAt) FrameGateExchange(g, reveal: 4.9f, answer: 13f);
         // Black. And only now, the name.
         if (At(7, PhotoNivaGateCutAt))
         {
@@ -656,13 +671,34 @@ public partial class Act1DemoRoot
         return true;
     }
 
+    private static readonly Vector3 GateMittenAt = new(.5f, 1.02f, -.2f);
+
+    private void FrameGateExchange(float time, float reveal, float answer)
+    {
+        var still = _photoNivaPlayer?.ReducedMotion == true;
+        if (_photoNivaGateMitten is { } mitten && IsInstanceValid(mitten))
+        {
+            var amount = still ? 1f : Mathf.SmoothStep(reveal, reveal + .5f, time);
+            mitten.Scale = Vector3.One * Mathf.Lerp(.01f, .82f, amount);
+        }
+        // The reveal follows the hand. Hold the reaction on Mansur through
+        // his last line, avoiding a reverse pan on every change of speaker.
+        var detail = PassengerAim(GateMittenAt);
+        var down = still ? (time >= reveal ? 1f : 0f) : Mathf.SmoothStep(reveal - .2f, reveal + 1.05f, time);
+        var up = still ? (time >= answer ? 1f : 0f) : Mathf.SmoothStep(answer - .35f, answer + 1.45f, time);
+        var start = _rideGateFrom;
+        if (!still && !_photoNivaParkedGate)
+            start = start.Lerp(PhotoNivaRoadGaze, Mathf.SmoothStep(.35f, 4.25f, time));
+        var speaker = still ? new Vector2(51f, -4f) : PassengerSpeakerLook();
+        _rideLook = start.Lerp(detail, down).Lerp(speaker, up);
+        ApplyPrologueRideLook();
+    }
+
     private void ShowPhotoNivaGateMitten()
     {
         if (_rideNiva is not { } car || !IsInstanceValid(car)) return;
-        _photoNivaGateMitten = PrologueDeepForest.AddMitten(car, new Vector3(.5f, 1.02f, -.2f), new Vector3(84f, 28f, 0f));
+        _photoNivaGateMitten = PrologueDeepForest.AddMitten(car, GateMittenAt, new Vector3(84f, 28f, 0f));
         _photoNivaGateMitten.Scale = Vector3.One * .01f;
-        _photoNivaGateMitten.CreateTween().TweenProperty(_photoNivaGateMitten, "scale", Vector3.One * .82f, .5)
-            .SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
         foreach (var mesh in _photoNivaGateMitten.FindChildren("*", nameof(GeometryInstance3D), true, false).OfType<GeometryInstance3D>())
             mesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
     }
@@ -707,6 +743,8 @@ public partial class Act1DemoRoot
     {
         if (!_photoNivaDriving) return;
         _photoNivaDriving = false;
+        if (_rideActionElapsed >= 0f) _rideLook = _rideFramedLook;
+        _rideActionElapsed = -1f;
         _photoNivaJourneyCut = -1f;
         _photoNivaParkedGate = _photoNivaGateWritePending = false;
         _photoNivaEvidenceClock = -1f;

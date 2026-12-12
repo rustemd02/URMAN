@@ -340,9 +340,14 @@ public partial class Act1DemoRoot
         if (HandleManualPhotoWorldSampleShortcut(inputEvent)) return;
 #endif
         if (DevQuickKey(inputEvent)) return;
-        if (_rideCamera is not null && inputEvent is InputEventMouseMotion rideMotion
-            && Input.MouseMode == Input.MouseModeEnum.Captured)
+        // The photo campaign waits for unhandled input. A captured motion
+        // belongs to exactly one cabin, after any open UI has had its turn.
+        if (_rideCamera is not null && _photoNivaPresentation is null
+            && inputEvent is InputEventMouseMotion rideMotion && !rideMotion.ScreenRelative.IsZeroApprox()
+            && Input.MouseMode == Input.MouseModeEnum.Captured && !MainMenuVisible
+            && _pauseMenu?.IsOpen != true && _player?.UiModalOpen == false && !PhotoNivaDialogueOpen)
         {
+            TakePassengerLook();
             _rideLook -= rideMotion.ScreenRelative * (_player?.MouseSensitivity ?? .1f);
             ApplyPrologueRideLook();
         }

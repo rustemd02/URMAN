@@ -1,4 +1,5 @@
 using Godot;
+using Urman.Core.Persistence;
 using Urman.Experiments.AgentBAct1;
 
 namespace Urman.Godot;
@@ -17,6 +18,12 @@ public partial class Act1DemoRoot
     private VehicleController? _parkedNivaForRide;
     private bool _parkedNivaWasVisible;
     private Vector2 _rideLook;
+    private Vector2 _rideActionFrom, _rideActionTarget, _rideFramedLook, _rideGateFrom, _rideSpeaker;
+    private float _rideActionElapsed = -1f;
+    private bool _rideLookManual;
+    private int _rideDriverHead = -1;
+    private double _rideCaptionRemaining;
+    private Label? _rideCaptionCue;
     private static readonly Vector3 RideCameraRest = new(.42f, 1.44f, .30f);
 
     private const string PrologueRideDialogue = RuntimeBridge.NivaLanguageDialogueId;
@@ -184,6 +191,7 @@ public partial class Act1DemoRoot
                     Near = .045f, Fov = Mathf.Min(player.GetNode<Camera3D>("Head/Camera3D").Fov, 62f) };
                 _rideNiva.AddChild(_rideCamera);
                 BuildPrologueDriver();
+                ResetPassengerLook();
                 _photoNivaDriverGazeRest = _driverGazeTarget?.Position ?? Vector3.Zero;
                 _rideShake = Vector2.Zero;
                 _rideLook = new(35f, 0f);
@@ -215,7 +223,7 @@ public partial class Act1DemoRoot
             catch (Exception error)
             {
                 _photoNivaFailedSession = session;
-                PrologueDreamCut.Release(fadeSeconds: .5);
+                PrologueDreamCut.Cancel(fadeSeconds: .5);
                 ReleasePhotoNivaArrival();
                 GD.PushWarning($"PhotoWorld Niva arrival presentation failed: {error.Message}");
                 if (staged)
@@ -252,21 +260,22 @@ public partial class Act1DemoRoot
             PresentParkedPhotoNiva(speak: false);
         }
 
-        if (IsCurrentPhotoNivaArrival(session) && !player.UiModalOpen && _pauseMenu?.IsOpen != true)
+        if (IsCurrentPhotoNivaArrival(session) && !_photoNivaExitPending && !PhotoNivaDrivePaused && !PhotoNivaDialogueOpen)
             UpdateRideLook(false, (float)delta);
     }
 
     private bool HandlePhotoNivaArrivalInput(InputEvent inputEvent)
     {
-        if (inputEvent is InputEventMouseMotion motion && Input.MouseMode == Input.MouseModeEnum.Captured
+        if (inputEvent is InputEventMouseMotion motion && !motion.ScreenRelative.IsZeroApprox()
+            && Input.MouseMode == Input.MouseModeEnum.Captured && !_photoNivaExitPending
             && _photoNivaSession is { } lookSession && IsCurrentPhotoNivaArrival(lookSession)
             && !PhotoNivaDrivePaused && !PhotoNivaDialogueOpen
             && _photoNivaJourneyCut < 0f
             && (_photoNivaGateClock < 0f || !_photoNivaDriving))
         {
             var sensitivity = _photoNivaPlayer!.MouseSensitivity;
+            TakePassengerLook();
             _rideLook -= motion.ScreenRelative * sensitivity;
-            _photoNivaGazeTaken = true;
             ApplyPrologueRideLook();
             GetViewport().SetInputAsHandled();
             return true;
@@ -520,8 +529,6 @@ public partial class Act1DemoRoot
         _main.SwitchZone("village_day", "arrival");
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (!IsInsideTree() || _prologueSkipRequested) return;
-        _player.SetSessionTransition(true);
-
         var definition = LoadBabayNivaDefinition();
         if (definition is null)
         {
@@ -529,6 +536,7 @@ public partial class Act1DemoRoot
             return;
         }
 
+        _player.SetSessionTransition(true);
         _playerHudForRide = _player.GetNodeOrNull<CanvasLayer>("Hud");
         if (_playerHudForRide is not null)
         {
@@ -566,6 +574,7 @@ public partial class Act1DemoRoot
             ShadowEnabled = false
         });
         BuildPrologueDriver();
+        ResetPassengerLook();
         // Aidar wakes toward the person speaking, then can look out through the windshield.
         _rideLook = new(35f, 0f);
         ApplyPrologueRideLook();
@@ -593,11 +602,14 @@ public partial class Act1DemoRoot
         var approach = _approachRoad;
         PlaceOnApproach(approach, 18f, snap: true);
         // Jolted awake: slumped against the window, then up with a start.
-        _rideLook = new(62f, -32f);
+        var waking = new Vector2(62f, -32f);
+        _rideLook = _player.ReducedMotion ? new(35f, -2f) : waking;
         ApplyPrologueRideLook();
         FadePrologueBlackout(visible: false);
-        WakeJolt();
-        DriverShakeAwake();
+        if (!_player.ReducedMotion) DriverShakeAwake();
+        var roadTime = 0f;
+        var captionFreeAt = 0.0;
+        var rememberedDream = false;
         var driven = 0f;
         var speed = 0f;
         var calibrationOpened = false;
@@ -614,10 +626,19 @@ public partial class Act1DemoRoot
         while (IsInsideTree() && driven < total - 4f)
         {
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!IsInsideTree() || !ReferenceEquals(_rideNiva, visual.Root) || !IsInstanceValid(visual.Root)) return;
             if (_prologueSkipRequested) break;
             var delta = (float)GetProcessDeltaTime();
             var talking = dialogueUi?.IsOpen == true;
             UpdateRideLook(talking, delta);
+            roadTime += delta;
+            if (!_rideLookManual && !talking && !_player.ReducedMotion)
+            {
+                var speaker = PassengerSpeakerLook();
+                _rideLook = waking.Lerp(speaker, Mathf.SmoothStep(0f, .55f, roadTime))
+                    .Lerp(PhotoNivaRoadGaze, Mathf.SmoothStep(4.5f, 7.5f, roadTime));
+                ApplyPrologueRideLook();
+            }
             var target = talking ? 3f : driven > ApproachForestAt - 20f ? 6.5f : 8.5f;
             speed = Mathf.MoveToward(speed, target, 2.2f * delta);
             driven += speed * delta;
@@ -625,9 +646,18 @@ public partial class Act1DemoRoot
             PlaceOnApproach(approach, 18f - driven, snap: false);
             SpinRideWheels(visual, before);
             SetPassengerNivaDrive(visual, speed);
-            TickRideRoad(delta, speed);
+            if (!_player.ReducedMotion) TickRideRoad(delta, speed);
+            // The authored metre marks own every voice and radio cue.
+            // Put the unvoiced thought in a gap long enough to finish it.
             while (barkIndex < barks.Length && driven >= barks[barkIndex].At)
-                RideBark(bridge, barks[barkIndex++].Id);
+                captionFreeAt = roadTime + RideBark(bridge, barks[barkIndex++].Id) + .35;
+            if (!rememberedDream && !talking && roadTime >= 8.05f && roadTime >= captionFreeAt
+                && (calibrationOpened || calibrationAt - driven > 45f)
+                && (barkIndex == barks.Length || barks[barkIndex].At - driven > 45f))
+            {
+                rememberedDream = true;
+                ShowPrologueCaption("Сон. Просто сон… Лес, следы на снегу, этот голос за спиной.", 5);
+            }
             if (!calibrationOpened && driven >= calibrationAt && bridge is not null)
             {
                 calibrationOpened = true;
@@ -636,6 +666,7 @@ public partial class Act1DemoRoot
             if (calibrationOpened && !calibrationCaptioned && dialogueUi?.IsOpen != true)
             {
                 calibrationCaptioned = true;
+                captionFreeAt = roadTime + 5.25;
                 ShowPrologueCaption($"Татарский в разговорах: {LanguageLevelLabel(_player.TatarLanguageLevel)}. Это можно поменять в настройках.", 5);
             }
             if (approach.EdgeFigure is { Visible: true } figure && _rideNiva.GlobalPosition.Z < figure.GlobalPosition.Z + 12f)
@@ -649,6 +680,12 @@ public partial class Act1DemoRoot
         {
             FadePrologueBlackout(visible: true);
             await PrologueWaitAsync(.45);
+        }
+        if (!IsInsideTree() || !ReferenceEquals(_rideNiva, visual.Root)) return;
+        if (_prologueSkipRequested)
+        {
+            ReleasePrologueRide();
+            return;
         }
         ReleaseApproachRoad();
 
@@ -685,6 +722,7 @@ public partial class Act1DemoRoot
         while (IsInsideTree() && along < villageLength)
         {
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!IsInsideTree() || !ReferenceEquals(_rideNiva, visual.Root) || !IsInstanceValid(visual.Root)) return;
             if (_prologueSkipRequested) break;
             var delta = (float)GetProcessDeltaTime();
             UpdateRideLook(dialogueUi?.IsOpen == true, delta);
@@ -697,7 +735,7 @@ public partial class Act1DemoRoot
             PlaceRideAt(MathF.Min(along / villageLength, 1f), eased: false);
             SpinRideWheels(visual, before);
             SetPassengerNivaDrive(visual, speed);
-            TickRideRoad(delta, speed);
+            if (!_player.ReducedMotion) TickRideRoad(delta, speed);
             _prologueElapsed += delta;
             if (villageBark < villageBarks.Length && along >= villageBarks[villageBark].At && _prologueElapsed >= nextBarkReady)
             {
@@ -708,11 +746,12 @@ public partial class Act1DemoRoot
         }
         if (_rideNiva is not null) SetPassengerNivaDrive(visual, 0f, running: false);
         if (!_prologueSkipRequested) await PrologueWaitAsync(2.2);
+        if (!IsInsideTree() || !ReferenceEquals(_rideNiva, visual.Root)) return;
         GD.Print($"act1-prologue: village leg {(Time.GetTicksMsec() - villageLegStarted) / 1000.0:0.0}s");
 
         FadePrologueBlackout(visible: true);
         await PrologueWaitAsync(.3);
-        ReleasePrologueRide();
+        if (ReferenceEquals(_rideNiva, visual.Root)) ReleasePrologueRide();
     }
 
     private PrologueApproachRoad? _approachRoad;
@@ -753,24 +792,156 @@ public partial class Act1DemoRoot
         foreach (var wheel in visual.Wheels) wheel.RotateX(-turn);
     }
 
-    private async void WakeJolt()
+    private void TickPassengerCaption(float delta)
     {
-        if (_rideCamera is null) return;
-        var from = _rideLook;
-        var to = new Vector2(35f, -2f);
-        var elapsed = 0f;
-        while (elapsed < .55f && _rideCamera is not null && IsInstanceValid(_rideCamera))
+        if (_prologueCaption is not { } caption) return;
+        if (_rideCaptionRemaining > 0)
         {
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            elapsed += (float)GetProcessDeltaTime();
-            var k = Mathf.Clamp(elapsed / .35f, 0f, 1f);
-            _rideLook = from.Lerp(to, 1f - (1f - k) * (1f - k) * (1f - k));
-            ApplyPrologueRideLook();
-            var shake = (1f - Mathf.Clamp(elapsed / .55f, 0f, 1f)) * .5f;
-            _rideCamera.RotationDegrees += new Vector3(Mathf.Sin(elapsed * 71f) * shake, Mathf.Sin(elapsed * 53f) * shake, 0);
+            _rideCaptionRemaining -= delta;
+            if (_rideCaptionRemaining <= 0) caption.Visible = false;
         }
-        await PrologueWaitAsync(7.5);
-        ShowPrologueCaption("Сон. Просто сон… Лес, следы на снегу, этот голос за спиной.", 5);
+        if (_photoNivaEvidenceCue is not { } cue || !IsInstanceValid(cue)) return;
+        if (!ReferenceEquals(_rideCaptionCue, cue))
+        {
+            _rideCaptionCue = cue;
+            cue.GrowVertical = Control.GrowDirection.Begin;
+            cue.VerticalAlignment = VerticalAlignment.Bottom;
+            cue.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            cue.AnchorLeft = .055f;
+            cue.AnchorRight = .945f;
+            cue.OffsetLeft = cue.OffsetRight = 0f;
+            UrmanUiTheme.ApplyWorldText(cue, _photoNivaPlayer?.Accessibility
+                ?? AccessibilitySettingsSnapshot.Default, UrmanUiTheme.Size.WorldPrompt);
+        }
+        // Keep the action on a separate baseline, even when a large-print
+        // translation wraps to a third line on a narrow viewport.
+        var bottom = -Mathf.Max(108f, caption.Size.Y + 42f);
+        if (!Mathf.IsEqualApprox(cue.OffsetBottom, bottom))
+        {
+            cue.OffsetBottom = bottom;
+            cue.OffsetTop = bottom - 50f;
+        }
+    }
+
+    private void ResetPassengerLook()
+    {
+        _rideDriverHead = _driverSkeleton?.FindBone("Head") ?? -1;
+        _rideSpeaker = Vector2.Zero;
+        _rideLookManual = false;
+        _rideActionElapsed = -1f;
+        _rideCaptionRemaining = 0;
+    }
+
+    private void TakePassengerLook()
+    {
+        if (_rideActionElapsed >= 0f) _rideLook = _rideFramedLook;
+        _rideLookManual = true;
+        _rideActionElapsed = -1f;
+        if (_photoNivaDriving) _photoNivaGazeTaken = true;
+    }
+
+    // Work in the passenger seat frame. Road vibration belongs to the camera,
+    // never to the point it is trying to hold in the composition.
+    private static Vector2 PassengerAim(Vector3 at)
+    {
+        var offset = at - RideCameraRest;
+        return new(Mathf.RadToDeg(Mathf.Atan2(-offset.X, -offset.Z)),
+            Mathf.RadToDeg(Mathf.Atan2(offset.Y, new Vector2(offset.X, offset.Z).Length())));
+    }
+
+    private Vector2 PassengerSpeakerLook()
+    {
+        // Leave the steering wheel and a strip of road on the other side of
+        // the frame. Use the seated head, not the standing character's origin.
+        if (_rideSpeaker.X > 0f) return _rideSpeaker;
+        if (_rideDriverHead < 0 || _driverSkeleton is not { } rig || !IsInstanceValid(rig)
+            || _rideNiva is not { } car || _driverSeatOffset.IsZeroApprox()) return new(54f, -5f);
+        var head = car.ToLocal(rig.ToGlobal(rig.GetBoneGlobalPose(_rideDriverHead).Origin));
+        var aim = PassengerAim(head);
+        // Lock the composition once seated. Following each small motion of
+        // his head would transfer the animation's vibration to the viewer.
+        _rideSpeaker = new(Mathf.Clamp(aim.X - 18f, 44f, 63f), Mathf.Clamp(aim.Y - 4f, -10f, 1f));
+        return _rideSpeaker;
+    }
+
+    // A deliberate look at the print is a new starting point, even when the
+    // player was already looking out of the side window. Any further real
+    // motion takes over from the current angle, including mid-transition.
+    private void FramePassengerAction(Vector2 target)
+    {
+        _rideLookManual = false;
+        _rideActionFrom = _rideFramedLook = _rideActionElapsed >= 0f ? _rideFramedLook : _rideLook;
+        // The book still sees the requested gaze immediately. Only the
+        // camera interpolates, so its availability windows stay unchanged.
+        _rideLook = _rideActionTarget = target;
+        _rideActionElapsed = _photoNivaPlayer?.ReducedMotion == true ? -1f : 0f;
+        ApplyPrologueRideLook();
+    }
+
+    private void UpdatePassengerAction(float delta)
+    {
+        _rideActionElapsed += delta;
+        var showing = _photoNivaEvidenceClock >= 0f;
+        var target = _rideActionTarget;
+        if (showing && _photoNivaPlayer?.ReducedMotion != true)
+        {
+            // His question, the reply, the detail on the print, then the
+            // question back. The authored caption clock owns every pause.
+            var time = _photoNivaEvidenceClock;
+            var page = _photoNivaLapBook is { } book && IsInstanceValid(book)
+                ? PassengerAim(book.Position) : new Vector2(30f, -22f);
+            var pair = new Vector2(page.X + 8f, page.Y + 6f);
+            var speaker = PassengerSpeakerLook();
+            var attention = Mathf.SmoothStep(3.55f, 4.95f, time)
+                - Mathf.SmoothStep(6.95f, 8.35f, time) + Mathf.SmoothStep(10.2f, 11.85f, time);
+            target = _rideLook.Lerp(pair, Mathf.SmoothStep(0f, .45f, time)).Lerp(speaker, attention);
+            _rideActionTarget = target;
+        }
+        var duration = Mathf.Clamp(_rideActionFrom.DistanceTo(_rideLook) / 57f, .52f, 1.65f);
+        if (_photoNivaPlayer?.ReducedMotion == true) duration = .01f;
+        var blend = Mathf.SmoothStep(0f, duration, _rideActionElapsed);
+        _rideFramedLook = _rideActionFrom.Lerp(target, blend);
+        if (!showing && blend >= 1f)
+        {
+            _rideLook = _rideFramedLook;
+            _rideActionElapsed = -1f;
+        }
+        ApplyPrologueRideLook();
+    }
+
+    private Vector2 PassengerRoadLook()
+    {
+        if (_rideNiva is not { } car) return PhotoNivaRoadGaze;
+        var view = new Vector2(3f, -3f);
+        if (!_photoNivaVillageStarted && _approachRoad is { } road)
+        {
+            // Lead the bend in the actual road, without ever aiming at the
+            // optional forest figure. Looking for it remains the player's act.
+            var z = PhotoNivaApproachStartZ - _photoNivaApproachDistance;
+            var ahead = road.ToGlobal(PhotoNivaApproachPoint(Mathf.Max(PhotoNivaApproachEndZ, z - 28f)));
+            var point = car.ToLocal(ahead + Vector3.Up * 1.35f);
+            if (point.Z < -3f)
+            {
+                var curve = PassengerAim(point);
+                view.X += Mathf.Clamp(curve.X, -12f, 12f) * .75f;
+                view.Y += Mathf.Clamp(curve.Y, -3f, 3f) * .45f;
+            }
+            return view;
+        }
+
+        // Hold the view through the windscreen on crossing, then let the
+        // passenger notice the actual porch through the right-hand window.
+        var bridgeZ = Act1ConnectedWorld.RavineBridgeZ;
+        var bridgeX = (float)AgentBAct1HeightField.RavineCentre(bridgeZ);
+        var destination = _photoNivaVillageLength - _photoNivaVillageDistance < 46f
+            ? AgentBAct1Layout.HouseDoorPortalCenter + Vector3.Up * 1.2f
+            : new Vector3(bridgeX, car.GlobalPosition.Y + 1.35f, bridgeZ);
+        var local = car.ToLocal(destination);
+        if (local.Z > -1f) return view;
+        var angle = PassengerAim(local);
+        var distance = new Vector2(local.X, local.Z).Length();
+        var weight = (1f - Mathf.SmoothStep(21f, 38f, distance)) * Mathf.SmoothStep(1f, 10f, -local.Z);
+        return view.Lerp(new Vector2(Mathf.Clamp(angle.X, -38f, 24f), Mathf.Clamp(angle.Y - 2f, -6f, 5f)), weight);
     }
 
     private void UpdateRideLook(bool talking, float delta)
@@ -778,6 +949,13 @@ public partial class Act1DemoRoot
         UpdateRideRadio(delta);
         if (talking) return;
         var look = Input.GetVector("look_left", "look_right", "look_up", "look_down");
+        if (look.IsZeroApprox())
+        {
+            if (_photoNivaDriving && _photoNivaJourneyCut < 0f && _photoNivaGateClock < 0f)
+                UpdatePhotoNivaGaze(delta);
+            return;
+        }
+        TakePassengerLook();
         _rideLook -= look * delta * (_photoNivaPlayer?.GamepadLookSpeed ?? _player?.GamepadLookSpeed ?? 105f);
         ApplyPrologueRideLook();
     }
@@ -821,7 +999,9 @@ public partial class Act1DemoRoot
     {
         _rideLook.X = Mathf.Clamp(_rideLook.X, -95f, 105f);
         _rideLook.Y = Mathf.Clamp(_rideLook.Y, -45f, 40f);
-        if (_rideCamera is not null) _rideCamera.RotationDegrees = new(_rideLook.Y + _rideShake.Y, _rideLook.X + _rideShake.X, _rideShake.Y * .6f);
+        var look = _rideActionElapsed >= 0f ? _rideFramedLook : _rideLook;
+        var shake = _rideLookManual || _player?.ReducedMotion == true ? Vector2.Zero : _rideShake;
+        if (_rideCamera is not null) _rideCamera.RotationDegrees = new(look.Y + shake.Y, look.X + shake.X, shake.Y * .6f);
     }
 
     private static VehicleDefinition? LoadBabayNivaDefinition()
@@ -937,6 +1117,10 @@ public partial class Act1DemoRoot
         _parkedNivaForRide = null;
         _rideNiva = null;
         _rideCamera = null;
+        _rideDriverHead = -1;
+        _rideActionElapsed = -1f;
+        _rideCaptionRemaining = 0;
+        _rideLookManual = false;
         _playerHudForRide = null;
     }
 }

@@ -1,4 +1,5 @@
 using Godot;
+using Urman.Core.Persistence;
 
 namespace Urman.Godot;
 
@@ -581,6 +582,15 @@ public partial class Act1DemoRoot
     {
         if (_prologueCaption is null) return;
         var token = ++_prologueCaptionToken;
+        if (PhotoNivaArrivalActive)
+        {
+            // The cabin owns a pausable playback clock. A wall-time timer
+            // would expire behind the menu while the recording is stopped.
+            _rideCaptionRemaining = text.Length == 0 ? 0 : seconds;
+            _prologueCaption.Text = text;
+            _prologueCaption.Visible = _rideCaptionRemaining > 0;
+            return;
+        }
         _prologueCaption.Text = text;
         _prologueCaption.Visible = true;
         await ToSignal(GetTree().CreateTimer(seconds), SceneTreeTimer.SignalName.Timeout);
@@ -636,6 +646,18 @@ public partial class Act1DemoRoot
         _prologueCaption.AddThemeColorOverride("font_color", new Color(0.92f, 0.9f, 0.82f));
         _prologueCaption.AddThemeColorOverride("font_outline_color", Colors.Black);
         _prologueCaption.AddThemeConstantOverride("outline_size", 6);
+        if (PhotoNivaArrivalActive)
+        {
+            _prologueCaption.GrowVertical = Control.GrowDirection.Begin;
+            _prologueCaption.VerticalAlignment = VerticalAlignment.Bottom;
+            _prologueCaption.AnchorLeft = .055f;
+            _prologueCaption.AnchorRight = .945f;
+            _prologueCaption.OffsetLeft = _prologueCaption.OffsetRight = 0f;
+            _prologueCaption.OffsetBottom = -26f;
+            _prologueCaption.OffsetTop = -86f;
+            UrmanUiTheme.ApplyWorldText(_prologueCaption,
+                _photoNivaPlayer?.Accessibility ?? AccessibilitySettingsSnapshot.Default, UrmanUiTheme.Size.Subtitle);
+        }
         _prologueOverlay.AddChild(_prologueCaption);
         var skip = new Label
         {
@@ -672,6 +694,9 @@ public partial class Act1DemoRoot
         _prologueOverlay = null;
         _prologueBlackout = null;
         _prologueCaption = null;
+        ++_prologueCaptionToken;
+        _rideCaptionRemaining = 0;
+        _rideCaptionCue = null;
         StopNameCalls();
         PrologueVoice.Stop();
         _prologueFocusTween?.Kill();

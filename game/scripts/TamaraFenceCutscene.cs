@@ -20,25 +20,42 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
     private readonly Vector3 _impact;
 
     private Camera3D _camera = null!;
+    private Camera3D? _returnCamera;
     private CaptionStrip _captions = null!;
+    private PanelContainer _skipPanel = null!;
     private Label _skipHint = null!;
     private bool _skipRequested;
+    private bool _running;
     private bool _controlsReleased;
     private bool _playerWasInCar;
+    private bool _reducedMotion;
+    private Input.MouseModeEnum _previousMouse;
     internal bool InterruptedByLoad { get; private set; }
     private double _speed = 1.0;
     private Vector3 _camFrom;
     private Vector3 _camTo;
-    private Vector3 _lookTo;
+    private Vector3 _lookTo, _authoredLook;
     private float _fovFrom;
     private float _fovTo;
     private double _shotElapsed;
     private double _shotLength;
     private bool _handheld;
-    private bool _followTamara;
+    private string _shotTag = "";
+    private Node3D? _subject;
+    private Node3D? _phone;
+    private Aabb? _vehicleBounds;
+    private float _fenceX;
+    private float _guyEyeHeight, _tamaraEyeHeight;
     private LookAtModifier3D? _tamaraLook;
     private Node3D? _tamaraLookTarget;
     private Vector3 _tamaraLookGoal;
+    private TaskCompletionSource<bool>? _beat;
+    private Action<float>? _advance;
+    private double _beatTime, _beatDuration;
+    private AudioStreamPlayer3D? _footfall;
+    private readonly AudioStream?[] _steps = new AudioStream?[6];
+    private readonly Func<bool> _captionCancelled;
+    private string? _previousSpeaker;
 
     public bool SkipRequested => _skipRequested;
 
@@ -61,6 +78,7 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
         _player = player;
         _car = car;
         _impact = impact;
+        _captionCancelled = () => _skipRequested || !StillCurrent();
     }
 
     public override void _Ready()
@@ -70,59 +88,85 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
         _captions = CaptionStrip.Ensure(GetTree());
         var canvas = new CanvasLayer { Name = "SkipHintLayer", Layer = 16 };
         AddChild(canvas);
+        _skipPanel = new PanelContainer
+        {
+            Name = "SkipPlate", Visible = false, ThemeTypeVariation = UrmanUiTheme.SubtitlePanel,
+            MouseFilter = Control.MouseFilterEnum.Ignore, GrowHorizontal = Control.GrowDirection.Begin
+        };
+        canvas.AddChild(_skipPanel);
+        _skipPanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight);
+        _skipPanel.OffsetLeft = _skipPanel.OffsetRight = -UrmanUiTheme.Space.L;
+        _skipPanel.OffsetTop = _skipPanel.OffsetBottom = UrmanUiTheme.Space.L;
         _skipHint = new Label
         {
-            Name = "SkipHint",
+            Name = "SkipHint", ThemeTypeVariation = UrmanUiTheme.Subtitle,
             Text = _bridge.ResolveText("urman.chapter1:text/tamara-cutscene-skip-hint"),
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
-        _skipHint.SetAnchorsPreset(Control.LayoutPreset.BottomRight);
-        _skipHint.OffsetLeft = -460;
-        _skipHint.OffsetRight = -28;
-        _skipHint.OffsetTop = -64;
-        _skipHint.OffsetBottom = -24;
-        _skipHint.GrowHorizontal = Control.GrowDirection.Begin;
-        _skipHint.GrowVertical = Control.GrowDirection.Begin;
-        _skipHint.AddThemeColorOverride("font_outline_color", Colors.Black);
-        _skipHint.AddThemeConstantOverride("outline_size", 3);
-        _skipHint.HorizontalAlignment = HorizontalAlignment.Right;
-        canvas.AddChild(_skipHint);
+        _skipPanel.AddChild(_skipHint);
         AddToGroup(AccessibilityPresentation.TargetGroup);
         ApplyAccessibilitySettings(_player.Accessibility);
     }
 
     public void ApplyAccessibilitySettings(AccessibilitySettingsSnapshot settings)
     {
+        if (!_reducedMotion && settings.ReducedMotion && _shotLength > 0)
+        {
+            // Switching this on mid-shot holds the current frame instead of
+            // snapping back to the original focal length or starting position.
+            _camFrom = _camTo = _camera.GlobalPosition;
+            _fovFrom = _fovTo = _camera.Fov;
+        }
+        _reducedMotion = settings.ReducedMotion;
         if (!GodotObject.IsInstanceValid(_skipHint)) return;
+        _skipPanel.Theme = UrmanUiTheme.For(settings);
         var scale = Mathf.Clamp((float)settings.TextScale, .8f, 1.6f);
-        _skipHint.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(22 * scale));
-        _skipHint.AddThemeColorOverride("font_color", settings.HighContrast ? Colors.White : new Color(.95f, .92f, .84f));
+        _skipHint.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(UrmanUiTheme.Size.Body * scale));
     }
 
-    public override void _UnhandledInput(InputEvent inputEvent)
+    public override void _Input(InputEvent inputEvent)
     {
+        if (!_running || _controlsReleased) return;
         if (inputEvent.IsActionPressed("ui_cancel") || inputEvent is InputEventKey
             {
                 Pressed: true, Echo: false, PhysicalKeycode: Key.Space
             })
         {
-            _skipRequested = true;
             GetViewport().SetInputAsHandled();
+            RequestSkip();
         }
     }
 
     /// <summary>Test hook: the same scene at an accelerated clock.</summary>
     internal void AccelerateForTest(double speed) => _speed = speed;
 
-    internal void RequestSkip() => _skipRequested = true;
+    internal void RequestSkip()
+    {
+        _skipRequested = true;
+        if (_running) StopPresentation();
+    }
 
     public async Task<bool> RunAsync()
     {
+        // The crash checkpoint may have yielded through load-start, before
+        // this scene could subscribe. Never take input back from that loader.
+        if (_player.SessionTransitionActive || !StillCurrent())
+        {
+            InterruptedByLoad = true;
+            return false;
+        }
+        if (_player.UiModalOpen) return false;
+        _skipPanel.Visible = true;
         _playerWasInCar = _player.VehicleControlled;
+        _previousMouse = Input.MouseMode;
+        _returnCamera = GetViewport().GetCamera3D();
+        _running = true;
         _bridge.PlayTimeBoundary += OnSessionBoundary;
-        _player.SetModalOpen(true);
         try
         {
+            CheckContinuation();
+            _player.SetModalOpen(true);
+            Input.MouseMode = Input.MouseModeEnum.Hidden;
             await Script();
             return !_skipRequested && StillCurrent();
         }
@@ -132,11 +176,17 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
         }
         finally
         {
-            ClearTamaraLook();
-            if (GodotObject.IsInstanceValid(_skipHint)) _skipHint.GetParent().QueueFree();
-            _bridge.PlayTimeBoundary -= OnSessionBoundary;
-            ReleaseControls();
+            StopPresentation();
         }
+    }
+
+    public override void _ExitTree()
+    {
+        if (!_running) return;
+        // A world teardown is not a player's skip. Suppress the quest's
+        // banner and checkpoint before resuming the interrupted script.
+        InterruptedByLoad = true;
+        RequestSkip();
     }
 
     private void OnSessionBoundary(string boundary)
@@ -144,24 +194,45 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
         if (boundary != "load-start") return;
         // Release this scene's gate before the loader owns the next session.
         InterruptedByLoad = true;
-        _skipRequested = true;
+        RequestSkip();
+    }
+
+    private void StopPresentation()
+    {
+        if (!_running) return;
+        _running = false;
+        if (GodotObject.IsInstanceValid(_bridge)) _bridge.PlayTimeBoundary -= OnSessionBoundary;
         ClearTamaraLook();
+        if (GodotObject.IsInstanceValid(_footfall)) _footfall!.Stop();
+        if (GodotObject.IsInstanceValid(_skipPanel)) _skipPanel.Visible = false;
         ReleaseControls();
+        // Clear ownership before resuming the script: a completed waiter may
+        // synchronously run its finally block and hand control back to the quest.
+        var beat = _beat;
+        _beat = null;
+        _advance = null;
+        if (GodotObject.IsInstanceValid(_captions)) _captions.Dismiss(_captionCancelled);
+        beat?.TrySetCanceled();
     }
 
     private void ReleaseControls()
     {
-        if (_controlsReleased || !StillCurrent()) return;
+        if (_controlsReleased || !GodotObject.IsInstanceValid(_player) || !_player.IsInsideTree()
+            || !GodotObject.IsInstanceValid(_bridge) || !ReferenceEquals(_session, _bridge.ProjectionSessionIdentity)) return;
         _controlsReleased = true;
         _player.SetModalOpen(false);
-        if (_playerWasInCar && _car is { } car && GodotObject.IsInstanceValid(car))
-            car.VehicleCamera.MakeCurrent();
-        else if (_player.GetNodeOrNull<Camera3D>("Head/Camera3D") is { } headCamera)
-            headCamera.MakeCurrent();
+        Input.MouseMode = _previousMouse;
+        var camera = _returnCamera;
+        if (_playerWasInCar && _player.VehicleControlled && _car is { } car && GodotObject.IsInstanceValid(car))
+            camera = car.VehicleCamera;
+        if (camera is null || ReferenceEquals(camera, _camera) || !GodotObject.IsInstanceValid(camera)
+            || !camera.IsInsideTree() || camera.IsQueuedForDeletion())
+            camera = _player.GetNodeOrNull<Camera3D>("Head/Camera3D");
+        camera?.MakeCurrent();
     }
 
     private bool StillCurrent() => IsInsideTree() && !IsQueuedForDeletion()
-        && ReferenceEquals(_session, _bridge.SessionIdentity)
+        && GodotObject.IsInstanceValid(_bridge) && ReferenceEquals(_session, _bridge.SessionIdentity)
         && GodotObject.IsInstanceValid(_player) && _player.IsInsideTree();
 
     // ---- script ---------------------------------------------------------------
@@ -176,62 +247,86 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
     {
         using var document = System.Text.Json.JsonDocument.Parse(ScriptJsonOverride ?? global::Godot.FileAccess.GetFileAsString(ScriptPath));
         var actors = new Dictionary<string, Node3D>(StringComparer.Ordinal) { ["guy"] = _quest.GuyActor, ["tamara"] = _quest.TamaraActor };
-        // The wreck decides where car-anchored cameras stand: the Niva is
-        // nose-in at the breach, so those shots play from beside its flank on
-        // the street side, clear of the hull and the concrete pillars.
-        var car = _car is { } liveCar && GodotObject.IsInstanceValid(liveCar)
-            ? liveCar.GlobalPosition
-            : _impact + new Vector3(-1.6f, 0f, .9f);
-        var towardFence = _impact - car;
-        towardFence.Y = 0f;
-        if (towardFence.LengthSquared() < .01f) towardFence = Vector3.Right;
-        var streetSide = -towardFence.Normalized();
-        var quarter = new Vector3(-streetSide.Z, 0, streetSide.X);
+        // Use the intact fence plane even after the boards have begun to fall.
+        var panel = _quest.Panels[0];
+        _fenceX = panel.Root.GetParent<Node3D>().ToGlobal(panel.IntactTransform.Origin).X;
+        _guyEyeHeight = EyeHeight(_quest.GuyActor);
+        _tamaraEyeHeight = EyeHeight(_quest.TamaraActor);
+        _phone = _quest.GuyActor.FindChild("Phone", true, false) as Node3D;
+        var car = _impact + new Vector3(-1.6f, 0f, .9f);
         var guyOffsetZ = 0f;
-        if (_car is { } wreck && GodotObject.IsInstanceValid(wreck))
+        if (_car is { } wreck && GodotObject.IsInstanceValid(wreck) && wreck.IsInsideTree())
         {
             var hull = wreck.GlobalTransform * new Aabb(
                 wreck.Definition.HullCenter - wreck.Definition.HullSize * .5f, wreck.Definition.HullSize);
-            guyOffsetZ = Mathf.Max(0f, hull.End.Z + .7f - (-42.6f));
+            // A stale or remote vehicle cannot be the foreground of this breach.
+            if (hull.Grow(2f).HasPoint(_impact))
+            {
+                car = wreck.GlobalPosition;
+                _vehicleBounds = hull.Grow(.18f);
+                // Keep the entire sequence of authored sidesteps clear of the
+                // tail, including the last step after the cut back to the yard.
+                var closestZ = TamaraFenceQuest.GuyFilmingSpot.Z;
+                foreach (var cue in document.RootElement.GetProperty("entities").EnumerateArray())
+                {
+                    var move = cue.GetProperty("params");
+                    if (!move.GetProperty("action").ValueEquals("move") || !move.GetProperty("actor").ValueEquals("guy")) continue;
+                    foreach (var stop in move.GetProperty("stops").EnumerateArray())
+                        closestZ = Mathf.Min(closestZ, stop[1].GetSingle());
+                }
+                guyOffsetZ = Mathf.Max(0f, hull.End.Z + .7f - closestZ);
+            }
         }
+        var towardFence = (_impact - car) with { Y = 0 };
+        if (towardFence.LengthSquared() < .01f) towardFence = Vector3.Right;
+        var streetSide = -towardFence.Normalized();
+        var quarter = new Vector3(-streetSide.Z, 0, streetSide.X);
 
-        Vector3 Point(System.Text.Json.JsonElement spec)
+        Vector3 Point(System.Text.Json.JsonElement spec, Vector3? camera = null)
         {
             if (spec.TryGetProperty("point", out var point))
             {
                 var value = new Vector3(point[0].GetSingle(), point[1].GetSingle(), point[2].GetSingle());
-                if (spec.TryGetProperty("guyOffset", out var offset) && offset.GetBoolean()) value.Z += guyOffsetZ;
-                if (spec.TryGetProperty("guyArrival", out var arrival) && arrival.GetBoolean())
+                if (spec.TryGetProperty("guyOffset", out var offset) && offset.GetBoolean()
+                    || spec.TryGetProperty("guyArrival", out var arrival) && arrival.GetBoolean())
                     value.Z += guyOffsetZ;
+                value.Y += GroundAt(value.X, value.Z);
                 return value;
             }
 
-            if (spec.TryGetProperty("betweenActors", out _))
+            if (spec.TryGetProperty("betweenActors", out _) && camera is { } position)
             {
-                var position = new Vector3(6.7f, 2.1f, -40.2f);
-                var direction = (actors["guy"].GlobalPosition + Vector3.Up * .9f - position).Normalized()
-                    + (actors["tamara"].GlobalPosition + Vector3.Up * .9f - position).Normalized();
+                // Bisect the two actual viewing angles, not the distance on the
+                // ground. The filming spot moves when the car stops at an angle.
+                var guy = _quest.GuyActor.GlobalPosition + Vector3.Up * (_guyEyeHeight - .45f);
+                var tamara = _quest.TamaraActor.GlobalPosition + Vector3.Up * (_tamaraEyeHeight - .45f);
+                var direction = (guy - position).Normalized() + (tamara - position).Normalized();
                 return position + direction.Normalized() * 5f;
             }
 
             var anchor = spec.GetProperty("car");
             var away = anchor.TryGetProperty("awayFromImpact", out var distance) ? distance.GetSingle() : 0f;
             var quarterDistance = anchor.TryGetProperty("quarter", out var q) ? q.GetSingle() : 0f;
-            if (anchor.TryGetProperty("towardImpact", out var fraction))
-                return car.Lerp(_impact, fraction.GetSingle()) + Vector3.Up * anchor.GetProperty("height").GetSingle();
-            return car + streetSide * away + quarter * quarterDistance + Vector3.Up * anchor.GetProperty("height").GetSingle();
+            var at = anchor.TryGetProperty("towardImpact", out var fraction)
+                ? car.Lerp(_impact, fraction.GetSingle()) : car + streetSide * away + quarter * quarterDistance;
+            at.Y = GroundAt(at.X, at.Z) + anchor.GetProperty("height").GetSingle();
+            return at;
         }
 
-        Vector3 Target(Node3D actor, System.Text.Json.JsonElement spec)
+        Vector3 Target(System.Text.Json.JsonElement spec)
         {
-            if (spec.TryGetProperty("impact", out _)) return _impact with { Y = actor.GlobalPosition.Y };
-            if (spec.TryGetProperty("actor", out var other)) return actors[other.GetString()!].GlobalPosition;
+            if (spec.TryGetProperty("impact", out _)) return _impact + Vector3.Up * .15f;
+            if (spec.TryGetProperty("actor", out var other)) return Eyes(actors[other.GetString()!]);
             var point = spec.GetProperty("point");
-            return new Vector3(point[0].GetSingle(), actor.GlobalPosition.Y, point[1].GetSingle());
+            var x = point[0].GetSingle();
+            var z = point[1].GetSingle();
+            var height = _shotTag == "boards-talk" ? .16f : _shotTag == "tamara-reaction" ? .62f : 1.28f;
+            return new Vector3(x, GroundAt(x, z) + height, z);
         }
 
         foreach (var entity in document.RootElement.GetProperty("entities").EnumerateArray())
         {
+            CheckContinuation();
             var p = entity.GetProperty("params");
             Node3D Actor() => actors[p.GetProperty("actor").GetString()!];
             bool Flag(string name) => p.TryGetProperty(name, out var value) && value.GetBoolean();
@@ -243,7 +338,7 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
                     var at = p.GetProperty("at");
                     var x = at[0].GetSingle();
                     var z = at[1].GetSingle();
-                    if (Actor() == _quest.GuyActor) z = Mathf.Max(z, -41.9f + guyOffsetZ + .5f);
+                    if (Actor() == _quest.GuyActor) z = Mathf.Max(z, TamaraFenceQuest.GuyFilmingSpot.Z + guyOffsetZ + .5f);
                     Place(Actor(), new Vector3(x, GroundAt(x, z), z));
                     break;
                 }
@@ -251,19 +346,22 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
                 case "cut":
                 {
                     var tag = p.GetProperty("tag").GetString()!;
-                    var follow = tag == "tamara-comes-out" && !_player.Accessibility.ReducedMotion;
-                    Cut(tag, Point(p.GetProperty("position")), follow ? actors["tamara"].GlobalPosition + Vector3.Up * 1.2f : Point(p.GetProperty("look")),
-                        p.GetProperty("fov").GetSingle(), p.GetProperty("seconds").GetSingle(), Flag("handheld"), Flag("pushIn"));
-                    _followTamara = follow;
+                    var position = Point(p.GetProperty("position"));
+                    var look = p.GetProperty("look");
+                    if (look.TryGetProperty("betweenActors", out _))
+                        position.Y = Mathf.Max(position.Y, GroundAt(position.X, position.Z) + 2.95f);
+                    Cut(tag, position, Point(look, position), p.GetProperty("fov").GetSingle(),
+                        p.GetProperty("seconds").GetSingle(), Flag("handheld"), Flag("pushIn"));
                     break;
                 }
                 case "wait": await Pause(p.GetProperty("seconds").GetDouble()); break;
                 case "say":
-                    if (p.TryGetProperty("talk", out var talker))
-                        await SayAs(actors[talker.GetString()!], p.GetProperty("speaker").GetString()!, p.GetProperty("text").GetString()!, p.GetProperty("seconds").GetSingle(), Flag("deadpan"));
-                    else
-                        await Say(p.GetProperty("speaker").GetString()!, p.GetProperty("text").GetString()!, p.GetProperty("seconds").GetSingle(), Flag("deadpan"));
+                {
+                    var actor = p.TryGetProperty("talk", out var talker) ? actors[talker.GetString()!] : null;
+                    await Say(p.GetProperty("speaker").GetString()!, p.GetProperty("text").GetString()!,
+                        p.GetProperty("seconds").GetSingle(), Flag("deadpan"), actor);
                     break;
+                }
                 case "move":
                 {
                     var actor = Actor();
@@ -273,12 +371,13 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
                     Vector2? finalFacing = p.TryGetProperty("finalFacing", out var face)
                         ? new Vector2(face[0].GetSingle(), face[1].GetSingle()) : null;
                     await MoveAlong(actor, stops, p.GetProperty("speed").GetSingle(), finalFacing);
+                    CheckContinuation();
                     if (actor == _quest.TamaraActor && finalFacing.HasValue) BeginTamaraLook(actor);
                     break;
                 }
                 case "face":
-                    if (Actor() == _quest.GuyActor) await TurnGuyTowards(Target(Actor(), p.GetProperty("target")));
-                    else FaceTowards(Actor(), Target(Actor(), p.GetProperty("target")));
+                    if (Actor() == _quest.GuyActor) await TurnGuyTowards(Target(p.GetProperty("target")));
+                    else FaceTowards(Actor(), Target(p.GetProperty("target")));
                     break;
                 case "filming": Filming(p.GetProperty("on").GetBoolean()); break;
                 case "laugh": SetGuyLaugh(p.GetProperty("level").GetSingle()); break;
@@ -310,19 +409,38 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
     private static float GroundAt(float x, float z) =>
         Urman.Experiments.AgentBAct1.AgentBAct1HeightField.CollisionGround(x, z);
 
+    private static float EyeHeight(Node3D actor)
+    {
+        foreach (var rig in actor.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>())
+        {
+            var head = rig.FindBone("Head");
+            if (head < 0) head = rig.FindBone("head");
+            if (head < 0) continue;
+            var height = rig.ToGlobal(rig.GetBoneGlobalRest(head).Origin).Y - actor.GlobalPosition.Y + .075f;
+            if (height is > 1.25f and < 1.95f) return height;
+        }
+        return 1.56f;
+    }
+
+    private Vector3 Eyes(Node3D actor) => actor.GlobalPosition + Vector3.Up *
+        (actor == _quest.TamaraActor ? _tamaraEyeHeight : _guyEyeHeight);
+
     private void FaceTowards(Node3D actor, Vector3 worldPoint)
     {
         Trace($"face {ActorName(actor)} {V(worldPoint)}");
-        var direction = worldPoint - actor.GlobalPosition;
-        direction.Y = 0;
-        if (direction.LengthSquared() < .0001f) return;
         if (actor == _quest.TamaraActor && _tamaraLookTarget is not null)
         {
-            _tamaraLookGoal = actor.GlobalPosition + Vector3.Up * 1.56f + direction.Normalized() * 3f;
+            var eye = Eyes(actor);
+            _tamaraLookGoal = eye + (worldPoint - eye).Normalized() * 3f;
             return;
         }
-        actor.RotationDegrees = new(0,
-            Mathf.RadToDeg(Mathf.Atan2(direction.X, direction.Z)), 0);
+        FaceAlong(actor, worldPoint - actor.GlobalPosition);
+    }
+
+    private static void FaceAlong(Node3D actor, Vector3 direction)
+    {
+        if (direction.X * direction.X + direction.Z * direction.Z > .0001f)
+            actor.Rotation = new(0, Mathf.Atan2(direction.X, direction.Z), 0);
     }
 
     private async Task TurnGuyTowards(Vector3 worldPoint)
@@ -337,18 +455,8 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
         var angle = Mathf.Abs(Mathf.AngleDifference(from, to));
         if (angle < Mathf.DegToRad(3)) return;
         var duration = Mathf.Clamp(angle / Mathf.DegToRad(150), .15f, .8f);
-        var elapsed = 0f;
-        var last = Time.GetTicksMsec() / 1000.0;
-        while (elapsed < duration)
-        {
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            CheckContinuation();
-            var now = Time.GetTicksMsec() / 1000.0;
-            elapsed += (float)((now - last) * _speed);
-            last = now;
-            var t = Mathf.Clamp(elapsed / duration, 0f, 1f);
-            guy.Rotation = new(0, Mathf.LerpAngle(from, to, t * t * (3f - 2f * t)), 0);
-        }
+        await Beat(duration, t => guy.Rotation = new(0, Mathf.LerpAngle(from, to, Ease(t)), 0));
+        CheckContinuation();
     }
 
     private void BeginTamaraLook(Node3D tamara)
@@ -358,13 +466,14 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
         var rig = body.GetNode<Skeleton3D>(body.Skeleton);
         _tamaraLookTarget = new Node3D { Name = "TamaraLookTarget" };
         AddChild(_tamaraLookTarget);
-        _tamaraLookGoal = tamara.GlobalPosition + Vector3.Up * 1.56f + tamara.GlobalBasis.Z * 3f;
+        _tamaraLookGoal = Eyes(tamara) + tamara.GlobalBasis.Z.Normalized() * 3f;
         _tamaraLookTarget.GlobalPosition = _tamaraLookGoal;
         _tamaraLook = new LookAtModifier3D
         {
             Name = "TamaraConversationLook", BoneName = "Head", Influence = 0,
             ForwardAxis = SkeletonModifier3D.BoneAxis.PlusZ,
-            PrimaryRotationAxis = Vector3.Axis.Y, UseSecondaryRotation = false,
+            PrimaryRotationAxis = Vector3.Axis.Y, UseSecondaryRotation = true,
+            SecondaryLimitAngle = Mathf.DegToRad(17),
             UseAngleLimitation = true, SymmetryLimitation = true,
             PrimaryLimitAngle = Mathf.DegToRad(35), Duration = (float)(.25 / _speed)
         };
@@ -384,27 +493,111 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
         _tamaraLookTarget = null;
     }
 
+    private static float Ease(float t) => t * t * (3f - 2f * t);
+
     private void Cut(string tag, Vector3 position, Vector3 look, float fov, float seconds,
         bool handheld = false, bool pushIn = false)
     {
         CheckContinuation();
-        ShotShown?.Invoke(tag);
-        Trace(FormattableString.Invariant($"cut {tag} {V(position)} {V(look)} {fov:0.##} {seconds:0.##} {handheld} {pushIn}"));
-        pushIn &= !_player.Accessibility.ReducedMotion;
-        // A cut has its own camera base; never fly through the old composition.
+        _shotTag = tag;
+        _subject = tag switch
+        {
+            "guy-arrives" or "filming" or "punchline" => _quest.GuyActor,
+            "tamara-comes-out" or "explains" or "tamara-reaction" or "boards-talk" => _quest.TamaraActor,
+            _ => null
+        };
+        if (_subject is { } tamara && tamara == _quest.TamaraActor)
+        {
+            var face = Eyes(tamara);
+            // Give the reply a reverse angle on the same side of the line of
+            // action. A camera across intact palings would frame the fence.
+            if (tag == "explains" && position.X > face.X) position.X = 2 * face.X - position.X;
+            if (tag == "tamara-comes-out" || !OpenSightline(position, face))
+                position.X = Mathf.Max(position.X, _fenceX + .42f);
+        }
+        if (_subject is not null)
+        {
+            if (_vehicleBounds is { } hull && hull.HasPoint(position))
+                position.Z = hull.End.Z + .25f;
+            position.Y = Mathf.Max(position.Y, GroundAt(position.X, position.Z) + .75f);
+            // The authored side of a conversation is consistent even when a
+            // diagonal impact moved the phone operator further up the street.
+            if (tag is "filming" or "explains" or "punchline" or "tamara-reaction" or "boards-talk")
+            {
+                var guy = _quest.GuyActor.GlobalPosition;
+                var axis = (_quest.TamaraActor.GlobalPosition - guy) with { Y = 0 };
+                var normal = new Vector3(-axis.Z, 0, axis.X).Normalized();
+                var side = (position - guy).Dot(normal);
+                if (side < .52f) position += normal * (.52f - side);
+            }
+        }
+
         _camFrom = position;
-        _camTo = pushIn ? position.MoveToward(look, .25f) : position;
-        _lookTo = look;
-        _followTamara = false;
         _fovFrom = fov;
-        _fovTo = pushIn ? fov - 4f : fov;
         _shotElapsed = 0;
-        _shotLength = pushIn ? seconds : .18;
-        _handheld = handheld && !_player.Accessibility.ReducedMotion;
+        _shotLength = Math.Max(.05, seconds);
+        _handheld = handheld;
+        _lookTo = _authoredLook = look;
+        var arrival = tag is "tamara-comes-out" or "guy-arrives";
+        if (_subject is { } lead && !(_reducedMotion && arrival))
+            _lookTo = FrameSubject(lead, position);
+        var push = pushIn && !_reducedMotion ? Mathf.Min(.24f, position.DistanceTo(_lookTo) * .085f) : 0f;
+        _camTo = position.MoveToward(_lookTo, push);
+        _fovTo = push > 0 ? fov - 2.5f : fov;
         _camera.GlobalPosition = position;
-        _camera.LookAt(look);
+        _camera.LookAt(_lookTo);
         _camera.Fov = fov;
         _camera.MakeCurrent();
+        _camera.ResetPhysicsInterpolation();
+        Trace(FormattableString.Invariant($"cut {tag} {V(position)} {V(_lookTo)} {fov:0.##} {seconds:0.##} {handheld} {pushIn}"));
+        ShotShown?.Invoke(tag);
+    }
+
+    private bool OpenSightline(Vector3 from, Vector3 to)
+    {
+        if (from.X >= _fenceX + .28f || to.X <= _fenceX) return true;
+        if (from.X > _fenceX - .28f) return false;
+        var crossing = Mathf.Lerp(from.Z, to.Z, (_fenceX - from.X) / (to.X - from.X));
+        foreach (var panel in _quest.Panels)
+        {
+            if (!panel.Broken || panel.Body.GetChild(0) is not CollisionShape3D { Shape: BoxShape3D shape }) continue;
+            var centre = panel.Root.GetParent<Node3D>().ToGlobal(panel.IntactTransform.Origin);
+            if (Mathf.Abs(centre.Z - crossing) < shape.Size.Z * .5f - .20f) return true;
+        }
+        return false;
+    }
+
+    private Vector3 FrameSubject(Node3D actor, Vector3 position)
+    {
+        var eye = Eyes(actor);
+        var direction = eye - position;
+        var halfHeight = Mathf.Tan(Mathf.DegToRad(_fovFrom * .5f)) * direction.Length();
+        var right = direction.Cross(Vector3.Up).Normalized();
+        var other = actor == _quest.GuyActor ? _quest.TamaraActor : _quest.GuyActor;
+        var lookAt = other.Visible ? Eyes(other) : _impact;
+        var lead = right.Dot((lookAt - eye).Normalized());
+        // Hold the eyes slightly above centre. Leave space on the side the
+        // speaker is addressing and keep the bottom clear for the dialogue.
+        var aim = eye - Vector3.Up * Mathf.Min(.56f, halfHeight * .245f)
+            + right * (halfHeight * .32f * lead);
+        if (actor == _quest.GuyActor && _phone is { Visible: true })
+            aim = aim.Lerp(_phone.GlobalPosition, .17f);
+        // Studio still controls the static composition. On the two entrances
+        // the actor can walk through the entire frame, so follow the live mark.
+        return _shotTag is "guy-arrives" or "tamara-comes-out" ? aim : aim.Lerp(_authoredLook, .2f);
+    }
+
+    private void HoldArrivalFrame(Node3D actor, Vector3 end)
+    {
+        // Reduced motion gets one fixed setup spanning the entire walk. The
+        // midpoint in metres favours the far end of the walk and clips faces.
+        var start = Eyes(actor) - Vector3.Up * .38f;
+        end.Y = GroundAt(end.X, end.Z) + start.Y - actor.GlobalPosition.Y;
+        var from = (start - _camFrom).Normalized();
+        var to = (end - _camFrom).Normalized();
+        _lookTo = _camFrom + (from + to).Normalized() * 4f;
+        _camera.LookAt(_lookTo);
+        _camera.ResetPhysicsInterpolation();
     }
 
     private float _guyLaughLevel;
@@ -439,37 +632,83 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
         _guyLaughLevel = level;
     }
 
+    // Each wait, turn or walk has one completion, not a new signal awaiter and
+    // wall-clock sample per frame. Animation and camera advance on the same clock.
+    private Task Beat(double seconds, Action<float>? advance = null)
+    {
+        CheckContinuation();
+        if (seconds <= 0)
+        {
+            advance?.Invoke(1);
+            return Task.CompletedTask;
+        }
+        _advance = advance;
+        _beatTime = 0;
+        _beatDuration = seconds;
+        _beat = new TaskCompletionSource<bool>();
+        return _beat.Task;
+    }
+
+    private void AdvanceBeat(double delta)
+    {
+        if (_beat is not { } beat) return;
+        _beatTime += delta;
+        try
+        {
+            var progress = (float)Math.Min(1, _beatTime / _beatDuration);
+            _advance?.Invoke(progress);
+            if (progress < 1) return;
+        }
+        catch (Exception error)
+        {
+            _beat = null;
+            _advance = null;
+            beat.TrySetException(error);
+            return;
+        }
+        _beat = null;
+        _advance = null;
+        beat.TrySetResult(true);
+    }
+
     public override void _Process(double delta)
     {
-        if (_skipRequested || !StillCurrent() || _shotLength <= 0) return;
+        if (!_running) return;
+        if (_skipRequested || !StillCurrent()) { RequestSkip(); return; }
         var scaled = delta * _speed;
+        AdvanceBeat(scaled);
+        if (!_running || _shotLength <= 0) return;
+        var dt = (float)scaled;
         if (_tamaraLook is not null && _tamaraLookTarget is not null)
         {
-            _tamaraLook.Influence = Mathf.MoveToward(_tamaraLook.Influence, 1f, (float)scaled / .25f);
+            _tamaraLook.Influence = Mathf.MoveToward(_tamaraLook.Influence, 1f, dt / .25f);
             _tamaraLookTarget.GlobalPosition = _tamaraLookTarget.GlobalPosition.Lerp(
-                _tamaraLookGoal, 1f - Mathf.Exp(-10f * (float)scaled));
+                _tamaraLookGoal, 1f - Mathf.Exp(-10f * dt));
         }
         _shotElapsed += scaled;
-        var t = Mathf.Clamp((float)(_shotElapsed / _shotLength), 0f, 1f);
-        t = t * t * (3f - 2f * t);
-        _camera.GlobalPosition = _camFrom.Lerp(_camTo, t);
-        _camera.Fov = Mathf.Lerp(_fovFrom, _fovTo, t);
-        // Keep the walking subject in frame instead of holding on the empty porch.
-        if (_followTamara && !_player.Accessibility.ReducedMotion)
-            _lookTo = _lookTo.Lerp(_quest.TamaraActor.GlobalPosition + Vector3.Up * 1.2f,
-                1f - Mathf.Exp(-5f * (float)scaled));
-        _camera.LookAt(_lookTo);
-
-        if (_handheld)
+        if (!_reducedMotion)
         {
-            var time = (float)_shotElapsed;
-            var sway = new Vector3(
-                Mathf.Sin(time * 1.7f) * .018f + Mathf.Sin(time * 3.3f) * .008f,
-                Mathf.Sin(time * 1.1f) * .014f + Mathf.Sin(time * 2.9f) * .006f,
-                0f);
-            _camera.GlobalPosition += _camera.GlobalBasis * sway * .4f + sway * .6f;
+            var t = Ease(Mathf.Clamp((float)(_shotElapsed / _shotLength), 0f, 1f));
+            var position = _camFrom.Lerp(_camTo, t);
+            if (_subject is { } actor)
+            {
+                var response = _shotTag is "guy-arrives" or "tamara-comes-out" ? 6.5f : 3.2f;
+                _lookTo = _lookTo.Lerp(FrameSubject(actor, position), 1f - Mathf.Exp(-response * dt));
+            }
+            if (_handheld)
+            {
+                var time = (float)_shotElapsed;
+                // The first jolt dies away with the boards. The phone close-up
+                // has only the operator's small breathing movement.
+                var recoil = _shotTag == "hit" ? Mathf.Exp(-5f * time) * Mathf.Sin(time * 21f) : 0f;
+                var sway = new Vector3(Mathf.Sin(time * 1.7f) * .009f,
+                    Mathf.Sin(time * 1.2f) * .006f + .026f * recoil, .015f * recoil);
+                position += _camera.GlobalBasis * sway;
+            }
+            _camera.GlobalPosition = position;
+            _camera.Fov = Mathf.Lerp(_fovFrom, _fovTo, t);
+            _camera.LookAt(_lookTo);
         }
-
         _quest.UpdateGuyFilming(scaled, _guyLaughLevel);
     }
 
@@ -478,60 +717,53 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
         if (_skipRequested || !StillCurrent()) throw new OperationCanceledException();
     }
 
-    private async Task Pause(double seconds)
+    private Task Pause(double seconds)
     {
         Trace(FormattableString.Invariant($"wait {seconds:0.###}"));
-        await Wait(seconds);
+        return Beat(seconds);
     }
 
-    private async Task Wait(double seconds)
-    {
-        CheckContinuation();
-        var remaining = seconds;
-        var last = Time.GetTicksMsec() / 1000.0;
-        while (remaining > 0 && !_skipRequested && StillCurrent())
-        {
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            var now = Time.GetTicksMsec() / 1000.0;
-            remaining -= (now - last) * _speed;
-            last = now;
-        }
-        CheckContinuation();
-    }
-
-    private async Task Say(string speaker, string textSuffix, float seconds, bool deadpan = false)
+    private async Task Say(string speaker, string textSuffix, float seconds, bool deadpan = false, Node3D? actor = null)
     {
         CheckContinuation();
         var text = _bridge.ResolveText($"urman.chapter1:text/{textSuffix}");
-        // Deadpan lines get no beat before them; the others keep a small pause.
-        if (!deadpan)
-        {
-            await Wait(.18);
-        }
-
-        LineShown?.Invoke(textSuffix);
-        Trace(FormattableString.Invariant($"say {speaker} {textSuffix} {seconds:0.##} {deadpan}"));
-        // The authored beat is a minimum: a line stays up long enough to read
-        // it, so a longer caption never disappears mid-sentence.
-        var readable = Mathf.Max(seconds, text.Length * .055f + .9f);
-        await _captions.ShowAsync(speaker, text, (float)(readable / _speed),
-            () => _skipRequested || !StillCurrent());
+        // Preserve the written silences. A continuation needs only a breath,
+        // a change of voice a beat; the final dry observation has no lead-in.
+        if (!deadpan) await Beat(_previousSpeaker == speaker ? .105 : .205);
         CheckContinuation();
+        _previousSpeaker = speaker;
+        var talking = actor is not null && GeneratedCharacterKitDressing.PlayClip(actor, "Talk", .14 / _speed);
+        if (actor is not null) Trace($"talk {ActorName(actor)}");
+        if (deadpan && _shotTag == "boards-talk") FrameBrokenBoards();
+        Trace(FormattableString.Invariant($"say {speaker} {textSuffix} {seconds:0.##} {deadpan}"));
+        var readable = Mathf.Max(seconds, text.Length * .055f + .9f);
+        var showing = _captions.ShowAsync(speaker, text, (float)(readable / _speed), _captionCancelled);
+        LineShown?.Invoke(textSuffix);
+        await showing;
+        CheckContinuation();
+        if (talking) GeneratedCharacterKitDressing.PlayClip(actor!, "Idle", .16 / _speed);
     }
 
-    /// <summary>Whoever is speaking uses the kit's talk pose for the line; the
-    /// others keep their own clip. The phone guy stays in his filming pose —
-    /// his held arm is overlaid on the movement/idle clip by the quest owner.</summary>
-    private async Task SayAs(Node3D actor, string speaker, string textSuffix, float seconds, bool deadpan = false)
+    private void FrameBrokenBoards()
     {
-        Trace($"talk {ActorName(actor)}");
-        CheckContinuation();
-        var canTalk = GeneratedCharacterKitDressing.PlayClip(actor, "Talk", .18 / _speed);
-        await Say(speaker, textSuffix, seconds, deadpan);
-        if (canTalk && StillCurrent() && !_skipRequested)
+        // Match Tamara's downward glance on the last line to the actual toppled
+        // section. Never use an intact neighbour in an off-centre accident.
+        TamaraFenceQuest.FencePanel? nearest = null;
+        var best = float.PositiveInfinity;
+        foreach (var panel in _quest.Panels)
         {
-            GeneratedCharacterKitDressing.PlayClip(actor, "Idle", .18 / _speed);
+            if (!panel.Broken) continue;
+            var distance = Mathf.Abs(panel.Root.GlobalPosition.Z - _impact.Z);
+            if (distance >= best) continue;
+            nearest = panel;
+            best = distance;
         }
+        if (nearest is null) return;
+        var boards = nearest.Mesh.ToGlobal(nearest.Mesh.GetAabb().GetCenter());
+        var position = boards + new Vector3(1.46f, 1.63f, 1.36f);
+        // Keep the lens over the fallen section on the courtyard side.
+        position.X = Mathf.Max(position.X, _fenceX + .48f);
+        Cut("broken-boards", position, boards, 48f, 2f);
     }
 
     private async Task MoveAlong(Node3D actor, Vector2[] stops, float metresPerSecond,
@@ -542,6 +774,8 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
         using var path = new Curve3D { BakeInterval = .05f };
         var points = new[] { new Vector3(actor.GlobalPosition.X, 0, actor.GlobalPosition.Z) }
             .Concat(stops.Select(stop => new Vector3(stop.X, 0, stop.Y))).ToArray();
+        if (_reducedMotion && _subject == actor && (_shotTag is "guy-arrives" or "tamara-comes-out"))
+            HoldArrivalFrame(actor, points[^1]);
         for (var index = 0; index < points.Length; index++)
         {
             var handle = Vector3.Zero;
@@ -559,6 +793,7 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
         if (actor == _quest.GuyActor)
         {
             await TurnGuyTowards(firstFacing);
+            CheckContinuation();
             GeneratedCharacterKitDressing.PlayClip(actor, "Walk", .18 / _speed);
         }
         else FaceTowards(actor, firstFacing);
@@ -575,32 +810,64 @@ public partial class TamaraFenceCutscene : Node, IAccessibilitySettingsTarget
             .FirstOrDefault(player => player.HasAnimation(clip) && player.CurrentAnimation.ToString() == clip);
         var cadence = metresPerSecond / 1.4f * (float)_speed;
         walkPlayer?.Play(customSpeed: cadence);
-        var elapsed = 0f;
-        var travelled = 0f;
-        var last = Time.GetTicksMsec() / 1000.0;
-        while (travelled < distance)
+        var duration = cruiseTime + brakeTime;
+        var stride = walkPlayer is null ? .60f
+            : Mathf.Clamp((float)walkPlayer.GetAnimation(clip).Length * .70f, .43f, .78f);
+        var nextContact = stride * .44f;
+        var step = 0;
+        var actorBank = actor == _quest.TamaraActor ? 3 : 0;
+        PrepareSteps(actorBank);
+        await Beat(duration, progress =>
         {
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            CheckContinuation();
-            var now = Time.GetTicksMsec() / 1000.0;
-            elapsed += (float)((now - last) * _speed);
-            last = now;
+            var elapsed = progress * duration;
             var brake = brakeTime > 0f ? Mathf.Clamp((elapsed - cruiseTime) / brakeTime, 0f, 1f) : 0f;
-            if (elapsed >= cruiseTime + brakeTime) travelled = distance;
-            else if (elapsed <= cruiseTime) travelled = elapsed * metresPerSecond;
-            else travelled = distance - brakeDistance + brakeDistance * (2f * brake - brake * brake);
+            var travelled = progress >= 1 ? distance : elapsed <= cruiseTime ? elapsed * metresPerSecond
+                : distance - brakeDistance + brakeDistance * (2f * brake - brake * brake);
             if (brake > 0) walkPlayer?.Play(customSpeed: (1f - brake) * cadence);
             var next = path.SampleBaked(travelled, true);
             next.Y = GroundAt(next.X, next.Z);
             actor.GlobalPosition = next;
             var tangent = path.SampleBaked(Mathf.Min(distance, travelled + .03f), true)
                 - path.SampleBaked(Mathf.Max(0, travelled - .03f), true);
-            FaceTowards(actor, next + tangent);
-        }
+            FaceAlong(actor, tangent);
+            if (travelled < nextContact) return;
+            // Do not play a burst of missed contacts after a long frame.
+            nextContact += stride * (1 + Mathf.Floor((travelled - nextContact) / stride));
+            if (_footfall is not null && _steps[actorBank + step++ % 3] is { } sound)
+            {
+                _footfall.GlobalPosition = next + Vector3.Up * .035f;
+                _footfall.Stream = sound;
+                _footfall.VolumeDb = -15f - 6f * brake;
+                _footfall.Play();
+            }
+        });
         CheckContinuation();
         // His two short moves are followed by pauses without an Idle cue.
         if (actor == _quest.GuyActor && walkPlayer is not null)
             GeneratedCharacterKitDressing.PlayClip(actor, "Idle", .16 / _speed);
+    }
+
+    // The quest owns the impact and splinter sounds. Only the approaching
+    // footsteps belong to the scene and must stop on skip or a session change.
+    private void PrepareSteps(int bank)
+    {
+        if (_steps[bank] is not null || _speed != 1 || DisplayServer.GetName() == "headless") return;
+        if (_footfall is null)
+        {
+            AudioSettingsService.EnsureBuses();
+            _footfall = new AudioStreamPlayer3D
+            {
+                Name = "ApproachingSteps", Bus = AudioSettingsService.SfxBus, UnitSize = 2.4f, MaxDistance = 11f
+            };
+            AddChild(_footfall);
+        }
+        var surface = bank == 0 ? (VillageSeason.Winter ? "snow_packed" : "wet_road")
+            : VillageSeason.Winter ? "snow_soft" : VillageSeason.Autumn ? "mud" : "grass";
+        for (var i = 0; i < 3; i++)
+        {
+            var path = $"res://assets/audio/act1/footsteps/step_{surface}_{i:00}.wav";
+            if (ResourceLoader.Exists(path)) _steps[bank + i] = ResourceLoader.Load<AudioStream>(path);
+        }
     }
 
 }
@@ -614,12 +881,16 @@ public partial class CaptionStrip : CanvasLayer, IAccessibilitySettingsTarget
     private Control _screen = null!;
     private Label _speaker = null!;
     private Label _line = null!;
-    private int _generation;
+    private VBoxContainer _layout = null!;
+    private float _scale = 1;
+    private double _remaining;
+    private TaskCompletionSource<bool>? _active;
+    private Func<bool>? _cancelled;
 
     public static CaptionStrip Ensure(SceneTree tree)
     {
         if (tree.GetFirstNodeInGroup("caption_strip") is CaptionStrip existing
-            && GodotObject.IsInstanceValid(existing))
+            && GodotObject.IsInstanceValid(existing) && !existing.IsQueuedForDeletion())
         {
             return existing;
         }
@@ -633,98 +904,101 @@ public partial class CaptionStrip : CanvasLayer, IAccessibilitySettingsTarget
     {
         AddToGroup("caption_strip");
         Layer = 14;
-        _screen = new Control
-        {
-            Name = "Screen",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Visible = false
-        };
+        _screen = new Control { Name = "Screen", MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         AddChild(_screen);
-        // Without a full-rect screen the panel's anchors resolve against a
-        // zero-sized control in the top-left corner and every caption lands
-        // off-screen. The strip is programmatic, so the preset has to be set
-        // here rather than in a scene file.
         _screen.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        var panel = new PanelContainer { Name = "Panel" };
-        _screen.AddChild(panel);
-        var style = new StyleBoxFlat
+        _layout = new VBoxContainer
         {
-            BgColor = new Color(.1f, .09f, .08f, .9f),
-            ContentMarginLeft = 22, ContentMarginRight = 22, ContentMarginTop = 10, ContentMarginBottom = 12,
-            CornerRadiusTopLeft = 4, CornerRadiusTopRight = 4, CornerRadiusBottomLeft = 4, CornerRadiusBottomRight = 4
+            Name = "Caption", MouseFilter = Control.MouseFilterEnum.Ignore,
+            AnchorLeft = .5f, AnchorRight = .5f, AnchorTop = 1, AnchorBottom = 1,
+            GrowHorizontal = Control.GrowDirection.Both, GrowVertical = Control.GrowDirection.Begin
         };
-        panel.AddThemeStyleboxOverride("panel", style);
-        var layout = new VBoxContainer();
-        layout.AddThemeConstantOverride("separation", 2);
-        panel.AddChild(layout);
+        _screen.AddChild(_layout);
+        _layout.AddThemeConstantOverride("separation", UrmanUiTheme.Space.Xs);
         _speaker = new Label
         {
-            Name = "Speaker",
-            MouseFilter = Control.MouseFilterEnum.Ignore
+            Name = "Speaker", ThemeTypeVariation = UrmanUiTheme.Speaker,
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin, MouseFilter = Control.MouseFilterEnum.Ignore
         };
-        _speaker.AddThemeFontSizeOverride("font_size", 14);
-        _speaker.AddThemeColorOverride("font_color", new Color(.82f, .68f, .42f));
+        _layout.AddChild(_speaker);
+        var panel = new PanelContainer
+        {
+            Name = "Panel", ThemeTypeVariation = UrmanUiTheme.SubtitlePanel, MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        _layout.AddChild(panel);
         _line = new Label
         {
-            Name = "Line",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Name = "Line", ThemeTypeVariation = UrmanUiTheme.Subtitle, MouseFilter = Control.MouseFilterEnum.Ignore,
             AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
-        _line.AddThemeFontSizeOverride("font_size", 20);
-        _line.AddThemeColorOverride("font_color", new Color(.95f, .92f, .84f));
-        _line.AddThemeColorOverride("font_outline_color", Colors.Black);
-        _line.AddThemeConstantOverride("outline_size", 3);
-        layout.AddChild(_speaker);
-        layout.AddChild(_line);
+        panel.AddChild(_line);
         AddToGroup(AccessibilityPresentation.TargetGroup);
-        if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
-        {
-            ApplyAccessibilitySettings(player.Accessibility);
-        }
-        panel.AnchorLeft = .14f;
-        panel.AnchorRight = .86f;
-        panel.AnchorTop = panel.AnchorBottom = 1f;
-        panel.OffsetLeft = panel.OffsetRight = 0;
-        panel.OffsetTop = -186;
-        panel.OffsetBottom = -104;
-        panel.GrowHorizontal = Control.GrowDirection.Both;
-        // Two wrapped lines at the largest accessibility scale still have to
-        // fit: the strip grows upward from its bottom anchor instead of
-        // pushing the text past the viewport edge.
-        panel.GrowVertical = Control.GrowDirection.Begin;
+        _screen.Resized += LayoutCaption;
+        ApplyAccessibilitySettings((GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController)?.Accessibility
+            ?? AccessibilitySettingsSnapshot.Default);
+        SetProcess(false);
     }
 
-    /// <summary>Captions are the only speech a player gets here: they grow with
-    /// the accessibility text scale and the strip rises with them.</summary>
+    // These are the dialogue itself, not a transcription of a voiced track.
     public void ApplyAccessibilitySettings(AccessibilitySettingsSnapshot settings)
     {
-        var scale = Mathf.Clamp((float)settings.TextScale, .8f, 1.6f);
-        _speaker.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(14 * scale));
-        _line.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(20 * scale));
-        _line.AddThemeColorOverride("font_color", settings.HighContrast ? Colors.White : new Color(.95f, .92f, .84f));
-        _speaker.AddThemeColorOverride("font_color", settings.HighContrast ? new Color(1f, .85f, .55f) : new Color(.82f, .68f, .42f));
+        _screen.Theme = UrmanUiTheme.For(settings);
+        _scale = Mathf.Clamp((float)settings.TextScale, .8f, 1.6f);
+        var speaker = UrmanUiTheme.Size.Speaker + (settings.HighContrast ? 0 : 6);
+        _speaker.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(speaker * _scale));
+        _line.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(UrmanUiTheme.Size.Subtitle * _scale));
+        LayoutCaption();
+    }
+
+    private void LayoutCaption()
+    {
+        var size = _screen.Size;
+        if (size.X <= 0 || size.Y <= 0) return;
+        var half = Mathf.Min(size.X * .45f, 398f * Mathf.Max(1f, _scale));
+        _layout.OffsetLeft = -half;
+        _layout.OffsetRight = half;
+        _layout.OffsetBottom = -Mathf.Clamp(size.Y * .075f, 20f, 72f);
+        _layout.OffsetTop = _layout.OffsetBottom;
     }
 
     public async Task ShowAsync(string speaker, string text, float seconds, Func<bool>? cancelled = null)
     {
-        // Ensure() can defer the first attachment when the scene is being built.
         if (!IsNodeReady()) await ToSignal(this, Node.SignalName.Ready);
-        if (cancelled?.Invoke() == true) return;
-        _generation++;
-        var generation = _generation;
+        if (!IsInsideTree() || cancelled?.Invoke() == true) return;
+        var previous = _active;
+        var current = new TaskCompletionSource<bool>();
+        _active = current;
+        _cancelled = cancelled;
+        _remaining = seconds;
         _speaker.Text = speaker;
         _line.Text = text;
+        LayoutCaption();
         _screen.Visible = true;
-        var remaining = seconds;
-        while (remaining > 0 && generation == _generation && IsInsideTree() && cancelled?.Invoke() != true)
-        {
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            remaining -= (float)GetProcessDeltaTime();
-        }
+        SetProcess(true);
+        previous?.TrySetResult(false);
+        await current.Task;
+    }
 
-        if (generation == _generation && IsInsideTree())
-        {
-            _screen.Visible = false;
-        }
+    public override void _Process(double delta)
+    {
+        _remaining -= delta;
+        if (_remaining <= 0 || _cancelled?.Invoke() == true) CloseLine();
+    }
+
+    internal void Dismiss(Func<bool> owner)
+    {
+        if (ReferenceEquals(_cancelled, owner)) CloseLine();
+    }
+
+    public override void _ExitTree() => CloseLine();
+
+    private void CloseLine()
+    {
+        var current = _active;
+        _active = null;
+        _cancelled = null;
+        SetProcess(false);
+        if (GodotObject.IsInstanceValid(_screen)) _screen.Visible = false;
+        current?.TrySetResult(true);
     }
 }
