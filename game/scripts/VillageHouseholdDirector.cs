@@ -73,7 +73,8 @@ public partial class VillageHouseholdDirector : Node3D
             // Bind after relocation/deferred suppression. Hidden kit copies do not
             // acquire sources; transparent glass in playable interiors stays intact.
             var identity=owner.GetPath().ToString();
-            pane.MaterialOverride=VillageWindowMaterials.For(identity);
+            var glassMaterial=VillageWindowMaterials.For(identity);
+            pane.MaterialOverride=glassMaterial;
             pane.SetMeta("occupiedWindow",true);
             pane.SetMeta("lightingRole","inhabited residential glass; shared warm curtains and frost");
             var bounds=pane.Mesh.GetAabb();
@@ -81,7 +82,13 @@ public partial class VillageHouseholdDirector : Node3D
             var normal=(pane.GlobalBasis*(bounds.Size.X<bounds.Size.Z ? Vector3.Right:Vector3.Back));
             normal.Y=0; normal=normal.Normalized();
             if (normal.Dot(centre-owner.GlobalPosition)<0) normal=-normal;
-            _windows.Add(new Window(pane, centre, normal, pane.GetPath().ToString()));
+            // Match the glass shader's MODEL_MATRIX origin, not the mesh centre.
+            var origin=pane.GlobalPosition;
+            var phase=glassMaterial.GetShaderParameter("curtain_phase").AsSingle();
+            var seed=origin.X*.327f+origin.Z*.583f+phase;
+            seed-=Mathf.Floor(seed);
+            var transmission=Mathf.Lerp(.12f,1f,Mathf.SmoothStep(.12f,.28f,seed));
+            _windows.Add(new Window(pane, centre, normal, pane.GetPath().ToString(), transmission));
             if (!owners.TryGetValue(owner.GetInstanceId(),out var house))
             {
                 house=new House(owner,identity,world.GetPathTo(owner).ToString(),centre-normal*.65f,centre+normal*.7f);
@@ -361,7 +368,18 @@ public partial class VillageHouseholdDirector : Node3D
         // Match retained panes first, then use idle lamps before fading old ones.
         var power=VillageSeason.Winter ? (night ? 2.45f : 2.1f) : (night ? 1.25f : .78f);
         for(var rank=0;rank<SpillBudget;rank++)
-            _spillTargets[rank]=power*(1f-Mathf.SmoothStep(12f,18f,Mathf.Sqrt(_distances[rank])));
+        {
+            var index=_nearest[rank];
+            if(index<0){_spillTargets[rank]=0f;continue;}
+            var window=_windows[index];
+            // Occupancy can change with the season. Read only the selected panes.
+            var occupancy=1f;
+            if(window.Pane.MaterialOverride is ShaderMaterial glass &&
+                glass.GetShaderParameter("occupancy") is { VariantType: Variant.Type.Float } value)
+                occupancy=Mathf.Clamp(value.AsSingle(),0f,1f);
+            _spillTargets[rank]=power*window.Transmission*occupancy
+                *(1f-Mathf.SmoothStep(12f,18f,Mathf.Sqrt(_distances[rank])));
+        }
         Array.Fill(_spillRanks,-1);
         Span<bool> claimed=stackalloc bool[SpillBudget];
         claimed.Clear();
@@ -482,7 +500,7 @@ public partial class VillageHouseholdDirector : Node3D
         if(_voices[0] is null)return;
         StopVoices();foreach(var clip in _clips.Values)clip.Stream.Dispose();_clips.Clear();_clipBytes=0;
     }
-    private sealed record Window(MeshInstance3D Pane,Vector3 Centre,Vector3 Normal,string Path);
+    private sealed record Window(MeshInstance3D Pane,Vector3 Centre,Vector3 Normal,string Path,float Transmission);
     private sealed class House(Node3D owner,string identity,string scheduleIdentity,Vector3 inside,Vector3 outside)
     {
         public Node3D Owner=owner;public string Identity=identity;public Vector3 Inside=inside,Outside=outside;

@@ -84,10 +84,16 @@ public static class VillageWindowMaterials
             } else {
                 transmitted += 0.09 * sin(UV.x * 38.0 + curtain_phase);
             }
-            float tv = .64 + .14 * sin(1.43 * TIME + curtain_phase)
-                + .12 * smoothstep(.3, .8, sin(3.21 * TIME + curtain_phase));
-            vec3 room = mix(room_color.rgb, vec3(.16,.42,.90) * tv, television)
-                * transmitted * occupancy;
+            // A household shares a lamp palette. A side room can be unlit,
+            // and the television stays in one part of the house.
+            float lit = mix(0.12, 1.0, smoothstep(0.12, 0.28, pane_seed));
+            vec3 room = room_color.rgb;
+            if (television > 0.0 && pane_seed > 0.68) {
+                float tv = 0.64 + 0.14 * sin(1.43 * TIME + curtain_phase)
+                    + 0.12 * smoothstep(0.3, 0.8, sin(3.21 * TIME + curtain_phase));
+                room = mix(room, vec3(0.16, 0.42, 0.90) * tv, television);
+            }
+            room *= transmitted * occupancy * lit;
             vec3 warm = room * lamp_energy * day_gain * (1.0 - ice * 0.7);
             EMISSION = min(warm, vec3(emission_ceiling));
             // Keep sky and crystalline highlights in the daylight response.
