@@ -202,8 +202,8 @@ public partial class Main
                 _arrivalCpuUsec += elapsed;
                 _arrivalWorstUsec = Math.Max(_arrivalWorstUsec, elapsed);
                 if (next) _arrivalJobCount++;
-                if (elapsed > 25000 && _arrivalOverruns++ < 20)
-                    GD.Print($"arrival-build-overrun|job={_arrivalJobCount}|usec={elapsed}");
+                if (elapsed > 25000 && (_arrivalOverruns++ < 20 || elapsed >= 200000))
+                    GD.Print($"arrival-build-overrun|job={_arrivalJobCount}|usec={elapsed}|step={(next ? _arrivalJobs.Current.Method.Name : "finish")}");
                 if (!next) { PublishStagedArrival(); break; }
             } while (Time.GetTicksUsec() - frameStart < budgetUsec && IsCurrentArrivalStage(session));
         }

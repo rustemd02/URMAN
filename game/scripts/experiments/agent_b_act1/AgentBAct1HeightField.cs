@@ -589,24 +589,38 @@ public static class AgentBAct1HeightField
         if (index.Segments.Length == 0) return (double.MaxValue, 3.0, 0.0);
         var centre = RoadIndexCell(x, z);
         var sample = new RoadSample();
-        var maxRing = Math.Max(Math.Max(centre.X - index.MinCell.X, index.MaxCell.X - centre.X),
-            Math.Max(centre.Y - index.MinCell.Y, index.MaxCell.Y - centre.Y));
+        // The Niva horizon extends kilometres past the road grid. Start at the
+        // first square that can touch a bucket and clip each edge to occupied
+        // bounds. Keep the original paired edge order for equal-distance ties.
+        var left = index.MinCell.X - centre.X;
+        var right = index.MaxCell.X - centre.X;
+        var top = index.MinCell.Y - centre.Y;
+        var bottom = index.MaxCell.Y - centre.Y;
+        var firstRing = Math.Max(0, Math.Max(Math.Max(left, -right), Math.Max(top, -bottom)));
+        var maxRing = Math.Max(Math.Max(-left, right), Math.Max(-top, bottom));
         var queryX = x / RoadIndexCellSize;
         var queryZ = z / RoadIndexCellSize;
-        for (var ring = 0; ring <= maxRing; ring++)
+        for (var ring = firstRing; ring <= maxRing; ring++)
         {
             if (ring == 0) SampleRoadCell(index, centre, centre, x, z, includeRelief, ref sample);
             else
             {
-                for (var offset = -ring; offset <= ring; offset++)
+                var endX = Math.Min(ring, right);
+                for (var offset = Math.Max(-ring, left); offset <= endX; offset++)
                 {
-                    SampleRoadCell(index, new(centre.X + offset, centre.Y - ring), centre, x, z, includeRelief, ref sample);
-                    SampleRoadCell(index, new(centre.X + offset, centre.Y + ring), centre, x, z, includeRelief, ref sample);
+                    if (-ring >= top && -ring <= bottom)
+                        SampleRoadCell(index, new(centre.X + offset, centre.Y - ring), centre, x, z, includeRelief, ref sample);
+                    if (ring >= top && ring <= bottom)
+                        SampleRoadCell(index, new(centre.X + offset, centre.Y + ring), centre, x, z, includeRelief, ref sample);
                 }
-                for (var offset = -ring + 1; offset < ring; offset++)
+                // The horizontal edges already own all four corners.
+                var endZ = Math.Min(ring - 1, bottom);
+                for (var offset = Math.Max(1 - ring, top); offset <= endZ; offset++)
                 {
-                    SampleRoadCell(index, new(centre.X - ring, centre.Y + offset), centre, x, z, includeRelief, ref sample);
-                    SampleRoadCell(index, new(centre.X + ring, centre.Y + offset), centre, x, z, includeRelief, ref sample);
+                    if (-ring >= left && -ring <= right)
+                        SampleRoadCell(index, new(centre.X - ring, centre.Y + offset), centre, x, z, includeRelief, ref sample);
+                    if (ring >= left && ring <= right)
+                        SampleRoadCell(index, new(centre.X + ring, centre.Y + offset), centre, x, z, includeRelief, ref sample);
                 }
             }
 
