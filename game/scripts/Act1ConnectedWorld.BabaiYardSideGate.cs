@@ -181,13 +181,8 @@ public partial class Act1ConnectedWorld
         // EX05 barrier with real physics, so clearing it changes a passage; the
         // visible pile is the barrier - same volume, grounded the same way - and
         // not a decoration beside an invisible wall.
-        _ex05PassageDrift = AddVisualLandformSurface(
-            presentation,
-            "ToolSnowPileServiceGap",
-            .72f, .46f, 1.38f,
-            BabaiFenceStation(BabaiServiceGapZ),
-            "eef2f6", "snow_ground", 0,
-            conformToTerrain: true);
+        _ex05PassageDrift = AddYardSnowDetail(presentation, "ToolSnowPileServiceGap",
+            new(.72f, .435f, 1.38f), BabaiFenceStation(BabaiServiceGapZ), "eef2f6");
         // The bank profile tapers into the terrain on all four sides. Keep
         // the same volume, ray target and saved shovel result in warm weather.
         if (!VillageSeason.Winter)

@@ -143,6 +143,8 @@ public partial class Act1ConnectedWorld
 
         public void Festoon(Vector3 a, Vector3 b, Vector3 normal, uint seed, bool rake = false)
         {
+            // Summer already mounts a separate span from the facade to a tree.
+            if (VillageSeason.Summer) return;
             var length = a.DistanceTo(b);
             if (length < 1f || length > 16f) return;
             var along = a.DirectionTo(b);
@@ -182,10 +184,10 @@ public partial class Act1ConnectedWorld
             for (var z = -1; z <= 1; z += 2)
                 Box(p + (along * x + normal * z) * .094f - Vector3.Up * .16f, along, new(.019f,.30f,.019f), Iron);
             var centre = p - Vector3.Up * .16f;
-            Bulb(centre, along, new(.174f,.277f,.174f), Glass[2], 1.65f);
+            Bulb(centre, along, new(.174f,.277f,.174f), Glass[2], VillageSeason.Summer ? .94f : 1.65f);
             root.AddChild(new OmniLight3D
             {
-                Position = centre + normal * .12f, LightColor = new("ffb564"), LightEnergy = 2.3f,
+                Position = centre + normal * .12f, LightColor = new("ffb564"), LightEnergy = VillageSeason.Summer ? 1.45f : 2.3f,
                 OmniRange = 4.9f, OmniAttenuation = 1.22f, ShadowEnabled = false,
                 DistanceFadeEnabled = true, DistanceFadeBegin = 18f, DistanceFadeLength = 9f
             });

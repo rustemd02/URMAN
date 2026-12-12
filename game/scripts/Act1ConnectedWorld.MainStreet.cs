@@ -136,6 +136,9 @@ public partial class Act1ConnectedWorld
 
     private static void DressMainStreet(Node3D core)
     {
+        // The baked strip still leads to the old house, across the asphalt.
+        // Warm-season approaches are already laid from the current gates.
+        core.GetNode<MeshInstance3D>("AgentBExteriorWorld/AgentB_TerrainRoadKit/URMAN_AgentB_TerrainRoadKit/Road_HousePath").Hide();
         var soil = CompactedSoil(false);
         var pathSoil = CompactedSoil(true, false);
         foreach (var lane in core.GetNode<Node3D>("OpenPartStreets").GetChildren().OfType<MeshInstance3D>())
