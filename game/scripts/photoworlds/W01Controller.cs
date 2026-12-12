@@ -22,6 +22,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     {
         yield return GroundScenePath;
         yield return BranchScenePath;
+        yield return ShuraleScenePath;
         yield return PhotoTableauScenePath;
         if (includeForestEpisode)
         {
@@ -29,7 +30,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             yield return HeroRootTurnScenePath;
             yield return F14OldRootSupportScenePath;
             yield return BagScenePath;
-            yield return ShuraleScenePath;
             yield return ShuraleRootedShootScenePath;
             yield return ShuraleWorkAudioPath;
         }

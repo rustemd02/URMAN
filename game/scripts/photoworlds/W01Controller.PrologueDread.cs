@@ -92,7 +92,7 @@ public partial class W01Controller
     private double _eyesNextSpawn;
     private double _dreadNextSound;
     private double _dreadLastScare = -100;
-    private readonly bool[] _dreadFired = new bool[16];
+    private readonly bool[] _dreadFired = new bool[17];
     private AudioStreamPlayer? _dreadDrone;
     private AudioStreamPlayer? _dreadHeart;
     private Camera3D? _fallCamera;
@@ -113,6 +113,7 @@ public partial class W01Controller
         {
             EnsureTorch();
             EnsureEyes();
+            EnsureWatchFigure();
             return;
         }
         ReleaseFallCamera(null);
@@ -135,6 +136,7 @@ public partial class W01Controller
         if (_dreadRunner is { } runner && GodotObject.IsInstanceValid(runner)) runner.Visible = false;
         if (_lurker is { } lurker && GodotObject.IsInstanceValid(lurker)) lurker.Visible = false;
         _lurkerAge = -1f;
+        if (_watchFigure is { } figure && GodotObject.IsInstanceValid(figure)) figure.Hide();
     }
 
     private void ResetDread()
@@ -717,7 +719,7 @@ public partial class W01Controller
     {
         var from = ToGlobal(PrologueRoutePoint(Math.Min(progress + ahead, PrologueRouteLength - 6f), -7f, 0f));
         var to = ToGlobal(PrologueRoutePoint(Math.Min(progress + ahead + 2f, PrologueRouteLength - 4f), 7f, 0f));
-        UiFoley.PlayWorld(this, (from + to) * .5f + Vector3.Up, "forest/runner_past", -2f, 50f, 8f);
+        var rush = UiFoley.PlayWorld(this, from + Vector3.Up, "forest/runner_past", -5f, 50f, 8f);
         if (_accessibility.ReducedMotion) return;
         if (_dreadRunner is null || !GodotObject.IsInstanceValid(_dreadRunner))
         {
@@ -735,6 +737,8 @@ public partial class W01Controller
         {
             var t = elapsed / seconds;
             runner.GlobalPosition = from.Lerp(to, t);
+            if (rush is not null && GodotObject.IsInstanceValid(rush))
+                rush.GlobalPosition = runner.GlobalPosition + Vector3.Up;
             runner.SetVeil(.9f * Mathf.Sin(t * Mathf.Pi), elapsed * 9f);
             if (GodotObject.IsInstanceValid(player))
                 runner.LookAt(new Vector3(player.GlobalPosition.X, runner.GlobalPosition.Y, player.GlobalPosition.Z), Vector3.Up, true);
@@ -752,6 +756,147 @@ public partial class W01Controller
         return fallback is not null && ResourceLoader.Exists(fallback) ? ResourceLoader.Load<Texture2D>(fallback) : null;
     }
 
+    // Keep this instance separate from F14. No interaction target, work prop,
+    // physics body, facial details or changes to the shared animation clips.
+    private Node3D? _watchFigure;
+    private AnimationPlayer? _watchMotion;
+    private ShaderMaterial? _watchShade;
+    private Skeleton3D? _watchRig;
+    private StandardMaterial3D? _footShade;
+    private readonly List<(int Bone, int Child, Vector3 Low, Vector3 Reach)> _watchJoints = new();
+    private float _watchAge, _watchAgainAt;
+    private bool _watchAhead, _watchCanAppear;
+    private Vector3 _pursuitSource;
+
+    private void EnsureWatchFigure()
+    {
+        if (_watchFigure is not null || DisplayServer.GetName() == "headless") return;
+        var actor = LoadScene(ShuraleScenePath).Instantiate<Node3D>();
+        actor.Name = "InTheTrees";
+        actor.Visible = false;
+        RequireDescendant<Node3D>(actor, "ShuraleWorkBranch").Hide();
+        RequireDescendant<MeshInstance3D>(actor, "ShuraleBody_LOD0").Hide();
+        var skin = RequireDescendant<MeshInstance3D>(actor, "ShuraleBody_LOD1");
+        skin.Show();
+        skin.CastShadow = GeometryInstance3D.ShadowCastingSetting.On;
+        _watchRig = skin.GetNode<Skeleton3D>(skin.Skeleton);
+        // Release the working grip from the later scene. The torso folds
+        // towards the listener first, the longer arm comes after it.
+        void Limb(string start, string end, Vector3 low, Vector3? reach = null)
+        {
+            int bone = _watchRig.FindBone("mixamorig_" + start), child = _watchRig.FindBone("mixamorig_" + end);
+            if (bone >= 0 && child >= 0) _watchJoints.Add((bone, child, low, reach ?? low));
+        }
+        Limb("Spine", "Spine1", new(.07f, 1, -.1f), new(.38f, 1, -.69f));
+        Limb("Neck", "Head", new(-.08f, 1, -.27f), new(-.52f, .8f, -.49f));
+        Limb("LeftArm", "LeftForeArm", new(-.28f, -1, .08f));
+        Limb("LeftForeArm", "LeftHand", new(-.12f, -1, -.4f));
+        Limb("LeftHand", "LeftHandIndex1", new(-.16f, -1, -.14f));
+        Limb("RightArm", "RightForeArm", new(.42f, -1, .12f), new(.58f, -.42f, -.86f));
+        Limb("RightForeArm", "RightHand", new(.05f, -1, -.56f), new(-.07f, .16f, -1));
+        Limb("RightHand", "RightHandIndex1", new(.18f, -1, -.17f), new(-.09f, -.41f, -.91f));
+        _watchShade = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode unshaded, depth_prepass_alpha;
+            uniform float density = 0.0;
+            varying vec3 local;
+            void vertex(){ local = VERTEX; }
+            void fragment() {
+                float edge = pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),3.0);
+                float ragged = 0.12*sin(local.x*35.+local.y*4.) + 0.07*sin(local.z*26.-local.x*53.);
+                float grain = smoothstep(-.16,.19,density-.08+ragged);
+                ALBEDO = vec3(.0013,.0025,.004)+edge*vec3(.029,.048,.081);
+                ALPHA = density * grain;
+            }
+            """ } };
+        skin.MaterialOverride = _watchShade;
+        _footShade = new StandardMaterial3D
+        {
+            AlbedoTexture = SoftDot(), Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+        };
+        var imprint = new PlaneMesh { Size = new Vector2(.39f, .63f), Material = _footShade };
+        foreach (var side in new[] { -.29f, .29f })
+            actor.AddChild(new MeshInstance3D
+            {
+                Mesh = imprint, Position = new Vector3(side, .122f, -.04f),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
+        foreach (var motion in Descendants<AnimationPlayer>(actor))
+        {
+            _watchMotion = motion;
+            motion.CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Manual;
+            break;
+        }
+        AddChild(actor);
+        _watchFigure = actor;
+    }
+
+    private void ShowWatchFigure(Vector3 at, Vector3 eye, bool ahead)
+    {
+        if (_watchFigure is not { } actor) return;
+        actor.Position = at - Vector3.Up * .09f;
+        actor.LookAt(new Vector3(eye.X, actor.GlobalPosition.Y, eye.Z), Vector3.Up);
+        _watchAge = 0;
+        _watchAhead = ahead;
+        _watchShade!.SetShaderParameter("density", 0f);
+        _footShade!.AlbedoColor = Colors.Transparent;
+        _watchMotion?.Play("noticed");
+        actor.Show();
+    }
+
+    private void PoseWatchFigure(float age)
+    {
+        if (_watchRig is not { } rig || _watchFigure is not { } actor || _watchMotion is not { } motion) return;
+        float reach = _accessibility.ReducedMotion ? .64f : Mathf.SmoothStep(.32f, .89f, age);
+        // Sample the glance towards the listener, then adjust this instance only.
+        motion.Seek((1 - reach) * motion.CurrentAnimationLength, true);
+        var axes = rig.GlobalBasis.Inverse() * actor.GlobalBasis;
+        foreach (var joint in _watchJoints)
+        {
+            var current = rig.GetBoneGlobalPose(joint.Child).Origin - rig.GetBoneGlobalPose(joint.Bone).Origin;
+            var axis = rig.GetBoneGlobalPose(rig.GetBoneParent(joint.Bone)).Basis.Inverse();
+            var target = axes * joint.Low.Lerp(joint.Reach, reach);
+            var turn = new Quaternion((axis * current).Normalized(), (axis * target).Normalized());
+            rig.SetBonePoseRotation(joint.Bone, (turn * rig.GetBonePoseRotation(joint.Bone)).Normalized());
+        }
+    }
+
+    private bool TickWatchFigure(float p, float left, float dt)
+    {
+        if (_watchFigure is not { } actor || GetViewport().GetCamera3D() is not { } camera) return false;
+        var eye = camera.GlobalPosition;
+        var fwd = -camera.GlobalBasis.Z;
+        var rear = PrologueRoutePoint(p - Mathf.Max(_pursuitGap, 4.2f), _pursuitOffset * .58f);
+        float gaze = fwd.Dot(eye.DirectionTo(ToGlobal(rear + Vector3.Up * 1.56f)));
+        if (gaze < .05f && p >= _watchAgainAt) _watchCanAppear = true;
+        if (!actor.Visible && _watchCanAppear && _pursuitAge > 1.3f && gaze > .5f && left > 35)
+        {
+            _watchCanAppear = false;
+            _watchAgainAt = p + 19;
+            ShowWatchFigure(rear, eye, false);
+        }
+        if (!actor.Visible) return false;
+        _watchAge += dt;
+        var chest = actor.GlobalPosition + Vector3.Up * 1.48f;
+        float distance = eye.DistanceTo(chest);
+        // Once noticed, it plants its feet. It never slides along with the camera.
+        float hold = _watchAhead ? 1.07f : .9f;
+        float dissolve = 1 - Mathf.SmoothStep(hold, hold + .33f, _watchAge);
+        float approach = Mathf.SmoothStep(2f, 3.6f, distance);
+        if (dissolve <= 0 || approach <= 0 || fwd.Dot(eye.DirectionTo(chest)) < 0)
+        {
+            actor.Hide();
+            return false;
+        }
+        float reveal = Mathf.SmoothStep(0, .21f, _watchAge);
+        PoseWatchFigure(_watchAge);
+        var density = reveal * dissolve * approach;
+        _watchShade!.SetShaderParameter("density", density);
+        _footShade!.AlbedoColor = new Color(.002f, .005f, .012f, .52f * density);
+        return true;
+    }
+
     private bool _pursuitActive;
     private float _pursuitStepIn;
     private float _pursuitSide;
@@ -759,6 +904,7 @@ public partial class W01Controller
     private float _pursuitGap;
     private float _pursuitProgress;
     private float _pursuitSnag;
+    private float _roadBest, _roadWait;
     private float _pursuitRearm;
     private float _pursuitOffset;
     private int _pursuitStep;
@@ -777,7 +923,10 @@ public partial class W01Controller
     private void ResetPursuit()
     {
         _pursuitActive = false;
+        _watchAgainAt = 0;
+        _watchCanAppear = true;
         _pursuitAge = _pursuitSnag = _pursuitRearm = 0f;
+        _roadWait = 0;
         _pursuitGap = 8.5f;
         _pursuitOffset = -2f;
         _heardBreath = false;
@@ -812,20 +961,13 @@ public partial class W01Controller
         var across = local - PrologueRoutePoint(p, 0f);
         at += across.Slide(Vector3.Up) * pressure;
         at.Y = ForestGroundHeight(at.X, at.Z);
-        if (_lurker is null || !GodotObject.IsInstanceValid(_lurker))
+        _pursuitSource = ToGlobal(at);
+        if (TickWatchFigure(p, PrologueRouteLength - p, dt))
         {
-            _lurker = new ProloguePresence { Name = "ProloguePursuer" };
-            AddChild(_lurker);
+            _pursuitSource = _watchFigure!.GlobalPosition;
+            _pursuitStepIn = .18f;
+            return pressure;
         }
-        var shadow = _lurker;
-        shadow.Visible = true;
-        shadow.Position = at;
-        shadow.Scale = new Vector3(1.35f, 1.52f, 1.35f);
-        var face = new Vector3(player.GlobalPosition.X, shadow.GlobalPosition.Y, player.GlobalPosition.Z);
-        if (face.DistanceSquaredTo(shadow.GlobalPosition) > .001f)
-            shadow.LookAt(face, Vector3.Up, true);
-        shadow.SetVeil(Mathf.SmoothStep(1f, 1.7f, _pursuitAge) * (.58f + .42f * pressure),
-            _pursuitAge * (_accessibility.ReducedMotion ? 1f : 7f));
 
         // One tug per encounter, never a repeated penalty for standing still.
         // No camera override, input lock, health loss or checkpoint reload.
@@ -833,9 +975,13 @@ public partial class W01Controller
         {
             _pursuitRearm = p + 12f;
             _pursuitSnag = 1.55f;
-            var shoulder = shadow.GlobalPosition + Vector3.Up * 1.42f;
-            UiFoley.PlayWorld(this, shoulder, "forest/rush_close", -2f, 12f, 3f);
-            UiFoley.PlayWorld(this, player.GlobalPosition + Vector3.Up, "forest/brush_rustle", -4f, 8f, 2f);
+            var shoulder = _pursuitSource + Vector3.Up * 1.42f;
+            // At the shoulder both sources are closer than their reference
+            // distance. Leave room for the heartbeat and the footfall underneath.
+            var pull = UiFoley.PlayWorld(this, shoulder, "forest/rush_close", -7f, 12f, 1.4f);
+            if (pull is not null) pull.MaxDb = -7f;
+            var coat = UiFoley.PlayWorld(this, player.GlobalPosition + Vector3.Up, "forest/brush_rustle", -10f, 8f, .8f);
+            if (coat is not null) coat.MaxDb = -10f;
             if (!_accessibility.ReducedMotion) _torchFailure = .38f;
         }
         if (_pursuitSnag > 1.22f) player.HoldPaceScale(.58f);
@@ -853,11 +999,9 @@ public partial class W01Controller
         if (!_pursuitActive)
         {
             _pursuitActive = true;
-            _pursuitProgress = p;
+            _roadBest = _pursuitProgress = p;
             HideDreadActors();
             RunAcrossTrail(player, p, 8f);
-            UiFoley.PlayWorld(this, ToGlobal(PrologueRoutePoint(p + 8f, -3f, .6f)),
-                "forest/runner_past", -5f, 30f, 6f);
             _pursuitSide = -1f;
             _pursuitStepIn = .36f;
             UiFoley.PlayWorld(this, ToGlobal(PrologueRoutePoint(p - 4f, -5f, 1f)),
@@ -882,13 +1026,30 @@ public partial class W01Controller
             pass.GlobalPosition = _passingFrom.Lerp(_passingTo, Mathf.Min(1f, _passingAge / .86f));
         }
 
+        // If we lose the trail or stop to look behind us, a single call from
+        // the parked car gives us a bearing. No reminder on an uninterrupted run.
+        if (p > _roadBest + 1f)
+        {
+            _roadBest = p;
+            _roadWait = 0;
+        }
+        else _roadWait += dt;
+        if (DreadFire(16, !_dreadFired[11] && left > 78f && _roadWait > 6.2f))
+            SoundRoadHorn(this, RoadSignalPoint() + Vector3.Up * .8f, distant: true);
+
         if (DreadFire(14, left < 78f && left > 70f)) BirdsBreakCover(p);
         if (DreadFire(11, left < 65f)) SignalFromRoad();
-        // This time the thing running beside us reaches the headlights first.
-        if (DreadFire(15, left < 33f && left > 28f))
+        // The next glimpse is on the other side of us, between us and the headlights.
+        if (left < 33f && left > 19f && !_dreadFired[15]
+            && GetViewport().GetCamera3D() is { } view
+            && _pursuitLights is { } car
+            && DreadFire(15, -view.GlobalBasis.Z.Dot(view.GlobalPosition.DirectionTo(car.GlobalPosition)) > .78f))
         {
-            _torchFailure = .58f;
-            RunAcrossTrail(player, p);
+            var ahead = ToLocal(view.GlobalPosition).Lerp(car.Position, .45f);
+            ahead.Y = ForestGroundHeight(ahead.X, ahead.Z);
+            ShowWatchFigure(ahead, view.GlobalPosition, true);
+            UiFoley.PlayWorld(this, ToGlobal(ahead + Vector3.Up * 1.35f),
+                "forest/brush_rustle", -5f, 28f, 8f);
         }
         if (DreadFire(12, left < 27f))
             PlayPrologueForestVoice(new Vector2(PrologueF03.X, PrologueF03.Z), "forest-come-here", -3f, 48f);
@@ -900,7 +1061,7 @@ public partial class W01Controller
             StopNightmareSound(ref _dreadHeart, .28);
             StopNightmareSound(ref _dreadDrone, .38);
         }
-        if (_dreadFired[13]) return;
+        if (_dreadFired[13] || _watchFigure is { Visible: true }) return;
 
         var speed = new Vector2(player.Velocity.X, player.Velocity.Z).Length();
         var moving = speed > .34f;
@@ -925,8 +1086,9 @@ public partial class W01Controller
         if (_pursuitOverrun == 0 || (_pursuitStepIn -= dt) > 0) return;
         if (!moving) _pursuitOverrun--;
         _pursuitStepIn = (player.IsSprinting ? .34f : .52f) - .105f * pressure + _dreadRng.RandfRange(-.025f, .025f);
-        var at = _lurker!.GlobalPosition + Vector3.Up * .14f
-            + _lurker.GlobalBasis.X.Normalized() * (_pursuitStep % 2 == 0 ? .19f : -.19f);
+        var at = _pursuitSource + Vector3.Up * .14f
+            + _pursuitSource.DirectionTo(player.GlobalPosition).Cross(Vector3.Up).Normalized()
+            * (_pursuitStep % 2 == 0 ? .19f : -.19f);
         _lastFootfall = at;
         var surface = VillageSeason.Winter ? "snow_soft" : "grass";
         var sample = $"res://assets/audio/act1/footsteps/step_{surface}_0{_pursuitStep++ % 3}.wav";
@@ -934,14 +1096,20 @@ public partial class W01Controller
         if (step is not null) step.PitchScale = _dreadRng.RandfRange(.79f, .93f);
     }
 
+    private static Vector3 RoadDirection => (PrologueF03 - PrologueF02).Slide(Vector3.Up).Normalized();
+
+    private Vector3 RoadSignalPoint()
+    {
+        var at = PrologueF03 + RoadDirection * 4.8f;
+        at.Y = ForestGroundHeight(at.X, at.Z);
+        return at;
+    }
+
     private void SignalFromRoad()
     {
-        var direction = (PrologueF03 - PrologueF02).Slide(Vector3.Up).Normalized();
-        var at = PrologueF03 + direction * 4.8f;
-        at.Y = ForestGroundHeight(at.X, at.Z);
         var lights = new Node3D
         {
-            Name = "RoadSignal", Position = at, Basis = Basis.LookingAt(-direction, Vector3.Up)
+            Name = "RoadSignal", Position = RoadSignalPoint(), Basis = Basis.LookingAt(-RoadDirection, Vector3.Up)
         };
         AddChild(lights);
         _pursuitLights = lights;
@@ -965,7 +1133,8 @@ public partial class W01Controller
             var lamp = new SpotLight3D
             {
                 Position = new Vector3(side, .784f, -1.87f), LightColor = new Color(1f, .82f, .54f),
-                SpotRange = 46f, SpotAngle = 24f, LightEnergy = 6f, SpotAttenuation = .65f
+                SpotRange = 46f, SpotAngle = 24f, LightEnergy = 6f, SpotAttenuation = .65f,
+                ShadowEnabled = side < 0 && !GraphicsQuality.Low, ShadowBlur = 1.6f
             };
             lights.AddChild(lamp);
             lamp.AddChild(new Sprite3D
@@ -974,15 +1143,20 @@ public partial class W01Controller
                 Modulate = new Color(1.65f, 1.37f, .95f, .34f), PixelSize = .39f / glow.GetWidth()
             });
         }
+        SoundRoadHorn(lights, Vector3.Up * .8f, distant: false);
+    }
+
+    private static void SoundRoadHorn(Node3D parent, Vector3 offset, bool distant)
+    {
         if (DisplayServer.GetName() == "headless") return;
-        // A short tap, then a held note from the same pair of horn diaphragms.
+        // Only the held note carries from far away. Up close we hear both taps.
         const int rate = 22050;
         var data = new byte[rate * 2];
         for (var i = 0; i < rate; i++)
         {
             var t = (double)i / rate;
-            var second = t >= .39;
-            if (second) t -= .39;
+            var second = distant || t >= .39;
+            if (second && !distant) t -= .39;
             var edge = Math.Clamp(Math.Min(t, (second ? .49 : .17) - t) / .025, 0, 1);
             var phase = Math.Tau * t;
             var sample = (short)(11200 * edge * (Math.Sin(phase * 405) + Math.Sin(phase * 482)
@@ -992,13 +1166,14 @@ public partial class W01Controller
         }
         var horn = new WorldFoleyPlayer
         {
-            Name = "RoadHorn", Bus = AudioSettingsService.SfxBus, VolumeDb = -5f, MaxDistance = 150f,
-            UnitSize = 38f, Stream = new AudioStreamWav
+            Name = "RoadHorn", Bus = AudioSettingsService.SfxBus, Position = offset,
+            VolumeDb = distant ? -7f : -5f, MaxDistance = distant ? 240f : 150f,
+            UnitSize = distant ? 65f : 38f, Stream = new AudioStreamWav
             {
                 MixRate = rate, Format = AudioStreamWav.FormatEnum.Format16Bits, Data = data
             }
         };
-        lights.AddChild(horn);
+        parent.AddChild(horn);
         horn.AddToGroup("world_foley");
         horn.Finished += horn.QueueFree;
         horn.RequestPlay(false);

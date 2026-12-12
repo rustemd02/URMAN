@@ -216,7 +216,8 @@ public partial class W01Controller
                 if (age >= 1.45 && _echoBeat == 0)
                 {
                     _echoBeat++;
-                    UiFoley.PlayWorld(this, ToGlobal(HutTrailPoint(1)), "forest/wind_gust", -4, 18, 5);
+                    var gust = UiFoley.PlayWorld(this, ToGlobal(HutTrailPoint(1)), "forest/wind_gust", -7, 18, 5);
+                    if (gust is not null) gust.MaxDb = -8f;
                     if (!_accessibility.ReducedMotion && _foresterHut is { } shell)
                     {
                         if (_doorShadow is null)
@@ -242,7 +243,8 @@ public partial class W01Controller
                     if (retreat >= 1)
                     {
                         figure.Hide();
-                        UiFoley.PlayWorld(this, shoulder, "forest/rush_close", -4, 18, 5);
+                        var rush = UiFoley.PlayWorld(this, shoulder, "forest/rush_close", -6, 18, 5);
+                        if (rush is not null) rush.MaxDb = -7f;
                     }
                 }
                 if (age >= 4.4)
