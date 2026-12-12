@@ -176,6 +176,13 @@ public partial class Act1ConnectedWorld
                 }
                 else
                 {
+                    // Match each fixed glazed opening. The wall collider stops at the reveal.
+                    body.AddChild(new CollisionShape3D
+                    {
+                        Name = $"Glazing{index}_{item.Sill:0.0}",
+                        Position = new(cx, item.Sill + item.Height * .5f, 0),
+                        Shape = new BoxShape3D { Size = new(item.Width, item.Height, .03f) }
+                    });
                     SBox(wall, null, $"Glass{index}_{item.Sill:0.0}", new(item.Width - .02f, item.Height - .02f, .03f), new(cx, item.Sill + item.Height * .5f, 0), SquareGlass, shadow: false);
                     SBox(wall, null, $"Mullion{index}_{item.Sill:0.0}", new(.05f, item.Height, .06f), new(cx, item.Sill + item.Height * .5f, 0), trim);
                     SBox(wall, null, $"Transom{index}_{item.Sill:0.0}", new(item.Width, .05f, .06f), new(cx, item.Sill + item.Height * .62f, 0), trim);

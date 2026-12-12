@@ -22,7 +22,7 @@ public partial class Act1ConnectedWorld
         var back = new List<Opening>();
         foreach (var x in new[] { -6.0f, -2.8f, 2.8f, 6.0f })
         {
-            front.Add(new(x, .95f, 1.2f, 1.7f, Lit: x is > -3f and < 0f));
+            front.Add(new(x, .62f, 1.78f, 2.34f, Lit: x is > -3f and < 0f));
             back.Add(new(x, .95f, 1.2f, 1.7f));
         }
         var side = new List<Opening> { new(3.4f, .95f, 1.15f, 1.5f), new(-1.6f, .95f, 1.15f, 1.5f), new(-4.4f, .95f, 1.15f, 1.5f) };

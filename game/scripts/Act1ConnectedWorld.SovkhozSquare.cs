@@ -12,7 +12,7 @@ public partial class Act1ConnectedWorld
     // clearances move together with the connected road and prologue route.
     private static readonly Vector3 SquareRingCentre = new(AgentBAct1Layout.CivicCentre.X, 0, AgentBAct1Layout.CivicCentre.Y);
     // The former central school owns the village's school archive and its
-    // existing document IDs. The small school building remains a later annex.
+    // existing document IDs. H031 is a private dwelling.
     private Node3D? _squareSchool;
 
     private void BuildSovkhozSquare(Node3D core)
@@ -22,24 +22,25 @@ public partial class Act1ConnectedWorld
         square.SetMeta("scope", "central civic square; school/archive and DK enterable; housing continues north and south");
         core.AddChild(square);
 
-        var plaster = PainterlyMaterialLibrary.ForColor("d9cdb4", "plaster");
+        var schoolFinish = Mat("973f32", "stone");
+        var clubFinish = Mat("195359", "wood_painted_blue");
         var brick = PainterlyMaterialLibrary.ForColor("9a5a45", "stone");
         var trim = PainterlyMaterialLibrary.ForColor("eeeae0", "wood_painted_trim");
 
         // Small, one-storey village school; rooms are refitted to the smaller shell.
-        var school = SquareBuilding(square, "OldSchool", new(-17.5f, 71.5f), 20f, 11f, 3.4f, 1, PainterlyMaterialLibrary.ForColor("e2d6b8", "plaster"), roofPitch: 16f, hollow: true);
+        var school = SquareBuilding(square, "OldSchool", new(-17.5f, 71.5f), 20f, 11f, 3.4f, 1, schoolFinish, roofPitch: 16f, hollow: true);
         _squareSchool = school;
         SquareWeatherShelter(school, new(0, 1.7f, 0), new(9.65f, 1.7f, 5.15f));
         SquarePorch(school, 11f, 3.2f, trim, open: true);
-        BuildSchoolInterior(school, PainterlyMaterialLibrary.ForColor("e2d6b8", "plaster"), PainterlyMaterialLibrary.ForColor("eeeae0", "wood_painted_trim"));
-        SquareSign(school, new(0, 3.0f, 5.57f), "КАРА-УРМАН УРТА МӘКТӘБЕ\nКАРА-УРМАНСКАЯ СРЕДНЯЯ ШКОЛА", 62, new Color(.15f, .18f, .28f));
+        BuildSchoolInterior(school, schoolFinish, PainterlyMaterialLibrary.ForColor("eeeae0", "wood_painted_trim"));
+        SquareSign(school, new(0, 3.14f, 5.62f), "КАРА-УРМАН УРТА МӘКТӘБЕ\nКАРА-УРМАНСКАЯ СРЕДНЯЯ ШКОЛА", 62, new Color(.15f, .18f, .28f));
 
         // A village club with a modest timber entrance canopy and low hall.
-        var club = SquareBuilding(square, "HouseOfCulture", new(-37.5f, 48f), 16f, 12f, 4.2f, 1, PainterlyMaterialLibrary.ForColor("e8dcc4", "plaster"), roofPitch: 12f, hollow: true);
+        var club = SquareBuilding(square, "HouseOfCulture", new(-37.5f, 48f), 16f, 12f, 4.2f, 1, clubFinish, roofPitch: 12f, hollow: true);
         SquareWeatherShelter(club, new(0, 2.1f, 0), new(7.65f, 2.1f, 5.65f));
         SquarePorch(club, 12f, 3.2f, trim, open: true);
-        BuildClubInterior(club, PainterlyMaterialLibrary.ForColor("e8dcc4", "plaster"), PainterlyMaterialLibrary.ForColor("eeeae0", "wood_painted_trim"));
-        SquareSign(club, new(0, 3.3f, 6.08f), "МӘДӘНИЯТ ЙОРТЫ\nДОМ КУЛЬТУРЫ", 54, new Color(.55f, .12f, .1f), plate: false);
+        BuildClubInterior(club, clubFinish, PainterlyMaterialLibrary.ForColor("eeeae0", "wood_painted_trim"));
+        SquareSign(club, new(0, 3.61f, 6.16f), "МӘДӘНИЯТ ЙОРТЫ\nДОМ КУЛЬТУРЫ", 54, new Color(.55f, .12f, .1f), plate: false);
         SquarePoster(club, new(-4.4f, 1.65f, 6.07f), "САБАНТУЙ");
 
         // Relayout v3 stood these shells on the arrival composition's tree line
@@ -65,6 +66,8 @@ public partial class Act1ConnectedWorld
         SquarePorch(post, 7f, 2.3f, trim, boardedDoor: true);
         SquareSign(post, new(0, 2.7f, 3.62f), "ПОЧТА", 120, new Color(.12f, .25f, .55f));
         SquareSign(post, new(.95f, 1.2f, 3.64f), "Почта ябык.\nХатлар — кибеттә,\nРазиләдә.\n\nПочта закрыта.\nПисьма — в магазине,\nу Разили.", 18, new Color(.1f, .1f, .12f), paper: true);
+
+        FinishCivicSquare(school, club, office, post);
 
         // The plate hangs on a real wall piece between openings (never over a
         // window); `surface` names that piece so the mount check reads its triangles.

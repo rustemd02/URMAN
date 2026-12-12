@@ -299,7 +299,7 @@ public partial class Act1ConnectedWorld
         return null;
     }
 
-    private static readonly string[] PublicFacadeOwners = ["EastReturnMidFacade", "EastStreetHorizonFacade"];
+    private static readonly string[] PublicFacadeOwners = ["EastStreetHorizonFacade"];
 
     private static bool IsPublicFacadeWall(Node wall)
     {

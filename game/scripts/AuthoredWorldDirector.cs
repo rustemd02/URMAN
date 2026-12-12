@@ -618,7 +618,7 @@ public partial class AuthoredWorldDirector : Node3D
                     }
             }
             if (catalogId.Contains("villageparcel", StringComparison.Ordinal))
-                TimberHomeStyle.DressParcel(visual, item.Id);
+                TimberHomeStyle.DressParcel(visual, item.Id, parcelWidth: size.X);
             if (catalogId.Contains("villageparcel", StringComparison.Ordinal))
                 foreach (var rail in visual.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()
                              .Where(mesh => YardFenceMesh.IsMatch(mesh.Name.ToString())).ToArray())

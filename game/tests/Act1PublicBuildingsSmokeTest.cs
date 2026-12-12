@@ -38,12 +38,12 @@ public partial class Act1PublicBuildingsSmokeTest : Node
             _world = _demo.DemoMain.ConnectedWorld ?? throw new InvalidOperationException("Missing connected world.");
             _player = _demo.DemoMain.GetNode<FirstPersonController>("Player");
             _camera = _player.GetNode<Camera3D>("Head/Camera3D");
-            Require(!_player.ModalOpen && _world.PublicBuildingRooms.Count == 2 && _world.Market != null, "two annexes and the market are in the ordinary connected world");
+            Require(!_player.ModalOpen && _world.PublicBuildingRooms.Count == 1 && _world.PublicBuildingRooms[0].Id == "council" && _world.FindChild("schoolBuildingSign", true, false) is null && _world.Market != null, "one council, no duplicate school sign and the market are in the ordinary connected world");
             CheckNorthHouseholdBindings();
             CheckSchoolDeskContacts();
             var requested = System.Environment.GetEnvironmentVariable("URMAN_PUBLIC_BUILDING");
             var rooms = _world.PublicBuildingRooms.Where(room => string.IsNullOrEmpty(requested) || room.Id == requested).ToArray();
-            Require(rooms.Length > 0 || requested == "shop", "requested public building exists");
+            Require(rooms.Length > 0 || requested is "shop" or "school", "requested public building exists");
             if (string.IsNullOrEmpty(requested) || requested == "shop") await VisitMarket();
             if (string.IsNullOrEmpty(requested) || requested == "school") await VisitCentralSchool();
             foreach (var building in rooms) await Visit(building);
@@ -114,7 +114,6 @@ public partial class Act1PublicBuildingsSmokeTest : Node
 
     private async Task Visit(Act1ConnectedWorld.PublicBuildingRoom building)
     {
-        if(building.Id=="school")CheckSchoolBankCut(building);
         if(building.Id=="council")CheckCouncilFenceJunction(building);
         var outward = building.Metric.GlobalBasis.Z.Normalized();
         var start = building.Outside + outward * .55f;
@@ -213,9 +212,9 @@ public partial class Act1PublicBuildingsSmokeTest : Node
             "central school: original class-photo document is physically readable at its new owner");
         CheckPhoto("school_class_photo_Source", "res://assets/images/school-class-2005.png");
         await Capture("central_school_archive_photo");
-        await WalkTo(At(-11f, 4.15f), "central school: corridor to staff-room aperture");
-        await WalkTo(At(-11f, 1.6f), "central school: enter staff room through real opening");
-        await WalkTo(At(-10.7f, -2.6f), "central school: approach the staff desk");
+        await WalkTo(At(-7.8f, 4.15f), "central school: corridor to staff-room aperture");
+        await WalkTo(At(-7.8f, 1.6f), "central school: enter staff room through real opening");
+        await WalkTo(At(-7.8f, -2.25f), "central school: approach the staff desk");
         var note = Target("urman.chapter1:interaction/school-staff-note");
         Aim(note.GlobalPosition); await Frames(3);
         Require(school.FindChild("school_staff_note_Source", true, false) is not null
@@ -229,8 +228,8 @@ public partial class Act1PublicBuildingsSmokeTest : Node
         Require(await _bridge.SaveSlotAsync(slot) && await _bridge.LoadSlotAsync(slot), "central school: actual interior save/load");
         await Frames(8);
         Require(_player.GlobalPosition.DistanceTo(before) < .15f && _player.IsOnFloor(), "central school: load keeps supported interior position");
-        await WalkTo(At(-11f, 1.6f), "central school: return along staff-room aisle");
-        await WalkTo(At(-11f, 4.15f), "central school: return to corridor");
+        await WalkTo(At(-7.8f, 1.6f), "central school: return along staff-room aisle");
+        await WalkTo(At(-7.8f, 4.15f), "central school: return to corridor");
         await WalkTo(At(0, 4.15f), "central school: corridor to entrance");
         await WalkTo(start, "central school: descend treads to the square");
         Require(_world.PublicInteriorAt(_player.GlobalPosition) != "school", "central school: ordinary return reaches the square");
@@ -312,26 +311,6 @@ public partial class Act1PublicBuildingsSmokeTest : Node
     private async Task ExploreRoom(Act1ConnectedWorld.PublicBuildingRoom building)
     {
         Vector3 At(float x, float z) => building.Room.ToGlobal(new(x, 0, z));
-        if (building.Id == "school")
-        {
-            await WalkTo(At(1.27f, -1.26f), "school: reach the corridor outside the office");
-            await ToggleDoor(Target("urman.chapter1:local/school/office"), "school/office", true);
-            await WalkTo(At(.26f, -1.26f), "school annex: pass the preserved office door");
-            var note = Target("urman.chapter1:interaction/school-staff-note");
-            Require(!building.Room.IsAncestorOf(note) && !note.IsAvailable(),
-                "school annex: relocated archive cannot be read from this different building");
-            await Capture("school_03_office");
-            await WalkTo(At(1.27f, -1.26f), "school: return to corridor");
-            await WalkTo(At(1.27f, .76f), "school: walk to the classroom door");
-            await ToggleDoor(Target("urman.chapter1:local/school/classroom"), "school/classroom", true);
-            await WalkTo(At(-.07f, .76f), "school: enter the preserved classroom footprint");
-            Require(!building.Room.IsAncestorOf(Target("urman.chapter1:interaction/school-class-photo")),
-                "school annex: no duplicate active archive source remains in the small classroom");
-            await Capture("school_04_classroom_photo");
-            await WalkTo(At(1.27f, .76f), "school: leave classroom through the same opening");
-            await WalkTo(At(1.27f, -1.26f), "school: return along the corridor without crossing partitions");
-        }
-        else
         {
             await WalkTo(At(1.10f, -.73f), "council: enter the hall beside the village plan");
             var plan = Target("urman.chapter1:interaction/council-village-plan");
@@ -719,173 +698,6 @@ public partial class Act1PublicBuildingsSmokeTest : Node
         _events.Add(new { kind = "game-camera", file = path });
     }
 
-    private void CheckSchoolBankCut(Act1ConnectedWorld.PublicBuildingRoom school)
-    {
-        // Relayout v3 moved the school annex to the FAP street, away from the field bank:
-        // the clipper found no bank triangle in its footprint, so there is nothing to cut.
-        if(!school.Room.GetMeta("exteriorBankFootprintExcluded",false).AsBool())
-        {
-            _events.Add(new{kind="school-bank-cut",needed=false,reason="no field-bank triangle inside the moved school footprint"});
-            return;
-        }
-        var bank=GetNode<MeshInstance3D>(school.Room.GetMeta("exteriorBankCutOwner").AsString());
-        var original=bank.GetMeta("occupiedRoomOriginalMesh").AsGodotObject() as ArrayMesh
-            ??throw new InvalidOperationException("School bank lost its actual pre-cut mesh.");
-        var result=bank.Mesh as ArrayMesh??throw new InvalidOperationException("School bank has no published mesh.");
-        var half=bank.GetMeta("occupiedRoomTerrainHalfSize").AsVector2();
-        var wallThickness=.20f*school.Building.GlobalBasis.Scale.X;
-        Require(bank.Name=="Ditch_FieldBank_EastZirat"&&bank.GetMeta("occupiedRoomTerrainCut").AsString()==school.Room.GetPath().ToString()
-            &&result.GetSurfaceCount()==1&&original.GetSurfaceCount()==1&&result.SurfaceGetMaterial(0)==original.SurfaceGetMaterial(0),
-            "school: only the identified single-surface bank is cut with its original material");
-        Require(half.X>school.HalfSize.X&&half.Y>school.HalfSize.Y
-            &&half.X<school.HalfSize.X+wallThickness&&half.Y<school.HalfSize.Y+wallThickness,
-            "school: the cut boundary lies inside the existing wall thickness");
-        var transform=school.Room.GlobalTransform.AffineInverse()*bank.GlobalTransform;
-        // GetFaces builds a TriangleMesh and snaps coordinates to 0.1 mm in
-        // this Godot version. Validate the actual published render vertices;
-        // that cache changes thin triangles enough to falsify plane/area checks.
-        static Vector3[] PublishedTriangles(ArrayMesh mesh)
-        {
-            if(mesh.SurfaceGetPrimitiveType(0)!=Mesh.PrimitiveType.Triangles)
-                throw new InvalidOperationException("School bank is not a triangle surface.");
-            var arrays=mesh.SurfaceGetArrays(0);
-            var vertices=arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-            var indexArray=arrays[(int)Mesh.ArrayType.Index];
-            var indices=indexArray.VariantType==Variant.Type.Nil?Array.Empty<int>():indexArray.AsInt32Array();
-            var faces=indices.Length==0?vertices:indices.Select(index=>vertices[index]).ToArray();
-            if(faces.Length==0||faces.Length%3!=0)
-                throw new InvalidOperationException("School bank has an incomplete triangle surface.");
-            return faces;
-        }
-        var before=PublishedTriangles(original);var after=PublishedTriangles(result);
-        var beforeRoom=before.Select(p=>transform*p).ToArray();var afterRoom=after.Select(p=>transform*p).ToArray();
-        (double X,double Z) InRoom(Vector3 p)=>((double)transform.Basis.X.X*p.X+(double)transform.Basis.Y.X*p.Y+(double)transform.Basis.Z.X*p.Z+transform.Origin.X,
-            (double)transform.Basis.X.Z*p.X+(double)transform.Basis.Y.Z*p.Y+(double)transform.Basis.Z.Z*p.Z+transform.Origin.Z);
-        static double PlanArea((double X,double Z) a,(double X,double Z) b,(double X,double Z) c)
-            =>Math.Abs((b.X-a.X)*(c.Z-a.Z)-(b.Z-a.Z)*(c.X-a.X))*.5;
-        double Area(Vector3 a,Vector3 b,Vector3 c)=>PlanArea(InRoom(a),InRoom(b),InRoom(c));
-        List<(double X,double Z)> InsidePolygon(Vector3 a,Vector3 b,Vector3 c)
-        {
-            // Keep independent validation arithmetic double throughout. Casting
-            // the result of Vector3 subtraction or Dot still loses precision
-            // first, especially for the long, narrow imported bank triangles.
-            var polygon=new List<(double X,double Z)>{InRoom(a),InRoom(b),InRoom(c)};
-            foreach(var plane in new (int Axis,double Sign,double Half)[]{(0,1,half.X),(0,-1,half.X),(1,1,half.Y),(1,-1,half.Y)})
-            {
-                if(polygon.Count==0)break;
-                var clipped=new List<(double X,double Z)>();var previous=polygon[^1];
-                var prev=plane.Half-plane.Sign*(plane.Axis==0?previous.X:previous.Z);
-                foreach(var point in polygon)
-                {
-                    var distance=plane.Half-plane.Sign*(plane.Axis==0?point.X:point.Z);
-                    if((distance>=0)!=(prev>=0))
-                    {var t=prev/(prev-distance);clipped.Add((previous.X+(point.X-previous.X)*t,previous.Z+(point.Z-previous.Z)*t));}
-                    if(distance>=0)clipped.Add(point);
-                    previous=point;prev=distance;
-                }
-                polygon=clipped;
-            }
-            return polygon;
-        }
-        static double PolygonArea(IReadOnlyList<(double X,double Z)> polygon)
-        {double area=0;for(var i=1;i+1<polygon.Count;i++)area+=PlanArea(polygon[0],polygon[i],polygon[i+1]);return area;}
-        double originalArea=0,removedArea=0,publishedArea=0,insideArea=0;
-        var exteriorTriangles=0;var missingExterior=0;var offOriginalPlane=0;
-        var fragmentDiagnostics=new List<object>();
-        for(var i=0;i<beforeRoom.Length;i+=3)
-        {
-            originalArea+=Area(before[i],before[i+1],before[i+2]);
-            removedArea+=PolygonArea(InsidePolygon(before[i],before[i+1],before[i+2]));
-            var triangle=beforeRoom.Skip(i).Take(3).ToArray();
-            if(!(triangle.All(p=>p.X<=-half.X)||triangle.All(p=>p.X>=half.X)
-                ||triangle.All(p=>p.Z<=-half.Y)||triangle.All(p=>p.Z>=half.Y)))continue;
-            exteriorTriangles++;
-            if(!Enumerable.Range(0,after.Length/3).Any(t=>Enumerable.Range(0,3).Any(offset=>
-                Enumerable.Range(0,3).All(c=>before[i+c].DistanceTo(after[t*3+(offset+c)%3])<.00002f))))missingExterior++;
-        }
-        for(var i=0;i<afterRoom.Length;i+=3)
-        {
-            publishedArea+=Area(after[i],after[i+1],after[i+2]);
-            var polygon=InsidePolygon(after[i],after[i+1],after[i+2]);
-            var fragmentInside=PolygonArea(polygon);insideArea+=fragmentInside;
-            // Every published fragment must remain within one original triangle
-            // on its original plane, not merely have the same aggregate area.
-            var fits=false;var bestError=double.PositiveInfinity;var bestParent=-1;
-            double bestPlane=0,bestMinBary=0,bestMaxBary=0;
-            for(var j=0;j<before.Length&&!fits;j+=3)
-            {
-                var a=before[j];var b=before[j+1];var c=before[j+2];
-                var ex=(double)b.X-a.X;var ey=(double)b.Y-a.Y;var ez=(double)b.Z-a.Z;
-                var fx=(double)c.X-a.X;var fy=(double)c.Y-a.Y;var fz=(double)c.Z-a.Z;
-                var nx=ey*fz-ez*fy;var ny=ez*fx-ex*fz;var nz=ex*fy-ey*fx;
-                var length=Math.Sqrt(nx*nx+ny*ny+nz*nz);if(length<1e-12)continue;
-                // Dominant-axis barycentrics avoid subtracting nearly equal
-                // squared dot products for a thin source triangle.
-                var drop=Math.Abs(nx)>=Math.Abs(ny)&&Math.Abs(nx)>=Math.Abs(nz)?0:Math.Abs(ny)>=Math.Abs(nz)?1:2;
-                var axis0=(drop+1)%3;var axis1=(drop+2)%3;
-                var eU=(double)b[axis0]-a[axis0];var eV=(double)b[axis1]-a[axis1];
-                var fU=(double)c[axis0]-a[axis0];var fV=(double)c[axis1]-a[axis1];
-                var denominator=eU*fV-eV*fU;
-                double planeError=0,minBary=double.PositiveInfinity,maxBary=double.NegativeInfinity;
-                fits=true;
-                for(var corner=0;corner<3;corner++)
-                {
-                    var point=after[i+corner];var du=(double)point[axis0]-a[axis0];var dv=(double)point[axis1]-a[axis1];
-                    var u=(du*fV-dv*fU)/denominator;var v=(eU*dv-eV*du)/denominator;
-                    var distance=Math.Abs(((double)point.X-a.X)*nx+((double)point.Y-a.Y)*ny+((double)point.Z-a.Z)*nz)/length;
-                    planeError=Math.Max(planeError,distance);minBary=Math.Min(minBary,Math.Min(u,v));maxBary=Math.Max(maxBary,u+v);
-                    if(distance>.00003||u<-.0001||v<-.0001||u+v>1.0001)fits=false;
-                }
-                var error=Math.Max(planeError/.00003,Math.Max(-minBary/.0001,(maxBary-1)/.0001));
-                if(error<bestError){bestError=error;bestParent=j/3;bestPlane=planeError;bestMinBary=minBary;bestMaxBary=maxBary;}
-            }
-            if(!fits)offOriginalPlane++;
-            if(!fits||fragmentInside>1e-10)fragmentDiagnostics.Add(new{triangle=i/3,fits,fragmentInside,bestParent,bestPlane,bestMinBary,bestMaxBary,
-                maximumInsideDepth=polygon.Count==0?0:polygon.Max(p=>Math.Min(half.X-Math.Abs(p.X),half.Y-Math.Abs(p.Z)))});
-        }
-        var sourceArrays=original.SurfaceGetArrays(0);var finalArrays=result.SurfaceGetArrays(0);
-        var sourceVertices=sourceArrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-        var finalVertices=finalArrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-        var sourceNormals=sourceArrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
-        var finalNormals=finalArrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
-        var sourceUv=sourceArrays[(int)Mesh.ArrayType.TexUV].VariantType==Variant.Type.Nil?Array.Empty<Vector2>():sourceArrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
-        var finalUv=finalArrays[(int)Mesh.ArrayType.TexUV].VariantType==Variant.Type.Nil?Array.Empty<Vector2>():finalArrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
-        var changedExteriorAttributes=0;
-        for(var i=0;i<sourceVertices.Length;i++)
-        {
-            var local=transform*sourceVertices[i];
-            if(Math.Abs(local.X)<=half.X+.0001f&&Math.Abs(local.Z)<=half.Y+.0001f)continue;
-            if(!Enumerable.Range(0,finalVertices.Length).Any(j=>sourceVertices[i].DistanceTo(finalVertices[j])<.00002f
-                &&sourceNormals[i].DistanceTo(finalNormals[j])<.0001f
-                &&(sourceUv.Length==0||finalUv.Length==finalVertices.Length&&sourceUv[i].DistanceTo(finalUv[j])<.00002f)))changedExteriorAttributes++;
-        }
-        var floor=school.Room.GetNode<MeshInstance3D>("TimberFloor");
-        Require(floor.Mesh is BoxMesh floorBox&&Math.Abs(floor.Position.Y+floorBox.Size.Y*.5f)<.00001f,
-            "school: the timber floor top retains the existing room height");
-        _events.Add(new{kind="school-exterior-bank-cut",owner=bank.GetPath().ToString(),room=school.Room.GetPath().ToString(),
-            halfSize=half.ToString(),wallThickness,triangleSource="SurfaceGetArrays with published indices",originalTriangles=before.Length/3,publishedTriangles=after.Length/3,
-            originalArea,removedArea,publishedArea,insideArea,exteriorTriangles,missingExterior,offOriginalPlane,changedExteriorAttributes,
-            floorY=school.Room.GlobalPosition.Y,limit="published mesh geometry and material; actual floor appearance is captured with the same camera pixel probes"});
-        float[] Point(Vector3 p)=>new[]{p.X,p.Y,p.Z};
-        object Pose(Transform3D pose)=>new{x=Point(pose.Basis.X),y=Point(pose.Basis.Y),z=Point(pose.Basis.Z),origin=Point(pose.Origin)};
-        object MeshData(ArrayMesh mesh)
-        {
-            var arrays=mesh.SurfaceGetArrays(0);var uv=arrays[(int)Mesh.ArrayType.TexUV];
-            return new{format=mesh.SurfaceGetFormat(0).ToString(),vertices=arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Select(Point).ToArray(),
-                normals=arrays[(int)Mesh.ArrayType.Normal].AsVector3Array().Select(Point).ToArray(),indices=arrays[(int)Mesh.ArrayType.Index].AsInt32Array(),
-                uv=uv.VariantType==Variant.Type.Nil?Array.Empty<float[]>():uv.AsVector2Array().Select(p=>new[]{p.X,p.Y}).ToArray()};
-        }
-        var geometry=JsonSerializer.Serialize(new{owner=bank.GetPath().ToString(),bankTransform=Pose(bank.GlobalTransform),roomTransform=Pose(school.Room.GlobalTransform),
-            bankToRoom=Pose(transform),halfSize=new[]{half.X,half.Y},triangleSource="SurfaceGetArrays with published indices",original=MeshData(original),published=MeshData(result),
-            originalArea,removedArea,publishedArea,insideArea,offOriginalPlane,fragmentDiagnostics},new JsonSerializerOptions{WriteIndented=true});
-        Directory.CreateDirectory(Output);
-        using(var file=new FileStream(Path.Combine(Output,"school-bank-published-geometry.json"),FileMode.CreateNew,System.IO.FileAccess.Write))
-        using(var writer=new StreamWriter(file))writer.Write(geometry);
-        Require(removedArea>.01&&insideArea<.00001&&Math.Abs(originalArea-removedArea-publishedArea)<.0002,
-            "school: published bank has no area inside the room cut and preserves the complete exterior area");
-        Require(exteriorTriangles>0&&missingExterior==0&&offOriginalPlane==0&&changedExteriorAttributes==0,
-            "school: unchanged exterior triangles, normals, UVs and all clipped source planes are retained");
-    }
     private static void Release() { foreach (var action in new[] { "move_forward", "move_backward", "move_left", "move_right", "sprint", "jump", "interact" }) Input.ActionRelease(action); }
     private async Task Press(string action) { Input.ActionPress(action); await Frames(2); Input.ActionRelease(action); await Frames(3); }
     private async Task Frames(int count) { for (var i = 0; i < count; i++) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); }

@@ -38,52 +38,12 @@ public partial class Act1ConnectedWorld
     private void BuildPublicBuildings()
     {
         if (_publicBuildings.Count != 0) throw new InvalidOperationException("Public buildings are already assembled.");
-        var school = PreparePublicBuilding("school", "EastReturnMidFacade", "H031", "urman", "3", "URM-Q02-P0130", "school-building-sign");
-        BuildClosedSchool(school);
-        SquareWeatherShelter(school.Room, new(0, school.Ceiling * .5f, 0), new(school.HalfSize.X, school.Ceiling * .5f, school.HalfSize.Y));
-        ExcludeSchoolFloorBank(school);
         var council = PreparePublicBuilding("council", "EastStreetHorizonFacade", "H040", "bakcha", "9", "URM-Q01-P0139", "council-building-sign");
         BuildCouncilClub(council);
         SquareWeatherShelter(council.Room, new(0, council.Ceiling * .5f, 0), new(council.HalfSize.X, council.Ceiling * .5f, council.HalfSize.Y));
         RepairCouncilFenceJunction(council);
         foreach (var room in _publicBuildings) ShelterPublicMaterials(room.Metric);
         EnsureFacilityTick();
-    }
-
-    private void ExcludeSchoolFloorBank(PublicBuildingRoom school)
-    {
-        // Public08: this exact presentation-only bank rises 55–93 mm above
-        // the school's timber floor. Preserve the bank outside the occupied
-        // shell and its original material; neither terrain nor floor collision
-        // needs moving. The shared clipper already preserves exterior faces.
-        if (school.Id != "school" || school.Building.Name != "EastReturnMidFacade")
-            throw new InvalidOperationException("The field-bank repair belongs only to the existing school.");
-        var bank = GetNode<MeshInstance3D>("Act1CoreWorldGreybox/AgentBExteriorWorld/AgentB_TerrainRoadKit/URMAN_AgentB_TerrainRoadKit/Ditch_FieldBank_EastZirat");
-        if (bank.Mesh is not ArrayMesh original || original.GetSurfaceCount() != 1
-            || original.SurfaceGetMaterial(0)?.ResourceName != "AB_earth")
-            throw new InvalidOperationException("The school field bank must retain its single authored AB_earth surface.");
-        // The imported wall is 20 cm thick before the existing display scale.
-        // End the cut halfway through it, so the retained bank cannot protrude
-        // into the room or leave an exposed gap beyond the outside wall.
-        var halfSize = school.HalfSize + Vector2.One * (.10f * school.Building.GlobalBasis.Scale.X);
-        var (result, changed, vertices) = AgentBAct1ExteriorLayer.ClipGroundFootprint(bank, original, school.Room, halfSize);
-        if (changed == 0)
-        {
-            // Relayout v3 moved the school to the FAP street; the bank no longer reaches its floor.
-            result.Dispose();
-            school.Room.SetMeta("exteriorBankFootprintExcluded", false);
-            GD.Print("act1-school-bank-cut: the field bank does not meet the school footprint (relayout v3); no cut");
-            return;
-        }
-        bank.SetMeta("occupiedRoomOriginalMesh", original);
-        bank.Mesh = result;
-        bank.SetMeta("occupiedRoomTerrainCut", school.Room.GetPath().ToString());
-        bank.SetMeta("occupiedRoomTerrainHalfSize", halfSize);
-        bank.SetMeta("supportOwner", "AgentB_TerrainCollision");
-        school.Room.SetMeta("exteriorBankFootprintExcluded", true);
-        school.Room.SetMeta("exteriorBankCutHalfSize", halfSize);
-        school.Room.SetMeta("exteriorBankCutOwner", bank.GetPath().ToString());
-        GD.Print($"act1-school-bank-cut: mesh={bank.GetPath()} room={school.Room.GetPath()} half={halfSize} affectedTriangles={changed} clippedVertices={vertices} publishedVertices={result.GetFaces().Length} floorY={school.Room.GlobalPosition.Y} collision=unchanged-existing-terrain-and-timber-floor");
     }
 
     private PublicBuildingRoom PreparePublicBuilding(string id, string sourceName, string suffix,
@@ -118,7 +78,7 @@ public partial class Act1ConnectedWorld
         const float innerHeadSource = 2.50f;
         var innerZ = back + 1.27f;
 
-        // Only the school and council annexes gain a slightly taller outer aperture
+        // The council gains a slightly taller outer aperture
         // and a connecting doorway through the actual main wall. Other instances
         // continue using the imported shared mesh, unchanged.
         PublicBuildingShell.OpenDoor(building, entryWall, true,
@@ -250,57 +210,10 @@ public partial class Act1ConnectedWorld
                 new(threshold.X, top - .011f, z + depth * .5f - .025f), "696557", "stone_foundation");
         }
         // Address04 measured a standing capsule touching the first tread at
-        // the school and council entrances.
+        // the council entrance.
         // Put the approach beyond the actual leading face plus the full player
         // radius and 5 cm clearance. The steps and door geometry stay unchanged.
         return Math.Max(.93f, .045f + (steps - 1) * .32f + .17f + .35f + .05f);
-    }
-
-    private void BuildClosedSchool(PublicBuildingRoom building)
-    {
-        var room = building.Room;
-        var h = building.HalfSize;
-        const float partitionX = .73f;
-        const float divideZ = -.15f;
-        const float portalHeight = 2.02f;
-        PublicSolid(room, "ClassOfficeDivider", new(h.X + partitionX, building.Ceiling, .12f),
-            new((-h.X + partitionX) * .5f, building.Ceiling * .5f, divideZ), "b8b496", "plaster");
-        // Corridor and two rooms fit the actual small existing shell.
-        foreach (var (near, far) in new[] { (-h.Y, -1.80f), (-.72f, .22f), (1.30f, h.Y) })
-            if (far > near)
-                PublicSolid(room, "CorridorPier" + near, new(.12f, building.Ceiling, far - near),
-                    new(partitionX, building.Ceiling * .5f, (near + far) * .5f), "aab095", "plaster");
-        foreach (var center in new[] { -1.26f, .76f })
-        {
-            PublicSolid(room, "CorridorHeader" + center, new(.12f, building.Ceiling - portalHeight, 1.08f),
-                new(partitionX, (building.Ceiling + portalHeight) * .5f, center), "b8b496", "plaster");
-            var key = center > 0 ? "school/classroom" : "school/office";
-            // Mount the hinge on the room face of the 12 cm partition. In its
-            // mid-plane the near corner swept into its own pier at 26 degrees.
-            var door = FacilityManualDoor(room, center > 0 ? "ClassroomDoor" : "SchoolOfficeDoor",
-                key, new(partitionX - .10f, 0, center - .524f), 1.048f, portalHeight - .02f, 0, -95);
-            RegisterPublicUse("school", door.Target, door.Hinge);
-            PublicDoorFrame(room, "SchoolDoorFrame" + center, new(partitionX + .075f, 0, center), 1.08f, portalHeight, 90);
-        }
-        PublicSolid(room, "ChalkboardBacking", new(1.96f, .91f, .055f), new(-.84f, 1.31f, h.Y - .055f), "514c37", "wood_furniture");
-        CivicSurfaceLibrary.FramedFace(room,"AnnexChalkboard",new(-.84f,1.31f,h.Y-.103f),180,new(1.84f,.80f),
-            CivicSurfaceLibrary.Face("chalkboard_lessons_v1_atlas.png",1,2,0),paper:false);
-        PublicSolid(room, "ChalkTray", new(1.95f, .045f, .13f), new(-.84f, .845f, h.Y - .145f), "8c7c61", "wood_furniture");
-        for (var i = 0; i < 3; i++)
-            PublicBox(room, "Chalk" + i, new(.052f, .012f, .013f), new(-1.12f + i * .10f, .88f, h.Y - .16f), "d5d2bd", "stone");
-        for (var row = 0; row < 2; row++)
-        {
-            var z = .58f + row * .85f;
-            FacilityTable(room, "PupilDesk" + row, new(-1.0f, 0, z), new(1.08f, .66f, .49f));
-            FacilityBench(room, "PupilBench" + row, new(-1.0f, 0, z - .36f), 1.01f, 0);
-            PublicBox(room, "ExerciseBook" + row, new(.20f, .018f, .26f), new(-.86f, .704f, z), "6d9780", "paper");
-        }
-        FacilityTable(room, "SchoolStaffDesk", new(-1.13f, 0, -1.14f), new(1.35f, .75f, .64f));
-        PublicShelf(room, "SchoolArchiveShelves", new(-1.24f, 0, -h.Y + .21f), 1.81f, 1.83f, .31f);
-        CivicSurfaceLibrary.FramedFace(room,"SchoolDrawingDisplay",new(.35f,1.41f,h.Y-.035f),180,new(.49f,.43f),
-            CivicSurfaceLibrary.Face("children_drawings_v1_atlas.png",2,2,0));
-        PublicLockedSeniStore(building, "school/store", "Хозяйственная кладовая закрыта.");
-        building.Building.SetMeta("schoolClosure", "few pupils; remaining children take school transport to another village; content owns exact notice");
     }
 
     private void BuildCouncilClub(PublicBuildingRoom building)

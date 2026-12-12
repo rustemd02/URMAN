@@ -32,7 +32,7 @@ public partial class Act1ConnectedWorld
         var front = new List<Opening> { new(0, 0, 1.7f, 2.45f, Door: true) };
         var back = new List<Opening>();
         foreach (var x in new[] { -8f, -5f, -2.5f, 2.5f, 5f, 8f })
-            front.Add(new(x, .9f, 1.15f, 1.5f, Lit: true));
+            front.Add(new(x, .81f, 1.74f, 1.98f, Lit: true));
         foreach (var x in new[] { -8f, -4.8f, -2f, 1.3f, 3.8f, 8f })
             back.Add(new(x, .9f, 1.15f, 1.5f));
         var frontWall = SWall(school, "FrontWall", new(0, 0, d*.5f-t*.5f), 0, w, h, t, outer, wallDado, trim, front);

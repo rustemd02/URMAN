@@ -126,13 +126,296 @@ public static class TimberHomeStyle
         }
     }
 
-    public static void DressParcel(Node3D visual, string stableId, bool allowAddedStorey = true)
+    // The full-height kit is restored after the parcel has been fitted to its
+    // lot. On a narrow lot that used to put the bath through the house wall.
+    // In the parcel's metric frame fit the two *complete* roof envelopes as
+    // neighbours. Keep depth, wall height, door headroom and the street line.
+    // This precedes both the contact bake and the PBR graft on these parents.
+    private static void FitPrivateYard(Node3D visual, Node3D dwelling, MeshInstance3D[] source,
+        float parcelWidth, uint seed)
+    {
+        if (parcelWidth <= 0f || dwelling.GetParent().GetChildren().OfType<Node3D>()
+            .FirstOrDefault(n => n.Name.ToString().EndsWith("_Outbuilding", StringComparison.Ordinal))
+            is not { } shed || !shed.IsVisibleInTree()) return;
+        var frame = visual.GetParent<Node3D>().GlobalTransform;
+        var inv = frame.AffineInverse();
+        Aabb Envelope(IEnumerable<MeshInstance3D> meshes) => meshes
+            .Select(m => inv * m.GlobalTransform * m.GetAabb()).Aggregate((a,b) => a.Merge(b));
+        var members = shed.GetChildren().OfType<MeshInstance3D>()
+            .Where(m => m.Mesh is not null && m.IsVisibleInTree()).ToArray();
+        if (members.Length == 0) return;
+        var home = Envelope(source);
+        var utility = Envelope(members);
+        if (home.Size.X < 1f || utility.Size.X < 1f) return;
+        // Leave the original full-depth separation alone on custom parcels.
+        if (home.Position.Z >= utility.End.Z || home.End.Z <= utility.Position.Z) return;
+        var left = utility.GetCenter().X < home.GetCenter().X;
+        var existing = left ? home.Position.X - utility.End.X : utility.Position.X - home.End.X;
+        // The narrow shed and open bay can face the yard instead of the road.
+        // Rotate around the building, preserving its rear line. Its new front
+        // needs a person-wide approach before the nearest eave. Baths with
+        // projecting entry stairs stay parallel to the street.
+        var turn = utility.Size.X - utility.Size.Z > .65f &&
+            (existing < .1f || (seed >> 20) % 3 == 0);
+        if (turn)
+        {
+            var local = inv * shed.GlobalTransform;
+            local.Basis = new Basis(Vector3.Up, left ? Mathf.Pi*.5f : -Mathf.Pi*.5f) * local.Basis;
+            shed.GlobalTransform = frame * local;
+            var rotated = Envelope(members);
+            shed.GlobalPosition += frame.Basis * new Vector3(0,0,utility.Position.Z - rotated.Position.Z);
+            utility = Envelope(members);
+        }
+        // On the narrow plots the final outer casing and roofing can
+        // consume up to 24 cm of the source envelope allowance.
+        var gap = turn ? .94f : .69f;
+        if (!turn && existing >= gap) return;
+        var usable = parcelWidth - gap - .06f;
+        if (usable <= 0f) return;
+        // Prefer a shallower turned shed over narrowing either entrance.
+        var equalFit = Math.Min(1f, usable / (home.Size.X + utility.Size.X));
+        var shedWidth = turn
+            ? Math.Max(utility.Size.X * .72f, Math.Min(utility.Size.X, usable - home.Size.X))
+            : utility.Size.X * equalFit;
+        var houseWidth = Math.Min(home.Size.X, usable - shedWidth);
+        if (houseWidth <= 0f || shedWidth <= 0f)
+            throw new InvalidOperationException($"Parcel {visual.GetPath()} cannot fit both buildings.");
+        var houseStart = left ? houseWidth * -.5f + (shedWidth + gap) * .5f
+                              : houseWidth * -.5f - (shedWidth + gap) * .5f;
+        var shedStart = left ? houseStart - gap - shedWidth : houseStart + houseWidth + gap;
+        void Fit(Node3D node, Aabb old, float start, float width)
+        {
+            var local = inv * node.GlobalTransform;
+            var factor = width / old.Size.X;
+            local.Origin.X = start + (local.Origin.X - old.Position.X) * factor;
+            local.Basis = local.Basis.Scaled(new(factor, 1f, 1f));
+            node.GlobalTransform = frame * local;
+        }
+        Fit(dwelling, home, houseStart, houseWidth);
+        Fit(shed, utility, shedStart, shedWidth);
+        visual.SetMeta("yardEaveClearance", gap);
+
+        // A bench or log rack was still on the old line straight to the seni.
+        // Move the entire group, preserving the spacing of its feet and seat.
+        var furniture = visual.FindChildren("*_Yard_*", nameof(MeshInstance3D), true, false)
+            .OfType<MeshInstance3D>().Where(m => m.Mesh is not null &&
+                (m.Name.ToString().Contains("_Yard_Bench", StringComparison.Ordinal)
+                || m.Name.ToString().Contains("_Yard_WoodStack", StringComparison.Ordinal))).ToArray();
+        var front = source.FirstOrDefault(m => m.Name.ToString().EndsWith("_Street_Wall_LOD0", StringComparison.Ordinal));
+        if (front is null || furniture.Length == 0) return;
+        var wall = inv * front.GlobalTransform * front.GetAabb();
+        var group = Envelope(furniture);
+        var x = wall.GetCenter().X + ((seed >> 14) % 3 - 1f) * wall.Size.X * .17f;
+        var offset = frame.Basis * new Vector3(x - group.GetCenter().X, 0, wall.End.Z + .24f - group.Position.Z);
+        foreach (var piece in furniture) piece.GlobalPosition += offset;
+    }
+
+    // The exported boarded ends are a single flat triangle. Fit a new overcladding
+    // and a framed, rain-shedding attic grille to each *lifted* gable in metres.
+    // These parts intentionally live under TatarCarpentry: the later PBR swap
+    // replaces the bare substrate without replacing the private joinery.
+    private static void DressGables(Node3D root, MeshInstance3D[] source, uint seed,
+        string paint, string siding, Action<string, Vector3, Transform3D> box)
+    {
+        var inv = root.GlobalTransform.AffineInverse();
+        var trim = paint + "|wood_painted_trim";
+        var board = siding + "|wood_facade";
+        var pale = "dfdcc5|wood_painted_trim";
+        var hue = (seed >> 17) % 3 == 0 ? trim : board;
+        var vertical = (seed & 32) == 0;
+        var paired = (seed >> 5) % 4 == 0;
+        foreach (var mesh in source)
+        {
+            var name = mesh.Name.ToString();
+            if (name.EndsWith("_SeniEntry_Wall_LOD0", StringComparison.Ordinal))
+            {
+                // Extend the short metal roof over the threshold on paired
+                // wall brackets. Vary projection and fascia by repair date.
+                var entry = inv * mesh.GlobalTransform * mesh.GetAabb();
+                var depth = .56f + ((seed >> 21) % 5) * .085f;
+                var width = entry.Size.X + .11f;
+                var anchor = new Vector3(entry.GetCenter().X,entry.End.Y,entry.End.Z);
+                void Hood(string mat, Vector3 size, float x, float y, float z, float pitch = 0f) =>
+                    box(mat, size, root.GlobalTransform * new Transform3D(new Basis(Vector3.Right,pitch),
+                        anchor + new Vector3(x,y,z)));
+                // The inner end sits on the existing roof above the door head.
+                Hood(board,new(width,.073f,depth+.07f),0,.093f,depth*.5f,.12f);
+                Hood(trim,new(width+.035f,.098f,.048f),0,.07f-depth*.06f,depth+.027f);
+                foreach(var sign in new[] {-1f,1f})
+                {
+                    var x = sign * (entry.Size.X*.5f-.061f);
+                    Hood(trim,new(.08f,.30f,.075f),x,-.12f,.034f);
+                    Hood(trim,new(.08f,.075f,depth),x,.017f,depth*.5f,.12f);
+                    Hood(board,new(.068f,.065f,Mathf.Sqrt(.23f*.23f+depth*depth*.36f)),
+                        x,-.119f,depth*.30f+.025f,-Mathf.Atan2(.23f,depth*.60f));
+                }
+            }
+            if (!name.EndsWith("_BoardedGable_LOD0", StringComparison.Ordinal)) continue;
+            var bounds = inv * mesh.GlobalTransform * mesh.GetAabb();
+            var span = bounds.Size.X;
+            var rise = bounds.Size.Y;
+            if (span < 3f || rise < 1f) continue;
+            var front = name.Contains("_Front_", StringComparison.Ordinal);
+            var outward = front ? Vector3.Back : Vector3.Forward;
+            var face = root.GlobalTransform * new Transform3D(
+                new Basis(Vector3.Up.Cross(outward), Vector3.Up, outward),
+                new(bounds.GetCenter().X, bounds.Position.Y, front ? bounds.End.Z : bounds.Position.Z));
+            void Part(string material, Vector3 size, float x, float y, float z, float tilt = 0f)
+            {
+                var axes = tilt == 0f ? Basis.Identity : new Basis(Vector3.Right, tilt);
+                box(material, size, face * new Transform3D(axes, new(x,y,z)));
+            }
+
+            // Alternate an upright weatherboard repair and horizontal laps.
+            // End cuts stay behind the two rake boards and clear the roof skin.
+            var count = vertical ? (int)MathF.Ceiling(span / .185f) : (int)MathF.Ceiling(rise / .135f);
+            var pitch = (vertical ? span : rise) / count;
+            for (var i = 0; i < count; i++)
+            {
+                var along = (i + .5f) * pitch;
+                if (vertical)
+                {
+                    var x = along - span * .5f;
+                    var height = rise * (1f - (2f*Math.Abs(x)+pitch)/span);
+                    if (height > .035f) Part(hue, new(pitch-.003f,height,.034f),x,height*.5f,.014f);
+                }
+                else
+                {
+                    var width = span * (1f - (along+pitch*.5f)/rise);
+                    if (width > .035f) Part(hue, new(width,pitch+.004f,.024f),0,along,.021f,-.15f);
+                }
+            }
+            Part(trim, new(span+.045f,.105f,.09f),0,.05f,.042f);
+            Part(pale, new(span+.08f,.036f,.115f),0,.118f,.053f);
+            var grilleWidth = paired ? .35f : .45f + ((seed >> 3) % 4) * .075f;
+            var grilleHeight = rise * (.245f + ((seed >> 21) % 5) * .026f);
+            var mid = rise * .425f;
+            for (var i = 0; i < (paired ? 2 : 1); i++)
+            {
+                var x = paired ? (i == 0 ? -.265f : .265f) : 0f;
+                Part("493e34|wood",new(grilleWidth,grilleHeight,.065f),x,mid,.05f);
+                foreach(var sign in new[] {-1f,1f})
+                {
+                    Part(trim,new(.055f,grilleHeight+.11f,.104f),x+sign*(grilleWidth+.055f)*.5f,mid,.082f);
+                    Part(pale,new(grilleWidth+.14f,.055f,.14f),x,mid+sign*(grilleHeight+.055f)*.5f,.10f);
+                }
+                for(var slat=0;slat<5;slat++)
+                    Part(pale,new(grilleWidth,.022f,.075f),x,mid+(slat-2)*grilleHeight*.174f,.112f,.49f);
+            }
+        }
+    }
+
+    // A continuous folded rain hood on houses with a later street-side refit.
+    // Read the actual jamb spacing after lot fitting, never a nominal kit width.
+    private static void StreetWindowHood(List<WindowFace> windows, uint seed, string paint,
+        string siding, Action<string, Vector3, Transform3D> box)
+    {
+        var f = windows[0];
+        var basis = new Basis(f.Right, Vector3.Up, f.Outward);
+        float Offset(WindowFace w) => (w.Centre-f.Centre).Dot(f.Right);
+        float left = windows.Min(w => Offset(w) - w.Width*.5f) - .18f;
+        float right = windows.Max(w => Offset(w) + w.Width*.5f) + .18f;
+        var depth = .34f + ((seed >> 18) % 4) * .046f;
+        var top = windows.Max(w => w.Centre.Y + w.Height*.5f) + .32f;
+        var origin = new Vector3(f.Centre.X,top,f.Centre.Z) + f.Outward*f.Plant;
+        var mid = (right+left)*.5f;
+        void Part(string mat, Vector3 size, float x, float y, float z, float pitch=0) =>
+            box(mat, size, new Transform3D(basis * new Basis(Vector3.Right,pitch),
+                origin + basis * new Vector3(x,y,z)));
+        var lining = paint+"|wood_painted_trim";
+        var sheet = siding+"|roof_metal";
+        Part(sheet,new(right-left,.042f,depth+.065f),mid,-depth*.11f,depth*.5f,.22f);
+        Part(lining,new(right-left+.04f,.068f,.048f),mid,-depth*.22f-.022f,depth+.022f);
+        for (var x=left+.15f;x<right-.05f;x+=.52f)
+            Part(sheet,new(.017f,.032f,depth),x,.028f-depth*.11f,depth*.5f,.22f);
+        foreach (var w in windows)
+            foreach (var sign in new[]{-1f,1f})
+            {
+                var x=Offset(w)+sign*(w.Width*.5f+.09f);
+                Part(lining,new(.053f,.26f,.061f),x,-.15f,.03f);
+                Part(lining,new(.053f,.058f,depth),x,-.056f-depth*.11f,depth*.5f,.22f);
+                Part(lining,new(.05f,.046f,Mathf.Sqrt(.14f*.14f+.49f*depth*depth)),
+                    x,-.182f,.35f*depth,-Mathf.Atan2(.14f,.7f*depth));
+            }
+    }
+
+    private static void UpperStorey(Node3D root, Aabb bounds, float added, string paint,
+        string siding, int style, Action<string, Vector3, Transform3D> box)
+    {
+        const float thickness = .18f, height = 1.15f, windowY = 1.15f;
+        const float sill = windowY - height * .5f, head = windowY + height * .5f;
+        var w = bounds.Size.X;
+        var d = bounds.Size.Z;
+        var centre = bounds.GetCenter();
+        centre.Y = bounds.End.Y;
+        var facade = siding + "|wood_facade";
+        var trim = paint + "|wood_painted_trim";
+        var world = root.GlobalTransform;
+        void Slab(string material, Vector3 size, float y) =>
+            box(material, size, world * new Transform3D(Basis.Identity, centre + Vector3.Up * y));
+        Slab("675440|wood", new(w,.10f,d), .05f);
+        Slab("675440|wood", new(w,.10f,d), added - .05f);
+        Slab("dfdcc5|wood_painted_trim", new(w+.05f,.12f,d+.05f), .08f);
+
+        // Local +Z points outdoors for every elevation. Front and rear own
+        // the corners. The side walls butt into them without duplicate faces.
+        void Elevation(Vector3 outward, float span, float depth, int count)
+        {
+            var right = Vector3.Up.Cross(outward);
+            var frame = world * new Transform3D(new Basis(right, Vector3.Up, outward), centre + outward * depth);
+            void Part(string material, Vector3 size, float x, float y, float z) =>
+                box(material, size, frame * new Transform3D(Basis.Identity, new(x,y,z)));
+            void Wall(float from, float to, float low, float high)
+            {
+                if (to - from <= .001f) return;
+                Part(facade, new(to-from, high-low, thickness), (to+from)*.5f, (low+high)*.5f, -thickness*.5f);
+            }
+            var half = span * .5f;
+            Wall(-half, half, 0, sill);
+            Wall(-half, half, head, added);
+            var width = Math.Min(.86f, .86f * span / count - .49f);
+            var cursor = -half;
+            for (var i = 0; i < count; i++)
+            {
+                var x = span * ((i + .5f) / count - .5f) * .86f;
+                Wall(cursor, x-width*.5f, sill, head);
+                cursor = x + width*.5f;
+                Part("536f74|glass", new(width,height,.012f), x,windowY,-AddedStoreyBedPlane);
+                Part(trim, new(.045f,height,.045f), x,windowY,-.096f);
+                Part(trim, new(width,.04f,.045f), x,windowY+.24f,-.096f);
+                foreach (var sign in new[] {-1f,1f})
+                {
+                    Part(trim, new(.05f,height,.13f), x + sign * (width-.05f)*.5f,windowY,-.055f);
+                    Part(trim, new(width,.05f,.13f), x,windowY + sign * (height-.05f)*.5f,-.055f);
+                }
+                Surround(new WindowFace(frame * new Vector3(x,windowY,-AddedStoreyBedPlane),
+                    frame.Basis.Z, frame.Basis.X, width, height, AddedStoreyBedPlane, false), style, paint, box);
+            }
+            Wall(cursor,half,sill,head);
+        }
+        Elevation(Vector3.Back, w,d*.5f,3);
+        Elevation(Vector3.Forward,w,d*.5f,2);
+        Elevation(Vector3.Left,d-2*thickness,w*.5f,2);
+        Elevation(Vector3.Right,d-2*thickness,w*.5f,2);
+        root.SetMeta("addedStoreyMetres", added);
+        root.SetMeta("upperWindowCount", 9);
+    }
+
+    public static void DressParcel(Node3D visual, string stableId, bool allowAddedStorey = true, float parcelWidth = 0f)
     {
         var seed=StableHash(stableId); var variant=(int)(seed%5);
         // Casing paint after the 09.10 photo references T1-T3: white, faded sky
         // blue, shop green, warm white, village blue.
         string[] paints=["ffefc8","82bbd5","539f8c","f5dbad","5c9cb7"];
         var paint=paints[variant];
+        var privateLot = parcelWidth > 0;
+        var siding = ((seed >> 8) % 7) switch
+        {
+            0 => "557c74", 1 => "86594b", 2 => "718997", 3 => "647452",
+            4 => "8f785f", 5 => "515f6c", _ => "754f3e"
+        };
+        if (privateLot && (seed & 64) != 0)
+            paint = variant switch { 0 => "b7d1be", 1 => "dbdbcf", 2 => "c2d7db", 3 => "b8bd9b", _ => "d9c8b1" };
         foreach(var dwelling in visual.FindChildren("*","Node3D",true,false).OfType<Node3D>()
             .Where(n=>n.Name.ToString().EndsWith("_Dwelling",StringComparison.Ordinal)).ToArray())
         {
@@ -140,6 +423,7 @@ public static class TimberHomeStyle
             var source=dwelling.FindChildren("*",nameof(MeshInstance3D),true,false).OfType<MeshInstance3D>()
                 .Where(m=>m.Mesh is not null&&m.IsVisibleInTree()).ToArray();
             if(source.Length==0)continue;
+            FitPrivateYard(visual, dwelling, source, parcelWidth, seed);
             var root=new Node3D {Name="TatarCarpentry"};dwelling.AddChild(root);
             // Work in world metres, so narrowly scaled parcels keep full-size joinery.
             root.GlobalBasis=dwelling.GlobalBasis.Orthonormalized();
@@ -159,14 +443,19 @@ public static class TimberHomeStyle
             // hewn-course members, never guessed from the glass plane. Every pane
             // then knows how far in front of the glass the visible wall face is.
             var envelope=EnvelopeCentre(source);
+            var street = new List<WindowFace>();
             var measured=0; var duplicated=0;
             foreach(var pane in windows)
             {
                 if(!TryMeasureWindowFace(pane,source,envelope,out var face))continue;
                 if(face.Casing)duplicated++;
                 Surround(face,variant,paint,Box);
+                if (privateLot && pane.Name.ToString().Contains("_Street_Window",StringComparison.Ordinal))
+                    street.Add(face);
                 measured++;
             }
+            if (street.Count >= 2 && (seed >> 10) % 3 == 0)
+                StreetWindowHood(street, seed, paint, siding, Box);
             LightOccupiedWindows(dwelling, stableId);
             // Only callers that rebuild source-mesh collision after styling may
             // opt into the rare added storey; connected-core parcels opt out
@@ -191,51 +480,18 @@ public static class TimberHomeStyle
                     foreach(var roof in source.Where(m=>!m.Name.ToString().Contains("Seni",StringComparison.Ordinal)
                         &&new[]{"Roof","BoardedGable","Verge","Eave","Gutter","Chimney","Ridge","RafterTail"}.Any(m.Name.ToString().Contains)))
                         roof.GlobalPosition+=Vector3.Up*added;
-                    var w=bounds.Size.X;var d=bounds.Size.Z;var y=bounds.End.Y;
-                    var centre=bounds.GetCenter();
-                    const float wallThickness = .18f, openingWidth = .86f, openingHeight = 1.15f;
-                    const float windowY = 1.15f;
-                    var front = bounds.End.Z;
-                    var facade = paint + "|wood_facade";
-                    void UpperBox(string material, Vector3 size, Vector3 at) =>
-                        Box(material, size, root.GlobalTransform * new Transform3D(Basis.Identity, at));
-                    // A joined shell with actual front openings. The former solid
-                    // box put three glass cards on an unbroken wall, so no reveal
-                    // or mullion could make a believable shadow in the window.
-                    UpperBox(facade, new(w, added, wallThickness), new(centre.X, y + added*.5f, bounds.Position.Z + wallThickness*.5f));
-                    foreach (var side in new[] { -1f, 1f })
-                        UpperBox(facade, new(wallThickness, added, d - wallThickness*2),
-                            new(centre.X + side*(w-wallThickness)*.5f, y+added*.5f, centre.Z));
-                    var sill = windowY - openingHeight*.5f;
-                    var head = windowY + openingHeight*.5f;
-                    UpperBox(facade, new(w,sill,wallThickness),new(centre.X,y+sill*.5f,front-wallThickness*.5f));
-                    UpperBox(facade, new(w,added-head,wallThickness),new(centre.X,y+(head+added)*.5f,front-wallThickness*.5f));
-                    UpperBox("675440|wood",new(w,.10f,d),new(centre.X,y+.05f,centre.Z));
-                    UpperBox("675440|wood",new(w,.10f,d),new(centre.X,y+added-.05f,centre.Z));
-                    Box("dfdcc5|wood_painted_trim",new(w+.05f,.12f,d+.05f),root.GlobalTransform*new Transform3D(Basis.Identity,new(centre.X,y+.08f,centre.Z)));
-                    var cursor = bounds.Position.X;
-                    foreach(var x in new[]{-.28f,0f,.28f})
-                    {
-                        var windowX = centre.X + x*w;
-                        var left = windowX-openingWidth*.5f;
-                        UpperBox(facade,new(left-cursor,openingHeight,wallThickness),new((cursor+left)*.5f,y+windowY,front-wallThickness*.5f));
-                        cursor=windowX+openingWidth*.5f;
-                        var at=root.GlobalTransform*new Transform3D(Basis.Identity,new(windowX,y+windowY,front-AddedStoreyBedPlane));
-                        Box("536f74|glass",new(openingWidth,openingHeight,.012f),at);
-                        UpperBox(paint+"|wood_painted_trim",new(.04f,openingHeight,.035f),new(windowX,y+windowY,front-.08f));
-                        UpperBox(paint+"|wood_painted_trim",new(openingWidth,.035f,.035f),new(windowX,y+windowY+.24f,front-.08f));
-                        Surround(new WindowFace(at.Origin, root.GlobalBasis*Vector3.Back, root.GlobalBasis*Vector3.Right,
-                            openingWidth, openingHeight, AddedStoreyBedPlane, Casing: false), variant, paint, Box);
-                    }
-                    UpperBox(facade,new(bounds.End.X-cursor,openingHeight,wallThickness),
-                        new((cursor+bounds.End.X)*.5f,y+windowY,front-wallThickness*.5f));
-                    root.SetMeta("addedStoreyMetres",added);
+                    UpperStorey(root, bounds, added, paint, siding, variant, Box);
                 }
             }
+            if (privateLot || (stableId != "babai-wide-house" && !stableId.EndsWith("@east-street-horizon-facade", StringComparison.Ordinal)))
+                DressGables(root, source, seed, paint, siding, Box);
             // Pierced carving after the 09.10 photo T1: barge boards, gable frieze,
             // eave valance and apex finials in the casing paint, measured from this
             // dwelling's own verge and eave members (after any added-storey lift).
-            var carved=CarveEdgeLace(root,source,envelope,paint+"|wood_painted_trim",Box,out var laceSkipped);
+            var laceSkipped = 0;
+            var carved = !privateLot || (seed >> 9) % 3 == 0
+                ? CarveEdgeLace(root,source,envelope,paint+"|wood_painted_trim",Box,out laceSkipped)
+                : 0;
             root.SetMeta("edgeLacePieces",carved);root.SetMeta("edgeLaceSkipped",laceSkipped);
             foreach(var (material,pieces) in batches)
             {

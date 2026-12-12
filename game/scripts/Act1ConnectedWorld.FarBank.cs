@@ -113,17 +113,16 @@ public partial class Act1ConnectedWorld
         building.SetMeta("publicRole", spec.Label);
         building.SetMeta("plotOwner", AgentBAct1HeightField.FarBankPlotPath);
         parent.AddChild(building);
-        var (wall, trim, roofColour) = spec.Id switch
+        if (spec.Id != "far-police")
         {
-            "far-police" => ("b9c3c9", "e8ecee", "4f5b61"),
-            "far-bakery" => ("d8c7a6", "efe6d4", "6e5a45"),
-            "far-dairy" => ("c9cfc8", "eef0ec", "5d6660"),
-            _ => ("8a6a4c", "d9c9ad", "4d5a45"),      // forestry: timber
-        };
+            AddFarBankWorkshop(building, spec, floor - ground.Min() + .25f);
+            return;
+        }
+        const string wall = "b9c3c9", trim = "e8ecee", roofColour = "4f5b61";
         const float height = 3.1f;
         var plinth = floor - ground.Min() + .25f;
         AddVisualBox(building, "Plinth", new(width + .3f, plinth, depth + .3f), new(0, -plinth * .5f, 0), "7d786f", "stone_foundation");
-        AddVisualBox(building, "Walls", new(width, height, depth), new(0, height * .5f, 0), wall, spec.Id == "far-forestry" ? "wood" : "plaster");
+        AddVisualBox(building, "Walls", new(width, height, depth), new(0, height * .5f, 0), wall, "plaster");
         AddVisualPitchedRoof(building, "Roof", width, depth, height, Mathf.Min(width, depth) * .28f, .45f, roofColour);
         AddRoofSnowCap(building, "RoofSnow", width, depth, height, Mathf.Min(width, depth) * .28f, .45f);
         var front = depth * .5f;
@@ -164,13 +163,7 @@ public partial class Act1ConnectedWorld
             OutlineSize = 0, Width = 640, AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
         building.AddChild(label);
-        if (spec.Id == "far-police")
-            AddVisualBox(building, "PoliceStripe", new(width + .01f, .22f, depth + .01f), new(0, 2.25f, 0), "2f5d9a", "plaster");
-        if (spec.Id == "far-dairy")
-            AddVisualBox(building, "DairyCanRack", new(1.8f, .9f, .6f), new(width * .5f - 1.2f, .45f, front + .6f), "9aa0a2", "metal");
-        if (spec.Id == "far-bakery")
-            AddVisualBox(building, "BakeryChimney", new(.6f, 1.8f, .6f), new(width * .25f, height + 1.4f, -depth * .15f), "7a5a4a", "stone");
-
+        AddVisualBox(building, "PoliceStripe", new(width + .01f, .22f, depth + .01f), new(0, 2.25f, 0), "2f5d9a", "plaster");
         var body = new StaticBody3D { Name = "FarBankPublicBody", CollisionLayer = 1, CollisionMask = 0 };
         body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(width, height, depth) }, Position = new(0, height * .5f, 0) });
         body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(width + .3f, plinth, depth + .3f) }, Position = new(0, -plinth * .5f, 0) });
