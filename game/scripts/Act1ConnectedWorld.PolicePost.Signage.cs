@@ -94,21 +94,28 @@ public partial class Act1ConnectedWorld
         room.GetNode<MeshInstance3D>("NameBoard").Visible = false;
         var plate = new Node3D { Name = "PoliceMainEnamelSign" };
         room.AddChild(plate);
-        var enamel = RuralPropMaterials.Surface("steel", "203f59");
-        var rim = RuralPropMaterials.Surface("steel", "d3d1bc");
-        RuralPropGeometry.Block(plate, "Rim", new(3.24f, .54f, .034f), Vector3.Zero, rim, .012f);
-        RuralPropGeometry.Block(plate, "Enamel", new(3.20f, .50f, .018f), new(0, 0, .021f), enamel, .007f);
-        plate.AddChild(new Label3D { Name = "Lettering", Text = "УЧАСТКОВЫЙ", FontSize = 96,
-            PixelSize = .0042f, OutlineSize = 0, DoubleSided = false, Shaded = true,
-            Modulate = new Color("f6efdb"), Position = new(0, 0, .033f) });
+        // Original enamel artwork includes its own brass edging and four fasteners.
+        // Sample only the rectangular face of the unmodified 2172 x 724 source.
+        var enamel = new StandardMaterial3D
+        {
+            AlbedoTexture = ResourceLoader.Load<Texture2D>(
+                "res://assets/textures/police_signage_imagegen_v1/district_enamel.png")
+                ?? throw new InvalidOperationException("District enamel sign texture missing"),
+            Uv1Offset = new(28f / 2172, 212f / 724, 0),
+            Uv1Scale = new(2116f / 2172, 298f / 724, 1),
+            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
+            Roughness = .38f, MetallicSpecular = .22f
+        };
+        RuralPropGeometry.Block(plate, "PressedSteel", new(3.54f, .52f, .046f),
+            Vector3.Zero, RuralPropMaterials.Surface("steel", "192c43"), .009f);
+        plate.AddChild(new MeshInstance3D { Name = "EnamelFace", Mesh = new QuadMesh { Size = new(3.53f, .51f) },
+            Position = new(0, 0, .024f), MaterialOverride = enamel });
         PoliceSignPlate(room,"PoliceReceptionInformation","police_hours.png",new(1.8f,1.73f,4.548f),new(.58f,.483f));
-        room.GetNode<MeshInstance3D>("PoliceReceptionPlaque").Visible=false;
-        PoliceSignPlate(room,"PoliceReceptionEnamelSign","police_reception.png",new(-3.1f,2.47f,2.12f),new(1.35f,.2475f));
+        PoliceSignPlate(room,"PoliceReceptionEnamelSign","police_reception.png",new(-3.09f,2.71f,.471f),new(1.35f,.2475f));
         // Plates follow the rebuilt plan: everything hangs on the lobby face of the one partition.
         const float face=.468f;
         PoliceSignPlate(room,"PoliceStaffDoorPlate-1","police_staff.png",new(-5.15f,2.38f,face),new(.38f,.10f));
         PoliceSignPlate(room,"PoliceStaffDoorPlate1","police_store.png",new(3.65f,2.38f,face),new(.38f,.10f));
-        PoliceSignPlate(room,"PoliceHoldingRoomPlate","police_cell.png",new(0,2.71f,face),new(1.72f,.263f));
         PoliceSignPlate(room,"PoliceBlankFormsPlate","police_forms.png",new(4.95f,1.4f,face),new(.56f,.124f));
         PoliceSignPlate(room,"PoliceFilesCabinetPlate","police_files.png",new(-4.95f,1.6f,-7.288f),new(.72f,.158f));
         PoliceSignPlate(room, "ApplicationSample", "police_form.png",

@@ -70,16 +70,26 @@ public partial class Act1ConnectedWorld
     // Opt in only this new placement; existing houses and drivable vehicles keep their materials.
     private static void ApplyPoliceSurfaceMaterials(Node3D room)
     {
+        // The rough concrete patina belongs outside. The rooms have washable
+        // enamel below the chair rail and light matte emulsion above it.
+        static StandardMaterial3D Paint(string color, float roughness) => new()
+        {
+            AlbedoColor = new Color(color), Roughness = roughness, MetallicSpecular = .14f
+        };
+        var upper = Paint("f3ebdc", .92f);
+        var ceiling = Paint("faf9f2", .97f);
+        var rails = new List<Transform3D>();
         var wallPaint=new List<Transform3D>();var skirting=new List<Transform3D>();
         foreach(var mesh in room.FindChildren("*",nameof(MeshInstance3D),true,false).OfType<MeshInstance3D>())
         {
             if(mesh.MaterialOverride is ShaderMaterial painted)
             {
-                if(PoliceMappedMaterial(painted) is { } mapped)mesh.MaterialOverride=mapped;
+                if (painted.GetMeta("surface", "").AsString() == "plaster")
+                    mesh.MaterialOverride = mesh.Name == "PoliceCeiling" ? ceiling : upper;
+                else if (PoliceMappedMaterial(painted) is { } mapped) mesh.MaterialOverride = mapped;
                 if(mesh.Visible&&mesh.Name.ToString().StartsWith("Police",StringComparison.Ordinal)
                     &&painted.GetMeta("surface","").AsString()=="plaster")
                 {
-                    mesh.MaterialOverride=PoliceMetricFinish("painterly/aged_plaster_v3_albedo.png","f2ebd8",new(.6f,.6f,.6f));
                     if(mesh.Mesh is BoxMesh box&&mesh.GetParent()==room)
                     {
                         var bottom=mesh.Position.Y-box.Size.Y*.5f;var top=Math.Min(1.10f,mesh.Position.Y+box.Size.Y*.5f);
@@ -87,6 +97,8 @@ public partial class Act1ConnectedWorld
                         {
                             var size=new Vector3(box.Size.X+.004f,top-bottom,box.Size.Z+.004f);
                             wallPaint.Add(new Transform3D(Basis.Identity.Scaled(size),new(mesh.Position.X,(bottom+top)*.5f,mesh.Position.Z)));
+                            size = new(box.Size.X + .033f, .046f, box.Size.Z + .033f);
+                            rails.Add(new Transform3D(Basis.FromScale(size), new(mesh.Position.X, top - .023f, mesh.Position.Z)));
                             size=new(box.Size.X+.008f,.08f,box.Size.Z+.008f);
                             skirting.Add(new Transform3D(Basis.Identity.Scaled(size),new(mesh.Position.X,.04f,mesh.Position.Z)));
                         }
@@ -94,8 +106,9 @@ public partial class Act1ConnectedWorld
                 }
             }
         }
-        PolicePaintBatch(room,"PoliceLowerWallPaint",wallPaint,PoliceMetricFinish("painterly/aged_plaster_v3_albedo.png","93ada0",new(.6f,.6f,.6f)));
-        PolicePaintBatch(room,"PoliceSkirting",skirting,RuralPropMaterials.Surface("steel","69766b"));
+        PolicePaintBatch(room, "PoliceLowerWallPaint", wallPaint, Paint("779582", .62f));
+        PolicePaintBatch(room, "DistrictChairRail", rails, RuralPropMaterials.Surface("wood", "9f7652"));
+        PolicePaintBatch(room, "PoliceSkirting", skirting, RuralPropMaterials.Surface("wood", "765740"));
         BuildDistrictFacades(room);
     }
 
@@ -128,7 +141,12 @@ public partial class Act1ConnectedWorld
             Face("DistrictBlock_"+name,new(box.Size.X,box.Size.Y,.024f),new(mesh.Position.X,mesh.Position.Y,4.514f));
         }
         if(room.GetNodeOrNull<MeshInstance3D>("Plinth") is { } plinth)
-            plinth.MaterialOverride=RuralPropMaterials.Surface("concrete","797d79");
+        {
+            // The finish floor and the legacy foundation both ended at y=0.
+            // Recess just the visible concrete, leaving both physical contacts intact.
+            plinth.Position = plinth.Position with { Y = -plinth.GetAabb().Size.Y * .5f - .008f };
+            plinth.MaterialOverride = RuralPropMaterials.Surface("concrete", "797d79");
+        }
         if(room.GetNodeOrNull<MeshInstance3D>("NameBoard") is { } signBoard)
             signBoard.MaterialOverride=RuralPropMaterials.Surface("steel","234d75");
         if(room.GetNodeOrNull<MeshInstance3D>("Canopy") is { } canopy)
@@ -150,8 +168,7 @@ public partial class Act1ConnectedWorld
             "metal"=>RuralPropMaterials.Surface("steel",tint),
             "rubber"=>RuralPropMaterials.Surface("rubber",tint),
             "paper"=>CivicSurfaceLibrary.Face("quest_papers_v2_atlas.png",2,2,3),
-            "plaster"=>PoliceMetricFinish("painterly/aged_plaster_v3_albedo.png","f2ebd8",new(.6f,.6f,.6f)),
-            "floor_institution"=>RuralPropMaterials.Surface("concrete","b8b6aa"),
+            "floor_institution"=>RuralPropMaterials.Surface("plywood","ac8963"),
             _=>null
         };
     }
