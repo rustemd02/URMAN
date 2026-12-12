@@ -38,6 +38,8 @@ public partial class Act1DemoRoot
         {
             await ToSignal(GetTree().CreateTimer(every), SceneTreeTimer.SignalName.Timeout);
             if (!IsInsideTree()) return;
+            // A covered Metal window can keep the last drawable for the entire shot sequence.
+            if (OS.GetName() == "macOS") RenderingServer.ForceDraw(false);
             GetViewport().GetTexture().GetImage().SavePng($"{dir}/s{index++:000}.png");
         }
         GetTree().Quit();

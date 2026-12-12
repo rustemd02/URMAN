@@ -89,7 +89,7 @@ public partial class W01Controller
             * Mathf.Clamp((float)_accessibility.TextScale,1f,1.10f);
         var phone=_handset!;
         phone.Scale=Vector2.One*scale;
-        float cx = onBus ? viewport.X*.58f : viewport.X-278*scale;
+        float cx = onBus ? viewport.X*.695f : viewport.X-278*scale;
         phone.Position=new(cx-241,viewport.Y*.51f-421+(_accessibility.ReducedMotion?0:(1-lift)*viewport.Y));
         phone.RotationDegrees=_accessibility.ReducedMotion ? 0 : (onBus?-3f:2f)+(1-lift)*6;
         phone.Modulate=new Color(1,1,1,lift);
@@ -139,7 +139,7 @@ public partial class W01Controller
 
     private void CoachPhone(float time, float previous)
     {
-        if (time<4.2f || time>=22.2f) { HideProloguePhone(); return; }
+        if (time<4.2f || time>=20.85f) { HideProloguePhone(); return; }
         if ((previous<7.8f && time>=7.8f) || (previous<14.2f && time>=14.2f)) PhoneChime();
         var last=time switch { <7.8f=>0, <10.9f=>1, <14.2f=>2, <18.8f=>3, _=>4 };
         var draft=time switch
@@ -148,7 +148,7 @@ public partial class W01Controller
             >=17.5f and <18.8f=>"Бабай, какой листок?",
             _=>""
         };
-        ShowThread(last,draft,Mathf.SmoothStep(4.2f,4.7f,time)*(1-Mathf.SmoothStep(21.75f,22.2f,time)),true);
+        ShowThread(last,draft,Mathf.SmoothStep(4.2f,4.7f,time)*(1-Mathf.SmoothStep(20.48f,20.85f,time)),true);
     }
 
     private void TickStopPhone(FirstPersonController player, double t)

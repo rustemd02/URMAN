@@ -225,8 +225,8 @@ public partial class W01Controller
         var fraction = Mathf.Clamp(progress / Mathf.Max(PrologueRouteLength, 1f), 0f, 1f);
         TickDreadPresentation(player, fraction, time, delta);
         if (_pursuitActive || _nightmareSilence) return;
-        // The door has a precise rhythm. Don't play random wildlife over the answer.
-        if (_prologueHutExtinguished && _loop != Loop.Escape) return;
+        // Keep the first call, porch, radio and retreating footfalls in their own sound field.
+        if (_loop != Loop.Door || _prologueHutExtinguished || !_stopLeft) return;
 
         // The bed under everything, rising with the walk.
         if (DreadFire(0, fraction > .28f)) StartNightmareSound(ref _dreadDrone, DreadDroneStream, -22f);
@@ -895,8 +895,7 @@ public partial class W01Controller
             RunAcrossTrail(player, p);
         }
         if (DreadFire(12, left < 27f))
-            PlayPrologueForestVoice(new Vector2(PrologueF03.X, PrologueF03.Z), "forest-come-here",
-                "«Айдар. Кил монда…»\n(Айдар, иди сюда…)", -3f, 48f);
+            PlayPrologueForestVoice(new Vector2(PrologueF03.X, PrologueF03.Z), "forest-come-here", -3f, 48f);
         if (DreadFire(13, left < 11f))
         {
             _nightmareSilence = true;

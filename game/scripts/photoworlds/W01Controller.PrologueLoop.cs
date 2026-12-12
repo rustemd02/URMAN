@@ -174,7 +174,7 @@ public partial class W01Controller
         if (gap < _nearestCue - 2f)
         {
             _nearestCue = gap;
-            if (age > 1) _nextForestCue = Math.Max(_nextForestCue, age + 5.5);
+            if (age > 1 && _loop != Loop.Door) _nextForestCue = Math.Max(_nextForestCue, age + 5.5);
         }
         if (age >= _nextForestCue && !PhoneVisible && _loop != Loop.Echo)
         {
@@ -182,7 +182,7 @@ public partial class W01Controller
             if (_loop == Loop.Door && !_prologueHutExtinguished)
             {
                 if (Fire(0, true))
-                    PlayPrologueForestVoice(new Vector2(target.X,target.Z), "forest-name-call", "", -2, 70);
+                    PlayPrologueForestVoice(new Vector2(target.X,target.Z), "forest-name-call", -2, 70);
                 else UiFoley.PlayWorld(this, ToGlobal(target), "door_creak", -3, 80, 28);
             }
             else if (_loop == Loop.Receiver)
@@ -216,7 +216,7 @@ public partial class W01Controller
                 RevealHutRuin();
                 SetLoop(Loop.Receiver);
                 UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/radio_evp", -4, 46, 15);
-                PlayPrologueForestVoice(new Vector2(HutRadioPoint.X, HutRadioPoint.Z), "forest-name-call", "", -2, 45);
+                PlayPrologueForestVoice(new Vector2(HutRadioPoint.X, HutRadioPoint.Z), "forest-name-call", -2, 45);
                 break;
             case Loop.Receiver when gap < 2.05f && inside:
                 SetLoop(Loop.Echo);

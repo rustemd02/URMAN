@@ -33,6 +33,7 @@ public partial class W01Controller
     private Environment? _nightmareEnvironment;
     private float _daylightEnergy = -1f;
     private Color _daylightColor;
+    private float _daylightSpecular;
     private DirectionalLight3D.SkyModeEnum _daylightSkyMode;
     private bool _nightmareMoodApplied;
 
@@ -149,6 +150,7 @@ public partial class W01Controller
         {
             _daylightEnergy = sun.LightEnergy;
             _daylightColor = sun.LightColor;
+            _daylightSpecular = sun.LightSpecular;
             _daylightSkyMode = sun.SkyMode;
         }
 
@@ -160,6 +162,7 @@ public partial class W01Controller
             {
                 sun.LightEnergy = _daylightEnergy;
                 sun.LightColor = _daylightColor;
+                sun.LightSpecular = _daylightSpecular;
                 sun.SkyMode = _daylightSkyMode;
                 if (sun.HasMeta(GraphicsQuality.ShadowReachMeta))
                 {
@@ -208,6 +211,7 @@ public partial class W01Controller
         if (sun is not null && !Mathf.IsEqualApprox(sun.LightEnergy, energy))
         {
             sun.LightEnergy = energy;
+            sun.LightSpecular = VillageSeason.Day ? _daylightSpecular : .08f;
             sun.LightColor = VillageSeason.Day ? _nightmareSun!.SunColor : new Color("a1bde4");
             sun.SkyMode = DirectionalLight3D.SkyModeEnum.LightOnly;
             // Moon shadows of the trunks across the snow are most of the picture.

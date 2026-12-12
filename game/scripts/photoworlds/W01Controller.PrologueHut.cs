@@ -186,7 +186,7 @@ public partial class W01Controller
                 || !GodotObject.IsInstanceValid(this) || !IsInsideTree() || !GodotObject.IsInstanceValid(bridge)
                 || !ReferenceEquals(bridge.SessionIdentity, session) || bridge.ActiveSceneId != PrologueSceneId) return;
         }
-        catch (Exception e) { GD.PushWarning($"Could not record the knock: {e.Message}"); return; }
+        catch (Exception e) { GD.PushWarning($"Could not save hut arrival: {e.Message}"); return; }
         finally { _writingKnock = false; }
         _prologueHutExtinguished = true;
         _hutArrivalPending = true;
@@ -217,7 +217,7 @@ public partial class W01Controller
             {
                 var shimmer = 1f + .035f * Mathf.Sin((float)_nightmareElapsed * 2.4f);
                 _prologueHutLamp.LightEnergy = 1.05f * shimmer;
-                glass.EmissionEnergyMultiplier = 1.75f * shimmer;
+                glass.EmissionEnergyMultiplier = 3.3f * shimmer;
             }
             if (!_hutArrivalPending && GetViewport().GetCamera3D() is { } camera)
             {
@@ -246,7 +246,7 @@ public partial class W01Controller
         }
     }
 
-    // A resumed knock is already committed. Do not replay the door animation or
+    // A resumed arrival is already committed. Do not replay the door animation or
     // dispatch another interaction merely to reconstruct its presentation.
     private void RestoreHutKnock()
     {

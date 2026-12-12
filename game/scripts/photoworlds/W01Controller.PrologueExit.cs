@@ -248,7 +248,7 @@ public partial class W01Controller
         return false;
     }
 
-    private double PlayPrologueForestVoice(Vector2 point, string clip, string subtitle, float volume, float range = 36f)
+    private double PlayPrologueForestVoice(Vector2 point, string clip, float volume, float range = 36f)
     {
         var source = ToGlobal(new Vector3(point.X, ForestGroundHeight(point.X, point.Y) + 1.4f, point.Y));
         return PrologueVoice.PlayAt(this, source, clip, volume, range);

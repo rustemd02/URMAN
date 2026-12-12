@@ -34,7 +34,7 @@ public partial class W01Controller
         Rail("NoticeboardLeftRail", new Vector3(.075f, 1.4f, .09f), new Vector3(-1.24f, 1.61f, -.385f));
         Rail("NoticeboardRightRail", new Vector3(.075f, 1.4f, .09f), new Vector3(1.24f, 1.61f, -.385f));
 
-        if (LoadNoticeArt() is { } art)
+        if (LoadProloguePaper(NoticesTexturePath) is { } art)
         {
             var imageMaterial = new StandardMaterial3D
             {
@@ -53,14 +53,14 @@ public partial class W01Controller
 
     }
 
-    private static Texture2D? LoadNoticeArt()
+    private static Texture2D? LoadProloguePaper(string path)
     {
-        if (ResourceLoader.Exists(NoticesTexturePath)
-            && ResourceLoader.Load<Texture2D>(NoticesTexturePath) is { } imported)
+        if (ResourceLoader.Exists(path)
+            && ResourceLoader.Load<Texture2D>(path) is { } imported)
             return imported;
 
         // The game can launch before Godot has generated the .import sidecar.
-        var sourcePath = ProjectSettings.GlobalizePath(NoticesTexturePath);
+        var sourcePath = ProjectSettings.GlobalizePath(path);
         var image = Image.LoadFromFile(sourcePath);
         if (image.IsEmpty()) return null;
         image.Convert(Image.Format.Rgba8);
