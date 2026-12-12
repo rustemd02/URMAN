@@ -29,6 +29,7 @@ public partial class W01Controller
 
     private void ProcessPrologueRoadChoice(Vector2 feet)
     {
+        if (_loop != Loop.Door || !InsidePrologueRoadContinuation(feet)) return;
         var (_, across) = PrologueStopAxes();
         var distance = (feet - new Vector2(PrologueTrailNodes[0].X, PrologueTrailNodes[0].Z)).Dot(across);
         var side = distance < 0f ? 0 : 1;

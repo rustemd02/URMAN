@@ -2,8 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-path.s3tc="res://.godot/imported/normal.png-314bb325bf16c926c6aca2ba7e6170e0.s3tc.ctex"
-path.etc2="res://.godot/imported/normal.png-314bb325bf16c926c6aca2ba7e6170e0.etc2.ctex"
+uid="uid://6fwmocausq3k"
+path.bptc="res://.godot/imported/normal.png-314bb325bf16c926c6aca2ba7e6170e0.bptc.ctex"
+path.astc="res://.godot/imported/normal.png-314bb325bf16c926c6aca2ba7e6170e0.astc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/materials/act1/w01_winter_hut_log_pbr_v1/normal.png"
-dest_files=["res://.godot/imported/normal.png-314bb325bf16c926c6aca2ba7e6170e0.s3tc.ctex", "res://.godot/imported/normal.png-314bb325bf16c926c6aca2ba7e6170e0.etc2.ctex"]
+dest_files=["res://.godot/imported/normal.png-314bb325bf16c926c6aca2ba7e6170e0.bptc.ctex", "res://.godot/imported/normal.png-314bb325bf16c926c6aca2ba7e6170e0.astc.ctex"]
 
 [params]
 

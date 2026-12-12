@@ -59,9 +59,24 @@ public partial class W01Controller
         }
 
         // Lit copper bowl and the colonnade under its flared rim.
+        var copper = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode unshaded, fog_disabled;
+            varying vec3 local;
+            void vertex(){ local=VERTEX; }
+            void fragment(){
+                float a=atan(local.z,local.x);
+                float lamp=pow(max(0.,cos(a*24.)),3.);
+                float seam=smoothstep(.945,.99,cos(a*80.));
+                float grain=fract(sin(dot(floor(local.xy*24.),vec2(23.41,58.17)))*311.9);
+                vec3 burnished=mix(vec3(.085,.021,.009),vec3(.69,.272,.066),.36+.64*lamp);
+                float slope=.35+.75*max(0.,-cos(a));
+                ALBEDO=burnished*slope*(1.-.27*seam)*(.92+grain*.08);
+            }
+            """ } };
         void Ring(float y, float bottom, float top, float height, string tint)
         {
-            city.AddChild(new MeshInstance3D { Position = new(78,y,-12), MaterialOverride = Finish(tint),
+            city.AddChild(new MeshInstance3D { Position = new(78,y,-12), MaterialOverride = tint=="b57843" || tint=="855338" ? copper : Finish(tint),
                 Mesh = new CylinderMesh { TopRadius = top, BottomRadius = bottom, Height = height, RadialSegments = 64 },
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }
@@ -76,6 +91,7 @@ public partial class W01Controller
         Ring(4,13,16,1,"f5ab5d");
         Ring(6,16,20,3,"855338");
         Ring(9.5f,20,22,4,"b57843");
+        for(int i=0;i<6;i++) Ring(7.7f+i*.65f,20.2f+i*.325f,20.24f+i*.325f,.06f,"69412b");
         Ring(12,22,22.3f,1,"5b3e33");
         Ring(12.7f,22.4f,22.5f,.38f,"ffd18c");
         Ring(13.3f,22.5f,22.7f,.9f,"443538");

@@ -52,7 +52,7 @@ public partial class W01Controller
         };
         if (phase == Loop.Window)
         {
-            if (_prologueHutLamp is { } lamp) lamp.LightEnergy = 3.2f;
+            if (_prologueHutLamp is { } lamp) lamp.LightEnergy = 1.65f;
             if (_prologueHutGlass is { } glass)
             {
                 glass.EmissionEnabled = true;

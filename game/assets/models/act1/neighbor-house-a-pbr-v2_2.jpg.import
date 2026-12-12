@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://db468m2d1w6s5"
-path.s3tc="res://.godot/imported/neighbor-house-a-pbr-v2_2.jpg-2a9ebc2933a27a246ca008080c5f9b56.s3tc.ctex"
-path.etc2="res://.godot/imported/neighbor-house-a-pbr-v2_2.jpg-2a9ebc2933a27a246ca008080c5f9b56.etc2.ctex"
+path.bptc="res://.godot/imported/neighbor-house-a-pbr-v2_2.jpg-2a9ebc2933a27a246ca008080c5f9b56.bptc.ctex"
+path.astc="res://.godot/imported/neighbor-house-a-pbr-v2_2.jpg-2a9ebc2933a27a246ca008080c5f9b56.astc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -16,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/act1/neighbor-house-a-pbr-v2_2.jpg"
-dest_files=["res://.godot/imported/neighbor-house-a-pbr-v2_2.jpg-2a9ebc2933a27a246ca008080c5f9b56.s3tc.ctex", "res://.godot/imported/neighbor-house-a-pbr-v2_2.jpg-2a9ebc2933a27a246ca008080c5f9b56.etc2.ctex"]
+dest_files=["res://.godot/imported/neighbor-house-a-pbr-v2_2.jpg-2a9ebc2933a27a246ca008080c5f9b56.bptc.ctex", "res://.godot/imported/neighbor-house-a-pbr-v2_2.jpg-2a9ebc2933a27a246ca008080c5f9b56.astc.ctex"]
 
 [params]
 

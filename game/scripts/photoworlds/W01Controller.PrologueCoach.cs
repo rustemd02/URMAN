@@ -36,6 +36,7 @@ public partial class W01Controller
     private Camera3D? _coachView, _coachReturn;
     private FirstPersonController? _coachRider;
     private ProcessModeEnum _coachPreviousMode;
+    private bool _coachBodyWasVisible, _coachSkipWasVisible;
     private VehicleMechanicalAudio? _coachMotor;
     private ColorRect? _coachFade;
     private Label? _coachLine;
@@ -70,11 +71,15 @@ public partial class W01Controller
                 MouseFilter = Control.MouseFilterEnum.Ignore };
             _coachOverlay.AddChild(_coachFade);
             var skip = InputBindingService.ActionHint(PrologueSkipAction, player.CurrentInputDevice == "gamepad");
-            CoachLabel($"{skip}   Пропустить поездку", .05f, 18);
-            _coachLine = CoachLabel("К А З А Н Ь    —    К А Р А   У Р М А Н", .78f, 26);
+            CoachLabel($"{skip}   Пропустить поездку", .055f, 20);
+            _coachLine = CoachLabel("К А З А Н Ь    —    К А Р А   У Р М А Н", .83f, 31);
             _coachRider = player;
             _coachPreviousMode = player.ProcessMode;
             // Keep pause available: this isn't a session/load transition.
+            _coachBodyWasVisible = player.GetNodeOrNull<Node3D>("AidarLowerBody")?.Visible == true;
+            if (_coachBodyWasVisible) player.SetCaptureBodyHidden(true);
+            _coachSkipWasVisible = _prologueSkipButton?.Visible == true;
+            _prologueSkipButton?.Hide();
             player.ProcessMode = ProcessModeEnum.Disabled;
         }
         catch (Exception ex)
@@ -190,7 +195,7 @@ public partial class W01Controller
                 float n=grit(floor(uv*vec2(720.,390.)));
                 float drip=grit(floor(uv*vec2(230.,4.)));
                 float edge=pow(abs(uv.y*2.-1.),3.)+pow(abs(uv.x*2.-1.),5.);
-                float mist=clamp(.06+edge*(.23+.45*n)+.06*drip,.0,.76);
+                float mist=clamp(.045+edge*(.19+.23*n)+.045*drip,.0,.60);
                 ALBEDO=mix(vec3(.045,.072,.10),vec3(.32,.44,.55),edge*.6+n*.16);
                 ALPHA=mist;
             }
@@ -233,6 +238,7 @@ public partial class W01Controller
         }
         bool paused = ProloguePresentationPaused() || _coachRider?.UiModalOpen == true;
         _coachOverlay!.Visible = !paused;
+        if (_prologueSkipButton is { Visible: true } button) button.Hide();
         var before = _coachTime - CitySeconds;
         if (!paused) _coachTime += (float)delta;
         float t = _coachTime - CitySeconds;
@@ -243,7 +249,7 @@ public partial class W01Controller
             float seconds = _coachTime;
             body.Transform = new Transform3D(Basis.Identity, city.Position + new Vector3(0,.73f,38-10*seconds));
             _coachView!.RotationDegrees = new(0, _accessibility.ReducedMotion ? -68 : -59 - seconds*4, 0);
-            _coachLine!.Text = seconds < 3.25f ? "К А З А Н Ь    /    К А З А Н" : "Столько лет не был дома. А эту дорогу помню.";
+            _coachLine!.Text = seconds < 3.1f ? "К А З А Н Ь    /    К А З А Н" : "Сколько лет я тут не ездил…";
             _coachFade!.Color = new Color(0,0,0,1-Mathf.SmoothStep(0,.55f,seconds)+Mathf.SmoothStep(-.56f,0,t));
             return true;
         }
@@ -282,7 +288,13 @@ public partial class W01Controller
     private void ClearCoach()
     {
         DropKazan();
-        if (_coachRider is { } rider && GodotObject.IsInstanceValid(rider)) rider.ProcessMode=_coachPreviousMode;
+        if (_coachRider is { } rider && GodotObject.IsInstanceValid(rider))
+        {
+            rider.ProcessMode=_coachPreviousMode;
+            if (_coachBodyWasVisible) rider.SetCaptureBodyHidden(false);
+            if (_coachSkipWasVisible && _bridge?.ActiveSceneId == PrologueSceneId
+                && GodotObject.IsInstanceValid(_prologueSkipButton)) _prologueSkipButton!.Show();
+        }
         if (_coachView is { } camera && GodotObject.IsInstanceValid(camera) && camera.IsInsideTree() && camera.Current
             && _coachReturn is { } previous && GodotObject.IsInstanceValid(previous) && previous.IsInsideTree())
             previous.MakeCurrent();

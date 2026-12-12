@@ -146,8 +146,9 @@ public partial class W01Controller
             AnchorRight = .5f,
             AnchorTop = 1f,
             AnchorBottom = 1f,
-            OffsetLeft = -290f,
-            OffsetRight = 290f,
+            OffsetLeft = -490f,
+            OffsetRight = 490f,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
             OffsetTop = -160f,
             OffsetBottom = -92f,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -155,7 +156,8 @@ public partial class W01Controller
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Visible = false
         };
-        _prologueVoiceCaption.AddThemeConstantOverride("outline_size", 6);
+        _prologueVoiceCaption.AddThemeFontSizeOverride("font_size", (int)(30 * _accessibility.TextScale));
+        _prologueVoiceCaption.AddThemeConstantOverride("outline_size", 7);
         layer.AddChild(_prologueVoiceCaption);
     }
 

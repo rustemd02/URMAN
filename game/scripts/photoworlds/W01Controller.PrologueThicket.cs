@@ -426,7 +426,9 @@ public partial class W01Controller
         try
         {
             if (_prologueThicket is not { Visible: true } || GetViewport().GetCamera3D() is not { } camera) return;
-            var cameraLocal = ToLocal(camera.GlobalPosition);
+            // The city insert is well above W01. Keep the arrival cells resident
+            // while it plays, instead of evicting and rebuilding the whole stand.
+            var cameraLocal = _kazan != null ? StopPoint(4.15f,-24f,1.9f) : ToLocal(camera.GlobalPosition);
             var wantedMeshKeys = new HashSet<string>(StringComparer.Ordinal);
             var candidates = new List<(ThicketBatchCell Cell, float Distance, bool Visible)>();
             var prefetch = new List<(ThicketBatchCell Cell, float Distance)>();

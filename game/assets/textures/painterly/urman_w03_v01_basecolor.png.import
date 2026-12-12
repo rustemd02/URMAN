@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://h23mfnf3b1cg"
-path.s3tc="res://.godot/imported/urman_w03_v01_basecolor.png-f45a01f467e196ae495e4b9d76d82fcf.s3tc.ctex"
-path.etc2="res://.godot/imported/urman_w03_v01_basecolor.png-f45a01f467e196ae495e4b9d76d82fcf.etc2.ctex"
+path.bptc="res://.godot/imported/urman_w03_v01_basecolor.png-f45a01f467e196ae495e4b9d76d82fcf.bptc.ctex"
+path.astc="res://.godot/imported/urman_w03_v01_basecolor.png-f45a01f467e196ae495e4b9d76d82fcf.astc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/textures/painterly/urman_w03_v01_basecolor.png"
-dest_files=["res://.godot/imported/urman_w03_v01_basecolor.png-f45a01f467e196ae495e4b9d76d82fcf.s3tc.ctex", "res://.godot/imported/urman_w03_v01_basecolor.png-f45a01f467e196ae495e4b9d76d82fcf.etc2.ctex"]
+dest_files=["res://.godot/imported/urman_w03_v01_basecolor.png-f45a01f467e196ae495e4b9d76d82fcf.bptc.ctex", "res://.godot/imported/urman_w03_v01_basecolor.png-f45a01f467e196ae495e4b9d76d82fcf.astc.ctex"]
 
 [params]
 

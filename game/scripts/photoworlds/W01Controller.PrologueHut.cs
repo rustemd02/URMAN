@@ -76,7 +76,7 @@ public partial class W01Controller
             (parent ?? hut).AddChild(part);
             return part;
         }
-        Box("LowStoneFooting",new(4.03f,.20f,3.53f),new(0,0,0),"77716a","stone");
+        Box("LowStoneFooting",new(4.03f,.36f,3.64f),new(0,-.08f,0),"77716a","stone");
         _hutHinge=new Node3D {Name="DoorHinge",Position=new(-1.39f,0,1.72f)};
         hut.AddChild(_hutHinge);
         void OnHinge(Node3D part) { var offset=part.Position-_hutHinge.Position; part.Reparent(_hutHinge,false); part.Position=offset; }
@@ -108,12 +108,27 @@ public partial class W01Controller
         foreach(var x in new[]{.21f,1.19f})Box("WindowJamb"+x,new(.10f,.98f,.13f),new(x,1.47f,1.76f),"8d8068","wood_furniture");
         foreach(var y in new[]{1.0f,1.94f})Box("WindowRail"+y,new(1.08f,.10f,.13f),new(.7f,y,1.76f),"8d8068","wood_furniture");
         Box("WindowMullion",new(.045f,.85f,.07f),new(.7f,1.47f,1.79f),"6d6252","wood_furniture",parent:_hutRoof);
+        Box("WindowCrossbar",new(.94f,.042f,.08f),new(.7f,1.57f,1.79f),"604f3a","wood_furniture",parent:_hutRoof);
+        Box("WindowSill",new(1.19f,.065f,.29f),new(.7f,.976f,1.84f),"716557","wood_facade");
+        Box("SillSnow",new(1.205f,.038f,.145f),new(.7f,1.024f,1.901f),"ccd5dc","snow_roof");
+        // The narrow stove pipe and the seams of the eaves go with the roof.
+        var iron=PainterlyMaterialLibrary.ForColor("423f3d","metal");
+        RuralPropGeometry.Tube(_hutRoof,"Flue",new(1.07f,2.98f,-.5f),new(1.07f,4.14f,-.5f),.103f,iron,14);
+        RuralPropGeometry.Tube(_hutRoof,"FlueCap",new(1.07f,4.14f,-.5f),new(1.07f,4.21f,-.5f),.154f,iron,14);
+        foreach (var side in new[]{-1f,1f})
+        {
+            Box("Fascia",new(4.53f,.13f,.073f),new(0,2.31f,side*1.89f),"68523c","wood_facade",parent:_hutRoof);
+            Box("RoofEdge",new(.105f,.125f,2.25f),new(2.23f,2.878f,side*.94f),"8d765b","wood_facade",
+                new(side*Mathf.DegToRad(31f),0,0),_hutRoof);
+            Box("RoofEdge",new(.105f,.125f,2.25f),new(-2.23f,2.878f,side*.94f),"8d765b","wood_facade",
+                new(side*Mathf.DegToRad(31f),0,0),_hutRoof);
+        }
         _prologueHutGlass=new StandardMaterial3D { AlbedoColor=new Color("a67742"),Roughness=.25f,
-            EmissionEnabled=true,Emission=new Color("e0a457"),EmissionEnergyMultiplier=3.5f };
+            EmissionEnabled=true,Emission=new Color("e0a457"),EmissionEnergyMultiplier=1.75f };
         _hutRoof.AddChild(new MeshInstance3D { Name="WarmWindow",Position=new(.7f,1.47f,1.73f),
             Mesh=new BoxMesh { Size=new(.88f,.84f,.018f) },MaterialOverride=_prologueHutGlass });
-        _prologueHutLamp=new OmniLight3D { Name="WindowLight",Position=new(.7f,1.50f,1.96f),
-            LightColor=new Color("ffc884"),LightEnergy=2.2f,OmniRange=11f,ShadowEnabled=GraphicsQuality.Preset=="high",LightSize=.22f,
+        _prologueHutLamp=new OmniLight3D { Name="WindowLight",Position=new(.7f,1.50f,2.38f),
+            LightColor=new Color("ffc884"),LightEnergy=1.05f,LightSpecular=.03f,OmniRange=9f,ShadowEnabled=GraphicsQuality.Preset=="high",LightSize=.22f,
             DistanceFadeEnabled=true,DistanceFadeBegin=52f,DistanceFadeShadow=16f,DistanceFadeLength=10f };
         _prologueHutLamp.AddToGroup(GraphicsQuality.SoftShadowLampGroup);
         hut.AddChild(_prologueHutLamp);
@@ -354,7 +369,7 @@ public partial class W01Controller
         if (_hutHinge is { } hinge) hinge.Rotation=Vector3.Zero;
         _hutDoorTarget?.SetPresentationEnabled(true);
         if (_hutDoorLatch is { } latch) latch.Rotation = Vector3.Zero;
-        if(_prologueHutLamp is { } lamp)lamp.LightEnergy=2.2f;
+        if(_prologueHutLamp is { } lamp)lamp.LightEnergy=1.05f;
         if(_prologueHutGlass is { } glass){glass.EmissionEnabled=true;glass.AlbedoColor=new Color("a67742");}
     }
 
