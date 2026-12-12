@@ -20,7 +20,7 @@ public partial class W01Controller
                     _branchGround = snow;
                     break;
                 }
-        var center = PrologueRoutePoint(49f, .7f, .55f);
+        var center = BranchF01 + new Vector3(.35f, .55f, -2.6f);
         _branchMist = new ShaderMaterial { Shader = new Shader { Code = """
             shader_type spatial;
             render_mode unshaded, cull_front, depth_draw_never, depth_test_disabled, fog_disabled, shadows_disabled;
@@ -54,17 +54,17 @@ public partial class W01Controller
                 for (int i=0;i<6;i++) {
                     vec3 p = origin + ray*(a+(float(i)+.5)*step_size);
                     float waves = sin(p.z*.88+wind)+.55*sin(p.x*1.14-p.z*.47+wind);
-                    float flank = abs(p.x-p.z*.12+.65*waves);
+                    float flank = abs(p.x-p.z*.12+.49*waves);
                     float height = p.y+.42*waves+.28*sin(p.z*1.9-p.x*.75);
-                    float sides = (1.0-smoothstep(2.4,6.6,flank))*(1.0-smoothstep(4.5,7.4,abs(p.x)));
+                    float sides = (1.0-smoothstep(3.4,7.2,flank))*(1.0-smoothstep(4.5,7.4,abs(p.x)));
                     float bank = 1.0-smoothstep(7.0,14.8,abs(p.z));
                     float layer = (1.0-smoothstep(.35,3.8,height+opening*3.4))
                         * (1.0-smoothstep(3.0,4.9,abs(p.y)));
                     veil += sides*bank*layer*(.75+.13*waves);
                 }
                 // Linear moonlit shadow, below the surrounding snow and canopy.
-                ALBEDO = vec3(.005,.016,.041);
-                ALPHA = (1.0-exp(-veil*step_size*.145))*.68*(1.0-opening);
+                ALBEDO = vec3(.0032,.010,.029);
+                ALPHA = (1.0-exp(-veil*step_size*.38))*.97*(1.0-opening);
             }
             """ } };
         _mistBounds = new MeshInstance3D { Name = "HollowMist", Position = center,

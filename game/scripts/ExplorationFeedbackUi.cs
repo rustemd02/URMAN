@@ -237,7 +237,9 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
             _writes = Math.Max(0, _writes - 1);
             _writeFailed |= result == false;
         }
-        _save.Visible = true;
+        // Quiet checkpoints during the opening. A failed write must still be
+        // visible, and manual saves in the pause menu retain their own status.
+        _save.Visible = _writeFailed || _bridge.ActiveSceneId is not (Main.PrologueSceneId or Main.NivaArrivalSceneId);
         _glyph.Busy = _writes > 0;
         _glyph.Failed = _writeFailed;
         _glyph.QueueRedraw();

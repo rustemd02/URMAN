@@ -8,7 +8,7 @@ public partial class W01Controller
     private Node3D? _prologueTracks;
     private Node3D? _escapeTracks, _inboundTracks;
     private Node3D? _crossingTracks;
-    private int _shelterSteps, _crossingSteps;
+    private int _shelterSteps, _stepsToBranch;
     private void ShowArrivalSteps(int count)
     {
         if (_inboundTracks is not { } tracks || !GodotObject.IsInstanceValid(tracks)) return;
@@ -91,7 +91,6 @@ public partial class W01Controller
         var distanceToPhone = from.Slide(Vector3.Up).DistanceTo(LostPhonePoint.Slide(Vector3.Up));
         for (float d=.55f; d<distanceToPhone-.55f; d+=.87f)
             Stamp(from.Lerp(LostPhonePoint,d/distanceToPhone),LostPhonePoint,d,1.18f);
-        _crossingSteps = soles.Count;
         AddBootPrints(_crossingTracks,soles,heels,true);
         soles.Clear();
         heels.Clear();
@@ -113,13 +112,18 @@ public partial class W01Controller
             var a = bends[i - 1];
             var b = bends[i];
             var distance = (b - a).Slide(Vector3.Up).Length();
-            for (; stride < distance; stride += .61f)
+            for (; stride < distance; stride += .81f)
                 Stamp(a.Lerp(b, stride / distance), b, stride, 1.12f);
             stride -= distance;
         }
+        var branchAt = PrologueRouteProgress(new Vector2(BranchF01.X,BranchF01.Z)).Progress;
+        _stepsToBranch = soles.Count;
         for (var along = join + stride; along < PrologueRouteLength - 4f; along += .78f)
+        {
             Stamp(PrologueRoutePoint(along, 0f), PrologueRoutePoint(along + .5f, 0f), along,
                 Mathf.Lerp(1.05f, 1.38f, along / PrologueRouteLength));
+            if (along <= branchAt) _stepsToBranch = soles.Count;
+        }
         AddBootPrints(escape, soles, heels, true);
     }
 
@@ -129,12 +133,35 @@ public partial class W01Controller
         if (_inboundTracks is { } inbound) inbound.Visible = !visible && _loop == Loop.Door;
         if (_crossingTracks is not { } crossing) return;
         crossing.Visible = !visible && _loop is Loop.Crossing or Loop.Receiver or Loop.Echo;
-        if (!crossing.Visible) return;
-        var amount = _loop != Loop.Crossing || _accessibility.ReducedMotion ? 1f :
-            Mathf.SmoothStep(0,3.45f,(float)(_nightmareElapsed-_loopSince));
-        var count = Mathf.CeilToInt(_crossingSteps*amount);
-        if (crossing.GetChild<MultiMeshInstance3D>(0).Multimesh.VisibleInstanceCount == count) return;
-        foreach (var child in crossing.GetChildren())
+        var trail = visible ? _escapeTracks : crossing;
+        if (trail is not { Visible: true }) return;
+        // Sample the actual stamp transforms, including the turn around the
+        // house. A restored trail is already complete and makes no new sounds.
+        var prints = trail.GetChild<MultiMeshInstance3D>(0).Multimesh;
+        var count = -1;
+        if (_revealedBootCount >= 0)
+        {
+            var seconds = (float)(_nightmareElapsed - _loopSince);
+            int nearby = visible ? _stepsToBranch : prints.InstanceCount;
+            // A hesitant first pair at the door, then faster than a walking player.
+            // The second departure is already at a run.
+            float strides = visible ? seconds / .224f :
+                seconds < .72f ? seconds / .36f : 2f + (seconds - .72f) / .25f;
+            var placed = Mathf.Min(nearby, 1 + Mathf.FloorToInt(strides));
+            if (placed > _revealedBootCount)
+            {
+                // A late frame emits only the most recent footfall.
+                var at = prints.GetInstanceTransform(placed-1).Origin;
+                var step = PlayNightmareSample($"res://assets/audio/act1/footsteps/step_snow_packed_0{(placed-1)%3}.wav",
+                    trail.ToGlobal(at),visible ? -5 : -8,32,5);
+                if (step is not null) step.MaxDb = -8f;
+                _revealedBootCount = placed;
+            }
+            if (placed >= nearby) _revealedBootCount = -1;
+            else if (!_accessibility.ReducedMotion) count = placed;
+        }
+        if (prints.VisibleInstanceCount == count) return;
+        foreach (var child in trail.GetChildren())
             if (child is MultiMeshInstance3D layer) layer.Multimesh.VisibleInstanceCount = count;
     }
 

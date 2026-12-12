@@ -15,13 +15,12 @@ public partial class W01Controller
     private ProloguePresence? _doorShadow;
     private double _shadowSeenAt;
     private Node3D? _paneShadow;
+    private double _paneRiseAt = -1;
     private double _nextForestCue;
     private double _nextBranchTry;
     private double _phoneReachedAt, _phoneSeenAt;
     private float _nearestCue;
-    private AudioStreamPlayer3D? _passingFeet;
-    private Vector3 _feetFrom, _feetTo;
-    private double _feetSince;
+    private int _revealedBootCount = -1;
 
     // A silhouette on the lit face of the glass, behind the actual crossbars.
     // The wrist stays below the sill. One finger reaches the top pane by itself.
@@ -49,16 +48,24 @@ public partial class W01Controller
         Part(.087f,.288f,.031f,.134f,-21);
     }
 
-    private void TickPaneShadow(float gap)
+    private void TickPaneShadow(float gap, Camera3D camera)
     {
-        if (_paneShadow is not { } hand || _foresterHut is null) return;
-        if (!_accessibility.ReducedMotion && gap is > 5 and < 14)
+        if (_paneShadow is not { } hand || _foresterHut is not { } hut) return;
+        if (_accessibility.ReducedMotion) { hand.Hide(); return; }
+        if (_paneRiseAt < 0)
         {
-            var rise = 1-Mathf.SmoothStep(8,14,gap);
-            hand.Position = new(.92f,1.06f-.74f*(1-rise),1.747f);
-            hand.Visible = true;
+            if (gap > 12 || hut.ToLocal(camera.GlobalPosition).Z < 2f
+                || !camera.IsPositionInFrustum(hut.ToGlobal(new(.91f,1.48f,1.74f)))) return;
+            _paneRiseAt = _nightmareElapsed;
         }
-        else hand.Visible = false;
+        // A single gesture. Pausing or backpedalling cannot rewind it.
+        var elapsed = (float)(_nightmareElapsed - _paneRiseAt);
+        if (elapsed >= 2.85f) { hand.Hide(); return; }
+        float reach = Mathf.SmoothStep(0,.9f,elapsed);
+        float slip = Mathf.SmoothStep(2.28f,2.85f,elapsed);
+        hand.Position = new(.94f-.065f*reach+.095f*slip,.26f+.855f*reach-.87f*slip,1.747f);
+        hand.RotationDegrees = new(0,0,Mathf.Lerp(-7f,4f,reach)-12f*slip);
+        hand.Visible = true;
     }
     private Node3D? _bearing;
     private static Vector3 LoopCrossing => PrologueRoutePoint(27, 2.1f, 1);
@@ -76,10 +83,12 @@ public partial class W01Controller
     {
         if (_doorShadow is { } shadow && GodotObject.IsInstanceValid(shadow)) shadow.Hide();
         _paneShadow?.Hide();
+        _paneRiseAt = -1;
         _nextForestCue = phase == Loop.Door ? 7.6 : 6.5;
         _nearestCue = float.MaxValue;
         _nextBranchTry = 0;
         _phoneReachedAt = _phoneSeenAt = -1;
+        _revealedBootCount = -1;
         _loop = phase;
         _loopSince = _nightmareElapsed;
         _echoBeat = 0;
@@ -132,23 +141,14 @@ public partial class W01Controller
     private void BeginForestLoop()
     {
         SetLoop(Loop.Crossing);
-        MovingFootsteps(HutTrailPoint(.97f) + Vector3.Up*.15f, LostPhonePoint);
-    }
-
-    private void MovingFootsteps(Vector3 start, Vector3 end)
-    {
-        if (GodotObject.IsInstanceValid(_passingFeet)) _passingFeet!.QueueFree();
-        _feetSince = _nightmareElapsed;
-        _feetFrom = start;
-        _feetTo = end;
-        _passingFeet = PlayNightmareSample(NightmareStepsStream, ToGlobal(start), -9, 45, 8);
-        if (_passingFeet is { } steps) steps.MaxDb = -11f;
+        _revealedBootCount = 0;
     }
 
     private void TickForestLoop(Vector2 feet, bool moved)
     {
         if (_bearing is null || GetViewport().GetCamera3D() is not { } camera) return;
         var age = _nightmareElapsed - _loopSince;
+        TickHutReveal(camera);
         TickBranchMist(moved,age);
         TickEscapeTracks(_loop == Loop.Escape || moved);
         TickBeacons(_loop == Loop.Crossing, age);
@@ -158,8 +158,6 @@ public partial class W01Controller
             radio.LightEnergy = _loop == Loop.Receiver ? .94f + pulse : .045f;
             if (_radioDialGlow is { } dial) dial.EmissionEnergyMultiplier = _loop == Loop.Receiver ? 1.32f + pulse : .06f;
         }
-        if (GodotObject.IsInstanceValid(_passingFeet))
-            _passingFeet!.GlobalPosition = ToGlobal(_feetFrom.Lerp(_feetTo, Mathf.SmoothStep(0,_loop == Loop.Crossing ? 3.45f : 2.4f,(float)(_nightmareElapsed-_feetSince))));
         if (moved) return;
 
         var target = _bearing.Position;
@@ -180,7 +178,7 @@ public partial class W01Controller
             else if (_loop == Loop.Escape)
                 PlayNightmareSample(NightmareStepsStream, ToGlobal(target), -4, 55, 14);
         }
-        if (_loop == Loop.Door && !_prologueHutExtinguished) TickPaneShadow(gap);
+        if (_loop == Loop.Door && !_prologueHutExtinguished) TickPaneShadow(gap,camera);
         switch (_loop)
         {
             case Loop.Crossing:
@@ -194,19 +192,9 @@ public partial class W01Controller
                 // Give the listener time to look down. A passing or low-vision
                 // player still gets the answering voice without precise aiming.
                 if ((_phoneSeenAt < 0 || age-_phoneSeenAt < 1.15) && age-_phoneReachedAt < 4.75) break;
-                // Keep the phone audible if the player backed up while watching the house.
-                var hutCenter = ToGlobal(PrologueHutPosition + Vector3.Up * 1.8f);
-                // A steep look at the LCD can put the entire hut above the top
-                // edge even though it is still near the camera's depth plane.
-                bool outOfFrame = false;
-                foreach (var plane in camera.GetFrustum())
-                    if (plane.DistanceTo(hutCenter) > 3.65f) { outOfFrame = true; break; }
-                if (!outOfFrame)
-                {
-                    if (Fire(5, true)) MovingFootsteps(LostPhonePoint,HutPathStart);
-                    break;
-                }
-                RevealHutRuin();
+                // Do not make the player guess that they must look away.
+                // A watched door swings inward. Only the roof waits for a blind spot.
+                RevealHutRuin(openInView: HutInView(camera));
                 SetLoop(Loop.Receiver);
                 UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/radio_evp", -10, 46, 15);
                 PlayPrologueForestVoice(new Vector2(HutRadioPoint.X, HutRadioPoint.Z), "forest-name-call", -1, 45);
@@ -261,7 +249,7 @@ public partial class W01Controller
                 {
                     SetLoop(Loop.Escape);
                     UiFoley.PlayWorld(this, ToGlobal(BranchF01), "forest/branch_crack", -3, 35, 7);
-                    MovingFootsteps(HutTrailPoint(1), BranchF01);
+                    _revealedBootCount = 0;
                 }
                 break;
         }

@@ -195,8 +195,8 @@ public partial class W01Controller
         _phoneSnowBounce = new OmniLight3D
         {
             Name = "LCDReflection", Visible = false, Position = new(0,.065f,-.034f),
-            LightColor = new Color("aff2cf"), LightSpecular = .02f, OmniRange = 1.04f,
-            OmniAttenuation = 1.3f, ShadowEnabled = false
+            LightColor = new Color("aff2cf"), LightSpecular = .02f, OmniRange = .48f,
+            OmniAttenuation = 1.05f, ShadowEnabled = false
         };
         phone.AddChild(_phoneSnowBounce);
     }
@@ -215,13 +215,13 @@ public partial class W01Controller
             lamp.Visible = crossing;
             lamp.LightEnergy = 2.1f * rise;
         }
-        if (_crossingBeaconLens is { } glass) glass.EmissionEnergyMultiplier = .06f + rise;
+        if (_crossingBeaconLens is { } glass) glass.EmissionEnergyMultiplier = .06f + 1.46f*rise;
         if (_lostPhoneDisplay is { } lcd) lcd.EmissionEnergyMultiplier = display * (.78f + .57f * pulse);
         if (_lostCaller is { } caller) caller.Visible = display > .25f;
         if (_phoneSnowBounce is { } bounce)
         {
             bounce.Visible = display > 0;
-            bounce.LightEnergy = display * (.055f + .135f * pulse);
+            bounce.LightEnergy = display * (.016f + .041f * pulse);
         }
     }
 
