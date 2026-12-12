@@ -28,6 +28,7 @@ public partial class Act1DemoRoot
     private Control? _objectiveMarker;
     private Polygon2D? _objectiveMarkerGlyph;
     private Polygon2D? _objectiveMarkerOutline;
+    private PanelContainer? _objectiveMarkerLabelPlate;
     private Label? _objectiveMarkerLabel;
     private Node3D? _objectiveMarkerTarget;
     private Node3D? _objectiveMarkerSchool;
@@ -36,9 +37,17 @@ public partial class Act1DemoRoot
     private string? _objectiveMarkerScene;
     private string? _objectiveMarkerZone;
     private double _objectiveMarkerRetry;
+    private double _objectiveMarkerWaypointRefresh;
     private bool _objectiveMarkerUsingAnchor;
     private bool _objectiveMarkerTargetResolved;
+    private bool _objectiveMarkerWaypointResolved, _objectiveMarkerLastInspectionTarget, _objectiveMarkerDisplayedInspectionTarget;
     private AccessibilitySettingsSnapshot? _objectiveMarkerSettings;
+    private Vector3 _objectiveMarkerWaypoint;
+    private string? _objectiveMarkerWaypointLabel, _objectiveMarkerDisplayedName;
+    private int _objectiveMarkerDistance = -1, _objectiveMarkerDisplayedDistance = -1;
+    private Vector2 _objectiveMarkerViewportSize = new(-1, -1);
+    private float _objectiveMarkerScale = -1, _objectiveMarkerGlyphRotation = float.NaN,
+        _objectiveMarkerGlyphScale = -1;
 
     private void UpdateObjectiveMarker(double delta)
     {
@@ -66,6 +75,8 @@ public partial class Act1DemoRoot
             _objectiveMarkerTarget = null;
             _objectiveMarkerUsingAnchor = false;
             _objectiveMarkerRetry = 0;
+            _objectiveMarkerWaypointResolved = false;
+            _objectiveMarkerWaypointRefresh = 0;
         }
 
         var camera = GetViewport().GetCamera3D();
@@ -76,10 +87,15 @@ public partial class Act1DemoRoot
             return;
         }
 
+        var previousTarget = _objectiveMarkerTarget;
         var targetCurrent = ObjectiveMarkerTargetAvailable(_objectiveMarkerTarget, mission, _objectiveMarkerUsingAnchor);
         if (!targetCurrent || (_objectiveMarkerUsingAnchor && !string.IsNullOrWhiteSpace(mission.InteractionId)))
         {
-            if (!targetCurrent) _objectiveMarkerTarget = null;
+            if (!targetCurrent)
+            {
+                _objectiveMarkerTarget = null;
+                _objectiveMarkerWaypointResolved = false;
+            }
             _objectiveMarkerRetry -= delta;
             if (_objectiveMarkerRetry <= 0)
             {
@@ -87,6 +103,7 @@ public partial class Act1DemoRoot
                 _objectiveMarkerTarget = ResolveObjectiveMarkerTarget(mission, out _objectiveMarkerUsingAnchor);
             }
         }
+        if (!ReferenceEquals(previousTarget, _objectiveMarkerTarget)) _objectiveMarkerWaypointResolved = false;
         if (_objectiveMarkerTarget is not { } target)
         {
             HideObjectiveMarker();
@@ -114,45 +131,59 @@ public partial class Act1DemoRoot
             return;
         }
         var label = _objectiveMarkerLabel!;
-        label.Visible = true;
-        var name = string.IsNullOrWhiteSpace(mission.TargetLabel) ? mission.Title : mission.TargetLabel;
-        var destination = target.GlobalPosition;
-        var waypoint = TryGetPhotoWorldObjectiveWaypoint(mission, bridge, player, target,
-            out var routePoint, out var routeLabel, out var inspectionTarget);
-        if (!waypoint)
+        _objectiveMarkerWaypointRefresh -= delta;
+        if (!_objectiveMarkerWaypointResolved || _objectiveMarkerWaypointRefresh <= 0)
         {
-            waypoint = TryGetPublicBuildingObjectiveWaypoint(mission, player.GlobalPosition, player.BodyRadius,
-                out routePoint, out routeLabel);
-            if (!waypoint && mission.InteractionId is BankCopySourceInteractionId or BankCopyPermissionInteractionId
-                && bridge.ActiveSceneId == BankSceneId && bridge.CurrentZoneId == "village_day")
+            var name = string.IsNullOrWhiteSpace(mission.TargetLabel) ? mission.Title : mission.TargetLabel;
+            var destination = target.GlobalPosition;
+            var waypoint = TryGetPhotoWorldObjectiveWaypoint(mission, bridge, player, target,
+                out var routePoint, out var routeLabel, out var inspectionTarget);
+            if (!waypoint)
             {
-                // Never fall back to a straight marker through the council walls
-                // if an authored approach or office waypoint cannot be resolved.
-                HideObjectiveMarker();
-                return;
+                waypoint = TryGetPublicBuildingObjectiveWaypoint(mission, player.GlobalPosition, player.BodyRadius,
+                    out routePoint, out routeLabel);
+                if (!waypoint && mission.InteractionId is BankCopySourceInteractionId or BankCopyPermissionInteractionId
+                    && bridge.ActiveSceneId == BankSceneId && bridge.CurrentZoneId == "village_day")
+                {
+                    // Never fall back to a straight marker through the council walls
+                    // if an authored approach or office waypoint cannot be resolved.
+                    HideObjectiveMarker();
+                    return;
+                }
+                waypoint = waypoint
+                    || TryGetHomeYardExitObjectiveWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel)
+                    || TryGetPhotoBankObjectiveWaypoint(mission, player.GlobalPosition, destination, out routePoint, out routeLabel)
+                    || TryGetSchoolObjectiveWaypoint(mission, player.GlobalPosition, player.BodyRadius, out routePoint, out routeLabel)
+                    || TryGetSchoolToForestStreetWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel)
+                    || TryGetForestBridgeObjectiveWaypoint(mission, player.GlobalPosition, player.BodyRadius, out routePoint, out routeLabel)
+                    || TryGetHomeObjectiveWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel);
             }
-            waypoint = waypoint
-                || TryGetHomeYardExitObjectiveWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel)
-                || TryGetPhotoBankObjectiveWaypoint(mission, player.GlobalPosition, destination, out routePoint, out routeLabel)
-                || TryGetSchoolObjectiveWaypoint(mission, player.GlobalPosition, player.BodyRadius, out routePoint, out routeLabel)
-                || TryGetSchoolToForestStreetWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel)
-                || TryGetForestBridgeObjectiveWaypoint(mission, player.GlobalPosition, player.BodyRadius, out routePoint, out routeLabel)
-                || TryGetHomeObjectiveWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel);
+            if (waypoint)
+            {
+                destination = routePoint;
+                name = routeLabel;
+            }
+            _objectiveMarkerWaypoint = destination;
+            _objectiveMarkerWaypointLabel = name;
+            _objectiveMarkerLastInspectionTarget = inspectionTarget;
+            _objectiveMarkerDistance = inspectionTarget ? -1
+                : Mathf.CeilToInt(player.GlobalPosition.DistanceTo(destination));
+            _objectiveMarkerWaypointResolved = true;
+            _objectiveMarkerWaypointRefresh = .1;
         }
-        if (waypoint)
-        {
-            destination = routePoint;
-            name = routeLabel;
-        }
+        var destinationName = _objectiveMarkerWaypointLabel ?? mission.Title;
+        var currentDestination = _objectiveMarkerWaypoint;
+        var inspection = _objectiveMarkerLastInspectionTarget;
         // Observation markers point at what to look at from here, not where to walk.
-        var destinationText = inspectionTarget
-            ? name
-            : $"{name} · {Mathf.CeilToInt(player.GlobalPosition.DistanceTo(destination))} м";
-        label.Text = destinationText;
-        var labelWidth = Mathf.Min(360f * scale, viewportSize.X - 32f);
-        label.Size = new Vector2(labelWidth, 28f * scale);
-        label.Position = new Vector2(-labelWidth / 2f, 24f * scale);
-        label.AutowrapMode = TextServer.AutowrapMode.Off;
+        var distance = _objectiveMarkerDistance;
+        if (_objectiveMarkerDisplayedName != destinationName || _objectiveMarkerDisplayedInspectionTarget != inspection
+            || _objectiveMarkerDisplayedDistance != distance)
+        {
+            label.Text = inspection ? destinationName : $"{destinationName} · {distance} м";
+            _objectiveMarkerDisplayedName = destinationName;
+            _objectiveMarkerDisplayedInspectionTarget = inspection;
+            _objectiveMarkerDisplayedDistance = distance;
+        }
 
         var cameraForward3 = -camera.GlobalBasis.Z;
         var forward = new Vector2(cameraForward3.X, cameraForward3.Z);
@@ -164,15 +195,28 @@ public partial class Act1DemoRoot
         if (forward.LengthSquared() < .001f) forward = Vector2.Up;
         forward = forward.Normalized();
         var right = new Vector2(-forward.Y, forward.X);
-        var toDestination = new Vector2(destination.X - player.GlobalPosition.X,
-            destination.Z - player.GlobalPosition.Z);
+        var toDestination = new Vector2(currentDestination.X - player.GlobalPosition.X,
+            currentDestination.Z - player.GlobalPosition.Z);
         var bearing = toDestination.LengthSquared() < .001f
             ? Vector2.Up
             : new Vector2(right.Dot(toDestination), -forward.Dot(toDestination));
         if (bearing.LengthSquared() < .001f) bearing = Vector2.Up;
         SetObjectiveBearingGlyph(bearing.Angle() + Mathf.Pi / 2f, .7f * scale);
-        _objectiveMarker!.Position = new Vector2(viewportSize.X / 2f, 32f * scale);
-        _objectiveMarker!.Visible = true;
+        if (_objectiveMarkerViewportSize != viewportSize || !Mathf.IsEqualApprox(_objectiveMarkerScale, scale))
+        {
+            var plateWidth = Mathf.Min(408f * scale, viewportSize.X - 32f);
+            var textWidth = Mathf.Max(1f, plateWidth - UrmanUiTheme.Space.L * 2);
+            var labelHeight = 28f * scale;
+            label.CustomMinimumSize = new Vector2(textWidth, labelHeight);
+            label.CustomMaximumSize = new Vector2(textWidth, labelHeight);
+            label.AutowrapMode = TextServer.AutowrapMode.Off;
+            _objectiveMarkerLabelPlate!.Size = new Vector2(plateWidth, labelHeight + UrmanUiTheme.Space.M * 2);
+            _objectiveMarkerLabelPlate.Position = new Vector2(-plateWidth / 2f, 20f * scale);
+            _objectiveMarker!.Position = new Vector2(viewportSize.X / 2f, 16f * scale);
+            _objectiveMarkerViewportSize = viewportSize;
+            _objectiveMarkerScale = scale;
+        }
+        _objectiveMarker!.Visible = !SideQuestBannerUi.HasVisibleToast;
     }
 
     private bool TryGetPhotoWorldObjectiveWaypoint(PlayerMission mission, RuntimeBridge bridge,
@@ -1025,31 +1069,56 @@ public partial class Act1DemoRoot
         layer.AddChild(_objectiveMarker);
         _objectiveMarkerOutline = new Polygon2D { Name = "Outline" };
         _objectiveMarkerGlyph = new Polygon2D { Name = "Destination" };
+        _objectiveMarkerOutline.Polygon = ObjectiveArrow;
+        _objectiveMarkerGlyph.Polygon = ObjectiveArrow;
         _objectiveMarker.AddChild(_objectiveMarkerOutline);
         _objectiveMarker.AddChild(_objectiveMarkerGlyph);
+        _objectiveMarkerLabelPlate = new PanelContainer
+        {
+            Name = "DestinationPlate",
+            ThemeTypeVariation = UrmanUiTheme.SubtitlePanel,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        _objectiveMarker.AddChild(_objectiveMarkerLabelPlate);
         _objectiveMarkerLabel = new Label
         {
             Name = "DestinationLabel", HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-            ThemeTypeVariation = UrmanUiTheme.Hint,
+            ThemeTypeVariation = UrmanUiTheme.Subtitle,
+            AutowrapMode = TextServer.AutowrapMode.Off,
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
-        _objectiveMarker.AddChild(_objectiveMarkerLabel);
+        _objectiveMarkerLabelPlate.AddChild(_objectiveMarkerLabel);
         _objectiveMarkerSettings = null;
+        _objectiveMarkerDisplayedName = null;
+        _objectiveMarkerDisplayedDistance = -1;
+        _objectiveMarkerDisplayedInspectionTarget = false;
+        _objectiveMarkerViewportSize = new Vector2(-1, -1);
+        _objectiveMarkerScale = -1;
+        _objectiveMarkerGlyphRotation = float.NaN;
+        _objectiveMarkerGlyphScale = -1;
     }
 
     private void SetObjectiveBearingGlyph(float rotation, float scale)
     {
-        _objectiveMarkerGlyph!.Polygon = ObjectiveArrow;
-        _objectiveMarkerOutline!.Polygon = ObjectiveArrow;
-        _objectiveMarkerGlyph.Rotation = _objectiveMarkerOutline.Rotation = rotation;
-        _objectiveMarkerGlyph.Scale = Vector2.One * scale;
-        _objectiveMarkerOutline.Scale = Vector2.One * scale * 1.4f;
+        if (!Mathf.IsEqualApprox(_objectiveMarkerGlyphRotation, rotation))
+        {
+            _objectiveMarkerGlyphRotation = rotation;
+            _objectiveMarkerGlyph!.Rotation = _objectiveMarkerOutline!.Rotation = rotation;
+        }
+        if (!Mathf.IsEqualApprox(_objectiveMarkerGlyphScale, scale))
+        {
+            _objectiveMarkerGlyphScale = scale;
+            _objectiveMarkerGlyph!.Scale = Vector2.One * scale;
+            _objectiveMarkerOutline!.Scale = Vector2.One * scale * 1.4f;
+        }
     }
 
     private void HideObjectiveMarker()
     {
         _objectiveMarkerTargetResolved = false;
+        _objectiveMarkerWaypointResolved = false;
+        _objectiveMarkerWaypointRefresh = 0;
         if (_objectiveMarker is not null && GodotObject.IsInstanceValid(_objectiveMarker)) _objectiveMarker.Visible = false;
         if (_routeCueDestination is not null) _routeCueDestination.Visible = false;
     }

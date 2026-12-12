@@ -17,14 +17,16 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
     private RuntimeBridge _bridge = null!;
     private Control _screen = null!;
     private VBoxContainer _title = null!;
+    private HSeparator _titleRuleTop = null!, _titleRuleBottom = null!;
     private Label _name = null!, _subtitle = null!, _saveText = null!;
     private SaveGlyph _glyph = null!;
     private HBoxContainer _save = null!;
+    private FirstPersonController? _player;
     private object? _session;
     private Tween? _titleTween;
-    private double _scan, _saveRemaining;
+    private double _scan, _saveRemaining, _playabilityRefresh;
     private int _writes;
-    private bool _writeFailed, _reducedMotion;
+    private bool _writeFailed, _reducedMotion, _playable, _titlePaused;
 
     public override void _Ready()
     {
@@ -33,12 +35,14 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
         _bridge.SaveFeedback += OnSaveFeedback;
         _bridge.PlayTimeBoundary += OnBoundary;
         AddToGroup(AccessibilityPresentation.TargetGroup);
+        _player = FindPlayer();
         using var data = JsonDocument.Parse(global::Godot.FileAccess.GetFileAsString("res://content/world/location_titles.v1.json"));
         foreach (var row in data.RootElement.GetProperty("places").EnumerateArray())
             _places.Add(new(row.GetProperty("addressId").GetString()!, row.GetProperty("title").GetString()!, row.GetProperty("subtitle").GetString()!, null));
         foreach (var row in data.RootElement.GetProperty("zones").EnumerateArray())
             _places.Add(new(row.GetProperty("key").GetString()!, row.GetProperty("title").GetString()!, row.GetProperty("subtitle").GetString()!, row.GetProperty("zoneId").GetString()));
         _screen = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _screen.Theme = UrmanUiTheme.For(false);
         AddChild(_screen);
         _screen.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         _title = new VBoxContainer { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -46,23 +50,27 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
         _title.AnchorLeft = .08f; _title.AnchorRight = .92f;
         _title.AnchorTop = _title.AnchorBottom = .42f;
         _title.AddThemeConstantOverride("separation", 10);
-        _title.AddChild(new HSeparator { Modulate = new Color(1, 1, 1, .45f), MouseFilter = Control.MouseFilterEnum.Ignore });
+        _titleRuleTop = new HSeparator { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _title.AddChild(_titleRuleTop);
         _name = MakeLabel("", 50, UrmanUiTheme.DisplayRegularFont);
         _subtitle = MakeLabel("", 19, UrmanUiTheme.ItalicFont);
         _title.AddChild(_name); _title.AddChild(_subtitle);
-        _title.AddChild(new HSeparator { Modulate = new Color(1, 1, 1, .45f), MouseFilter = Control.MouseFilterEnum.Ignore });
+        _titleRuleBottom = new HSeparator { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _title.AddChild(_titleRuleBottom);
         _save = new HBoxContainer { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
         _screen.AddChild(_save);
         _save.AnchorLeft = .5f; _save.AnchorRight = 1;
         _save.AnchorTop = _save.AnchorBottom = 1;
+        _save.GrowVertical = Control.GrowDirection.Begin;
         _save.OffsetLeft = 0; _save.OffsetRight = -32; _save.OffsetTop = -66; _save.OffsetBottom = -24;
         _save.Alignment = BoxContainer.AlignmentMode.End;
         _save.AddThemeConstantOverride("separation", 12);
         _glyph = new SaveGlyph { CustomMinimumSize = new Vector2(32, 32), MouseFilter = Control.MouseFilterEnum.Ignore };
         _saveText = MakeLabel("", 16, UrmanUiTheme.BodyFont);
+        _saveText.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _saveText.HorizontalAlignment = HorizontalAlignment.Right;
         _save.AddChild(_saveText); _save.AddChild(_glyph);
-        if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
-            ApplyAccessibilitySettings(player.Accessibility);
+        if (_player is { } player) ApplyAccessibilitySettings(player.Accessibility);
     }
 
     private static Label MakeLabel(string text, int size, Font font)
@@ -85,20 +93,37 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
             _saveRemaining -= delta;
             if (_saveRemaining <= 0) _save.Visible = false;
         }
-        var playable = _bridge.CapturePlayTimeBlocks() == RuntimeBridge.PlayTimeBlock.None
-            && GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController { ModalOpen: false };
-        if (_titleTween?.IsValid() == true)
+        _playabilityRefresh -= delta;
+        if (_playabilityRefresh <= 0)
         {
-            _title.Visible = playable;
-            if (playable) _titleTween.Play(); else _titleTween.Pause();
+            _playabilityRefresh = .2;
+            if (!IsPlayerAvailable(_player)) _player = FindPlayer();
+            _playable = _bridge.CapturePlayTimeBlocks() == RuntimeBridge.PlayTimeBlock.None;
+        }
+        var playable = _playable && IsPlayerAvailable(_player) && !_player!.ModalOpen;
+        if (_titleTween is { } tween && tween.IsValid())
+        {
+            if (_title.Visible != playable) _title.Visible = playable;
+            if (playable && _titlePaused)
+            {
+                tween.Play();
+                _titlePaused = false;
+            }
+            else if (!playable && !_titlePaused)
+            {
+                tween.Pause();
+                _titlePaused = true;
+            }
         }
         if (!playable) return;
 
         if ((_scan -= delta) <= 0)
         {
             _scan = .35;
-            if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
+            if (!IsPlayerAvailable(_player)) _player = FindPlayer();
+            if (_player is { } player && IsPlayerAvailable(player))
             {
+                var playerPosition = player.GlobalPosition;
                 var registry = _bridge.NotebookSettlement;
                 foreach (var place in _places)
                 {
@@ -108,9 +133,10 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
                         && registry.Addresses.TryGetValue(addressId, out var address)
                         && registry.AccessPoints.TryGetValue(address.AccessId, out var access))
                     {
-                        var at = new Vector3((float)access.Position.X, (float)access.Position.Y, (float)access.Position.Z);
-                        reached = new Vector2(player.GlobalPosition.X - at.X, player.GlobalPosition.Z - at.Z).Length() < 9
-                            && Mathf.Abs(player.GlobalPosition.Y - at.Y) < 4;
+                        var dx = playerPosition.X - (float)access.Position.X;
+                        var dz = playerPosition.Z - (float)access.Position.Z;
+                        reached = dx * dx + dz * dz < 81
+                            && Mathf.Abs(playerPosition.Y - (float)access.Position.Y) < 4;
                     }
                     if (!reached) continue;
                     _shown.Add(place.Key);
@@ -150,16 +176,26 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
         _pendingPhotoTitles.Clear();
         _titleTween?.Kill();
         _titleTween = null;
+        _titlePaused = false;
+        _playable = false;
+        _playabilityRefresh = 0;
         _title.Visible = false;
     }
 
+    private FirstPersonController? FindPlayer() =>
+        GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
+
+    private static bool IsPlayerAvailable(FirstPersonController? player) =>
+        player is not null && GodotObject.IsInstanceValid(player)
+        && player.IsInsideTree() && !player.IsQueuedForDeletion();
+
     private void PresentPhotoAcquired(AcquiredPhoto photo)
     {
-        var gamepad = GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player
-            && player.CurrentInputDevice == "gamepad";
+        if (!IsPlayerAvailable(_player)) _player = FindPlayer();
+        var gamepad = IsPlayerAvailable(_player) && _player!.CurrentInputDevice == "gamepad";
         var journalHint = InputBindingService.ActionHint("journal", gamepad);
         Present(new("photo-acquired:" + photo.PhotoId, photo.Title,
-            $"Снимок получен · {journalHint} Книга", null));
+            $"Снимок добавлен · {journalHint} открыть книгу", null));
     }
 
     private void OnBoundary(string boundary)
@@ -167,6 +203,9 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
         if (boundary != "load-start") return;
         _titleTween?.Kill();
         _titleTween = null;
+        _titlePaused = false;
+        _playable = false;
+        _playabilityRefresh = 0;
         _pendingTitles.Clear();
         _pendingPhotoTitles.Clear();
         _title.Visible = false;
@@ -176,6 +215,7 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
     {
         _titleTween?.Kill();
         _name.Text = place.Title; _subtitle.Text = place.Subtitle;
+        _titlePaused = false;
         _title.Visible = true;
         _title.Modulate = new Color(1, 1, 1, _reducedMotion ? 1 : 0);
         _titleTween = CreateTween();
@@ -209,13 +249,22 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
     {
         _reducedMotion = settings.ReducedMotion;
         _glyph.ReducedMotion = _reducedMotion;
+        _screen.Theme = UrmanUiTheme.For(settings);
         var palette = UrmanUiTheme.Colours(settings);
+        var ruleColour = palette.Line with { A = settings.HighContrast ? 1f : .45f };
+        _titleRuleTop.Modulate = ruleColour;
+        _titleRuleBottom.Modulate = ruleColour;
         _glyph.Tint = palette.Text;
-        foreach (var (label, size) in new[] { (_name, 50), (_subtitle, 19), (_saveText, 16) })
-        {
-            label.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(size * (float)settings.TextScale));
-            label.AddThemeColorOverride("font_color", palette.Text);
-        }
+        _glyph.QueueRedraw();
+        ApplyTextSettings(_name, 50, palette.Text, settings.TextScale);
+        ApplyTextSettings(_subtitle, 19, palette.Text, settings.TextScale);
+        ApplyTextSettings(_saveText, 16, palette.Text, settings.TextScale);
+    }
+
+    private static void ApplyTextSettings(Label label, int size, Color colour, double scale)
+    {
+        label.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(size * (float)scale));
+        label.AddThemeColorOverride("font_color", colour);
     }
 
     public override void _ExitTree()
@@ -231,10 +280,18 @@ internal partial class SaveGlyph : Control
     public bool Busy, Failed, ReducedMotion;
     public Color Tint = UrmanUiTheme.Normal.Text;
     private float _angle;
+    private double _redrawRemaining;
     public override void _Process(double delta)
     {
-        if (!Busy || ReducedMotion || !IsVisibleInTree()) return;
+        if (!Busy || ReducedMotion || !IsVisibleInTree())
+        {
+            _redrawRemaining = 0;
+            return;
+        }
         _angle += (float)delta * 3;
+        _redrawRemaining -= delta;
+        if (_redrawRemaining > 0) return;
+        _redrawRemaining = .05;
         QueueRedraw();
     }
     public override void _Draw()
