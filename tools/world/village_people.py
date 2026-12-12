@@ -1,5 +1,9 @@
 """Rebuild the cast from the original rig, the MakeHuman CC0 base and the village atlas.
 
+For a clothing-only revision run "python3 tools/world/village_people.py --wardrobe".
+This uses the checked-in portraits, hands, motion, and inverse bind matrices.
+
+For a new base:
 git show 1828bec:game/assets/generated/urman_character_kit_v2.glb > $PACK/body-input.glb
 python3 tools/world/village_people.py $PACK
 $PACK/mpfb-data is makehumancommunity/mpfb2 at 3dd4b202ab5c2f1ac47e391d89302e0258ca3803
@@ -10,18 +14,200 @@ import sys, zipfile
 import numpy as np, struct,json
 from pathlib import Path
 src=Path('game/assets/generated/urman_character_kit_v2.glb')
-pack=Path(sys.argv[1])
-b=(pack/'body-input.glb').read_bytes()
+if len(sys.argv) != 2:
+    raise SystemExit("usage: village_people.py --wardrobe | SOURCE_PACK")
+wardrobe = sys.argv[1] == "--wardrobe"
+pack = None if wardrobe else Path(sys.argv[1])
+b = (src if wardrobe else pack/'body-input.glb').read_bytes()
 l,=struct.unpack_from('<I',b,12)
 d=json.loads(b[20:20+l])
-data=memoryview(b)[28+l:]
+out=bytearray(b[28+l:])
 def arr(a):
     s=d['accessors'][a]
     v=d['bufferViews'][s['bufferView']]
-    return np.frombuffer(data,dtype={5126:'f',5125:'I',5123:'H',5121:'B'}[s['componentType']],offset=v.get('byteOffset',0)+s.get('byteOffset',0),count=s['count']*{'VEC3':3,'VEC4':4,'VEC2':2,'SCALAR':1,'MAT4':16}[s['type']]).reshape(s['count'],-1)
+    # A full portrait rebuild may have just replaced this accessor. Copy
+    # the slice so a later put() can safely resize the backing buffer.
+    return np.frombuffer(out,dtype={5126:'f',5125:'I',5123:'H',5121:'B'}[s['componentType']],offset=v.get('byteOffset',0)+s.get('byteOffset',0),count=s['count']*{'VEC3':3,'VEC4':4,'VEC2':2,'SCALAR':1,'MAT4':16}[s['type']]).reshape(s['count'],-1).copy()
 m={n['name']:d['meshes'][n['mesh']] for n in d['nodes'] if 'mesh' in n}
 def pos(name):
     return arr(m[name]['primitives'][0]['attributes']['POSITION'])
+def put(x):
+    x=np.asarray(x)
+    if x.ndim==1: x=x[:,None]
+    if x.dtype==np.float64: x=x.astype('f')
+    ct={'f':5126,'I':5125,'H':5123,'B':5121}[x.dtype.char]
+    assert np.isfinite(x).all()
+    view=len(d['bufferViews'])
+    d['bufferViews'].append(dict(buffer=0,byteOffset=len(out),byteLength=x.nbytes))
+    out.extend(x.tobytes())
+    out.extend(bytes(-len(out)%4))
+    a=dict(bufferView=view,componentType=ct,count=len(x),type={1:'SCALAR',2:'VEC2',3:'VEC3',4:'VEC4'}[x.shape[1]])
+    if ct==5126 and x.shape[1]==3:
+        a.update(min=x.min(0).tolist(),max=x.max(0).tolist())
+    d['accessors'].append(a)
+    return len(d['accessors'])-1
+
+# Strip dead accessors from the previous geometry and clips. Share exact
+# copies of embedded PNGs with the already versioned texture files.
+def compact(doc,blob):
+    files = {} if wardrobe else {p.read_bytes(): p.name for p in src.parent.glob(src.stem + '_*.png')}
+    views,accessors,payload=[],[],bytearray()
+    remapped,packed={},{}
+    def view(obj):
+        old=doc['bufferViews'][obj['bufferView']]
+        off=old.get('byteOffset',0)
+        raw=bytes(blob[off:off+old['byteLength']])
+        if 'mimeType' in obj and raw in files:
+            obj.pop('bufferView')
+            obj['uri']=files[raw]
+            return
+        if raw not in packed:
+            packed[raw]=len(views)
+            views.append(dict(old,byteOffset=len(payload)))
+            payload.extend(raw)
+            payload.extend(bytes(-len(payload)%4))
+        obj['bufferView']=packed[raw]
+    def use(obj,key):
+        if key not in obj: return
+        old=obj[key]
+        if old not in remapped:
+            acc=doc['accessors'][old].copy()
+            view(acc)
+            remapped[old]=len(accessors)
+            accessors.append(acc)
+        obj[key]=remapped[old]
+    for img in doc['images']:
+        if 'bufferView' in img: view(img)
+    for mesh in doc['meshes']:
+        for primitive in mesh['primitives']:
+            use(primitive,'indices')
+            for table in [primitive['attributes']]+primitive.get('targets',[]):
+                for key in table: use(table,key)
+    for skin in doc['skins']: use(skin,'inverseBindMatrices')
+    for animation in doc['animations']:
+        for sampler in animation['samplers']:
+            use(sampler,'input')
+            use(sampler,'output')
+    doc['bufferViews']=views
+    doc['accessors']=accessors
+    return payload
+
+def distant_portraits():
+    """Keep the conversation likeness at walking distance without its morphs."""
+    def subset(primitive, vertices, faces, positions=None):
+        attrs = {key: put(arr(accessor)[vertices]) for key, accessor in primitive["attributes"].items()
+                 if positions is None or key != "POSITION"}
+        if positions is not None:
+            attrs["POSITION"] = put(positions)
+        return dict(material=primitive["material"], attributes=attrs,
+                    indices=put(np.asarray(faces, dtype=np.uint16).reshape(-1)))
+
+    def portrait(primitive, centre):
+        # Merge nearby samples on the same skin, preserving texture islands.
+        # A finer grid follows the eye sockets, lips and brow ridge. Across
+        # an atlas seam the vertices share a point but retain separate UVs.
+        attrs = primitive["attributes"]
+        xyz = arr(attrs["POSITION"])
+        uv = arr(attrs["TEXCOORD_0"])
+        local = xyz-centre
+        features = (local[:,2] > -.021) & (np.abs(local[:,0]) < .061) & (np.abs(local[:,1]+.027)<.060)
+        mouth = features & (np.abs(local[:,0]) < .033) & (np.abs(local[:,1]+.052)<.016)
+        pitch = np.where(mouth, .0055, np.where(features, .0085, .017))
+        grid = np.column_stack((pitch, np.rint(local/pitch[:,None])))
+        _, groups = np.unique(grid, axis=0, return_inverse=True)
+        groups = groups.reshape(-1)
+        means = np.zeros((groups.max()+1,3))
+        np.add.at(means,groups,xyz)
+        means /= np.bincount(groups)[:,None]
+        # Use the nearest original shading sample, including its authored
+        # UV and neck weights. Never interpolate between distant UV charts.
+        distance = np.linalg.norm(xyz-means[groups],axis=1)
+        order = np.argsort(distance,kind="stable")
+        charts = np.column_stack((groups,np.floor(uv*8)))
+        _, first, remap = np.unique(charts[order],axis=0,return_index=True,return_inverse=True)
+        vertices = order[first]
+        remap = remap.reshape(-1)[np.argsort(order)]
+        source = arr(primitive["indices"]).reshape(-1,3)
+        corners = groups[source]
+        distinct = (np.diff(np.sort(corners,axis=1),axis=1)>0).all(axis=1)
+        _, unique = np.unique(np.sort(corners[distinct],axis=1),axis=0,return_index=True)
+        used, faces = np.unique(remap[source[distinct][unique]],return_inverse=True)
+        chosen = vertices[used]
+        return subset(primitive, chosen, faces, means[groups[chosen]])
+
+    def eyes(primitive):
+        # gaze() cuts ten 32-segment rings, a highlight and a tapered brow
+        # per eye. Keep the iris boundary even when the head is 12 pixels high.
+        faces = []
+        ring_size = 33
+        brow_start = 10*ring_size+10
+        eye_size = brow_start+19*2
+        if d["accessors"][primitive["attributes"]["POSITION"]]["count"] != 2*eye_size:
+            raise ValueError("Unexpected portrait gaze layout")
+        for start in (0, eye_size):
+            rings = [start+ring_size*i+np.arange(0,ring_size,4) for i in (0,2,4,5,7,9)]
+            for a,b in zip(rings,rings[1:]):
+                for i in range(8):
+                    faces.extend(((a[i],a[i+1],b[i]),(a[i+1],b[i+1],b[i])))
+            for i in range(start+brow_start,start+eye_size-2,6):
+                faces.extend(((i,i+1,i+6),(i+1,i+7,i+6)))
+        used, index = np.unique(faces,return_inverse=True)
+        return subset(primitive, used, index)
+
+    for name in ("Mansur","Gulsina","Alsu","PhoneGuy","Naila","Rinat","Tamara"):
+        # The source body carries a second generic head beside the hands.
+        # Keep the hands and their rig, replacing only the visible portrait.
+        head = name+("_Head" if name=="Tamara" else "_FaceBrows")
+        gaze = name+"_FaceEyes"
+        centre = pos(gaze+"_LOD0").mean(0)
+        hair = name+"_Hair_LOD1"
+        if hair in m:
+            # Full exports lower only the near hair during sculpting.
+            drop = pos(gaze+"_LOD1")[:,1].mean()-centre[1]
+            if abs(drop) > .005:
+                attr = m[hair]["primitives"][0]["attributes"]
+                points = arr(attr["POSITION"])
+                points[:,1] -= drop
+                attr["POSITION"] = put(points)
+        body = name+"_Body_LOD1"
+        prim = m[body]["primitives"][0]
+        tri = arr(prim["indices"]).reshape(-1,3)
+        hands = tri[(abs(pos(body)[tri,0]-centre[0]) > .32).all(axis=1)]
+        if not len(hands):
+            raise ValueError(f"No hand geometry on {body}")
+        prim["indices"] = put(hands.flatten())
+        m[head+"_LOD1"]["primitives"] = [portrait(m[head+"_LOD0"]["primitives"][0],centre)]
+        m[gaze+"_LOD1"]["primitives"] = [eyes(m[gaze+"_LOD0"]["primitives"][0])]
+
+
+def write_kit(doc, payload):
+    distant_portraits()
+    out=compact(doc,payload)
+    doc['buffers'][0]['byteLength']=len(out)
+    js=json.dumps(doc,separators=(',',':')).encode()
+    js+=b' '*(-len(js)%4)
+    result = (struct.pack('<4sIII4s',b'glTF',2,len(js)+len(out)+28,len(js),b'JSON')+
+                    js+struct.pack('<I4s',len(out),b'BIN\0')+out)
+    # A failed export must never leave a truncated resource for Studio.
+    from tempfile import NamedTemporaryFile
+    candidate = NamedTemporaryFile(dir=src.parent, suffix=".tmp", delete=False)
+    path = Path(candidate.name)
+    try:
+        with candidate:
+            candidate.write(result)
+        path.chmod(0o644)
+        path.replace(src)
+    finally:
+        path.unlink(missing_ok=True)
+
+
+from village_tailor import tailor
+if wardrobe:
+    tailor(d, arr, put, wardrobe_only=True)
+    write_kit(d, out)
+    sys.exit(0)
+
+
 mh = pack/'mpfb-data/src/mpfb/data'
 verts=[]; uvs=[]; groups={}
 for line in (mh/'3dobjs/base.obj').read_text().splitlines():
@@ -42,23 +228,6 @@ def morph(path):
 def ids(g):
     return np.unique(np.array(groups[g])[:,:,0])
 eye=ids('joint-l-eye')
-
-out=bytearray(data)
-def put(x):
-    x=np.asarray(x)
-    if x.ndim==1: x=x[:,None]
-    if x.dtype==np.float64: x=x.astype('f')
-    ct={'f':5126,'I':5125,'H':5123,'B':5121}[x.dtype.char]
-    assert np.isfinite(x).all()
-    view=len(d['bufferViews'])
-    d['bufferViews'].append(dict(buffer=0,byteOffset=len(out),byteLength=x.nbytes))
-    out.extend(x.tobytes())
-    out.extend(bytes(-len(out)%4))
-    a=dict(bufferView=view,componentType=ct,count=len(x),type={1:'SCALAR',2:'VEC2',3:'VEC3',4:'VEC4'}[x.shape[1]])
-    if ct==5126 and x.shape[1]==3:
-        a.update(min=x.min(0).tolist(),max=x.max(0).tolist())
-    d['accessors'].append(a)
-    return len(d['accessors'])-1
 
 def material(name,uri=None,colors=None):
     pbr=dict(metallicFactor=0,roughnessFactor=.77)
@@ -318,59 +487,7 @@ for who,sex,age,width,scale in [
             q=(pos(name)-c)*[.64,.8,.67]+c+[0,-.021,-.021]
             m[name]['primitives'][0]['attributes']['POSITION']=put(q)
 
-from village_tailor import tailor
 tailor(d,arr,put)
 from village_motion import animate
 animate(d,arr,put)
-
-# Strip dead accessors from the previous geometry and clips. Share exact
-# copies of embedded PNGs with the already versioned texture files.
-def compact(doc,blob):
-    files={p.read_bytes():p.name for p in src.parent.glob(src.stem+'_*.png')}
-    views,accessors,payload=[],[],bytearray()
-    remapped,packed={},{}
-    def view(obj):
-        old=doc['bufferViews'][obj['bufferView']]
-        off=old.get('byteOffset',0)
-        raw=bytes(blob[off:off+old['byteLength']])
-        if 'mimeType' in obj and raw in files:
-            obj.pop('bufferView')
-            obj['uri']=files[raw]
-            return
-        if raw not in packed:
-            packed[raw]=len(views)
-            views.append(dict(old,byteOffset=len(payload)))
-            payload.extend(raw)
-            payload.extend(bytes(-len(payload)%4))
-        obj['bufferView']=packed[raw]
-    def use(obj,key):
-        if key not in obj: return
-        old=obj[key]
-        if old not in remapped:
-            acc=doc['accessors'][old].copy()
-            view(acc)
-            remapped[old]=len(accessors)
-            accessors.append(acc)
-        obj[key]=remapped[old]
-    for img in doc['images']:
-        if 'bufferView' in img: view(img)
-    for mesh in doc['meshes']:
-        for primitive in mesh['primitives']:
-            use(primitive,'indices')
-            for table in [primitive['attributes']]+primitive.get('targets',[]):
-                for key in table: use(table,key)
-    for skin in doc['skins']: use(skin,'inverseBindMatrices')
-    for animation in doc['animations']:
-        for sampler in animation['samplers']:
-            use(sampler,'input')
-            use(sampler,'output')
-    doc['bufferViews']=views
-    doc['accessors']=accessors
-    return payload
-
-out=compact(d,out)
-d['buffers'][0]['byteLength']=len(out)
-js=json.dumps(d,separators=(',',':')).encode()
-js+=b' '*(-len(js)%4)
-src.write_bytes(struct.pack('<4sIII4s',b'glTF',2,len(js)+len(out)+28,len(js),b'JSON')+
-                js+struct.pack('<I4s',len(out),b'BIN\0')+out)
+write_kit(d, out)

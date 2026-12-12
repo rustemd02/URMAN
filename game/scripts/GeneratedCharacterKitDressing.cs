@@ -12,10 +12,8 @@ public static class GeneratedCharacterKitDressing
     public const string ScenePath = "res://assets/generated/urman_character_kit.glb";
 
     /// <summary>
-    /// Human bodies with a full humanoid skeleton, winter clothing and library
-    /// motion (tools/blender/generate_character_kit_v2.py). Prefixes move here
-    /// one by one; walkers and the player's own body stay on the first kit
-    /// until their foot rigs are ported.
+    /// Skinned village cast. Refit the clothes against the checked-in bind
+    /// poses with tools/world/village_people.py --wardrobe.
     /// </summary>
     public const string HumanScenePath = "res://assets/generated/urman_character_kit_v2.glb";
     private static readonly HashSet<string> HumanPrefixes = new(StringComparer.Ordinal) { "Mansur", "Gulsina", "Naila", "TimurHazrat", "Alsu", "Rinat", "Resident", "Tamara", "PhoneGuy" };
@@ -55,6 +53,7 @@ public static class GeneratedCharacterKitDressing
         _kit = null;
         _humanKit = null;
         HumanMaterials.Clear();
+        VillageFabric.ClearCache();
     }
 
     public static Node3D Attach(
@@ -154,10 +153,15 @@ public static class GeneratedCharacterKitDressing
         } : null;
         foreach (var mesh in meshes)
         {
-            var hideHat = human && (summerWalker || (prefix == "Alsu" || prefix == "Rinat" && !VillageSeason.Winter))
-                && NodeName(mesh).Contains("_Hat_LOD", StringComparison.Ordinal);
-            var isSelected = selected.Contains(mesh) && !hideHat
-                && !(prefix == "Tamara" && NodeName(mesh) == "Tamara_FaceBrows_LOD0");
+            var name = NodeName(mesh);
+            var isSelected = selected.Contains(mesh);
+            var piece = string.Empty;
+            if (isSelected && human)
+            {
+                piece = name.Split('_')[1];
+                isSelected = !(summerWalker && piece == "Hat") && !(prefix == "Tamara" && piece == "FaceBrows")
+                    && VillageFabric.WearLayer(prefix, piece, characterId, sheltered);
+            }
             mesh.Visible = isSelected;
             mesh.SetMeta("generatedCharacterVisible", mesh.Visible);
             if (!mesh.Visible)
@@ -166,7 +170,7 @@ public static class GeneratedCharacterKitDressing
             }
 
             ConfigureVisibilityRange(mesh);
-            if (human) ApplyHumanMaterials(mesh, prefix, sheltered, coatDye);
+            if (human) ApplyHumanMaterials(mesh, prefix, characterId, piece, sheltered, coatDye);
             else ApplyPainterlyMaterial(mesh, prefix, sheltered);
         }
         var dressedAt = Time.GetTicksUsec();
@@ -225,7 +229,7 @@ public static class GeneratedCharacterKitDressing
         // person built from it stands on the ground, not only those whose
         // staging grounds them explicitly.
         if (human) GroundSolesOnAnchor(instance);
-        instance.SetMeta("visibleMeshCount", selected.Length);
+        instance.SetMeta("visibleMeshCount", lod0 + lod1);
         instance.SetMeta("lod0Count", lod0);
         instance.SetMeta("lod1Count", lod1);
         instance.SetMeta("generatedCharacterStatus", "godot-visibility-ranges-integrated");
@@ -466,7 +470,7 @@ public static class GeneratedCharacterKitDressing
         mesh.HasMeta("extras") && mesh.GetMeta("extras").VariantType == Variant.Type.Dictionary
         && mesh.GetMeta("extras").AsGodotDictionary().ContainsKey("cloth_uv_units");
 
-    /// <summary>Cloth for an address-specific recolour of a skinned NPC piece (mosque imam, shop seller).</summary>
+    /// <summary>Cloth for an address-specific recolour of a skinned NPC piece.</summary>
     internal static Material ClothFor(MeshInstance3D mesh, string htmlColor)
     {
         var uvCloth = HasMetricClothUv(mesh);
@@ -482,7 +486,8 @@ public static class GeneratedCharacterKitDressing
     /// CC0 albedo under <see cref="SoftSkinResponse"/> — the same soft matte answer the
     /// first kit's faces get, with the scan normal held down (VIS-102).
     /// </summary>
-    private static void ApplyHumanMaterials(MeshInstance3D mesh, string prefix, bool sheltered, string? coatDye)
+    private static void ApplyHumanMaterials(MeshInstance3D mesh, string prefix, string characterId,
+        string piece, bool sheltered, string? coatDye)
     {
         var sawCloth = false;
         var sawSoftSkin = false;
@@ -507,13 +512,8 @@ public static class GeneratedCharacterKitDressing
                 continue;
             }
             if (name == "KazanCap") continue;
-            var piece = NodeName(mesh).Split('_')[1];
-            if (surface == 0 && piece is "Coat" or "CoatSkirt" or "Skirt" or "Trousers" or "Scarf")
+            if (VillageFabric.ForPiece(prefix, characterId, piece, surface, coatDye) is { } fabric)
             {
-                var slot = piece == "Trousers" ? "denim" : piece == "Scarf" ? "scarf" : "jacket";
-                var fabricKey = $"village/{slot}/{prefix}/{coatDye}";
-                if (!HumanMaterials.TryGetValue(fabricKey, out var fabric))
-                    HumanMaterials[fabricKey] = fabric = VillageFabric.Create(prefix, slot, coatDye);
                 mesh.SetSurfaceOverrideMaterial(surface, fabric);
                 sawCloth = uvClothApplied = true;
                 continue;
@@ -550,8 +550,6 @@ public static class GeneratedCharacterKitDressing
             // the authored skin (and the CC0 eyes and brows that carry no family name).
             var isTexturedSkin = authored is StandardMaterial3D
                 && (!namedFamily || parts[1] == "skin_textured");
-            if (coatDye != null && isCloth && NodeName(mesh).StartsWith("Resident_Coat", StringComparison.Ordinal))
-                parts[0] = coatDye;
             var key = $"{name}|{sheltered}|{uvCloth}|{parts[0]}";
             if (!HumanMaterials.TryGetValue(key, out var material))
             {
