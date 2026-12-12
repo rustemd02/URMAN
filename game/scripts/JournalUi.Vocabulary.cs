@@ -39,6 +39,19 @@ public partial class JournalUi
 
     private WordRound? _wordRound;
 
+    internal void OpenReadingBook()
+    {
+        if (_notesLoadInProgress || _screen.Visible) return;
+        // A forgotten search in the journal should not leave a blank spread.
+        _wordStatus.Select(0);
+        _wordSearch.Text = string.Empty;
+        ToggleQuickAccessPage(5);
+        if (!_screen.Visible || _tabs.CurrentTab != 5) return;
+        FilterVocabulary();
+        if (_visibleWords.Count > 0) _wordList.GrabFocus();
+        else if (_listenExercise.Visible) _listenExercise.GrabFocus();
+    }
+
     private void BuildVocabularyUi()
     {
         _tabs.SetTabTitle(2, "Дела");

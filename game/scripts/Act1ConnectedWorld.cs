@@ -634,6 +634,7 @@ public partial class Act1ConnectedWorld : Node3D
         RefreshBabaiRest();
         RefreshBabaiTelevision();
         _bedroomArchive?.SetPresentationEnabled(BabaiWindowsActive);
+        _readingBook?.SetPresentationEnabled(BabaiWindowsActive);
         RouteBabaiLightSwitches();
     }
 

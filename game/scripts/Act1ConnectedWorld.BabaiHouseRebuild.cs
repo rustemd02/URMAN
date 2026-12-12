@@ -41,7 +41,7 @@ public partial class Act1ConnectedWorld
             BuildBabaiPorchNook(facade, shell, joinery);
             BuildBabaiClock(room);
             BuildBabaiRadio(room);
-            BuildBedroomArchive(room);
+            BuildUpstairsReading(room);
             BuildBabaiLightSwitches(room);
         };
         yield return () => BuildBabaiTelevision(room);

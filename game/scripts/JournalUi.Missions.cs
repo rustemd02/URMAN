@@ -429,23 +429,39 @@ public partial class JournalUi
             return BankEvidenceMission(bridge);
         if (!MissionEvidenceConfirmed(state, "E-PHOTOGRAPHER-OUTSIDE"))
             return PhotographerEvidenceMission(bridge);
+
+        PlayerMission? PcMission(string id, string title, string action, string? interaction = null)
+        {
+            // Both the switch and Mansur belong to the house. Outside, keep
+            // the usual route to the door until their availability is known.
+            if (bridge.CurrentZoneId != MissionHomeZone
+                || bridge.IsInteractionAvailable("urman.chapter1:interaction/oldpc-power"))
+                return HomeMission(bridge, id, title, action, interaction, "ПК в спальне на втором этаже", MissionPcAnchor);
+
+            const string talk = "urman.chapter1:interaction/talk-mansur";
+            return bridge.IsInteractionAvailable(talk)
+                ? new("common-pc-access", "Компьютер Мансура", "Поговорите с Мансуром в зале и предложите ему помощь.",
+                    talk, TargetZoneId: MissionHomeZone, TargetLabel: "Мансур")
+                : null;
+        }
+
         if (!photos.Any(photo => photo.PhotoId == "S-PRINT"))
         {
             if (!bridge.PhotoWorldFactObserved("contact_sheet_found"))
-                return HomeMission(bridge, "common-contact-sheet", "Контактный лист", "В спальне на втором этаже откройте на ПК «Семейные снимки» → «Контактный лист».", "pw-contact-sheet-source", "ПК в спальне на втором этаже", MissionPcAnchor);
-            return HomeMission(bridge, "common-contact-copy", "Копия контактного листа", "На ПК сохраните копию контактного листа в книгу.", "pw-contact-sheet-permission", "ПК в спальне на втором этаже", MissionPcAnchor);
+                return PcMission("common-contact-sheet", "Контактный лист", "В спальне на втором этаже откройте на ПК «Семейные снимки» → «Контактный лист».", "pw-contact-sheet-source");
+            return PcMission("common-contact-copy", "Копия контактного листа", "На ПК сохраните копию контактного листа в книгу.", "pw-contact-sheet-permission");
         }
         if (!bridge.PhotoWorldFactObserved("common_marat_file_found"))
-            return HomeMission(bridge, "common-file", "Общий кадр Марата", "В папке «Семейные снимки» на ПК найдите «общий_кадр.jpg».", "pw-common-file-source", "ПК в спальне на втором этаже", MissionPcAnchor);
+            return PcMission("common-file", "Общий кадр Марата", "В папке «Семейные снимки» на ПК найдите «общий_кадр.jpg».", "pw-common-file-source");
         if (common is null)
             return HomeMission(bridge, "common-permission", "Разрешение на копию", "Попросите у Гөлсинә разрешение скопировать общий кадр Марата.", "pw-common-file-permission", "Гөлсинә");
         if (!common.Mounted)
         {
             if (!MissionCommonCaptionPrepared(state))
                 return bridge.CanPreparePhotoWorldCaption("P-COMMON")
-                    ? HomeMission(bridge, "common-caption", "Своя подпись", "На ПК откройте «Блокнот», напишите подпись и нажмите «Составить подпись».", anchor: MissionPcAnchor) : null;
+                    ? PcMission("common-caption", "Своя подпись", "На ПК откройте «Блокнот», напишите подпись и нажмите «Составить подпись».") : null;
             if (!bridge.HasPrintedCommonPhoto)
-                return HomeMission(bridge, "common-print", "Бумажный снимок", "В «Блокноте» на ПК нажмите «Напечатать подписанный снимок для книги».", "pw-print-common-photo", "ПК в спальне на втором этаже", MissionPcAnchor);
+                return PcMission("common-print", "Бумажный снимок", "В «Блокноте» на ПК нажмите «Напечатать подписанный снимок для книги».", "pw-print-common-photo");
             if (bridge.CurrentZoneId != MissionHomeZone || common.CanMount)
                 return new("common-mount", "Общий снимок", "Вклейте снимок в книгу.", BookPhotoId: common.PhotoId, BookAction: PlayerBookAction.Mount);
             return null;

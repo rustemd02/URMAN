@@ -259,6 +259,23 @@ public partial class Act1ConnectedWorld
             destination = new(old.X,top+.006f,z);
             return true;
         }
+        // Only the case moved upwards. Leave the narrow bezel and anything
+        // sitting on the floor in front of it alone.
+        if (OnTop(old,-2.15f,-1.65f,.58f,.90f,BabaiHousePlan.Loft+.44f))
+        {
+            destination.Y += .54f;
+            return true;
+        }
+        // A loose object supported by the old bookcase follows its shelf.
+        if (old.X is > 3.04f and < 3.32f && old.Z is > 1.80f and < 3f)
+        {
+            foreach (float shelf in new[] { .15f,.72f,1.29f,1.86f })
+            {
+                if (!OnTop(old,3.04f,3.32f,1.80f,3f,BabaiHousePlan.Storey+shelf+.0175f)) continue;
+                destination = old + StyleBenchmarkInteriorFactory.ReadingBookcase - new Vector3(3.18f,0,2.4f);
+                return true;
+            }
+        }
         if (OnTop(old,-.65f,-.03f,-5.35f,-4.05f,BabaiHousePlan.Storey+2.10f))
         {
             // The wardrobe moved to the north corner and became shallower.
@@ -395,6 +412,16 @@ public partial class Act1ConnectedWorld
                     changedObstacle = true;
                     preferred = StyleBenchmarkInteriorFactory.PcApproach;
                 }
+                if (room.IsAncestorOf(body) && (name == "UpperWorkroom" || owner == "ReadingBookcase"))
+                {
+                    changedObstacle = true;
+                    preferred = name == "UpperWorkroom"
+                        ? new Vector3(1f, BabaiHousePlan.Storey + .05f, -2.45f)
+                        : new Vector3(-2.50f, BabaiHousePlan.Storey + .05f, 1.10f);
+                }
+                if (room.IsAncestorOf(body) && (name is "AtticEavesRack" or "AtticLinenChest"
+                    or "AtticTvStand" or "AtticOldTv"))
+                    changedObstacle = true;
                 if (room.IsAncestorOf(body) && (owner is "SeniHeader" or "SeniReturn"
                     || owner == "ZalBack" && p.X < BabaiHousePlan.ZalWest
                     || (owner is "ToiletEast" or "ToiletWest" or "BedroomEast") && p.Z < -7.0f

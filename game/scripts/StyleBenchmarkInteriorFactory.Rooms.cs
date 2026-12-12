@@ -521,7 +521,7 @@ public static partial class StyleBenchmarkInteriorFactory
         // the feet down to the actual loft boards, leaving the tops fixed.
         const float floor = BabaiHousePlan.Loft - BabaiHousePlan.Storey;
         const float y0 = floor + .02f;
-        Prop(root, "AtticRug", new(2.6f, .012f, 1.5f), new(3.0f, floor + .006f, 0), "8e3b31", "carpet");
+        LayGuestRunner(root, floor);
         // A narrow painted steel bed. The two end hoops and the deck share
         // the existing footprint, leaving the full landing clear on the east.
         var bed = Block(root,"AtticBedFrame",new(2f,.32f,1f),new(3.85f,floor+.16f,0),"425754","painted");
@@ -625,10 +625,12 @@ public static partial class StyleBenchmarkInteriorFactory
         }
         foreach (var x in new[] { -1.525f, -.675f })
             Prop(root, "CradleRunner", new(.05f, .027f, .53f), new(x, floor+.0135f, -2.7f), "664d39", "wood_prop");
-        Prop(root, "AtticTvFoot", new(.46f,.022f,.33f), new(-1.9f, floor+.011f, 2.7f), "312d2b", "plastic_abs");
         Block(root, "AtticCradle", new(.9f, .35f, .5f), new(-1.1f, y0 + .18f, -2.7f), "8a6b50", "wood_prop");
-        Block(root, "AtticOldTv", new(.5f, .42f, .4f), new(-1.9f, y0 + .21f, 2.7f), "2e2c29", "plastic_abs");
-        Prop(root, "AtticOldTvGlass", new(.36f, .3f, .02f), new(-1.9f, y0 + .23f, 2.5f), "3d4a4d", "glass");
+        var deck = FitAtticFurniture(root, floor);
+        // Keep the casing and glass as siblings for DressBabaiWingFurnitureJobs.
+        Prop(root, "AtticTvFoot", new(.46f,.02f,.33f), deck + new Vector3(0,.01f,0), "312d2b", "plastic_abs");
+        Block(root, "AtticOldTv", new(.5f, .42f, .4f), deck + new Vector3(0,.23f,0), "2e2c29", "plastic_abs");
+        Prop(root, "AtticOldTvGlass", new(.36f, .3f, .02f), deck + new Vector3(0,.23f,-.2f), "3d4a4d", "glass");
     }
 
     // ------------------------------------------------------------ helpers

@@ -14,36 +14,45 @@ public partial class Act1ConnectedWorld
 
     private const string DiscoveryPrefix = "urman.chapter1:knowledge/discovery-";
 
-    private InteractionTarget? _bedroomArchive;
+    private InteractionTarget? _bedroomArchive, _readingBook;
 
-    private void BuildBedroomArchive(Node3D room)
+    private void BuildUpstairsReading(Node3D room)
     {
-        var papers = new InteractionTarget
+        _bedroomArchive = ReadingTarget("BrowseFamilyArchive", "bedroom-files", "Перелистать семейные бумаги",
+            StyleBenchmarkInteriorFactory.BedroomArchiveFace + Vector3.Left * .023f, new(.07f,.29f,.39f),
+            (journal, bridge) => journal.OpenFamilyArchive(bridge));
+        _readingBook = ReadingTarget("BrowseVocabulary", "reading-book", "Полистать татарский словарь",
+            StyleBenchmarkInteriorFactory.ReadingPages + Vector3.Up * (BabaiHousePlan.Storey + .032f),
+            new(.35f,.078f,.26f), (journal, _) => journal.OpenReadingBook());
+
+        InteractionTarget ReadingTarget(string name, string slug, string prompt, Vector3 at, Vector3 size,
+            Action<JournalUi, RuntimeBridge> read)
         {
-            Name = "BrowseFamilyArchive", InteractionId = "urman.chapter1:local/babai/bedroom-files",
-            Position = StyleBenchmarkInteriorFactory.BedroomArchiveFace + Vector3.Left * .023f,
-            Prompt = "Перелистать семейные бумаги", CollisionLayer = 4, CollisionMask = 0,
-            PresentationRepeatAvailable = () => true
-        };
-        bool CanRead() => BabaiWindowsActive && papers.IsVisibleInTree() && !GetTree().Paused
-            && _runtimeBridge is { SessionIdentity: not null, IsPhotoWorldPresentationDeferred: false }
-            && _lifeCue?.IsPresenting != true
-            && LifePlayer() is { ModalOpen: false, InIntro: false, VehicleControlled: false, IsClimbingLadder: false,
-                SessionTransitionActive: false, HasPhotoBookGrip: false } player
-            && _carryCoordinator is not ({ HeldItem: not null } or { ActionInProgress: true })
-            && Mathf.Abs(room.ToLocal(player.GlobalPosition).Y - BabaiHousePlan.Storey) < .3f
-            && player.GlobalPosition.DistanceSquaredTo(papers.GlobalPosition) < 2.45f * 2.45f;
-        papers.PresentationGate = CanRead;
-        papers.PresentationRepeat = () =>
-        {
-            if (CanRead() && _runtimeBridge is { } bridge
-                && bridge.CapturePlayTimeBlocks() == RuntimeBridge.PlayTimeBlock.None
-                && GetTree().GetFirstNodeInGroup("journal_ui") is JournalUi journal)
-                journal.OpenFamilyArchive(bridge);
-        };
-        papers.AddChild(new CollisionShape3D { Name = "FolderSpines", Shape = new BoxShape3D { Size = new(.07f,.29f,.39f) } });
-        room.AddChild(papers);
-        _bedroomArchive = papers;
+            var target = new InteractionTarget
+            {
+                Name = name, InteractionId = "urman.chapter1:local/babai/" + slug, Position = at,
+                Prompt = prompt, CollisionLayer = 4, CollisionMask = 0, PresentationRepeatAvailable = () => true
+            };
+            bool CanRead() => BabaiWindowsActive && target.IsVisibleInTree() && !GetTree().Paused
+                && _runtimeBridge is { SessionIdentity: not null, IsPhotoWorldPresentationDeferred: false }
+                && _lifeCue?.IsPresenting != true
+                && LifePlayer() is { ModalOpen: false, InIntro: false, VehicleControlled: false, IsClimbingLadder: false,
+                    SessionTransitionActive: false, HasPhotoBookGrip: false } player
+                && _carryCoordinator is not ({ HeldItem: not null } or { ActionInProgress: true })
+                && Mathf.Abs(room.ToLocal(player.GlobalPosition).Y - BabaiHousePlan.Storey) < .3f
+                && player.GlobalPosition.DistanceSquaredTo(target.GlobalPosition) < 2.45f * 2.45f;
+            target.PresentationGate = CanRead;
+            target.PresentationRepeat = () =>
+            {
+                if (CanRead() && _runtimeBridge is { } bridge
+                    && bridge.CapturePlayTimeBlocks() == RuntimeBridge.PlayTimeBlock.None
+                    && GetTree().GetFirstNodeInGroup("journal_ui") is JournalUi journal)
+                    read(journal, bridge);
+            };
+            target.AddChild(new CollisionShape3D { Name = "PageRay", Shape = new BoxShape3D { Size = size } });
+            room.AddChild(target);
+            return target;
+        }
     }
 
     private void BuildAct1InteriorDiscoveries()

@@ -63,6 +63,7 @@ public static partial class StyleBenchmarkInteriorFactory
         yield return () => Partition("UpperFamilyRoom", false, -1.6f, -3.25f, BabaiHousePlan.Front, BabaiHousePlan.Storey, -1.55f, 1.25f);
         yield return () => FinishHouseRooms(interior);
         yield return () => DressNewBabaiFamilyRoom(interior);
+        yield return () => BuildBabaiSewingRoom(interior);
         var stringer = BabaiCutStringer();
         // A shared cut profile keeps the passage below the high end open.
         var stringerContact = stringer.CreateTrimeshShape();
@@ -357,6 +358,62 @@ public static partial class StyleBenchmarkInteriorFactory
         }
     }
 
+    internal static readonly Vector3 ReadingBookcase = new(-1.83f, 0, 1.10f);
+    internal static readonly Vector3 ReadingPages = new(-3.80f, .777f, -.58f);
+
+    private static void DressReadingBook(Node3D room)
+    {
+        // The two boards lie on the laminate. The paper curls toward the
+        // spine, with a cloth bookmark left at the reader's edge.
+        var book = new Node3D { Name = "OpenDictionary", Position = ReadingPages, RotationDegrees = new(0, -6, 0) };
+        room.AddChild(book);
+        var cover = PainterlyMaterialLibrary.ForColor("425851","cloth",sheltered:true);
+        var ivory = PainterlyMaterialLibrary.ForColor("e1d4b8","paper",sheltered:true);
+        RuralPropGeometry.Block(book,"Boards",new(.334f,.006f,.238f),new(0,-.014f,0),cover,.002f);
+        using var sheets = new SurfaceTool();
+        sheets.Begin(Mesh.PrimitiveType.Triangles);
+        const int steps = 18;
+        Vector3 Page(int i, int side, float z)
+        {
+            var t = i/(float)steps;
+            float y = .008f+.016f*Mathf.Sin(Mathf.Pi*Mathf.Pow(t,.53f))-.003f*t;
+            return new(side*(.001f+.158f*t),y,z);
+        }
+        void Quad(Vector3 a,Vector3 b,Vector3 c,Vector3 d)
+        {
+            foreach (var v in new[]{a,b,c,a,c,d})
+            {
+                sheets.SetUV(new(v.X+.16f,v.Z+.116f+v.Y*.2f));
+                sheets.AddVertex(v);
+            }
+        }
+        const float depth = .114f;
+        foreach (var side in new[]{-1,1})
+        {
+            for (int i=0;i<steps;i++)
+            {
+                int left = side>0 ? i : i+1, right = side>0 ? i+1 : i;
+                var a = Page(left,side,-depth);
+                var b = Page(right,side,-depth);
+                var c = Page(right,side,depth);
+                var d = Page(left,side,depth);
+                Quad(a,b,c,d);
+                Quad(b,a,a with { Y=-.011f },b with { Y=-.011f });
+                Quad(d,c,c with { Y=-.011f },d with { Y=-.011f });
+            }
+            var back = Page(steps,side,depth*side);
+            var front = Page(steps,side,-depth*side);
+            Quad(back,front,front with { Y=-.011f },back with { Y=-.011f });
+        }
+        sheets.Index();
+        sheets.GenerateNormals();
+        RuralPropGeometry.Part(book,"ReadingPages",sheets.Commit(),Vector3.Zero,ivory);
+        var ribbon = PainterlyMaterialLibrary.ForColor("924634","cloth",sheltered:true);
+        RuralPropGeometry.Block(book,"Ribbon",new(.009f,.001f,.063f),new(.044f,-.004f,.127f),ribbon,.0003f);
+        RuralPropGeometry.Block(book,"RibbonEnd",new(.009f,.001f,.043f),new(.044f,-.007f,.154f),
+            ribbon,.0003f,new(17,0,0));
+    }
+
     private static void DressNewBabaiFamilyRoom(Node3D interior)
     {
         var furnishings = new Node3D { Name = "UpperFamilyRoomFurniture", Position = new(0,BabaiHousePlan.Storey,0) };
@@ -369,12 +426,14 @@ public static partial class StyleBenchmarkInteriorFactory
             RuralPropGeometry.AttachMemberContacts(RuralPropModels.Chair(furnishings,"ReadingChair",at,yaw),contacts);
         RuralPropGeometry.AttachMemberContacts(RuralPropModels.Bench(furnishings,"WindowBench",new(-3.8f,0,2.55f),0,2.4f,false),contacts);
         Prop(furnishings,"WovenRunner",new(2.9f,.014f,2.7f),new(-3.8f,.008f,-.7f),"645244","carpet");
-        // Books face the room from a shallow shelf on the existing hall wall;
-        // window arcs and the route between the stair and bedroom stay clear.
+        // The shelf faces the table on the reading-room side of the partition.
+        // Leave the opening to the landing and the window bench unobstructed.
+        var shelves = new Node3D { Name = "ReadingBookcase", Position = ReadingBookcase };
+        furnishings.AddChild(shelves);
         foreach (var y in new[] { .15f,.72f,1.29f,1.86f })
-            Block(furnishings,"BookcaseShelf",new(.28f,.035f,1.2f),new(3.18f,y,2.4f),"71543d","wood_furniture_interior");
-        foreach (var z in new[] { 1.78f,3.02f })
-            Block(furnishings,"BookcaseSide",new(.28f,1.86f,.04f),new(3.18f,.95f,z),"71543d","wood_furniture_interior");
+            Block(shelves,"BookcaseShelf",new(.28f,.035f,1.2f),new(0,y,0),"71543d","wood_furniture_interior");
+        foreach (var z in new[] { -.62f,.62f })
+            Block(shelves,"BookcaseSide",new(.28f,1.88f,.04f),new(0,.94f,z),"71543d","wood_furniture_interior");
         var covers = new[] { "4d6266", "786146", "754a41" };
         for (var colour = 0; colour < covers.Length; colour++)
         {
@@ -384,21 +443,17 @@ public static partial class StyleBenchmarkInteriorFactory
             {
                 if ((row + book + book/4) % covers.Length != colour) continue;
                 var height = .245f + ((book + 3*row) % 5) * .019f;
-                spines.Add((new(.20f, height, .048f), new(3.15f, .1675f + row*.57f + height*.5f,
-                    1.84f + book*.056f + (book >= 8 ? .18f : 0))));
+                spines.Add((new(.20f, height, .048f), new(-.03f, .1675f + row*.57f + height*.5f,
+                    -.56f + book*.056f + (book >= 8 ? .18f : 0))));
             }
-            BatchedRoomDetail(furnishings, "BookSpines"+colour, spines, .003f, covers[colour], "cloth");
+            BatchedRoomDetail(shelves, "BookSpines"+colour, spines, .003f, covers[colour], "cloth");
         }
         Cylinder(furnishings,"ReadingCord",.009f,.27f,new(-3.8f,2.50f,.25f),"3b3936","iron",false);
         var shade = RuralPropGeometry.Lathe("ReadingShade", [new(.033f, .15f), new(.055f, .10f),
             new(.18f, .02f), new(.18f, 0), new(.16f, 0), new(.038f, .10f)], 16);
         RuralPropGeometry.Part(furnishings,"ReadingShade",shade,new(-3.8f,2.24f,.25f),
             PainterlyMaterialLibrary.ForColor("c2b896","enamel",sheltered:true));
-        // A book left open on the family table. No invented text.
-        var paper = PainterlyMaterialLibrary.ForColor("d4cbae","paper",sheltered:true);
-        foreach (var side in new[] { -1, 1 })
-            RuralPropGeometry.Part(furnishings, "ReadingPages", RuralPropGeometry.BevelBox(new(.155f,.023f,.225f),.006f),
-                new(-3.80f+side*.078f,.777f,-.58f), paper, new(0,0,-side*4f));
+        DressReadingBook(furnishings);
         Light(furnishings,"ReadingRoomLight",new(-3.8f,2.25f,.25f),"e5c99b",.65f,5.5f,shadow:false);
     }
 

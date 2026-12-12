@@ -84,17 +84,30 @@ public partial class Act1DemoRoot
 
         if (!upstairs)
         {
-            // Keep ground-floor objectives on their usual targets once the
-            // player has cleared the daybed. The exit also needs the lobby turn.
-            var atLobby = Mathf.Abs(feet.X - LobbyAxis) < .30f || (feet.X < LobbyEast && feet.Z > LobbyBack);
-            if (!bedroom && (feet.Z < 1.5f || feet.X < .55f)
-                && (!exit || atLobby || feet.Z < 0f)) return false;
-            if (bedroom && feet.X < LobbyEast && feet.Z > .78f)
+            // Clear the lobby return before aiming at the family or the stairs.
+            // From the changing bench, line up on the lobby side of the jamb.
+            var inLobby = feet.X < LobbyEast && feet.Z > LobbyBack;
+            var offset = Mathf.Abs(feet.X - LobbyAxis);
+            var inOpening = offset < LobbyPassage * .5f && feet.Z > walk[0].Z + .12f;
+            if (!exit && (bedroom || goal.X > LobbyEast || goal.Z < LobbyBack) && (inLobby || inOpening))
             {
                 label = "Пройдите в зал";
-                waypoint = home.ToGlobal(walk[0]);
+                waypoint = home.ToGlobal(inLobby && offset > LobbyPassage * .5f - .40f
+                    ? StyleBenchmarkInteriorFactory.Entry : walk[0]);
                 return true;
             }
+            // Turn along the aisle before approaching Mansur or the book.
+            // A diagonal straight to the table runs through Gulsina's place.
+            if (!exit && !bedroom && goal.X > walk[1].X && goal.Z < LobbyBack
+                && feet.X > ZalWest && feet.X < walk[1].X - .17f && feet.Z > .10f && feet.Z < LobbyBack)
+            {
+                label = "Пройдите в зал";
+                waypoint = home.ToGlobal(walk[1]);
+                return true;
+            }
+            var atLobby = offset < .30f || inLobby;
+            if (!bedroom && (feet.Z < 1.5f || feet.X < .55f)
+                && (!exit || atLobby || feet.Z < 0f)) return false;
             if (bedroom && feet.X > 1.65f && feet.Z < 1.55f)
             {
                 // Reach the aisle beside the daybed before turning towards

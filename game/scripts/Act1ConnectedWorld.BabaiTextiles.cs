@@ -28,6 +28,7 @@ public partial class Act1ConnectedWorld
         Add(room, "Toilet/ToiletTowel", .038f);
         Add(room, "WashBench/Drying/DryingTowel", .046f);
         Add(room, "TeaTablecloth", .032f, Hem.Table, .24f);
+        Add(room, "NewBabaiHouseInterior/UpperWorkroom/MendingCloth", .026f, Hem.Table, .16f);
         Add(room, "Kitchen/KitchenCottonTablecloth", .026f, Hem.Table, .18f);
         Add(room, "Bedroom/BedQuilt/Visible", .025f, Hem.DoubleBed);
         Add(room, "Attic/AtticQuilt/Visible", .020f, Hem.SingleBed);
