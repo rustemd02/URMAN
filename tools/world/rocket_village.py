@@ -191,7 +191,7 @@ class Actor:
         self.d["materials"].append(m)
         return len(self.d["materials"])-1
 
-    def mesh(self, piece, vertices, triangles, material, shapes=None):
+    def mesh(self, piece, vertices, triangles, material, shapes=None, *, animate_normals=False):
         indices, inverse = np.unique(triangles.ravel(), return_inverse=True)
         a = {}
         for key, data in vertices.items():
@@ -206,6 +206,11 @@ class Actor:
             mesh = {"name": name, "primitives": [prim]}
             if shapes and lod == 0:
                 prim["targets"] = [{"POSITION": self.put(x[indices], "VEC3", bounds=True)} for x in shapes.values()]
+                if animate_normals:
+                    xyz, n = vertices["POSITION"], vertices["NORMAL"]
+                    transport = rocket_faces.skin_normals(xyz, triangles, n, vertices["COLOR_0"][:,2] > .5)
+                    for target, delta in zip(prim["targets"], shapes.values()):
+                        target["NORMAL"] = self.put((transport(xyz+delta)-n)[indices], "VEC3")
                 mesh["extras"] = {"targetNames": list(shapes)}
                 mesh["weights"] = [0.] * len(shapes)
             self.nodes[1]["children"].append(len(self.nodes))
@@ -297,32 +302,51 @@ def features(role, points, shapes, groups=None):
         # F07's cheeks, chin, lips and nasal tip share the same neutral
         # deformation in both outfits. Keep the rear seam and lobes fixed.
         front = smooth((z+.021)/.061)
-        cheek = np.exp(-((y-1.575)/.032)**2)
-        points[:,0] *= 1 + .051*front*cheek
-        points[:,1] += .0055*front*np.exp(-((y-1.51)/.029)**2)
-        points[:,2] += front * (.0055*cheek*np.exp(-((abs(x)-.038)/.023)**2)
-                                  + .0025*np.exp(-((y-1.54)/.024)**2-(x/.036)**2))
+        # At 62 mm between pupils, the reference places the nostrils
+        # 46 mm below them, the lip seam 71 mm, chin 110 mm.
+        # Move the oral cavity with the lower face, retaining lip contact.
+        lower = smooth((1.576-y)/.036)*smooth((y-1.468)/.049)
+        points[:,1] -= (.0062*lower + .003*np.exp(-((y-1.549)/.019)**2))*smooth((z+.038)/.066)
+        jaw = np.exp(-((y-1.536)/.026)**2)
+        points[:,0] *= 1-.043*jaw*smooth((z+.05)/.048)
+        chin = np.exp(-((y-1.512)/.015)**2)*smooth((z+.012)/.035)
+        points[:,1] += .0028*chin*np.exp(-((abs(x)-.027)/.014)**2)
+        points[:,2] -= .0017*chin*np.exp(-(x/.022)**2)
+        cheek = front*np.exp(-((y-1.581)/.027)**2-((abs(x)-.038)/.024)**2)
+        points[:,2] += .0031*cheek
+        points[:,0] += .0013*np.sign(x)*cheek
+        malar = np.exp(-((abs(x)-.052)/.018)**2-((y-1.586)/.024)**2)*smooth((z+.021)/.041)
+        points[:,0] += .002*np.sign(x)*malar
+        points[:,2] += .002*malar
+        # Taper the bridge into a shorter, rounded tip.
         nose = front*np.exp(-(x/.019)**2-((y-1.577)/.021)**2)
-        points[:,2] -= .0043*nose*smooth((z-.050)/.026)
-        points[:,1] += .0021*nose
-        # Lift the mouth corners independently of the jaw. Carry adjacent
-        # cheek tissue with the arc to avoid a crease at the lip seam.
+        points[:,0] *= 1-.064*nose
+        points[:,2] -= .0033*nose*smooth((z-.050)/.026)
+        points[:,1] -= .0012*nose
         lip_area = front*np.exp(-((y-1.549)/.013)**2)
-        points[:,0] *= 1+.067*lip_area*np.exp(-(x/.036)**4)
-        points[:,1] += .00165*lip_area*np.exp(-((abs(x)-.024)/.014)**2)*(1-.14*np.tanh(100*x))
-        # Soften the mental crease and carry the jaw into the chin.
-        points[:,2] += front*np.exp(-(x/.022)**2)*(
-            .00195*np.exp(-((y-1.532)/.006)**2)-.0012*np.exp(-((y-1.522)/.008)**2))
+        points[:,0] *= 1+.061*lip_area*np.exp(-(x/.036)**4)
+        points[:,1] += .00075*lip_area*np.exp(-((abs(x)-.024)/.014)**2)
+        points[:,2] += front*np.exp(-(x/.026)**2)*(
+            .0025*np.exp(-((y-1.52)/.014)**2)+.0012*np.exp(-((y-1.535)/.008)**2))
+        if groups is not None:
+            # Lift the outer canthus and its lash anchors as a single unit.
+            orbit = (groups==0)*front*np.exp(-((y-1.611)/.015)**2)
+            points[:,1] += orbit*(.00185*np.exp(-((abs(x)-.046)/.012)**2)
+                                    -.0007*np.exp(-((abs(x)-.018)/.009)**2))
         # Relax the glabella instead of frowning in repose.
         points[:,2] -= .002*front*np.exp(-((y-1.634)/.016)**2-(x/.027)**2)
         if shapes:
-            points += .043*shapes["Smile"]+.027*shapes["Squint"]
+            # Use a little of the captured upper lid descent at rest.
+            # Leave full closure and contact with the lower rim unchanged.
+            points += .077*shapes["Blink"]
+            shapes["Blink"] *= .923
+            points += .027*shapes["Squint"]
             # The captured smile moves the lip loops very well but hardly
             # carries the cheek. Link the cheek pad and lower lid to it.
             pad = front*np.exp(-((abs(x)-.033)/.021)**2-((y-1.583)/.020)**2)
             shapes["Smile"][:,1] += .005*pad
             shapes["Smile"][:,2] += .003*pad
-            shapes["Smile"][:,1] += .0036*lip_area*np.exp(-((abs(x)-.024)/.014)**2)
+            shapes["Smile"][:,1] += .0018*lip_area*np.exp(-((abs(x)-.024)/.014)**2)
             # The captured U retains the wide resting lip line. Draw
             # corners in and outwards from the teeth, leave the hinge free.
             purse = front*np.exp(-((y-1.549)/.014)**2-(x/.036)**4)
@@ -465,9 +489,11 @@ def build(path, output, role):
             rocket_faces.register(role, xyz, groups, data)
             if role.startswith("Alsu"):
                 tri = tri[~np.isin(groups[tri[:,0]], [1,2])]  # replace the ponytail
+                transport = rocket_faces.skin_normals(xyz, tri, data["NORMAL"], groups == 0)
         features(role, xyz, shapes, groups if part=="head" else None)
         heads.append(xyz)
         if role.startswith("Alsu") and part == "head":
+            data["NORMAL"] = transport(xyz)
             # Round carries the inner corners with the lip seam. The
             # tongue rests behind the teeth, with a slight domed centre.
             tongue = np.isin(groups, (7,8,11))
@@ -485,7 +511,8 @@ def build(path, output, role):
             rocket_alsu_lashes.make(actor, data, tri, shapes, xyz, groups)
             tri = rocket_faces.refine_chin(data, tri, shapes, groups)
         actor.mesh("FaceEyes" if part=="head" else "Hair", data, tri, material,
-                   shapes if part=="head" or np.max(np.abs(shapes["Blink"]))>.0001 else None)
+                   shapes if part=="head" or np.max(np.abs(shapes["Blink"]))>.0001 else None,
+                   animate_normals=role.startswith("Alsu") and part=="head")
 
     if role=="Mansur":
         for name, pos, tri, rgb in rocket_beard.pieces(heads[0]):

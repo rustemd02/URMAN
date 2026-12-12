@@ -173,10 +173,12 @@ internal partial class VillageExpression : Node
             + .036f*Mathf.Sin(1.64f*_time) + .20f*_talk);
         if (_speech != null)
         {
-            float smile = .25f + .115f*Mathf.Sin(1.11f*_time) + .067f*Mathf.Sin(2.57f*_time);
+            // Reserve a visible smile for a greeting or a response. The
+            // resting lip line should not oscillate while she listens.
+            float smile = .078f + .021f*Mathf.Sin(1.11f*_time);
             var greeting = Mathf.SmoothStep(0,.57f,_greeting) * (1-Mathf.SmoothStep(.71f,1.58f,_greeting));
-            warmth = (1-_worry) * Mathf.Clamp(smile + .16f*_beat - .12f*_talk
-                + .19f*greeting - .095f*_brow - .075f*_listening, .035f, .62f);
+            warmth = (1-_worry) * Mathf.Clamp(smile + .12f*_beat - .05f*_talk
+                + .33f*greeting - .07f*_brow + .11f*_listening, 0, .54f);
         }
         // Keep walkers looking along their route. During a conversation
         // follow a nearby listener within the natural range of eye travel.
@@ -228,9 +230,9 @@ internal partial class VillageExpression : Node
             var round = Mathf.Max(0, Mathf.Sin(8.7f * _time)) * (_alsu ? .55f : .64f);
             var spread = Mathf.Max(0, -Mathf.Sin(8.7f * _time)) * .52f;
             bool line = _speech != null && !talkClip;
-            _face.SetBlendShapeValue(0, Mathf.Lerp(_alsu ? .035f : .155f, 1f, blink));
+            _face.SetBlendShapeValue(0, Mathf.Lerp(_alsu ? .096f : .155f, 1f, blink));
             _face.SetBlendShapeValue(1, line ? mouth.Open : voice * (1-round-spread) * (_alsu ? .52f : .68f));
-            _face.SetBlendShapeValue(2, line ? warmth * (1-mouth.Round-1.6f*mouth.Open) : warmth * .46f * (_alsu ? 1 - .65f * voice * round : 1));
+            _face.SetBlendShapeValue(2, line ? warmth * Mathf.Max(0, 1-mouth.Round-1.6f*mouth.Open) : warmth * .46f * (_alsu ? 1 - .65f * voice * round : 1));
             _face.SetBlendShapeValue(3, _worry * .52f + .075f * _beat + .37f*_brow);
             _face.SetBlendShapeValue(4, line ? mouth.Round : voice * round);
             _face.SetBlendShapeValue(5, line ? mouth.Closed : _alsu ? .16f * Mathf.Max(0, _talk - 3 * voice) : (_talk-voice) * .26f);
