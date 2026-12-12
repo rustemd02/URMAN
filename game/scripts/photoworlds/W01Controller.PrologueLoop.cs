@@ -12,7 +12,7 @@ public partial class W01Controller
     private bool _coachChecked;
     private double _loopSince;
     private int _echoBeat;
-    private ProloguePresence? _doorShadow;
+    private SpotLight3D? _doorSpill;
     private double _shadowSeenAt;
     private Node3D? _paneShadow;
     private double _paneRiseAt = -1;
@@ -81,7 +81,7 @@ public partial class W01Controller
 
     private void SetLoop(Loop phase, bool save = true)
     {
-        if (_doorShadow is { } shadow && GodotObject.IsInstanceValid(shadow)) shadow.Hide();
+        ClearThresholdVisitor();
         _paneShadow?.Hide();
         _paneRiseAt = -1;
         _nextForestCue = phase == Loop.Door ? 7.6 : 6.5;
@@ -142,6 +142,83 @@ public partial class W01Controller
     {
         SetLoop(Loop.Crossing);
         _revealedBootCount = 0;
+    }
+
+    // Through the doorway, a strip of warm light crosses the radio first.
+    // The visitor stays planted until the player turns or passes the jamb.
+    private bool TickThresholdVisitor(Camera3D camera, double age)
+    {
+        if (_foresterHut is not { } hut) return true;
+        var eye = camera.GlobalPosition;
+        var local = hut.ToLocal(eye);
+        // The radio trigger itself reaches z=1.44. A slow step *into* the
+        // room must not count as walking back through the door.
+        bool leaving = local.Z > 1.74f || Math.Abs(local.X) > 2.1f;
+        if (age < .75 && !leaving) return false;
+        if (_echoBeat == 0)
+        {
+            _echoBeat = 1;
+            var gust = UiFoley.PlayWorld(this, hut.ToGlobal(new(-.95f,1.6f,2.8f)), "forest/wind_gust", -7, 18, 5);
+            if (gust is not null) gust.MaxDb = -8f;
+            if (leaving) return true;
+            _doorSpill = new SpotLight3D
+            {
+                Name = "LightThroughBrokenDoor", Position = new(-.95f,1.55f,5.7f),
+                LightColor = new("ffd39d"), LightEnergy = 0, LightSpecular = .05f,
+                SpotAngle = 18, SpotAngleAttenuation = .84f, SpotRange = 10f,
+                ShadowEnabled = true, ShadowBias = .023f, ShadowBlur = 1.25f
+            };
+            hut.AddChild(_doorSpill);
+            _doorSpill.LookAt(hut.ToGlobal(RadioCabinetPosition),Vector3.Up);
+        }
+        if (_doorSpill is not { } spill) return true;
+        var at = new Vector3(-.94f,0,2.92f);
+        var shoulder = hut.ToGlobal(at+Vector3.Up*1.42f);
+        if (_echoBeat == 1 && age >= 1.32)
+        {
+            if (leaving) return true;
+            _echoBeat = 2;
+            PlayNightmareSample("res://assets/audio/act1/footsteps/step_snow_packed_02.wav",
+                hut.ToGlobal(at),-4,14,4);
+            if (!_accessibility.ReducedMotion)
+                ShowWatchFigure(ToLocal(hut.ToGlobal(at)),hut.ToGlobal(RadioCabinetPosition),false);
+        }
+        if (leaving) return true;
+        // A glance through the opening counts. A glance at the wall beside
+        // the opening does not, even from the far corner of the room.
+        const double lastLook = 7.48;
+        float plane = (1.7f-local.Z)/(at.Z-local.Z);
+        float x = Mathf.Lerp(local.X,at.X,plane);
+        if (_shadowSeenAt < 0 && age is >= 1.52 and < lastLook && x is > -1.40f and < -.50f
+            && (-camera.GlobalBasis.Z).Dot(eye.DirectionTo(shoulder)) > .81f)
+            _shadowSeenAt = age;
+        // Let a late look finish. A listener who never turns can still follow
+        // the footsteps outside, including in reduced motion.
+        float reaction = (float)(age-(_shadowSeenAt >= 0 ? _shadowSeenAt : lastLook-.68));
+        float retreat = Mathf.SmoothStep(.68f,1.17f,reaction);
+        spill.LightEnergy = 6.2f*Mathf.SmoothStep(.76f,1.29f,(float)age)*(1-retreat);
+        if (_echoBeat >= 2 && _watchFigure is { Visible:true } actor)
+        {
+            actor.GlobalPosition = hut.ToGlobal(at+new Vector3(1.36f*retreat,-.09f,.24f*retreat));
+            PoseWatchFigure(Mathf.Max(0,reaction)+.12f);
+            float density = Mathf.SmoothStep(1.32f,1.58f,(float)age)*(1-retreat);
+            _watchShade!.SetShaderParameter("density",density);
+            _footShade!.AlbedoColor = new Color(.002f,.005f,.012f,.52f*density);
+        }
+        if (_echoBeat == 2 && reaction >= .68f)
+        {
+            _echoBeat = 3;
+            UiFoley.PlayWorld(this,hut.ToGlobal(at+Vector3.Right*1.4f),"forest/brush_rustle",-6,16,4);
+        }
+        return reaction >= 1.23f;
+    }
+
+    private void ClearThresholdVisitor()
+    {
+        if (_doorSpill == null) return;
+        if (GodotObject.IsInstanceValid(_doorSpill)) _doorSpill.QueueFree();
+        _doorSpill = null;
+        if (_watchFigure is { } actor && GodotObject.IsInstanceValid(actor)) actor.Hide();
     }
 
     private void TickForestLoop(Vector2 feet, bool moved)
@@ -215,41 +292,7 @@ public partial class W01Controller
                 }
                 break;
             case Loop.Echo:
-                if (age >= 1.45 && _echoBeat == 0)
-                {
-                    _echoBeat++;
-                    var gust = UiFoley.PlayWorld(this, ToGlobal(HutTrailPoint(1)), "forest/wind_gust", -7, 18, 5);
-                    if (gust is not null) gust.MaxDb = -8f;
-                    if (!_accessibility.ReducedMotion && _foresterHut is { } shell)
-                    {
-                        if (_doorShadow is null)
-                        {
-                            _doorShadow = new ProloguePresence { Name = "OutsideTheThreshold" };
-                            shell.AddChild(_doorShadow);
-                        }
-                        _doorShadow.Position = new(-.95f,0,3.55f);
-                        _doorShadow.Scale = new(1.1f,1.35f,1);
-                        _doorShadow.Show();
-                    }
-                }
-                if (_doorShadow is { Visible: true } figure && _foresterHut is { } room)
-                {
-                    var eye = camera.GlobalPosition;
-                    var shoulder = room.ToGlobal(new Vector3(-.95f,1.45f,3.55f));
-                    if (_shadowSeenAt < 0 && ((-camera.GlobalBasis.Z).Dot(eye.DirectionTo(shoulder)) > .84f
-                        || room.ToLocal(eye).Z > 1.4f || age > 3.6))
-                        _shadowSeenAt = age;
-                    var retreat = _shadowSeenAt < 0 ? 0f : Mathf.SmoothStep(.15f,.52f,(float)(age-_shadowSeenAt));
-                    figure.Position = new(-.95f+retreat*3,0,3.55f+retreat);
-                    figure.SetVeil(.98f*(1-retreat),(float)age);
-                    if (retreat >= 1)
-                    {
-                        figure.Hide();
-                        var rush = UiFoley.PlayWorld(this, shoulder, "forest/rush_close", -6, 18, 5);
-                        if (rush is not null) rush.MaxDb = -7f;
-                    }
-                }
-                if (age >= 4.4)
+                if (TickThresholdVisitor(camera, age))
                 {
                     SetLoop(Loop.Escape);
                     UiFoley.PlayWorld(this, ToGlobal(BranchF01), "forest/branch_crack", -3, 35, 7);

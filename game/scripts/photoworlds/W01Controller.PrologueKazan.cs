@@ -127,14 +127,10 @@ public partial class W01Controller
         TickKazan(0);
     }
 
-    private void BuildKazanTraffic(Node3D city)
+    private static void BuildPrologueNiva(Node3D car)
     {
-        // A familiar red silhouette overtakes on the bridge. Use the parked
-        // shell and its own material overrides, never a second live vehicle.
-        var passing = new Node3D { Name = "PassingNiva" };
-        VehicleVisualFactory.BuildParkedNiva(passing, district:false);
-        city.AddChild(passing);
-        foreach (var part in Descendants<MeshInstance3D>(passing))
+        VehicleVisualFactory.BuildParkedNiva(car, district:false);
+        foreach (var part in Descendants<MeshInstance3D>(car))
         for (int i=0; i<part.Mesh.GetSurfaceCount(); i++)
         {
             if (part.GetSurfaceOverrideMaterial(i) is not StandardMaterial3D finish) continue;
@@ -146,6 +142,15 @@ public partial class W01Controller
                 case "NivaTailLamps": finish.EmissionEnabled=true; finish.EmissionEnergyMultiplier=3f; break;
             }
         }
+    }
+
+    private void BuildKazanTraffic(Node3D city)
+    {
+        // A familiar red silhouette overtakes on the bridge. Use the parked
+        // shell and its own material overrides, never a second live vehicle.
+        var passing = new Node3D { Name = "PassingNiva" };
+        BuildPrologueNiva(passing);
+        city.AddChild(passing);
         foreach (var child in passing.GetChildren())
             if (child is Node3D wheel && wheel.HasMeta("roadTyreRadius")) _passingWheels.Add(wheel);
         passing.AddChild(new SpotLight3D { Position=new(0,.76f,-1.95f), RotationDegrees=new(-5,0,0),

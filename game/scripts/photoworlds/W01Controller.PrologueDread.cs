@@ -127,6 +127,7 @@ public partial class W01Controller
 
     private void HideDreadActors()
     {
+        ClearThresholdVisitor();
         foreach (var pair in _eyes)
         {
             pair.Active = false;
@@ -1115,7 +1116,7 @@ public partial class W01Controller
         _pursuitLights = lights;
         if (DisplayServer.GetName() != "headless" && ResourceLoader.Exists(VehicleVisualFactory.NivaModelPath))
         {
-            try { VehicleVisualFactory.BuildParkedNiva(lights, district: false); }
+            try { BuildPrologueNiva(lights); }
             catch (Exception e) { GD.PushWarning($"Road silhouette unavailable: {e.Message}"); }
         }
         // The car already has two UV-mapped reflectors. Illuminate the lenses
