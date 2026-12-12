@@ -302,6 +302,7 @@ public partial class Act1ConnectedWorld : Node3D
 
     public override void _ExitTree()
     {
+        CloseBabaiDominoes();
         VisibilityChanged -= OnConnectedWorldVisibilityChanged;
         RestoreConnectedWorldOcclusionCulling();
         _lifePlayer = null;
@@ -634,6 +635,7 @@ public partial class Act1ConnectedWorld : Node3D
         }
 
         SetMeta("activeInteractionTargetCount", ActiveInteractionTargetCount);
+        RefreshBabaiDominoes();
     }
 
     private static void ApplyLogicalZonePresentationSuppressions(Node zone, string zoneId)

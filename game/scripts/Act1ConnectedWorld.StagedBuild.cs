@@ -56,6 +56,7 @@ public partial class Act1ConnectedWorld
         };
         yield return () => BuildAct1NpcStaging();
         yield return () => BuildAct1InteriorDiscoveries();
+        yield return BuildBabaiDominoes;
         yield return () => BuildAct1ExteriorDiscoveries();
         yield return () => BuildArrivalBusStop();
         yield return () => BuildFapServiceExploration();
