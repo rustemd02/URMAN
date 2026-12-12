@@ -1,5 +1,4 @@
 using Godot;
-using Urman.Core.Narrative;
 
 namespace Urman.Godot;
 
@@ -185,8 +184,9 @@ public partial class JournalUi
                 var photos = bridge.PhotoBookPhotos();
                 if (photos.Any(photo => photo.PhotoId == "S-SCHOOL")
                     && photos.Any(photo => photo.PhotoId == "P-FOREST" && photo.Mounted && !photo.WorldCompleted)
-                    && PhotoWorldState.TryGetVisitOrigin(session.SelectState(), "W01", out _, out var forestOrigin, out _)
-                    && forestOrigin == "PW_FOREST_ENTRY"
+                    && bridge.TryGetPhotoVisitEntryOrigin("W01", out var forestZone, out var forestOrigin, out _)
+                    && forestZone == MissionStreetZone && forestOrigin == "PW_FOREST_ENTRY"
+                    && bridge.IsInteractionAvailable(RuntimeBridge.PhotoBookForestEntryInteractionId)
                     && GetTree().GetFirstNodeInGroup("act1_connected_world") is Act1ConnectedWorld world
                     && world.TryGetForestPhotoEntryAnchor(out var forestEntry))
                     forestEntryMapPosition = new Vector2(forestEntry.GlobalPosition.X, forestEntry.GlobalPosition.Z);
@@ -281,6 +281,7 @@ public partial class JournalUi
     {
         if (_notesBoundaryBridge is { } bridge) bridge.PlayTimeBoundary -= OnNotebookLoadBoundary;
         _notesBoundaryBridge = null;
+        _schoolCopyTrackingSession = null;
         _map?.SetNavigation(null, null, null, null);
         _notesLoadDraft = null;
         _notesLoadInProgress = false;
@@ -291,6 +292,7 @@ public partial class JournalUi
         if (_notesBoundaryBridge is not { } bridge || !IsInsideTree()) return;
         if (boundary == "load-start")
         {
+            _schoolCopyTrackingSession = null;
             _notesLoadInProgress = true;
             _map?.SetNavigation(null, null, null, null);
             ClearPhotoBookPage(resetSession: false);

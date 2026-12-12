@@ -12,13 +12,72 @@ public partial class JournalUi
     private const string InitialPhotoTalkSlug = "pw-home-forest-print";
     internal const string InitialPhotoTalkId = "urman.fullgame:interaction/" + InitialPhotoTalkSlug;
     private const string MissionPcAnchor = "ZoneHost/Act1ConnectedWorld/babay-abi-house/OldPc";
-    private const string MissionBookAnchor = "ZoneHost/Act1ConnectedWorld/babay-abi-house/PhotoWorldFamilyBookTarget";
+    private const string MissionBookAnchor = "ZoneHost/Act1ConnectedWorld/babay-abi-house/PhotoWorldForestEntryTarget";
+    private static readonly JsonElement FamilyBookBeatCompleted = JsonSerializer.SerializeToElement(new
+        { op = "beat.state", beatId = "urman.fullgame:beat/pw-b02-family-book", state = "completed" });
+    private object? _schoolCopyTrackingSession;
+
+    private bool CanTrackSchoolCopy() => !_notesLoadInProgress && _bridge is { } bridge
+        && SchoolCopyMission(bridge) is not null;
+
+    private bool IsTrackingSchoolCopy() => _schoolCopyTrackingSession is { } session
+        && ReferenceEquals(session, (_bridge ?? _notesBoundaryBridge)?.SessionIdentity);
+
+    private void ToggleSchoolCopyTracking()
+    {
+        if (_notesLoadInProgress || !_screen.Visible || _bridge?.SessionIdentity is not { } session
+            || !ReferenceEquals(session, _photoBookSession)) return;
+        if (IsTrackingSchoolCopy()) _schoolCopyTrackingSession = null;
+        else if (CanTrackSchoolCopy()) _schoolCopyTrackingSession = session;
+        else return;
+
+        Refresh();
+        if (GetTree().GetFirstNodeInGroup("act1_demo_root") is Act1DemoRoot campaign)
+            campaign.RefreshTrackedMission();
+    }
+
+    private static PlayerMission? TrackedSchoolCopyMission(RuntimeBridge bridge)
+    {
+        // The journal remains in the tree when closed. Its transient selection
+        // belongs only to the same live session that opened the family book.
+        if (bridge.ActiveSceneId != "urman.fullgame:scene/pw-home" || !bridge.IsInsideTree()
+            || bridge.GetTree().GetFirstNodeInGroup("journal_ui") is not JournalUi journal
+            || journal._schoolCopyTrackingSession is not { } session
+            || !ReferenceEquals(session, bridge.SessionIdentity)) return null;
+        return journal.SchoolCopyMission(bridge);
+    }
+
+    private PlayerMission? SchoolCopyMission(RuntimeBridge bridge)
+    {
+        if (!bridge.IsPhotoWorldsCampaign || bridge.IsPhotoWorldPresentationDeferred
+            || !bridge.CanInspectReceivedPhotoBook || bridge.ActiveSceneId != "urman.fullgame:scene/pw-home"
+            || bridge.CurrentZoneId is not (MissionHomeZone or MissionStreetZone)) return null;
+        var state = bridge.SelectRuntimeState();
+        if (!ContentRuleEngine.Evaluate(FamilyBookBeatCompleted, state)
+            || PhotoWorldQuestStatus(state, "urman.fullgame:quest/pw-w04") == "completed") return null;
+        var photos = bridge.PhotoBookPhotos();
+        if (photos.Any(photo => photo.PhotoId == "S-SCHOOL"))
+        {
+            _schoolCopyTrackingSession = null;
+            return null;
+        }
+        // Older handoffs could finish B02 before the caption was read.
+        if (!photos.Any(photo => photo.PhotoId == "P-FOREST" && photo.BackRead)
+            || ForestHomeResultPending(bridge) || WaterHomeResultPending(bridge)) return null;
+        return bridge.PhotoWorldFactObserved("school_copy_identified")
+            ? StreetMission(bridge, "school-permission", "Копия школьного снимка",
+                "Попросите копию снимка у сотрудницы в учительской.",
+                "pw-school-copy-permission", "Сотрудница школы")
+            : StreetMission(bridge, "school-source", "Школьный альбом",
+                "В школе зайдите в учительскую. Откройте альбом на столе и сравните снимки.",
+                "pw-school-copy-source", "Школьный альбом");
+    }
 
     internal static PlayerMission? CurrentPlayerMission(RuntimeBridge bridge)
     {
         if (bridge.SessionIdentity is null || bridge.IsPhotoBookProjectionDeferred) return null;
         var mainMission = ArrivalMission(bridge) ?? PhotoWorldMission(bridge) ?? PhotoWorldAftermathMission(bridge)
-            ?? PhotoBookPreparationMission(bridge);
+            ?? TrackedSchoolCopyMission(bridge) ?? PhotoBookPreparationMission(bridge);
         if (mainMission is not null) return mainMission;
         return bridge.IsPhotoWorldsCampaign && bridge.CanInspectReceivedPhotoBook
             && bridge.ActiveSceneId == "urman.fullgame:scene/pw-home"
@@ -76,13 +135,14 @@ public partial class JournalUi
         var state = session.SelectState();
         // Shipped saves completed this beat at handoff. A visit or another
         // discovered photo route must not reintroduce the initial table scene.
-        return !ContentRuleEngine.Evaluate(JsonSerializer.SerializeToElement(new
-            { op = "beat.state", beatId = "urman.fullgame:beat/pw-b02-family-book", state = "completed" }), state)
+        // Older saves could have opened the envelope before anyone could name
+        // the place. That observation alone does not unlock the river route.
+        return !ContentRuleEngine.Evaluate(FamilyBookBeatCompleted, state)
             && !MissionWorldVisited(state, "W01")
             && PhotoWorldQuestStatus(state, "urman.fullgame:quest/pw-w01") != "completed"
             && !bridge.PhotoWorldFactObserved("school_copy_identified")
             && !bridge.PhotoWorldFactObserved("home_water_place_told")
-            && !bridge.PhotoWorldFactObserved("water_photo_found")
+            && !bridge.PhotoWorldFactObserved("first_world_home_talk")
             && !bridge.PhotoWorldFactObserved("family_box_opened")
             && !bridge.PhotoBookPhotos().Any(photo => photo.PhotoId != "P-FOREST");
     }
@@ -120,7 +180,7 @@ public partial class JournalUi
         if (bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-book-handoff"))
             return HomeMission(bridge, "arrival-book", "Книга к свету", "Положите книгу на стол и откройте лесной снимок.", "pw-book-handoff", "Место для книги");
         if (bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-arrival-tea-talk"))
-            return HomeMission(bridge, "arrival-tea", "Дом после дороги", "Зайдите в дом и подойдите к столу Гөлсинә.", "pw-arrival-tea-talk", "Гөлсинә");
+            return HomeMission(bridge, "arrival-tea", "Дом после дороги", "Подойдите к Гөлсинә за столом в зале.", "pw-arrival-tea-talk", "Гөлсинә");
         return null;
     }
 
@@ -165,7 +225,8 @@ public partial class JournalUi
         var waterPhoto = photos.FirstOrDefault(photo => photo.PhotoId == "P-WATER");
         var waterRouteHasProgress = waterPhoto is not null
             || bridge.PhotoWorldFactObserved("home_water_place_told")
-            || bridge.PhotoWorldFactObserved("water_photo_found");
+            || (bridge.PhotoWorldFactObserved("water_photo_found")
+                && bridge.PhotoWorldFactObserved("first_world_home_talk"));
         var selectedForestPhotoIsIncomplete = selectedPhotoId == "P-FOREST"
             && forestPhoto is { WorldCompleted: false };
         var selectedForestPhotoCanResume = selectedForestPhotoIsIncomplete
@@ -254,8 +315,7 @@ public partial class JournalUi
         if (bridge.CurrentZoneId != MissionHomeZone)
             return HomeMission(bridge, "forest-enter", "Лесной снимок", action);
         return new("forest-enter", "Лесной снимок", action, RuntimeBridge.PhotoBookForestEntryInteractionId,
-            "ZoneHost/Act1ConnectedWorld/babay-abi-house/PhotoWorldForestEntryTarget",
-            MissionHomeZone, "Семейный альбом", "P-FOREST", PlayerBookAction.Enter);
+            MissionBookAnchor, MissionHomeZone, "Семейный альбом", "P-FOREST", PlayerBookAction.Enter);
     }
 
     private static PlayerMission EntryMission(RuntimeBridge bridge, string id, string title,
@@ -509,7 +569,10 @@ public partial class JournalUi
         string zone, string? interaction, string? label, string? anchor = null, string? bookPhotoId = null)
     {
         if (bridge.CurrentZoneId == MissionHomeZone && zone == MissionStreetZone)
-            return new(id, title, "Выйдите во двор через входную дверь.", "urman.fullgame:interaction/pw-home-exit-house",
+            return new(id, title, id is "school-source" or "school-permission"
+                    ? "Выйдите из дома и идите в школу на площади."
+                    : "Выйдите во двор через входную дверь.",
+                "urman.fullgame:interaction/pw-home-exit-house",
                 TargetZoneId: bridge.CurrentZoneId, TargetLabel: "Выход во двор");
         if (bridge.CurrentZoneId != MissionHomeZone && zone == MissionHomeZone)
             return new(id, title, id == "arrival-tea"

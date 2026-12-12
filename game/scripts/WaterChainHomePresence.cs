@@ -47,6 +47,7 @@ internal partial class WaterChainHomePresence : Node3D
     private (float Goal, Tween? Tween)? _cellarCardMotion;
     private InteractionTarget? _housePhotoEntryTarget;
     private InteractionTarget? _forestPhotoEntryTarget;
+    private bool _canReopenForestPrint;
 
     public override void _Ready() => SetProcess(true);
 
@@ -156,9 +157,12 @@ internal partial class WaterChainHomePresence : Node3D
             && !told && !found && water is null
             && !homeReturnLive && !housePermissionLive && !permissionLive && !filePermissionLive
             && (photographerPermissionAvailable || photographerAuthorAvailable);
-        var talkLive = bookReceived && !told && !homeReturnLive && !housePermissionLive
+        var canAskAboutWater = bridge.IsInteractionAvailable(TalkTarget.InteractionId);
+        var talkLive = bookReceived && !told && canAskAboutWater && !homeReturnLive && !housePermissionLive
             && !photographerCanTakeHomeTalk && !initialPhotoPending;
-        var sourceLive = bookReceived && !found;
+        // Keep water-first saves playable. The earned place name or the live
+        // conversation opens the envelope, independently of W01 completion.
+        var sourceLive = bookReceived && !found && (told || canAskAboutWater);
         // Unfinished visits begin at the real bank. Only the completed world
         // keeps its home convenience; acquisition and permission stay here.
         var waterCompleted = bridge.SessionIdentity is { } session
@@ -237,9 +241,20 @@ internal partial class WaterChainHomePresence : Node3D
         SourceTarget.SetPresentationEnabled(sourceLive);
         RiverEntryTarget.SetPresentationEnabled(riverLive);
         if (_forestPhotoEntryTarget is null || !GodotObject.IsInstanceValid(_forestPhotoEntryTarget))
+        {
             _forestPhotoEntryTarget = SourceTarget.GetParent()?.GetNodeOrNull<InteractionTarget>("PhotoWorldForestEntryTarget");
-        _forestPhotoEntryTarget?.SetPresentationEnabled(
-            bridge.IsInteractionAvailable(RuntimeBridge.PhotoBookForestEntryInteractionId));
+            if (_forestPhotoEntryTarget is { } forestEntry)
+            {
+                // Reread the actual print after closing the handoff reader.
+                // Only the book's entry button can start a visit.
+                forestEntry.PresentationRepeatAvailable = () => _canReopenForestPrint;
+                forestEntry.PresentationRepeat = () => _bridge?.TryOpenPhotoBookAtEntry(forestEntry.InteractionId);
+            }
+        }
+        _canReopenForestPrint = homeActive && bridge.CurrentZoneId == "house_old_pc" && bookReceived
+            && photos.Any(photo => photo.PhotoId == "P-FOREST" && (!photo.BackRead || !photo.Mounted));
+        _forestPhotoEntryTarget?.SetPresentationEnabled(_canReopenForestPrint
+            || bridge.IsInteractionAvailable(RuntimeBridge.PhotoBookForestEntryInteractionId));
         if (_housePhotoEntryTarget is null || !GodotObject.IsInstanceValid(_housePhotoEntryTarget))
             _housePhotoEntryTarget = SourceTarget.GetParent()?.GetNodeOrNull<InteractionTarget>("HousePhotoEntryTarget");
         _housePhotoEntryTarget?.SetPresentationEnabled(housePhoto is { Mounted: true, WorldCompleted: true });

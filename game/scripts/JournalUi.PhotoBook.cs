@@ -67,6 +67,8 @@ public partial class JournalUi
     private Label _photoBookFrontHeading = null!;
     private TextureRect _photoBookFrontImage = null!;
     private Label _photoBookComparisonHeading = null!;
+    private Button _photoBookCompareSchoolButton = null!;
+    private Button _photoBookTrackSchoolButton = null!;
     private HBoxContainer _photoBookComparisonRow = null!;
     private Label _photoBookSelectedPhotoLabel = null!;
     private VBoxContainer _photoBookComparisonPhotoColumn = null!;
@@ -153,6 +155,7 @@ public partial class JournalUi
         _photoBookScroll = new ScrollContainer
         {
             Name = "PhotoSpreadScroll",
+            FollowFocus = true,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
@@ -299,6 +302,27 @@ public partial class JournalUi
             Visible = false
         };
         frontCardContent.AddChild(_photoBookComparisonHeading);
+        _photoBookTrackSchoolButton = new Button
+        {
+            Name = "TrackSchoolPrint",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            CustomMinimumSize = new Vector2(0, 44),
+            FocusMode = Control.FocusModeEnum.All,
+            Visible = false
+        };
+        frontCardContent.AddChild(_photoBookTrackSchoolButton);
+        _photoBookTrackSchoolButton.Pressed += ToggleSchoolCopyTracking;
+        _photoBookCompareSchoolButton = new Button
+        {
+            Name = "CompareSchoolPrint",
+            Text = "Увеличить оба снимка",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            CustomMinimumSize = new Vector2(0, 44),
+            FocusMode = Control.FocusModeEnum.All,
+            Visible = false
+        };
+        frontCardContent.AddChild(_photoBookCompareSchoolButton);
+        _photoBookCompareSchoolButton.Pressed += OpenSchoolPrintComparison;
         _photoBookComparisonRow = new HBoxContainer
         {
             Name = "PhotoComparisonRow",
@@ -356,7 +380,7 @@ public partial class JournalUi
         _photoBookSharedLandmark = new Label
         {
             Name = "SharedPhotoLandmark",
-            Text = "На обоих снимках слева видны раздвоенная берёза и низкая перекладина.",
+            Text = "На каком снимке между концом жерди и мужчиной в синем больше места?",
             ThemeTypeVariation = UrmanUiTheme.Tag,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
@@ -866,10 +890,12 @@ public partial class JournalUi
             return;
         }
 
-        var hasForestPhoto = _photoBookProjection.Any(photo => photo.PhotoId == "P-FOREST");
-        var hasSchoolPhoto = _photoBookProjection.Any(photo => photo.PhotoId == "S-SCHOOL");
-        if (!hasForestPhoto || !hasSchoolPhoto || _photoBookFrontImage.Texture is null)
+        if (!HasSchoolPrintPair(_photoBookProjection) || _photoBookFrontImage.Texture is null)
+        {
+            if (ReferenceEquals(_photoBookImageReaderLaunchButton, _photoBookCompareSchoolButton))
+                ClosePhotoBookImageReader();
             return;
+        }
 
         var comparisonPhotoId = selected.PhotoId == "P-FOREST" ? "S-SCHOOL" : "P-FOREST";
         var comparisonImage = PhotoBookFrontTexture(comparisonPhotoId);
@@ -887,14 +913,41 @@ public partial class JournalUi
         _photoBookComparisonImage.Visible = true;
         _photoBookComparisonPhotoColumn.Visible = true;
         _photoBookComparisonHeading.Visible = true;
+        _photoBookCompareSchoolButton.Visible = true;
         _photoBookSelectedPhotoLabel.Visible = true;
         _photoBookSharedLandmark.Visible = true;
+    }
+
+    private static bool HasSchoolPrintPair(IReadOnlyList<RuntimeBridge.PhotoBookPhoto> photos) =>
+        photos.Any(photo => photo.PhotoId == "P-FOREST") && photos.Any(photo => photo.PhotoId == "S-SCHOOL");
+
+    private void OpenSchoolPrintComparison()
+    {
+        if (_notesLoadInProgress || _photoBookActionBusy || !_photoBookCompareSchoolButton.IsVisibleInTree()
+            || _photoBookSelectedId is not ("P-FOREST" or "S-SCHOOL")
+            || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
+            || bridge.IsQueuedForDeletion() || !bridge.CanInspectReceivedPhotoBook
+            || bridge.SessionIdentity is not { } session || !ReferenceEquals(_photoBookSession, session)
+            || !HasSchoolPrintPair(bridge.PhotoBookPhotos())
+            || _photoBookFrontImage.Texture is not { } left)
+            return;
+
+        // Keep the spread's left-to-right order, even when opened from the school copy.
+        var rightId = _photoBookSelectedId == "P-FOREST" ? "S-SCHOOL" : "P-FOREST";
+        if (PhotoBookFrontImageResourcePath(rightId) is not { } path) return;
+        OpenPhotoBookStudy(_photoBookCompareSchoolButton, "Семейный снимок и школьная копия",
+            new DocumentImageContent(rightId, path, _photoBookSharedLandmark.Text),
+            (left, _photoBookSelectedPhotoLabel.Text, _photoBookComparisonPhotoLabel.Text));
     }
 
     private void ClearPhotoBookComparison()
     {
         if (GodotObject.IsInstanceValid(_photoBookComparisonHeading))
             _photoBookComparisonHeading.Visible = false;
+        if (GodotObject.IsInstanceValid(_photoBookTrackSchoolButton))
+            _photoBookTrackSchoolButton.Visible = false;
+        if (GodotObject.IsInstanceValid(_photoBookCompareSchoolButton))
+            _photoBookCompareSchoolButton.Visible = false;
         if (GodotObject.IsInstanceValid(_photoBookComparisonRow))
             _photoBookComparisonRow.Visible = false;
         if (GodotObject.IsInstanceValid(_photoBookSelectedPhotoLabel))
@@ -968,8 +1021,14 @@ public partial class JournalUi
 
     private void OpenSelectedPhotoBookCommonRelationsReader()
     {
+        if (CurrentCommonRelationsStudy() is { } study)
+            OpenPhotoBookStudy(_photoBookCommonRelationsInspectButton, "Мои наброски к общему кадру", study);
+    }
+
+    private void OpenPhotoBookStudy(Button source, string title, DocumentImageContent study,
+        (Texture2D Image, string LeftCaption, string RightCaption)? comparison = null)
+    {
         if (!_screen.Visible || !_photoBookPage.Visible || _tabs.CurrentTab != PhotoBookTabIndex
-            || CurrentCommonRelationsStudy() is not { } study
             || !ResourceLoader.Exists(study.ResourcePath)
             || ResourceLoader.Load<Texture2D>(study.ResourcePath) is null
             || _photoBookImageReader is not { } reader
@@ -978,10 +1037,11 @@ public partial class JournalUi
             return;
 
         CloseBookInspection();
-        body.Text = "Мои наброски к общему кадру\n\n" + study.Description;
-        if (_photoBookImageReaderTitle is { } titleLabel) titleLabel.Text = "Мои наброски к общему кадру";
+        body.Text = title + "\n\n" + study.Description;
+        if (_photoBookImageReaderTitle is { } titleLabel) titleLabel.Text = title;
         reader.SetImages(new[] { study });
-        _photoBookImageReaderLaunchButton = _photoBookCommonRelationsInspectButton;
+        if (comparison is { } pair) reader.CompareWith(pair.Image, pair.LeftCaption, pair.RightCaption);
+        _photoBookImageReaderLaunchButton = source;
         _photoBookRightPane.Visible = false;
         if (_photoBookAlbumSplit is { } albumSplit && GodotObject.IsInstanceValid(albumSplit))
             albumSplit.Visible = false;
@@ -1059,6 +1119,14 @@ public partial class JournalUi
             : null;
         _photoBookReadBackButton.Disabled = _photoBookActionBusy || selected?.CanReadBack != true;
         _photoBookMountButton.Disabled = _photoBookActionBusy || selected?.CanMount != true;
+        _photoBookCompareSchoolButton.Disabled = _photoBookActionBusy || !currentProjection;
+        _photoBookTrackSchoolButton.Visible = selected?.PhotoId == "P-FOREST" && CanTrackSchoolCopy();
+        if (_photoBookTrackSchoolButton.Visible)
+        {
+            _photoBookTrackSchoolButton.Disabled = _photoBookActionBusy;
+            _photoBookTrackSchoolButton.Text = IsTrackingSchoolCopy()
+                ? "Снять маршрут к школе" : "Показать путь к школьному альбому";
+        }
         var showReturn = currentProjection && _bridge?.IsPhotoBookReturnScene == true;
         if (!showReturn || !IsPhotoBookReturnConfirmationCurrent()) ClearPhotoBookReturnConfirmation();
         var showEntry = !showReturn && selected is { Mounted: true }

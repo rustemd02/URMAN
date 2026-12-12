@@ -2089,6 +2089,9 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         if (_routeCueShortcuts.Text != text) _routeCueShortcuts.Text = text;
     }
 
+    // A voluntary destination changes only the journal, not the campaign state.
+    internal void RefreshTrackedMission() => UpdateRouteCue();
+
     private void UpdateRouteCue()
     {
         var bridge = _bridge;
