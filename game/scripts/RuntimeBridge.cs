@@ -1342,7 +1342,7 @@ public partial class RuntimeBridge : Node
             return [];
         }
 
-        var firstSources = FirstVocabularySources();
+        var firstSources = FirstVocabularySources(_kernel);
         var learned = new List<ResolvedVocabularyEntry>();
         foreach (var entry in _content.VocabularyEntries)
         {
@@ -1391,13 +1391,15 @@ public partial class RuntimeBridge : Node
             && opened.EnumerateArray().Any(item => item.GetString() == sourceId);
     }
 
-    private Dictionary<string, string> FirstVocabularySources(RuntimeKernel? expectedSession = null)
-    {
-        var first = new Dictionary<string, string>(StringComparer.Ordinal);
-        var session = expectedSession ?? _kernel;
-        if (session is null) return first;
+    // A save can contain a status-only promotion that dropped the first
+    // source. Read the ledger once per kernel, then maintain it on commit.
+    private Dictionary<string, string>? _firstVocabularySources;
 
-        var events = new List<(long Sequence, string WordId, string SourceId)>();
+    private Dictionary<string, string> FirstVocabularySources(RuntimeKernel session)
+    {
+        if (_firstVocabularySources is not null) return _firstVocabularySources;
+        var first = new Dictionary<string, string>(StringComparer.Ordinal);
+        var earliest = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var occurrence in session.CaptureSnapshot().Occurrences)
         {
             if (!TryGetJsonProperty(occurrence.Result, "Events", out var resultEvents)
@@ -1414,15 +1416,12 @@ public partial class RuntimeBridge : Node
                     && sequenceValue.TryGetInt64(out var parsedSequence)
                     ? parsedSequence
                     : long.MaxValue;
-                events.Add((sequence, wordId, sourceId));
+                if (earliest.TryGetValue(wordId, out var previous) && previous <= sequence) continue;
+                earliest[wordId] = sequence;
+                first[wordId] = sourceId;
             }
         }
-
-        foreach (var item in events.OrderBy(item => item.Sequence))
-        {
-            if (!first.ContainsKey(item.WordId)) first[item.WordId] = item.SourceId;
-        }
-        return first;
+        return _firstVocabularySources = first;
     }
 
     private static string VocabularySourceTitle(string sourceId) =>
@@ -1439,9 +1438,9 @@ public partial class RuntimeBridge : Node
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.Trim())
             .Where(line => line.Length > 0
-                && !line.StartsWith("#", StringComparison.Ordinal)
-                && line.Contains(term, StringComparison.OrdinalIgnoreCase))
+                && !line.StartsWith("#", StringComparison.Ordinal))
             .Select(line => SourceExcerptSelection.FormatPlainSourceText(line).Trim().TrimStart('>', '-', ' '))
+            .Where(line => VocabularyTerms.TryFind(line, term, out _, out _))
             .Distinct(StringComparer.Ordinal)
             .Take(2)
             .ToArray();
@@ -1982,6 +1981,29 @@ public partial class RuntimeBridge : Node
         return JsonSerializer.SerializeToElement(node);
     }
 
+    internal readonly record struct ReadingWord(string Printed, string Term, string Meaning, bool Confirmed, int Offset);
+
+    // In-line help only needs this passage. No projection of other sources,
+    // locked material, or the save history while a conversation is in progress.
+    internal List<ReadingWord> ReadingVocabulary(string text)
+    {
+        var words = new List<ReadingWord>();
+        if (SessionIdentity is not { } session || _loadPreparing
+            || !session.SelectState().TryGetProperty("vocabulary", out var state)
+            || state.ValueKind != JsonValueKind.Object) return words;
+        foreach (var entry in _content.VocabularyEntries)
+        {
+            if (!VocabularyTerms.TryFind(text, entry.Term, out var offset, out var length)
+                || !state.TryGetProperty(entry.Id, out var item) || item.ValueKind != JsonValueKind.Object
+                || !item.TryGetProperty("status", out var status)
+                || status.GetString() is not ("confirmed" or "guessed")) continue;
+            words.Add(new(text.Substring(offset, length), entry.Term, entry.Meaning,
+                status.GetString() == "confirmed", offset));
+        }
+        words.Sort((left, right) => left.Offset.CompareTo(right.Offset));
+        return words;
+    }
+
     /// <summary>
     /// ACT1-LANG.2: presentation surfaces report every text the player
     /// actually reads; unknown Tatar terms in it become heard hypotheses with
@@ -2002,14 +2024,17 @@ public partial class RuntimeBridge : Node
         var state = session.SelectState();
         if (!state.TryGetProperty("vocabulary", out var vocabulary)
             || vocabulary.ValueKind != JsonValueKind.Object) return;
-        var firstSources = FirstVocabularySources(session);
-        var lowered = text.ToLowerInvariant();
+        // Preserve the actual text variant as evidence, never a line from
+        // another language level. Pre-resolved IDs and documents stay intact.
+        if (sourceId.Contains(":text/", StringComparison.Ordinal))
+        {
+            var variant = content.TextIdForLevel(sourceId, TatarLanguageLevel);
+            if (variant != sourceId && ResolveWorldText(content.ResolveText(variant)) == text)
+                sourceId = variant;
+        }
         foreach (var entry in content.VocabularyEntries)
         {
-            if (!lowered.Contains(entry.Term.ToLowerInvariant(), StringComparison.Ordinal))
-            {
-                continue;
-            }
+            if (!VocabularyTerms.TryFind(text, entry.Term, out _, out _)) continue;
 
             var status = "guessed";
             if (vocabulary.TryGetProperty(entry.Id, out var existing)
@@ -2025,7 +2050,8 @@ public partial class RuntimeBridge : Node
                 // in the runtime event ledger. A status-only content effect is
                 // the one safe backfill case: preserve its ladder position and
                 // attach the actual text source through the same handler.
-                if (hasSource || firstSources.ContainsKey(entry.Id)) continue;
+                if (hasSource || (existingStatus is "guessed" or "confirmed"
+                    && FirstVocabularySources(session).ContainsKey(entry.Id))) continue;
                 if (existingStatus is "guessed" or "confirmed") status = existingStatus;
                 else if (existingStatus is not null && existingStatus != "unknown") continue;
             }
@@ -2594,19 +2620,23 @@ public partial class RuntimeBridge : Node
     private void PresentRuntimeEvents(IEnumerable<GameEvent> events, RuntimeKernel session)
     {
         if (!ReferenceEquals(session, SessionIdentity)) return;
-        var audioCueUi = GetTree().GetFirstNodeInGroup("audio_cue_ui") as AudioCueUi;
-        var exploration = GetNodeOrNull<ExplorationFeedbackUi>("ExplorationFeedback");
-
         foreach (var gameEvent in events)
         {
-            if (gameEvent.Type == "runtime.audio.requested" && audioCueUi is not null)
+            if (gameEvent.Type == "vocabulary.learned" && _firstVocabularySources is { } sources)
+            {
+                var word = JsonString(gameEvent.Payload, "wordId");
+                var source = JsonString(gameEvent.Payload, "sourceId");
+                if (word.Length > 0 && source.Length > 0) sources.TryAdd(word, source);
+            }
+            else if (gameEvent.Type == "runtime.audio.requested"
+                && GetTree().GetFirstNodeInGroup("audio_cue_ui") is AudioCueUi audioCueUi)
             {
                 var assetId = gameEvent.Payload.GetProperty("assetId").GetString()
                     ?? throw new InvalidOperationException("Audio request event is missing assetId.");
                 audioCueUi.Present(_content.ResolveAudio(assetId, $"runtime-event:{gameEvent.Sequence}"));
             }
-            else if (gameEvent.Type == "photoworlds.photo.acquired" && exploration is not null
-                && !IsPhotoBookProjectionDeferred)
+            else if (gameEvent.Type == "photoworlds.photo.acquired" && !IsPhotoBookProjectionDeferred
+                && GetNodeOrNull<ExplorationFeedbackUi>("ExplorationFeedback") is { } exploration)
             {
                 var photoId = gameEvent.Payload.GetProperty("photoId").GetString();
                 var photo = PhotoBookPhotos().FirstOrDefault(item => item.PhotoId == photoId);
@@ -2734,6 +2764,7 @@ public partial class RuntimeBridge : Node
         _checkpointAfterLadder = false;
         _kernel?.Dispose();
         _kernel = kernel;
+        _firstVocabularySources = null;
         _lastCheckpointScene = null;
     }
 

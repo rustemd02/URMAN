@@ -49,7 +49,8 @@ public partial class OldPcUi
         _results.Clear();
         var matches = new List<(string Label, string Meta)>();
         var hidden = false;
-        foreach (var document in bridge.OldPcDocuments)
+        var documents = bridge.OldPcDocuments;
+        foreach (var document in documents)
         {
             if (!MatchesGlobalQuery(document.Title, document.BodyMarkdown, GlobalQuery)) continue;
             if (!bridge.IsOldPcDocumentAccessible(document.Id)) { hidden = true; continue; }
@@ -71,7 +72,8 @@ public partial class OldPcUi
         {
             if (address.StartsWith("doc:", StringComparison.Ordinal))
             {
-                var document = bridge.OldPcDocuments.FirstOrDefault(item => item.Id == address[4..]);
+                var id = address[4..];
+                var document = documents.FirstOrDefault(item => item.Id == id);
                 if (document is null) continue;
                 if (!MatchesGlobalQuery(document.Title, string.Empty, GlobalQuery)) continue;
                 if (!bridge.IsOldPcDocumentAccessible(document.Id)) { hidden = true; continue; }
@@ -192,11 +194,15 @@ public partial class OldPcUi
     private bool HandleSearchTermMeta(string meta)
     {
         if (!meta.StartsWith("term:", StringComparison.Ordinal)) return false;
-        var term = meta[5..];
+        SearchForTerm(meta[5..]);
+        return true;
+    }
+
+    private void SearchForTerm(string term)
+    {
         _query.Text = term;
         _startSearch.Text = term;
         RunGlobalSearch(term);
-        return true;
     }
 
     // Returns true when the row belongs to the global search and was handled.

@@ -236,7 +236,7 @@ public partial class OldPcUi : CanvasLayer, IAccessibilitySettingsTarget
             _save.Disabled = false;
             RefreshResults();
             // ACT1-LANG.2: an opened PC document auto-collects unknown words.
-            _ = bridge.ObserveVocabularyTextAsync(document.Title + "\n" + document.BodyMarkdown, documentId);
+            _ = bridge.ObserveVocabularyTextAsync(document.Title + "\n" + SourceExcerptSelection.FormatPlainSourceText(document.BodyMarkdown), documentId);
         }
         catch (Exception exception)
         {

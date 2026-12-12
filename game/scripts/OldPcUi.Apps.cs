@@ -54,6 +54,7 @@ public partial class OldPcUi
     private ItemList _vocabularyList = null!;
     private RichTextLabel _vocabularyReader = null!;
     private Label _vocabularyStatus = null!;
+    private Button _vocabularySearch = null!;
     private IReadOnlyList<ResolvedVocabularyEntry> _vocabularyEntries = [];
     private string? _activeVocabularyId;
 
@@ -93,6 +94,12 @@ public partial class OldPcUi
         reader.AddChild(_vocabularyReader);
         _vocabularyStatus = new Label { Name = "Status", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         reader.AddChild(_vocabularyStatus);
+        _vocabularySearch = DesktopButton(reader, "SearchWord", "Искать везде", () =>
+        {
+            if (_bridge is not { SessionIdentity: not null } bridge || _activeVocabularyId is not { } wordId) return;
+            var word = bridge.LearnedVocabulary().FirstOrDefault(item => item.Id == wordId);
+            if (word is not null) SearchForTerm(word.Term);
+        });
         _vocabularyList.ItemSelected += SelectVocabulary;
         RefreshVocabulary();
     }
@@ -112,6 +119,7 @@ public partial class OldPcUi
                 entry.Status == "confirmed" ? "Значение подтверждено" : "Пока только гипотеза");
         }
 
+        _vocabularySearch.Visible = _vocabularyEntries.Count > 0;
         _vocabularyStatus.Text = _vocabularyEntries.Count == 0
             ? "В словаре пока нет найденных слов."
             : $"Слов в словаре: {_vocabularyEntries.Count} · показываются только найденные слова";
@@ -147,6 +155,7 @@ public partial class OldPcUi
     private void RenderVocabulary(ResolvedVocabularyEntry entry)
     {
         _activeVocabularyId = entry.Id;
+        _vocabularySearch.Text = $"Искать «{entry.Term}» везде";
         var status = entry.Status == "confirmed" ? "Подтверждено" : "Гипотеза";
         var lines = new List<string>
         {

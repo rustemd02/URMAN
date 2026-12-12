@@ -24,6 +24,38 @@ internal static class PrologueVoice
         return PlayClip(host, shortId);
     }
 
+    // A notebook entry may also be a document, starting knowledge, or a
+    // dialogue node. Only a heard line with its own recording can be replayed.
+    internal static bool CanReplaySource(string sourceId) =>
+        sourceId.StartsWith(TextPrefix, StringComparison.Ordinal)
+        && sourceId.Length > TextPrefix.Length
+        // The old answer recordings predate the shortened in-car replies.
+        && !(sourceId.StartsWith(TextPrefix + "prologue-niva-", StringComparison.Ordinal)
+            && sourceId.EndsWith("-reply", StringComparison.Ordinal))
+        && sourceId.AsSpan(TextPrefix.Length).IndexOfAnyExcept(
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") < 0
+        && Exists(sourceId[TextPrefix.Length..]);
+
+    internal static void ReplaySource(Control page, string sourceId)
+    {
+        if (!page.IsVisibleInTree() || !CanReplaySource(sourceId)) return;
+        var stream = ResourceLoader.Load<AudioStream>(Dir + sourceId[TextPrefix.Length..] + ".wav");
+        if (stream is null) return;
+        // Don't replace the main voice player or resume it when the book closes.
+        var voice = page.GetNodeOrNull<AudioStreamPlayer>("VocabularyReading");
+        if (voice is null)
+        {
+            voice = new AudioStreamPlayer { Name = "VocabularyReading", Bus = AudioSettingsService.VoiceBus, VolumeDb = -2f };
+            page.AddChild(voice);
+            page.VisibilityChanged += () =>
+            {
+                if (!page.IsVisibleInTree() && GodotObject.IsInstanceValid(voice)) voice.Stop();
+            };
+        }
+        voice.Stream = stream;
+        voice.Play();
+    }
+
     /// <summary>Plays a clip by file id; returns its length in seconds (0 = none).</summary>
     public static double PlayClip(Node host, string clipId)
     {

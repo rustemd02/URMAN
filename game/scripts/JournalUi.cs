@@ -103,6 +103,7 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         _accessibility = settings;
         RefitToViewport();
         AccessibilityPresentation.ApplyToControl(_book, settings);
+        ApplyVocabularyPresentation();
         ApplyPhotoBookZoomPresentation(settings);
         // ACT1-UI.4: colours and tab plates come from the shared theme; the
         // accessibility pass above already scaled tabs, pickers and the editor.
@@ -283,7 +284,6 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
             photoWorldHintContextKey,
             mission);
         RefreshVocabularyPage();
-        _vocabularySummary.Text = BuildWordSummary();
         _entries.Clear();
         for (var index = 0; index < _projection.Count; index++)
         {

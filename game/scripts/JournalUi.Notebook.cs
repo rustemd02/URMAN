@@ -294,6 +294,7 @@ public partial class JournalUi
             _notesLoadInProgress = true;
             _map?.SetNavigation(null, null, null, null);
             ClearPhotoBookPage(resetSession: false);
+            ClearVocabularyPage();
             // Keep the original copy across a double failure and later retry.
             // Recovery New Game will explicitly discard it at load-restored.
             if (bridge.NeedsPhysicalRecovery && _notesLoadDraft is not null) return;
@@ -313,6 +314,7 @@ public partial class JournalUi
             {
                 RefreshNotebookPages();
                 RefreshPhotoBookPage();
+                RefreshVocabularyPage();
             }
             return;
         }
@@ -323,6 +325,7 @@ public partial class JournalUi
         {
             RefreshNotebookPages();
             RefreshPhotoBookPage();
+            RefreshVocabularyPage();
         }
         if (draft is null || !ReferenceEquals(_bridge, bridge)) return;
         _notesSession = session;

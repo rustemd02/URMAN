@@ -366,14 +366,17 @@ public sealed class CompiledCampaignRepository
     /// is phrased; the base id stays the fabula and the save/knowledge owner.
     /// A line without a variant resolves to the base text for every level.
     /// </summary>
-    public string ResolveText(string textId, string languageLevel)
+    public string ResolveText(string textId, string languageLevel) =>
+        _texts.Resolve(TextIdForLevel(textId, languageLevel), "ru").Text;
+
+    internal string TextIdForLevel(string textId, string languageLevel)
     {
         if (languageLevel is "some" or "fluent")
         {
             var variant = $"{textId}.lvl-{languageLevel}";
-            if (TextIdSet.Contains(variant)) return _texts.Resolve(variant, "ru").Text;
+            if (TextIdSet.Contains(variant)) return variant;
         }
-        return _texts.Resolve(textId, "ru").Text;
+        return textId;
     }
 
     // ResolverCatalog.Ids(category) copies every id into a fresh array on each call,

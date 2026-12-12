@@ -24,6 +24,7 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
     private Button _close = null!;
     private Button _save = null!;
     private SourceExcerptSelection _excerpts = null!;
+    private VocabularyMargin _words = null!;
     private RuntimeBridge? _bridge;
     private CompiledDocumentContent? _document;
     private RuntimeBridge? _sourcePhotoInspectionBridge;
@@ -47,6 +48,7 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
 
     public override void _ExitTree()
     {
+        _words?.Clear();
         StopSourcePhotoInspectionMonitoring();
         UnbindRefitSignal();
     }
@@ -54,7 +56,8 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
     public override void _Ready()
     {
         AddToGroup("document_ui");
-        _foley = UiFoley.Attach(this);        AddToGroup(AccessibilityPresentation.TargetGroup);
+        _foley = UiFoley.Attach(this);
+        AddToGroup(AccessibilityPresentation.TargetGroup);
         _screen = GetNode<Control>("Screen");
         _documentView = GetNode<Control>("Screen/Document");
         _notebookSheet = _documentView.GetThemeStylebox("panel");
@@ -67,7 +70,12 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
         _saveLabel = _save.Text;
         _excerpts = SourceExcerptSelection.Attach(_body, _save);
         var closeLabel = _close.Text;
-        _excerpts.SelectionModeChanged += selecting => _close.Text = selecting ? "Закрыть" : closeLabel;
+        _words = new VocabularyMargin(_body.GetParent<Control>(), paper: true);
+        _excerpts.SelectionModeChanged += selecting =>
+        {
+            _close.Text = selecting ? "Закрыть" : closeLabel;
+            _words.SelectingExcerpt(selecting);
+        };
         _close.Pressed += Close;
         _save.Pressed += SaveToJournal;
         BindRefitSignal();
@@ -118,13 +126,14 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
             if (!settings.HighContrast) button.AddThemeConstantOverride("outline_size", 0);
         }
         _excerpts?.ApplyPresentation();
+        _words.Apply(settings);
     }
 
     public override void _UnhandledInput(InputEvent inputEvent)
     {
         if (_screen.Visible && inputEvent.IsActionPressed("ui_cancel"))
         {
-            Close();
+            if (!_words.Collapse()) Close();
             GetViewport().SetInputAsHandled();
         }
     }
@@ -139,7 +148,7 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
         _images.SetImages(document.Images);
         RefitToViewport();
         _excerpts.Bind(bridge, document.Id);
-        _status.Text = "Документ найден в зоне · можно добавить в журнал";
+        _status.Text = "Можно сохранить в журнале";
         _save.Visible = true;
         _save.Text = _saveLabel;
         _save.Disabled = false;
@@ -148,7 +157,7 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
         SetPlayerModal(true);
         _close.GrabFocus();
         // ACT1-LANG.2: reading a document auto-collects unknown Tatar words.
-        _ = bridge.ObserveVocabularyTextAsync(document.Title + "\n" + document.BodyMarkdown, document.Id);
+        _ = _words.BindAsync(bridge, document.Title + "\n" + SourceExcerptSelection.FormatPlainSourceText(document.BodyMarkdown), document.Id);
     }
 
     /// <summary>Shows the physical F00 source print in the existing image reader without opening or recording a document.</summary>
@@ -177,6 +186,7 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
             return false;
 
         StopSourcePhotoInspectionMonitoring();
+        _words.Clear();
         _sourcePhotoInspectionBridge = bridge;
         _sourcePhotoInspectionSession = session;
         _sourcePhotoInspectionCurrent = current;
@@ -274,8 +284,13 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
             return;
         }
 
+        var readerRevision = _sourcePhotoInspectionRevision;
+        var session = _bridge.SessionIdentity;
         _save.Disabled = true;
-        if (await _bridge.RecordJournalEntryAsync(_document.Id, _document.Id))
+        var saved = await _bridge.RecordJournalEntryAsync(_document.Id, _document.Id);
+        if (readerRevision != _sourcePhotoInspectionRevision || !IsInsideTree() || session is null
+            || !ReferenceEquals(session, _bridge?.SessionIdentity)) return;
+        if (saved)
         {
             _status.Text = $"Документ добавлен в журнал · Закройте документ, затем {JournalShortcutLabel()}";
             if (GetTree().GetFirstNodeInGroup("journal_ui") is JournalUi journalUi)
@@ -294,6 +309,7 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
     {
         UiFoley.Play(_foley, "ui_click");
         _screen.Visible = false;
+        _words.Clear();
         StopSourcePhotoInspectionMonitoring();
         _excerpts.Clear();
         _images.SetImages(null);

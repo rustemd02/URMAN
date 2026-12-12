@@ -9,6 +9,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
     private Control _panel = null!;
     private Label _speaker = null!;
     private RichTextLabel _line = null!;
+    private VocabularyMargin _words = null!;
     private VBoxContainer _choices = null!;
     private Button _continue = null!;
     private TextureRect? _familyEvidence;
@@ -46,6 +47,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
     {
         _openingRevision++;
         _choicePending = false;
+        _words?.Clear();
         UnbindRefitSignals();
     }
 
@@ -60,6 +62,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         _line = GetNode<RichTextLabel>("Screen/Panel/Layout/Line");
         _choices = GetNode<VBoxContainer>("Screen/Panel/Layout/Choices");
         _continue = GetNode<Button>("Screen/Panel/Layout/Continue");
+        _words = new VocabularyMargin(_line, paper: false);
         // «Проявка»: the speaker's name is a strip of paper stuck on a little crooked.
         _speaker.RotationDegrees = -1.6f;
         _continue.Pressed += Close;
@@ -147,14 +150,33 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
 
         if (inputEvent.IsActionPressed("ui_cancel"))
         {
-            Close();
+            if (!_words.Collapse()) Close();
             GetViewport().SetInputAsHandled();
             return;
+        }
+
+        if (!_choicePending && _choices.Visible && !_continue.Visible
+            && inputEvent is InputEventKey { Pressed: true, Echo: false, CtrlPressed: false,
+                AltPressed: false, MetaPressed: false, ShiftPressed: false } key)
+        {
+            var index = (int)key.Keycode - (int)Key.Key1;
+            if (index >= 0 && index < 9 && index < _choices.GetChildCount()
+                && _choices.GetChild(index) is Button { Disabled: false } reply && reply.IsVisibleInTree())
+            {
+                GetViewport().SetInputAsHandled();
+                reply.EmitSignal(Button.SignalName.Pressed);
+                return;
+            }
         }
 
         if (inputEvent.IsActionPressed("interact")
             && inputEvent is not InputEventKey { Echo: true })
         {
+            if (!_choicePending && _words.ActivateFocused())
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
             if (_continue.Visible && !_continue.Disabled)
             {
                 // The save-retry screen offers both a choice and Continue.
@@ -174,6 +196,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         var dialogue = bridge.RequireDialogue(dialogueId);
         var revision = ++_openingRevision;
         ClearFamilyEvidence();
+        _words.Clear();
         _choicePending = false;
         _bridge = bridge;
         _dialogueSessionIdentity = session;
@@ -213,6 +236,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
 
     private void ShowUnavailableLine(string text)
     {
+        _words.Clear();
         _speaker.Text = "…";
         _line.Text = text;
         ClearChoices();
@@ -247,10 +271,13 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         else ClearFamilyEvidence();
         _speaker.Text = SpeakerName(node.SpeakerRole);
         _line.Text = bridge.ResolveText(node.TextId);
-        // Synthetic preview voice, when a clip exists for this text id (silent otherwise).
-        PrologueVoice.PlayText(this, node.TextId, bridge.TatarLanguageLevel);
-        // ACT1-LANG.2: a heard line auto-collects unknown Tatar words.
-        _ = bridge.ObserveVocabularyTextAsync(_line.Text, node.TextId);
+        var language = bridge.TatarLanguageLevel;
+        var duration = PrologueVoice.PlayText(this, node.TextId, language);
+        _ = _words.BindAsync(bridge, _line.Text, node.TextId, duration > 0 ? () =>
+        {
+            if (!_choicePending && OwnsOpening(revision, bridge, session) && ReferenceEquals(node, _node))
+                PrologueVoice.PlayText(this, node.TextId, language);
+        } : null);
         ClearChoices();
         foreach (var choice in node.Choices.Where(choice => bridge.EvaluateConditions(choice.Conditions)))
         {
@@ -271,6 +298,19 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
                 if (_screen.Visible && button.IsVisibleInTree() && !button.HasFocus()) button.GrabFocus();
             };
             _choices.AddChild(button);
+            // Put the shortcut in the sheet's 40px margin. The authored answer
+            // remains the button's entire text for wrapping and narration.
+            var number = _choices.GetChildCount();
+            if (number <= 9)
+            {
+                var key = new Label
+                {
+                    Name = "Key", Text = number.ToString(), ThemeTypeVariation = UrmanUiTheme.Hint,
+                    MouseFilter = Control.MouseFilterEnum.Ignore, HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center, AnchorBottom = 1, OffsetLeft = -30, OffsetRight = -2
+                };
+                button.AddChild(key);
+            }
         }
         _choices.Visible = _choices.GetChildCount() > 0;
         _continue.Visible = !_choices.Visible;
@@ -381,6 +421,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
     {
         _openingRevision++;
         _choicePending = false;
+        _words.Clear();
         PrologueVoice.Stop();
         UiFoley.Play(_foley, "ui_click");
         _screen.Visible = false;
