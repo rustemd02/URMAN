@@ -56,7 +56,7 @@ public partial class MilashMarket
         // The deep refrigeration cabinets obstruct a wall-mounted wordmark.
         // Carry it on a steel fascia above the door line, under the ceiling.
         var mounts = new ShellBatch();
-        var surface = RuralPropMaterials.Surface("enamel", "fff0cf");
+        var surface = TillFinish("113c35", .33f, .16f);
         mounts.Box(surface, new(0,2.74f,-3.727f), new(3.90f,.77f,.073f));
         foreach (var side in new[]{-1f, 1f})
         {
@@ -73,11 +73,11 @@ public partial class MilashMarket
     private static void ShellWordmark(Node3D owner)
     {
         var work = new ShellBatch();
-        var backing = RuralPropMaterials.Surface("enamel", "641628");
-        var lettering = RuralPropMaterials.Surface("enamel", "ae2436");
-        var red = RuralPropMaterials.Surface("enamel", "c32b22");
-        var leaves = RuralPropMaterials.Surface("enamel", "437748");
-        var glint = ShellGlow("ffe8ae", .03f);
+        var backing = TillFinish("70381d", .32f, .35f);
+        var lettering = ShellGlow("ffbb65", 1.52f);
+        var red = ShellGlow("f22e13", .86f);
+        var leaves = ShellGlow("659e57", .39f);
+        var glint = ShellGlow("ffe8ae", 1.75f);
 
         void Stroke(int letter, params Vector2[] path)
         {
@@ -95,6 +95,7 @@ public partial class MilashMarket
             }
             Trace(backing, .041f, .054f);
             Trace(lettering, .076f, .046f);
+            Trace(glint, .118f, .014f);
         }
 
         Stroke(0, new(-.247f, -.277f), new(-.247f, .277f), new(0, -.064f), new(.247f, .277f), new(.247f, -.277f));

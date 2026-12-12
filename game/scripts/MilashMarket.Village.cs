@@ -11,9 +11,12 @@ public partial class MilashMarket
         var wall = new ShaderMaterial { Shader = new Shader { Code = """
             shader_type spatial;
             varying vec2 metres;
+            uniform mat4 world_to_shop;
+            varying vec3 room;
             void vertex() {
                 vec3 p = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
                 metres=vec2(p.z-p.x, p.y);
+                room=(world_to_shop*vec4(p,1.0)).xyz;
             }
             void fragment() {
                 vec2 grid=metres/vec2(0.26,0.085);
@@ -24,11 +27,18 @@ public partial class MilashMarket
                 float seam=min(d.x,d.y);
                 float aa=max(0.001,fwidth(seam));
                 float face=smoothstep(0.004-aa,0.004+aa,seam);
-                vec3 lime=vec3(0.69,0.655,0.55)*(0.84+0.18*fleck);
-                ALBEDO=mix(vec3(0.33,0.31,0.26),lime,face);
+                vec3 lime=vec3(0.69,0.655,0.55)*(0.72+0.29*fleck);
+                float drip=sin(metres.x*11.3+sin(metres.x*5.2)*2.1);
+                float splash=1.0-smoothstep(0.76,1.19+drip*0.085,room.y);
+                float eaves=smoothstep(2.83,3.26,room.y);
+                float awning=1.0-smoothstep(0.0,0.42,abs(room.y-2.54));
+                awning*=step(4.6,room.z)*(1.0-smoothstep(2.79,3.27,abs(room.x)));
+                ALBEDO=mix(vec3(0.22,0.195,0.14),lime,face)
+                    *(1.0-0.31*splash-0.46*eaves-0.43*awning);
                 ROUGHNESS=0.93;
             }
             """ }};
+        wall.SetShaderParameter("world_to_shop",GlobalTransform.AffineInverse());
         void Skin(string name,float x,float y,float z,float w,float h,float yaw)
         {
             AddChild(new MeshInstance3D { Name=name,Position=new(x,y,z),RotationDegrees=new(0,yaw,0),
@@ -134,8 +144,34 @@ public partial class MilashMarket
         VillageCounterWall(trim,green,cream,red,iron,zinc);
     }
 
+    private void CounterPendant(ShellBatch trim, Material green, Material iron, Material zinc)
+    {
+        // Clear of the CCTV housing and the sliding track. The shade hangs
+        // over the belt, with the lamp aimed back towards the cashier.
+        Vector3 At(float y) => new(3.25f,y,2.95f);
+        trim.Rod(iron,At(3.205f),At(3.25f),.071f);
+        trim.Rod(iron,At(2.50f),At(3.22f),.008f);
+        trim.Rod(zinc,At(2.463f),At(2.55f),.042f);
+        trim.Bead(green,At(2.454f),new(.098f,.054f,.098f));
+        AddChild(new MeshInstance3D {
+            Name="TillShade", Position=At(2.393f), MaterialOverride=green,
+            Mesh=new CylinderMesh { TopRadius=.082f, BottomRadius=.226f, Height=.135f,
+                RadialSegments=32, Rings=1, CapBottom=false },
+            CastShadow=GeometryInstance3D.ShadowCastingSetting.Off
+        });
+        trim.Rod(zinc,At(2.314f),At(2.331f),.23f);
+        trim.Bead(ShellGlow("ffdfa2",2.5f),At(2.314f),new(.212f,.05f,.212f));
+        AddChild(new SpotLight3D {
+            Name="TillLight", Position=At(2.25f), RotationDegrees=new(-121,0,0),
+            LightColor=new Color("ffdbab"), LightEnergy=2.15f, LightSpecular=.09f, LightSize=.16f,
+            SpotRange=2.65f, SpotAngle=59f, SpotAngleAttenuation=1.12f, ShadowEnabled=false,
+            LightVolumetricFogEnergy=0, DistanceFadeEnabled=true, DistanceFadeBegin=12, DistanceFadeLength=6
+        });
+    }
+
     private void VillageCounterWall(ShellBatch trim,Material green,Material cream,Material red,Material iron,Material zinc)
     {
+        CounterPendant(trim, green, iron, zinc);
         // Clock and the cashier's tea shelf on the inside of the address pier.
         var centre=new Vector3(3.43f,2.38f,4.445f);
         trim.Rod(green,centre,centre+Vector3.Back*.042f,.242f);

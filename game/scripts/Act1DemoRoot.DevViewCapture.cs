@@ -21,10 +21,19 @@ public partial class Act1DemoRoot
     {
         var spec = System.Environment.GetEnvironmentVariable("URMAN_WALK_PROBE");
         if (string.IsNullOrEmpty(spec)) return;
-        for (var frame = 0; frame < 900 && !(MainMenuVisible && _main is not null && _player is not null); frame++)
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        _mainMenu?.Dismiss();
-        _mainMenu = null;
+        if (System.Environment.GetEnvironmentVariable("URMAN_START") == "newgame")
+        {
+            // Let DevNewGameBoot own selection, physical placement and dismissal.
+            while (IsInsideTree() && !_playerSessionSelected)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+        else
+        {
+            for (var frame = 0; frame < 900 && !(MainMenuVisible && _main is not null && _player is not null); frame++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            _mainMenu?.Dismiss();
+            _mainMenu = null;
+        }
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         foreach (var leg in spec.Split('|', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -40,15 +49,15 @@ public partial class Act1DemoRoot
             _player.ApplyZoneSpawn(start, building.RotationDegrees.Y + yaw);
             if (parts.Length > 5)
                 _player.ApplySmokeLook(float.Parse(parts[5], System.Globalization.CultureInfo.InvariantCulture), building.RotationDegrees.Y + yaw);
-            DisplayServer.WindowMoveToForeground();
+            if (DisplayServer.GetName() != "headless") DisplayServer.WindowMoveToForeground();
             for (var frame = 0; frame < 20; frame++) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
             if (_pauseMenu?.IsOpen == true) _pauseMenu.Resume();
             Input.ActionPress(action);
             var elapsed = 0d;
-            while (elapsed < seconds)
+            while (elapsed < seconds || _player.SessionTransitionActive)
             {
                 await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
-                elapsed += GetPhysicsProcessDeltaTime();
+                if (!_player.SessionTransitionActive) elapsed += GetPhysicsProcessDeltaTime();
             }
             Input.ActionRelease(action);
             var local = building.ToLocal(_player.GlobalPosition);

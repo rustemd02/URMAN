@@ -17,13 +17,13 @@ public partial class Act1ConnectedWorld
     private Tween? _mainStreetSignTurn;
     private StaticBody3D? _arrivalDiscoveryCollision;
 
-    private void BuildAct1ExteriorDiscoveries()
+    private void BuildAct1ExteriorDiscoveries(Node3D? streetWell = null)
     {
         var village = (StyleBenchmarkZone)_zoneInstances["village_day"];
         var core = GetNode<Node3D>("Act1CoreWorldGreybox");
         var arrival = core.GetNode<Node3D>("Arrival");
         var mainStreet = core.GetNode<Node3D>("MainStreet");
-        var authoredWell = core.GetNodeOrNull<Node3D>(
+        var authoredWell = streetWell ?? core.GetNodeOrNull<Node3D>(
             "Act1AuthoredExteriorKitPresentation/MainStreetArrivalAuthoredWell")
             ?? throw new InvalidOperationException(
                 "Exterior discovery well requires the active MainStreetArrivalAuthoredWell presentation.");

@@ -220,10 +220,10 @@ public partial class VillageHouseholdDirector : Node3D
         for(var i=0;i<_houses.Count;i++)
         {
             var house=_houses[i]; var motif=_motifs[house.Motif];
-            if(!house.Owner.IsVisibleInTree() || night && motif.DayOnly || !night && motif.NightOnly) continue;
+            if(night && motif.DayOnly || !night && motif.NightOnly) continue;
             var position=motif.Outdoor ? house.Outside:house.Inside;
             var distance=position.DistanceSquaredTo(listener);
-            if(distance>motif.Radius*motif.Radius) continue;
+            if(distance>motif.Radius*motif.Radius || !house.Owner.IsVisibleInTree()) continue;
             house.Wait-=elapsed;
             if(house.Wait<=0 && distance<bestDistance && !_voiceHouses.Contains(i)) {best=i;bestDistance=distance;}
         }
@@ -239,8 +239,9 @@ public partial class VillageHouseholdDirector : Node3D
         Array.Fill(_nearest,-1);Array.Fill(_distances,18f*18f);
         for(var i=0;i<_windows.Count;i++)
         {
-            var w=_windows[i]; if(!w.Pane.IsVisibleInTree())continue;
+            var w=_windows[i];
             var d=viewer.DistanceSquaredTo(w.Centre);
+            if(d>=_distances[SpillBudget-1] || !w.Pane.IsVisibleInTree())continue;
             for(var slot=0;slot<SpillBudget;slot++)
             {
                 if(d>=_distances[slot])continue;

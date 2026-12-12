@@ -18,5 +18,4 @@ if [ "${URMAN_PROTECTED_RUN:-0}" != "1" ]; then
   exec python3 "$URMAN_ROOT/eng/protected_run.py" /bin/sh "$URMAN_ROOT/eng/run-act1-demo.sh" "$@"
 fi
 
-python3 "$URMAN_ROOT/eng/prepare_local.py"
-exec python3 "$URMAN_ROOT/eng/local_metal.py" "$@"
+exec python3 "$URMAN_ROOT/eng/prepare_local.py" --play "$@"

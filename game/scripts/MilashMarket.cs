@@ -130,6 +130,7 @@ public partial class MilashMarket : Node3D
     {
         _bridge ??= GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
         if (_bridge == null || _trolleys.Count == 0) return;
+        UpdateShopLight();
         if (!ReferenceEquals(_session, _bridge.ProjectionSessionIdentity))
         {
             StopShopMusic();

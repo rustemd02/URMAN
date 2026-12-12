@@ -137,6 +137,7 @@ public partial class Act1ConnectedWorld
                 if (Skipped(node) || newPlot && node is (InteractionTarget or RuntimeBridge))
                 { cache[node] = false; return; }
                 var own = node is Node3D spatial && (newPlot ? OwnOnNewPlot(spatial) : OwnInside(spatial));
+                if (node.GetChildCount() == 0) { cache[node] = own; return; }
                 frames.Push((node, node.GetChildren(), 0, own));
             }
             try
@@ -202,6 +203,7 @@ public partial class Act1ConnectedWorld
                             wholeSubtrees++;
                             continue;
                         }
+                        if (node.GetChildCount() == 0) continue;
                         var children = node.GetChildren();
                         using var childrenOwner = (global::Godot.Collections.Array)children;
                         for (var index = children.Count - 1; index >= 0; index--) pending.Push(children[index]);

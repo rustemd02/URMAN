@@ -360,7 +360,7 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             _main.EnableZoneTransitionFade = true;
             _main.EnableAct1ConnectedWorld = true;
             _main.DeferInitialVillageForMenu = !StudioPreviewMode && !_performanceProbe
-                && DisplayServer.GetName() != "headless"
+                && (DisplayServer.GetName() != "headless" || WinterStreetCache.Enabled)
                 && commandLine.Contains("--urman-menu-first", StringComparer.Ordinal)
                 && StudioPlayRequest.Parse([.. commandLine, .. OS.GetCmdlineUserArgs()]) is null;
         }
@@ -1632,6 +1632,8 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         if (bridge is null || !OwnsMenuOperation(menu, bridge)) return;
 
         _menuBusy = true;
+        if (startNewGame && bridge.InitialMenuAwaitingWorld && _main.DeferInitialVillageForMenu)
+            _main.PreloadWinterStreet();
         menu.SetSessionBusy(true, startNewGame ? "Начинаем новую игру…" : "Открываем последнее сохранение…");
         string? failure = null;
         try
@@ -1670,6 +1672,8 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         finally
         {
             _menuBusy = false;
+            if (_playerSessionSelected && _mainMenu is null && _main.DeferInitialVillageForMenu)
+                ReportVillageStartAsync(startNewGame, bridge);
             if (OwnsMenuOperation(menu, bridge))
             {
                 menu.SetSessionBusy(false);
@@ -1677,6 +1681,17 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
                 if (failure is not null) menu.ShowStatus(failure);
             }
         }
+    }
+
+    private async void ReportVillageStartAsync(bool fresh, RuntimeBridge bridge)
+    {
+        var headless = DisplayServer.GetName() == "headless";
+        if (headless) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        else await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        if (!IsInstanceValid(this) || !IsInsideTree() || _orderlyShutdownRequested || _menuBusy
+            || MainMenuVisible || _player is not { ModalOpen: false } || bridge.InitialMenuAwaitingWorld
+            || bridge.NeedsPhysicalRecovery) return;
+        GD.Print($"village-player-ready|mode={(fresh ? "new" : "continue")}|rendered={!headless}|msec={Time.GetTicksMsec()}");
     }
 
     private void ReturnFromPhotoWorldReplay()

@@ -28,6 +28,9 @@ public static class InteriorReflectionProbes
             EnableShadows = false,
             Intensity = intensity
         };
+        // The school capture on Apple Metal can saturate the whole room.
+        // Let the viewport supply its sky and screen reflections there.
+        if (name == "SchoolReflectionProbe" && GraphicsQuality.AppleWinter) probe.Visible = false;
         room.AddChild(probe);
         room.SetMeta("roomReflectionProbe", probe.Name);
         return probe;

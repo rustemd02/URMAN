@@ -30,11 +30,8 @@ public partial class MilashMarket
         var dark=TillFinish("202728",.35f,.2f);
         var black=TillFinish("15191b",.73f);
         var ice=ShellGlow("d5faff",1.82f);
-        var glass=TillFinish("b2dfef",.29f,.015f);
-        glass.MetallicSpecular=.09f;
-        glass.Transparency=BaseMaterial3D.TransparencyEnum.Alpha;
-        glass.AlbedoColor=new Color(.66f,.84f,.90f,.078f);
-        glass.CullMode=BaseMaterial3D.CullModeEnum.Disabled;
+        var glass=ShopSurface("glass");
+        glass.SetShaderParameter("chilled", true);
         var trim=TillFinish("818a8d",.21f,.85f);
         for (int c=0;c<3;c++)
         {
@@ -43,6 +40,9 @@ public partial class MilashMarket
             var batch=new ShellBatch();
             var ambient = c==0 ? _crate : c==1 ? _pine : TillFinish("246182",.39f);
             batch.Box(dark,new(0,1.14f,-.323f),new(2.6f,2.28f,.044f));
+            // Continuous diffusers recessed under the case and its header.
+            batch.Box(ice,new(0,.058f,.352f),new(2.44f,.014f,.012f));
+            batch.Box(ice,new(0,1.988f,.403f),new(2.44f,.013f,.018f));
             batch.Box(black,new(0,.122f,0),new(2.60f,.244f,.718f));
             for (int i=0;i<8;i++)
                 batch.Box(trim,new(-.07f,.05f+i*.021f,.36f),new(2.28f,.004f,.012f));

@@ -65,7 +65,8 @@ public partial class MilashMarket
         var paint = new StandardMaterial3D
         {
             AlbedoTexture=texture, Roughness=.68f, MetallicSpecular=.16f, EmissionEnabled=true,
-            EmissionTexture=texture, Emission=Colors.White, EmissionEnergyMultiplier=header ? .42f : .21f,
+            EmissionTexture=texture, Emission=Colors.White, EmissionEnergyMultiplier=header ? .54f : .11f,
+            EmissionOperator=BaseMaterial3D.EmissionOperatorEnum.Multiply,
             TextureFilter=BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
         };
         AddChild(new MeshInstance3D { Name=name, Mesh=graphics.Commit(), MaterialOverride=paint,

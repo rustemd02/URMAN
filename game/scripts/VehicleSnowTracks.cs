@@ -172,6 +172,24 @@ public partial class VehicleSnowTracks : Node3D
         // TopLevel keeps the decal in world space while it is still freed with
         // the vehicle and hidden with it.
         AddChild(new MultiMeshInstance3D { Name = "VehicleSnowRuts", Multimesh = _multimesh, MaterialOverride = _material, TopLevel = true });
+        // The soft footprint is local to the chassis, independent of the
+        // persistent rut stamps. A shallow projection follows uneven snow
+        // and leaves the road entirely when the chassis lifts clear.
+        if (TrackedWheels.Length == 2 && DisplayServer.GetName() != "headless")
+        {
+            var shade = new GradientTexture2D {
+                Width = 64, Height = 64, Fill = GradientTexture2D.FillEnum.Radial,
+                FillFrom = new(.5f,.5f), FillTo = new(1f,.5f),
+                Gradient = new Gradient {
+                    Offsets = [0f,.46f,.78f,1f],
+                    Colors = [new Color("111923df"),new Color("151e2bc1"),new Color("18223366"),new Color("18223300")]
+                }
+            };
+            AddChild(new Decal {
+                Name = "ChassisShade", TextureAlbedo = shade, Size = new(2.52f,.45f,5.08f),
+                Position = new(0,.01f,0), DistanceFadeEnabled = true, DistanceFadeBegin = 22f, DistanceFadeLength = 12f
+            });
+        }
         GD.Print($"vehicle-snow-tracks: segments=0 budget={QuadBudget}");
     }
 

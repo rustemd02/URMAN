@@ -220,10 +220,10 @@ public partial class WindowSilhouettes : Node3D
         Array.Fill(_distances, maxSquared);
         for (var index = 0; index < _windows.Length; index++)
         {
-            if (!_windows[index].Pane.IsVisibleInTree()) continue;
             var distance = viewer.DistanceSquaredTo(_windows[index].Centre);
             if (distance >= maxSquared) continue;
             if (_boundSlot[index] >= 0) distance *= IncumbentFactor;
+            if (distance >= _distances[pool - 1] || !_windows[index].Pane.IsVisibleInTree()) continue;
             for (var slot = 0; slot < pool; slot++)
             {
                 if (distance >= _distances[slot]) continue;

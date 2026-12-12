@@ -70,7 +70,7 @@ public partial class Act1DemoRoot
         if (_changingVillage || _menuBusy || _orderlyShutdownRequested || _main is not { } main
             || _bridge is not { } bridge || _player is not { ModalOpen: false, SessionTransitionActive: false } player)
             return;
-        if (main.ConnectedWorld is not { } world)
+        if (!await main.ExpandStreetAsync() || main.ConnectedWorld is not { } world)
         {
             player.NotifyTraversal("Вернитесь в деревню, чтобы изменить освещение и сезон.");
             return;

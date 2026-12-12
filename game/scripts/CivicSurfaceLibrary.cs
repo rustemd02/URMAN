@@ -88,7 +88,9 @@ public static class CivicSurfaceLibrary
         if (Materials.TryGetValue(key, out var saved)) return saved;
         var material = new StandardMaterial3D { ResourceName = "Civic_HerringboneOak_MetricUV",
             AlbedoTexture = ResourceLoader.Load<Texture2D>(Root + "herringbone_oak_v1_basecolor.png"),
-            Roughness = .43f, Metallic = 0, MetallicSpecular = .38f,
+            Roughness = .34f, Metallic = 0, MetallicSpecular = .43f,
+            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
+            ClearcoatEnabled = !GraphicsQuality.Low, Clearcoat = .23f, ClearcoatRoughness = .32f,
             Uv1Scale = new(1 / 1.4f, 1 / 1.4f, 1), TextureRepeat = true };
         material.SetMeta("surfaceTileMetres", 1.4f);
         material.SetMeta("footstepSurface", "herringbone_parquet");

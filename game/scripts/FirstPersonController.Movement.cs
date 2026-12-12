@@ -4,9 +4,8 @@ namespace Urman.Godot;
 
 public partial class FirstPersonController
 {
-    // Feel tuning (author pass 2026-11-12): brisk walk 2.4 m/s, run 4.2 m/s,
-    // about .15 s to full walking speed and a slightly quicker stop.
-    private const float SprintMultiplier = 4.2f / 2.4f;
+    // At the default 2.2 m/s walk this gives a 3.85 m/s sprint.
+    private const float SprintMultiplier = 1.75f;
     private const float JumpHeight = .72f;
     // Arcade jump model: a press a moment before landing or a moment after
     // leaving an edge still jumps; releasing early makes a short hop; the fall
@@ -178,10 +177,17 @@ public partial class FirstPersonController
 
     private void TryJumpFromGround(float delta)
     {
+        // A press that closed an overlay must not escape through the jump
+        // buffer when the key is released a few physics ticks later.
+        if (_worldInteractionNeedsRelease)
+        {
+            _jumpBuffer = _coyote = 0f;
+            return;
+        }
         var grounded = IsOnFloor();
         _coyote = grounded ? CoyoteSeconds : Mathf.Max(0f, _coyote - delta);
         _jumpBuffer = Input.IsActionJustPressed("jump") ? JumpBufferSeconds : Mathf.Max(0f, _jumpBuffer - delta);
-        if (_worldInteractionNeedsRelease || _jumpBuffer <= 0f || _coyote <= 0f || Velocity.Y > .05f) return;
+        if (_jumpBuffer <= 0f || _coyote <= 0f || Velocity.Y > .05f) return;
         _jumpBuffer = 0f;
         RefreshCarryCoordinator();
         if (_carryCoordinator is { HeldItem: not null } or { ActionInProgress: true })
@@ -228,6 +234,16 @@ public partial class FirstPersonController
         return true;
     }
 
+    private void ClearLocomotionMomentum()
+    {
+        _slideLeft = _jumpBuffer = _coyote = 0f;
+        _jumpRising = false;
+        _landingDip = _landingDipTarget = _headSwayOffset = _headBobOffset = 0f;
+        if (_fovKick != 0f) _camera.Fov = _baseFov;
+        if (_cameraRoll != 0f) _camera.Rotation = new Vector3(_camera.Rotation.X, _camera.Rotation.Y, 0f);
+        _cameraRoll = _fovKick = 0f;
+    }
+
     /// <summary>
     /// The transport owner validates ordinary entry/exit and saved occupancy.
     /// This only hands over pedestrian presentation, with no narrative/save state.
@@ -251,6 +267,7 @@ public partial class FirstPersonController
             RestoreStanceAtDestination();
         }
         VehicleControlled = active;
+        ClearLocomotionMomentum();
         _visibleBody.Visible = !active;
         _reticle.Visible = !active;
         Velocity = Vector3.Zero;

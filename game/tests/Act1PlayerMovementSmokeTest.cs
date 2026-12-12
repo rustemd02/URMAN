@@ -56,12 +56,18 @@ public partial class Act1PlayerMovementSmokeTest : Node
             var running = await MeasureTravel(start, sprint: true);
             var analogue = await MeasureTravel(start, sprint: false, strength: .35f);
             var diagonal = await MeasureTravel(start, sprint: false, diagonal: true);
-            // At the default 60 Hz physics rate, the 24 m/s² grounded ramp
-            // produces about .76 m at 1.6 m/s and 1.18 m at 2.6 m/s over 30
-            // ticks. Keep a modest margin for frame scheduling and collision.
-            Check(walking > .65f && walking < .90f && running > 1.0f && running < 1.38f
+            // Integrate the authored 16 m/s² ramp over half a second at 60 Hz.
+            // Allow two physics ticks of input scheduling at each target speed.
+            static bool FollowsRamp(float actual, float speed)
+            {
+                float distance = 0f;
+                for (int tick = 1; tick <= 30; tick++)
+                    distance += Math.Min(speed, 16f * tick / 60f) / 60f;
+                return Math.Abs(actual - distance) < 2f * speed / 60f;
+            }
+            Check(FollowsRamp(walking, 2.2f) && FollowsRamp(running, 3.85f)
                 && running > walking * 1.25f && running < walking * 1.8f,
-                $"walk and sprint follow the grounded ramp (1.6/2.6 m/s): walk={walking:F3}m run={running:F3}m per 30 physics ticks");
+                $"walk and sprint follow the grounded ramp (2.2/3.85 m/s): walk={walking:F3}m run={running:F3}m per 30 physics ticks");
             Check(analogue > .05f && analogue < walking * .55f && diagonal <= walking * 1.06f,
                 $"analogue approach stays gradual and diagonals stay bounded: analogue={analogue:F3}, diagonal={diagonal:F3}");
 
@@ -116,8 +122,10 @@ public partial class Act1PlayerMovementSmokeTest : Node
                 await Frames(1);
                 peak = Math.Max(peak, _player.GlobalPosition.Y);
             }
+            // Two ticks held, then five released at 2.4x gravity. This is
+            // a short hop (~.46 m), not the full .72 m held jump.
             Check(_player.GroundedJumps == jumps + 1 && _player.IsOnFloor()
-                && peak - baseY > .56f && peak - baseY < .68f,
+                && peak - baseY > .40f && peak - baseY < .52f,
                 $"airborne repress and held landing cannot double-jump or repeat; peak={peak - baseY:F3}m");
             Input.ActionRelease("jump");
             await Frames(3);

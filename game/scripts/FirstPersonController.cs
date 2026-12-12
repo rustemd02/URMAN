@@ -275,6 +275,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
     public void ApplyPortableTransform(PlayerTransform transform)
     {
         ReleaseLadderForPlacement();
+        ClearLocomotionMomentum();
         ResetStepMotion();
         PresentationTransformRevision++;
         GlobalPosition = new Vector3(
@@ -286,7 +287,6 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         _head.RotationDegrees = new Vector3(_pitch, 0, 0);
         _head.Position = _headBasePosition;
         _headStancePresentationPosition = _headBasePosition;
-        _headBobOffset = 0;
         _smoothStancePresentation = false;
         Velocity = Vector3.Zero;
         // Start small until the destination's restored collision has reached
