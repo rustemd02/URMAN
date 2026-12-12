@@ -794,15 +794,28 @@ public static class PainterlyMaterialLibrary
                     SPECULAR = mix(SPECULAR,0.56,ice);
                     if (low_quality) {
                         ALBEDO *= vec3(1.0) - vec3(0.29,0.31,0.34)*rut*worn;
+                        // Reuse the filtered tyre boundary for a fine crushed rim.
+                        ALBEDO *= 1.0 + 0.44 * worn * rut * (1.0-rut);
                     } else {
-                        float ridge = 1.0-smoothstep(0.0,0.132+filter_span,abs(abs(dx)-0.25+ragged));
+                        // Vary the amount of displaced powder along the road.
+                        // Differentiate the same cubic profile used for colour
+                        // so the two faces catch the headlights in succession.
+                        float ridge_offset = abs(dx)-0.25+ragged;
+                        float ridge_scale = 1.0/(0.132+filter_span);
+                        float ridge_t = min(1.0,abs(ridge_offset)*ridge_scale);
+                        float powder = (0.36+0.64*field)*(1.0-drift);
+                        float ridge = (1.0-ridge_t*ridge_t*(3.0-2.0*ridge_t))*powder;
+                        float ridge_slope = -0.084*ridge_scale*ridge_t*(1.0-ridge_t)
+                            *sign(ridge_offset)*sign(dx)*powder;
                         float mud = smoothstep(0.29,0.76,field*0.64+fleck*0.36)*rut*worn;
                         ALBEDO *= mix(vec3(1.0),vec3(0.51,0.44,0.36),mud);
                         ALBEDO *= 1.0 + worn*(ridge*0.19-rut*0.19);
+                        ROUGHNESS = mix(ROUGHNESS,0.86,worn*ridge);
+                        SPECULAR = mix(SPECULAR,0.23,worn*ridge);
                         // Opposing banks reflect the headlamps independently.
                         float bank_tilt = 0.11*drift*(1.0-drift)*4.0*fade;
                         vec2 slope = across*inv_len*sign(det);
-                        slope *= sign(road_x+wander)*dx*0.86*rut*worn + sign(road_x)*bank_tilt;
+                        slope *= sign(road_x+wander)*(dx*0.86*rut+ridge_slope)*worn + sign(road_x)*bank_tilt;
                         NORMAL = normalize(NORMAL - mat3(VIEW_MATRIX)*vec3(slope.x,0.0,slope.y));
                     }
                     ALBEDO = mix(ALBEDO,snow_color.rgb*(0.91+0.09*field),drift);
