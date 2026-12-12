@@ -6,7 +6,10 @@ namespace Urman.Godot;
 public partial class W01Controller
 {
     private Node3D? _kazan;
-    private const float CitySeconds = 14f;
+    private const float CitySeconds = 16f;
+    private const float BridgeSpeed = 6.7f, PassingSpeed = 12f;
+    private readonly List<Node3D> _passingWheels = new();
+    private AudioStreamPlayer3D? _tyreSpray;
     private readonly List<(Node3D Car, Vector3 Start, float Speed)> _kazanTraffic = new();
 
     // A compact forced-perspective view across the Kazanka. All distances on the
@@ -73,6 +76,7 @@ public partial class W01Controller
         for(int i=-7;i<=5;i++)
         {
             var z=i*17.6f+6.6f;
+            if (z < -45f) continue; // The underpass has its own fixtures.
             Box("2b3a4b",new(6.4f,3.8f,z),new(.17f,7.6f,.17f));
             Box("445a68",new(6.4f,.82f,z),new(.32f,1.6f,.32f));
             Box("b5b9b2",new(6.4f,1.42f,z),new(.34f,.19f,.34f));
@@ -82,11 +86,32 @@ public partial class W01Controller
                 LightColor=new Color(i%4==0 ? "c0d8ed":"ffc687"),LightEnergy=3.1f,
                 OmniRange=9.35f, OmniAttenuation=1.16f,LightSpecular=.09f,ShadowEnabled=false });
         }
+        // End the long river vista with the concrete piers of the interchange.
+        // The last opening between them is still visible as he lowers the phone.
+        Box("202938",new(0,6.65f,-69),new(46,1.2f,48));
+        Box("374152",new(0,6.14f,-45.05f),new(46,.42f,.38f));
+        Box("202838",new(15.9f,2.55f,-81),new(1.1f,6.7f,38));
+        for (int seam=0;seam<10;seam++)
+            Box("111c2b",new(15.32f,2.55f,-62.1f-seam*4),new(.09f,6.7f,.07f));
+        for (int seam=1;seam<5;seam++)
+            Box("111c2b",new(15.32f,seam*1.15f,-81),new(.09f,.05f,38));
+        for (var i=0;i<7;i++)
+        {
+            var z=-46.4f-5.9f*i;
+            Box("344353",new(7.15f,2.67f,z),new(1.02f,6.75f,1.24f));
+            Box("475465",new(7.15f,5.58f,z),new(2.23f,.85f,2.35f));
+            Box("202939",new(7.15f,.68f,z),new(1.14f,1.81f,1.37f));
+            Box("93947f",new(7.15f,1.29f,z),new(1.17f,.17f,1.4f));
+            Box("202939",new(0,5.87f,z),new(44,.4f,.63f));
+            Box("ffb971",new(6.60f,3.75f,z),new(.2f,.16f,.89f));
+            city.AddChild(new OmniLight3D { Name="UnderpassLight",Position=new(5.96f,3.63f,z),
+                LightColor=new("ffaf61"),LightEnergy=2.3f,OmniRange=6.9f,LightSpecular=.08f });
+        }
         var cube=new BoxMesh { Size=Vector3.One };
         foreach(var (tint,transforms) in batches)
         {
             var paint=Finish(tint);
-            if(tint is "222d39" or "33404c" or "344556" or "a4b5c3")
+            if(tint is "344353" or "475465" or "202939" or "222d39" or "33404c" or "344556" or "a4b5c3")
             {
                 paint.ShadingMode=BaseMaterial3D.ShadingModeEnum.PerPixel;
                 paint.Roughness=.46f;
@@ -104,77 +129,87 @@ public partial class W01Controller
 
     private void BuildKazanTraffic(Node3D city)
     {
-        // One swept profile shared by all passing bodies, with separate glazing.
-        using var shape=new SurfaceTool();
-        shape.Begin(Mesh.PrimitiveType.Triangles);
-        var ribs=new (float Z,float W,float Y,float RoofW)[] {
-            (-2.21f,.76f,.79f,.69f),(-1.96f,.88f,.95f,.81f),(-1.08f,.89f,1.01f,.83f),
-            (-.45f,.91f,1.44f,.67f),(.52f,.91f,1.48f,.65f),(1.32f,.89f,1.04f,.78f),
-            (2.03f,.87f,.98f,.77f),(2.17f,.8f,.86f,.73f)
-        };
-        Vector3 Point(int i,int p)
+        // A familiar red silhouette overtakes on the bridge. Use the parked
+        // shell and its own material overrides, never a second live vehicle.
+        var passing = new Node3D { Name = "PassingNiva" };
+        VehicleVisualFactory.BuildParkedNiva(passing, district:false);
+        city.AddChild(passing);
+        foreach (var part in Descendants<MeshInstance3D>(passing))
+        for (int i=0; i<part.Mesh.GetSurfaceCount(); i++)
         {
-            var (z,w,y,roof)=ribs[i];
-            var sign=p<3 ? -1 : 1;
-            return p switch {
-                0 or 5 => new Vector3(w*sign,.28f,z),
-                1 or 4 => new Vector3(w*sign,Mathf.Min(.99f,y-.07f),z),
-                _ => new Vector3(roof*sign,y,z)
-            };
-        }
-        void Face(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color tint)
-        {
-            shape.SetColor(tint);
-            shape.AddVertex(a);shape.AddVertex(b);shape.AddVertex(c);
-            shape.AddVertex(a);shape.AddVertex(c);shape.AddVertex(d);
-        }
-        for(int i=0;i<ribs.Length-1;i++)
-        for(int p=0;p<5;p++)
-        {
-            bool glass=((i==2 || i==4) && p==2) || (i>=2 && i<=4 && (p==1 || p==3));
-            Face(Point(i,p),Point(i+1,p),Point(i+1,p+1),Point(i,p+1),
-                glass ? new Color("213344") : p==2 ? new Color("84919e"):new Color("485969"));
-        }
-        foreach(var i in new[]{0,ribs.Length-1})
-            Face(Point(i,0),Point(i,2),Point(i,3),Point(i,5),new Color("435363"));
-        var shell=shape.Commit();
-        var paint=new StandardMaterial3D { VertexColorUseAsAlbedo=true,CullMode=BaseMaterial3D.CullModeEnum.Disabled,
-            ShadingMode=BaseMaterial3D.ShadingModeEnum.Unshaded };
-        var tyre=new CylinderMesh { TopRadius=.32f,BottomRadius=.32f,Height=.2f,RadialSegments=12 };
-        var rubber=new StandardMaterial3D { AlbedoColor=new Color("111923") };
-        var lamps=new BoxMesh { Size=new(.38f,.135f,.065f) };
-        var head=new StandardMaterial3D { AlbedoColor=new Color("fff7d4"),EmissionEnabled=true,
-            Emission=new Color("ffe7b5"),EmissionEnergyMultiplier=3 };
-        var tail=new StandardMaterial3D { AlbedoColor=new Color("aa1815"),EmissionEnabled=true,
-            Emission=new Color("fd3115"),EmissionEnergyMultiplier=2 };
-        foreach(var pass in new[]{ 2.7f, 5.85f, 9.3f, 10.1f, 13.65f })
-        {
-            float speed=pass==10.1f ? 12.5f : 15.8f;
-            var car=new Node3D { Name="OncomingSaloon" };
-            city.AddChild(car);
-            car.AddChild(new MeshInstance3D { Mesh=shell,MaterialOverride=paint });
-            foreach(var side in new[]{ -1,1 })
+            if (part.GetSurfaceOverrideMaterial(i) is not StandardMaterial3D finish) continue;
+            switch (part.Mesh.SurfaceGetMaterial(i)?.ResourceName)
             {
-                foreach(var axle in new[]{-1.36f,1.36f})
-                    car.AddChild(new MeshInstance3D { Mesh=tyre,MaterialOverride=rubber,
-                        Position=new(side*.829f,.322f,axle),RotationDegrees=new(0,0,90) });
-                car.AddChild(new MeshInstance3D { Mesh=lamps,MaterialOverride=head,Position=new(side*.58f,.71f,2.18f) });
-                car.AddChild(new MeshInstance3D { Mesh=lamps,MaterialOverride=tail,Position=new(side*.58f,.73f,-2.21f) });
+                case "NivaEnamel": finish.AlbedoColor=new("ad3026"); break;
+                case "83988c__glass": finish.AlbedoColor=new(.049f,.078f,.105f,.97f); break;
+                case "NivaHeadlamps":
+                case "NivaTailLamps": finish.EmissionEnabled=true; finish.EmissionEnergyMultiplier=3f; break;
             }
-            car.AddChild(new SpotLight3D { Position=new(0,.71f,2.24f), RotationDegrees=new(-5,180,0),
-                SpotRange=14,SpotAngle=27,LightEnergy=2.2f,LightColor=new Color("ffebc9"),ShadowEnabled=false });
-            _kazanTraffic.Add((car,new Vector3(pass==10.1f ? 12.45f : 9.35f,-.23f,38-(speed+6.7f)*pass),speed));
         }
+        foreach (var child in passing.GetChildren())
+            if (child is Node3D wheel && wheel.HasMeta("roadTyreRadius")) _passingWheels.Add(wheel);
+        passing.AddChild(new SpotLight3D { Position=new(0,.76f,-1.95f), RotationDegrees=new(-5,0,0),
+            SpotRange=13,SpotAngle=34,LightEnergy=2.6f,LightColor=new("fff0ce"),ShadowEnabled=false });
+        passing.AddChild(new OmniLight3D { Position=new(-.68f,.77f,2.08f),LightColor=new("ff2814"),
+            OmniRange=2.46f, LightEnergy=.88f,LightSpecular=.23f });
+        _kazanTraffic.Add((passing,new Vector3(3.94f,0,38+(PassingSpeed-BridgeSpeed)*3.26f),-PassingSpeed));
+        _tyreSpray = new AudioStreamPlayer3D
+        {
+            Name = "SlushUnderTyres", Position = new(-.73f,.17f,-.88f), Bus=AudioSettingsService.SfxBus,
+            MaxDistance=14, UnitSize=4, MaxDb=-6, VolumeDb=-6, Stream=BridgeTyres()
+        };
+        passing.AddChild(_tyreSpray);
+
+        // The far carriageway is below the barrier. The headlamps skim the
+        // bridge deck. Parked snow caps do not travel with moving traffic.
+        foreach (var (pass,paint) in new[]{ (1.72f,"626a79"),(6.45f,"858c91"),(12.82f,"544649") })
+        {
+            const float speed=15.8f;
+            var car=VehicleVisualFactory.BuildResidentCar(false,paint);
+            car.RotationDegrees=new(0,180,0);
+            if (car.FindChild("VAZSettledSnow",true,false) is Node3D snow) snow.Hide();
+            city.AddChild(car);
+            car.AddChild(new SpotLight3D { Position=new(0,.71f,-2.24f),RotationDegrees=new(-5,0,0),
+                SpotRange=14,SpotAngle=27,LightEnergy=2.2f,LightColor=new Color("ffebc9"),ShadowEnabled=false });
+            _kazanTraffic.Add((car,new Vector3(9.35f,-.23f,38-(speed+BridgeSpeed)*pass),speed));
+        }
+    }
+
+    private static AudioStreamWav BridgeTyres()
+    {
+        // Filter the road wash twice, as heard through a closed coach window.
+        // The moving front axle supplies the pan and the distance envelope.
+        const int rate=22050;
+        var data=new byte[rate*10];
+        var random=new System.Random(7624);
+        float wet=0,low=0,rumble=0;
+        for (int i=0;i<data.Length/2;i++)
+        {
+            float t=i/(float)rate;
+            wet+=.33f*(random.NextSingle()*2-1-wet);
+            low+=.13f*(wet-low);
+            rumble+=.036f*(low-rumble);
+            float level=Mathf.SmoothStep(0,.65f,t)*(1-Mathf.SmoothStep(4.1f,5,t));
+            float tread=1+.075f*Mathf.Sin(Mathf.Tau*t*PassingSpeed/(Mathf.Tau*.345f));
+            short sample=(short)(short.MaxValue*level*tread*(.19f*low+.59f*rumble));
+            data[2*i]=(byte)sample;
+            data[2*i+1]=(byte)(sample>>8);
+        }
+        return new AudioStreamWav { MixRate=rate, Format=AudioStreamWav.FormatEnum.Format16Bits,Data=data };
     }
 
     private void TickKazan(float seconds)
     {
+        foreach (var wheel in _passingWheels)
+            wheel.Rotation = new(-PassingSpeed*seconds/(float)wheel.GetMeta("roadTyreRadius"),0,0);
         foreach(var (car,start,speed) in _kazanTraffic)
             car.Position=start+Vector3.Back*(seconds*speed);
     }
 
     private void DropKazan()
     {
+        _tyreSpray=null;
+        _passingWheels.Clear();
         _kazanTraffic.Clear();
         if (GodotObject.IsInstanceValid(_kazan)) _kazan!.QueueFree();
         _kazan = null;

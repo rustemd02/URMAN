@@ -239,19 +239,26 @@ public partial class W01Controller
         _coachCut!.Color = new Color(0,0,0,Mathf.Max(closed,1-Mathf.SmoothStep(0,.65f,_coachTime)));
         if (t < 0 && _kazan is { } city)
         {
-            _coachMotor!.SetState(VehicleKind.Niva, true, 6f, .22f*(1-closed), paused, 1470-540*closed);
+            float downshift = Mathf.SmoothStep(11.4f,12.2f,_coachTime);
+            _coachMotor!.SetState(VehicleKind.Niva, true, BridgeSpeed, .22f*(1-closed), paused,
+                1470+195*downshift-690*closed);
+            if (_tyreSpray is { } wash)
+            {
+                wash.StreamPaused=paused;
+                if (!paused && before+CitySeconds < .68f && _coachTime >= .68f) wash.Play();
+            }
             if (paused) return true;
             float seconds = _coachTime;
             CoachPhone(seconds, before+CitySeconds);
             TickKazan(seconds);
             var view = Mathf.SmoothStep(0f,5.3f,seconds);
-            var reading = Mathf.SmoothStep(4.7f,6.3f,seconds);
-            body.Transform = new Transform3D(Basis.Identity, city.Position + new Vector3(0,.73f,38-6.7f*seconds));
+            var reading = Mathf.SmoothStep(4.7f,6.3f,seconds)*(1-Mathf.SmoothStep(12.93f,14.52f,seconds));
+            body.Transform = new Transform3D(Basis.Identity, city.Position + new Vector3(0,.73f,38-BridgeSpeed*seconds));
             var calmCity = _accessibility.ReducedMotion;
             _coachView!.Position = new(.36f,1.29f-.042f*reading,.044f);
             _coachView.RotationDegrees = calmCity ? new(0,-69,0) :
                 new(1f-15*reading,Mathf.Lerp(-73,-71,view)+31*reading,.25f*Mathf.Sin(1.8f*seconds));
-            _coachReadingLight!.LightEnergy = .33f-.04f*reading;
+            _coachReadingLight!.LightEnergy = (.33f-.04f*reading)*(1-.77f*Mathf.SmoothStep(12.5f,14.9f,seconds));
             return true;
         }
         if (_kazan != null)
@@ -272,6 +279,12 @@ public partial class W01Controller
         PlaceCoach(body,-3.5f-42.64f*brake*brake);
         TickShelterSteps(t);
         TickWaitingShadow(body,t);
+        if (before < 5.55f && t >= 5.55f)
+        {
+            var creak = PlayNightmareSample("res://assets/audio/act1/foley/parquet/creak_01.wav",
+                ToGlobal(StopPoint(-1.9f,-3.98f,.49f)), -5, 15, 6);
+            if (creak != null) creak.PitchScale=.81f;
+        }
         var calm = _accessibility.ReducedMotion;
         var settle = Mathf.SmoothStep(4f,8.65f,t);
         if (before < 8.25f && t >= 8.25f) PlayCoachAirBrake(body);

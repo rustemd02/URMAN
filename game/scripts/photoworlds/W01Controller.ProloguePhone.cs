@@ -9,7 +9,8 @@ public partial class W01Controller
     private CanvasLayer? _phoneLayer;
     private Control? _handset;
     private Label? _phoneNetwork, _phoneDraft;
-    private readonly Panel[] _phoneTexts = new Panel[3];
+    private readonly Panel[] _phoneTexts = new Panel[4];
+    private Label? _today;
     private Panel? _outgoing;
     private Label? _callState;
     private bool _phoneArrived, _phonePinned, _phoneDismissed;
@@ -63,7 +64,7 @@ public partial class W01Controller
         Ink(screen,"Бабай","f3f6ef",33,99,51,290,43,true);
         Ink(screen,"Мансур   ·   SMS","90aaa8",21,100,93,260,26);
         Shape(screen,"34454b",0,138,454,1,0);
-        Ink(screen,"СЕГОДНЯ","98aaa9",17,191,148,140,26,true);
+        _today=Ink(screen,"СЕГОДНЯ","98aaa9",17,191,148,140,26,true);
 
         void Bubble(int index, bool mine, string text, int width, int height)
         {
@@ -71,9 +72,11 @@ public partial class W01Controller
             _phoneTexts[index]=bubble;
             Ink(bubble,text,mine?"ecffef":"f3f2ea",27,17,0,width-29,height);
         }
-        Bubble(0,true,"Бабай, я в автобусе.\nИз Казани выезжаем.",349,88);
-        Bubble(1,false,"Я уж думал, опять\nне приедешь, улым.",321,88);
-        Bubble(2,false,"Как сойдёшь, набери.\nЯ в сторожке буду.",337,88);
+        Bubble(0,true,"Летом приеду, бабай.\nОбещаю.",361,88);
+        _phoneTexts[0].Modulate=new Color(.79f,.84f,.86f);
+        Bubble(1,true,"Бабай, я в автобусе.\nИз Казани выезжаем.",349,88);
+        Bubble(2,false,"А я уж и спрашивать\nбоялся, улым.",354,88);
+        Bubble(3,false,"Как сойдёшь, набери.\nЯ в сторожке буду.",337,88);
         var input = Shape(screen,"203039",18,703,418,67,30);
         _phoneDraft=Ink(input,"Сообщение","b9cbc9",25,20,0,386,67);
         _outgoing=Shape(screen,"121e24",0,48,454,730,0);
@@ -112,8 +115,13 @@ public partial class W01Controller
             var bottom=683f;
             for (int i=_phoneTexts.Length-1;i>=0;i--)
             {
+                if (i==0)
+                {
+                    _today!.Position=new(191,bottom-31);
+                    bottom-=42;
+                }
                 var bubble=_phoneTexts[i];
-                bubble.Visible=i<=last && bottom-bubble.Size.Y>=181;
+                bubble.Visible=i<=last && bottom-bubble.Size.Y>=145;
                 if (!bubble.Visible) continue;
                 bottom-=bubble.Size.Y;
                 bubble.Position=new(bubble.Position.X,bottom);
@@ -154,10 +162,10 @@ public partial class W01Controller
     {
         // The reply reaches his pocket before he turns away from the bridge.
         if (previous < 4.4f && time >= 4.4f) PhoneChime();
-        if (time<5.3f || time>=13.2f) { HideProloguePhone(); return; }
-        if (previous<8.7f && time>=8.7f) PhoneChime();
-        ShowThread(time<8.7f ? 1 : 2,"Сообщение",
-            Mathf.SmoothStep(5.3f,5.88f,time)*(1-Mathf.SmoothStep(12.65f,13.2f,time)),true);
+        if (time<5.3f || time>=13.57f) { HideProloguePhone(); return; }
+        if (previous<9.55f && time>=9.55f) PhoneChime();
+        ShowThread(time<9.55f ? 2 : 3,"Сообщение",
+            Mathf.SmoothStep(5.3f,5.88f,time)*(1-Mathf.SmoothStep(12.97f,13.57f,time)),true);
     }
 
     private void TickStopPhone(double t)
@@ -173,7 +181,7 @@ public partial class W01Controller
         var visible=_phonePinned || (!_phoneDismissed && t<4.52);
         var lift=Mathf.MoveToward(_phoneLift,visible?1:0,(float)GetProcessDeltaTime()*3.8f);
         if (lift<=0) { HideProloguePhone(); return; }
-        ShowThread(2,"Сообщение",lift,false);
+        ShowThread(3,"Сообщение",lift,false);
         _callState!.Text=t<3.35 ? "Вызов…" : "Не удалось дозвониться";
         _callState.Modulate=t<3.35 ? Colors.White : new Color("ffb491");
     }
@@ -203,6 +211,7 @@ public partial class W01Controller
         _phoneLayer=null;
         _handset=null;
         _outgoing=null;
+        _today=null;
         _phoneNetwork=_phoneDraft=_callState=null;
         _phoneStage=-1;
         _phoneArrived=_phonePinned=_phoneDismissed=false;
