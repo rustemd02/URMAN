@@ -21,6 +21,7 @@ public partial class MilashMarket
     private object? _feedSession;
     private double _feedElapsed;
     private bool _feeding;
+    private bool _feedHeld;
 
     private void BuildSurveillance()
     {
@@ -188,6 +189,7 @@ public partial class MilashMarket
     {
         if (!_feeding) return;
         _feeding = false;
+        _feedHeld = false;
         _feedSession = null;
         _feedElapsed = 0;
         _portrait.Visible = false;
@@ -229,9 +231,25 @@ public partial class MilashMarket
     {
         if (_surveillanceView == null) return;
         if (!ReferenceEquals(_feedSession, _session)) StopSurveillance();
-        if (_session == null || !Active || _player is not { VehicleControlled: false } player
-            || !ContainsPoint(player.GlobalPosition)
-            || GetViewport().GetCamera3D() is not { } viewer
+        if (_session == null || !Active || _player is not { VehicleControlled: false, SessionTransitionActive: false } player
+            || !ContainsPoint(player.GlobalPosition) || !_tube.IsVisibleInTree())
+        {
+            StopSurveillance();
+            return;
+        }
+        // A modal can temporarily replace the player's camera. Keep the CRT
+        // texture, but cancel any pending capture and hide the camera-only rig.
+        if (player.UiModalOpen)
+        {
+            if (_feeding && !_feedHeld)
+            {
+                _feedHeld = true;
+                _portrait.Visible = false;
+                _surveillanceView.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+            }
+            return;
+        }
+        if (GetViewport().GetCamera3D() is not { } viewer
             || !TubeInView(viewer, out var distanceSquared))
         {
             StopSurveillance();
@@ -240,7 +258,12 @@ public partial class MilashMarket
         // The rear aisle is still inside the shop. Reduce capture frequency
         // instead of blanking the CRT while it remains in sight.
         var interval = distanceSquared <= 25f ? .125 : distanceSquared <= 46f ? .25 : .5;
-        if (_feeding)
+        if (_feedHeld)
+        {
+            _feedHeld = false;
+            _feedElapsed = 0;
+        }
+        else if (_feeding)
         {
             _feedElapsed += delta;
             if (_feedElapsed < interval) return;
