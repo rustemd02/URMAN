@@ -31,35 +31,11 @@ public partial class Act1DemoLaunchSmokeTest : Node
         if (!demo.MainMenuVisible
             || demo.MainMenu?.NewGameButton is null
             || demo.MainMenu.ContinueButton is null
-            || demo.MainMenu.ReplayIntroButton is not { Visible: true } replayButton
+            || demo.MainMenu.FindChild("ReplayIntroButton", true, false) != null
             || demo.IntroVisible
             || menuPlayer?.ModalOpen != true)
         {
             Fail("Act 1 main menu did not gate the demo start before any intro or gameplay input.");
-            return;
-        }
-
-        var quickBeforeReplay = bridge?.IsPlayerSlotAvailable(MainMenuUi.ContinueSlot) ?? false;
-        var checkpointBeforeReplay = bridge?.IsPlayerSlotAvailable(MainMenuUi.CheckpointSlot) ?? false;
-        replayButton.EmitSignal(BaseButton.SignalName.Pressed);
-        for (var frame = 0; frame < 900 && !demo.IntroVisible; frame++)
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (!demo.IntroVisible || bridge?.IsDebugSession != true)
-        {
-            Fail("Main menu did not start an isolated arrival-intro replay.");
-            return;
-        }
-        demo._UnhandledInput(new InputEventAction { Action = "interact", Pressed = true });
-        for (var frame = 0; frame < 900 && !demo.MainMenuVisible; frame++)
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (demo.IntroVisible || !demo.MainMenuVisible || menuPlayer.ModalOpen != true
-            || bridge.IsPlayerSlotAvailable(MainMenuUi.ContinueSlot) != quickBeforeReplay
-            || bridge.IsPlayerSlotAvailable(MainMenuUi.CheckpointSlot) != checkpointBeforeReplay
-            || bridge.SelectRuntimeState().GetProperty("knowledge")
-                .GetProperty("urman.chapter1:knowledge/memory_marat_childhood_photo")
-                .GetProperty("status").GetString() != "hidden")
-        {
-            Fail("Skipping intro replay did not restore the menu or preserved player saves.");
             return;
         }
 
@@ -75,13 +51,13 @@ public partial class Act1DemoLaunchSmokeTest : Node
 
         if (!await this.StartThroughMainMenuAsync(demo))
         {
-            Fail("Act 1 demo did not reach the intro through the main menu New Game button.");
+            Fail("Act 1 demo did not reach gameplay through the main menu New Game button.");
             return;
         }
 
         if (bridge?.IsDebugSession != false)
         {
-            Fail("New Game inherited the isolated intro replay session.");
+            Fail("New Game unexpectedly opened a debug session.");
             return;
         }
 
@@ -91,57 +67,38 @@ public partial class Act1DemoLaunchSmokeTest : Node
             || GetTree().GetFirstNodeInGroup("act1_demo_transition") is null
             || bridge?.ActiveSceneId != "urman.chapter1:scene/arrival_vehicle_dusk"
             || demo.DemoEnded
-            || !demo.IntroVisible
-            || !demo.IntroControlsText!.Contains("WASD", StringComparison.Ordinal)
-            || !demo.IntroControlsText.Contains("E — начать", StringComparison.Ordinal))
+            || demo.IntroVisible || menuPlayer.ModalOpen
+            || GetViewport().GetCamera3D() != menuPlayer.GetNode<Camera3D>("Head/Camera3D"))
         {
-            Fail("Act 1 demo did not start in the first-person Chapter 1 arrival state.");
+            Fail("New Game did not hand control directly to the player.");
             return;
         }
 
         if (reducedMotionIntro)
         {
-            var playerCamera = menuPlayer.GetNode<Camera3D>("Head/Camera3D");
-            var hud = menuPlayer.GetNode<CanvasLayer>("Hud");
-            if (GetViewport().GetCamera3D() != playerCamera || hud.Visible)
+            demo._Input(new InputEventKey { Keycode = Key.F5, Pressed = true });
+            if (!VillageSeason.Night || demo.IntroVisible || menuPlayer.ModalOpen)
             {
-                Fail("Reduced motion did not keep the arrival camera still and hide gameplay HUD.");
+                Fail("F5 did not switch to night during gameplay.");
                 return;
             }
-            demo._UnhandledInput(new InputEventAction { Action = "interact", Pressed = true });
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            if (demo.IntroVisible || menuPlayer.ModalOpen || !hud.Visible)
+            demo._Input(new InputEventKey { Keycode = Key.F5, Pressed = true });
+            var pose = menuPlayer.GlobalPosition;
+            demo._Input(new InputEventKey { Keycode = Key.F6, Pressed = true });
+            for (var frame = 0; frame < 900 && menuPlayer.SessionTransitionActive; frame++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!VillageSeason.Summer || !VillageSeason.Day || menuPlayer.SessionTransitionActive
+                || demo.DemoMain.ConnectedWorld is not { IsBuilt: true } || menuPlayer.GlobalPosition.DistanceTo(pose) > .3f
+                || bridge.CurrentZoneId != "village_day" || demo.MainMenuVisible || demo.IntroVisible)
             {
-                Fail("Reduced-motion intro did not restore HUD and input after confirmation.");
+                Fail("Season change lost the village session, light or player pose.");
                 return;
             }
-            GD.Print("act1-demo-launch-smoke: reduced-motion intro -> still player camera -> HUD/input restored");
+
+            GD.Print("act1-demo-launch-smoke: reduced motion, direct start, night, day, season and player pose verified");
             await GodotSmokeCleanup.ReleaseAsync(demo);
             GetTree().Quit(0);
             return;
-        }
-
-        var introCamera = GetViewport().GetCamera3D();
-        if (introCamera?.Name.ToString() != "Act1ArrivalFlyoverCamera")
-        {
-            Fail("New Game did not start the authored arrival camera before input.");
-            return;
-        }
-        var firstIntroPosition = introCamera.GlobalPosition;
-        var introCaptureDir = System.Environment.GetEnvironmentVariable("URMAN_INTRO_CAPTURE_DIR");
-        if (!string.IsNullOrEmpty(introCaptureDir))
-        {
-            if (!Path.IsPathFullyQualified(introCaptureDir) || !Directory.Exists(introCaptureDir)
-                || Directory.EnumerateFileSystemEntries(introCaptureDir).Any())
-            {
-                Fail("Intro capture needs an existing empty absolute directory.");
-                return;
-            }
-            if (System.Environment.GetEnvironmentVariable("URMAN_INTRO_CAPTURE_SCALE") == "large")
-                demo.ApplyAccessibilitySettings(menuPlayer.Accessibility with { TextScale = 1.6 });
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            CaptureIntro(introCaptureDir, "01_departure");
         }
 
         var connectedWorld = demo.DemoMain.ConnectedWorld;
@@ -211,36 +168,6 @@ public partial class Act1DemoLaunchSmokeTest : Node
             return;
         }
 
-        demo._UnhandledInput(new InputEventKey
-        {
-            Keycode = Key.E, PhysicalKeycode = Key.E, Pressed = true, Echo = true
-        });
-        if (!demo.IntroVisible)
-        {
-            Fail("A repeated held interaction key dismissed the New Game intro.");
-            return;
-        }
-        await ToSignal(GetTree().CreateTimer(3.6), SceneTreeTimer.SignalName.Timeout);
-        if (!demo.IntroVisible || !menuPlayer.ModalOpen
-            || GetViewport().GetCamera3D() != introCamera
-            || introCamera.GlobalPosition.DistanceTo(firstIntroPosition) < 1f)
-        {
-            Fail($"Ordinary New Game lost its moving intro and input gate before confirmation: intro={demo.IntroVisible}, modal={menuPlayer.ModalOpen}.");
-            return;
-        }
-        if (!string.IsNullOrEmpty(introCaptureDir))
-        {
-            CaptureIntro(introCaptureDir, "02_village");
-            await ToSignal(GetTree().CreateTimer(5.0), SceneTreeTimer.SignalName.Timeout);
-            if (!demo.IntroVisible || !menuPlayer.ModalOpen
-                || GetViewport().GetCamera3D() != menuPlayer.GetNode<Camera3D>("Head/Camera3D"))
-            {
-                Fail("Arrival flyover did not return to the player camera while preserving the intro input gate.");
-                return;
-            }
-            CaptureIntro(introCaptureDir, "03_handoff");
-        }
-
         connectedWorld.SetActiveLogicalZone("house_old_pc");
         var houseEnvironment = connectedWorld.GetNodeOrNull<WorldEnvironment>(
             "babay-abi-house/WorldEnvironment");
@@ -296,66 +223,10 @@ public partial class Act1DemoLaunchSmokeTest : Node
             return;
         }
 
-        if (!demo.IntroVisible || !player.ModalOpen)
-        {
-            Fail($"Presentation placement changed the intro gate before confirmation: intro={demo.IntroVisible}, modal={player.ModalOpen}.");
-            return;
-        }
-
-        var originalBindings = InputBindingService.Capture();
-        InputBindingService.RebindKeyboard("interact", Key.F);
-        InputBindingService.RebindKeyboard("journal", Key.K);
-        InputBindingService.RebindKeyboard("move_forward", Key.Up);
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (!demo.IntroControlsText!.Contains("F — начать", StringComparison.Ordinal)
-            || !demo.IntroControlsText.Contains("K — журнал", StringComparison.Ordinal)
-            || !demo.IntroControlsText.Contains(OS.GetKeycodeString(Key.Up), StringComparison.Ordinal))
-        {
-            Fail("Arrival intro ignored the player's remapped keyboard controls.");
-            return;
-        }
-        demo._UnhandledInput(new InputEventKey { Keycode = Key.E, PhysicalKeycode = Key.E, Pressed = true });
-        if (!demo.IntroVisible)
-        {
-            Fail("The old interaction key dismissed the remapped arrival intro.");
-            return;
-        }
-        InputBindingService.Apply(originalBindings);
-
-        var gamepadPress = new InputEventJoypadButton { ButtonIndex = JoyButton.A, Pressed = true };
-        player._UnhandledInput(gamepadPress);
-        for (var frame = 0; frame < 2; frame++)
-        {
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        }
-        if (player.CurrentInputDevice != "gamepad"
-            || !demo.IntroControlsText!.Contains("Левый стик", StringComparison.Ordinal)
-            || !demo.IntroControlsText.Contains("A — начать", StringComparison.Ordinal))
-        {
-            Fail("Act 1 intro did not switch its controls hint to gamepad wording.");
-            return;
-        }
-
-        demo._UnhandledInput(gamepadPress);
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (demo.IntroVisible || player.ModalOpen
-            || GetViewport().GetCamera3D() != player.GetNode<Camera3D>("Head/Camera3D"))
-        {
-            Fail("Act 1 intro did not return the camera and input on the mapped gamepad interact action.");
-            return;
-        }
-
         if (!await CheckArrivalReach(demo, bridge!, player)) return;
-        GD.Print("act1-demo-launch-smoke: dedicated entrypoint -> remapped intro -> ordinary arrival walk -> physical phone and photo readers; first-player duration not measured");
+        GD.Print("act1-demo-launch-smoke: dedicated entrypoint -> direct start -> ordinary arrival walk -> physical phone and photo readers; first-player duration not measured");
         await GodotSmokeCleanup.ReleaseAsync(demo);
         GetTree().Quit(0);
-    }
-
-    private void CaptureIntro(string directory, string name)
-    {
-        var error = GetViewport().GetTexture().GetImage().SavePng(Path.Combine(directory, name + ".png"));
-        if (error != Error.Ok) Fail($"Could not capture arrival intro {name}: {error}.");
     }
 
     private async Task<bool> CheckArrivalReach(Act1DemoRoot demo, RuntimeBridge bridge, FirstPersonController player)

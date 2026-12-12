@@ -699,16 +699,19 @@ public partial class Act1NpcPresentationSmokeTest : Node
         // at the ground origin. NPC07 showed exactly that: a parent inverse
         // canceled the source head placement before the rigid skin was added.
         // Read every feature from the actual final skin, including both LODs.
-        // The first kit builds a face from separate rigid features on a
-        // separate head; the human kit has one skinned head with eyes, brows,
-        // hair, beard and headwear as their own meshes. Either way every
-        // feature must sit on that same small head.
+        // The sculpted heads already contain ears, lips and a nose. Check
+        // the attached features and reject any old floating stand-ins.
         var human = GeneratedCharacterKitDressing.UsesHumanKit(prefix);
         var parts = human
             ? new[] { "FaceBrows", "Hair", "Beard", "Hat", "Scarf" }
                 .Where(part => selected.Any(mesh => mesh.Name.ToString() == $"{prefix}_{part}_LOD0")).ToArray()
-            : new[] { "FaceEyeWhiteL", "FaceEyeWhiteR", "FaceEyeIrisL", "FaceEyeIrisR",
-                "FaceNoseBridge", "FaceNoseTip", "FaceMouthLine", "EarL", "EarR" };
+            : new[] { "FaceEyes", "FaceBrows", "Hair" }.Concat(
+                new[] { "FaceBeard", "Hat" }.Where(part =>
+                    selected.Any(mesh => mesh.Name.ToString() == $"{prefix}_{part}_LOD0"))).ToArray();
+        if (!human && selected.Any(mesh => mesh.Name.ToString().Split('_')[1] is
+            "FaceEyeWhiteL" or "FaceEyeWhiteR" or "FaceEyeIrisL" or "FaceEyeIrisR" or
+            "FaceNoseBridge" or "FaceNoseTip" or "FaceMouthLine" or "EarL" or "EarR"))
+            _familyErrors.Add($"{prefix}/{pose}: duplicate face primitives overlay the sculpted head");
         var records = new List<object>();
         var worst = 0f;
         var allPassed = true;

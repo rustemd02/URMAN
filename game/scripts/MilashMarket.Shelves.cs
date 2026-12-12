@@ -13,6 +13,7 @@ public partial class MilashMarket
     private readonly List<Facing> _taken = [];
     private readonly Dictionary<string, int> _inspectable = new();
     private MeshInstance3D? _sample;
+    private float _inspectYaw;
     private readonly StandardMaterial3D _enamel = TillFinish("efe9d4", .44f);
     private readonly StandardMaterial3D _pine = TillFinish("1b5745", .36f);
     private readonly StandardMaterial3D _rail = TillFinish("a3acaa", .28f, .62f);
@@ -417,14 +418,31 @@ public partial class MilashMarket
             var mesh = ProductMesh(id);
             if (!_sample.Visible || _sample.Mesh!=mesh)
             {
+                _inspectYaw=_inspectRoll=0;
+                _loose?.Remove();
+                _loose=null;
+                _sample.MaterialOverride=null;
                 _sample.Mesh=mesh;
                 var item=MilashStock.Get(id);
-                Hint($"{item.Name} · {item.Title} · {item.Unit} · {item.Origin} · {item.Price} сум");
+                if(item.Model is "06-tools-6" or "20-range-5")
+                    _loose=new LoosePreview(_sample,item.Model=="06-tools-6");
+                string tilt=_loose==null ? "" : " · ↑ ↓ наклонить";
+                Hint($"{item.Name} · {item.Title} · {item.Unit} · {item.Origin} · {item.Price} сум · ← → повернуть{tilt}");
             }
             var bounds = mesh.GetAabb();
-            var scale=.162f/bounds.Size[(int)bounds.Size.MaxAxisIndex()];
-            _sample.GlobalTransform=camera.GlobalTransform*new Transform3D(Basis.FromScale(Vector3.One*scale),
-                new Vector3(.075f,0,-.265f)-bounds.GetCenter()*scale);
+            int spin = (Input.IsKeyPressed(Key.Right) ? 1 : 0) - (Input.IsKeyPressed(Key.Left) ? 1 : 0);
+            _inspectYaw += spin*(float)delta*2.7f;
+            float scale = .195f/bounds.Size[(int)bounds.Size.MaxAxisIndex()];
+            if(_loose!=null)
+            {
+                int tilt=(Input.IsKeyPressed(Key.Up)?1:0)-(Input.IsKeyPressed(Key.Down)?1:0);
+                _inspectRoll+=tilt*(float)delta*2.9f;
+                _loose.Tick((float)delta,_inspectRoll);
+            }
+            var orientation = new Basis(Vector3.Up,_inspectYaw)*new Basis(Vector3.Back,_inspectRoll)
+                *Basis.FromScale(Vector3.One*scale);
+            _sample.GlobalTransform=camera.GlobalTransform*new Transform3D(orientation,
+                new Vector3(0,0,-.243f)-orientation*bounds.GetCenter());
             _sample.Visible=true;
         }
         else if (IsInstanceValid(_sample)) _sample!.Visible=false;

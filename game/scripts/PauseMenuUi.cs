@@ -207,6 +207,8 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         GD.Print($"pause-menu: opened reason={reason} frame={LastTransitionFrame} focused={DisplayServer.WindowIsFocused()} mouseMode={Input.MouseMode}");
     }
 
+    internal event Action<VillageSeason.Setting?>? VillageLookRequested;
+
     public void Resume()
     {
         if (_shutdownRequested) return;
@@ -317,6 +319,28 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         _resumeButton = ShellButton("ResumeButton", "Продолжить");
         _resumeButton.Pressed += Resume;
         layout.AddChild(_resumeButton);
+
+        var look = new HBoxContainer { Name = "VillageLook" };
+        layout.AddChild(look);
+        var light = ShellButton("ToggleDay", "F5 · День / ночь");
+        light.CustomMinimumSize = new Vector2(0, 48);
+        light.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        light.Pressed += () => SelectLook(null);
+        look.AddChild(light);
+        var season = new OptionButton { Name = "Season", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        foreach (var label in new[] { "Зима", "Лето · Тишина", "Лето · Чаепитие", "Осень" })
+            season.AddItem(label);
+        season.Selected = (int)VillageSeason.Scene;
+        season.TooltipText = "F6 — следующий сезон";
+        season.ItemSelected += index => SelectLook((VillageSeason.Setting)index);
+        look.AddChild(season);
+        PauseChanged += open => { if (open) season.Selected = (int)VillageSeason.Scene; };
+        void SelectLook(VillageSeason.Setting? choice)
+        {
+            if (_shutdownRequested || !IsOpen || _activeAsyncActions > 0) return;
+            Resume();
+            VillageLookRequested?.Invoke(choice);
+        }
 
         _saveButton = ShellButton("SaveButton", "Сохранить");
         _saveButton.Pressed += () => _ = SaveAsync();

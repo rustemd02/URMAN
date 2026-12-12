@@ -284,7 +284,7 @@ public partial class Act1ConnectedWorld
                 var dir = Vector2.FromAngle(phase * 6f + i * 2.4f);
                 var p = centre + new Vector3(dir.X, 0, dir.Y) * (radius * VegetationHash(centre, 27 + i));
                 var road = AgentBAct1HeightField.RoadInfo(p.X, p.Z);
-                if (road.Distance < road.HalfWidth + .18) continue;
+                if (road.Distance < road.HalfWidth + .18 || AgentBAct1HeightField.InsideGorgeOrRavine(p.X, p.Z)) continue;
                 p.Y = AgentBAct1HeightField.CollisionGround(p.X, p.Z) - .042f;
                 var seed = VegetationHash(p, 32);
                 var size = .65f + VegetationHash(p, 17) * .69f;
@@ -317,6 +317,16 @@ public partial class Act1ConnectedWorld
                         GroundCover(new(edge.X, 0, edge.Y), .6f, 6, .69f);
                     }
                 }
+            }
+            // The open grassland beyond the last northern plots. Use the same
+            // streamed groves and ground contacts as the street verges.
+            var meadowSeed = new Random(12122026);
+            for (int i = 0; i < 720; i++)
+            {
+                float x = -24f + meadowSeed.NextSingle()*61f;
+                float z = 155f + meadowSeed.NextSingle()*38f;
+                float patch = .5f + .27f*Mathf.Sin(x*.57f + z*.32f) + .21f*Mathf.Cos(z*.92f);
+                GroundCover(new(x,0,z), 1.6f, 5 + (int)(patch*11), .93f + patch*1.52f);
             }
             var spray = LeafCluster();
             var meadow = Meadow();

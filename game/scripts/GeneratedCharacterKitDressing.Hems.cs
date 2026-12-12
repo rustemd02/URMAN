@@ -43,14 +43,16 @@ internal partial class VillageGarmentMotion : VisibleOnScreenNotifier3D, IAccess
         {
             "Resident" => new(.862f, 1.010f, .010f, ["WorkJacket"]),
             "Gulsina" => new(.411f, .690f, .023f, ["Coat", "Skirt"]),
-            "Mansur" => new(.788f, .937f, .008f, ["Coat", "CoatSkirt"]),
+            "Mansur" => new(.832f, .981f, .010f, ["Coat", "CoatSkirt"]),
             "Tamara" => new(.823f, .968f, .009f, ["Coat", "Skirt"]),
             "Rinat" => new(.905f, 1.066f, .011f, ["Coat", "CoatSkirt"]),
             "PhoneGuy" => new(.936f, 1.068f, .007f, ["Coat", "CoatSkirt"]),
             "Alsu" => new(.964f, 1.152f, .006f, ["Coat", "CoatSkirt", "Sash"]),
             "Naila" when Worn("Apron") is not null => new(.589f, .868f, .017f, ["Apron"]),
             "Naila" when Worn("Clinic") is not null => new(.787f, .952f, .009f, ["Clinic"]),
-            "Naila" => new(.9624f, 1.043f, .003f, ["Coat", "CoatSkirt", "Sash"]),
+            "Naila" => new(.935f, 1.056f, .006f, ["Coat", "CoatSkirt", "Sash"]),
+            "TimurHazrat" when Worn("CoatSkirt")?.Mesh is { } robe =>
+                new(robe.GetAabb().Position.Y, .72f, .024f, ["CoatSkirt", "Sash"]),
             _ => default
         };
         if (cut.Panels is null) return;

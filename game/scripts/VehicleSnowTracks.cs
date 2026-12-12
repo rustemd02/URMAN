@@ -151,6 +151,8 @@ public partial class VehicleSnowTracks : Node3D
         SetMeta("vehicleTrackCentreErrorLimitMetres", CentreErrorLimitMetres);
         var quad = new PlaneMesh { Size = Vector2.One, Orientation = PlaneMesh.OrientationEnum.Y };
         _material = new ShaderMaterial { Shader = new Shader { Code = RutShader } };
+        if (!VillageSeason.Winter)
+            _material.SetShaderParameter("snow_tint", new Color(VillageSeason.Autumn ? "52412f" : "736244"));
         _material.SetShaderParameter("fade_near", FadeNear);
         _material.SetShaderParameter("fade_far", FadeFar);
         if (!PainterlyMaterialLibrary.SuppressTextureLoadsForHeadlessTests

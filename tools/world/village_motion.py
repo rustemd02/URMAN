@@ -4,6 +4,7 @@ Keep the original skeletons, channel targets and hand articulation. Compute
 ankle targets in metres before solving the two leg segments of each actor.
 The movement owner advances the actor, never the animation's root.
 """
+import copy
 import math
 import numpy as np
 
@@ -11,15 +12,15 @@ import numpy as np
 # Boot sole Y on the source display board (shared with the low shoes), stance
 # half-width, lateral elbow clearance, breathing phase and lead hand.
 _FIT = {
-    'Mansur':      (-.04199, .129, .286,  .4, -1),
-    'Gulsina':     (-.05073, .110, .286, 1.7,  1),
-    'Tamara':      (-.05668, .132, .306, 3.2, -1),
-    'PhoneGuy':    (-.04168, .128, .284, 5.4,  1),
-    'TimurHazrat': (-.04182, .115, .280, 2.7, -1),
-    'Alsu':        (-.04194, .102, .253, 4.3,  1),
-    'Rinat':       (-.04165, .134, .285, 2.1,  1),
-    'Resident':    (-.04413, .122, .278,  .9, -1),
-    'Naila':       (-.04406, .105, .256, 3.7, -1),
+    'Mansur':      (-.04199, .124, .262,  .4, -1),
+    'Gulsina':     (-.05073, .110, .244, 1.7,  1),
+    'Tamara':      (-.05668, .119, .263, 3.2, -1),
+    'PhoneGuy':    (-.04168, .119, .251, 5.4,  1),
+    'TimurHazrat': (-.04182, .115, .257, 2.7, -1),
+    'Alsu':        (-.04194, .102, .217, 4.3,  1),
+    'Rinat':       (-.04165, .120, .258, 2.1,  1),
+    'Resident':    (-.04413, .118, .249,  .9, -1),
+    'Naila':       (-.04406, .105, .211, 3.7, -1),
 }
 
 
@@ -89,6 +90,7 @@ def _pose(who, action, t, duration, p, rest, floor):
     sole, stance, elbow_x, phase, lead = _FIT[who]
     walking, talking, alert = action == 'Walk', action == 'Talk', action == 'Tension'
     older = who in ('Mansur', 'Gulsina', 'Tamara')
+    seated = action == 'Bench'
     cycle = math.tau * t
     breath = math.sin(cycle + phase)
     reach = (.5 - .5 * math.cos(cycle)) ** 2 if talking else 0.
@@ -96,10 +98,16 @@ def _pose(who, action, t, duration, p, rest, floor):
     sway = math.sin(cycle) if walking else breath * .25
     yaw = -5.8 * math.cos(cycle) if walking else lead * (4.8 + 1.65 * breath)
     roll = 1.65 * sway if walking else lead * (1.9 + .55 * breath)
+    if seated:
+        yaw = roll = 0.
     pelvis = _ry(yaw) @ _rz(roll)
     root = p[1].copy()
-    root[0] += .023 * sway + (0 if walking else lead * .031)
+    root[0] += .018 * sway + (0 if walking else lead * .014)
     root[1] += floor - sole
+    if seated:
+        # Local origin is the centre of the board. Leave 19 cm between
+        # the pelvis and the back rail. Keep the pelvis still while breathing.
+        root[:] = (0., floor + (.594 if who == 'Gulsina' else .583), .092)
     targets = []
     for side, thigh in [(1, 55), (-1, 60)]:
         ankle = thigh + 2
@@ -107,7 +115,10 @@ def _pose(who, action, t, duration, p, rest, floor):
         goal[1] += floor - sole
         goal[0] = side * (.087 if walking else stance)
         toe = _ry(side * (3 if walking else 7))
-        if walking:
+        if seated:
+            goal[0] = side * (.113 if who == 'Gulsina' else .146)
+            goal[2] = .514 + side*.026
+        elif walking:
             q = (t + (0 if side == 1 else .5)) % 1
             delta, tilt = _foot(q, 1.4 * duration, p[ankle,1] - sole)
             goal += delta
@@ -123,7 +134,8 @@ def _pose(who, action, t, duration, p, rest, floor):
 
     # Lower at double support and rise over the loaded foot. Respect the
     # shorter leg's available reach even on the smallest rig.
-    root[1] -= (.025 + .020 * math.cos(2 * cycle - .44)) if walking else (.0025 + .003 * alert)
+    if not seated:
+        root[1] -= (.025 + .020 * math.cos(2 * cycle - .44)) if walking else (.0025 + .003 * alert)
     root[1] = min(root[1], *(v[-1] for v in targets))
     world = {0: rest[0], 1: pelvis @ rest[1]}
     for thigh, goal, toe, hip_offset, a, b, _ in targets:
@@ -139,13 +151,13 @@ def _pose(who, action, t, duration, p, rest, floor):
         world[thigh+2] = toe @ rest[thigh+2]
 
     twist = -.77 * yaw if walking else -2.7 * lead + 2.5 * lead * reach + 1.55 * breath
-    lean = (5.5 if older else 1.8) + .64 * breath + 1.6 * walking + 2.1 * alert
+    lean = (3.8 if seated else 2.6 if older else 1.6) + .52 * breath + 1.6 * walking + 2.1 * alert
     chest = _ry(twist) @ _rx(lean) @ _rz(-.66 * roll)
     world[2] = _ry(yaw * .45) @ _rx(lean * .46) @ rest[2]
     world[3] = _rx(lean * .79) @ rest[3]
     world[4] = chest @ rest[4]
     glance = (.66 if walking else 3.25) * math.sin(cycle + phase + .34)
-    nod = 3.7 + 1.15 * breath + 3.8 * pulse - 1.8 * alert
+    nod = 1.7 + .95 * breath + 3.8 * pulse - 1.8 * alert
     world[5] = _ry(glance * .4) @ _rx(lean + nod * .4) @ rest[5]
     world[6] = _ry(glance) @ _rx(lean * .44 + nod) @ _rz(lead * (reach - 1.85)) @ rest[6]
 
@@ -154,16 +166,30 @@ def _pose(who, action, t, duration, p, rest, floor):
         gesture = (1 if side == lead else .18) * reach
         swing = -side * math.cos(cycle - .18) if walking else 0.
         resting = 0 if walking else (1 if side == lead else 0)
-        upper_angle = -8.0 + 14 * swing + 10 * gesture + breath + 3 * resting
-        lower_angle = 9 + 17 * swing + 48 * gesture + 9 * alert + (13+3*breath) * resting
-        lateral = elbow_x - abs(p[upper, 0]) - .014 + .013 * gesture + .009 * resting
+        upper_angle = -6.5 + 14 * swing + 10 * gesture + breath
+        lower_angle = 12 + 17 * swing + 46 * gesture + 7 * alert + (6+2*breath) * resting
+        lateral = elbow_x - abs(p[upper, 0]) - .008 + .013 * gesture
+        if seated:
+            lateral = .272 - abs(p[upper, 0])
         length = np.linalg.norm(p[upper+1] - p[upper])
         spread = math.degrees(math.asin(min(.58, lateral / length)))
+        if seated:
+            # Elbows just outside the jacket, wrists over the thighs.
+            world[shoulder] = chest @ _rz(-side*8) @ rest[shoulder]
+            world[upper] = _rx(-9 if who == 'Gulsina' else -16) @ _rz(-side*(90-spread)) @ rest[upper]
+            angle = (67 if who == 'Gulsina' else 53) - side*1.5
+            forearm = _ry(-side*23) @ _rx(-angle) @ _rz(-side*93)
+            world[upper+1] = forearm @ rest[upper+1]
+            world[upper+2] = _rx(angle-84) @ forearm @ _rx(62) @ rest[upper+2]
+            continue
         # The bind arms extend horizontally. Drop them with the palm facing
         # inwards; bend at the elbow and allow the wrist to follow with lag.
-        world[shoulder] = chest @ _rz(-side * (6.2 + 1.7 * resting)) @ rest[shoulder]
+        world[shoulder] = chest @ _rz(-side * (5.5 + 1.4 * resting)) @ rest[shoulder]
         world[upper] = chest @ _rx(-upper_angle) @ _rz(-side * (90 - spread)) @ rest[upper]
-        forearm = _ry(-side * (gesture * 12 + resting * 17)) @ _rx(-lower_angle) @ _rz(-side * (91 + 6 * resting))
+        # Leave room for the coat hem at rest. Turning the palm toward
+        # the pocket must not pull the fingers through the hip.
+        cuff_angle = 87 - 2*alert if who in ('Gulsina','Tamara','Alsu','Naila') else 88
+        forearm = _ry(-side * (gesture * 14 + resting * 6)) @ _rx(-lower_angle) @ _rz(-side * cuff_angle)
         world[upper+1] = chest @ forearm @ rest[upper+1]
         hand = _rx(5 + 2.2 * math.sin(cycle - .8) - pulse * 8) @ forearm
         world[upper+2] = chest @ hand @ rest[upper+2]
@@ -196,9 +222,16 @@ def animate(d, arr, put):
             if base @ q < 0:
                 q = -q
             fingers[i] = _unit(.29 * base + .71 * q)
-        for action in ['Idle', 'Talk', 'Tension', 'Walk']:
+        actions = ['Idle', 'Talk', 'Tension', 'Walk']
+        if who in ('Gulsina', 'Mansur'):
+            bench = copy.deepcopy(idle)
+            bench['name'] = who + '_Bench'
+            d['animations'].append(bench)
+            animations[bench['name']] = bench
+            actions.append('Bench')
+        for action in actions:
             animation = animations[who + '_' + action]
-            duration = {'Idle': 3.62, 'Talk': 3.18, 'Tension': 2.68,
+            duration = {'Idle': 3.62, 'Talk': 3.18, 'Tension': 2.68, 'Bench': 4.68,
                         'Walk': .75 if who == 'Alsu' else .94}[action]
             steps = 40 if action == 'Walk' else 48
             times = np.linspace(0, duration, steps+1, dtype='f')
@@ -222,6 +255,11 @@ def animate(d, arr, put):
                             keys[j] *= -1
                 else:
                     base = arr(sampler['output'])[0]
+                    # Preserve the hand and finger animation and the bind skeleton.
+                    # Both arm segments of Tamara's source were exceptionally long.
+                    if action != 'Bench' and path == 'translation' and i in (9,10,33,34):
+                        base = base * {'Tamara':.819, 'Alsu':1.054, 'Mansur':1.052,
+                                       'TimurHazrat':1.053}.get(who,1.)
                     if path == 'rotation' and i in fingers:
                         base = fingers[i]
                     keys = np.array([base, base])

@@ -71,6 +71,7 @@ internal static class VillageFabric
         {
             "Mansur" => new(Textile.Twill, variation ?? (summer ? "817054" : "695339"), 2f),
             "Gulsina" => new(Textile.Knit, variation ?? "794859", 2.45f, .18f),
+            "TimurHazrat" => new(Textile.Twill, "164637", 2.25f),
             "Naila" => new(Textile.Knit, variation ?? "ab8359", 2.45f, .18f),
             "Alsu" => new(Textile.Twill, variation ?? (summer ? "b9634d" : "9f4f3d"), 2f),
             "Tamara" => new(Textile.Twill, variation ?? "33566b", 2f),
@@ -103,11 +104,11 @@ internal static class VillageFabric
             case "Apron":
                 return Get(new(Textile.Canvas, "486d60", 2f));
             case "Scarf":
-                return Get(new(Textile.Print, dye ?? "703848", 3f, dye is null ? .74f : .45f));
+                return Get(new(Textile.Print, dye ?? "45555d", 3f, dye is null ? .60f : .45f));
             case "WinterWrap":
                 return Get(new(Textile.Knit, dye ?? (prefix switch
                 {
-                    "Alsu" => "ead4ad", "Rinat" => "304453", "PhoneGuy" => "ad8049", _ => "877762"
+                    "Alsu" => "95513b", "Rinat" => "304453", "PhoneGuy" => "ad8049", _ => "877762"
                 }), 2.45f, .18f));
             case "Cap":
                 return Get(new(Textile.Twill, dye ?? "475665", 2f));

@@ -375,6 +375,8 @@ public partial class Act1ConnectedWorld
     {
         var toLocal = owner.GlobalTransform.AffineInverse();
         var walks = new LaneBatch(toLocal, foot: true);
+        var street = new LaneBatch(toLocal, foot: false);
+        static bool Asphalt(FarBankRoad road) => !VillageSeason.Winter && road.Id == "main-axis";
         var main = new LaneBatch(toLocal, foot: false);
         var lanes = new LaneBatch(toLocal, foot: false);
         var roads = source.OrderBy(road => road.FootOnly).ThenByDescending(road => road.Width)
@@ -387,7 +389,7 @@ public partial class Act1ConnectedWorld
         var cuts = new List<LaneFootprint>();
         foreach (var road in roads)
         {
-            var batch = road.FootOnly ? walks : road.Width >= 3.5f ? main : lanes;
+            var batch = Asphalt(road) ? street : road.FootOnly ? walks : road.Width >= 3.5f ? main : lanes;
             var points = road.Points;
             var sides = LaneMiterOffsets(points);
             var half = road.Width * .5f;
@@ -441,8 +443,9 @@ public partial class Act1ConnectedWorld
         }
         walks.Publish(owner, prefix + "Union_Walk", PainterlyMaterialLibrary.ForPath("cbd3d8"),
             roads.Where(r => r.FootOnly).Select(r => r.Id));
+        if (roads.Any(Asphalt)) street.Publish(owner, prefix + "MainStreet", MainStreetPavement(), ["main-axis"]);
         main.Publish(owner, prefix + "Union_Carriageway", PainterlyMaterialLibrary.ForColor("cdd6dd", "snow_road"),
-            roads.Where(r => !r.FootOnly && r.Width >= 3.5f).Select(r => r.Id));
+            roads.Where(r => !r.FootOnly && r.Width >= 3.5f && !Asphalt(r)).Select(r => r.Id));
         lanes.Publish(owner, prefix + "Union_Lane", PainterlyMaterialLibrary.ForColor("bec8cf", "snow_road"),
             roads.Where(r => !r.FootOnly && r.Width < 3.5f).Select(r => r.Id));
     }

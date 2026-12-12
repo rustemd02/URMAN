@@ -18,6 +18,13 @@ public partial class AuthoredWorldDirector
         character.Scale = new Vector3(height * width, height, height * depth);
         var prefix = character.GetMeta("characterPrefix").AsString();
         var id = character.GetMeta("characterId").AsString();
+        if (id.StartsWith("resident-kid-", StringComparison.Ordinal))
+        {
+            // The authored school heights are already staggered. Keep the
+            // narrow shoulder line and avoid a second random growth pass.
+            character.Scale *= new Vector3(.94f, 1f, .98f);
+            character.SetMeta("proportionVariant", true);
+        }
         foreach (var mesh in character.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
         {
             var name = mesh.Name.ToString();

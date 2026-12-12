@@ -14,6 +14,47 @@ public partial class OldPcDesktopIcon : Control
         var cream = new Color("eee9d8");
         switch (Kind)
         {
+            case "mail":
+                Box(3,10,42,30,"f6cf58",outline);
+                DrawColoredPolygon([new(4,11),new(44,11),new(24,28)], new Color("fff3bc"));
+                DrawPolyline([new(4,11),new(24,28),new(44,11)],new Color("b9761d"),2);
+                DrawCircle(new(38,35),8,new Color("d64129"));
+                DrawCircle(new(36,33),3,new Color("fc9460"));
+                break;
+            case "neighbors":
+                foreach (var (x,y,c) in new[]{ (32,14,"3670dc"), (16,20,"68be38") })
+                {
+                    DrawCircle(new(x,y+13),11,new Color(c));
+                    DrawCircle(new(x,y),9,new Color(c));
+                    DrawCircle(new(x-2,y-3),4,new Color(1,1,1,.6f));
+                }
+                break;
+            case "news":
+                Box(7,4,34,40,"fffdf2",outline);
+                Box(10,8,28,6,"af2f1e",outline);
+                Box(10,18,12,10,"699ec3",outline);
+                for (int line=18;line<42;line+=4)
+                    DrawLine(new(line<30?25:10,line),new(38,line),outline,1.5f);
+                break;
+            case "portal":
+                Box(4,8,36,36,"eac469",outline);
+                Box(8,4,36,36,"fffbeb",outline);
+                DrawString(ThemeDB.FallbackFont,new(13,32),"Т",HorizontalAlignment.Left,-1,31,new Color("164981"));
+                Box(32,4,6,20,"c53926",outline);
+                break;
+            case "player":
+                DrawCircle(new(24,24),21,new Color("e6f4ff"));
+                DrawCircle(new(24,24),19,new Color("3b77bb"));
+                DrawArc(new(24,24),16,3.55f,5.5f,18,new Color("97dcff"),3);
+                DrawColoredPolygon([new(17,11),new(38,24),new(17,37)],new Color("ffac2a"));
+                break;
+            case "avyl":
+                Box(4,29,9,13,"212636",outline); Box(35,29,9,13,"212636",outline);
+                Box(8,8,32,20,"ed5524",outline); Box(11,11,26,12,"9dd6e2",outline);
+                Box(4,23,40,13,"d5421b",outline); Box(16,25,16,8,"303339",outline);
+                foreach(int x in new[]{10,38}) DrawCircle(new(x,29),4,new Color("fff4b1"));
+                Box(2,35,44,4,"bac4ca",outline);
+                break;
             case "files":
                 Box(4, 5, 36, 27, "bbbfb5", outline);
                 Box(8, 9, 28, 18, "346489", outline);
@@ -34,6 +75,10 @@ public partial class OldPcDesktopIcon : Control
                 DrawArc(new(24, 24), 11, 0, Mathf.Tau, 28, cream, 1.2f);
                 DrawLine(new(24, 5), new(24, 43), cream, 1.2f);
                 DrawArc(new(24, 12), 25, .40f, 2.74f, 24, new Color("9dc7d2"), 1.4f);
+                break;
+            case "mosaic":
+                for(int piece=0;piece<4;piece++)
+                    Box(4+21*(piece%2),4+21*(piece/2),19,19,new[]{"faba25","70a836","e55528","2b89d8"}[piece],outline);
                 break;
             case "pictures":
                 Box(3, 8, 42, 32, "e8e3d4", outline);

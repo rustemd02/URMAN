@@ -364,9 +364,8 @@ public partial class Act1ConnectedWorld
             };
             yield return () =>
             {
-                // Relayout v3 (author, 2026-10-01): no river. A deep gorge separates the village
-                // from the forest; the old suspension bridge is the only crossing.
                 AddVillageGorge(core);
+                if (VillageSeason.Summer) AddSummerRiver(core.GetNode<Node3D>("VillageForestGorge"));
             };
             yield return () =>
             {
@@ -405,6 +404,7 @@ public partial class Act1ConnectedWorld
                 new Vector3(-40f, (float)AgentBAct1HeightField.Ground(-40f, -260f), -260f), 250f, 10f, 110f, 0f);
             };
             yield return () => AddBackdropGround(core);
+            yield return () => AddTelevisionTower(core);
             yield return () =>
             {
                 // The first connected-world pass used generic SphereMesh "faceted

@@ -29,14 +29,14 @@ public static class Act1MainMenuTestSupport
         button.EmitSignal(BaseButton.SignalName.Pressed);
         if (button.Text == "Начать новую игру") button.EmitSignal(BaseButton.SignalName.Pressed);
         frames = timeoutFrames;
-        while (!demo.IntroVisible && frames-- > 0)
+        while (demo.MainMenuVisible && frames-- > 0)
         {
             await context.ToSignal(context.GetTree(), SceneTree.SignalName.ProcessFrame);
         }
 
-        if (!demo.IntroVisible)
+        if (demo.MainMenuVisible || demo.IntroVisible)
         {
-            GD.PushError("Act 1 intro did not appear after the main menu choice.");
+            GD.PushError("New Game did not enter gameplay directly.");
             return false;
         }
 

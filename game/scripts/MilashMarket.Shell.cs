@@ -177,6 +177,7 @@ public partial class MilashMarket
         ShellEntry(trim, glass, green, zinc);
         ShellRoof(green, ivory, zinc);
         ShellFinishes(trim, green, ivory);
+        VillageDetails(trim,green,ivory,zinc);
         trim.Mount(this, "MarketTrim");
         ShellSign();
     }
@@ -288,10 +289,20 @@ public partial class MilashMarket
         exterior.Box(fascia, new(0, 2.53f, 5.928f), new(5.86f, .149f, .04f));
         exterior.Box(ivory, new(0, 2.49f, 5.951f), new(5.84f, .019f, .01f));
         if (Winter) exterior.Box(snow, new(0, 2.666f, 5.27f), new(5.83f, .087f, 1.31f), pitch: .046f);
-        var lamps = ShellGlow("ffdda5", 1.45f);
-        foreach (int i in new[] { -1, 0, 1 })
-            exterior.Box(lamps, new(i * 1.82f, 2.483f, 5.28f), new(.92f, .024f, .09f));
-        ShellLight("PorchLight", new(0, 2.28f, 5.37f), "ffd59b", .68f, 3.85f);
+        var lamps = ShellGlow("ffedc8", 1.08f);
+        foreach (int side in new[] { -1, 1 })
+        {
+            float x = side*1.27f;
+            exterior.Box(zinc, new(x,2.453f,5.39f), new(1.21f,.071f,.17f));
+            exterior.Box(lamps, new(x,2.402f,5.39f), new(1.12f,.038f,.133f));
+            AddChild(new SpotLight3D {
+                Name=side<0 ? "PorchLeft" : "PorchRight",
+                Position=new(x,2.37f,5.39f), RotationDegrees=new(-94,0,0),
+                LightColor=new Color("ffe6be"), LightEnergy=.78f, LightSpecular=0,
+                LightVolumetricFogEnergy=0, SpotRange=3.85f, SpotAngle=54f,
+                SpotAngleAttenuation=1.35f, ShadowEnabled=false,
+                DistanceFadeEnabled=true, DistanceFadeBegin=17f, DistanceFadeLength=9f });
+        }
         exterior.Mount(this, "StandingSeam", shadow: true);
     }
 

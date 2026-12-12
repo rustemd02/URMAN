@@ -11,7 +11,6 @@ public partial class Act1ConnectedWorld
     // wall nodes still carry the exact transforms after the opaque PBR graft.
     private void BuildWinterLights()
     {
-        if (VillageSeason.Summer && !VillageSeason.Cozy && VillageSeason.Day) return;
         if (_studioPreview || AddressRegistry is not { } registry) return;
         var root = new Node3D { Name = "WinterHouseLights" };
         AddChild(root);
@@ -67,7 +66,7 @@ public partial class Act1ConnectedWorld
             var along = Vector3.Up.Cross(outwards);
             // Use the gable's bottom log, with fasteners reaching out past the carved trim.
             var belt = front - Vector3.Up * .065f;
-            if (VillageSeason.Summer && !VillageSeason.Day)
+            if (VillageSeason.Summer)
                 _summerWalls[id] = new SummerFacade(belt, along, outwards, half, house);
             cell.Festoon(belt - along * (half - .14f), belt + along * (half - .14f), outwards, seed);
             if (!gates.ContainsKey(id) || seed % 3 == 0)

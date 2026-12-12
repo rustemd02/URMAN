@@ -29,7 +29,7 @@ public static class GeneratedCharacterKitDressing
     /// carries its own authored shape in tools/blender/generate_character_kit_v2.py.
     /// </summary>
     public static readonly IReadOnlyCollection<string> HeroConversationPrefixes =
-        new HashSet<string>(StringComparer.Ordinal) { "Mansur", "Gulsina", "TimurHazrat" };
+        new HashSet<string>(StringComparer.Ordinal) { "Mansur", "Gulsina", "Alsu", "TimurHazrat" };
 
     /// <summary>VIS-048 prototype: the woodpile resident has no authored resident ID.</summary>
     private const string GovernedDistantCharacterId = "background_resident";
@@ -125,6 +125,14 @@ public static class GeneratedCharacterKitDressing
         instance.SetMeta("characterId", characterId);
         instance.SetMeta("characterPrefix", prefix);
         instance.SetMeta("sheltered", sheltered);
+        var bench = (characterId, prefix) is ("resident-sq1-sitter", "Gulsina") or ("resident-lookout-sitter", "Mansur");
+        if (bench)
+        {
+            instance.SetMeta("fittedBench", true);
+            // Random leg lengths would change the measured seat-to-sole distance.
+            instance.SetMeta("proportionVariant", true);
+        }
+        if (!human) FitLegacyPortrait(instance, prefix);
         instance.SetMeta("lodPolicy", "LOD0 0-18m; LOD1 14-48m; self-fade");
         instance.SetMeta("collisionPolicy", "no character collision meshes; interaction targets and zone colliders own physics");
         parent.AddChild(instance);
@@ -133,6 +141,14 @@ public static class GeneratedCharacterKitDressing
             .FindChildren("*", nameof(MeshInstance3D), recursive: true, owned: false)
             .OfType<MeshInstance3D>()
             .ToArray();
+        // The three schoolchildren share walk cycles with the villagers,
+        // but have their own skinned heads, gaze, expressions and far meshes.
+        var portrait = (characterId, prefix) switch
+        {
+            ("resident-kid-1", "PhoneGuy") or ("resident-kid-2", "Alsu") => "Kid",
+            ("resident-kid-3", "PhoneGuy") => "Older",
+            _ => ""
+        };
         var selected = meshes
             .Where(mesh => NodeName(mesh).StartsWith($"{prefix}_", StringComparison.Ordinal))
             .Where(mesh => NodeName(mesh).Contains("_LOD0", StringComparison.Ordinal)
@@ -142,6 +158,18 @@ public static class GeneratedCharacterKitDressing
         {
             instance.QueueFree();
             throw new InvalidOperationException($"Generated character prefix '{prefix}' selected no meshes.");
+        }
+        if (portrait.Length != 0)
+            FitSchoolchild(selected, portrait == "Older" ? 1.10f : 1.16f);
+        if (bench && prefix == "Mansur")
+        {
+            // Swap the cut, keeping the normal material names and the
+            // original skeleton. The front folds onto the seated thighs.
+            foreach (var panel in selected.Where(m => NodeName(m).StartsWith("Mansur_BenchCoat", StringComparison.Ordinal)))
+            {
+                var name = NodeName(panel).Replace("_BenchCoat", "_Coat", StringComparison.Ordinal);
+                selected.Single(m => NodeName(m) == name).Mesh = panel.Mesh;
+            }
         }
 
         // Preserve the full head and private role costumes. Background
@@ -160,8 +188,11 @@ public static class GeneratedCharacterKitDressing
             if (isSelected && human)
             {
                 piece = name.Split('_')[1];
-                isSelected = !(summerWalker && piece == "Hat") && !(prefix == "Tamara" && piece == "FaceBrows")
+                isSelected = !piece.StartsWith("BenchCoat", StringComparison.Ordinal)
+                    && !(summerWalker && piece == "Hat") && !(prefix == "Tamara" && piece == "FaceBrows")
                     && VillageFabric.WearLayer(prefix, piece, characterId, sheltered);
+                if (piece.EndsWith("FaceBrows", StringComparison.Ordinal) || piece.EndsWith("FaceEyes", StringComparison.Ordinal))
+                    isSelected &= piece == portrait + "FaceBrows" || piece == portrait + "FaceEyes";
             }
             mesh.Visible = isSelected;
             mesh.SetMeta("generatedCharacterVisible", mesh.Visible);
@@ -174,6 +205,7 @@ public static class GeneratedCharacterKitDressing
             if (human) ApplyHumanMaterials(mesh, prefix, characterId, piece, sheltered, coatDye);
             else ApplyPainterlyMaterial(mesh, prefix, sheltered);
         }
+        if (!human) FitLegacyClothes(selected, characterId, prefix);
         var dressedAt = Time.GetTicksUsec();
 
         var lod0 = selected.Count(mesh => mesh.Visible && NodeName(mesh).Contains("_LOD0", StringComparison.Ordinal));
@@ -202,17 +234,18 @@ public static class GeneratedCharacterKitDressing
                 $"Generated character prefix '{prefix}' has no AnimationPlayer with '{prefix}_Idle' and '{prefix}_Tension'.");
         }
 
-        var idleClip = $"{prefix}_Idle";
+        var idleClip = bench && animationPlayer.HasAnimation($"{prefix}_Bench")
+            ? $"{prefix}_Bench" : $"{prefix}_Idle";
         if (human)
         {
             // The human kit's clips are loops from the animation library; the
             // glTF carries no loop flag, so an idle otherwise froze after one pass.
-            foreach (var suffix in new[] { "Idle", "Tension", "Talk", "Walk" })
+            foreach (var suffix in new[] { "Idle", "Tension", "Talk", "Walk", "Bench" })
                 if (animationPlayer.HasAnimation($"{prefix}_{suffix}"))
                     animationPlayer.GetAnimation($"{prefix}_{suffix}").LoopMode = Animation.LoopModeEnum.Linear;
         }
         animationPlayer.Play(idleClip);
-        if (human && selected.FirstOrDefault(part => part.GetBlendShapeCount() == 4) is { } face)
+        if (human && selected.FirstOrDefault(part => part.Visible && part.GetBlendShapeCount() == 4) is { } face)
             instance.AddChild(new VillageExpression(face, animationPlayer, TimberHomeStyle.StableHash(characterId)));
         // Visible idle life is carried by the authored clip itself, which needs
         // the exported skin to reach the bones (see the skinning note in
@@ -231,7 +264,8 @@ public static class GeneratedCharacterKitDressing
         // person built from it stands on the ground, not only those whose
         // staging grounds them explicitly.
         if (human) GroundSolesOnAnchor(instance);
-        if (human) VillageGarmentMotion.Attach(instance, selected, characterId, prefix, sheltered);
+        if (human && !bench)
+            VillageGarmentMotion.Attach(instance, selected, characterId, prefix, sheltered || prefix == "TimurHazrat");
         instance.SetMeta("visibleMeshCount", lod0 + lod1);
         instance.SetMeta("lod0Count", lod0);
         instance.SetMeta("lod1Count", lod1);
@@ -259,6 +293,195 @@ public static class GeneratedCharacterKitDressing
         return instance;
     }
 
+    private static void FitSchoolchild(MeshInstance3D[] pieces, float headScale)
+    {
+        // The placement scales the whole walker down. Scale the head back up
+        // around eye level, including the hair and both seasonal hats. Share
+        // one private set of binds per source skin, across both distances.
+        foreach (var group in pieces.Where(p => p.Skin != null).GroupBy(p => p.Skin))
+        {
+            var skin = (Skin)group.Key.Duplicate();
+            var rig = group.First().GetNode<Skeleton3D>(group.First().Skeleton);
+            var head = rig.FindBone("Head");
+            for (int i = 0; i < skin.GetBindCount(); i++)
+            {
+                var name = skin.GetBindName(i).ToString();
+                if (name.Length > 0 ? name != "Head" : head < 0 || skin.GetBindBone(i) != head) continue;
+                var bind = skin.GetBindPose(i);
+                var pivot = bind.AffineInverse().Origin + new Vector3(0, .105f, .045f);
+                var fit = new Transform3D(Basis.FromScale(Vector3.One * headScale), pivot * (1f - headScale));
+                skin.SetBindPose(i, bind * fit);
+                foreach (var piece in group) piece.Skin = skin;
+                break;
+            }
+        }
+    }
+
+    private static void FitLegacyClothes(MeshInstance3D[] pieces, string characterId, string prefix)
+    {
+        // CouncilWitness also supplies the articulated first-person body and camera feed.
+        // Only these four later-chapter placements use the standing costume.
+        if (characterId is not ("council-witness" or "archive-clerk" or "council-elder" or "pact-keeper")) return;
+        Aabb Rest(string part) => pieces.First(m => NodeName(m) == $"{prefix}_{part}_LOD0").Mesh.GetAabb();
+        var body = Rest("Body");
+        var left = Rest("BootLeft").GetCenter().X;
+        var right = Rest("BootRight").GetCenter().X;
+        var centre = new Vector3((right + left) * .5f, 0, 0);
+        var stance = (right - left) * .5f;
+        var heavy = prefix is "CouncilElder" or "PactKeeper";
+        var witness = prefix == "CouncilWitness";
+        static float Ramp(float x, float lo, float hi)
+        {
+            float t = Mathf.Clamp((x - lo) / (hi - lo), 0f, 1f);
+            return t * t * (3f - 2f * t);
+        }
+
+        foreach (var mesh in pieces)
+        {
+            var part = NodeName(mesh).Split('_')[1];
+            if (part == "CoatHem")
+            {
+                // Both body meshes already have a closed hem. The separate rigid band
+                // protrudes under the seat of the coat when the spine turns.
+                mesh.Visible = false;
+                mesh.SetMeta("generatedCharacterVisible", false);
+                continue;
+            }
+            bool sleeve = part.StartsWith("Sleeve", StringComparison.Ordinal);
+            bool cuff = part.StartsWith("ShoulderCuff", StringComparison.Ordinal);
+            bool hand = part.StartsWith("HeadHand", StringComparison.Ordinal);
+            bool trouser = part.StartsWith("Trouser", StringComparison.Ordinal);
+            if (!(sleeve || cuff || hand || trouser || part is "BootLeft" or "BootRight" or "Body" or "CoatFrontPlacket" or "ScarfBand")
+                || mesh.Mesh is not ArrayMesh source) continue;
+
+            Vector3 Fit(Vector3 p)
+            {
+                float x = p.X, y = p.Y, z = p.Z, side = Mathf.Sign(x);
+                float t = (y - body.Position.Y) / body.Size.Y;
+                if (part is "Body" or "CoatFrontPlacket")
+                {
+                    float waist = Ramp(t, 0, .33f) * (1 - Ramp(t, .33f, .68f));
+                    float flare = 1 - Ramp(t, .02f, .36f), shoulder = Ramp(t, .68f, .94f);
+                    float radius = x / (body.Size.X * .5f);
+                    x *= .94f + .075f * flare - .057f * waist + .027f * shoulder;
+                    z *= .98f + .12f * flare - .07f * waist - .10f * shoulder + (heavy ? .05f : 0f);
+                    z += .008f * waist - .017f * shoulder;
+                    if (part == "Body")
+                        y += flare * (.006f * Mathf.Cos(x * 36) - .012f) - .023f * shoulder * radius * radius;
+                    else { z += .004f; y -= .008f * shoulder; }
+                }
+                else if (part == "ScarfBand")
+                {
+                    float neck = body.End.Y;
+                    x *= 1 - .08f * Ramp(y, neck, neck + .085f);
+                    z *= .86f;
+                    y = neck + (y - neck) * .85f - .21f * Mathf.Max(0, z) - .085f * x - .004f;
+                }
+                else if (trouser)
+                {
+                    // Tuck the upper leg under the coat and the ankle into its boot.
+                    float thigh = Ramp(y, .13f, .8f), tuck = Ramp(y, .47f, .86f), ankle = 1 - Ramp(y, .1f, .31f);
+                    float width = .98f - .045f * thigh - .21f * tuck - .12f * ankle;
+                    x = side * (.119f - .025f * thigh - .024f * tuck + width * (Mathf.Abs(x) - stance + .009f));
+                    z *= .94f - .315f * tuck - .19f * ankle;
+                    z += .012f * Mathf.Sin((y - .2f) * 10) + .013f * ankle - .004f * tuck;
+                    if (witness) // This cut alone has a sharply offset knee ring.
+                        z = z * (1 - .12f * Ramp(y, .1f, .3f))
+                            - .023f * Mathf.Cos((y - .47f) * 17) * Ramp(y, .11f, .27f) * (1 - Ramp(y, .47f, .69f));
+                }
+                else if (sleeve || cuff || hand)
+                {
+                    float shoulder = Ramp(t, .53f, .98f), wrist = 1 - Ramp(t, .15f, .55f);
+                    x += side * (.022f * wrist + .009f - .018f * shoulder);
+                    z += (witness ? .041f : .074f) * wrist - .024f + .015f * shoulder;
+                    if (sleeve) y -= .024f * shoulder;
+                    if (cuff)
+                    {
+                        x = side * (.248f + .86f * (Mathf.Abs(x) - .248f));
+                        z = .86f * z + .008f;
+                        y += .003f;
+                    }
+                    if (hand)
+                    {
+                        x = side * (.258f + .84f * (Mathf.Abs(x) - .258f));
+                        z = .8f * z + .012f;
+                    }
+                }
+                else x -= side * (stance - .119f);
+                return new(x, y, z);
+            }
+
+            var result = new ArrayMesh();
+            for (int surface = 0; surface < source.GetSurfaceCount(); surface++)
+            {
+                using var arrays = source.SurfaceGetArrays(surface);
+                var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                var normals = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    var p = vertices[i] - centre;
+                    var fitted = Fit(p);
+                    var n = normals[i];
+                    // Transform a tangent pair with the local deformation. Work in
+                    // actor coordinates so the bind board offset cannot erase small deltas.
+                    var u = (Mathf.Abs(n.X) < .9f ? Vector3.Right : Vector3.Up).Cross(n).Normalized() * .0001f;
+                    var normal = (Fit(p + u) - fitted).Cross(Fit(p + n.Cross(u)) - fitted);
+                    normals[i] = normal.Normalized();
+                    vertices[i] = fitted + centre;
+                }
+                arrays[(int)Mesh.ArrayType.Vertex] = vertices;
+                arrays[(int)Mesh.ArrayType.Normal] = normals;
+                using var lods = Act1ConnectedWorld.MosqueSockSurfaceLods(source, surface);
+                result.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, lods: lods,
+                    flags: source.SurfaceGetFormat(surface) & Mesh.ArrayFormat.FlagUse8BoneWeights);
+                result.SurfaceSetMaterial(surface, source.SurfaceGetMaterial(surface));
+            }
+            mesh.Mesh = result;
+        }
+    }
+
+    private static void FitLegacyPortrait(Node3D instance, string prefix)
+    {
+        // The old kit contains both the sculpted head with its own eyes and
+        // an earlier set of stand-in features. Remove the latter before the
+        // surveillance camera can turn all head pieces back on.
+        foreach (var mesh in instance.FindChildren($"{prefix}_*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+        {
+            var piece = NodeName(mesh).Split('_')[1];
+            if (piece is "FaceEyeIrisL" or "FaceEyeIrisR" or "FaceEyeWhiteL" or "FaceEyeWhiteR"
+                or "FaceNoseBridge" or "FaceNoseTip" or "FaceMouthLine" or "EarL" or "EarR")
+            {
+                mesh.Free();
+                continue;
+            }
+            if (piece != "Hat" || mesh.Mesh is not ArrayMesh source) continue;
+            // The skinned hat shares a bind board with the other actors.
+            // Narrow it around this head, keeping the skin weights and both LODs.
+            var bounds = source.GetAabb();
+            var pivot = new Vector3(bounds.GetCenter().X, bounds.Position.Y, 0f);
+            var fit = new Vector3(.625f, .62f, .76f);
+            var result = new ArrayMesh();
+            for (int surface = 0; surface < source.GetSurfaceCount(); surface++)
+            {
+                using var arrays = source.SurfaceGetArrays(surface);
+                var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                var normals = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    vertices[i] = pivot + (vertices[i] - pivot) * fit + new Vector3(0, -.04f, -.014f);
+                    normals[i] = (normals[i] / fit).Normalized();
+                }
+                arrays[(int)Mesh.ArrayType.Vertex] = vertices;
+                arrays[(int)Mesh.ArrayType.Normal] = normals;
+                using var lods = Act1ConnectedWorld.MosqueSockSurfaceLods(source, surface);
+                result.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, lods: lods,
+                    flags: source.SurfaceGetFormat(surface) & Mesh.ArrayFormat.FlagUse8BoneWeights);
+                result.SurfaceSetMaterial(surface, source.SurfaceGetMaterial(surface));
+            }
+            mesh.Mesh = result;
+        }
+    }
+
     /// <summary>
     /// Select one of the authored presentation clips without touching runtime
     /// narrative state. The caller supplies the suffix used by the Blender
@@ -272,6 +495,7 @@ public static class GeneratedCharacterKitDressing
             return false;
         }
 
+        if (clipSuffix == "Idle" && instance.HasMeta("fittedBench")) clipSuffix = "Bench";
         var clip = $"{prefix}_{clipSuffix}";
         var player = FindAnimationPlayer(instance, prefix);
         if (player is null || !player.HasAnimation(clip))
@@ -526,7 +750,9 @@ public static class GeneratedCharacterKitDressing
                 if (!HumanMaterials.TryGetValue(name, out var complexion))
                 {
                     var face = SoftSkinResponse(skin, prefix);
-                    face.AlbedoColor = new Color("d3c4b8");
+                    face.AlbedoColor = new Color("e2d4c8");
+                    face.VertexColorUseAsAlbedo = true;
+                    face.VertexColorIsSrgb = false;
                     face.Rim = .035f;
                     face.SubsurfScatterStrength = .15f;
                     HumanMaterials[name] = complexion = face;
@@ -607,8 +833,8 @@ public static class GeneratedCharacterKitDressing
         var standing = instance.GetMeta("characterKit").AsString() == "human-v2"
             && instance.GetMeta("characterId").AsString() is not ("prologue-mansur" or "aidar-first-person");
         var exportedSoleClearance = standing ? 0f : .010f;
-        if (standing) NpcSoleSupport.Attach(instance);
-        else
+        if (standing && !instance.HasMeta("fittedBench")) NpcSoleSupport.Attach(instance);
+        else if (!standing)
             foreach (var child in instance.GetChildren().OfType<Node3D>())
                 child.Position -= Vector3.Up * exportedSoleClearance;
         instance.SetMeta("solesGroundedOnAnchor", true);

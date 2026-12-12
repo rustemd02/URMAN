@@ -78,11 +78,12 @@ public partial class MilashMarket
             details.Box(joint, new(2.65f, y, 2.937f), new(2.63f,.004f,.002f));
         TillPart(owner, "IvoryApron", new(2.65f,.763f,2.96f), new(2.665f,.048f,.017f), ivory);
         details.Box(red, new(2.65f,.726f,2.959f), new(2.66f,.007f,.014f));
+        details.Box(TillFinish("ef9a32",.5f),new(2.65f,.713f,2.955f),new(2.66f,.014f,.012f));
         TillPart(owner, "CounterTop", new(2.65f,.8525f,3.25f), new(2.7f,.055f,.60f), steel, .011f);
         TillPart(owner, "EdgeGasket", new(2.65f,.822f,3.25f), new(2.683f,.011f,.589f), dark);
         TillPart(owner, "CheckoutPlaque", new(2.319f,.613f,2.955f), new(.55f,.164f,.018f), ivory, .008f);
         TillPart(owner, "RowanRed", new(2.319f,.613f,2.945f), new(.537f,.151f,.006f), red);
-        TillText(owner, new(2.319f,.613f,2.940f), "МИЛӘШ    •    01", .00196f, new Color("fff3d3"));
+        TillText(owner, new(2.319f,.613f,2.940f), "МИЛӘШ № 001", .00196f, new Color("fff3d3"));
         for (int i = 0; i < 2; i++)
         {
             float z = 3.045f + i * .41f;
@@ -391,7 +392,7 @@ public partial class MilashMarket
 
     private void PrintSlip(int[] ids, int total)
     {
-        _printRows = ["МИЛӘШ   •   01", "----------------------", .. ids.Select(TillLine),
+        _printRows = ["МИЛӘШ № 001", "----------------------", .. ids.Select(TillLine),
             "----------------------", $"БАРЛЫГЫ    {total} сум", "ТҮЛӘНДЕ", "РӘХМӘТ!"];
         _printed = 0;
         _paperFeed = 0;

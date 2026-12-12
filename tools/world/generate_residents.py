@@ -80,9 +80,6 @@ def person(slug, name, x, z, yaw, motion, scale, note, y=0.0, pool=None, speaker
     if "residentAppearance" in previous:
         for key in ("kitPrefix", "scale", "residentAppearance"):
             if key in previous: params[key]=previous[key]
-        if motion=="sit":
-            params["position"][1]=previous["position"][1]
-            params["schedule"][0]["place"][1]=previous["position"][1]
     else:
         # New IDs receive an appropriate existing winter family; no distorted faces.
         params["kitPrefix"]="Mansur" if speaker=="СТАРИК" else ("Gulsina" if speaker=="СОСЕДКА" else "PhoneGuy" if pool=="kid" else "Resident")
@@ -172,14 +169,14 @@ for i, anchor in enumerate(["sq-board", "sq-well"]):
         used.add(a)
 
 # ---- benches: the lookout bench is promised by the tour ("люди сидят, на тот берег смотрят") ---------
-SEAT_LIFT = 0.30  # seat top is ~0.77 m; the sitting clip is authored for a ~0.45 m chair
+# Both benches use the ground-based Bench clip, with feet on the street.
 for bench, who, note in [("lookout-bench", "Старик на лавочке", "Сидит над оврагом и смотрит на дальний берег."),
                          ("sq-bench1", "Женщина на лавочке", "Сидит на площади.")]:
     b = benches.get(bench)
     if b:
         if bench == "lookout-bench":
             b = {**b, "yaw": 90.0}  # the bench was turned to face the ravine after the spot check ran
-        person(bench.replace("-bench", "") + "-sitter", who, b["x"], b["z"], b["yaw"], "sit", 1.0, note, y=round(b["top"] - .45, 2),
+        person(bench.replace("-bench", "") + "-sitter", who, b["x"], b["z"], b["yaw"], "sit", 1.0, note,
                pool="elder" if bench == "lookout-bench" else "square-woman",
                speaker="СТАРИК" if bench == "lookout-bench" else "СОСЕДКА", turn=False)
 

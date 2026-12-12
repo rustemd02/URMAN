@@ -66,7 +66,16 @@ public partial class RuntimeBridge
             Action<float>? reportProgress = loading is null ? null : loading.SetResourceProgress;
             if (!Current() || ActiveSceneId is not { } sceneId
                 || !await main.PreloadPhotoSceneAsync(sceneId, progress: reportProgress)) return;
-            if (!Current() || !(await ProjectReservedPhotoWorldAsync(main, session, sceneId)).Ready) return;
+            if (!Current()) return;
+            if (Main.IsPhotoWorldScene(sceneId))
+            {
+                if (!(await ProjectReservedPhotoWorldAsync(main, session, sceneId)).Ready) return;
+            }
+            else
+            {
+                main.SwitchZone(CurrentZoneId, CurrentSpawnPointId);
+                await ProjectPhysicalWorldAsync();
+            }
             succeeded = true;
             GD.Print($"urman-photoworld-bootstrap-ready: scene={sceneId} supported=true");
         }

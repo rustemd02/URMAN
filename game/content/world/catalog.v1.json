@@ -533,21 +533,21 @@
     },
     {
       "id": "urman.catalog:urman_fap_clinic_kit/fapbench",
-      "name": "ФАП скамья",
+      "name": "Уличная скамья со спинкой",
       "category": "Дома и постройки",
       "source": {
-        "scene": "res://assets/models/act1/urman_fap_clinic_kit.glb",
-        "node": "FapBench"
+        "scene": "res://assets/generated/village_bench.glb",
+        "node": "VillageBench"
       },
       "size": [
-        2.1,
-        1.56,
-        0.58
+        1.9,
+        0.9,
+        0.66
       ],
       "origin": [
-        -3.25,
-        0.01,
-        3.1
+        0,
+        0,
+        0
       ],
       "collision": "box",
       "kit": "ФАП",

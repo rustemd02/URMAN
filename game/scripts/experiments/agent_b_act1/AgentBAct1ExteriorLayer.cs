@@ -709,7 +709,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                 var name = mesh.Name.ToString();
                 // Legacy yard and field-horizon sheets overlap the walkable Terrain_Main.
                 // The current western horizon already belongs to the native forest.
-                if (name is "Apron_BabaiYard" or "Apron_FapYard" or "Grade_Babai_West" or "Ditch_FieldBank_WestStreet")
+                if (name is "Apron_BabaiYard" or "Apron_FapYard" or "Grade_Babai_West" or "Ditch_FieldBank_WestStreet"
+                    or "Ditch_FieldBank_EastStreet")
                 {
                     mesh.Visible = false;
                     mesh.SetMeta("agentBPresentationSuppressed", "canonical-terrain-replaces-preview-snow-sheets");
@@ -2365,7 +2366,14 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             return candidates.Any(bounds => UnderBuildingRoof(root, bounds));
         }
         var plan = new List<FoliagePlanEntry>();
-        yield return () => Act1ConnectedWorld.ProfileWorldBuildStep("agent-b-densified-plan", () => plan = BuildDensifiedPlan());
+        yield return () => Act1ConnectedWorld.ProfileWorldBuildStep("agent-b-densified-plan", () =>
+        {
+            plan = BuildDensifiedPlan();
+            // Filter before batching. Streaming near LODs can otherwise restore
+            // trees and bushes in the rapids after the gorge mesh cleanup.
+            plan.RemoveAll(p => Mathf.Abs(p.Position.Y - Act1ConnectedWorld.GorgeCentreZ(p.Position.X))
+                < AgentBAct1HeightField.GorgeHalfWidth - .4f);
+        });
         var maxRoadHalfWidth = AgentBAct1HeightField.MaxRoadHalfWidth;
         var architecture = GetNode<StaticBody3D>("AgentB_ArchitectureCollision");
         var stemCount = 0;
@@ -2379,6 +2387,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             var woodlandRegrowth = smallShrub && position.X <= -44f && position.X >= -64f && Mathf.Abs(position.Y) <= 24f;
             var groundCover = smallShrub || sourceVariant.StartsWith("Fern_", StringComparison.Ordinal)
                 || sourceVariant.StartsWith("Sedge_", StringComparison.Ordinal) || sourceVariant.StartsWith("GrassTuft_", StringComparison.Ordinal);
+            // The cleared courtyard must stay clear when a streamed cell reloads.
+            if (groundCover && BabaiRelocation.OutsideNewYard(position.X, position.Y) <= .5f) return;
             var variant = sourceVariant.Replace("WinterLight", "Winter", StringComparison.Ordinal);
             if (smallShrub) variant = woodlandRegrowth ? "WinterSpruce_1" : "WinterBirdCherry_1";
             if (variant.StartsWith("Birch_", StringComparison.Ordinal)) variant = "WinterBirch_1";
@@ -3723,6 +3733,13 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         {
             Shader = ResourceLoader.Load<Shader>("res://assets/materials/act1/winter_sky.gdshader")
         };
+        sky.SetShaderParameter("season_clouds", VillageSeason.Scene switch
+        {
+            VillageSeason.Setting.Still => 1,
+            VillageSeason.Setting.Lanterns => 2,
+            VillageSeason.Setting.Tea => 3,
+            _ => 0
+        });
         sky.SetShaderParameter("clouds",
             ResourceLoader.Load<Texture2D>("res://assets/textures/painterly/winter_clouds_v1.png"));
         var environment = new global::Godot.Environment

@@ -507,6 +507,19 @@ public partial class Main : Node3D
         _zoneHost.AddChild(_connectedWorld);
     }
 
+    internal async Task RebuildSeasonAsync(RuntimeBridge bridge, FirstPersonController player)
+    {
+        var pose = player.CapturePortableTransform();
+        var zone = bridge.CurrentZoneId;
+        var spawn = bridge.CurrentSpawnPointId;
+        RetireConnectedWorld();
+        // Wait until the old physics bodies and group members are gone.
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        SwitchZone(zone, spawn);
+        player.ApplyPortableTransform(pose);
+        await bridge.ProjectPhysicalWorldAsync();
+    }
+
     private void RetireConnectedWorld()
     {
         if (_connectedWorld is not { } retiringWorld) return;
