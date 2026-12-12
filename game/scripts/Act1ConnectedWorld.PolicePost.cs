@@ -7,7 +7,7 @@ public partial class Act1ConnectedWorld
 {
     private Node3D? _policePost;
 
-    private void BuildPolicePost()
+    private IEnumerable<Action> BuildPolicePostJobs()
     {
         _policePost = FindChild("FarBankPublic_police", true, false) as Node3D
             ?? throw new InvalidOperationException("The authored far-police building is missing.");
@@ -57,11 +57,11 @@ public partial class Act1ConnectedWorld
         }
         FacilityManualDoor(room, "PoliceEntrance", "police.entrance", new(-.59f, 0, 4.42f), 1.15f, 2.20f, 90, 80);
         SquareWeatherShelter(room, new(0, 1.5f, -1.5f), new(5.8f, 1.5f, 5.8f));
-        BuildPoliceRoof(room);
-        BuildPoliceInterior(room);
-        BuildPoliceSurroundings(room);
-        ApplyPoliceSurfaceMaterials(room);
-        BuildPoliceSignage(room);
+        yield return () => BuildPoliceRoof(room);
+        foreach (var job in BuildPoliceInteriorJobs(room)) yield return job;
+        yield return () => BuildPoliceSurroundings(room);
+        yield return () => ApplyPoliceSurfaceMaterials(room);
+        yield return () => BuildPoliceSignage(room);
         foreach(var light in room.FindChildren("*",nameof(OmniLight3D),true,false).OfType<OmniLight3D>())
             light.ShadowEnabled=light.Name=="PoliceLobbyLight";
         EnsureFacilityTick();

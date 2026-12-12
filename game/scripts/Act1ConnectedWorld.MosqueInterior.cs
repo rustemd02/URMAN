@@ -54,7 +54,7 @@ public partial class Act1ConnectedWorld
         internal bool Blocked;
     }
 
-    private void BuildMosqueInterior()
+    private IEnumerable<Action> BuildMosqueInteriorJobs()
     {
         var complex = GetNode<Node3D>("Act1CoreWorldGreybox/VillageMosqueComplex");
         RotateMosqueComplexToQibla(complex);
@@ -68,10 +68,10 @@ public partial class Act1ConnectedWorld
         complex.SetMeta("safeInterior", true);
         _mosqueRoom.SetMeta("runtimeStateOwner", "RuntimeBridge/world.props");
         _mosqueRoom.SetMeta("culturalReview", "open: room arrangement and religious details require local review; no invented sacred text");
-        BuildMosqueEndWalls(_mosqueRoom);
-        BuildMosqueStairwell(_mosqueRoom);
+        yield return () => BuildMosqueEndWalls(_mosqueRoom);
+        yield return () => BuildMosqueStairwell(_mosqueRoom);
         InteriorReflectionProbes.Add(_mosqueRoom, "MosqueHallReflectionProbe", new(-.7f, 1.87f, 0), new(11.85f, 3.74f, 9.15f), .7f);
-        BuildMosqueDecoratedCeiling();
+        yield return BuildMosqueDecoratedCeiling;
         for (var side = -1; side <= 1; side += 2)
         {
             var z = side * 4.85f;
@@ -93,13 +93,13 @@ public partial class Act1ConnectedWorld
             }
             Pier(5.5f);
         }
-        BuildMosqueHallFinishes();
-        BuildMosqueEntranceFurniture();
-        BuildPlayerFootwearPlace();
-        BuildMosqueWashCorner();
+        yield return BuildMosqueHallFinishes;
+        yield return BuildMosqueEntranceFurniture;
+        yield return BuildPlayerFootwearPlace;
+        yield return BuildMosqueWashCorner;
         var prayerCarpet = BuildMosquePrayerAndLibrary();
-        BuildMosqueSanctuaryQuran();
-        BuildMosqueImamOffice(complex);
+        yield return BuildMosqueSanctuaryQuran;
+        yield return () => BuildMosqueImamOffice(complex);
         var prayerCarpetTop = prayerCarpet.Position.Y + prayerCarpet.Mesh.GetAabb().End.Y;
         FacilityLamp(_mosqueRoom, "MosqueHallLamp", new(-3.35f, 2.63f, -.35f), "ffe0ad", 1.15f, 5.8f);
         FacilityLamp(_mosqueRoom, "MosqueHallSecondLamp", new(.35f, 2.63f, -.35f), "ffe0ad", 1.15f, 5.8f);
@@ -112,7 +112,7 @@ public partial class Act1ConnectedWorld
         entrance.LegacyAngleProjection = angle => Mathf.Abs(angle);
         entrance.Hinge.SetMeta("geometryRepair", "west street entrance; positive 90 degree inward sweep; old angle magnitude retained");
         entrance.Hinge.SetMeta("addressAccessPoint", true);
-        DressMosqueEntrance(entrance);
+        yield return () => DressMosqueEntrance(entrance);
         var mosqueApproach = ExtendCentralMosqueApproach(BuildMosqueGardenEntrance(complex));
         var mosqueAccess = mosqueApproach[^1];
         // Keep the chosen clear wall explicit after the qibla yaw; the shared

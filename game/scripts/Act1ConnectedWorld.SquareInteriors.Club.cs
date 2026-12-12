@@ -24,7 +24,7 @@ public partial class Act1ConnectedWorld
             point.Z >= Foyer ? LobbyLight : Math.Abs(point.X) >= Wing ? WingLight : HallLight;
     }
 
-    private void BuildClubInterior(Node3D club, Material outer, Material trim)
+    private IEnumerable<Action> BuildClubInteriorJobs(Node3D club, Material outer, Material trim)
     {
         const float h = ClubPlan.Height, t = ClubPlan.Wall, ix = ClubPlan.HalfX, iz = ClubPlan.HalfZ;
         const float foyer = ClubPlan.Foyer, wing = ClubPlan.Wing, low = ClubPlan.SideCeiling;
@@ -91,10 +91,10 @@ public partial class Act1ConnectedWorld
         }
 
         var lamps = new List<VisualInstance3D>();
-        BuildClubFoyer(club, body);
-        BuildClubHall(club, body, h, ClubPlan.Deck, ClubPlan.Stage, lamps);
-        BuildClubWings(club, body);
-        BuildClubDoorSet(club, frontWall, foyerWall, lamps);
+        yield return () => BuildClubFoyer(club, body);
+        yield return () => BuildClubHall(club, body, h, ClubPlan.Deck, ClubPlan.Stage, lamps);
+        yield return () => BuildClubWings(club, body);
+        yield return () => BuildClubDoorSet(club, frontWall, foyerWall, lamps);
         // Keep interior light off the exterior plaster, grounds and adjacent
         // buildings even when shadow maps are disabled. Keep camera layer 1.
         foreach (var part in club.FindChildren("*", nameof(GeometryInstance3D), true, false).OfType<GeometryInstance3D>())

@@ -11,7 +11,7 @@ public partial class Act1ConnectedWorld
     private const float DistrictTop = .818f;
     private const float DistrictSeatZ = -.765f;
 
-    private void BuildPoliceInterior(Node3D room)
+    private IEnumerable<Action> BuildPoliceInteriorJobs(Node3D room)
     {
         void Wall(string name, Vector3 size, Vector3 at) =>
             FacilitySolid(room, "Police" + name, size, at, "ede5d6", "plaster");
@@ -42,11 +42,11 @@ public partial class Act1ConnectedWorld
         floor.Visible = false; // original solid contact remains at y=0
         CivicSurfaceLibrary.Floor(room, "DistrictOak", new(11.62f, 11.62f), new(0, 0, -1.5f))
             .MaterialOverride = DistrictFloorFinish();
-        BuildPoliceCell(room);
-        BuildDistrictReception(room);
-        BuildPoliceWritingCorner(room);
-        BuildDistrictInterview(room);
-        BuildDistrictArchive(room);
+        yield return () => BuildPoliceCell(room);
+        yield return () => BuildDistrictReception(room);
+        yield return () => BuildPoliceWritingCorner(room);
+        yield return () => BuildDistrictInterview(room);
+        yield return () => BuildDistrictArchive(room);
         DistrictPendant(room, new(-2.58f, 0, 1.68f), "PoliceLobbyLight");
         DistrictPendant(room, new(3.43f, 0, 1.73f), "PoliceWaitingLight");
         DistrictPendant(room, new(-3.64f, 0, -4.36f), "PoliceOfficeLight");

@@ -31,7 +31,7 @@ public partial class Act1ConnectedWorld
         ];
     }
 
-    private void BuildSchoolInterior(Node3D school, Material outer, Material trim)
+    private IEnumerable<Action> BuildSchoolInteriorJobs(Node3D school, Material outer, Material trim)
     {
         const float w = SchoolPlan.Width, d = SchoolPlan.Depth, h = SchoolPlan.Height, t = SchoolPlan.Wall;
         const float corridorZ = SchoolPlan.CorridorZ, partition = SchoolPlan.Partition;
@@ -100,12 +100,12 @@ public partial class Act1ConnectedWorld
             BatchSquareFurniture(radiator, "school-radiator:1.1");
         }
         var lamps = SchoolLights(school);
-        BuildSchoolCloakroom(school, body);
-        BuildSchoolStaffRoom(school, body);
-        BuildClassroom(school, body, SchoolPlan.StaffWall+partition*.5f, SchoolPlan.ClassWall-partition*.5f, SchoolPlan.Doors[1].Title, junior:true);
-        BuildClassroom(school, body, SchoolPlan.ClassWall+partition*.5f, SchoolPlan.MuseumWall-partition*.5f, SchoolPlan.Doors[2].Title, junior:false);
-        BuildSchoolMuseum(school,body);
-        BuildSchoolDoorSet(school,frontWall,corridorWall,lamps);
+        yield return () => BuildSchoolCloakroom(school, body);
+        yield return () => BuildSchoolStaffRoom(school, body);
+        yield return () => BuildClassroom(school, body, SchoolPlan.StaffWall+partition*.5f, SchoolPlan.ClassWall-partition*.5f, SchoolPlan.Doors[1].Title, junior:true);
+        yield return () => BuildClassroom(school, body, SchoolPlan.ClassWall+partition*.5f, SchoolPlan.MuseumWall-partition*.5f, SchoolPlan.Doors[2].Title, junior:false);
+        yield return () => BuildSchoolMuseum(school,body);
+        yield return () => BuildSchoolDoorSet(school,frontWall,corridorWall,lamps);
         var rangedInteriorVisuals = 0;
         void ApplyInteriorRange(GeometryInstance3D visual)
         {

@@ -13,7 +13,7 @@ public partial class Act1ConnectedWorld
     private Node3D? _squareSchool, _squareClub;
     private FarBankRoad[] _civicApproaches = [];
 
-    private void BuildSovkhozSquare(Node3D core)
+    private IEnumerable<Action> BuildSovkhozSquareJobs(Node3D core)
     {
         var square = new Node3D { Name = "SovkhozSquare" };
         square.SetMeta("presentationOwner", nameof(Act1ConnectedWorld));
@@ -30,7 +30,7 @@ public partial class Act1ConnectedWorld
         _squareSchool = school;
         ShelterInterior(school, SchoolPlan.Width, SchoolPlan.Depth, SchoolPlan.Height, SchoolPlan.Wall);
         var schoolPorch = SquarePorch(school, SchoolPlan.Depth, 3.2f, trim, open: true);
-        BuildSchoolInterior(school, schoolPlaster, trim);
+        foreach (var job in BuildSchoolInteriorJobs(school, schoolPlaster, trim)) yield return job;
         CanopySign(schoolPorch, "КАРА-УРМАН УРТА МӘКТӘБЕ\nКАРА-УРМАНСКАЯ СРЕДНЯЯ ШКОЛА", new(2.1f, .70f));
 
         // A village club with a modest timber entrance canopy and low hall.
@@ -38,7 +38,7 @@ public partial class Act1ConnectedWorld
         _squareClub = club;
         ShelterInterior(club, ClubPlan.Width, ClubPlan.Depth, ClubPlan.Height, ClubPlan.Wall);
         var clubPorch = SquarePorch(club, ClubPlan.Depth, 3.2f, trim, open: true);
-        BuildClubInterior(club, clubPlaster, trim);
+        foreach (var job in BuildClubInteriorJobs(club, clubPlaster, trim)) yield return job;
         CanopySign(clubPorch, "МӘДӘНИЯТ ЙОРТЫ\nДОМ КУЛЬТУРЫ", new(3f, 1.0f));
 
         void ShelterInterior(Node3D owner, float width, float depth, float height, float wall)
@@ -54,13 +54,13 @@ public partial class Act1ConnectedWorld
         var office = SquareBuilding(square, "SovkhozOffice", RelocatedSovkhozOfficeCentre, 14f, 9f, 3.2f, 2, brick, roofPitch: 22f, hollow: true);
         SquareWeatherShelter(office, new(0, 3.2f, 0), new(6.65f, 3.2f, 4.15f));
         var officePorch = SquarePorch(office, 9f, 7.36f, trim, open: true);
-        BuildOfficeInterior(office, brick, trim);
+        foreach (var job in BuildOfficeInteriorJobs(office, brick, trim)) yield return job;
         CivicSurfaceLibrary.Sign(office, "«КАРА УРМАН» СОВХОЗЫ\nИДАРӘСЕ · КОНТОРА",
             new(0, 2.861f, officePorch.Front + .066f), 0, new(1.916f, .537f));
 
         // The closed post office: boarded door and a note about letters.
         var post = SquareBuilding(square, "PostOffice", new(-15.5f, 27f), 9f, 7f, 3.1f, 1, PainterlyMaterialLibrary.ForColor("aebfcf", "wood_painted_blue"), roofPitch: 28f);
-        BoardedPostWindows(post, trim);
+        yield return () => BoardedPostWindows(post, trim);
         var postPorch = SquarePorch(post, 7f, 2.3f, trim, boardedDoor: true);
         CanopySign(postPorch, "ПОЧТА", new(1.8f, .6f));
         var note = CivicSurfaceLibrary.FramedFace(post, "PostClosureNotice",
@@ -68,7 +68,7 @@ public partial class Act1ConnectedWorld
             CivicSurfaceLibrary.Face("postal_closure_v1_basecolor.png"));
         note.SetMeta("readableText", "Почта ябык.\nХатлар — кибеттә,\nРазиләдә.\n\nПочта закрыта.\nПисьма — в магазине,\nу Разили.");
 
-        FinishCivicSquare(school, club, office, post);
+        yield return () => FinishCivicSquare(school, club, office, post);
 
         // The plate hangs on a real wall piece between openings (never over a
         // window); `surface` names that piece so the mount check reads its triangles.
@@ -103,11 +103,11 @@ public partial class Act1ConnectedWorld
         ];
 
         // Where the bus used to turn: a concrete pavilion by the road.
-        BuildBusPavilion(square, new(-4.4f, 20f));
-        BuildPlazaPaving(square, _civicApproaches);
-        BuildCivicGarden(square);
-        DressMaidan(square.GetNode<MeshInstance3D>("MaidanPaving"));
-        AddOpenPartStreets(core, _civicApproaches);
+        yield return () => BuildBusPavilion(square, new(-4.4f, 20f));
+        yield return () => BuildPlazaPaving(square, _civicApproaches);
+        yield return () => BuildCivicGarden(square);
+        yield return () => DressMaidan(square.GetNode<MeshInstance3D>("MaidanPaving"));
+        yield return () => AddOpenPartStreets(core, _civicApproaches);
     }
 
     private void SquareWeatherShelter(Node3D owner, Vector3 centre, Vector3 half)

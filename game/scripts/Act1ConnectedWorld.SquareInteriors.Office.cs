@@ -50,7 +50,7 @@ public partial class Act1ConnectedWorld
         EmissionEnergyMultiplier = energy, Roughness = .6f
     };
 
-    private void BuildOfficeInterior(Node3D office, Material outer, Material trim)
+    private IEnumerable<Action> BuildOfficeInteriorJobs(Node3D office, Material outer, Material trim)
     {
         const float w = 14f, d = 9f, fh = 3.2f, h = fh * 2f, t = .35f;
         const float part = 3f;                    // the two partitions stand at x = ±part
@@ -168,11 +168,11 @@ public partial class Act1ConnectedWorld
         var wood = Mat("7d6548", "wood_furniture"); var darkWood = Mat("5a4433", "wood_furniture");
         var steel = Mat("5f6668", "metal"); var paper = Mat("e9e2cf", "paper"); var brass = Mat("b08d57", "metal");
 
-        BuildOfficeHall(room, body, B, Solid, Round, Ball, Lamp, hallHalf, iz, fh, h, galleryEdge);
-        BuildOfficeAccounts(room, body, B, Solid, Round, Lamp, Geranium, part, ix, iz, fh);
-        BuildOfficeRedCorner(room, body, B, Solid, Round, Ball, Lamp, Geranium, part, ix, iz, fh);
-        BuildOfficeDirector(room, body, B, Solid, Round, Ball, Lamp, Geranium, part, ix, iz, fh);
-        BuildOfficeRadioRoom(room, body, B, Solid, Round, Ball, Lamp, Geranium, part, ix, iz, fh);
+        yield return () => BuildOfficeHall(room, body, B, Solid, Round, Ball, Lamp, hallHalf, iz, fh, h, galleryEdge);
+        yield return () => BuildOfficeAccounts(room, body, B, Solid, Round, Lamp, Geranium, part, ix, iz, fh);
+        yield return () => BuildOfficeRedCorner(room, body, B, Solid, Round, Ball, Lamp, Geranium, part, ix, iz, fh);
+        yield return () => BuildOfficeDirector(room, body, B, Solid, Round, Ball, Lamp, Geranium, part, ix, iz, fh);
+        yield return () => BuildOfficeRadioRoom(room, body, B, Solid, Round, Ball, Lamp, Geranium, part, ix, iz, fh);
 
         // Doors: the entrance pair opens outward, every room door into its room.
         SquareInteriorDoor(frontWall, "SquareOfficeEntranceL", "square/office/entrance-l", 0, 1.7f, 2.45f, t, 1, -1, .75f);

@@ -72,15 +72,15 @@ public partial class Act1ConnectedWorld
         yield return () => BuildAct1ImageDiscoveries();
         yield return () => BuildRinatRoadsidePresentation();
         yield return () => BuildWatchingFormsPilot(GetNode<Node3D>("Act1CoreWorldGreybox"));
-        yield return () => BuildSovkhozSquare(GetNode<Node3D>("Act1CoreWorldGreybox"));
+        foreach (var job in BuildSovkhozSquareJobs(GetNode<Node3D>("Act1CoreWorldGreybox"))) yield return job;
         yield return () => BuildRearYardGate(GetNode<Node3D>("Act1CoreWorldGreybox"));
         yield return () => ConfigureInvestigationRevisits();
         yield return () => BuildOpeningSleep();
-        yield return () => BuildMosqueInterior();
+        foreach (var job in BuildMosqueInteriorJobs()) yield return job;
         yield return () => RestyleVillageMosque();
         yield return () => BuildBathhouse();
         yield return () => BuildPublicBuildings();
-        yield return () => BuildPolicePost();
+        foreach (var job in BuildPolicePostJobs()) yield return job;
         yield return () => DetailDistrictOffice(_policePost!);
         yield return () => BuildFapPlate();
         yield return () => BuildPlateFaces();
