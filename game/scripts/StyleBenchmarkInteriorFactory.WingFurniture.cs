@@ -155,7 +155,7 @@ public static partial class StyleBenchmarkInteriorFactory
             float y = loft - edge*.095f - Mathf.Sqrt(side*side+foot*foot)*drop*(.96f+.035f*folds);
             x += Mathf.Sign(x)*side*(.022f+.011f*folds);
             z += foot*(.045f+.008f*Mathf.Cos(29*x));
-            tool.SetUV(new(u*width,z));
+            tool.SetUV(new(u*width, v*length+foot*drop));
             tool.AddVertex(new(x,y,z));
         }
         for (var j = 0; j < rows+(overFoot ? 3 : 0); j++)

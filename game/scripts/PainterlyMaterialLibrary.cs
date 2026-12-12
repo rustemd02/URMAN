@@ -1466,7 +1466,21 @@ public static class PainterlyMaterialLibrary
     {
         var key = $"moving-cloth:{htmlColor}";
         if (Materials.TryGetValue(key, out var existing)) return existing;
-        var material = (ShaderMaterial)ForColor(htmlColor, "cloth", sheltered: true).Duplicate();
+        return BindCloth(key, (ShaderMaterial)ForColor(htmlColor, "cloth", sheltered: true));
+    }
+
+    // Keep the towel, curtain or quilt's own weave. Only its moving instance
+    // should take pigment from cloth space rather than the surrounding wall.
+    internal static ShaderMaterial ForMovingCloth(ShaderMaterial fabric)
+    {
+        if (fabric.Shader != RigidPainterlyShader && fabric.Shader != PainterlyShader) return fabric;
+        var key = $"moving-cloth:surface:{fabric.GetInstanceId()}";
+        return Materials.TryGetValue(key, out var existing) ? existing : BindCloth(key, fabric);
+    }
+
+    private static ShaderMaterial BindCloth(string key, ShaderMaterial fabric)
+    {
+        var material = (ShaderMaterial)fabric.Duplicate();
         material.SetShaderParameter("authored_uv_texture", true);
         material.SetShaderParameter("bound_uv_pigment", true);
         material.SetShaderParameter("ground_darken", 0f);

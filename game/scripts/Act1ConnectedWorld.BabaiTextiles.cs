@@ -79,6 +79,8 @@ public partial class Act1ConnectedWorld
                 if (cut is not null) cuts.Add((cut, bounds), baked);
                 part.Mesh = baked;
             }
+            if (part.MaterialOverride is ShaderMaterial fabric)
+                part.MaterialOverride = PainterlyMaterialLibrary.ForMovingCloth(fabric);
             _babaiCloths.Add(new BabaiCloth(part, local.AffineInverse(), centre, bounds,
                 edges, Mathf.Sign(reach), sash, draft, draftEdge, _babaiCloths.Count * 2.4f,
                 hem switch { Hem.Coat => 8.5f, Hem.DoubleBed or Hem.SingleBed => 10f, Hem.Table => 14f,
@@ -122,13 +124,14 @@ public partial class Act1ConnectedWorld
 
                 // DrapedCloth UVs measure the unbent fabric from its corner.
                 // Bedspread uses signed u from -5/8 to 5/8 of the mattress
-                // width. Only the double bed has extra rows past the foot.
+                // width. On the double bed V follows the hanging foot down
+                // past the end of the mattress (the opposite end is tucked).
                 float tail = hem == Hem.Table
                     ? drop - (edge switch { 0 => uv[i].X, 1 => extent.X - uv[i].X,
                         2 => extent.Y - uv[i].Y, _ => uv[i].Y })
-                    : edge == 2 ? p.Z + bounds.Position.Z
+                    : edge == 2 ? uv[i].Y + bounds.Position.Z
                     : (edge == 0 ? -uv[i].X : uv[i].X) - .8f * extent.X;
-                float length = hem == Hem.Table ? drop : edge == 2 ? .045f : .2f * extent.X;
+                float length = hem == Hem.Table ? drop : edge == 2 ? extent.Y + bounds.Position.Z : .2f * extent.X;
                 float t = hem == Hem.Table && p.Y >= -.001f ? 0 : Mathf.Clamp(tail / length, 0, 1);
                 var axis = edge switch { 0 => Vector3.Left, 1 => Vector3.Right, 2 => Vector3.Back, _ => Vector3.Forward };
                 float ripple = .8f + .19f * Mathf.Sin(16f * (edge < 2 ? p.Z : p.X) + 2f * t);

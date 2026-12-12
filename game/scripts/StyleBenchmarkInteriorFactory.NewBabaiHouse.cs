@@ -240,7 +240,9 @@ public static partial class StyleBenchmarkInteriorFactory
             float spread = gathered ? .085f + .915f * (1f - Mathf.Exp(-6f * v)) : 1f;
             float sag = gathered ? v * (.018f * fold + .04f * (u-.5f)) : .012f * Mathf.Pow(Mathf.Sin(u * 4f * Mathf.Pi), 2f);
             float depth = gathered ? spread * .015f * fold : v * (.005f * fold + .007f * v);
-            cloth.SetUV(new(u, v));
+            // The palas carries one full pattern. The loose pieces use
+            // metre UVs so the scarf and apron have the same weave density.
+            cloth.SetUV(gathered ? new(u * width, v * height) : new(u, v));
             cloth.AddVertex(new((u-.5f)*spread*width, -v*height-sag, depth));
         }
         for (var y = 0; y < rows; y++)
