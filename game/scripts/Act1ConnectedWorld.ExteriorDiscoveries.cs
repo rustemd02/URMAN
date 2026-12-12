@@ -11,6 +11,10 @@ public partial class Act1ConnectedWorld
     private Node3D? _mainStreetSignBoard;
     private Node3D? _mainStreetSignReverseSide;
     private bool? _arrivalBenchFound;
+    private InteractionTarget? _benchStart;
+    private Tween? _benchRun;
+    private Label3D? _benchFinish;
+    private float _benchBest = float.PositiveInfinity;
     private bool? _arrivalWellFound;
     private bool? _mainStreetSignFound;
     private Tween? _arrivalWellMittenTurn;
@@ -54,13 +58,81 @@ public partial class Act1ConnectedWorld
         // The targets remain owned by the existing logical village zone. The
         // visible counterparts live in Act1CoreWorldGreybox because the legacy
         // StyleBenchmarkZone presentation is intentionally suppressed.
-        DiscoveryTarget(village, "arrival-bench-race-notches", new(1.55f, .23f, .20f),
+        _benchStart = DiscoveryTarget(village, "arrival-bench-race-notches", new(1.55f, .23f, .20f),
             new(4.9f, benchGround + .78f, 6.285f), true);
+        _benchStart.PresentationRepeatAvailable = () => _arrivalBenchFound == true
+            && ActiveZoneId == "village_day" && IsInstanceValid(_babaiYardSideGatePivot);
+        _benchStart.PresentationRepeat = StartBenchRun;
         DiscoveryTarget(village, "arrival-insulated-well", new(1.6f, 1.7f, 1.2f),
             new(-4.2f, wellGround + 1.35f, 4.6f), true);
         DiscoveryTarget(village, "main-street-sign-reverse", new(1.35f, .95f, .80f),
             _mainStreetSignBoard!.GlobalPosition, true);
 
+    }
+
+    private void EndBenchRun()
+    {
+        _benchRun?.Kill();
+        _benchRun = null;
+        if (IsInstanceValid(_benchFinish)) _benchFinish!.QueueFree();
+        _benchFinish = null;
+    }
+
+    // The four notches are already a memory of racing Marat to the gate.
+    // A repeat is local play, never a second journal dispatch or a quest.
+    private void StartBenchRun()
+    {
+        if (_runtimeBridge?.SessionIdentity is not { } session
+            || _babaiYardSideGatePivot is not { } gate
+            || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
+            || player.VehicleControlled || player.InIntro || player.ModalOpen) return;
+        EndBenchRun();
+        var start = player.GlobalPosition;
+        var finish = gate.GlobalPosition + Vector3.Back * .75f;
+        var marker = new Label3D
+        {
+            Name = "BenchRunFinish", Text = "Калитка бабая", FontSize = 34,
+            PixelSize = .005f, OutlineSize = 7, Modulate = new Color("ffe6af"),
+            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Shaded = false
+        };
+        AddChild(marker);
+        marker.GlobalPosition = finish + Vector3.Up * 2.45f;
+        _benchFinish = marker;
+        player.NotifyTraversal("До калитки бабая! Время пойдёт с первого шага.");
+        float began = -1f;
+        int lastTenth = -1;
+        _benchRun = CreateTween().SetProcessMode(Tween.TweenProcessMode.Physics);
+        _benchRun.TweenMethod(Callable.From<float>(elapsed =>
+        {
+            if (!ReferenceEquals(session, _runtimeBridge?.SessionIdentity) || ActiveZoneId != "village_day"
+                || !IsInstanceValid(player) || player.VehicleControlled || player.ModalOpen || player.InIntro)
+            { EndBenchRun(); return; }
+            var feet = player.GlobalPosition;
+            if (began < 0f)
+            {
+                var step = feet - start;
+                if (step.X * step.X + step.Z * step.Z < .04f) return;
+                began = elapsed;
+            }
+            var seconds = elapsed - began;
+            var gap = feet - finish;
+            if (gap.X * gap.X + gap.Z * gap.Z <= 1.65f * 1.65f && Mathf.Abs(gap.Y) < 2f)
+            {
+                var first = !float.IsFinite(_benchBest);
+                var faster = seconds < _benchBest;
+                _benchBest = Mathf.Min(seconds, _benchBest);
+                player.NotifyTraversal(first ? $"{seconds:F2} с. Марат бы сказал, что я раньше начал."
+                    : faster ? $"Новый рекорд прогулки — {seconds:F2} с!"
+                    : $"{seconds:F2} с   ·   Лучшее время за прогулку — {_benchBest:F2} с");
+                EndBenchRun();
+                return;
+            }
+            var tenth = (int)(seconds * 10);
+            if (tenth == lastTenth) return;
+            lastTenth = tenth;
+            marker.Text = $"Калитка бабая  ·  {seconds:F1} с";
+        }), 0f, 60f, 60d);
+        _benchRun.TweenCallback(Callable.From(EndBenchRun));
     }
 
     private void BuildArrivalBenchDiscovery(Node3D parent, float groundY)
@@ -214,7 +286,11 @@ public partial class Act1ConnectedWorld
     {
         if (_runtimeBridge?.ActiveSceneId is null) return;
         if (DiscoverySessionChanged(ref _exteriorDiscoverySession))
+        {
+            EndBenchRun();
+            _benchBest = float.PositiveInfinity;
             _arrivalBenchFound = _arrivalWellFound = _mainStreetSignFound = null;
+        }
         if (_arrivalDiscoveryCollision is not null)
             _arrivalDiscoveryCollision.CollisionLayer = ActiveZoneId is "village_day" or "zirat_road" or "kara_urman_night" ? 1u : 0u;
         var state = _runtimeBridge.SelectRuntimeState();
@@ -223,6 +299,8 @@ public partial class Act1ConnectedWorld
             && entry.GetProperty("status").GetString() is "confirmed" or "hypothesis";
 
         var benchFound = Found("arrival-bench-race-notches");
+        if (benchFound && _benchStart is not null && IsInstanceValid(_babaiYardSideGatePivot))
+            _benchStart.Prompt = "Пробежать до калитки бабая на время";
         if (_arrivalBenchSnow is not null && _arrivalBenchNotches is not null && _arrivalBenchFound != benchFound)
         {
             _arrivalBenchSnow.Visible = !benchFound;
