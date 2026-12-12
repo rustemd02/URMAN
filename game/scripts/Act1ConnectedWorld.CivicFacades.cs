@@ -85,13 +85,13 @@ public partial class Act1ConnectedWorld
         var lamp = OfficeGlow("ffcc83", .72f);
         Finish(school, 20, 11, 3.4f, 16, "ae5741", spruce);
         Finish(club, 16, 12, 4.2f, 12, "246568", wine);
-        Finish(office, 14, 9, 6.4f, 22, "86432f", dark);
+        BuildManorPortico(office);
         Finish(post, 9, 7, 3.1f, 28, "547c98", blue);
 
         void Finish(Node3D house, float width, float depth, float height, float pitch, string tint, Material accent)
         {
             var j = new CivicJoinery(house);
-            var wall = CivicCladding(house, tint, house == school || house == office);
+            var wall = CivicCladding(house, tint, house == school);
             var x = width / 2;
             var z = depth / 2;
             var slope = Mathf.DegToRad(pitch);
@@ -146,7 +146,7 @@ public partial class Act1ConnectedWorld
             j.Part(zinc,new(width+.96f,.12f,.18f),new(0,ridge+.05f,0));
             var porch = house.GetNode<MeshInstance3D>("Canopy");
             var canopyY = house == club ? 3f : 2.65f;
-            var span = house == club ? 9.1f : house == school ? 3.95f : house == office ? 3.3f : 2.72f;
+            var span = house == club ? 9.1f : house == school ? 3.95f : 2.72f;
             var run = house == club ? 2.05f : 1.54f;
             porch.Mesh = new BoxMesh { Size = new(span,.13f,run) };
             porch.Position = new(0,canopyY,z+run/2);
@@ -154,7 +154,7 @@ public partial class Act1ConnectedWorld
             j.Part(copper,new(span+.11f,.033f,.14f),new(0,canopyY-.1f,z+run));
             for (float p=-span/2+.1f;p<span/2;p+=.26f)
                 j.Part(house == club ? copper : accent,new(.055f,.065f,run-.1f),new(p,canopyY-.094f,z+run/2-.05f));
-            var postX = house == club ? 1.43f : house == school ? 1.34f : house == office ? 1.13f : .98f;
+            var postX = house == club ? 1.43f : house == school ? 1.34f : .98f;
             foreach (var s in new[] {-1,1})
             {
                 var support = house.GetNode<MeshInstance3D>($"CanopyPost{s}");
@@ -224,16 +224,6 @@ public partial class Act1ConnectedWorld
                         j.Part(lamp,new(.075f,.055f,.075f),new(s*(.19f+.36f*k),2.85f,z+1.93f));
                 }
             }
-            else if (house == office)
-            {
-                foreach (var s in new[]{-1,1})
-                {
-                    j.Part(stone,new(.35f,height,.21f),new(s*1.28f,height/2,z+.02f));
-                    j.Part(ivory,new(.46f,.21f,.31f),new(s*1.28f,height-.12f,z+.05f));
-                    j.Part(blue,new(.07f,2f,.075f),new(s*.46f,4.9f,z+.035f));
-                }
-                for (int i=0;i<4;i++) j.Part(blue,new(1.7f,.042f,.08f),new(0,4.12f+.47f*i,z+.04f));
-            }
             else
             {
                 j.Part(blue,new(.53f,.61f,.22f),new(-1.43f,1.32f,z+.12f));
@@ -252,40 +242,8 @@ public partial class Act1ConnectedWorld
 
     private static void FinishYardJoinery(Node3D core)
     {
-        var shed = core.GetNode<Node3D>("BabaiStorageBarn");
-        var lean = core.GetNode<Node3D>("BabaiMoonOuthouse");
-        var boards = Mat("70523f","wood_fence");
-        var pine = Mat("ad8055","wood_fence");
-        var iron = Mat("3e423d","metal");
-        var j = new CivicJoinery(shed);
-        // Keep the passage between the open leaf and the right jamb clear.
-        foreach (var s in new[]{-1,1})
-        {
-            for (int i=0;i<9;i++)
-                j.Part(i%4==0 ? pine : boards,new(.038f,2.52f,.037f),new(s*(.98f+i*.182f),1.35f,2.257f));
-            for (int i=0;i<23;i++)
-                j.Part(boards,new(.038f,2.52f,.039f),new(s*2.557f,1.35f,-2.06f+i*.187f));
-            for (int i=0;i<13;i++)
-                j.Part(i%4==0 ? pine : boards,new(.19f,.8f-.06f*i,.075f),new(s*(.1f+i*.19f),3.05f-.03f*i,2.2f));
-            j.Part(boards,new(2.5f,.12f,.09f),new(s*1.25f,2.65f,2.245f));
-            j.Part(iron,new(.029f,.085f,.69f),new(-.929f,1.24f+s*.79f,2.63f));
-            j.Part(iron,new(.13f,.24f,.084f),new(-.878f,1.24f+s*.79f,2.303f));
-            j.Part(pine,new(.082f,.98f,.12f),new(s*.69f,1.49f,-2.242f));
-        }
-        j.Part(pine,new(1.59f,.085f,.21f),new(0,1.043f,-2.27f));
-        j.Part(pine,new(1.59f,.085f,.14f),new(0,1.96f,-2.24f));
-        j.Flush();
-        var hut = new CivicJoinery(lean);
-        foreach (var s in new[]{-1,1})
-        {
-            hut.Part(boards,new(.098f,2.15f,.09f),new(s*.661f,1.18f,.76f));
-            hut.Part(iron,new(.52f,.063f,.026f),new(-.407f,1.14f+s*.76f,.81f));
-            hut.Part(iron,new(.061f,.146f,.045f),new(-.63f,1.14f+s*.76f,.827f));
-            for (int i=0;i<8;i++)
-                hut.Part(boards,new(.025f,2.13f,.026f),new(s*.744f,1.16f,-.656f+i*.187f));
-        }
-        hut.Part(boards,new(1.64f,.114f,.081f),new(0,2.278f,.883f));
-        hut.Flush();
+        FitWorkshopHardware(core.GetNode<Node3D>("BabaiStorageBarn"));
+        FitPrivyBoarding(core.GetNode<Node3D>("BabaiMoonOuthouse"));
     }
 
     private void FinishServiceDetails()
@@ -332,21 +290,6 @@ public partial class Act1ConnectedWorld
                     gutters.Part(iron,new(.114f,.046f,.2f),new(5.49f,y,s*5.223f));
             }
             gutters.Flush();
-        }
-        if (_bathhouse is { } bath)
-        {
-            // Small timber storm cover over the wash-room pane, above the
-            // existing head flashing. Nothing crosses the working sash.
-            var awning = new CivicJoinery(bath);
-            var wood = Mat("845c3e","wood");
-            awning.Part(wood,new(1.13f,.073f,.41f),new(.65f,2.205f,-2.788f),-17);
-            awning.Part(zinc,new(1.17f,.026f,.44f),new(.65f,2.258f,-2.794f),-17);
-            foreach(int s in new[]{-1,1})
-            {
-                awning.Part(wood,new(.071f,.36f,.076f),new(.65f+s*.49f,2.058f,-2.65f));
-                awning.Part(wood,new(.064f,.061f,.324f),new(.65f+s*.49f,2.04f,-2.772f),34);
-            }
-            awning.Flush();
         }
         foreach(var panel in FindDescendants<MeshInstance3D>(this)
                     .Where(m=>m.Name=="OutbuildingShed_Door_Panel_LOD0" && m.IsVisibleInTree()).ToArray())

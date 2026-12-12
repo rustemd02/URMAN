@@ -247,7 +247,12 @@ public partial class Act1ConnectedWorld
             if(sign.HasMeta("timberGateMount"))continue;
             if(!sources.TryGetValue(sign.AddressId,out var source))continue;
             var surface=source.HasMeta("addressSignSurfaceName")?source.GetMeta("addressSignSurfaceName").AsString():null;
-            if(AddressFacadeMount.Inspect(source,sign.GlobalPosition,sign.GlobalBasis.Z,this,surface).Supported)continue;
+            var mount=AddressFacadeMount.Inspect(source,sign.GlobalPosition,sign.GlobalBasis.Z,this,surface);
+            if(mount.Supported)
+            {
+                sign.FitBacking(mount.Depth);
+                continue;
+            }
             if(!AddressFacadeMount.TryFind(source,source.GetMeta("addressSignDoor").AsVector3(),
                 source.GetMeta("addressSignPreferredOutward").AsVector3(),this,
                 out var point,out var outward,out var owner,out var failure,surface))
@@ -271,6 +276,7 @@ public partial class Act1ConnectedWorld
             sign.GlobalPosition=point;
             sign.GlobalBasis=new Basis(Vector3.Up,Mathf.Atan2(outward.X,outward.Z));
             source.SetMeta("addressSignMountOwner",owner);
+            sign.FitBacking(AddressFacadeMount.Inspect(source,point,outward,this,surface).Depth);
         }
         SetMeta("addressImportIssues",_addressImportIssues.Count);
     }
@@ -303,6 +309,7 @@ public partial class Act1ConnectedWorld
             _addressRoot!.AddChild(plate);
             plate.Bind(registry,r.AddressId);
             if(r.AddressId=="ADR-MOSQUE")ApplyMosqueAddressArtwork(plate);
+            if (r.SourceKey.StartsWith("act1/square/",StringComparison.Ordinal)) plate.FitBacking(.035f);
             plate.GlobalPosition=r.SignPoint;
             var signOutward=r.SignOutward??r.Outward;
             plate.GlobalBasis=new Basis(Vector3.Up,Mathf.Atan2(signOutward.X,signOutward.Z));

@@ -145,6 +145,7 @@ public partial class Act1ConnectedWorld
         };
         yield return () => AddressRead += RememberReadAddress;
         yield return () => BuildAct1Vehicles();
+        yield return () => BuildResidentParking();
         yield return () =>
         {
             // Parallel lane (docs/production/parallel_lanes_2026-10-01.md): mechanics and

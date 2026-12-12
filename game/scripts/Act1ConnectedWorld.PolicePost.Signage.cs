@@ -115,13 +115,12 @@ public partial class Act1ConnectedWorld
             label.Visible=false;
             var lettering=PolicePrintedMaterial("police_car.png",vinyl:true);
             var aspect=(float)lettering.GetMeta("printAspect").AsDouble();
-            var size=aspect>1.61f/.19f?new Vector2(1.61f,1.61f/aspect):new Vector2(.19f*aspect,.19f);
+            var size=aspect>1.28f/.15f?new Vector2(1.28f,1.28f/aspect):new Vector2(.15f*aspect,.15f);
             var decal=new MeshInstance3D {Name="PoliceDoorVinyl"+label.Name,
-                Transform=label.Transform,Mesh=new QuadMesh {Size=size},
+                Mesh=VehicleVisualFactory.DistrictBand(Mathf.Sign(label.Position.X),size,.008f),
                 MaterialOverride=lettering,
                 CastShadow=GeometryInstance3D.ShadowCastingSetting.Off};
             label.GetParent().AddChild(decal);
-            decal.Position+=decal.Basis.Z*.0008f;
         }
     }
 

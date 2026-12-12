@@ -38,7 +38,7 @@ public partial class Act1ConnectedWorld
         var building = _publicBuildings.SingleOrDefault(room => room.Id == id);
         if (building is null || building.Room.GetNodeOrNull<StaticBody3D>("TimberFloorBody") is not { } timber)
             return false;
-        var subject = building.Room.GetNodeOrNull<Node3D>("ClubStageDeck");
+        var subject = building.Room.GetNodeOrNull<Node3D>("CouncilReception");
         if (subject is null) return false;
         var localFeet = new Vector3(1.10f, .06f, -.73f);
         var aim = subject.GlobalPosition + Vector3.Up;

@@ -227,8 +227,8 @@ public partial class Act1ConnectedWorld
     {
         var teal = PainterlyMaterialLibrary.ForColor("2b555d", "wood_painted_trim");
         var cream = PainterlyMaterialLibrary.ForColor("efe3c6", "wood_painted_trim");
-        var pine = PainterlyMaterialLibrary.ForColor("956343", "wood_facade");
-        var wall = CivicSurfaceLibrary.PublicFacade("admin", "8ca699");
+        var pine = PainterlyMaterialLibrary.ForColor("544034", "wood_facade");
+        var wall = CivicSurfaceLibrary.PublicFacade("admin", "668783");
         var roof = PainterlyMaterialLibrary.ForColor("485b64", "roof_metal");
         var metal = RuralPropMaterials.Surface("steel", "475459");
         var trim = new CivicTrim(building);

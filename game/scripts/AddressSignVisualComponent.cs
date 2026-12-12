@@ -16,8 +16,8 @@ public partial class AddressSignVisualComponent : Node3D
         SetMeta("address_id",addressId);
         SetMeta("textSource","SettlementRegistry");
         SetMeta("notQuestMarker",true);
-        var frame=new StandardMaterial3D{AlbedoColor=Color.FromHtml("a3a091"),Metallic=0f,Roughness=.78f}; // VIS-095: painted frame, dielectric
-        var enamel=new StandardMaterial3D{AlbedoColor=Color.FromHtml("293b43"),Metallic=0f,Roughness=.65f};
+        var frame=new StandardMaterial3D{AlbedoColor=Color.FromHtml("efe7cc"),Metallic=0f,Roughness=.78f}; // VIS-095: painted frame, dielectric
+        var enamel=new StandardMaterial3D{AlbedoColor=Color.FromHtml("153954"),Metallic=0f,Roughness=.39f};
         // VIS-020: the back of a village plate is part of the object. A pressed
         // enamel blank is a folded shell with bolt nuts on its back, not an empty
         // dark plane, so a plate seen from the yard or from the side still reads
@@ -40,11 +40,18 @@ public partial class AddressSignVisualComponent : Node3D
             AddChild(new MeshInstance3D{Name="BoltNut",Position=new(x,y,-.019f),
                 Mesh=new BoxMesh{Size=new(.022f,.022f,.012f)},MaterialOverride=backMetal});
         }
+        if(addressId!="ADR-MOSQUE")
+        {
+            AddChild(new MeshInstance3D{Name="NumberDivider",Position=new(.128f,0,.0185f),
+                Mesh=new BoxMesh{Size=new(.005f,.207f,.002f)},MaterialOverride=frame});
+            AddChild(new MeshInstance3D{Name="MountingPad",Mesh=new BoxMesh(),MaterialOverride=backMetal});
+            FitBacking(AddressFacadeMount.MountOffset);
+        }
         SetMeta("plateAssemblyDepthMm",36f);
         SetMeta("plateBackConstruction","folded metal blank, back plate and four bolt nuts");
-        _tatar=Line("TatarStreet",new(-.09f,.042f,.02f),34);
-        _russian=Line("RussianStreet",new(-.09f,-.036f,.02f),30);
-        _number=Line("HouseNumber",new(.215f,0,.021f),65);
+        _tatar=Line("TatarStreet",new(-.078f,.044f,.021f),48);
+        _russian=Line("RussianStreet",new(-.078f,-.039f,.021f),42);
+        _number=Line("HouseNumber",new(.209f,0,.021f),84);
         // Small plates are not worth a shadow pass in every cascade (render histogram 09.10: 319 casters).
         // Meshes at or above 0.8 m in their largest dimension keep their shadow; labels are text and always small.
         foreach(var child in GetChildren())
@@ -55,6 +62,16 @@ public partial class AddressSignVisualComponent : Node3D
         }
         RefreshLabels();
     }
+    internal void FitBacking(float depth)
+    {
+        if(GetNodeOrNull<MeshInstance3D>("MountingPad") is not { Mesh: BoxMesh pad } part)return;
+        // Bed the rear of the pad into the actual surveyed wall. Keep its
+        // four corners behind the folded lip and all four bolts in material.
+        var thickness=Mathf.Max(.005f,depth+.005f-.011f);
+        pad.Size=new(.576f,.208f,thickness);
+        part.Position=new(0,0,-.011f-thickness*.5f);
+    }
+
     private Label3D Line(string name,Vector3 position,int fontSize)
     {
         var label=new Label3D{Name=name,Position=position,Font=ThemeDB.FallbackFont,FontSize=fontSize,PixelSize=.00135f,
@@ -66,7 +83,15 @@ public partial class AddressSignVisualComponent : Node3D
     {
         if(_registry is null || !_registry.TryResolve(AddressId,out var record) || _tatar is null || _russian is null || _number is null)return;
         var street=_registry.Streets[record.StreetId];
-        _tatar.Text=street.Tatar;_russian.Text=street.Russian;_number.Text=record.HouseNumber;
+        static void SetLine(Label3D label,string value,float width)
+        {
+            label.Text=value;
+            var extent=label.Font.GetStringSize(value,fontSize:label.FontSize);
+            label.PixelSize=Mathf.Min(.00135f,width/Mathf.Max(1f,extent.X));
+        }
+        SetLine(_tatar,street.Tatar,.362f);
+        SetLine(_russian,street.Russian,.362f);
+        SetLine(_number,record.HouseNumber,.137f);
         SetMeta("displayAddress",_registry.FormatAddress(AddressId));
     }
 }

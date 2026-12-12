@@ -1146,6 +1146,56 @@ public partial class Act1ConnectedWorld
         }
     }
 
+    // Keep the entire openwork transom above the existing cart header. Its
+    // flanking posts and the two open leaves still own the passage collision.
+    private static void TimberGateCrown(Dictionary<string,List<Transform3D>> parts,
+        Basis basis, Vector3 at, string paint, string addressId)
+    {
+        var seed = TimberHomeStyle.StableHash(addressId);
+        var rise = .32f + ((seed >> 13) % 6)*.052f;
+        const float span = 1.89f;
+        const string bone = "eadcc0|wood_painted_trim";
+        var length = Mathf.Sqrt(span*span+rise*rise);
+        var pitch = Mathf.Atan2(rise,span);
+        void Cut(string finish, Vector3 size, float x, float y, float z, float rake = 0f)
+        {
+            FencePart(parts,finish,size,new(basis * new Basis(Vector3.Back,rake),at+basis*new Vector3(x,y,z)));
+        }
+        // Thin vertical staves follow the two rakes. Their alternating cut
+        // shoulders and open bays are visible from either side of the road.
+        var bays = 6 + (int)((seed >> 4)%4);
+        var step = span/bays;
+        var width = step * (.24f + ((seed >> 19)%3)*.07f);
+        foreach (var side in new[] {-1f,1f})
+        {
+            var centre = side*span*.5f;
+            Cut(paint,new(length+.034f,.096f,.28f),centre,rise*.5f,0,-side*pitch);
+            Cut("4a4d4a|metal",new(length+.123f,.032f,.368f),centre,rise*.5f+.056f,0,-side*pitch);
+            Cut(bone,new(length,.055f,.036f),centre,rise*.5f-.023f,.153f,-side*pitch);
+            for (var i = 1; i < bays; i++)
+            {
+                var x = step*i;
+                var h = rise*(1f-x/span)-.025f;
+                if (h < .052f) break;
+                Cut(i%2==0?bone:paint,new(width,h+.01f,.095f),side*x,h*.5f,0);
+                if (h > .16f && i%2==1)
+                {
+                    var shoulder = Math.Min(.085f,step*.37f);
+                    Cut(bone,new(shoulder,shoulder,.115f),side*x,h*.54f,0,Mathf.Pi*.25f);
+                }
+            }
+            // The sawn border overlays the street face of the solid lintel.
+            // No pendants extend below it, even over the wheel tracks.
+            for (var i=0; i<bays; i++)
+            {
+                var x = (i+.5f)*step;
+                Cut(bone,new(step*.43f,.064f,.028f),side*x,-.128f,.105f);
+            }
+        }
+        Cut(paint,new(.123f,rise+.12f,.134f),0,(rise+.12f)*.5f,0);
+        Cut(bone,new(.17f,.062f,.185f),0,rise+.145f,0);
+    }
+
     private static void BuildTimberStreetGate(Node3D root, StaticBody3D body, Vector2 centre, Vector2 along,
         Vector2 inward, string colour, FenceDesign design, Dictionary<string, List<Transform3D>> parts, string addressId)
     {
@@ -1236,6 +1286,8 @@ public partial class Act1ConnectedWorld
             FencePart(parts, paint, new(3.62f,.14f,.19f), new(basis, at + Vector3.Up * (postTopHeight + .07f)));
             FencePart(parts, "eadcc0|wood_painted_trim", new(3.74f,.065f,.25f),
                 new(basis, at + Vector3.Up * (postTopHeight + .1725f)));
+            TimberGateCrown(parts,basis,at+Vector3.Up*(postTopHeight+.205f),paint,addressId);
+            anchor.SetMeta("carvedHeader",true);
         }
     }
 

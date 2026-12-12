@@ -41,7 +41,6 @@ public partial class Act1ConnectedWorld
         SquarePorch(club, 12f, 3.2f, trim, open: true);
         BuildClubInterior(club, clubFinish, PainterlyMaterialLibrary.ForColor("eeeae0", "wood_painted_trim"));
         SquareSign(club, new(0, 3.61f, 6.16f), "МӘДӘНИЯТ ЙОРТЫ\nДОМ КУЛЬТУРЫ", 54, new Color(.55f, .12f, .1f), plate: false);
-        SquarePoster(club, new(-4.4f, 1.65f, 6.07f), "САБАНТУЙ");
 
         // Relayout v3 stood these shells on the arrival composition's tree line
         // and on terrain snow relief. Remove every tree whose root is inside a
@@ -56,9 +55,9 @@ public partial class Act1ConnectedWorld
         // It can be entered: a double-height hall, four rooms, and somebody's lamp left on.
         var office = SquareBuilding(square, "SovkhozOffice", RelocatedSovkhozOfficeCentre, 14f, 9f, 3.2f, 2, brick, roofPitch: 22f, hollow: true);
         SquareWeatherShelter(office, new(0, 3.2f, 0), new(6.65f, 3.2f, 4.15f));
-        SquarePorch(office, 9f, 2.6f, trim, open: true);
+
         BuildOfficeInterior(office, brick, trim);
-        SquareSign(office, new(2.9f, 2.2f, 4.58f), "«КАРА УРМАН» СОВХОЗЫ\nИДАРӘСЕ · КОНТОРА", 30, new Color(.15f, .15f, .15f));
+        SquareSign(office, new(0, 2.861f, 4.566f), "«КАРА УРМАН» СОВХОЗЫ\nИДАРӘСЕ · КОНТОРА", 30, new Color(.15f, .15f, .15f));
 
         // The closed post office: boarded door and a note about letters.
         var post = SquareBuilding(square, "PostOffice", new(-15.5f, 27f), 9f, 7f, 3.1f, 1, PainterlyMaterialLibrary.ForColor("aebfcf", "wood_painted_blue"), roofPitch: 28f);
@@ -91,7 +90,9 @@ public partial class Act1ConnectedWorld
         var clubFoot = AddressGround(club.ToGlobal(new Vector3(0, 0, 6f + SquareStepsRun(club, 6f) + .5f)));
         var clubLanding = club.ToGlobal(new Vector3(0, .01f, 6.8f));
         Address(club, "DK", "14", "URM-Q03-P0002", 4.4f, "Pier4Skin", 12f, 1.3f, "culture", new[] { clubFoot, clubLanding });
-        Address(office, "OFFICE", "16", "URM-Q03-P0003", -4.2f, "Pier1Skin", 9f, 1.3f, "office");
+        var officeFoot = AddressGround(office.ToGlobal(new(0,0, ManorLanding + SquareStepsRun(office,ManorLanding) + .55f)));
+        Address(office, "OFFICE", "16", "URM-Q03-P0003", -4.2f, "Pier1Skin", 9f, 2.6f, "office",
+            new[] { officeFoot, office.ToGlobal(new(0,.01f,5.55f)) });
         Address(post, "POST", "18", "URM-Q03-P0004", -3.7f, "Walls", 7f, 1.3f, "post");
 
         // Where the bus used to turn: a concrete pavilion by the road.
@@ -332,15 +333,8 @@ public partial class Act1ConnectedWorld
         }
         var size = building.Name.ToString() switch {
             "OldSchool" => new Vector2(2.1f,.70f), "HouseOfCulture" => new Vector2(3.0f,1.0f),
-            "SovkhozOffice" => new Vector2(2.4f,.8f), _ => new Vector2(1.8f,.6f) };
+            "SovkhozOffice" => new Vector2(1.916f,.537f), _ => new Vector2(1.8f,.6f) };
         CivicSurfaceLibrary.Sign(building,text,at,0,size);
-    }
-
-    private static void SquarePoster(Node3D building, Vector3 at, string text)
-    {
-        // The source atlas cell is 2:1. Preserve that ratio on a solid pier.
-        var poster = CivicSurfaceLibrary.FramedFace(building,"SabantuyPoster",at,0,new(1.2f,.60f),CivicSurfaceLibrary.Face("notices_v2_atlas.png",2,4,4));
-        poster.SetMeta("readableText","САБАНТУЙ"); // No date is printed on this village notice.
     }
 
     private void BuildBusPavilion(Node3D square, Vector2 at)
@@ -485,7 +479,12 @@ public partial class Act1ConnectedWorld
         foreach(var building in buildings)
         {
             var depth=building.Name.ToString() switch { "OldSchool"=>11f,"HouseOfCulture"=>12f,"SovkhozOffice"=>9f,_=>7f };
-            var apron=building.Name.ToString()=="HouseOfCulture" ? SquareStepsRun(building,6f)+.5f : 1.7f;
+            var apron=building.Name.ToString() switch
+            {
+                "HouseOfCulture" => SquareStepsRun(building,6f)+.5f,
+                "SovkhozOffice" => ManorLanding-4.5f+SquareStepsRun(building,ManorLanding)+.55f,
+                _ => 1.7f
+            };
             var target=building.ToGlobal(new Vector3(0,0,depth*.5f+apron));
             var direction=(new Vector2(target.X,target.Z)-centre).Normalized();
             // A short broad ramp bridges the level platform to its downhill

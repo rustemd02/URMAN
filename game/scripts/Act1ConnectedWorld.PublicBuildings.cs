@@ -39,7 +39,7 @@ public partial class Act1ConnectedWorld
     {
         if (_publicBuildings.Count != 0) throw new InvalidOperationException("Public buildings are already assembled.");
         var council = PreparePublicBuilding("council", "EastStreetHorizonFacade", "H040", "bakcha", "9", "URM-Q01-P0139", "council-building-sign");
-        BuildCouncilClub(council);
+        BuildCouncilOffice(council);
         SquareWeatherShelter(council.Room, new(0, council.Ceiling * .5f, 0), new(council.HalfSize.X, council.Ceiling * .5f, council.HalfSize.Y));
         RepairCouncilFenceJunction(council);
         foreach (var room in _publicBuildings) ShelterPublicMaterials(room.Metric);
@@ -216,7 +216,7 @@ public partial class Act1ConnectedWorld
         return Math.Max(.93f, .045f + (steps - 1) * .32f + .17f + .35f + .05f);
     }
 
-    private void BuildCouncilClub(PublicBuildingRoom building)
+    private void BuildCouncilOffice(PublicBuildingRoom building)
     {
         var room = building.Room;
         var h = building.HalfSize;
@@ -255,22 +255,8 @@ public partial class Act1ConnectedWorld
         // The full frame and its fixings fit the solid pier between both existing windows.
         PublicDocument(room, "council-sabantuy-poster", new(-h.X + .035f, 1.42f, .19f),
             new(0, 90, 0), new(.65f, .86f));
-        PublicSolid(room, "ClubStageDeck", new(2.8f, .16f, .71f), new(-.59f, .08f, h.Y - .40f), "8e7251", "wood_furniture");
-        room.GetNode<MeshInstance3D>("ClubStageDeck").Visible = false;
-        room.GetNode<StaticBody3D>("ClubStageDeckBody").SetMeta("footstepSurface","herringbone_parquet");
-        CivicSurfaceLibrary.Floor(room,"AnnexStageHerringbone",new(2.8f,.71f),new(-.59f,.161f,h.Y-.40f));
-        foreach (var z in new[] { .74f, 1.38f })
-            // The front bench leaves the full door swing clear; retain its row
-            // and width, with the rear bench in its existing position.
-            FacilityBench(room, "ClubAudienceBench" + z, new(z < 1f ? -.23f : -.53f, 0, z), 1.72f, 0);
-        foreach (var x in new[] { -1.94f, .76f })
-        {
-            SCurtain(room,"AnnexStageCurtain"+x,new(x,1.10f,h.Y-.13f),.23f,1.90f,RuralPropMaterials.Surface("velvet"));
-        }
-        FacilityRod(room, "StageCurtainRod", new(-2.03f, 2.04f, h.Y - .12f), new(.89f, 2.04f, h.Y - .12f), .022f, "65615a");
-        PublicShelf(room, "ClubStore", new(h.X - .32f, 0, h.Y - .55f), .66f, 1.56f, .41f);
-        PublicBox(room, "FoldedStageFabric", new(.52f, .17f, .33f), new(h.X - .32f, 1.38f, h.Y - .55f), "998665", "fabric");
-        PublicLockedSeniStore(building, "council/store", "Кладовая реквизита закрыта.");
+        FurnishCouncilOffice(building);
+        PublicLockedSeniStore(building, "council/store", "Архив закрыт.");
     }
 
     private void PublicLockedSeniStore(PublicBuildingRoom building, string key, string reason)

@@ -3498,7 +3498,7 @@
           0.36,
           0.36
         ],
-        "hidden": false,
+        "retired": true,
         "originalPosition": [
           32,
           0,
@@ -3510,7 +3510,7 @@
           -51
         ]
       },
-      "note": "Перепланировка v3, этап 4: перенесён на участок схемы вместе с двором"
+      "note": "H031. Сарай у бывшего школьного корпуса снят вместе с коллизией."
     },
     {
       "id": "urman.world:act1/kit/village-day-west-arrival-near-facade",

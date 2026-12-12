@@ -605,20 +605,6 @@ public partial class Act1ConnectedWorld
         foreach (var batch in new[] { brick, trim, metal, paint })
             batch.Begin(Mesh.PrimitiveType.Triangles);
 
-        // A masonry seat for the existing bench, which sits at landing level
-        // beyond the left edge of the concrete porch.
-        var seat = new Vector3(-3.2f, 0, 4.85f);
-        var baseY = -.24f;
-        foreach (var dx in new[] { -.83f, .83f })
-        {
-            var p = room.ToGlobal(seat + new Vector3(dx, 0, .34f));
-            baseY = Mathf.Min(baseY, AgentBAct1HeightField.CollisionGround(p.X, p.Z) - p.Y - .12f);
-        }
-        var pad = new Vector3(1.68f, -baseY, .64f);
-        var padCentre = seat + new Vector3(0, baseY * .5f, .12f);
-        WorkshopMember(brick, padCentre, pad, edge: .012f);
-        FarBankContact(body, padCentre, pad);
-
         foreach (var s in new[] { -1f, 1f })
         {
             // Keep the entire doorway swing and over two metres free between posts.

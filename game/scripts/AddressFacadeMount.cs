@@ -28,7 +28,7 @@ internal static class AddressFacadeMount
     internal const float MountOffset=.021f;
     internal const string FenceMountSuffix=" (parcel fence mount)";
     internal sealed record Triangle(Vector2 A,Vector2 B,Vector2 C);
-    internal sealed record Coverage(bool Supported,double MissingArea,string Owner,string Reason,bool TimberCladding=false);
+    internal sealed record Coverage(bool Supported,double MissingArea,string Owner,string Reason,bool TimberCladding=false,float Depth=MountOffset);
     internal sealed record Face(Vector3 A,Vector3 B,Vector3 C,string Owner);
     private sealed record PreparedWallMeshFaces(Vector3[] Vertices,string Owner);
     private sealed record PreparedMeshFaces(MeshInstance3D Instance,Mesh Mesh,Transform3D Transform,Aabb WorldBounds,string Owner)
@@ -408,7 +408,7 @@ internal static class AddressFacadeMount
             var timber=point.Dot(outward)-plane.Depth>.09f;
             if(timber&&!TimberFastenersSupported(building,point,outward,right))continue;
             var obstruction=Occluder(VisibleFaces(world,new Aabb(point-Vector3.One*4.2f,Vector3.One*8.4f)),point,outward,right);
-            return new(obstruction is null,covered.MissingArea,plane.Owner,obstruction is null?"complete facade and exterior sightline":"occluded by "+obstruction,timber);
+            return new(obstruction is null,covered.MissingArea,plane.Owner,obstruction is null?"complete facade and exterior sightline":"occluded by "+obstruction,timber,point.Dot(outward)-plane.Depth);
         }
         return new(false,4*HalfWidth*HalfHeight,"","full rim and rivets lack an eligible facade");
     }
