@@ -77,6 +77,15 @@ void fragment(){
 	vec2 yard=texture(yard_light,(p+vec2(320.25,448.25))/vec2(640.,768.)).rg;
 	ALBEDO*=1.-.49*yard.g;
 	EMISSION+=vec3(1.,.425,.115)*yard.r*(evening?.47:.083)*(.78+.36*fine.r);
+	vec2 rink=abs(p-vec2(184.,66.));
+	if(rink.x<18. && rink.y<9.){
+		float ring=abs(length(rink)-3.);
+		float stripe=min(min(rink.x,abs(rink.x-14.)),ring);
+		float scuff=texture(grit,p*vec2(.65,3.)).r;
+		vec3 sheet=mix(vec3(.23,.39,.52),vec3(.62,.75,.84),.31*scuff+.37*a);
+		ALBEDO=mix(sheet,vec3(.43,.093,.069),.63*(1.-smoothstep(.056,.123,stripe)));
+		ROUGHNESS=.21+.23*scuff;
+	}
 	vec2 rel=p-vehicle.xy;
 	vec2 offset=vec2(dot(rel,vec2(vehicle.z,-vehicle.w)),dot(rel,vec2(vehicle.w,vehicle.z)));
 	float occlusion=shadow_vehicle(offset);

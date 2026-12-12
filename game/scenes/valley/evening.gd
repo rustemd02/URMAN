@@ -12,6 +12,7 @@ const iron="343534"
 
 func compose(root):
 	w=root
+	_rink()
 	_shop()
 	_gardens()
 	_club()
@@ -323,3 +324,54 @@ func _south_side():
 		var p=Vector2(29.8+j*1.69,23.+2.15*cos(j*2.4))
 		var h=8.1+3.*sin(j*3.46)
 		w._batch("fir",Transform3D(Basis(U,p.y).scaled(Vector3.ONE*h),w._point(p,-.13)))
+
+# Village rink on the flat lake shelf. Two gaps face the landing and east bank.
+func _rink():
+	var c=Vector3(184.,2.,66.)
+	for hand in [-1,1]:
+		for j in 9:
+			var p=c+Vector3((j-4)*4.,0,hand*9.)
+			_board(p,Basis.IDENTITY,4.,j)
+		for j in 4:
+			var p=c+Vector3(hand*18.,0,[-7.,-3.,3.,7.][j])
+			_board(p,Basis(U,PI*.5),4.,j)
+		for z in [hand*10.7]:
+			var last=c+Vector3(-19.,4.7,z)
+			for i in 5:
+				var p=c+Vector3(-19.+9.5*i,0,z)
+				w._box(p+U*2.39,Vector3(.16,4.78,.16),"554136")
+				w._solid(p+U*2.39,Vector3(.16,4.78,.16))
+				w._box(p+U*4.82,Vector3(.23,.1,.23),ice)
+				if i>0: _garland(last,p+U*4.7,.72,12)
+				last=p+U*4.7
+				if i%2==1: w.lamp_positions.append(p+U*4.1)
+		var goal=c+Vector3(hand*14.,0,0)
+		for side in [-1,1]:
+			var foot=goal+Vector3(0,0,side*1.1)
+			w._beam(foot,foot+U*1.22,.084,"b63425")
+			w._beam(foot+U*1.22,foot+Vector3(hand*.78,.05,0),.062,"923528")
+		w._beam(goal+Vector3(0,1.22,-1.1),goal+Vector3(0,1.22,1.1),.084,"b63425")
+		for i in 15:
+			var q=goal+Vector3(0,0,i*.15-1.05)
+			w._beam(q+U*1.2,q+Vector3(hand*.78,.04,0),.017,"bebdb7")
+		for i in 8:
+			var q=goal+Vector3(hand*.78*(1.-i/8.),.05+i*.144,0)
+			w._beam(q+Vector3(0,0,-1.1),q+Vector3(0,0,1.1),.016,"bebdb7")
+		w._solid(goal+Vector3(hand*.39,.61,0),Vector3(.82,1.22,2.24))
+		w._bench(Vector2(163,66+hand*5))
+		for j in 17:
+			w._drift(Vector2(168+j*2,66+hand*(9.53+.22*sin(j))),3.4,.39+.12*cos(j*2.),1.84)
+	# Steps down from the existing pier.
+	for j in 2:
+		var step=Vector3(158.25+.5*j,2.14-.07*j,66)
+		var size=Vector3(.50,.28-.14*j,2.32)
+		w._box(step,size,"817066")
+		w._solid(step,size)
+
+func _board(p:Vector3,axis:Basis,length:float,index:int):
+	var size=Vector3(length-.016,.91,.105)
+	w._box(p+U*.46,size,"bdc6c1" if index%3 else "abbab9",axis)
+	w._solid(p+U*.46,size,axis)
+	w._box(p+U*.91,Vector3(length,.086,.16),"9b382c",axis)
+	w._box(p+U*.985,Vector3(length,.068,.168),ice,axis)
+	w._box(p+U*.1,Vector3(length,.16,.128),"c18a44",axis)

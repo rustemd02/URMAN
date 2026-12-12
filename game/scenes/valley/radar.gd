@@ -52,6 +52,10 @@ func _draw():
 			if cur.distance_squared_to(MID)<9200. and prev.distance_squared_to(MID)<9200.:
 				draw_line(prev,cur,ROAD,3.,true)
 			prev=cur
+	var rink=local(Vector2(184,66))
+	if rink.distance_to(MID)<76:
+		draw_rect(Rect2(rink-Vector2(12,6),Vector2(24,12)),Color("86bed4"))
+		draw_line(rink-Vector2(0,6),rink+Vector2(0,6),INK,2.)
 	for key in w.landmarks:
 		var at=local(w.landmarks[key][0])
 		if at.distance_to(MID)<92: draw_circle(at,3.3,Color("b88964"))
