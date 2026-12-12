@@ -238,6 +238,7 @@ public partial class VehicleController : CharacterBody3D
     public override void _PhysicsProcess(double delta)
     {
         if (!_configured) return;
+        if (_fleet.WinterSaveOnly && PlacementAvailable && Driver is { ModalOpen:false }) return;
         var dt = Math.Min((float)delta, .05f);
         if (_fleet.Suspended || !PlacementAvailable || Driver is null || Driver.ModalOpen || _controlsNeedRelease)
             UpdatePedalVisuals(0, false);
@@ -358,6 +359,8 @@ public partial class VehicleController : CharacterBody3D
             decision = new(false,"Лошадь упёрлась. Можно отъехать назад или развернуться.");
         var running = EngineRunning && _engineWarmup <= 0;
         var enabled = running && !ParkingBrake && !footBrake;
+        if (_mechanics is not null && _fleet.InWinterValley)
+            steeringInput = WinterSteering(steeringInput,dt);
         var previousSteering=_steering;
         var previousLean=_motorcycleLean;
         float lateral=0;float yaw;float desired;bool braking;
@@ -373,6 +376,8 @@ public partial class VehicleController : CharacterBody3D
             Speed = _mechanics.ForwardSpeed;
             lateral = _mechanics.LateralSpeed;
             yaw = _mechanics.YawDelta;
+            if (_fleet.InWinterValley)
+                WinterSlide(dt, footBrake, ref lateral, ref yaw);
             braking = footBrake || ParkingBrake || _mechanics.ServiceBraking;
             desired = Speed;
         }
@@ -724,7 +729,7 @@ public partial class VehicleController : CharacterBody3D
         var state=Definition.Kind==VehicleKind.HorseCart
             ? HorseState switch {HorseDisposition.Wary=>"Лошадь насторожилась",HorseDisposition.Slowing=>"Лошадь сбавляет шаг",
                 HorseDisposition.Refusing=>"Лошадь отказывается идти вперёд",_=>"Лошадь спокойна"}
-            : $"{Math.Abs(Speed)*3.6f:0} км/ч · {(EngineRunning?"двигатель работает":"двигатель выключен")}"
+            : $"{Mathf.RoundToInt(Math.Abs(Speed)*3.6f)} км/ч   ·   {(EngineRunning?"двигатель работает":"двигатель выключен")}"
                 +(EngineRunning&&_mechanics is not null?" · "+_mechanics.GearLabel:string.Empty);
         var horse=Definition.Kind==VehicleKind.HorseCart;
         var parking=horse?"тормоз телеги":"стояночный тормоз";

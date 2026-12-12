@@ -334,6 +334,7 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         season.TooltipText = "F6 — следующий сезон";
         season.ItemSelected += index => SelectLook((VillageSeason.Setting)index);
         look.AddChild(season);
+        AddWinterRoadButton(look);
         PauseChanged += open => { if (open) season.Selected = (int)VillageSeason.Scene; };
         void SelectLook(VillageSeason.Setting? choice)
         {

@@ -40,7 +40,7 @@ public partial class Act1DemoRoot
             if (!IsInsideTree()) return;
             GetViewport().GetTexture().GetImage().SavePng($"{dir}/s{index++:000}.png");
         }
-        GetTree().Quit();
+        RequestOrderlyShutdown();
     }
 
     private bool _changingVillage;

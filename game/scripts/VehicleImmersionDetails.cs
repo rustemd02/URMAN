@@ -193,12 +193,15 @@ public partial class VehicleImmersionDetails : Node3D
 
     private static void SetEmitting(CpuParticles3D emitter, bool value)
     {
-        if (emitter.Emitting != value) emitter.Emitting = value;
+        // Attach queues AddChild during the first physics tick. Starting a
+        // world-space emitter before then requests an invalid global pose.
+        if (emitter.IsInsideTree() && emitter.Emitting != value) emitter.Emitting = value;
     }
 
     private void UpdateRoofSnow(float speed)
     {
-        if (!_roofSnowArmed || _roofSnow is null || speed < RoofSnowTriggerSpeed) return;
+        if (!_roofSnowArmed || _roofSnow is null || speed < RoofSnowTriggerSpeed
+            || !_roofSnow.IsInsideTree()) return;
         _roofSnowArmed = false;
         _roofSnow.Emitting = true;
     }

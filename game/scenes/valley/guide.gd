@@ -26,7 +26,7 @@ func _draw():
 		draw_polyline(points,Color("acbfc8"),4,true)
 	for lot in world.lots:
 		draw_circle(pt(lot.p),3.7,Color("82929d"))
-	for data in [[world.home,"Дом бабая"],[world.market,"Миләш"],[world.zirat,"Зират"],[Vector2(146,-338),"Лесничество"],[Vector2(-67,29),"Школа"],[Vector2(-110,-42),"Мечеть"],[Vector2(-36,-21),"Музей"],[Vector2(81,-216),"Участковый"],[Vector2(70,-439),"Овраг"],[Vector2(72,-158),"Мост"],[Vector2(52,443),"Перевал"]]:
+	for data in [[world.home,"Дом бабая"],[world.market,"Миләш"],[world.zirat,"Зират"],[Vector2(146,-338),"Лесничество"],[Vector2(-67,29),"Школа"],[Vector2(-110,-42),"Мечеть"],[Vector2(-36,-21),"Музей"],[Vector2(81,-216),"Участковый"],[Vector2(70,-439),"Овраг"],[Vector2(72,-158),"Мост"],[Vector2(46,world.PASS_Z),"Перевал"]]:
 		var p=pt(data[0])
 		draw_circle(p,5,Color("d4b989"))
 		var offset=Vector2(10,-10)

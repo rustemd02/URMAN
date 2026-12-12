@@ -15,6 +15,7 @@ func compose(root):
 	_shop()
 	_gardens()
 	_club()
+	_south_side()
 	_river_air()
 	_tracks()
 	_smoke()
@@ -291,3 +292,34 @@ void fragment() {
 		if absf(x-72.)<7.: continue
 		var p=Vector3(x,.48-x*.004,w._river_z(x)+4.2*cos(x*3.78))
 		w._batch("mist",Transform3D(Basis.IDENTITY,p))
+
+func _south_side():
+	# The surgery and the office sit high on the south bank. A pair of
+	# cleared approaches, low timber returns and two sheltered waiting areas.
+	for x in [20.,55.]:
+		w._stroke(Vector2(x,2),Vector2(x,15),1.85,false)
+		w._stroke(Vector2(x-6.,10.),Vector2(x+6.,10.),.92,false)
+		for hand in [-1,1]:
+			var p=Vector2(x+hand*2.35,7.45)
+			var end=Vector2(x+hand*10.4,7.45)
+			w._fence(p if hand<0 else end,end if hand<0 else p,"446363" if x==55. else "594745",.92,true)
+			var c=w._point(p)
+			w._box(c+U*.72,Vector3(.2,1.56,.2),iron)
+			w._glow(c+U*1.6,Vector3(.153,.24,.153),brass)
+			w._box(c+U*1.759,Vector3(.26,.092,.26),ice)
+			halos.append([c+U*1.64,1.12,Color(1.,.51,.22,.52)])
+			for j in 3:
+				var q=p+Vector2(hand*(j*2.6+1.),-.24)
+				w._drift(q,3.8,.53+.12*cos(q.x),1.34)
+			var tree=Vector2(x+hand*8.46,10.36)
+			var h=6.9+1.4*hand
+			w._batch("needles",Transform3D(Basis(U,x*hand).scaled(Vector3.ONE*h),w._point(tree,-.12)))
+			w._solid(w._point(tree,1.6),Vector3(.27,3.4,.27))
+			w._drift(tree,3.33,.79,2.52)
+		w._bench(Vector2(x+5.43,8.48))
+		_post(Vector2(x-4.87,8.73),1.,3.82,.18)
+		w.lamp_positions.append(w._point(Vector2(x+1.72,13.3),2.6))
+	for j in 9:
+		var p=Vector2(29.8+j*1.69,23.+2.15*cos(j*2.4))
+		var h=8.1+3.*sin(j*3.46)
+		w._batch("fir",Transform3D(Basis(U,p.y).scaled(Vector3.ONE*h),w._point(p,-.13)))

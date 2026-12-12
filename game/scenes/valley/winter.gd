@@ -1,5 +1,6 @@
 extends "res://scenes/valley/valley.gd"
-## Winter free drive. The campaign and its save manager are never instantiated.
+## Shared winter terrain. Campaign mode takes ownership of no save, camera or player.
+const PASS_Z = 352.
 const EXTENT = 800
 const GRID = 801
 const SPAN = 1601
@@ -59,6 +60,11 @@ var visibility=[]
 var frame_window=0.
 var frame_count=0
 var render_step=0
+var campaign=false
+var in_menu=false
+var live_player
+var live_car
+var minimap
 var boot=CanvasLayer.new()
 var loading=Label.new()
 
@@ -83,6 +89,7 @@ func _ready():
 	loading.add_theme_color_override("font_color",Color("ffdbab"))
 	await _progress(1,"Дороги и перевал")
 	rng.seed=16021990
+	terrain_body.set_meta("footstepSurface","snow_packed")
 	add_child(terrain_body)
 	add_child(river_gate)
 	add_child(woods_gate)
@@ -96,22 +103,45 @@ func _ready():
 	await _progress(4,"Снег и берега")
 	_landscape()
 	_channels()
+	preload("res://scenes/valley/roadside.gd").new().build(self)
 	_barriers()
 	await _progress(5,"Дома и интерьеры")
-	_load_public()
+	landmarks.bath=[Vector2(-30,109),0.,4.]
+	landmarks.zirat=[zirat,PI/2,11.]
+	if not campaign: _load_public()
 	await _progress(6,"Свет, машины и звук")
 	_publish()
-	_controls()
-	_interface()
-	_vehicles()
-	_air()
-	_arrival()
+	if campaign:
+		add_to_group("winter_valley")
+		# Keep only the real game's player, cameras, audio and fleet.
+		camera.free()
+		driver.free()
+		car.free()
+		hint.free()
+		notice.free()
+		driver=live_player
+		camera=get_viewport().get_camera_3d()
+		mode=1
+		_air()
+	else:
+		_controls()
+		_interface()
+		_vehicles()
+		_air()
+		_arrival()
+	minimap=preload("res://scenes/valley/radar.gd").new()
+	var hud=CanvasLayer.new()
+	hud.layer=2
+	add_child(hud)
+	hud.add_child(minimap)
+	minimap.setup(self)
 	boot.queue_free()
 	ready_for_input=true
 	print("winter-ready mode=",mode," parked=",parked!=null," homes=",lots.size()," road_m=",roundi(road_length)," low=",low," ms=",Time.get_ticks_msec()-start_ms)
 
-func _daylight():
-	super._daylight()
+func _daylight(_install=true):
+	super._daylight(not campaign)
+	if campaign: sky_env=sky_env_override
 	for node in get_children():
 		if node is DirectionalLight3D: sun_light=node
 		if node is WorldEnvironment: sky_env=node.environment
@@ -132,7 +162,7 @@ func _quality():
 	render_step=0
 	frame_window=0.
 	frame_count=0
-	get_viewport().scaling_3d_scale=.76 if low else 1.
+	if not campaign: get_viewport().scaling_3d_scale=.76 if low else 1.
 	sun_light.directional_shadow_max_distance=36 if low else 74
 	sun_light.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun_light.shadow_blur=1.14
@@ -168,6 +198,14 @@ func _time_of_day():
 func _field(p:Vector2):
 	return mask.get_pixel(clampi(roundi(p.x)+EXTENT,0,SPAN-1),clampi(roundi(p.y)+EXTENT,0,SPAN-1))
 
+func road_grip(p:Vector2):
+	# A tyre patch crosses the road boundary continuously, even where the
+	# visual field is sampled at a coarser one-metre spacing.
+	var a=p.floor()
+	var f=p-a
+	var edge=lerpf(lerpf(_field(a).r,_field(a+Vector2.RIGHT).r,f.x),lerpf(_field(a+Vector2.DOWN).r,_field(a+Vector2.ONE).r,f.x),f.y)
+	return 1.-smoothstep(-.78,1.05,edge)
+
 func _stroke(a:Vector2,b:Vector2,r:float,asphalt=true):
 	var ab=b-a
 	var l=maxf(.001,ab.length_squared())
@@ -186,20 +224,20 @@ func _network():
 	mask=Image.create(SPAN,SPAN,false,Image.FORMAT_RGH)
 	mask.fill(Color(10,10,0))
 	# High street, the home turn, the crossing. Side loops follow the contours.
-	_road(7.4,[Vector2(-290,-32),Vector2(-198,-5),Vector2(-124,1),Vector2(-64,0),Vector2.ZERO,Vector2(72,0),Vector2(125,-5),Vector2(190,-43),Vector2(270,-48)])
-	_road(6.6,[Vector2(0,0),Vector2(-1,62),Vector2(0,106),Vector2(-4,152),Vector2(-43,219),Vector2(-62,323),Vector2(-28,382),Vector2(44,431),Vector2(47,516)])
+	_road(7.4,[Vector2(-248,-30),Vector2(-198,-5),Vector2(-124,1),Vector2(-64,0),Vector2.ZERO,Vector2(72,0),Vector2(125,-5),Vector2(190,-43),Vector2(255,-39)])
+	_road(6.6,[Vector2(0,0),Vector2(-1,62),Vector2(0,106),Vector2(-4,152),Vector2(-42,198),Vector2(-64,265),Vector2(-20,310),Vector2(46,PASS_Z-1),Vector2(47,PASS_Z+64)])
 	_road(6.9,[Vector2(72,0),Vector2(74,-69),Vector2(72,-119),JUNCTION,Vector2(72,-208),Vector2(72,-265),Vector2(110,-311),Vector2(103,-360),Vector2(85,-405)])
 	_road(5.8,[Vector2(-198,-5),Vector2(-221,55),Vector2(-178,104),Vector2(-118,94),Vector2(-66,64),Vector2(-1,62),Vector2(67,66),Vector2(111,31),Vector2(125,-5)])
-	_road(5.7,[Vector2(-124,1),Vector2(-118,49),Vector2(-118,94),Vector2(-142,150),Vector2(-123,194),Vector2(-43,219),Vector2(65,205),Vector2(109,137),Vector2(111,31)])
-	_road(5.2,[Vector2(-290,-32),Vector2(-342,16),Vector2(-356,103),Vector2(-313,178),Vector2(-234,220),Vector2(-142,150),Vector2(-4,152),Vector2(109,137),Vector2(171,170),Vector2(268,159),Vector2(313,90),Vector2(310,9),Vector2(270,-48)])
-	_road(5.2,[Vector2(-62,323),Vector2(12,302),Vector2(78,326),Vector2(140,310),Vector2(187,257),Vector2(245,233),Vector2(268,159)])
-	_road(5.3,[Vector2(72,-265),Vector2(9,-239),Vector2(-64,-223),Vector2(-152,-247),Vector2(-213,-310),Vector2(-141,-366),Vector2(-35,-358),Vector2(110,-311),Vector2(195,-318),Vector2(229,-260),Vector2(181,-222),Vector2(72,-208)])
-	_road(4.6,[Vector2(-64,-223),Vector2(-52,-282),Vector2(-35,-358)])
+	_road(5.7,[Vector2(-124,1),Vector2(-118,49),Vector2(-118,94),Vector2(-139,146),Vector2(-123,194),Vector2(-42,198),Vector2(67,188),Vector2(109,137),Vector2(111,31)])
+	_road(5.2,[Vector2(-248,-30),Vector2(-280,12),Vector2(-291,92),Vector2(-258,151),Vector2(-202,189),Vector2(-139,146),Vector2(-4,152),Vector2(109,137),Vector2(169,163),Vector2(263,152),Vector2(295,90),Vector2(292,14),Vector2(255,-39)])
+	_road(5.2,[Vector2(-64,265),Vector2(11,249),Vector2(76,274),Vector2(133,253),Vector2(181,220),Vector2(232,199),Vector2(263,152)])
+	_road(5.3,[Vector2(72,-265),Vector2(9,-239),Vector2(-64,-223),Vector2(-124,-243),Vector2(-164,-300),Vector2(-113,-338),Vector2(-36,-333),Vector2(110,-311),Vector2(186,-311),Vector2(202,-261),Vector2(162,-231),Vector2(72,-208)])
+	_road(4.6,[Vector2(-64,-223),Vector2(-52,-282),Vector2(-36,-333)])
 	_road(4.8,[Vector2(-198,-5),Vector2(-193,-35),Vector2(-191,-69),Vector2(-198,-96)])
 	_road(4.8,[Vector2(-124,1),Vector2(-96,-55),Vector2(-61,-76),Vector2(9,-68),Vector2(74,-69),Vector2(190,-43)])
-	_road(4.9,[Vector2(-234,220),Vector2(-210,293),Vector2(-161,342),Vector2(-62,323)])
-	_road(4.7,[Vector2(-313,178),Vector2(-249,130),Vector2(-178,104)])
-	_road(4.5,[Vector2(65,205),Vector2(125,236),Vector2(187,257)])
+	_road(4.9,[Vector2(-202,189),Vector2(-184,237),Vector2(-134,279),Vector2(-64,265)])
+	_road(4.7,[Vector2(-258,151),Vector2(-227,117),Vector2(-178,104)])
+	_road(4.5,[Vector2(67,188),Vector2(124,211),Vector2(181,220)])
 	for road in roads: road_length+=road.get_baked_length()
 	_stroke(Vector2(33,-11),Vector2(56,-11),6.4)
 	for x in [32,57]: _stroke(Vector2(x,-10),Vector2(x,0),3.7)
@@ -223,7 +261,7 @@ func _natural(p:Vector2):
 	var x=p.x
 	var z=p.y
 	var hills=3.1*sin(.015*x+.008*z)+2.7*sin(.023*z+.003*x)
-	var ridge=21.*exp(-((p-Vector2(-321,143))/128).length_squared())
+	var ridge=15.*exp(-((p-Vector2(-280,131))/108).length_squared())
 	var rim=smoothstep(324.,705.,p.length())*(26.+9.*sin(.019*x)*cos(.023*z)+6.*sin(.041*z+.004*x))
 	var h=8.3+hills+ridge+rim+4.8*sin(x*.008)*sin(z*.013)
 	var lake=_lake_distance(p)
@@ -258,7 +296,10 @@ func _pad(p:Vector2,rad:float):
 			var i=(z+400)*GRID+x+400
 			var q=Vector2(x,z)*2
 			var d=q.distance_to(p)
-			heights[i]=lerpf(base,heights[i],smoothstep(rad,rad+6,d))
+			# Leave a continuous crown on the asphalt between neighbouring lots.
+			var flatten=1.-smoothstep(rad,rad+6,d)
+			if rad<7.: flatten*=smoothstep(-.55,3.8,_field(q).r)
+			heights[i]=lerpf(heights[i],base,flatten)
 
 func _vacant(p:Vector2,r:float):
 	for site in sites:
@@ -280,18 +321,19 @@ func _grade():
 	# Fill old streets first, leaving the western hill and lakeside as scenic stretches.
 	var near_count=0
 	var far_count=0
-	for index in [1,0,3,10,4,7,2,8,5,12,6,11,13]:
+	for index in [1,0,3,10,7,2,4,8,5,12,6,11,13]:
 		var path=roads[index]
 		for hand in [-1,1]:
 			var s=rng.randf_range(12,19)
 			while s<path.get_baked_length()-12:
 				var p=path.sample_baked(s)
 				var f=(path.sample_baked(s+2)-path.sample_baked(s-2)).normalized().orthogonal()*hand
-				s+=rng.randf_range(21.3,25.8)
-				p-=f*rng.randf_range(12.6,14.2)
+				s+=rng.randf_range(21.6,23.5)
+				p-=f*rng.randf_range(12.4,13.6)
 				var far=p.y<_river_z(p.x)
-				if (far and far_count>=32) or (not far and near_count>=61): continue
-				if absf(p.x)>264 or p.y>248 or p.y< -381 or absf(p.y-_river_z(p.x))<45: continue
+				if (far and far_count>=36) or (not far and near_count>=75): continue
+				if absf(p.x-72.)<14. and absf(p.y+126.)<22.: continue
+				if absf(p.x)>258 or p.y>248 or p.y< -381 or absf(p.y-_river_z(p.x))<45: continue
 				if not _vacant(p,10.6) or _lake_distance(p)<1.31 or _field(p).r<6.9: continue
 				var valid=true
 				for corner in [-9,9]:
@@ -302,11 +344,40 @@ func _grade():
 				else: near_count+=1
 				sites.append({"p":p,"r":10.6})
 				lots.append({"p":p,"front":f,"far":far})
-				_pad(p,7.)
+				_pad(p,6.65)
 				var drive=p+f.orthogonal()*6
 				_stroke(drive-f*4,drive+f*15,1.62,false)
 				_stroke(p+f*4,drive+f*3,.79,false)
+	_grade_asphalt()
+	# Finish the whole parking apron at the shop sill elevation. Smoothing
+	# the street must not lift one corner of a marked bay into the chassis.
+	var sill=_at(market)
+	for z in range(-26,2,2):
+		for x in range(24,68,2):
+			var d=(Vector2(x-45,z+14).abs()-Vector2(12,6)).max(Vector2.ZERO).length()
+			var i=((z>>1)+400)*GRID+(x>>1)+400
+			heights[i]=lerpf(sill,heights[i],smoothstep(0.,8.,d))
 	print("winter-plots near=",near_count," far=",far_count)
+
+func _grade_asphalt():
+	# Sample the same heightfield that drives the chassis. Smooth the wheel
+	# tracks together, including intersections. Keep the deck and banks fixed.
+	var cells=PackedInt32Array()
+	var blend=PackedFloat32Array()
+	for z in range(-400,395,2):
+		for x in range(-312,315,2):
+			var edge=mask.get_pixel(x+EXTENT,z+EXTENT).r
+			if edge>2.7 or absf(z-_river_z(x))<25.: continue
+			var p=Vector2(x,z)
+			if p.distance_squared_to(market)<17.*17.: continue
+			cells.append((400+(z>>1))*GRID+400+(x>>1))
+			blend.append(.82*(1.-smoothstep(-.2,2.7,edge)))
+	for pass_index in 5:
+		var old=heights.duplicate()
+		for j in cells.size():
+			var i=cells[j]
+			var mean=(old[i-1]+old[i+1]+old[i-GRID]+old[i+GRID])*.25
+			heights[i]=lerpf(old[i],mean,blend[j])
 
 func _models():
 	_catalog("studio/hero-house-dca96d3ded71c6de37f2f03927c08de7",{"hero":""},true)
@@ -361,7 +432,7 @@ func _drift(p:Vector2,w:float,h:float,depth:float,angle=0.):
 	_batch("drift",Transform3D(rot,_point(p,-.08)),Color(SNOW).srgb_to_linear())
 
 func _batch(key:String,xf:Transform3D,color=Color.WHITE):
-	var step=54 if key in ["brush","board","lit","drift","needles","branch"] else 104
+	var step=54 if key.begins_with("palisade") or key in ["brush","board","lit","drift","needles","branch"] else 104
 	var id=key+str(Vector2i(floori(xf.origin.x/step),floori(xf.origin.z/step)))
 	if not batches.has(id): batches[id]={"kind":key,"xf":[],"colors":[]}
 	batches[id].xf.append(xf)
@@ -385,6 +456,9 @@ func _publish():
 		elif b.kind in ["boot","halo","smoke","mist"]:
 			node.visibility_range_end=156. if b.kind!="boot" else 60.
 			node.extra_cull_margin=10.
+		elif b.kind.begins_with("palisade"):
+			node.visibility_range_end=98. if low else 146.
+			visibility.append([node,146.,98.])
 		elif b.kind in ["needles","branch"]:
 			node.visibility_range_end=68. if low else 96.
 			visibility.append([node,96.,68.])
@@ -431,36 +505,7 @@ func _tree(p:Vector2,h:float,wood=false):
 		_drift(p,1.66,.47,1.79)
 
 func _settle():
-	for i in lots.size():
-		var p=lots[i].p
-		var f=lots[i].front
-		var side=f.orthogonal()
-		var angle=atan2(f.x,f.y)
-		var dark=lots[i].far and i%5!=0
-		var key=["house","hero","long","house","gable","hero"][rng.randi_range(0,5)]
-		var scale_by=rng.randf_range(8.35,9.42)/maxf(bounds[key].size.x,bounds[key].size.z)
-		var location=p-side*1.46
-		_place_dark(key,location,angle,scale_by,dark)
-		var shed=["bath","barn","shed"][i%3]
-		_place_dark(shed,p+side*5.7-f*5.95,angle,4.52/maxf(bounds[shed].size.x,bounds[shed].size.z),true)
-		var paint=COLORS[rng.randi_range(0,COLORS.size()-1)] if not dark else "56443b"
-		var edge=p+f*6.66
-		_fence(edge-side*9.18,edge+side*3.86,paint,rng.randf_range(1.05,1.52),i%3!=0)
-		_fence(edge+side*8.15,edge+side*9.18,paint,1.23,false)
-		_fence(edge-side*9.18,p-side*9.18-f*7,paint,1.25,true)
-		var axis=Basis(UP,angle)
-		for a in [3.86,8.15]:
-			_box(_point(edge+side*a,.87),Vector3(.24,1.89,.25),"5a4939",axis)
-			_box(_point(edge+side*a,1.85),Vector3(.31,.1,.33),SNOW,axis)
-		_box(_point(edge+side*3.36+f*.08,1.26),Vector3(.48,.33,.23),"385c72",axis)
-		_box(_point(edge+side*3.36+f*.08,1.45),Vector3(.54,.075,.29),SNOW,axis)
-		if i%2: _place("logs",p-side*6.28-f*2,angle,.7)
-		if i%7==1: _place("well",p-side*6.98+f*3.7,angle,.82)
-		for j in 2:
-			_tree(p-side*(7.+j*.51)-f*(j*6.-1.),rng.randf_range(6.6,11.))
-		for j in 4:
-			_drift(edge-side*(j*3.05-1.42)+f*.48,4.85,rng.randf_range(.43,.88),1.7,angle)
-		if dark: _drift(edge+side*6,5.2,1.04,3.8,angle)
+	preload("res://scenes/valley/residential.gd").new().build(self)
 	_build_centre()
 	_powerlines()
 	_woods()
@@ -584,15 +629,6 @@ func _woods():
 		if not _vacant(p,1.4): continue
 		if absf(p.y-_river_z(p.x))<38 or _lake_distance(p)<1.34 or i%4==0:
 			_tree(p,rng.randf_range(6.,14.),i%3!=0)
-	for path in roads:
-		for i in range(6,int(path.get_baked_length())-3,3):
-			var p=path.sample_baked(i)
-			var n=(path.sample_baked(i+1)-path.sample_baked(i-1)).normalized().orthogonal()
-			if absf(p.y-_river_z(p.x))<25: continue
-			for side in [-1,1]:
-				var q=p+n*side*(5. if _field(p).r< -3 else 4.)
-				if _field(q).r<.56 or _field(q).g<1.1 or q.distance_to(market)<22: continue
-				_drift(q+n*side*rng.randf_range(-.23,.43),rng.randf_range(1.4,2.4),rng.randf_range(.27,.58),rng.randf_range(7.,10.),-n.angle())
 
 func _landscape():
 	land_shader=ShaderMaterial.new()
@@ -643,6 +679,7 @@ func _landscape():
 	var h=heights.duplicate()
 	for i in h.size(): h[i]*=.5
 	shape.map_data=h
+	collision.name="WinterHeightField"
 	collision.shape=shape
 	collision.scale=Vector3.ONE*2
 	terrain_body.add_child(collision)
@@ -714,11 +751,8 @@ func _deck(p:Vector2,h:float,width:float,length:float,foot:bool):
 			_box(c+Vector3(0,-3,s*10),Vector3(6,5.45,1.4),"797875")
 
 func _barriers():
-	for i in 33:
-		var p=Vector2(46+rng.randf_range(-17,17),449+rng.randf_range(-8,8))
-		_drift(p,12.,rng.randf_range(2.,5.),6.4)
-	_solid(_point(Vector2(46,447),1.6),Vector3(37,3.8,13))
-	for loc in [Vector2(72,-134),Vector2(70,-439),Vector2(46,432)]:
+	for loc in [Vector2(72,-134),Vector2(70,-439),Vector2(46,PASS_Z)]:
+		if loc.y==PASS_Z: _solid(_point(loc,.85),Vector3(7.7,1.7,.17))
 		var parent=river_gate if loc.y== -134 else (woods_gate if loc.y== -439 else self)
 		var base=_point(loc)
 		var width=7.6 if parent!=woods_gate else 3.
@@ -745,8 +779,6 @@ func _air():
 	residents.setup(self)
 
 func _load_public():
-	landmarks.bath=[Vector2(-30,109),0.,4.]
-	landmarks.zirat=[zirat,PI/2,11.]
 	var count=0
 	for key in landmarks:
 		var spec=landmarks[key]
@@ -1014,6 +1046,7 @@ func _interact():
 
 func _input(ev):
 	if not ready_for_input: return
+	if campaign: return
 	if ev is InputEventKey and ev.pressed and not ev.echo:
 		match ev.physical_keycode:
 			KEY_TAB:
@@ -1047,14 +1080,25 @@ func _input(ev):
 			KEY_3: return
 	if not map_open: super._input(ev)
 
+func pass_limit(): return PASS_Z+7.
+
+func _drivable(p:Vector2):
+	return _allowed(p,true)
+
 func _safe(p:Vector2):
-	if p.y>439 or p.y< -648 or absf(p.x)>568: return false
+	return _allowed(p,mode==0)
+
+func _walkable(p:Vector2):
+	return _allowed(p,false)
+
+func _allowed(p:Vector2,driving:bool):
+	if p.y>PASS_Z+7. or p.y< -648 or absf(p.x)>568: return false
 	var dz=p.y-_river_z(p.x)
 	if absf(dz)<14 and (level==START or absf(p.x-BRIDGE)>3.77): return false
-	if level==START and dz<(27.95 if mode==0 else 26.35) and absf(p.x-BRIDGE)<5.: return false
+	if level==START and dz<(27.95 if driving else 26.35) and absf(p.x-BRIDGE)<5.: return false
 	var gap=p.y-_ravine_z(p.x)
-	if (level<FOREST or mode==0) and gap<21.3 and absf(p.x-70)<4.: return false
-	if absf(gap)<15.8 and (level<FOREST or mode==0 or absf(p.x-70)>.91): return false
+	if (level<FOREST or driving) and gap<21.3 and absf(p.x-70)<4.: return false
+	if absf(gap)<15.8 and (level<FOREST or driving or absf(p.x-70)>.91): return false
 	return true
 
 func _budget(dt):
@@ -1073,11 +1117,31 @@ func _budget(dt):
 	if render_step!=old:
 		get_viewport().scaling_3d_scale=(.76-.055*render_step) if low else (1.-.08*render_step)
 
+func district_anchor(key:String):
+	var spec=landmarks[key]
+	return global_transform*Transform3D(Basis(UP,spec[1]),_point(spec[0],.06 if key!="zirat" else 0.))
+
+func set_delivery(stage:int):
+	delivery=stage
+	level=FOREST if stage>=4 else (BANK if stage>=2 else START)
+	river_gate.visible=level<1
+	woods_gate.visible=level<2
+
+func _player_position():
+	return to_local(driver.global_position) if campaign else driver.position
+
 func _process(dt):
+	if campaign and ready_for_input:
+		camera=get_viewport().get_camera_3d()
 	if not ready_for_input or not is_instance_valid(camera) or not camera.is_inside_tree(): return
-	_budget(dt)
-	var vp=driver.position if mode==0 or parked==null else parked.position
+	if not campaign: _budget(dt)
+	var eye=to_local(camera.global_position)
+	var vp=_player_position() if mode==0 or parked==null else parked.position
 	var by=heading if mode==0 or parked==null else parked.rotation.y
+	if campaign:
+		heading=camera.global_rotation.y
+		vp=to_local(live_car.global_position) if is_instance_valid(live_car) else Vector3(900,0,900)
+		if is_instance_valid(live_car): by=live_car.global_rotation.y
 	land_shader.set_shader_parameter("vehicle",Vector4(vp.x,vp.z,cos(by),sin(by)))
 	light_timer-=dt
 	hud_timer-=dt
@@ -1086,7 +1150,7 @@ func _process(dt):
 		light_timer=.34
 		var nearest=[]
 		for p in lamp_positions:
-			var d=p.distance_squared_to(camera.position)
+			var d=p.distance_squared_to(eye)
 			if d<42.*42.: nearest.append([d,p])
 		nearest.sort_custom(func(a,b):return a[0]<b[0])
 		for i in lights.size():
@@ -1097,6 +1161,7 @@ func _process(dt):
 				var height=lights[i].position.y-_at(Vector2(lights[i].position.x,lights[i].position.z))
 				lights[i].light_energy=(7.85 if height>4 else 3.35) * (1.-smoothstep(24.,42.,sqrt(nearest[i][0])))
 				lights[i].omni_range=12. if height>4 else 6.7
+	if campaign: return
 	if hud_timer<=0. and tip_time<=0:
 		hud_timer=.16
 		var goal=_goal()
@@ -1106,26 +1171,28 @@ func _process(dt):
 		var angle=wrapf(atan2(dir.x,-dir.y)+yaw,-PI,PI)
 		var pointer="↑" if absf(angle)<.28 else ("↓" if absf(angle)>2.78 else ("→" if angle>0 else "←"))
 		notice.text=("E    " if dist<9. and delivery<4 else pointer+"    ")+goal[1]+"    "+str(roundi(dist))+" м"
-		if p.y>414: notice.text="Перевал замело. Дорогу в район ещё не расчистили"
+		if p.y>PASS_Z-18.: notice.text="Перевал замело. Дорогу в район ещё не расчистили"
 		if level==START and p.distance_to(JUNCTION)<40 and delivery==0: notice.text="Переправа закрыта. В «Миләш» ждёт термос для бригады"
 		if mode==0 and p.y< -421: notice.text="Дальше пешком   ·   2"
 
 func _physics_process(dt):
-	if not ready_for_input or map_open or Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED: return
+	if campaign or not ready_for_input or map_open or Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED: return
 	var axes=Input.get_vector("move_left","move_right","move_forward","move_backward")
 	var q=Vector2(driver.position.x,driver.position.z)
 	var velocity=Vector3.ZERO
 	if mode==0:
-		var off=_field(q).r>1.3
+		var off=smoothstep(.35,3.8,_field(q).r)
+		var throttle=Input.get_axis("move_backward","move_forward")
 		var brake=Input.is_physical_key_pressed(KEY_SPACE)
-		var target=0. if brake else -axes.y*((9. if off else 19.5) if axes.y<0 else 6.)
+		var target=0. if brake else throttle*(lerpf(19.5,12.,off) if throttle>0 else 6.)
 		var gain=13. if brake else (7. if speed*target<0 else (3.4 if target==0 else 5.2))
 		speed=move_toward(speed,target,dt*gain)
-		var turn=-axes.x*clampf(speed*.3,-1,1)*1.12*dt
+		var slide=.17 if brake and speed>3. else 0.
+		var turn=-axes.x*clampf(speed*.3,-1,1)*(1.12+slide)*dt
 		heading+=turn
 		yaw+=turn
 		if absf(speed)>1: yaw=lerp_angle(yaw,heading,dt*3.1)
-		skidding=move_toward(skidding,axes.x*speed*absf(speed)*.004,dt*5.2)
+		skidding=move_toward(skidding,axes.x*speed*absf(speed)*(.004+slide*.018),dt*5.2)
 		velocity=Vector3(-skidding,0,-speed).rotated(UP,heading)
 		for wheel in wheels: wheel.rotate_x(-speed*dt/.345)
 	else:
@@ -1143,7 +1210,7 @@ func _physics_process(dt):
 	if mode==0 and driver.is_on_floor():
 		var n=driver.basis.inverse()*driver.get_floor_normal()
 		car.basis=car.basis.slerp(Basis(Quaternion(UP,n)),minf(dt*12,1.))
-		if driver.get_real_velocity().length()<absf(speed)*.25: speed=0
+		if driver.is_on_wall() and driver.get_real_velocity().length()<absf(speed)*.25: speed=move_toward(speed,0.,dt*26.)
 		if absf(speed)>1 and not low: _stamp()
 	_view()
 

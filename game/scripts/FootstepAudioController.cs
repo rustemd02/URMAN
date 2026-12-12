@@ -111,6 +111,10 @@ public partial class FootstepAudioController : Node
         StepIntervalMeters = _actor.StrideStepMeters;
         var bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
         LastSurface = SurfaceUnderfoot(bridge?.CurrentZoneId ?? "village_day", position);
+        // The prayer hall and study are carpeted. Do not layer the outdoor
+        // shoe samples or parquet creak over a socked foot contact.
+        if (GetTree().GetFirstNodeInGroup("act1_connected_world") is Act1ConnectedWorld world
+            && world.FacilityInteriorAt(_actor.GlobalPosition) == "mosque") return;
         PlayStep(LastSurface);
         if (LastSurface == "grass" && VillageSeason.Autumn && FirstPersonController.DetachedWorldGuard is null
             && contactCount % 3 != 0)

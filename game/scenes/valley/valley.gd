@@ -29,6 +29,7 @@ var heading = .16
 var pitch = -.055
 var yaw = 0.0
 var mode = 0
+var sky_env_override
 var hint = Label.new()
 var unit = BoxMesh.new()
 var pier_start = Vector2.ZERO
@@ -48,7 +49,7 @@ func _ready():
 	_controls()
 	print("Valley | lots=",lots.size()," roads=",roads.size()," loaded_ms=",Time.get_ticks_msec())
 
-func _daylight():
+func _daylight(install=true):
 	var sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-21,-64,0)
 	sun.light_energy = 2.45
@@ -89,6 +90,10 @@ func _daylight():
 	env.ssao_intensity = 2.0
 	var sky_node = WorldEnvironment.new()
 	sky_node.environment = env
+	if not install:
+		sky_env_override=env
+		sky_node.free()
+		return
 	add_child(sky_node)
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 
@@ -297,6 +302,9 @@ func _solid(p:Vector3,size:Vector3,rot=Basis.IDENTITY):
 	shape.size = size
 	col.shape = shape
 	col.transform = Transform3D(rot,p)
+	if OS.is_debug_build():
+		# Let chassis and pedestrian contact reports identify generated obstacles.
+		col.name = "Solid_%d_x%d_z%d_w%d_d%d" % [terrain_body.get_child_count(),roundi(p.x*10),roundi(p.z*10),roundi(size.x*10),roundi(size.z*10)]
 	terrain_body.add_child(col)
 
 func _place(key:String,p:Vector2,angle:float,scale_by=1.,solid=false):

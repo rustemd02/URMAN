@@ -25,7 +25,7 @@ public partial class Act1ConnectedWorld
                 return fract((p.x+p.y)*p.z);
             }
             void fragment() {
-                vec2 edge = min(UV,1.0-UV);
+                vec2 edge = clamp(min(UV,1.0-UV),vec2(0.0),vec2(0.5));
                 float streak = grain(vec2(floor(UV.x*161.0),2.0));
                 float speck = grain(floor(UV*497.0));
                 float putty = exp2(-min(edge.x,edge.y)*56.0);
@@ -50,7 +50,10 @@ public partial class Act1ConnectedWorld
         var prop = CivicPropLibrary.Fit(parent, name, ref size, ref at, ref rotation);
         var mesh = new MeshInstance3D
         {
-            Name = name, Mesh = integrated ? null : prop ?? RuralPropGeometry.InteriorBox(size, material.GetMeta("surface", "").AsString()),
+            // The glass edge falloff needs face UVs in [0,1]. Chamfered
+            // meshes have signed metric UVs, which overflowed exp2 at night.
+            Name = name, Mesh = integrated ? null : prop ?? RuralPropGeometry.InteriorBox(size,
+                ReferenceEquals(material, SquareGlass) ? "glass" : material.GetMeta("surface", "").AsString()),
             Position = at, MaterialOverride = prop is null ? material : null,
             RotationDegrees = rotation ?? Vector3.Zero,
             CastShadow = shadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off

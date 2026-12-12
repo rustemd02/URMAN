@@ -39,6 +39,22 @@ func setup(village):
 		set_process(false)
 		set_process_unhandled_input(false)
 		return
+	if world.campaign:
+		# The campaign owns foot contacts, radio, wind and engine.
+		river=AudioStreamPlayer3D.new()
+		voice=AudioStreamPlayer3D.new()
+		add_child(river)
+		add_child(voice)
+		river.stream=load(AUDIO+"water_edge_ambience.wav")
+		river.unit_size=13
+		river.max_distance=68
+		voice.unit_size=8
+		voice.max_distance=46
+		for k in STREET+RIVERBANK:
+			var folder="act1/village_life/" if k in ["dog","shovel"] else MOOD
+			clips[k]=load(AUDIO+folder+k+".wav")
+		set_process_unhandled_input(false)
+		return
 	wind = AudioStreamPlayer.new()
 	river = AudioStreamPlayer3D.new()
 	motor = AudioStreamPlayer.new()
@@ -117,6 +133,22 @@ func _motor_loop():
 	return sound
 
 func _physics_process(dt):
+	if world.campaign:
+		if not world.ready_for_input or not is_instance_valid(world.camera): return
+		check_timer-=dt
+		if check_timer>0.: return
+		check_timer=.18
+		var pos=world.to_local(world.camera.global_position)
+		var water=world._river_z(pos.x)
+		if absf(pos.z-water)<62. and snow.visible:
+			river.position=world._point(Vector2(pos.x,water),1.)
+			river.volume_db=-10 if world.mode==0 else -4
+			if not river.playing: river.play()
+		elif river.playing: river.stop()
+		if not world.in_menu and snow.visible:
+			next_event-=.18
+			if next_event<=0: _event(pos,pos.z>water+24. and pos.z<360.)
+		return
 	if previous_mode != world.mode:
 		previous_mode = world.mode
 		step_distance = .45
@@ -164,7 +196,7 @@ func _event(ear:Vector3, near_houses:bool):
 	next_event = rng.randf_range(11,24) if near_houses else rng.randf_range(24,46)
 	var offset = Vector2.RIGHT.rotated(rng.randf_range(0, TAU)) * rng.randf_range(9.,19.)
 	var high = last_call in ["tit","bullfinch","raven","crows","magpie"]
-	voice.global_position = world._point(Vector2(ear.x,ear.z) + offset, 6. if high else 1.4)
+	voice.position = world._point(Vector2(ear.x,ear.z) + offset, 6. if high else 1.4)
 	voice.stream = clips[last_call]
 	voice.volume_db = -14 if world.mode == 0 else -9
 	voice.pitch_scale = rng.randf_range(.94,1.05)
@@ -178,30 +210,31 @@ func _event(ear:Vector3, near_houses:bool):
 		flight_start = ear + forward * 19 - across * 31 + Vector3.UP * rng.randf_range(8.,12.)
 		flight_vector = across * 62 + forward * 7
 		flight_time = 7.
-		birds.global_position = flight_start
-		birds.look_at(flight_start + flight_vector)
+		birds.position = flight_start
+		birds.look_at(world.to_global(flight_start + flight_vector))
 		birds.visible = true
 
 func _process(dt):
-	next_event -= dt
-	var driving = world.mode == 0
-	var rate = absf(world.speed)
-	var motor_db = -54.
-	if driving:
-		if not motor.playing: motor.play()
-		var gear = 1. if rate < 6. else (1.55 if rate < 12. else 2.12)
-		var pitch = 1. + rate * .19 / gear
-		motor.pitch_scale = lerpf(motor.pitch_scale,pitch,1.-exp(-dt*5.5))
-		motor_db = -25. + minf(6.,rate*.56)
-	elif motor.volume_db < -53.9 and motor.playing:
-		motor.stop()
-	motor.volume_db = move_toward(motor.volume_db,motor_db,dt*74.)
-	var wind_db = -19. if sheltered else (-13. if driving or world.mode == 2 else -6.)
-	wind.volume_db = move_toward(wind.volume_db,wind_db,dt*14.)
+	if not world.campaign:
+		next_event -= dt
+		var driving = world.mode == 0
+		var rate = absf(world.speed)
+		var motor_db = -54.
+		if driving:
+			if not motor.playing: motor.play()
+			var gear = 1. if rate < 6. else (1.55 if rate < 12. else 2.12)
+			var pitch = 1. + rate * .19 / gear
+			motor.pitch_scale = lerpf(motor.pitch_scale,pitch,1.-exp(-dt*5.5))
+			motor_db = -25. + minf(6.,rate*.56)
+		elif motor.volume_db < -53.9 and motor.playing:
+			motor.stop()
+		motor.volume_db = move_toward(motor.volume_db,motor_db,dt*74.)
+		var wind_db = -19. if sheltered else (-13. if driving or world.mode == 2 else -6.)
+		wind.volume_db = move_toward(wind.volume_db,wind_db,dt*14.)
 	if flight_time > 0:
 		flight_time = maxf(0.,flight_time-dt)
 		var t = 1. - flight_time / 7.
-		birds.global_position = flight_start + flight_vector * t + Vector3.UP * sin(t * PI) * 2.
+		birds.position = flight_start + flight_vector * t + Vector3.UP * sin(t * PI) * 2.
 		birds.visible = flight_time > 0.
 
 func _instances(node:MultiMeshInstance3D,mesh:Mesh,count:int,code:String):
@@ -224,7 +257,7 @@ func _instances(node:MultiMeshInstance3D,mesh:Mesh,count:int,code:String):
 func _snowfield():
 	var quad = QuadMesh.new()
 	quad.size = Vector2.ONE
-	var batch = _instances(snow,quad,640 if world.low else 1850,"""
+	var batch = _instances(snow,quad,1300 if world.low else 3100,"""
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, skip_vertex_transform;
 varying float fade;
@@ -236,11 +269,11 @@ void vertex() {
 	vec3 delta = mod(seed + drift - CAMERA_POSITION_WORLD + .5*span,span) - .5*span;
 	float dist = length(delta);
 	fade = smoothstep(.65,2.1,dist) * (1.-smoothstep(7.,11.95,dist)) * (1.-smoothstep(5.,6.98,abs(delta.y)));
-	VERTEX = mat3(VIEW_MATRIX)*delta + vec3(VERTEX.xy * vec2(.021,.029)*(1.+seed.z*.037),0.);
+	VERTEX = mat3(VIEW_MATRIX)*delta + vec3(VERTEX.xy * vec2(.034,.047)*(1.+delta.z*.032),0.);
 }
 void fragment() {
 	ALBEDO = vec3(.77,.85,1.);
-	ALPHA = fade * .67 * (1.-smoothstep(.1,.48,length(UV-.5)));
+	ALPHA = fade * .84 * (1.-smoothstep(.1,.48,length(UV-.5)));
 }
 """)
 	batch.custom_aabb = AABB(Vector3(-1500,-500,-1500),Vector3(3000,1200,3000))

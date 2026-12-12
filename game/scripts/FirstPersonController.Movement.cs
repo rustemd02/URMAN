@@ -44,6 +44,19 @@ public partial class FirstPersonController
     public bool VehicleControlled { get; private set; }
     internal int GroundedJumps { get; private set; }
 
+    internal Node3D? WinterTerrain { get; private set; }
+    private Act1ConnectedWorld? WinterWorld;
+    private float _snowUnderfoot;
+    private bool _beforeWinterFloorSpeed;
+    internal void OnWinterGround(Node3D? terrain,Act1ConnectedWorld? world)
+    {
+        if (terrain!=null && WinterTerrain==null) _beforeWinterFloorSpeed=FloorConstantSpeed;
+        if (terrain!=null || WinterTerrain!=null) FloorConstantSpeed=terrain!=null || _beforeWinterFloorSpeed;
+        WinterTerrain=terrain;
+        WinterWorld=world;
+        _snowUnderfoot=0;
+    }
+
     private float _paceScale = 1f;
     private float _paceScaleHold;
 
@@ -112,10 +125,35 @@ public partial class FirstPersonController
             return;
         }
         var target = input * speed * _paceScale;
+        if (grounded && WinterTerrain is not null)
+        {
+            // Maintain a steady stride on shallow grades. Packed lanes and
+            // interior floors have more purchase than loose verge snow.
+            var p=WinterTerrain.ToLocal(GlobalPosition);
+            var field=WinterTerrain.Call("_field",new Vector2(p.X,p.Z)).AsColor();
+            var powder=Mathf.SmoothStep(.25f,2.1f,Math.Min(field.R,field.G));
+            if (WinterWorld?.FacilityInteriorAt(GlobalPosition).Length>0) powder=0;
+            _snowUnderfoot=Mathf.Lerp(_snowUnderfoot,powder,1f-Mathf.Exp(-9f*delta));
+            var normal=GetFloorNormal();
+            float grade=-new Vector2(normal.X,normal.Z).Dot(input);
+            target*=1f-.095f*_snowUnderfoot-.23f*Mathf.Clamp(grade,0,.46f);
+        }
         var hasInput = target.LengthSquared() > .0001f;
         if (grounded)
         {
             var acceleration = hasInput ? GroundAcceleration : GroundDeceleration;
+            if (WinterTerrain is not null)
+            {
+                acceleration *= hasInput ? Mathf.Lerp(.92f,.77f,_snowUnderfoot) : Mathf.Lerp(1f,.78f,_snowUnderfoot);
+                // Brake the old lateral component first, so crossing a doorway
+                // diagonally does not feel like sliding past the jamb.
+                if (hasInput)
+                {
+                    var along=target.Normalized();
+                    var across=current-along*current.Dot(along);
+                    current-=across.LimitLength(delta*acceleration*.38f);
+                }
+            }
             // Turning back on yourself bites harder than starting from rest.
             if (hasInput && current.Dot(target) < 0f) acceleration *= ReverseAccelerationBoost;
             current = current.MoveToward(target, acceleration * delta);

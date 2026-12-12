@@ -1,6 +1,6 @@
 extends RefCounted
 ## The former trading street. Original facade studies for the winter village.
-## The public rooms are closed in this driving scene.
+## Fixed street façades. Gameplay entrances belong to the live public sites.
 const SNOW = "eef4ff"
 const IVORY = "ebdaba"
 const SHADE = "463c36"
@@ -10,6 +10,9 @@ const STONE = "89786b"
 const WALL = 0
 const BRICK = 1
 const SIDING = 2
+const COLD = 3
+const LIT = 4
+const ROOF = 5
 
 var village
 var base: Vector3
@@ -26,6 +29,9 @@ func build(world):
 	shader.code = """
 shader_type spatial;
 uniform sampler2D grain : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D timber : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D frost : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D snow : source_color, repeat_enable, filter_linear_mipmap;
 varying vec3 point;
 varying vec3 axis;
 void vertex() {
@@ -34,13 +40,31 @@ void vertex() {
 }
 void fragment() {
 	vec3 color = COLOR.rgb;
-	if (UV.x > .5) {
+	ROUGHNESS = .87;
+	if (UV.x > 4.5) {
+		color *= .69+.44*texture(snow,point.xz*.246).rgb;
+	} else if (UV.x > 2.5) {
+		vec2 p = UV2;
+		float pane = .5-abs(p.x-.5);
+		float lit_room = step(3.5,UV.x);
+		float crease = .5+.5*cos(p.x*48.+sin(p.y*4.)*.89);
+		float edge = min(pane,min(p.y,1.-p.y));
+		float veil = texture(frost,p).r;
+		float curtain = 1.-smoothstep(.163,.19,pane + .072*sin(p.y*3.14));
+		float shade = .71+.29*smoothstep(.03,.26,edge);
+		vec3 inside = color*(1.-curtain*(.37+.24*crease))*shade;
+		vec3 sky = vec3(.085,.136,.195)*(.28+.93*p.y);
+		float rim = (1.-smoothstep(.005,.185,edge))*veil;
+		EMISSION = inside*lit_room*(1.12-.43*rim)+sky*.17;
+		color = mix(sky,inside*.24,lit_room*.65)+vec3(.17,.21,.23)*rim;
+		ROUGHNESS = .19+rim*.36;
+	} else if (UV.x > .5) {
 		bool brick = UV.x < 1.5;
 		vec2 p = vec2(abs(axis.x) > .5 ? point.z : point.x, point.y);
 		vec2 cell = p * (brick ? vec2(3.72, 12.2) : vec2(.25, 6.7));
 		vec2 aa = fwidth(cell);
 		if (brick) cell.x += .5 * mod(floor(cell.y), 2.);
-		float wear = texture(grain, p * vec2(.43, .69)).r;
+		float wear = brick ? texture(grain,p*vec2(.43,.69)).r : texture(timber,p.yx*vec2(.55,.21)).r;
 		float grain_factor = .89 + .42 * wear;
 		vec2 id = floor(cell);
 		float value = fract(sin(dot(vec2(brick ? id.x : 0., id.y),vec2(12.4,87.7))) * 31975.);
@@ -50,17 +74,23 @@ void fragment() {
 		color *= grain_factor * (1. + (value-.5) * clarity * .25);
 		color = mix(color, brick ? vec3(.34,.255,.18) : color*.28,
 			clarity * (brick ? max(line.x,line.y)*.66 : line.y));
+		float bevel = smoothstep(.68,.94,fract(cell.y));
+		color *= 1.-clarity*bevel*(brick ? .12 : .24);
+		color *= .67+.33*smoothstep(0.,.61,min(UV.y,point.y-.32));
 	}
 	ALBEDO = color;
-	ROUGHNESS = .87;
 }
 """
 	finish = ShaderMaterial.new()
 	finish.shader = shader
 	finish.set_shader_parameter("grain", load("res://assets/textures/realism_20260929/public_red_brick_source_v1_basecolor.png"))
+	finish.set_shader_parameter("timber",load("res://assets/textures/painterly/weathered_wood_boards_v3_albedo.png"))
+	finish.set_shader_parameter("frost",load("res://assets/textures/painterly/frost_window_v1_albedo.png"))
+	finish.set_shader_parameter("snow",load("res://assets/textures/painterly/snow_roof_v1_albedo.png"))
 	_museum()
 	_archive()
 	_mansion()
+	_street()
 	village = null
 
 func _begin(at: Vector2):
@@ -75,6 +105,7 @@ func _end(label: String):
 	mesh.name = label
 	mesh.mesh = shell.commit()
 	mesh.position = base
+	mesh.visibility_range_end = 246.
 	village.add_child(mesh)
 
 # Local X across the frontage, Y up, Z out from the wall in metres.
@@ -94,10 +125,11 @@ func _triangle(a: Vector3, b: Vector3, c: Vector3, outside: Vector3, paint: Stri
 	var flip := n.dot(outside) < 0.
 	shell.set_normal(-n if flip else n)
 	shell.set_color(Color(paint).srgb_to_linear())
-	shell.set_uv(Vector2(kind,0))
-	shell.add_vertex(a)
-	shell.add_vertex(c if flip else b)
-	shell.add_vertex(b if flip else c)
+	var top = maxf(a.y,maxf(b.y,c.y))
+	for v in [a,c if flip else b,b if flip else c]:
+		shell.set_uv(Vector2(kind,top-v.y))
+		shell.set_uv2(Vector2.ZERO)
+		shell.add_vertex(v)
 
 func _quad(a, b, c, d, outside, paint, kind = WALL):
 	_triangle(a,b,c,outside,paint,kind)
@@ -124,11 +156,11 @@ func _hip(width, eave, rise, metal):
 	for sign_ in [-1,1]:
 		var a := Vector3(-x,eave,z*sign_)
 		var b := Vector3(x,eave,z*sign_)
-		_quad(a,b,right,left,Vector3.UP,SNOW)
+		_quad(a,b,right,left,Vector3.UP,SNOW,ROOF)
 		var c := Vector3(x*sign_,eave,z)
 		var d := Vector3(x*sign_,eave,-z)
 		var apex := right if sign_==1 else left
-		_triangle(c,d,apex,Vector3.UP,"dfe8f3")
+		_triangle(c,d,apex,Vector3.UP,"dfe8f3",ROOF)
 		village._box(base+Vector3(0,eave-.13,z*sign_),Vector3(x*2,.24,.14),metal)
 		village._box(base+Vector3(x*sign_,eave-.13,0),Vector3(.14,.24,z*2),metal)
 		village._box(base+Vector3(0,eave-.015,z*sign_),Vector3(x*2+.06,.117,.18),SNOW)
@@ -153,15 +185,15 @@ func _sash(x, y, width, height, tint, lit, timber = false, fancy = false):
 	var top = y+height*.5
 	var bottom = y-height*.5
 	_trim(x,y,.032,width+.23,height+.21,.068,SHADE)
-	if lit:
-		_light(x,y,.081,width-.08,height-.09,.038,"ffb067" if windows%3 else "ffcc89")
-		# Half-closed curtains in the lit rooms, set behind the glazing bars.
-		_light(x+width*.315,y,.105,width*.22,height-.1,.017,"c8753b")
-		if windows%2:
-			_light(x-width*.32,y,.105,width*.21,height-.1,.017,"cf8046")
-	else:
-		_trim(x,y,.079,width-.08,height-.09,.037,"2a3943" if windows%2 else "394752")
-		_trim(x,top-.29,.104,width-.08,.48,.018,"526574")
+	# Draw the frost, reflected sky and curtains directly on the glass,
+	# recessed behind the muntins. One opaque surface, no alpha sorting.
+	var tint_glass = Color("ffac60" if windows%3 else "ffd699").srgb_to_linear()
+	shell.set_normal(face.basis.z)
+	shell.set_color(tint_glass)
+	shell.set_uv(Vector2(LIT if lit else COLD,0))
+	for uv in [Vector2(0,0),Vector2(0,1),Vector2(1,1),Vector2(1,1),Vector2(1,0),Vector2(0,0)]:
+		shell.set_uv2(uv)
+		shell.add_vertex(face*Vector3(x+(uv.x-.5)*(width-.06),y+(uv.y-.5)*(height-.06),.099)-base)
 	for side in [-1,1]:
 		_trim(x+side*half,y,.13,.114,height+.1,.125,tint)
 		_trim(x,y+side*height*.5,.13,width+.13,.118,.123,tint)
@@ -170,6 +202,9 @@ func _sash(x, y, width, height, tint, lit, timber = false, fancy = false):
 			_trim(x+(half+.134)*side,y,.165,.027,height+.08,.024,"b99c6b")
 	_trim(x,y,.132,.048,height,.072,tint)
 	_trim(x,top-.54,.133,width+.025,.067,.088,tint)
+	if height>1.5:
+		for side in [-1,1]:
+			_trim(x+side*width*.248,top-.27,.124,.027,.51,.041,tint)
 	_trim(x,bottom-.116,.146,width+.43,.134,.31,tint if timber else STONE)
 	_trim(x,bottom-.044,.247,width+.46,.061,.17,SNOW)
 	if timber:
@@ -177,7 +212,12 @@ func _sash(x, y, width, height, tint, lit, timber = false, fancy = false):
 		_trim(x,top+.258,.175,width+.57,.083,.237,"bca577")
 		_trim(x,top+.315,.178,width+.61,.073,.25,SNOW)
 		if fancy:
+			# Narrow weatherboard caps return to the outer posts with cut ends.
 			for side in [-1,1]:
+				var chord = half+.197
+				village._beam(face*Vector3(x,top+.248,.246),
+					face*Vector3(x+chord*side,top+.106,.246),.046,"8e6849")
+				_trim(x+side*(half+.167),top-.036,.177,.081,.224,.117,"d5c195")
 				_trim(x+side*(half+.111),bottom-.25,.132,.14,.21,.139,tint)
 				_trim(x+side*width*.29,top+.137,.218,.36,.065,.028,"49766d")
 			_trim(x,top+.14,.213,.108,.108,.04,"47706a",PI*.25)
@@ -368,11 +408,21 @@ func _dormer(bottom, width, wall, rise, x, paint):
 		_quad(Vector3(xo,bottom,z),Vector3(xo,y,z),Vector3(xo,y,0),Vector3(xo,bottom,0),Vector3.RIGHT*side,paint,SIDING)
 		var eave := Vector3(xo+side*.19,y-.091,z+.28)
 		var peak := ridge+Vector3.BACK*.28
-		_quad(eave,peak,Vector3(x,y+rise,0),Vector3(eave.x,eave.y,0),Vector3.UP,SNOW)
+		_quad(eave,peak,Vector3(x,y+rise,0),Vector3(eave.x,eave.y,0),Vector3.UP,SNOW,ROOF)
 		village._beam(base+eave,base+peak,.174,EAVES)
 		village._beam(base+eave+Vector3.UP*.099,base+peak+Vector3.UP*.099,.102,SNOW)
 		village._beam(base+eave,base+Vector3(eave.x,eave.y,0),.125,EAVES)
 	_front(0,z)
+	# Slim second rake boards follow the pitch of each dormer.
+	for hand in [-1,1]:
+		var apex = face*Vector3(x,y+rise-.174,.32)
+		var lower = face*Vector3(x+hand*(edge+.116),y-.224,.32)
+		village._beam(apex,lower,.081,IVORY)
+		for j in 6:
+			var at = apex.lerp(lower,(j+.46)/6.)
+			village._box(at-Vector3.UP*.069,Vector3(.058,.136,.059),"ab905e")
+	_trim(x,y-.171,.164,width+.36,.119,.182,IVORY)
+	_trim(x,y+rise-.274,.283,.096,.387,.135,IVORY)
 	if width>4.:
 		for i in [-1,0,1]:
 			_sash(x+i*1.551,bottom+1.07,.885,1.202,"d8dfc7",i==1,true)
@@ -382,3 +432,44 @@ func _dormer(bottom, width, wall, rise, x, paint):
 		for k in range(-3,4):
 			_trim(x,bottom+.987+k*.092,.219,1.04,.051,.071,"738479")
 	_front()
+
+
+func _street():
+	# Railings end clear of the alleys and the three main approaches.
+	for interval in [[-89.,-84.],[-83.,-78.7],[-74.,-70.3],[-66.7,-58.5],[-53.8,-50.],[-45.9,-41.3],[-39.,-34.4],[-29.6,-23.6]]:
+		var a = Vector2(interval[0],-11.94)
+		var b = Vector2(interval[1],-11.94)
+		var blocked = false
+		for i in 12:
+			var field = village._field(a.lerp(b,i/11.))
+			if field.r<1.6 or field.g<.22:
+				blocked = true
+				break
+		if blocked: continue
+		_railing(a,b)
+	for p in [Vector2(-32,-13.75),Vector2(-56,-12.24),Vector2(-76.16,-11.6)]:
+		village.lamp_positions.append(village._point(p,2.4))
+
+func _railing(a,b):
+	var length = a.distance_to(b)
+	var spans = ceili(length/2.63)
+	var step = length/spans
+	for j in range(spans+1):
+		var c = village._point(a.lerp(b,float(j)/spans))
+		village._box(c+Vector3.UP*.56,Vector3(.293,1.22,.31),"894a39")
+		village._box(c+Vector3.UP*.14,Vector3(.36,.34,.38),STONE)
+		village._box(c+Vector3.UP*1.08,Vector3(.331,.14,.351),"c29676")
+		village._box(c+Vector3.UP*1.19,Vector3(.39,.091,.41),STONE)
+		village._box(c+Vector3.UP*1.259,Vector3(.41,.073,.43),SNOW)
+		if j==spans: break
+		var d = village._point(a.lerp(b,float(j+1)/spans))
+		for y in [.24,.83,.937]:
+			village._beam(c+Vector3.UP*y,d+Vector3.UP*y,.043,IRON)
+		var count = ceili(step/.158)
+		for picket in range(1,count):
+			var t = float(picket)/count
+			var pos = c.lerp(d,t)
+			var high = 1.01+.127*sin(t*PI)
+			village._box(pos+Vector3.UP*(high*.5+.108),Vector3(.027,high-.215,.027),IRON)
+			village._box(pos+Vector3.UP*high,Vector3(.061,.061,.041),IRON,Basis(Vector3.BACK,PI*.25))
+		village._solid((c+d)*.5+Vector3.UP*.46,Vector3(step,1.12,.145))
