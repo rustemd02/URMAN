@@ -1,0 +1,13 @@
+diff --git a/game/scripts/VehicleVisualFactory.cs b/game/scripts/VehicleVisualFactory.cs
+--- a/game/scripts/VehicleVisualFactory.cs
++++ b/game/scripts/VehicleVisualFactory.cs
+@@ -98,6 +98,9 @@
+         var wheels = new List<Node3D>(); var front=new List<Node3D>(); var rear=new List<Node3D>();
+         foreach(var x in new[]{-.78f,.78f}) foreach(var z in new[]{-1.18f,1.10f})
+         {var wheel=NivaWheel(root,new(x,.345f,z)); wheels.Add(wheel);if(z<0)front.Add(wheel);else rear.Add(wheel);}
++        var finishScript = GD.Load<GDScript>("res://scripts/babay_finish.gd");
++        using var finish = finishScript.New().AsGodotObject();
++        finish.Call("apply_to", root);
+         // Two continuous pressed-snow ruts behind the rear wheels. The decal
+         // skips the packed carriageway, ice and water, interiors and bridge
+         // decks (VehicleSnowTracks.cs owns the budget and exclusion contract).
