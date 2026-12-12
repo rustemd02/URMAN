@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 
 namespace Urman.Godot;
@@ -7,7 +8,7 @@ public partial class Act1ConnectedWorld
 {
     internal MilashMarket? Market { get; private set; }
 
-    private void BuildMilashMarket()
+    private IEnumerable<Action> BuildMilashMarketJobs()
     {
         var core = GetNode<Node3D>("Act1CoreWorldGreybox");
         // Old reverse-arrival art crosses the public lot diagonally. These
@@ -39,7 +40,7 @@ public partial class Act1ConnectedWorld
         float level = Mathf.Max(site.Maximum, edge.Maximum) + .075f;
         float ground = MosqueTerrainHeight(faces, 0, outside);
         market.Position += Vector3.Up * level;
-        market.Build();
+        foreach (var job in market.BuildJobs()) yield return job;
         market.VillageBench(MosqueTerrainHeight(faces,-1.96f,5.08f)-level);
         market.VillagePlanter(MosqueTerrainHeight(faces,2.28f,5.38f)-level);
         market.Outside = market.ToGlobal(new(0, ground - level + .035f, outside));
@@ -48,7 +49,7 @@ public partial class Act1ConnectedWorld
 
         SquareWeatherShelter(market, new(0, 1.625f, 0), new(4.28f, 1.625f, 4.57f));
         SquareWeatherShelter(market, new(0, 1.22f, 5.25f), new(2.84f, 1.22f, .63f));
-        SuppressSquareFoliage(market, 4.35f, 4.65f, toe);
+        yield return () => SuppressSquareFoliage(market, 4.35f, 4.65f, toe);
         ClipSnowInside(market, new(0, 1.55f, 0), new(4.35f, 1.70f, 4.65f));
         ClipSnowInside(market, new(0, 0, frontage + run * .5f), new(width * .5f, .75f, run * .5f));
         RegisterAddressedBuilding(new(market, "act1/holding/WestReturnMidFacade", "BLD-H020",

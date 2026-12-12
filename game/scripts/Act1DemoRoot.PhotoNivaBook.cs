@@ -16,7 +16,7 @@ public partial class Act1DemoRoot
     private float _photoNivaEvidenceClock = -1f;
     private Vector3 _photoNivaDriverGazeRest;
     private Label? _photoNivaEvidenceCue;
-    private static readonly Vector3 PhotoNivaBookRest = new(.52f, 1.10f, -.12f);
+    private static readonly Vector3 PhotoNivaBookRest = new(.52f, 1.01f, -.055f);
 
     private void BuildPhotoNivaLapBook()
     {
@@ -137,13 +137,13 @@ public partial class Act1DemoRoot
     {
         get
         {
-            if (!_photoNivaWoke || _photoNivaGateClock >= 0f || PhotoNivaDialogueOpen
+            if (!_photoNivaWoke || !_photoNivaVoiceStarted || _photoNivaGateClock >= 0f || PhotoNivaDialogueOpen
                 || _photoNivaJourneyCut >= 0f
                 || _photoNivaArrivalFailure is not null
                 || _photoNivaEvidenceClock >= 0f || _photoNivaLapBook is not { } book
                 || !IsInstanceValid(book) || !book.Visible) return null;
             var canSpeak = _photoNivaDriveElapsed >= _photoNivaNextBarkReady;
-            // The photograph remains an action after the automatic waking glance ends.
+            // The optional photograph remains available to a passenger looking down.
             if (_photoNivaBookClosedForHome) return null;
             if (!_photoNivaPhotoInspected) return "Рассмотреть снимок";
             if (!_photoNivaPhotoShown) return canSpeak ? "Спросить бабая о снимке" : null;
@@ -245,8 +245,12 @@ public partial class Act1DemoRoot
             if (_photoNivaEvidenceClock >= 14f) _photoNivaEvidenceClock = -1f;
         }
         if (_photoNivaEvidenceCue is not { } cue || !IsInstanceValid(cue)) return;
-        cue.Visible = _photoNivaWoke && !PhotoNivaDrivePaused && !PhotoNivaDialogueOpen
-            && _photoNivaGateClock < 0f && _photoNivaJourneyCut < 0f;
+        // Keep the road clear. Only offer the album when the player looks
+        // at it, then retain the choices throughout the voluntary conversation.
+        var lookingAtBook = _rideLook.Y < -20f && Mathf.Abs(_rideLook.X) < 33f;
+        cue.Visible = _photoNivaWoke && _photoNivaVoiceStarted && !PhotoNivaDrivePaused && !PhotoNivaDialogueOpen
+            && _photoNivaGateClock < 0f && _photoNivaJourneyCut < 0f
+            && (_photoNivaPhotoInspected || lookingAtBook || PhotoNivaWaitingAtVillage);
         if (!cue.Visible) return;
         var action = PhotoNivaEvidenceAction;
         var gamepad = _photoNivaPlayer?.CurrentInputDevice == "gamepad";

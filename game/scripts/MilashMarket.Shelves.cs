@@ -67,17 +67,24 @@ public partial class MilashMarket
         return rack;
     }
 
-    private void BuildShelves()
+    // Preserve product and print order while the staged arrival budget can
+    // yield between racks. The synchronous world builder drains the same jobs.
+    private IEnumerable<Action> BuildShelfJobs()
     {
-        BuildColdAisle();
-        BuildRack(24, -3.90f, -2.16f, 90);
-        BuildRack(32, -3.90f, .18f, 90);
-        BuildRack(40, 3.90f, -2.16f, -90);
-        BuildRack(48, 3.90f, .18f, -90);
-        BuildRack(56, -1.625f, -.31f, -90);
-        BuildRack(64, -1.275f, -.31f, 90);
-        BuildRack(80, 1.275f, -.31f, -90);
-        BuildRack(72, 1.625f, -.31f, 90);
+        yield return BuildColdAisle;
+        yield return () => BuildRack(24, -3.90f, -2.16f, 90);
+        yield return () => BuildRack(32, -3.90f, .18f, 90);
+        yield return () => BuildRack(40, 3.90f, -2.16f, -90);
+        yield return () => BuildRack(48, 3.90f, .18f, -90);
+        yield return () => BuildRack(56, -1.625f, -.31f, -90);
+        yield return () => BuildRack(64, -1.275f, -.31f, 90);
+        yield return () => BuildRack(80, 1.275f, -.31f, -90);
+        yield return () => BuildRack(72, 1.625f, -.31f, 90);
+        yield return FinishShelves;
+    }
+
+    private void FinishShelves()
+    {
         var end = Rack("Idel", -1.45f, 1.43f, 0, .71f, 1.19f, .36f);
         var bins = new ShellBatch();
         for (int j=0; j<3; j++)

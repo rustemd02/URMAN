@@ -80,9 +80,10 @@ public partial class W01Controller
         player.Play();
     }
 
-    private static AudioStreamWav BuildForestRing()
+    internal static AudioStreamWav BuildForestRing(bool fragment = false)
     {
-        const float duration = RingPeriod;
+        // In the Niva the receiver catches only the first three notes.
+        var duration = fragment ? .94f : RingPeriod;
         var frames = (int)(duration * RingRate);
         var data = new byte[frames * 2];
         // A small D-pentatonic hook. Two soft lower notes make the handset ring
@@ -110,6 +111,7 @@ public partial class W01Controller
             var pulse = .5f + .5f * Mathf.Cos(Mathf.Tau * time / .34f);
             var vibration = time < 1.85f ? .018f * pulse * Mathf.Sin(Mathf.Tau * 74f * time) : 0f;
             value = MathF.Tanh((value + vibration) * 1.25f) * .23f;
+            if (fragment) value *= 1f - Mathf.SmoothStep(.88f, duration, time);
             var sample = (short)(Math.Clamp(value, -.78f, .78f) * short.MaxValue);
             data[frame * 2] = (byte)sample;
             data[frame * 2 + 1] = (byte)(sample >> 8);
@@ -121,7 +123,7 @@ public partial class W01Controller
             Data = data,
             LoopBegin = 0,
             LoopEnd = frames,
-            LoopMode = AudioStreamWav.LoopModeEnum.Forward
+            LoopMode = fragment ? AudioStreamWav.LoopModeEnum.Disabled : AudioStreamWav.LoopModeEnum.Forward
         };
     }
 

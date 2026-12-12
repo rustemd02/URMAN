@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
@@ -18,13 +19,13 @@ public partial class MilashMarket : Node3D
     private bool Winter => VillageSeason.Winter;
     private bool Active => IsVisibleInTree() && _bridge?.CurrentZoneId is "village_day" or "zirat_road" or "kara_urman_night";
 
-    internal void Build()
+    internal IEnumerable<Action> BuildJobs()
     {
         _bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
-        BuildShell();
-        BuildCheckout();
-        BuildShelves();
-        BuildSurveillance();
+        yield return BuildShell;
+        yield return BuildCheckout;
+        foreach (var job in BuildShelfJobs()) yield return job;
+        yield return BuildSurveillance;
     }
 
     internal Node3D BuildAccountDisplay()

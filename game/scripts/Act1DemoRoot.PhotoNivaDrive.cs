@@ -6,7 +6,7 @@ namespace Urman.Godot;
 
 public partial class Act1DemoRoot
 {
-    // He wakes with the real forest print open on his lap. The default passage
+    // He wakes to Mansur at the wheel. The default passage
     // gives him time to inspect it, then cuts to the authored parked Niva.
     // Choosing to stay keeps the continuous road, radio and forest encounter.
     // Reading and showing the print are player actions; language selection is
@@ -20,16 +20,15 @@ public partial class Act1DemoRoot
     private const float PhotoNivaFieldCruise = 7.2f;
     private const float PhotoNivaForestCruise = 6.8f;
     private const float PhotoNivaVillageCruise = 4.6f;
-    private const double PhotoNivaBlinkAfterVoice = 1.4;
-    private const float PhotoNivaGazeDelay = 8.5f;
-    private const float PhotoNivaGazeSeconds = 2.6f;                      // then the head comes up to the road
+    private const float PhotoNivaFirstBlink = 1.15f;
+    private const float PhotoNivaGazeDelay = 2.8f;
+    private const float PhotoNivaGazeSeconds = 3.1f;
     private static readonly Vector2 PhotoNivaLapGaze = new(0f, -37f);
     private static readonly Vector2 PhotoNivaRoadGaze = new(9f, -4f);
     private const float PhotoNivaBarShare = .095f;                        // film bar height, share of the screen
     private const float PhotoNivaTitleBeforeEnd = 46f;                    // metres before the village street
     private const float PhotoNivaTitleSeconds = 6.5f;
 
-    private double _photoNivaWakeHold = PhotoNivaBlinkAfterVoice;
     private bool _photoNivaVoiceStarted;
     private double _photoNivaWakeVoiceEnds;
     private bool _photoNivaDriving;
@@ -46,7 +45,7 @@ public partial class Act1DemoRoot
     private bool _photoNivaWoke;
     private float _photoNivaWokeAt;
     private readonly bool[] _photoNivaBeat = new bool[12];
-    private float _photoNivaGaze;                 // 0 on the lap .. 1 on the road
+    private Vector2 _photoNivaWakeLook;
     private bool _photoNivaGazeTaken;             // the player took the look over
     private float _photoNivaBars;                 // 0 open frame .. 1 film bars in
     private float _photoNivaTitleClock = -1f;
@@ -111,7 +110,6 @@ public partial class Act1DemoRoot
         _photoNivaPhotoInspected = _photoNivaPhotoShown = false;
         _photoNivaBookInspection = _photoNivaBookShowing = 0f;
         _photoNivaEvidenceClock = -1f;
-        _photoNivaGaze = 0f;
         _photoNivaGazeTaken = false;
         _photoNivaBars = 1f;
         _photoNivaTitleClock = -1f;
@@ -148,19 +146,21 @@ public partial class Act1DemoRoot
             ShadowEnabled = false
         };
         visual.Root.AddChild(_photoNivaCabinLight);
-        BuildPrologueOverlay("доехать до дома", "skip_prologue");
+        BuildPrologueOverlay(skipText: string.Empty);
         if (_prologueBlackout is { } blackout) blackout.Color = Colors.Black;
         BuildPhotoNivaFrame();
         // The ride's own black now covers the frame; the nightmare cut hands over without a flash.
         PrologueDreamCut.Release();
-        // The same print is physically open on his lap when his eyes open.
+        // The first thing he recognises is the driver behind the voice.
+        // The campaign album stays on his knees unless he chooses to look down.
         BuildPhotoNivaLapBook();
-        _rideLook = PhotoNivaLapGaze;
+        _rideLook = _photoNivaWakeLook = _photoNivaPlayer?.ReducedMotion == true
+            ? PhotoNivaRoadGaze : PassengerSpeakerLook();
         ApplyPrologueRideLook();
         BuildPhotoNivaStagingLight();
         PrologueVoice.SetPaused(false);
-        // The dream's voice blend may still be finishing: babai's «уян» follows it,
-        // never on top of it, and the eyes open just after he speaks.
+        // Reveal the driver while the distant call becomes his voice.
+        // Only the next line waits for the sound blend to finish.
         _photoNivaVoiceStarted = false;
         _photoNivaNextBarkReady = double.PositiveInfinity;
         if (!PrologueDreamCut.MorphActive) StartPhotoNivaWakeVoice();
@@ -347,7 +347,7 @@ public partial class Act1DemoRoot
                 // Under the trees the cabin goes dim and warm.
                 if (_photoNivaCabinLight is { } lamp && IsInstanceValid(lamp))
                     lamp.LightEnergy = Mathf.MoveToward(lamp.LightEnergy, inForest && remaining > 30f ? .26f : .5f, delta * .12f);
-                UpdatePhotoNivaRoadBeats(road, visual, d, remaining, t);
+                UpdatePhotoNivaRoadBeats(road, visual, remaining, t);
             }
             if (_photoNivaApproachDistance >= PhotoNivaApproachLength)
             {
@@ -393,7 +393,7 @@ public partial class Act1DemoRoot
     }
 
     /// <summary>The road, in the order it happens. Each beat fires once; babai never talks over himself.</summary>
-    private void UpdatePhotoNivaRoadBeats(PrologueApproachRoad road, VehicleVisualFactory.Visual visual, float d, float remaining, float t)
+    private void UpdatePhotoNivaRoadBeats(PrologueApproachRoad road, VehicleVisualFactory.Visual visual, float remaining, float t)
     {
         var talking = PhotoNivaDialogueOpen;
         var ready = _photoNivaWoke && !talking && _photoNivaEvidenceClock < 0f && t >= _photoNivaNextBarkReady;
@@ -414,11 +414,13 @@ public partial class Act1DemoRoot
             _photoNivaNextBarkReady = t + 2.5;
             return;
         }
-        // An interrupted conversation stays quiet; it does not restart the receiver.
-        if (!_photoNivaPhotoShown && !talking && PhotoNivaOnce(3, d >= PhotoNivaFieldBeforeForest + 6f))
+        // The short ride also gets the echo. Never start the receiver again
+        // over a player-initiated conversation about the photograph.
+        if (!_photoNivaPhotoInspected && !talking && _photoNivaVoiceStarted && _rideRadio is not null
+            && PhotoNivaOnce(3, t >= _photoNivaWakeVoiceEnds && t >= _photoNivaWokeAt + 8f))
         {
-            StartRideRadio();
             RadioCatchesName();
+            _photoNivaNextBarkReady = Math.Max(_photoNivaNextBarkReady, t + 3.8);
         }
         var figure = road.EdgeFigure;
         if (figure is { Visible: true })
@@ -450,21 +452,9 @@ public partial class Act1DemoRoot
         if (_photoNivaGazeTaken) return;
         var since = _photoNivaDriveElapsed - _photoNivaWokeAt - PhotoNivaGazeDelay;
         if (since < 0f) return;
-        // Keep the entire first reading interval. Then pick up Mansur at the
-        // wheel before following the road into the next shot. No lens zoom.
-        var still = _photoNivaPlayer?.ReducedMotion == true;
-        if (still && _photoNivaGaze >= 1f) return;
-        _photoNivaGaze = Mathf.Min(1f, _photoNivaGaze + delta / (still ? .4f : PhotoNivaGazeSeconds));
-        if (still)
-        {
-            _rideLook = PhotoNivaLapGaze.Lerp(PhotoNivaRoadGaze, Mathf.SmoothStep(0f, 1f, _photoNivaGaze));
-        }
-        else if (since < 6.9f)
-        {
-            var driver = PhotoNivaRoadGaze.Lerp(PassengerSpeakerLook(), .78f);
-            var held = PhotoNivaLapGaze.Lerp(driver, Mathf.SmoothStep(0f, 1f, _photoNivaGaze));
-            _rideLook = held.Lerp(PassengerRoadLook(), Mathf.SmoothStep(3.9f, 6.9f, since));
-        }
+        if (_photoNivaPlayer?.ReducedMotion == true) return;
+        if (since < PhotoNivaGazeSeconds)
+            _rideLook = _photoNivaWakeLook.Lerp(PassengerRoadLook(), Mathf.SmoothStep(0f, PhotoNivaGazeSeconds, since));
         else
         {
             var lead = _rideLook.Lerp(PassengerRoadLook(), 1f - Mathf.Exp(-2.2f * delta));
@@ -475,30 +465,23 @@ public partial class Act1DemoRoot
 
     // ---- Waking ---------------------------------------------------------------------------
 
-    // Black, the familiar voice, then the eyes open over the physical print.
+    // The voice leads the image. Leave the first blink free of overlay text.
     private void StartPhotoNivaWakeVoice()
     {
         _photoNivaVoiceStarted = true;
-        _photoNivaWakeHold = _photoNivaDriveElapsed + PhotoNivaBlinkAfterVoice;
         var waking = PrologueVoice.PlayClip(this, "forest-wake-v2");
         _photoNivaWakeVoiceEnds = _photoNivaDriveElapsed + waking;
         _photoNivaNextBarkReady = _photoNivaWakeVoiceEnds + 3.2;
-        ShowPrologueCaption("Мансур бабай: «Айдар… Айдар, уян. Килеп җитәбез.»\n(Айдар… Айдар, проснись. Уже подъезжаем.)",
-            Math.Max(4.5, waking + .3));
     }
 
     private void UpdatePhotoNivaWake(float t)
     {
-        if (!_photoNivaVoiceStarted)
-        {
-            if (PrologueDreamCut.MorphActive) return;
-            StartPhotoNivaWakeVoice();
-        }
+        if (!_photoNivaVoiceStarted && !PrologueDreamCut.MorphActive) StartPhotoNivaWakeVoice();
         if (_prologueBlackout is { } blackout)
         {
             // Two lids: a first heavy blink, a second, and the cabin stays.
             float alpha;
-            var since = t - (float)_photoNivaWakeHold;
+            var since = t - PhotoNivaFirstBlink;
             if (_player?.ReducedMotion == true) alpha = 1f - Mathf.Clamp(since / .5f, 0f, 1f);
             else if (since < 0f) alpha = 1f;
             else if (since < .22f) alpha = Mathf.Lerp(1f, .44f, Mathf.SmoothStep(0f, .22f, since));
@@ -506,7 +489,7 @@ public partial class Act1DemoRoot
             else alpha = .82f * (1f - Mathf.SmoothStep(.4f, 1.15f, since));
             blackout.Color = Colors.Black with { A = Mathf.Max(alpha, _photoNivaGateBlack) };
         }
-        if (_photoNivaWoke || t < _photoNivaWakeHold) return;
+        if (_photoNivaWoke || t < PhotoNivaFirstBlink) return;
         _photoNivaWoke = true;
         _photoNivaWokeAt = t;
         // Development: URMAN_RIDE_TITLE_TEST=1 shows the title card at once, to check it without the whole road.

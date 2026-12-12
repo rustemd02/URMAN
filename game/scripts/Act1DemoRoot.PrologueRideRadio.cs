@@ -72,7 +72,7 @@ public partial class Act1DemoRoot
         if (_rideReceptionElapsed >= 0f)
         {
             _rideReceptionElapsed += delta;
-            var t = _rideReceptionElapsed - 5.5f;
+            var t = _rideReceptionElapsed - (_photoNivaDriving ? 0f : 5.5f);
             if (t >= 0f)
             {
                 if (_rideRadioHiss is null)
@@ -81,15 +81,21 @@ public partial class Act1DemoRoot
                         Stream = BuildRideReceiverHiss(), VolumeDb = -60f };
                     AddChild(_rideRadioHiss);
                     _rideRadioHiss.Play();
-                    // Retain the existing one-time ambiguous sound, deep in the
-                    // receiver noise rather than a loud full-band crackle sting.
-                    if (ResourceLoader.Exists(RadioEvpStream))
+                }
+                // Let the violin drain away first. The same little phrase the
+                // player followed through the trees breaks off before the answer.
+                if (_rideRadioInterference is null && (!_photoNivaDriving || t >= 1.65f)
+                    && (_photoNivaDriving || ResourceLoader.Exists(RadioEvpStream)))
+                {
+                    _rideRadioInterference = new AudioStreamPlayer
                     {
-                        _rideRadioInterference = new AudioStreamPlayer { Name = "PrologueRadioStatic", Bus = RideReceiverBus,
-                            Stream = ResourceLoader.Load<AudioStream>(RadioEvpStream), VolumeDb = -32f };
-                        AddChild(_rideRadioInterference);
-                        _rideRadioInterference.Play();
-                    }
+                        Name = "PrologueRadioStatic", Bus = RideReceiverBus,
+                        Stream = _photoNivaDriving ? W01Controller.BuildForestRing(fragment: true)
+                            : ResourceLoader.Load<AudioStream>(RadioEvpStream),
+                        VolumeDb = _photoNivaDriving ? -12f : -32f
+                    };
+                    AddChild(_rideRadioInterference);
+                    _rideRadioInterference.Play();
                 }
                 var loss = Mathf.SmoothStep(0f, 3.2f, t);
                 var flutter = .5f + .5f * Mathf.Sin(t * 5.2f + .45f * Mathf.Sin(t * 2.1f));

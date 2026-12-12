@@ -659,6 +659,7 @@ public partial class Act1DemoRoot
                 _photoNivaPlayer?.Accessibility ?? AccessibilitySettingsSnapshot.Default, UrmanUiTheme.Size.Subtitle);
         }
         _prologueOverlay.AddChild(_prologueCaption);
+        if (string.IsNullOrEmpty(skipText)) return;
         var skip = new Label
         {
             Text = InputBindingService.ActionHint(skipAction, _player?.CurrentInputDevice == "gamepad") + " — " + skipText,
