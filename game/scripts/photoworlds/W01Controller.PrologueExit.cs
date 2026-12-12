@@ -16,16 +16,21 @@ public partial class W01Controller
             if (child is MultiMeshInstance3D layer) layer.Multimesh.VisibleInstanceCount = count;
     }
 
-    // Three impressions form under the empty bench. The rest of the trail
-    // is outside the passenger's view by the time the coach pulls away.
+    // The walker stops when the door opens. As we turn, it passes our shoulder
+    // and goes under the coach. Its remaining path is still hidden by the bus.
     private void TickShelterSteps(float seconds)
     {
-        if (seconds < 6.65f || _shelterSteps >= 3) return;
-        if (seconds < 6.65f + .54f*_shelterSteps) return;
-        var at = InboundPrint(_shelterSteps * .024f);
-        PlayNightmareSample($"res://assets/audio/act1/footsteps/step_snow_packed_0{_shelterSteps}.wav",
-            ToGlobal(at),-8f,15f,5f);
-        ShowArrivalSteps(++_shelterSteps);
+        if (_shelterSteps >= 9 || _inboundTracks is not { } tracks) return;
+        float next = _shelterSteps<3 ? 6.65f+.54f*_shelterSteps : WalkOffEnd-1.09f+.338f*(_shelterSteps-3);
+        if (seconds < next) return;
+        var prints=tracks.GetChild<MultiMeshInstance3D>(0).Multimesh;
+        if (_shelterSteps >= prints.InstanceCount) return;
+        var at=prints.GetInstanceTransform(_shelterSteps).Origin;
+        var crunch=PlayNightmareSample($"res://assets/audio/act1/footsteps/step_snow_packed_0{_shelterSteps%3}.wav",
+            tracks.ToGlobal(at),-8f,15f,5f);
+        if (crunch is not null) crunch.MaxDb=-9;
+        _shelterSteps++;
+        ShowArrivalSteps(_shelterSteps==9 ? -1 : _shelterSteps);
     }
     private object? _prologueExitSession;
     private bool _prologueEndNoticed;

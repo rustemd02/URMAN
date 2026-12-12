@@ -283,12 +283,19 @@ public partial class W01Controller
         // The bus pulls away down the road and is gone.
         if (_departingCoach is { } bus && GodotObject.IsInstanceValid(bus))
         {
-            var travelled = -3.5f + (float)(t * t) * .55f + (float)t * 3.2f;
+            float time = (float)t;
+            if (_walkedOffCoach) TickShelterSteps(WalkOffEnd+time);
+            float roll = _walkedOffCoach ? 1.25f : 3.2f;
+            var travelled = -3.5f + time * (roll + time * .55f);
             if (travelled > 79f) RemoveDepartingCoach();
             else
             {
                 PlaceCoach(bus, travelled);
-                _departingMotor?.SetState(VehicleKind.Niva, true, 3.2f + 1.1f*(float)t, .35f, false, 1550);
+                if (_coachWheels is { } wheels)
+                    foreach (var wheel in wheels)
+                        wheel.Rotation = new(-(travelled+3.5f)/(float)wheel.GetMeta("roadTyreRadius"),0,0);
+                if (_brakeSpill is { } spill) spill.LightEnergy = Mathf.Lerp(.34f,.11f,Mathf.SmoothStep(0,.73f,time));
+                _departingMotor?.SetState(VehicleKind.Niva, true, roll + 1.1f*time, .35f, false, Mathf.Lerp(890,1550,Mathf.SmoothStep(0,1.2f,time)));
             }
         }
 

@@ -465,6 +465,7 @@ public partial class W01Controller
     {
         ReleasePrologueWaking();
         ResetHutDoor();
+        if (_walkedOffCoach) return;
         var layer=new CanvasLayer { Name="PrologueOpeningEyes",Layer=98 };AddChild(layer);
         _prologueOpeningEyes=layer;
         var dark=new ColorRect { Color=Colors.Black,AnchorRight=1,AnchorBottom=1,MouseFilter=Control.MouseFilterEnum.Ignore };

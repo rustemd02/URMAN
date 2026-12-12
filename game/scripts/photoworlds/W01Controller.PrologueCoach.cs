@@ -8,6 +8,8 @@ public partial class W01Controller
     // The cabin moves independently of the player body.
     private Node3D? _coach, _departingCoach;
     private VehicleMechanicalAudio? _departingMotor;
+    private Node3D[]? _coachWheels;
+    private OmniLight3D? _brakeSpill;
 
     private static void PlaceCoach(Node3D body, float v)
     {
@@ -16,13 +18,17 @@ public partial class W01Controller
         body.Basis = Basis.LookingAt(Road(v + 2) - Road(v - 2), Vector3.Up);
     }
 
-    private void LeaveCoach()
+    private bool _walkedOffCoach;
+
+    private void LeaveCoach(bool onFoot = false)
     {
         if (_coach is { } bus) PlaceCoach(bus, -3.5f);
+        _walkedOffCoach = onFoot;
+        SetCoachDoor(0);
         _departingCoach = _coach;
         _departingMotor = _coachMotor;
         _coach = null;
-        ClearCoach();
+        ClearCoach(keepTrail:onFoot);
     }
 
     private void RemoveDepartingCoach()
@@ -30,6 +36,9 @@ public partial class W01Controller
         if (GodotObject.IsInstanceValid(_departingCoach)) _departingCoach!.QueueFree();
         _departingCoach = null;
         _departingMotor = null;
+        _coachWheels = null;
+        _brakeSpill = null;
+        _walkedOffCoach = false;
     }
 
     private Camera3D? _coachView, _coachReturn;
@@ -50,6 +59,7 @@ public partial class W01Controller
         _coachSession = session;
         _coachReturn = previous;
         _coachTime = 0;
+        _walkedOffCoach = false;
         _shelterSteps = 0;
         ShowArrivalSteps(0);
         var body = _coach = new Node3D { Name = "KazanLastService" };
@@ -59,6 +69,10 @@ public partial class W01Controller
         {
             BuildCoachCabin(body);
             BuildKazan();
+            // The window is dark through the coach glazing, until the failed call.
+            if (_prologueHutLamp is { } lamp) lamp.LightEnergy=.025f;
+            if (_prologueHutGlass is { } pane) pane.EmissionEnergyMultiplier=0;
+            if (_prologueHutPathLight is { } path) path.LightEnergy=0;
             _coachView = new Camera3D { Name = "PassengerSeat", Fov = 60, Near = .035f,
                 Position = new(.36f, 1.29f, .044f), RotationDegrees = new(0, -57, 0) };
             body.AddChild(_coachView);
@@ -100,7 +114,18 @@ public partial class W01Controller
                 MaterialOverride = material, Rotation = new(lean, 0, 0),
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }
-        Part("Runner", new(0,-.04f,-.5f), new(2.54f,.08f,6.6f), rim);
+        // Split the right side at the rear stairwell. The same doorway is
+        // seen from the aisle and from the roadside after alighting.
+        void AtDoor(string name, Vector3 at, Vector3 size, Material material)
+        {
+            if (at.X < 0) { Part(name,at,size,material); return; }
+            var start = at.Z - size.Z*.5f;
+            var end = at.Z + size.Z*.5f;
+            Part(name,new(at.X,at.Y,(start+DoorFront)*.5f),new(size.X,size.Y,DoorFront-start),material);
+            Part(name,new(at.X,at.Y,(end+DoorBack)*.5f),new(size.X,size.Y,end-DoorBack),material);
+        }
+        Part("Runner",new(-.425f,-.04f,-.5f),new(1.69f,.08f,6.6f),rim);
+        AtDoor("Floor",new(.845f,-.04f,-.5f),new(.85f,.08f,6.6f),rim);
         Part("Headliner", new(0,2.25f,-.5f), new(2.54f,.08f,6.6f), vinyl);
         Part("FrontBulkhead", new(0,.41f,-3.76f), new(2.54f,.82f,.12f), rim);
         Part("ParcelRack", new(.99f,1.94f,-.5f), new(.54f,.062f,6.5f), vinyl);
@@ -108,10 +133,10 @@ public partial class W01Controller
         Part("Handrail", new(.67f,1.85f,-.5f), new(.035f,.035f,6.45f), amber);
         foreach (var side in new[] { -1f, 1f })
         {
-            Part("Skirt", new(1.235f*side,.38f,-.5f), new(.09f,.76f,6.6f), vinyl);
-            Part("WindowSeal", new(1.18f*side,.774f,-.5f), new(.145f,.04f,6.6f), rim);
-            Part("Cantrail", new(1.235f*side,2.03f,-.5f), new(.12f,.42f,6.6f), rim);
-            Part("WindowSlide", new(1.225f*side,1.64f,-.5f), new(.04f,.035f,6.6f), rim);
+            AtDoor("Skirt", new(1.235f*side,.38f,-.5f), new(.09f,.76f,6.6f), vinyl);
+            AtDoor("WindowSeal", new(1.18f*side,.774f,-.5f), new(.145f,.04f,6.6f), rim);
+            AtDoor("Cantrail", new(1.235f*side,2.03f,-.5f), new(.12f,.42f,6.6f), rim);
+            AtDoor("WindowSlide", new(1.225f*side,1.64f,-.5f), new(.04f,.035f,6.6f), rim);
             for (var i=0; i<5; i++)
             {
                 float z = .5f-i*.89f;
@@ -135,6 +160,27 @@ public partial class W01Controller
         // Keep the same lit interior visible from the stop after the doors shut.
         var enamel = PainterlyMaterialLibrary.ForColor("c9c4a4", "metal");
         var skirt = PainterlyMaterialLibrary.ForColor("315654", "metal");
+        _coachWheels=VehicleVisualFactory.BuildCoachExterior(body,DoorFront,DoorBack);
+        _brakeSpill=new OmniLight3D { Name="TailLightOnSnow",Position=new(.67f,.01f,3.09f),
+            LightColor=new("ff3920"),LightEnergy=.34f,OmniRange=2.27f,LightSpecular=.025f };
+        body.AddChild(_brakeSpill);
+        if (VillageSeason.Winter)
+        {
+            // Short-lived condensation trails the outlet in world space.
+            body.AddChild(new CpuParticles3D {
+                Name="ColdExhaust",Position=new(.71f,-.396f,2.94f),
+                Emitting=true, LocalCoords=false, Amount=19, Lifetime=1.36f,
+                Direction=Vector3.Back, Spread=21, Gravity=new(.17f,.57f,.09f),
+                InitialVelocityMin=.56f,InitialVelocityMax=1.03f,ScaleAmountMin=.28f,ScaleAmountMax=.65f,
+                ColorRamp=WinterParticleSurfaces.Fade(),CastShadow=GeometryInstance3D.ShadowCastingSetting.Off,
+                Mesh=new QuadMesh { Size=Vector2.One,Material=new StandardMaterial3D {
+                    AlbedoTexture=SoftDot(),AlbedoColor=new Color(.76f,.82f,.89f,.145f),
+                    Transparency=BaseMaterial3D.TransparencyEnum.Alpha,VertexColorUseAsAlbedo=true,
+                    BillboardMode=BaseMaterial3D.BillboardModeEnum.Particles, Roughness=1 } }
+            });
+        }
+        var amberSide = new StandardMaterial3D { AlbedoColor=new("b45d17"),EmissionEnabled=true,
+            Emission=new("ff971f"),EmissionEnergyMultiplier=.78f };
         var tail = new StandardMaterial3D { AlbedoColor = new("841915"), EmissionEnabled = true,
             Emission = new("ff2916"), EmissionEnergyMultiplier = 4 };
         Part("RearApron", new(0,.15f,2.77f), new(2.53f,1.29f,.08f), enamel);
@@ -146,24 +192,12 @@ public partial class W01Controller
             Part("Vent", new(0,.04f+i*.055f,2.86f), new(1.31f,.023f,.026f), rim);
         foreach (var side in new[] {-1f, 1f})
         {
-            Part("SidePanel", new(side*1.275f,.28f,-.5f), new(.055f,.95f,6.6f), enamel);
-            Part("Belt", new(side*1.31f,.61f,-.5f), new(.022f,.14f,6.6f), skirt);
             Part("Corner", new(side*1.22f,1.3f,2.62f), new(.15f,1.14f,.34f), enamel);
             Part("TailHousing", new(side*1.03f,.14f,2.846f), new(.28f,.47f,.09f), rim);
             Part("StopLamp", new(side*1.03f,.17f,2.9f), new(.21f,.19f,.04f), tail);
             Part("MarkerLamp", new(side*1.06f,2.08f,2.83f), new(.16f,.065f,.04f), tail);
-            foreach (var z in new[] {-2.48f,1.59f})
-            {
-                foreach (var hub in new[] {false,true})
-                {
-                    float radius = hub ? .224f : .45f;
-                    body.AddChild(new MeshInstance3D { Name = hub ? "SteelHub" : "Tyre",
-                        Position = new(side*(hub ? 1.322f : 1.18f),-.225f,z),
-                        Rotation = new(0,0,Mathf.Pi/2), MaterialOverride = hub ? skirt : rim,
-                        Mesh = new CylinderMesh { TopRadius=radius, BottomRadius=radius,
-                            Height=hub ? .048f : .28f, RadialSegments=24 } });
-                }
-            }
+            foreach (float z in new[]{-3.47f,-1.65f,.28f,2.604f})
+                Part("AmberMarker",new(1.328f*side,.534f,z),new(.032f,.038f,.132f),amberSide);
         }
         BuildPassengerRow(body);
         body.AddChild(new OmniLight3D { Name="Overhead", Position=new(.03f,1.86f,-.26f),
@@ -220,26 +254,45 @@ public partial class W01Controller
             _coachReadingLight!.LightEnergy = .33f-.04f*reading;
             return true;
         }
-        if (_kazan != null) { HideProloguePhone(); DropKazan(); }
+        if (_kazan != null)
+        {
+            HideProloguePhone();
+            DropKazan();
+            // Share the world camera's shadow range during the entire approach.
+            if (_coachReturn is { } outside) _coachView!.Far=outside.Far;
+            if (_torch is { } torch) torch.LightEnergy=0;
+        }
+        EnforceNightmareLook();
+        if (_nightmareEyeLight is { } sight && _coachRider is { } rider)
+            sight.GlobalPosition=rider.GlobalPosition+Vector3.Up*1.9f-rider.GlobalBasis.Z*.6f;
         // The brake hiss precedes the movement out of the seat.
         float brake = Mathf.Clamp(1f-t/8.2f,0,1);
         _coachMotor!.SetState(VehicleKind.Niva, true, brake*10.4f, .08f, paused, 740+brake*1050);
         if (paused) return true;
+        PlaceCoach(body,-3.5f-42.64f*brake*brake);
+        TickShelterSteps(t);
+        var calm = _accessibility.ReducedMotion;
+        var settle = Mathf.SmoothStep(4f,8.65f,t);
+        if (before < 8.25f && t >= 8.25f) PlayCoachAirBrake(body);
+        if (!calm && t >= 8.45f && _coachReturn is { } destination)
+        {
+            if (t >= WalkOffEnd)
+            {
+                LeaveCoach(onFoot:true);
+                return false;
+            }
+            WalkOffCoach(body, destination, t, before);
+            return true;
+        }
         if (t >= 10.6f)
         {
             LeaveCoach();
             return false;
         }
-        PlaceCoach(body,-3.5f-42.64f*brake*brake);
-        TickShelterSteps(t);
-        var calm = _accessibility.ReducedMotion;
-        var settle = Mathf.SmoothStep(4f,8.65f,t);
-        var rise = calm ? 0f : Mathf.SmoothStep(8.7f,10.6f,t);
-        _coachView!.Position = new(.36f-.13f*rise,1.29f+.19f*rise,.044f+.07f*rise);
+        _coachView!.Position = new(.36f,1.29f,.044f);
         _coachView.RotationDegrees = calm ? new(-3,-74,0) :
-            new(-3f-8f*settle-9f*rise,Mathf.Lerp(-59,-83,settle)+25f*rise,0);
-        _coachReadingLight!.LightEnergy = .055f+.23f*rise;
-        if (before < 8.25f && t >= 8.25f) PlayCoachAirBrake(body);
+            new(-3f-8f*settle,Mathf.Lerp(-59,-83,settle),0);
+        _coachReadingLight!.LightEnergy = .055f;
         if (t>9.6f) _coachCut.Color = new Color(0,0,0,Mathf.SmoothStep(9.6f,10.6f,t));
         return true;
     }
@@ -267,9 +320,9 @@ public partial class W01Controller
         valve.Play();
     }
 
-    private void ClearCoach()
+    private void ClearCoach(bool keepTrail = false)
     {
-        ShowArrivalSteps(-1);
+        if (!keepTrail) ShowArrivalSteps(-1);
         HideProloguePhone();
         DropKazan();
         if (_coachRider is { } rider && GodotObject.IsInstanceValid(rider))
@@ -285,11 +338,14 @@ public partial class W01Controller
         if (GodotObject.IsInstanceValid(_coach)) _coach!.QueueFree();
         if (GodotObject.IsInstanceValid(_coachOverlay)) _coachOverlay!.QueueFree();
         _coach = null;
+        if (_departingCoach is null) { _coachWheels = null; _brakeSpill = null; }
         _coachRider = null;
         _coachReturn = _coachView = null;
         _coachMotor = null;
         _coachOverlay = null;
         _coachReadingLight = null;
+        _coachDoorLight = null;
+        _doorForward = _doorRear = null;
         _coachCut = null;
     }
 }

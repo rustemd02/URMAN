@@ -200,6 +200,89 @@ public static partial class VehicleVisualFactory
             Headlights(root,new[]{new Vector3(0,1.07f,-.75f)}),speed);
     }
 
+    // The player passes within a metre of this side of the coach. Leave the
+    // step well open down to the bottom tread, including the trim and underbody.
+    internal static Node3D[] BuildCoachExterior(Node3D root, float front, float back)
+    {
+        const string ivory="c3c0a9", teal="285250", seal="20292c", steel="8b9188";
+        const float axleY=-.235f, foreAxle=-2.48f, aftAxle=2.38f;
+        var body=new Batch(root,"IntercityCoach");
+        var wheels=new List<Node3D>(4);
+        body.CoachLoft(new CoachSection[] {
+            new(-3.89f,1.21f,2.15f,2.245f,.04f),
+            new(-3.68f,1.29f,2.15f,2.39f,.109f),
+            new(2.61f,1.29f,2.15f,2.39f,.109f),
+            new(2.864f,1.22f,2.15f,2.272f,.056f) },ivory,"paint");
+        body.Box(new(1.47f,.31f,6.03f),new(-.32f,-.223f,-.53f),seal,"rubber");
+        body.Box(new(.55f,.31f,4.03f),new(.686f,-.223f,-1.49f),seal,"rubber");
+        body.Box(new(2.56f,.15f,.175f),new(0,-.23f,-3.86f),seal,"rubber");
+        body.Box(new(2.48f,.085f,.06f),new(0,-.16f,-3.957f),steel,"metal");
+        body.Box(new(2.43f,.09f,.18f),new(0,2.05f,2.816f),teal,"paint");
+        body.Box(new(2.52f,.071f,.112f),new(0,.705f,2.814f),teal,"paint");
+        body.Box(new(1.68f,.12f,.093f),new(0,-.126f,2.83f),steel,"metal");
+        body.Cylinder(.05f,.47f,new(.71f,-.406f,2.64f),seal,"rubber",new(90,0,0));
+        foreach (var sign in new[]{-1f,1f})
+        {
+            void Strip(float x,float y,float thickness,float h,string color,float a,float b)
+                =>body.Box(new(thickness,h,b-a),new(x*sign,y,(a+b)*.5f),color,"paint");
+            void Panel(float a,float b,float axle)
+            {
+                var outline=new List<Vector2> {new(a,axleY)};
+                AddArch(outline,axle,.456f,axleY);
+                outline.AddRange(new Vector2[]{new(b,axleY),new(b,.768f),new(a,.768f)});
+                body.ShapedPlate(outline,sign*1.272f,.049f,ivory,"paint");
+                Strip(1.30f,.597f,.019f,.19f,teal,a,b);
+                Strip(1.31f,.438f,.017f,.028f,teal,a,b);
+                Strip(1.314f,.731f,.033f,.023f,steel,a,b);
+                for(int i=0;i<18;i++)
+                {
+                    Vector3 Arch(int n) => new(sign*1.299f,axleY+.459f*Mathf.Sin(n*Mathf.Pi/18),
+                        axle+.459f*Mathf.Cos(n*Mathf.Pi/18));
+                    body.Beam(Arch(i),Arch(i+1),.022f,seal,"rubber");
+                }
+                var wheel=RoadWheel(root,new(1.155f*sign,axleY,axle),.415f,.26f);
+                var hub=new Batch(wheel,"PressedHub");
+                hub.Cylinder(.262f,.195f,Vector3.Zero,"464a47","metal",new(0,0,90));
+                hub.Cylinder(.163f,.231f,Vector3.Zero,"949589","metal",new(0,0,90));
+                hub.Cylinder(.084f,.276f,Vector3.Zero,"52564d","metal",new(0,0,90));
+                for (int i=0;i<8;i++)
+                {
+                    var angle=i*Mathf.Tau/8;
+                    hub.Cylinder(.016f,.015f,new(.127f*sign,.124f*Mathf.Cos(angle),.124f*Mathf.Sin(angle)),
+                        steel,"metal",new(0,0,90));
+                }
+                hub.Finish();
+                wheels.Add(wheel);
+            }
+            Panel(-3.807f,sign>0?front:1.1f,foreAxle);
+            Panel(sign>0?back:1.1f,2.85f,aftAxle);
+            Strip(1.253f,2.018f,.109f,.358f,ivory,-3.797f,front);
+            Strip(1.32f,2.18f,.036f,.028f,steel,-3.78f,2.81f);
+            Strip(1.30f,1.867f,.033f,.044f,teal,-3.78f,front);
+            Strip(1.313f,.069f,.04f,.055f,seal,-1.972f,.48f);
+            Strip(1.32f,-.197f,.045f,.072f,teal,-1.958f,.52f);
+            foreach(float z in new[]{-1.88f,-.754f,.395f})
+                Strip(1.302f,.114f,.012f,.588f,seal,z,z+.014f);
+            foreach(float z in new[]{-1.32f,-.20f})
+            {
+                Strip(1.316f,.31f,.035f,.07f,seal,z-.093f,z+.093f);
+                Strip(1.338f,.32f,.014f,.022f,steel,z-.072f,z+.072f);
+            }
+            foreach(float z in new[]{-3.69f,-3.06f,-1.28f,.5f,2.72f})
+                Strip(1.234f,1.318f,.117f,1.079f,ivory,z-.046f,z+.046f);
+            Strip(1.257f,1.289f,.103f,1.068f,"374448",-3.641f,-3.112f);
+            Strip(1.266f,1.983f,.092f,.31f,ivory,back,2.815f);
+            for(int i=0;i<5;i++) Strip(1.321f,1.963f+i*.038f,.037f,.019f,seal,2.064f,2.67f);
+            // Forward arms and a recessed wing mirror break the outline of the cab.
+            body.Beam(new(1.25f*sign,1.92f,-3.455f),new(1.591f*sign,1.94f,-3.854f),.028f,seal,"rubber");
+            body.Beam(new(1.591f*sign,1.94f,-3.854f),new(1.591f*sign,1.54f,-3.836f),.023f,seal,"rubber");
+            body.Box(new(.212f,.344f,.084f),new(1.59f*sign,1.515f,-3.839f),seal,"rubber");
+            body.Box(new(.181f,.309f,.013f),new(1.59f*sign,1.52f,-3.794f),steel,"metal");
+        }
+        body.Finish();
+        return wheels.ToArray();
+    }
+
     private static Node3D RoadWheel(Node3D root,Vector3 position,float radius,float width,bool spokes=false)
     {
         var pivot=new Node3D{Name="Wheel"+root.GetChildCount(),Position=position};root.AddChild(pivot);
