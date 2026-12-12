@@ -73,6 +73,7 @@ class Geometry:
         )
 
     def lathe(self, center, profile, color, n=24, axis=Y):
+        axis = np.asarray(axis, dtype=float)
         u = np.cross(axis, X if abs(axis[0]) < 0.9 else Z)
         u /= np.linalg.norm(u)
         v = np.cross(axis, u)
@@ -258,6 +259,10 @@ class Kit:
                     or root == "FapInteriorCoatHook"
                     and n["name"].startswith(root)
                 )
+                and not (
+                    root in ("FapInteriorWashUnit", "FapInteriorExamChart")
+                    and n["name"].endswith("_LOD1")
+                )
                 and not (root == "BabaiShed" and n["name"].startswith("BabaiShed_Woodpile_"))
             }
             (parent,) = [n for n in nodes if old.intersection(n.get("children", []))]
@@ -301,7 +306,7 @@ class Kit:
                 if node["name"] == "FapInteriorBench_Left_LOD0":
                     node["name"] = "FapInteriorBench_Seat_LOD0"
 
-    def save(self):
+    def save(self, *, reuse_streams=False):
         d = self.d
         remap = {
             i: j for j, i in enumerate(i for i in range(len(d["nodes"])) if i not in self.dead)
@@ -336,9 +341,39 @@ class Kit:
             for k, v in obj.items()
             if k.endswith("Texture")
         ]
+
+        # Intern only byte-identical streams with identical layout and usage.
+        # This preserves the scene tree and individual material overrides.
+        def share(key, refs, identity):
+            refs = list(refs)
+            first = {}
+            for item, field in refs:
+                index = item[field]
+                item[field] = first.setdefault(identity(d[key][index]), index)
+            compact(key, refs)
+
+        def layout(entry):
+            return json.dumps(entry, sort_keys=True, separators=(",", ":"))
+
+        def stream(view):
+            start = view.get("byteOffset", 0)
+            meta = {k: v for k, v in view.items() if k != "byteOffset"}
+            return layout(meta), bytes(self.bin[start : start + view["byteLength"]])
+
         compact("textures", textures)
         compact("images", [(t, "source") for t in d["textures"]])
-        compact("bufferViews", [(a, "bufferView") for a in d["accessors"] + d["images"]])
+        if reuse_streams:
+            share("bufferViews", [(a, "bufferView") for a in d["accessors"] + d["images"]], stream)
+            share(
+                "accessors",
+                [(p, "indices") for p in prim]
+                + [(p["attributes"], key) for p in prim for key in p["attributes"]],
+                layout,
+            )
+            share("images", [(t, "source") for t in d["textures"]], layout)
+            share("textures", textures, layout)
+        else:
+            compact("bufferViews", [(a, "bufferView") for a in d["accessors"] + d["images"]])
         old = self.bin
         self.bin = bytearray()
         for v in d["bufferViews"]:
@@ -366,6 +401,7 @@ if __name__ == "__main__":
     import lanes
     import sheds
     import supplies
+    import washroom
     import yard
 
     buildings = Geometry()
@@ -375,6 +411,8 @@ if __name__ == "__main__":
             "game/assets/models/act1/urman_fap_clinic_kit.glb",
             [
                 clinic_furn.build,
+                washroom.build,
+                washroom.exam_chart,
                 supplies.build,
                 desks.build,
                 cabinets.build,
@@ -410,7 +448,7 @@ if __name__ == "__main__":
         )
         if shed == "BabaiShed":
             yard.pile(geom, "BabaiShed_Woodpile", 1)
-        kit.replace(geom, clinic, gates.ORIGINS)
+        kit.replace(geom, clinic, {**gates.ORIGINS, **washroom.ORIGINS})
         if shed == "BabaiShed":
             # Align the split stack with the long axis under the lean-to.
             node = next(n for n in kit.d["nodes"] if n["name"] == "BabaiShed_Woodpile_Assembly")
@@ -419,4 +457,4 @@ if __name__ == "__main__":
                 rotation=[0, 2**-0.5, 0, 2**-0.5],
                 scale=[0.98, 0.9, 0.76],
             )
-        kit.save()
+        kit.save(reuse_streams=True)

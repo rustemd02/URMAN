@@ -162,15 +162,14 @@ def pile(g, name, seed):
             y = 0.088 + radius * (1 + j * sqrt(3))
             a, b = -rng.uniform(0.365, 0.483), rng.uniform(0.355, 0.484)
             bark = rng.choice((BARK, "wood:695144", "wood:79604b"))
-            g.tube((x, y, a), (x, y, b), radius, bark, 12)
+            g.lathe((x, y, a), [(radius, 0), (radius, b - a)], bark, 12, (0.0, 0.0, 1.0))
             for z, side in ((a, -1), (b, 1)):
-                g.tube(
-                    (x, y, z),
-                    (x, y, z + side * 0.003),
-                    rng.uniform(0.084, 0.097),
-                    rng.choice((CUT, "wood:b4895b", "wood:dbb57c")),
-                    12,
-                )
+                # The cut shares a perimeter with the bark, without buried discs.
+                end = rng.uniform(0.084, 0.097)
+                grain = rng.choice((CUT, "wood:b4895b", "wood:dbb57c"))
+                axis = (0.0, 0.0, float(side))
+                g.lathe((x, y, z), [(radius, 0), (end, 0.003)], bark, 12, axis)
+                g.lathe((x, y, z), [(end, 0.003), (0, 0.003)], grain, 12, axis)
                 if side == 1 and rng.random() < 0.38:
                     angle = rng.random() * pi * 2
                     g.tube(
@@ -221,7 +220,7 @@ def street_props(g):
         g.group("Woodpile_Support" + name)
         g.box((side * 0.56, 0.08, 0), (0.18, 0.16, 0.92), TIMBER, 0.012)
     # Six separate solids: the spinner rests on the highest billet.
-    # A 24-sided section has vertices at each 60-degree bearing point.
+    # A 12-sided section has vertices at each 60-degree bearing point.
     radius = 0.151
     for i, (row, col) in enumerate(((0, 2), (0, 0), (0, -2), (1, 1), (1, -1), (2, 0))):
         g.group(f"Woodpile_Log_{i:02d}")
@@ -230,19 +229,30 @@ def street_props(g):
         a = (-0.89, -0.84, -0.86, -0.87, -0.81, -0.83)[i]
         b = (0.85, 0.89, 0.83, 0.80, 0.87, 0.82)[i]
         bark = ("wood:594138", "wood:684d3c", "wood:493b32")[i % 3]
-        g.tube((a, y, z), (b, y, z), radius, bark, 24)
+        g.lathe((a, y, z), [(radius, 0), (radius, b - a)], bark, 12, (1.0, 0.0, 0.0))
         for side, x in [(-1, a), (1, b)]:
+            # One continuous stepped end grain instead of overlapping cylinders.
+            axis = (float(side), 0.0, 0.0)
+            last = radius
             for j, (r, c) in enumerate(
                 (
-                    (0.141, CUT),
-                    (0.111, "wood:c08d59"),
-                    (0.105, CUT),
-                    (0.071, "wood:ad794a"),
-                    (0.066, "wood:ce9e6d"),
-                    (0.017, TIMBER),
+                    (0.141, bark),
+                    (0.111, CUT),
+                    (0.105, "wood:c08d59"),
+                    (0.071, CUT),
+                    (0.066, "wood:ad794a"),
+                    (0.017, "wood:ce9e6d"),
+                    (0, TIMBER),
                 )
             ):
-                g.tube((x + side * 0.0006 * j, y, z), (x + side * 0.0006 * (j + 1), y, z), r, c, 16)
+                g.lathe(
+                    (x, y, z),
+                    [(last, 0.0006 * min(j, 6)), (r, 0.0006 * min(j + 1, 6))],
+                    c,
+                    12,
+                    axis,
+                )
+                last = r
             for theta in (i * 1.9, i * 0.7 + 2.6):
                 g.tube(
                     (x + side * 0.004, y + 0.048 * cos(theta), z + 0.048 * sin(theta)),

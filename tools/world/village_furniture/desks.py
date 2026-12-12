@@ -14,20 +14,50 @@ def build(g):
     brass = "metal:b49964"
     paper = "cloth:ebe4d0"
     card = "cloth:c8b68e"
-    covers = ("cloth:6a7160", "cloth:975442", card, "cloth:486867", "cloth:77604a")
+    covers = ("cloth:486867", "cloth:975442", card, "cloth:486867", card)
 
     def pull(x, y, z):
         for side in (-0.061, 0.061):
-            tube((x + side, y, z), (x + side, y, z + 0.024), 0.007, brass, 8)
-        tube((x - 0.068, y, z + 0.024), (x + 0.068, y, z + 0.024), 0.008, brass, 10)
+            tube((x + side, y, z), (x + side, y, z + 0.024), 0.007, brass, 6)
+        tube((x - 0.068, y, z + 0.024), (x + 0.068, y, z + 0.024), 0.008, brass, 8)
 
     def binders(left, base, face, count):
         for i in range(count):
             x = left + 0.033 + i * 0.069
             h = (0.282, 0.297, 0.281, 0.303, 0.294)[i % 5]
             box((x, base + h / 2, face - 0.113), (0.066, h, 0.226), covers[i % 5], 0.004)
-            box((x, base + h - 0.077, face + 0.001), (0.043, 0.081, 0.0025), paper)
-            tube((x, base + 0.044, face), (x, base + 0.044, face + 0.003), 0.011, shadow, 10)
+            # Printed labels and finger holes are flush against the file spines.
+            front = face + 0.001
+            g.face(
+                [
+                    (x + dx, base + h + dy, front)
+                    for dx, dy in [
+                        (-0.0215, -0.1175),
+                        (0.0215, -0.1175),
+                        (0.0215, -0.0365),
+                        (-0.0215, -0.0365),
+                    ]
+                ],
+                paper,
+                (0, 0, 1),
+            )
+            g.face(
+                [
+                    (x + dx, base + 0.044 + dy, front)
+                    for dx, dy in [
+                        (0.011, 0),
+                        (0.008, 0.008),
+                        (0, 0.011),
+                        (-0.008, 0.008),
+                        (-0.011, 0),
+                        (-0.008, -0.008),
+                        (0, -0.011),
+                        (0.008, -0.008),
+                    ]
+                ],
+                shadow,
+                (0, 0, 1),
+            )
 
     # The interaction ray targets PaperStack, the separate repaired lamp is
     # placed by Exploration at (1.17, top, -4.15) with a 180 mm radius foot.
@@ -44,7 +74,7 @@ def build(g):
             box((x, y, -3.629), (0.762, 0.166, 0.037), drawer, 0.006)
             box((x, y, -3.608), (0.702, 0.118, 0.008), walnut, 0.003)
             pull(x, y, -3.604)
-            box((x - 0.239, y, -3.603), (0.115, 0.049, 0.004), brass, 0.001)
+            box((x - 0.239, y, -3.603), (0.115, 0.049, 0.004), brass)
             box((x - 0.239, y, -3.60), (0.103, 0.037, 0.002), card)
     box((0, 0.562, -4.514), (1.682, 0.634, 0.044), walnut, 0.006)
     box((0, 0.248, -4.511), (1.687, 0.046, 0.069), edge, 0.006)
