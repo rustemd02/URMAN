@@ -29,7 +29,9 @@ public partial class VehicleController
     private Vector3[]? _wheelRest;
 
     /// <summary>Degrees the driver's view leans with the shell (roll, pitch).</summary>
-    private Vector2 DriverViewLean => new(Mathf.RadToDeg(_bodyRoll) * DriverViewFollow, Mathf.RadToDeg(_bodyPitchAngle) * DriverViewFollow);
+    private Vector2 DriverViewLean => Driver is { ReducedMotion: true }
+        ? Vector2.Zero
+        : new(Mathf.RadToDeg(_bodyRoll) * DriverViewFollow, Mathf.RadToDeg(_bodyPitchAngle) * DriverViewFollow);
 
     private Transform3D NivaBodyTransform(float delta)
     {
@@ -39,7 +41,14 @@ public partial class VehicleController
             _wheelRest = new Vector3[_visualWheels.Length];
             for (var index = 0; index < _visualWheels.Length; index++) _wheelRest[index] = _visualWheels[index].Position;
         }
-        if (delta > 0)
+        if (delta <= 0)
+        {
+            // Placement and restore are discontinuities, not sudden braking.
+            _bodyLastSpeed = Speed;
+            _bodyRoll = _bodyPitchAngle = _bodyHeave = 0f;
+            _bodyRollRate = _bodyPitchRate = _bodyHeaveRate = 0f;
+        }
+        else
         {
             var dt = Math.Min(delta, .05f);
             var yawRate = -Speed / Definition.WheelBase * Mathf.Tan(_steering);
