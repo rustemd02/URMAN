@@ -91,10 +91,17 @@ public partial class Act1ConnectedWorld
     {
         foreach(var label in room.FindChildren("*",nameof(Label3D),true,false).OfType<Label3D>())
             if(label.Name=="NameBoardText"||label.Name.ToString().StartsWith("Police",StringComparison.Ordinal))label.Visible=false;
-        var oldBoard=room.GetNode<MeshInstance3D>("NameBoard");oldBoard.Visible=false;
-        PoliceSignPlate(room,"PoliceMainEnamelSign","police_main.png",oldBoard.Position+Vector3.Up*.15f,new(3.2f,.72f));
-        PoliceSignPlate(room,"PoliceDistrictEnamelPlaque","police_district.png",new(1.8f,2.07f,4.548f),new(.58f,.387f));
-        PoliceSignPlate(room,"PoliceReceptionInformation","police_hours.png",new(1.8f,1.49f,4.548f),new(.58f,.483f));
+        room.GetNode<MeshInstance3D>("NameBoard").Visible = false;
+        var plate = new Node3D { Name = "PoliceMainEnamelSign" };
+        room.AddChild(plate);
+        var enamel = RuralPropMaterials.Surface("steel", "203f59");
+        var rim = RuralPropMaterials.Surface("steel", "d3d1bc");
+        RuralPropGeometry.Block(plate, "Rim", new(3.24f, .54f, .034f), Vector3.Zero, rim, .012f);
+        RuralPropGeometry.Block(plate, "Enamel", new(3.20f, .50f, .018f), new(0, 0, .021f), enamel, .007f);
+        plate.AddChild(new Label3D { Name = "Lettering", Text = "УЧАСТКОВЫЙ", FontSize = 96,
+            PixelSize = .0042f, OutlineSize = 0, DoubleSided = false, Shaded = true,
+            Modulate = new Color("f6efdb"), Position = new(0, 0, .033f) });
+        PoliceSignPlate(room,"PoliceReceptionInformation","police_hours.png",new(1.8f,1.73f,4.548f),new(.58f,.483f));
         room.GetNode<MeshInstance3D>("PoliceReceptionPlaque").Visible=false;
         PoliceSignPlate(room,"PoliceReceptionEnamelSign","police_reception.png",new(-3.1f,2.47f,2.12f),new(1.35f,.2475f));
         // Plates follow the rebuilt plan: everything hangs on the lobby face of the one partition.
@@ -103,10 +110,21 @@ public partial class Act1ConnectedWorld
         PoliceSignPlate(room,"PoliceStaffDoorPlate1","police_store.png",new(3.65f,2.38f,face),new(.38f,.10f));
         PoliceSignPlate(room,"PoliceHoldingRoomPlate","police_cell.png",new(0,2.71f,face),new(1.72f,.263f));
         PoliceSignPlate(room,"PoliceBlankFormsPlate","police_forms.png",new(4.95f,1.4f,face),new(.56f,.124f));
-        PoliceSignPlate(room,"PoliceFilesCabinetPlate","police_files.png",new(-4.2f,1.6f,-4.292f),new(.72f,.158f));
-        var xs=new[]{2.05f,2.47f,2.89f};
-        for(var i=0;i<xs.Length;i++)
-            PoliceSignPlate(room,"PolicePrintedNotice"+i,"police_notice_"+(i+1)+".png",new(xs[i],1.84f,.505f),new(.38f,.54f),paper:true);
+        PoliceSignPlate(room,"PoliceFilesCabinetPlate","police_files.png",new(-4.95f,1.6f,-7.288f),new(.72f,.158f));
+        PoliceSignPlate(room, "ApplicationSample", "police_form.png",
+            new(2.47f, 1.84f, .505f), new(.38f, .54f), paper: true);
+        foreach (var (x, text) in new[]
+        {
+            (2.05f, "ПРИЁМ\n\nОбратитесь\nк участковому\nза стойкой."),
+            (2.89f, "ЗАЯВЛЕНИЕ\n\nБланки и ручка\nна столе\nсправа.")
+        })
+        {
+            RuralPropGeometry.Block(room, "NoticeSheet", new(.38f, .54f, .002f),
+                new(x, 1.84f, .503f), new StandardMaterial3D { AlbedoColor = new Color("e0d9c4") }, 0);
+            room.AddChild(new Label3D { Name = "NoticeInk", Text = text, FontSize = 42, PixelSize = .00095f,
+                OutlineSize = 0, DoubleSided = false, Shaded = true, Modulate = new Color("303841"),
+                Position = new(x, 1.84f, .506f) });
+        }
         PoliceDeskPrint(room,"PoliceForms","police_form.png",new(.245f,.325f));
         PoliceDeskPrint(room,"PolicePaperStack","police_form.png",new(.215f,.295f));
         PoliceDeskPrint(room,"PoliceLedger","police_ledger.png",new(.294f,.362f));

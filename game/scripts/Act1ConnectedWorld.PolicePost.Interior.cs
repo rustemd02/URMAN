@@ -59,8 +59,11 @@ public partial class Act1ConnectedWorld
             FacilitySolid(room, "PolicePartition" + from, new(to - from, 3f, .12f), new((from + to) * .5f, 1.5f, z), wall, "plaster");
         foreach (var x in new[] { -5.15f, 3.65f })
             FacilitySolid(room, "PoliceDoorHeader" + x, new(.9f, .8f, .12f), new(x, 2.6f, z), wall, "plaster");
-        foreach (var x in new[] { -PoliceCellHalf, PoliceCellHalf })
-            FacilitySolid(room, "PoliceCellSide" + x, new(.12f, 3f, 4.64f), new(x, 1.5f, -1.98f), wall, "plaster");
+        FacilitySolid(room, "PoliceCellSideWest", new(.12f, 3f, 7.64f), new(-PoliceCellHalf, 1.5f, -3.48f), wall, "plaster");
+        FacilitySolid(room, "PoliceCellSideEast", new(.12f, 3f, 4.76f), new(PoliceCellHalf, 1.5f, -2.04f), wall, "plaster");
+        // Keep the original holding room shallow. The archive behind it opens
+        // into the store through a gap in the right partition.
+        FacilitySolid(room, "PoliceArchiveWall", new(3.28f, 3, .12f), new(0, 1.5f, -4.36f), wall, "plaster");
         FacilityManualDoor(room, "PoliceOfficeDoor", "police.office", new(-5.6f, 0, z), .86f, 2.17f, 90, -88);
         FacilityManualDoor(room, "PoliceStoreDoor", "police.store", new(3.2f, 0, z), .86f, 2.17f, 90, -88);
 
@@ -78,11 +81,11 @@ public partial class Act1ConnectedWorld
         FacilitySolid(room, "PoliceGlassHeader", new(3.55f, .055f, .075f), new(-3.1f, 2.315f, 2.10f), "68716b", "metal");
         FacilitySolid(room, "PoliceWritingLedge", new(3.55f, .045f, .24f), new(-3.1f, .82f, 2.46f), "997d59", "wood_furniture");
         AddVisualBox(room, "PoliceReceptionPlaque", new(1.35f, .23f, .035f), new(-3.1f, 2.47f, 2.10f), "40545d", "wood_painted_trim");
-        AddVisualBox(room, "PoliceLedger", new(.30f, .025f, .37f), new(-3.95f, .813f, 1.95f), "bbaa87", "paper");
-        AddVisualBox(room, "PolicePaperStack", new(.22f, .04f, .30f), new(-2.5f, .82f, 1.90f), "ded6bd", "paper");
-        PolicePostAssets.Attach(room, "rotary_phone", "PoliceTelephone", new(-3.77f, .80f, 2.05f), -20);
-        FacilityVessel(room, "PoliceTeaMug", new(-2.3f, .88f, 1.97f), .055f, .11f, "9ba99d", true);
-        PolicePostAssets.Attach(room, "desk_lamp_arm_01", "PoliceDeskLamp", new(-3.97f, .79f, 1.92f), 65, .55f);
+        AddVisualBox(room, "PoliceLedger", new(.30f, .025f, .37f), new(-3.27f, .80f, 1.83f), "bbaa87", "paper");
+        AddVisualBox(room, "PolicePaperStack", new(.22f, .04f, .30f), new(-2.79f, .8075f, 1.88f), "ded6bd", "paper");
+        PolicePostAssets.Attach(room, "rotary_phone", "PoliceTelephone", new(-3.83f, .788f, 1.84f), -20);
+        FacilityVessel(room, "PoliceTeaMug", new(-2.52f, .843f, 1.76f), .055f, .11f, "9ba99d", true);
+        PolicePostAssets.Attach(room, "desk_lamp_arm_01", "PoliceDeskLamp", new(-2.24f, .79f, 1.88f), 65, .55f);
 
         // Lobby: two benches under the front windows, a writing table and the notices on the partition.
         foreach (var x in new[] { 2.90f, 4.30f })
@@ -95,16 +98,16 @@ public partial class Act1ConnectedWorld
             FacilityRod(room, "PoliceCoatHook" + i, new(5.72f, 1.68f, 2.1f + i * .25f), new(5.6f, 1.75f, 2.1f + i * .25f), .018f, "6d716a");
 
         // Office, behind the left door.
-        PolicePostAssets.Attach(room, "metal_office_desk", "PoliceStaffDesk", new(-3.9f, 0, -3.25f), 180);
-        FacilitySolid(room, "PoliceStaffDeskContact", new(2.02f, .77f, .95f), new(-3.9f, .385f, -3.25f), "6d5d46", "wood_furniture").Visible = false;
-        PolicePostAssets.Attach(room, "office_chair", "PoliceStaffChair", new(-3.9f, 0, -3.95f));
-        AddVisualBox(room, "PoliceStaffBlankFiles", new(.23f, .035f, .29f), new(-4.46f, .817f, -3.28f), "d4cab4", "paper");
+        PolicePostAssets.Attach(room, "metal_office_desk", "PoliceStaffDesk", new(-3.9f, 0, -5.15f), 180);
+        FacilitySolid(room, "PoliceStaffDeskContact", new(2.02f, .77f, .95f), new(-3.9f, .385f, -5.15f), "6d5d46", "wood_furniture").Visible = false;
+        PolicePostAssets.Attach(room, "office_chair", "PoliceStaffChair", new(-3.9f, 0, -6.03f));
+        AddVisualBox(room, "PoliceStaffBlankFiles", new(.23f, .035f, .29f), new(-4.46f, .805f, -5.18f), "d4cab4", "paper");
         PolicePostAssets.Attach(room, "painted_wooden_cabinet", "PoliceFilesCabinet", new(-5.3f, 0, -1.3f), 90);
         FacilitySolid(room, "PoliceFilesContact", new(.62f, 1.18f, 1.20f), new(-5.3f, .59f, -1.3f), "727c75", "wood_furniture").Visible = false;
         FacilityBench(room, "PoliceStaffRestBench", new(-2.1f, 0, -1.6f), 2.1f, 90);
 
         // Store, behind the right door: a cupboard and open shelves with boxes.
-        FacilitySolid(room, "PoliceStoreCupboard", new(1.4f, 1.85f, .55f), new(4.9f, .925f, -3.95f), "848d80", "wood_furniture");
+        FacilitySolid(room, "PoliceStoreCupboard", new(1.4f, 1.85f, .55f), new(4.9f, .925f, -6.95f), "848d80", "wood_furniture");
         foreach (var end in new[] { -3.2f, -.6f })
             FacilitySolid(room, "PoliceStoreUpright" + end, new(.45f, 1.9f, .05f), new(5.52f, .95f, end), "74604a", "wood_furniture");
         for (var level = 0; level < 4; level++)
@@ -115,13 +118,116 @@ public partial class Act1ConnectedWorld
                     new(5.5f, .45f + level * .5f + (level + box) % 2 * .04f, -2.7f + box * .8f + level % 2 * .12f), box % 2 == 0 ? "a08f6c" : "8d8a7c", "paper");
         }
 
+        FitDistrictRooms(room);
         FacilityLamp(room, "PoliceLobbyLight", new(.6f, 2.78f, 2.5f), "f0e3c6", .9f, 7.5f);
         FacilityLamp(room, "PoliceDeskLight", new(-3.1f, 2.7f, 1.4f), "efdfba", .6f, 4);
-        FacilityLamp(room, "PoliceOfficeLight", new(-3.7f, 2.75f, -2.0f), "e8dcc0", .6f, 5);
-        FacilityLamp(room, "PoliceStoreLight", new(3.7f, 2.75f, -2.0f), "e2dec9", .5f, 5);
+        FacilityLamp(room, "PoliceOfficeLight", new(-3.7f, 2.75f, -4.5f), "e8dcc0", .6f, 5);
+        FacilityLamp(room, "PoliceStoreLight", new(3.7f, 2.75f, -3.0f), "e2dec9", .5f, 5);
         FacilityLamp(room, "PoliceCellLight", new(0, 2.70f, -2.0f), "d4dbca", .4f, 4);
         BuildPoliceCell(room);
         BuildPoliceOfficer(room);
+    }
+
+    private void FitDistrictRooms(Node3D room)
+    {
+        var oak = RuralPropMaterials.Surface("wood", "836347");
+        var walnut = RuralPropMaterials.Surface("wood", "584535");
+        var zinc = RuralPropMaterials.Surface("zinc", "747b76");
+        var felt = RuralPropMaterials.Surface("rubber", "384a42");
+        void Part(string name, Vector3 size, Vector3 at, Material material) =>
+            RuralPropGeometry.Block(room, name, size, at, material, .004f);
+
+        // Two batches of worn vinyl squares, cut to the waiting room perimeter.
+        // Leave the threshold and all contact heights at the original floor level.
+        var lightTiles = new List<Transform3D>();
+        var darkTiles = new List<Transform3D>();
+        for (var x = 0; x < 29; x++)
+        for (var z = 0; z < 10; z++)
+        {
+            var border = x == 0 || x == 28 || z == 0 || z == 9;
+            var tiles = border || (x + z) % 2 == 0 ? darkTiles : lightTiles;
+            tiles.Add(new Transform3D(Basis.FromScale(new(.398f, .004f, .382f)),
+                new(-5.6f + .4f * x, .001f, .652f + .384f * z)));
+        }
+        PolicePaintBatch(room, "LobbyTilesLight", lightTiles, RuralPropMaterials.Surface("concrete", "c4bca7"));
+        PolicePaintBatch(room, "LobbyTilesDark", darkTiles, RuralPropMaterials.Surface("concrete", "959887"));
+
+        var clock = new Vector3(-3.07f, 2.03f, .46f);
+        RuralPropGeometry.Tube(room, "ClockCase", clock, clock + Vector3.Back * .073f, .239f, walnut, 36);
+        var ivory = new StandardMaterial3D { AlbedoColor = new Color("e3ddc6") };
+        RuralPropGeometry.Tube(room, "ClockDial", clock + Vector3.Back * .073f,
+            clock + Vector3.Back * .078f, .211f, ivory, 36);
+        for (var i = 0; i < 12; i++)
+        {
+            var axis = Vector3.Up.Rotated(Vector3.Back, i * Mathf.Tau / 12);
+            var centre = clock + Vector3.Back * .082f;
+            RuralPropGeometry.Tube(room, "DialMark", centre + axis * .165f, centre + axis * .196f, .006f, walnut, 6);
+        }
+        var hub = clock + Vector3.Back * .092f;
+        RuralPropGeometry.Tube(room, "ShortHand", hub, hub + new Vector3(.075f, .068f, 0), .009f, walnut, 8);
+        RuralPropGeometry.Tube(room, "LongHand", hub, hub + new Vector3(-.133f, .058f, 0), .006f, walnut, 8);
+        room.AddChild(new OmniLight3D { Name = "DistrictTaskLight", Position = new(-2.47f, 1.22f, 1.8f),
+            LightColor = new Color("ffdfaa"), LightEnergy = .53f, OmniRange = 1.62f, ShadowEnabled = false });
+
+        // A continuous public counter with a document slot beneath the glazing.
+        FacilitySolid(room, "PoliceCounterFront", new(3.57f, .79f, .085f),
+            new(-3.1f, .395f, 2.535f), "795943", "wood_furniture");
+        Part("CounterPlinth", new(3.59f, .085f, .06f), new(-3.1f, .047f, 2.59f), walnut);
+        for (var i = 0; i < 6; i++)
+            Part("CounterPanel", new(.56f, .62f, .025f), new(-4.575f + .59f*i, .425f, 2.585f), oak);
+        Part("DocumentTray", new(.64f, .009f, .225f), new(-3.1f, .848f, 2.46f), felt);
+        foreach (var x in new[] { -4.86f, -1.34f })
+        {
+            Part("CounterEnd", new(.08f, .81f, .57f), new(x, .405f, 2.306f), walnut);
+            Part("ScreenShoe", new(.085f, .31f, .09f), new(x, .929f, 2.1f), zinc);
+        }
+        Part("ScreenRail", new(3.55f, .044f, .062f), new(-3.1f, 1.078f, 2.10f), zinc);
+        Part("CoatRail", new(.095f, .16f, 1.12f), new(5.755f, 1.67f, 2.48f), oak);
+        Part("EntranceMat", new(1.42f, .012f, .82f), new(0, .007f, 3.64f), felt);
+        Part("DeskMat", new(.74f, .009f, .46f), new(-3.80f, .792f, -5.13f), felt);
+        PolicePostAssets.Attach(room, "office_dining_chair", "DistrictVisitorChair", new(-3.65f, 0, -4.05f), 0, .88f);
+        PolicePostAssets.Attach(room, "desk_lamp_arm_01", "DistrictStaffLamp", new(-3.17f, .788f, -5.27f), 35, .63f);
+        Part("OfficeSill", new(1.52f, .064f, .30f), new(-3.6f, 1.07f, -7.28f), oak);
+
+        var carton = RuralPropMaterials.Surface("plywood", "9a7e58");
+        var lid = RuralPropMaterials.Surface("plywood", "bea57a");
+        foreach (var box in room.GetChildren().OfType<MeshInstance3D>()
+            .Where(item => item.Name.ToString().StartsWith("PoliceStoreBox", StringComparison.Ordinal)).ToArray())
+        {
+            box.MaterialOverride = carton;
+            var top = box.Position + Vector3.Up * box.GetAabb().Size.Y / 2;
+            Part("CartonLid", new(.356f, .038f, .516f), top - Vector3.Up * .016f, lid);
+            Part("CartonGrip", new(.006f, .028f, .115f), top + new Vector3(-.17f, -.092f, 0), walnut);
+        }
+
+        // Closed folders on deep shelves in the rear archive.
+        FacilitySolid(room, "PoliceArchiveContact", new(2.94f, 2.19f, .45f),
+            new(0, 1.095f, -7.055f), "796449", "wood_furniture").Visible = false;
+        foreach (var x in new[] { -1.44f, 0f, 1.44f })
+            Part("ArchiveEnd", new(.05f, 2.19f, .45f), new(x, 1.095f, -7.055f), walnut);
+        using var folders = new SurfaceTool();
+        folders.Begin(Mesh.PrimitiveType.Triangles);
+        for (var row = 0; row < 6; row++)
+        {
+            var y = .14f + row * .405f;
+            Part("ArchiveShelf", new(2.94f, .036f, .445f), new(0, y, -7.055f), oak);
+            if (row == 5) break;
+            foreach (var side in new[] { -1, 1 })
+                for (var i = 0; i < 10 + (row + side) % 3; i++)
+                {
+                    var h = .31f + .012f * ((row + i) % 3);
+                    WorkshopMember(folders, new(side * (.10f + i * .105f), y + .018f + h/2, -7.02f),
+                        new(.097f, h, .34f), edge: .004f);
+                }
+        }
+        RuralPropGeometry.Part(room, "ArchiveFolders", folders.Commit(), Vector3.Zero,
+            RuralPropMaterials.Surface("plywood", "ac976c"));
+        FacilityLamp(room, "PoliceArchiveLight", new(.35f, 2.73f, -5.82f), "e8dbbd", .62f, 4);
+        foreach (var x in new[] { 4.56f, 5.24f })
+        {
+            Part("StoreDoor", new(.665f, 1.73f, .035f), new(x, .935f, -6.66f), oak);
+            Part("StoreHandle", new(.035f, .17f, .05f), new(x < 4.9f ? 4.82f : 4.98f, .99f, -6.62f), zinc);
+        }
     }
 
     private void BuildPoliceCell(Node3D room)

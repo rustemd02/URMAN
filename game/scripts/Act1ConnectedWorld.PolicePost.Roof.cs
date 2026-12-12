@@ -6,62 +6,44 @@ public partial class Act1ConnectedWorld
 {
     private void BuildPoliceRoof(Node3D room)
     {
-        // Closed primitive slopes have correct outside winding and real thickness.
-        room.GetNode<MeshInstance3D>("Roof").Visible=false;
-        // Retire the old roof and its snow together: their different pitch
-        // otherwise cuts through the replacement roof and gable.
-        room.GetNode<MeshInstance3D>("RoofSnow").Visible=false;
-        var slope=Mathf.Atan2(2.0f,6.4f);
-        foreach(var sign in new[]{-1f,1f})
+        room.GetNode<MeshInstance3D>("Roof").Visible = false;
+        room.GetNode<MeshInstance3D>("RoofSnow").Visible = false;
+        // A low membrane roof drains towards the rear, behind a capped parapet.
+        var slope = new Vector3(-.018f, 0, 0);
+        var cap = RuralPropMaterials.Surface("zinc", "596367");
+        var slab = RuralPropMaterials.Surface("concrete", "a5a49a");
+        var deck = FacilitySolid(room, "DistrictDeck", new(11.82f, .16f, 11.82f),
+            new(0, 3.29f, -1.5f), "616563", "roof_metal", slope);
+        deck.MaterialOverride = RuralPropMaterials.Surface("rubber", "555956");
+        if (VillageSeason.Winter)
+            AddVisualBox(room, "DistrictRoofSnow", new(11.82f, .13f, 11.82f),
+                new(0, 3.43f, -1.5f), "dce3de", "snow_roof").Rotation = slope;
+
+        foreach (var side in new[] { -1f, 1f })
         {
-            var rotation=new Vector3(0,0,-sign*slope);
-            var roof=FacilitySolid(room,"PoliceMetalRoof"+sign,new(Mathf.Sqrt(6.4f*6.4f+4),.12f,9.8f),
-                new(sign*3.2f,4.1f,0),"626b6b","roof_metal",rotation);
-            roof.MaterialOverride=RuralPropMaterials.Surface("steel","80534a");
-            // One folded sheet mesh per roof, with snow held between the ribs.
-            // Start below the ridge and vary the melt line along each eave.
-            var plane = Basis.FromEuler(rotation);
-            var centre = new Vector3(sign * 3.2f, 4.1f, 0);
-            using var ribs = new SurfaceTool();
-            ribs.Begin(Mesh.PrimitiveType.Triangles);
-            using var snow = new SurfaceTool();
-            snow.Begin(Mesh.PrimitiveType.Triangles);
-            const int bays = 18;
-            const float pitch = 9.8f / bays;
-            var run = Mathf.Sqrt(6.4f * 6.4f + 4);
-            for (var i = 0; i < bays; i++)
+            var z = -1.5f + side * 5.94f;
+            RuralPropGeometry.Block(room, "DistrictParapet", new(12.05f, .64f, .17f),
+                new(0, 3.32f, z), slab, .009f);
+            RuralPropGeometry.Block(room, "DistrictReturn", new(.17f, .64f, 11.71f),
+                new(side * 5.94f, 3.32f, -1.5f), slab, .009f);
+            foreach (var y in new[] { 3.02f, 3.65f })
             {
-                var z = -4.9f + pitch * (i + .5f);
-                WorkshopMember(ribs, centre + plane * new Vector3(0, .076f, z - pitch / 2),
-                    new(run, .036f, .022f), plane);
-                if (!VillageSeason.Winter) continue;
-                var bare = .31f + .13f * Mathf.Sin(i * .83f + sign) + .061f * Mathf.Cos(i * 2.4f);
-                var depth = .06f + .014f * Mathf.Cos(i * .76f);
-                var offset = new Vector3(sign * (.105f - bare) / 2, .066f + depth / 2, z);
-                WorkshopMember(snow, centre + plane * offset,
-                    new(run - bare - .105f, depth, pitch), plane, .016f);
+                var finish = y > 3.5f ? cap : slab;
+                RuralPropGeometry.Block(room, "DistrictCoping", new(12.24f, .086f, .30f),
+                    new(0, y, z), finish, .009f);
+                RuralPropGeometry.Block(room, "DistrictCopingSide", new(.30f, .086f, 11.58f),
+                    new(side * 5.94f, y, -1.5f), finish, .009f);
             }
-            RuralPropGeometry.Part(room, "PoliceRoofStandingSeams" + sign, ribs.Commit(),
-                Vector3.Zero, RuralPropMaterials.Surface("steel", "70443c"));
-            if (VillageSeason.Winter)
-                RuralPropGeometry.Part(room, "PoliceRoofSnow" + sign, snow.Commit(),
-                    Vector3.Zero, PainterlyMaterialLibrary.ForColor("dce3de", "snow_roof"));
-            var fascia=AddVisualBox(room,"PoliceEaveFascia"+sign,new(.10f,.20f,9.8f),new(sign*6.38f,3.10f,0),"ddd7c4","wood_painted_trim");
-            fascia.MaterialOverride=RuralPropMaterials.Surface("steel","d8d3c3");
+            var x = side * 5.33f;
+            RuralPropGeometry.Block(room, "DistrictCollector", new(.30f, .28f, .26f),
+                new(x, 3.16f, -7.63f), cap, .02f);
+            RuralPropGeometry.Tube(room, "DistrictDrain", new(x, 3.04f, -7.66f),
+                new(x, .12f, -7.66f), .062f, cap, 12);
+            RuralPropGeometry.Tube(room, "DistrictOutlet", new(x, .12f, -7.66f),
+                new(x, -.035f, -7.89f), .062f, cap, 12);
+            foreach (var y in new[] { .4f, 1.6f, 2.8f })
+                RuralPropGeometry.Block(room, "DrainClamp", new(.145f, .034f, .23f),
+                    new(x, y, -7.62f), cap, .008f);
         }
-        var ridge=AddVisualBox(room,"PoliceRoofRidgeCap",new(.26f,.10f,9.94f),new(0,5.17f,0),"80534a","metal");
-        ridge.MaterialOverride=RuralPropMaterials.Surface("steel","80534a");
-        using var st=new SurfaceTool();st.Begin(Mesh.PrimitiveType.Triangles);
-        foreach(var sign in new[]{-1f,1f})
-        {
-            var a=new Vector3(-6.025f,3.0f,sign*4.515f);var b=new Vector3(6.025f,3.0f,sign*4.515f);var c=new Vector3(0,5.1f,sign*4.515f);
-            foreach(var face in new[]{new[]{a,c,b},new[]{a,b,c}})
-            {
-                st.SetNormal((face[2]-face[0]).Cross(face[1]-face[0]).Normalized());
-                foreach(var v in face){st.SetUV(new(v.X/2,v.Y/2));st.AddVertex(v);}
-            }
-        }
-        st.Index();room.AddChild(new MeshInstance3D{Name="PoliceGableInfill",Mesh=st.Commit(),
-            MaterialOverride=PoliceExteriorBrickMaterial()});
     }
 }

@@ -26,9 +26,9 @@ public partial class Act1ConnectedWorld
     private static StandardMaterial3D PoliceExteriorBrickMaterial()=>PoliceMetricFinish(
         "realism_20260929/public_red_brick_source_v1_basecolor.png","c4b8a8",new(1,1.5f,1));
 
-    // One metric bond across separate piers, window spandrels and gables.
+    // Staggered precast courses share one origin across wall sections.
     // The bakery still uses the original shared brick finish.
-    private static ShaderMaterial DistrictBrick(Node3D room)
+    private static ShaderMaterial DistrictConcrete(Node3D room)
     {
         var material = new ShaderMaterial { Shader = new Shader { Code = """
             shader_type spatial;
@@ -43,19 +43,21 @@ public partial class Act1ConnectedWorld
             }
             void fragment() {
                 vec2 uv = vec2(abs(facing.x) > abs(facing.z) ? wall.z : wall.x, wall.y);
-                vec2 grid = uv / vec2(0.26, 0.075);
+                vec2 grid = uv / vec2(1.20, 0.60);
                 vec2 aa = clamp(fwidth(grid) * 0.5, vec2(0.002), vec2(0.48));
                 grid.x += mod(floor(grid.y), 2.0) * 0.5;
                 vec2 gap = abs(fract(grid) - 0.5);
-                vec2 edge = vec2(0.481, 0.433);
+                vec2 edge = vec2(0.492, 0.485);
                 vec2 inside = 1.0 - smoothstep(edge - aa, edge + aa, gap);
-                float clay = fract(52.982 * fract(dot(floor(grid), vec2(0.06711, 0.00584))));
-                float grain = texture(patina, uv * 0.52).r;
+                float shade = fract(52.982 * fract(dot(floor(grid), vec2(0.06711, 0.00584))));
+                float grain = texture(patina, uv * 0.34).r;
                 float fade = smoothstep(0.08, 0.38, aa.y);
-                float bond = mix(inside.x * inside.y, 0.83, fade);
-                vec3 fired = mix(vec3(0.26,0.091,0.054), vec3(0.45,0.19,0.105), mix(clay,0.5,fade));
-                ALBEDO = mix(vec3(0.37,0.305,0.23), fired, bond)
-                    * (0.76 + 0.60 * grain) * mix(0.71,1.0,smoothstep(0.0,0.52,wall.y));
+                float bond = mix(inside.x * inside.y, 0.955, fade);
+                vec3 cement = mix(vec3(0.29,0.294,0.286), vec3(0.405,0.41,0.39), mix(shade,0.5,fade));
+                float pores = texture(patina, uv * 2.4).r;
+                float damp = smoothstep(0.0,0.55,wall.y + (grain - 0.5) * 0.35);
+                ALBEDO = mix(vec3(0.125,0.128,0.12), cement, bond)
+                    * (0.54 + 0.62 * grain + 0.22 * pores) * mix(0.63,1.0,damp);
                 ROUGHNESS = 0.91;
             }
             """ } };
@@ -77,7 +79,7 @@ public partial class Act1ConnectedWorld
                 if(mesh.Visible&&mesh.Name.ToString().StartsWith("Police",StringComparison.Ordinal)
                     &&painted.GetMeta("surface","").AsString()=="plaster")
                 {
-                    mesh.MaterialOverride=PoliceMetricFinish("painterly/aged_plaster_v3_albedo.png","e7e5dc",new(.6f,.6f,.6f));
+                    mesh.MaterialOverride=PoliceMetricFinish("painterly/aged_plaster_v3_albedo.png","f2ebd8",new(.6f,.6f,.6f));
                     if(mesh.Mesh is BoxMesh box&&mesh.GetParent()==room)
                     {
                         var bottom=mesh.Position.Y-box.Size.Y*.5f;var top=Math.Min(1.10f,mesh.Position.Y+box.Size.Y*.5f);
@@ -92,44 +94,46 @@ public partial class Act1ConnectedWorld
                 }
             }
         }
-        PolicePaintBatch(room,"PoliceLowerWallPaint",wallPaint,PoliceMetricFinish("painterly/aged_plaster_v3_albedo.png","aebdb0",new(.6f,.6f,.6f)));
+        PolicePaintBatch(room,"PoliceLowerWallPaint",wallPaint,PoliceMetricFinish("painterly/aged_plaster_v3_albedo.png","93ada0",new(.6f,.6f,.6f)));
         PolicePaintBatch(room,"PoliceSkirting",skirting,RuralPropMaterials.Surface("steel","69766b"));
-        BuildPoliceBrickFacades(room);
+        BuildDistrictFacades(room);
     }
 
-    private static void BuildPoliceBrickFacades(Node3D room)
+    private static void BuildDistrictFacades(Node3D room)
     {
         // Thin exterior finish follows the existing structural shell and its
         // exact openings; interior paint and every physical contact stay intact.
-        var brick = DistrictBrick(room);
-        room.GetNode<MeshInstance3D>("PoliceGableInfill").MaterialOverride = brick;
+        var concrete = DistrictConcrete(room);
         void Face(string name,Vector3 size,Vector3 at)
         {
             var mesh=new MeshInstance3D {Name=name,Mesh=new BoxMesh {Size=size},Position=at,
-                MaterialOverride=brick};
+                MaterialOverride=concrete};
             room.AddChild(mesh);
         }
         foreach(var sign in new[]{-1f,1f})
         {
             Face("PoliceCornerReturn"+sign,new(.127f,3,.024f),new(sign*5.9635f,1.5f,4.514f));
-            Face("PoliceBrickSide"+sign,new(.024f,3,9.025f),new(sign*6.014f,1.5f,0));
+            Face("DistrictBlockSide"+sign,new(.024f,3,12.025f),new(sign*6.014f,1.5f,-1.5f));
         }
-        Face("PoliceBrickRear",new(12.025f,3,.024f),new(0,1.5f,-4.514f));
+        Face("DistrictBlockRearLeft", new(1.7625f,3,.024f), new(-5.13125f,1.5f,-7.514f));
+        Face("DistrictBlockRearRight", new(8.9625f,3,.024f), new(1.53125f,1.5f,-7.514f));
+        Face("DistrictBlockRearSill", new(1.3f,1.1f,.024f), new(-3.6f,.55f,-7.514f));
+        Face("DistrictBlockRearHeader", new(1.3f,.6f,.024f), new(-3.6f,2.7f,-7.514f));
         foreach(var mesh in room.GetChildren().OfType<MeshInstance3D>().ToArray())
         {
             var name=mesh.Name.ToString();
             if(mesh.Mesh is not BoxMesh box||!(name.StartsWith("PoliceFrontPier",StringComparison.Ordinal)
                 ||name.StartsWith("PoliceWindowBelow",StringComparison.Ordinal)
                 ||name.StartsWith("PoliceWindowAbove",StringComparison.Ordinal)||name=="PoliceDoorLintel"))continue;
-            Face("PoliceBrick_"+name,new(box.Size.X,box.Size.Y,.024f),new(mesh.Position.X,mesh.Position.Y,4.514f));
+            Face("DistrictBlock_"+name,new(box.Size.X,box.Size.Y,.024f),new(mesh.Position.X,mesh.Position.Y,4.514f));
         }
         if(room.GetNodeOrNull<MeshInstance3D>("Plinth") is { } plinth)
-            plinth.MaterialOverride=RuralPropMaterials.Surface("concrete","aaa79e");
+            plinth.MaterialOverride=RuralPropMaterials.Surface("concrete","797d79");
         if(room.GetNodeOrNull<MeshInstance3D>("NameBoard") is { } signBoard)
             signBoard.MaterialOverride=RuralPropMaterials.Surface("steel","234d75");
         if(room.GetNodeOrNull<MeshInstance3D>("Canopy") is { } canopy)
-            canopy.MaterialOverride=RuralPropMaterials.Surface("steel","80534a");
-        room.SetMeta("exteriorStyle","rural Tatarstan district police point: warm brick, red-brown standing-seam gable roof, ivory trim, blue sign; reference MVD Novy Yavash");
+            canopy.MaterialOverride=RuralPropMaterials.Surface("steel","52626b");
+        room.SetMeta("exteriorStyle","12 x 12 m precast concrete, low roof, sheet metal coping");
     }
     private static void PolicePaintBatch(Node3D room,string name,List<Transform3D> transforms,Material material)
     {
@@ -146,7 +150,7 @@ public partial class Act1ConnectedWorld
             "metal"=>RuralPropMaterials.Surface("steel",tint),
             "rubber"=>RuralPropMaterials.Surface("rubber",tint),
             "paper"=>CivicSurfaceLibrary.Face("quest_papers_v2_atlas.png",2,2,3),
-            "plaster"=>PoliceMetricFinish("painterly/aged_plaster_v3_albedo.png","e7e5dc",new(.6f,.6f,.6f)),
+            "plaster"=>PoliceMetricFinish("painterly/aged_plaster_v3_albedo.png","f2ebd8",new(.6f,.6f,.6f)),
             "floor_institution"=>RuralPropMaterials.Surface("concrete","b8b6aa"),
             _=>null
         };

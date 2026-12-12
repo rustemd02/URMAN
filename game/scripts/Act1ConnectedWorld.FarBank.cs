@@ -99,6 +99,8 @@ public partial class Act1ConnectedWorld
     /// collision covers the walls; the board is presentation only.</summary>
     private static void AddFarBankPublicBuilding(Node3D parent, FarBankPublic spec)
     {
+        // The plot may predate the neutral sign. Never expose its legacy label during staged loading.
+        if (spec.Id == "far-police") spec = spec with { Label = "Участковый" };
         var (width, depth) = (spec.Size.X, spec.Size.Y);
         var ground = new[] { (-1f, -1f), (1f, -1f), (1f, 1f), (-1f, 1f) }
             .Select(c => new Vector3(spec.Position.X, 0, spec.Position.Z)

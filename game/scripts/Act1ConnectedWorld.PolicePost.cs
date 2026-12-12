@@ -16,17 +16,33 @@ public partial class Act1ConnectedWorld
             if (child.Name == "Walls" || child.Name == "Door" || child.Name == "PoliceStripe"
                 || child.Name.ToString().StartsWith("Window", StringComparison.Ordinal)) child.Visible = false;
         room.GetNode<StaticBody3D>("FarBankPublicBody").GetChildren().OfType<CollisionShape3D>().First().Disabled = true;
-        var board = room.GetNode<Label3D>("NameBoardText");
-        board.Text = "ПОЛИЦИЯ"; board.PixelSize = .0033f;
-        board.Modulate=Colors.White;
-        room.SetMeta("publicRole", "приёмная участкового");
-        room.SetMeta("clearSizeMetres", new Vector2(11.7f, 8.7f));
+        // The street plot supplies the existing steps. Extend only the rear,
+        // keeping all local interaction anchors relative to the original entrance.
+        room.SetMeta("clearSizeMetres", new Vector2(11.6f, 11.6f));
+        var plinth = room.GetNode<MeshInstance3D>("Plinth");
+        var foundation = room.GetNode<StaticBody3D>("FarBankPublicBody")
+            .GetChildren().OfType<CollisionShape3D>().ElementAt(1);
+        var low = new[] { -6f, 0f, 6f }.Select(x => room.ToGlobal(new(x, 0, -7.5f)))
+            .Min(point => (float)AgentBAct1HeightField.CollisionGround(point.X, point.Z));
+        var height = Mathf.Max(plinth.GetAabb().Size.Y, room.GlobalPosition.Y - low + .25f);
+        var size = new Vector3(12.3f, height, 12.3f);
+        plinth.Mesh = new BoxMesh { Size = size };
+        foundation.Shape = new BoxShape3D { Size = size };
+        plinth.Position = foundation.Position = new(0, -height / 2, -1.5f);
+        room.AddChild(new Node3D { Name = "DistrictFootprint", Position = new(0, 0, -1.5f) });
         room.SetMeta("corridorClearWidthMetres", 1.8f);
-        FacilitySolid(room, "PoliceFloor", new(11.8f, .06f, 8.8f), new(0, -.03f, 0), "a5a393", "floor_institution");
-        FacilitySolid(room, "PoliceCeiling", new(12, .1f, 9), new(0, 3.05f, 0), "d9d7c6", "plaster");
+        FacilitySolid(room, "PoliceFloor", new(11.8f, .06f, 11.8f), new(0, -.03f, -1.5f), "a5a393", "floor_institution");
+        FacilitySolid(room, "PoliceCeiling", new(12, .1f, 12), new(0, 3.05f, -1.5f), "d9d7c6", "plaster");
         foreach (var x in new[] { -5.9f, 5.9f })
-            FacilitySolid(room, "PoliceSideWall" + x, new(.2f, 3, 9), new(x, 1.5f, 0), "c5c9be", "plaster");
-        FacilitySolid(room, "PoliceRearWall", new(11.8f, 3, .2f), new(0, 1.5f, -4.4f), "c5c9be", "plaster");
+            FacilitySolid(room, "PoliceSideWall" + x, new(.2f, 3, 12), new(x, 1.5f, -1.5f), "c5c9be", "plaster");
+        // A real office window faces the rear yard, clear of the file cabinets.
+        foreach (var (left, right) in new[] { (-5.9f, -4.25f), (-2.95f, 5.9f) })
+            FacilitySolid(room, "PoliceRearPier" + left, new(right-left, 3, .2f),
+                new((left+right)/2, 1.5f, -7.4f), "c5c9be", "plaster");
+        FacilitySolid(room, "PoliceRearSill", new(1.3f, 1.1f, .2f), new(-3.6f, .55f, -7.4f), "c5c9be", "plaster");
+        FacilitySolid(room, "PoliceRearLintel", new(1.3f, .6f, .2f), new(-3.6f, 2.7f, -7.4f), "c5c9be", "plaster");
+        FacilityWindow(room, "DistrictOfficeWindow", new(-3.6f, 1.75f, -7.4f), new(1.24f, 1.24f));
+        FacilityRadiator(room, "DistrictOfficeRadiator", new(-3.6f, .58f, -7.20f), 180);
         // Front is a real doorway plus two glazed openings, never a solid facade box.
         foreach (var span in new[] { (-5.9f, -4.25f), (-2.95f, -.65f), (.65f, 2.95f), (4.25f, 5.9f) })
             FacilitySolid(room, "PoliceFrontPier" + span.Item1, new(span.Item2-span.Item1, 3, .2f),
@@ -40,12 +56,11 @@ public partial class Act1ConnectedWorld
             FacilityRadiator(room, "PoliceRadiator" + x, new(x, .58f, 4.20f), 0);
         }
         FacilityManualDoor(room, "PoliceEntrance", "police.entrance", new(-.59f, 0, 4.42f), 1.15f, 2.20f, 90, 80);
-        SquareWeatherShelter(room, new(0, 1.5f, 0), new(5.8f, 1.5f, 4.3f));
+        SquareWeatherShelter(room, new(0, 1.5f, -1.5f), new(5.8f, 1.5f, 5.8f));
         BuildPoliceRoof(room);
         BuildPoliceInterior(room);
         BuildPoliceSurroundings(room);
         ApplyPoliceSurfaceMaterials(room);
-        FacilityLabel(room,"PoliceDistrictPlaque","УЧАСТКОВЫЙ\nПУНКТ ПОЛИЦИИ",new(1.8f,2.06f,4.535f),0,.0010f);
         BuildPoliceSignage(room);
         foreach(var light in room.FindChildren("*",nameof(OmniLight3D),true,false).OfType<OmniLight3D>())
             light.ShadowEnabled=light.Name=="PoliceLobbyLight";
@@ -54,19 +69,18 @@ public partial class Act1ConnectedWorld
 
     private void ExcludePolicePostTerrain() =>
         GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld")
-            .ExcludeOccupiedRoomTerrain(_policePost!, new(5.79f, 4.29f), fitBabaiYard: false);
+            .ExcludeOccupiedRoomTerrain(_policePost!.GetNode<Node3D>("DistrictFootprint"), new(5.79f, 5.79f), fitBabaiYard: false);
 
     private bool InPolicePost(Vector3 point)
     {
         if (_policePost is null) return false;
         var p = _policePost.ToLocal(point);
-        return Math.Abs(p.X) < 5.8f && Math.Abs(p.Z) < 4.3f && p.Y > -.2f && p.Y < 3;
+        return Math.Abs(p.X) < 5.8f && Math.Abs(p.Z + 1.5f) < 5.8f && p.Y > -.2f && p.Y < 3;
     }
 
     private void BuildPoliceSurroundings(Node3D room)
     {
         FacilityLamp(room, "PolicePorchLight", new(0, 2.40f, 5.4f), "efd9b6", .6f, 4);
-        FacilityLabel(room, "PoliceHours", "ПРИЁМ ГРАЖДАН\nЗаходите, если горит свет", new(1.8f, 1.55f, 4.515f), 0, .0013f);
         AddVisualBox(room, "PoliceMailbox", new(.38f, .45f, .14f), new(-1.4f, 1.3f, 4.55f), "4f6568", "metal");
         AddVisualBox(room, "PoliceMailboxSlot", new(.27f, .018f, .025f), new(-1.4f, 1.43f, 4.635f), "242c2d", "metal");
         // Side parking keeps the street and the entire staircase clear.

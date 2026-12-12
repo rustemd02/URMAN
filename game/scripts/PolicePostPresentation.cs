@@ -63,7 +63,7 @@ public partial class PolicePostPresentation : Node
         if(_player is null)return;
         Officer.ProcessMode=Officer.GlobalPosition.DistanceSquaredTo(_player.GlobalPosition)>1600 ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
         var p=Room.ToLocal(_player.GlobalPosition);
-        var inside=IsActive()&&Math.Abs(p.X)<5.78f&&Math.Abs(p.Z)<4.29f&&p.Y>-.2f&&p.Y<3;
+        var inside=IsActive()&&Math.Abs(p.X)<5.78f&&Math.Abs(p.Z + 1.5f)<5.79f&&p.Y>-.2f&&p.Y<3;
         if(inside&&!_wasInside&&_cooldown<=0)BeginGreeting();
         _wasInside=inside;
         if(!inside||_player.ModalOpen)
