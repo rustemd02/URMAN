@@ -119,8 +119,11 @@ public partial class SnowTrampleField : Node3D
         SetMeta("snowTrampleWindowStamps", 0);
     }
 
+    private bool _sliding;
+
     private void ResetStep()
     {
+        _sliding = false;
         _lastPosition = null;
         _fallbackTravel = 0f;
     }
@@ -164,9 +167,25 @@ public partial class SnowTrampleField : Node3D
         _lastPosition = position;
         var movement = position - previous;
         var distance = movement.Length();
+        var slideStart = _player.IsSliding && !_sliding;
+        _sliding = _player.IsSliding;
         // Also reject direct debug teleports that bypass the shared spawn/load method.
         if (distance > Mathf.Max(.5f, _player.Velocity.Length() * (float)delta * 2f + .1f)) { ResetStep(); return; }
         if (distance < .0001f) return;
+        if (_sliding)
+        {
+            _fallbackTravel = 0f;
+            _hasSupportReference = false;
+            if (slideStart && _puffs is not null && !_player.ReducedMotion
+                && TrySnowSupport(position, out var snowY))
+            {
+                var lane = AgentBAct1HeightField.RoadInfo(position.X, position.Y);
+                var powder = lane.Distance < lane.HalfWidth || SnowReliefStandard.InsideCorridor(position, PackedCorridorMargin)
+                    ? .18f : LooseSnowAt(position, snowY);
+                EmitPowder(position, snowY, -movement / distance, powder);
+            }
+            return;
+        }
         // Body-less scenes don't advance the gait clock. Only those scenes
         // need a distance fallback; normal play shares the audio cadence.
         if (_player.BodyGroundTravelMeters == 0 && contacts == 0)
@@ -263,6 +282,14 @@ public partial class SnowTrampleField : Node3D
             // was advanced above, so the planted foot is the opposite one.
             var trail = -direction * (.25f + kick * .58f)
                 - new Vector2(-direction.Y, direction.X) * (_footSide * .28f);
+            EmitPowder(foot, support, trail, lift);
+        }
+    }
+
+    private void EmitPowder(Vector2 foot, float support, Vector2 trail, float lift)
+    {
+        if (_puffs is not null)
+        {
             _puffs.Direction = new Vector3(trail.X, 1f, trail.Y).Normalized();
             _puffs.InitialVelocityMin = .09f + lift * .26f;
             _puffs.InitialVelocityMax = .24f + lift * .66f;

@@ -15,6 +15,7 @@ public partial class FootstepAudioController : Node
     private PhysicsRayQueryParameters3D? _supportQuery;
     private Rid _supportActor;
     private AudioStreamPlayer? _stepPlayer;
+    private bool _sliding;
     private const float ThresholdFadeSeconds = .045f;
     private float _fadeRemaining;
     private float _fadeStartDb;
@@ -117,6 +118,21 @@ public partial class FootstepAudioController : Node
         }
 
         var contactCount = _actor.StrideContactCount;
+        if (_actor.IsSliding)
+        {
+            _lastFootContactCount = contactCount;
+            _parquetSteps = 0;
+            if (_sliding) return;
+            _sliding = true;
+            var origin = _actor.GlobalPosition;
+            if (GetTree().GetFirstNodeInGroup("act1_connected_world") is Act1ConnectedWorld village
+                && village.FacilityInteriorAt(origin) == "mosque") { FadeOutdoorStep(); return; }
+            var zone = (GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge)?.CurrentZoneId;
+            var surface = SurfaceUnderfoot(zone ?? "village_day", new(origin.X, origin.Z));
+            if (surface is "snow_soft" or "snow_packed") PlayContact(surface, true);
+            return;
+        }
+        _sliding = false;
         if (_lastFootContactCount is not ulong previous)
         {
             _lastFootContactCount = contactCount;
@@ -165,6 +181,7 @@ public partial class FootstepAudioController : Node
 
     private void ResetStep()
     {
+        _sliding = false;
         _lastFootContactCount = null;
         _parquetSteps = 0;
     }
@@ -172,8 +189,13 @@ public partial class FootstepAudioController : Node
     /// <summary>Test/debug hook: play one step of the given surface now.</summary>
     public void PlayStep(string surface)
     {
-        LastSurface = surface;
         StepTriggerCount++;
+        PlayContact(surface, false);
+    }
+
+    private void PlayContact(string surface, bool skid)
+    {
+        LastSurface = surface;
         if (_stepPlayer is null
             || !_bySurface.TryGetValue(surface, out var randomizer)
             || randomizer.StreamsCount == 0)
@@ -216,6 +238,12 @@ public partial class FootstepAudioController : Node
             && surface is "wood" or "herringbone_parquet" or "interior_floor";
         _stepPlayer.VolumeDb = impactDb + pace * 3.5f - (deepForestSnow ? 8f : slippers ? 4f : 0f);
         _stepPlayer.PitchScale = (deepForestSnow ? .88f : slippers ? .94f : 1f) + Mathf.Max(pace, 0f) * .05f;
+        if (skid)
+        {
+            // Stretch one snow crunch through the existing voice, with no gait event.
+            _stepPlayer.PitchScale *= .68f;
+            _stepPlayer.VolumeDb -= 3f;
+        }
         _stepPlayer.Play();
     }
 
