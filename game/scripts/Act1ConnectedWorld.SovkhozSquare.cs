@@ -9,10 +9,9 @@ public partial class Act1ConnectedWorld
     // address graph use the same measured entrance as the building itself.
     private static readonly Vector3 SquareRingCentre = new(AgentBAct1Layout.CivicCentre.X, 0, AgentBAct1Layout.CivicCentre.Y);
     // The former central school owns the village's school archive and its
-    // existing document IDs. The small school building remains a later annex.
+    // existing document IDs. H031 is a private dwelling.
     private Node3D? _squareSchool, _squareClub;
     private FarBankRoad[] _civicApproaches = [];
-    private const float CivicCanopyDepth = 1.74f;
 
     private void BuildSovkhozSquare(Node3D core)
     {
@@ -21,8 +20,8 @@ public partial class Act1ConnectedWorld
         square.SetMeta("scope", "central civic square; school/archive and DK enterable; housing continues north and south");
         core.AddChild(square);
 
-        var schoolPlaster = PainterlyMaterialLibrary.ForColor("e2d6b8", "plaster");
-        var clubPlaster = PainterlyMaterialLibrary.ForColor("e8dcc4", "plaster");
+        var schoolPlaster = Mat("973f32", "stone");
+        var clubPlaster = Mat("246568", "wood_facade");
         var brick = PainterlyMaterialLibrary.ForColor("9a5a45", "stone");
         var trim = PainterlyMaterialLibrary.ForColor("eeeae0", "wood_painted_trim");
 
@@ -41,7 +40,6 @@ public partial class Act1ConnectedWorld
         var clubPorch = SquarePorch(club, ClubPlan.Depth, 3.2f, trim, open: true);
         BuildClubInterior(club, clubPlaster, trim);
         CanopySign(clubPorch, "МӘДӘНИЯТ ЙОРТЫ\nДОМ КУЛЬТУРЫ", new(3f, 1.0f));
-        SquarePoster(club, new(-4.4f, 1.65f, clubPorch.Front + .07f));
 
         void ShelterInterior(Node3D owner, float width, float depth, float height, float wall)
         {
@@ -55,10 +53,10 @@ public partial class Act1ConnectedWorld
         // It can be entered: a double-height hall, four rooms, and somebody's lamp left on.
         var office = SquareBuilding(square, "SovkhozOffice", RelocatedSovkhozOfficeCentre, 14f, 9f, 3.2f, 2, brick, roofPitch: 22f, hollow: true);
         SquareWeatherShelter(office, new(0, 3.2f, 0), new(6.65f, 3.2f, 4.15f));
-        var officePorch = SquarePorch(office, 9f, 2.6f, trim, open: true);
+        var officePorch = SquarePorch(office, 9f, 7.36f, trim, open: true);
         BuildOfficeInterior(office, brick, trim);
         CivicSurfaceLibrary.Sign(office, "«КАРА УРМАН» СОВХОЗЫ\nИДАРӘСЕ · КОНТОРА",
-            new(2.9f, 2.2f, officePorch.Front + .08f), 0, new(2.4f, .8f));
+            new(0, 2.861f, officePorch.Front + .066f), 0, new(1.916f, .537f));
 
         // The closed post office: boarded door and a note about letters.
         var post = SquareBuilding(square, "PostOffice", new(-15.5f, 27f), 9f, 7f, 3.1f, 1, PainterlyMaterialLibrary.ForColor("aebfcf", "wood_painted_blue"), roofPitch: 28f);
@@ -69,6 +67,8 @@ public partial class Act1ConnectedWorld
             new(-1.145f, 1.43f, postPorch.Front + .026f), 0, new(.675f, .54f),
             CivicSurfaceLibrary.Face("postal_closure_v1_basecolor.png"));
         note.SetMeta("readableText", "Почта ябык.\nХатлар — кибеттә,\nРазиләдә.\n\nПочта закрыта.\nПисьма — в магазине,\nу Разили.");
+
+        FinishCivicSquare(school, club, office, post);
 
         // The plate hangs on a real wall piece between openings (never over a
         // window); `surface` names that piece so the mount check reads its triangles.
@@ -266,8 +266,10 @@ public partial class Act1ConnectedWorld
     private static CivicEntrance SquarePorch(Node3D building, float depth, float width, Material trim,
         bool boardedDoor = false, bool open = false)
     {
-        const float landing = 1.35f, tread = .395f, maxRise = .165f;
+        const float tread = .395f, maxRise = .165f;
         var front = depth * .5f;
+        var manor = building.Name == "SovkhozOffice";
+        var landing = manor ? ManorLanding - front : 1.35f;
         var edge = front + landing;
         Vector3 GroundAt(float z) => AddressGround(building.ToGlobal(new Vector3(0, 0, z)));
         var count = 1;
@@ -282,57 +284,18 @@ public partial class Act1ConnectedWorld
         }
 
         var stone = PainterlyMaterialLibrary.ForColor("8c877d", "stone_foundation");
-        var steel = PainterlyMaterialLibrary.ForColor("657473", "zinc_sheet");
-        var paint = PainterlyMaterialLibrary.ForColor(building.Name.ToString() switch
-        {
-            "OldSchool" => "426b60", "HouseOfCulture" => "793e34", "PostOffice" => "4d647f", _ => "655c52"
-        }, "wood_painted_trim");
         var body = SBody(building, "SquareStepsBody");
         var bed = -Mathf.Max(drop, building.GetMeta("plinthDrop").AsSingle()) - .16f;
         for (var i = 0; i < count; i++)
         {
             var top = -drop * i / count;
-            var run = i == 0 ? landing - .15f : tread;
+            var run = i == 0 ? landing : tread;
             var z = i == 0 ? edge - run * .5f : edge + (i - .5f) * tread;
             var at = new Vector3(0, (top + bed) * .5f, z);
             var size = new Vector3(width, top - bed, run);
             SBox(building, body, $"Step{i}", size, at, stone);
         }
 
-        // Joinery and sheet-metal folds are batched per finish. All posts
-        // rest on the slab, outside the two door swing arcs.
-        using var joinery = new SurfaceTool();
-        using var flashing = new SurfaceTool();
-        joinery.Begin(Mesh.PrimitiveType.Triangles);
-        flashing.Begin(Mesh.PrimitiveType.Triangles);
-        float postZ = edge - .19f;
-        const float reach = CivicCanopyDepth;
-        var pitch = new Basis(Vector3.Right, Mathf.DegToRad(7f));
-        CivicMember(joinery, new(0, 2.56f, postZ), new(width + .1f, .115f, .15f));
-        CivicMember(joinery, new(0, 2.68f, front + .076f), new(width + .08f, .13f, .14f));
-        foreach (var side in new[] { -1f, 1f })
-        {
-            var x = side * (width * .5f - .14f);
-            SBox(building, body, $"CanopyPost{side}", new(.115f, 2.51f, .115f),
-                new(x, 1.255f, postZ), trim);
-            CivicMember(joinery, new(x, .12f, postZ), new(.148f, .24f, .148f), edge: .006f);
-            CivicMember(joinery, new(x, 2.433f, postZ), new(.176f, .14f, .19f), edge: .007f);
-            CivicMember(joinery, new(x - side * .205f, 2.305f, postZ), new(.082f, .582f, .085f),
-                new Basis(Vector3.Back, side * .7854f), .003f);
-            CivicMember(joinery, new(x, 2.67f, front + .82f), new(.105f, .13f, reach), pitch);
-        }
-        var cap = new Vector3(0, 2.745f, front + reach * .5f);
-        CivicMember(flashing, cap, new(width + .42f, .056f, reach + .064f), pitch);
-        CivicMember(flashing, new(0, 2.583f, front + reach), new(width + .45f, .116f, .11f));
-        var seams = Mathf.CeilToInt(width / .53f);
-        for (var i = 0; i <= seams; i++)
-            CivicMember(flashing, cap + new Vector3(width * (i / (float)seams - .5f), .035f, 0),
-                new(.022f, .026f, reach), pitch);
-        building.AddChild(new MeshInstance3D { Name = "CanopyJoinery", Mesh = joinery.Commit(), MaterialOverride = paint });
-        building.AddChild(new MeshInstance3D { Name = "Canopy", Mesh = flashing.Commit(), MaterialOverride = steel });
-        if (VillageSeason.Winter)
-            Box(building, "CanopySnow", new(width + .33f, .072f, reach - .045f),
-                cap + Vector3.Up * .065f, PainterlyMaterialLibrary.ForColor("e6ebef", "snow_roof"), new(7, 0, 0));
         if (!open)
         {
             var planks = PainterlyMaterialLibrary.ForColor("6e5a45", "wood");
@@ -350,25 +313,9 @@ public partial class Act1ConnectedWorld
 
     private static void CanopySign(CivicEntrance entrance, string text, Vector2 size)
     {
-        // The lean-to obscures a wall plate from eye height. Hang the board
-        // on two angle irons fixed to the front rail, above the clear opening.
-        var z = entrance.Front + CivicCanopyDepth;
-        const float bottom = 2.535f;
-        var metal = PainterlyMaterialLibrary.ForColor("555954", "metal");
-        foreach (var side in new[] { -1f, 1f })
-        {
-            var x = side * size.X * .36f;
-            Box(entrance.Owner, $"PlateBracket{side}", new(.046f, size.Y, .045f),
-                new(x, bottom + size.Y * .5f, z + .078f), metal);
-        }
-        CivicSurfaceLibrary.Sign(entrance.Owner, text, new(0, bottom + size.Y * .5f, z + .126f), 0, size);
-    }
-
-    private static void SquarePoster(Node3D building, Vector3 at)
-    {
-        // The source atlas cell is 2:1. Preserve that ratio on a solid pier.
-        var poster = CivicSurfaceLibrary.FramedFace(building,"SabantuyPoster",at,0,new(1.2f,.60f),CivicSurfaceLibrary.Face("notices_v2_atlas.png",2,4,4));
-        poster.SetMeta("readableText","САБАНТУЙ"); // No date is printed on this village notice.
+        var club = entrance.Owner.Name == "HouseOfCulture";
+        var y = club ? 3.61f : entrance.Owner.Name == "OldSchool" ? 3.14f : 2.7f;
+        CivicSurfaceLibrary.Sign(entrance.Owner, text, new(0, y, entrance.Front + (club ? .16f : .12f)), 0, size);
     }
 
     private void BuildBusPavilion(Node3D square, Vector2 at)

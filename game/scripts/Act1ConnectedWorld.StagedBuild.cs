@@ -81,6 +81,7 @@ public partial class Act1ConnectedWorld
         yield return () => BuildBathhouse();
         yield return () => BuildPublicBuildings();
         yield return () => BuildPolicePost();
+        yield return () => DetailDistrictOffice(_policePost!);
         yield return () => BuildFapPlate();
         yield return () => BuildPlateFaces();
         yield return () => RepairStandaloneZiratFenceJunction();
@@ -110,10 +111,13 @@ public partial class Act1ConnectedWorld
         };
         yield return () => BindYardSnagWithHollows(GetNode<Node3D>("Act1CoreWorldGreybox"));
         yield return () => ProfileWorldBuildStep("storage", BuildCozyBabaiStorage);
+        yield return () => FinishYardJoinery(GetNode<Node3D>("Act1CoreWorldGreybox"));
         yield return () => BuildMilashMarket();
         yield return () => BuildShopUses();
         yield return () => ProfileWorldBuildStep("clear-gorge", ClearGorgeOfLegacyPresentation);
         yield return () => ProfileWorldBuildStep("addresses", BuildAddressRegistry);
+        yield return () => DressClinicAndCouncil();
+        yield return () => FinishServiceDetails();
         yield return () =>
         {
             // One fence system along the real lot lines replaces every older yard fence.
@@ -136,6 +140,7 @@ public partial class Act1ConnectedWorld
         };
         yield return () => AddressRead += RememberReadAddress;
         yield return () => BuildAct1Vehicles();
+        yield return () => BuildResidentParking();
         yield return () =>
         {
             // Parallel lane (docs/production/parallel_lanes_2026-10-01.md): mechanics and

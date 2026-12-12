@@ -110,21 +110,17 @@ public partial class Act1ConnectedWorld
         PoliceDeskPrint(room,"PoliceForms","police_form.png",new(.245f,.325f));
         PoliceDeskPrint(room,"PolicePaperStack","police_form.png",new(.215f,.295f));
         PoliceDeskPrint(room,"PoliceLedger","police_ledger.png",new(.294f,.362f));
-        foreach (var band in room.FindChildren("DistrictDoorBand*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+        foreach(var label in room.FindChildren("DistrictDoorLettering*",nameof(Label3D),true,false).OfType<Label3D>())
         {
-            var lettering = PolicePrintedMaterial("police_car.png", vinyl: true);
-            var aspect = (float)lettering.GetMeta("printAspect").AsDouble();
-            var width = ((QuadMesh)band.Mesh).Size.X - .06f;
-            band.AddChild(new MeshInstance3D
-            {
-                Name = "PoliceDoorVinyl",
-                Position = new(0, 0, .001f),
-                Mesh = new QuadMesh { Size = new(width, width / aspect) },
-                MaterialOverride = lettering,
-                VisibilityRangeEnd = band.VisibilityRangeEnd,
-                VisibilityRangeEndMargin = band.VisibilityRangeEndMargin,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            });
+            label.Visible=false;
+            var lettering=PolicePrintedMaterial("police_car.png",vinyl:true);
+            var aspect=(float)lettering.GetMeta("printAspect").AsDouble();
+            var size=aspect>1.28f/.15f?new Vector2(1.28f,1.28f/aspect):new Vector2(.15f*aspect,.15f);
+            var decal=new MeshInstance3D {Name="PoliceDoorVinyl"+label.Name,
+                Mesh=VehicleVisualFactory.DistrictBand(Mathf.Sign(label.Position.X),size,.008f),
+                MaterialOverride=lettering,
+                CastShadow=GeometryInstance3D.ShadowCastingSetting.Off};
+            label.GetParent().AddChild(decal);
         }
     }
 

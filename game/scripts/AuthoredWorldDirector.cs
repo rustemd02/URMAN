@@ -636,7 +636,7 @@ public partial class AuthoredWorldDirector : Node3D
             }
             if (villageParcel)
             {
-                TimberHomeStyle.DressParcel(visual, item.Id, street:
+                TimberHomeStyle.DressParcel(visual, item.Id, parcelWidth: size.X, street:
                     item.Params.TryGetProperty("address", out var parcelAddress)
                     && parcelAddress.TryGetProperty("street", out var parcelStreet) ? parcelStreet.GetString() : null);
                 Act1ConnectedWorld.ArrangeHouseholdYard(visual, item.Id);

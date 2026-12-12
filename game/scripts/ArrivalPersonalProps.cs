@@ -147,8 +147,7 @@ internal partial class ArrivalPersonalProps : Node3D
                          .Where(mesh => mesh.Mesh is not null && mesh.IsVisibleInTree()
                              && mesh.Name != "HouseInterior_TableTop_LOD0" && mesh.Name != "TeaTablecloth"))
             {
-                var occupied = PublicBuildingShell.Bounds(house, mesh);
-                if (Overlaps(bookBounds, occupied))
+                if (OccupiedBounds(house, mesh).Any(bounds => Overlaps(bookBounds, bounds)))
                     throw new InvalidOperationException($"The family book footprint overlaps existing home prop {mesh.GetPath()}.");
             }
 
@@ -307,8 +306,7 @@ internal partial class ArrivalPersonalProps : Node3D
                          && mesh.Name != "HouseInterior_TableTray_LOD0"
                          && mesh.Name != "HouseInterior_TableTray_LOD1"))
         {
-            var occupied = PublicBuildingShell.Bounds(house, mesh);
-            if (Overlaps(envelopeBounds, occupied))
+            if (OccupiedBounds(house, mesh).Any(bounds => Overlaps(envelopeBounds, bounds)))
                 throw new InvalidOperationException($"The family envelope footprint overlaps existing home prop {mesh.GetPath()}.");
         }
 
@@ -594,7 +592,7 @@ internal partial class ArrivalPersonalProps : Node3D
             yield return StyleBenchmarkZone.HouseBuildJob("family-book/" + role + "/bounds", () =>
             {
                 for (var i = first; i < Math.Min(first + boundsBatchSize, meshes.Length); i++)
-                    occupied.Add(PublicBuildingShell.Bounds(house, meshes[i]));
+                    occupied.AddRange(OccupiedBounds(house, meshes[i]));
             });
         }
 
@@ -852,6 +850,19 @@ internal partial class ArrivalPersonalProps : Node3D
                 highest = Math.Max(highest, intersection.AsVector3().Y);
         }
         return float.IsNegativeInfinity(highest) ? float.NaN : highest;
+    }
+
+    private static IEnumerable<Aabb> OccupiedBounds(Node3D house, MeshInstance3D mesh)
+    {
+        if (!mesh.HasMeta("roomMemberBounds"))
+        {
+            yield return PublicBuildingShell.Bounds(house, mesh);
+            yield break;
+        }
+        var members = mesh.GetMeta("roomMemberBounds").AsVector3Array();
+        var local = house.GlobalTransform.AffineInverse() * mesh.GlobalTransform;
+        for (int i = 0; i < members.Length; i += 2)
+            yield return local * new Aabb(members[i], members[i+1]);
     }
 
     private static bool Overlaps(Aabb first, Aabb second) =>

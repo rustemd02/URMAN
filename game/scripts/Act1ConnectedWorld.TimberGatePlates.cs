@@ -49,8 +49,8 @@ public partial class Act1ConnectedWorld
             // 0.045 board centred at -0.0345 has its front at -0.012. The old
             // -0.045 left a 1.05 cm air gap behind the plate, visible from
             // the side with the fasteners apparently floating (audit A3).
-            RuralPropGeometry.Block(backing,"PaintedSupport",new(1.22f,.46f,.045f),new(0,0,-.0345f),
-                PainterlyMaterialLibrary.ForColor("ded7bd","wood_painted_trim"),.007f);
+            RuralPropGeometry.Block(backing,"PaintedSupport",new(.704f,.306f,.045f),new(0,0,-.0345f),
+                PainterlyMaterialLibrary.ForColor("50463b","wood_painted_trim"),.007f);
             sign.GlobalPosition=plateCentre;sign.GlobalBasis=backing.GlobalBasis;
             sign.SetMeta("timberGateMount",gate.GetPath().ToString());
             sign.SetMeta("addressSignSupport",backing.GetPath().ToString());

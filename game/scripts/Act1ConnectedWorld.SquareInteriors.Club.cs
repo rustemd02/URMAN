@@ -35,7 +35,7 @@ public partial class Act1ConnectedWorld
         var body = SBody(club, "ClubFurnitureBody");
 
         var front = new List<Opening> { new(0, 0, 2f, 2.45f, Door: true) };
-        foreach (var x in new[] { -6f, -2.8f, 2.8f, 6f }) front.Add(new(x, .95f, 1.2f, 1.7f));
+        foreach (var x in new[] { -6f, -2.8f, 2.8f, 6f }) front.Add(new(x, .62f, 1.78f, 2.34f, Lit: x is > -3f and < 0f));
         var frontWall = SWall(club, "FrontWall", new(0, 0, iz + t / 2), 0, ClubPlan.Width, h, t, outer, dado, trim, front);
         // Behind the backdrop the wall is solid. The two high windows
         // illuminate the actual sewing and prop tables on the raised deck.

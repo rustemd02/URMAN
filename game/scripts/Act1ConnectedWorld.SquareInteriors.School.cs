@@ -52,7 +52,7 @@ public partial class Act1ConnectedWorld
         var front = new List<Opening> { new(0, 0, SchoolPlan.EntranceWidth, SchoolPlan.EntranceHeight, Door: true) };
         var back = new List<Opening>();
         foreach (var x in new[] { -8f, -5f, -2.5f, 2.5f, 5f, 8f })
-            front.Add(new(x, .9f, 1.15f, 1.5f, Lit: true));
+            front.Add(new(x, .81f, 1.74f, 1.98f, Lit: true));
         // A pair of tall windows per classroom. The back wall is rotated
         // by 180 degrees, so its local X runs in reverse.
         foreach (var (x, width) in new[] { (-8f, 1.48f), (-4.65f, 1.76f), (-2.05f, 1.76f),

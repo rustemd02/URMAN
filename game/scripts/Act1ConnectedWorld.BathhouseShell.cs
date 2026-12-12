@@ -139,34 +139,89 @@ public partial class Act1ConnectedWorld
         tin.Beam(flue-x*.24f+y*.043f,flue+x*.24f+y*.043f,(z+y*pitch)*.257f,(y-z*pitch)*.013f);
         tin.Turn(flue,16,(-.033f,.168f),(.163f,.14f),(.216f,.103f),(.222f,.096f));
 
-        // The woodpile and door occupy both sides of the landing. Cantilever
-        // the porch from the gable wall, no new posts in either walking line.
-        const float start = 2.08f, stop=3.475f;
-        Vector3 Lean(float outX,float d,float h=0) => new(outX,2.707f-.20f*(outX-start)+h,d);
-        var leanN=(y+x*.2f).Normalized();
-        foreach(float d in new[] {.35f,.83f,1.36f,1.89f,2.38f,2.72f})
+        // A cantilevered roof shelters the FULL 2.12 m landing, including
+        // the route around the open door tip. Its two knee braces are on
+        // the solid piers, never posts on the lower tread or the bypass.
+        // The rotated wood-store roof reaches z=1.06 at its outer
+        // corner. Start the flashing beyond it and splay the first brace
+        // from the solid jamb; the walking deck begins at z=1.18.
+        const float start = 2.08f, stop = 4.165f, fall = .136f;
+        Vector3 Lean(float outX,float d,float h=0) => new(outX,2.707f-fall*(outX-start)+h,d);
+        var leanN=(y+x*fall).Normalized();
+        foreach(float d in new[] {1.197f,1.50f,1.80f,2.10f,2.40f,2.72f})
             rafters.Beam(Lean(start,d,-.097f),Lean(stop,d,-.097f),z*.046f,leanN*.063f);
-        foreach(float d in new[]{.383f,2.698f})
+        foreach(float d in new[]{.868f,2.698f})
         {
-            Block(rafters,new(2.188f,2.282f,d),new(.113f,.635f,.113f));
-            var a=new Vector3(2.19f,2.015f,d);
-            var b=Lean(3.13f,d,-.15f);
-            joinery.Beam(a,b,z*.041f,(b-a).Cross(z).Normalized()*.041f);
+            Block(rafters,new(2.188f,2.259f,d),new(.113f,.681f,.113f));
+            var a=new Vector3(2.19f,1.958f,d);
+            var b=Lean(3.622f,d < 1f ? 1.212f : d,-.145f);
+            joinery.Beam(a,b,z*.047f,(b-a).Cross(z).Normalized()*.05f);
+            foreach (var at in new[] {a,b})
+            {
+                iron.Beam(at-z*.059f,at+z*.059f,x*.013f,y*.013f);
+                Block(iron,at+z*.052f,new(.06f,.061f,.009f));
+                Block(iron,at-z*.052f,new(.06f,.061f,.009f));
+            }
         }
-        Block(trim,Lean(stop,1.536f,-.085f),new(.078f,.168f,2.55f));
-        joinery.Beam(Lean(start,1.536f,-.03f),Lean(stop,1.536f,-.03f),z*1.25f,leanN*.025f);
-        sheet.Beam(Lean(start,1.536f),Lean(stop+.058f,1.536f),z*1.25f,leanN*.008f);
+        // A single beam bears on both braces and carries the six tails.
+        rafters.Beam(Lean(3.622f,1.155f,-.187f),Lean(3.622f,2.782f,-.187f),x*.056f,y*.051f);
+        using var lime = new RoofWork();
+        Block(trim,Lean(stop,1.961f,-.085f),new(.078f,.168f,1.70f));
+        Block(lime,Lean(stop+.041f,1.961f,-.041f),new(.015f,.033f,1.70f));
+        foreach (var d in new[]{1.136f,2.786f})
+        {
+            trim.Beam(Lean(start,d,-.087f),Lean(stop,d,-.087f),z*.03f,leanN*.082f);
+            lime.Beam(Lean(start,d,-.041f),Lean(stop+.04f,d,-.041f),z*.034f,leanN*.017f);
+        }
+        // Visible underside of the porch: individual tongue-and-groove
+        // lengths; no floating board ends between the two edge rafters.
+        for(int i=0;i<16;i++)
+        {
+            float d=1.136f+(i+.5f)*.103125f;
+            joinery.Beam(Lean(start,d,-.03f),Lean(stop,d,-.03f),z*.050f,leanN*.025f);
+        }
+        sheet.Beam(Lean(start,1.961f),Lean(stop+.058f,1.961f),z*.825f,leanN*.008f);
         for(int i=0;i<=16;i++)
         {
-            float d=.286f+i*.15625f;
+            float d=1.136f+i*.103125f;
             sheet.Beam(Lean(start,d,.016f),Lean(stop+.058f,d,.016f),z*.013f,leanN*.012f);
         }
+        // Turn down the edge; return it towards the boards so rain drops
+        // clear of the fascia and the outer side of the stair.
+        tin.Run(Lean(stop+.054f,1.12f),Lean(stop+.054f,2.802f),x,y,
+            (-.033f,.013f),(.011f,.013f),(.011f,-.048f),(.001f,-.049f),(.001f,0),(-.033f,0));
+        // Two painted jambs meet the existing header. No member crosses the
+        // moving panel or changes the area used for the interaction ray.
+        foreach (var d in new[]{.872f,2.338f})
+        {
+            Block(lime,new(2.202f,1.064f,d),new(.016f,2.10f,.033f));
+            Block(lime,new(2.216f,2.17f,d),new(.034f,.084f,.09f));
+        }
+        // Sawn jamb returns and a folded zinc drip above the washing pane.
+        // Clad only the stationary timber around the glass and clear the vent.
+        foreach (var sign in new[] {-1f,1f})
+        {
+            Block(lime,new(.65f+sign*.351f,1.725f,-2.682f),new(.036f,.519f,.025f));
+            Block(lime,new(.65f,1.725f+sign*.266f,-2.692f),new(.743f,.041f,.029f));
+        }
+        var sill=new Vector3(.65f,1.35f,-2.73f);
+        joinery.Beam(sill-x*.47f,sill+x*.47f,(z+y*.12f)*.123f,(y-z*.12f)*.028f);
+        tin.Beam(sill-x*.49f+y*.035f,sill+x*.49f+y*.035f,(z+y*.12f)*.146f,(y-z*.12f)*.009f);
+        lime.Install(bath,"BathPorchPinstripe","d7c6a2","wood_painted_trim");
         if(VillageSeason.Winter)
         {
-            snow.Beam(Lean(start,1.536f,.065f),Lean(stop+.08f,1.536f,.065f),z*1.267f,leanN*.041f);
+            snow.Beam(Lean(start,1.961f,.065f),Lean(stop+.08f,1.961f,.065f),z*.842f,leanN*.041f);
             Block(snow,new(.65f,2.103f,-2.695f),new(.875f,.057f,.114f));
+            Block(snow,sill+y*.069f,new(.912f,.044f,.201f));
             snow.Install(bath,"BathRoofSettledSnow","e0eaed","snow_roof");
         }
+
+        FitBathFooting(bath, footingDepth);
+        BuildBathDryingFrame(joinery, rafters, iron, tin);
+        // Rolled rings and an apron on the existing flue. Keep the cap and
+        // the smoke outlet at their authored height.
+        foreach (var at in new[] {3.55f,3.825f})
+            tin.Turn(new(-1.58f,at,-1.31f),16,(-.016f,.092f),(-.01f,.111f),(.01f,.111f),(.016f,.092f));
 
         // Hooks for the two drying whisks just outside the active door arc.
         Block(joinery,new(2.144f,1.892f,.594f),new(.043f,.084f,.482f));
@@ -201,6 +256,77 @@ public partial class Act1ConnectedWorld
         iron.Install(bath,"BathIronwork","302e25","metal");
         check.Install(bath,"BathHeartChecks","392a21","wood").VisibilityRangeEnd=16;
         bath.GetParent().GetNode<AgentBAct1ExteriorLayer>("AgentBExteriorWorld").ReconcileBuildingFoliage(bath);
+    }
+
+    private static void FitBathFooting(Node3D bath, float depth)
+    {
+        // Break the single dark foundation into staggered courses. The
+        // 4.18 × 5.18 m original body backs all the joints. Stop the skin
+        // before the stairs on the east so their contacts remain exposed.
+        using var grey = YardSurface();
+        using var russet = YardSurface();
+        var rows = Math.Max(1, Mathf.RoundToInt(depth / .214f));
+        var height = depth / rows;
+        void Course(float yaw, float halfSpan, float plane, bool entry)
+        {
+            var axes = new Basis(Vector3.Up, yaw);
+            for (var row = 0; row < rows; row++)
+            {
+                var min = entry ? -.947f : -halfSpan;
+                var k = row;
+                while (min < halfSpan - .001f)
+                {
+                    var next = min + .412f + .07f * (k % 3);
+                    if (k == row && row % 2 == 1) next -= .19f;
+                    if (halfSpan - next < .173f) next = halfSpan;
+                    var width = next - min;
+                    var point = axes * new Vector3((min + next) * .5f, -.018f - (row + .5f) * height, plane + .009f);
+                    WorkshopMember((k + 2 * row) % 5 == 0 ? russet : grey, point,
+                        new(width - .007f, height - .009f, .036f + .004f * (k % 4)), axes, .006f);
+                    min = next;
+                    k++;
+                }
+            }
+        }
+        Course(0, 2.09f, 2.59f, false);
+        Course(Mathf.Pi, 2.09f, 2.59f, false);
+        Course(-Mathf.Pi*.5f, 2.59f, 2.09f, false);
+        Course(Mathf.Pi*.5f, 2.59f, 2.09f, true);
+        MountYardSurface(bath, "BathQuarryStone", grey, PainterlyMaterialLibrary.ForColor("787468", "stone_foundation"));
+        MountYardSurface(bath, "BathRepairStone", russet, PainterlyMaterialLibrary.ForColor("867261", "stone_foundation"));
+    }
+
+    private static void BuildBathDryingFrame(RoofWork boards, RoofWork dark, RoofWork iron, RoofWork tin)
+    {
+        // The wash-house duckboards hang vertically to dry. Short stand-offs
+        // keep the slats off the damp logs. Everything is under the eave and
+        // on the blind wall opposite the boiler, away from the door and taps.
+        var x = Vector3.Right;
+        var y = Vector3.Up;
+        var z = Vector3.Back;
+        dark.Beam(new(-1.685f,2.104f,2.66f),new(.87f,2.104f,2.66f),y*.056f,z*.034f);
+        foreach (var cx in new[] {-1.136f,-.092f})
+        {
+            foreach (var side in new[] {-1f,1f})
+            {
+                var pin = new Vector3(cx + side*.309f,2.105f,2.668f);
+                iron.Beam(pin,pin+z*.119f,x*.011f,y*.012f);
+                iron.Beam(pin+z*.11f,pin+z*.116f+y*.064f,x*.011f,z*.012f);
+            }
+            foreach (var h in new[] {.811f,1.88f,2.162f})
+            {
+                var beam = new Vector3(cx,h,2.729f);
+                dark.Beam(beam-x*.421f,beam+x*.421f,y*.041f,z*.032f);
+            }
+            for (var i = -4; i <= 4; i++)
+            {
+                var p = new Vector3(cx+i*.094f,0,2.78f);
+                boards.Run(p+y*.654f,p+y*2.235f,x*.041f,z*.019f,
+                    (-1,-1),(1,-1),(1,.81f),(.91f,1),(-.91f,1),(-1,.81f));
+                foreach (var h in new[]{.811f,1.88f,2.162f})
+                    tin.Beam(p+y*h+z*.017f,p+y*h+z*.021f,x*.005f,y*.005f);
+            }
+        }
     }
 
     // Continuous longitudinal grain down each stem and a separate end-grain

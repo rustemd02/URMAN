@@ -306,11 +306,14 @@ public partial class Act1VisualReviewCapture : Node
         if (frameId is "school_plate" or "council_plate")
         {
             var building = frameId == "school_plate" ? "school" : "council";
-            var fascia = connectedWorld.FindChild(building + "BuildingSign", true, false) as Node3D
+            var fascia = (building == "school"
+                ? connectedWorld.FindChild("OldSchool", true, false)?.GetChildren().OfType<Node3D>()
+                    .SingleOrDefault(n => n.HasMeta("readableText") && n.GetMeta("readableText").AsString().Contains("СРЕДНЯЯ ШКОЛА", StringComparison.Ordinal))
+                : connectedWorld.FindChild("councilBuildingSign", true, false) as Node3D)
                 ?? throw new InvalidOperationException(frameId + " capture lacks the gable sign.");
             if (!fascia.IsVisibleInTree())
                 throw new InvalidOperationException(frameId + " capture found the gable sign hidden.");
-            var face = fascia.FindChild("PaintedPlateFace", true, false) as MeshInstance3D
+            var face = fascia.FindChild(building == "school" ? "HandmadeFace" : "PaintedPlateFace", true, false) as MeshInstance3D
                 ?? throw new InvalidOperationException(frameId + " capture lacks the painted plate face.");
             var outward = fascia.GlobalBasis.Z.Normalized();
             var along = fascia.GlobalBasis.X.Normalized();

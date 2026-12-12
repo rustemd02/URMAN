@@ -1,4 +1,62 @@
 {
+  "vaz2106_static": {
+    "source_sha256": "2086fef5fb43328b8c2859109da5f5af51f87893847a6de3ac5995e26058058f",
+    "runtime_sha256": "c6d9c6d0850506752f181710f18db7da0facc1dc1ea9e8402f549306c3de6d6b",
+    "runtime_bytes": 4734472,
+    "triangles": 47830,
+    "dimensions_metres": [
+      1.678,
+      1.5223,
+      4.18
+    ],
+    "material_count": 12,
+    "texture_sizes": [
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ],
+      [
+        512,
+        512
+      ],
+      [
+        512,
+        512
+      ],
+      [
+        1024,
+        1024
+      ],
+      [
+        512,
+        512
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        256,
+        256
+      ],
+      [
+        512,
+        512
+      ],
+      [
+        512,
+        512
+      ]
+    ]
+  },
   "metal_office_desk": {
     "source_sha256": "f07032a5ee89aacceebf10fd9fa192c22775ae81861cfb0bdb1594497179373c",
     "runtime_sha256": "adb5756418d39693ea5e476f9b52ec5bae57b9daa31ec26fea9b2151744c8753",

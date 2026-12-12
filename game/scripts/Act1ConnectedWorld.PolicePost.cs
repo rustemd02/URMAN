@@ -65,33 +65,36 @@ public partial class Act1ConnectedWorld
 
     private void BuildPoliceSurroundings(Node3D room)
     {
-        PolicePostAssets.Attach(room,"painted_wooden_bench","PolicePorchBench",new(-3.2f,0,4.85f));
-        FacilitySolid(room,"PolicePorchBenchContact",new(1.3f,.5f,.45f),new(-3.2f,.25f,4.85f),"6d5c47","wood_furniture").Visible=false;
         FacilityLamp(room, "PolicePorchLight", new(0, 2.40f, 5.4f), "efd9b6", .6f, 4);
         FacilityLabel(room, "PoliceHours", "ПРИЁМ ГРАЖДАН\nЗаходите, если горит свет", new(1.8f, 1.55f, 4.515f), 0, .0013f);
         AddVisualBox(room, "PoliceMailbox", new(.38f, .45f, .14f), new(-1.4f, 1.3f, 4.55f), "4f6568", "metal");
         AddVisualBox(room, "PoliceMailboxSlot", new(.27f, .018f, .025f), new(-1.4f, 1.43f, 4.635f), "242c2d", "metal");
         // Side parking keeps the street and the entire staircase clear.
-        var car = VehicleVisualFactory.BuildDistrictNiva();
+        var car = VehicleVisualFactory.BuildDistrictZhiguli();
         room.AddChild(car);
         var centre = room.ToGlobal(new(7.8f, 0, 1.6f));
-        var ground = AgentBAct1HeightField.CollisionGround(centre.X, centre.Z);
-        car.GlobalPosition = new(centre.X, ground + .035f, centre.Z);
-        car.Rotation = Vector3.Zero;
-        var body = new StaticBody3D { Name = "DistrictNivaContact", CollisionLayer = 2, CollisionMask = 0 };
-        body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(1.74f, .90f, 3.90f) }, Position = new(0, .66f, .07f) });
-        body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(1.49f, .60f, 2.13f) }, Position = new(0, 1.41f, .56f) });
+        car.GlobalTransform = CarOnGround(centre, room.GlobalBasis.Orthonormalized(), false, out _);
+        var body = new StaticBody3D { Name = "DistrictZhiguliContact", CollisionLayer = 2, CollisionMask = 0 };
+        body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(1.66f, .79f, 4.16f) }, Position = new(0, .70f, 0) });
+        body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(1.4f, .45f, 1.85f) }, Position = new(0, 1.25f, .03f) });
         car.AddChild(body); _facilityBodies.Add(body);
-        var inspect = FacilityTarget("DistrictNivaInspect", "presentation.police-car", "Осмотреть Ниву участкового", car, new(0, .92f, .07f), new(1.79f, 1.48f, 3.96f));
+        var inspect = FacilityTarget("DistrictZhiguliInspect", "presentation.police-car", "Осмотреть старые Жигули", car, new(0, .92f, .07f), new(1.79f, 1.48f, 3.96f));
         inspect.PresentationRepeatAvailable = () => FacilityExteriorActive;
         inspect.PresentationRepeat = () => PoliceRemark("carRemark");
         var parking = new Node3D { Name = "PoliceParking" }; room.AddChild(parking);
-        parking.GlobalPosition = car.GlobalPosition;
-        var hardstanding = AddVisualBox(parking, "ParkingHardstanding", new(2.6f, .03f, 5.2f), new(0, -.02f, 0), "afb6b1", "snow_trampled");
-        hardstanding.Mesh = new PlaneMesh { Size = new Vector2(2.6f, 5.2f) };
-        hardstanding.Position = new Vector3(0f, -.005f, 0f); // Preserve the old box's top surface.
-        hardstanding.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-        hardstanding.MaterialOverride = PainterlyMaterialLibrary.ForFrozenWheelSnow("afb6b1");
+        parking.GlobalTransform = car.GlobalTransform;
+        // A thin finish just above the sampled wheel plane. Do not retain
+        // a second solid under the tyres or a summer rectangle of snow.
+        parking.AddChild(new MeshInstance3D
+        {
+            Name = "ParkingHardstanding",
+            Mesh = new PlaneMesh { Size = new Vector2(2.6f, 5.2f) },
+            Position = new Vector3(0, .008f, 0),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = VillageSeason.Winter
+                ? PainterlyMaterialLibrary.ForFrozenWheelSnow("afb6b1")
+                : PainterlyMaterialLibrary.ForColor("79746b", "stone_foundation")
+        });
     }
 
     private void PoliceRemark(string key)
