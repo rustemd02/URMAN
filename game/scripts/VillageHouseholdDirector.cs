@@ -25,6 +25,9 @@ public partial class VillageHouseholdDirector : Node3D
     private readonly RandomNumberGenerator _random = new();
     private readonly int[] _nearest = new int[SpillBudget];
     private readonly int[] _boundWindows = [-1,-1,-1,-1,-1,-1];
+    private readonly int[] _spillRanks = [-1,-1,-1,-1,-1,-1];
+    private readonly float[] _spillLevels = new float[SpillBudget];
+    private readonly float[] _spillTargets = new float[SpillBudget];
     private readonly float[] _distances = new float[SpillBudget];
     private double _tick, _now, _nextEvent;
     private long _access;
@@ -200,6 +203,7 @@ public partial class VillageHouseholdDirector : Node3D
         AdvanceFlight(delta,viewer,audible && !night);
         _now+=Math.Min(delta,.5); _tick+=delta;
         if(!audible) StopVoices(); // Dialogue/prologue/pause/shelter/ending gate.
+        AdvanceSpills(delta);
         if(_tick<.25) return;
         var elapsed=Math.Min(_tick,.5); _tick=0;
         VillageWindowMaterials.SetNight(VillageSeason.IsNight(night));
@@ -353,16 +357,67 @@ public partial class VillageHouseholdDirector : Node3D
                 _distances[slot]=d;_nearest[slot]=i;break;
             }
         }
+        // A change in distance order alone must never move a shadow projector.
+        // Match retained panes first, then use idle lamps before fading old ones.
+        var power=VillageSeason.Winter ? (night ? 2.45f : 2.1f) : (night ? 1.25f : .78f);
+        for(var rank=0;rank<SpillBudget;rank++)
+            _spillTargets[rank]=power*(1f-Mathf.SmoothStep(12f,18f,Mathf.Sqrt(_distances[rank])));
+        Array.Fill(_spillRanks,-1);
+        Span<bool> claimed=stackalloc bool[SpillBudget];
+        claimed.Clear();
         for(var slot=0;slot<SpillBudget;slot++)
         {
-            var light=_lights[slot]; var index=_nearest[slot];
-            if(index<0) {light.Visible=false;continue;}
-            var w=_windows[index]; light.GlobalPosition=w.Centre+w.Normal*.13f;
-            light.LookAt(light.GlobalPosition+w.Normal+Vector3.Down*(VillageSeason.Winter ? .48f : .22f));
-            // Fade distant spill before the material-only handoff; no global glow.
-            light.LightEnergy=(VillageSeason.Winter ? (night ? 2.45f : 2.1f) : (night ? 1.25f : .78f))*(1-Mathf.SmoothStep(0f,1f,Mathf.Clamp((Mathf.Sqrt(_distances[slot])-12f)/6f,0f,1f)));
-            light.Visible=true;
-            if(_boundWindows[slot]!=index) {light.SetMeta("sourcePane",w.Path);_boundWindows[slot]=index;}
+            if(_boundWindows[slot]<0)continue;
+            var rank=Array.IndexOf(_nearest,_boundWindows[slot]);
+            if(rank<0)continue;
+            _spillRanks[slot]=rank;
+            claimed[rank]=true;
+        }
+        for(var rank=0;rank<SpillBudget && _nearest[rank]>=0;rank++)
+        {
+            if(claimed[rank])continue;
+            var free=-1;
+            for(var slot=0;slot<SpillBudget;slot++)
+                if(_spillRanks[slot]<0 && (free<0 || _spillLevels[slot]<_spillLevels[free])) free=slot;
+            if(free>=0)_spillRanks[free]=rank;
+        }
+    }
+
+    private void AdvanceSpills(double delta)
+    {
+        if(delta<=0)return;
+        var dt=(float)Math.Min(delta,.05);
+        for(var slot=0;slot<SpillBudget;slot++)
+        {
+            var rank=_spillRanks[slot];
+            var next=rank<0 ? -1 : _nearest[rank];
+            var light=_lights[slot];
+            var level=_spillLevels[slot];
+            if(next!=_boundWindows[slot])
+            {
+                level=Mathf.MoveToward(level,0f,dt*16f);
+                _spillLevels[slot]=level;
+                light.LightEnergy=level;
+                if(level>0f)continue;
+                _boundWindows[slot]=next;
+                if(next<0){light.Visible=false;continue;}
+                var w=_windows[next];
+                var position=w.Centre+w.Normal*.13f;
+                light.GlobalPosition=position;
+                light.LookAt(position+w.Normal+Vector3.Down*(VillageSeason.Winter ? .48f : .22f));
+                var tint=Color.FromHtml("ffd3a1");
+                if(VillageSeason.Winter && w.Pane.MaterialOverride is ShaderMaterial glass
+                    && glass.GetShaderParameter("room_color") is { VariantType: Variant.Type.Color } room)
+                    tint=tint.Lerp(room.AsColor(),.55f);
+                light.LightColor=tint;
+                light.SetMeta("sourcePane",w.Path);
+                light.Visible=true;
+            }
+            if(next<0)continue;
+            var target=_spillTargets[rank];
+            if(level==target)continue;
+            _spillLevels[slot]=Mathf.MoveToward(level,target,dt*11f);
+            light.LightEnergy=_spillLevels[slot];
         }
     }
 
