@@ -1,4 +1,7 @@
 shader_type spatial;
+#include "crush.gdshaderinc"
+#include "mounts.gdshaderinc"
+#include "sheet.gdshaderinc"
 uniform sampler2D wear : filter_linear, repeat_disable, hint_default_black;
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform vec3 origin;
@@ -8,7 +11,42 @@ uniform vec3 pigment : source_color;
 uniform float metal;
 uniform float finish;
 uniform bool enamel;
+uniform int mounting;
+uniform float mud;
+uniform float wet;
 varying vec3 pos;
+
+// Left is local -X. Both channels are independent normalized bend amounts.
+// For unmodified rev 6 trim, mounting==2 also matches BabayFront but that
+// surface has no geometry in these bounds. Test the original pos before warp.
+uniform vec2 mirror_drop = vec2(0.0);
+
+bool wing_mirror(vec3 p) {
+    float x = abs(p.x);
+    return x > .818 && p.y > 1.130 && p.y < 1.314 &&
+        p.z > -.460 && p.z < -.302 && (x > .839 || p.y > 1.152);
+}
+
+void fold_mirror(inout vec3 v, inout vec3 n, vec3 base) {
+    vec3 rest = v + base;
+    float s = sign(rest.x);
+    vec3 pivot = vec3(s*.830, 1.138, -.450);
+    vec3 arm = rest-pivot;
+    float weight = smoothstep(.014,.047,length(arm));
+    float amount = clamp(s < 0.0 ? mirror_drop.x : mirror_drop.y,0.,1.);
+    float a = -s * 1.04 * amount;
+    float b = .65 * amount;
+    mat3 droop = mat3(vec3(cos(a),sin(a),0.),vec3(-sin(a),cos(a),0.),vec3(0.,0.,1.));
+    mat3 twist = mat3(vec3(1.,0.,0.),vec3(0.,cos(b),sin(b)),vec3(0.,-sin(b),cos(b)));
+    mat3 pose = twist * droop;
+    vec3 shift = vec3(0.);
+    if (crush_phase >= 0.) shift = shift_at(pivot);
+    vec3 rigid = pivot + shift + pose * arm - base;
+    vec3 facing = pose * n;
+    if (weight < 1.) warp_metal(v,n,base);
+    v = mix(v,rigid,weight);
+    n = normalize(mix(n,facing,weight));
+}
 
 // Four faces in one fixed strip, expressed in the closed car's local space.
 // Coordinates stay attached to the bonnet and hatch when they swing open.
@@ -21,16 +59,45 @@ vec2 sheet(vec3 p) {
 void vertex(){
     pos = VERTEX+origin;
     float d = textureLod(wear,sheet(pos),0.).g;
-    VERTEX -= NORMAL*d*.044;
+    bool plate=mounting==1 && abs(pos.x)<.275 && abs(pos.z)>1.874 && abs(pos.y-(pos.z<0.?.537:.707))<.067;
+    bool beam=mounting==2 && (pos.z< -1.60 || pos.z>1.71) && abs(pos.y-.537)<.069;
+    float side=sign(pos.x);
+    fold_stress=0.;
+    if(mounting==2 && wing_mirror(pos)){
+        fold_mirror(VERTEX,NORMAL,origin);
+    }else if(origin.z< -1.60 && enamel && crush_phase>=0.) {
+        fold_stress=bonnet(VERTEX,NORMAL,origin);
+    }else if(plate || beam) {
+        bumper_mount(VERTEX,NORMAL,plate);
+    }else if(crush_phase>=0. && pos.z< -1.60 && abs(pos.x)>.445 && pos.y>.62){
+        vec3 centre = pos.y>.899 ? vec3(.620*side,.978,-1.69) : vec3(.623*side,.784,-1.736);
+        vec3 rel=abs(pos-centre);
+        float distance_to_mount=length(vec3(rel.x,rel.y,rel.z*.47));
+        float fit=1.-smoothstep(.087,.166,distance_to_mount);
+        if(centre.y>.9)fit=1.-smoothstep(1.,1.4,max(rel.x/.122,max(rel.y/.064,rel.z/.07)));
+        if(fit>0.)lamp_mount(VERTEX,NORMAL,origin,centre,fit);
+        else warp_metal(VERTEX,NORMAL,origin);
+    }else{
+        warp_metal(VERTEX,NORMAL,origin);
+        VERTEX -= NORMAL*d*.009;
+    }
 }
 void fragment(){
+    // Do not render a badge suspended across a failed centre section.
+    if(crush_phase>=0. && abs(pos.x)<.045 && pos.z< -1.799 && abs(pos.y-.783)<.055){
+        if(shift_at(vec3(0.,.783,-1.788)).z>.217)discard;
+    }
     vec2 uv = sheet(pos);
     vec2 scar = texture(wear,uv).rg;
     vec2 plane = vec2(pos.x+pos.z,pos.y+.41*pos.z);
     vec3 n = texture(grain,plane*1.83).rgb;
-    float dust = (1.-smoothstep(.32,.85,pos.y+n.b*.17))*.32 + .035*n.r;
+    float arch = min(abs(pos.z-1.10),abs(pos.z+1.18));
+    float spray = 1.-smoothstep(.26,.65,arch);
+    float speck = texture(grain,plane*vec2(.32,.52)).r;
+    float belt = 1.-smoothstep(.30,.65+mud*(.29+spray*.20),pos.y+(speck-.5)*.24);
+    float dust = clamp(.015*n.r+mud*belt*(.38+.52*speck)+mud*.24*spray*step(.87,n.r),0.,.92);
     vec3 base = pigment*(.94+n.r*.12);
-    base = mix(base,vec3(.18,.128,.088),dust);
+    base = mix(base,vec3(.117,.079,.049),dust);
     float damage = 0.;
     vec3 exposed = vec3(.32);
     if(cuts[0].w>0.0){
@@ -57,13 +124,25 @@ void fragment(){
     base = mix(base,vec3(.085,.074,.063),cut_through);
     ALBEDO = mix(base,exposed,damage*.95);
     float strip = max(damage,cut_through);
+    if(fold_stress>.075 && enamel){
+        // Fine zinc chips where paint can no longer span a sharp bend.
+        vec2 debris=texture(grain,pos.xz*1.6).rg;
+        float kink=smoothstep(.15,.55,fold_stress);
+        float loss=smoothstep(.88,1.08,min(fold_stress,.92)*.55+.58*debris.x+.13*debris.y);
+        ALBEDO=mix(ALBEDO,vec3(.16,.12,.10),.3*kink);
+        ALBEDO=mix(ALBEDO,vec3(.30,.26,.23)*(.38+debris.y),loss);
+        strip=max(strip,loss);
+    }
     METALLIC = mix(metal*(1.-dust),.79,strip);
-    ROUGHNESS = clamp(finish+(n.g-.5)*.11+dust*.63+scar.r*.61+damage*.25,.14,.95);
+    ROUGHNESS = clamp(finish-wet*.14+(n.g-.5)*.11+dust*.63+scar.r*.61+damage*.25,.14,.95);
     if(enamel){
         CLEARCOAT = .73*(1.-strip)*(1.-dust)*(1.-primer);
         CLEARCOAT_ROUGHNESS = .205 + .10*n.b;
     }
     vec2 slope = vec2(dFdx(scar.g),dFdy(scar.g))/max(vec2(length(dFdx(pos)),length(dFdy(pos))),vec2(.0001));
     vec2 ripple = (n.rg-.5)*.046 + (grit-.5)*strip*.35;
-    NORMAL = normalize(NORMAL+vec3(ripple+clamp(slope*.042,vec2(-.55),vec2(.55)),0.));
+    vec3 facing=normalize(cross(dFdx(VERTEX),dFdy(VERTEX)));
+    if(dot(facing,NORMAL)<0.)facing=-facing;
+    NORMAL=normalize(mix(NORMAL,facing,smoothstep(.026,.55,fold_stress)*.68)
+        +vec3(ripple+clamp(slope*.042,vec2(-.55),vec2(.55)),0.));
 }

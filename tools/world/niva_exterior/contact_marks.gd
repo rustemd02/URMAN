@@ -5,7 +5,62 @@ const HEIGHT = 256
 var pixels: Image
 var texture: ImageTexture
 var glass = []
-var crack = Vector4.ZERO
+var panes = PackedVector4Array()
+var broken = 0
+var dirty_shape = false
+var max_force = 0.0
+
+func _init():
+    panes.resize(6)
+
+func pane_hit(id: int, centre: Vector2, power: float):
+    if power<=panes[id].z: return
+    panes[id] = Vector4(centre.x,centre.y,minf(1,power),sin(centre.x*47+id)*.67)
+
+func propagate(p: Vector3, speed: float):
+    # Axial impact bends the lamp mounts and loads the bonded windscreen.
+    # Door and quarter glass break locally; a door slam cannot crack the far side.
+    var side = 0 if p.x<0 else 1
+    var end = abs(p.z-.05)>abs(p.x)*2.12
+    if p.y>1.58:
+        if speed>5.: pane_hit(0 if p.z<.51 else 1,Vector2(clampf(p.x,-.45,.45),1.205 if p.z<.51 else 1.48),speed*.094)
+        return
+    if p.y>1.17:
+        if abs(p.x)>.64:
+            pane_hit(2+side+(2 if p.z>.52 else 0),Vector2(p.z,p.y),speed*.17)
+        else:
+            pane_hit(0 if p.z<0 else 1,Vector2(p.x,p.y),speed*.16)
+        return
+    if speed>=1.15:
+        dirty_shape = true
+        max_force = maxf(max_force,speed)
+    if end:
+        var front = p.z<0
+        for i in 2:
+            var x = (-1 if i==0 else 1)*(.622 if front else .434)
+            var distance = Vector2(p.x-x,p.y-.78).length()
+            if speed>2.9+distance*10.4:
+                broken |= 1 << (i if front else 2+i)
+        if front:
+            for i in 2:
+                var x=-.62 if i==0 else .62
+                if speed>3.5+Vector2(x-p.x,.972-p.y).length()*12.6:
+                    broken |= 1<<(4+i)
+                if speed>10.9+absf(x-p.x)*6.:
+                    broken |= 1<<(6+i)
+        if speed>5.9:
+            pane_hit(0 if front else 1,Vector2(clampf(p.x*.82,-.5,.5),1.205 if front else 1.275+.10*absf(p.x)),(speed-5.)*.155)
+        if speed>9.7 and absf(p.x)>.42:
+            pane_hit(2+side+(0 if front else 2),Vector2(-.18 if front else 1.21,1.30),.81)
+    elif speed>2.8:
+        if p.z< -1.10: broken |= 1<<(6+side)
+        if p.z< -1.37 and speed>4.7: broken |= (1<<side) | (1<<(4+side))
+        if p.z>1.44 and speed>4.6: broken |= 1<<(2+side)
+        var glass_speed=speed*(1.-.52*smoothstep(.35,1.4,absf(p.z-.31)))
+        if glass_speed>2.8: pane_hit(2+side+(2 if p.z>.52 else 0),Vector2(clampf(p.z,-.26,1.28),1.237+.08*sin(p.z*6.)),(glass_speed-2.)*.19)
+        if speed>8. and p.z<-.21:
+            pane_hit(0,Vector2(signf(p.x)*.50,1.205),.68)
+
 var materials: Array[ShaderMaterial] = []
 var last = Vector3.INF
 var previous_speed = 0.0
@@ -17,7 +72,7 @@ var events = PackedByteArray()
 var cuts = PackedVector4Array([Vector4.ZERO,Vector4.ZERO,Vector4.ZERO,Vector4.ZERO])
 
 func flush():
-    for mat in glass: mat.set_shader_parameter("crack",crack)
+    for mat in glass: mat.set_shader_parameter("panes",panes)
     if texture: texture.update(pixels)
     for mat in materials:
         mat.set_shader_parameter("cuts",cuts)
@@ -25,7 +80,10 @@ func flush():
 
 func restore(data: String):
     events.clear()
-    crack = Vector4.ZERO
+    panes.fill(Vector4.ZERO)
+    broken = 0
+    max_force = 0.
+    dirty_shape = true
     cuts.fill(Vector4.ZERO)
     last = Vector3.INF
     previous_speed = 0.0
@@ -41,11 +99,15 @@ func apply(p: Vector3, normal_speed: float, slide: float) -> bool:
     if normal_speed < 0.035 and abs(slide) < 0.16: return false
     if p.distance_to(last) < 0.05 and normal_speed < previous_speed+0.45: return false
     if events.size() == STRIDE*LIMIT:
-        events = events.slice(STRIDE*16)
-        crack = Vector4.ZERO
-        cuts.fill(Vector4.ZERO)
-        if pixels: pixels.fill(Color.BLACK)
-        for i in range(0,events.size(),STRIDE): draw_event(i)
+        # Keep high-energy impacts when the driver keeps scraping a fence.
+        var weakest = 0
+        for i in range(STRIDE,events.size(),STRIDE):
+            if events.decode_s16(i+6)<events.decode_s16(weakest+6): weakest=i
+        if events.decode_s16(weakest+6)>=1150 and normal_speed*1000<events.decode_s16(weakest+6):
+            return false
+        var kept = events.slice(0,weakest)
+        kept.append_array(events.slice(weakest+STRIDE))
+        restore(Marshalls.raw_to_base64(kept))
     var offset = events.size()
     events.resize(offset+STRIDE)
     var values = [p.x,p.y,p.z,normal_speed,slide]
@@ -59,9 +121,8 @@ func draw_event(index):
     var slide = events.decode_s16(index+8)*.001
     last = p
     previous_speed = normal_speed
-    if p.y>1.17:
-        crack = Vector4(p.x,p.y,p.z,clampf(normal_speed*.043,.085,.32))
-        return
+    propagate(p,normal_speed)
+    if p.y>1.17: return
     if pixels == null:
         pixels = Image.create(WIDTH,HEIGHT,false,Image.FORMAT_RG8)
         texture = ImageTexture.create_from_image(pixels)

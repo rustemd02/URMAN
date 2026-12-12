@@ -3,6 +3,7 @@ extends Node3D
 var links = []
 var axles = []
 var prior = []
+var bent = []
 var steel = StandardMaterial3D.new()
 var spring = StandardMaterial3D.new()
 var cylinder = CylinderMesh.new()
@@ -74,6 +75,7 @@ func mount(wheels):
         else:
             strut(self,Vector3(side*.48,.30,.48),foot,.022,cylinder,steel)
         prior.append(Vector3.INF)
+        bent.append(Vector3.ZERO)
         axles.append([pivot,w,first,links.size()])
     var axle = strut(self,Vector3(-.69,.345,1.1),Vector3(.69,.345,1.1),.049,cylinder,steel)
     axle.name = "RearAxle"
@@ -87,14 +89,15 @@ func span(link,a,b):
 func _process(_delta):
     var moved = false
     for i in axles.size():
-        var pos = axles[i][0].position
+        var pos = axles[i][0].position+bent[i]
         if prior[i].distance_squared_to(pos) > 0.00000004:
             prior[i] = pos
             moved = true
     if not moved: return
     var rear = []
-    for group in axles:
-        var d = group[0].position-group[1]
+    for idx in axles.size():
+        var group=axles[idx]
+        var d = group[0].position-group[1]+bent[idx]
         if group[1].z>0: rear.append(d)
         for i in range(group[2],group[3]):
             var link = links[i]
