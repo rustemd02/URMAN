@@ -75,12 +75,12 @@ public partial class Act1DemoRoot
             ForwardAxis = HeadForwardAxis(skeleton, head),
             UseAngleLimitation = true,
             SymmetryLimitation = true,
-            PrimaryLimitAngle = Mathf.DegToRad(110f),
-            SecondaryLimitAngle = Mathf.DegToRad(50f),
-            Duration = .6f,
+            PrimaryLimitAngle = Mathf.DegToRad(94f),
+            SecondaryLimitAngle = Mathf.DegToRad(16f),
+            Duration = .26f,
             TransitionType = Tween.TransitionType.Sine,
             EaseType = Tween.EaseType.InOut,
-            Influence = .75f
+            Influence = .85f
         };
         skeleton.AddChild(lookAt);
         lookAt.TargetNode = lookAt.GetPathTo(_driverGazeTarget);
@@ -131,7 +131,10 @@ public partial class Act1DemoRoot
         foreach (var (side, sign) in new[] { ("l", -1f), ("r", 1f) })
         {
             // Rim is the wheel's local XY circle (radius 0.205), its face toward the driver (+Z).
-            targets[index] = new Node3D { Name = $"DriverGrip_{side}", Position = new Vector3(sign * (side == "l" ? .20f : .18f), .085f, .075f) };
+            // IK ends at the wrist. Allow for the different palm rotations
+            // in Driving_Loop so the middle knuckles wrap the outside of the rim.
+            var wrist = side == "l" ? new Vector3(-.19f, .065f, .069f) : new Vector3(.171f, .064f, .059f);
+            targets[index] = new Node3D { Name = $"DriverGrip_{side}", Position = wrist };
             wheel.AddChild(targets[index]);
             poles[index] = new Node3D { Name = $"DriverElbowPole_{side}", Position = new Vector3(-.40f + sign * .42f, .82f, .20f) };
             _rideNiva.AddChild(poles[index]);

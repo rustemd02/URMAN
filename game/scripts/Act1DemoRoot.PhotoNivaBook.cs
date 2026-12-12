@@ -128,7 +128,16 @@ public partial class Act1DemoRoot
             .Lerp(new(.18f, 1.24f, -.12f), _photoNivaBookShowing);
         book.RotationDegrees = new(0, -32f * _photoNivaBookShowing, 0);
         if (_driverGazeTarget is { } gaze && IsInstanceValid(gaze))
-            gaze.Position = _photoNivaDriverGazeRest.Lerp(book.Position + Vector3.Up * .08f, _photoNivaBookShowing);
+        {
+            // Mansur checks the passenger at the sound of his breath, then
+            // turns back to the road before Aidar follows his line of sight.
+            var since = _photoNivaDriveElapsed - _photoNivaWokeAt;
+            var glance = _photoNivaDriving && _photoNivaWoke
+                ? Mathf.SmoothStep(.18f, .72f, since) - Mathf.SmoothStep(1.55f, 2.3f, since) : 0f;
+            var road = new Vector3(DriverHip.X, 1.42f, -.8f);
+            gaze.Position = road.Lerp(_photoNivaDriverGazeRest, glance)
+                .Lerp(book.Position + Vector3.Up * .08f, _photoNivaBookShowing);
+        }
     }
 
     private (string? Action, string Use, string Stay, string Skip, bool Waiting, bool Offer)? _photoNivaCueState;

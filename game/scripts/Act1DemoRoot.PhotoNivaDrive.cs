@@ -529,6 +529,15 @@ public partial class Act1DemoRoot
         var forward = road.GlobalTransform.Basis * (ahead - here);
         var yaw = Mathf.Atan2(-forward.X, -forward.Z);
         var pitch = Mathf.Atan2(forward.Y, new Vector2(forward.X, forward.Z).Length());
+        // The wrist targets are children of the steering column. Follow the
+        // bend a little before the body turns, even during the waking shot.
+        if (visual.SteeringWheel is { } wheel)
+        {
+            var lead = road.GlobalBasis * (PhotoNivaApproachPoint(localZ - 12f) - ahead);
+            var turn = Mathf.AngleDifference(yaw, Mathf.Atan2(-lead.X, -lead.Z));
+            wheel.RotationDegrees = new(VehicleVisualFactory.NivaSteeringTiltDegrees, 0f,
+                Mathf.Clamp(Mathf.RadToDeg(turn) * 2f, -14f, 14f));
+        }
         // A soft follow: the body leans into the road instead of snapping to it.
         var smoothing = snap ? 1f : 1f - MathF.Exp(-4f * (float)GetProcessDeltaTime());
         visual.Root.Rotation = new Vector3(Mathf.LerpAngle(visual.Root.Rotation.X, pitch, smoothing),
