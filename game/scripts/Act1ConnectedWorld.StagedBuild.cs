@@ -107,6 +107,7 @@ public partial class Act1ConnectedWorld
         };
         yield return () => BindYardSnagWithHollows(GetNode<Node3D>("Act1CoreWorldGreybox"));
         yield return () => ProfileWorldBuildStep("storage", BuildCozyBabaiStorage);
+        yield return () => BuildMilashMarket();
         yield return () => BuildShopUses();
         yield return () => ProfileWorldBuildStep("clear-gorge", ClearGorgeOfLegacyPresentation);
         yield return () => ProfileWorldBuildStep("addresses", BuildAddressRegistry);

@@ -36,7 +36,12 @@ public partial class Act1ConnectedWorld
                 spawn=new(outside,YawTowards(_policePost.ToGlobal(new Vector3(0,1,4.4f))-outside));
                 return true;
             }
-            // Shop, school annex and council: the measured spot outside their own
+            if (spawnPointId == "shop" && Market is { } market)
+            {
+                spawn = new(market.Outside, YawTowards(market.GlobalPosition - market.Outside));
+                return true;
+            }
+            // School annex and council: the measured spot outside their own
             // entrance, turned to face that entrance.
             var room = _publicBuildings.FirstOrDefault(building => building.Id == spawnPointId);
             if (room is not null)

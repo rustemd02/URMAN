@@ -7,7 +7,7 @@ Output: game/content/world/act1_open_part.world.v1.json   - executor=generic plo
         streets) read by the terrain, the road graph and the winter road ribbons, and "lots" (the
         plan's plot rectangles) read by the legacy clean-up.
         game/content/world/act1_village_kit.world.v1.json     - the old kit houses of these households
-        and their sheds, fences and woodpiles are retired ("retired": true); the shop, the school annex
+        and their sheds, fences and woodpiles are retired ("retired": true); the school annex
         and the council keep their kit house and move to their plan plot with their yard pieces.
         game/content/urman.settlement.addresses.v1.json        - rows of households that are generic
         parcels now leave the manifest (the address travels in the plot); moved public rows and the
@@ -48,7 +48,7 @@ MAX_SCALE, MIN_SCALE = .9, .72
 SETBACK = 2.0           # m between the lot's street edge and the parcel's front fence (verge, palisadnik)
 SETBACK_OVERRIDE = {"ADR-H018": 2.6}   # the bus pavilion stands on its verge
 LOT_OVERRIDE = {"ADR-H016": {"z": 65.42, "w": 10.4},   # clear of the office porch (measured bounds)
-                "ADR-H017": {"z": 22.0, "w": 13.0},    # the shop's yard reaches 5 m south of its house
+                "ADR-H017": {"z": 22.0, "w": 13.0},
                 "ADR-H020": {"z": 38.8},
                 # The arrival bus stop (bench, timetable) stands on the east verge at z 6, where H022's
                 # gate opened: the corner plot fronts Яңа урам instead, its neighbours close up.
@@ -79,7 +79,6 @@ BRIDGE_ROAD = [(0.0, -24.0), (45.0, -24.0)]
 # Households that keep their kit house and move with their yard pieces (public interiors are built
 # relative to the facade node, so they follow).
 KIT_MOVES = {
-    "ADR-H020": ["zirat_road@west-return-mid-facade", "zirat_road@west-return-mid-yard"],          # shop
     "ADR-H031": ["zirat_road@east-return-mid-facade", "zirat_road@east-return-mid-shed"],          # school annex
     "ADR-H040": ["village_day@east-street-horizon-facade", "village_day@east-street-horizon-fence"],  # council
     # Houses that carry an optional discovery built on their own window or outbuilding.
@@ -195,7 +194,7 @@ for e in open_plan + [centre_plan["ADR-H020"]]:
     to.setdefault("d", 18.0)
     street, pts, front = lot_street(to)
     households.append(dict(plan=e, id=e["id"], to=to, street=street, front=front,
-                           kind="kit" if e["id"] in KIT_MOVES else "keep" if e["id"] in KEEP_IN_PLACE else "parcel"))
+                           kind="kit" if e["id"] in KIT_MOVES or e["id"] == "ADR-H020" else "keep" if e["id"] in KEEP_IN_PLACE else "parcel"))
 
 # --- numbering --------------------------------------------------------------------------------
 babai_front = (-4.5, -1.0)
@@ -244,7 +243,7 @@ entities, retired, kit_moves, residents_follow = [], set(), {}, {}
 variants = "ABCBACCABCAB"
 for i, h in enumerate(sorted(households, key=lambda h: h["id"])):
     aid, to = h["id"], h["to"]
-    if h["kind"] == "keep":
+    if h["kind"] == "keep" or aid == "ADR-H020":  # MilashMarket owns the whole H020 building.
         continue
     if h["kind"] == "kit":
         # Move the kit house and its yard pieces by one rigid transform onto the plan plot.

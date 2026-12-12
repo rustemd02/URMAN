@@ -6,8 +6,8 @@ public partial class Act1FacilitiesSmokeTest
 {
     private async Task CheckOptionalMatches()
     {
-        var shop = _world.PublicBuildingRooms.Single(room => room.Id == "shop");
-        await LocalStart(shop.Room.ToGlobal(new(.65f, .035f, -.58f)), "explicit supported shop-counter fixture for the optional supply test");
+        var shop = _world.Market ?? throw new InvalidOperationException("Village market missing.");
+        await LocalStart(shop.ToGlobal(new(1.51f, .035f, 2.25f)), "explicit supported shop-counter fixture for the optional supply test");
         var counter = Target("urman.chapter1:local/shop-counter");
         Aim(counter.GlobalPosition); await Frames(3);
         Check(AimedAt(counter) && _world.CanUsePublicBuildingInteraction(counter.InteractionId), "the actual shop counter is reachable before purchase");

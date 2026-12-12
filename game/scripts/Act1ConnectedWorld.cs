@@ -4467,33 +4467,6 @@ public partial class Act1ConnectedWorld : Node3D
         AddAct1AuthoredExteriorParcel(
             AddAct1ExteriorParcelSubmount(
                 perimeterParcels,
-                "WestReturnMidParcel",
-                new(-30.0f, 0f, -36.5f),
-                "zirat_road@west-return-mid-parcel",
-                "low return-street house and fence; quiet transition toward zirat"),
-            new Act1ExteriorParcelComponentPlacement(
-                "VillageParcel_VariantB_PlasterAnnex/VillageParcel_VariantB_PlasterAnnex_Dwelling",
-                "WestReturnMidFacade",
-                Vector3.Zero,
-                88f,
-                Vector3.One * 0.90f,
-                "zirat_road@west-return-mid-facade"),
-            // H5: the dwelling's own variant boundary instead of the legacy
-            // picket run it used to duplicate. Authored yard offset is (0,-4.5)
-            // in kit space, rotated into parcel space by the dwelling's yaw; a
-            // kept gate on the return street fits this yard's seasonal
-            // biography. Sits 26 m west of the return road, off every walking
-            // line.
-            new Act1ExteriorParcelComponentPlacement(
-                "VillageParcel_VariantB_PlasterAnnex/VillageParcel_VariantB_PlasterAnnex_Yard",
-                "WestReturnMidYard",
-                new(4.05f, 0f, 0.14f),
-                88f,
-                Vector3.One * 0.90f,
-                "zirat_road@west-return-mid-yard"));
-        AddAct1AuthoredExteriorParcel(
-            AddAct1ExteriorParcelSubmount(
-                perimeterParcels,
                 "EastReturnMidParcel",
                 // The former backdrop anchor cuts through the full clinic.
                 // Move this existing dwelling and its shed together onto the
@@ -6221,7 +6194,6 @@ public partial class Act1ConnectedWorld : Node3D
         // two addressed houses in one spot. It moves to the free lot east of the
         // arrival road, its front toward the road, with its own fence and birch.
         AddDistantHouse(parent, new(12.0f, 0f, 41.0f), 270f, "BabaiReverseFieldNeighborHouse");
-        AddVisualFenceRun(parent, "BabaiReverseFieldNeighborFence", new(7.6f, 0f, 36.5f), new(7.6f, 0f, 45.5f));
         AddVisualTree(parent, "BabaiReverseFieldNeighborBirch", new(16.5f, 0f, 45.0f), 7.5f, VegetationStyle.Birch, "596047");
         AddCoreFacetedMass(parent, "BabaiEbiHouseStreetMemoryMass", new(-30.0f, 2.1f, 8.2f), new(7.0f, 2.0f, 2.0f), "55615a");
     }

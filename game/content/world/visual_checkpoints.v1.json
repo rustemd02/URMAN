@@ -381,13 +381,18 @@
     },
     {
       "id": "shop_view_west",
-      "spec": "WestReturnMidFacade@-6,1.7,12>WestReturnMidFacade@0,2.2,0",
-      "subject": "ACT1-PUBLIC.FACADES: магазин (WestReturnMidFacade) — сине-белый павильон в профлисте по T3, вывеска, козырёк."
+      "spec": "WestReturnMidFacade@-12,1.7,4>WestReturnMidFacade@0,2.1,0",
+      "subject": "МИЛӘШ · фасад, неон, номер и пандус со стороны улицы Тукая."
     },
     {
       "id": "shop_view_east",
-      "spec": "Ground@17,1.7,31>Ground@10,1.8,38.8",
-      "subject": "ACT1-PUBLIC.FACADES: магазин с другой стороны улицы."
+      "spec": "WestReturnMidFacade@-8,1.65,-4>WestReturnMidFacade@-4,2.15,0",
+      "subject": "МИЛӘШ · остекление и вход."
+    },
+    {
+      "id": "shop_view_aisle",
+      "spec": "WestReturnMidFacade@-4,1.62,0>WestReturnMidFacade@3.6,1.3,0",
+      "subject": "МИЛӘШ · зал, центральный проход и холодильники."
     },
     {
       "id": "school_view",
