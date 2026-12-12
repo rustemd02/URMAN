@@ -524,10 +524,20 @@ public partial class VehicleFleet : Node3D
             }
             while(_projectionFrames>0&&ReferenceEquals(session,_bridge.SessionIdentity))
                 await ToSignal(GetTree(),SceneTree.SignalName.PhysicsFrame);
-            if(!await _pending||!ReferenceEquals(session,_bridge.SessionIdentity)||_projectionFailure is not null)return false;
-            var result=await CommitAsync();
-            if(result)_dirty=false;
-            return result;
+            // Serialize with the periodic write, but don't let a failed write
+            // veto every future save while parked. Capture() replaces the full
+            // fleet, so only a successful fresh dispatch can authorize this save.
+            await _pending;
+            if(!ReferenceEquals(session,_bridge.SessionIdentity)||!ReferenceEquals(session,_session)
+                ||_projectionFailure is not null||_projectionFrames>0)return false;
+            // Clear before capture so a later MarkDirty survives the await.
+            _dirty=false;
+            var fresh=CommitAsync();
+            _pending=fresh;
+            var committed=await fresh;
+            if(!ReferenceEquals(session,_bridge.SessionIdentity)||!ReferenceEquals(session,_session))return false;
+            if(!committed)_dirty=true;
+            return committed&&_projectionFailure is null;
         }
         finally{_saving=false;}
     }
