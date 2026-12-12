@@ -354,6 +354,14 @@ public partial class Act1ConnectedWorld
     {
         var shelf = new Node3D { Name = name, Position = at, RotationDegrees = new Vector3(0, yaw, 0) };
         room.AddChild(shelf);
+        var bounds = new Vector3(w, h, d);
+        var furnished = CivicPropLibrary.FurnishShelf(shelf, bounds);
+        body.AddChild(new CollisionShape3D
+        {
+            Name = name + "Shape", Position = shelf.Position + Vector3.Up * (h * .5f),
+            RotationDegrees = shelf.RotationDegrees, Shape = new BoxShape3D { Size = bounds }
+        });
+        if (furnished) return;
         var wood = Mat("7d6548", "wood_furniture");
         SBox(shelf, null, "Back", new(w, h, .02f), new(0, h * .5f, -d * .5f + .01f), wood);
         foreach (var x in new[] { -w * .5f + .015f, w * .5f - .015f }) SBox(shelf, null, "Side", new(.03f, h, d), new(x, h * .5f, 0), wood);
@@ -372,7 +380,6 @@ public partial class Act1ConnectedWorld
                 x += bw + .004f;
             }
         }
-        body.AddChild(new CollisionShape3D { Name = name + "Shape", Position = at + new Vector3(0, h * .5f, 0), RotationDegrees = new Vector3(0, yaw, 0), Shape = new BoxShape3D { Size = new(w, h, d) } });
     }
 
     // A local, presentation-only inspection: a short thought and, optionally, a sound.

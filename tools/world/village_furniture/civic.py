@@ -4,7 +4,9 @@ from pathlib import Path
 
 import numpy as np
 
+import civic_books
 import civic_costume
+import civic_hall
 import civic_lesson
 import civic_school
 import civic_stage
@@ -159,6 +161,8 @@ def main():
         module.build(g)
     flags(g)
     lobby(g)
+    civic_books.build(g)
+    civic_hall.build(g)
     k = Kit.__new__(Kit)
     k.path = PATH
     k.d = {

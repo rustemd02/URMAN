@@ -57,14 +57,24 @@ internal static class CivicPropLibrary
             case "FlagPole" when size.Y == 2.8f: return at.X < 0 ? "Tatarstan" : "Russia";
             case "UprightPiano" when size.X == 1.5f:
             case "MicStand" when size.Y == 1.5f:
-            case "InstrumentCases" when size.Z == 1.4f:
-            case "KubyzCase" when size.Z == 1.1f:
             case "MusicStand" when size.Y == .04f:
             case "TowelPrizes" when size.Y == .8f:
             case "CloakCounter" when size.X == 2.4f:
             case "EntryMat" when size.X == 2.2f:
                 return name;
-            case "Speaker-1" or "Speaker1" when size.Y == 1: return "Speaker";
+            case "ChandelierRod" when size == new Vector3(.03f, .4f, .03f):
+            case "StageFront" when size == new Vector3(9.5f, .3f, .06f):
+            case "StageValanceFringe" when size == new Vector3(8.8f, .03f, .03f):
+            case "ClubAisleRunner" when size == new Vector3(.7f, .012f, 3.9f):
+                return name;
+            case "Speaker-1" or "Speaker1" when size == new Vector3(.6f, 1, .5f):
+                // Leave the side curtains and wing walls clear.
+                at.X = Mathf.Sign(at.X) * 2.78f;
+                return "Speaker";
+            case "InstrumentCases" when size.Z == 1.4f:
+            case "KubyzCase" when size.Z == 1.1f:
+                if (at.Z == 3f) at.Z = 1.84f;
+                return name;
             case "Accordion" when size.X == .4f:
                 rotation = new Vector3(0,200,0);
                 return name;
@@ -101,6 +111,24 @@ internal static class CivicPropLibrary
         }
         if (name.StartsWith("Token", StringComparison.Ordinal) && size.X == .07f) return "Token";
         return "";
+    }
+
+    public static bool FurnishShelf(Node3D shelf, Vector3 size)
+    {
+        if (shelf.GetParent().Name != "OldSchool") return false;
+        string key = shelf.Name.ToString() switch
+        {
+            "StaffBooks" when size == new Vector3(2.2f, 2, .32f) => "StaffBooks",
+            "MuseumBooks" when size == new Vector3(2.1f, 1.9f, .32f) => "MuseumBooks",
+            "ClassShelf_1–4 класс" when size == new Vector3(1.6f, 1.7f, .32f) => "ClassJunior",
+            "ClassShelf_5–9 класс" when size == new Vector3(1.6f, 1.7f, .32f) => "ClassSenior",
+            _ => ""
+        };
+        if (key.Length == 0) return false;
+        if ((key is "ClassJunior" or "ClassSenior") && shelf.Position.Z == -4.4f)
+            shelf.Position += Vector3.Back * .12f;
+        shelf.AddChild(new MeshInstance3D { Name = key, Mesh = Models.Value[key] });
+        return true;
     }
 
     public static void DressDesk(Node3D desk, string name, float height)
