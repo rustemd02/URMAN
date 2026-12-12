@@ -13,12 +13,30 @@ public partial class Act1ConnectedWorld
 
     private static Material Mat(string color, string surface = "") => PainterlyMaterialLibrary.ForColor(color, surface, sheltered: true);
 
-    private static readonly Material SquareGlass = new StandardMaterial3D
-    {
-        AlbedoColor = new Color(.16f, .24f, .32f, .30f),
-        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-        Roughness = .15f,
-        CullMode = BaseMaterial3D.CullModeEnum.Disabled
+    // Both sides of the actual pane have faces. Draw just the near face
+    // so the view from the hall and the street sees one layer of glass.
+    private static readonly Material SquareGlass = new ShaderMaterial {
+        Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode cull_back, depth_draw_never, specular_schlick_ggx;
+            float grain(vec2 cell) {
+                vec3 p = fract(cell.xyx * vec3(0.1031,0.1030,0.0973));
+                p += dot(p,p.yzx+33.33);
+                return fract((p.x+p.y)*p.z);
+            }
+            void fragment() {
+                vec2 edge = min(UV,1.0-UV);
+                float streak = grain(vec2(floor(UV.x*161.0),2.0));
+                float speck = grain(floor(UV*497.0));
+                float putty = exp2(-min(edge.x,edge.y)*56.0);
+                float deposit = putty*(0.49+0.29*streak+0.22*speck);
+                float graze = pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),3.0);
+                ALBEDO = mix(vec3(0.021,0.065,0.09),vec3(0.42,0.45,0.39),deposit);
+                SPECULAR = 0.64;
+                ROUGHNESS = 0.11+0.38*deposit;
+                ALPHA = 0.16+0.32*graze+0.37*deposit;
+            }
+            """ }
     };
 
     // A box with collision, placed in `parent` space.

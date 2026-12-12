@@ -335,10 +335,10 @@ public partial class VillageChimneySmoke : Node3D
         for (var index = 0; index < _chimneys.Length; index++)
         {
             var chimney = _chimneys[index];
-            if (!chimney.Owner.IsVisibleInTree()) continue;
             var distance = viewer.DistanceSquaredTo(chimney.Top);
             if (distance >= MaxSelectionDistanceSquared) continue;
             if (_boundSlot[index] >= 0) distance *= IncumbentFactor;
+            if (distance >= _distances[EmitterBudget - 1] || !chimney.Owner.IsVisibleInTree()) continue;
             for (var slot = 0; slot < EmitterBudget; slot++)
             {
                 if (distance >= _distances[slot]) continue;

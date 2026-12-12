@@ -632,6 +632,23 @@ public partial class Act1ConnectedWorld
         // Apply the same pose through the actual references: Godot may sanitize
         // punctuation in generated node names before they become NodePaths.
         mesh.Rotation = rotation;
+        // Only the opaque pieces between actual openings can hide other
+        // rooms. Keep a small inset on every face, including bevelled edges.
+        if (!_studioPreview && size.X > .05f && size.Y > .05f && size.Z > .05f &&
+            (name is "PoliceFloor" or "PoliceCeiling" or "PoliceRearSill" or "PoliceRearLintel"
+                or "PoliceDoorLintel" or "BathFloor" or "BathCeiling" or "BathWestWall" or "BathFrontWall"
+                or "BathEastWallBack" or "BathEastWallFront" or "OfficeTimberFloor" or "OfficeCeiling"
+            || name.StartsWith("PoliceFrontPier", StringComparison.Ordinal)
+            || name.StartsWith("PoliceRearPier", StringComparison.Ordinal)
+            || name.StartsWith("PoliceSideWall", StringComparison.Ordinal)
+            || name.StartsWith("PoliceWindowAbove", StringComparison.Ordinal)
+            || name.StartsWith("PoliceWindowBelow", StringComparison.Ordinal)
+            || name.StartsWith("MosqueTimberFloor", StringComparison.Ordinal)
+            || name.StartsWith("MosqueWindowWall", StringComparison.Ordinal)
+            || name.StartsWith("MosqueWindowPier", StringComparison.Ordinal)))
+            mesh.AddChild(new OccluderInstance3D {
+                Name = "OpaqueCore", Occluder = new BoxOccluder3D { Size = size - Vector3.One * .04f }
+            });
         var body = new StaticBody3D { Name = name + "Body", Position = at, Rotation = rotation, CollisionLayer = 2, CollisionMask = 0 };
         body.SetMeta("collisionOwner", "act1-exterior-architecture");
         body.SetMeta("authoredSourceMesh", mesh.GetPath().ToString());

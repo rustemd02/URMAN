@@ -140,6 +140,7 @@ public static class PainterlyMaterialLibrary
         uniform float snow_sparkle = 0.0;
         uniform bool snow_material = false;
         uniform bool road_glaze = false;
+        uniform bool packed_lane = false;
         uniform bool summer_verge = false;
         uniform float snow_texture_contrast = 0.12;
         uniform bool has_snow_micro = false;
@@ -738,6 +739,43 @@ public static class PainterlyMaterialLibrary
                 }
                 ROUGHNESS = mix(ROUGHNESS, snow_material ? .21 : .09, glaze);
                 SPECULAR = mix(SPECULAR, 0.64, glaze);
+                // The winter carriageway has a normalised cross-section and
+                // longitudinal UVs in metres. Recover its width from the UV
+                // gradients so the old wheel channels follow bends and narrow
+                // roads, independent of world orientation or road segment length.
+                if (packed_lane && !low_quality) {
+                    vec2 px = dFdx(world_position.xz);
+                    vec2 py = dFdy(world_position.xz);
+                    vec2 du = vec2(dFdx(UV.x),dFdy(UV.x));
+                    vec2 across = vec2(du.x*py.y-du.y*px.y,du.y*px.x-du.x*py.x);
+                    float width = abs(px.x*py.y-px.y*py.x)/max(length(across),0.0000001);
+                    float valid = smoothstep(2.0,2.4,width)*(1.0-smoothstep(5.5,6.0,width));
+                    float fade = 1.0-smoothstep(0.055,0.31,max(length(px),length(py)));
+                    float road_x = (UV.x-0.5)*width;
+                    float offset = (painter_value_noise(world_position.xz*0.39)-0.5)*0.19;
+                    float grit = painter_value_noise(world_position.xz*31.0);
+                    float ragged = 0.074*(grit-0.5)+0.13*(field-0.5);
+                    float dx = abs(road_x+offset)-0.76;
+                    float rut = 1.0-smoothstep(0.06,0.197,abs(dx)+ragged);
+                    float ridge = 1.0-smoothstep(0.0,0.119,abs(abs(dx)-0.25+ragged));
+                    float worn = valid*fade*(1.0-clamp(trail.a,0.0,1.0));
+                    float mud = smoothstep(0.29,0.76,field*0.64+grit*0.36)*rut*worn;
+                    float ice = worn*rut*(0.39+0.57*field);
+                    ALBEDO *= mix(vec3(1.0),vec3(0.51,0.44,0.36),mud);
+                    ALBEDO *= 1.0 + worn*(ridge*0.19-rut*0.16);
+                    ROUGHNESS = mix(ROUGHNESS,0.19,ice);
+                    SPECULAR = mix(SPECULAR,0.52,ice);
+                    vec2 slope = across/max(length(across),0.0000001);
+                    slope *= sign(px.x*py.y-px.y*py.x)*sign(road_x+offset)*dx*0.31*rut*worn;
+                    NORMAL = normalize(NORMAL - mat3(VIEW_MATRIX)*vec3(slope.x,0.0,slope.y));
+                    // Blow powder back over the road edge. Stay in the
+                    // original footprint and leave fresh prints visible.
+                    float verge = width*0.5-abs(road_x);
+                    float drift = 1.0-smoothstep(0.01,0.23+0.43*field,verge+ragged);
+                    drift *= valid*(1.0-clamp(trail.a,0.0,1.0));
+                    ALBEDO = mix(ALBEDO,snow_color.rgb*(0.78+0.15*field),drift);
+                    ROUGHNESS = mix(ROUGHNESS,0.84,drift);
+                }
             }
             // A faint ordered grain in the existing 3D pass. Quarter-tones
             // break up long smooth ramps before FSR, leaving text untouched.
@@ -2271,6 +2309,7 @@ public static class PainterlyMaterialLibrary
         var snowMaterial = surface is "snow_ground" or "snow_road" or "snow_trampled" or "snow_grass" or "snow_roof" or "ice";
         material.SetShaderParameter("snow_material", snowMaterial);
         material.SetShaderParameter("road_glaze", surface is "snow_road" or "ice" or "wet_road");
+        material.SetShaderParameter("packed_lane", surface == "snow_road" && htmlColor is "cdd6dd" or "bec8cf");
         material.SetShaderParameter("summer_verge", !VillageSeason.Winter && surface == "grass");
         material.SetShaderParameter("snow_texture_contrast", surface switch
         {

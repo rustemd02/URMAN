@@ -14,7 +14,7 @@ public partial class MilashMarket
     private readonly Dictionary<string, int> _inspectable = new();
     private MeshInstance3D? _sample;
     private float _inspectYaw;
-    private readonly StandardMaterial3D _enamel = TillFinish("efe9d4", .44f);
+    private readonly StandardMaterial3D _enamel = TillFinish("a7987c", .39f);
     private readonly StandardMaterial3D _pine = TillFinish("1b5745", .36f);
     private readonly StandardMaterial3D _rail = TillFinish("a3acaa", .28f, .62f);
     private readonly StandardMaterial3D _crate = TillFinish("ac2628", .42f);
@@ -153,7 +153,8 @@ public partial class MilashMarket
         var rack = Rack("Rack"+first,x,z,angle,width,1.815f,depth);
         var batch = new ShellBatch();
         var body = bread ? _wood : _enamel;
-        batch.Box(body,new(0,.855f,.016f-front),new(width,1.71f,.032f));
+        Material backing = bread ? body : PerforatedBacking(width);
+        batch.Box(backing,new(0,.855f,.016f-front),new(width,1.71f,.032f));
         batch.Box(_pine,new(0,.078f,0),new(width,.156f,depth));
         for (int i = -1; i <= 1; i++)
         {
@@ -169,13 +170,6 @@ public partial class MilashMarket
             for (int j=0;j<20;j++)
                 batch.Box(_rail,new(edge,.22f+j*.07f,-front+.076f),new(.011f,.023f,.003f));
             batch.Box(_pine,new(edge,1.646f,0),new(.035f,.14f,depth));
-        }
-        if (!bread)
-        {
-            var vents=TillFinish("686f67",.66f);
-            for (int col=0;col<45;col++)
-            for (int row=0;row<20;row++)
-                batch.Box(vents,new((col-22)*(width-.102f)/44,.24f+row*.069f,-front+.033f),new(.008f,.016f,.002f));
         }
         batch.Box(_rail,new(0,.068f,front+.009f),new(width,.022f,.027f));
         batch.Box(_pine,new(0,1.701f,0),new(width,.224f,depth));
@@ -224,6 +218,35 @@ public partial class MilashMarket
                 Display(rack,batch,row[j],(j-(row.Length-1)*.5f)*slot,y,front,slot-.048f,wall?4:3);
         }
         batch.Mount(rack,"Upright",true);
+    }
+
+    // The old pattern used 45 x 20 raised boxes on each backing. Filter
+    // the same pitch on its face without adding geometry or shadow casters.
+    private static ShaderMaterial PerforatedBacking(float width)
+    {
+        var panel = new ShaderMaterial {
+            Shader = GD.Load<Shader>("res://assets/materials/act1/milash_backing.gdshader")
+        };
+        panel.SetShaderParameter("width_m",width);
+        return panel;
+    }
+
+    // The shelf lip shades the base of each product. Project in rack space
+    // so the light stays put when stock is taken and the copies are reordered.
+    // Loose packs and the inspection view retain their original GLB material.
+    private static Material? StockFinish(Node3D rack, Mesh mesh, float y, float front, bool cold)
+    {
+        if (mesh.GetSurfaceCount() != 1 ||
+            mesh.SurfaceGetMaterial(0) is not BaseMaterial3D { AlbedoTexture: { } label } source) return null;
+        var face = new ShaderMaterial {
+            Shader = GD.Load<Shader>("res://assets/materials/act1/milash_stock.gdshader")
+        };
+        face.SetShaderParameter("world_to_rack", rack.GlobalTransform.AffineInverse());
+        face.SetShaderParameter("lip", new Vector2(y,front));
+        face.SetShaderParameter("label_map", label);
+        face.SetShaderParameter("finish", source.Roughness);
+        face.SetShaderParameter("chilled", cold);
+        return face;
     }
 
     // The local pivot lies on the bottom seam, facing +Z. Position by
@@ -330,6 +353,7 @@ public partial class MilashMarket
             Mesh=mesh, InstanceCount=copies.Count, VisibleInstanceCount=copies.Count };
         for (int i=0;i<copies.Count;i++) display.SetInstanceTransform(i,copies[i]);
         rack.AddChild(new MultiMeshInstance3D { Name=item.Model, Multimesh=display,
+            MaterialOverride=StockFinish(rack,mesh,y,front,cold),
             CastShadow=GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd=14 });
         PrintCard(rack,batch,new(x,y+(crate ? .04f : -.029f),front+.017f),id);
         int index = _facings.Count;

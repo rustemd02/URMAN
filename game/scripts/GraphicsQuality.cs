@@ -64,7 +64,7 @@ public static class GraphicsQuality
     private static Vector2I RenderSurface(Viewport viewport) =>
         viewport is Window window ? window.Size : (Vector2I)viewport.GetVisibleRect().Size;
 
-    private static float BaseScale(Viewport viewport)
+    private static float RenderScale(Viewport viewport, int reduction)
     {
         var size = RenderSurface(viewport);
         var (limit, pixels) = Preset switch
@@ -74,14 +74,16 @@ public static class GraphicsQuality
             _ => (.78f, 1_020_000f)
         };
         var count = Mathf.Max(1f, (float)size.X * size.Y);
-        return Mathf.Clamp(Mathf.Sqrt(pixels / count), .5f, limit);
+        float cap = Mathf.Sqrt(pixels / count);
+        float baseline = Mathf.Min(limit, cap);
+        return Mathf.Clamp(baseline - reduction * .07f, .5f, Mathf.Max(.5f, Mathf.Min(1f, cap)));
     }
 
     private static void ApplyScale(Viewport viewport, int reduction = 0)
     {
-        var scale = ProbeScaleOverride() ?? Mathf.Max(.5f, BaseScale(viewport) - reduction * .07f);
+        var scale = ProbeScaleOverride() ?? RenderScale(viewport, reduction);
         viewport.Scaling3DMode = Viewport.Scaling3DModeEnum.Fsr;
-        viewport.FsrSharpness = Low ? .65f : .45f;
+        viewport.FsrSharpness = Low ? .65f : .28f;
         viewport.Scaling3DScale = scale;
         _scaling3DScale = viewport.Scaling3DScale;
     }
@@ -144,10 +146,13 @@ public static class GraphicsQuality
             if (ms <= 0 || !double.IsFinite(ms)) return;
             _busy = ms > 19 ? _busy + 1 : 0;
             _spare = ms < 11 ? _spare + 1 : 0;
+            // Earn up to two extra detail steps only after five seconds with
+            // headroom. Keep the preset's pixel budget and fixed probe scale.
+            if (ProbeScaleOverride() != null) return;
             var next = _step;
-            if (_busy >= 6 && _step < 3 && BaseScale(viewport) - .07f * _step > .51f) next++;
-            if (_spare >= 20 && _step > 0) next--;
-            if (next == _step) return;
+            if (_busy >= 6 && _step < 3) next++;
+            if (_spare >= 20 && _step > (Low ? 0 : -2)) next--;
+            if (next == _step || Mathf.IsEqualApprox(RenderScale(viewport, next), viewport.Scaling3DScale)) return;
             _step = next;
             _spare = _busy = 0;
             ApplyScale(viewport, _step);
@@ -159,7 +164,7 @@ public static class GraphicsQuality
             if (!_timing) return;
             RenderingServer.ViewportSetMeasureRenderTime(viewport.GetViewportRid(), false);
             _timing = false;
-            if (_step > 0) ApplyScale(viewport);
+            if (_step != 0) ApplyScale(viewport);
         }
     }
 
@@ -317,6 +322,12 @@ public static class GraphicsQuality
         var enabled = authoredSsao ?? environment.GetMeta(key, environment.SsaoEnabled).AsBool();
         environment.SetMeta(key, enabled);
         environment.SsaoEnabled = enabled && !Low;
+        if (environment.SsaoEnabled)
+        {
+            environment.SsaoLightAffect = .28f;
+            environment.SsaoPower = 1.6f;
+            environment.SsaoDetail = .58f;
+        }
 
         // P2 / VIS-097/115/116: the frame looked flat because no light bounced at all.
         // The owner writes its values first and then calls here with authoredSsao, so

@@ -13,6 +13,26 @@ public partial class MilashMarket
     private Area3D _shellBeam = null!;
     private float _shellTravel;
     private float _shellHold;
+    private ShaderMaterial _fieldTile = null!, _borderTile = null!;
+    private bool? _shopNight;
+
+    private ShaderMaterial ShopSurface(string name)
+    {
+        var material = new ShaderMaterial {
+            Shader = GD.Load<Shader>($"res://assets/materials/act1/milash_{name}.gdshader")
+        };
+        material.SetShaderParameter("world_to_shop", GlobalTransform.AffineInverse());
+        return material;
+    }
+
+    private void UpdateShopLight()
+    {
+        bool night = VillageSeason.IsNight(_bridge?.CurrentZoneId == "kara_urman_night");
+        if (_shopNight == night) return;
+        _shopNight = night;
+        _fieldTile.SetShaderParameter("daylight", night ? 0f : 1f);
+        _borderTile.SetShaderParameter("daylight", night ? 0f : 1f);
+    }
 
     // One instance buffer per material and shape. All dimensions below are metres.
     private sealed class ShellBatch
@@ -91,19 +111,22 @@ public partial class MilashMarket
         AddChild(floor);
         ShellContact(floor, "Slab", new(0, -.375f, 0), new(8.7f, .75f, 9.3f));
         ShellPanel(this, "Plinth", new(0, -.382f, 0), new(8.7f, .736f, 9.3f), RuralPropMaterials.Surface("concrete", "948a77"));
-        var plaster = PainterlyMaterialLibrary.ForColor("efe3c9", "plaster", sheltered: true);
+        var plaster = ShopSurface("plaster");
+        plaster.SetShaderParameter("lime", GD.Load<Texture2D>("res://assets/textures/painterly/aged_plaster_v3_albedo.png"));
         var green = RuralPropMaterials.Surface("steel", "215747");
         var ivory = RuralPropMaterials.Surface("steel", "f9eccd");
         var zinc = RuralPropMaterials.Surface("zinc", "d7dad5");
-        var glass = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(.40f, .64f, .66f, .16f), Roughness = .11f, MetallicSpecular = .65f,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Back
-        };
+        var glass = ShopSurface("glass");
         void Solid(string name, Vector3 at, Vector3 size)
         {
             ShellPanel(this, name, at, size, plaster);
             ShellContact(wall, name, at, size);
+            // Use only opaque wall segments. Leave every window, the sliding
+            // entrance and the breakable pane open to the visibility system.
+            AddChild(new OccluderInstance3D {
+                Name = name + "Occlusion", Position = at,
+                Occluder = new BoxOccluder3D { Size = size - Vector3.One * .025f }
+            });
         }
 
         Solid("BackWall", new(0, 1.625f, -4.57f), new(8.7f, 3.25f, .16f));
@@ -118,6 +141,10 @@ public partial class MilashMarket
         Solid("WindowSill", new(-3.35f, .365f, 4.57f), new(1.4f, .73f, .16f));
         Solid("FrontLintel", new(-.70f, 2.825f, 4.57f), new(6.7f, .85f, .16f));
         ShellPanel(this, "CeilingSlab", new(0, 3.355f, 0), new(8.7f, .17f, 9.3f), plaster);
+        AddChild(new OccluderInstance3D {
+            Name = "SlabOcclusion", Position = new(0,3.355f,0),
+            Occluder = new BoxOccluder3D { Size = new(8.66f,.14f,9.26f) }
+        });
         ShellContact(wall, "Ceiling", new(0, 3.345f, 0), new(8.7f, .19f, 9.3f));
 
         var trim = new ShellBatch();
@@ -185,9 +212,11 @@ public partial class MilashMarket
     private void ShellFinishes(ShellBatch trim, Material green, Material ivory)
     {
         // Separate tile pieces have 3 mm joints. Both inlaid stripes and field are flush with y=0.
-        var tile = RuralPropMaterials.Surface("ceramic", "ecdfc8");
-        var accent = RuralPropMaterials.Surface("ceramic", "23614a");
-        var grout = RuralPropMaterials.Surface("concrete", "a49d90");
+        var tile = _fieldTile = ShopSurface("tile");
+        var accent = _borderTile = ShopSurface("tile");
+        accent.SetShaderParameter("border", true);
+        UpdateShopLight();
+        var grout = TillFinish("514e47", .93f);
         trim.Box(grout, new(0, -.009f, 0), new(8.39f, .010f, 9.30f));
         const float dx = 8.38f / 16, dz = 9.14f / 18;
         for (int i = 0; i < 16; i++)
@@ -210,9 +239,9 @@ public partial class MilashMarket
         }
         trim.Box(green, new(0, .059f, -4.48f), new(8.38f, .118f, .02f));
         // A 14 by 15 suspended grid. Twelve recessed louvred luminaires share four light sources.
-        var panel = RuralPropMaterials.Surface("laminate", "ebe8db");
-        var rail = RuralPropMaterials.Surface("steel", "b3b6ae");
-        var tube = ShellGlow("fff6df", 1.65f);
+        var panel = ShopSurface("ceiling");
+        var rail = TillFinish("777c75", .53f, .25f);
+        var tube = ShellGlow("fff4db", 3.2f);
         for (int x = 0; x < 14; x++)
         for (int z = 0; z < 15; z++)
         {
@@ -231,7 +260,8 @@ public partial class MilashMarket
             trim.Box(rail, new(0, 3.256f, (j - 7.5f) * .6f), new(8.38f, .014f, .018f));
         foreach (int i in new[] { -1, 1 })
         foreach (int j in new[] { -1, 1 })
-            ShellLight($"Fluorescent{i}_{j}", new(i * 2.10f, 3.01f, j * 2.13f), "fff8e9", .90f, 4.5f);
+            ShellLight($"Fluorescent{i}_{j}", new(i * 2.70f, 2.96f, j * 1.2f),
+                i < 0 ? "ffdda6" : "fff2cf", 1.18f, 3.85f);
     }
 
     private void ShellRoof(Material green, Material ivory, Material zinc)
