@@ -4158,6 +4158,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     private bool? _snowShelterEnabled;
     private VehicleFleet? _snowFleet;
     private bool _snowBeamsOn;
+    private Vector3 _snowViewerVelocity;
+    private static readonly StringName SnowViewerVelocity = new("snow_viewer_velocity");
     private Vector4 _snowLampLeft, _snowLampRight, _snowBeamAxis;
     private Vector3 _snowBeamColor;
 
@@ -4167,7 +4169,17 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     {
         if (enabled && (!IsInstanceValid(_snowFleet) || !_snowFleet!.IsInsideTree()))
             _snowFleet = GetTree().GetFirstNodeInGroup("vehicle_fleet") as VehicleFleet;
-        if (!enabled || _snowFleet?.Occupied is not { Headlights: true } car
+        // Only the streak exposure follows the moving camera. Keep the emitter,
+        // chimney smoke and wind ribbons in the same world-space wind field.
+        var moving = enabled ? _snowFleet?.Occupied : null;
+        var viewer = moving is not null && moving.VehicleCamera.Current
+            ? moving.Velocity : Vector3.Zero;
+        if (viewer != _snowViewerVelocity)
+        {
+            material.SetShaderParameter(SnowViewerVelocity, viewer);
+            _snowViewerVelocity = viewer;
+        }
+        if (moving is not { Headlights: true } car
             || car.SnowHeadlamps.Count == 0 || !car.SnowHeadlamps[0].IsVisibleInTree())
         {
             if (_snowBeamsOn) material.SetShaderParameter("beams_on", false);

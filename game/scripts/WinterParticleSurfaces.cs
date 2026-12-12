@@ -103,6 +103,7 @@ public static class WinterParticleSurfaces
                 uniform sampler2D snow_mask : source_color;
                 uniform vec4 snow_tint : source_color;
                 uniform vec3 snow_velocity = vec3(0.0);
+                uniform vec3 snow_viewer_velocity = vec3(0.0);
                 uniform bool beams_on = false;
                 uniform vec4 lamp_left;
                 uniform vec4 lamp_right;
@@ -147,7 +148,7 @@ public static class WinterParticleSurfaces
                         // Project the existing world wind into the camera plane. A short
                         // exposure stretches powder along its motion, never along screen Y.
                         vec3 view_position = (VIEW_MATRIX * MODEL_MATRIX[3]).xyz;
-                        vec3 velocity = (VIEW_MATRIX * vec4(snow_velocity, 0.0)).xyz;
+                        vec3 velocity = (VIEW_MATRIX * vec4(snow_velocity - snow_viewer_velocity, 0.0)).xyz;
                         vec2 wind = velocity.xy - view_position.xy * velocity.z / min(view_position.z, -0.6);
                         float speed = length(wind);
                         vec2 along = speed > 0.001 ? wind / speed : vec2(0.0, 1.0);
