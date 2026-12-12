@@ -209,6 +209,7 @@ public partial class VehicleSnowTracks : Node3D
         var stopping = _wasRolling && !rolling;
         _wasRolling = rolling;
         var wheels = Mathf.Min(TrackedWheels.Length, _last.Length);
+        var moved = false;
         for (var index = 0; index < wheels; index++)
         {
             var wheel = TrackedWheels[index];
@@ -222,6 +223,7 @@ public partial class VehicleSnowTracks : Node3D
             var movement = here - previous;
             var distance = movement.Length();
             if (distance < .0001f && !stopping) continue;
+            moved = true;
             // Session boundaries and debug spawns teleport the car; the previous
             // session's ruts are dropped exactly like the footprint window resets.
             if (distance > Mathf.Max(MaximumFrameTravel, Mathf.Abs(speed) * dt * 2f + .2f)) { ClearRuts(); return; }
@@ -257,6 +259,8 @@ public partial class VehicleSnowTracks : Node3D
             var span = chord.Length();
             TryStamp(index, position, start, here, span, chord / span);
         }
+        // Keep fading the old prints while travelling over packed roads or ice.
+        if (moved && _segments > 0) UpdateWindow();
     }
 
     private VehicleController? FindVehicle()
@@ -277,18 +281,31 @@ public partial class VehicleSnowTracks : Node3D
         if (Mathf.Abs(hubHeight - support) > GroundTolerance) return false;
         var previousSupport = (float)AgentBAct1HeightField.CollisionGround(previous.X, previous.Y);
         if (Mathf.Abs(hubHeight - previousSupport) > GroundTolerance + .08f) return false;
-        var road = AgentBAct1HeightField.RoadInfo(here.X, here.Y);
-        var offRoad = road.Distance > road.HalfWidth + .05f;
+        var offRoad = OutsideLane(here);
         // The packed carriageway owns its own authored ruts; start and stop the
         // decal at its verge instead of bridging the packed lane.
         _lastOffRoad[index] = offRoad;
-        if (!offRoad) return false;
-        if (startOffRoad is null)
+        var fromSnow = startOffRoad ?? OutsideLane(previous);
+        if (!offRoad && !fromSnow) return false;
+        if (offRoad != fromSnow)
         {
-            var startRoad = AgentBAct1HeightField.RoadInfo(previous.X, previous.Y);
-            startOffRoad = startRoad.Distance > startRoad.HalfWidth + .05f;
+            // Only crossing chords pay for refinement. Keep the snow-side
+            // endpoint of the bracket, leaving < 3 cm on a standard chord.
+            var snow = offRoad ? here : previous;
+            var lane = offRoad ? previous : here;
+            for (var step = 0; step < 4; step++)
+            {
+                var middle = (snow + lane) * .5f;
+                if (OutsideLane(middle)) snow = middle;
+                else lane = middle;
+            }
+            var edgeHeight = (float)AgentBAct1HeightField.CollisionGround(snow.X, snow.Y);
+            if (Mathf.Abs(hubHeight - edgeHeight) > GroundTolerance) return false;
+            if (offRoad) { previous = snow; previousSupport = edgeHeight; }
+            else { here = snow; support = edgeHeight; }
+            length = previous.DistanceTo(here);
+            if (length < MinimumSegment) return false;
         }
-        if (startOffRoad != true) return false;
         _iceSurfaces ??= (_vehicle?.GetParent() as VehicleFleet)?.IceSurfaces ?? new VehicleFleet.IceSurfaceIndex();
         if (_iceSurfaces.Contains(this, new(here.X, support, here.Y), rut: true)
             || _iceSurfaces.Contains(this, new(previous.X, previousSupport, previous.Y), rut: true)) return false;
@@ -347,7 +364,6 @@ public partial class VehicleSnowTracks : Node3D
         _stamps[index]++;
         _segments = Math.Min(_segments + 1, QuadBudget);
         _metres += length;
-        UpdateWindow();
         SetMeta("vehicleTrackSegments", _segments);
         SetMeta("vehicleTrackMeters", _metres);
         return true;
@@ -457,6 +473,12 @@ public partial class VehicleSnowTracks : Node3D
         for (var index = 0; index < QuadBudget; index++) _multimesh.SetInstanceTransform(index, Hidden);
         SetMeta("vehicleTrackSegments", 0);
         SetMeta("vehicleTrackMeters", 0f);
+    }
+
+    private static bool OutsideLane(Vector2 point)
+    {
+        var road = AgentBAct1HeightField.RoadInfo(point.X, point.Y);
+        return road.Distance > road.HalfWidth + .05f;
     }
 
     private static bool WithinTerrain(Vector2 point) =>
