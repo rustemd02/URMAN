@@ -454,6 +454,41 @@ public partial class Act1ConnectedWorld
     private void InstallMuseumBells(Node3D school)
     {
         var table = school.GetNode<Node3D>("MuseumTable");
+        // A reversible pattern reads the same from either long side of the desk.
+        // Local play only: no inventory, quest flag or world-prop write.
+        int[] tune = [0,1,2,1,0];
+        string[] sizes = ["большой","средний","маленький"];
+        Material[] paints = [RuralPropMaterials.Surface("enamel","a33628"),
+            RuralPropMaterials.Surface("enamel","246886"), RuralPropMaterials.Surface("enamel","da9228")];
+        var board = RuralPropGeometry.Block(table,"BellPatternBoard",new(.40f,.012f,.135f),
+            new(0,.746f,-.218f),RuralPropMaterials.Surface("plywood"),.003f);
+        var counters = new Node3D[tune.Length];
+        var token = RuralPropGeometry.Lathe("bell-counter",
+            [new(0,0),new(.026f,0),new(.027f,.005f),new(.024f,.009f),new(0,.009f)],20);
+        for(var n=0;n<tune.Length;n++)
+        {
+            var counter=RuralPropGeometry.Part(board,$"Counter{n}",token,
+                new((n-2)*.074f,.006f,.031f),paints[tune[n]]);
+            counter.Scale=Vector3.One*(1f-.21f*tune[n]);
+            counter.CastShadow=GeometryInstance3D.ShadowCastingSetting.Off;
+            counters[n]=counter;
+        }
+        SquareLook(table,"SchoolBellPattern","Как сыграть мелодию?",new(0,.761f,-.218f),new(.4f,.038f,.134f),
+            "От большого к маленькому и обратно. Пять звонков.");
+        int played=0;
+        void Strike(int note)
+        {
+            played=played<tune.Length && note==tune[played] ? played+1 : note==tune[0] ? 1 : 0;
+            for(var n=0;n<counters.Length;n++)
+            {
+                var p=counters[n].Position;
+                p.Z=n<played ? -.031f : .031f;
+                counters[n].Position=p;
+            }
+            if(GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
+                player.NotifyTraversal(played==tune.Length ? "Перемена. Сейчас бы весь коридор загудел."
+                    : played==0 ? "Начни с большого колокольчика." : $"{played} из {tune.Length}   ·   Дальше {sizes[tune[played]]}");
+        }
         var brass = RuralPropMaterials.Surface("brass");
         var walnut = RuralPropMaterials.Surface("wood", "643a20");
         var bowl = RuralPropGeometry.Lathe("museum-handbell",
@@ -472,9 +507,11 @@ public partial class Act1ConnectedWorld
             table.AddChild(bell);
             RuralPropGeometry.Part(bell,"Bell",bowl,Vector3.Zero,brass);
             RuralPropGeometry.Part(bell,"Handle",handle,Vector3.Up*.134f,walnut);
+            var note=i;
+            RuralPropGeometry.Tube(bell,"ColourBand",new(0,.175f,0),new(0,.203f,0),.017f,paints[note],16);
             RuralPropGeometry.Tube(bell,"Clapper",new(0,.017f,0),new(0,.122f,0),.009f,brass,12);
             var target = FacilityTarget($"SchoolBell{i}", $"urman.chapter1:local/square/school-bell-{i}",
-                "Позвонить в колокольчик", table, rest + Vector3.Up*(.128f*scale),new(.25f,.28f*scale,.24f));
+                $"Позвонить в {sizes[note]} колокольчик", table, rest + Vector3.Up*(.128f*scale),new(.25f,.28f*scale,.24f));
             var sound = SquareInstrumentVoice(bell, Vector3.Up*.08f, i, true);
             bool lifted = false;
             target.PresentationRepeatAvailable = () => FacilityExteriorActive;
@@ -484,7 +521,7 @@ public partial class Act1ConnectedWorld
                 lifted = true;
                 var motion = bell.CreateTween().SetTrans(Tween.TransitionType.Sine);
                 motion.TweenProperty(bell,"position",rest+Vector3.Up*.126f,.14);
-                motion.TweenCallback(Callable.From(() => sound.Play()));
+                motion.TweenCallback(Callable.From(() => { sound.Play(); Strike(note); }));
                 motion.TweenProperty(bell,"rotation:z",-.38f,.085);
                 motion.TweenProperty(bell,"rotation:z",.31f,.14);
                 motion.TweenProperty(bell,"rotation:z",0f,.105);
