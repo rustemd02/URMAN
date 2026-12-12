@@ -141,21 +141,8 @@ public partial class Act1ConnectedWorld
             AddVisualFenceRun(presentation, name, start, end);
         }
 
-        var drawnSegments = new HashSet<(Vector3, Vector3)>();
-        var occupiedBoards = new List<Vector2[]>();
-        for (var index = 0; index < FapServiceLoopPoints.Length - 1; index++)
-        {
-            var a = FapServiceLoopPoints[index];
-            var b = FapServiceLoopPoints[index + 1];
-            if (!drawnSegments.Add((a, b))) continue;
-            drawnSegments.Add((b, a));
-            AddFapServicePathPlanks(
-                presentation,
-                $"FapServicePath{index}",
-                FapServiceLoopPoints[index],
-                FapServiceLoopPoints[index + 1], occupiedBoards);
-        }
-
+        // Keep the investigation route and gate, but let the existing street
+        // and yard carry the player all the way to the service entrance.
         // The gate occupies the west end of the north parcel edge at the
         // authored FAP gate anchor (34.5,-27). The latch is on its east post;
         // the player approaches it from the parcel interior, to the south.
@@ -333,89 +320,6 @@ public partial class Act1ConnectedWorld
         // logical-zone change/load through the same RuntimeStateChanged seam.
         SetFapCollisionEnabled(_fapServiceFenceCollision, exteriorActive);
         SetFapCollisionEnabled(_fapServiceGateCollision, exteriorActive && !found);
-    }
-
-    private static void AddFapServicePathPlanks(Node3D parent, string name, Vector3 start, Vector3 end, List<Vector2[]> occupiedBoards)
-    {
-        var direction = end - start;
-        var length = new Vector2(direction.X, direction.Z).Length();
-        if (length < .25f)
-        {
-            return;
-        }
-
-        // Narrow transverse boards follow the actual snow/earth support at
-        // their four corners. The former 1.8m horizontal sheets sampled only
-        // their centres and had no collision, producing buried or floating
-        // ends and snow footsteps on visible timber.
-        var pieceCount = Mathf.Max(1, Mathf.CeilToInt(length / .32f));
-        var across = new Vector3(direction.Z, 0, -direction.X).Normalized() * .59f;
-        var body = parent.GetNodeOrNull<StaticBody3D>("FapServicePathCollision");
-        if (body is null)
-        {
-            body = new StaticBody3D { Name = "FapServicePathCollision", CollisionLayer = 1, CollisionMask = 1 };
-            body.SetMeta("collisionOwner", "act1-exterior-architecture");
-            body.SetMeta("footstepSurface", "wood");
-            parent.AddChild(body);
-        }
-        for (var index = 0; index < pieceCount; index++)
-        {
-            var a = start.Lerp(end, (index + .035f) / pieceCount);
-            var b = start.Lerp(end, (index + .965f) / pieceCount);
-            var outline = new[] { a - across, a + across, b + across, b - across }
-                .Select(point => new Vector2(point.X, point.Z)).ToArray();
-            var pieces = new List<Vector2[]> { outline };
-            // The return branch meets an earlier strip at a shallow angle.
-            // Cut the new boards around already laid timber; overlapping full
-            // rectangles caused two visible/physical surfaces only 0–2mm apart.
-            foreach (var occupied in occupiedBoards)
-            {
-                var remaining = new List<Vector2[]>();
-                foreach (var piece in pieces) remaining.AddRange(Geometry2D.ClipPolygons(piece, occupied));
-                pieces = remaining;
-                if (pieces.Count == 0) break;
-            }
-            occupiedBoards.Add(outline);
-            for (var part = 0; part < pieces.Count; part++)
-            {
-                var polygon = pieces[part];
-                var area = Mathf.Abs(Enumerable.Range(0, polygon.Length)
-                    .Sum(vertex => polygon[vertex].Cross(polygon[(vertex + 1) % polygon.Length]))) * .5f;
-                if (area < .001f) continue; // discard millimetre slivers at the sawn joint
-                var triangles = Geometry2D.TriangulatePolygon(polygon);
-                if (triangles.Length < 3) continue;
-                if (Geometry2D.IsPolygonClockwise(polygon))
-                    throw new InvalidOperationException("A FAP timber joint produced an unsupported polygon hole.");
-                var points = new Vector3[polygon.Length * 2];
-                for (var corner = 0; corner < polygon.Length; corner++)
-                {
-                    var ground = GroundedFapPoint(new(polygon[corner].X, 0, polygon[corner].Y));
-                    points[corner] = parent.ToLocal(ground + Vector3.Up * .057f);
-                    points[corner + polygon.Length] = parent.ToLocal(ground - Vector3.Up * .025f);
-                }
-                using var surface = new SurfaceTool();
-                surface.Begin(Mesh.PrimitiveType.Triangles);
-                foreach (var vertex in triangles) surface.AddVertex(points[vertex]);
-                for (var vertex = triangles.Length - 1; vertex >= 0; vertex--)
-                    surface.AddVertex(points[triangles[vertex] + polygon.Length]);
-                for (var corner = 0; corner < polygon.Length; corner++)
-                {
-                    var next = (corner + 1) % polygon.Length;
-                    foreach (var vertex in new[] { corner, corner + polygon.Length, next + polygon.Length,
-                        corner, next + polygon.Length, next }) surface.AddVertex(points[vertex]);
-                }
-                surface.GenerateNormals();
-                var plank = new MeshInstance3D
-                {
-                    Name = $"{name}Plank{index}Part{part}", Mesh = surface.Commit(),
-                    MaterialOverride = PainterlyMaterialLibrary.ForColor(index % 3 == 0 ? "98816a" : "88735e", "wood_furniture")
-                };
-                plank.SetMeta("routeRole", "FAP service-yard reconnecting timber path with matching contact");
-                plank.SetMeta("groundContactPolicy", "cut joints with no overlapping boards; edges seated 25mm into physical terrain");
-                parent.AddChild(plank);
-                body.AddChild(AuthoredSurfaceContact(parent, plank));
-            }
-        }
     }
 
     private static StaticBody3D CreateFapCollisionBody(Node3D parent, string name)
