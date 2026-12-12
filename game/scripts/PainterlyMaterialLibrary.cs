@@ -744,6 +744,9 @@ public static class PainterlyMaterialLibrary
                 }
                 float glaze = (snow_material ? smoothstep(.48, .71, field) : smoothstep(.49, .60, field)) * smoothstep(0.86, 0.99, world_normal.y)
                     * (1.0 - clamp(trail.a, 0.0, 1.0));
+                // Between wheel channels the grader leaves granular snow. Keep
+                // the sharp reflection for compressed tracks and patches of ice.
+                if (street_metres || packed_lane) glaze *= 0.43 + 0.36 * fleck;
                 ALBEDO *= mix(vec3(1.0), vec3(0.50, 0.61, 0.72), glaze);
                 if (!snow_material) {
                     float grazing = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
@@ -779,6 +782,13 @@ public static class PainterlyMaterialLibrary
                     float filter_span = min(0.19,(abs(du.x)+abs(du.y))*(street_metres ? 1.0 : width));
                     float rut = 1.0-smoothstep(0.056,0.182+filter_span,abs(dx)+ragged);
                     float worn = valid*fade*(1.0-clamp(trail.a,0.0,1.0));
+                    // A long scallop follows the wind field, with a much smaller
+                    // broken crest. On narrow lanes keep it outside the ruts.
+                    float verge = width*0.5-abs(road_x);
+                    float reach = min(0.19+0.67*frost_patch, max(0.08,width*0.5-1.04));
+                    float bank = verge + ragged - reach;
+                    float drift = (1.0-smoothstep(-0.19,0.09,bank))
+                        *valid*(1.0-clamp(trail.a,0.0,1.0));
                     float ice = worn*rut*(0.39+0.57*field);
                     ROUGHNESS = mix(ROUGHNESS,0.19,ice);
                     SPECULAR = mix(SPECULAR,0.56,ice);
@@ -790,15 +800,12 @@ public static class PainterlyMaterialLibrary
                         ALBEDO *= mix(vec3(1.0),vec3(0.51,0.44,0.36),mud);
                         ALBEDO *= 1.0 + worn*(ridge*0.19-rut*0.19);
                         // Opposing banks reflect the headlamps independently.
-                        vec2 slope = across*inv_len;
-                        slope *= sign(det)*sign(road_x+wander)*dx*0.86*rut*worn;
+                        float bank_tilt = 0.11*drift*(1.0-drift)*4.0*fade;
+                        vec2 slope = across*inv_len*sign(det);
+                        slope *= sign(road_x+wander)*dx*0.86*rut*worn + sign(road_x)*bank_tilt;
                         NORMAL = normalize(NORMAL - mat3(VIEW_MATRIX)*vec3(slope.x,0.0,slope.y));
                     }
-                    // Ice stops where the plough left fresh powder at the verge.
-                    float verge = width*0.5-abs(road_x);
-                    float drift = 1.0-smoothstep(0.035,0.30+0.54*field,verge+ragged);
-                    drift *= valid*(1.0-clamp(trail.a,0.0,1.0));
-                    ALBEDO = mix(ALBEDO,snow_color.rgb*(0.78+0.15*field),drift);
+                    ALBEDO = mix(ALBEDO,snow_color.rgb*(0.91+0.09*field),drift);
                     ROUGHNESS = mix(ROUGHNESS,0.89,drift);
                     SPECULAR = mix(SPECULAR,0.20,drift);
                 }
