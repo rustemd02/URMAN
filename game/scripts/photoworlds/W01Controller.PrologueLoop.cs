@@ -183,12 +183,14 @@ public partial class W01Controller
         {
             case Loop.Crossing:
                 var lamp = LoopCrossing;
-                if (_phoneReachedAt < 0 && (gap < 2.65f || feet.DistanceTo(new(lamp.X,lamp.Z)) < 2.1f))
+                // Looking along the last few steps is enough. Walking over
+                // the tiny screen or putting it under a crosshair is optional.
+                var phoneRay = camera.GlobalPosition.DirectionTo(ToGlobal(LostPhonePoint));
+                var looking = gap < 4.4f && (-camera.GlobalBasis.Z).Dot(phoneRay) > (gap < 2.35f ? .88f : .94f);
+                if (_phoneReachedAt < 0 && (looking || gap < 2.65f || feet.DistanceTo(new(lamp.X,lamp.Z)) < 2.1f))
                     _phoneReachedAt = age;
                 if (_phoneReachedAt < 0) break;
-                var phoneRay = camera.GlobalPosition.DirectionTo(ToGlobal(LostPhonePoint));
-                if (gap < 2.35f && (-camera.GlobalBasis.Z).Dot(phoneRay) > .88f && _phoneSeenAt < 0)
-                    _phoneSeenAt = age;
+                if (looking && _phoneSeenAt < 0) _phoneSeenAt = age;
                 // Give the listener time to look down. A passing or low-vision
                 // player still gets the answering voice without precise aiming.
                 if ((_phoneSeenAt < 0 || age-_phoneSeenAt < 1.15) && age-_phoneReachedAt < 4.75) break;

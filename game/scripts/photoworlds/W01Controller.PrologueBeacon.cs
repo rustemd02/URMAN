@@ -8,6 +8,8 @@ public partial class W01Controller
 {
     private Node3D? _prologueBeaconSet;
     private SpotLight3D? _crossingBeaconLight;
+    private Node3D? _crossingLamp;
+    private Vector3 _lampPivot, _lampRest;
     private OmniLight3D? _phoneSnowBounce;
     private StandardMaterial3D? _crossingBeaconLens, _lostPhoneDisplay;
     private Label3D? _lostCaller;
@@ -85,7 +87,7 @@ public partial class W01Controller
         var crossingAt = PrologueRoutePoint(27f, 2.1f);
         crossingAt.Y = ForestGroundHeight(crossingAt.X, crossingAt.Z) + .005f;
         var crossingTarget = LostPhonePoint;
-        var crossing = new Node3D { Name = "LanternInCrossingSnow" };
+        var crossing = _crossingLamp = new Node3D { Name = "LanternInCrossingSnow" };
         set.AddChild(crossing);
         // The long body points down its own -Z axis toward the trail.
         var crossingLensAt = crossingAt + Vector3.Up * .11f;
@@ -93,10 +95,10 @@ public partial class W01Controller
         var lampBasis = Basis.LookingAt(beamDir, Vector3.Up) * Basis.FromEuler(new Vector3(-Mathf.Pi / 2f, 0f, 0f));
         // Settle the metal against a compressed lip instead of balancing it
         // above the terrain displaced by the snow shader.
-        var drift = Ball(crossing,"PowderAgainstCase",crossingAt + beamDir*.075f - Vector3.Up*.042f,
+        var drift = Ball(set,"PowderAgainstCase",crossingAt + beamDir*.075f - Vector3.Up*.042f,
             new(.45f,.215f,.78f),snow);
         drift.Quaternion = Basis.LookingAt(beamDir,Vector3.Up).GetRotationQuaternion();
-        var contact = Ball(crossing,"CaseImprint",crossingAt + beamDir*.09f + Vector3.Up*.029f,
+        var contact = Ball(set,"CaseImprint",crossingAt + beamDir*.09f + Vector3.Up*.029f,
             new(.245f,.082f,.54f),print);
         contact.Quaternion = drift.Quaternion;
         var housing = Cylinder(crossing, "HandLampEnamelHousing", .105f, .43f, crossingAt + beamDir * .12f + Vector3.Up * .11f, iron, 20);
@@ -105,6 +107,8 @@ public partial class W01Controller
         nose.Basis = lampBasis;
         var rear = Cylinder(crossing, "BatteryCap", .11f, .035f, crossingAt - beamDir * .095f + Vector3.Up * .11f, wornIron, 20);
         rear.Basis = lampBasis;
+        _lampPivot = rear.Position;
+        _lampRest = beamDir;
         var lens = Ball(crossing, "AmberGlassLens", crossingAt + beamDir * .37f + Vector3.Up * .11f, new Vector3(.16f, .16f, .075f), glass);
         lens.Quaternion = Basis.LookingAt(beamDir, Vector3.Up).GetRotationQuaternion();
         _crossingBeaconLens = (StandardMaterial3D)glass.Duplicate();
@@ -195,10 +199,31 @@ public partial class W01Controller
         _phoneSnowBounce = new OmniLight3D
         {
             Name = "LCDReflection", Visible = false, Position = new(0,.065f,-.034f),
-            LightColor = new Color("aff2cf"), LightSpecular = .02f, OmniRange = .48f,
+            LightColor = new Color("98efcc"), LightSpecular = .02f, OmniRange = .82f,
             OmniAttenuation = 1.05f, ShadowEnabled = false
         };
         phone.AddChild(_phoneSnowBounce);
+    }
+
+    // The answering beam starts on the boards in front of the player.
+    // It recedes with the fresh prints. Pivot the casing, lens and spot together
+    // about the battery cap, leaving the dent and loose snow where they were.
+    private void FollowTracksWithLamp(float age, float rise)
+    {
+        if (_crossingLamp is not { } lamp || _crossingBeaconLight is not { } light) return;
+        float distance = HutTrailPoint(1f).Slide(Vector3.Up).DistanceTo(LostPhonePoint.Slide(Vector3.Up));
+        float walk = Mathf.Clamp((age - .52f) * (.87f / .25f) / distance, 0, 1);
+        var aim = HutTrailPoint(1f).Lerp(LostPhonePoint, walk);
+        aim.Y = ForestGroundHeight(aim.X, aim.Z) + .022f
+            + 1.25f * (1f - Mathf.SmoothStep(.45f, 1.48f, age));
+        float rest = _accessibility.ReducedMotion ? 1 : Mathf.SmoothStep(.78f, 1f, walk);
+        var toward = _lampPivot.DirectionTo(aim);
+        var rotation = new Basis(new Quaternion(_lampRest, toward).Slerp(Quaternion.Identity, rest));
+        lamp.Transform = new Transform3D(rotation, _lampPivot - rotation * _lampPivot);
+        float far = _accessibility.ReducedMotion ? 0 : 1f - Mathf.SmoothStep(0f, .85f, walk);
+        light.SpotAngle = Mathf.Lerp(19f, 9f, far);
+        light.SpotRange = Mathf.Lerp(7f, distance + 10f, far);
+        light.LightEnergy = Mathf.Lerp(4.2f, 12f, far) * rise;
     }
 
     private void TickBeacons(bool crossing, double age)
@@ -213,15 +238,16 @@ public partial class W01Controller
         if (_crossingBeaconLight is { } lamp)
         {
             lamp.Visible = crossing;
-            lamp.LightEnergy = 2.1f * rise;
+            if (crossing) FollowTracksWithLamp((float)age, rise);
+            else if (_crossingLamp is { } body) body.Transform = Transform3D.Identity;
         }
         if (_crossingBeaconLens is { } glass) glass.EmissionEnergyMultiplier = .06f + 1.46f*rise;
-        if (_lostPhoneDisplay is { } lcd) lcd.EmissionEnergyMultiplier = display * (.78f + .57f * pulse);
+        if (_lostPhoneDisplay is { } lcd) lcd.EmissionEnergyMultiplier = display * (1.22f + .89f * pulse);
         if (_lostCaller is { } caller) caller.Visible = display > .25f;
         if (_phoneSnowBounce is { } bounce)
         {
             bounce.Visible = display > 0;
-            bounce.LightEnergy = display * (.016f + .041f * pulse);
+            bounce.LightEnergy = display * (.064f + .17f * pulse);
         }
     }
 
