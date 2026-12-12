@@ -395,6 +395,7 @@ public partial class VehicleController : CharacterBody3D
         }
         if (!decision.Allowed)
         {
+            ReportPoweredStop(throttle, braking, "approach", decision.Reason);
             Speed = 0; lateral = 0; yaw = 0; _mechanics?.BlockMotion(); LastRefusal = decision.Reason;
             if (Math.Abs(throttle) > .05f) Notice(decision.Reason);
         }
@@ -408,7 +409,10 @@ public partial class VehicleController : CharacterBody3D
         var finalDecision = _fleet.EvaluateTravel(this, previous,
             previous + new Vector3(forward.X,0,forward.Z) * Speed * dt);
         if(!finalDecision.Allowed && (Math.Abs(Speed)>.001f||Math.Abs(lateral)>.001f))
-        { Speed=0;lateral=0;_mechanics?.BlockMotion();Notice(finalDecision.Reason); }
+        {
+            ReportPoweredStop(throttle, braking, "turn", finalDecision.Reason);
+            Speed=0;lateral=0;_mechanics?.BlockMotion();Notice(finalDecision.Reason);
+        }
         var vertical = IsOnFloor() ? -.15f : Velocity.Y - 21.6f * dt;
         var planar = _mechanics is not null
             ? GlobalBasis.X * lateral - GlobalBasis.Z * Speed
@@ -430,12 +434,8 @@ public partial class VehicleController : CharacterBody3D
                     footBrake, braking, desired, actual, decision, finalDecision);
             if (Math.Abs(Speed) >= 2.0f && GetSlideCollisionCount() > 0)
             {
-                var contact = GetSlideCollision(0);
-                Node? collider = null;
-                for (var index = 0; index < contact.GetCollisionCount(); index++)
-                {
-                    if (contact.GetCollider(index) is Node node) { collider = node; break; }
-                }
+                var collider = BlockingContact(planar);
+                ReportPoweredStop(throttle, braking, "wall", "", collider);
                 HardStop?.Invoke(this, Math.Abs(Speed), collider);
             }
             Speed = 0; lateral = 0; _mechanics?.BlockMotion(); CollisionStops++;
@@ -447,6 +447,40 @@ public partial class VehicleController : CharacterBody3D
         if(Math.Abs(_steering-previousSteering)>.00001f||_motorcycleLean!=previousLean)_fleet.MarkDirty();
         if (actual > .001f && _driveTime-_lastDirtyTime >= .8)
         { _lastDirtyTime = _driveTime; _fleet.MarkDirty(); }
+    }
+
+    // The first slide can be the tyre support. Match the impact to the wall
+    // opposing the requested motion, including reverse and lateral drift.
+    private Node? BlockingContact(Vector3 motion)
+    {
+        var up = UpDirection;
+        var wallLimit = Mathf.Cos(FloorMaxAngle);
+        var strongest = 0f;
+        Node? obstacle = null;
+        for (var slide = 0; slide < GetSlideCollisionCount(); slide++)
+        {
+            var contact = GetSlideCollision(slide);
+            for (var i = 0; i < contact.GetCollisionCount(); i++)
+            {
+                var normal = contact.GetNormal(i);
+                if (Mathf.Abs(normal.Dot(up)) >= wallLimit) continue;
+                var closing = -motion.Dot(normal);
+                if (closing <= strongest || contact.GetCollider(i) is not Node node) continue;
+                strongest = closing;
+                obstacle = node;
+            }
+        }
+        return obstacle;
+    }
+
+    private double _nextPoweredStopLog;
+    private void ReportPoweredStop(float throttle, bool braking, string cause, string reason, Node? obstacle = null)
+    {
+        if (_mechanics is null || braking || !EngineRunning || throttle < .1f || Speed < 2f
+            || _driveTime < _nextPoweredStopLog) return;
+        _nextPoweredStopLog = _driveTime + 1;
+        var path = obstacle is { } hit && hit.IsInsideTree() ? hit.GetPath().ToString() : "-";
+        GD.Print(FormattableString.Invariant($"niva-powered-stop|cause={cause}|speed={Speed:F2}|gas={throttle:F2}|x={GlobalPosition.X:F2}|z={GlobalPosition.Z:F2}|obstacle={path}|reason={reason}"));
     }
 
     private void CaptureCollisionStop(Transform3D beforePose, float beforeSpeed, Vector3 beforeVelocity,
