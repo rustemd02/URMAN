@@ -15,6 +15,7 @@ public partial class Act1ConnectedWorld : Node3D
     private const string VillageExteriorKitScenePath =
         "res://assets/models/act1/urman_village_exterior_kit.glb";
     private const string VillageExteriorKitRootName = "URMAN_VillageExteriorKit";
+    internal const string YardCatScenePath = "res://assets/generated/babai_cat.glb";
 
     // Authored kit families whose bulk volume must stop the player. Open
     // passages (gates, porches, doors, steps) are excluded by name below.
@@ -1167,14 +1168,11 @@ public partial class Act1ConnectedWorld : Node3D
         _birdWings = _crows.SelectMany(FindDescendants<Node3D>)
             .Where(node => node.Name == "BirdWingL" || node.Name == "BirdWingR")
             .Select(node => (node, node.Basis, node.Name == "BirdWingL" ? -1f : 1f)).ToArray();
-        foreach (var mesh in FindDescendants<MeshInstance3D>(_villageLife))
+        foreach (var mesh in _crows.SelectMany(FindDescendants<MeshInstance3D>))
         for (var surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
         {
             var materialName = mesh.GetActiveMaterial(surface)?.ResourceName ?? string.Empty;
-            var isCat = _yardCat.IsAncestorOf(mesh);
-            var color = isCat ? materialName.Contains("WetSlate", StringComparison.Ordinal) ? "382f2b"
-                    : materialName.Contains("LightFace", StringComparison.Ordinal) ? "b5aaa0" : "65544a"
-                : materialName.Contains("WetSlate", StringComparison.Ordinal) ? "242a2e" : "394149";
+            var color = materialName.Contains("WetSlate", StringComparison.Ordinal) ? "242a2e" : "394149";
             mesh.SetSurfaceOverrideMaterial(surface, PainterlyMaterialLibrary.ForColor(color));
         }
         // One anonymous background resident: the neighbour at the woodpile, on
@@ -1270,12 +1268,31 @@ public partial class Act1ConnectedWorld : Node3D
 
     private static (Node3D Cat, Node3D Crow) BuildVillageLifeKitPlacements(Node3D parent)
     {
+        var tabby = ResourceLoader.Load<PackedScene>(YardCatScenePath).Instantiate<Node3D>();
+        if (tabby.HasNode("CatHead"))
+        {
+            var model = tabby;
+            model.Name = "AmbientCat";
+            tabby = new Node3D();
+            tabby.AddChild(model);
+        }
         var source = ResourceLoader.Load<PackedScene>(VillageExteriorKitScenePath).Instantiate<Node3D>();
         try
         {
-            var cat = FindDescendants<Node3D>(source).Single(node => node.Name == "AmbientCat");
+            var cat = tabby.GetNode<Node3D>("AmbientCat");
+            // The coat, eyes and markings share a linear COLOR_0 stream.
+            // Preserve it in both the editor placement and the live yard.
+            var coat = new StandardMaterial3D
+            {
+                VertexColorUseAsAlbedo = true, VertexColorIsSrgb = false,
+                Roughness = .92f, MetallicSpecular = .17f
+            };
+            foreach (var mesh in FindDescendants<MeshInstance3D>(cat)) mesh.MaterialOverride = coat;
             var placedCat = AttachAct1ExteriorKitComponent(parent, cat, "YardCat",
-                LifeGround(-28.3f, 6.4f), 90f, Vector3.One, "village_day@babai-cleared-approach");
+                LifeGround(-8.04f, 1.52f), 90f, Vector3.One, "village_day@babai-cleared-approach", YardCatScenePath);
+            var at = placedCat.GlobalPosition;
+            placedCat.GlobalPosition = LifeGround(at.X, at.Z);
+            placedCat.SetMeta("babaiRelocated", true);
             var crow = FindDescendants<Node3D>(source).Single(node => node.Name == "AmbientCrow");
             var placedCrow = AttachAct1ExteriorKitComponent(parent, crow, "Crow0", Vector3.Zero,
                 90f, Vector3.One, "village_day@above-street");
@@ -1283,6 +1300,7 @@ public partial class Act1ConnectedWorld : Node3D
         }
         finally
         {
+            tabby.Free();
             source.Free();
         }
     }
@@ -1369,7 +1387,7 @@ public partial class Act1ConnectedWorld : Node3D
             _lastLifeEvent = _lifeEvent;
             _lifeTime = 0f;
             _catStart = _yardCat!.GlobalPosition;
-            _catEnd = LifeGround(_catAtEastEnd ? -28.3f : -26.9f, 6.4f);
+            _catEnd = LifeGround(_catStart.X + (_catAtEastEnd ? -1.4f : 1.4f), _catStart.Z);
             _catStartYaw = _yardCat.Rotation.Y;
         }
         _lifeTime += elapsed;

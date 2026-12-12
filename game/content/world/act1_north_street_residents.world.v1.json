@@ -1445,7 +1445,7 @@
         "kitPrefix": "Mansur",
         "position": [
           44.45,
-          0.32,
+          0.0,
           15.5
         ],
         "yawDegrees": 90.0,
@@ -1455,7 +1455,7 @@
             "id": "day",
             "place": [
               44.45,
-              0.32,
+              0.0,
               15.5
             ],
             "yawDegrees": 90.0,
@@ -1491,7 +1491,7 @@
         "kitPrefix": "Gulsina",
         "position": [
           -12.5,
-          0.35,
+          0.0,
           34.25
         ],
         "yawDegrees": 0.0,
@@ -1501,7 +1501,7 @@
             "id": "day",
             "place": [
               -12.5,
-              0.35,
+              0.0,
               34.25
             ],
             "yawDegrees": 0.0,

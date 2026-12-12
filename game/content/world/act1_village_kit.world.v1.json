@@ -4336,21 +4336,21 @@
       "params": {
         "logicalAnchor": "village_day@babai-cleared-approach",
         "component": "AmbientCat",
-        "assetSource": "res://assets/models/act1/urman_village_exterior_kit.glb",
+        "assetSource": "res://assets/generated/babai_cat.glb",
         "position": [
+          -8.04,
           0,
-          0,
-          0
+          1.52
         ],
-        "yawDegrees": 0,
+        "yawDegrees": 90,
         "scale": [
           1,
           1,
           1
         ],
-        "hidden": true
+        "hidden": false
       },
-      "note": "Скрыта 2026-10-01: серая модель без фактуры (замечание автора)."
+      "note": "Рыжая кошка у крыльца. Отдельная модель с подвижными частями и окраской по вершинам."
     },
     {
       "id": "urman.world:act1/kit/village-day-above-street",

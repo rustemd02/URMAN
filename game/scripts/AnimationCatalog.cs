@@ -107,6 +107,17 @@ public static class AnimationCatalog
         }
 
         var clip = source.GetProperty("clip").GetString()!;
+        // The generic library seat is 33 cm behind the rig origin. The
+        // square and lookout have their own fitted loops at the board centre.
+        if (clip == "Sitting_Idle_Loop" && character.HasMeta("fittedBench")
+            && player.HasAnimation($"{prefix}_Bench"))
+        {
+            var seated = $"{prefix}_Bench";
+            player.GetAnimation(seated).LoopMode = loop ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None;
+            player.Play(seated, 0, speed);
+            character.SetMeta("animationClip", seated);
+            return new(true, seated, "");
+        }
         if (!TryClip(clip, out var original))
         {
             return new(false, clip, $"В библиотеке нет клипа {clip}.");

@@ -115,7 +115,8 @@ public partial class FirstPersonController
 
         _bodySpine = _bodySkeleton.FindBone("Spine");
         _bodySpineRest = _bodySkeleton.GetBonePosePosition(_bodySpine);
-        PrepareBodyCoat(selected.Single(mesh => mesh.Name == "CouncilWitness_Body_LOD0"));
+        PrepareBodyCoat(selected.Single(mesh => mesh.Name == "CouncilWitness_Body_LOD0"),
+            selected.Single(mesh => mesh.Name == "CouncilWitness_CoatHem_LOD0"));
         foreach (var side in new[] { "Left", "Right" })
             PrepareBodyLeg(selected.Single(mesh => mesh.Name == $"{BodyPrefix}_Trouser{side}_LOD0"),
                 selected.Single(mesh => mesh.Name == $"{BodyPrefix}_Boot{side}_LOD0"), side);
@@ -168,11 +169,10 @@ public partial class FirstPersonController
         var knee = AddBodyBone("AidarKnee" + side, thigh, kneeRest);
         var ankle = AddBodyBone("AidarAnkle" + side, knee, ankleRest);
 
-        var bootSkin = (Skin)bootSourceSkin.Duplicate();
-        bootSkin.SetBindPose(bootBind, ankleRest.AffineInverse() * bootToSkeleton);
-        bootSkin.SetBindName(bootBind, "AidarAnkle" + side);
-        bootSkin.SetBindBone(bootBind, ankle);
-        boot.Skin = bootSkin;
+        // Fit the upper to this ankle without moving the gait's contact point.
+        boot.Mesh = ShapeBodyBoot(sole, vertices.Max(p => p.Y) - bottom, side == "Left" ? -1 : 1);
+        boot.MaterialOverride = null;
+        boot.Skin = BodyClothSkin(ankle, knee, thigh, _bodySpine);
 
         var sourceSkin = trouser.GetSkinReference()?.GetSkin() ?? trouser.Skin;
         var thighBind = BodyBind(sourceSkin, _bodySkeleton, thigh);
@@ -182,42 +182,173 @@ public partial class FirstPersonController
             thighRest.Origin.DistanceTo(kneeRest.Origin), kneeRest.Origin.DistanceTo(ankleRest.Origin)));
     }
 
-    private void PrepareBodyCoat(MeshInstance3D coat)
+    // Panels live in skeleton space. Give the player private bind tables so
+    // both sides of a sewn edge can use precisely the same pose and weights.
+    private Skin BodyClothSkin(params int[] bones)
+    {
+        var skin = new Skin();
+        for (var i = 0; i < bones.Length; ++i)
+        {
+            skin.AddNamedBind(_bodySkeleton.GetBoneName(bones[i]), _bodySkeleton.GetBoneGlobalRest(bones[i]).AffineInverse());
+            skin.SetBindBone(i, bones[i]);
+        }
+        return skin;
+    }
+
+    private readonly record struct ClothPoint(Vector3 Position, Vector2 Uv, Vector4 Weights);
+
+    // One indexed surface per fabric. Generate in the rest pose only. Columns
+    // run around the garment, rows towards the neck (or towards the shoe).
+    // Reverse the mirrored leg to retain Godot's clockwise exterior faces.
+    private static void SewPanel(ArrayMesh mesh, string dye, int rows, int columns,
+        Func<int, int, ClothPoint> sample, bool mirror = false, Material? finish = null, bool closeBottom = false)
+    {
+        using var panel = new SurfaceTool();
+        panel.Begin(Mesh.PrimitiveType.Triangles);
+        panel.SetSmoothGroup(0);
+        panel.SetMaterial(finish ?? PainterlyMaterialLibrary.ForMovingCloth(dye));
+        int[] bones = { 0, 1, 2, 3 };
+        var weights = new float[4];
+
+        for (var r = 0; r < rows; ++r)
+        for (var c = 0; c < columns; ++c)
+        {
+            var p = sample(r, c);
+            for (var i = 0; i < 4; ++i) weights[i] = p.Weights[i];
+            panel.SetBones(bones);
+            panel.SetWeights(weights);
+            panel.SetUV(p.Uv);
+            panel.AddVertex(p.Position);
+        }
+        for (var r = 1; r < rows; ++r)
+        for (var c = 1; c < columns; ++c)
+        {
+            var d = r * columns + c;
+            var a = d - columns - 1;
+            var b = mirror ? a + 1 : d - 1;
+            var e = mirror ? d - 1 : a + 1;
+            panel.AddIndex(a); panel.AddIndex(b); panel.AddIndex(d);
+            panel.AddIndex(a); panel.AddIndex(d); panel.AddIndex(e);
+        }
+        if (closeBottom)
+            for (int c = 1; c < columns - 2; c++)
+            {
+                panel.AddIndex(0); panel.AddIndex(c); panel.AddIndex(c+1);
+            }
+        panel.GenerateNormals();
+        panel.Commit(mesh);
+    }
+
+    private static ArrayMesh ShapeBodyBoot(Vector3 sole, float height, int side)
+    {
+        // Keep the 20 mm welt used for the indoor sock. The last narrows
+        // at the inside arch, then opens towards the ball of the foot.
+        (float Y, float Half, float Back, float Toe)[] last = {
+            (0,.036f,-.060f,.060f), (0,.069f,-.136f,.136f), (.003f,.074f,-.139f,.139f),
+            (.016f,.074f,-.139f,.139f), (.020f,.075f,-.140f,.140f), (.022f,.071f,-.136f,.138f),
+            (.036f,.071f,-.135f,.136f), (.051f,.069f,-.133f,.129f), (.061f,.067f,-.131f,.107f),
+            (.077f,.064f,-.130f,.063f), (.096f,.061f,-.129f,.035f), (.118f,.057f,-.126f,.015f),
+            (height-.011f,.056f,-.126f,.010f), (height-.004f,.059f,-.128f,.013f),
+            (height,.055f,-.124f,.009f), (height,.045f,-.114f,-.001f)
+        };
+        const int steps = 32;
+        ClothPoint Point(int row, float angle, float lift = 0)
+        {
+            var (h, half, back, toe) = last[row];
+            var s = Mathf.Sin(angle);
+            var c = Mathf.Cos(angle);
+            var u = .5f + .5f * Mathf.Sign(c) * Mathf.Pow(Mathf.Abs(c), .78f);
+            var arch = (.15f - .065f * side * s) * Mathf.Exp(-Mathf.Pow((u-.35f)/.18f, 2));
+            var reach = row == 0 ? 0f : 1 - Mathf.SmoothStep(.07f, .13f, h);
+            var x = half * Mathf.Sign(s) * Mathf.Pow(Mathf.Abs(s), .73f)
+                * (1 + reach * (.069f*c - arch)) - side * .005f * u*u*u * reach;
+            var pos = sole + new Vector3(x, h + lift, Mathf.Lerp(back, toe, u) + lift);
+            return new(pos, new(angle * .092f, h), new(1,0,0,0));
+        }
+        ClothPoint Row(int r, int c) => Point(r, Mathf.Tau * c / steps);
+        var boot = new ArrayMesh();
+        SewPanel(boot, "28282a", 6, steps + 1, Row, closeBottom: true);
+        SewPanel(boot, "49392f", last.Length - 5, steps + 1, (r,c) => Row(r+5,c),
+            finish: PainterlyMaterialLibrary.ForColor("49392f", "leather"));
+        // Narrow laces sit across the curved instep. Keep them on the
+        // ankle so that toe roll and the stored pair use identical geometry.
+        for (int row = 8; row <= 11; row++)
+            SewPanel(boot, "877861", 2, 9, (r,c) =>
+            {
+                var point = Point(row, (c - 4) * .14f, .003f);
+                return point with { Position = point.Position + new Vector3(0, .003f, -.003f) * r };
+            });
+        return boot;
+    }
+
+    private void PrepareBodyCoat(MeshInstance3D coat, MeshInstance3D hem)
     {
         _bodyCoatMesh = coat;
-        // Preserve the real chest/waist/shoulder surface. Cutting across its
-        // waist exposes the technical tops of the legs; closing that cut makes
-        // a disk. The upper garment instead folds with the crouched torso.
-        var source = coat.GetSkinReference()?.GetSkin() ?? coat.Skin;
-        var bind = BodyBind(source, _bodySkeleton, _bodySpine);
-        var toSkeleton = _bodySkeleton.GetBoneGlobalRest(_bodySpine) * source.GetBindPose(bind);
         _bodyUpperCoatRest = new(Basis.Identity, new(0, .85f, 0));
         _bodyUpperCoat = AddBodyBone("AidarUpperCoat", _bodySpine, _bodyUpperCoatRest);
-        var skin = (Skin)source.Duplicate();
-        var upperBind = skin.GetBindCount();
-        skin.AddNamedBind("AidarUpperCoat", _bodyUpperCoatRest.AffineInverse() * toSkeleton);
-        skin.SetBindBone(upperBind, _bodyUpperCoat);
-        var shaped = new ArrayMesh();
-        for (var surface = 0; surface < coat.Mesh.GetSurfaceCount(); surface++)
+        var skin = BodyClothSkin(_bodySpine, _bodyUpperCoat,
+            _bodySkeleton.FindBone("Leg.L"), _bodySkeleton.FindBone("Leg.R"));
+        var jacket = new ArrayMesh();
+        var edging = new ArrayMesh();
+        // Keep the source collar height and front envelope for the grip.
+        // Narrow the waist, then let the shell fall loose over the hips.
+        (float Y, float Width, float Depth)[] cut = {
+            (.772f,.218f,.149f), (.777f,.219f,.150f), (.785f,.218f,.149f),
+            (.799f,.216f,.148f), (.824f,.214f,.146f), (.856f,.210f,.144f),
+            (.900f,.201f,.139f), (.935f,.195f,.135f), (.957f,.194f,.138f),
+            (.987f,.190f,.131f), (1.020f,.190f,.136f), (1.060f,.191f,.135f),
+            (1.130f,.196f,.143f), (1.210f,.203f,.149f), (1.300f,.207f,.146f),
+            (1.363f,.211f,.141f), (1.399f,.154f,.112f), (1.421f,.097f,.080f),
+            (1.442f,.074f,.063f)
+        };
+        ClothPoint Shell(int row, float angle, float lift = 0)
         {
-            // Same as above: the surface arrays are read into managed copies and
-            // copied again by AddSurfaceFromArrays, so the wrapper is ours.
-            using var arrays = coat.Mesh.SurfaceGetArrays(surface);
-            var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-            var bones = new int[points.Length * 4];
-            var weights = new float[points.Length * 4];
-            for (var point = 0; point < points.Length; point++)
-            {
-                var upper = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.90f, 1.10f, (toSkeleton * points[point]).Y));
-                bones[point * 4] = bind; bones[point * 4 + 1] = upperBind;
-                weights[point * 4] = 1f - upper; weights[point * 4 + 1] = upper;
-            }
-            arrays[(int)Mesh.ArrayType.Bones] = bones;
-            arrays[(int)Mesh.ArrayType.Weights] = weights;
-            shaped.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            var (h, width, depth) = cut[row];
+            var x = Mathf.Sin(angle);
+            var z = Mathf.Cos(angle);
+            var loose = 1f - Mathf.SmoothStep(.772f, .982f, h);
+            var side = Mathf.Abs(x);
+            var slack = .004f * Mathf.Cos(7 * angle + 5 * h)
+                      + .0035f * Mathf.Sin(11 * angle - 7 * h);
+            var folds = loose * slack + side * .0035f * Mathf.Cos(3 * angle + h * 42)
+                * (1f - Mathf.SmoothStep(.93f, 1.15f, h));
+            var y = h + loose * (.015f * x*x + .018f*z + .004f * Mathf.Sin(5*angle+.3f))
+                - .020f * x*x * Mathf.SmoothStep(1.25f,1.36f,h);
+            var point = new Vector3(x * (width + folds + lift), y, z * (depth + folds + lift));
+            // The outside front of each skirt rides lightly on the matching
+            // thigh during a step. Keep the centre zipped to the spine.
+            var ride = .31f * loose * Mathf.SmoothStep(.04f, .63f, side) * Mathf.SmoothStep(-.2f, .5f, z);
+            var upper = Mathf.SmoothStep(.85f, 1.23f, h);
+            return new(point, new(angle * .169f, 1.442f - h),
+                new(1f - upper - ride, upper, x < 0 ? ride : 0f, x > 0 ? ride : 0f));
         }
-        coat.Mesh = shaped;
-        coat.Skin = skin;
+
+        // Two front edges roll in towards a visible strip of the hoodie.
+        // Both openings meet at the back, without a flat plate across the waist.
+        float Opening(int row) => .070f + .41f * Mathf.SmoothStep(1.13f, 1.42f, cut[row].Y)
+            + .105f * (1f - Mathf.SmoothStep(.772f, .88f, cut[row].Y));
+        const int steps = 48;
+        ClothPoint Outer(int row, int column) =>
+            Shell(row, Mathf.Lerp(Opening(row), Mathf.Tau - Opening(row), (float)column / steps));
+        SewPanel(jacket, "414549", cut.Length - 2, steps + 1, (r, c) => Outer(r + 2, c));
+        SewPanel(edging, "34393b", 3, steps + 1, Outer);
+        SewPanel(jacket, "495d54", cut.Length, 9, (r, c) =>
+            Shell(r, (Opening(r) + .11f) * (c / 4f - 1f), -.009f));
+        // Fold the shell around the zip tape. Its narrow peaks catch light
+        // down the front when viewed almost vertically in first person.
+        for (var side = -1; side <= 1; side += 2)
+        {
+            float[] relief = { -.012f, -.002f, .003f, .0035f, .001f };
+            SewPanel(edging, "545956", cut.Length, relief.Length, (r,c) =>
+            {
+                var j = side > 0 ? c : relief.Length - 1 - c;
+                return Shell(r, side * (Opening(r) + .020f * (j - 1)), relief[j]);
+            });
+        }
+        coat.MaterialOverride = hem.MaterialOverride = null;
+        coat.Mesh = jacket;
+        hem.Mesh = edging;
+        coat.Skin = hem.Skin = skin;
     }
 
     private void TailorBodyTrousers(MeshInstance3D trouser, Transform3D toSkeleton, int thigh, int knee, string side)
@@ -231,81 +362,83 @@ public partial class FirstPersonController
         // skin are unchanged; only the temporary native Array is released.
         using var arrays = trouser.Mesh.SurfaceGetArrays(0);
         var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Select(point => toSkeleton * point).ToArray();
-        var normals = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
-        var indices = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
-        if (indices.Length == 0) indices = Enumerable.Range(0, vertices.Length).ToArray();
-        var winding = 0f;
-        for (var index = 0; index < indices.Length && Math.Abs(winding) < .0000001f; index += 3)
-            winding = (vertices[indices[index + 1]] - vertices[indices[index]])
-                .Cross(vertices[indices[index + 2]] - vertices[indices[index]])
-                .Dot(toSkeleton.Basis * normals[indices[index]]);
-        if (Math.Abs(winding) < .0000001f) throw new InvalidOperationException("Source trousers have no oriented surface.");
         var source = vertices.Distinct().ToArray();
         var sourceRings = new[] { .65f, .47f, .30f, .095f }.Select(height =>
             source.Where(point => Math.Abs(point.Y - height) < .035f).ToArray()).ToArray();
         if (sourceRings.Any(ring => ring.Length != 7))
             throw new InvalidOperationException("Aidar's source trouser profile no longer matches the imported character kit.");
+        // Sample each seven-point source contour just once. The extra rows
+        // put fabric at the kneecap and the boot break even at full extension.
         var sign = side == "Left" ? -1f : 1f;
-        const int sides = 16;
-        var rings = new Vector3[5][];
-        rings[0] = Enumerable.Range(0, sides).Select(index =>
+        const int sides = 24;
+        float[] levels = { .99f, .714f, .65f, .600f, .557f, .532f, .510f, .489f,
+            .470f, .454f, .437f, .418f, .393f, .360f, .300f, .249f, .218f, .198f,
+            .179f, .166f, .155f, .144f, .131f, .118f, .095f };
+        var shape = new ArrayMesh();
+        var sections = new Vector3[sides, 4];
+        // Split UVs along the inseam. Closely spaced columns on either
+        // side of the outseam form a pressed double fold.
+        var angles = new float[sides + 1];
+        for (var c = 0; c <= sides; ++c)
         {
-            var angle = index * Mathf.Tau / sides;
-            var outside = Mathf.Cos(angle);
-            return new Vector3(sign * .185f * Math.Max(0, outside),
-                .99f - .25f * Math.Max(0, -outside), .13f * Mathf.Sin(angle));
-        }).ToArray();
-        for (var ring = 1; ring < rings.Length; ring++)
-            rings[ring] = Enumerable.Range(0, sides).Select(index =>
-                SampleBodyClothRing(sourceRings[ring - 1], Mathf.Atan2(Mathf.Sin(index * Mathf.Tau / sides),
-                    sign * Mathf.Cos(index * Mathf.Tau / sides)))).ToArray();
+            var a = (c - sides / 2) * Mathf.Tau / sides;
+            if (Math.Abs(c - sides / 2) == 1) a *= .19f;
+            angles[c] = a;
+            if (c == sides) break;
+            var direction = Mathf.Atan2(Mathf.Sin(a), sign * Mathf.Cos(a));
+            for (var i = 0; i < 4; ++i)
+                sections[c, i] = SampleBodyClothRing(sourceRings[i], direction);
+        }
 
-        var arcLengths = rings.Select(ring =>
+        ClothPoint Leg(int row, int column)
         {
-            var lengths = new float[sides + 1];
-            for (var point = 1; point <= sides; point++)
-                lengths[point] = lengths[point - 1] + ring[point % sides].DistanceTo(ring[point - 1]);
-            return lengths;
-        }).ToArray();
-        using var builder = new SurfaceTool();
-        builder.Begin(Mesh.PrimitiveType.Triangles);
-        builder.SetSmoothGroup(0);
-        void Emit(int ring, int point)
-        {
-            var vertex = rings[ring][point % sides];
-            var lower = 1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.42f, .53f, vertex.Y));
-            builder.SetUV(new(arcLengths[ring][point], 1f - vertex.Y));
-            builder.SetBones(new[] { 0, 1, 2, 0 });
-            builder.SetWeights(ring == 0 ? new[] { 0f, 0f, 1f, 0f } : new[] { 1f - lower, lower, 0f, 0f });
-            builder.AddVertex(vertex);
-        }
-        for (var ring = 0; ring + 1 < rings.Length; ring++)
-        for (var point = 0; point < sides; point++)
-        {
-            // Mirroring one leg reverses its contour. Keep Godot's clockwise
-            // front faces on the outside of both halves of the same garment.
-            if ((sign > 0) == (winding > 0))
+            var j = column % sides;
+            var a = angles[j];
+            var x = Mathf.Cos(a);
+            var z = Mathf.Sin(a);
+            var uv = new Vector2(angles[column] * .089f, 1f - levels[row]);
+            if (row == 0)
             {
-                Emit(ring, point); Emit(ring + 1, point + 1); Emit(ring + 1, point);
-                Emit(ring, point); Emit(ring, point + 1); Emit(ring + 1, point + 1);
+                var waist = new Vector3(sign * .166f * Mathf.Max(0, x),
+                    .99f - .25f * Mathf.Max(0, -x), .110f * z);
+                return new(waist, uv, new(0, 0, 1, 0));
             }
-            else
+            var h = levels[row];
+            var span = h > .47f ? 0 : h > .30f ? 1 : 2;
+            var t = span switch
             {
-                Emit(ring, point); Emit(ring + 1, point); Emit(ring + 1, point + 1);
-                Emit(ring, point); Emit(ring + 1, point + 1); Emit(ring, point + 1);
-            }
+                0 => (.65f - h) / .18f,
+                1 => (.47f - h) / .17f,
+                _ => (.30f - h) / .205f
+            };
+            var v = sections[j, span].Lerp(sections[j, span + 1], Mathf.Max(0f, t));
+            // Bring the upper leg in to the hip rather than continuing the
+            // boot's wider stance straight through the jacket.
+            var seat = Mathf.SmoothStep(.49f, .714f, h);
+            v.X -= sign * seat * (.037f + x * .022f);
+            v.Z *= 1f - .12f * seat;
+            v.Y += h - Mathf.Min(h, .65f);
+            // Diagonal compression folds below the knee, shorter, staggered
+            // creases where the cuff settles on the upper. Keep the front
+            // of the kneecap smooth so crouching stretches it naturally.
+            var kneeFold = 1f - Mathf.SmoothStep(.018f, .105f, Mathf.Abs(h - .466f));
+            var bootFold = 1f - Mathf.SmoothStep(.015f, .081f, Mathf.Abs(h - .162f));
+            var wrinkle = kneeFold * (.0045f - .0025f * z) * Mathf.Sin(92*h + 2.6f*x + sign)
+                + bootFold * (.005f * Mathf.Sin(126*h - 2*x + .75f*sign)
+                    + .0025f * Mathf.Sin(78*h + 3*z))
+                + .002f * Mathf.Cos(4*a + 3*h + sign);
+            var seam = j == sides / 2 ? .0032f : Math.Abs(j - sides / 2) == 1 ? -.0015f : 0f;
+            var relief = wrinkle + seam + .0055f * bootFold;
+            v += new Vector3(sign*x, 0, z) * relief;
+            v.X = sign * Mathf.Max(.010f, v.X * sign);
+            var upper = Mathf.SmoothStep(.405f, .546f, v.Y);
+            return new(v, uv, new(upper, 1f - upper, 0, 0));
         }
-        builder.Index();
-        builder.GenerateNormals();
-        trouser.Mesh = builder.Commit();
-        var skin = new Skin();
-        foreach (var bone in new[] { thigh, knee, _bodySpine })
-        {
-            var bind = skin.GetBindCount();
-            skin.AddNamedBind(_bodySkeleton.GetBoneName(bone), _bodySkeleton.GetBoneGlobalRest(bone).AffineInverse());
-            skin.SetBindBone(bind, bone);
-        }
-        trouser.Skin = skin;
+
+        SewPanel(shape, "363e48", levels.Length, sides + 1, Leg, mirror: sign < 0);
+        trouser.MaterialOverride = null;
+        trouser.Mesh = shape;
+        trouser.Skin = BodyClothSkin(thigh, knee, _bodySpine, _bodyUpperCoat);
         trouser.SetMeta("waistPolicy", "shared spine-weighted crotch seam and waistband; source knee/calf/ankle profiles");
     }
 
