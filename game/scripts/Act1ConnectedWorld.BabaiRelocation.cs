@@ -54,25 +54,21 @@ public partial class Act1ConnectedWorld
         }
         static bool OwnInside(Node3D node)
         {
-            // Keep the same world-space shape/visual bounds and margins.
+            static bool AllCornersInside(Aabb box)
+            {
+                if (box.Size.LengthSquared() > 40f * 40f) return false;
+                var first = box.Position;
+                var last = box.End;
+                return BabaiRelocation.InsideOldYard(first.X, first.Z, .6f)
+                    && BabaiRelocation.InsideOldYard(first.X, last.Z, .6f)
+                    && BabaiRelocation.InsideOldYard(last.X, first.Z, .6f)
+                    && BabaiRelocation.InsideOldYard(last.X, last.Z, .6f);
+            }
+
             if (node is CollisionShape3D { Shape: { } shape } collision && shape is not HeightMapShape3D)
-            {
-                var box = collision.GlobalTransform * shape.GetDebugMesh().GetAabb();
-                if (box.Size.Length() > 40f) return false;
-                foreach (var x in new[] { box.Position.X, box.End.X })
-                foreach (var z in new[] { box.Position.Z, box.End.Z })
-                    if (!BabaiRelocation.InsideOldYard(x, z, .6f)) return false;
-                return true;
-            }
+                return AllCornersInside(collision.GlobalTransform * shape.GetDebugMesh().GetAabb());
             if (node is VisualInstance3D visual && node is not Light3D)
-            {
-                var box = visual.GlobalTransform * visual.GetAabb();
-                if (box.Size.Length() > 40f) return false;
-                foreach (var x in new[] { box.Position.X, box.End.X })
-                foreach (var z in new[] { box.Position.Z, box.End.Z })
-                    if (!BabaiRelocation.InsideOldYard(x, z, .6f)) return false;
-                return true;
-            }
+                return AllCornersInside(visual.GlobalTransform * visual.GetAabb());
             var origin = node.GlobalPosition;
             return BabaiRelocation.InsideOldYard(origin.X, origin.Z);
         }
@@ -295,7 +291,8 @@ public partial class Act1ConnectedWorld
             core.GetNode<AgentBAct1ExteriorLayer>("AgentBExteriorWorld").RecutOccupiedRoomTerrain(_zoneInstances["house_old_pc"], new Vector2(
                 StyleBenchmarkInteriorFactory.ClearWidth * .5f, StyleBenchmarkInteriorFactory.ClearDepth * .5f)));
         // Recut restores the terrain source; the larger house cut must follow it.
-        yield return () => ProfileWorldBuildStep("relocate-babai-rebuilt-house", () => BuildBabaiRebuiltHouse(facade));
+        foreach (var job in ProfileAuthoredBuildJobs("relocate-babai-rebuilt-house", BuildBabaiRebuiltHouseJobs(facade)))
+            yield return job;
         yield return () => FitBabaiPorchToPath();
         yield return () => BuildPhotoPlaceObservation((StyleBenchmarkZone)_zoneInstances["village_day"], core);
         yield return () =>

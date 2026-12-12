@@ -168,8 +168,8 @@ public partial class Act1ConnectedWorld
     {
         if (_babaiNewExterior is { } rebuilt)
         {
-            var west=BabaiHousePlan.CentreX-BabaiHousePlan.RoofHalfRun-.05f;
-            var east=BabaiHousePlan.CentreX+BabaiHousePlan.RoofHalfRun+.05f;
+            var west=BabaiHousePlan.CentreX-BabaiHousePlan.RoofEdge-.11f;
+            var east=BabaiHousePlan.CentreX+BabaiHousePlan.RoofEdge+.11f;
             var back=BabaiHousePlan.Back-.70f;var front=BabaiHousePlan.Front+.70f;
             var door=StyleBenchmarkInteriorFactory.DoorX;
             // Follow the roof and its porch projection, retaining snow beside

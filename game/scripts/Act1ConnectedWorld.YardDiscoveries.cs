@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Godot;
 using Urman.Experiments.AgentBAct1;
 
@@ -195,7 +196,7 @@ public partial class Act1ConnectedWorld
         sledTarget.SetMeta("physicalAction", "inspect the two repairs on the runners");
     }
 
-    private void BuildBabaiPorchNook(Node3D activeFacade, Node3D shell)
+    private void BuildBabaiPorchNook(Node3D activeFacade, Node3D shell, Node3D joinery)
     {
         var village = (StyleBenchmarkZone)_zoneInstances["village_day"];
         var landing = shell.GetNode<CollisionShape3D>("BabaiContinuousShellContacts/EntranceLandingContact");
@@ -222,44 +223,35 @@ public partial class Act1ConnectedWorld
         _porchNookBox.SetMeta("presentationOnly", true);
         _porchNookBox.SetMeta("physicalAction", "move the porch crate aside");
         activeFacade.AddChild(_porchNookBox);
-        AddVisualBox(_porchNookBox, "CrateBody", new(.82f, .42f, .60f),
-            new(0f, .21f, 0f), "80684f", "wood");
-        AddVisualBox(_porchNookBox, "CrateLid", new(.88f, .075f, .64f),
-            new(0f, .44f, 0f), "9a7958", "wood", rollDegrees: -2f);
-        AddVisualBox(_porchNookBox, "CrateFrontSlat", new(.65f, .055f, .045f),
-            new(0f, .24f, .32f), "6d5741", "wood");
         _porchNookMitten = new Node3D
         {
             Name = "StoredMendedMitten",
-            Position = BesideLanding(.22f, .04f) + Vector3.Up * .08f,
+            Position = BesideLanding(.22f, .04f) + Vector3.Up * .045f,
             Visible = false
         };
         _porchNookMitten.SetMeta("presentationOnly", true);
         _porchNookMitten.SetMeta("physicalAction", "reveal the red mended thumb");
         activeFacade.AddChild(_porchNookMitten);
-        _porchNookMitten.AddChild(new MeshInstance3D
+        // These batches were exported in prop-local space. Move the actual
+        // geometry onto the tracked objects, including the discoverable mend.
+        foreach (var mesh in FindDescendants<MeshInstance3D>(joinery).ToArray())
         {
-            Name = "MittenPalm", Scale = new(1, 1, .8f),
-            Mesh = new SphereMesh { Radius = .12f, Height = .13f, RadialSegments = 12, Rings = 6 },
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("76504a", "fabric", sheltered: true)
-        });
-        _porchNookMitten.AddChild(new MeshInstance3D
-        {
-            Name = "MittenThumb", Position = new(.095f, 0, .01f), Scale = new(1, 1, .7f),
-            Mesh = new SphereMesh { Radius = .045f, Height = .10f, RadialSegments = 10, Rings = 5 },
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("76504a", "fabric", sheltered: true)
-        });
-        AddVisualBox(_porchNookMitten, "MittenCuff", new(.15f, .08f, .08f),
-            new(0f, 0f, -.09f), "62515a", "fabric");
-        _porchNookRedPatch = AddVisualBox(
-            _porchNookMitten,
-            "MittenRedPatch",
-            new(.065f, .007f, .055f),
-            new(.088f, .052f, .01f),
-            "b13b3d",
-            "fabric");
-        _porchNookRedPatch.MaterialOverride = PainterlyMaterialLibrary.ForColor("b13b3d", "fabric", sheltered: true);
-        _porchNookRedPatch.Visible = false;
+            var name = mesh.Name.ToString();
+            if (name.StartsWith("Crate_", StringComparison.Ordinal))
+                mesh.Reparent(_porchNookBox, keepGlobalTransform: false);
+            else if (name.StartsWith("Mitten_", StringComparison.Ordinal))
+            {
+                mesh.Reparent(_porchNookMitten, keepGlobalTransform: false);
+                if (name == "Mitten_Patch")
+                {
+                    _porchNookRedPatch = mesh;
+                    mesh.Name = "MittenRedPatch";
+                    mesh.Visible = false;
+                }
+            }
+        }
+        if (_porchNookRedPatch is null || _porchNookBox.GetChildCount() == 0)
+            throw new InvalidOperationException("The porch needs the mended mitten and the movable crate.");
         var porchTarget = DiscoveryTarget(
             village,
             PorchNookSlug,

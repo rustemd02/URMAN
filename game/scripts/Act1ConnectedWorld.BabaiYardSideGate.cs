@@ -30,9 +30,10 @@ public partial class Act1ConnectedWorld
         private const float LandingX = BabaiRelocation.DoorX + BabaiHousePlan.PorchEnd - PortalZ;
         private const float LandingZ = BabaiRelocation.DoorZ;
         internal static readonly FarBankRoad Path = new("walk-babai-porch", "tukay",
-            [AgentBAct1Layout.HousePathAxis[^1], new(BabaiFenceX - 1.27f, LandingZ + 3.06f),
-             new(LandingX + 1.39f, LandingZ + 2.59f), new(LandingX + .91f, LandingZ + 1.61f),
-             new(LandingX + .56f, LandingZ + .54f), new(LandingX, LandingZ)], 1.15f);
+            [AgentBAct1Layout.HousePathAxis[^1], new(BabaiFenceX - .92f, LandingZ + 3.21f),
+             new(BabaiFenceX - 1.35f, LandingZ + 3.14f), new(LandingX + 1.42f, LandingZ + 2.68f),
+             new(LandingX + 1.08f, LandingZ + 1.91f), new(LandingX + .89f, LandingZ + .99f),
+             new(LandingX + .57f, LandingZ + .34f), new(LandingX, LandingZ)], 1.15f);
     }
 
     // The arrival path and the fence are in the final street frame. The
@@ -119,8 +120,10 @@ public partial class Act1ConnectedWorld
         hinge.Name = BabaiStreetLeaf;
         var latch = BypassMesh(gate, "Gate_LatchPlate_LOD0");
         foreach (var member in MeshPair(gate, latch)) member.Reparent(hinge, true);
-        hinge.RotationDegrees = new(0, 105f, 0);
-        var petrol = PainterlyMaterialLibrary.ForColor("365b61", "wood_painted_trim");
+        // At 105 degrees the rear of the full leaf contact enclosed the
+        // nearest upturned sled runner. Keep the runner and its reveal in place.
+        hinge.RotationDegrees = new(0, 100f, 0);
+        var petrol = PainterlyMaterialLibrary.ForColor("48766f", "wood_painted_trim");
         var ivory = PainterlyMaterialLibrary.ForColor("e1d8bd", "wood_painted_trim");
         var iron = PainterlyMaterialLibrary.ForColor("474d48", "iron");
         var oak = PainterlyMaterialLibrary.ForColor("756049", "wood_fence_rail");
@@ -153,6 +156,12 @@ public partial class Act1ConnectedWorld
                 mesh.MaterialOverride = ivory;
                 if (full) AddBypassMeshCollision(body, mesh);
             }
+            else if (name.Contains("PostFoot", StringComparison.Ordinal))
+            {
+                var bottom = (mesh.GlobalTransform * mesh.GetAabb()).Position.Y;
+                mesh.GlobalPosition += Vector3.Up * (GroundedYardPoint(mesh.GlobalPosition).Y - .025f - bottom);
+                mesh.MaterialOverride = PainterlyMaterialLibrary.ForColor("847d70", "stone");
+            }
             else if (name.Contains("ThresholdStone", StringComparison.Ordinal))
             {
                 // A gate sill is sunk flush in the path. Do not introduce a
@@ -169,6 +178,7 @@ public partial class Act1ConnectedWorld
             else if (name.Contains("Picket", StringComparison.Ordinal))
                 mesh.MaterialOverride = petrol;
         }
+        FitBabaiGateJoinery(gate, hinge, ivory, oak, iron);
         // The open leaf's oriented footprint follows the real pivot. Keep a
         // single contact under its timber, outside the surveyed walk chain.
         var leaf = FindDescendants<MeshInstance3D>(hinge)
@@ -177,6 +187,63 @@ public partial class Act1ConnectedWorld
         AddBabaiFenceContact(body, "OpenStreetLeaf", hinge.ToGlobal(leaf.GetCenter()),
             hinge.GlobalBasis.Orthonormalized(), leaf.Size * hinge.GlobalBasis.Scale.Abs());
         return (right.GlobalTransform * right.GetAabb()).Position.Z;
+    }
+
+    private static void FitBabaiGateJoinery(Node3D gate, Node3D hinge, Material ivory, Material oak, Material iron)
+    {
+        // Work in the imported gate's own metres. Each cap has a different
+        // bearing height. Pack the low end before spanning the two jambs.
+        var left = PublicBuildingShell.Bounds(gate, BypassMesh(gate, "Gate_PostCapLeft_LOD0"));
+        var right = PublicBuildingShell.Bounds(gate, BypassMesh(gate, "Gate_PostCapRight_LOD0"));
+        var plate = Math.Max(left.End.Y, right.End.Y) + .038f;
+        var centre = (left.GetCenter().X + right.GetCenter().X) * .5f;
+        var width = right.End.X - left.Position.X + .32f;
+        using var trim = YardSurface();
+        using var fittings = YardSurface();
+        using var sheet = YardSurface();
+        using var snow = VillageSeason.Winter ? YardSurface() : null;
+        foreach (var cap in new[] { left, right })
+        {
+            var x = cap.GetCenter().X;
+            CivicMember(trim, new(x, (cap.End.Y + plate) * .5f, 0), new(.28f, plate - cap.End.Y, .34f));
+            CivicMember(trim, new(x, plate + .052f, 0), new(.17f, .11f, .78f), edge: .006f);
+            // The kit's hinge and keeper sit in front of the uprights.
+            // Their return straps fasten to the actual wood on both sides.
+            var pin = BypassMesh(gate, x < centre ? "Gate_HingeLeft_LOD0" : "Gate_HingeRight_LOD0");
+            var point = gate.ToLocal(pin.GlobalPosition);
+            CivicMember(fittings, new(x, point.Y, point.Z * .5f), new(.084f, .106f, point.Z), edge: .005f);
+            CivicMember(fittings, new((point.X + x) * .5f, point.Y, point.Z),
+                new(Mathf.Abs(point.X - x) + .075f, .083f, .042f), edge: .004f);
+        }
+        // A shallow zinc cap sheds water onto either side of the opening.
+        // Its lowest edge is above the existing header contact.
+        const float reach = .45f, rise = .13f;
+        var pitch = Mathf.Atan2(rise, reach);
+        var length = reach / Mathf.Cos(pitch);
+        foreach (var side in new[] { -1f, 1f })
+        {
+            var axes = new Basis(Vector3.Right, side * pitch);
+            var at = new Vector3(centre, plate + .115f + rise * .5f, side * reach * .5f);
+            CivicMember(sheet, at, new(width, .044f, length), axes, .005f);
+            CivicMember(trim, new(centre, plate + .069f, side * .39f), new(width - .08f, .086f, .049f), edge: .005f);
+            if (snow is not null)
+                CivicMember(snow, at + axes.Y * .045f, new(width - .045f, .052f, length - .015f), axes, .01f);
+            else for (var k = -2; k <= 2; k++)
+                CivicMember(sheet, at + axes.Y * .029f + Vector3.Right * (k * .59f), new(.016f, .021f, length), axes);
+        }
+        CivicMember(sheet, new(centre, plate + .269f, 0), new(width + .025f, .043f, .104f), edge: .008f);
+        MountYardSurface(gate, "WicketSaddles", trim, ivory);
+        MountYardSurface(gate, "WicketStraps", fittings, iron);
+        MountYardSurface(gate, "WicketDripCap", sheet, RuralPropMaterials.Surface("zinc", "abb8b6"));
+        if (snow is not null)
+            MountYardSurface(gate, "WicketSnow", snow, PainterlyMaterialLibrary.ForColor("e6edf1", "snow_roof"));
+
+        // The original diagonal and the inspectable lower repair stay exposed
+        // on the face. Two ledges behind the pickets tie them to the pivot.
+        using var ledges = YardSurface();
+        foreach (var height in new[] { .46f, 1.24f })
+            CivicMember(ledges, new(.01f - hinge.Position.X, height, .019f), new(2.40f, .106f, .066f), edge: .004f);
+        MountYardSurface(hinge, "LeafLedgers", ledges, oak);
     }
 
     private Node3D? _babaiYardSideGatePivot;
@@ -231,10 +298,12 @@ public partial class Act1ConnectedWorld
         // "the yard's own way through is closed for the winter".
         var gapNorth = BabaiFenceStation(BabaiServiceGapZ + .55f);
         var gapSouth = BabaiFenceStation(BabaiServiceGapZ - .55f);
+        var pin = BabaiFenceStation(BabaiSideHingeZ);
+        pin.Y = YardLeafSweepGround(pin, 1.37f, 0, 90);
         var gate = new Node3D
         {
             Name = "BabaiYardLooseSideGate",
-            Position = presentation.ToLocal(GroundedYardPoint(BabaiFenceStation(BabaiSideHingeZ)))
+            Position = presentation.ToLocal(pin)
         };
         gate.SetMeta("presentationOnly", true);
         gate.SetMeta("visualOnly", true);
@@ -283,13 +352,13 @@ public partial class Act1ConnectedWorld
             .034f,
             .034f,
             1.00f,
-            new(-.07f, .53f, .02f),
+            new(0, .53f, 0),
             "49382d");
         // The loose leaf pivots around its existing donor origin. Bridge
         // the clearance between the stationary pin and the jamb behind it.
         foreach (var y in new[] { .27f, .83f })
-            AddVisualBox(gate, "JambStrap", new(.025f, .068f, .20f),
-                new(-.072f, y, -.062f), "4a4d4a", "metal");
+            AddVisualBox(gate, "JambStrap", new(.045f, .068f, .166f),
+                new(0, y, -.078f), "4a4d4a", "metal");
         AddVisualBox(gate, "LatchKeeper", new(.045f, .064f, .41f),
             new(-.073f, .83f, 1.47f), "4a4d4a", "metal");
         AddVisualBox(
@@ -324,9 +393,9 @@ public partial class Act1ConnectedWorld
             "BabaiYardSideFenceCollision");
         _babaiYardSideFenceCollision.SetMeta("babaiRelocated", true);
         var upperFenceEnd = BabaiFenceStation(FitBabaiStreetGate(core, _babaiYardSideFenceCollision));
-        AddYardSideFenceSpan(presentation, _babaiYardSideFenceCollision, "LowerFence", lowerFenceStart, gapSouth);
-        AddYardSideFenceSpan(presentation, _babaiYardSideFenceCollision, "LowerFenceGapNorth", gapNorth, lowerFenceEnd);
-        AddYardSideFenceSpan(presentation, _babaiYardSideFenceCollision, "UpperFence", upperFenceStart, upperFenceEnd);
+        BuildBabaiPalisade(presentation, _babaiYardSideFenceCollision,
+            [("LowerFence", lowerFenceStart, gapSouth), ("LowerFenceGapNorth", gapNorth, lowerFenceEnd),
+             ("UpperFence", upperFenceStart, upperFenceEnd)]);
 
         // EX05.3/EX05.4: the drift banked over the service gap. It is the only
         // EX05 barrier with real physics, so clearing it changes a passage; the
@@ -452,46 +521,48 @@ public partial class Act1ConnectedWorld
             throw new InvalidOperationException("Babai's original fence collision does not mirror its source panel.");
     }
 
-    private static void AddYardSideFenceSpan(Node3D parent, StaticBody3D body,
-        string name, Vector3 start, Vector3 end)
+    private static void BuildBabaiPalisade(Node3D parent, StaticBody3D body,
+        (string Name, Vector3 Start, Vector3 End)[] spans)
     {
-        // Street-facing boards run along +Z. One set of stations seats
-        // the pickets, the two rails and the matching collision together.
-        const float inset = .075f;
-        var length = end.Z - start.Z - 2f * inset;
-        var bays = Math.Max(1, Mathf.CeilToInt(length / 2.2f));
-        var panel = new Node3D { Name = name + "BoardedPanel", Position = GroundedYardPoint(start) };
-        parent.AddChild(panel);
-        var posts = new Vector3[bays + 1];
-        for (var i = 0; i <= bays; i++)
+        // H01's open palisade, with the green and pale scallops seen in V001.
+        // Keep the gaps, the loose panel and both service jambs independent.
+        using var posts = YardSurface();
+        using var rails = YardSurface();
+        using var boards = YardSurface();
+        using var tips = YardSurface();
+        foreach (var (name, start, end) in spans)
         {
-            var foot = GroundedYardPoint(start + Vector3.Back * (inset + length * i / bays));
-            posts[i] = foot;
-            var upright = foot + Vector3.Up * .55f;
-            AddVisualBox(panel, name + "Post" + i, new(.14f, 1.22f, .14f),
-                panel.ToLocal(upright), "74604b", "wood_fence_vertical");
-            AddVisualBox(panel, name + "Cap" + i, new(.17f, .055f, .17f),
-                panel.ToLocal(foot + Vector3.Up * 1.185f), "bdad90", "wood_fence_rail");
-            AddBabaiFenceContact(body, name + "Post" + i, upright + Vector3.Up * .025f,
-                Basis.Identity, new(.16f, 1.28f, .16f));
+            const float inset = .075f;
+            var length = end.Z - start.Z - 2f * inset;
+            var bays = Math.Max(1, Mathf.CeilToInt(length / 2.2f));
+            var a = Vector3.Zero;
+            for (var i = 0; i <= bays; i++)
+            {
+                var b = GroundedYardPoint(start + Vector3.Back * (inset + length * i / bays));
+                var foot = SupportBase(new(b.X, b.Z), Basis.Identity, .07f, .07f) - .06f;
+                var top = b.Y + 1.16f;
+                CivicMember(posts, parent.ToLocal(b with { Y = (foot + top) * .5f }), new(.14f, top - foot, .14f), edge: .007f);
+                CivicMember(tips, parent.ToLocal(b + Vector3.Up * 1.173f), new(.184f, .039f, .184f), edge: .006f);
+                CivicMember(tips, parent.ToLocal(b + Vector3.Up * 1.206f), new(.147f, .032f, .147f), edge: .006f);
+                AddBabaiFenceContact(body, name + "Post" + i, b + Vector3.Up * .575f,
+                    Basis.Identity, new(.16f, 1.28f, .16f));
+                if (i > 0) Bay(i == 1 ? name : name + (i - 1), a, b);
+                a = b;
+            }
         }
 
-        using var pickets = new SurfaceTool();
-        pickets.Begin(Mesh.PrimitiveType.Triangles);
-        for (var i = 0; i < bays; i++)
+        void Bay(string prefix, Vector3 a, Vector3 b)
         {
-            var a = posts[i];
-            var b = posts[i + 1];
             var beam = BeamBasis(a, b);
             var centre = (a + b) * .5f;
             var bayLength = a.DistanceTo(b);
-            var prefix = i == 0 ? name : name + i;
-            foreach (var (suffix, height) in new[] { ("RailHigh", .83f), ("RailLow", .27f) })
-            {
-                var rail = AddVisualBox(panel, prefix + suffix, new(.065f, .098f, bayLength),
-                    panel.ToLocal(centre + Vector3.Up * height), "806e59", "wood_fence_rail");
-                rail.GlobalBasis = beam;
-            }
+            var size = new Vector3(.065f, .098f, bayLength - .13f);
+            var high = parent.ToLocal(centre + Vector3.Up * .83f);
+            // Keep the measured W02 grain capture on its own real bearing rail.
+            if (prefix == "LowerFence")
+                AddVisualBox(parent, "LowerFenceRailHigh", size, high, "856d51", "wood_fence_rail").GlobalBasis = beam;
+            else CivicMember(rails, high, size, beam, .004f);
+            CivicMember(rails, parent.ToLocal(centre + Vector3.Up * .27f), size, beam, .004f);
             AddBabaiFenceContact(body, prefix + "RailHigh", centre + Vector3.Up * .54f,
                 beam, new(.16f, 1.08f, bayLength));
             var clear = b.Z - a.Z - .14f;
@@ -501,22 +572,22 @@ public partial class Act1ConnectedWorld
             {
                 var z = a.Z + .07f + pitch * (k + .5f);
                 var t = (z - a.Z) / (b.Z - a.Z);
-                var x = start.X + .047f;
+                var x = a.X + .047f;
                 var bottom = AgentBAct1HeightField.CollisionGround(x, z) + .075f;
-                var top = Mathf.Lerp(a.Y, b.Y, t) + 1.06f - .065f * Mathf.Sin(Mathf.Pi * t);
-                var pose = new Transform3D(Basis.Identity.Scaled(new(.034f, top - bottom, .106f)),
-                    panel.ToLocal(new(x, (top + bottom) * .5f, z)));
-                TimberHomeStyle.AppendMetricBox(pickets, pose);
+                var datum = Mathf.Lerp(a.Y, b.Y, t);
+                var arc = Mathf.Sin(Mathf.Pi * t);
+                var top = datum + 1.108f - .106f * arc;
+                var paint = datum + 1.037f - .19f * arc;
+                CivicMember(boards, parent.ToLocal(new(x, (paint + bottom) * .5f, z)),
+                    new(.034f, paint - bottom, .106f), edge: .004f);
+                CivicMember(tips, parent.ToLocal(new(x, (top + paint) * .5f, z)),
+                    new(.034f, top - paint, .106f), edge: .004f);
             }
         }
-        pickets.Index();
-        var boards = new MeshInstance3D
-        {
-            Name = name + "Pickets", Mesh = pickets.Commit(),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("8b7966", "wood_fence_vertical")
-        };
-        boards.SetMeta("visualOnly", true);
-        panel.AddChild(boards);
+        MountYardSurface(parent, "PalisadePosts", posts, PainterlyMaterialLibrary.ForColor("48766f", "wood_painted_trim"));
+        MountYardSurface(parent, "PalisadeBearers", rails, PainterlyMaterialLibrary.ForColor("856d51", "wood_fence_rail"));
+        MountYardSurface(parent, "PalisadePickets", boards, PainterlyMaterialLibrary.ForColor("6b9286", "wood_painted_trim"));
+        MountYardSurface(parent, "PalisadeCaps", tips, PainterlyMaterialLibrary.ForColor("e1d8bd", "wood_painted_trim"));
     }
 
     private StaticBody3D CreateYardCollisionBody(

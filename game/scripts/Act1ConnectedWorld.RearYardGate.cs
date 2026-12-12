@@ -11,17 +11,16 @@ public partial class Act1ConnectedWorld
     /// every old route to the rear field, orphaning the rear minaret-view
     /// discovery. The neighbour picket now stops short, and this gate dresses
     /// the opening on the yard's own visual language: two squared posts and
-    /// a leaf fixed open toward the field, always passable like GateBabai.
+    /// a leaf held open inside the yard, clear of the route into the field.
     /// Presentation only; the passage's physical width comes from the
     /// shortened authored fence and its auto-retired trimesh collision.
     /// </summary>
     private void BuildRearYardGate(Node3D core)
     {
         RetireNeighborPicketRun(core);
-        var village = _zoneInstances["village_day"] as StyleBenchmarkZone
-            ?? throw new InvalidOperationException(
-                "Connected Act I layout is missing the village_day interaction zone.");
         var presentation = new Node3D { Name = "RearYardGate" };
+        presentation.SetMeta("babaiRelocated", true);
+        presentation.SetMeta("placementOwner", nameof(Act1ConnectedWorld));
         presentation.SetMeta("presentationOnly", true);
         presentation.SetMeta("visualOnly", true);
         presentation.SetMeta("presentationOwner", nameof(Act1ConnectedWorld));
@@ -33,26 +32,77 @@ public partial class Act1ConnectedWorld
             "always-open rear gate reconnects the yard to the rear field behind the house");
         core.AddChild(presentation);
 
-        // The neighbour picket's authored replacement: one run west of the
-        // gate, in the yard's own rail-and-picket language, ending on the
-        // parcel's western edge where the dwelling takes over.
-        PicketRun(presentation, "RearNeighborPicketWest", new(-37.9f, 0f, -3.2f), new(-36.65f, 0f, -3.2f));
+        // Survey directly in the final street frame. The old diagonal
+        // crossed the enlarged west wall. Take the rear boundary from the
+        // lot and the return from the same room datum as the front door.
+        const float line = BabaiRelocation.DoorX + BabaiRelocation.YardBack + .30f;
+        const float west = BabaiRelocation.DoorZ + StyleBenchmarkInteriorFactory.DoorX - BabaiHousePlan.WallWest;
+        Vector3 Station(float z) => GroundedYardPoint(new(line, 0, west + z));
+        var end = Station(.41f);
+        var latch = Station(.93f);
+        var pivot = Station(2.42f);
+        var far = Station(3.43f);
+        using var paint = YardSurface();
+        using var caps = YardSurface();
+        using var oak = YardSurface();
+        using var steel = YardSurface();
+        foreach (var post in new[] { end, latch, pivot, far })
+        {
+            var bed = SupportBase(new(post.X, post.Z), Basis.Identity, .07f, .07f) - .035f;
+            var top = post.Y + 1.18f;
+            CivicMember(paint, post with { Y = (bed + top) * .5f }, new(.14f, top - bed, .14f), edge: .006f);
+            CivicMember(caps, post + Vector3.Up * 1.20f, new(.18f, .055f, .18f), edge: .005f);
+        }
+        foreach (var (a, b) in new[] { (end, latch), (pivot, far) })
+        {
+            var beam = BeamBasis(a, b);
+            foreach (var y in new[] { .27f, .84f })
+                CivicMember(oak, (a + b) * .5f + Vector3.Up * y, new(.067f, .09f, a.DistanceTo(b) - .13f), beam, .004f);
+            var count = Mathf.RoundToInt((b.Z - a.Z - .14f) / .16f);
+            for (var k = 0; k < count; k++)
+            {
+                var station = a.Lerp(b, (.07f + (b.Z - a.Z - .14f) * (k + .5f) / count) / (b.Z - a.Z));
+                station.X += .046f;
+                var bottom = GroundedYardPoint(station).Y + .058f;
+                var top = station.Y + 1.04f;
+                CivicMember(oak, station with { Y = (top + bottom) * .5f }, new(.032f, top - bottom, .112f), edge: .004f);
+            }
+        }
 
-        // Posts on the opening's edges. Grounded on the real heightfield.
-        Post(presentation, "RearGatePostEast", new(-35.45f, 0f, -3.2f));
-        Post(presentation, "RearGatePostWest", new(-36.65f, 0f, -3.2f));
-
-        // The open leaf hangs on the east post and swings into the passage
-        // toward the field, mirroring GateBabai's fixed-open state.
-        var hinge = new Node3D { Name = "RearGateLeafHinge", Position = GroundedYardPoint(new(-35.45f, 0f, -3.2f)) };
+        // Closed, the leaf runs along -Z between the jambs. It swings into
+        // this yard (+X), never onto the neighbouring lot or across a wall.
+        const float openAngle = -94f;
+        var width = pivot.Z - latch.Z - .21f;
+        var pin = pivot + new Vector3(.085f, 0, -.09f);
+        pin.Y = YardLeafSweepGround(pin, width + .02f, 180f, openAngle) + .065f;
+        var hinge = new Node3D { Name = "RearGateLeafHinge", Position = presentation.ToLocal(pin), RotationDegrees = new(0, 180, 0) };
         hinge.SetMeta("presentationOnly", true);
         presentation.AddChild(hinge);
-        var leaf = new Node3D { Name = "RearGateLeaf", RotationDegrees = new(0, -78, 0) };
+        var leaf = new Node3D { Name = "RearGateLeaf", RotationDegrees = new(0, openAngle, 0) };
         hinge.AddChild(leaf);
-        // Sawn vertical boards with drying gaps, battens and a Z-brace
-        // (replaces the former single-box slab and its flat brace).
-        AddBoardedLeaf(leaf, "RearGateLeafBoard", new(.09f, 1.02f, 1.06f), new(0f, .51f, .55f), "6f5a49");
-        DiscoveryCylinder(leaf, "RearGateLeafHingePin", .028f, .028f, .96f, new(-.05f, .51f, .04f), "42352b");
+        AddBoardedLeaf(leaf, "RearGateLeafBoard", new(.09f, 1.02f, width), new(0, .51f, width * .5f + .02f), "827052");
+        DiscoveryCylinder(hinge, "RearGateLeafHingePin", .026f, .026f, .88f, new(0, .52f, 0), "42352b");
+        foreach (var y in new[] { .224f, .816f })
+            CivicMember(steel, pin + new Vector3(-.035f, y, .045f), new(.107f, .064f, .13f), edge: .005f);
+        MountYardSurface(presentation, "RearGatePosts", paint, PainterlyMaterialLibrary.ForColor("52766e", "wood_painted_trim"));
+        MountYardSurface(presentation, "RearGateCaps", caps, PainterlyMaterialLibrary.ForColor("d4c9ad", "wood_painted_trim"));
+        MountYardSurface(presentation, "RearNeighborPicketWest", oak, PainterlyMaterialLibrary.ForColor("896f54", "wood_fence_vertical"));
+        MountYardSurface(presentation, "RearGateIronwork", steel, PainterlyMaterialLibrary.ForColor("474d48", "iron"));
+    }
+
+    private static float YardLeafSweepGround(Vector3 pin, float reach, float closed, float turn)
+    {
+        // At build time only, clear both the toe and the belly of the leaf
+        // throughout the swing. Contacts and interaction follow the same pin.
+        var high = GroundedYardPoint(pin).Y;
+        for (var sample = 0; sample <= 6; sample++)
+        {
+            var angle = Mathf.DegToRad(closed + turn * sample / 6f);
+            var tip = new Vector3(Mathf.Sin(angle), 0, Mathf.Cos(angle)) * reach;
+            high = Math.Max(high, GroundedYardPoint(pin + tip * .5f).Y);
+            high = Math.Max(high, GroundedYardPoint(pin + tip).Y);
+        }
+        return high;
     }
 
     // The authored picket component stays placed for the parcel's own book-
@@ -100,34 +150,5 @@ public partial class Act1ConnectedWorld
             }
         }
         GD.Print($"act1-rear-gate: retired_meshes={retired.Count} disabled_shapes={disabled} bypass={(bypass is null ? "missing" : bypass.GetPath())}");
-    }
-
-    private static void PicketRun(Node3D parent, string name, Vector3 from, Vector3 to)
-    {
-        var run = new Node3D { Name = name };
-        run.SetMeta("presentationOnly", true);
-        parent.AddChild(run);
-        var length = new Vector2(to.X - from.X, to.Z - from.Z).Length();
-        var yaw = Mathf.RadToDeg(Mathf.Atan2(to.X - from.X, to.Z - from.Z));
-        foreach (var (tag, height, colour) in new[] { ("RailHigh", .78f, "8a8d85"), ("RailLow", .34f, "7c7f78") })
-            AddVisualBox(run, name + tag, new(.10f, .09f, length),
-                GroundedYardPoint((from + to) * .5f) + Vector3.Up * height, colour, "wood_fence_rail", yawDegrees: yaw + 90);
-        var pickets = Mathf.Max(1, Mathf.RoundToInt(length / .34f));
-        for (var index = 0; index <= pickets; index++)
-        {
-            var t = index / (float)pickets;
-            var at = GroundedYardPoint(from + (to - from) * t);
-            AddVisualBox(run, $"{name}Picket{index}", new(.075f, .96f, .055f),
-                at + Vector3.Up * .48f, "9a9184", "wood", yawDegrees: yaw + 90);
-        }
-    }
-
-    private static void Post(Node3D parent, string name, Vector3 at)
-    {
-        var post = new Node3D { Name = name, Position = GroundedYardPoint(at) };
-        post.SetMeta("presentationOnly", true);
-        parent.AddChild(post);
-        AddVisualBox(post, name + "Shaft", new(.11f, 1.18f, .11f), new(0, .59f, 0), "6d5c47", "wood");
-        AddVisualBox(post, name + "Cap", new(.17f, .05f, .17f), new(0, 1.20f, 0), "7d6a52", "wood");
     }
 }

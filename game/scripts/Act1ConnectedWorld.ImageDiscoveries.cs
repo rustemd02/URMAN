@@ -343,18 +343,23 @@ public partial class Act1ConnectedWorld
             || _housePhotoEntryAnchor is not { } marker || !GodotObject.IsInstanceValid(marker)
             || !marker.IsInsideTree() || marker.IsQueuedForDeletion()) return false;
         // A Studio replacement can replace the mesh below the stable facade.
+        // On the rebuilt house the retained kit glass is hidden and off-axis.
         if (_housePhotoEntryWindow is not { } window || !GodotObject.IsInstanceValid(window)
             || !window.IsInsideTree() || window.IsQueuedForDeletion())
+        {
+            var frameName = facade.HasMeta("rebuiltBabaiHouse")
+                ? "Babai_WindowFront1_StructuralFrame" : "HeroHouse_Street_Window2_Glass_LOD0";
             _housePhotoEntryWindow = FindDescendants<MeshInstance3D>(facade)
-                .SingleOrDefault(mesh => mesh.Name == "HeroHouse_Street_Window2_Glass_LOD0");
+                .SingleOrDefault(mesh => mesh.Name == frameName);
+        }
         if (_housePhotoEntryWindow is not { Mesh: { } mesh } currentWindow) return false;
         var center = currentWindow.GlobalTransform * mesh.GetAabb().GetCenter();
         var front = ObservationHorizontal(facade.GlobalBasis.Z).Normalized();
         var side = ObservationHorizontal(facade.GlobalBasis.X).Normalized();
         if (front.LengthSquared() < .5f || side.LengthSquared() < .5f) return false;
-        // Same gate-side XZ as the existing three-window observation. Recompute
-        // from live geometry after relocation; saved metadata is in its old frame.
-        var foot = center + front * 1.2f - side * 2.4f;
+        // Leave the standing capsule clear of the post and the deck edge
+        // (0.72 m to the edge at the current Front1 opening).
+        var foot = center + front * 1.2f - side * 1.9f;
         foot.Y = AgentBAct1HeightField.CollisionGround(foot.X, foot.Z) + .05f;
         var towardWindow = center - foot;
         towardWindow.Y = 0f;

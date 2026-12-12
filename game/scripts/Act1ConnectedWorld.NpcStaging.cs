@@ -18,6 +18,12 @@ public partial class Act1ConnectedWorld
     private Tween? _gulsinaTurn;
     private float _gulsinaRestYaw;
     private object? _gulsinaSession;
+    private DialogueUi? _homeDialogue;
+    private Node3D? _homeAlbum;
+    private string? _gulsinaSpeaker;
+    private bool _gulsinaAtHome, _showBookPlace;
+    private (string? Dialogue, string? Node) _gulsinaLine;
+    private double _gulsinaTalkUntil;
     private AlsuStreetWalkPresentation? _alsuWalk;
 
     private void BuildAct1NpcStaging()
@@ -75,6 +81,17 @@ public partial class Act1ConnectedWorld
             _gulsinaWarningHeard = null;
             _gulsinaTurn?.Kill();
             _gulsinaNpc.Rotation = new Vector3(0f, _gulsinaRestYaw, 0f);
+            if (_runtimeBridge.IsPhotoWorldsCampaign)
+            {
+                if (_conversationFacing.TryGetValue(_gulsinaNpc, out var previous)) previous.Turn?.Kill();
+                _conversationFacing[_gulsinaNpc] = (_gulsinaRestYaw, false, null, 0);
+                _homeDialogue = _runtimeBridge.GetNodeOrNull<DialogueUi>("../DialogueUi");
+                _homeAlbum = _zoneInstances["house_old_pc"].GetNodeOrNull<Node3D>("PhotoWorldForestEntryTarget");
+                // The kit's role is a description ("family keeper"). Dialogue
+                // speaker roles instead match the actor's stable characterId.
+                _gulsinaSpeaker = _gulsinaNpc.GetMeta("characterId").AsString();
+                UpdateGulsinaSpeech(_gulsinaNpc, false);
+            }
         }
         if (!ReferenceEquals(_rinatSession, session))
         {
@@ -92,7 +109,12 @@ public partial class Act1ConnectedWorld
             && npcState.TryGetProperty("urman.chapter1:character/gulsina", out var gulsina)
             && gulsina.TryGetProperty("warning_heard", out var warning)
             && warning.ValueKind == System.Text.Json.JsonValueKind.True;
-        if (_gulsinaWarningHeard != warningHeard)
+        if (_runtimeBridge.IsPhotoWorldsCampaign)
+        {
+            _gulsinaAtHome = _runtimeBridge.ActiveSceneId == "urman.fullgame:scene/pw-home";
+            _showBookPlace = _gulsinaAtHome && _runtimeBridge.IsInteractionAvailable("urman.fullgame:interaction/pw-book-handoff");
+        }
+        else if (_gulsinaWarningHeard != warningHeard)
         {
             var newlyHeard = _gulsinaWarningHeard == false && warningHeard;
             _gulsinaWarningHeard = warningHeard;
@@ -189,7 +211,8 @@ public partial class Act1ConnectedWorld
     /// outside the story-driven turns (Alsu, Timur, Mansur, Naila, and the
     /// school staff member): they turn to face the player who stands in
     /// conversation range and return to their rest yaw when the player walks
-    /// away. Gulsina and Rinat keep their existing authored turns.
+    /// away. In PhotoWorlds Gulsina can also indicate the family album.
+    /// Chapter one's authored warning and Rinat's turns stay separate.
     /// </summary>
     private void UpdateConversationFacing()
     {
@@ -240,18 +263,38 @@ public partial class Act1ConnectedWorld
                 _conversationFacing[npc] = entry;
                 continue;
             }
-            if (!npc.IsVisibleInTree()) continue;
+            var family = ReferenceEquals(npc, _gulsinaNpc);
+            var focus = playerPosition;
             var distance = npc.GlobalPosition.DistanceTo(playerPosition);
-            if (!entry.Facing && distance <= 2.9f)
+            if (family)
+            {
+                // The entrance is 3 m from her. Ignore the kitchen, larder
+                // and floors directly above the same point in the hall.
+                var together = _gulsinaAtHome && ActiveZoneId == "house_old_pc"
+                    && _runtimeBridge?.SessionIdentity is not null && npc.IsVisibleInTree();
+                if (together)
+                {
+                    var p = _zoneInstances["house_old_pc"].ToLocal(playerPosition);
+                    together = p.Y < BabaiHousePlan.Headroom && p.Z > BabaiHousePlan.ZalBack && p.X > BabaiHousePlan.ZalWest
+                        && (p.Z < BabaiHousePlan.LobbyBack || p.X > BabaiHousePlan.LobbyEast
+                            || Mathf.Abs(p.X - BabaiHousePlan.LobbyAxis) < BabaiHousePlan.LobbyPassage * .5f);
+                }
+                UpdateGulsinaSpeech(npc, together && !_lifePlayer.ReducedMotion);
+                if (!together) distance = float.PositiveInfinity;
+                else if (_showBookPlace && !_lifePlayer.ReducedMotion && _homeAlbum is { } album && IsInstanceValid(album))
+                    focus = album.GlobalPosition;
+            }
+            else if (!npc.IsVisibleInTree()) continue;
+            if (!entry.Facing && distance <= (family ? 3.25f : 2.9f))
             {
                 entry.Turn?.Kill();
-                entry.Turn = TurnNpcTowardsPlayer(npc);
+                entry.Turn = TurnNpcTowards(npc, focus);
                 entry.Facing = true;
                 entry.RetargetAfter = now + 730;
                 _conversationFacing[npc] = entry;
                 npc.SetMeta("conversationFacing", "towards-player");
                 RecordConversationTurn(npc, "entered-range");
-                GreetOnApproach(npc, now);
+                if (!family) GreetOnApproach(npc, now);
             }
             else if (entry.Facing && distance >= 3.9f)
             {
@@ -273,12 +316,12 @@ public partial class Act1ConnectedWorld
                 // Keep the existing ground origin, foot rig and short yaw
                 // tween. A person walking around a speaker changes the target,
                 // while a still listener or a small shift does not restart it.
-                var direction = npc.GetParent<Node3D>().ToLocal(playerPosition) - npc.Position;
+                var direction = npc.GetParent<Node3D>().ToLocal(focus) - npc.Position;
                 direction.Y = 0f;
                 if (direction.LengthSquared() <= .0001f
                     || Mathf.Abs(Mathf.AngleDifference(npc.Rotation.Y,
                         Mathf.Atan2(direction.X, direction.Z))) <= Mathf.DegToRad(18f)) continue;
-                entry.Turn = TurnNpcTowardsPlayer(npc);
+                entry.Turn = TurnNpcTowards(npc, focus);
                 // 480ms turn plus 250ms of settled attention before considering
                 // another target. Never kill/restart a tracking tween per frame.
                 entry.RetargetAfter = now + 730;
@@ -288,23 +331,51 @@ public partial class Act1ConnectedWorld
         }
     }
 
+    private void UpdateGulsinaSpeech(Node3D actor, bool together)
+    {
+        if (_runtimeBridge is not { } bridge) return;
+        if (together && _homeDialogue is { } ui && IsInstanceValid(ui)
+            && ui.CurrentDialogueId is { } dialogue && ui.CurrentNodeId is { } node
+            && ui.CurrentSpeakerRole == _gulsinaSpeaker)
+        {
+            if (_gulsinaLine != (dialogue, node))
+            {
+                _gulsinaLine = (dialogue, node);
+                // Let the gesture settle while Aidar considers a reply, even
+                // when the same caption stays on screen for a long time.
+                var text = bridge.ResolveText(bridge.RequireDialogue(dialogue).Nodes[node].TextId);
+                if (_gulsinaTalkUntil > 0 || GeneratedCharacterKitDressing.PlayClip(actor, "Talk", .16))
+                    _gulsinaTalkUntil = bridge.PlayTimeSeconds + Math.Clamp(.9 + text.Length * .055, 1.5, 6);
+            }
+            if (_gulsinaTalkUntil > bridge.PlayTimeSeconds) return;
+        }
+        else _gulsinaLine = default;
+        if (_gulsinaTalkUntil <= 0) return;
+        GeneratedCharacterKitDressing.PlayClip(actor, "Idle", .2);
+        _gulsinaTalkUntil = 0;
+    }
+
     private static void RecordConversationTurn(Node3D npc, string reason)
     {
         npc.SetMeta("conversationTurnCount", npc.GetMeta("conversationTurnCount", 0L).AsInt64() + 1);
         npc.SetMeta("conversationTurnReason", reason);
     }
 
-    private Tween? TurnNpcTowardsPlayer(Node3D npc)
+    private Tween? TurnNpcTowardsPlayer(Node3D npc) =>
+        LifePlayer() is { } player ? TurnNpcTowards(npc, player.GlobalPosition) : null;
+
+    private Tween? TurnNpcTowards(Node3D npc, Vector3 focus)
     {
-        if (GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player) return null;
-        var toPlayer = npc.GetParent<Node3D>().ToLocal(player.GlobalPosition) - npc.Position;
+        var toPlayer = npc.GetParent<Node3D>().ToLocal(focus) - npc.Position;
         toPlayer.Y = 0f;
         if (toPlayer.LengthSquared() <= .0001f) return null;
         var yaw = npc.Rotation.Y + Mathf.AngleDifference(npc.Rotation.Y, Mathf.DegToRad(DirectionYaw(toPlayer)));
         var turn = CreateTween();
         turn.SetTrans(Tween.TransitionType.Sine);
         turn.SetEase(Tween.EaseType.Out);
-        turn.TweenProperty(npc, "rotation:y", yaw, .48f);
+        var duration = ReferenceEquals(npc, _gulsinaNpc) && _gulsinaAtHome
+            ? Mathf.Clamp(Mathf.Abs(yaw - npc.Rotation.Y) * .34f, .48f, .95f) : .48f;
+        turn.TweenProperty(npc, "rotation:y", yaw, duration);
         return turn;
     }
     private void UpdateOrdinaryNpcNightPresence(bool night)

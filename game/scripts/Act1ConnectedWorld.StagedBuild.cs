@@ -61,7 +61,6 @@ public partial class Act1ConnectedWorld
         yield return () => BuildFapServiceExploration();
         yield return () => BuildRoadsideDiscoveries();
         yield return () => BuildAct1YardDiscoveries();
-        yield return () => BuildAct1LanternDetails();
         yield return () => BuildAct1QuietCareDiscoveries();
         yield return () => BuildAct1OptionalDiscoveries();
         yield return () => BuildAct1CulvertVerandaDiscoveries();
@@ -99,6 +98,8 @@ public partial class Act1ConnectedWorld
         };
         yield return () => PrepareCentralMosqueGround();
         yield return () => ExcludeMosqueHallTerrain();
+        yield return () => BuildAct1LanternDetails();
+        yield return () => BuildHouseExteriorView();
         yield return () =>
         {
             ((StyleBenchmarkZone)_zoneInstances["village_day"]).FitHouseDoorToLeaf(

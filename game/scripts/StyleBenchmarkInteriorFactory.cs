@@ -60,6 +60,7 @@ public static partial class StyleBenchmarkInteriorFactory
         yield return GeneratedModularKitDressing.ScenePath;
         yield return GeneratedCharacterKitDressing.HumanScenePath;
         yield return HomeCupboardPbrModelPath;
+        yield return BabaiHousePlan.JoineryScene;
         yield return "res://assets/images/arrival_marat_childhood_existing_v1.png";
         yield return "res://assets/textures/painterly/old_fabric_v3_albedo.png";
         foreach (var path in ArrivalPersonalProps.FamilyBookResourcePaths()) yield return path;
@@ -89,6 +90,9 @@ public static partial class StyleBenchmarkInteriorFactory
         // unavailable. The thin ray target sits on its room-facing side.
         var leaf = Block(room, "HouseExitDoorPanel", new(DoorWidth, DoorHeight, .08f),
             new(DoorX, DoorHeight * .5f, BabaiHousePlan.WallFront-.02f), "4b382c", "wood");
+        // The reused exterior leaf shares this hinge and the same front plane.
+        // Leave the contact in its original place, inset only the interior skin.
+        leaf.GetNode<MeshInstance3D>("Visible").Position = new Vector3(0, 0, -.004f);
         var panels = new List<(Vector3 Size, Vector3 Centre)>();
         foreach (var x in new[] { -.30f, .30f })
         {

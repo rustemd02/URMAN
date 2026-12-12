@@ -50,5 +50,12 @@ internal static class BabaiHousePlan
     public static readonly Vector3 Attic = new(0, Storey, -2);
     public static readonly Vector3 KitchenArrival = new(.25f, .05f, -5.55f);
     public static readonly Vector3 LoftArrival = new(StairX, Loft + .05f, StairEnd - .70f);
-    public const float RoofHalfRun = Width * .5f + .55f;
+    // The change of pitch sits just outside the attic wall. Its steep
+    // returns bring the visible eaves to the second-storey ceiling without
+    // taking headroom from the landing or the bed under the roof.
+    public const float RoofHalfRun = Width * .5f + .28f;
+    public const float RoofEdge = Width * .5f + 1f;
+    public const float RoofKnee = Ridge - RoofHalfRun * (Ridge - Eave) / (Width * .5f);
+    public const float RoofDrip = Loft - .14f;
+    public const string JoineryScene = "res://assets/generated/babai_joinery.glb";
 }

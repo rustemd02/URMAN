@@ -27,7 +27,6 @@ public partial class Act1ConnectedWorld
                 "Act I core world is missing its presentation root.");
 
         BuildZiratOuterCulvert(village, core);
-        BuildHouseExteriorView(village, core);
         BuildHeroYardLoft(village, core);
     }
 
@@ -380,69 +379,46 @@ public partial class Act1ConnectedWorld
         target.SetMeta("plotGate", false);
     }
 
-    private void BuildHouseExteriorView(StyleBenchmarkZone village, Node3D core)
+    // The yard, mosque and their ground cuts are final by this stage. Neither
+    // the retired kit corners nor the old distant silhouette own this view.
+    private void BuildHouseExteriorView()
     {
-        var facade = core.GetNodeOrNull<Node3D>(
-                "Act1AuthoredExteriorKitPresentation/BabaiApproachDwellingFacade")
-            ?? throw new InvalidOperationException(
-                "The active Babai approach dwelling facade is required for the rear-corner view discovery.");
-        var minaret = core.GetNodeOrNull<Node3D>("DistantMinaretSilhouette")
-            ?? throw new InvalidOperationException(
-                "The authored distant minaret is required for the rear-corner view discovery.");
+        var village = (StyleBenchmarkZone)_zoneInstances["village_day"];
+        var shell = _babaiNewExterior
+            ?? throw new InvalidOperationException("The rear view needs the finished Babai house.");
+        var minaret = _mosqueRoom?.GetNodeOrNull<MeshInstance3D>("MosqueMinaretGallery/MosqueMinaretCrownCrescent")
+            ?? throw new InvalidOperationException("The rear view needs the completed minaret.");
+        var viewPoint = ObservationMeshCenter(minaret);
+        var west = shell.ToLocal(viewPoint).X < BabaiHousePlan.CentreX;
+        var rearCorner = shell.GetNode<MeshInstance3D>(west ? "Babai_Wall_West" : "Babai_Wall_East");
+        var corner = new Vector3(west ? BabaiHousePlan.WallWest : BabaiHousePlan.WallEast,
+            0, BabaiHousePlan.WallBack);
 
-        // Use the actual rear corners of the authored dwelling. Since the hero
-        // srub replaced its four plywood corner posts with the alternating log
-        // corner bond, the visible end-grain blocks own this anchor; both the
-        // retired posts and their replacements share the real corner XZ. The
-        // player walks around the house and looks toward the existing
-        // silhouette; no window, glass override or extra post participates in
-        // this discovery.
-        var rearCorners = FindDescendants<MeshInstance3D>(facade)
-            .Where(mesh => mesh.Mesh is not null
-                && (mesh.Name.ToString().StartsWith("HeroHouse_Corner", StringComparison.Ordinal)
-                    || mesh.Name.ToString().StartsWith("DwellingFacade_Corner_", StringComparison.Ordinal))
-                && facade.ToLocal(mesh.GlobalTransform * mesh.Mesh.GetAabb().GetCenter()).Z < -4f)
-            .ToArray();
-        if (rearCorners.Length < 2)
-            throw new InvalidOperationException(
-                "The authored dwelling is missing its two rear corner joints for the minaret view.");
-
-        var rearCorner = rearCorners
-            .OrderBy(mesh => mesh.GlobalPosition.DistanceSquaredTo(minaret.GlobalPosition))
-            .First();
-        var cornerMesh = rearCorner.Mesh
-            ?? throw new InvalidOperationException(
-                "The selected authored rear corner has no mesh for the minaret view.");
-        var cornerBounds = rearCorner.GlobalTransform * cornerMesh.GetAabb();
-        var houseCenter = facade.ToGlobal(new(StyleBenchmarkInteriorFactory.RoomOffset.X, 0,
-            StyleBenchmarkInteriorFactory.RoomOffset.Z));
-        var awayFromHouse = HorizontalDirection(cornerBounds.GetCenter() - houseCenter);
-        var accessAnchor = cornerBounds.GetCenter() + awayFromHouse * 1.60f + Vector3.Left * 2.60f;
-        accessAnchor.Y = AgentBAct1HeightField.CollisionGround(accessAnchor.X, accessAnchor.Z);
-
-        // Let the player discover the landmark while looking up toward it,
-        // rather than searching the snow for an invisible selection box.
+        // Just around the corner, outside the projecting log ends. Stepping
+        // towards the street here leaves the wood store behind the sight line.
+        var accessAnchor = GroundedYardPoint(shell.ToGlobal(corner + new Vector3(west ? -.85f : .85f, 0, .65f)));
         var eye = accessAnchor + Vector3.Up * 1.7f;
-        var sightline = (minaret.GlobalPosition + Vector3.Up * 13f - eye).Normalized();
+        var sightline = (viewPoint - eye).Normalized();
         var target = DiscoveryTarget(
             village,
             HouseExteriorViewSlug,
             new(.9f, .9f, .9f),
             village.ToLocal(eye + sightline * 1.6f),
             journal: false);
+        _observationRayExclusions.Add(target.GetRid());
         target.SetMeta("activePropPath", rearCorner.GetPath().ToString());
-        target.SetMeta("sourceFacadePath", facade.GetPath().ToString());
+        target.SetMeta("sourceFacadePath", shell.GetParent().GetPath().ToString());
         target.SetMeta("sourceCornerPath", rearCorner.GetPath().ToString());
+        target.SetMeta("sourceCornerWorldPosition", shell.ToGlobal(corner));
         target.SetMeta("architectureMode",
             "existing-authored-house-rear-corner; no window sightline or added posts");
         target.SetMeta("viewTargetPath", minaret.GetPath().ToString());
-        target.SetMeta("viewTargetWorldPosition", minaret.GlobalPosition);
-        target.SetMeta("viewDirection",
-            HorizontalDirection(minaret.GlobalPosition - accessAnchor));
+        target.SetMeta("viewTargetWorldPosition", viewPoint);
+        target.SetMeta("viewDirection", HorizontalDirection(viewPoint - accessAnchor));
         target.SetMeta("accessAnchor", accessAnchor);
         target.SetMeta("targetWorldPosition", accessAnchor);
         target.SetMeta("routeGeometry",
-            "Babai yard -> around the selected real rear corner -> face the existing DistantMinaretSilhouette");
+            "Babai yard -> around the rear corner -> look up at the village mosque minaret");
         target.SetMeta("requiresTeleport", false);
         target.SetMeta("requiresCrouch", false);
         target.SetMeta("physicalAction", "walk behind the house and look around the rear corner");

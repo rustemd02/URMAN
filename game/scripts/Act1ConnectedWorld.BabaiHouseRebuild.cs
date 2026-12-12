@@ -9,23 +9,57 @@ public partial class Act1ConnectedWorld
 {
     private Node3D? _babaiNewExterior;
 
-    private void BuildBabaiRebuiltHouse(Node3D facade)
+    private IEnumerable<Action> BuildBabaiRebuiltHouseJobs(Node3D facade)
     {
         var room = _zoneInstances["house_old_pc"];
-        var oldMeshes = FindDescendants<MeshInstance3D>(facade).ToArray();
-        var kit = facade.GetParent();
-        var donor = FindDescendants<MeshInstance3D>(kit).Where(m =>
-            m.Name.ToString().StartsWith("VariantA_TimberGable_Dwelling_", StringComparison.Ordinal)).ToArray();
-        Material MaterialFrom(string token, string fallback, string surface) => HeroHouseMaterial(
-            donor.FirstOrDefault(m => m.Name.ToString().Contains(token, StringComparison.Ordinal)), fallback, surface);
-        var timber = MaterialFrom("_Log", "806344", "wood_facade");
-        var roof = MaterialFrom("_Roof_LOD0", "704a40", "roof_metal");
-        var snow = MaterialFrom("_RoofSnow", "dce4ea", "snow_roof");
+        var weather = GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld");
+        var terrain = weather.GetNode<Node3D>("AgentB_TerrainRoadKit");
+        var terrainContacts = new Dictionary<string, List<CollisionShape3D>>(StringComparer.Ordinal);
+        var shell = new Node3D { Name = "BabaiWide_Dwelling" };
+        var roof = PainterlyMaterialLibrary.ForColor("596568", "roof_metal");
+        yield return () =>
+        {
+            // Collect the road contacts while retiring the old collision.
+            // No later overlay should have to walk the entire village again.
+            RetireBabaiFacade(facade, terrain.GetPath().ToString() + "/", terrainContacts);
+            facade.AddChild(shell);
+            shell.GlobalTransform = room.GlobalTransform;
+            shell.SetMeta("babaiRelocated", true);
+            shell.SetMeta("assetSource", BabaiHousePlan.JoineryScene);
+            shell.SetMeta("occupiedInterior", room.GetPath().ToString());
+            _babaiNewExterior = shell;
+            facade.SetMeta("rebuiltBabaiHouse", true);
+        };
+        yield return () => BuildBabaiNewExteriorGeometry(shell,
+            PainterlyMaterialLibrary.ForColor("76543b", "wood_facade"), roof,
+            PainterlyMaterialLibrary.ForColor("dce4ea", "snow_roof"));
+        yield return () =>
+        {
+            BuildBabaiHouseFoundation(shell);
+            _babaiHouseLamps.Clear();
+            var joinery = DressBabaiLandmarkHouse(shell);
+            BuildBabaiPorchNook(facade, shell, joinery);
+            BuildBabaiClock(room);
+        };
+        yield return () => AttachBabaiHouseOccluder(shell, roof);
+        yield return () =>
+        {
+            RegisterBabaiIndoorLights(room, shell);
+            UpdateBabaiHouseLight(ActiveZoneId == "kara_urman_night");
+            ShelterBabaiLoft(weather, shell);
+        };
+        yield return () => weather.ReconcileBuildingFoliage(shell);
+        yield return () => ExcludeBabaiRebuiltTerrain(weather, shell, terrain, terrainContacts);
+        yield return () => PublishBabaiHouseFootprint();
+    }
 
+    private void RetireBabaiFacade(Node3D facade, string terrainPrefix,
+        Dictionary<string, List<CollisionShape3D>> terrainContacts)
+    {
         // Keep the original closed door and stationary photo references. Only
         // their retired geometry is hidden; IDs and the entry datum stay put.
         var retiredPaths = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var old in oldMeshes)
+        foreach (var old in FindDescendants<MeshInstance3D>(facade))
         {
             if (old.Name == "HeroHouse_StreetDoorClosed_LOD0") continue;
             retiredPaths.Add(old.GetPath().ToString());
@@ -35,36 +69,23 @@ public partial class Act1ConnectedWorld
         }
         foreach (var shape in FindDescendants<CollisionShape3D>(this))
         {
-            var oldSource = shape.HasMeta("authoredSourceMesh")
-                && retiredPaths.Contains(shape.GetMeta("authoredSourceMesh").AsString());
+            var source = shape.HasMeta("authoredSourceMesh") ? shape.GetMeta("authoredSourceMesh").AsString() : null;
+            if (source is not null && source.StartsWith(terrainPrefix, StringComparison.Ordinal))
+            {
+                if (!terrainContacts.TryGetValue(source, out var group)) terrainContacts.Add(source, group = new());
+                group.Add(shape);
+            }
+            var oldSource = source is not null && retiredPaths.Contains(source);
             var rear = shape.HasMeta(HeroRearBoundaryOwnerMeta)
                 && shape.GetMeta(HeroRearBoundaryOwnerMeta).AsString() == HeroHouseRecipe.EntityId;
             if (!oldSource && !rear) continue;
             shape.Disabled = true;
             shape.SetMeta("babaiShellRetired", true);
         }
-        var shell = new Node3D { Name = "BabaiWide_Dwelling" };
-        facade.AddChild(shell);
-        shell.GlobalTransform = room.GlobalTransform;
-        shell.SetMeta("babaiRelocated", true);
-        shell.SetMeta("assetSource", "VariantA_TimberGable materials and TimberHomeStyle joinery; compact metric architecture");
-        shell.SetMeta("occupiedInterior", room.GetPath().ToString());
-        _babaiNewExterior = shell;
-        facade.SetMeta("rebuiltBabaiHouse", true);
-        BuildBabaiNewExteriorGeometry(shell, timber, roof, snow);
-        BuildBabaiHouseFoundation(shell);
-        TimberHomeStyle.DressParcel(facade, "babai-wide-house", allowAddedStorey: false);
-        RestoreBabaiActiveWindowGlass();
-        _babaiHouseLamps.Clear();
-        DressBabaiLandmarkHouse(shell);
-        // Only now are the final deck and yard ground in place. Keep the
-        // movable discovery out of the retired facade mesh set above.
-        BuildBabaiPorchNook(facade, shell);
-        AttachBabaiHouseOccluder(shell);
-        RegisterBabaiIndoorLights(room, shell);
-        UpdateBabaiHouseLight(ActiveZoneId == "kara_urman_night");
+    }
 
-        var weather = GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld");
+    private static void ShelterBabaiLoft(AgentBAct1ExteriorLayer weather, Node3D shell)
+    {
         // Fit nested shelter bands inside the roof's slopes. A single wide,
         // tall box also cleared outdoor flakes above the smaller roof.
         var slope=(BabaiHousePlan.Ridge-BabaiHousePlan.Eave)/(BabaiHousePlan.Width*.5f);
@@ -73,34 +94,26 @@ public partial class Act1ConnectedWorld
                 new(BabaiHousePlan.CentreX,(bottom+top)*.5f,BabaiHousePlan.CentreZ),
                 new((BabaiHousePlan.Ridge-top)/slope-.05f,(top-bottom)*.5f,BabaiHousePlan.Depth*.5f+.1f));
         weather.RegisterWeatherShelter(shell, new(StyleBenchmarkInteriorFactory.DoorX,1.22f,4.30f), new(1.40f,1.27f,.91f));
-        weather.ReconcileBuildingFoliage(shell);
-        ExcludeBabaiRebuiltTerrain();
-        PublishBabaiHouseFootprint();
     }
 
-    private static void AttachBabaiHouseOccluder(Node3D shell)
+    private static void AttachBabaiHouseOccluder(Node3D shell, Material roofMaterial)
     {
         var liningMaterial = PainterlyMaterialLibrary.ForColor("d5c9ae", "plaster_domestic", sheltered: true);
-        var roofMaterial = PainterlyMaterialLibrary.ForColor("454e50", "roof_metal");
-        static bool Lining(string name) => name.StartsWith("BabaiInnerLining", StringComparison.Ordinal);
-        var roofNames = new HashSet<string>(StringComparer.Ordinal) { "BabaiRoof-1", "BabaiRoof1" };
-        var sources = FindDescendants<MeshInstance3D>(shell)
-            .Where(mesh => mesh.Mesh is not null
-                && (Lining(mesh.Name.ToString()) || roofNames.Contains(mesh.Name.ToString())))
-            .ToArray();
-
+        var opaqueLining = IsOpaqueBabaiOccluderMaterial(liningMaterial);
+        var opaqueRoof = IsOpaqueBabaiOccluderMaterial(roofMaterial);
         var points = new List<Vector3>();
         var acceptedSurfaces = 0;
         var shellFromWorld = shell.GlobalTransform.AffineInverse();
-        foreach (var source in sources)
+        foreach (var child in shell.GetChildren())
         {
+            if (child is not MeshInstance3D { Visible: true, Mesh: { } mesh } source) continue;
             var name = source.Name.ToString();
-            var expectedMaterial = Lining(name) ? liningMaterial : roofMaterial;
-            if (!source.Visible || source.Mesh is null || source.Mesh.GetSurfaceCount() != 1
-                || !IsKnownOpaqueBabaiOccluderSurface(source.GetActiveMaterial(0), expectedMaterial))
-                continue;
+            var lining = name.StartsWith("BabaiInnerLining", StringComparison.Ordinal);
+            if (lining ? !opaqueLining : !opaqueRoof || name is not ("BabaiRoof-1" or "BabaiRoof1")) continue;
+            if (mesh.GetSurfaceCount() != 1
+                || !ReferenceEquals(source.GetActiveMaterial(0), lining ? liningMaterial : roofMaterial)) continue;
 
-            var faces = source.Mesh.GetFaces();
+            var faces = mesh.GetFaces();
             if (faces.Length == 0 || faces.Length % 3 != 0) continue;
             var sourceToShell = shellFromWorld * source.GlobalTransform;
             foreach (var vertex in faces) points.Add(sourceToShell * vertex);
@@ -119,9 +132,8 @@ public partial class Act1ConnectedWorld
         shell.AddChild(instance);
     }
 
-    private static bool IsKnownOpaqueBabaiOccluderSurface(Material? active, Material expected)
+    private static bool IsOpaqueBabaiOccluderMaterial(Material expected)
     {
-        if (!ReferenceEquals(active, expected)) return false;
         if (expected is BaseMaterial3D { Transparency: BaseMaterial3D.TransparencyEnum.Disabled }) return true;
         if (expected is not ShaderMaterial { Shader: { } shader }) return false;
 
@@ -199,26 +211,26 @@ public partial class Act1ConnectedWorld
         }
     }
 
-    private void ExcludeBabaiRebuiltTerrain()
+    private static void ExcludeBabaiRebuiltTerrain(AgentBAct1ExteriorLayer weather, Node3D shell, Node3D terrain,
+        Dictionary<string, List<CollisionShape3D>> terrainContacts)
     {
-        if (_babaiNewExterior is not { } shell) return;
-        var weather = GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld");
         var footprint = new Node3D { Name = "BabaiHouseTerrainFootprint", Position = new(BabaiHousePlan.CentreX, 0, BabaiHousePlan.CentreZ) };
         shell.AddChild(footprint);
         weather.ExcludeOccupiedRoomTerrain(footprint, new(BabaiHousePlan.Width*.5f, BabaiHousePlan.Depth*.5f), fitBabaiYard: false);
         var volume = new Aabb(new(BabaiHousePlan.West, -40, BabaiHousePlan.Back), new(BabaiHousePlan.Width, 80, BabaiHousePlan.Depth));
-        foreach (var overlay in FindDescendants<MeshInstance3D>(weather.GetNode<Node3D>("AgentB_TerrainRoadKit"))
-                     .Where(m => m.Name != "Terrain_Main" && m.Mesh is ArrayMesh).ToArray())
+        var local = shell.GlobalTransform.AffineInverse();
+        foreach (var overlay in FindDescendants<MeshInstance3D>(terrain))
         {
-            var localBounds = shell.GlobalTransform.AffineInverse() * overlay.GlobalTransform * overlay.Mesh.GetAabb();
+            if (overlay.Name == "Terrain_Main" || overlay.Mesh is not ArrayMesh mesh) continue;
+            var localBounds = local * overlay.GlobalTransform * mesh.GetAabb();
             if (!localBounds.Intersects(volume)) continue;
             CutBabaiMeshOpening(overlay, shell, volume);
-            var path = overlay.GetPath().ToString();
-            foreach (var contact in FindDescendants<CollisionShape3D>(this).Where(c =>
-                         c.HasMeta("authoredSourceMesh") && c.GetMeta("authoredSourceMesh").AsString() == path))
+            if (!terrainContacts.TryGetValue(overlay.GetPath().ToString(), out var contacts)) continue;
+            var collision = overlay.Mesh.GetSurfaceCount() == 0 ? null : overlay.Mesh.CreateTrimeshShape();
+            foreach (var contact in contacts)
             {
-                if (overlay.Mesh.GetSurfaceCount() == 0) contact.Disabled = true;
-                else contact.Shape = overlay.Mesh.CreateTrimeshShape();
+                if (collision is null) contact.Disabled = true;
+                else contact.Shape = collision;
             }
         }
     }

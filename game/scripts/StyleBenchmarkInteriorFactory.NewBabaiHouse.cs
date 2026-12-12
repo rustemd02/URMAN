@@ -6,6 +6,11 @@ namespace Urman.Godot;
 
 public static partial class StyleBenchmarkInteriorFactory
 {
+    private const float ZalEastWall = 4f;
+    private const float StairDoor = 2.75f, StairDoorWidth = 1.30f;
+    private const float KitchenDoor = 1.55f, KitchenDoorWidth = 1.25f;
+    private const float PartitionHalf = .06f;
+
     private static IEnumerable<Action> BuildNewBabaiHouseInteriorJobs(Node3D room)
     {
         var interior = new Node3D { Name = "NewBabaiHouseInterior" };
@@ -32,21 +37,23 @@ public static partial class StyleBenchmarkInteriorFactory
             interior.AddChild(wall);
             var holes = float.IsNaN(door) ? Array.Empty<Opening>()
                 : new[] { new Opening(door, width, 0, 2.25f) };
-            WallRun(wall, "Partition", alongX, plane, start, end, BabaiHousePlan.Headroom, .12f,
-                holes, "d5c9ae", "plaster_domestic");
+            WallRun(wall, "Partition", alongX, plane, start, end, BabaiHousePlan.Headroom, PartitionHalf * 2,
+                holes, floor == 0 ? "e2d5b9" : "d5c9ae", "plaster_domestic");
             if (!float.IsNaN(door)) DoorCasing(wall, "PassageTrim", alongX, plane, door, width, 2.25f, .16f);
         }
         // A straight view from the threshold to the hearth and family table.
         // The narrow old dead strip west of the stove is now an accessible
         // larder off the boot room, with its own ventilating sash.
-        yield return () => Partition("ZalEast", false, 4f, BabaiHousePlan.ZalBack, BabaiHousePlan.Front, 0, 2.75f, 1.30f);
-        yield return () => Partition("ZalBack", true, BabaiHousePlan.ZalBack, BabaiHousePlan.West, 4f, 0, 1.55f, 1.25f);
+        yield return () => Partition("ZalEast", false, ZalEastWall, BabaiHousePlan.ZalBack, BabaiHousePlan.Front, 0, StairDoor, StairDoorWidth);
+        yield return () => Partition("ZalBack", true, BabaiHousePlan.ZalBack, BabaiHousePlan.West, ZalEastWall, 0, KitchenDoor, KitchenDoorWidth);
         yield return () => Partition("ZalWest", false, BabaiHousePlan.ZalWest, BabaiHousePlan.ZalBack, BabaiHousePlan.LobbyBack, 0);
         yield return () => Partition("SeniHeader", true, BabaiHousePlan.LobbyBack, BabaiHousePlan.ZalWest,
             BabaiHousePlan.LobbyEast, 0, BabaiHousePlan.LobbyAxis, BabaiHousePlan.LobbyPassage);
         yield return () => Partition("SeniReturn", false, BabaiHousePlan.LobbyEast, BabaiHousePlan.LobbyBack,
             BabaiHousePlan.Front, 0);
         yield return () => BuildBabaiSeni(interior);
+        yield return () => FinishBabaiGroundFloor(interior);
+        yield return () => HangBabaiDaybedCarpet(interior);
         yield return () => Partition("ToiletWest", false, 2.2f, BabaiHousePlan.Back, -3.8f, 0, -5.4f, 1f);
         yield return () => Partition("ToiletEast", false, 4.05f, BabaiHousePlan.Back, BabaiHousePlan.ZalBack, 0);
         yield return () => Partition("ToiletSouth", true, -3.8f, 2.2f, 4.05f, 0);
@@ -56,8 +63,9 @@ public static partial class StyleBenchmarkInteriorFactory
         yield return () => Partition("UpperFamilyRoom", false, -1.6f, -3.25f, BabaiHousePlan.Front, BabaiHousePlan.Storey, -1.55f, 1.25f);
         yield return () => FinishHouseRooms(interior);
         yield return () => DressNewBabaiFamilyRoom(interior);
-        yield return () => BuildNewBabaiStairFlight(interior, 0);
-        yield return () => BuildNewBabaiStairFlight(interior, BabaiHousePlan.Storey);
+        var stringer = BabaiCutStringer();
+        yield return () => BuildNewBabaiStairFlight(interior, 0, stringer);
+        yield return () => BuildNewBabaiStairFlight(interior, BabaiHousePlan.Storey, stringer);
         // Guard the open shaft, leaving a full side-entry bay beside the low
         // treads. The .30 m strip at the south facade is not a turning landing.
         foreach (var level in new[] { BabaiHousePlan.Storey, BabaiHousePlan.Loft })
@@ -73,7 +81,7 @@ public static partial class StyleBenchmarkInteriorFactory
                 int bays = Mathf.CeilToInt((last-first)/.22f);
                 for (var i=0; i<=bays; i++)
                     rails.Add((new(.035f,.93f,.035f), new(railX,level+.465f,Mathf.Lerp(first,last,(float)i/bays))));
-                StairTimber(guard, "Balustrade", rails, "765842");
+                StairTimber(guard, "Balustrade", rails, "594132", spindleStart: 1);
             };
         yield return () =>
         {
@@ -96,22 +104,41 @@ public static partial class StyleBenchmarkInteriorFactory
         seni.AddChild(contacts);
         var bench = RuralPropModels.Bench(seni, "ChangingBench", new(-4.42f, 0, 3.14f), 180, 1.30f, false);
         RuralPropGeometry.AttachMemberContacts(bench, contacts);
-        Cylinder(seni,"SeniCeilingRose",.09f,.068f,new(DoorX,2.60f,2.34f),"554637","wood_prop",false);
-        Cylinder(seni,"SeniCeilingGlass",.11f,.125f,new(DoorX,2.51f,2.34f),"e3d8ba","enamel",false);
+        var rose = RuralPropGeometry.Lathe("SeniCeilingRose",
+            [new(0,0), new(.094f,0), new(.105f,.014f), new(.106f,.038f), new(.14f,.053f), new(.14f,.067f), new(0,.067f)], 20);
+        var glass = RuralPropGeometry.Lathe("SeniMilkGlass",
+            [new(0,0), new(.07f,.009f), new(.122f,.037f), new(.135f,.075f), new(.125f,.10f), new(.092f,.12f), new(.085f,.14f)], 20);
+        RuralPropGeometry.Part(seni,"SeniCeilingRose",rose,new(DoorX,2.563f,2.34f),
+            PainterlyMaterialLibrary.ForColor("554637","wood_prop",sheltered:true));
+        RuralPropGeometry.Part(seni,"SeniCeilingGlass",glass,new(DoorX,2.43f,2.34f),
+            PainterlyMaterialLibrary.ForColor("e3d8ba","enamel",sheltered:true));
         Light(seni,"SeniBulb",new(DoorX,2.45f,2.34f),"e3c697",.74f,3.2f,shadow:false);
+        BuildBabaiPegRail(seni);
         // Keep the walk from the exit to the family table clear. Wet shoes
         // stay on a tray below the seat; the runner starts after the sill.
-        Prop(seni, "DoorRunner", new(1.09f, .012f, 1.32f), new(DoorX, .006f, 2.43f), "4a625e", "carpet");
+        Prop(seni, "DoorRunner", new(1.09f, .012f, 1.72f), new(DoorX, .006f, 2.35f), "4a625e", "cloth");
         var stripes = new List<(Vector3 Size, Vector3 Centre)>();
         foreach (var end in new[] { -1, 1 })
-        foreach (var distance in new[] { .49f, .55f, .58f })
-            stripes.Add((new(1.075f, .004f, distance == .49f ? .035f : .012f), new(DoorX, .013f, 2.43f + end * distance)));
+        {
+            foreach (var distance in new[] { .66f, .72f, .76f })
+                stripes.Add((new(1.075f, .003f, distance == .66f ? .035f : .012f), new(DoorX, .013f, 2.35f + end * distance)));
+            stripes.Add((new(.016f, .003f, 1.28f), new(DoorX + end * .50f, .013f, 2.35f)));
+            for (var i = 0; i < 32; i++)
+                stripes.Add((new(.020f, .004f, .04f + .004f * (i % 3)), new(DoorX - .496f + i*.032f, .004f, 2.35f + end*.878f)));
+        }
         BatchedRoomDetail(seni, "RunnerBorders", stripes, .0006f, "b69f78", "cloth");
         Prop(seni, "ShoeTray", new(.82f, .025f, .40f), new(-4.42f, .0125f, 3.10f), "433f37", "plastic_abs");
-        var shoes = new List<(Vector3 Size, Vector3 Centre)>();
+        var uppers = new List<(Vector3 Size, Vector3 Centre)>();
+        var soles = new List<(Vector3 Size, Vector3 Centre)>();
         foreach (var x in new[] { -4.70f, -4.54f, -4.31f, -4.15f })
-            shoes.Add((new(.125f, .095f, .28f), new(x, .073f, 3.08f)));
-        BatchedRoomDetail(seni, "WorkShoes", shoes, .032f, "453f37", "fabric_upholstery");
+        {
+            var z = x < -4.4f ? 3.08f : 3.105f;
+            soles.Add((new(.124f, .022f, .29f), new(x, .036f, z)));
+            uppers.Add((new(.119f, .074f, .236f), new(x, .084f, z-.02f)));
+            uppers.Add((new(.114f, .095f, .129f), new(x, .094f, z+.068f)));
+        }
+        BatchedRoomDetail(seni, "WorkShoes", uppers, .035f, "53473b", "fabric_upholstery");
+        BatchedRoomDetail(seni, "WorkSoles", soles, .010f, "393733", "plastic_abs");
         if (!VillageSeason.Summer)
         {
             var boot = RuralPropGeometry.Lathe("FeltBoot", [new(.061f, 0), new(.053f, .075f),
@@ -140,12 +167,175 @@ public static partial class StyleBenchmarkInteriorFactory
                 i == 1 ? "899b8d" : "d6ceaf", "cloth_towel");
     }
 
-    private static void BatchedRoomDetail(Node3D room, string name, List<(Vector3 Size, Vector3 Centre)> pieces,
-        float bevel, string color, string surface)
+    private static void BuildBabaiPegRail(Node3D seni)
     {
-        var part = RuralPropGeometry.Part(room, name, WingFurnitureTimber(pieces, bevel), Vector3.Zero,
+        // The narrow return is solid. The bench opposite is below an inward-opening sash.
+        var rack = new Node3D { Name = "PegRail", Position = new(BabaiHousePlan.LobbyEast - PartitionHalf, 0, 2.37f),
+            RotationDegrees = new(0, -90, 0) };
+        seni.AddChild(rack);
+        BatchedRoomDetail(rack, "HatShelf",
+            [(new(1.40f,.16f,.034f), new(0,1.76f,.017f)), (new(1.46f,.03f,.195f), new(0,1.855f,.0975f)),
+             (new(.034f,.23f,.135f), new(-.624f,1.725f,.097f)), (new(.034f,.23f,.135f), new(.624f,1.725f,.097f))],
+            .004f, "765037", "wood_furniture_interior");
+        var peg = RuralPropGeometry.Lathe("SeniPeg",
+            [new(.024f,0), new(.023f,.015f), new(.013f,.02f), new(.014f,.083f), new(.025f,.09f), new(.024f,.103f), new(0,.11f)], 10);
+        using var pegs = new SurfaceTool();
+        pegs.Begin(Mesh.PrimitiveType.Triangles);
+        for (var i = 0; i < 4; i++)
+            pegs.AppendFrom(peg, 0, new Transform3D(new Basis(Vector3.Right, Mathf.DegToRad(78)), new(-.48f+i*.32f,1.752f,.033f)));
+        RuralPropGeometry.Part(rack, "TurnedPegs", pegs.Commit(), Vector3.Zero,
+            PainterlyMaterialLibrary.ForColor("ba8956", "wood_prop", sheltered:true));
+        var linen = PainterlyMaterialLibrary.ForColor("d4bd96", "cloth_towel", sheltered:true);
+        RuralPropGeometry.Part(rack, "WorkApron", BabaiHangingTextile(.55f, .98f, gathered:true),
+            new(-.16f,1.779f,.106f), PainterlyMaterialLibrary.ForColor("697c78","fabric_upholstery",sheltered:true));
+        RuralPropGeometry.Part(rack, "FoldedScarfBack", BabaiHangingTextile(.19f, .72f, gathered:true),
+            new(.466f,1.78f,.081f), linen, new(0,0,-4));
+        RuralPropGeometry.Part(rack, "FoldedScarfFront", BabaiHangingTextile(.18f, .48f, gathered:true),
+            new(.491f,1.78f,.12f), linen, new(0,0,5));
+    }
+
+    // Both textiles face into the room from a solid wall. A single hook pulls
+    // the folds together. The heavy palas sags only between its five fixings.
+    private static ArrayMesh BabaiHangingTextile(float width, float height, bool gathered)
+    {
+        const int columns = 32, rows = 10;
+        using var cloth = new SurfaceTool();
+        cloth.Begin(Mesh.PrimitiveType.Triangles);
+        void Vertex(int i, int j)
+        {
+            float u = (float)i / columns, v = (float)j / rows;
+            float fold = Mathf.Sin((u * 4f + .11f * v) * Mathf.Tau);
+            float spread = gathered ? .085f + .915f * (1f - Mathf.Exp(-6f * v)) : 1f;
+            float sag = gathered ? v * (.018f * fold + .04f * (u-.5f)) : .012f * Mathf.Pow(Mathf.Sin(u * 4f * Mathf.Pi), 2f);
+            float depth = gathered ? spread * .015f * fold : v * (.005f * fold + .007f * v);
+            cloth.SetUV(new(u, v));
+            cloth.AddVertex(new((u-.5f)*spread*width, -v*height-sag, depth));
+        }
+        for (var y = 0; y < rows; y++)
+        for (var x = 0; x < columns; x++)
+        {
+            Vertex(x,y); Vertex(x+1,y); Vertex(x+1,y+1);
+            Vertex(x,y); Vertex(x+1,y+1); Vertex(x,y+1);
+        }
+        cloth.Index();
+        cloth.GenerateNormals();
+        return cloth.Commit();
+    }
+
+    private static void HangBabaiDaybedCarpet(Node3D interior)
+    {
+        const float x = ZalEastWall - PartitionHalf;
+        var batten = new List<(Vector3 Size, Vector3 Centre)> { (new(.034f,.056f,2.28f), new(x-.017f,2.24f,.45f)) };
+        for (var i = 0; i <= 4; i++)
+            batten.Add((new(.018f,.036f,.026f), new(x-.04f,2.222f,-.63f+i*.54f)));
+        BatchedRoomDetail(interior, "DaybedCarpetBatten", batten, .003f, "694833", "wood_furniture_interior");
+        RuralPropGeometry.Part(interior, "DaybedWallPalas", BabaiHangingTextile(2.16f, 1.17f, gathered:false),
+            new(x-.036f,2.23f,.45f), PainterlyMaterialLibrary.ForHeroCarpet("988e80"), new(0,-90,0));
+    }
+
+    private static void BatchedRoomDetail(Node3D room, string name, List<(Vector3 Size, Vector3 Centre)> pieces,
+        float bevel, string color, string surface, float range = 24f)
+    {
+        // A single chamfer catches the light on long narrow trim. Reserve the
+        // denser rounded edges for soft objects that change silhouette.
+        using var batch = new SurfaceTool();
+        batch.Begin(Mesh.PrimitiveType.Triangles);
+        foreach (var (size, centre) in pieces)
+            batch.AppendFrom(bevel > .006f ? RuralPropGeometry.BevelBox(size, bevel) : RuralPropGeometry.ChamferBox(size, bevel),
+                0, new Transform3D(Basis.Identity, centre));
+        var part = RuralPropGeometry.Part(room, name, batch.Commit(), Vector3.Zero,
             PainterlyMaterialLibrary.ForColor(color, surface, sheltered:true));
-        part.VisibilityRangeEnd = 24;
+        part.VisibilityRangeEnd = range;
+    }
+
+    private static void FinishBabaiGroundFloor(Node3D interior)
+    {
+        const float west = BabaiHousePlan.ZalWest + PartitionHalf, east = ZalEastWall - PartitionHalf;
+        const float back = BabaiHousePlan.ZalBack + PartitionHalf, lobby = BabaiHousePlan.LobbyBack;
+        const float returnWall = BabaiHousePlan.LobbyEast, front = BabaiHousePlan.Front;
+        const float ceiling = BabaiHousePlan.Headroom - .01f;
+        var walnut = new List<(Vector3 Size, Vector3 Centre)>();
+        var honey = new List<(Vector3 Size, Vector3 Centre)>();
+        var painted = new List<(Vector3 Size, Vector3 Centre)>();
+        var edges = new List<(Vector3 Size, Vector3 Centre)>();
+        static Vector3 Axis(bool alongX, float along, float y, float across) =>
+            alongX ? new(along,y,across) : new(across,y,along);
+
+        void Lining(bool alongX, float plane, int inward, float a, float b, bool seni = false, bool exterior = false)
+        {
+            // Stop below the window stools. Use the existing perimeter skirting
+            // on the outside walls and join the new runs to the door plinths.
+            float length = b - a, mid = (a+b)*.5f, top = exterior ? .64f : seni ? .98f : .84f;
+            Vector3 At(float along, float y, float depth) => Axis(alongX, along, y, plane + inward*depth);
+            Vector3 Size(float span, float height, float depth) => Axis(alongX, span, height, depth);
+            if (seni)
+            {
+                int count = Mathf.CeilToInt(length/.135f);
+                float pitch = length/count;
+                for (int i = 0; i < count; i++)
+                    painted.Add((Size(pitch,top-.10f,.021f), At(a+(i+.5f)*pitch,(top+.10f)*.5f,.010f)));
+            }
+            else
+            {
+                float pitch = (top-.10f)/4;
+                for (int i = 0; i < 4; i++)
+                    honey.Add((Size(length,pitch,.024f), At(mid,.10f+(i+.5f)*pitch,.0115f)));
+            }
+            if (!exterior) walnut.Add((Size(length,.10f,.038f), At(mid,.05f,.019f)));
+            walnut.Add((Size(length,.037f,.043f), At(mid,top+.0185f,.0215f)));
+            edges.Add((Size(length,.013f,.030f), At(mid,top-.0065f,.015f)));
+        }
+
+        Lining(false, returnWall-PartitionHalf, -1, lobby+PartitionHalf, front, seni:true);
+        Lining(false, BabaiHousePlan.West, 1, lobby, front-.05f, seni:true, exterior:true);
+        Lining(true, front, -1, BabaiHousePlan.West+.05f, DoorX-.75f, seni:true, exterior:true);
+        Lining(true, lobby+PartitionHalf, 1, BabaiHousePlan.ZalWest,
+            BabaiHousePlan.LobbyAxis-BabaiHousePlan.LobbyPassage*.5f-.08f, seni:true);
+        Lining(false, returnWall+PartitionHalf, 1, lobby, front);
+        Lining(true, front, -1, returnWall+PartitionHalf, east, exterior:true);
+        Lining(false, east, -1, back, StairDoor-StairDoorWidth*.5f-.08f);
+        Lining(true, back, 1, west, KitchenDoor-KitchenDoorWidth*.5f-.08f);
+        Lining(true, back, 1, KitchenDoor+KitchenDoorWidth*.5f+.08f, east);
+        // The middle of this partition is the stove's bare plaster backing.
+        Lining(false, west, 1, back, StoveAnchor.Z-1f);
+        Lining(false, west, 1, StoveAnchor.Z+1f, lobby-PartitionHalf);
+
+        void OpeningTrim(bool alongX, float plane, float centre, float width)
+        {
+            Vector3 At(float along, float y, float depth) => Axis(alongX, centre+along, y, plane+depth);
+            Vector3 Size(float span, float height, float depth) => Axis(alongX, span, height, depth);
+            // Profile the existing 80 mm architraves, keeping the clear width
+            // and the continuous collision floor underneath the worn saddles.
+            foreach (int side in new[] { -1, 1 })
+            {
+                float edge = side*width*.5f;
+                walnut.Add((Size(.08f,.165f,.198f), At(edge+side*.04f,.0825f,0)));
+                painted.Add((Size(.046f,2.085f,.176f), At(edge+side*.043f,1.2075f,0)));
+                edges.Add((Size(.012f,2.085f,.182f), At(edge+side*.012f,1.2075f,0)));
+            }
+            painted.Add((Size(width+.16f,.064f,.176f), At(0,2.29f,0)));
+            walnut.Add((Size(width+.176f,.039f,.20f), At(0,2.346f,0)));
+            edges.Add((Size(width+.16f,.012f,.182f), At(0,2.256f,0)));
+            walnut.Add((Size(width,.008f,.17f), At(0,.004f,0)));
+            honey.Add((Size(width-.022f,.005f,.119f), At(0,.0095f,0)));
+        }
+        OpeningTrim(true, lobby, BabaiHousePlan.LobbyAxis, BabaiHousePlan.LobbyPassage);
+        OpeningTrim(true, BabaiHousePlan.ZalBack, KitchenDoor, KitchenDoorWidth);
+        OpeningTrim(false, ZalEastWall, StairDoor, StairDoorWidth);
+
+        // The return carries the lower beam above the entrance. Short joists
+        // land against it on either side, leaving the stovepipe and cord clear.
+        walnut.Add((new(.16f,.18f,front-back), new(returnWall,ceiling-.09f,(front+back)*.5f)));
+        walnut.Add((new(returnWall-.08f-west,.18f,.155f), new((west+returnWall-.08f)*.5f,ceiling-.09f,lobby)));
+        foreach (float z in new[] { -2.77f, -1.02f, .73f, 2.48f })
+        {
+            if (z < lobby) honey.Add((new(returnWall-.08f-west,.108f,.117f), new((west+returnWall-.08f)*.5f,ceiling-.054f,z)));
+            honey.Add((new(east-returnWall-.08f,.108f,.117f), new((east+returnWall+.08f)*.5f,ceiling-.054f,z)));
+        }
+        BatchedRoomDetail(interior,"ZalTimberAndSills",walnut,.005f,"60412f","wood_furniture_interior");
+        BatchedRoomDetail(interior,"HoneyBoardsAndJoists",honey,.004f,"b38253","wood_furniture_interior");
+        BatchedRoomDetail(interior,"SeniOilPaint",painted,.003f,"527977","wood_painted_trim");
+        BatchedRoomDetail(interior,"WornMouldingEdges",edges,.002f,"bd9c6d","wood_furniture_interior");
     }
 
     private static void FinishHouseRooms(Node3D interior)
@@ -227,16 +417,71 @@ public static partial class StyleBenchmarkInteriorFactory
 
     // Each run is a single visual batch per finish, with exact individual
     // solid members. Gaps remain open for sightlines and object placement.
-    private static void StairTimber(StaticBody3D body, string name, List<(Vector3 Size, Vector3 Centre)> parts, string color)
+    private static void StairTimber(StaticBody3D body, string name, List<(Vector3 Size, Vector3 Centre)> parts,
+        string color, int spindleStart = int.MaxValue)
     {
-        RuralPropGeometry.Part(body, name, WingFurnitureTimber(parts, .004f), Vector3.Zero,
-            PainterlyMaterialLibrary.ForColor(color, "wood_furniture_interior", sheltered:true));
+        BatchedRoomDetail(body, name, spindleStart < parts.Count ? parts.GetRange(0,spindleStart) : parts,
+            .004f, color, "wood_furniture_interior", range:0);
+        if (spindleStart < parts.Count)
+        {
+            // Same footprint and spacing as the original square contacts.
+            var spindle = RuralPropGeometry.Lathe("BabaiBaluster",
+                [new(.0175f,0), new(.0175f,.14f), new(.012f,.16f), new(.012f,.22f),
+                 new(.0175f,.24f), new(.016f,.27f), new(.011f,.34f), new(.015f,.62f),
+                 new(.0175f,.72f), new(.012f,.75f), new(.012f,.80f), new(.0175f,.82f), new(.0175f,1f)], 8);
+            using var batch = new SurfaceTool();
+            batch.Begin(Mesh.PrimitiveType.Triangles);
+            for (int i = spindleStart; i < parts.Count; i++)
+            {
+                var (size, centre) = parts[i];
+                batch.AppendFrom(spindle, 0, new Transform3D(Basis.Identity.Scaled(new(1,size.Y,1)), centre-Vector3.Up*(size.Y*.5f)));
+            }
+            RuralPropGeometry.Part(body, name+"Spindles", batch.Commit(), Vector3.Zero,
+                PainterlyMaterialLibrary.ForColor("826043","wood_furniture_interior",sheltered:true));
+        }
         for (var i=0; i<parts.Count; i++)
             body.AddChild(new CollisionShape3D { Name=name+i, Shape=new BoxShape3D { Size=parts[i].Size },
                 Position=parts[i].Centre });
     }
 
-    private static void BuildNewBabaiStairFlight(Node3D parent, float floor)
+    private static ArrayMesh BabaiCutStringer()
+    {
+        const float rise = BabaiHousePlan.Storey / BabaiHousePlan.StairCount, tread = BabaiHousePlan.StairTread;
+        const float half = .0435f;
+        using var stock = new SurfaceTool();
+        stock.Begin(Mesh.PrimitiveType.Triangles);
+        void Face(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal)
+        {
+            if ((b-a).Cross(c-a).Dot(normal)>0) (b,d) = (d,b);
+            void Point(Vector3 p)
+            {
+                stock.SetNormal(normal);
+                stock.SetUV(normal.X != 0 ? new(p.Z,p.Y) : new(p.X,normal.Y != 0 ? p.Z : p.Y));
+                stock.AddVertex(p);
+            }
+            Point(a); Point(b); Point(c); Point(a); Point(c); Point(d);
+        }
+        for (int i = 0; i < BabaiHousePlan.StairCount; i++)
+        {
+            // House each riser into a notch and seat the full tread on the
+            // horizontal cut. Only the underside follows the pitch.
+            bool last = i == BabaiHousePlan.StairCount-1;
+            float front = BabaiHousePlan.StairStart - i*tread - .025f;
+            float back = last ? BabaiHousePlan.StairEnd : front-tread;
+            float top = (i+1)*rise-.045f, previous = Mathf.Max(0, i*rise-.045f);
+            float foot = Mathf.Max(0, previous-.12f), heel = Mathf.Max(0, top-.12f);
+            foreach (float x in new[] { -half, half })
+                Face(new(x,foot,front),new(x,heel,back),new(x,top,back),new(x,top,front),Vector3.Right*Mathf.Sign(x));
+            Face(new(-half,top,front),new(half,top,front),new(half,top,back),new(-half,top,back),Vector3.Up);
+            Face(new(-half,foot,front),new(half,foot,front),new(half,heel,back),new(-half,heel,back),
+                new Vector3(0,back-front,foot-heel).Normalized());
+            Face(new(-half,previous,front),new(half,previous,front),new(half,top,front),new(-half,top,front),Vector3.Back);
+            if (last) Face(new(-half,heel,back),new(half,heel,back),new(half,top,back),new(-half,top,back),Vector3.Forward);
+        }
+        return stock.Commit();
+    }
+
+    private static void BuildNewBabaiStairFlight(Node3D parent, float floor, ArrayMesh stringer)
     {
         var stairs = new StaticBody3D { Name = "StairsFrom"+floor, Position = Vector3.Up*floor,
             CollisionLayer = 1, CollisionMask = 0 };
@@ -248,18 +493,28 @@ public static partial class StyleBenchmarkInteriorFactory
         // narrow strip at the front wall alone can't accommodate a capsule.
         var steps = new List<(Vector3 Size, Vector3 Centre)>();
         var joinery = new List<(Vector3 Size, Vector3 Centre)>();
+        var lips = new List<(Vector3 Size, Vector3 Centre)>();
         for (var i=0;i<BabaiHousePlan.StairCount;i++)
         {
             var top=(i+1)*rise; var z=low-(i+.5f)*tread;
             steps.Add((new(1.15f,.045f,tread),new(BabaiHousePlan.StairX,top-.0225f,z)));
             joinery.Add((new(1.15f,rise-.045f,.025f),
                 new(BabaiHousePlan.StairX,i*rise+(rise-.045f)*.5f,z+tread*.5f-.0125f)));
+            lips.Add((new(1.145f,.029f,.018f),new(BabaiHousePlan.StairX,top-.019f,z+tread*.5f+.003f)));
         }
+        int firstSpindle = joinery.Count;
         steps.Add((new(1.175f,rise,.80f), new(4.6875f,rise*.5f,3.10f)));
-        var wood=PainterlyMaterialLibrary.ForColor("5d4a38","wood_prop",sheltered:true);
+        var wood=PainterlyMaterialLibrary.ForColor("523a2a","wood_prop",sheltered:true);
+        if (floor > 0)
+        {
+            // Carry the foot of the upper flight back to the shaft header.
+            const float length = BabaiHousePlan.ShaftSouth - low + tread;
+            RuralPropGeometry.Block(stairs,"StairHeelBeam",new(1.15f,BabaiHousePlan.Slab,length),
+                new(BabaiHousePlan.StairX,-BabaiHousePlan.Slab*.5f,BabaiHousePlan.ShaftSouth-length*.5f),wood,.004f);
+        }
         foreach (var x in new[] { 5.32f,6.38f })
         {
-            RuralPropGeometry.Tube(stairs,"Stringer"+x,new(x,.025f,low),new(x,BabaiHousePlan.Storey-.13f,high),.065f,wood);
+            RuralPropGeometry.Part(stairs,"Stringer"+x,stringer,new(x,0,0),wood);
             var first=x<5.8f?4:0;
             for(var i=first;i<BabaiHousePlan.StairCount;i+=2)
                 joinery.Add((new(.035f,.88f,.035f),
@@ -270,7 +525,8 @@ public static partial class StyleBenchmarkInteriorFactory
             stairs.AddChild(new CollisionShape3D { Name="HandrailContact"+x, Transform=rail.Transform,
                 Shape=new CylinderShape3D { Radius=.032f, Height=a.DistanceTo(b) } });
         }
-        StairTimber(stairs, "Tread", steps, "98754f");
-        StairTimber(stairs, "StairJoinery", joinery, "765842");
+        StairTimber(stairs, "Tread", steps, "956745");
+        StairTimber(stairs, "StairJoinery", joinery, "82978a", firstSpindle);
+        BatchedRoomDetail(stairs, "RoundedNosing", lips, .008f, "bb9060", "wood_furniture_interior");
     }
 }

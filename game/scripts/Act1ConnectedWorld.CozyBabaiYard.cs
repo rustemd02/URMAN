@@ -5,6 +5,21 @@ namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
+    private static SurfaceTool YardSurface()
+    {
+        var tool = new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+        return tool;
+    }
+
+    private static void MountYardSurface(Node3D owner, string name, SurfaceTool surface, Material material)
+    {
+        surface.Index();
+        if (material is StandardMaterial3D { NormalTexture: not null }) surface.GenerateTangents();
+        var mesh = RuralPropGeometry.Part(owner, name, surface.Commit(), Vector3.Zero, material);
+        mesh.SetMeta("visualOnly", true);
+    }
+
     // Everything is seated after the yard's rigid move. Carryables enter the tree
     // only afterwards, so their authored reset/save pose is the actual new storage.
     private void BuildCozyBabaiStorage()
@@ -17,57 +32,9 @@ public partial class Act1ConnectedWorld
         var shed=new Node3D {Name="BabaiStorageBarn",Position=new(x,ground,z),RotationDegrees=new(0,180,0)};
         core.AddChild(shed);
         shed.SetMeta("presentationRole","one orderly tool store; original item/mechanism IDs remain available");
-        var body=new StaticBody3D {Name="TimberMembers",CollisionLayer=2,CollisionMask=0};shed.AddChild(body);
-        void Piece(string name,Vector3 size,Vector3 at,string paint="87745b",bool solid=true)
-        {
-            var surface = name switch
-            {
-                "Floor" => "wood_floor_planked", "Ridge" => "roof_metal", "Handle" => "iron",
-                "DoorHead" or "OpenDoor" => "wood_painted_trim",
-                _ when name.StartsWith("DoorJamb", StringComparison.Ordinal) => "wood_painted_trim",
-                _ => "wood_fence_vertical"
-            };
-            RuralPropGeometry.Block(shed, name, size, at, PainterlyMaterialLibrary.ForColor(paint, surface), .004f);
-            if(solid)body.AddChild(new CollisionShape3D {Name=name+"Contact",Position=at,Shape=new BoxShape3D {Size=size}});
-        }
-        Piece("Floor",new(5f,.10f,4.4f),new(0,.05f,0));
-        // At the back, the real workshop window is retained as the storage's window.
-        Piece("RearLeft",new(1.8f,2.6f,.09f),new(-1.6f,1.35f,-2.2f));
-        Piece("RearRight",new(1.8f,2.6f,.09f),new(1.6f,1.35f,-2.2f));
-        Piece("RearSill",new(1.4f,.95f,.09f),new(0,.575f,-2.2f));
-        Piece("RearHead",new(1.4f,.72f,.09f),new(0,2.29f,-2.2f));
-        foreach(var side in new[]{-1f,1f})
-        {
-            Piece("Side"+side,new(.10f,2.6f,4.4f),new(side*2.5f,1.35f,0));
-            Piece("FrontPier"+side,new(1.65f,2.6f,.10f),new(side*1.675f,1.35f,2.2f));
-            Piece("DoorJamb"+side,new(.10f,2.4f,.15f),new(side*.84f,1.25f,2.23f),"3f6161");
-        }
-        Piece("DoorHead",new(1.78f,.25f,.16f),new(0,2.53f,2.22f),"3f6161");
-        // A modest pitched barn roof: snow uses its own material, not white wood.
-        var pitch=Mathf.Atan2(.75f,2.7f);
-        var slopeLength=Mathf.Sqrt(2.7f*2.7f+.75f*.75f);
-        foreach(var side in new[]{-1f,1f})
-        {
-            var centre=new Vector3(side*1.35f,3.125f,0);
-            var rotation=new Vector3(0,0,-side*pitch);
-            var roof=RuralPropGeometry.Block(shed,"PitchedRoof"+side,new(slopeLength,.13f,4.8f),centre,
-                PainterlyMaterialLibrary.ForColor("5f665b","roof_metal"),.004f);
-            roof.Rotation=rotation;
-            body.AddChild(new CollisionShape3D {Name="RoofContact"+side,Position=centre,Rotation=rotation,
-                Shape=new BoxShape3D {Size=new(slopeLength,.13f,4.8f)}});
-            if (VillageSeason.Winter)
-            {
-                var normal = new Vector3(side * Mathf.Sin(pitch), Mathf.Cos(pitch), 0);
-                var snow = RuralPropGeometry.Block(shed, "RoofSnow" + side, new(slopeLength, .05f, 4.7f),
-                    centre + normal * .087f, PainterlyMaterialLibrary.ForColor("e6edf1", "snow_roof"), .008f);
-                snow.Rotation = rotation;
-            }
-        }
-        Piece("Ridge", new(.12f, .14f, 4.85f), new(0, 3.54f, 0), "525853", false);
-        FitStorageGables(shed, body, pitch, slopeLength);
-        // Open leaf lies beside the entrance, giving a full 1.58m standing doorway.
-        Piece("OpenDoor",new(.10f,2.30f,.78f),new(-.87f,1.25f,2.65f),"697960");
-        Piece("Handle",new(.055f,.16f,.06f),new(-.80f,1.25f,2.9f),"5b5c52",false);
+        BuildBabaiToolStore(shed);
+        FitStorageWalk(core, shed);
+        FitYardSweepWell(core.GetNode<Node3D>("BabaiEbiYard/BabaiYardSweepWell"), shed);
         var workshop=core.GetNode<Node3D>("YardRepairCorner");
         var before=workshop.GlobalTransform;
         workshop.GlobalTransform=new Transform3D(new Basis(Vector3.Up,Mathf.Pi),shed.ToGlobal(new(0,.10f,-1.42f)));
@@ -113,63 +80,279 @@ public partial class Act1ConnectedWorld
             TidyBanyaYardAndBuriedAxe(core,carry);
             AddChild(carry);
         }
-        BuildBabaiOuthouse(core,new(-19.25f,0,-9.3f));
+        // The former south-west site is now inside the enlarged house.
+        // Tuck the privy behind the workshop, with its door facing the open
+        // strip east of the banya, still inside the household boundary.
+        BuildBabaiOuthouse(core, new(-14.10f, 0, BabaiRelocation.DoorZ - BabaiRelocation.YardSideMin - 1.32f));
         RegisterAddressInheritedBuilding(shed,"act1/babai-storage-barn","ADR-BABAI","shed");
         RegisterAddressInheritedBuilding(core.GetNode<Node3D>("BabaiMoonOuthouse"),"act1/babai-moon-outhouse","ADR-BABAI","outhouse");
         SetMeta("babaiStorageBuilt",true);
     }
 
-    private static void FitStorageGables(Node3D shed, StaticBody3D body, float pitch, float slopeLength)
+    private static void FitYardSweepWell(Node3D well, Node3D shed)
     {
-        // The underside of each pitched sheet bears on the same pair of
-        // plates. Both gables close against those plates and the ridge.
+        // The old diagonal put the hanging bucket through the store wall.
+        // Set the sweep parallel to the aisle, with the weight towards the
+        // rear fence. Keep the two walks beside the stone head equally wide.
+        var deck = shed.GetNode<MeshInstance3D>("Floor");
+        var east = (deck.GlobalTransform * deck.GetAabb()).End.X;
+        var at = well.GlobalPosition with { X = (east + BabaiFenceX) * .5f };
+        well.GlobalRotation = Vector3.Zero;
+        well.GlobalPosition = GroundedYardPoint(at) - Vector3.Up * .04f;
+        MeshInstance3D Part(string name) => well.GetNode<MeshInstance3D>(name);
+        var head = Part("WellHead");
+        RuralPropGeometry.SeatSupportFoot(head, SupportBase(new(at.X, at.Z), Basis.Identity, .575f, .525f) - .04f, 0, .005f);
+        Part("WellSnowCap").Visible = VillageSeason.Winter;
+        Part("WellMouth").Position = new(0, VillageSeason.Winter ? .733f : .648f, 0);
+
+        // A separate fulcrum behind the head leaves the plumb line over
+        // the opening. Use the existing members and seat both feet locally.
+        const float pivotZ = .95f;
+        foreach (var post in new[] { Part("WellPostWest"), Part("WellPostEast") })
+        {
+            post.Position = post.Position with { Z = pivotZ };
+            RuralPropGeometry.SeatSupportFoot(post, GroundedYardPoint(post.GlobalPosition).Y - .04f, 0, .005f);
+        }
+        Part("WellPivot").Position = new(0, 2.28f, pivotZ);
+        var lever = Part("WellLever");
+        lever.Basis = new Basis(Vector3.Right, .14f);
+        var tip = new Vector3(0, 2.54f, 0);
+        lever.Position = tip + lever.Basis.Z * 1.48f;
+        Part("WellCounterweight").Position = tip + lever.Basis.Z * 2.82f;
+
+        var zinc = RuralPropMaterials.Surface("zinc", "9ea5a1");
+        var bucket = Part("WellBucket");
+        bucket.Position = new(0, .87f, 0);
+        bucket.MaterialOverride = zinc;
+        bucket.Mesh = RuralPropGeometry.Lathe("YardWellPail", [new(0,0), new(.125f,0), new(.16f,.287f),
+            new(.17f,.295f), new(.158f,.30f), new(.151f,.287f), new(.118f,.009f), new(0,.009f)], 20);
+        using var wire = YardSurface();
+        for (var i = 0; i < 10; i++)
+        {
+            var angle = (i + .5f) * Mathf.Pi / 10f;
+            var frame = new Basis(Vector3.Back, angle);
+            CivicMember(wire, frame.X * .163f, new(.012f, .054f, .012f), frame);
+        }
+        var bail = Part("WellRope");
+        bail.Position = new(0, 1.15f, 0);
+        wire.Index();
+        if (zinc.NormalTexture is not null) wire.GenerateTangents();
+        bail.Mesh = wire.Commit();
+        bail.MaterialOverride = zinc;
+        var chain = Part("WellChain");
+        chain.Position = new(0, 1.92f, 0);
+        chain.Mesh = RuralPropGeometry.Box(new(.019f, 1.23f, .019f));
+    }
+
+    private static void FitStorageWalk(Node3D core, Node3D shed)
+    {
+        // H02: branch off the short walk to the house, inside the open leaf
+        // and beyond the sliding porch crate. Start the new strip on the
+        // exact outside edge of the street mesh to avoid a second ground skin.
+        var walk = BabaiPorchWalk;
+        var sides = LaneMiterOffsets(walk.Points);
+        Vector2 Edge(int i) => walk.Points[i] + sides[i] * (walk.Width * .5f);
+        var a = Edge(3);
+        var b = Edge(4);
+        var fork = (a + b) * .5f;
+        var normal = new Vector2(b.Y - a.Y, a.X - b.X).Normalized();
+        var sill = shed.ToGlobal(new(0, .10f, 2.20f));
+        Vector2 FromDoor(float x, float z) => new(sill.X + x, sill.Z - z);
+        var path = new FarBankRoad("walk-babai-workshop", "tukay",
+            [fork, fork + normal * .46f, FromDoor(2.46f, 3.26f), FromDoor(1.46f, 2.83f),
+             FromDoor(.57f, 2.24f), FromDoor(.08f, 1.49f), FromDoor(0, .75f), FromDoor(0, 0)],
+            Math.Min(.91f, a.DistanceTo(b)));
+        DrawVillageLanes(core, "BabaiToolStore_", [path]);
+    }
+
+    private static void BuildBabaiToolStore(Node3D shed)
+    {
+        var body = new StaticBody3D { Name = "TimberMembers", CollisionLayer = 2, CollisionMask = 0 };
+        shed.AddChild(body);
+        void Contact(string name, Vector3 size, Vector3 centre, Vector3 rotation = default)
+            => body.AddChild(new CollisionShape3D { Name = name, Position = centre, Rotation = rotation,
+                Shape = new BoxShape3D { Size = size } });
+
+        using var framing = YardSurface();
+        using var cladding = YardSurface();
+        using var trim = YardSurface();
+        using var doors = YardSurface();
+        using var metal = YardSurface();
+        using var roof = YardSurface();
+        using var snow = VillageSeason.Winter ? YardSurface() : null;
+        var floorSize = new Vector3(5f, .10f, 4.4f);
+        // SeatYardPropsOnSupportDecks reads this exact floor, independently of
+        // the rough sill and the terrain under the other three walls.
+        RuralPropGeometry.Block(shed, "Floor", floorSize, new(0, .05f, 0),
+            PainterlyMaterialLibrary.ForColor("957854", "wood_floor_planked"), .004f);
+        Contact("FloorContact", floorSize, new(0, .05f, 0));
+        FitYardFooting(shed, floorSize);
+
+        // Dark backing with separate sawn boards. Break the runs at the real
+        // window and both jambs, leaving the existing workshop pane accessible.
+        void Wall(string name, float x, float y, float z, float width, float height, float yaw)
+        {
+            var frame = new Basis(Vector3.Up, yaw);
+            var centre = new Vector3(x, y, z);
+            CivicMember(framing, centre - frame.Z * .016f, new(width, height, .068f), frame);
+            Contact(name + "Contact", new(width, height, .10f), centre, new(0, yaw, 0));
+            var count = Mathf.RoundToInt(width / .18f);
+            var spacing = width / count;
+            for (var i = 0; i < count; i++)
+            {
+                var point = centre + frame.X * (spacing * (i + .5f) - width * .5f) + frame.Z * .033f;
+                CivicMember(cladding, point, new(spacing - .005f, height, .034f), frame, .004f);
+            }
+        }
+        Wall("RearSill", 0, .575f, -2.20f, 1.40f, .95f, Mathf.Pi);
+        Wall("RearHead", 0, 2.29f, -2.20f, 1.40f, .72f, Mathf.Pi);
+        foreach (var side in new[] { -1f, 1f })
+        {
+            Wall(side < 0 ? "RearLeft" : "RearRight", side * 1.60f, 1.35f, -2.20f, 1.80f, 2.60f, Mathf.Pi);
+            Wall("Side" + side, side * 2.5f, 1.35f, 0, 4.40f, 2.60f, side * Mathf.Pi * .5f);
+            Wall("FrontPier" + side, side * 1.675f, 1.35f, 2.20f, 1.65f, 2.60f, 0);
+            CivicMember(trim, new(side * .70f, 1.49f, -2.265f), new(.09f, 1.05f, .064f), edge: .005f);
+        }
+        CivicMember(trim, new(0, 1.036f, -2.294f), new(1.59f, .075f, .16f), edge: .005f);
+        CivicMember(trim, new(0, 1.955f, -2.275f), new(1.59f, .09f, .11f), edge: .005f);
+
+        // One leaf projects into the yard, its mate folds flat against the
+        // other pier. No brace, hinge or contact occupies the 1.58 m passage.
+        foreach (var side in new[] { -1f, 1f })
+        {
+            var jamb = new Vector3(side * .84f, 1.25f, 2.23f);
+            CivicMember(doors, jamb, new(.10f, 2.40f, .15f), edge: .005f);
+            Contact("DoorJamb" + side + "Contact", new(.10f, 2.40f, .15f), jamb);
+            var pivot = new Vector3(side * .87f, 0, side < 0 ? 2.26f : 2.35f);
+            var yaw = side < 0 ? -Mathf.Pi * .5f : 0f;
+            var frame = new Basis(Vector3.Up, yaw);
+            Vector3 At(float x, float y, float z = 0) => pivot + frame * new Vector3(x, y, z);
+            Contact(side < 0 ? "OpenDoorContact" : "FoldedDoorContact", new(.78f, 2.30f, .10f),
+                At(.39f, 1.25f), new(0, yaw, 0));
+            for (var i = 0; i < 5; i++)
+                CivicMember(doors, At(.156f * (i + .5f), 1.25f), new(.153f, 2.30f, .096f), frame, .005f);
+            foreach (var y in new[] { .37f, 2.12f })
+            {
+                CivicMember(framing, At(.39f, y, .067f), new(.763f, .119f, .045f), frame, .004f);
+                CivicMember(metal, At(.145f, y, .097f), new(.355f, .056f, .02f), frame, .004f);
+                CivicMember(metal, At(.008f, y, .03f), new(.05f, .146f, .15f), frame, .006f);
+            }
+            var brace = new Vector2(.64f, 1.66f);
+            CivicMember(framing, At(.39f, 1.245f, .067f), new(.103f, brace.Length(), .042f),
+                frame * new Basis(Vector3.Back, -Mathf.Atan2(brace.X, brace.Y)), .004f);
+            CivicMember(metal, At(.66f, 1.22f, side < 0 ? -.074f : .074f), new(.046f, .164f, .063f), frame, .008f);
+        }
+        CivicMember(doors, new(0, 2.53f, 2.22f), new(1.78f, .25f, .16f), edge: .005f);
+        Contact("DoorHeadContact", new(1.78f, .25f, .16f), new(0, 2.53f, 2.22f));
+        CivicMember(trim, new(0, 2.56f, 2.322f), new(1.99f, .091f, .053f), edge: .005f);
+
         const float span = 5.10f, wallTop = 2.65f;
+        var pitch = Mathf.Atan2(.75f, 2.70f);
+        var length = 2.70f / Mathf.Cos(pitch);
         var ridge = 3.50f - .065f / Mathf.Cos(pitch);
         var rise = span * .5f * Mathf.Tan(pitch);
         var bed = ridge - rise;
         var infill = new PrismMesh { Size = new(span, rise, .095f), LeftToRight = .5f };
         var shape = infill.CreateConvexShape();
-        var boards = PainterlyMaterialLibrary.ForColor("8a755b", "wood_fence_vertical");
-        using var joinery = new SurfaceTool();
-        joinery.Begin(Mesh.PrimitiveType.Triangles);
-        void Member(Vector3 centre, Vector3 size, float angle = 0f)
-        {
-            var axes = new Basis(Vector3.Back, angle) * Basis.FromScale(size);
-            TimberHomeStyle.AppendChamferedBox(joinery, new(axes, centre), .004f);
-        }
         foreach (var side in new[] { -1f, 1f })
         {
             var end = new Vector3(0, bed + rise * .5f, side * 2.20f);
-            RuralPropGeometry.Part(shed, "BoardedGable" + side, infill, end, boards);
+            RuralPropGeometry.Part(shed, "BoardedGable" + side, infill, end, PainterlyMaterialLibrary.ForColor("947451", "wood_fence_vertical"));
             body.AddChild(new CollisionShape3D { Name = "GableContact" + side, Shape = shape, Position = end });
-            var height = bed - wallTop + .015f;
-            var centre = (wallTop + bed) * .5f;
-            Member(new(0, centre, side * 2.2f), new(span, height, .14f));
-            Member(new(side * 2.5f, centre, 0), new(.14f, height, 4.28f));
-            Member(new(side * 2.68f, 2.72f, 0), new(.077f, .155f, 4.79f));
+            var at = new Vector3(side * 1.35f, 3.125f, 0);
+            var axes = new Basis(Vector3.Back, -side * pitch);
+            var panel = new Vector3(length, .13f, 4.80f);
+            CivicMember(roof, at, panel, axes, .005f);
+            Contact("RoofContact" + side, panel, at, new(0, 0, -side * pitch));
+            if (snow is not null)
+                CivicMember(snow, at + axes.Y * .087f, new(length, .05f, 4.71f), axes, .008f);
+            else for (var k = -3; k <= 3; k++)
+                CivicMember(roof, at + axes.Y * .076f + Vector3.Back * (k * .64f), new(length, .032f, .022f), axes);
+            var mid = (wallTop + bed) * .5f;
+            CivicMember(framing, new(0, mid, side * 2.20f), new(span, bed - wallTop + .015f, .14f));
+            CivicMember(framing, new(side * 2.50f, mid, 0), new(.14f, bed - wallTop + .015f, 4.28f));
+            CivicMember(trim, new(side * 2.68f, 2.72f, 0), new(.077f, .155f, 4.79f), edge: .004f);
             foreach (var direction in new[] { -1f, 1f })
             {
-                Member(new(direction * 1.35f, 3.09f, side * 2.395f), new(slopeLength, .148f, .066f), -direction * pitch);
-                Member(new(direction * 2.50f, 1.368f, side * 2.222f), new(.154f, 2.59f, .11f));
+                CivicMember(trim, new(side * 1.35f, 3.09f, direction * 2.395f), new(length, .148f, .066f), axes, .005f);
+                CivicMember(framing, new(side * 2.50f, 1.368f, direction * 2.222f), new(.154f, 2.59f, .11f), edge: .005f);
             }
         }
-        // The workshop at the rear retains the operable window and its
-        // interactive glass. Case the existing aperture without covering it.
+        CivicMember(roof, new(0, 3.54f, 0), new(.12f, .14f, 4.85f), edge: .011f);
+        FitStorageDryingRack(shed, body, framing, roof, snow);
+        MountYardSurface(shed, "LappedStorageJoinery", framing, PainterlyMaterialLibrary.ForColor("705338", "wood_fence_rail"));
+        MountYardSurface(shed, "StorageBoarding", cladding, PainterlyMaterialLibrary.ForColor("9b7a56", "wood_fence_vertical"));
+        MountYardSurface(shed, "StorageFascia", trim, PainterlyMaterialLibrary.ForColor("d4c9ad", "wood_painted_trim"));
+        MountYardSurface(shed, "StorageLeaves", doors, PainterlyMaterialLibrary.ForColor("5c8279", "wood_painted_trim"));
+        MountYardSurface(shed, "StorageHardware", metal, RuralPropMaterials.Surface("steel", "666b67"));
+        MountYardSurface(shed, "FoldedRoof", roof, RuralPropMaterials.Surface("zinc", "abb8b6"));
+        if (snow is not null) MountYardSurface(shed, "RoofSnow", snow, PainterlyMaterialLibrary.ForColor("e6edf1", "snow_roof"));
+    }
+
+    private static void FitYardFooting(Node3D owner, Vector3 floor)
+    {
+        // Keep the walkable deck level. Bed a recessed masonry course into
+        // the lowest point of each short run, including at the doorway.
+        using var stone = YardSurface();
         foreach (var side in new[] { -1f, 1f })
-            Member(new(side * .70f, 1.49f, -2.265f), new(.09f, 1.05f, .064f));
-        Member(new(0, 1.036f, -2.294f), new(1.59f, .075f, .16f));
-        Member(new(0, 1.955f, -2.275f), new(1.59f, .09f, .11f));
-        // Two rails and a diagonal on the open door, on the outside of
-        // the passage. No boards or leaf contacts across the centre aisle.
-        foreach (var y in new[] { .37f, 2.12f })
-            Member(new(-.94f, y, 2.65f), new(.045f, .119f, .75f));
-        var across = new Vector3(0f, 1.66f, .63f);
-        var basis = new Basis(Vector3.Right, Mathf.Atan2(across.Z, across.Y));
-        TimberHomeStyle.AppendChamferedBox(joinery, new(basis * Basis.FromScale(new(.042f, across.Length(), .103f)),
-            new(-.94f, 1.245f, 2.65f)), .004f);
-        joinery.Index();
-        RuralPropGeometry.Part(shed, "LappedStorageJoinery", joinery.Commit(), Vector3.Zero,
-            PainterlyMaterialLibrary.ForColor("71583f", "wood_fence_rail"));
+        {
+            Course(new(0, 0, side * (floor.Z * .5f - .07f)), Vector3.Right, floor.X);
+            Course(new(side * (floor.X * .5f - .07f), 0, 0), Vector3.Back, floor.Z - .28f);
+        }
+        void Course(Vector3 centre, Vector3 along, float length)
+        {
+            var count = Mathf.CeilToInt(length / .64f);
+            var step = length / count;
+            for (var i = 0; i < count; i++)
+            {
+                var point = centre + along * (step * (i + .5f) - length * .5f);
+                var world = owner.ToGlobal(point);
+                var size = along == Vector3.Right ? new Vector3(step, 0, .13f) : new Vector3(.13f, 0, step);
+                var bottom = SupportBase(new(world.X, world.Z), owner.GlobalBasis, size.X * .5f, size.Z * .5f) - world.Y - .04f;
+                size.Y = Math.Max(.08f, .01f - bottom);
+                CivicMember(stone, point + Vector3.Up * (.01f - size.Y * .5f), size, edge: .005f);
+            }
+        }
+        MountYardSurface(owner, "SillFooting", stone, PainterlyMaterialLibrary.ForColor("827b69", "stone_foundation"));
+    }
+
+    private static void FitStorageDryingRack(Node3D shed, StaticBody3D body,
+        SurfaceTool framing, SurfaceTool roof, SurfaceTool? snow)
+    {
+        // Short lengths left to dry under cover on the blind pier. Keep all
+        // stock behind the open door tip, away from the workshop approach.
+        const float x = -1.70f, radius = .072f, bed = .21f;
+        FarBankLeanRoof(roof, snow, x, 2.26f, 1.24f, 1.41f, .62f);
+        CivicMember(framing, new(x, 1.15f, 2.275f), new(1.31f, .09f, .10f), edge: .004f);
+        foreach (var z in new[] { 2.34f, 2.65f })
+            CivicMember(framing, new(x, bed - .045f, z), new(1.18f, .09f, .085f), edge: .004f);
+        foreach (var side in new[] { -1f, 1f })
+        {
+            var foot = new Vector3(x + side * .55f, 0, 2.69f);
+            var bottom = Math.Min(.08f, shed.ToLocal(GroundedYardPoint(shed.ToGlobal(foot))).Y - .045f);
+            CivicMember(framing, foot with { Y = (1.12f + bottom) * .5f }, new(.084f, 1.12f - bottom, .09f), edge: .004f);
+            CivicMember(framing, new(foot.X, .098f, 2.47f), new(.08f, .052f, .46f), edge: .004f);
+        }
+        using var bark = YardSurface();
+        using var cuts = YardSurface();
+        var end = new CylinderMesh { TopRadius = radius * .89f, BottomRadius = radius * .89f,
+            Height = .008f, RadialSegments = 14, Rings = 1 };
+        for (var row = 0; row < 6; row++)
+        {
+            var count = row == 5 ? 4 : 7 - row % 2;
+            var y = bed + radius + row * radius * Mathf.Sqrt(3f);
+            for (var i = 0; i < count; i++)
+            {
+                var centre = x + (2 * i - count + 1) * radius;
+                var front = 2.695f + ((i * 3 + row) % 5) * .012f;
+                AppendWallLog(bark, false, 2.27f, front, y, centre, radius, radius, false);
+                cuts.AppendFrom(end, 0, new(new Basis(Vector3.Right, Mathf.Pi * .5f), new(centre, y, front + .003f)));
+            }
+        }
+        MountYardSurface(shed, "DryingBillets", bark, PainterlyMaterialLibrary.ForColor("72533b", "wood_bark"));
+        MountYardSurface(shed, "SawnEnds", cuts, PainterlyMaterialLibrary.ForColor("c49b67", "wood_split_uv"));
+        body.AddChild(new CollisionShape3D { Name = "DryingRackContact", Position = new(x, .59f, 2.50f),
+            Shape = new BoxShape3D { Size = new(1.18f, 1.04f, .48f) } });
     }
 
     private void TidyBanyaYardAndBuriedAxe(Node3D core, CarryCoordinator carry)
@@ -208,17 +391,35 @@ public partial class Act1ConnectedWorld
         var body=new StaticBody3D {Name="WoodenShell",CollisionLayer=2,CollisionMask=0};root.AddChild(body);
         void Box(string name,Vector3 size,Vector3 p,string colour="9c8565")
         {
-            var material = name switch { "Roof" => "roof_metal", "DoorHandle" => "iron", _ => "wood_fence_vertical" };
-            RuralPropGeometry.Block(root,name,size,p,PainterlyMaterialLibrary.ForColor(colour,material),.004f);
+            var material = name == "DoorHandle" ? RuralPropMaterials.Surface("steel", colour)
+                : PainterlyMaterialLibrary.ForColor(colour, "wood_fence_vertical");
+            RuralPropGeometry.Block(root, name, size, p, material, .004f);
             body.AddChild(new CollisionShape3D {Position=p,Shape=new BoxShape3D{Size=size}});
         }
-        Box("Floor",new(1.40f,.11f,1.5f),new(0,.055f,0));
+        var floor = new Vector3(1.40f, .11f, 1.5f);
+        Box("Floor", floor, new(0, .055f, 0));
+        FitYardFooting(root, floor);
         Box("Back",new(1.4f,2.18f,.07f),new(0,1.16f,-.75f));
         foreach(var sign in new[]{-1f,1f})Box("Side"+sign,new(.07f,2.18f,1.5f),new(sign*.70f,1.16f,0));
-        Box("Roof",new(1.65f,.10f,1.8f),new(0,2.31f,0),"606456");
+        // The sheet falls towards the back, away from the door. The side
+        // headers follow the pitch, seated just inside the two board walls.
+        const float slope = -.105f, roofY = 2.39f;
+        var axis = new Basis(Vector3.Right, slope);
+        var roofSize = new Vector3(1.65f, .10f, 1.80f);
+        var atRoof = new Vector3(0, roofY, 0);
+        RuralPropGeometry.Block(root, "Roof", roofSize, atRoof, RuralPropMaterials.Surface("zinc", "abb8b6"), .005f).Basis = axis;
+        body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = roofSize }, Transform = new(axis, atRoof) });
         if (VillageSeason.Winter)
-            RuralPropGeometry.Block(root,"SnowRoof",new(1.62f,.045f,1.76f),new(0,2.38f,0),
-                PainterlyMaterialLibrary.ForColor("eaf0f4","snow_roof"),.008f);
+            RuralPropGeometry.Block(root, "SnowRoof", new(1.62f, .045f, 1.76f), atRoof + axis.Y * .07f,
+                PainterlyMaterialLibrary.ForColor("eaf0f4", "snow_roof"), .008f).Basis = axis;
+        using var casing = YardSurface();
+        foreach (var sign in new[] { -1f, 1f })
+        {
+            CivicMember(casing, new(sign * .70f, 2.23f, 0), new(.095f, .23f, 1.57f), axis, .005f);
+            CivicMember(casing, new(sign * .659f, 1.18f, .767f), new(.084f, 2.22f, .117f), edge: .004f);
+        }
+        CivicMember(casing, new(0, 2.33f, .77f), new(1.50f, .185f, .11f), edge: .004f);
+        MountYardSurface(root, "PaintedDoorCase", casing, PainterlyMaterialLibrary.ForColor("608277", "wood_painted_trim"));
         const float width = 1.25f, height = 2.12f;
         RuralPropGeometry.Part(root, "MoonCutTimberDoor", OuthouseDoor(width, height), Vector3.Zero,
             PainterlyMaterialLibrary.ForColor("aa9371", "wood_fence_vertical"));

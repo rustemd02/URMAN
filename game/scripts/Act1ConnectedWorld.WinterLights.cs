@@ -104,10 +104,12 @@ public partial class Act1ConnectedWorld
         {
             var cell = Cell(shell.GlobalPosition);
             var outward = shell.GlobalBasis.Z.Normalized();
-            // The upper belt is continuous. The lower one breaks at the porch roof.
-            Vector3 Belt(float x, float y) => shell.ToGlobal(new(x, y, BabaiHousePlan.WallFront + .188f));
+            // The top brackets pass under the sloping flashing. With the
+            // festoon's .235 m stand-off, bulbs clear the .432 m drip edge.
+            Vector3 Belt(float x, float y, float offset = .188f) =>
+                shell.ToGlobal(new(x, y, BabaiHousePlan.WallFront + offset));
             var door = StyleBenchmarkInteriorFactory.DoorX;
-            cell.Festoon(Belt(BabaiHousePlan.West, 5.6f), Belt(BabaiHousePlan.East, 5.6f), outward, 3);
+            cell.Festoon(Belt(BabaiHousePlan.West, 5.54f, .28f), Belt(BabaiHousePlan.East, 5.54f, .28f), outward, 3);
             cell.Festoon(Belt(BabaiHousePlan.West, 2.8f), Belt(door - 1.48f, 2.8f), outward, 3);
             cell.Festoon(Belt(door + 1.48f, 2.8f), Belt(BabaiHousePlan.East, 2.8f), outward, 3);
             cell.Lantern(root, shell.ToGlobal(new(door - 1.04f, 2.13f, 4.88f)), outward);
