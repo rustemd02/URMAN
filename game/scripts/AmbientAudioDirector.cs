@@ -21,9 +21,9 @@ public partial class AmbientAudioDirector : Node
 
     private readonly Dictionary<string, AmbientStem> _stemsByZone = new(StringComparer.Ordinal);
     private readonly AudioStreamPlayer[] _players = new AudioStreamPlayer[2];
+    private readonly string?[] _recordings = new string?[2];
     private Tween? _crossfadeTween;
     private Tween? _voiceDuckTween;
-    private Tween? _bedToggleTween;
     private float _activeStemVolumeDb = TargetVolumeDb;
     private bool _bedEnabled = true;
     private bool _headless;
@@ -31,8 +31,21 @@ public partial class AmbientAudioDirector : Node
     private bool _voiceDuckActive;
     private int _activePlayerIndex = -1;
     private AudioEffectAmplify? _voiceDuckEffect;
-    private int _voiceDuckEffectIndex = -1;
+    private static readonly string[] DuckBuses =
+        [AudioSettingsService.AmbienceBus, AudioSettingsService.LoudspeakerBus, VehicleCabinAudio.CabinBus];
+    private bool _cueDuck;
+    private double _voiceHold;
+    private int _voiceBus;
     private bool _physicalShelter;
+    private bool _forestHush;
+    private AudioEffectLowPassFilter? _wallFilter;
+    private AudioEffectAmplify? _wallLevel;
+    private float _shelterMix;
+    private static readonly string[] ExteriorBuses =
+        [AudioSettingsService.OutdoorBus, AudioSettingsService.LoudspeakerBus];
+    private VillageSeason.Setting _season;
+    private VillageSeason.Lighting _light;
+    private float BedTargetDb => _bedEnabled && !_forestHush ? _activeStemVolumeDb : MutedVolumeDb;
     private string _requestedZone = string.Empty;
     private string? _requestedSubKey;
 
@@ -91,6 +104,14 @@ public partial class AmbientAudioDirector : Node
         PlayerCount = _players.Length;
         LoadManifest();
         SetupVoiceDuckEffect();
+        _wallFilter = new AudioEffectLowPassFilter { CutoffHz = 19500f, Resonance = .12f };
+        _wallLevel = new AudioEffectAmplify { VolumeDb = 0f };
+        foreach (var bus in ExteriorBuses)
+        {
+            var index = AudioServer.GetBusIndex(bus);
+            AudioServer.AddBusEffect(index, _wallFilter);
+            AudioServer.AddBusEffect(index, _wallLevel);
+        }
         SetMeta("manifestPath", ManifestPath);
         SetMeta("ambientPlayerCount", PlayerCount);
         SetMeta("ambientCrossfadeSeconds", CrossfadeDurationSeconds);
@@ -109,7 +130,9 @@ public partial class AmbientAudioDirector : Node
         _lifecycleReady = false;
         _crossfadeTween?.Kill();
         _voiceDuckTween?.Kill();
-        _bedToggleTween?.Kill();
+        RemoveEffects(ExteriorBuses, _wallFilter, _wallLevel);
+        _wallLevel = null;
+        _wallFilter = null;
         RemoveVoiceDuckEffect();
         foreach (var player in _players)
         {
@@ -135,6 +158,11 @@ public partial class AmbientAudioDirector : Node
             return;
         }
 
+        FollowVoiceBus(delta);
+        FollowShelter(delta);
+        if (CurrentZoneId is "village_day" or "kara_urman_night" && CurrentStemId.Length > 0
+            && (_season != VillageSeason.Scene || _light != VillageSeason.Light))
+            ApplyZone(_requestedZone, _requestedSubKey);
         var player = GetActivePlayer();
         if (player is null || !IsUsablePlayer(player) || player.Stream is null || !player.Playing)
         {
@@ -143,19 +171,19 @@ public partial class AmbientAudioDirector : Node
 
         // Never fight an authored fade: crossfades and the panel's on/off
         // toggle own the volume while they run.
-        if (_crossfadeTween?.IsValid() == true || _bedToggleTween?.IsValid() == true)
+        if (_crossfadeTween?.IsValid() == true)
         {
             return;
         }
 
         if (!UsesWeatherBreath(CurrentStemId))
         {
-            player.VolumeDb = _bedEnabled ? _activeStemVolumeDb : MutedVolumeDb;
+            player.VolumeDb = BedTargetDb;
             return;
         }
 
         _breathTime += delta;
-        var baseDb = _bedEnabled ? _activeStemVolumeDb : MutedVolumeDb;
+        var baseDb = BedTargetDb;
         if (baseDb <= MutedVolumeDb + 1f)
         {
             player.VolumeDb = baseDb;
@@ -183,11 +211,33 @@ public partial class AmbientAudioDirector : Node
         player.VolumeDb = baseDb + breath + dip;
     }
 
+    private void FollowShelter(double delta)
+    {
+        if (_wallFilter is null || _wallLevel is null) return;
+        var enclosed = _physicalShelter || CurrentZoneId is "house_old_pc" or "fap_clinic";
+        var target = enclosed ? 1f : 0f;
+        if (_shelterMix == target) return;
+        // A door closes faster than distant detail returns on the way out.
+        // Reverse from the current value when the player steps back.
+        _shelterMix = Mathf.MoveToward(_shelterMix, target, (float)delta / (enclosed ? .34f : .56f));
+        var wall = Mathf.SmoothStep(0f, 1f, _shelterMix);
+        _wallFilter.CutoffHz = 19500f * Mathf.Pow(900f / 19500f, wall);
+        _wallLevel.VolumeDb = -17f * wall;
+        if (_shelterMix == 0f && GetActivePlayer() is { } player)
+            player.Bus = AudioSettingsService.AmbienceBus;
+    }
+
+    internal void SetForestHush(bool hush)
+    {
+        if (CurrentZoneId != "photoworld_forest" || _forestHush == hush) return;
+        _forestHush = hush;
+        if (GetActivePlayer() is { } player) FadeBed(player, GetPlayer(1 - _activePlayerIndex));
+    }
+
     public void StopForEnding()
     {
         _crossfadeTween?.Kill();
-        foreach (var player in _players)
-            if (IsUsablePlayer(player)) player.Stop();
+        foreach (var player in _players) ReleasePlayer(player);
         _activePlayerIndex = -1;
         CurrentStemId = string.Empty;
         CurrentStreamPath = string.Empty;
@@ -215,6 +265,26 @@ public partial class AmbientAudioDirector : Node
     /// </summary>
     public void SetVoiceDuck(bool enabled)
     {
+        _cueDuck = enabled;
+        // The caption queue owns its exact release time, including silent cues.
+        _voiceHold = 0;
+        ApplyVoiceDuck(enabled);
+    }
+
+    private void FollowVoiceBus(double delta)
+    {
+        // Prologue and spatial voices can play outside the caption queue.
+        // Hold through the gaps between words without latching on room noise.
+        if (_cueDuck || _voiceBus < 0) return;
+        var peak = Mathf.Max(AudioServer.GetBusPeakVolumeLeftDb(_voiceBus, 0),
+            AudioServer.GetBusPeakVolumeRightDb(_voiceBus, 0));
+        _voiceHold = peak > -44f && !AudioServer.IsBusMute(_voiceBus)
+            ? .24 : Math.Max(0, _voiceHold - delta);
+        ApplyVoiceDuck(_voiceHold > 0, release: .32);
+    }
+
+    private void ApplyVoiceDuck(bool enabled, double release = VoiceDuckTransitionSeconds)
+    {
         if (_voiceDuckEffect is null || _voiceDuckActive == enabled)
         {
             return;
@@ -227,7 +297,7 @@ public partial class AmbientAudioDirector : Node
             _voiceDuckEffect,
             "volume_db",
             enabled ? VoiceDuckDb : 0f,
-            VoiceDuckTransitionSeconds);
+            enabled ? VoiceDuckTransitionSeconds : release);
     }
 
     /// <summary>
@@ -250,16 +320,7 @@ public partial class AmbientAudioDirector : Node
             return;
         }
 
-        var target = _bedEnabled ? _activeStemVolumeDb : MutedVolumeDb;
-        _bedToggleTween?.Kill();
-        if (_headless || !player.Playing)
-        {
-            player.VolumeDb = target;
-            return;
-        }
-
-        _bedToggleTween = CreateTween();
-        _bedToggleTween.TweenProperty(player, "volume_db", target, CrossfadeDurationSeconds);
+        FadeBed(player, GetPlayer(1 - _activePlayerIndex));
     }
 
     /// <summary>
@@ -306,68 +367,100 @@ public partial class AmbientAudioDirector : Node
             throw new InvalidOperationException($"Ambient audio manifest has no stem for zone '{zoneId}'.");
         }
 
-        var activePlayer = GetActivePlayer();
-        if (string.Equals(CurrentZoneId, zoneId, StringComparison.Ordinal)
-            && string.Equals(CurrentStemId, stem.Id, StringComparison.Ordinal)
-            && activePlayer?.Playing == true)
+        // Keep the story stem as the return-ticket identity even when a
+        // different season supplies its actual recording.
+        _season = VillageSeason.Scene;
+        _light = VillageSeason.Light;
+        if (zoneId != "photoworld_forest") _forestHush = false;
+        var (path, gain) = SelectRecording(zoneId, stem);
+        var active = GetActivePlayer();
+        if (CurrentZoneId == zoneId && CurrentStemId == stem.Id && CurrentStreamPath == path
+            && _activeStemVolumeDb == gain && (active?.Playing == true || _headless)) return;
+
+        var continuing = active?.Playing == true && CurrentStreamPath == path;
+        var index = continuing ? _activePlayerIndex : _activePlayerIndex < 0 ? 0 : 1 - _activePlayerIndex;
+        var incoming = GetPlayer(index);
+        if (incoming is null) return;
+        // A quick step back through a doorway can reverse a running fade.
+        // Reuse both playheads, including the one still fading out.
+        if (!incoming.Playing || _recordings[index] != path)
         {
-            return;
+            var stream = AudioSettingsService.LoadSound(path)
+                ?? throw new InvalidOperationException($"Ambient audio stem could not be loaded: {path}.");
+            ConfigureNativeLoop(stream, stem);
+            ReleasePlayer(incoming);
+            _recordings[index] = path;
+            incoming.Stream = stream;
+            if (!_headless) incoming.Play();
         }
 
-        var stream = ResourceLoader.Load<AudioStream>(stem.File);
-        if (stream is null)
-        {
-            throw new InvalidOperationException($"Ambient audio stem could not be loaded: {stem.File}.");
-        }
-        ConfigureNativeLoop(stream, stem);
-
-        var incomingIndex = _activePlayerIndex < 0 ? 0 : 1 - _activePlayerIndex;
-        var incomingPlayer = GetPlayer(incomingIndex);
-        if (incomingPlayer is null)
-        {
-            return;
-        }
-
-        _crossfadeTween?.Kill();
-        _bedToggleTween?.Kill();
-        ReleaseInactivePlayers(incomingPlayer, activePlayer);
-        incomingPlayer.Stop();
-        incomingPlayer.Stream = null;
-        incomingPlayer.Stream = stream;
-        _activeStemVolumeDb = stem.VolumeDb;
-
-        var audibleStemDb = _bedEnabled ? stem.VolumeDb : MutedVolumeDb;
-        var canCrossfade = !_headless && activePlayer?.Playing == true && activePlayer != incomingPlayer;
-        incomingPlayer.VolumeDb = canCrossfade ? MutedVolumeDb : audibleStemDb;
-        if (!_headless)
-        {
-            incomingPlayer.Play();
-        }
-
+        // Route only the outdoor side of the doorway through the wall filter.
+        // On a reversal keep both playheads and the current filter envelope.
+        var interior = stem.Id is "ambient.house-room" or "ambient.fap-institutional";
+        if (interior && active is { Playing: true } && active != incoming
+            && CurrentStemId is not ("ambient.house-room" or "ambient.fap-institutional"))
+            active.Bus = AudioSettingsService.OutdoorBus;
+        incoming.Bus = !interior && _shelterMix > 0f
+            ? AudioSettingsService.OutdoorBus : AudioSettingsService.AmbienceBus;
+        _activeStemVolumeDb = gain;
+        var transition = active?.Playing == true;
         CurrentZoneId = zoneId;
         CurrentStemId = stem.Id;
-        CurrentStreamPath = stem.File;
-        _activePlayerIndex = incomingIndex;
+        CurrentStreamPath = path;
+        _activePlayerIndex = index;
         SetMeta("currentZoneId", CurrentZoneId);
         SetMeta("currentStemId", CurrentStemId);
         SetMeta("currentStreamPath", CurrentStreamPath);
         SetMeta("loop", stem.Loop);
-        SetMeta("activePlayerIndex", _activePlayerIndex);
-        SetMeta("ambientTransition", canCrossfade ? "crossfade" : "initial-or-headless");
+        SetMeta("activePlayerIndex", index);
+        SetMeta("ambientTransition", transition ? "crossfade" : "initial-or-headless");
         SetMeta("ambientStatus", _headless ? "godot-audiostream-ready-headless" : "godot-audiostream-playing");
+        FadeBed(incoming, GetPlayer(1 - index));
+    }
 
-        if (!canCrossfade)
+    private (string Path, float Gain) SelectRecording(string zoneId, AmbientStem stem)
+    {
+        if (_physicalShelter || VillageSeason.Winter || zoneId is not ("village_day" or "kara_urman_night"))
+            return (stem.File, stem.VolumeDb);
+
+        var night = VillageSeason.IsNight(zoneId == "kara_urman_night");
+        var yard = stem.Id == "ambient.village-yard";
+        if (VillageSeason.Autumn)
+            return ("res://assets/audio/act1/foley/autumn_air.wav", night ? -17f : yard ? -16f : -12f);
+        if (night) return ("res://assets/audio/act1/foley/still_air.wav", -16f);
+        var garden = VillageSeason.Cozy || yard;
+        var summer = _stemsByZone[garden ? "photoworld_house_courtyard" : "photoworld_common"];
+        return (summer.File, summer.VolumeDb - (yard ? 3f : 1f));
+    }
+
+    private void FadeBed(AudioStreamPlayer incoming, AudioStreamPlayer? outgoing)
+    {
+        _crossfadeTween?.Kill();
+        var target = BedTargetDb;
+        if (_headless || !incoming.Playing)
         {
-            ReleasePlayer(activePlayer);
+            incoming.VolumeDb = target;
+            ReleasePlayer(outgoing);
             return;
         }
 
+        // Interpolate power, not dB. Two unrelated recordings at equal
+        // nominal level should each be down 3 dB at the midpoint.
+        static float Power(float db) => Mathf.DbToLinear(db * 2f);
+        static float Gain(float power) => .5f * Mathf.LinearToDb(power);
+        var start = Power(incoming.VolumeDb);
+        var end = Power(target);
+        var old = Power(outgoing?.VolumeDb ?? MutedVolumeDb);
+        var floor = Power(MutedVolumeDb);
         _crossfadeTween = CreateTween();
-        _crossfadeTween.SetParallel(true);
-        _crossfadeTween.TweenProperty(activePlayer, "volume_db", MutedVolumeDb, CrossfadeDurationSeconds);
-        _crossfadeTween.TweenProperty(incomingPlayer, "volume_db", audibleStemDb, CrossfadeDurationSeconds);
-        _crossfadeTween.SetParallel(false);
-        _crossfadeTween.TweenCallback(Callable.From(() => ReleasePlayer(activePlayer)));
+        _crossfadeTween.TweenMethod(Callable.From<float>(u =>
+        {
+            var mix = Mathf.SmoothStep(0f, 1f, u);
+            incoming.VolumeDb = Gain(Mathf.Lerp(start, end, mix));
+            if (outgoing?.Playing == true)
+                outgoing.VolumeDb = Gain(Mathf.Lerp(old, floor, mix));
+        }), 0f, 1f, CrossfadeDurationSeconds);
+        _crossfadeTween.TweenCallback(Callable.From(() => ReleasePlayer(outgoing)));
     }
 
     private static bool UsesWeatherBreath(string stemId) => stemId is
@@ -431,31 +524,33 @@ public partial class AmbientAudioDirector : Node
 
     private void SetupVoiceDuckEffect()
     {
-        var busIndex = AudioServer.GetBusIndex(AudioSettingsService.AmbienceBus);
-        if (busIndex == -1)
-        {
-            return;
-        }
-
+        _voiceBus = AudioServer.GetBusIndex(AudioSettingsService.VoiceBus);
         _voiceDuckEffect = new AudioEffectAmplify { VolumeDb = 0f };
-        _voiceDuckEffectIndex = AudioServer.GetBusEffectCount(busIndex);
-        AudioServer.AddBusEffect(busIndex, _voiceDuckEffect, _voiceDuckEffectIndex);
+        // One envelope across the outdoor mix, horns and the clean receiver.
+        foreach (var bus in DuckBuses)
+            AudioServer.AddBusEffect(AudioServer.GetBusIndex(bus), _voiceDuckEffect);
     }
 
     private void RemoveVoiceDuckEffect()
     {
-        var busIndex = AudioServer.GetBusIndex(AudioSettingsService.AmbienceBus);
-        if (_voiceDuckEffect is not null
-            && busIndex != -1
-            && _voiceDuckEffectIndex >= 0
-            && _voiceDuckEffectIndex < AudioServer.GetBusEffectCount(busIndex))
-        {
-            AudioServer.RemoveBusEffect(busIndex, _voiceDuckEffectIndex);
-        }
-
+        if (_voiceDuckEffect is null) return;
+        RemoveEffects(DuckBuses, _voiceDuckEffect);
         _voiceDuckEffect = null;
-        _voiceDuckEffectIndex = -1;
-        _voiceDuckActive = false;
+        _cueDuck = _voiceDuckActive = false;
+        _voiceHold = 0;
+    }
+
+    private static void RemoveEffects(string[] buses, params AudioEffect?[] effects)
+    {
+        // Cabin filters may have been inserted while a doorway was closing.
+        foreach (var bus in buses)
+        {
+            var index = AudioServer.GetBusIndex(bus);
+            if (index < 0) continue;
+            for (var slot = AudioServer.GetBusEffectCount(index) - 1; slot >= 0; slot--)
+                if (effects.Contains(AudioServer.GetBusEffect(index, slot)))
+                    AudioServer.RemoveBusEffect(index, slot);
+        }
     }
 
     private static void ConfigureNativeLoop(AudioStream stream, AmbientStem stem)
@@ -491,19 +586,6 @@ public partial class AmbientAudioDirector : Node
     private AudioStreamPlayer? GetPlayer(int index) => index >= 0 && index < _players.Length && IsUsablePlayer(_players[index])
         ? _players[index]
         : null;
-
-    private void ReleaseInactivePlayers(AudioStreamPlayer incomingPlayer, AudioStreamPlayer? activePlayer)
-    {
-        foreach (var player in _players)
-        {
-            if (!IsUsablePlayer(player) || ReferenceEquals(player, incomingPlayer) || ReferenceEquals(player, activePlayer))
-            {
-                continue;
-            }
-
-            ReleasePlayer(player);
-        }
-    }
 
     private static void ReleasePlayer(AudioStreamPlayer? player)
     {

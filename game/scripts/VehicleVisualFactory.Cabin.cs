@@ -79,13 +79,13 @@ public partial class VehicleNivaCabin : Node3D
     public static readonly Vector3 WindscreenTopRight = new(.554f, 1.583f, -.277f);
     public static readonly Vector3 WindscreenTopLeft = new(-.554f, 1.583f, -.277f);
     public static readonly Vector3 WindscreenNormal = new Vector3(0f, .318f, -.389f).Normalized();
-    public static readonly Vector3 WiperPivotLeft = OnWindscreen(-.06f, 1.206f);
-    public static readonly Vector3 WiperPivotRight = OnWindscreen(.16f, 1.206f);
-    public static readonly Vector3 WiperOuterLeft = OnWindscreen(-.51f, 1.202f);
-    public static readonly Vector3 WiperOuterRight = OnWindscreen(.605f, 1.202f);
+    public static readonly Vector3 WiperPivotLeft = OnWindscreen(-.012f, 1.206f);
+    public static readonly Vector3 WiperPivotRight = OnWindscreen(.012f, 1.206f);
+    public static readonly Vector3 WiperOuterLeft = OnWindscreen(-.506f, 1.202f);
+    public static readonly Vector3 WiperOuterRight = OnWindscreen(.506f, 1.202f);
     private static Vector3 OnWindscreen(float x, float y)
         => new(x, y, WindscreenBottomLeft.Z + (y - WindscreenBottomLeft.Y) * .318f / .389f);
-    public const float WiperSweepRadians = 1.02f;   // ~58.5 degrees of upward sweep
+    public const float WiperSweepRadians = 1.53f;   // ~88 degrees of upward sweep
     public const float WiperCycleSeconds = 1.45f;   // out stroke, return and pause
     // --- snow model -----------------------------------------------------------
     public const float SnowStartAmount = .12f;      // a parked car already carries a dusting
@@ -195,7 +195,7 @@ public partial class VehicleNivaCabin : Node3D
     private void AnimateCabin(float dt)
     {
         var controller = _controller;
-        var wipersOn = controller is not null && VehicleCabinState.ReadWipers(controller);
+        var wipersOn = controller is not null && (VehicleCabinState.ReadWipers(controller) || controller.WasherActive);
         if (wipersOn)
         {
             _passSeconds += dt;

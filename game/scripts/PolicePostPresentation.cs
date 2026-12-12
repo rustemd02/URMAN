@@ -8,6 +8,7 @@ public partial class PolicePostPresentation : Node
 {
     public Node3D Room=null!;
     public Node3D Officer=null!;
+    public Vector3 SeatHip;
     public Node3D Mouse=null!;
     public Func<bool> IsActive=()=>true;
     private static JsonElement? _content;
@@ -38,7 +39,7 @@ public partial class PolicePostPresentation : Node
         var hip=Room.ToLocal(skeleton.ToGlobal(skeleton.GetBoneGlobalPose(pelvis).Origin));
         // Library root translation is owned by staging. Place the sitting pelvis
         // on this chair rather than retaining the standing ground-anchor height.
-        var seatHip=new Vector3(-3.1f,.56f,1.43f);
+        var seatHip=SeatHip;
         Officer.GlobalPosition+=Room.GlobalTransform.Basis*(seatHip-hip);
         Officer.SetMeta("seatedClip",played.Clip);
         Officer.SetMeta("seatContactHeight",.56f);
@@ -63,7 +64,7 @@ public partial class PolicePostPresentation : Node
         if(_player is null)return;
         Officer.ProcessMode=Officer.GlobalPosition.DistanceSquaredTo(_player.GlobalPosition)>1600 ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
         var p=Room.ToLocal(_player.GlobalPosition);
-        var inside=IsActive()&&Math.Abs(p.X)<5.78f&&Math.Abs(p.Z)<4.29f&&p.Y>-.2f&&p.Y<3;
+        var inside=IsActive()&&Math.Abs(p.X)<5.78f&&Math.Abs(p.Z + 1.5f)<5.79f&&p.Y>-.2f&&p.Y<3;
         if(inside&&!_wasInside&&_cooldown<=0)BeginGreeting();
         _wasInside=inside;
         if(!inside||_player.ModalOpen)

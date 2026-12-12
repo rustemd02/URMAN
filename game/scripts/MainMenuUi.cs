@@ -127,6 +127,18 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         AddToGroup(AccessibilityPresentation.TargetGroup);
         Layer = 100;
         Name = "Act1MainMenu";
+        if (DisplayServer.GetName() != "headless"
+            && AudioSettingsService.LoadSound("res://assets/audio/act1/foley/title.wav") is { } theme)
+        {
+            AudioSettingsService.EnsureBuses();
+            _titleMusic = new AudioStreamPlayer
+            {
+                Name = "TitlePhrase", Bus = AudioSettingsService.TitleBus, VolumeDb = -11f,
+                Stream = theme
+            };
+            AddChild(_titleMusic);
+            _titleMusic.Play();
+        }
         BuildLayout();
         GetViewport().SizeChanged += FitToViewport;
         Input.MouseMode = Input.MouseModeEnum.Visible;
@@ -309,6 +321,8 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         if (_continueHint is not null) { _continueHint.Text = text; _continueHint.Visible = true; }
     }
 
+    private AudioStreamPlayer? _titleMusic;
+
     public void Dismiss()
     {
         if (IsDismissed)
@@ -317,6 +331,18 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         }
 
         IsDismissed = true;
+        // The menu is removed immediately. Leave only the last resonance
+        // with its parent and let it die away before the opening dialogue.
+        if (_titleMusic is { Playing: true } && GetParent() is { } host)
+        {
+            var tail = _titleMusic;
+            var position = tail.GetPlaybackPosition();
+            tail.Reparent(host);
+            if (!tail.Playing) tail.Play(position);
+            var fade = tail.CreateTween().SetPauseMode(Tween.TweenPauseMode.Process);
+            fade.TweenProperty(tail, "volume_db", -65f, .34);
+            fade.TweenCallback(Callable.From(tail.QueueFree));
+        }
         QueueFree();
     }
 
@@ -472,7 +498,7 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
             return choice;
         }
         _season = Choice("Время года и настроение", (int)VillageSeason.Scene, 1.8f,
-            "Зима", "Лето · Тишина", "Лето · Чаепитие", "Осень · Праздник огней");
+            "Зима", "Лето · Тишина", "Лето · Чаепитие", "Осенняя ярмарка");
         _lighting = Choice("Освещение мира", (int)VillageSeason.Light, 1f, "По сюжету", "День", "Ночь");
         _season.ItemSelected += index => VillageSeason.Scene = (VillageSeason.Setting)index;
         _lighting.ItemSelected += index => VillageSeason.Light = (VillageSeason.Lighting)index;
@@ -644,14 +670,21 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         _debugButton?.GrabFocus();
     }
 
-    private static Button MenuButton(string name, string text) => new()
+    private AudioStreamPlayer? _menuFoley;
+
+    private Button MenuButton(string name, string text)
     {
-        Name = name,
-        Text = text,
-        ThemeTypeVariation = UrmanUiTheme.MenuButton,
-        Alignment = HorizontalAlignment.Left,
-        CustomMinimumSize = new Vector2(360, 56),
-        FocusMode = Control.FocusModeEnum.All,
-        MouseDefaultCursorShape = Control.CursorShape.PointingHand
-    };
+        var button = new Button
+        {
+            Name = name,
+            Text = text,
+            ThemeTypeVariation = UrmanUiTheme.MenuButton,
+            Alignment = HorizontalAlignment.Left,
+            CustomMinimumSize = new Vector2(360, 56),
+            FocusMode = Control.FocusModeEnum.All,
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand
+        };
+        button.Pressed += () => UiFoley.Play(_menuFoley ??= UiFoley.Attach(this), "button");
+        return button;
+    }
 }

@@ -172,7 +172,7 @@ public static class GraphicsQuality
         {
             "low" => (Viewport.Msaa.Disabled, 2.4f, 1024, 1024),
             "high" => (Viewport.Msaa.Msaa2X, 1f, 4096, 2048),
-            _ => (Viewport.Msaa.Disabled, 1.65f, 2048, 1024)
+            _ => (Viewport.Msaa.Disabled, AppleWinter ? 2f : 1.65f, 2048, 1024)
         };
         ApplyScale(viewport);
         if (viewport.GetInstanceId() is var id && HookedViewports.Add(id))
@@ -192,7 +192,7 @@ public static class GraphicsQuality
         {
             "low" => RenderingServer.ShadowQuality.SoftVeryLow,
             "high" => RenderingServer.ShadowQuality.SoftMedium,
-            _ => RenderingServer.ShadowQuality.SoftVeryLow
+            _ => RenderingServer.ShadowQuality.SoftLow
         };
         RenderingServer.DirectionalSoftShadowFilterSetQuality(filter);
         RenderingServer.PositionalSoftShadowFilterSetQuality(filter);
@@ -227,7 +227,16 @@ public static class GraphicsQuality
             lamp.ShadowEnabled = Preset == "high";
     }
 
-    private static float ShadowDistance() => Preset switch { "low" => 36f, "high" => 120f, _ => 56f };
+    private static bool? _appleSilicon;
+    internal static bool AppleWinter => VillageSeason.Winter && (_appleSilicon ??=
+        OS.GetName() == "macOS" && RenderingServer.GetVideoAdapterName().StartsWith("Apple M", StringComparison.Ordinal));
+
+    private static float ShadowDistance() => Preset switch
+    {
+        "low" => AppleWinter ? 28f : 36f,
+        "high" => 120f,
+        _ => AppleWinter ? 32f : 56f
+    };
 
     /// <summary>Sun meta: a scene whose fog hides everything past N metres says so, and the shadow range shrinks to it.</summary>
     public const string ShadowReachMeta = "graphicsShadowReach";
@@ -337,7 +346,7 @@ public static class GraphicsQuality
         environment.SsrEnabled = !Low;
         if (environment.SsrEnabled)
         {
-            environment.SsrMaxSteps = Preset == "high" ? 40 : 18;
+            environment.SsrMaxSteps = Preset == "high" ? 40 : AppleWinter && !interior ? 10 : 18;
             environment.SsrFadeIn = .15f;
             environment.SsrFadeOut = 2f;
             environment.SsrDepthTolerance = .2f;
@@ -352,8 +361,10 @@ public static class GraphicsQuality
             "res://assets/materials/act1/winter_light.tres");
         environment.AdjustmentEnabled = true;
         environment.GlowEnabled = !Low;
-        environment.GlowIntensity = .68f;
-        environment.GlowStrength = .94f;
+        // A little more falloff around lit panes and the strings of bulbs.
+        // Keep the snow below the glow threshold.
+        environment.GlowIntensity = VillageSeason.Winter ? .76f : .68f;
+        environment.GlowStrength = VillageSeason.Winter ? 1.02f : .94f;
         environment.GlowBloom = 0f;
         environment.GlowHdrThreshold = .92f;
         environment.GlowHdrScale = 1.35f;
@@ -366,14 +377,26 @@ public static class GraphicsQuality
         // winter sun disc widens the PCSS blur with distance from the caster (real
         // sun ≈ 0.53°; a hazy winter sky spreads it). Low filters without angular penumbrae.
         // PCSS blocker search is paid per shadowed pixel; only high keeps it.
-        sun.LightAngularDistance = Preset == "high" ? 1.2f : 0f;
+        sun.LightAngularDistance = Preset == "high" ? .75f : 0f;
         if (!sun.ShadowEnabled) return;
-        // Each cascade re-draws every caster in its range, so the split count is
-        // the biggest shadow lever in a forest. Below high: two cascades.
-        sun.DirectionalShadowMode = Preset == "high" ? DirectionalLight3D.ShadowMode.Parallel4Splits : DirectionalLight3D.ShadowMode.Parallel2Splits;
+        // A single full atlas covers the short Apple winter range. Drawing the
+        // same canopy and fences twice here costs more than the colour pass.
+        sun.DirectionalShadowMode = Preset == "high" ? DirectionalLight3D.ShadowMode.Parallel4Splits
+            : AppleWinter ? DirectionalLight3D.ShadowMode.Orthogonal
+            : DirectionalLight3D.ShadowMode.Parallel2Splits;
         var distance = ShadowDistance();
         if (sun.HasMeta(ShadowReachMeta)) distance = Mathf.Min(distance, sun.GetMeta(ShadowReachMeta).AsSingle());
         sun.DirectionalShadowMaxDistance = distance;
         ApplyProbeShadowOverride(sun);
+        // Keep the entire foreground (including the opposite verge) in one
+        // cascade. With two splits the default 10% ends just in front of us.
+        bool four = sun.DirectionalShadowMode == DirectionalLight3D.ShadowMode.Parallel4Splits;
+        // Preserve the first cascade across the road even with a shorter far cascade.
+        sun.DirectionalShadowSplit1 = four ? .075f : AppleWinter ? .30f : Low ? .24f : .19f;
+        sun.DirectionalShadowSplit2 = .28f;
+        sun.DirectionalShadowSplit3 = .49f;
+        sun.DirectionalShadowBlendSplits = !Low;
+        sun.DirectionalShadowFadeStart = Low ? .71f : .8f;
+        sun.ShadowBlur = Low ? 1.18f : 1f;
     }
 }

@@ -8,7 +8,30 @@ namespace Urman.Godot;
 public partial class OldPcUi
 {
     private sealed record PortalArticle(string Id, string Section, string Stamp, string Title,
-        string Lead, string Body, string Response, string See, string? Clip = null);
+        string Lead, string Body, string Response, string See, string? Clip = null,
+        int Photo = -1, string? Caption = null);
+
+    private const string EastDesk = "Восточные записки";
+    private const string Columnist = "А. Хуннов";
+    private Texture2D? _travelSheet;
+
+    private AtlasTexture TravelPhoto(PortalArticle story)
+    {
+        _travelSheet ??= OldPcWallpaper.LoadPhoto("res://assets/textures/vakyt_travel.png");
+        var cell = _travelSheet.GetSize() / 2;
+        var origin = new Vector2(story.Photo % 2, story.Photo / 2) * cell;
+        return new AtlasTexture { Atlas = _travelSheet,
+            Region = new Rect2(origin + Vector2.One * 2, cell - Vector2.One * 4), FilterClip = true };
+    }
+
+    private void AppendTravelPhoto(PortalArticle story, float width, bool openStory)
+    {
+        var photo = TravelPhoto(story);
+        if (openStory) _portalPage.PushMeta(story.Id);
+        _portalPage.AddImage(photo, width: width, widthUnit: RichTextLabel.ImageUnit.Percent,
+            altText: story.Caption ?? story.Title);
+        if (openStory) _portalPage.Pop();
+    }
 
     private const string LocalDesk = "Кара-Урман";
     private const string WireDesk = "По телетайпу";
@@ -16,6 +39,96 @@ public partial class OldPcUi
 
     private static readonly PortalArticle[] PortalArchive =
     [
+        new("misr", EastDesk, "Миср   /   14 мая", "«А вы с какой мельницы?» Как в Каире меня приняли за земляка",
+            "На третий день в Каире я получил письмо. Конверт был мой, почерк тоже. За два дня до этого я отправил его в Кара-Урман.",
+            """
+            Хозяин гостиницы положил конверт рядом с яичницей и остался стоять. Ждал чаевых. Я дал ему мелкую монету и спросил, откуда письмо. Он указал через дорогу. Там сидел за столиком человек в нарукавниках. За его спиной на верёвке сохли три белые рубашки и одна карта Африки.
+
+            [b]Две деревни на одном листе[/b]
+
+            Человек оказался почтовым служащим на пенсии. По утрам он читал соседям письма, после обеда писал ответы. На моём конверте синим карандашом было выведено по-арабски «уточнить мельницу».
+
+            — А вы с какой мельницы? С верхней или с нижней?
+
+            У нас и одной-то давно нет. Я нарисовал на салфетке речку, плотину, где мы в детстве ловили пескарей, и провёл ногтем дорогу к магазину. Старик повернул салфетку на четверть оборота и безошибочно поставил чайный стакан туда, где у нас стоит дом тёти Раи.
+
+            — Вот тут у нас жила ваша хозяйка. Она из нижних.
+
+            За обедом выяснилось, что на окраине Каира целый квартал называли Чёрным лесом. Когда-то сюда свозили пропитанные смолой шпалы. Между штабелями проложили улицы, поставили две паровые мельницы. Потом шпалы увезли. Название осталось и в переводе вполне устроило местную почту.
+
+            Вечером мы с хозяйкой пошли смотреть её старый дом. На месте тёти Раиного огорода продавали автомобильные покрышки. Я купил открытку, написал домашним ещё раз и на всякий случай приписал «там, где картошка».
+            """,
+            "Рая • Картошку мы в тот год уже не сажали. Оба письма у меня.\n\nПочтальон_2 • Второе вообще с водителем пришло.", "address", Photo: 0,
+            Caption: "Каир. Пока портье искал кнопку спуска, за моей спиной успели зажечь фонари."),
+        new("marsh", EastDesk, "Месопотамия   /   3 июня", "Школьный автобус ходит по воде. Один день на юге Междуречья",
+            "Утром я попросил лодочника высадить меня у школы. Он оглядел мой портфель и спросил, умею ли я плавать. Так началась моя первая в жизни замена по географии.",
+            """
+            В шесть двадцать на нос лодки ступила девочка с алюминиевой кастрюлей. В шесть тридцать нас догнали на узкой долблёнке два мальчика. Один передал другому туфли. Дальше ехали молча. По обе стороны тянулась стена тростника, и повороты в ней я различал только по тому, в какую сторону наклонялась кастрюля.
+
+            [b]На карте здесь суша[/b]
+
+            Учитель уехал в город получать жалованье. Директор школы, он же наш лодочник, развернул передо мной большую карту и попросил рассказать о снеге. Я начал с Волги, объяснил, что зимой через реку можно перейти пешком. На последней парте засмеялись. Пришлось доставать из бумажника фотографию зимней переправы с грузовиком.
+
+            Девочка с кастрюлей долго рассматривала снимок и наконец спросила, кто весной вытаскивает из воды дорожные знаки. На этот вопрос я ответить не сумел. Зато мне показали, как обозначают здесь дорогу в тумане. К сухим стеблям привязывают полоски жести. У поворота на школу их три, и на ветру они стучат друг о дружку.
+
+            В полдень открыли кастрюлю. Там лежали аккуратно свёрнутые тетради. Крышка садилась так плотно, что даже после вчерашнего купания на диктантах не расплылось ни одной кляксы.
+
+            По возвращении я позвонил в дорожное управление. Знаки снимает та самая бригада, что их ставила. Отправил ребятам ответ и попросил прислать фотографию их остановки. Очень уж хочется послушать, как она выглядит.
+            """,
+            "Шофёр со стажем • Снимали вдвоём. Один держит столб, второй крутит.\n\nЛилия • Сын с утра проверяет, войдёт ли дневник в нашу кастрюлю.", "reed", Photo: 1,
+            Caption: "Обратный рейс. Лодкой на минуту завладел директор, фотоаппаратом — шестой класс."),
+        new("levant", EastDesk, "Левант   /   21 сентября", "Зачем дамасский букинист двадцать лет выкупает одну и ту же книгу",
+            "Цену за потрёпанный разговорник я назвал сам. Продавец согласился сразу. На выходе его сын догнал меня с деньгами и предложил на треть больше.",
+            """
+            Первая мысль у востоковеда в такой ситуации весьма приятная. Видимо, мне посчастливилось обнаружить редкое издание. Я раскрыл книгу на свету. Тираж сто тысяч экземпляров. Отсутствуют страницы с тридцать второй по сорок первую, включая весь раздел «В парикмахерской».
+
+            [b]Сколько стоит ваш город[/b]
+
+            На последних листах разными чернилами шли записи. Из Алеппо в Дамаск — шесть часов, в дороге дважды кормили. Из Бейрута — четыре с половиной, на перевале лопнул ремень. Под каждой строчкой стояла подпись. Самая старая принадлежала отцу нынешнего хозяина.
+
+            Когда во дворе ещё останавливались междугородние такси, водители спорили здесь о времени в пути. Однажды спор дошёл до денег. Решили вести учёт, а под рукой оказался разговорник. Потом вокзал перенесли. Заезжие покупатели стали дописывать свои маршруты. Лавка возвращала книгу в оборот каждое утро.
+
+            — А если я всё-таки увезу её домой?
+
+            — Тогда завтра начнём другую. У нас ещё два ящика.
+
+            Я вписал «Кара-Урман — Дамаск, двое суток с ночёвкой у родственников». Сын заглянул через плечо и вычел ночёвку. Заодно попросил уточнить, у каких именно родственников. Оказалось, в прошлом году его сестра поступила в Казани в медицинский и до сих пор ищет комнату поближе к занятиям.
+            """,
+            "Читательница • А кошка по-прежнему спит на словарях?\n\nА. Хуннов • Перебралась на атласы. Там помещается целиком.", "ledger", Photo: 2,
+            Caption: "Старый Дамаск. Раздел «На таможне» оказался на месте. Проверил на всякий случай."),
+        new("maghreb", EastDesk, "Магриб   /   8 ноября", "Портрет на документы с видом на океан",
+            "В порту Эс-Сувейры меня попросили сфотографировать лодку. Через десять минут у причала выстроилась очередь. Последним стоял мужчина с табуреткой.",
+            """
+            Ветер здесь такой, что чай приходится пить, прикрывая стакан ладонью. Я присел за каменной стенкой, достал фотоаппарат и тут же получил первый заказ. Снять следовало левый борт синей лодки. Хозяин отогнал чаек и зачем-то повесил на нос полосатый свитер.
+
+            [b]Все оттенки синего[/b]
+
+            Старый рыбак объяснил, что в понедельник артель начнёт красить лодки. Пока краска сохнет, вёсла, сети и моторы свалят в один ангар. В прошлом году он три дня доказывал соседу, что сам приварил к мотору ручку от мясорубки. Теперь решил заранее обзавестись доказательствами.
+
+            Я снимал заплаты, узлы, вмятины, однажды даже след от подковы. Через плечо следили человек пятнадцать. Стоило повернуть экран к солнцу, как все пятнадцать дружно пересаживались в тень.
+
+            Мужчина с табуреткой терпеливо ждал до самого конца. Потом поставил её у воды, усадил на неё отца и встал сзади. Отец вынул из кармана расчёску, провёл ею по густым седым бровям и велел снимать.
+
+            Дома, разбирая фотографии, я заметил на его коленях сложенный полосатый свитер. Первый и последний заказ оказались из одной семьи. Отпечатал оба кадра на одном листе. В ответ пришёл конверт с третьей фотографией. На ней я сижу за каменной стенкой, а два десятка рыбаков смотрят мне в затылок.
+            """,
+            "Механик • Ручка от мясорубки вечная. У меня такая на воротах.\n\nСания • Вот бы увидеть третий снимок!", "port", Photo: 3,
+            Caption: "Атлантика. За стеной порта меня слышно только в паузах между волнами."),
+        new("address", WikiDesk, "Словарь   /   Почта", "Адрес по соседям",
+            "Способ доставки, при котором последний участок пути письмо проходит по устному описанию.",
+            "В Кара-Урмане дольше всего продержался адрес «второй дом от старой бани». Баню разобрали за восемь лет до появления первой таблички с номером дома.\n\nНовая почтальонка составила для себя список исчезнувших ориентиров. Первое место в нём занимали деревья, второе — фамилии прежних хозяев. В отдельную графу попал «злой гусь». Гусь был жив, но часто менял двор.",
+            "Правка от Раи • Гусей было два. Один совершенно спокойный.", "misr"),
+        new("reed", WikiDesk, "Звуки   /   Переправы", "Остановка на слух",
+            "Так в школьном кружке назвали коллекцию звуков, по которым узнают место с закрытыми глазами.",
+            "Первая запись длится одиннадцать секунд. На ней звякает цепь парома, скрипит настил и кто-то говорит «ещё чуть-чуть». Из семи участников шестеро назвали переправу. Седьмой узнал голос отца.\n\nПосле письма из Междуречья кружок попросил прислать запись тростниковой остановки. В ответ пришёл рисунок с тремя жестянками. Их вырезали из банки из-под чая и повесили за окном кабинета труда.",
+            "Обсуждение • На зиму жестянки просят снять. Под окном учительская.", "marsh"),
+        new("ledger", WikiDesk, "Библиотека   /   Читатели", "Книга с чистым хвостом",
+            "Прозвище библиотечных книг, к которым переплётчик подшивал несколько пустых листков для читательских замечаний.",
+            "В первом томе атласа на добавочных листах умещается вся история поездок одного семейства. Сначала карандашом отмечали стоимость билетов, позднее шариковой ручкой — расход бензина.\n\nПоследняя запись сделана детским почерком. «Ехали долго. Видели верблюда». Рядом отцовское уточнение. «Верблюда видели в цирке уже дома».",
+            "Библиотекарь • На полях самих книг по-прежнему писать нельзя.", "levant"),
+        new("port", WikiDesk, "Ремёсла   /   Фотография", "Портрет вещи",
+            "Жанр районного фотоателье. Предмет снимали крупно, а рядом для масштаба клали знакомую вещь.",
+            "В альбоме мастерской сохранились портреты швейной машинки, резинового сапога и целого крыльца. Рядом с каждым лежит один и тот же гранёный стакан.\n\nКогда заказали снимок самого стакана для объявления о продаже посуды, фотограф позвал в кадр лаборанта. В описи под фотографией указан рост лаборанта в домашних тапочках.",
+            "Дополнение • Тапочки попали в кадр. Рост — метр семьдесят восемь.", "maghreb"),
         new("film", LocalDesk, "18:42  /  Культура", "На плёнке из клуба нашлась третья сторона",
             "На субботнем показе в Кара-Урмане зал дважды попросил поставить начало. Всех интересовали сорок секунд до титров.",
             """
@@ -204,7 +317,7 @@ public partial class OldPcUi
             "Обсуждение  •  Если у кого остался футляр, посмотрите бумажку под белым пластиком. Там было расписание.", "tape"),
 
         new("ticket", WikiDesk, "Краеведение  /  предметы", "Зелёный билет",
-            "Условное название четырёх фрагментов, которые редакция «Округа» собрала в одной папке. Название станции нигде не сохранилось.",
+            "Условное название четырёх фрагментов, которые редакция «Вакыт Online» собрала в одной папке. Название станции нигде не сохранилось.",
             """
             На первом снимке видна мелкая сетка для компостера. Фрагмент с кассетной обложки по ширине совпадает с ней. Ещё два снимка пришли в составе международной ленты, оба без указания года.
 
@@ -215,30 +328,33 @@ public partial class OldPcUi
 
     private LineEdit _portalQuery = null!;
     private RichTextLabel _portalPage = null!;
-    private Button _portalBack = null!;
+    private OldPcPortalBanner _portalSky = null!;
+    private OldPcPortalPress _portalPress = null!;
+    private VBoxContainer _portalRail = null!;
+    private ScrollContainer _portalScroll = null!;
+    private HFlowContainer _portalNav = null!;
+    private VBoxContainer _portalSite = null!;
     private object? _portalSession;
     private readonly HashSet<string> _portalClips = [];
     private readonly HashSet<string> _portalRead = [];
-    private readonly List<(string Route, int Offset)> _portalHistory = [];
     private string _portalRoute = "wiki";
     private int _portalRevision;
 
     private void BuildPortal(Control parent)
     {
-        var tools = new HFlowContainer { Name = "Navigation" };
+        _portalSite = new VBoxContainer { Name = "PressAndWiki", Visible = false,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        parent.AddChild(_portalSite);
+        parent = _portalSite;
+        _portalSky = new OldPcPortalBanner { Name = "Masthead" };
+        parent.AddChild(_portalSky);
+        var tools = _portalNav = new HFlowContainer { Name = "Navigation" };
         parent.AddChild(tools);
-        _portalBack = DesktopButton(tools, "Back", "←", () =>
-        {
-            if (_portalHistory.Count == 0) return;
-            var last = _portalHistory[^1];
-            _portalHistory.RemoveAt(_portalHistory.Count - 1);
-            _portalRoute = last.Route;
-            RefreshPortal(last.Offset);
-        });
-        _portalBack.TooltipText = "Назад";
-        DesktopButton(tools, "Wiki", WikiDesk, () => OpenPortal(false));
-        DesktopButton(tools, "News", "Округ", () => OpenPortal(true));
+        DesktopButton(tools, "Index", "Главная", () => PortalGo(_portalSky.Wiki ? "wiki" : "news"));
+        DesktopButton(tools, "East", EastDesk, () => PortalGo("east"));
         DesktopButton(tools, "Ticket", "Билет", () => PortalGo("folder"));
+        DesktopButton(tools, "Stamps", "Марки", () => PortalGo("stamps"));
+        DesktopButton(tools, "Press", "Фотонабор", () => PortalGo("press"));
         _portalQuery = new LineEdit { Name = "Find", PlaceholderText = "Поиск по двум сайтам",
             CustomMinimumSize = new Vector2(158, 0), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MaxLength = 100 };
         tools.AddChild(_portalQuery);
@@ -246,12 +362,22 @@ public partial class OldPcUi
         DesktopButton(tools, "Search", "Найти", () => PortalFind(_portalQuery.Text));
         _portalPage = new RichTextLabel { Name = "Page", BbcodeEnabled = true, SelectionEnabled = true,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill, FocusMode = Control.FocusModeEnum.All };
-        parent.AddChild(_portalPage);
+        var spread = new HBoxContainer { Name = "Spread", SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        parent.AddChild(spread);
+        _portalPage.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        spread.AddChild(_portalPage);
+        _portalPress = new OldPcPortalPress { Name = "Press", Visible = false,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        spread.AddChild(_portalPress);
+        _portalPress.Changed = RememberPortalPress;
+        _portalScroll = new ScrollContainer { Name = "Links", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            FollowFocus = true };
+        spread.AddChild(_portalScroll);
+        _portalRail = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _portalRail.AddThemeConstantOverride("separation", 8);
+        _portalScroll.AddChild(_portalRail);
         _portalPage.MetaClicked += meta => PortalGo(meta.AsString());
-        RefreshPortal();
     }
-
-    private void OpenPortal(bool news) => PortalGo(news ? "news" : "wiki");
 
     private void PortalFind(string text)
     {
@@ -261,6 +387,12 @@ public partial class OldPcUi
 
     private void PortalGo(string route)
     {
+        if (route.StartsWith("print:",StringComparison.Ordinal) && int.TryParse(route[6..],out int edition)
+            && edition>=0 && edition<OldPcPortalPress.Editions.Length)
+        {
+            if (_portalPress.Edition != edition) _portalPress.Start(edition);
+            route = "press";
+        }
         if (route.StartsWith("doc:", StringComparison.Ordinal))
         {
             NavigateBrowser(route);
@@ -272,13 +404,37 @@ public partial class OldPcUi
             SetMark(route);
             route = "folder";
         }
-        if (_portalRoute != route)
+        ShowBrowserAddress(PortalAddress(route));
+    }
+
+    private static string PortalAddress(string route)
+    {
+        if (route == "wiki") return "tatwiki";
+        if (route == "news") return "vakyt.local";
+        if (route.StartsWith("find:", StringComparison.Ordinal)) return "vakyt.local/search?q=" + route[5..];
+        bool wiki = route is "press" or "prints" or "stamps"
+            || PortalArchive.Any(x => x.Id == route && x.Section == WikiDesk);
+        return (wiki ? "tatwiki.local/page/" : "vakyt.local/") + route;
+    }
+
+    private bool TryShowPortal(string address, int offset)
+    {
+        const string search = "vakyt.local/search?q=";
+        var route = address switch
         {
-            _portalHistory.Add((_portalRoute, (int)_portalPage.GetVScrollBar().Value));
-            if (_portalHistory.Count > 64) _portalHistory.RemoveAt(0);
-        }
+            "tatwiki" => "wiki",
+            "vakyt.local" => "news",
+            _ when address.StartsWith(search, StringComparison.Ordinal) => "find:" + address[search.Length..],
+            _ => address[(address.LastIndexOf('/') + 1)..]
+        };
+        if (route is not ("wiki" or "news" or "local" or "wire" or "east" or "album"
+            or "press" or "prints" or "stamps" or "folder") && !PortalArchive.Any(x => x.Id == route)
+            && !(route.StartsWith("find:", StringComparison.Ordinal) && route.Length is > 5 and <= 105)) return false;
+        if (address != PortalAddress(route) || address.Any(char.IsControl)) return false;
         _portalRoute = route;
-        RefreshPortal();
+        _portalSite.Show();
+        RefreshPortal(offset);
+        return true;
     }
 
     private void RefreshPortal(int offset = 0)
@@ -287,7 +443,6 @@ public partial class OldPcUi
         if (!ReferenceEquals(_portalSession, _bridge?.SessionIdentity))
         {
             _portalSession = _bridge?.SessionIdentity;
-            _portalHistory.Clear();
             _portalRead.Clear();
             _portalClips.Clear();
             foreach (var entry in PortalArchive)
@@ -296,18 +451,20 @@ public partial class OldPcUi
                 if (HasMark("article:"+entry.Id)) _portalRead.Add(entry.Id);
             }
             _portalQuery.Clear();
+            _portalPress.Restore(_desktop.NeighborMarks.FirstOrDefault(x=>x.StartsWith("press:",StringComparison.Ordinal)));
         }
-        _portalBack.Disabled = _portalHistory.Count == 0;
         var route = _portalRoute;
         var article = PortalArchive.FirstOrDefault(item => item.Id == route);
         var search = route.StartsWith("find:", StringComparison.Ordinal);
         var query = search ? route[5..] : "";
         _portalQuery.Text = query;
-        var wiki = route == "wiki" || article?.Section == WikiDesk;
+        var wiki = route is "wiki" or "press" or "stamps" or "prints" || article?.Section == WikiDesk;
+        PaintPortal(wiki, article);
+        if (route == "press") { _portalRevision++; return; }
         var contrast = _accessibility.HighContrast;
-        var accent = contrast ? "ffe083" : wiki ? "006454" : "a02619";
+        var accent = contrast ? "ffe083" : wiki ? "006158" : "b63c13";
         var muted = contrast ? "c4d2ec" : "53616c";
-        var link = contrast ? "85deff" : "154fa6";
+        var link = contrast ? "85deff" : wiki ? "0759a2" : "183957";
         var visited = contrast ? "d7b6ff" : "73458d";
         int Px(int size) => (int)(size * _accessibility.TextScale);
         string Small(string text) => $"[font_size={Px(17)}][color=#{muted}]{text}[/color][/font_size]";
@@ -318,15 +475,75 @@ public partial class OldPcUi
         string StoryLink(PortalArticle story) => Link(story.Id, story.Title);
         var page = new StringBuilder();
         void Line(string text = "") => page.AppendLine(text);
+        _portalPage.Clear();
+        void Photo(PortalArticle story, float width, bool openStory)
+        {
+            _portalPage.AppendText(page.ToString());
+            page.Clear();
+            AppendTravelPhoto(story, width, openStory);
+            Line();
+        }
         void Story(PortalArticle entry, bool lead)
         {
-            Line(Small(entry.Stamp));
+            Line(Small(entry.Stamp) + (HasMark("stamp:"+entry.Id) ? Hot("    [b]★[/b]") : ""));
             Line(Heading(StoryLink(entry), lead ? 28 : 22));
             if (lead) Line(entry.Lead);
             Line();
         }
 
-        if (route == "folder" || query is "0517" or "05:17")
+        if (route is "east" or "album")
+        {
+            Line(Hot(Heading(route == "album" ? "Из личного архива" : EastDesk, 32)));
+            Line(Link("news", "Вакыт Online") + "   /   " + Columnist + "   /   " +
+                (route == "album" ? Link("east", "Все репортажи") : Link("album", "Фотоальбом")));
+            Line();
+            foreach (var story in PortalArchive.Where(x => x.Section == EastDesk))
+            {
+                Line(Hot(Heading(story.Stamp, 19)));
+                Photo(story, route == "album" ? 97 : 55, true);
+                if (route == "album") Line(Small(story.Caption!));
+                Line(Heading(StoryLink(story), 24));
+                if (route == "east") Line(story.Lead);
+                Line();
+            }
+        }
+        else if (route == "prints")
+        {
+            Line(Hot(Heading("Плёнка Мансура",32)));
+            Line("Выберите кадр. При переходе на другой снимок текущая раскладка сменится. Проявленные подписи останутся в альбоме.");
+            Line();
+            for(int i=0;i<OldPcPortalPress.Editions.Length;i++)
+            {
+                var shot=OldPcPortalPress.Editions[i];
+                Line(Heading(Link("print:"+i,$"{i+1:00}   {shot.Name}"),22));
+                if (HasMark("print:"+i)) Line(shot.Message);
+                else Line(Small("Негатив"));
+                Line();
+            }
+        }
+        else if (route == "stamps")
+        {
+            Line(Hot(Heading("Альбом читателя", 33)));
+            Line("Откройте публикацию и ответьте на вопрос справа. У каждой публикации своя марка.");
+            Line();
+            foreach (var section in new[] { WikiDesk, LocalDesk, WireDesk })
+            {
+                Line(Hot(Heading(section,23)));
+                foreach (var entry in PortalArchive.Where(x=>x.Section==section && PortalQuizzes.ContainsKey(x.Id)))
+                    Line((HasMark("stamp:"+entry.Id) ? Hot("★  ") : "·   ") + StoryLink(entry));
+                Line();
+            }
+            if (_portalSky.Collected == PortalQuizzes.Count)
+            {
+                Line(Hot(Heading("Спецгашение   /   Письмо редактора", 26)));
+                Line("Мансур, заберите, пожалуйста, свой конверт из окна выдачи. Четвёртый раз он к нам возвращается. Мы и адрес разглядывали под лампой, и почтальона меняли.");
+                Line();
+                Line("Только сегодня девочка со школы догадалась. Оказывается, обратный адрес написан мелко, в углу. А на всю лицевую сторону вы нарисовали свой дом. Так и носили к вам.");
+                Line();
+                Line("Я картинку перевернул, а вы там с внуком на крыльце. Когда успели на таком клочке?");
+            }
+        }
+        else if (route == "folder" || query is "0517" or "05:17")
         {
             Line(Hot(Heading("Зелёный билет", 32)));
             Line(Small($"ОТДЕЛ ПИСЕМ   /   ВЫРЕЗКИ   •   {_portalClips.Count} из 4"));
@@ -350,7 +567,7 @@ public partial class OldPcUi
             }
             else
             {
-                Line("Четыре обрывка одного билета попали в разные номера «Округа». Найдите их в статьях и введите в поиск время отправления. Нужно четыре цифры, включая ноль в начале.");
+                Line("Четыре обрывка одного билета попали в разные номера «Вакыт Online». Найдите их в статьях и введите в поиск время отправления. Нужно четыре цифры, включая ноль в начале.");
                 Line();
                 foreach (var piece in PortalArchive.Where(x => x.Clip != null))
                 {
@@ -369,11 +586,18 @@ public partial class OldPcUi
         {
             _portalRead.Add(article.Id);
             SetMark("article:"+article.Id);
-            Line(Hot(Heading(wiki ? WikiDesk : "О К Р У Г", 24)) + "   /   " + Small(article.Stamp));
+            Line(Hot(Heading(article.Section, 21)) + "   /   " + Small(article.Stamp));
             Line(Heading(article.Title, 32));
             Line();
             Line($"[b]{article.Lead}[/b]");
             Line();
+            if (article.Photo >= 0)
+            {
+                Line(Link("east", Columnist) + "     " + Link("album", "Из личного архива"));
+                Photo(article, 94, false);
+                Line(Small(article.Caption!));
+                Line();
+            }
             Line(article.Body);
             Line();
             if (article.Clip != null)
@@ -384,6 +608,7 @@ public partial class OldPcUi
                     : Link("clip:" + article.Id, "Вырезать и положить в папку «Билет»"));
                 Line();
             }
+            if (article.Photo >= 0) Line(Hot(Heading("Комментарии   2", 21)));
             Line(Small(article.Response));
             Line();
             Line("См. также   →   " + StoryLink(PortalArchive.Single(x => x.Id == article.See)));
@@ -399,16 +624,26 @@ public partial class OldPcUi
             }
             else if (wiki)
             {
-                Line(Hot(Heading(WikiDesk, 36)) + "   " + Small("КАРА-УРМАН   /   КРАЕВЕДЕНИЕ"));
+                Line(Hot(Heading("Вещи, места и люди", 32)));
+                Line("Путевые заметки   →   " + Link("east", EastDesk));
                 Line("Избранное   •   " + Link("ticket", "Зелёный билет") + "    " + Link("cassette", "Дождь на плёнке"));
                 Line();
                 Line(Hot(Heading("Из деревенской картотеки", 22)));
             }
             else
             {
-                Line(Hot(Heading("О К Р У Г", 38)) + "   " + Small("№ 1842    /    ВЕЧЕРНИЙ ВЫПУСК"));
-                Line(Link("news", "Весь номер") + "    " + Link("local", LocalDesk) + "    " + Link("wire", WireDesk));
-                Line(Small("Отдел писем   /   ") + Link("folder", "Куда вёл зелёный билет?"));
+                if (route != "news") Line(Hot(Heading(route == "wire" ? "За проливом" : "Наши новости", 32)));
+                Line(Link("local", LocalDesk) + "    " + Link("wire", WireDesk) + "    " + Link("album", "Фоторепортажи"));
+                if (route == "news")
+                {
+                    Line(Small("Кара-Урман   +18 °C     •     За проливом   +27 °C     •     Молоко   32 коп./л"));
+                    var cover = PortalArchive.First(x => x.Section == EastDesk);
+                    Line(Heading(StoryLink(cover), 28));
+                    Line(Hot(Heading(Columnist, 20)) + "    /    " + Small(cover.Stamp));
+                    Photo(cover, 76, true);
+                    Line(cover.Lead);
+                    Line(Link("east", "Все четыре поездки") + "     " + Link("album", "Смотреть фотографии"));
+                }
                 Line();
             }
             var count = 0;
@@ -422,15 +657,17 @@ public partial class OldPcUi
                 }
                 Line();
             }
-            foreach (var desk in new[] { WikiDesk, LocalDesk, WireDesk })
+            foreach (var desk in new[] { WikiDesk, EastDesk, LocalDesk, WireDesk })
             {
+                if (!search && desk == EastDesk && route != "news") continue;
                 if (!search && (wiki != (desk == WikiDesk) || route == "local" && desk != LocalDesk
                     || route == "wire" && desk != WireDesk)) continue;
                 var first = true;
                 foreach (var entry in PortalArchive.Where(x => x.Section == desk))
                 {
+                    if (route == "news" && entry.Photo == 0) continue;
                     if (search && !MatchesGlobalQuery(entry.Title,
-                        $"{entry.Section} {entry.Stamp} {entry.Lead} {entry.Body} {entry.Response} {entry.Clip}", query)) continue;
+                        $"{entry.Section} {entry.Stamp} {entry.Lead} {entry.Body} {entry.Response} {entry.Clip} {entry.Caption} {(entry.Photo >= 0 ? Columnist : "")}", query)) continue;
                     if (first) Line(Hot(Heading(desk == WikiDesk ? "Тат.Вики   /   новые записи" : desk, 21)));
                     Story(entry, first && !search);
                     first = false;
@@ -443,12 +680,235 @@ public partial class OldPcUi
                 Line(Link("folder", "Проверить время отправления"));
             }
         }
-        _portalPage.Text = page.ToString();
+        _portalPage.AppendText(page.ToString());
         var revision = ++_portalRevision;
         Callable.From(() =>
         {
             if (revision == _portalRevision && GodotObject.IsInstanceValid(_portalPage))
                 _portalPage.GetVScrollBar().Value = offset;
         }).CallDeferred();
+    }
+
+    private sealed record StampQuiz(string Question, string A, string B, string C, int Answer, string Hint);
+    private static readonly Dictionary<string,StampQuiz> PortalQuizzes = new()
+    {
+        ["film"] = new("Сколько панам в итоге принесли в клуб?", "Одну", "Две", "Три", 1, "Рук подняли больше, чем нашлось панам."),
+        ["milk"] = new("Что в конце концов подложили под ножку?", "Винт", "Монету", "Кирпич", 0, "Кирпич пока только в смете."),
+        ["bus"] = new("Кого подбирает синий фургон?", "Почтальонов", "Молочников", "Пекарей", 2, "Присмотритесь к тому, кто возвращается после смены."),
+        ["tape"] = new("В чём девушка несла новые туфли?", "В руках", "В пакете", "В коробке", 1, "Сын потом просил убрать шум дождя."),
+        ["shop"] = new("Что забыли в кармашке варежки?", "Билет", "Ключ", "Семечки", 0, "Предмет сложен вчетверо."),
+        ["river"] = new("Чем наградили участников гонки?", "Прутьями", "Песком", "Краской", 2, "Приз принесли в банке."),
+        ["coast"] = new("Что приложили к жалобе на восковой табличке?", "Билет", "Лист груши", "Мера льда", 1, "Подсказка в том, чем торговал жалобщик."),
+        ["coins"] = new("Из чего сделали новые пуговицы?", "Перламутр", "Медь", "Жесть", 0, "Медь забрали в казну."),
+        ["clocks"] = new("Кто помирил берега?", "Мэр", "Фонарщик", "Паромщик", 2, "Посреднику понадобились два календаря."),
+        ["boats"] = new("Какая часть города вернётся в гавань первой?", "Бухгалтерия", "Подвалы", "Столовая", 1, "У них отдельный буксир."),
+        ["train"] = new("Кто согласился уехать?", "Проводник", "Фотограф", "Землемер", 0, "Тот же человек дал свой билет для съёмки."),
+        ["glass"] = new("Какой инструмент попросил мастер?", "Телескоп", "Компас", "Тряпку", 2, "Совет отложил работу до конца сезона."),
+        ["bench"] = new("Чем обмотали одну из ручек?", "Синей лентой", "Проволокой", "Платком", 0, "На поздних снимках заметен цвет."),
+        ["stop"] = new("Как узнать на снимке остановку?", "Знак поворота", "Край расписания", "Тень автобуса", 1, "Посмотрите за спины пассажиров."),
+        ["cassette"] = new("Как находили дождь без счётчика?", "По щелчку", "По часам", "По синей черте", 2, "Метка совпадает с краем намотанной плёнки."),
+        ["ticket"] = new("Какие окошки пробивали первыми?", "Часы", "Минуты", "Номер места", 0, "Посмотрите на слово «отправление».")
+    };
+
+    private void RememberPortalPress()
+    {
+        var old = _desktop.NeighborMarks.FirstOrDefault(x => x.StartsWith("press:",StringComparison.Ordinal));
+        if (old != null) SetMark(old,false);
+        SetMark(_portalPress.Snapshot);
+        if (_portalPress.Complete) SetMark("print:"+_portalPress.Edition);
+        PlayFoley(_portalPress.Complete ? "paper_open" : "ui_click");
+        PaintPortal(true,null);
+    }
+
+    private void PaintPortal(bool wiki, PortalArticle? article)
+    {
+        var high = _accessibility.HighContrast;
+        float scale = (float)_accessibility.TextScale;
+        int Pt(int n) => (int)(n*scale);
+        var press = _portalRoute=="press";
+        var dark = high ? "111927" : wiki ? "063e46" : "18293c";
+        var baseColor = high ? "152237" : wiki ? "146475" : "294763";
+        var bright = high ? "ffe479" : wiki ? "c1fd60" : "ffac67";
+        var paper = high ? "0b121a" : wiki ? "f2fffa" : "fffefa";
+        var action = high ? "263c53" : wiki ? "0b7788" : "ba411a";
+        var stampCount = PortalQuizzes.Keys.Count(id=>HasMark("stamp:"+id));
+        _portalSky.Wiki=wiki;
+        _portalSky.HighContrast=high;
+        _portalSky.TextScale=scale;
+        _portalSky.Collected=stampCount;
+        _portalSky.CustomMinimumSize = new(0,Pt(88));
+        _portalSky.QueueRedraw();
+        _portalPage.Visible=!press;
+        _portalPress.Visible=press;
+        _portalPress.HighContrast=high;
+        _portalPress.QueueRedraw();
+        _portalPage.AddThemeStyleboxOverride("normal",DesktopStyle(paper,baseColor,2,18));
+        _portalPage.AddThemeColorOverride("default_color", new Color(high?"ffffff":wiki?"163438":"1c2936"));
+        _portalPage.AddThemeConstantOverride("line_separation",Pt(4));
+        _portalPage.AddThemeFontSizeOverride("normal_font_size",Pt(21));
+        _portalPage.AddThemeFontSizeOverride("bold_font_size",Pt(22));
+        _portalScroll.CustomMinimumSize=new(286*Math.Min(scale,1.25f),0);
+        _portalScroll.AddThemeStyleboxOverride("panel",DesktopStyle(dark,high?"ffffff":dark,1,11));
+        _portalScroll.ScrollVertical=0;
+        foreach (var old in _portalRail.GetChildren()) { _portalRail.RemoveChild(old); old.QueueFree(); }
+
+        void StyleButton(Button btn,bool selected=false,bool sidebar=false)
+        {
+            var light = sidebar && !high && !selected && _portalRoute != "press";
+            btn.AddThemeStyleboxOverride("normal", DesktopStyle(selected ? bright : light ? paper : sidebar ? baseColor : dark,
+                high ? "ffffff" : light ? paper : dark, 1, sidebar ? 8 : 6));
+            btn.AddThemeStyleboxOverride("hover",DesktopStyle(action,bright,2,sidebar?8:6));
+            btn.AddThemeStyleboxOverride("pressed",DesktopStyle(baseColor,bright,2,sidebar?8:6));
+            btn.AddThemeStyleboxOverride("focus",DesktopFocus(true));
+            btn.AddThemeFontSizeOverride("font_size",Pt(sidebar ? 17 : 18));
+            btn.AddThemeColorOverride("font_color",new Color(selected ? "14152f" : light ? dark : "ffffff"));
+            btn.AddThemeColorOverride("font_focus_color",new Color(selected ? "14152f" : light ? dark : "ffffff"));
+            btn.AddThemeColorOverride("font_hover_color",Colors.White);
+            btn.AddThemeColorOverride("font_pressed_color",Colors.White);
+            btn.AddThemeColorOverride("font_disabled_color",new Color("9296a0"));
+            btn.AddThemeStyleboxOverride("disabled",DesktopStyle(dark,dark,1,7));
+            btn.MouseDefaultCursorShape=Control.CursorShape.PointingHand;
+        }
+        _portalNav.GetNode<Button>("East").Visible = !wiki;
+        _portalNav.GetNode<Button>("Ticket").Visible = !wiki;
+        _portalNav.GetNode<Button>("Press").Visible = wiki;
+        foreach (var button in _portalNav.GetChildren().OfType<Button>())
+        {
+            var current = _portalRoute switch
+            {
+                "folder"=>"Ticket", "stamps"=>"Stamps", "press"=>"Press",
+                _ when _portalRoute.StartsWith("find:",StringComparison.Ordinal) => "Search",
+                "album" or "east" => "East",
+                "news" or "wiki" => "Index",
+                _ => ""
+            };
+            StyleButton(button,button.Name==current);
+        }
+        _portalQuery.AddThemeFontSizeOverride("font_size",Pt(18));
+        _portalQuery.AddThemeStyleboxOverride("normal",DesktopStyle(paper,baseColor,2,7));
+        _portalQuery.AddThemeColorOverride("font_color",new Color(high?"ffffff":dark));
+        _portalQuery.AddThemeColorOverride("font_placeholder_color",new Color(high?"cad1de":"535666"));
+        Label Caption(string text, int size=18, bool accent=false)
+        {
+            var label = new Label { Text=text, AutowrapMode=TextServer.AutowrapMode.WordSmart };
+            label.AddThemeColorOverride("font_color",new Color(accent?bright:"ffffff"));
+            label.AddThemeFontSizeOverride("font_size", Pt(size));
+            _portalRail.AddChild(label);
+            return label;
+        }
+        Button Pick(string label,Action choose,bool selected=false)
+        {
+            var button = DesktopButton(_portalRail,"Link"+_portalRail.GetChildCount(),label,choose);
+            button.AutowrapMode=TextServer.AutowrapMode.WordSmart;
+            button.Alignment=HorizontalAlignment.Left;
+            StyleButton(button,selected,true);
+            return button;
+        }
+        if (press)
+        {
+            var n=_portalPress.Edition;
+            var editions=OldPcPortalPress.Editions;
+            var item=editions[n];
+            int won=Enumerable.Range(0,editions.Length).Count(i=>HasMark("print:"+i));
+            Caption($"ФОТОНАБОР   {n+1:00} / {editions.Length}",17,true);
+            Caption(item.Name,26);
+            Caption($"Ходов   {_portalPress.Steps}     •     Снимков   {won}/{editions.Length}",17,true);
+            if (_portalPress.Complete)
+            {
+                Caption("Проявлено!",22,true);
+                Caption(item.Message);
+                Pick("Следующий снимок  →",()=>_portalPress.Start((n+1)%editions.Length),true);
+                Pick("Новая раскладка",()=>_portalPress.Start(n,random:true));
+            }
+            else
+            {
+                Caption("Соберите узор справа. Щелчок меняет клетку и её соседей сверху, снизу и по бокам.");
+                Caption("Стрелки и пробел тоже работают.",16,true);
+                Pick("Подсветить ход",_portalPress.Hint,true);
+                Pick("Отменить ход",_portalPress.Undo);
+                Pick("Сначала",()=>_portalPress.Start(n));
+            }
+            Pick("Все снимки",()=>PortalGo("prints"));
+        }
+        else if ((article != null && !PortalQuizzes.ContainsKey(article.Id)) ||
+                 _portalRoute is "news" or "east" or "album")
+        {
+            Caption("ВОСТОЧНЫЕ ЗАПИСКИ", 18, true);
+            Pick(Columnist + "   /   Все статьи", () => PortalGo("east"), _portalRoute == "east");
+            Pick("Фотоальбом", () => PortalGo("album"), _portalRoute == "album");
+            if (_portalRoute != "news")
+                foreach (var story in PortalArchive.Where(x => x.Section == EastDesk))
+                    Pick(story.Stamp.Split('/')[0].Trim(), () => PortalGo(story.Id), article == story);
+            if (article != null)
+            {
+                var related = PortalArchive.Single(x => x.Id == article.See);
+                Caption(wiki ? "ИЗ ГАЗЕТЫ" : "ТАТ.ВИКИ", 17, true);
+                Pick(related.Title, () => PortalGo(related.Id));
+            }
+            Caption("ЛЕНТА НОВОСТЕЙ", 17, true);
+
+            foreach (var story in PortalArchive.Where(x => x.Section == LocalDesk || x.Section == WireDesk))
+                Pick(story.Stamp[..5] + "   " + story.Title, () => PortalGo(story.Id));
+        }
+        else if (article!=null)
+        {
+            var quiz=PortalQuizzes[article.Id];
+            var key="stamp:"+article.Id;
+            if (HasMark(key))
+            {
+                Caption("★   МАРКА В АЛЬБОМЕ",19,true);
+                Caption(quiz.Question);
+                Caption(new[]{quiz.A,quiz.B,quiz.C}[quiz.Answer],23,true);
+                var next=PortalArchive.FirstOrDefault(x=>PortalQuizzes.ContainsKey(x.Id) && !HasMark("stamp:"+x.Id));
+                if (next!=null) Pick("Ещё вопрос   →",()=>PortalGo(next.Id),true);
+                Pick($"Альбом   ·   {stampCount}/16",()=>PortalGo("stamps"));
+            }
+            else
+            {
+                Caption("ВОПРОС ЗА МАРКУ",19,true);
+                Caption(quiz.Question,21);
+                var options = new[]{quiz.A,quiz.B,quiz.C};
+                var note = Caption("Ответ есть в тексте.",16,true);
+                for(int i=0;i<options.Length;i++)
+                {
+                    int choice=i;
+                    Pick($"{i+1}     {options[i]}",()=>
+                    {
+                        if (choice!=quiz.Answer) { note.Text=quiz.Hint; PlayFoley("ui_click"); return; }
+                        PlayFoley("paper_open");
+                        SetMark(key);
+                        PaintPortal(wiki,article);
+                    });
+                }
+            }
+            Caption("ЕЩЁ ПО ТЕМЕ",16,true);
+            Pick(PortalArchive.Single(x=>x.Id==article.See).Title,()=>PortalGo(article.See));
+            Pick(wiki?"←  Картотека":"←  Весь номер",()=>PortalGo(wiki?"wiki":"news"));
+        }
+        else
+        {
+            if (wiki)
+            {
+                Caption("КАРТОТЕКА ПУТЕШЕСТВИЙ",17,true);
+                foreach (var item in PortalArchive.Where(x => x.Section == WikiDesk && !PortalQuizzes.ContainsKey(x.Id)))
+                    Pick(item.Title, () => PortalGo(item.Id));
+                Pick("Вакыт Online   →", () => PortalGo("news"));
+            }
+            Caption(wiki?"БЮРО НАХОДОК":"КЛУБ ЧИТАТЕЛЕЙ",19,true);
+            Caption($"Марок собрано   {stampCount}/16");
+            Pick("Открыть альбом",()=>PortalGo("stamps"));
+            Caption("ФОТОЛАБОРАТОРИЯ",17,true);
+            Caption("Восстановите двенадцать снимков на световом табло.");
+            Pick("▶   Фотонабор",()=>PortalGo("press"),true);
+            Pick("Плёнка Мансура",()=>PortalGo("prints"));
+            Caption("ОТДЕЛ ПИСЕМ   /   БИЛЕТ",17,true);
+            Caption($"Обрывков   {_portalClips.Count}/4");
+            Pick("Папка с вырезками",()=>PortalGo("folder"));
+            Pick(wiki?"Случайная страница":"Случайная новость",()=>
+            {
+                var entries=PortalArchive.Where(x=>(x.Section==WikiDesk)==wiki).ToArray();
+                PortalGo(entries[Random.Shared.Next(entries.Length)].Id);
+            });
+        }
     }
 }

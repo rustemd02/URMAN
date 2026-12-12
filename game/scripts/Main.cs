@@ -253,6 +253,7 @@ public partial class Main : Node3D
     // Only the title-menu host opts in before AddChild. Standalone scenes and
     // capture/smoke callers still bootstrap and validate their real world.
     internal bool DeferInitialPhotoWorldForMenu { get; set; }
+    internal bool DeferInitialVillageForMenu { get; set; }
 
     public override void _Ready()
     {
@@ -279,6 +280,10 @@ public partial class Main : Node3D
         }
         else
         {
+            // New Game and Continue both mount the requested zone via SwitchZone.
+            if (DeferInitialVillageForMenu && EnableAct1ConnectedWorld
+                && GetNodeOrNull<RuntimeBridge>("RuntimeBridge") is { } demo
+                && demo.TryPrepareInitialVillageMenu(this)) return;
             if (EnableAct1ConnectedWorld)
                 EnsureConnectedWorld();
             SwitchZone(InitialZoneId, InitialSpawnPointId);

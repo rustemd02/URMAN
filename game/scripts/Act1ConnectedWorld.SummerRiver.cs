@@ -65,25 +65,31 @@ public partial class Act1ConnectedWorld
 
             using var sheet = new SurfaceTool();
             sheet.Begin(Mesh.PrimitiveType.Triangles);
+            var trails = new List<(float Offset, float Width, float Weight)>();
             for (int i = 0; i <= rows; i++)
             {
                 float x = X(i), z = GorgeCentreZ(x);
+                // Longitudinal wake and bank profiles are shared by all 41 vertices.
+                trails.Clear();
+                float u = -i / 3f;
+                foreach (var rock in shoals)
+                {
+                    float d = u - rock.X;
+                    if (d < -1.6f || d > 6) continue;
+                    float trail = Mathf.SmoothStep(-1.6f, -.55f, d) * (1 - Mathf.SmoothStep(.3f, 6, d));
+                    trails.Add((rock.Y, .94f + .18f * Mathf.Max(0, d), trail));
+                }
+                float left = BankToe(x, -1), right = BankToe(x, 1);
                 for (int j = 0; j <= across; j++)
                 {
                     float lateral = side * (j - across / 2) * .32f;
-                    var uv = new Vector2(-i / 3f, lateral);
+                    var uv = new Vector2(u, lateral);
                     float wake = 0;
-                    foreach (var rock in shoals)
-                    {
-                        var d = uv - rock;
-                        if (d.X < -1.6f || d.X > 6) continue;
-                        float width = .94f + .18f * Mathf.Max(0, d.X);
-                        float trail = Mathf.SmoothStep(-1.6f, -.55f, d.X) * (1 - Mathf.SmoothStep(.3f, 6, d.X));
-                        wake = Mathf.Max(wake, trail * (1 - Mathf.SmoothStep(.25f, width, Mathf.Abs(d.Y))));
-                    }
-                    float shore = Mathf.SmoothStep(BankToe(x, Mathf.Sign(lateral)) - .68f,
-                        BankToe(x, Mathf.Sign(lateral)) + .4f, Mathf.Abs(lateral));
-                    sheet.SetColor(new Color(wake, Mathf.Abs(lateral) / 6.4f, shore));
+                    foreach (var trail in trails)
+                        wake = Mathf.Max(wake, trail.Weight * (1 - Mathf.SmoothStep(.25f, trail.Width, Mathf.Abs(lateral - trail.Offset))));
+                    float toe = lateral < 0 ? left : right;
+                    float shore = Mathf.SmoothStep(toe - .68f, toe + .4f, Mathf.Abs(lateral));
+                    sheet.SetColor(new Color(wake, Mathf.Abs(lateral) / 6.4f, shore, side > 0 ? 1f : 0f));
                     sheet.SetUV(uv);
                     sheet.SetNormal(Vector3.Up);
                     sheet.AddVertex(new(x, level[i], z + lateral));
@@ -120,6 +126,8 @@ public partial class Act1ConnectedWorld
         List<Transform3D> plants, float[] level, float mouth, int side, int hand)
     {
         var random = new System.Random(843 + 19 * side + hand);
+        // Independent streams keep plant density from rearranging the rocks.
+        var foliage = new System.Random(5217 + side * 197 + hand * 41);
         // Cross sections follow the channel, with a low gravel shelf, a cut
         // face and a buried seam beneath the unmodified grass at the rim.
         Vector3[] last = new Vector3[8], row = new Vector3[8];
@@ -159,16 +167,34 @@ public partial class Act1ConnectedWorld
                 }
             }
             float patch = Mathf.Sin(x*.57f + hand) + .66f*Mathf.Cos(x*1.35f - hand);
-            if (patch > -.54f)
+            // Choose pockets on the actual bank triangles. Keep bare gaps at
+            // the mouth and on the steep exposed faces between ledges.
+            if (i > (hand > 0 ? 15 : 0) && Mathf.Abs(x - SuspensionBridgeX) > 1.8f)
             {
-                foreach (int j in new[] { 2, 5, 6 })
+                for (int k = 0; k < 2; k++)
                 {
-                    if (random.NextSingle() > .58f + .3f*patch) continue;
-                    var root = row[j].Lerp(row[j+1], random.NextSingle() * .54f);
-                    root.Y -= .075f;
-                    var scale = 1.15f + random.NextSingle() * 1.15f;
-                    plants.Add(new Transform3D(new Basis(Vector3.Up, x*3.1f)
-                        * Basis.FromScale(Vector3.One * scale), root));
+                    int band = k == 0 ? 2 : foliage.NextSingle() < .78f ? 6 : 5;
+                    float clump = Mathf.Sin(.81f*x + 2.4f*band + hand)
+                        + .59f*Mathf.Cos(1.63f*x - band*hand) + .27f*patch;
+                    if (clump < -.36f || foliage.NextSingle() > .47f + .3f*clump) continue;
+                    var a = last[band]; var c = row[band+1];
+                    var b = last[band+1]; var d = row[band];
+                    var first = (b-a).Cross(c-a);
+                    var second = (c-a).Cross(d-a);
+                    bool upper = foliage.NextSingle() * (Mathf.Abs(first.Y) + Mathf.Abs(second.Y)) < Mathf.Abs(first.Y);
+                    var normal = (upper ? first : second).Normalized();
+                    if (band != 6 && Mathf.Abs(normal.Y) < .44f) continue;
+                    float u = foliage.NextSingle(), v = foliage.NextSingle();
+                    if (u+v > 1f) { u = 1f-u; v = 1f-v; }
+                    var root = a + (c-a)*u + ((upper ? b : d)-a)*v;
+                    // The last bank strip is buried under the grass to seal
+                    // the join. Keep roots on whichever surface is visible.
+                    var terrainY = Field.CollisionGround(root.X, root.Z);
+                    root.Y = Mathf.Max(terrainY, root.Y);
+                    float scale = .79f + foliage.NextSingle() * .83f;
+                    root.Y -= .035f * scale;
+                    var spin = new Basis(Vector3.Up, foliage.NextSingle() * Mathf.Tau);
+                    plants.Add(new Transform3D(spin * Basis.FromScale(new Vector3(scale,scale*1.11f,scale)), root));
                 }
             }
             if (i % 3 == 0 && patch < .54f)
@@ -220,6 +246,7 @@ public partial class Act1ConnectedWorld
         void fragment() {
             float h = UV2.x;
             float blotch = grain(UV * .51);
+            float grains = grain(UV * 19.7 + blotch * 1.3);
             float grit = grain(UV * 5.3);
             float layer = grain(vec2(UV.x * .37, UV.y * 3.2 + blotch * 2. + grit*.3));
             vec3 soil = mix(vec3(.073,.045,.026),vec3(.29,.194,.113),layer);
@@ -229,6 +256,8 @@ public partial class Act1ConnectedWorld
             vec3 pigment = mix(soil,green,max(moss,turf));
             float damp = smoothstep(.04,1.3,h + grit*.21);
             vec3 detail = texture(earth, UV*.38).rgb;
+            float close = 1. - smoothstep(.02,.10,max(length(dFdx(UV)),length(dFdy(UV))));
+            pigment *= 1. + (grains-.5)*.4*close;
             ALBEDO = pigment * (.56 + detail * 2.6) * mix(.39,1.,damp);
             ROUGHNESS = mix(.36,.93,damp);
             SPECULAR = .16;
@@ -239,10 +268,13 @@ public partial class Act1ConnectedWorld
         shader_type spatial;
         render_mode cull_disabled;
         """ + RiverNoise + """
+        varying vec2 wave_slope;
         void vertex() {
             float warp = grain(UV * vec2(.63, .82) - vec2(TIME, 0.));
             float a = UV.x * 3.1 + 4. * warp + sin(UV.y * 3.) - TIME * 7.;
             float b = UV.x * 5.2 - UV.y * 2.4 - TIME * 10.;
+            wave_slope = vec2(3.1*cos(a) + 2.704*cos(b), 3.*cos(UV.y*3.)*cos(a) - 1.248*cos(b))
+                * (.034 + .125 * COLOR.r);
             VERTEX.y += (sin(a) + .52 * sin(b)) * (.034 + .125 * COLOR.r)
                 + COLOR.r * .15 * warp;
         }
@@ -259,10 +291,14 @@ public partial class Act1ConnectedWorld
             float foam = smoothstep(.66, .845, crest + (.35 + .26*boil) * wake + .24 * COLOR.b + .11 * lace);
             vec3 deep = mix(vec3(.012,.065,.067), vec3(.092,.21,.157), COLOR.g);
             ALBEDO = mix(deep + vec3(.07,.135,.13) * crest, vec3(.82,.93,.87) * (.71 + .29*bubbles), foam);
-            ROUGHNESS = mix(.19, .74, foam);
-            vec3 slope = cross(dFdx(VERTEX), dFdy(VERTEX));
-            NORMAL = normalize(faceforward(normalize(slope), -VIEW, normalize(slope))
-                + vec3(froth - .5, swell - .5, 0.) * .38);
+            // Both arms use increasing U downstream. Rotate the ripples with
+            // the flow, then transform to view space only for lighting.
+            vec2 slope = wave_slope + vec2(froth - .5, swell - .5) * (.17 + .23*wake);
+            slope *= COLOR.a * 2. - 1.;
+            vec3 normal_world = normalize(vec3(slope.x, 1., -slope.y));
+            NORMAL = mat3(VIEW_MATRIX) * normal_world;
+            ROUGHNESS = mix(.105 + .18*wake + .07*swell, .8, foam);
+            SPECULAR = mix(.38, .12, foam);
         }
         """;
 }

@@ -25,9 +25,15 @@ public partial class Act1ConnectedWorld
     private static MeshInstance3D SBox(Node3D parent, StaticBody3D? body, string name, Vector3 size, Vector3 at, Material material,
         Vector3? rotation = null, bool shadow = true)
     {
+        // The imported flags, keyboard and bellows are integral to their parent meshes.
+        bool integrated = parent.Name == "HouseOfCulture" &&
+            ((name.StartsWith("FlagBand", StringComparison.Ordinal) && size.X == .9f)
+             || (name == "PianoKeys" && size.X == 1.3f) || (name == "AccordionBellows" && size.X == .3f));
+        var prop = CivicPropLibrary.Fit(parent, name, ref size, ref at, ref rotation);
         var mesh = new MeshInstance3D
         {
-            Name = name, Mesh = RuralPropGeometry.InteriorBox(size, material.GetMeta("surface", "").AsString()), Position = at, MaterialOverride = material,
+            Name = name, Mesh = integrated ? null : prop ?? RuralPropGeometry.InteriorBox(size, material.GetMeta("surface", "").AsString()),
+            Position = at, MaterialOverride = prop is null ? material : null,
             RotationDegrees = rotation ?? Vector3.Zero,
             CastShadow = shadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
         };
@@ -289,9 +295,9 @@ public partial class Act1ConnectedWorld
         }
         else if (name == "MuseumTowel") pigment = CivicSurfaceLibrary.Face("museum_towel_v1_basecolor.png");
         else if (name == "HonourBoard") pigment = CivicSurfaceLibrary.Face("craft_details_v1_atlas.png",2,4,5);
-        else if (name == "StaffNotice") pigment = CivicSurfaceLibrary.Face("notices_v2_atlas.png",2,4,2);
-        else if (name == "CanteenMenu") pigment = CivicSurfaceLibrary.Face("notices_v2_atlas.png",2,4,1);
-        else if (name == "ConcertBill") pigment = CivicSurfaceLibrary.Face("notices_v2_atlas.png",2,4,3);
+        else if (name == "StaffNotice") pigment = CivicSurfaceLibrary.Face("staff_window.jpg");
+        else if (name == "CanteenMenu") pigment = CivicSurfaceLibrary.Face("club_school_posters.jpg",1,2,1);
+        else if (name == "ConcertBill") pigment = CivicSurfaceLibrary.Face("club_school_posters.jpg",1,2,0);
         else if (name == "MuseumEmptyFrame") pigment = RuralPropMaterials.Surface("plywood"); // An intentionally empty frame, not a missing painting.
         else throw new InvalidOperationException("Uninventoried civic picture: " + name);
         var frame = CivicSurfaceLibrary.FramedFace(parent,name,at,yaw,size,pigment);
@@ -332,15 +338,28 @@ public partial class Act1ConnectedWorld
         var desk = RuralPropModels.Desk(room,name,at,yaw,w,d,h);
         RuralPropGeometry.AttachMemberContacts(desk, body);
         BatchSquareFurniture(desk, $"desk:{w:R}:{d:R}:{h:R}");
+        if (room.Name == "OldSchool") CivicPropLibrary.DressDesk(desk, name, h);
     }
 
     private static void SChair(Node3D room, string name, Vector3 at, float yaw, string color = "8a6a48")
-        => BatchSquareFurniture(RuralPropModels.Chair(room,name,at,yaw), "chair");
+    {
+        if (name == "SewingChair" && room.Name == "HouseOfCulture" && at.Z == 4.05f)
+            (at.Z, yaw) = (1.31f, 180f);
+        BatchSquareFurniture(RuralPropModels.Chair(room,name,at,yaw), "chair");
+    }
 
     private static void SShelf(Node3D room, StaticBody3D body, string name, Vector3 at, float yaw, float w, float h, float d = .32f, string[]? spines = null)
     {
         var shelf = new Node3D { Name = name, Position = at, RotationDegrees = new Vector3(0, yaw, 0) };
         room.AddChild(shelf);
+        var bounds = new Vector3(w, h, d);
+        var furnished = CivicPropLibrary.FurnishShelf(shelf, bounds);
+        body.AddChild(new CollisionShape3D
+        {
+            Name = name + "Shape", Position = shelf.Position + Vector3.Up * (h * .5f),
+            RotationDegrees = shelf.RotationDegrees, Shape = new BoxShape3D { Size = bounds }
+        });
+        if (furnished) return;
         var wood = Mat("7d6548", "wood_furniture");
         SBox(shelf, null, "Back", new(w, h, .02f), new(0, h * .5f, -d * .5f + .01f), wood);
         foreach (var x in new[] { -w * .5f + .015f, w * .5f - .015f }) SBox(shelf, null, "Side", new(.03f, h, d), new(x, h * .5f, 0), wood);
@@ -359,7 +378,6 @@ public partial class Act1ConnectedWorld
                 x += bw + .004f;
             }
         }
-        body.AddChild(new CollisionShape3D { Name = name + "Shape", Position = at + new Vector3(0, h * .5f, 0), RotationDegrees = new Vector3(0, yaw, 0), Shape = new BoxShape3D { Size = new(w, h, d) } });
     }
 
     // A local, presentation-only inspection: a short thought and, optionally, a sound.

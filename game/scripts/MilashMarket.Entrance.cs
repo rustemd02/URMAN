@@ -11,6 +11,85 @@ public partial class MilashMarket
     private Vector3 _entryPrevious;
     private object? _entrySession;
 
+    private const string ShopTrack = "res://assets/audio/act1/milash/rowan.wav";
+    private AudioStreamPlayer3D? _shopSpeaker;
+    private AudioEffectLowPassFilter? _shopFilter;
+    private float _shopPresence;
+    private Act1ConnectedWorld? _shopWorld;
+    private bool _skipShopMusic;
+
+    private void StopShopMusic()
+    {
+        if (IsInstanceValid(_shopSpeaker) && _shopSpeaker!.Playing) _shopSpeaker.Stop();
+        _shopPresence = 0f;
+    }
+
+    public override void _ExitTree()
+    {
+        StopShopMusic();
+        if (_shopFilter is null) return;
+        var bus = AudioServer.GetBusIndex(AudioSettingsService.MarketBus);
+        if (bus >= 0)
+            for (var i = AudioServer.GetBusEffectCount(bus) - 1; i >= 0; i--)
+                if (AudioServer.GetBusEffect(bus, i) == _shopFilter) AudioServer.RemoveBusEffect(bus, i);
+        _shopFilter = null;
+    }
+
+    private void TickShopMusic(float dt, Vector3 listener)
+    {
+        if (_skipShopMusic) return;
+        if (!IsInstanceValid(_shopWorld)) _shopWorld = GetTree().GetFirstNodeInGroup("act1_connected_world") as Act1ConnectedWorld;
+        if (_session is null || _player!.SessionTransitionActive || _shopWorld?.AdhanPlaying == true)
+        {
+            StopShopMusic();
+            return;
+        }
+        // Inside the shop the receiver is over the till. Outside only the
+        // actual opening carries sound, not the rear or side of the building.
+        var depth = ShellDoorTrack - listener.Z;
+        var inRoom = ContainsPoint(_player.GlobalPosition);
+        var portal = _shellTravel * (1f - Mathf.SmoothStep(.95f, 2.15f, Mathf.Abs(listener.X)))
+            * (1f - Mathf.SmoothStep(.1f, 4.1f, Mathf.Abs(depth)));
+        var target = inRoom ? Mathf.Lerp(.62f, 1f, Mathf.SmoothStep(0f, 1.65f, depth)) : .62f * portal;
+        if (_player.ModalOpen) target *= .62f;
+        _shopPresence = Mathf.MoveToward(_shopPresence, target, dt * (inRoom ? 2.8f : 1.9f));
+        if (_shopPresence <= 0f)
+        {
+            StopShopMusic();
+            return;
+        }
+        if (_shopSpeaker is null)
+        {
+            if (AudioSettingsService.LoadSound(ShopTrack) is not AudioStreamWav track)
+            {
+                _skipShopMusic = true;
+                GD.PushWarning($"Shop receiver could not load {ShopTrack}");
+                return;
+            }
+            AudioSettingsService.EnsureBuses();
+            track.LoopEnd = checked((int)Math.Round(track.GetLength() * track.MixRate));
+            track.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+            _shopFilter = new AudioEffectLowPassFilter { CutoffHz = 700f, Resonance = .18f };
+            AudioServer.AddBusEffect(AudioServer.GetBusIndex(AudioSettingsService.MarketBus), _shopFilter);
+            _shopSpeaker = new AudioStreamPlayer3D
+            {
+                Name = "ShopReceiver", Position = new(3.12f, 2.48f, 3.21f),
+                Stream = track, Bus = AudioSettingsService.MarketBus,
+                UnitSize = 4f, MaxDistance = 16f, MaxDb = -13f, VolumeDb = -65f
+            };
+            AddChild(_shopSpeaker);
+        }
+
+        _shopFilter!.CutoffHz = 680f * Mathf.Pow(8.5f, _shopPresence);
+        _shopSpeaker.VolumeDb = -16f + Mathf.LinearToDb(_shopPresence * _shopPresence);
+        if (!_shopSpeaker.Playing)
+        {
+            // The set keeps time while out of range, without decoding it.
+            var phase = (Time.GetTicksMsec() * .001) % _shopSpeaker.Stream.GetLength();
+            _shopSpeaker.Play((float)phase);
+        }
+    }
+
     private void ShellWindowPrints(ShellBatch trim)
     {
         var paper = PainterlyMaterialLibrary.ForColor("d4c398", "paper", sheltered: true);

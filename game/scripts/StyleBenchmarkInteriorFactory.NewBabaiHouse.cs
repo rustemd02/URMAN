@@ -279,10 +279,15 @@ public static partial class StyleBenchmarkInteriorFactory
                 0, new Transform3D(Basis.Identity, centre));
         var part = RuralPropGeometry.Part(room, name, batch.Commit(), Vector3.Zero,
             PainterlyMaterialLibrary.ForColor(color, surface, sheltered:true));
-        // Preserve the actual occupied volumes when disconnected trim is batched for drawing.
-        var boxes = new global::Godot.Collections.Array<Aabb>();
-        foreach (var (size, centre) in pieces) boxes.Add(new Aabb(centre-size*.5f, size));
-        part.SetMeta("roomDetailBounds", boxes);
+        // A draw batch can span opposite walls. Keep each member's local
+        // footprint for placement queries inside that otherwise empty span.
+        var members = new Vector3[pieces.Count * 2];
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            members[2*i] = pieces[i].Centre - pieces[i].Size * .5f;
+            members[2*i+1] = pieces[i].Size;
+        }
+        part.SetMeta("roomMemberBounds", members);
         part.VisibilityRangeEnd = range;
     }
 

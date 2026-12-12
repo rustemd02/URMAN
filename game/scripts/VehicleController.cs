@@ -97,6 +97,54 @@ public partial class VehicleController : CharacterBody3D
         ["controlsNeedRelease"]=_controlsNeedRelease,["mouseMode"]=Input.MouseMode.ToString(),
         ["focus"]=DisplayServer.WindowIsFocused(),["physicsFrame"]=Engine.GetPhysicsFrames(),["processFrame"]=Engine.GetProcessFrames()};
 
+    private Node3D? _babayFinish;
+    private InteractionTarget? _nivaWash;
+    private int _indicators;
+    private bool _glove, _autoCancel;
+    private float _washer;
+    private Vector3 _impactTravel;
+
+    private void NivaSwitch(Key key)
+    {
+        switch (key)
+        {
+            case Key.Z: case Key.X: case Key.V:
+                var command = key == Key.Z ? -1 : key == Key.X ? 1 : 2;
+                _indicators = _indicators == command ? 0 : command;
+                _autoCancel = false;
+                break;
+            case Key.G: _glove = !_glove; break;
+            case Key.K: _washer = 2.9f; break;
+            default: return;
+        }
+        GetViewport().SetInputAsHandled();
+    }
+
+    private void PresentNiva(float dt, float rpm)
+    {
+        if (_babayFinish is null) return;
+        if (_indicators is -1 or 1)
+        {
+            if (Math.Abs(_steering) > .21f) _autoCancel = true;
+            if (_autoCancel && Math.Abs(_steering)<.04f) _indicators = 0;
+        }
+        bool driver = Driver is { ModalOpen:false } && !_controlsNeedRelease;
+        _washer = Math.Max(0, _washer-dt);
+        _impactTravel = _babayFinish.Call("drive", dt, EngineRunning, Speed, rpm, _mechanics?.Gear ?? 0,
+            ServiceBraking, driver, _mechanics?.Accelerator ?? 0f, _steering, HighBeams,
+            Headlights, _indicators, _glove, VillageSeason.Winter, Wipers, _washer>0,
+            driver && Input.IsPhysicalKeyPressed(Key.B), _mechanics?.TractionLoss ?? 0f).AsVector3();
+        _look.Position = Definition.Seat + Vector3.Up * .75f + _impactTravel;
+        if (_nivaWash is not null)
+        {
+            bool available = Driver is null && _babayFinish.Call("needs_wash").AsBool();
+            if (_nivaWash.PresentationEnabled != available) _nivaWash.SetPresentationEnabled(available);
+        }
+    }
+
+    internal bool WasherActive => _washer > 0;
+
+
     public void Configure(VehicleFleet fleet, VehicleDefinition definition)
     {
         if (_configured) throw new InvalidOperationException("Vehicle is already configured.");
@@ -107,6 +155,7 @@ public partial class VehicleController : CharacterBody3D
         FloorStopOnSlope = true; FloorConstantSpeed = true; MaxSlides = 4;
         _exitShape = new CapsuleShape3D { Radius = .35f, Height = 1.8f };
         _visual = VehicleVisualFactory.Build(definition); AddChild(_visual.Root);
+        _babayFinish = _visual.Root.GetNodeOrNull<Node3D>("BabayFinish");
         _visualWheels = new Node3D[_visual.Wheels.Count];
         _visualFrontWheel = new bool[_visualWheels.Length];
         for (var index = 0; index < _visualWheels.Length; index++)
@@ -172,6 +221,7 @@ public partial class VehicleController : CharacterBody3D
         _rejectedHorsePose = null; _horseProjectionFailure = string.Empty;
         LastRefusal = string.Empty; _noticeSeconds = 0;
         Radio?.Restore(null);
+        _babayFinish?.Call("restore_wear", string.Empty);
         UpdateVisuals(0);
     }
 
@@ -224,6 +274,7 @@ public partial class VehicleController : CharacterBody3D
         if (_entry is not null) _entry.CollisionLayer = _entry.ActiveCollisionLayer;
         Speed = 0; Velocity = Vector3.Zero;
         if (Definition.Kind == VehicleKind.Niva) ResetNivaPanels(forSession: true);
+        _indicators=0; _autoCancel=false; _washer=0; _glove=false;
         _mechanical?.ResetForSession();
         _mechanics?.Reset();
     }
@@ -232,6 +283,9 @@ public partial class VehicleController : CharacterBody3D
     {
         if (Driver is not { ModalOpen: false } player || _fleet.Suspended
             || Input.MouseMode != Input.MouseModeEnum.Captured) return;
+        if (_babayFinish is not null && !_controlsNeedRelease &&
+            inputEvent is InputEventKey { Pressed: true, Echo:false, CtrlPressed:false, AltPressed:false, MetaPressed:false } key)
+            NivaSwitch(key.PhysicalKeycode);
         if (inputEvent is InputEventMouseMotion motion)
         {
             _lookYaw = Mathf.Clamp(_lookYaw - motion.ScreenRelative.X * player.MouseSensitivity, -125f, 125f);
@@ -436,6 +490,9 @@ public partial class VehicleController : CharacterBody3D
         Velocity = new(planar.X, vertical, planar.Z);
         var diagnosticRequestedVelocity = _collisionStopDiagnostics ? Velocity : default;
         MoveAndSlide();
+        if (IsOnWall() && planar.LengthSquared() > .001f && _babayFinish is not null
+            && _babayFinish.Call("observe", this, planar).AsBool())
+            _fleet.MarkDirty();
         var actual = new Vector2(GlobalPosition.X-previous.X, GlobalPosition.Z-previous.Z).Length();
         TotalTravelMetres += actual;
         if (_mechanics is not null) _wheelPhase -= _mechanics.WheelSpin * dt;
@@ -678,6 +735,7 @@ public partial class VehicleController : CharacterBody3D
         {
             var rpm = _mechanics?.Rpm ?? (EngineRunning ? VehicleMechanicalAudio.EstimateRpm(Definition.Kind, Speed, 0) : 0f);
             VehicleVisualFactory.SetNivaInstruments(_visual, Speed, rpm);
+            PresentNiva(delta, rpm);
         }
         else if (_visual.SpeedNeedle is { } speedNeedle)
             speedNeedle.RotationDegrees = new(0, 0, 130f - Mathf.Clamp(Math.Abs(Speed) * 3.6f / 120f, 0, 1) * 260f);
@@ -690,6 +748,7 @@ public partial class VehicleController : CharacterBody3D
         // Roll around the rider's support, with the handlebar/mirrors staying
         // inside the real one-metre hull even at the maximum permitted bank.
         var visualTransform = MotorcycleLeanTransform() * NivaBodyTransform(delta);
+        if (_babayFinish is not null) visualTransform.Origin += _impactTravel;
         if (_visual.Root.Transform != visualTransform) _visual.Root.Transform = visualTransform;
         _visual.HorsePose?.UpdatePose(this,delta,Speed,_steering,HorseState);
         // Occupied-cart driver figure: visible exactly while this cart has a
@@ -758,7 +817,8 @@ public partial class VehicleController : CharacterBody3D
                 +H("crouch")+" "+parking+" · "+H("interact")+" выйти"
             +(Definition.Kind!=VehicleKind.HorseCart?" · "+H("carry_rotate")+" фары · "
                 +H("vehicle_high_beam")+" дальний":"")
-            +(Definition.Kind==VehicleKind.Niva?" · "+H("vehicle_wipers")+" дворники":"")
+            +(Definition.Kind==VehicleKind.Niva?" · "+H("vehicle_wipers")+" дворники"+(pad?"":" · K омыватель"):"")
+            +(_babayFinish is not null && !pad?"\nZ / X поворотники · V аварийка · G бардачок · B гудок":"")
             +(Radio is null?"":"\n"+H("carry_place")+" радио · "+(Radio.Enabled?Radio.Display:"выключено")
                 +(Radio.StationCount>1?" · "+H("radio_station")+" канал":""));
     }
@@ -772,11 +832,19 @@ public partial class VehicleController : CharacterBody3D
         // (the articulated pose is re-derived and re-validated on restore), so a
         // repeated indoor round trip cannot compare two different records.
         JsonArray V(Vector3 vector)=>new(vector.X,vector.Y,vector.Z);
-        return new JsonObject { ["propId"]=Definition.StateId,["version"]=1,["position"]=V(GlobalPosition),
+        var state = new JsonObject { ["propId"]=Definition.StateId,["version"]=1,["position"]=V(GlobalPosition),
             ["yawDegrees"]=CaptureYawDegrees(),["engineRunning"]=EngineRunning,["parkingBrake"]=ParkingBrake,
             ["headlights"]=Headlights,["highBeams"]=HighBeams,["wipers"]=Wipers,
             ["travelMetres"]=TotalTravelMetres,["radio"]=Radio?.Capture(),
             ["steeringRadians"]=_steering,["leanRadians"]=_motorcycleLean };
+        if (_babayFinish is not null)
+        {
+            var dirt = _babayFinish.Call("dirt_amount").AsDouble();
+            if (dirt>0) state["roadDirt"] = dirt;
+            var wear = _babayFinish.Call("capture_wear").AsString();
+            if (wear.Length > 0) state["paintWearV1"] = wear;
+        }
+        return state;
     }
 
     private void RememberSavedYaw(float yawDegrees)
@@ -829,6 +897,12 @@ public partial class VehicleController : CharacterBody3D
         Wipers=record.TryGetProperty("wipers",out var wipers)&&wipers.ValueKind==JsonValueKind.True;
         TotalTravelMetres=record.TryGetProperty("travelMetres",out var metres)&&metres.TryGetSingle(out var value)&&float.IsFinite(value)?Math.Max(0,value):0;
         Radio?.Restore(record.TryGetProperty("radio",out var radio)&&radio.ValueKind==JsonValueKind.Object?radio:null);
+        _babayFinish?.Call("restore_wear",
+            record.TryGetProperty("paintWearV1", out var wear) && wear.ValueKind == JsonValueKind.String
+                ? wear.GetString() ?? string.Empty : string.Empty);
+        if (_babayFinish is not null && record.TryGetProperty("roadDirt",out var dirt)
+            && dirt.ValueKind == JsonValueKind.Number && dirt.TryGetSingle(out var amount) && float.IsFinite(amount))
+            _babayFinish.Call("set_dirt",Math.Clamp(amount,0,1));
         _controlsNeedRelease=true;UpdateVisuals(0);return true;
     }
 

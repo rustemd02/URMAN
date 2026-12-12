@@ -32,7 +32,7 @@ public partial class Act1PolicePostSmokeTest : Node
             await Capture("officer",new(-2.13f,1.35f,2.96f),new(-3.1f,1.15f,1.5f));
             await Capture("cell",new(.65f,1.45f,-2.38f),new(-.30f,.45f,-3.7f));
             await Capture("mouse",new(-.72f,.24f,-3.13f),new(-1,.045f,-3.72f));
-            await Capture("district-niva-front",new(10.5f,1.55f,-.9f),new(7.8f,.85f,1.6f));
+            await Capture("district-zhiguli-front",new(10.5f,1.55f,-.9f),new(7.8f,.85f,1.6f));
             var officer=_room.GetNode<Node3D>("PoliceDutyOfficer");
             Check(officer.GetMeta("seatedClip").AsString().Contains("Sitting_Idle"),"real compatible seated animation");
             var skeleton=officer.FindChildren("*",nameof(Skeleton3D),true,false).OfType<Skeleton3D>().Single();
@@ -40,17 +40,21 @@ public partial class Act1PolicePostSmokeTest : Node
             Check(Math.Abs(hip.Y-.56f)<.12f,"sitting pelvis actually meets chair height; hip="+hip);
             Check(officer.FindChild("PolicePeakedCap",true,false) is Node3D,"bone mounted cap exists");
             Check(officer.FindChildren("PoliceShoulderBoard*",nameof(Node3D),true,false).Count==2,"two bone mounted shoulder boards");
-            var car=_room.GetNode<Node3D>("DistrictNiva");
-            Check(car.FindChild("NivaBody",true,false) is MeshInstance3D,"licensed Niva body is instantiated");
+            var car=_room.GetNode<Node3D>("DistrictZhiguli");
+            Check(car.GetNode<Node3D>("LicensedVAZ2106").GetMeta("licensedAsset").AsString()=="vaz2106_static","licensed VAZ body is instantiated");
             Check(_room.FindChild("PoliceServiceDesk",true,false).GetMeta("licensedAsset").AsString()=="metal_office_desk","source PBR furniture is used in reception");
             Check(!car.GetMeta("drivable").AsBool(),"locked district car");
             Check(car.FindChildren("*",nameof(RigidBody3D),true,false).Count==0,"no vehicle physics or fleet owner");
-            Check(car.FindChildren("PoliceDoorVinyl",nameof(MeshInstance3D),true,false).Count==2,"both doors have district lettering");
-            Check(car.GetNodeOrNull<MeshInstance3D>("DistrictBeacon/BlueLens") is not null,"parked Niva has its beacon");
+            Check(car.FindChildren("PoliceDoorVinyl*",nameof(MeshInstance3D),true,false).Count==2,"both doors have district lettering");
+            Check(car.GetNodeOrNull<MeshInstance3D>("ServiceRoof") is not null,"parked Zhiguli has its beacon");
             Check(_room.GetNode<Node3D>("PoliceCellMouse").GetChildCount()>=7&&_room.GetNode<Node3D>("PoliceCellPotato") is not null,"mouse and potato in the unused cell");
             var foot=_room.GetMeta("porchFoot").AsVector3();
             foot.Y=Urman.Experiments.AgentBAct1.AgentBAct1HeightField.CollisionGround(foot.X,foot.Z)+.035f;
             _player.ApplyZoneSpawn(foot,90);await Frames(14);
+            // The first visit to this map cell queues a checkpoint five seconds
+            // later. Let its vehicle, door and NPC writes finish before comparing
+            // the entire runtime snapshot across the optional lobby remarks.
+            await ToSignal(GetTree().CreateTimer(5.5), SceneTreeTimer.SignalName.Timeout);
             await WalkTo(new(0,.035f,5.1f));
             var target=(InteractionTarget)_world.FindChild("PoliceEntranceUse",true,false);
             Check(target.IsAvailable(),"normal entrance action available");target.Interact();

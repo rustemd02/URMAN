@@ -1,7 +1,77 @@
 {
   "date": "2026-10-04",
-  "consumer": "Act1ConnectedWorld police post furniture, fixtures and telephone",
+  "consumer": "Act1ConnectedWorld police post; static car and office props",
   "models": [
+    {
+      "runtime": "vaz2106_static.glb",
+      "title": "VAZ-2106",
+      "author": "domhathair",
+      "author_url": "https://sketchfab.com/domhathair",
+      "source": "https://sketchfab.com/3d-models/a73b3cdeddd846209bf7c73d5f04d20f",
+      "uid": "a73b3cdeddd846209bf7c73d5f04d20f",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "metadata_license": "by",
+      "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-047/a73b3cdeddd846209bf7c73d5f04d20f.glb",
+      "repository_attribution": "Objaverse by Allen Institute for AI; https://huggingface.co/datasets/allenai/objaverse (ODC-By 1.0 dataset; individual object CC BY 4.0)",
+      "changes": "static geometry reduction; metre scale and ground pivot; original UV maps; car opaque material correction, roughness/metal settings, flat tyre; period-neutral door lettering added in game; phone textures reduced to 1K; grounded pivot centred on hull; settled snow skin follows actual roof geometry",
+      "source_sha256": "2086fef5fb43328b8c2859109da5f5af51f87893847a6de3ac5995e26058058f",
+      "runtime_sha256": "c6d9c6d0850506752f181710f18db7da0facc1dc1ea9e8402f549306c3de6d6b",
+      "runtime_bytes": 4734472,
+      "triangles": 47830,
+      "dimensions_metres": [
+        1.678,
+        1.5223,
+        4.18
+      ],
+      "material_count": 12,
+      "texture_sizes": [
+        [
+          256,
+          256
+        ],
+        [
+          512,
+          512
+        ],
+        [
+          512,
+          512
+        ],
+        [
+          512,
+          512
+        ],
+        [
+          1024,
+          1024
+        ],
+        [
+          512,
+          512
+        ],
+        [
+          256,
+          256
+        ],
+        [
+          256,
+          256
+        ],
+        [
+          256,
+          256
+        ],
+        [
+          512,
+          512
+        ],
+        [
+          512,
+          512
+        ]
+      ]
+    },
     {
       "runtime": "rotary_phone.glb",
       "title": "Old Rotary Phone",
@@ -14,7 +84,7 @@
       "metadata_license": "by",
       "download": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-109/3e225cfd07624c45bf94efecaacf4b91.glb",
       "repository_attribution": "Objaverse by Allen Institute for AI; https://huggingface.co/datasets/allenai/objaverse (ODC-By 1.0 dataset; individual object CC BY 4.0)",
-      "changes": "static geometry reduction; metre scale and ground pivot; original UV maps; dial oriented upward for desk placement, handset 24cm wide, textures 512",
+      "changes": "static geometry reduction; metre scale and ground pivot; original UV maps; car opaque material correction, roughness/metal settings, flat tyre; period-neutral door lettering added in game; phone textures reduced to 1K; dial oriented upward for desk placement, handset 24cm wide, textures 512",
       "source_sha256": "1d07f7f33b490383d343418f426d66af6af0e7f549eb695035af3187be0f5851",
       "runtime_sha256": "75c6b52f2f202df726ae89280ff13b012eea2db4c56380ea16e68169451c6d18",
       "runtime_bytes": 1986300,

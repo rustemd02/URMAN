@@ -854,14 +854,15 @@ internal partial class ArrivalPersonalProps : Node3D
 
     private static IEnumerable<Aabb> OccupiedBounds(Node3D house, MeshInstance3D mesh)
     {
-        if (!mesh.HasMeta("roomDetailBounds"))
+        if (!mesh.HasMeta("roomMemberBounds"))
         {
             yield return PublicBuildingShell.Bounds(house, mesh);
             yield break;
         }
-        var relative = house.GlobalTransform.AffineInverse() * mesh.GlobalTransform;
-        foreach (var box in mesh.GetMeta("roomDetailBounds").AsGodotArray<Aabb>())
-            yield return relative * box;
+        var members = mesh.GetMeta("roomMemberBounds").AsVector3Array();
+        var local = house.GlobalTransform.AffineInverse() * mesh.GlobalTransform;
+        for (int i = 0; i < members.Length; i += 2)
+            yield return local * new Aabb(members[i], members[i+1]);
     }
 
     private static bool Overlaps(Aabb first, Aabb second) =>

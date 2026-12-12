@@ -44,11 +44,19 @@ The first command regenerates both Godot runtime packs (`urman.chapter1` and `ur
 
 `run-smoke-guarded.sh` runs one or more smoke scenes with `eng/protected_run.py` around each child. Headless checkpoint, save-lifecycle and walkthrough tests write real `SaveGameV3` files. Each smoke receives clean userdata; the guard keeps the original directory outside the child's path, restores it by rename, and verifies file contents, links and permissions. It also restores after child failure or SIGINT/SIGTERM and refuses concurrent protected checks or an unfinished recovery. Backups stay beside Godot userdata, outside git. The runner accepts bare scene names or `res://` paths; `URMAN_GUARD` overrides the script location, and a missing guard stops the run. For a capture that needs an existing save, invoke `python3 eng/protected_run.py <command>` without `--clean` to start with a disposable copy. Build the pinned C# project before running scenes.
 
-`sh eng/run-act1-demo.sh` refreshes campaign content, checks the current C# build,
-imports assets, then opens the game. It stops if any refresh step fails. The
-launcher enters `protected_run.py` automatically, using a disposable copy of
-the player's existing userdata; after closing the game, the original saves
-and preferences are restored.
+`sh eng/run-act1-demo.sh` checks the inputs and outputs of the campaign packs,
+C# build and Godot import independently. It refreshes changed stages and stops
+on failure. The first run populates `game/.godot/local-launch.json`. Use
+`URMAN_FORCE_REFRESH=1 sh eng/run-act1-demo.sh` to run all preparation steps
+and bypass the local Metal cache for one session.
+
+The launcher enters `protected_run.py` automatically with a disposable copy of
+the player's data. The guard restores the original saves and preferences on
+exit. On Mac, the launcher reuses compiled Metal shader variants from
+`game/.godot/local-metal` across these sessions. For the chapter's title menu
+before the physical village loads, pass
+`--scene res://scenes/act1_demo.tscn --urman-menu-first`. Performance probes
+still construct the real world before measurement.
 
 The desktop export command produces unsigned local debug packages in an isolated fresh staging directory, verifies them before publication and replaces `build/windows` wholesale so previous payloads cannot leak into a new archive. Export/publication and standalone verification share the atomic `build/.desktop-artifacts.lock`; contention fails closed, and an interrupted owner must be confirmed dead before its stale lock is removed manually. Nested staged/final checks use the export owner's exact token rather than opening a second lock. HUP, INT and TERM always clean task-owned temporary files/locks and exit non-zero.
 

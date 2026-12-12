@@ -102,7 +102,7 @@ public partial class Act1DemoRoot
             {
                 VillageSeason.Setting.Still => "Лето · Тишина",
                 VillageSeason.Setting.Tea => "Лето · Чаепитие",
-                VillageSeason.Setting.Lanterns => "Осень · Праздник огней",
+                VillageSeason.Setting.Lanterns => "Осенняя ярмарка",
                 _ => "Зима"
             });
         }

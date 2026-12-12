@@ -12,6 +12,18 @@ internal static class BabaiComputer
     private const string Ivory = "e8dfc2", Abs = "c9bc97", Grey = "9c9986", Ink = "393c38",
         Seam = "625e50", White = "f5f0d8", Green = "93e068", Teal = "376872";
 
+    private const string ScreenGroup = "mansur_crt_glass";
+
+    // Update only the wallpaper. No second viewport, no story content or personal
+    // documents on the physical display, even when the player opens another slot.
+    internal static void SetDesktopPhoto(Node ui, Texture2D texture)
+    {
+        if (!ui.IsInsideTree() || texture == null) return;
+        foreach (var node in ui.GetTree().GetNodesInGroup(ScreenGroup))
+            if (node is MeshInstance3D { MaterialOverride: ShaderMaterial glass })
+                glass.SetShaderParameter("wallpaper", texture);
+    }
+
     public static void Install(Node3D oldPc)
     {
         var zone = oldPc.GetParent<Node3D>();
@@ -35,13 +47,22 @@ internal static class BabaiComputer
 
         MeshInstance3D Part(string id) => (MeshInstance3D)oldPc.FindChild($"OldPc_{id}_LOD0", true, false);
         Replace(Part("Crt"), Monitor);
-        Replace(Part("Glass"), Glass, Phosphor());
+        var tube = Part("Glass");
+        Replace(tube, Glass, Phosphor());
+        tube.AddToGroup(ScreenGroup);
         Replace(Part("LabelPlate"), MonitorControls);
         Replace(Part("Tower"), Tower);
         Replace(Part("TowerPanel"), Fascia);
         Replace(Part("DriveSlot"), Drives);
         Replace(Part("PowerButton"), Switch);
         Replace(Part("Keyboard"), Keyboard);
+        // Keep the new pieces out of the bounds of the CRT and tower meshes.
+        // The house derives its interaction shapes from those two nodes.
+        var accessories = new MeshInstance3D { Name = "DesktopAudioAndLeads",
+            VisibilityRangeEnd = 8, VisibilityRangeEndMargin = 1 };
+        oldPc.AddChild(accessories);
+        Replace(accessories, DesktopAudio);
+        accessories.SetMeta("visualOnly", true);
         if (zone.GetNodeOrNull<MeshInstance3D>("Mouse") is { } mouse)
         {
             mouse.Scale = Vector3.One;
@@ -107,29 +128,62 @@ internal static class BabaiComputer
         p.Cap(last, White);
     }
 
-    private static ShaderMaterial Phosphor() => new()
+    private static ShaderMaterial Phosphor()
     {
-        Shader = new Shader { Code = """
+        var glass = new ShaderMaterial { Shader = new Shader { Code = """
             shader_type spatial;
-            varying vec2 uv_face;
-            void vertex() {
-                uv_face = UV;
+            render_mode unshaded;
+            uniform sampler2D wallpaper : source_color, filter_linear_mipmap, repeat_disable;
+
+            // Distances in tube space. Fade small details as the player backs
+            // away, rather than undersampling a moving raster across the room.
+            float rect_mask(vec2 at, vec2 extent, vec2 pixel) {
+                vec2 edge = 1. - smoothstep(extent-pixel, extent+pixel, abs(at));
+                return edge.x * edge.y;
             }
+
             void fragment() {
-                vec2 q = uv_face;
+                vec2 q = UV;
                 float r = dot(q,q);
-                vec3 glass = mix(vec3(.042,.087,.089),vec3(.008,.015,.020),smoothstep(.20,1.72,r));
+                vec2 p = q * vec2(.525,-.533) * (1. + .04*r);
+                vec2 pixel = max(fwidth(p)*.65,vec2(.0001));
+                float on = rect_mask(p, vec2(.50), pixel);
+                vec2 desktop = p + .5;
+                vec3 rgb = texture(wallpaper, vec2(.5+p.x*.84,desktop.y)).rgb;
+
+                // Luna taskbar, Start highlight, tray and tiny shortcuts.
+                float bar = smoothstep(.44-pixel.y,.44+pixel.y,p.y);
+                vec3 blue = mix(vec3(.016,.14,.67),vec3(.11,.47,1.0),exp(-abs(p.y-.445)*124.));
+                rgb = mix(rgb,blue,bar);
+                rgb = mix(rgb,vec3(.045,.53,.053),rect_mask(p-vec2(-.443,.47),vec2(.057,.03),pixel));
+                rgb = mix(rgb,vec3(.07,.55,.92),rect_mask(p-vec2(.46,.47),vec2(.04,.03),pixel));
+                vec2 grid = vec2(.084,.123);
+                vec2 cell = (desktop-vec2(.055,.058))/grid;
+                vec2 tile = floor(cell+.5);
+                vec2 icon = (cell-tile)*grid;
+                float detail = 1.-smoothstep(.004,.012,pixel.y);
+                float show = detail * (1.-step(2.,tile.x)) * (1.-step(7.,tile.y));
+                vec3 ink = mix(vec3(.13,.5,1.),vec3(.95,.60,.08),mod(tile.x+tile.y,2.));
+                rgb = mix(rgb,ink,show*rect_mask(icon,vec2(.014,.019),pixel));
+                rgb = mix(rgb,vec3(.98),show*rect_mask(icon+vec2(.003,.003),vec2(.008,.010),pixel)*.75);
+                rgb = mix(rgb,vec3(.94),show*rect_mask(icon-vec2(0.,.032),vec2(.023,.002),pixel));
+
+                float lines = 1.-smoothstep(.0012,.003,pixel.y);
+                float raster = 1. - .07*lines*(1.+cos(p.y*1105.84));
+                float sweep = .036*exp(-abs(fract(desktop.y-TIME*.089)-.5)*12.);
+                vec3 phosphor = (rgb*vec3(.94,1.,1.04)+.008) * (raster+sweep) * (1.02-.14*r);
+                vec3 dark = vec3(.005,.011,.016);
                 vec2 w = q + vec2(.64,-.56) + VIEW.xy*.24;
                 w.x += .13*w.y + .08*r;
-                float window = 1. - smoothstep(.16,.29,max(abs(w.x),.75*abs(w.y)));
-                window *= smoothstep(.008,.035,min(abs(w.x),abs(w.y)));
-                ALBEDO = glass;
-                EMISSION = glass*.29 + vec3(.12,.17,.18)*window + vec3(.018,.021,.022)*max(q.y,0.);
-                ROUGHNESS = .27;
-                SPECULAR = .21;
+                float reflection = 1. - smoothstep(.16,.29,max(abs(w.x),.75*abs(w.y)));
+                reflection *= smoothstep(.008,.035,min(abs(w.x),abs(w.y)));
+                ALBEDO = mix(dark,phosphor,on) + vec3(.075,.104,.14)*reflection
+                    + vec3(.019,.023,.027)*max(q.y,0.);
             }
-            """ }
-    };
+            """ } };
+        glass.SetShaderParameter("wallpaper", OldPcWallpaper.LoadPhoto("res://assets/textures/mansur_summer.png"));
+        return glass;
+    }
 
     private static void MonitorControls(Press p)
     {
@@ -144,9 +198,17 @@ internal static class BabaiComputer
             p.Slab(x, 88, 162, 18, 10, 2, 4, Seam);
             p.Slab(x, 88, 164, 15, 8, 3, 3, Abs);
             p.Slab(x, 100, 162, 6, 2, 1, .8f, Grey);
+            if (i==1 || i==4) p.Mark(x,100,163.1f,2,7,Grey);
         }
         p.Slab(262, 92, 162, 38, 38, 2, 18, Seam);
         p.Slab(262, 92, 164, 32, 32, 5, 15, Abs);
+        p.Slab(262, 92, 169, 27, 27, 1, 13, Ivory);
+        for (int i=2; i<=18; ++i)
+        {
+            float a = i*Mathf.Tau/20;
+            p.Mark(262+7*Mathf.Sin(a),92+7*Mathf.Cos(a),170.3f,2,2,Seam);
+        }
+        p.Mark(262,98,170.3f,2,9,Seam);
         p.Slab(231, 91, 162, 9, 5, 2, 2, Green);
         for (int i = 0; i < 22; i++)
             p.Slab(-262+i*6, 91, 162, 3, 21, 1, 1, Grey);
@@ -200,6 +262,9 @@ internal static class BabaiComputer
         p.Slab(472, 415, 176, 172, 44, 5, 2, "cfc8af");
         p.Slab(472, 422, 181, 155, 23, 2, 4, Seam);
         p.Slab(472, 422, 183, 151, 20, 2, 3, Ivory);
+        Stamp(p, "DVD", 425,422,185.2f,1.65f,"5c594a");
+        Stamp(p, "RW", 445,422,185.2f,1.1f,"5c594a");
+        Stamp(p, "48X", 521,422,185.2f,1.35f,"746c54");
         p.Slab(405, 401, 181, 7, 7, 2, 3, Ink);
         p.Slab(423, 401, 181, 15, 5, 2, 2, Seam);
         p.Slab(510, 401, 181, 6, 3, 1, 1, "789259");
@@ -223,6 +288,8 @@ internal static class BabaiComputer
             p.Slab(472+11*Mathf.Sin(a), 238+11*Mathf.Cos(a), 194, 3, 3, 1, 1, Ink);
         }
         p.Slab(472, 248, 194, 3, 14, 1, 1, Ink);
+        Stamp(p,"POWER",422,225,181.4f,1.1f,Seam);
+        Stamp(p,"HDD",522,251,181.4f,1.1f,Seam);
         p.Slab(422, 238, 181, 9, 9, 2, 4, Green);
         p.Slab(522, 238, 181, 9, 9, 2, 4, "b75c43");
         p.Slab(522, 215, 181, 12, 12, 3, 5, Seam);
@@ -238,6 +305,64 @@ internal static class BabaiComputer
         0x79cf,0x7492,0x5b6f,0x5b6a,0x5bfd,0x5aad,0x5a92,0x72a7
     ];
 
+    // The second row of legends is a Russian keyboard layout. Characters are
+    // stamped into one mesh; no font load, per-key labels or extra draw calls.
+    private const string CyrillicKeys = "QWERTYUIOP[]ASDFGHJKL;’ZXCVBNM,.~";
+    private static readonly string[] RedType =
+    [
+        "010/101/000/101/111/101/101", "000/000/101/101/101/111/001", // Й Ц
+        "000/000/101/101/011/001/110", "000/000/101/110/100/110/101", // У К
+        "000/000/111/100/110/100/111", "000/000/101/101/111/101/101", // Е Н
+        "000/000/111/100/100/100/100", "000/000/10101/10101/10101/10101/11111", // Г Ш
+        "00000/10101/10101/10101/10101/11111/00001", "000/000/110/001/010/001/110", // Щ З
+        "000/000/101/101/010/101/101", "0000/0000/1100/0100/0111/0101/0111", // Х Ъ
+        "00100/00100/01110/10101/10101/01110/00100", "00000/00000/10001/10001/11101/10101/11101", // Ф Ы
+        "000/000/110/101/110/101/110", "000/000/010/101/111/101/101", // В А
+        "000/000/111/101/101/101/101", "000/000/111/101/111/100/100", // П Р
+        "000/000/111/101/101/101/111", "0000/0000/0111/0101/0101/0101/1001", // О Л
+        "00000/00110/01010/01010/01010/11111/10001", "00000/00000/10101/01110/00100/01110/10101", // Д Ж
+        "000/000/110/001/011/001/110", "000/000/111/101/111/011/101", // Э Я
+        "000/000/101/101/111/001/001", "000/000/111/100/100/100/111", // Ч С
+        "00000/00000/10001/11011/10101/10001/10001", "0000/0000/1001/1011/1001/1101/1001", // М И
+        "000/000/111/010/010/010/010", "000/000/100/100/111/101/111", // Т Ь
+        "000/000/111/100/111/101/111", "00000/00000/10111/10101/11101/10101/10111", // Б Ю
+        "101/000/111/100/110/100/111" // Ё
+    ];
+
+    private static void Stamp(Press p, string text, float x, float y, float z, float size, string ink)
+    {
+        float left = x - (text.Length - 1)*2*size;
+        foreach (char ch in text)
+        {
+            int index = Legends.IndexOf(ch);
+            if (index >= 0)
+                for (int i = 0; i < 15; i++)
+                    if ((Dots[index] & (1 << i)) != 0)
+                        p.Mark(left+(1-i%3)*size, y+(i/3-2)*size, z, size*1.01f, size*1.01f, ink);
+            left += 4*size;
+        }
+    }
+
+    private static void RedGlyph(Press p, char ch, float x, float y)
+    {
+        int index = CyrillicKeys.IndexOf(ch);
+        if (index < 0) return;
+        var rows = RedType[index].Split('/');
+        for (int r=0;r<rows.Length;r++)
+        {
+            var row = rows[r];
+            for (int start=0;start<row.Length;start++)
+            {
+                if (row[start] != '1') continue;
+                int end = start+1;
+                while (end<row.Length && row[end]=='1') ++end;
+                p.Mark(x+(start+end-row.Length)*.59f, y+(4-r)*1.18f,39.35f,
+                    (end-start)*1.18f,1.19f,"973e29");
+                start=end-1;
+            }
+        }
+    }
+
     private static void Keyboard(Press p)
     {
         p.Up();
@@ -247,7 +372,7 @@ internal static class BabaiComputer
         p.Slab(-87, -332, 26, 315, 108, 1, .4f, Seam);
         p.Slab(202, -332, 26, 87, 108, 1, .4f, Seam);
         const float unit = 20.5f;
-        void Key(float x, float y, float width, char ch, bool modifier = false, float height = 1)
+        void Key(float x, float y, float width, char ch, bool modifier = false, float height = 1, string? label = null)
         {
             var c = modifier ? "b8b298" : ch is 'A' or 'S' or 'E' or '0' ? "e4d7b1" : White;
             var w = unit * width - 1.3f;
@@ -256,24 +381,26 @@ internal static class BabaiComputer
             var head = Press.Rim(x, y+.6f, 39, w-4, h-4, 2, 1);
             p.Join(foot, head, modifier ? Grey : Abs);
             p.Cap(head, c);
-            int index = Legends.IndexOf(ch);
-            if (index >= 0)
+            if (label != null) Stamp(p,label,x,y+1,39.3f,1.06f,Ink);
+            else if (CyrillicKeys.Contains(ch))
             {
-                for (int i = 0; i < 15; i++)
-                    if ((Dots[index] & (1 << i)) != 0)
-                        p.Mark(x-1-i%3*1.35f, y+i/3*1.35f, 39.3f, 1.38f, 1.38f, Ink);
-                if (char.IsLetter(ch)) p.Mark(x+4, y-3, 39.3f, 3, 1.6f, "a25847");
+                Stamp(p,ch.ToString(),x-3.5f,y+3.3f,39.3f,1.42f,Ink);
+                RedGlyph(p,ch,x+3f,y-2.3f);
             }
+            else if (char.IsDigit(ch)) Stamp(p,ch.ToString(),x,y+1,39.3f,1.85f,Ink);
             else if (ch != ' ') p.Mark(x, y+1, 39.3f, width>1 ? 9 : 5, 2, Seam);
+            if (ch is 'F' or 'J') p.Slab(x,y-5.3f,39,5,1.5f,.5f,.4f,Abs);
         }
 
-        string[] rows = ["*1234567890--", "QWERTYUIOP---", "ASDFGHJKL--", "ZXCVBNM---"];
+        string[] rows = ["~1234567890--", "QWERTYUIOP[]", "ASDFGHJKL;’", "ZXCVBNM,.-"];
+        string[] first = ["", "TAB", "CAPS", "SHIFT"];
+        string[] last = ["BACK","", "ENTER", "SHIFT"];
         float[] left = [0,1.5f,1.75f,2.25f];
         for (int row = 0; row < rows.Length; row++)
         {
             float y = -291 - row * unit;
             float x = -241;
-            if (left[row]>0) Key(x+left[row]*unit/2, y, left[row], '-', true);
+            if (left[row]>0) Key(x+left[row]*unit/2, y, left[row], '-', true, label:first[row]);
             x += left[row]*unit;
             foreach (char ch in rows[row])
             {
@@ -281,7 +408,7 @@ internal static class BabaiComputer
                 x += unit;
             }
             float remaining = 15-left[row]-rows[row].Length;
-            Key(x+remaining*unit/2, y, remaining, '-', true);
+            Key(x+remaining*unit/2, y, remaining, '-', true, label:last[row]);
         }
         float cursor = -241;
         foreach (float width in new[] {1.5f,1.25f,1.25f,6.25f,1.25f,1,1,1.5f})
@@ -289,9 +416,9 @@ internal static class BabaiComputer
             Key(cursor+width*unit/2,-373,width,width>5 ? ' ' : '-', width<5);
             cursor += width*unit;
         }
-        Key(-231,-253,1,'-',true);
+        Key(-231,-253,1,'-',true,label:"ESC");
         for (int i = 0; i < 12; i++)
-            Key(-191 + i*unit+i/4*10,-253,1,'-',i/4!=1);
+            Key(-191 + i*unit+i/4*10,-253,1,'-',i/4!=1,label:"F"+(i+1));
         for (int i = 0; i < 3; i++)
         {
             float x = 93+i*unit;
@@ -324,23 +451,112 @@ internal static class BabaiComputer
             last = rim;
         }
         p.Cap(last, Ivory);
-        p.Slab(460,-317,31,3,44,9,1,Seam);
-        p.Slab(460,-322,39,11,24,6,5,Ink);
-        p.Slab(460,-322,44,7,18,4,3,Grey);
+        // The two button paddles slope into the palm shell.
+        foreach (int side in new[] {-1,1})
+        {
+            float x = 460+side*15;
+            var baseRing = Press.Rim(x,-321,22,29,53,9);
+            var grip = Press.Rim(x,-321,42,27,51,8)
+                .Select(v => v with { Z = v.Z-(v.Y+321)*.30f }).ToArray();
+            p.Join(baseRing,grip,Abs);
+            p.Cap(grip,White);
+        }
+        p.Slab(460,-318,31,11,25,12,5,Ink);
+        p.Slab(460,-318,43,7,19,6,3,Grey);
+        for (int i=-2; i<=2; ++i) p.Mark(460,-318+i*3,49.2f,6,1.3f,Ink);
+        // Frayed edge of the pad and a worn patch under the heel of the hand.
+        p.Slab(453,-422,7,84,20,.25f,9,"425e66");
+        for (int i=0; i<10; ++i)
+            p.Mark(357+6*i,-437,7.2f,3,1.6f,"7a8a82");
         p.Front();
         // Keep the coil outside the feet of the tower, running round its right side.
         Vector3[] path = [new(460,22,293),new(463,13,270),new(477,7,253),
             new(504,4,240),new(577,4,235),new(612,4,222),new(633,4,192),
             new(641,4,10),new(635,4,-164),new(612,12,-260),new(585,39,-286),
             new(524,76,-278),new(509,107,-252)];
-        for (int i = 1; i < path.Length; ++i)
+        Cable(p, path, 2.4f, Grey);
+    }
+
+    private static void DesktopAudio(Press p)
+    {
+        // A matched pair of small horizontal PC speakers on rubber feet.
+        // They fit inside the 54 mm gap under the tube, outside its plinth.
+        foreach (int side in new[] {-1,1})
         {
-            var a = path[i-1];
-            var b = path[i];
-            var frame = new Basis(new Quaternion(Vector3.Back, a.DirectionTo(b)));
-            Vector3[] Loop(Vector3 center) => Enumerable.Range(0,8).Select(j =>
-                center+frame * new Vector3(Mathf.Cos(j*Mathf.Tau/8),Mathf.Sin(j*Mathf.Tau/8),0)*3).ToArray();
-            p.Join(Loop(a),Loop(b),Grey);
+            int x = side*241;
+            foreach (int leg in new[] {-1,1}) p.Slab(x+leg*46, 2, 60, 16, 4, 97, 1, Ink);
+            p.Slab(x, 26, 54, 130, 44, 107, 9, Abs);
+            p.Slab(x, 26, 161, 130, 44, 3, 9, Seam);
+            p.Slab(x, 26, 164, 130, 44, 13, 9, Ivory);
+            p.Slab(x-side*16, 26, 177, 87, 36, 1, 8, "363832");
+            foreach (int cone in new[] {-1,1})
+            {
+                int center = x-side*16+cone*21;
+                p.Slab(center, 26, 178, 34, 34, 1, 16, "1b1b1a");
+                p.Slab(center, 26, 179, 28, 28, .5f, 13, "4c5049");
+                p.Slab(center, 26, 179.5f, 13, 13, .5f, 6, "282925");
+            }
+            for (int bar=-4; bar<=4; ++bar)
+                p.Slab(x-side*16,26+bar*3.5f,180,88-bar*bar*.55f,1.5f,1,.6f,"aca889");
+            if (side == 1)
+            {
+                p.Slab(x+44,24,177,25,25,2,12,Seam);
+                p.Slab(x+44,24,179,20,20,8,9,Grey);
+                p.Slab(x+44,24,187,17,17,1,8,Ivory);
+                p.Mark(x+42,29,188.4f,2,6,Ink);
+                p.Slab(x+29,39,177,5,4,1,1,Green);
+            }
+            else
+            {
+                p.Slab(x-44,24,177,16,16,2,7,Grey);
+                p.Slab(x-44,24,179,9,9,1,4,Ink);
+                p.Mark(x-44,38,177.4f,14,2,Seam);
+            }
+        }
+        Cable(p,[new(-241,14,56),new(-241,9,27),new(-241,3,-14),new(-241,3,-162),
+            new(-241,3,-208),new(-209,3,-252),new(-154,3,-272),
+            new(147,3,-272),new(210,3,-226),new(231,3,-185),
+            new(231,3,12),new(231,12,56)],2,Ink);
+        Cable(p,[new(256,14,56),new(256,9,27),new(256,3,-14),new(256,3,-162),
+            new(256,3,-208),new(288,3,-252),new(343,3,-272),
+            new(359,4,-285),new(405,26,-287),new(421,62,-278),new(421,86,-254)],2,Ink);
+        // Strain relief and keyboard cord returning between the right speaker
+        // and the stand, then around the rear of the cabinet.
+        p.Slab(134,15,201,13,11,15,3,Grey);
+        Cable(p,[new(134,15,202),new(147,10,188),new(161,6,174),new(171,3,155),
+            new(171,3,68),new(171,3,-88),new(178,3,-168),new(209,3,-243),
+            new(268,3,-288),new(356,4,-309),new(411,17,-300),
+            new(440,49,-285),new(440,90,-255)],2.6f,"a49b85");
+        // VGA lead. The backs still have believable connectors if seen from
+        // above. The plug on the CRT points towards the rear of the desk.
+        p.Slab(71,196,-337,40,19,26,4,"394979");
+        p.Slab(487,127,-281,40,19,27,4,"394979");
+        Cable(p,[new(71,196,-336),new(71,187,-364),new(91,138,-389),
+            new(147,60,-397),new(217,16,-389),new(288,5,-382),
+            new(420,7,-367),new(472,34,-340),new(487,91,-312),
+            new(487,127,-280)],4.2f,Ink);
+    }
+
+    private static void Cable(Press p, Vector3[] path, float radius, string color)
+    {
+        // Parallel transport keeps a common contour at each bend. A pair of
+        // independent cylinders would leave bright gaps at the elbows.
+        Vector3[]? previous = null;
+        Vector3 axis = Vector3.Right;
+        for (int i=0; i<path.Length; ++i)
+        {
+            var tangent = (path[Math.Min(i+1,path.Length-1)]-path[Math.Max(0,i-1)]).Normalized();
+            if (Mathf.Abs(axis.Dot(tangent)) > .999f) axis = Vector3.Up;
+            var perpendicular = tangent.Cross(axis).Normalized();
+            axis = perpendicular.Cross(tangent);
+            var ring = new Vector3[8];
+            for (int j=0; j<ring.Length; ++j)
+            {
+                float a = j*Mathf.Tau/ring.Length;
+                ring[j] = path[i]+(Mathf.Cos(a)*axis+Mathf.Sin(a)*perpendicular)*radius;
+            }
+            if (previous != null) p.Join(previous,ring,color);
+            previous = ring;
         }
     }
 

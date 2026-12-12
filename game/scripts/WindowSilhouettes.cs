@@ -22,9 +22,8 @@ namespace Urman.Godot;
 /// name or occupiedWindow meta, ResidentialOwner) and the pane AABB centre and
 /// horizontal outward normal are recomputed the same way, never invented.
 ///
-/// Budget: PoolBudget (10) MeshInstance3D nodes, 5 shared ArrayMesh variants
-/// (32 triangles total; at most 8 triangles per instance), one shared unshaded
-/// StandardMaterial3D, no shadows, no textures. Selection is O(windows x pool)
+/// Budget: PoolBudget (10) MeshInstance3D nodes, 5 shared feathered masks
+/// (two triangles per visible pane), no shadows. Selection is O(windows x pool)
 /// every 0.25 s; per-frame work is O(pool) and allocates nothing. Opacity uses
 /// the per-instance GeometryInstance3D.Transparency fade, and a window only
 /// leaves selection beyond the fade end, so occupants never pop in or out.
@@ -149,15 +148,6 @@ public partial class WindowSilhouettes : Node3D
         Array.Fill(_boundSlot, -1);
 
         _variants = BuildVariants();
-        var material = new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            AlbedoColor = new Color(.045f, .04f, .038f, .82f),
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled
-        };
-        foreach (var mesh in _variants) mesh.SurfaceSetMaterial(0, material);
-
         for (var slot = 0; slot < PoolBudget; slot++)
         {
             var node = new MeshInstance3D
@@ -374,71 +364,55 @@ public partial class WindowSilhouettes : Node3D
         SetMeta("windowSilhouetteCount", bound);
     }
 
-    /// <summary>
-    /// Five shared occupancy variants, all quads in a unit box (x -0.5..0.5,
-    /// y -0.5..0.5): 0 standing figure, 1 seated profile at a table, 2 cat on
-    /// the sill, 3 lamp, 4 empty moving curtain. 32 triangles in total.
-    /// </summary>
-    private static Mesh[] BuildVariants()
-    {
-        return
-        [
-            BuildMesh(
-                (.010f, -.50f, .150f, -.50f, .130f, -.16f, .030f, -.16f),
-                (.025f, -.16f, .135f, -.16f, .185f, .220f, -.025f, .220f),
-                (.032f, .220f, .128f, .220f, .128f, .310f, .032f, .310f)),
-            BuildMesh(
-                (-.420f, -.38f, .400f, -.38f, .400f, -.31f, -.420f, -.31f),
-                (-.300f, -.33f, -.060f, -.33f, -.020f, .000f, -.240f, .040f),
-                (-.170f, .010f, -.070f, .010f, -.065f, .120f, -.165f, .120f),
-                (-.120f, -.180f, .220f, -.220f, .220f, -.150f, -.120f, -.110f)),
-            BuildMesh(
-                (-.300f, -.36f, .050f, -.36f, .070f, -.24f, -.280f, -.22f),
-                (.050f, -.32f, .160f, -.33f, .160f, -.23f, .050f, -.22f),
-                (.060f, -.22f, .120f, -.22f, .110f, -.16f, .075f, -.16f),
-                (-.280f, -.30f, -.220f, -.30f, -.380f, -.10f, -.310f, -.08f)),
-            BuildMesh(
-                (-.170f, -.04f, .170f, -.04f, .090f, .120f, -.090f, .120f),
-                (-.016f, -.30f, .016f, -.30f, .016f, -.04f, -.016f, -.04f),
-                (-.110f, -.38f, .110f, -.38f, .110f, -.30f, -.110f, -.30f)),
-            BuildMesh(
-                (-.460f, -.50f, -.200f, -.50f, -.180f, .50f, -.440f, .50f),
-                (.180f, -.50f, .320f, -.50f, .360f, .50f, .220f, .50f))
-        ];
-    }
+    // Profiles, cast shadows and drapery are drawn once at bind time. Keep
+    // the penumbra in the texture so nearby windows need no blur shader.
+    private static Mesh[] BuildVariants() =>
+    [
+        Shadow("M68 193 Q73 164 78 149 C82 137 77 125 76 112 Q70 103 77 92 Q79 84 92 79 L98 73 L96 64 Q90 65 88 61 L88 56 L84 54 L88 48 Q87 34 100 31 Q113 26 121 37 C132 34 136 51 126 54 Q125 62 116 68 L118 76 Q136 83 137 94 L143 133 L135 154 L138 193 Z",3),
+        Shadow("M0 151 H39 Q45 105 53 99 L63 94 L63 87 Q53 79 56 68 C56 51 85 48 89 66 L87 73 L91 80 L87 82 L84 90 L77 90 L76 95 Q83 98 86 110 L90 134 L114 141 Q125 135 130 147 L130 151 H192 V162 H93 L103 194 H37 L40 162 H0 Z",3),
+        Shadow("M0 177 H48 C32 174 32 160 42 150 Q54 141 49 134 C45 129 51 124 55 130 Q65 141 51 153 Q38 165 57 170 C51 149 64 132 84 133 Q96 135 104 119 L102 103 L115 111 L125 111 L135 102 L134 120 L140 127 Q136 135 125 137 L123 160 L128 174 L137 177 H192 V193 H0 Z",2),
+        Shadow("M0 172 H71 C71 164 91 169 91 151 L92 125 C85 119 85 112 90 106 L51 104 L70 55 Q94 51 118 55 L139 104 L128 105 L128 128 L125 128 L125 105 L100 106 Q106 116 98 125 L99 151 Q99 164 118 167 L119 172 H192 V193 H0 Z",2),
+        Shadow("M0 0 H69 C65 44 43 90 23 107 Q39 143 43 188 L21 184 L0 192 Z M192 0 H132 Q143 82 164 117 Q155 133 146 192 L165 188 L174 192 H192 Z",4)
+    ];
 
-    private static ArrayMesh BuildMesh(
-        (float X0, float Y0, float X1, float Y1, float X2, float Y2, float X3, float Y3) first,
-        params (float X0, float Y0, float X1, float Y1, float X2, float Y2, float X3, float Y3)[] rest)
+    private static QuadMesh Shadow(string contour, int radius)
     {
-        var quads = new (float X0, float Y0, float X1, float Y1, float X2, float Y2, float X3, float Y3)[rest.Length + 1];
-        quads[0] = first;
-        rest.CopyTo(quads, 1);
-        var vertices = new Vector3[quads.Length * 4];
-        var indices = new int[quads.Length * 6];
-        for (var quad = 0; quad < quads.Length; quad++)
+        const int size=192;
+        using var mask=Image.CreateEmpty(1,1,false,Image.Format.Rgba8);
+        var svg=$"<svg xmlns='http://www.w3.org/2000/svg' width='{size}' height='{size}'><path fill='white' d='{contour}'/></svg>";
+        if(mask.LoadSvgFromString(svg)!=Error.Ok) throw new InvalidOperationException("Window shadow contour");
+        mask.Convert(Image.Format.Rgba8);
+        var data=mask.GetData();
+        var temp=new byte[size*size];
+        // Two separable box passes. Clamp at the edges of the window.
+        for(int pass=0;pass<2;pass++)
         {
-            var (x0, y0, x1, y1, x2, y2, x3, y3) = quads[quad];
-            var vertex = quad * 4;
-            vertices[vertex] = new Vector3(x0, y0, 0f);
-            vertices[vertex + 1] = new Vector3(x1, y1, 0f);
-            vertices[vertex + 2] = new Vector3(x2, y2, 0f);
-            vertices[vertex + 3] = new Vector3(x3, y3, 0f);
-            var index = quad * 6;
-            indices[index] = vertex;
-            indices[index + 1] = vertex + 1;
-            indices[index + 2] = vertex + 2;
-            indices[index + 3] = vertex;
-            indices[index + 4] = vertex + 2;
-            indices[index + 5] = vertex + 3;
+            for(int y=0;y<size;y++)
+            for(int x=0;x<size;x++)
+            {
+                var sum=0;
+                for(int d=-radius;d<=radius;d++) sum+=data[4*(y*size+Math.Clamp(x+d,0,size-1))+3];
+                temp[y*size+x]=(byte)(sum/(2*radius+1));
+            }
+            for(int y=0;y<size;y++)
+            for(int x=0;x<size;x++)
+            {
+                var sum=0;
+                for(int d=-radius;d<=radius;d++) sum+=temp[Math.Clamp(y+d,0,size-1)*size+x];
+                var offset=4*(y*size+x);
+                data[offset]=data[offset+1]=data[offset+2]=255;
+                data[offset+3]=(byte)(sum/(2*radius+1));
+            }
         }
-        var arrays = new global::Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = vertices;
-        arrays[(int)Mesh.ArrayType.Index] = indices;
-        var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        return mesh;
+        using var image=Image.CreateFromData(size,size,false,Image.Format.Rgba8,data);
+        image.GenerateMipmaps();
+        return new QuadMesh { Size=Vector2.One, Material=new StandardMaterial3D {
+            ShadingMode=BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Transparency=BaseMaterial3D.TransparencyEnum.Alpha,
+            AlbedoTexture=ImageTexture.CreateFromImage(image),
+            AlbedoColor=new Color(.065f,.045f,.036f,.75f),
+            CullMode=BaseMaterial3D.CullModeEnum.Disabled
+        }};
     }
 
     private readonly record struct Window(

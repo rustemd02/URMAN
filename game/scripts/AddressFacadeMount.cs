@@ -28,7 +28,7 @@ internal static class AddressFacadeMount
     internal const float MountOffset=.021f;
     internal const string FenceMountSuffix=" (parcel fence mount)";
     internal sealed record Triangle(Vector2 A,Vector2 B,Vector2 C);
-    internal sealed record Coverage(bool Supported,double MissingArea,string Owner,string Reason,bool TimberCladding=false);
+    internal sealed record Coverage(bool Supported,double MissingArea,string Owner,string Reason,bool TimberCladding=false,float Depth=MountOffset);
     internal sealed record Face(Vector3 A,Vector3 B,Vector3 C,string Owner);
     private sealed record PreparedWallMeshFaces(Vector3[] Vertices,string Owner);
     private sealed record PreparedMeshFaces(MeshInstance3D Instance,Mesh Mesh,Transform3D Transform,Aabb WorldBounds,string Owner)
@@ -318,6 +318,8 @@ internal static class AddressFacadeMount
         // nearest the door axis, target centre 1.8 m above the facade's own
         // ground. No normative height is claimed (B-R28-03).
         var doorAlong=door.Dot(right);
+        float? landing = building.HasMeta(ReadingFloorMeta)
+            ? building.ToGlobal(building.GetMeta(ReadingFloorMeta).AsVector3()).Y : null;
         var candidates=new List<(float Score,Vector2 Center,Plane Plane)>();
         foreach(var plane in planes)
         {
@@ -343,22 +345,22 @@ internal static class AddressFacadeMount
                 if(minX<=farHi)ranges.Add((minX,farHi));
             }
             if(ranges.Count==0)continue;
+            var bottom=vertices.Min(p=>p.Y)+HalfHeight+.025f;
+            var top=vertices.Max(p=>p.Y)-HalfHeight-.025f;
+            var boards=BoardJoints(plane.Owner);
             foreach(var (rangeLo,rangeHi) in ranges)
             foreach(var x in Samples(rangeLo,rangeHi,Math.Clamp(doorAlong,rangeLo,rangeHi),.08f))
             {
                 // A raised entrance is read from its real landing; other facades use their own terrain.
-                var facadeGround=building.HasMeta(ReadingFloorMeta)
-                    ? building.ToGlobal(building.GetMeta(ReadingFloorMeta).AsVector3()).Y
-                    : Act1ConnectedWorld.AddressGround(right*x+outward*plane.Depth).Y;
-                var minY=Math.Max(vertices.Min(p=>p.Y)+HalfHeight+.025f,facadeGround+MountLow);
-                var maxY=Math.Min(vertices.Max(p=>p.Y)-HalfHeight-.025f,facadeGround+MountHigh);
+                var facadeGround=landing ?? Act1ConnectedWorld.AddressGround(right*x+outward*plane.Depth).Y;
+                var minY=Math.Max(bottom,facadeGround+MountLow);
+                var maxY=Math.Min(top,facadeGround+MountHigh);
                 if(minY>maxY)continue;
                 var targetY=Math.Clamp(facadeGround+MountHeight,minY,maxY);
                 foreach(var y in Samples(minY,maxY,targetY,.06f))
                 {
                     var center=new Vector2(x,y);
-                    var fastCheck=BoardJoints(plane.Owner)?FastenerPoints(center):RequiredMountPoints(center);
-                    if(!fastCheck.All(p=>plane.Triangles.Any(t=>Contains(t,p))))continue;
+                    if(!HasMountSupport(plane.Triangles,center,boards))continue;
                     var orientationPenalty=oriented?4f:0f;
                     // Prefer the legal spot closest to the door axis and closest
                     // to the 1.8 m target; the wall plane itself must be the
@@ -393,12 +395,12 @@ internal static class AddressFacadeMount
         return false;
     }
 
-    internal static Coverage Inspect(Node3D building,Vector3 point,Vector3 outward,Node3D world,string? explicitExteriorWall=null)
+    internal static Coverage Inspect(Node3D building,Vector3 point,Vector3 outward,Node3D world,string? explicitExteriorWall=null,PreparedWorldFaces? preparedWorldFaces=null)
     {
         outward=outward.Normalized();var right=new Vector3(outward.Z,0,-outward.X);
         if(explicitExteriorWall is null&&building.HasMeta("addressSignMountOwner")
             &&building.GetMeta("addressSignMountOwner").AsString() is { } mountOwner&&mountOwner.EndsWith(FenceMountSuffix,StringComparison.Ordinal))
-            return InspectOwnMember(world,mountOwner[..^FenceMountSuffix.Length],point,outward,right);
+            return InspectOwnMember(world,mountOwner[..^FenceMountSuffix.Length],point,outward,right,preparedWorldFaces);
         var center=new Vector2(point.Dot(right),point.Y);
         foreach(var plane in Planes(building,outward,right,explicitExteriorWall).Where(p=>point.Dot(outward)-p.Depth is >=.001f and <=.321f)
             .OrderByDescending(p=>p.Depth))
@@ -407,8 +409,8 @@ internal static class AddressFacadeMount
             if(!covered.Supported)continue;
             var timber=point.Dot(outward)-plane.Depth>.09f;
             if(timber&&!TimberFastenersSupported(building,point,outward,right))continue;
-            var obstruction=Occluder(VisibleFaces(world,new Aabb(point-Vector3.One*4.2f,Vector3.One*8.4f)),point,outward,right);
-            return new(obstruction is null,covered.MissingArea,plane.Owner,obstruction is null?"complete facade and exterior sightline":"occluded by "+obstruction,timber);
+            var obstruction=Occluder(VisibleFaces(world,new Aabb(point-Vector3.One*4.2f,Vector3.One*8.4f),preparedWorldFaces),point,outward,right);
+            return new(obstruction is null,covered.MissingArea,plane.Owner,obstruction is null?"complete facade and exterior sightline":"occluded by "+obstruction,timber,point.Dot(outward)-plane.Depth);
         }
         return new(false,4*HalfWidth*HalfHeight,"","full rim and rivets lack an eligible facade");
     }
@@ -506,10 +508,24 @@ internal static class AddressFacadeMount
     // require solid wood. Material on both sides distinguishes a construction
     // joint from a missing exterior edge. Larger openings remain rejected.
     private static bool BoardJoints(string owner)=>owner.Contains("BoardedGable",StringComparison.Ordinal);
+    private static readonly Vector2[] Fasteners = FastenerPoints(Vector2.Zero).ToArray();
+    private static readonly Vector2[] Perimeter = RequiredMountPoints(Vector2.Zero).ToArray();
+
+    private static bool HasMountSupport(IReadOnlyList<Triangle> triangles, Vector2 center, bool boards)
+    {
+        foreach (var offset in boards ? Fasteners : Perimeter)
+        {
+            var point = center + offset;
+            var i = 0;
+            while (i < triangles.Count && !Contains(triangles[i], point)) i++;
+            if (i == triangles.Count) return false;
+        }
+        return true;
+    }
+
     internal static Coverage Cover(IReadOnlyList<Triangle> triangles,Vector2 center,bool allowBoardJoints=false)
     {
-        var required=allowBoardJoints?FastenerPoints(center):RequiredMountPoints(center);
-        if(!required.All(p=>triangles.Any(t=>Contains(t,p))))return new(false,0,"","unsupported boundary or fastener");
+        if(!HasMountSupport(triangles,center,allowBoardJoints))return new(false,0,"","unsupported boundary or fastener");
         var rect=Rectangle(center,HalfWidth,HalfHeight);
         var remaining=new List<List<Vector2>>{rect};
         foreach(var triangle in triangles)
@@ -629,7 +645,7 @@ internal static class AddressFacadeMount
     /// <summary>Verifies a plate recorded as mounted on a household's own gate or fence member:
     /// the plate rectangle must lie wholly on that member's street-facing plane, 1 mm to 9 cm proud,
     /// with a clear exterior sightline.</summary>
-    private static Coverage InspectOwnMember(Node3D world,string ownerPath,Vector3 point,Vector3 outward,Vector3 right)
+    private static Coverage InspectOwnMember(Node3D world,string ownerPath,Vector3 point,Vector3 outward,Vector3 right,PreparedWorldFaces? preparedWorldFaces)
     {
         if(world.GetNodeOrNull<MeshInstance3D>(ownerPath) is not { Mesh: not null } mesh)
             return new(false,4*HalfWidth*HalfHeight,ownerPath,"recorded fence member is missing");
@@ -647,7 +663,7 @@ internal static class AddressFacadeMount
             if(gap is <.001f or >.09f)continue;
             var covered=Cover(MemberTriangles(faces,outward,right,depth),center);
             if(!covered.Supported)continue;
-            var obstruction=Occluder(VisibleFaces(world,new Aabb(point-Vector3.One*4.2f,Vector3.One*8.4f)),point,outward,right);
+            var obstruction=Occluder(VisibleFaces(world,new Aabb(point-Vector3.One*4.2f,Vector3.One*8.4f),preparedWorldFaces),point,outward,right);
             return new(obstruction is null,covered.MissingArea,ownerPath,obstruction is null?"complete gate member and exterior sightline":"occluded by "+obstruction);
         }
         return new(false,4*HalfWidth*HalfHeight,ownerPath,"plate is not wholly on the recorded fence member");
@@ -837,12 +853,12 @@ internal static class AddressFacadeMount
     // object and disposes it when the enumerator ends.
     private static IEnumerable<Node> Descendants(Node node)
     {
-        var children=node.GetChildren();
-        using var owned=(global::Godot.Collections.Array)children;
-        foreach(var child in children)
+        var stack = new Stack<Node>();
+        for (var i = node.GetChildCount() - 1; i >= 0; i--) stack.Push(node.GetChild(i));
+        while (stack.TryPop(out var child))
         {
             yield return child;
-            foreach(var nested in Descendants(child))yield return nested;
+            for (var i = child.GetChildCount() - 1; i >= 0; i--) stack.Push(child.GetChild(i));
         }
     }
 }

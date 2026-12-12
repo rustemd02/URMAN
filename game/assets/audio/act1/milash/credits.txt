@@ -5,3 +5,7 @@ https://creativecommons.org/licenses/by/4.0/
 Converted from stereo 24-bit to mono 16-bit PCM at 44.1 kHz for spatial playback.
 The game varies pitch and layers this recording with synthesized contact sounds.
 Original SHA-1 6ffa8067f26a9d085d6fa4b82227713c0df50911
+
+rowan.wav — original instrumental for the shop receiver.
+Composed and synthesized for URMAN in eng/compose_foley.py (rowan).
+24 kHz mono PCM16, 60 s loop, no third-party samples or vocal material.

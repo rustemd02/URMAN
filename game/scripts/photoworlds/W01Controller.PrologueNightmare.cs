@@ -13,7 +13,6 @@ namespace Urman.Godot;
 /// </summary>
 public partial class W01Controller
 {
-    private const string NightmareAirStream = "res://assets/audio/kara_urman_edge_ambience.wav";
     private const string NightmareStepsStream = "res://assets/audio/act1/sound_mood/boots_snow.wav";
 
     private static readonly float PrologueRouteLength = ComputePrologueRouteLength();
@@ -25,7 +24,6 @@ public partial class W01Controller
     private const float NightmarePaceScale = .90f;
     private bool _nightmareSilence;
     private bool _nightmareClimax;
-    private AudioStreamPlayer? _nightmareAir;
     private OmniLight3D? _nightmareEyeLight;
 
     // Daylight resources of the photograph, restored for the later W01 episode.
@@ -144,6 +142,7 @@ public partial class W01Controller
         // it see daylight before swapping in the dream on a cold start.
         if (nightmare && _authoredW01Environment is null) ApplyW01AtmosphereProjection(null);
         _nightmareMoodApplied = nightmare;
+        if (!nightmare) ForestAir()?.SetForestHush(false);
         SetPrologueThicketVisible(nightmare);
         _daylightEnvironment ??= world.Environment;
         if (sun is not null && _daylightEnergy < 0f)
@@ -361,7 +360,7 @@ public partial class W01Controller
         _nightmareElapsed = 0;
         _nightmareSilence = false;
         _nightmareClimax = false;
-        StopNightmareSound(ref _nightmareAir, 0);
+        ForestAir()?.SetForestHush(false);
         ResetDread();
         ResetPrologueStop();
     }
@@ -384,7 +383,6 @@ public partial class W01Controller
         ProcessPrologueHut();
         ProcessPrologueStop(player, feet, p, t);
         TickForestLoop(feet, branchMoved);
-        if (Fire(9, t > .4)) StartNightmareSound(ref _nightmareAir, NightmareAirStream, -24f);
 
         ProcessDread(player, p, t, (float)delta);
         if (branchMoved) TickPursuit(player, delta);
@@ -428,7 +426,7 @@ public partial class W01Controller
         var committed = false;
         try
         {
-            StopNightmareSound(ref _nightmareAir, 1.5);
+            QuietForest();
             PrologueVoice.StopSpatial(this);
             player.SetSessionTransition(true);
             transitionHeld = true;
@@ -459,6 +457,7 @@ public partial class W01Controller
                 && sameSession && bridge.ActiveSceneId == PrologueSceneId)
             {
                 _nightmareClimax = false;
+                ForestAir()?.SetForestHush(_nightmareSilence);
                 _torchOverride = null;
                 _prologueExitDispatching = false;
                 _prologueEndTarget?.SetPresentationEnabled(true);
@@ -496,11 +495,27 @@ public partial class W01Controller
 
     // ---- Sound beds ----------------------------------------------------------------------
 
+    private AmbientAudioDirector? ForestAir() =>
+        GetTree().GetFirstNodeInGroup("ambient_audio") as AmbientAudioDirector;
+
+    private void QuietForest()
+    {
+        // The forest print already owns the pine recording. Pull that
+        // playhead down instead of playing another copy over it.
+        ForestAir()?.SetForestHush(true);
+        StopNightmareSound(ref _dreadDrone, .85);
+        StopNightmareSound(ref _dreadHeart, .55);
+    }
+
     private void StartNightmareSound(ref AudioStreamPlayer? slot, string path, float volumeDb)
     {
         if (DisplayServer.GetName() == "headless" || !ResourceLoader.Exists(path)) return;
         if (slot is { } existing && GodotObject.IsInstanceValid(existing)) return;
-        if (ResourceLoader.Load<AudioStream>(path) is not { } stream) return;
+        if (ResourceLoader.Load<AudioStreamWav>(path) is not { } source) return;
+        var stream = (AudioStreamWav)source.Duplicate();
+        stream.LoopBegin = 0;
+        stream.LoopEnd = checked((int)Math.Round(stream.GetLength() * stream.MixRate));
+        stream.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
         AudioSettingsService.EnsureBuses();
         var player = new AudioStreamPlayer
         {
@@ -510,8 +525,6 @@ public partial class W01Controller
             VolumeDb = -50f
         };
         AddChild(player);
-        // The one-shot files become beds: each restarts until it is stopped.
-        player.Finished += () => { if (GodotObject.IsInstanceValid(player) && player.IsInsideTree()) player.Play(); };
         player.Play();
         player.CreateTween().TweenProperty(player, "volume_db", volumeDb, 3.0);
         slot = player;

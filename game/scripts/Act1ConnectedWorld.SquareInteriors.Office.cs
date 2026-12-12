@@ -185,9 +185,10 @@ public partial class Act1ConnectedWorld
         EnsureFacilityTick();
 
         // Nothing inside is drawn or lit from across the square.
+        var shortRange = GraphicsQuality.AppleWinter && GraphicsQuality.Preset != "high" && !_studioPreview;
         foreach (var piece in room.FindChildren("*", nameof(GeometryInstance3D), true, false).OfType<GeometryInstance3D>())
         {
-            piece.VisibilityRangeEnd = 46f;
+            piece.VisibilityRangeEnd = shortRange ? 27f : 46f;
             piece.VisibilityRangeEndMargin = 4f;
         }
         foreach (var light in room.FindChildren("*", nameof(OmniLight3D), true, false).OfType<OmniLight3D>())

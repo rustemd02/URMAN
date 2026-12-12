@@ -3,6 +3,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>Urman.Godot</RootNamespace>
+    <!-- Local Mac launches use the editor DLL even when playing normally. -->
+    <Optimize Condition="'$(Configuration)' == 'Debug' and $([MSBuild]::IsOSPlatform('OSX'))">true</Optimize>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../src-dotnet/Urman.Core/Urman.Core.csproj" />

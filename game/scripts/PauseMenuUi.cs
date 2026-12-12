@@ -328,7 +328,7 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         light.Pressed += () => SelectLook(null);
         look.AddChild(light);
         var season = new OptionButton { Name = "Season", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        foreach (var label in new[] { "Зима", "Лето · Тишина", "Лето · Чаепитие", "Осень" })
+        foreach (var label in new[] { "Зима", "Лето · Тишина", "Лето · Чаепитие", "Осенняя ярмарка" })
             season.AddItem(label);
         season.Selected = (int)VillageSeason.Scene;
         season.TooltipText = "F6 — следующий сезон";
@@ -380,16 +380,23 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         _resumeButton.GrabFocus();
     }
 
-    private static Button ShellButton(string name, string text) => new()
+    private AudioStreamPlayer? _menuFoley;
+
+    private Button ShellButton(string name, string text)
     {
-        Name = name,
-        Text = text,
-        ThemeTypeVariation = UrmanUiTheme.MenuButton,
-        Alignment = HorizontalAlignment.Left,
-        CustomMinimumSize = new Vector2(360, 56),
-        FocusMode = Control.FocusModeEnum.All,
-        MouseDefaultCursorShape = Control.CursorShape.PointingHand
-    };
+        var button = new Button
+        {
+            Name = name,
+            Text = text,
+            ThemeTypeVariation = UrmanUiTheme.MenuButton,
+            Alignment = HorizontalAlignment.Left,
+            CustomMinimumSize = new Vector2(360, 56),
+            FocusMode = Control.FocusModeEnum.All,
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand
+        };
+        button.Pressed += () => UiFoley.Play(_menuFoley ??= UiFoley.Attach(this), "button");
+        return button;
+    }
 
     private async Task SaveAsync()
     {

@@ -23,6 +23,16 @@ public static class RuralPropGeometry
     /// table legs. Shared meshes also share their static convex contact shapes.</summary>
     public static void AttachMemberContacts(Node3D model, StaticBody3D body)
     {
+        if (model.HasMeta("slattedBench"))
+        {
+            // One mesh contains both legs and armrests. A convex hull would
+            // fill the entire space between the legs and above the seat.
+            foreach (var part in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                if (part.Mesh is not null && !part.Name.ToString().EndsWith("_Bolts", StringComparison.Ordinal))
+                    body.AddChild(Act1ConnectedWorld.AuthoredSurfaceContact(body, part));
+            model.SetMeta("contactPolicy", "slatted bench surfaces without fasteners");
+            return;
+        }
         foreach (var part in model.GetChildren().OfType<MeshInstance3D>())
         {
             if (part.Mesh is null || part.Name.ToString().Contains("Bolt", StringComparison.Ordinal)) continue;
@@ -202,6 +212,70 @@ public static class RuralPropGeometry
         var z=x.Cross(direction).Normalized();x=direction.Cross(z).Normalized();node.Basis=new Basis(x,direction,z);return node;
     }
 
+    // Smooth ceramic handles and open spouts. The path lies in XY, with the
+    // third component giving the outside radius. Ends embed in the vessel.
+    internal static ArrayMesh CeramicSweep(string name, Vector3[] path, float wall = 0)
+    {
+        var key = "ceramic-sweep:" + name;
+        if (Cache.TryGetValue(key, out var saved)) return saved;
+        const int sides = 14;
+        using var s = new SurfaceTool();
+        s.Begin(Mesh.PrimitiveType.Triangles);
+        var rings = new List<Vector3>();
+        for (var i = 0; i < path.Length - 1; i++)
+        {
+            var a = path[Mathf.Max(i - 1, 0)];
+            var b = path[i];
+            var c = path[i + 1];
+            var d = path[Mathf.Min(i + 2, path.Length - 1)];
+            for (var j = 0; j < 3; j++) rings.Add(b.CubicInterpolate(c, a, d, j / 3f));
+        }
+        rings.Add(path[^1]);
+        var index = 0;
+        var length = 0f;
+        Vector3 Centre(int i) => new(rings[i].X, rings[i].Y, 0);
+        void Ring(int i, float radius, float facing, bool connect)
+        {
+            var axis = (Centre(Mathf.Min(rings.Count - 1, i + 1)) - Centre(Mathf.Max(i - 1, 0))).Normalized();
+            var across = new Vector3(-axis.Y, axis.X, 0);
+            for (var j = 0; j <= sides; j++)
+            {
+                var angle = Mathf.Tau * j / sides;
+                var normal = across * Mathf.Cos(angle) + Vector3.Back * Mathf.Sin(angle);
+                s.SetNormal(facing == 0 ? axis : normal * facing);
+                s.SetUV(new(length, angle * radius));
+                s.AddVertex(Centre(i) + normal * radius);
+                if (connect && j > 0)
+                {
+                    var prev = index - sides - 1;
+                    s.AddIndex(prev - 1); s.AddIndex(index - 1); s.AddIndex(index);
+                    s.AddIndex(prev - 1); s.AddIndex(index); s.AddIndex(prev);
+                }
+                index++;
+            }
+        }
+        for (var i = 0; i < rings.Count; i++)
+        {
+            if (i > 0) length += Centre(i).DistanceTo(Centre(i - 1));
+            Ring(i, rings[i].Z, 1, i > 0);
+        }
+        if (wall > 0)
+        {
+            var end = rings.Count - 1;
+            Ring(end, rings[end].Z, 0, false);
+            length += wall;
+            Ring(end, rings[end].Z - wall, 0, true);
+            for (var i = end; i >= 0; i--)
+            {
+                if (i < end) length += Centre(i).DistanceTo(Centre(i + 1));
+                Ring(i, rings[i].Z - wall, -1, i < end);
+            }
+        }
+        var mesh = s.Commit();
+        mesh.ResourceName = "Rural_" + name + "_MetricUV";
+        return Cache[key] = mesh;
+    }
+
     /// <summary>Open/closed lathed profile as radius,height, with circumference
     /// and profile arc length UVs. Profiles can fold inward for a real hollow rim.</summary>
     public static ArrayMesh Lathe(string name,Vector2[] profile,int segments=48)
@@ -218,7 +292,11 @@ public static class RuralPropGeometry
             s.AddVertex(new(Mathf.Cos(angle)*profile[j].X,profile[j].Y,Mathf.Sin(angle)*profile[j].X));
         }
         for(var j=0;j<profile.Length-1;j++)for(var i=0;i<segments;i++)
-        { V(i,j);V(i+1,j+1);V(i,j+1);V(i,j);V(i+1,j);V(i+1,j+1); }
+        {
+            // At the rotation axis a ring collapses to one point.
+            if (profile[j + 1].X != 0) { V(i,j); V(i+1,j+1); V(i,j+1); }
+            if (profile[j].X != 0) { V(i,j); V(i+1,j); V(i+1,j+1); }
+        }
         var mesh=s.Commit();mesh.ResourceName="Rural_"+name+"_MetricUV";Cache[key]=mesh;return mesh;
     }
 

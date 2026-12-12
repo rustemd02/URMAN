@@ -242,15 +242,24 @@ public partial class Act1ConnectedWorld
         var sources=FindDescendants<Node3D>(this)
             .Where(n=>n.HasMeta("address_id")&&n.HasMeta("addressSignDoor"))
             .ToDictionary(n=>n.GetMeta("address_id").AsString(),StringComparer.Ordinal);
+        // A plate is excluded from the sightline geometry. Moving a plate or
+        // fitting its backing leaves every other candidate face unchanged.
+        AddressFacadeMount.PreparedWorldFaces? faces = null;
         foreach(var sign in _addressSigns.ToArray())
         {
             if(sign.HasMeta("timberGateMount"))continue;
             if(!sources.TryGetValue(sign.AddressId,out var source))continue;
             var surface=source.HasMeta("addressSignSurfaceName")?source.GetMeta("addressSignSurfaceName").AsString():null;
-            if(AddressFacadeMount.Inspect(source,sign.GlobalPosition,sign.GlobalBasis.Z,this,surface).Supported)continue;
+            faces ??= AddressFacadeMount.PrepareWorldFaces(this);
+            var mount=AddressFacadeMount.Inspect(source,sign.GlobalPosition,sign.GlobalBasis.Z,this,surface,faces);
+            if(mount.Supported)
+            {
+                sign.FitBacking(mount.Depth);
+                continue;
+            }
             if(!AddressFacadeMount.TryFind(source,source.GetMeta("addressSignDoor").AsVector3(),
                 source.GetMeta("addressSignPreferredOutward").AsVector3(),this,
-                out var point,out var outward,out var owner,out var failure,surface))
+                out var point,out var outward,out var owner,out var failure,surface,faces))
             {
                 _addressImportIssues.Add(new("SIGN_MOUNT_OCCLUDED",sign.AddressId,failure));
                 source.SetMeta("addressSignMountAvailable",false);
@@ -271,6 +280,7 @@ public partial class Act1ConnectedWorld
             sign.GlobalPosition=point;
             sign.GlobalBasis=new Basis(Vector3.Up,Mathf.Atan2(outward.X,outward.Z));
             source.SetMeta("addressSignMountOwner",owner);
+            sign.FitBacking(AddressFacadeMount.Inspect(source,point,outward,this,surface,faces).Depth);
         }
         SetMeta("addressImportIssues",_addressImportIssues.Count);
     }
@@ -328,6 +338,7 @@ public partial class Act1ConnectedWorld
             _addressRoot!.AddChild(plate);
             plate.Bind(registry,r.AddressId);
             if(r.AddressId=="ADR-MOSQUE")ApplyMosqueAddressArtwork(plate);
+            if (r.SourceKey.StartsWith("act1/square/",StringComparison.Ordinal)) plate.FitBacking(.035f);
             plate.GlobalPosition=r.SignPoint;
             var signOutward=r.SignOutward??r.Outward;
             plate.GlobalBasis=new Basis(Vector3.Up,Mathf.Atan2(signOutward.X,signOutward.Z));
@@ -620,6 +631,12 @@ public partial class Act1ConnectedWorld
     {
         var registry=AddressRegistry!;
         registry.Graph.Rebuild(registry.Streets);
+        PublishVerifiedAddressAccessPaths();
+    }
+
+    internal void PublishVerifiedAddressAccessPaths()
+    {
+        var registry=AddressRegistry!;
         var start=registry.Graph.NodeAt(registry.Graph.Roads["authored/main-axis"].Points[0]);
         var connected=start is null?new HashSet<string>():registry.Graph.ReachableNodes(start,SettlementTravelMode.Foot);
         foreach(var (accessId,path) in _addressVerifiedPaths)

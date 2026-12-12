@@ -31,6 +31,8 @@ public partial class OldPcUi
     private void ResetSocialPage()
     {
         if (_socialScroll is null) return;
+        _webSign.Hide();
+        _exchange.Hide();
         _socialScroll.Hide();
         foreach (var child in _socialFeed.GetChildren()) { _socialFeed.RemoveChild(child); child.QueueFree(); }
         _browserReader.Show();
@@ -39,16 +41,20 @@ public partial class OldPcUi
     private void BeginSocialPage()
     {
         ResetSocialPage();
+        _browserTitle.Hide();
         _socialScroll.Show();
         _socialScroll.ScrollVertical = 0;
         _browserReader.Hide();
         var brand = new PanelContainer { Name = "Masthead" };
         brand.SetMeta("socialRole", "brand");
         _socialFeed.AddChild(brand);
-        var row = new HBoxContainer();
+        var row = new HFlowContainer();
         brand.AddChild(row);
         row.AddChild(new Label { Name = "Brand", Text = "ЯЛКЫН", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
-        row.AddChild(new Label { Text = "Люди рядом · Кешеләр" });
+        DesktopButton(row,"Wall","Стена",()=>ShowBrowserAddress("yalkyn.local/wall"));
+        DesktopButton(row,"Private","Личные",()=>ShowBrowserAddress("yalkyn.local/private"));
+        DesktopButton(row,"People","Люди и группы",()=>ShowBrowserAddress("yalkyn"));
+        DesktopButton(row,"Chat","Чат",()=>LaunchApplication("chat"));
     }
 
     private bool RenderSocialDocument(OldPcDocumentContent document)
@@ -126,7 +132,16 @@ public partial class OldPcUi
     {
         if (_bridge is null) return;
         BeginSocialPage();
-        _socialFeed.AddChild(new Label { Text = "Страницы жителей и старые сообщества",
+        var latest = Correspondence.First(x => x.Folder == Shelf.Wall);
+        var post = new VBoxContainer();
+        SocialPanel("post").AddChild(post);
+        post.AddChild(new Label { Text = latest.Author + "    ·    " + latest.Date,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart });
+        SocialText(post, latest.Text);
+        var discussion = DesktopButton(post, "Discussion", $"Комментарии ({latest.Comments?.Length ?? 0})",
+            () => ReadLetter(latest));
+        discussion.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+        _socialFeed.AddChild(new Label { Text = "Люди и группы",
             AutowrapMode = TextServer.AutowrapMode.WordSmart });
         foreach (var document in _bridge.OldPcDocuments.Where(document => _bridge.IsOldPcDocumentAccessible(document.Id)
                      && (document.SearchTerms.Contains("site:yalkyn") || document.Section == "saved_messages"
@@ -171,8 +186,8 @@ public partial class OldPcUi
             if (node is PanelContainer panel && panel.HasMeta("socialRole"))
             {
                 var role = panel.GetMeta("socialRole").AsString();
-                var color = role == "brand" ? "456d87" : high ? "172430"
-                    : role == "comment" ? "e7eef2" : role is "profile" or "community" ? "d9e5ed" : "fffef8";
+                var color = role == "brand" ? "3d285c" : high ? "172430"
+                    : role == "comment" ? "ece6fc" : role is "profile" or "community" ? "ede1fa" : "fffef8";
                 panel.AddThemeStyleboxOverride("panel", DesktopStyle(color, high ? "91a9bc" : "b9c9d2", 1, 16));
             }
             if (node is Label label)

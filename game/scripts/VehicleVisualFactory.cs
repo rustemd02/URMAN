@@ -41,7 +41,7 @@ public static partial class VehicleVisualFactory
         foreach (var part in new[] { "NivaBody", "NivaHood", "NivaHatch" })
             NivaModelPart(root, part, part, district);
         if (!district) NivaModelPart(root, "NivaRack", "NivaRack");
-        BuildNivaInterior(root);
+        BuildNivaInterior(root, district);
         NivaModelPart(root, "NivaRadio", "NivaRadio");
         root.SetMeta("roadVehicleGeometryRevision", 6);
         root.SetMeta("assetOrigin", "Lada Niva 1600 by marcteuber, CC BY 4.0 / URMAN adaptation");
@@ -98,6 +98,12 @@ public static partial class VehicleVisualFactory
         var wheels = new List<Node3D>(); var front=new List<Node3D>(); var rear=new List<Node3D>();
         foreach(var x in new[]{-.78f,.78f}) foreach(var z in new[]{-1.18f,1.10f})
         {var wheel=NivaWheel(root,new(x,.345f,z)); wheels.Add(wheel);if(z<0)front.Add(wheel);else rear.Add(wheel);}
+        SkinRefinement.Fit(root);
+        root.AddChild(new BabayCrush { Name = "CrushField" });
+        var script = GD.Load<GDScript>("res://scripts/niva_exterior/babay_finish.gd");
+        var finish = script.New().As<Node3D>();
+        root.AddChild(finish);
+        finish.Call("apply_to", root);
         // Two continuous pressed-snow ruts behind the rear wheels. The decal
         // skips the packed carriageway, ice and water, interiors and bridge
         // decks (VehicleSnowTracks.cs owns the budget and exclusion contract).

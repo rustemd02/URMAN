@@ -4,8 +4,8 @@ namespace Urman.Godot;
 
 public partial class Act1DemoRoot
 {
-    // Existing licensed violin recording; the receiver alone gets this narrow
-    // speaker response, leaving babai's voice and the ambience bus untouched.
+    // Keep the receiver colour off the passenger dialogue. The archive is
+    // always the distributed programme, including in debug exports.
     private const string RideRadioStream = "res://assets/audio/act1/radio/music-one.wav";
     private const string RadioEvpStream = "res://assets/audio/act1/foley/forest/radio_evp.wav";
     private const string RideReceiverBus = "PrologueRideReceiver";
@@ -13,6 +13,19 @@ public partial class Act1DemoRoot
     private AudioStreamPlayer? _rideRadio, _rideRadioHiss, _rideRadioInterference;
     private AudioEffectLowPassFilter? _rideRadioFilter;
     private float _rideRadioStartDelay = -1f, _rideRadioFade, _rideReceptionElapsed = -1f;
+
+    private static AudioStream RideProgramme()
+    {
+#if TOOLS
+        if (VehicleRadioPlayer.LocalSongs() is { } songs)
+        {
+            var programme = new AudioStreamPlaylist { StreamCount = songs.Count, Shuffle = false, Loop = true, FadeTime = .22f };
+            for (var i = 0; i < songs.Count; i++) programme.SetListStream(i, songs[i].Stream);
+            return programme;
+        }
+#endif
+        return ResourceLoader.Load<AudioStream>(RideRadioStream);
+    }
 
     private void StartRideRadio()
     {
@@ -29,7 +42,7 @@ public partial class Act1DemoRoot
             AudioServer.AddBus();
             bus = AudioServer.BusCount - 1;
             AudioServer.SetBusName(bus, RideReceiverBus);
-            AudioServer.SetBusSend(bus, AudioSettingsService.AmbienceBus);
+            AudioServer.SetBusSend(bus, VehicleCabinAudio.CabinBus);
             AudioServer.AddBusEffect(bus, new AudioEffectLowPassFilter { CutoffHz = 4200f, Resonance = .5f });
             AudioServer.AddBusEffect(bus, new AudioEffectHighPassFilter { CutoffHz = 180f, Resonance = .5f });
         }
@@ -60,7 +73,7 @@ public partial class Act1DemoRoot
                 if (_rideNiva is null || !IsInstanceValid(_rideNiva)) return;
                 EnsureRideReceiver();
                 _rideRadio = new AudioStreamPlayer { Name = "PrologueRideRadio", Bus = RideReceiverBus,
-                    Stream = ResourceLoader.Load<AudioStream>(RideRadioStream), VolumeDb = -60f };
+                    Stream = RideProgramme(), VolumeDb = -60f };
                 AddChild(_rideRadio);
                 _rideRadioFade = 0f;
                 _rideRadio.Play();
@@ -105,13 +118,15 @@ public partial class Act1DemoRoot
                 if (t >= 3.6f)
                 {
                     if (_rideNiva is { } niva && IsInstanceValid(niva))
-                        UiFoley.PlayWorld(this, niva.ToGlobal(new Vector3(0, 1.05f, -.55f)), "ui_click", -14f, 6f, 2f);
+                        UiFoley.PlayWorld(this, niva.ToGlobal(new Vector3(0, 1.05f, -.55f)), "switch", -16f, 6f, 2f);
                     StopRideRadio(.22);
                     return;
                 }
             }
         }
-        radio.VolumeDb = RideRadioVolumeDb + Mathf.LinearToDb(Mathf.Max(.001f, signal * _rideRadioFade));
+        // The close-miked local vocals run hotter than the archive violin.
+        var trim = radio.Stream is AudioStreamPlaylist ? -5f : 0f;
+        radio.VolumeDb = RideRadioVolumeDb + trim + Mathf.LinearToDb(Mathf.Max(.001f, signal * _rideRadioFade));
     }
 
     // Band-limited by the receiver bus. Continuous low-level noise has no

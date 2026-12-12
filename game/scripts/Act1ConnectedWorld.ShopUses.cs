@@ -111,11 +111,11 @@ public partial class Act1ConnectedWorld
 
     private bool SupplyPotential(string sku)
     {
+        if (sku == "tea" ? ActiveZoneId != "house_old_pc"
+            : _shopSupplyLamp is not { IsConcealed: false } lamp || !lamp.IsVisibleInTree()
+                || lamp.State == CarryableProp.CarryState.Held) return false;
         var bridge = _shopSupplyBridge ?? _runtimeBridge;
-        if (bridge?.HasPocketShopItem(sku) != true || ShopSupplyUsed(sku)) return false;
-        return sku == "tea" ? ActiveZoneId == "house_old_pc"
-            : _shopSupplyLamp is { IsConcealed: false } lamp && lamp.IsVisibleInTree()
-                && lamp.State != CarryableProp.CarryState.Held;
+        return bridge?.HasPocketShopItem(sku) == true && !ShopSupplyUsed(sku);
     }
 
     private void ApplyShopSupplyState()
@@ -141,11 +141,16 @@ public partial class Act1ConnectedWorld
         // cannot permanently remove this target from the world interaction ray.
         if (_shopBatteryTarget is not null)
         {
-            _shopBatteryTarget.CollisionLayer = SupplyPotential("batteries") ? 4u : 0u;
+            var layer = SupplyPotential("batteries") ? 4u : 0u;
+            if (_shopBatteryTarget.CollisionLayer != layer) _shopBatteryTarget.CollisionLayer = layer;
             _shopBatteryTarget.Prompt = _shopSupplyLamp?.LightOn == true
                 ? "Перед заменой батареек выключить фонарь" : "Заменить батарейки в основании фонаря";
         }
-        if (_shopTeaTarget is not null) _shopTeaTarget.CollisionLayer = SupplyPotential("tea") ? 4u : 0u;
+        if (_shopTeaTarget is not null)
+        {
+            var layer = SupplyPotential("tea") ? 4u : 0u;
+            if (_shopTeaTarget.CollisionLayer != layer) _shopTeaTarget.CollisionLayer = layer;
+        }
     }
 
     internal bool CanUseShopSupplyInteraction(string id)

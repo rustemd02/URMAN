@@ -6,8 +6,8 @@ namespace Urman.Godot;
 
 public partial class W02Controller
 {
-    private const string BoardContactAudioPath = "res://assets/audio/act1/foley/wood_tap.wav";
-    private const string WaterAnswerAudioPath = "res://assets/audio/water_edge_ambience.wav";
+    private const string BoardContactAudioPath = "res://assets/audio/act1/foley/plank.wav";
+    private const string WaterAnswerAudioPath = "res://assets/audio/act1/foley/ripple.wav";
     private readonly List<WorldFoleyPlayer> _waterResponseFoley = [];
     private object? _waterAudioSession;
     private int? _waterAnswerAudioGeneration;
@@ -37,7 +37,7 @@ public partial class W02Controller
             || !TryGetCurrentEncounterProjection(allowModal: false, allowResolved: false, out var projection)
             || projection is null) return;
         _waterAudioSession = projection.SessionIdentity;
-        if (UiFoley.PlayWorld(_world!, board.GlobalPosition, "wood_tap", -21f, 12f, 1.5f) is WorldFoleyPlayer player)
+        if (UiFoley.PlayWorld(_world!, board.GlobalPosition, "plank", -14f, 12f, 1.5f) is WorldFoleyPlayer player)
             _waterResponseFoley.Add(player);
     }
 
@@ -52,24 +52,10 @@ public partial class W02Controller
             || WaterAudioTransitionActive
             || DisplayServer.GetName() == "headless") return;
         var ring = _encounterRings.Find(candidate => GodotObject.IsInstanceValid(candidate) && !candidate.IsQueuedForDeletion());
-        if (ring is null || ResourceLoader.Load<AudioStreamWav>(WaterAnswerAudioPath) is not { } source) return;
-        // This existing procedural candidate also serves a looping legacy bed.
-        // Duplicate it before disabling the loop; no shared resource is changed.
-        var stream = (AudioStreamWav)source.Duplicate();
-        stream.LoopMode = AudioStreamWav.LoopModeEnum.Disabled;
-        AudioSettingsService.EnsureBuses();
-        var player = new WorldFoleyPlayer
-        {
-            Name = "W02WaterAnswer", Stream = stream, Bus = AudioSettingsService.SfxBus,
-            VolumeDb = -22f, UnitSize = 2f, MaxDistance = 14f
-        };
-        player.SetMeta("audioProvenance", "Project-original procedural water candidate from tools/audio/generate_ambient_audio.py; not a field recording or voice");
-        player.AddToGroup("world_foley");
-        _world!.AddChild(player);
-        player.GlobalPosition = ring.GlobalPosition;
-        player.Finished += () => player.QueueFree();
+        if (ring is null || UiFoley.PlayWorld(_world!, ring.GlobalPosition, "ripple",
+            -12f, 14f, 2f) is not WorldFoleyPlayer player) return;
+        player.Name = "W02WaterAnswer";
         _waterResponseFoley.Add(player);
-        player.RequestPlay(paused: false);
     }
 
     private void CancelWaterResponseAudio()

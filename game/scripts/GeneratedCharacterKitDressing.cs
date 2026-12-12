@@ -3,7 +3,7 @@ using Godot;
 namespace Urman.Godot;
 
 /// <summary>
-/// Presentation-only bridge from the Blender character kit with CC0 head derivatives.
+/// Presentation bridge for the fitted Rocketbox cast and the legacy Blender kits.
 /// One authored character prefix is selected per NPC placement; the adapter
 /// never creates physics bodies or owns dialogue/progression state.
 /// </summary>
@@ -12,21 +12,38 @@ public static class GeneratedCharacterKitDressing
     public const string ScenePath = "res://assets/generated/urman_character_kit.glb";
 
     /// <summary>
-    /// Skinned village cast. Refit the clothes against the checked-in bind
-    /// poses with tools/world/village_people.py --wardrobe.
+    /// Legacy village kit retained for the uniformed officer. Individual
+    /// residents are exported by tools/world/rocket_village.py.
     /// </summary>
     public const string HumanScenePath = "res://assets/generated/urman_character_kit_v2.glb";
     private static readonly HashSet<string> HumanPrefixes = new(StringComparer.Ordinal) { "Mansur", "Gulsina", "Naila", "TimurHazrat", "Alsu", "Rinat", "Resident", "Tamara", "PhoneGuy" };
     private static PackedScene? _humanKit;
+    private static readonly Dictionary<string, PackedScene> ResidentScenes = new(StringComparer.Ordinal);
+
+    // Keep the officer's authored uniform and catalogue seat. The three
+    // pupils have independent bodies even though their story prefixes are shared.
+    private static string? ResidentModel(string id, string prefix) => (id, prefix) switch
+    {
+        ("police-duty-officer", _) => null,
+        ("resident-kid-1", "PhoneGuy") => "Kid1",
+        ("resident-kid-2", "Alsu") => "Kid2",
+        ("resident-kid-3", "PhoneGuy") => "Kid3",
+        (_, "Alsu") when !VillageSeason.Winter && VillageFabric.IsAlsu(id) => "AlsuSummer",
+        _ => prefix
+    };
+
+    private static PackedScene LoadResident(string source)
+    {
+        if (!ResidentScenes.TryGetValue(source, out var scene) || !GodotObject.IsInstanceValid(scene))
+            ResidentScenes[source] = scene = ResourceLoader.Load<PackedScene>(source);
+        return scene;
+    }
 
     public static bool UsesHumanKit(string prefix) => HumanPrefixes.Contains(prefix);
 
     /// <summary>
     /// VIS-044/VIS-103: the people a conversation camera actually holds at 1–2 m.
-    /// Only these prefixes get the hero face pass (mid-forms in the source mesh,
-    /// softened skin-scan detail at runtime); the rest of the cast keeps the
-    /// ordinary soft response. The set is deliberate, not a template: every entry
-    /// carries its own authored shape in tools/blender/generate_character_kit_v2.py.
+    /// Used to tag the close-camera skin response.
     /// </summary>
     public static readonly IReadOnlyCollection<string> HeroConversationPrefixes =
         new HashSet<string>(StringComparer.Ordinal) { "Mansur", "Gulsina", "Alsu", "TimurHazrat" };
@@ -34,7 +51,7 @@ public static class GeneratedCharacterKitDressing
     /// <summary>VIS-048 prototype: the woodpile resident has no authored resident ID.</summary>
     private const string GovernedDistantCharacterId = "background_resident";
 
-    // Every NPC instantiates this one kit. Without a managed owner its C#
+    // Without a managed owner the cached PackedScene C#
     // wrapper can be collected between two loads while Godot still caches the
     // native scene; the next Load then swaps a dead GC handle ("Handle is not
     // initialized") and the NPC is not attached. Keep the wrapper alive.
@@ -52,6 +69,7 @@ public static class GeneratedCharacterKitDressing
     {
         _kit = null;
         _humanKit = null;
+        ResidentScenes.Clear();
         HumanMaterials.Clear();
         VillageFabric.ClearCache();
         VillageGarmentMotion.ClearCache();
@@ -65,11 +83,13 @@ public static class GeneratedCharacterKitDressing
         bool sheltered = false)
     {
         var human = UsesHumanKit(prefix);
-        var source = human ? HumanScenePath : ScenePath;
+        var model = human ? ResidentModel(characterId, prefix) : null;
+        var source = model != null ? $"res://assets/third_party/rocketbox/{model}.glb"
+            : human ? HumanScenePath : ScenePath;
         // VIS-048 step 1: startup is measured in its own phases so a station receipt
         // can separate "the kit was loaded" from "this person is being animated".
         var startupBegin = Time.GetTicksUsec();
-        var packed = human
+        var packed = model != null ? LoadResident(source) : human
             ? _humanKit is not null && GodotObject.IsInstanceValid(_humanKit) ? _humanKit : _humanKit = ResourceLoader.Load<PackedScene>(source)
             : _kit is not null && GodotObject.IsInstanceValid(_kit) ? _kit : _kit = ResourceLoader.Load<PackedScene>(source);
         if (packed is null)
@@ -159,19 +179,16 @@ public static class GeneratedCharacterKitDressing
             instance.QueueFree();
             throw new InvalidOperationException($"Generated character prefix '{prefix}' selected no meshes.");
         }
-        if (portrait.Length != 0)
-            FitSchoolchild(selected, portrait == "Older" ? 1.10f : 1.16f);
-        if (bench && prefix == "Mansur")
+        if (model != null)
         {
-            // Swap the cut, keeping the normal material names and the
-            // original skeleton. The front folds onto the seated thighs.
-            foreach (var panel in selected.Where(m => NodeName(m).StartsWith("Mansur_BenchCoat", StringComparison.Ordinal)))
-            {
-                var name = NodeName(panel).Replace("_BenchCoat", "_Coat", StringComparison.Ordinal);
-                selected.Single(m => NodeName(m) == name).Mesh = panel.Mesh;
-            }
+            instance.SetMeta("rocketbox", model);
+            // The authored placement already scales its walker to 80–84%.
+            // Compensate on the model, leaving the actor and route untouched.
+            if (portrait.Length != 0)
+                instance.GetNode<Node3D>($"{prefix}_Rig").Scale = Vector3.One *
+                    (model switch { "Kid1" => 1.15f, "Kid2" => 1.17f, _ => 1.22f });
         }
-
+        var lead = prefix == "Alsu" && VillageFabric.IsAlsu(characterId);
         // Preserve the full head and private role costumes. Background
         // walkers already have a separate hair mesh below the winter hat.
         bool summerWalker = VillageSeason.Summer && prefix == "Resident" && !sheltered
@@ -180,19 +197,38 @@ public static class GeneratedCharacterKitDressing
         {
             0 => "526253", 1 => "865043", 2 => "476677", 3 => "967e57", _ => "675968"
         } : null;
+        int outfit = model == "AlsuSummer" ? AlsuOutfit() : -1;
+        if (outfit >= 0) instance.SetMeta("alsuOutfit", outfit);
         foreach (var mesh in meshes)
         {
             var name = NodeName(mesh);
             var isSelected = selected.Contains(mesh);
             var piece = string.Empty;
-            if (isSelected && human)
+            if (isSelected && model != null)
+            {
+                piece = name.Split('_')[1];
+                isSelected = piece switch
+                {
+                    "Knit" => VillageSeason.Winter && !sheltered,
+                    "Hoodie" or "Hood" or "Cord" or "HoodBraid" => outfit >= 3,
+                    "Top" or "Tee" or "Forearms" or "Braid" when outfit >= 0 => outfit < 3,
+                    "BenchSkirt" => bench,
+                    "Skirt" => !bench,
+                    _ => true
+                };
+            }
+            else if (isSelected && human)
             {
                 piece = name.Split('_')[1];
                 isSelected = !piece.StartsWith("BenchCoat", StringComparison.Ordinal)
+                    && !piece.StartsWith("Lead", StringComparison.Ordinal)
+                    && !(lead && piece is "WinterWrap" or "Hat")
                     && !(summerWalker && piece == "Hat") && !(prefix == "Tamara" && piece == "FaceBrows")
                     && VillageFabric.WearLayer(prefix, piece, characterId, sheltered);
                 if (piece.EndsWith("FaceBrows", StringComparison.Ordinal) || piece.EndsWith("FaceEyes", StringComparison.Ordinal))
                     isSelected &= piece == portrait + "FaceBrows" || piece == portrait + "FaceEyes";
+                if ((prefix is "PhoneGuy" or "Alsu") && piece.EndsWith("Hair", StringComparison.Ordinal))
+                    isSelected &= piece == portrait + "Hair";
             }
             mesh.Visible = isSelected;
             mesh.SetMeta("generatedCharacterVisible", mesh.Visible);
@@ -202,7 +238,8 @@ public static class GeneratedCharacterKitDressing
             }
 
             ConfigureVisibilityRange(mesh);
-            if (human) ApplyHumanMaterials(mesh, prefix, characterId, piece, sheltered, coatDye);
+            if (model != null) DressResident(mesh, model, piece, prefix, outfit);
+            else if (human) ApplyHumanMaterials(mesh, prefix, characterId, piece, sheltered, coatDye);
             else ApplyPainterlyMaterial(mesh, prefix, sheltered);
         }
         if (!human) FitLegacyClothes(selected, characterId, prefix);
@@ -245,8 +282,17 @@ public static class GeneratedCharacterKitDressing
                     animationPlayer.GetAnimation($"{prefix}_{suffix}").LoopMode = Animation.LoopModeEnum.Linear;
         }
         animationPlayer.Play(idleClip);
-        if (human && selected.FirstOrDefault(part => part.Visible && part.GetBlendShapeCount() == 4) is { } face)
-            instance.AddChild(new VillageExpression(face, animationPlayer, TimberHomeStyle.StableHash(characterId)));
+        if (model != null)
+        {
+            var portraitMesh = selected.Single(m => NodeName(m) == $"{prefix}_FaceEyes_LOD0");
+            var lashes = selected.FirstOrDefault(m => NodeName(m) == $"{prefix}_Hair_LOD0" && m.GetBlendShapeCount() == 12);
+            instance.AddChild(new VillageExpression(portraitMesh, lashes ?? portraitMesh, animationPlayer,
+                TimberHomeStyle.StableHash(characterId), portrait.Length != 0, lead));
+        }
+        else if (human && selected.FirstOrDefault(part => part.Visible && part.GetBlendShapeCount() == 8) is { } face
+            && selected.FirstOrDefault(part => part.Visible && part.GetBlendShapeCount() == 7) is { } eyes)
+            instance.AddChild(new VillageExpression(face, eyes, animationPlayer, TimberHomeStyle.StableHash(characterId),
+                portrait.Length != 0, prefix == "Alsu" && lead));
         // Visible idle life is carried by the authored clip itself, which needs
         // the exported skin to reach the bones (see the skinning note in
         // tools/blender/generate_character_kit.py). Callers that drive their own
@@ -264,7 +310,7 @@ public static class GeneratedCharacterKitDressing
         // person built from it stands on the ground, not only those whose
         // staging grounds them explicitly.
         if (human) GroundSolesOnAnchor(instance);
-        if (human && !bench)
+        if (model == null && human && !bench)
             VillageGarmentMotion.Attach(instance, selected, characterId, prefix, sheltered || prefix == "TimurHazrat");
         instance.SetMeta("visibleMeshCount", lod0 + lod1);
         instance.SetMeta("lod0Count", lod0);
@@ -293,28 +339,93 @@ public static class GeneratedCharacterKitDressing
         return instance;
     }
 
-    private static void FitSchoolchild(MeshInstance3D[] pieces, float headScale)
+    // Pick once when the village is built. Story lighting may shift during
+    // a conversation, so never re-roll the wardrobe on a light transition.
+    private static int AlsuOutfit() => (VillageSeason.Scene, VillageSeason.Light) switch
     {
-        // The placement scales the whole walker down. Scale the head back up
-        // around eye level, including the hair and both seasonal hats. Share
-        // one private set of binds per source skin, across both distances.
-        foreach (var group in pieces.Where(p => p.Skin != null).GroupBy(p => p.Skin))
+        (VillageSeason.Setting.Lanterns, VillageSeason.Lighting.Day) => 5,
+        (VillageSeason.Setting.Lanterns, _) => 4,
+        (VillageSeason.Setting.Tea, VillageSeason.Lighting.Night) => 4,
+        (_, VillageSeason.Lighting.Night) => 3,
+        (VillageSeason.Setting.Tea, VillageSeason.Lighting.Story) => 2,
+        (_, VillageSeason.Lighting.Day) => 1,
+        _ => 0
+    };
+
+    private static Material Streetwear(StandardMaterial3D original, int outfit, string piece)
+    {
+        var cloth = new ShaderMaterial {
+            Shader = ResourceLoader.Load<Shader>("res://assets/third_party/rocketbox/alsu_cloth.gdshader")
+        };
+        var color = outfit switch {
+            0 => "201e26", 1 => "efdabe", 2 => "ab96c7",
+            3 => "17423a", 4 => "432237", _ => "bdc1ce"
+        };
+        cloth.SetShaderParameter("dye", new Color(color));
+        cloth.SetShaderParameter("fleece", outfit >= 3);
+        cloth.SetShaderParameter("printed", piece is "Top" or "Hoodie");
+        cloth.SetShaderParameter("tile", new Vector2(outfit % 3, outfit / 3));
+        if (original.AlbedoTexture != null) cloth.SetShaderParameter("jersey", original.AlbedoTexture);
+        cloth.SetShaderParameter("prints", ResourceLoader.Load<Texture2D>(
+            "res://assets/third_party/rocketbox/alsu_prints.svg"));
+        return cloth;
+    }
+
+    private static void DressResident(MeshInstance3D mesh, string model, string piece, string prefix, int outfit)
+    {
+        var face = piece == "FaceEyes";
+        for (int i = 0; i < mesh.Mesh.GetSurfaceCount(); i++)
         {
-            var skin = (Skin)group.Key.Duplicate();
-            var rig = group.First().GetNode<Skeleton3D>(group.First().Skeleton);
-            var head = rig.FindBone("Head");
-            for (int i = 0; i < skin.GetBindCount(); i++)
+            bool cloth = outfit >= 0 && piece is "Top" or "Tee" or "Hoodie" or "Hood";
+            var key = $"rocket/{model}/{piece}/{i}/{(cloth ? outfit : -1)}";
+            if (!HumanMaterials.TryGetValue(key, out var mat))
             {
-                var name = skin.GetBindName(i).ToString();
-                if (name.Length > 0 ? name != "Head" : head < 0 || skin.GetBindBone(i) != head) continue;
-                var bind = skin.GetBindPose(i);
-                var pivot = bind.AffineInverse().Origin + new Vector3(0, .105f, .045f);
-                var fit = new Transform3D(Basis.FromScale(Vector3.One * headScale), pivot * (1f - headScale));
-                skin.SetBindPose(i, bind * fit);
-                foreach (var piece in group) piece.Skin = skin;
-                break;
+                var original = (StandardMaterial3D)mesh.Mesh.SurfaceGetMaterial(i);
+                var surface = face ? SoftSkinResponse(original, prefix) : (StandardMaterial3D)original.Duplicate();
+                surface.VertexColorUseAsAlbedo = true;
+                surface.VertexColorIsSrgb = false;
+                surface.MetallicSpecular = face ? .16f : .22f;
+                surface.Roughness = face ? .74f : .81f;
+                if (piece is "Silver" or "Comb")
+                {
+                    surface.Metallic = .62f;
+                    surface.MetallicSpecular = .68f;
+                    surface.Roughness = .25f;
+                }
+                var atlas = model switch
+                {
+                    "Mansur" or "Gulsina" => "elders",
+                    "TimurHazrat" => "timur",
+                    "Kid1" or "Kid2" or "Kid3" or "Rinat" => "family",
+                    "Alsu" or "AlsuSummer" => "alsu",
+                    _ => null
+                };
+                mat = surface;
+                if (cloth) mat = Streetwear(original, outfit, piece);
+                else if (atlas == "alsu" && piece is "Braid" or "Wisps" or "HoodBraid")
+                {
+                    mat = new ShaderMaterial {
+                        Shader = ResourceLoader.Load<Shader>("res://assets/third_party/rocketbox/alsu_hair.gdshader")
+                    };
+                }
+                else if (face && atlas != null)
+                {
+                    var portrait = new ShaderMaterial {
+                        Shader = ResourceLoader.Load<Shader>("res://assets/third_party/rocketbox/portrait.gdshader")
+                    };
+                    portrait.SetShaderParameter("skin_map", original.AlbedoTexture);
+                    portrait.SetShaderParameter("liner", atlas == "alsu");
+                    portrait.SetShaderParameter("portrait", ResourceLoader.Load<Texture2D>(
+                        $"res://assets/textures/characters/volga_{atlas}.png"));
+                    mat = portrait;
+                }
+                HumanMaterials[key] = mat;
             }
+            mesh.SetSurfaceOverrideMaterial(i, mat);
         }
+        if (face) mesh.SetMeta("softSkinResponse", HeroConversationPrefixes.Contains(prefix) ? "hero" : "cast");
+        if (piece == "Body") SetClothAnchorMeta(mesh, true);
+        mesh.SetMeta("painterlyMaterial", "skinned resident");
     }
 
     private static void FitLegacyClothes(MeshInstance3D[] pieces, string characterId, string prefix)
@@ -713,6 +824,102 @@ public static class GeneratedCharacterKitDressing
     /// CC0 albedo under <see cref="SoftSkinResponse"/> — the same soft matte answer the
     /// first kit's faces get, with the scan normal held down (VIS-102).
     /// </summary>
+    // The entire face, ears and neck share one native HM08 chart.
+    // The four additional swatches carry only skin grain. Landmarks,
+    // pigment and animation all follow the anatomical mesh.
+    // The two hemispheres of brownlight_eye use separate UV islands. Keep
+    // the limbus dark even in full sun without tinting the whites brown.
+    private static readonly Shader IrisShader = new()
+    {
+        Code = """
+            shader_type spatial;
+            render_mode diffuse_burley, cull_disabled;
+            uniform sampler2D iris_map : source_color, filter_linear_mipmap;
+            uniform float hazel;
+            void fragment() {
+                vec2 a = UV - vec2(.293,.703);
+                vec2 b = UV - vec2(.705,.297);
+                vec2 st = dot(a,a) < dot(b,b) ? a : b;
+                float r = length(st);
+                vec3 source = texture(iris_map,UV).rgb;
+                vec3 iris = mix(vec3(.245,.148,.109),vec3(.37,.267,.172),hazel);
+                iris *= 1. - .56*smoothstep(.077,.110,r);
+                vec3 eye = source * mix(iris,vec3(.76,.72,.69),smoothstep(.110,.123,r));
+                float shade = smoothstep(-.093,.055,st.y);
+                ALBEDO = eye * mix(.54,1.,shade);
+                ROUGHNESS = .47;
+                SPECULAR = .13;
+            }
+            """
+    };
+
+    private static readonly Shader BrowShader = new()
+    {
+        Code = """
+            shader_type spatial;
+            render_mode cull_disabled;
+            uniform sampler2D strand_map : source_color, filter_linear_mipmap;
+            uniform float density;
+            void fragment() {
+                vec4 hair = texture(strand_map, UV);
+                ALBEDO = hair.rgb * .42 + vec3(.016,.008,.004);
+                ALPHA = min(hair.a * density, .91) * COLOR.a;
+                ROUGHNESS = .84;
+                SPECULAR = .11;
+            }
+            """
+    };
+
+    private static readonly Shader PortraitShader = new()
+    {
+        Code = """
+            shader_type spatial;
+            render_mode diffuse_burley, cull_disabled;
+            uniform sampler2D skin_map : source_color, filter_linear_mipmap_anisotropic;
+            uniform sampler2D detail : source_color, filter_linear_mipmap;
+            uniform vec2 swatch;
+            uniform vec3 tone;
+            uniform float amount;
+            void fragment() {
+            vec3 base = texture(skin_map, UV).rgb * COLOR.rgb * tone;
+                vec2 st = vec2(-UV.y, UV.x) * 8.3;
+                vec2 tile = swatch + vec2(.01) + .48*fract(st);
+                vec3 grain = textureGrad(detail, tile, .48*dFdx(st), .48*dFdy(st)).rgb;
+                float pore = clamp(grain.g * 4.1 - 1., -.55, .55);
+                ALBEDO = base * (1. + pore * amount);
+                ROUGHNESS = .69 - .16*pore;
+                SPECULAR = .155;
+                SSS_STRENGTH = .055;
+            }
+            """
+    };
+
+    private static Material Complexion(string prefix, string piece, StandardMaterial3D skin)
+    {
+        var child = piece.StartsWith("Kid", StringComparison.Ordinal)
+            || piece.StartsWith("Older", StringComparison.Ordinal);
+        var key = $"skin|{prefix}|{piece}|{skin.ResourceName}";
+        if (HumanMaterials.TryGetValue(key, out var saved)) return saved;
+        var (swatch, tone, amount) = child
+            ? (new Vector2(.5f, .5f), new Vector3(.69f,.58f,.505f), .26f)
+            : prefix switch
+            {
+                "Gulsina" or "Tamara" => (new Vector2(0, .5f), new Vector3(.80f,.69f,.60f), .56f),
+                "Mansur" => (new Vector2(0, .5f), new Vector3(.75f,.63f,.56f), .67f),
+                "Alsu" => (Vector2.Zero, new Vector3(.68f,.55f,.49f), .60f),
+                "Naila" => (Vector2.Zero, new Vector3(.73f,.63f,.59f), .55f),
+                _ => (new Vector2(.5f, 0), new Vector3(.73f,.64f,.58f), .74f)
+            };
+        var material = new ShaderMaterial { Shader = PortraitShader };
+        material.SetShaderParameter("skin_map", skin.AlbedoTexture);
+        material.SetShaderParameter("detail", ResourceLoader.Load<Texture2D>(
+            "res://assets/textures/characters/urman_skin_detail.png"));
+        material.SetShaderParameter("swatch", swatch);
+        material.SetShaderParameter("tone", tone);
+        material.SetShaderParameter("amount", amount);
+        return HumanMaterials[key] = material;
+    }
+
     private static void ApplyHumanMaterials(MeshInstance3D mesh, string prefix, string characterId,
         string piece, bool sheltered, string? coatDye)
     {
@@ -723,6 +930,43 @@ public static class GeneratedCharacterKitDressing
         {
             var authored = mesh.Mesh.SurfaceGetMaterial(surface);
             var name = authored?.ResourceName ?? string.Empty;
+            bool iris = name == "PortraitIrisBrown";
+            if ((iris || name.StartsWith("PortraitBrow", StringComparison.Ordinal) || name == "PortraitLashes")
+                && authored is StandardMaterial3D detail)
+            {
+                var detailKey = $"anatomy|{name}|{prefix}|{piece}";
+                if (!HumanMaterials.TryGetValue(detailKey, out var saved))
+                {
+                    var mat = new ShaderMaterial { Shader = iris ? IrisShader : BrowShader };
+                    mat.SetShaderParameter(iris ? "iris_map" : "strand_map", detail.AlbedoTexture);
+                    if (iris) mat.SetShaderParameter("hazel", prefix is "Alsu" or "Gulsina" or "Rinat" ? .75f : .12f);
+                    else mat.SetShaderParameter("density", name == "PortraitLashes" ? 1.38f :
+                        piece.StartsWith("Kid") || piece.StartsWith("Older") ? 1.48f :
+                        prefix is "Mansur" or "Gulsina" or "Tamara" ? 1.42f : 1.27f);
+                    HumanMaterials[detailKey] = saved = mat;
+                }
+                mesh.SetSurfaceOverrideMaterial(surface, saved);
+                continue;
+            }
+            // These authored surfaces already carry their own colour and
+            // transparency. Keep an explicit override on every dressed surface.
+            if (name is "PortraitCornea" or "PortraitTeeth" or "KazanCap")
+            {
+                mesh.SetSurfaceOverrideMaterial(surface, authored);
+                continue;
+            }
+            if (name == "PortraitHair")
+            {
+                if (!HumanMaterials.TryGetValue(name, out var locks))
+                    HumanMaterials[name] = locks = new StandardMaterial3D
+                    {
+                        VertexColorUseAsAlbedo = true, VertexColorIsSrgb = false,
+                        Roughness = .76f, MetallicSpecular = .18f,
+                        CullMode = BaseMaterial3D.CullModeEnum.Disabled
+                    };
+                mesh.SetSurfaceOverrideMaterial(surface, locks);
+                continue;
+            }
             if (name == "PortraitEyes")
             {
                 if (!HumanMaterials.TryGetValue(name, out var gaze))
@@ -738,7 +982,6 @@ public static class GeneratedCharacterKitDressing
                 mesh.SetSurfaceOverrideMaterial(surface, gaze);
                 continue;
             }
-            if (name == "KazanCap") continue;
             if (VillageFabric.ForPiece(prefix, characterId, piece, surface, coatDye) is { } fabric)
             {
                 mesh.SetSurfaceOverrideMaterial(surface, fabric);
@@ -747,17 +990,7 @@ public static class GeneratedCharacterKitDressing
             }
             if (name.StartsWith("portrait_", StringComparison.Ordinal) && authored is StandardMaterial3D skin)
             {
-                if (!HumanMaterials.TryGetValue(name, out var complexion))
-                {
-                    var face = SoftSkinResponse(skin, prefix);
-                    face.AlbedoColor = new Color("e2d4c8");
-                    face.VertexColorUseAsAlbedo = true;
-                    face.VertexColorIsSrgb = false;
-                    face.Rim = .035f;
-                    face.SubsurfScatterStrength = .15f;
-                    HumanMaterials[name] = complexion = face;
-                }
-                mesh.SetSurfaceOverrideMaterial(surface, complexion);
+                mesh.SetSurfaceOverrideMaterial(surface, Complexion(prefix, piece, skin));
                 sawSoftSkin = true;
                 continue;
             }

@@ -86,7 +86,8 @@ public partial class FootstepAudioController : Node
             return;
         }
 
-        if (!_actor.IsOnFloor() || _actor.ModalOpen || _actor.IsClimbingLadder || _actor.VehicleControlled)
+        if (!_actor.IsOnFloor() || _actor.ModalOpen || _actor.SessionTransitionActive
+            || _actor.IsClimbingLadder || _actor.VehicleControlled)
         {
             ResetStep();
             return;
@@ -111,6 +112,9 @@ public partial class FootstepAudioController : Node
         var bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
         LastSurface = SurfaceUnderfoot(bridge?.CurrentZoneId ?? "village_day", position);
         PlayStep(LastSurface);
+        if (LastSurface == "grass" && VillageSeason.Autumn && FirstPersonController.DetachedWorldGuard is null
+            && contactCount % 3 != 0)
+            UiFoley.PlayWorld(this, _actor.GlobalPosition, "leaves", -19f, 4f, 1.8f);
         if (LastSurface == "herringbone_parquet")
         {
             _parquetSteps++;
@@ -161,8 +165,20 @@ public partial class FootstepAudioController : Node
         // Louder, slightly brighter contacts at a run; softer when creeping.
         var pace = _actor is null ? 0f : Mathf.Clamp(
             (new Vector2(_actor.Velocity.X, _actor.Velocity.Z).Length() - 1.2f) / 3f, -.3f, 1f);
-        _stepPlayer.VolumeDb = (deepForestSnow ? -26f : -14f) + pace * 3.5f;
-        _stepPlayer.PitchScale = (deepForestSnow ? .88f : 1f) + Mathf.Max(pace, 0f) * .05f;
+        // Match the short impact (40 ms), not the file length or tail.
+        // The quietest room contacts and loudest loose snow differ by 26 dB.
+        var impactDb = surface switch
+        {
+            "wood" or "herringbone_parquet" => -4f,
+            "interior_floor" => -3f,
+            "snow_packed" => -10f,
+            "snow_soft" => -21f,
+            _ => -17f
+        };
+        var slippers = _actor?.IndoorFootwearActive == true
+            && surface is "wood" or "herringbone_parquet" or "interior_floor";
+        _stepPlayer.VolumeDb = impactDb + pace * 3.5f - (deepForestSnow ? 8f : slippers ? 4f : 0f);
+        _stepPlayer.PitchScale = (deepForestSnow ? .88f : slippers ? .94f : 1f) + Mathf.Max(pace, 0f) * .05f;
         _stepPlayer.Play();
     }
 
@@ -181,7 +197,7 @@ public partial class FootstepAudioController : Node
                 if (contact.GetNormal().Dot(_actor.UpDirection) < Mathf.Cos(_actor.FloorMaxAngle)
                     || contact.GetCollider() is not Node support
                     || !support.HasMeta("footstepSurface")) continue;
-                var surface = support.GetMeta("footstepSurface").AsString();
+                var surface = ResolveContact(support);
                 if (_bySurface.ContainsKey(surface)) return surface;
             }
 
@@ -203,11 +219,27 @@ public partial class FootstepAudioController : Node
                 && hit["normal"].AsVector3().Dot(_actor.UpDirection) >= Mathf.Cos(_actor.FloorMaxAngle)
                 && hit["collider"].AsGodotObject() is Node floor && floor.HasMeta("footstepSurface"))
             {
-                var surface = floor.GetMeta("footstepSurface").AsString();
+                var surface = ResolveContact(floor);
                 if (_bySurface.ContainsKey(surface)) return surface;
             }
         }
+        if (_actor?.IndoorFootwearActive == true) return "wood";
         return SurfaceForZone(zoneId, position);
+    }
+
+    private static string ResolveContact(Node floor)
+    {
+        var tag = floor.GetMeta("footstepSurface").AsString();
+        var thaw = !VillageSeason.Winter && FirstPersonController.DetachedWorldGuard is null;
+        return tag switch
+        {
+            "snow_packed" when thaw => "wet_road",
+            "snow_soft" when thaw => "grass",
+            "snow" => thaw ? "mud" : "snow_packed",
+            "earth" => "mud",
+            "stone" => "interior_floor",
+            _ => tag
+        };
     }
 
     private static string SurfaceForZone(string zoneId, Vector2 position) => zoneId switch
@@ -220,15 +252,10 @@ public partial class FootstepAudioController : Node
     private static string SurfaceForExterior(Vector2 position)
     {
         var road = AgentBAct1HeightField.RoadInfo(position.X, position.Y);
-        if (road.Distance < road.HalfWidth) return "snow_packed";
-        // Off-road winter ground is not one sound: trampled snow near the
-        // road edge, soft snow further out, and exposed mud where the thaw
-        // or traffic wore through. The physics road frame already measures
-        // distance from the travelled surface, so reuse it as the selector.
-        var off = road.Distance - road.HalfWidth;
-        if (off < .6f) return "snow_packed";
-        if (off < 2.2f) return "snow_soft";
-        return "mud";
+        var verge = road.Distance - road.HalfWidth;
+        if (VillageSeason.Winter || FirstPersonController.DetachedWorldGuard is not null)
+            return verge < .6f ? "snow_packed" : "snow_soft";
+        return verge < 0f ? "wet_road" : verge < .65f ? "mud" : "grass";
     }
 
     private void LoadSurface(string surface)

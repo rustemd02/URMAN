@@ -12,9 +12,15 @@ public partial class RuntimeBridge
 
     internal Task<bool> PhotoWorldBootstrapCompletion => _photoWorldBootstrapCompletion?.Task ?? Task.FromResult(true);
 
-    internal bool TryPrepareInitialPhotoWorldMenu(Main main)
+    internal bool TryPrepareInitialVillageMenu(Main main) =>
+        !IsPhotoWorldsCampaign && PrepareTitleMenu(main);
+
+    internal bool TryPrepareInitialPhotoWorldMenu(Main main) =>
+        !_photoWorldBootstrapStarted && _photoWorldBootstrapCompletion is not null && PrepareTitleMenu(main);
+
+    private bool PrepareTitleMenu(Main main)
     {
-        if (_photoWorldBootstrapStarted || _photoWorldBootstrapCompletion is null || _kernel is null
+        if (_kernel is null
             || !ReferenceEquals(GetParent(), main) || main.GetParent() is not Act1DemoRoot
             || FindPlayer() is not { } player) return false;
         // Services and save lookup are ready; no entrypoint or physical scene
@@ -24,12 +30,18 @@ public partial class RuntimeBridge
         _loadPreparing = false;
         player.SetModalOpen(true);
         player.SetSessionTransition(true);
-        GD.Print("urman-photoworld-menu-ready: physical=unselected");
+        GD.Print(IsPhotoWorldsCampaign ? "urman-photoworld-menu-ready: physical=unselected"
+            : "urman-village-menu-ready: physical=unselected");
         return true;
     }
 
     private void CompleteInitialMenuWorld()
     {
+        if (!IsPhotoWorldsCampaign)
+        {
+            InitialMenuAwaitingWorld = false;
+            return;
+        }
         if (_photoWorldBootstrapStarted || _photoWorldBootstrapCompletion is null) return;
         // Called only after the ordinary fresh/load physical projection and
         // support checks. This never treats the empty menu as a ready world.

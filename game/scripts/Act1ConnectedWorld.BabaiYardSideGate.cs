@@ -119,6 +119,8 @@ public partial class Act1ConnectedWorld
         var hinge = ReparentMainStreetGateLeaf(gate);
         hinge.Name = BabaiStreetLeaf;
         var latch = BypassMesh(gate, "Gate_LatchPlate_LOD0");
+        // Measure the keeper before the latch swings away with the leaf.
+        var keeper = PublicBuildingShell.Bounds(gate, latch).GetCenter();
         foreach (var member in MeshPair(gate, latch)) member.Reparent(hinge, true);
         // At 105 degrees the rear of the full leaf contact enclosed the
         // nearest upturned sled runner. Keep the runner and its reveal in place.
@@ -178,7 +180,7 @@ public partial class Act1ConnectedWorld
             else if (name.Contains("Picket", StringComparison.Ordinal))
                 mesh.MaterialOverride = petrol;
         }
-        FitBabaiGateJoinery(gate, hinge, ivory, oak, iron);
+        FitBabaiGateJoinery(gate, hinge, keeper, ivory, oak, iron);
         // The open leaf's oriented footprint follows the real pivot. Keep a
         // single contact under its timber, outside the surveyed walk chain.
         var leaf = FindDescendants<MeshInstance3D>(hinge)
@@ -189,7 +191,7 @@ public partial class Act1ConnectedWorld
         return (right.GlobalTransform * right.GetAabb()).Position.Z;
     }
 
-    private static void FitBabaiGateJoinery(Node3D gate, Node3D hinge, Material ivory, Material oak, Material iron)
+    private static void FitBabaiGateJoinery(Node3D gate, Node3D hinge, Vector3 keeper, Material ivory, Material oak, Material iron)
     {
         // Work in the imported gate's own metres. Each cap has a different
         // bearing height. Pack the low end before spanning the two jambs.
@@ -209,8 +211,9 @@ public partial class Act1ConnectedWorld
             CivicMember(trim, new(x, plate + .052f, 0), new(.17f, .11f, .78f), edge: .006f);
             // The kit's hinge and keeper sit in front of the uprights.
             // Their return straps fasten to the actual wood on both sides.
-            var pin = BypassMesh(gate, x < centre ? "Gate_HingeLeft_LOD0" : "Gate_HingeRight_LOD0");
-            var point = gate.ToLocal(pin.GlobalPosition);
+            var point = x < centre
+                ? PublicBuildingShell.Bounds(gate, BypassMesh(gate, "Gate_HingeLeft_LOD0")).GetCenter()
+                : keeper;
             CivicMember(fittings, new(x, point.Y, point.Z * .5f), new(.084f, .106f, point.Z), edge: .005f);
             CivicMember(fittings, new((point.X + x) * .5f, point.Y, point.Z),
                 new(Mathf.Abs(point.X - x) + .075f, .083f, .042f), edge: .004f);

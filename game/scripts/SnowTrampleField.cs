@@ -280,8 +280,11 @@ public partial class SnowTrampleField : Node3D
                 var offset = (new Vector2(x + .5f, y + .5f) - centre) * pixel;
                 var along = (offset.X * cosine + offset.Y * sine) / PrintHalfLength;
                 var across = (-offset.X * sine + offset.Y * cosine) / PrintHalfWidth;
-                var edge = Mathf.Pow(Mathf.Pow(Mathf.Abs(along), 4) + Mathf.Pow(Mathf.Abs(across), 4), .25f);
-                if (edge >= 1.35f) continue;
+                var along2 = along * along;
+                var across2 = across * across;
+                var distance4 = along2 * along2 + across2 * across2;
+                if (distance4 >= 1.35f * 1.35f * 1.35f * 1.35f) continue;
+                var edge = Mathf.Sqrt(Mathf.Sqrt(distance4));
                 var sole = 1f - Mathf.SmoothStep(.7f, 1f, edge);
                 var ridge = Mathf.Sin(Mathf.Clamp((edge - 1f) / .35f, 0, 1) * Mathf.Pi);
                 var old = _mask.GetPixel(x, y);
@@ -330,6 +333,7 @@ public partial class SnowTrampleField : Node3D
                 && mesh.GetMeta("supportOwner", "").AsString() == "AgentB_TerrainCollision")
                 _ground.Add(new GroundSurface(mesh, original));
         }
+        PainterlyMaterialLibrary.PrepareTrampleMaterials();
         _surfacesBound = true;
     }
 
@@ -342,6 +346,8 @@ public partial class SnowTrampleField : Node3D
         public ArrayMesh Published;
         public readonly List<(Vector3[] Vertices, Vector3[] Normals, Vector2[] Uv, Color[] Colors, int[] Indices)> Surfaces = new();
         public readonly List<(Vector3 Min, Vector3 Max)[]> Bounds = new();
+        public readonly List<(int Surface, int Triangle)> InWindow = new();
+        public Vector2? Window;
         public readonly HashSet<(int Surface, int Triangle)> Refined = new();
         private Transform3D _boundsTransform;
         public GroundSurface(MeshInstance3D node, ArrayMesh original)
@@ -367,6 +373,7 @@ public partial class SnowTrampleField : Node3D
             var transform = Node.GlobalTransform;
             if (Bounds.Count == Surfaces.Count && transform == _boundsTransform) return false;
             _boundsTransform = transform;
+            Window = null;
             Bounds.Clear();
             foreach (var data in Surfaces)
             {
@@ -409,88 +416,133 @@ public partial class SnowTrampleField : Node3D
                 _ground[groundIndex] = ground;
             }
             var reselect = sourceChanged || ground.RefreshBounds() || rebuild;
-            var selected = reselect ? new HashSet<(int Surface, int Triangle)>()
-                : new HashSet<(int Surface, int Triangle)>(ground.Refined);
-            var pending = Math.Min(_stamps.Count, _totalStamps - _refinedStampTotal);
-            var stampStart = reselect ? 0 : _stamps.Count - pending;
-            var transform = ground.Node.GlobalTransform;
-            for (var s = 0; s < ground.Surfaces.Count; s++)
+            // Only refresh the broad phase when terrain or the 24 m window moves.
+            if (ground.Window != _windowCentre)
             {
-                var data = ground.Surfaces[s];
-                for (var t = 0; t < data.Indices.Length; t += 3)
+                ground.Window = _windowCentre;
+                ground.InWindow.Clear();
+                var half = WindowExtent * .5f;
+                for (var s = 0; s < ground.Bounds.Count; s++)
                 {
-                    var (min, max) = ground.Bounds[s][t / 3];
-                    var half = WindowExtent * .5f;
-                    if (min.X > _windowCentre.X + half || max.X < _windowCentre.X - half
-                        || min.Z > _windowCentre.Y + half || max.Z < _windowCentre.Y - half) continue;
-                    if (!reselect && selected.Contains((s, t))) continue;
-                    // Throttled refreshes leave several new stamps unscanned;
-                    // they were appended in order, so scan exactly that tail.
-                    for (var stampIndex = stampStart; stampIndex < _stamps.Count; stampIndex++)
+                    var bounds = ground.Bounds[s];
+                    for (var i = 0; i < bounds.Length; i++)
                     {
-                        var stamp = _stamps[stampIndex];
-                        if (stamp.Position.X < min.X - .27f || stamp.Position.X > max.X + .27f
-                            || stamp.Position.Y < min.Z - .27f || stamp.Position.Y > max.Z + .27f) continue;
-                        selected.Add((s, t));
-                        break;
+                        var (lo, hi) = bounds[i];
+                        if (lo.X > _windowCentre.X + half || hi.X < _windowCentre.X - half
+                            || lo.Z > _windowCentre.Y + half || hi.Z < _windowCentre.Y - half) continue;
+                        ground.InWindow.Add((s, i * 3));
                     }
                 }
             }
-            if (selected.SetEquals(ground.Refined)) continue;
-            ground.Refined.Clear(); ground.Refined.UnionWith(selected);
+            var selected = reselect ? new HashSet<(int Surface, int Triangle)>() : ground.Refined;
+            var priorCount = ground.Refined.Count;
+            var pending = Math.Min(_stamps.Count, _totalStamps - _refinedStampTotal);
+            var stampStart = reselect ? 0 : _stamps.Count - pending;
+            var transform = ground.Node.GlobalTransform;
+            foreach (var (s, t) in ground.InWindow)
+            {
+                if (!reselect && selected.Contains((s, t))) continue;
+                var (min, max) = ground.Bounds[s][t / 3];
+                for (var stampIndex = stampStart; stampIndex < _stamps.Count; stampIndex++)
+                {
+                    var stamp = _stamps[stampIndex];
+                    if (stamp.Position.X < min.X - .27f || stamp.Position.X > max.X + .27f
+                        || stamp.Position.Y < min.Z - .27f || stamp.Position.Y > max.Z + .27f) continue;
+                    selected.Add((s, t));
+                    break;
+                }
+            }
+            if (reselect)
+            {
+                if (selected.SetEquals(ground.Refined)) continue;
+                ground.Refined.Clear();
+                ground.Refined.UnionWith(selected);
+            }
+            else if (priorCount == selected.Count) continue;
             var previousCount = triangleCount;
             var rebuilt = new ArrayMesh();
             for (var s = 0; s < ground.Surfaces.Count; s++)
             {
                 var data = ground.Surfaces[s];
-                var vertices = new List<Vector3>(data.Vertices);
-                var normals = data.Normals.Length == 0
-                    ? Enumerable.Repeat(Vector3.Up, vertices.Count).ToList() : new List<Vector3>(data.Normals);
-                var uv = new List<Vector2>(data.Uv);
-                var colors = new List<Color>(data.Colors);
-                var indices = new List<int>(data.Indices.Length);
-                for (var t = 0; t < data.Indices.Length; t += 3)
+                // Count just the touched faces before allocating. A full terrain
+                // copy followed by List growth and ToArray used to triple the
+                // largest buffers on the same physics tick as the footprint.
+                var splits = new List<(int Start, int Divisions)>();
+                var vertexCount = data.Vertices.Length;
+                var indexCount = data.Indices.Length;
+                foreach (var (surface, t) in selected)
                 {
+                    if (surface != s) continue;
+                    var a = data.Vertices[data.Indices[t]];
+                    var b = data.Vertices[data.Indices[t + 1]];
+                    var c = data.Vertices[data.Indices[t + 2]];
+                    var edge = Mathf.Max((transform.Basis * (a - b)).Length(),
+                        Mathf.Max((transform.Basis * (b - c)).Length(), (transform.Basis * (c - a)).Length()));
+                    var n = Math.Clamp(Mathf.CeilToInt(edge / .06f), 1, MaximumDivisions);
+                    splits.Add((t, n));
+                    vertexCount += (n + 1) * (n + 2) / 2;
+                    indexCount += 3 * (n * n - 1);
+                }
+                splits.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+                var vertices = new Vector3[vertexCount];
+                var normals = new Vector3[vertexCount];
+                var uv = data.Uv.Length == 0 ? Array.Empty<Vector2>() : new Vector2[vertexCount];
+                var colors = data.Colors.Length == 0 ? Array.Empty<Color>() : new Color[vertexCount];
+                var indices = new int[indexCount];
+                data.Vertices.CopyTo(vertices, 0);
+                if (data.Normals.Length == 0) Array.Fill(normals, Vector3.Up, 0, data.Vertices.Length);
+                else data.Normals.CopyTo(normals, 0);
+                data.Uv.CopyTo(uv, 0);
+                data.Colors.CopyTo(colors, 0);
+                var vertex = data.Vertices.Length;
+                var read = 0;
+                var write = 0;
+                foreach (var (t, divisions) in splits)
+                {
+                    // Untouched runs retain the source indices and face order.
+                    Array.Copy(data.Indices, read, indices, write, t - read);
+                    write += t - read;
+                    read = t + 3;
                     var i0 = data.Indices[t]; var i1 = data.Indices[t + 1]; var i2 = data.Indices[t + 2];
-                    if (!selected.Contains((s, t)))
-                    {
-                        indices.Add(i0); indices.Add(i1); indices.Add(i2); triangleCount++;
-                        continue;
-                    }
                     var a = data.Vertices[i0]; var b = data.Vertices[i1]; var c = data.Vertices[i2];
-                    var edge = Mathf.Max((transform.Basis * (a - b)).Length(), Mathf.Max((transform.Basis * (b - c)).Length(), (transform.Basis * (c - a)).Length()));
-                    var divisions = Math.Min(MaximumDivisions, Mathf.CeilToInt(edge / .06f));
-                    var first = vertices.Count;
+                    var first = vertex;
                     int Index(int u, int v) => first + u * (divisions + 1) - u * (u - 1) / 2 + v;
                     for (var u = 0; u <= divisions; u++)
                     for (var v = 0; v <= divisions - u; v++)
                     {
                         var wb = (float)u / divisions; var wc = (float)v / divisions; var wa = 1f - wb - wc;
-                        vertices.Add(a * wa + b * wb + c * wc);
-                        normals.Add((normals[i0] * wa + normals[i1] * wb + normals[i2] * wc).Normalized());
-                        if (data.Uv.Length > 0) uv.Add(data.Uv[i0] * wa + data.Uv[i1] * wb + data.Uv[i2] * wc);
-                        if (data.Colors.Length > 0) colors.Add(data.Colors[i0] * wa + data.Colors[i1] * wb + data.Colors[i2] * wc);
+                        vertices[vertex] = a * wa + b * wb + c * wc;
+                        normals[vertex] = (normals[i0] * wa + normals[i1] * wb + normals[i2] * wc).Normalized();
+                        if (uv.Length > 0) uv[vertex] = uv[i0] * wa + uv[i1] * wb + uv[i2] * wc;
+                        if (colors.Length > 0) colors[vertex] = colors[i0] * wa + colors[i1] * wb + colors[i2] * wc;
+                        vertex++;
                     }
                     for (var u = 0; u < divisions; u++)
                     for (var v = 0; v < divisions - u; v++)
                     {
-                        indices.Add(Index(u, v)); indices.Add(Index(u + 1, v)); indices.Add(Index(u, v + 1)); triangleCount++;
+                        indices[write++] = Index(u, v);
+                        indices[write++] = Index(u + 1, v);
+                        indices[write++] = Index(u, v + 1);
                         if (u + v < divisions - 1)
                         {
-                            indices.Add(Index(u + 1, v)); indices.Add(Index(u + 1, v + 1)); indices.Add(Index(u, v + 1)); triangleCount++;
+                            indices[write++] = Index(u + 1, v);
+                            indices[write++] = Index(u + 1, v + 1);
+                            indices[write++] = Index(u, v + 1);
                         }
                     }
                 }
+                Array.Copy(data.Indices, read, indices, write, data.Indices.Length - read);
+                triangleCount += indexCount / 3;
                 // Locally built arrays: AddSurfaceFromArrays copies every entry
                 // into the mesh's own buffers (surface_get_arrays rebuilds the
                 // Array from that data), so releasing this changes no mesh value.
                 using var arrays = new global::Godot.Collections.Array();
                 arrays.Resize((int)Mesh.ArrayType.Max);
-                arrays[(int)Mesh.ArrayType.Vertex] = vertices.ToArray();
-                arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
-                arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
-                if (uv.Count > 0) arrays[(int)Mesh.ArrayType.TexUV] = uv.ToArray();
-                if (colors.Count > 0) arrays[(int)Mesh.ArrayType.Color] = colors.ToArray();
+                arrays[(int)Mesh.ArrayType.Vertex] = vertices;
+                arrays[(int)Mesh.ArrayType.Normal] = normals;
+                arrays[(int)Mesh.ArrayType.Index] = indices;
+                if (uv.Length > 0) arrays[(int)Mesh.ArrayType.TexUV] = uv;
+                if (colors.Length > 0) arrays[(int)Mesh.ArrayType.Color] = colors;
                 rebuilt.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
                 rebuilt.SurfaceSetMaterial(s, ground.Original.SurfaceGetMaterial(s));
             }

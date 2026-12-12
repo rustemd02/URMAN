@@ -1132,6 +1132,20 @@ public static class PainterlyMaterialLibrary
     private static Vector2 _boundTrampleOrigin;
     private static float _boundTrampleExtent;
     private static int _boundTrampleMaterialCount = -1;
+    private static readonly List<ShaderMaterial> TrampleMaterials = [];
+    private static int _indexedMaterialCount = -1;
+
+    // Include duplicated trodden paths as well as the base snow materials.
+    // The ground flag is immutable. Re-index only when the library grows.
+    internal static void PrepareTrampleMaterials()
+    {
+        if (_indexedMaterialCount == Materials.Count) return;
+        TrampleMaterials.Clear();
+        foreach (var material in Materials.Values)
+            if (material.GetShaderParameter("trample_ground_surface").AsBool())
+                TrampleMaterials.Add(material);
+        _indexedMaterialCount = Materials.Count;
+    }
     // VIS-067/068 per-atmosphere snow response. Each cached material carries a
     // family-specific snow_coverage/snow_sparkle stamped by ForColor; the profile
     // colour script must modulate those authored values, never flatten them
@@ -1165,15 +1179,10 @@ public static class PainterlyMaterialLibrary
         if (Materials.Count == _boundTrampleMaterialCount
             && ReferenceEquals(mask, _boundTrampleMask)
             && origin == _boundTrampleOrigin && extent == _boundTrampleExtent) return;
-        foreach (var material in Materials.Values)
+        PrepareTrampleMaterials();
+        foreach (var material in TrampleMaterials)
         {
-            // Other surfaces never sample the mask; rebinding them stalls every footstep.
-            if (!material.GetShaderParameter("trample_ground_surface").AsBool()) continue;
-            if (!material.GetShaderParameter("has_trample_map").AsBool()
-                && mask is null)
-            {
-                continue;
-            }
+            if (mask is null && !material.GetShaderParameter("has_trample_map").AsBool()) continue;
 
             material.SetShaderParameter("has_trample_map", mask is not null);
             if (mask is not null)
@@ -1352,6 +1361,8 @@ public static class PainterlyMaterialLibrary
     internal static void ReleaseAfterSceneDisposal()
     {
         Materials.Clear();
+        TrampleMaterials.Clear();
+        _indexedMaterialCount = -1;
         _importedRoofSnowMaterial = null;
         _diagnosticNeutral = false;
         _boundTrampleMask = null;

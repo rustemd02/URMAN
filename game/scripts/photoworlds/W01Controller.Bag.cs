@@ -240,6 +240,8 @@ public partial class W01Controller
             || !animation.HasAnimation(BagPlacedAnimation))
             return false;
 
+        if (!_accessibility.ReducedMotion)
+            UiFoley.PlayWorld(root, root.GlobalPosition, "strap", -12f, 7f, 2f);
         _bagPlacementStart = root.GlobalTransform;
         _bagPlacementEnd = CreateBagPlacementTransform(ground);
         _bagPlacementElapsed = 0;
@@ -363,6 +365,7 @@ public partial class W01Controller
             return;
         }
 
+        UiFoley.PlayWorld(_bagRoot, _bagRoot.GlobalPosition, "bag_set", -14f, 7f, 2f);
         ClearPendingBagDialogue();
         bridge.OpenDialogueUi(BagDialogueId);
     }

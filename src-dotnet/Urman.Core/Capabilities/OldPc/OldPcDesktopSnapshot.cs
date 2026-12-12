@@ -15,7 +15,7 @@ public sealed class OldPcDesktopSnapshot
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
     public static readonly string[] Applications =
-        ["archive", "files", "browser", "notepad", "writer", "pictures", "trash", "chat", "tetris", "vocabulary", "portal", "neighbors", "avyl", "player", "mosaic"];
+        ["archive", "files", "browser", "notepad", "writer", "pictures", "trash", "chat", "tetris", "vocabulary", "portal", "neighbors", "avyl", "player", "mosaic", "lines"];
     public static readonly string[] ChatThreads = ["alsu", "rinat", "mansur", "self"];
     public const int MaximumChatMessages = 64;
     public const int MaximumChatMessageLength = 500;
@@ -28,6 +28,20 @@ public sealed class OldPcDesktopSnapshot
     public List<OldPcWindowSnapshot> Windows { get; set; } = [];
     public string? ActiveWindowId { get; set; }
     public List<OldPcNoteSnapshot> Files { get; set; } = [];
+    // A history entry is a local view, never an external URL or a document grant.
+    private static bool IsLocalPage(string address)
+    {
+        if (address is "vakyt.local" or "about:history" or "kara-urman.local/exchange") return true;
+        const string search = "vakyt.local/search?q=";
+        if (address.StartsWith(search, StringComparison.Ordinal))
+            return address.Length > search.Length && address.Length <= search.Length + 100 && !address.Any(char.IsControl);
+        var slash = address.LastIndexOf('/');
+        return slash > 0 && slash < address.Length - 1
+            && address[..slash] is "vakyt.local" or "tatwiki.local/page" or "mail.local"
+                or "mail.local/letter" or "yalkyn.local" or "yalkyn.local/post"
+            && address[(slash + 1)..].All(char.IsAsciiLetterOrDigit);
+    }
+
     public List<string> BrowserHistory { get; set; } = [];
     public int BrowserIndex { get; set; } = -1;
     public List<string> VisitedDocumentIds { get; set; } = [];
@@ -42,6 +56,11 @@ public sealed class OldPcDesktopSnapshot
     public List<string> HintsSeen { get; set; } = [];
     public List<string> NeighborMarks { get; set; } = [];
     public int[] AvylRecords { get; set; } = new int[3];
+    public int FlightHigh { get; set; }
+    public int LineLevel { get; set; }
+    public int LineMoves { get; set; }
+    public int[] LineStars { get; set; } = new int[120];
+    public int[] LineTiles { get; set; } = [];
     public bool CatWallpaper { get; set; }
     public int[] PhotoPieces { get; set; } = [];
     public int PhotoMoves { get; set; }
@@ -66,6 +85,12 @@ public sealed class OldPcDesktopSnapshot
 
     public void Validate(IReadOnlySet<string> documents, IReadOnlySet<string> sections)
     {
+        int side = 3 + LineLevel / 15;
+        if (FlightHigh < 0 || LineLevel is < 0 or >= 120 || LineMoves < 0
+            || LineStars is not { Length: 120 } || LineStars.Any(v=>v is < 0 or > 3)
+            || LineTiles is null || (LineTiles.Length != 0 && LineTiles.Length != side*side)
+            || LineTiles.Any(v=>v is < 1 or > 15))
+            throw new InvalidDataException("Invalid switchboard progress.");
         if (PhotoPieces is null || PhotoPieces.Length is not (0 or 12 or 48 or 108 or 192)
             || PhotoMoves < 0 || !PhotoPieces.Order().SequenceEqual(Enumerable.Range(0, PhotoPieces.Length)))
             throw new InvalidDataException("Invalid desktop photo puzzle.");
@@ -113,6 +138,7 @@ public sealed class OldPcDesktopSnapshot
         {
             if (address is null || address.Length > 192
                 || !(address is "home" or "tatwiki" or "yalkyn" or "village" or "mail"
+                    || IsLocalPage(address)
                     || address.StartsWith("doc:", StringComparison.Ordinal) && documents.Contains(address[4..])))
                 throw new InvalidDataException("Old PC browser history contains an unknown page.");
         }

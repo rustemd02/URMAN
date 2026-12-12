@@ -66,12 +66,12 @@ public partial class W05Controller
                 or CarryableProp.CarryState.Placed or CarryableProp.CarryState.Combined)
         {
             _cellarAudioHeldThisVisit = true;
-            PlayCellarFoley(_cellarAudioPreviousPosition, "wood_tap", -21f);
+            PlayCellarFoley(_cellarAudioPreviousPosition, "box_lift", -14f);
         }
         else if (committedCommand && _cellarAudioPreviousState == CarryableProp.CarryState.Held
             && state == CarryableProp.CarryState.Placed && _cellarAudioHeldThisVisit)
         {
-            PlayCellarFoley(position, "hollow_board", -20f);
+            PlayCellarFoley(position, "box_set", -15f);
         }
         if (state != CarryableProp.CarryState.Held) _cellarAudioHeldThisVisit = false;
         _cellarAudioPreviousState = state;

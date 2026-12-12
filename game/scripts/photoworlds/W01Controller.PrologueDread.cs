@@ -231,7 +231,7 @@ public partial class W01Controller
         if (_loop != Loop.Door || _prologueHutExtinguished || !_stopLeft) return;
 
         // The bed under everything, rising with the walk.
-        if (DreadFire(0, fraction > .28f)) StartNightmareSound(ref _dreadDrone, DreadDroneStream, -22f);
+        if (DreadFire(0, fraction > .28f)) StartNightmareSound(ref _dreadDrone, DreadDroneStream, -29f);
 
         // Sounds without an owner. Sparse at first, closer and stranger later.
         if (_forestRingPlayer == null && time >= _dreadNextSound)
@@ -269,7 +269,7 @@ public partial class W01Controller
                 "forest/low_moan", -8f, 60f, 8f);
         }
         if (DreadScare(8, fraction > .9f, time))
-            StartNightmareSound(ref _dreadHeart, DreadHeartStream, -18f);
+            StartNightmareSound(ref _dreadHeart, DreadHeartStream, -23f);
         UpdateLurker(player, progress, fraction, time, delta);
     }
 
@@ -719,7 +719,7 @@ public partial class W01Controller
     {
         var from = ToGlobal(PrologueRoutePoint(Math.Min(progress + ahead, PrologueRouteLength - 6f), -7f, 0f));
         var to = ToGlobal(PrologueRoutePoint(Math.Min(progress + ahead + 2f, PrologueRouteLength - 4f), 7f, 0f));
-        var rush = UiFoley.PlayWorld(this, from + Vector3.Up, "forest/runner_past", -5f, 50f, 8f);
+        var rush = UiFoley.PlayWorld(this, from + Vector3.Up, "forest/runner_past", -10f, 50f, 8f);
         if (_accessibility.ReducedMotion) return;
         if (_dreadRunner is null || !GodotObject.IsInstanceValid(_dreadRunner))
         {
@@ -1057,7 +1057,7 @@ public partial class W01Controller
         {
             _nightmareSilence = true;
             HideDreadActors();
-            StopNightmareSound(ref _nightmareAir, .42);
+            ForestAir()?.SetForestHush(true);
             StopNightmareSound(ref _dreadHeart, .28);
             StopNightmareSound(ref _dreadDrone, .38);
         }

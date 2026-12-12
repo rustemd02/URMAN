@@ -64,6 +64,13 @@ public partial class AgentBAct1ExteriorLayer
     /// </summary>
     internal static float LodRangeScaleCeiling => FoliageBudgetApplied ? 1.6f : 3f;
 
+    // The far tier is permanent. Streamed tiers must keep that same handoff
+    // distance even when the player changes quality while exploring.
+    private float? _villageRangeCeiling;
+    private float VillageRangeCeiling => _villageRangeCeiling ??=
+        FoliageBudgetApplied && GraphicsQuality.AppleWinter && GraphicsQuality.Preset != "high"
+            ? 1.14f : LodRangeScaleCeiling;
+
     /// <summary>VIS-030 switch: measured sway reserve instead of an unmeasured one.</summary>
     internal static string FoliageBoundsMode =>
         OS.GetEnvironment("URMAN_FOLIAGE_BOUNDS") is "legacy" or "off" ? "legacy" : "measured";
@@ -315,6 +322,17 @@ public partial class AgentBAct1ExteriorLayer
             families[key] = entry;
         }
 
+        var silhouetteCache = new Dictionary<ulong, AgentBFoliageSilhouette.Sample>();
+        AgentBFoliageSilhouette.Sample SampleOf(ArrayMesh? mesh)
+        {
+            if (mesh is null) return default;
+            var rid = mesh.GetRid().Id;
+            if (silhouetteCache.TryGetValue(rid, out var cached)) return cached;
+            var measured = AgentBFoliageSilhouette.Measure(mesh);
+            silhouetteCache[rid] = measured;
+            return measured;
+        }
+
         var audited = 0;
         var worstCrown = 0f;
         var worstHeight = 0f;
@@ -326,9 +344,9 @@ public partial class AgentBAct1ExteriorLayer
         {
             if (pair.Value.Near is not { } nearMesh || pair.Value.Light is not { } lightMesh || pair.Value.Far is not { } farMesh)
                 continue;
-            var near = AgentBFoliageSilhouette.Measure(nearMesh);
-            var light = AgentBFoliageSilhouette.Measure(lightMesh);
-            var far = AgentBFoliageSilhouette.Measure(farMesh);
+            var near = SampleOf(nearMesh);
+            var light = SampleOf(lightMesh);
+            var far = SampleOf(farMesh);
             if (!near.IsUsable || !light.IsUsable || !far.IsUsable) continue;
             audited++;
             // Both adjacent switches matter: 0→1 is the one a walking player crosses,
@@ -370,16 +388,6 @@ public partial class AgentBAct1ExteriorLayer
         var cellsOverFootprint = 0;
         var maxSwayReserve = 0f;
         var uncoveredInstances = 0;
-        var silhouetteCache = new Dictionary<ulong, AgentBFoliageSilhouette.Sample>();
-        AgentBFoliageSilhouette.Sample SampleOf(ArrayMesh? mesh)
-        {
-            if (mesh is null) return default;
-            var rid = mesh.GetRid().Id;
-            if (silhouetteCache.TryGetValue(rid, out var cached)) return cached;
-            var measured = AgentBFoliageSilhouette.Measure(mesh);
-            silhouetteCache[rid] = measured;
-            return measured;
-        }
         static Vector3 TransformedSwayExtent(Basis basis, AgentBFoliageSilhouette.Sample sample)
         {
             // The shader's local X/Z offsets are transformed with each tree's
@@ -521,7 +529,7 @@ public partial class AgentBAct1ExteriorLayer
                         tierCounts[tier]++;
                     }
 
-                    var rangeScale = FoliageRangeScale(groundCover: false, treeHeight: planned.TreeHeight);
+                    var rangeScale = FoliageRangeScale(groundCover: false, treeHeight: planned.TreeHeight, ceiling: VillageRangeCeiling);
                     bands[0, tier] = rangeScale * (tier switch { 1 => 24f, 2 => 60f, _ => 0f });
                     bands[1, tier] = rangeScale * (tier switch { 1 => 2f, 2 => 4f, _ => 0f });
                     bands[2, tier] = rangeScale * (tier switch { 0 => 26f, 1 => 64f, _ => 0f });
@@ -643,7 +651,7 @@ public partial class AgentBAct1ExteriorLayer
         plants.SetMeta("lodSilhouetteFamiliesOverTolerance", overTolerance.ToArray());
         plants.SetMeta("lodFarTierAlphaClippedSurfaces", farAlphaSurfaces);
         plants.SetMeta("lodFarTierAlphaClippedFamilies", farAlphaFamilies.ToArray());
-        plants.SetMeta("lodRangeScaleCeiling", LodRangeScaleCeiling);
+        plants.SetMeta("lodRangeScaleCeiling", VillageRangeCeiling);
         plants.SetMeta("cullingCellsAudited", cells);
         plants.SetMeta("cullingCellInstanceCount", cellInstances);
         plants.SetMeta("cullingCellMaxDiagonalMeters", maxCellDiagonal);
@@ -722,7 +730,7 @@ public partial class AgentBAct1ExteriorLayer
             FormattableString.Invariant($" cells={cells} cellInstances={cellInstances} maxCellDiagonal={maxCellDiagonal:F1}m"),
             FormattableString.Invariant($" maxCellVolume={maxCellVolume:F0}m3 overFootprint={cellsOverFootprint}"),
             FormattableString.Invariant($" swayReserve={maxSwayReserve:F3}m treeSwayReserve={maxTreeSway:F3}m uncovered={uncoveredInstances}"),
-            FormattableString.Invariant($" bounds={FoliageBoundsMode} budget={FoliageBudgetMode} lodRangeScaleCeiling={LodRangeScaleCeiling:F2}"),
+            FormattableString.Invariant($" bounds={FoliageBoundsMode} budget={FoliageBudgetMode} lodRangeScaleCeiling={VillageRangeCeiling:F2}"),
             FormattableString.Invariant($" tieredTrees={tieredTrees} sharedRootInstances={sharedRootTrees} rangeGaps={rangeGapTrees}"),
             FormattableString.Invariant($" doubleFullBands={doubleFullBandTrees}"),
             FormattableString.Invariant($" tiers=[{tierCounts[0]},{tierCounts[1]},{tierCounts[2]}] meshes={meshes.Count} materials={materials.Count}"),

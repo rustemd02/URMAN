@@ -32,6 +32,7 @@ public partial class OldPcUi
     private void BuildChat()
     {
         var body = CreateDesktopWindow("chat", "Ялкын · Сообщения", out _);
+        WebSign(body, "ЯЛКЫН   /   СООБЩЕНИЯ", true);
         var columns = new HBoxContainer { Name = "Columns", SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         body.AddChild(columns);
         _chatThreadList = new ItemList { Name = "Threads", CustomMinimumSize = new Vector2(260, 0),
@@ -40,7 +41,7 @@ public partial class OldPcUi
         _chatThreadList.ItemSelected += _ => SelectChatThread();
         var conversation = new VBoxContainer { Name = "Conversation", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         columns.AddChild(conversation);
-        _chatLog = new RichTextLabel { Name = "Log", SizeFlagsVertical = Control.SizeFlags.ExpandFill, ScrollFollowing = true };
+        _chatLog = new RichTextLabel { Name = "Log", BbcodeEnabled = true, SizeFlagsVertical = Control.SizeFlags.ExpandFill, ScrollFollowing = true };
         conversation.AddChild(_chatLog);
         _chatChoiceRow = new VBoxContainer { Name = "Choices" };
         conversation.AddChild(_chatChoiceRow);
@@ -123,13 +124,25 @@ public partial class OldPcUi
         }
         _chatStatus.Text = $"{PresenceLabel(chat.Presence)} · {thread.Messages.Count}/{OldPcDesktopSnapshot.MaximumChatMessages} сообщений";
         foreach (var message in thread.Messages)
-            _chatLog.AppendText($"[b]{(message.From == "player" ? "Айдар" : chat.Title)}:[/b] {message.Text}\n");
+        {
+            bool me = message.From == "player";
+            var color = _accessibility.HighContrast ? "ffe5ac" : me ? "00664a" : "672486";
+            _chatLog.AppendText($"[color=#{color}][b]{(me ? "Айдар" : EscapeBbCode(chat.Title))}[/b][/color]   {EscapeBbCode(message.Text)}\n\n");
+        }
         if (PendingChoiceNode(chat, thread) is not { } pending) return;
         foreach (var choice in pending.Choices.Where(choice => bridge.EvaluateConditions(choice.Requires)))
         {
             var answer = choice;
-            DesktopButton(_chatChoiceRow, "Choice_" + answer.Id, bridge.ResolveText(answer.TextId),
+            var reply = DesktopButton(_chatChoiceRow, "Choice_" + answer.Id, bridge.ResolveText(answer.TextId),
                 () => ChooseChatAnswer(chat, pending, answer));
+            reply.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            reply.AddThemeFontSizeOverride("font_size",(int)(21*_accessibility.TextScale));
+            reply.AddThemeStyleboxOverride("normal",DesktopStyle("422862","745691",1,8));
+            reply.AddThemeStyleboxOverride("hover",DesktopStyle("634392","ffca75",2,8));
+            reply.AddThemeStyleboxOverride("pressed",DesktopStyle("301d46","ffca75",2,8));
+            reply.AddThemeStyleboxOverride("focus",DesktopFocus(_accessibility.HighContrast));
+            foreach(var key in new[]{"font_color","font_hover_color","font_pressed_color","font_focus_color"})
+                reply.AddThemeColorOverride(key,Colors.White);
         }
     }
 
