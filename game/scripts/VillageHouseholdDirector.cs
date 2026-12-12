@@ -64,7 +64,7 @@ public partial class VillageHouseholdDirector : Node3D
             if (pane.Mesh is null || !pane.IsVisibleInTree()) continue;
             var name=pane.Name.ToString();
             var glass=name.Contains("Window",StringComparison.Ordinal) && name.Contains("Glass",StringComparison.Ordinal);
-            if (!glass && !pane.HasMeta("occupiedWindow")) continue;
+            if (pane.HasMeta("publicInteriorGlass") || (!glass && !pane.HasMeta("occupiedWindow"))) continue;
             var owner=ResidentialOwner(pane);
             if (owner is null) continue;
             // Bind after relocation/deferred suppression. Hidden kit copies do not

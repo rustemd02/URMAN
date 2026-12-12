@@ -159,8 +159,18 @@ public partial class Act1ConnectedWorld
                 new(-halfSize.X + i * halfSize.X * .2f, .0015f, 0), "685845", "wood_furniture");
         // A thin interior finish shares the real wall plane; windows retain their
         // existing recesses, glass and mullions rather than becoming painted openings.
-        FacilityLamp(room, id + "MainLamp", new(0, ceiling - .10f, 0), "ffdfa9", id == "school" ? .78f : 1.0f, 5.5f);
-        FacilityRadiator(room, id + "Radiator", new(-halfSize.X + .55f, .48f, halfSize.Y - .12f), 180);
+        if (id == "council")
+        {
+            FacilityLamp(room, "councilMainLamp", new(.61f, ceiling - .15f, .46f), "ffedce", .86f, 4.4f);
+            // The old position ran through the end curtain and the raised platform.
+            FacilityRadiator(room, "councilRadiator", new(-halfSize.X + .12f, .31f, 1.11f), 90);
+            BatchSquareFurniture(room.GetNode<Node3D>("councilRadiator"), "council-radiator:.86");
+        }
+        else
+        {
+            FacilityLamp(room, id + "MainLamp", new(0, ceiling - .10f, 0), "ffdfa9", id == "school" ? .78f : 1.0f, 5.5f);
+            FacilityRadiator(room, id + "Radiator", new(-halfSize.X + .55f, .48f, halfSize.Y - .12f), 180);
+        }
         // The main wall's thickness is inside the house; subtracting it again
         // from the seni left an unsupported strip at the connecting threshold.
         var seniWidth = (seniOuterBounds.Position.X - mainOuterX) * scale;
@@ -174,7 +184,8 @@ public partial class Act1ConnectedWorld
             CivicSurfaceLibrary.Floor(metric,"SeniHerringbone",new(seniWidth,seniDepth),seniCenter+Vector3.Up*.001f);
             metric.GetNode<StaticBody3D>("SeniFloorBody").SetMeta("footstepSurface","herringbone_parquet");
         }
-        FacilityLamp(metric, id + "SeniLamp", new(entryX * scale, 2.34f * scale, (entryZ - .65f) * scale), "efcd91", .46f, 2.6f);
+        var seniLampHeight = id == "council" ? 2.43f : 2.34f;
+        FacilityLamp(metric, id + "SeniLamp", new(entryX * scale, seniLampHeight * scale, (entryZ - .65f) * scale), "efcd91", .46f, 2.6f);
         var threshold = new Vector3(entryX * scale, seniFloorSource * scale, entryZ * scale);
         var approachDistance = BuildPublicEntrySteps(metric, id, threshold);
         PublicSolid(metric, "MainThreshold", new(.28f * scale, mainFloorSource * scale, 1.17f * scale),
@@ -343,15 +354,6 @@ public partial class Act1ConnectedWorld
         var seller = GeneratedCharacterKitDressing.Attach(room, "razilya", "Naila", new(0, 0, 1.47f), sheltered: true);
         seller.Name = "Npc_razilya";
         seller.RotationDegrees = new(0, 180, 0);
-        foreach (var mesh in FindDescendants<MeshInstance3D>(seller).Where(mesh => mesh.Visible))
-        {
-            var name = mesh.Name.ToString();
-            if (name.Contains("_Body_", StringComparison.Ordinal) || name.Contains("_Sleeve", StringComparison.Ordinal)
-                || name.Contains("_Coat", StringComparison.Ordinal))
-                mesh.MaterialOverride = GeneratedCharacterKitDressing.ClothFor(mesh, "4f615e");
-            if (name.Contains("Apron", StringComparison.Ordinal))
-                mesh.MaterialOverride = GeneratedCharacterKitDressing.ClothFor(mesh, "b8a78a");
-        }
         GeneratedCharacterKitDressing.GroundSolesOnAnchor(seller);
         var actorContact = new StaticBody3D { Name = "RazilyaContact", Position = new(0, .82f, 1.47f), CollisionLayer = 2, CollisionMask = 0 };
         actorContact.AddChild(new CollisionShape3D { Shape = new CapsuleShape3D { Radius = .24f, Height = 1.64f } });
@@ -412,8 +414,159 @@ public partial class Act1ConnectedWorld
         building.Building.SetMeta("schoolClosure", "few pupils; remaining children take school transport to another village; content owns exact notice");
     }
 
+    // The former dwelling at Bakcha 9 keeps its measured envelope. All of the
+    // exposed joinery is outside PublicInterior so the street side can weather.
+    private static void BuildCouncilFrontage(PublicBuildingRoom council)
+    {
+        var building = council.Building;
+        var scale = building.GlobalBasis.Scale.X;
+        var kit = FindDescendants<MeshInstance3D>(building)
+            .Where(m => m.Name.ToString().EndsWith("_LOD0", StringComparison.Ordinal)).ToArray();
+        Aabb Bounds(MeshInstance3D part)
+        {
+            var local = PublicBuildingShell.Bounds(building, part);
+            return new(local.Position * scale, local.Size * scale);
+        }
+        // Studio can replace the roof or gable separately from the required
+        // door walls. Fit attached pieces only to a surface that still exists.
+        Aabb Part(string suffix) => kit.FirstOrDefault(m => m.Name.ToString().EndsWith(suffix, StringComparison.Ordinal))
+            is { } part ? Bounds(part) : default;
+        var street = Part("_Street_Wall_LOD0");
+        var entry = Part("_SeniEntry_Wall_LOD0");
+        var roof = Part("_SeniRoof_LOD0");
+        var gable = Part("_Front_BoardedGable_LOD0");
+        var timber = PainterlyMaterialLibrary.ForColor("577466", "wood_facade");
+        var trim = PainterlyMaterialLibrary.ForColor("355949", "wood_painted_trim");
+        var cream = PainterlyMaterialLibrary.ForColor("ede6cd", "wood_painted_trim");
+        var sheet = PainterlyMaterialLibrary.ForColor("5e6f70", "roof_metal");
+        var paint = CivicSurfaceLibrary.PublicFacade("admin", "b6c4ac");
+        var streetSide = new Node3D { Name = "CouncilStreetFront", Scale = Vector3.One / scale };
+        building.AddChild(streetSide);
+
+        var sills = new List<(Vector3 Size, Vector3 At)>();
+        var interiorSills = new List<(Vector3 Size, Vector3 At)>();
+        foreach (var mesh in kit)
+        {
+            var name = mesh.Name.ToString();
+            if (name.EndsWith("_Wall_LOD0", StringComparison.Ordinal)) mesh.MaterialOverride = paint;
+            else if (name.Contains("_BoardedGable_", StringComparison.Ordinal))
+                mesh.MaterialOverride = timber;
+            else if (name.Contains("_Corner_", StringComparison.Ordinal) || name.Contains("_Verge", StringComparison.Ordinal)
+                || name.Contains("_Window", StringComparison.Ordinal) && !name.EndsWith("_Glass_LOD0", StringComparison.Ordinal))
+                mesh.MaterialOverride = cream;
+            else if (name.EndsWith("_Roof_LOD0", StringComparison.Ordinal) || name.EndsWith("_SeniRoof_LOD0", StringComparison.Ordinal))
+            {
+                // Keep the separate timber soffit and the kit's snow surface.
+                for (var slot = 0; slot < mesh.Mesh.GetSurfaceCount(); slot++)
+                    if (mesh.Mesh.SurfaceGetMaterial(slot)?.ResourceName == "URMAN_Roof_WetSlate")
+                    {
+                        mesh.SetSurfaceOverrideMaterial(slot, sheet);
+                        mesh.SetMeta("householdRoofFinish", "5e6f70");
+                    }
+            }
+            else if (name.EndsWith("_Glass_LOD0", StringComparison.Ordinal))
+            {
+                // These panes look onto actual furniture, not a simulated room.
+                mesh.MaterialOverride = SquareGlass;
+                mesh.SetMeta("publicInteriorGlass", true);
+                mesh.SetMeta("lightingRole", "council meeting room and registry");
+                if (mesh.HasMeta("occupiedWindow")) mesh.RemoveMeta("occupiedWindow");
+                if (!name.Contains("_Street_Window", StringComparison.Ordinal)) continue;
+                var pane = Bounds(mesh);
+                var x = pane.GetCenter().X;
+                var width = pane.Size.X + .33f;
+                // TimberHomeStyle already fitted the weather cap above the rail.
+                sills.Add((new(width, .046f, .15f), new(x, pane.Position.Y - .137f, street.End.Z + .069f)));
+                interiorSills.Add((new(width - .12f, .034f, .135f),
+                    new(x, pane.Position.Y - council.Room.Position.Y - .022f, council.HalfSize.Y - .024f)));
+            }
+        }
+        CouncilJoinery(streetSide, "PaintedSillNoses", sills, cream);
+        CouncilJoinery(council.Room, "WindowBoards", interiorSills, Mat("e1d8b8", "wood_painted_trim"));
+
+        if (gable.Size.X > 1f && gable.Size.Y > .85f)
+        {
+            var front = street.End.Z;
+            var boarding = new List<(Vector3 Size, Vector3 At)>();
+            var half = gable.Size.X * .5f;
+            for (var i = -10; i <= 10; i++)
+            {
+                var x = i * half / 11f;
+                var height = gable.Size.Y * (1f - Math.Abs(x) / half) - .065f;
+                if (height > 0) boarding.Add((new(.029f, height, .018f), new(x, gable.Position.Y + height * .5f, front + .007f)));
+            }
+            CouncilJoinery(streetSide, "GableBoardJoints", boarding, trim);
+            var vent = new Vector3(0, gable.End.Y - .57f, front);
+            SBox(streetSide, null, "AtticVent", new(.52f, .27f, .035f), vent + Vector3.Back * .029f,
+                PainterlyMaterialLibrary.ForColor("283d34", "wood_facade"));
+            var louvers = new List<(Vector3 Size, Vector3 At)>();
+            for (var i = -2; i <= 2; i++)
+                louvers.Add((new(.54f, .028f, .052f), vent + new Vector3(0, i * .052f, .059f)));
+            foreach (var side in new[] { -1f, 1f })
+                louvers.Add((new(.036f, .29f, .082f), vent + new Vector3(side * .272f, 0, .04f)));
+            CouncilJoinery(streetSide, "VentLouvers", louvers, cream);
+        }
+
+        // Continue the single-pitch seni roof across the steps. The high edge
+        // beds against the main wall; both brackets lie outside the door swing.
+        if (roof.Size.X <= 0 || roof.End.Z >= entry.End.Z + 1.20f) return;
+        var slope = (roof.Size.Y - .08f * scale) / roof.Size.X;
+        var left = entry.Position.X;
+        var right = entry.End.X + .12f;
+        var end = entry.End.Z + 1.27f;
+        var depth = end - roof.End.Z;
+        float Top(float x) => roof.End.Y - (x - roof.Position.X) * slope;
+        var mid = (left + right) * .5f;
+        var tilt = new Vector3(0, 0, -Mathf.RadToDeg(Mathf.Atan(slope)));
+        var widthOnSlope = (right - left) * Mathf.Sqrt(1 + slope * slope);
+        SBox(streetSide, null, "PorchStandingSeamRoof", new(widthOnSlope, .046f, depth),
+            new(mid, Top(mid) - .023f, end - depth * .5f), sheet, tilt);
+        SBox(streetSide, null, "PorchFascia", new(widthOnSlope, .092f, .047f),
+            new(mid, Top(mid) - .063f, end - .02f), cream, tilt);
+        var ribs = new List<(Vector3 Size, Vector3 At)>();
+        for (var i = 0; i <= 4; i++)
+        {
+            var z = roof.End.Z + .017f + i * (depth - .034f) / 4f;
+            ribs.Add((new(widthOnSlope, .017f, .015f), new(0, 0, z)));
+        }
+        var seamRoot = new Node3D { Name = "PorchFlashings", Position = new(mid, Top(mid), 0), RotationDegrees = tilt };
+        streetSide.AddChild(seamRoot);
+        CouncilJoinery(seamRoot, "RaisedSeams", ribs, sheet);
+
+        var steel = RuralPropMaterials.Surface("steel", "495f58");
+        foreach (var x in new[] { left + .038f, entry.End.X - .038f })
+        {
+            var y = Top(x) - .072f;
+            var wall = new Vector3(x, y, entry.End.Z + .020f);
+            var tip = new Vector3(x, y, end - .041f);
+            RuralPropGeometry.Block(streetSide, "PorchBracketPlate", new(.066f, .57f, .042f),
+                wall - Vector3.Up * .258f, steel, .004f);
+            RuralPropGeometry.Block(streetSide, "PorchBracketArm", new(.043f, .055f, tip.Z - wall.Z),
+                (wall + tip) * .5f, steel, .003f);
+            RuralPropGeometry.Tube(streetSide, "PorchBracketBrace", wall - Vector3.Up * .49f,
+                tip - Vector3.Back * .13f, .019f, steel, 10);
+        }
+        var fixture = new Vector3(entry.GetCenter().X, Top(entry.GetCenter().X) - .065f, end - .19f);
+        RuralPropGeometry.Block(streetSide, "PorchLampFoot", new(.17f, .045f, .14f), fixture, steel);
+        RuralPropGeometry.Part(streetSide, "PorchLampGlass", RuralPropGeometry.Lathe("CouncilPorchDome",
+            [new(0, -.096f), new(.044f, -.084f), new(.069f, -.055f), new(.070f, -.018f), new(0, -.018f)], 16),
+            fixture, RuralPropMaterials.Surface("ceramic", "ffefd1"));
+    }
+
+    private static void CouncilJoinery(Node3D owner, string name, List<(Vector3 Size, Vector3 At)> pieces, Material material)
+    {
+        if (pieces.Count == 0) return;
+        using var surface = new SurfaceTool();
+        surface.Begin(Mesh.PrimitiveType.Triangles);
+        foreach (var (size, at) in pieces)
+            TimberHomeStyle.AppendMetricBox(surface, new(Basis.Identity.Scaled(size), at));
+        surface.Index();
+        owner.AddChild(new MeshInstance3D { Name = name, Mesh = surface.Commit(), MaterialOverride = material });
+    }
+
     private void BuildCouncilClub(PublicBuildingRoom building)
     {
+        BuildCouncilFrontage(building);
         var room = building.Room;
         var h = building.HalfSize;
         const float officeX = -.06f;
@@ -431,42 +584,193 @@ public partial class Act1ConnectedWorld
             new(-1.607f, 0, officeFront + .072f + .035f + .0325f + .006f), 1.054f, 1.98f, 90, -95);
         RegisterPublicUse("council", office.Target, office.Hinge);
         PublicDoorFrame(room, "CouncilOfficeFrame", new(-1.08f, 0, officeFront + .072f), 1.08f, 2.0f, 0);
+        // Keep the doorway, both front piers and the desk in the room's own
+        // coordinates. The bank route finds these exact contacts, even on load.
+        var enamel = Mat("628277", "wood_painted_trim");
+        var walnut = Mat("634932", "wood_furniture");
+        var panelFace = officeFront + .066f;
+        CouncilJoinery(room, "WashableLowerWalls",
+        [
+            (new(h.X - 1.62f, .88f, .012f), new((-h.X - 1.62f) * .5f, .44f, panelFace)),
+            (new(.54f, .88f, .012f), new(-.27f, .44f, panelFace)),
+            (new(.012f, .88f, h.Y + officeFront), new(.006f, .44f, (-h.Y + officeFront) * .5f))
+        ], enamel);
+        CouncilJoinery(room, "ReceptionChairRails",
+        [
+            (new(h.X - 1.70f, .045f, .027f), new((-h.X - 1.70f) * .5f, .89f, panelFace + .009f)),
+            (new(.46f, .045f, .027f), new(-.23f, .89f, panelFace + .009f)),
+            (new(.025f, .045f, h.Y + officeFront), new(.013f, .89f, (-h.Y + officeFront) * .5f))
+        ], walnut);
+
         FacilityTable(room, "CouncilDesk", new(-1.24f, 0, -1.56f), new(1.40f, .74f, .61f));
+        var desk = room.GetNode<Node3D>("CouncilDesk");
+        BuildCouncilRegistryDesk(room, desk, h);
         PublicDocument(room, "council-photo-album", new(-1.35f, .778f, -1.54f), Vector3.Zero,
             new(.45f, .32f), flat: true, image: "res://assets/images/council-sabantuy-2005.png");
-        PublicShelf(room, "CouncilArchive", new(-h.X + .20f, 0, -1.61f), .98f, 1.80f, .31f, goods: false, yaw: 90);
-        PublicBox(room, "DocumentStampPad", new(.10f, .035f, .075f), new(-.75f, .785f, -1.54f), "494b44", "metal");
-        FacilityRod(room, "DeskPen", new(-.77f, .787f, -1.74f), new(-.69f, .791f, -1.68f), .005f, "38433f");
         if (GetTree().GetFirstNodeInGroup("runtime_bridge") is RuntimeBridge photoBridge
             && photoBridge.IsPhotoWorldsCampaign)
         {
-            var bankCopy = CouncilPhotoCopyPresence.Create(room.GetNode<Node3D>("CouncilDesk"));
+            var bankCopy = CouncilPhotoCopyPresence.Create(desk);
             RegisterPublicUse("council", bankCopy.SourceTarget, bankCopy.Desk);
             RegisterPublicUse("council", bankCopy.PermissionTarget, bankCopy.Desk);
             room.AddChild(bankCopy);
         }
-        var plan = PublicDocument(room, "council-village-plan", new(h.X - .035f, 1.49f, -.78f),
+
+        // The entire plan now sits on the pier between the open inner door
+        // (ending at Z -0.924) and the side window (starting at Z +1.012).
+        var plan = PublicDocument(room, "council-village-plan", new(h.X - .035f, 1.47f, -.11f),
             new(0, -90, 0), new(1.24f, .94f));
         _publicPlanSurface = plan;
-        // The full frame and its fixings fit the solid pier between both existing windows.
+        CouncilJoinery(plan, "MapFrame",
+        [
+            (new(1.305f,.036f,.029f), new(0,.485f,.013f)),
+            (new(1.305f,.036f,.029f), new(0,-.485f,.013f)),
+            (new(.036f,.934f,.029f), new(.635f,0,.013f)),
+            (new(.036f,.934f,.029f), new(-.635f,0,.013f))
+        ], walnut);
         PublicDocument(room, "council-sabantuy-poster", new(-h.X + .035f, 1.42f, .19f),
             new(0, 90, 0), new(.65f, .86f));
-        PublicSolid(room, "ClubStageDeck", new(2.8f, .16f, .71f), new(-.59f, .08f, h.Y - .40f), "8e7251", "wood_furniture");
-        room.GetNode<MeshInstance3D>("ClubStageDeck").Visible = false;
-        room.GetNode<StaticBody3D>("ClubStageDeckBody").SetMeta("footstepSurface","herringbone_parquet");
-        CivicSurfaceLibrary.Floor(room,"AnnexStageHerringbone",new(2.8f,.71f),new(-.59f,.161f,h.Y-.40f));
-        foreach (var z in new[] { .74f, 1.38f })
-            // The front bench leaves the full door swing clear; retain its row
-            // and width, with the rear bench in its existing position.
-            FacilityBench(room, "ClubAudienceBench" + z, new(z < 1f ? -.23f : -.53f, 0, z), 1.72f, 0);
-        foreach (var x in new[] { -1.94f, .76f })
-        {
-            SCurtain(room,"AnnexStageCurtain"+x,new(x,1.10f,h.Y-.13f),.23f,1.90f,RuralPropMaterials.Surface("velvet"));
-        }
-        FacilityRod(room, "StageCurtainRod", new(-2.03f, 2.04f, h.Y - .12f), new(.89f, 2.04f, h.Y - .12f), .022f, "65615a");
-        PublicShelf(room, "ClubStore", new(h.X - .32f, 0, h.Y - .55f), .66f, 1.56f, .41f, goods: false);
-        PublicBox(room, "FoldedStageFabric", new(.52f, .17f, .33f), new(h.X - .32f, 1.38f, h.Y - .55f), "998665", "fabric");
+        BuildCouncilMeetingRoom(room, h);
         PublicLockedSeniStore(building, "council/store", "Кладовая реквизита закрыта.");
+    }
+
+    private void BuildCouncilRegistryDesk(Node3D room, Node3D desk, Vector2 h)
+    {
+        var wood = RuralPropMaterials.Surface("wood", "c6ae8f");
+        var brass = RuralPropMaterials.Surface("brass");
+        var green = RuralPropMaterials.Surface("steel", "426255");
+        var paper = Mat("e1d6b7", "paper");
+        // The clerk's side faces the rear window. The chair is tucked under
+        // the worktop, with its back just clear of the actual rear wall.
+        var chair = RuralPropModels.Chair(room, "RegistryChair", new(-1.22f, 0, -2.046f));
+        var body = new StaticBody3D { Name = "RegistryChairBody", CollisionLayer = 2, CollisionMask = 0 };
+        chair.AddChild(body);
+        RuralPropGeometry.AttachMemberContacts(chair, body);
+        _facilityBodies.Add(body);
+        BatchSquareFurniture(chair, "chair");
+        RuralPropGeometry.Block(desk, "ModestyPanel", new(1.22f,.43f,.027f), new(0,.493f,.24f), wood);
+        RuralPropGeometry.Block(desk, "DrawerCase", new(.325f,.50f,.43f), new(-.437f,.465f,0), wood);
+        for (var i = 0; i < 3; i++)
+        {
+            var y = .304f + .158f * i;
+            RuralPropGeometry.Block(desk, "DrawerFront", new(.302f,.147f,.019f), new(-.437f,y,-.224f), wood, .004f);
+            RuralPropGeometry.Tube(desk, "DrawerPull", new(-.484f,y,-.239f), new(-.390f,y,-.239f), .009f, brass, 10);
+        }
+
+        // Neither the album nor the 15 x 10 cm physical S-BANK copy is part of
+        // this dressing. Keep their two sightlines and the stamp-pad ray clear.
+        const float top = .7625f;
+        RuralPropGeometry.Block(desk, "DocumentStampPad", new(.10f,.035f,.075f), new(.49f,top+.0175f,.02f), green, .005f);
+        RuralPropGeometry.Block(desk, "InkFelt", new(.088f,.003f,.063f), new(.49f,top+.036f,.02f),
+            RuralPropMaterials.Surface("cloth", "313456"), .001f);
+        RuralPropGeometry.Part(desk, "RoundOfficeStamp", RuralPropGeometry.Lathe("CouncilOfficeStamp",
+            [new(0,0), new(.026f,0), new(.027f,.012f), new(.016f,.020f), new(.013f,.048f),
+                new(.022f,.062f), new(.020f,.076f), new(.012f,.081f), new(0,.082f)], 16),
+            new(.47f,top,.158f), wood);
+        RuralPropGeometry.Tube(desk, "DeskPen", new(.37f,top+.005f,-.187f), new(.51f,top+.005f,-.131f),
+            .005f, green, 10);
+        RuralPropGeometry.Block(desk, "InTray", new(.245f,.017f,.313f), new(-.53f,top+.0085f,.094f), green, .004f);
+        SBox(desk, null, "PendingForms", new(.21f,.029f,.292f), new(-.53f,top+.0315f,.094f), paper,
+            new(0, 3f, 0), shadow:false);
+        foreach (var x in new[] { -.647f, -.413f })
+            RuralPropGeometry.Block(desk, "TrayLip", new(.011f,.052f,.313f), new(x,top+.037f,.094f), green, .002f);
+
+        var lampAt = new Vector3(-.552f, top, -.181f);
+        var neck = lampAt + new Vector3(.045f,.32f,0);
+        var shade = neck + new Vector3(.17f,.036f,.016f);
+        RuralPropGeometry.Part(desk, "LampBase", RuralPropGeometry.Lathe("CouncilDeskLampBase",
+            [new(0,0),new(.074f,0),new(.073f,.012f),new(.055f,.025f),new(.018f,.035f),new(0,.035f)], 20), lampAt, green);
+        RuralPropGeometry.Tube(desk, "AdjustableStem", lampAt + Vector3.Up * .024f, neck, .009f, brass, 12);
+        RuralPropGeometry.Tube(desk, "LampArm", neck, shade, .009f, brass, 12);
+        RuralPropGeometry.Part(desk, "ReadingShade", RuralPropGeometry.Lathe("CouncilDeskLampShade",
+            [new(.106f,-.078f),new(.112f,-.071f),new(.082f,-.034f),new(.051f,-.007f),new(.036f,.007f),new(0,.007f)], 24),
+            shade, green);
+        RuralPropGeometry.Part(desk, "ReadingLampDiffuser", RuralPropGeometry.Lathe("CouncilDeskLampInner",
+            [new(0,-.076f), new(.102f,-.076f), new(.103f,-.072f)], 20), shade, OfficeGlow("fff0c8", .65f));
+        var pool = new OmniLight3D { Name = "RegistryDeskLight", Position = shade + Vector3.Down * .103f,
+            LightColor = new("ffe3b4"), LightEnergy = .32f, OmniRange = .62f, LightSize = .07f,
+            LightSpecular = .18f, ShadowEnabled = false, DistanceFadeEnabled = true, DistanceFadeBegin = 12f, DistanceFadeLength = 6f };
+        desk.AddChild(pool);
+        _facilityLights.Add(pool);
+        BatchSquareFurniture(desk, "council-registry-desk");
+
+        // A narrow file case occupies the solid rear corner, clear of the
+        // left window. Its spines face the desk, not the plaster behind it.
+        PublicShelf(room, "CouncilArchive", new(-h.X + .19f, 0, -1.948f), .70f, 1.58f, .33f, goods:false, yaw:-90);
+        var archive = room.GetNode<Node3D>("CouncilArchive");
+        var labels = new List<(Vector3 Size, Vector3 At)>();
+        for (var i = 0; i < 3; i++)
+        {
+            var y = .1825f + .46f * i;
+            var height = .28f + i * .013f;
+            foreach (var x in new[] { -.113f, -.029f, .135f, .214f })
+            {
+                RuralPropGeometry.Block(archive, "FileBinder", new(.070f,height,.257f), new(x,y+height*.5f,-.036f),
+                    RuralPropMaterials.Surface("cloth", x < 0 ? "7b6d59" : "4b6962"), .005f);
+                labels.Add((new(.049f,.073f,.003f), new(x,y+.153f,-.165f)));
+            }
+        }
+        CouncilJoinery(archive, "BinderLabels", labels, paper);
+        BatchSquareFurniture(archive, "council-file-case");
+    }
+
+    private void BuildCouncilMeetingRoom(Node3D room, Vector2 h)
+    {
+        // The large performances have moved to the DK. The former club here
+        // still serves small assemblies, with one continuous visitor aisle.
+        var bench = RuralPropModels.Bench(room, "VisitorBench", new(h.X - .348f, 0, 1.31f), -90, 1.40f);
+        var contact = new StaticBody3D { Name = "VisitorBenchBody", CollisionLayer = 2, CollisionMask = 0 };
+        bench.AddChild(contact);
+        RuralPropGeometry.AttachMemberContacts(bench, contact);
+        _facilityBodies.Add(contact);
+        BatchSquareFurniture(bench, "council-waiting-bench:1.40");
+        // A short writing surface sits below the map, beyond both door arcs.
+        var shelf = new Vector3(h.X - .16f, .907f, -.10f);
+        PublicSolid(room, "VisitorWritingShelf", new(.32f,.043f,.92f), shelf, "896c47", "wood_furniture");
+        var steel = RuralPropMaterials.Surface("steel", "475f58");
+        foreach (var side in new[] { -.35f, .35f })
+        {
+            var back = shelf + new Vector3(.157f,-.023f,side);
+            RuralPropGeometry.Tube(room, "ShelfBracket", back - Vector3.Up * .22f,
+                back - Vector3.Right * .266f, .012f, steel, 10);
+        }
+        SBox(room, null, "BlankForms", new(.25f,.019f,.192f), shelf + new Vector3(.01f,.031f,-.138f),
+            Mat("e9dec1","paper"), new(0, -4, 0), shadow:false);
+        RuralPropGeometry.Tube(room, "VisitorsPencil", shelf + new Vector3(.08f,.026f,.06f),
+            shelf + new Vector3(-.045f,.026f,.163f), .0045f, RuralPropMaterials.Surface("wood"), 6);
+
+        // Leave more than 80 cm of usable dais behind the reading board.
+        const float stageDepth = 1.33f;
+        var centre = new Vector3(-.61f, 0, h.Y - .04f - stageDepth * .5f);
+        PublicSolid(room, "ClubStageDeck", new(2.84f, .16f, stageDepth), centre + Vector3.Up * .08f, "805b3d", "wood_furniture");
+        room.GetNode<StaticBody3D>("ClubStageDeckBody").SetMeta("footstepSurface", "herringbone_parquet");
+        CivicSurfaceLibrary.Floor(room, "AnnexStageHerringbone", new(2.84f,stageDepth), centre + Vector3.Up * .162f);
+        var brass = RuralPropMaterials.Surface("brass");
+        RuralPropGeometry.Block(room, "PlatformEdge", new(2.834f,.024f,.024f), centre + new Vector3(0,.15f,-stageDepth*.5f), brass, .003f);
+        var stand = centre + new Vector3(-.15f,.162f,-.39f);
+        PublicSolid(room, "AssemblyLectern", new(.54f,.89f,.34f), stand + Vector3.Up * .445f, "885f42", "wood_furniture");
+        var timber = RuralPropMaterials.Surface("wood");
+        RuralPropGeometry.Block(room, "LecternPlinth", new(.615f,.075f,.385f), stand + Vector3.Up * .0375f, timber);
+        RuralPropGeometry.Block(room, "LecternCrossRail", new(.525f,.049f,.052f), stand + new Vector3(0,.908f,-.136f), timber, .004f);
+        RuralPropGeometry.Block(room, "ReadingBoard", new(.66f,.043f,.441f), stand + Vector3.Up * .923f, timber,
+            .008f, new(10,0,0));
+        RuralPropGeometry.Block(room, "BookStop", new(.64f,.025f,.018f), stand + new Vector3(0,.918f,.205f), timber, .003f);
+        var ribs = new List<(Vector3 Size, Vector3 At)>();
+        for (var i = -4; i <= 4; i++)
+            ribs.Add((new(.025f,.73f,.017f), stand + new Vector3(i*.052f,.473f,-.177f)));
+        CouncilJoinery(room, "LecternFluting", ribs, Mat("6c5034", "wood_furniture"));
+
+        var rail = new Vector3(centre.X, 2.031f, h.Y - .16f);
+        RuralPropGeometry.Tube(room, "StageCurtainRod", rail - Vector3.Right * 1.42f, rail + Vector3.Right * 1.42f,
+            .014f, brass, 12);
+        foreach (var side in new[] { -1f, 1f })
+        {
+            var hook = rail + Vector3.Right * (side * 1.35f);
+            RuralPropGeometry.Tube(room, "CurtainBracket", hook, hook + Vector3.Back * .166f, .012f, brass, 10);
+            var textile = CivicSurfaceLibrary.HangingTextile(room, "AnnexStageCurtain", new(.25f,1.81f),
+                rail + new Vector3(side * 1.29f,-.902f,0), RuralPropMaterials.Surface("velvet"));
+            textile.RotationDegrees = new(0,180,0);
+        }
     }
 
     private void PublicLockedSeniStore(PublicBuildingRoom building, string key, string reason)
@@ -640,7 +944,7 @@ public partial class Act1ConnectedWorld
                 new(0, size.Y * .30f, .020f), Math.Min(.0011f, size.X / 560f), true);
             title.Modulate = Color.FromHtml("3c443c");
             if (slug is "school-transport-notice" or "school-staff-note" or "council-sabantuy-poster") title.Visible = false;
-            for (var row = 0; title.Visible && row < 5; row++)
+            for (var row = 0; title.Visible && slug != "council-village-plan" && row < 5; row++)
                 PublicBox(mount, "WrittenLine" + row, new(size.X * (.75f - row % 2 * .13f), .002f, .001f),
                     new(-size.X * .03f, size.Y * .08f - row * size.Y * .105f, .021f), "8d8977", "paper");
         }
@@ -757,15 +1061,28 @@ public partial class Act1ConnectedWorld
         _publicPlanSurface.AddChild(new MeshInstance3D { Name = "SharedRegistryRoads", Mesh = lineMesh,
             MaterialOverride = new StandardMaterial3D { AlbedoColor = Color.FromHtml("45554c"), Roughness = 1,
                 CullMode = BaseMaterial3D.CullModeEnum.Disabled } });
+        // A single printed layer for all addressed buildings. Highlight only
+        // this council's own location, independent of the current objective.
+        using var houses = new SurfaceTool();
+        houses.Begin(Mesh.PrimitiveType.Triangles);
+        var here = _publicBuildings.Single(entry => entry.Id == "council").AddressId;
         foreach (var building in registry.Buildings.Values.Where(building => building.AddressId is not null))
         {
-            var point = Project(building.Position);
-            PublicBox(_publicPlanSurface, "MapHouse_" + building.BuildingId, new(.012f, .009f, .002f),
-                point + Vector3.Back * .003f, "826452", "paper");
+            var current = building.AddressId == here;
+            var point = Project(building.Position) + Vector3.Back * .003f;
+            var half = current ? new Vector2(.011f,.008f) : new Vector2(.006f,.0045f);
+            houses.SetColor(Color.FromHtml(current ? "b43826" : "79503b"));
+            houses.SetNormal(Vector3.Back);
+            var dx = Vector3.Right * half.X;
+            var dy = Vector3.Up * half.Y;
+            houses.AddVertex(point - dx + dy); houses.AddVertex(point + dx + dy); houses.AddVertex(point + dx - dy);
+            houses.AddVertex(point - dx + dy); houses.AddVertex(point + dx - dy); houses.AddVertex(point - dx - dy);
         }
-        foreach (var line in _publicPlanSurface.GetChildren().OfType<MeshInstance3D>()
-            .Where(mesh => mesh.Name.ToString().StartsWith("WrittenLine", StringComparison.Ordinal)))
-            line.Hide();
+        _publicPlanSurface.AddChild(new MeshInstance3D
+        {
+            Name = "AddressedBuildings", Mesh = houses.Commit(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 1 }
+        });
         _publicPlanSurface.SetMeta("mapDataOwner", "SettlementRegistry.Graph and Buildings");
         _publicPlanSurface.SetMeta("automaticQuestRoute", false);
     }
