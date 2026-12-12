@@ -28,7 +28,7 @@ public static class GeneratedCharacterKitDressing
         ("resident-kid-1", "PhoneGuy") => "Kid1",
         ("resident-kid-2", "Alsu") => "Kid2",
         ("resident-kid-3", "PhoneGuy") => "Kid3",
-        (_, "Alsu") when VillageSeason.Summer && VillageFabric.IsAlsu(id) => "AlsuSummer",
+        (_, "Alsu") when !VillageSeason.Winter && VillageFabric.IsAlsu(id) => "AlsuSummer",
         _ => prefix
     };
 
@@ -197,6 +197,8 @@ public static class GeneratedCharacterKitDressing
         {
             0 => "526253", 1 => "865043", 2 => "476677", 3 => "967e57", _ => "675968"
         } : null;
+        int outfit = model == "AlsuSummer" ? AlsuOutfit() : -1;
+        if (outfit >= 0) instance.SetMeta("alsuOutfit", outfit);
         foreach (var mesh in meshes)
         {
             var name = NodeName(mesh);
@@ -208,6 +210,8 @@ public static class GeneratedCharacterKitDressing
                 isSelected = piece switch
                 {
                     "Knit" => VillageSeason.Winter && !sheltered,
+                    "Hoodie" or "Hood" or "Cord" or "HoodBraid" => outfit >= 3,
+                    "Top" or "Tee" or "Forearms" or "Braid" when outfit >= 0 => outfit < 3,
                     "BenchSkirt" => bench,
                     "Skirt" => !bench,
                     _ => true
@@ -234,7 +238,7 @@ public static class GeneratedCharacterKitDressing
             }
 
             ConfigureVisibilityRange(mesh);
-            if (model != null) DressResident(mesh, model, piece, prefix);
+            if (model != null) DressResident(mesh, model, piece, prefix, outfit);
             else if (human) ApplyHumanMaterials(mesh, prefix, characterId, piece, sheltered, coatDye);
             else ApplyPainterlyMaterial(mesh, prefix, sheltered);
         }
@@ -335,12 +339,45 @@ public static class GeneratedCharacterKitDressing
         return instance;
     }
 
-    private static void DressResident(MeshInstance3D mesh, string model, string piece, string prefix)
+    // Pick once when the village is built. Story lighting may shift during
+    // a conversation, so never re-roll the wardrobe on a light transition.
+    private static int AlsuOutfit() => (VillageSeason.Scene, VillageSeason.Light) switch
+    {
+        (VillageSeason.Setting.Lanterns, VillageSeason.Lighting.Day) => 5,
+        (VillageSeason.Setting.Lanterns, _) => 4,
+        (VillageSeason.Setting.Tea, VillageSeason.Lighting.Night) => 4,
+        (_, VillageSeason.Lighting.Night) => 3,
+        (VillageSeason.Setting.Tea, VillageSeason.Lighting.Story) => 2,
+        (_, VillageSeason.Lighting.Day) => 1,
+        _ => 0
+    };
+
+    private static Material Streetwear(StandardMaterial3D original, int outfit, string piece)
+    {
+        var cloth = new ShaderMaterial {
+            Shader = ResourceLoader.Load<Shader>("res://assets/third_party/rocketbox/alsu_cloth.gdshader")
+        };
+        var color = outfit switch {
+            0 => "201e26", 1 => "efdabe", 2 => "ab96c7",
+            3 => "17423a", 4 => "432237", _ => "bdc1ce"
+        };
+        cloth.SetShaderParameter("dye", new Color(color));
+        cloth.SetShaderParameter("fleece", outfit >= 3);
+        cloth.SetShaderParameter("printed", piece is "Top" or "Hoodie");
+        cloth.SetShaderParameter("tile", new Vector2(outfit % 3, outfit / 3));
+        if (original.AlbedoTexture != null) cloth.SetShaderParameter("jersey", original.AlbedoTexture);
+        cloth.SetShaderParameter("prints", ResourceLoader.Load<Texture2D>(
+            "res://assets/third_party/rocketbox/alsu_prints.svg"));
+        return cloth;
+    }
+
+    private static void DressResident(MeshInstance3D mesh, string model, string piece, string prefix, int outfit)
     {
         var face = piece == "FaceEyes";
         for (int i = 0; i < mesh.Mesh.GetSurfaceCount(); i++)
         {
-            var key = $"rocket/{model}/{piece}/{i}";
+            bool cloth = outfit >= 0 && piece is "Top" or "Tee" or "Hoodie" or "Hood";
+            var key = $"rocket/{model}/{piece}/{i}/{(cloth ? outfit : -1)}";
             if (!HumanMaterials.TryGetValue(key, out var mat))
             {
                 var original = (StandardMaterial3D)mesh.Mesh.SurfaceGetMaterial(i);
@@ -349,7 +386,7 @@ public static class GeneratedCharacterKitDressing
                 surface.VertexColorIsSrgb = false;
                 surface.MetallicSpecular = face ? .16f : .22f;
                 surface.Roughness = face ? .74f : .81f;
-                if (piece == "Silver")
+                if (piece is "Silver" or "Comb")
                 {
                     surface.Metallic = .62f;
                     surface.MetallicSpecular = .68f;
@@ -364,7 +401,14 @@ public static class GeneratedCharacterKitDressing
                     _ => null
                 };
                 mat = surface;
-                if (face && atlas != null)
+                if (cloth) mat = Streetwear(original, outfit, piece);
+                else if (atlas == "alsu" && piece is "Braid" or "Wisps" or "HoodBraid")
+                {
+                    mat = new ShaderMaterial {
+                        Shader = ResourceLoader.Load<Shader>("res://assets/third_party/rocketbox/alsu_hair.gdshader")
+                    };
+                }
+                else if (face && atlas != null)
                 {
                     var portrait = new ShaderMaterial {
                         Shader = ResourceLoader.Load<Shader>("res://assets/third_party/rocketbox/portrait.gdshader")

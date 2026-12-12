@@ -135,6 +135,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         _ => throw new ArgumentOutOfRangeException(nameof(lod))
     };
 
+    private readonly Dictionary<(ulong Source, Vector3 Scale), ArrayMesh> _fittedSpruces = new();
+
     private ArrayMesh LoadFoliageMesh(string variant, string region, bool generatedVisual)
     {
         if (generatedVisual && IsWinterBirchVariant(variant))
@@ -150,8 +152,10 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             var pineVisual = LoadFoliageMesh(PineVisualTier(variant), region, generatedVisual: true);
             var physicalSize = physical.GetAabb().Size;
             var visualSize = pineVisual.GetAabb().Size;
-            fitted = FitMeshFromRoot(pineVisual, new Vector3(physicalSize.X / visualSize.X,
-                physicalSize.Y / visualSize.Y, physicalSize.Z / visualSize.Z));
+            var scale = physicalSize / visualSize;
+            var key = (pineVisual.GetInstanceId(), scale);
+            if (!_fittedSpruces.TryGetValue(key, out fitted))
+                _fittedSpruces.Add(key, fitted = FitMeshFromRoot(pineVisual, scale));
             _foliageMeshes[visualKey] = fitted;
             return fitted;
         }
@@ -345,9 +349,9 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     // Each tier leaves when its own far fade has completed. The cell-center reserve
     // plus the existing prefetch margin keeps it resident before any tree in that
     // cell can enter the tier's authored visibility band. LOD2 is never streamed.
-    private static float TreeNearTierLoadRadius(int lod) => (lod == 0 ? 28f : 68f) * LodRangeScaleCeiling
+    private float TreeNearTierLoadRadius(int lod) => (lod == 0 ? 28f : 68f) * VillageRangeCeiling
         + GroundCoverCellCenterReserve + GroundCoverPrefetchReserve;
-    private static float TreeNearTierReleaseRadius(int lod) => TreeNearTierLoadRadius(lod) + 30f;
+    private float TreeNearTierReleaseRadius(int lod) => TreeNearTierLoadRadius(lod) + 30f;
     private const double GroundCoverStreamIntervalSeconds = .1d;
     private const int GroundCoverLoadsPerTick = 48;
     private const int GroundCoverReleasesPerTick = 96;
@@ -1818,10 +1822,10 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         return dx * dx + dz * dz;
     }
 
-    private static float StreamCellLoadRadius(GroundCoverStreamCell cell) =>
+    private float StreamCellLoadRadius(GroundCoverStreamCell cell) =>
         cell.NearTreeTiers.Length > 0 ? TreeNearTierLoadRadius(cell.NearTreeLod) : GroundCoverLoadRadius;
 
-    private static float StreamCellReleaseRadius(GroundCoverStreamCell cell) =>
+    private float StreamCellReleaseRadius(GroundCoverStreamCell cell) =>
         cell.NearTreeTiers.Length > 0 ? TreeNearTierReleaseRadius(cell.NearTreeLod) : GroundCoverReleaseRadius;
 
     private string CurrentGroundCoverZoneId()
@@ -1858,7 +1862,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                 };
                 instance.SetMeta("visualMeshVariant", tier.VisualMeshVariant);
                 instance.SetMeta("streamManagedTreeNear", true);
-                ConfigureFoliageRange(instance, tier.Lod, groundCover: false, treeHeight: tier.TreeHeight);
+                ConfigureFoliageRange(instance, tier.Lod, groundCover: false, treeHeight: tier.TreeHeight, ceiling: VillageRangeCeiling);
                 if (FoliageBoundsMeasured && tier.ExtraCullMargin > 0f)
                     instance.ExtraCullMargin = tier.ExtraCullMargin;
                 var insertIndex = 0;
@@ -2363,7 +2367,9 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                 Mathf.FloorToInt(root.X / roofIndexCellSize),
                 Mathf.FloorToInt(root.Z / roofIndexCellSize));
             if (!roofsByCell.TryGetValue(cell, out var candidates)) return false;
-            return candidates.Any(bounds => UnderBuildingRoof(root, bounds));
+            foreach (var bounds in candidates)
+                if (UnderBuildingRoof(root, bounds)) return true;
+            return false;
         }
         var plan = new List<FoliagePlanEntry>();
         yield return () => Act1ConnectedWorld.ProfileWorldBuildStep("agent-b-densified-plan", () =>
@@ -2503,7 +2509,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                 foreach (var sample in template.LowVertices)
                 {
                     var point = target + basis * sample;
-                    if (variant == "FallenBranch_2" && UnderBuildingRoof(ToGlobal(point), roofs))
+                    if (variant == "FallenBranch_2" && UnderIndexedBuildingRoof(ToGlobal(point)))
                     { hidden = true; break; }
                     if (point.Y - target.Y > 2.6f) continue;
                     if (roadSamplesDefinitelyClear) continue;
@@ -2593,7 +2599,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                         instance.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
                     tree!.AddChild(instance);
                     ConfigureFoliageRange(instance, hasLods ? lod : -1, false,
-                        treeHeight);
+                        treeHeight, VillageRangeCeiling);
                 }
             }
             // A visible, independently approachable trunk must stop the player.
@@ -2622,13 +2628,20 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                     throw new InvalidOperationException($"Visible winter tree has no rooted stem geometry: {variant}");
                 // Bake the real yaw and non-uniform plant scale into these few
                 // stem faces. The physics shape itself keeps a unit basis.
-                var baked = faces.Select(vertex => basis * vertex).ToArray();
-                if (variant == "WinterPine")
-                    // Native pine vertices are normalized: select the physical
-                    // height band after scaling, retaining crossing triangles.
-                    baked = Enumerable.Range(0, baked.Length / 3)
-                        .Where(triangle => Enumerable.Range(0, 3).Any(corner => baked[triangle * 3 + corner].Y <= 2.6f))
-                        .SelectMany(triangle => Enumerable.Range(0, 3).Select(corner => baked[triangle * 3 + corner])).ToArray();
+                var baked = new Vector3[faces.Length];
+                var count = 0;
+                for (var i = 0; i < faces.Length; i += 3)
+                {
+                    var a = basis * faces[i];
+                    var b = basis * faces[i + 1];
+                    var c = basis * faces[i + 2];
+                    // Keep the exact original height band, including crossing faces.
+                    if (variant == "WinterPine" && a.Y > 2.6f && b.Y > 2.6f && c.Y > 2.6f) continue;
+                    baked[count++] = a;
+                    baked[count++] = b;
+                    baked[count++] = c;
+                }
+                if (count != baked.Length) Array.Resize(ref baked, count);
                 var shape = new ConcavePolygonShape3D();
                 shape.SetFaces(baked);
                 var collider = new CollisionShape3D
@@ -2803,10 +2816,10 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             .ToArray();
     }
 
-    internal static float FoliageRangeScale(bool groundCover, float treeHeight) =>
-        groundCover ? 1f : Mathf.Clamp(treeHeight / 8f, 1f, LodRangeScaleCeiling);
+    internal static float FoliageRangeScale(bool groundCover, float treeHeight, float? ceiling = null) =>
+        groundCover ? 1f : Mathf.Clamp(treeHeight / 8f, 1f, ceiling ?? LodRangeScaleCeiling);
 
-    internal static void ConfigureFoliageRange(GeometryInstance3D instance, int lod, bool groundCover, float treeHeight)
+    internal static void ConfigureFoliageRange(GeometryInstance3D instance, int lod, bool groundCover, float treeHeight, float? ceiling = null)
     {
         // The same distance cannot serve a sapling and a thirty-metre canopy.
         // Use projected-size parity while preserving matching LOD fade bands.
@@ -2821,7 +2834,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         // meaningful: a tier swap cannot be hidden by moving only one band. The
         // crossover itself is verified per plant in AuditFoliageLodAndCullingBounds,
         // using deferred near-tier descriptors and the resident far-tier instance.
-        var rangeScale = FoliageRangeScale(groundCover, treeHeight);
+        var rangeScale = FoliageRangeScale(groundCover, treeHeight, ceiling);
         instance.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
         instance.VisibilityRangeBegin = rangeScale * (lod switch { 1 => 24, 2 => 60, _ => 0 });
         instance.VisibilityRangeBeginMargin = rangeScale * (lod switch { 1 => 2, 2 => 4, _ => 0 });
@@ -4144,17 +4157,12 @@ public partial class AgentBAct1ExteriorLayer : Node3D
 
     private static IEnumerable<T> EnumerateDescendants<T>(Node root) where T : Node
     {
-        foreach (var child in root.GetChildren())
+        var stack = new Stack<Node>();
+        for (var i = root.GetChildCount() - 1; i >= 0; i--) stack.Push(root.GetChild(i));
+        while (stack.TryPop(out var child))
         {
-            if (child is T typed)
-            {
-                yield return typed;
-            }
-
-            foreach (var nested in EnumerateDescendants<T>(child))
-            {
-                yield return nested;
-            }
+            if (child is T typed) yield return typed;
+            for (var i = child.GetChildCount() - 1; i >= 0; i--) stack.Push(child.GetChild(i));
         }
     }
 }

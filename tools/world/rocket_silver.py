@@ -1,4 +1,4 @@
-"""Small silverwork fitted to the F07 lobe and nose, Y up, in millimetres."""
+"""Small silverwork fitted to the F07 earlobes, Y up, in millimetres."""
 import numpy as np
 
 
@@ -39,7 +39,6 @@ def pieces():
                     if i!=6: tri.append((f-12,g-12,g))
 
     silver = np.array([.78,.76,.70])
-    bead(np.array([12.8,1575.9,63.0]), 1.55, silver)
     for side in (-1,1):
         origin = np.array([side*75.,1571.,-37.])
         bead(origin, 2.2, silver)

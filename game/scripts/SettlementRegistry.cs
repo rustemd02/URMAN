@@ -82,11 +82,15 @@ public sealed class SettlementRegistry
     public static string StableId(string prefix, string sourceKey)
     {
         if (string.IsNullOrWhiteSpace(sourceKey)) throw new ArgumentException("A committed source key is required.");
-        if (StableIds.TryGetValue((prefix, sourceKey), out var cached)) return cached;
-        var id = prefix + "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sourceKey)))[..16];
-        if (StableIds.Count >= MaximumCachedStableIds) StableIds.Clear();
-        StableIds[(prefix, sourceKey)] = id;
-        return id;
+        // The topology worker and the live registry share this bounded cache.
+        lock (StableIds)
+        {
+            if (StableIds.TryGetValue((prefix, sourceKey), out var cached)) return cached;
+            var id = prefix + "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sourceKey)))[..16];
+            if (StableIds.Count >= MaximumCachedStableIds) StableIds.Clear();
+            StableIds[(prefix, sourceKey)] = id;
+            return id;
+        }
     }
     public static string NormalizeNumber(string number)
     {
