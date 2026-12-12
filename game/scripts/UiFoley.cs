@@ -15,6 +15,7 @@ public static class UiFoley
     private static readonly System.Collections.Generic.Dictionary<string, long> LastUse = new(System.StringComparer.Ordinal);
     private const int CacheCapacity = 24;
     private static long _useCounter;
+    private static readonly Random Variation = new(67121);
 
     /// <summary>Creates and attaches an SFX-bus foley player for the host UI.</summary>
     public static AudioStreamPlayer Attach(Node host)
@@ -40,12 +41,24 @@ public static class UiFoley
             return;
         }
 
-        var stream = LoadStream(sample);
-        if (stream is null)
+        var sound = sample switch
         {
-            return;
-        }
+            "paper_open" => "page",
+            "keyboard_key" => "keycap",
+            "ui_click" => "button",
+            _ => sample
+        };
+        var stream = LoadStream(sound);
+        if (stream is null) return;
 
+        player.PitchScale = .966f + Variation.NextSingle() * .068f;
+        player.VolumeDb = sound switch
+        {
+            "button" => -18f,
+            "keycap" => -15f,
+            "page" or "prints" or "pencil" => -13f,
+            _ => -12f
+        };
         player.Stream = stream;
         player.Play();
     }
@@ -73,6 +86,11 @@ public static class UiFoley
             return null;
         }
 
+        // Address doors ask for a wood tap. Keep single taps on props
+        // and give the explicit knock action its two knuckle contacts.
+        if (sample == "wood_tap" && host is InteractionTarget target
+            && target.InteractionId.StartsWith("urman.address:knock/", StringComparison.Ordinal))
+            sample = "knuckles";
         var stream = LoadStream(sample);
         if (stream is null)
         {
@@ -86,6 +104,8 @@ public static class UiFoley
             Stream = stream,
             Bus = AudioSettingsService.SfxBus,
             VolumeDb = volumeDb,
+            PitchScale = sample is "wood_tap" or "door_creak" or "knuckles" or "through_door" or "leaves"
+                ? .958f + Variation.NextSingle() * .084f : 1f,
             UnitSize = unitSize,
             MaxDistance = maxDistance,
             Autoplay = false
@@ -149,7 +169,7 @@ public static class UiFoley
         if (!Cache.TryGetValue(sample, out var stream))
         {
             var path = $"{FoleyDir}/{sample}.wav";
-            stream = ResourceLoader.Exists(path) ? ResourceLoader.Load<AudioStream>(path) : null;
+            stream = AudioSettingsService.LoadSound(path);
             Cache[sample] = stream;
             if (Cache.Count > CacheCapacity)
             {

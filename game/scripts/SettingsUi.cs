@@ -115,7 +115,10 @@ public partial class SettingsUi : CanvasLayer, IAccessibilitySettingsTarget
                      (AudioSettingsService.MasterBus, "Общая громкость"),
                      (AudioSettingsService.AmbienceBus, "Окружение"),
                      (AudioSettingsService.VoiceBus, "Голос"),
-                     (AudioSettingsService.SfxBus, "Эффекты")
+                     (AudioSettingsService.SfxBus, "Эффекты"),
+                     (AudioSettingsService.LoudspeakerBus, "Громкоговорители"),
+                     (AudioSettingsService.MarketBus, "Музыка магазина"),
+                     (AudioSettingsService.TitleBus, "Музыка меню")
                  })
         {
             var row = new HBoxContainer { Name = $"{busName}VolumeRow" };

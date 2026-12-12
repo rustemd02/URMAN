@@ -146,7 +146,7 @@ public partial class W01Controller
         finally { _writingKnock = false; }
         _prologueHutExtinguished = true;
         door.SetPresentationEnabled(false);
-        UiFoley.PlayWorld(this, door.GlobalPosition, "wood_tap", -5f, 10f, 2f);
+        UiFoley.PlayWorld(this, door.GlobalPosition, "knuckles", -12f, 10f, 2f);
         lamp.LightEnergy = 0;
         glass.EmissionEnabled = false;
         glass.AlbedoColor = new Color("161a1b");
@@ -163,7 +163,7 @@ public partial class W01Controller
         if (_nightmareElapsed - _hutKnockTime < wait) return;
         if (_hutReplyBeat < 3)
         {
-            UiFoley.PlayWorld(this, door.GlobalPosition, "wood_tap", -4f, 22f, 4f);
+            UiFoley.PlayWorld(this, door.GlobalPosition, "through_door", -15f, 22f, 4f);
             if (_hutReplyBeat == 0 && _accessibility.Subtitles)
                 ShowNightmareThought("[Стук с другой стороны двери]", 2.2);
         }
@@ -171,7 +171,7 @@ public partial class W01Controller
         {
             if (_hutHinge is { } hinge) hinge.CreateTween().TweenProperty(hinge,"rotation:y",.72f,.85).SetTrans(Tween.TransitionType.Sine);
             PlayPrologueForestVoice(new Vector2(PrologueHutPosition.X,PrologueHutPosition.Z),"forest-name-call","«Айдар…»",0f);
-            UiFoley.PlayWorld(this, door.GlobalPosition, "door_creak", -6f, 20f, 3f);
+            UiFoley.PlayWorld(this, door.GlobalPosition, "door_creak", -13f, 20f, 3f);
             if (_hutDoorLatch is { } latch)
             {
                 var lift = latch.CreateTween();

@@ -92,6 +92,7 @@ public partial class VehicleRadioPlayer : Node3D
         public int RecordedSegmentCount{get;init;}
         public int SyntheticPreviewCount{get;init;}
         public int RepeatedSegmentCount{get;init;}
+        public int PersonalDemoCount{get;init;}
         // Phase kept per station so switching away and back resumes the same
         // point of the same programme instead of restarting it.
         public string? SavedSegmentId{get;set;}
@@ -107,7 +108,8 @@ public partial class VehicleRadioPlayer : Node3D
     private float _fade;
     private float _volume=.65f;
     public bool Enabled { get; private set; }
-    public string Display => _station.DisplayName;
+    public string Display => _station.Timeline.Current is { Origin: "personal-demo" } song
+        ? $"{_station.DisplayName} · {song.Title}" : _station.DisplayName;
     /// <summary>Dial readout for the dashboard: the tuned frequency, or dashes when off.</summary>
     public string Tuning => Enabled ? _station.Frequency : "— —";
     public string CurrentStationId => _station.Id;
@@ -127,7 +129,15 @@ public partial class VehicleRadioPlayer : Node3D
     public override void _Ready()
     {
         AudioSettingsService.EnsureBuses();_native=DisplayServer.GetName()!="headless";
-        foreach(var path in StationPaths)_stations.Add(LoadStation(path));
+        foreach(var path in StationPaths)
+        {
+            var station = LoadStation(path);
+#if TOOLS
+            if (_native && path == StationPath && LocalSongs() is { } songs)
+                station = AuditionAvyl(station, songs);
+#endif
+            _stations.Add(station);
+        }
         if(_stations.Count==0)throw new InvalidDataException("The dial has no stations.");
         _station=_stations[0];
         for(var i=0;i<2;i++)
@@ -138,6 +148,69 @@ public partial class VehicleRadioPlayer : Node3D
         }
         PublishStationMeta();
     }
+
+#if TOOLS
+    // Private listening in the source checkout only. Never read a path from
+    // a save, modify the distribution manifest, or claim recording approval.
+    internal static List<(VehicleRadioSegment Row, AudioStream Stream)>? LocalSongs()
+    {
+        if (!OS.HasFeature("editor") || DisplayServer.GetName() == "headless") return null;
+        var folder = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", ".tools", "avyl-fm"));
+        if (!Directory.Exists(folder)) return null;
+        var songs = new List<(VehicleRadioSegment, AudioStream)>();
+        foreach (var (id, name, language) in new[]
+        {
+            ("kara-urman", "Кара урман", "tt-RU"),
+            ("peregon", "Один перегон", "ru-RU"),
+            ("milash", "Кызыл Миләш", "tt-RU"),
+            ("ramka", "За рамкой", "ru-RU"),
+            ("cups", "Turn My Cup Around", "en")
+        })
+        {
+            var file = new FileInfo(Path.Combine(folder, id + ".mp3"));
+            if (!file.Exists || file.Length is <= 0 or > 4000000) continue;
+            var stream = AudioStreamMP3.LoadFromFile(file.FullName);
+            if (stream is null || stream.GetLength() is not (> 1 and < 120)) continue;
+            songs.Add((new VehicleRadioSegment("local-" + id, "music", language, name, "", "",
+                stream.GetLength(), "personal-only", "local Suno audition", "personal-demo"), stream));
+        }
+        return songs.Count == 0 ? null : songs;
+    }
+
+    private static Station AuditionAvyl(Station broadcast, List<(VehicleRadioSegment Row, AudioStream Stream)> songs)
+    {
+        // Keep the ident and short local bulletins, interleave the songs.
+        // The archive remains available on the second frequency.
+        var programme = new List<VehicleRadioSegment>();
+        var streams = new Dictionary<string, AudioStream?>(StringComparer.Ordinal);
+        var next = 0;
+        foreach (var row in broadcast.Timeline.Segments)
+        {
+            if (row.Kind == "music" || !broadcast.Streams.TryGetValue(row.Id, out var stream) || stream is null) continue;
+            programme.Add(row);
+            streams.Add(row.Id, stream);
+            if (next < songs.Count && row.Id is "avyl-ident" or "school-bus" or "village-photos" or "local-workshop" or "lost-glove")
+            {
+                var demo = songs[next++];
+                programme.Add(demo.Row);
+                streams.Add(demo.Row.Id, demo.Stream);
+            }
+        }
+        for (; next < songs.Count; next++)
+        {
+            programme.Add(songs[next].Row);
+            streams.Add(songs[next].Row.Id, songs[next].Stream);
+        }
+        return new Station
+        {
+            Id = broadcast.Id, DisplayName = broadcast.DisplayName, Frequency = broadcast.Frequency,
+            Timeline = new(programme), Streams = streams, ProgrammedSegmentCount = programme.Count,
+            PlayableSegmentCount = programme.Count, PersonalDemoCount = songs.Count,
+            RecordedSegmentCount = programme.Count(row => row.RightsStatus == "approved"),
+            SyntheticPreviewCount = programme.Count(row => row.IsSyntheticPreview)
+        };
+    }
+#endif
 
     private static Station LoadStation(string path)
     {
@@ -213,6 +286,7 @@ public partial class VehicleRadioPlayer : Node3D
         SetMeta("playableRecordings",PlayableSegmentCount);
         SetMeta("recordedSegments",RecordedSegmentCount);SetMeta("syntheticPreviews",SyntheticPreviewCount);
         SetMeta("repeatedSegments",RepeatedSegmentCount);
+        SetMeta("personalDemoCount",_station.PersonalDemoCount);
         SetMeta("missingRecordings",MissingRecordingCount);
         SetMeta("recordingStatus",$"station={_station.Id}; recorded={RecordedSegmentCount}; repeats={RepeatedSegmentCount}; synthetic-preview={SyntheticPreviewCount}; pending={MissingRecordingCount}; listening and language acceptance remain separate");
     }

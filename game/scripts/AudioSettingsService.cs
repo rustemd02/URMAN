@@ -16,6 +16,9 @@ public static class AudioSettingsService
     public const string AmbienceBus = "Ambience";
     public const string VoiceBus = "Voice";
     public const string SfxBus = "SFX";
+    public const string TitleBus = "TitleMusic";
+    internal const string OutdoorBus = "VillageExterior";
+    internal const string MarketBus = "ShopMusic";
     /// <summary>
     /// Street loudspeakers: the minaret adhan and the square PA. Carries a
     /// reverb and a light distortion so the call reads as a real village
@@ -26,7 +29,7 @@ public static class AudioSettingsService
     private const int CurrentVersion = 1;
     private const float MuteVolumeLinear = 0.001f;
 
-    private static readonly string[] RoutedBuses = [AmbienceBus, VoiceBus, SfxBus, LoudspeakerBus];
+    private static readonly string[] RoutedBuses = [AmbienceBus, VoiceBus, SfxBus, LoudspeakerBus, TitleBus, VehicleCabinAudio.CabinBus, OutdoorBus, MarketBus];
     private static Dictionary<string, float>? _volumes;
 
     private static string FilePath => ProjectSettings.GlobalizePath("user://audio-settings.json");
@@ -44,7 +47,7 @@ public static class AudioSettingsService
             var index = AudioServer.BusCount;
             AudioServer.AddBus(index);
             AudioServer.SetBusName(index, busName);
-            AudioServer.SetBusSend(index, MasterBus);
+            AudioServer.SetBusSend(index, busName is OutdoorBus or MarketBus ? AmbienceBus : MasterBus);
         }
 
         _volumes ??= LoadFile() ?? DefaultVolumes();
@@ -54,6 +57,37 @@ public static class AudioSettingsService
         }
 
         EnsureLoudspeakerEffects();
+        EnsureMixEffects();
+    }
+
+    // A developer can run from a source checkout while the editor is still
+    // importing the new WAVs. Exported packs use the normal imported resources.
+    internal static AudioStream? LoadSound(string path)
+    {
+        if (ResourceLoader.Exists(path)) return ResourceLoader.Load<AudioStream>(path);
+        if (!path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)
+            || !global::Godot.FileAccess.FileExists(path)) return null;
+        return AudioStreamWav.LoadFromFile(path);
+    }
+
+    private static bool _mixReady;
+
+    private static void EnsureMixEffects()
+    {
+        if (_mixReady) return;
+        // Leave quiet lines and room tone alone. Tame the loudest syllables
+        // before the final protection against coincident close sources.
+        var voice = AudioServer.GetBusIndex(VoiceBus);
+        AudioServer.AddBusEffect(voice, new AudioEffectHighPassFilter { CutoffHz = 72f, Resonance = .15f });
+        AudioServer.AddBusEffect(voice, new AudioEffectCompressor
+        {
+            Threshold = -14f, Ratio = 2.2f, AttackUs = 4800f, ReleaseMs = 145f, Gain = 0f
+        });
+        AudioServer.AddBusEffect(AudioServer.GetBusIndex(MasterBus), new AudioEffectHardLimiter
+        {
+            CeilingDb = -1.5f, PreGainDb = 0f, Release = .12f
+        });
+        _mixReady = true;
     }
 
     private static bool _loudspeakerEffectsReady;
@@ -107,6 +141,9 @@ public static class AudioSettingsService
             return;
         }
 
+        // The dashboard and heater bypass the exterior filters while sharing
+        // the ambience control, including when a passenger scene starts muted.
+        if (busName == AmbienceBus) ApplyToServer(VehicleCabinAudio.CabinBus, volume);
         AudioServer.SetBusMute(index, volume < MuteVolumeLinear);
         AudioServer.SetBusVolumeDb(index, volume < MuteVolumeLinear ? -80f : 20f * MathF.Log10(MathF.Max(volume, MuteVolumeLinear)));
     }
@@ -115,6 +152,8 @@ public static class AudioSettingsService
     {
         [MasterBus] = 1f,
         [LoudspeakerBus] = 1f,
+        [TitleBus] = 1f,
+        [MarketBus] = 1f,
         [AmbienceBus] = 1f,
         [VoiceBus] = 1f,
         [SfxBus] = 1f

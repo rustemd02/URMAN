@@ -20,10 +20,10 @@ public partial class VillageSoundMoodDirector : Node
     public const float NightMood = .25f;
 
     private const float LayerFloorDb = -60f;
-    private const float VillageFullDb = -3f;
+    private const float VillageFullDb = -8f;
     private const float DreadDayFullDb = -10f;
     private const float NightVillageFullDb = -12f;
-    private const float NightDreadFullDb = -4f;
+    private const float NightDreadFullDb = -10f;
 
     private readonly AudioStreamPlayer?[] _layers = new AudioStreamPlayer?[2];
     private VillageHouseholdDirector? _households;
@@ -35,6 +35,9 @@ public partial class VillageSoundMoodDirector : Node
     private bool _weatherEnabled = true;
     private bool _moodManual;
     private bool _adhanFocus;
+    private bool _night;
+    private float _openness;
+    private VillageSeason.Setting _season;
 
     public float Mood => _mood;
     public bool WeatherEnabled => _weatherEnabled;
@@ -63,7 +66,7 @@ public partial class VillageSoundMoodDirector : Node
             var player = new AudioStreamPlayer
             {
                 Name = index == 0 ? "VillageLifeLayer" : "VillageDreadLayer",
-                Bus = AudioSettingsService.AmbienceBus,
+                Bus = AudioSettingsService.OutdoorBus,
                 VolumeDb = LayerFloorDb,
                 Autoplay = false
             };
@@ -145,7 +148,7 @@ public partial class VillageSoundMoodDirector : Node
 
     public void ResetToAuthoredMix()
     {
-        _mood = DefaultMood;
+        _mood = _night ? NightMood : DefaultMood;
         _moodManual = false;
         _weatherEnabled = true;
         if (_households is not null)
@@ -160,18 +163,25 @@ public partial class VillageSoundMoodDirector : Node
     /// <summary>Reapplies the mix when the active zone or audibility changes.</summary>
     public void Tick(double delta, string zoneId, bool audible)
     {
-        var zoneChanged = !string.Equals(_zone, zoneId, StringComparison.Ordinal);
+        var night = VillageSeason.IsNight(zoneId == "kara_urman_night");
+        var zoneChanged = _night != night || _season != VillageSeason.Scene
+            || !string.Equals(_zone, zoneId, StringComparison.Ordinal);
+        _season = VillageSeason.Scene;
+        _night = night;
         var audibilityChanged = _audible != audible;
         _zone = zoneId;
         _audible = audible;
-        if (!zoneChanged && !audibilityChanged)
+        var target = audible && AudibleZone ? 1f : 0f;
+        var previous = _openness;
+        _openness = Mathf.MoveToward(previous, target, (float)delta / (audible ? .45f : .28f));
+        if (!zoneChanged && !audibilityChanged && _openness == previous)
         {
             return;
         }
 
         if (!_moodManual && zoneChanged)
         {
-            _mood = string.Equals(zoneId, "kara_urman_night", StringComparison.Ordinal) ? NightMood : DefaultMood;
+            _mood = _night ? NightMood : DefaultMood;
             if (_households is not null)
             {
                 _households.Mood = _mood;
@@ -193,18 +203,22 @@ public partial class VillageSoundMoodDirector : Node
 
     private void Apply()
     {
-        var audible = _audible && AudibleZone;
-        var night = string.Equals(_zone, "kara_urman_night", StringComparison.Ordinal);
         var presence = Mathf.Clamp((_mood - .06f) / .84f, 0f, 1f);
         var villageShape = Mathf.Sqrt(presence);
         float villageDb;
         float dreadDb;
-        if (night)
+        if (_night)
         {
             // Night: the village recedes indoors while the dread layer sits a
             // little above the wind, so the empty street still reads as tense.
             villageDb = Mathf.Lerp(LayerFloorDb, NightVillageFullDb, villageShape);
-            dreadDb = Mathf.Lerp(NightDreadFullDb, -12f, presence);
+            dreadDb = Mathf.Lerp(NightDreadFullDb, -19f, presence);
+            // A summer evening in the village still has people behind its windows.
+            if (!_moodManual && _zone == "village_day" && !VillageSeason.Winter)
+            {
+                villageDb = -18f;
+                dreadDb = LayerFloorDb;
+            }
         }
         else
         {
@@ -212,13 +226,11 @@ public partial class VillageSoundMoodDirector : Node
             dreadDb = Mathf.Lerp(DreadDayFullDb, LayerFloorDb, presence);
         }
 
-        // Interiors, dialogue, the prologue and the debug panel's modal all
-        // silence the layers; the weather bed owns its own shelter routing.
-        if (!audible)
-        {
-            villageDb = LayerFloorDb;
-            dreadDb = LayerFloorDb;
-        }
+        // Let the street fade under a closing door. A call to prayer still
+        // owns the dread cut immediately, independent of this transition.
+        var fadeDb = Mathf.LinearToDb(Mathf.Max(.001f, Mathf.SmoothStep(0f, 1f, _openness)));
+        villageDb += fadeDb;
+        dreadDb += fadeDb;
 
         if (_adhanFocus)
         {

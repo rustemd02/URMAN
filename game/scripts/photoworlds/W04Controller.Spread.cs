@@ -148,6 +148,8 @@ public partial class W04Controller
             || !CanBeginCommonAction(NoteInteractionId, out _, out _)) return false;
         _commonSpreadElapsed = 0f;
         _commonSpreadMoving = true;
+        var first = _commonSpreadCards[0].Print;
+        UiFoley.PlayWorld(first, first.GlobalPosition, "prints", -13f, 6f, 2f);
         if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController { ReducedMotion: true })
             _commonSpreadElapsed = CommonSpreadDuration;
         return false;

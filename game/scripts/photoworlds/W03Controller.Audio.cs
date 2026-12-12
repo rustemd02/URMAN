@@ -22,7 +22,7 @@ public partial class W03Controller
         // Pose projections and the reduced-motion instant path never call this hook.
         _houseShutterAudioGeneration = _housePhysicalActionGeneration;
         _houseShutterAudioSession = _housePhysicalActionSession;
-        _houseShutterFoley = UiFoley.PlayWorld(_world, at, "door_creak", -23f, 8f, 1.5f)
+        _houseShutterFoley = UiFoley.PlayWorld(_world, at, "shutter", -14f, 8f, 1.5f)
             as WorldFoleyPlayer;
     }
 

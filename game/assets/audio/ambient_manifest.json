@@ -211,8 +211,8 @@
         "rms": 0.03499893252398677,
         "loopBoundaryDelta": 0.00299072265625
       },
-      "volumeDb": -14,
-      "gainNote": "-3 -> -10 (2026-10-04) -> -14 dB (author: blizzard quieter overall, 2026-10-04 evening)"
+      "volumeDb": -16,
+      "gainNote": "-3 -> -10 (2026-10-04) -> -14 dB (author: blizzard quieter overall, 2026-10-04 evening) -> -16 dB (quiet approach, 2026-12-12)"
     },
     {
       "id": "ambient.village-yard",
@@ -245,8 +245,8 @@
         "rms": 0.03499893252398677,
         "loopBoundaryDelta": 0.00299072265625
       },
-      "volumeDb": -14,
-      "gainNote": "-3 -> -10 (2026-10-04) -> -14 dB (author: blizzard quieter overall, 2026-10-04 evening)"
+      "volumeDb": -18,
+      "gainNote": "-3 -> -10 (2026-10-04) -> -14 dB (author: blizzard quieter overall, 2026-10-04 evening) -> -18 dB (sheltered yard, 2026-12-12)"
     },
     {
       "id": "ambient.village-return",
@@ -279,8 +279,8 @@
         "rms": 0.03499893252398677,
         "loopBoundaryDelta": 0.00299072265625
       },
-      "volumeDb": -14,
-      "gainNote": "-3 -> -10 (2026-10-04) -> -14 dB (author: blizzard quieter overall, 2026-10-04 evening)"
+      "volumeDb": -15,
+      "gainNote": "-3 -> -10 (2026-10-04) -> -14 dB (author: blizzard quieter overall, 2026-10-04 evening) -> -15 dB (return to the lane, 2026-12-12)"
     },
     {
       "id": "ambient.photoworld-forest",

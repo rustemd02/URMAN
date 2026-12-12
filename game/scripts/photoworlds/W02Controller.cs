@@ -34,8 +34,10 @@ public partial class W02Controller : Node3D
     {
         yield return SummerWillowScenePath;
         yield return SummerWillowFarScenePath;
-        yield return BoardContactAudioPath;
-        yield return WaterAnswerAudioPath;
+        // The editor may still be importing these one-shots. In that case
+        // UiFoley reads the raw WAV when needed, without blocking the scene.
+        if (ResourceLoader.Exists(BoardContactAudioPath)) yield return BoardContactAudioPath;
+        if (ResourceLoader.Exists(WaterAnswerAudioPath)) yield return WaterAnswerAudioPath;
         foreach (var path in PainterlyMaterialLibrary.DynamicResourcePaths(new[]
             { "grass", "wood_cut", "grass_tuft", "wood_carved", "leaf_birch", "cloth", "paper" }))
             yield return path;

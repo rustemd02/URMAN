@@ -380,16 +380,23 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         _resumeButton.GrabFocus();
     }
 
-    private static Button ShellButton(string name, string text) => new()
+    private AudioStreamPlayer? _menuFoley;
+
+    private Button ShellButton(string name, string text)
     {
-        Name = name,
-        Text = text,
-        ThemeTypeVariation = UrmanUiTheme.MenuButton,
-        Alignment = HorizontalAlignment.Left,
-        CustomMinimumSize = new Vector2(360, 56),
-        FocusMode = Control.FocusModeEnum.All,
-        MouseDefaultCursorShape = Control.CursorShape.PointingHand
-    };
+        var button = new Button
+        {
+            Name = name,
+            Text = text,
+            ThemeTypeVariation = UrmanUiTheme.MenuButton,
+            Alignment = HorizontalAlignment.Left,
+            CustomMinimumSize = new Vector2(360, 56),
+            FocusMode = Control.FocusModeEnum.All,
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand
+        };
+        button.Pressed += () => UiFoley.Play(_menuFoley ??= UiFoley.Attach(this), "button");
+        return button;
+    }
 
     private async Task SaveAsync()
     {
