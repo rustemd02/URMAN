@@ -1,0 +1,38 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/props/folklore/Shurale.glb" id="1"]
+
+[ext_resource type="PackedScene" path="res://assets/models/props/folklore/SuAnasy.glb" id="2"]
+
+[ext_resource type="PackedScene" path="res://assets/models/props/folklore/Bichura.glb" id="3"]
+
+[ext_resource type="PackedScene" path="res://assets/models/props/folklore/MunchaIyase.glb" id="4"]
+
+[ext_resource type="PackedScene" path="res://assets/models/props/folklore/Albasty.glb" id="5"]
+
+[ext_resource type="PackedScene" path="res://assets/models/props/folklore/Ubyr.glb" id="6"]
+
+[ext_resource type="PackedScene" path="res://assets/models/props/folklore/Zilant.glb" id="7"]
+
+[node name="Folklore" type="Node3D"]
+
+[node name="Shurale" parent="." instance=ExtResource("1")]
+position = Vector3(-0.21509433962264152,0,0.0)
+
+[node name="SuAnasy" parent="." instance=ExtResource("2")]
+position = Vector3(-0.10943396226415095,0,0.0)
+
+[node name="Bichura" parent="." instance=ExtResource("3")]
+position = Vector3(0.11132075471698114,0,0.0)
+
+[node name="MunchaIyase" parent="." instance=ExtResource("4")]
+position = Vector3(0.21509433962264152,0,0.0)
+
+[node name="Albasty" parent="." instance=ExtResource("5")]
+position = Vector3(-0.1811320754716981,0,0.205)
+
+[node name="Ubyr" parent="." instance=ExtResource("6")]
+position = Vector3(0.17735849056603772,0,0.205)
+
+[node name="Zilant" parent="." instance=ExtResource("7")]
+position = Vector3(0.0,0,0.205)
