@@ -2380,7 +2380,15 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             return candidates.Any(bounds => UnderBuildingRoof(root, bounds));
         }
         var plan = new List<FoliagePlanEntry>();
-        yield return () => Act1ConnectedWorld.ProfileWorldBuildStep("agent-b-densified-plan", () => plan = BuildDensifiedPlan());
+        yield return () => Act1ConnectedWorld.ProfileWorldBuildStep("agent-b-densified-plan", () =>
+        {
+            plan = BuildDensifiedPlan();
+            // Filter before batching. Streaming near LODs can otherwise restore
+            // trees and bushes in the rapids after the gorge mesh cleanup.
+            if (VillageSeason.Summer)
+                plan.RemoveAll(p => Mathf.Abs(p.Position.Y - Act1ConnectedWorld.GorgeCentreZ(p.Position.X))
+                    < AgentBAct1HeightField.GorgeHalfWidth - .4f);
+        });
         var maxRoadHalfWidth = AgentBAct1HeightField.MaxRoadHalfWidth;
         var architecture = GetNode<StaticBody3D>("AgentB_ArchitectureCollision");
         var stemCount = 0;

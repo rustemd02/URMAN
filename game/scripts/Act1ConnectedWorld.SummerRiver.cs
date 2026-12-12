@@ -1,4 +1,5 @@
 using Godot;
+using System.Collections.Generic;
 using Field = Urman.Experiments.AgentBAct1.AgentBAct1HeightField;
 
 namespace Urman.Godot;
@@ -8,14 +9,18 @@ public partial class Act1ConnectedWorld
     private void AddSummerRiver(Node3D gorge)
     {
         foreach (var child in gorge.GetChildren())
-            if (child is Node3D stream && stream.Name.ToString().StartsWith("GorgeStream"))
+            if (child is Node3D stream && (stream.Name.ToString().StartsWith("GorgeStream")
+                || stream.Name.ToString().StartsWith("GorgeRock_")))
                 stream.Hide();
 
         // Both outer rims rise. Build upstream from the common low point, keeping
         // the cross sections level and the current downhill over terrain noise.
         var mouth = Mathf.Round(RavineCentreX(GorgeCentreZ(50)));
         var water = new ShaderMaterial { Shader = new Shader { Code = RapidsShader } };
-        var stone = new StandardMaterial3D { AlbedoColor = new Color("47483f"), Roughness = .31f };
+        var stone = PainterlyMaterialLibrary.ForColor("756c5b", "stone");
+        var plants = new List<Transform3D>();
+        using var bank = new SurfaceTool();
+        bank.Begin(Mesh.PrimitiveType.Triangles);
         using var shape = GorgeRockMesh(47);
         using var rocks = new SurfaceTool();
         rocks.Begin(Mesh.PrimitiveType.Triangles);
@@ -32,8 +37,11 @@ public partial class Act1ConnectedWorld
                 level[i] = Mathf.Max(bed + .88f, i == 0 ? bed : level[i-1] + .002f);
             }
 
+            foreach (int hand in new[] { -1, 1 })
+                BuildSummerBank(bank, rocks, shape, plants, level, mouth, side, hand);
+
             // In flow coordinates the upstream distance is negative on both arms.
-            var shoals = new System.Collections.Generic.List<Vector2>();
+            var shoals = new List<Vector2>();
             var rng = new System.Random(179 + side);
             for (int i = 14; i < rows - 6; i += rng.Next(24, 49))
             {
@@ -44,14 +52,14 @@ public partial class Act1ConnectedWorld
                     float x = X(row), lateral = offset + k * 1.34f;
                     float z = GorgeCentreZ(x) + lateral;
                     var bed = Field.CollisionGround(x, z);
-                    float radius = .52f + rng.NextSingle() * .52f;
-                    float height = Mathf.Max(.48f, level[row] - bed + .32f);
+                    float radius = .56f + rng.NextSingle() * .54f;
+                    float height = Mathf.Max(.48f, level[row] - bed + (k == 0 ? .65f : .32f));
                     var scale = new Vector3(radius * 1.18f, height * .78f, radius);
                     var basis = new Basis(Vector3.Up, x) * Basis.FromScale(scale);
                     rocks.AppendFrom(shape, 0, new Transform3D(basis, new(x, bed + height * .28f, z)));
                     shoals.Add(new(-row / 3f, lateral));
                     if (k == 0 && Mathf.Abs(x - SuspensionBridgeX) < 25)
-                        AddRiverSpray(gorge, new(x + side * radius, level[row], z), -side);
+                        AddRiverSpray(gorge, new(x + side * radius * .85f, level[row], z), -side);
                 }
             }
 
@@ -73,7 +81,9 @@ public partial class Act1ConnectedWorld
                         float trail = Mathf.SmoothStep(-1.6f, -.55f, d.X) * (1 - Mathf.SmoothStep(.3f, 6, d.X));
                         wake = Mathf.Max(wake, trail * (1 - Mathf.SmoothStep(.25f, width, Mathf.Abs(d.Y))));
                     }
-                    sheet.SetColor(new Color(wake, Mathf.Abs(lateral) / 6.4f, 0));
+                    float shore = Mathf.SmoothStep(BankToe(x, Mathf.Sign(lateral)) - .68f,
+                        BankToe(x, Mathf.Sign(lateral)) + .4f, Mathf.Abs(lateral));
+                    sheet.SetColor(new Color(wake, Mathf.Abs(lateral) / 6.4f, shore));
                     sheet.SetUV(uv);
                     sheet.SetNormal(Vector3.Up);
                     sheet.AddVertex(new(x, level[i], z + lateral));
@@ -88,15 +98,103 @@ public partial class Act1ConnectedWorld
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, ExtraCullMargin = .4f
             });
         }
+        bank.GenerateNormals();
+        var soil = new ShaderMaterial { Shader = new Shader { Code = BankShader } };
+        soil.SetShaderParameter("earth", GD.Load<Texture2D>("res://assets/textures/painterly/damp_earth_v5_albedo.png"));
+        var ferns = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            Mesh = Meadow(fern: true), InstanceCount = plants.Count };
+        for (int i = 0; i < plants.Count; i++) ferns.SetInstanceTransform(i, plants[i]);
+        gorge.AddChild(new MultiMeshInstance3D { Name = "BankFerns", Multimesh = ferns,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        gorge.AddChild(new MeshInstance3D { Name = "SummerShingle", Mesh = bank.Commit(),
+            MaterialOverride = soil });
         gorge.AddChild(new MeshInstance3D { Name = "WetBoulders", Mesh = rocks.Commit(), MaterialOverride = stone });
         if (DisplayServer.GetName() != "headless") gorge.AddChild(new RiverRush { World = this });
+    }
+
+    private static float BankToe(float x, float hand) =>
+        3.38f + .56f * Mathf.Sin(.23f*x + hand*1.6f) + .28f * Mathf.Cos(.79f*x - hand)
+        + .14f * Mathf.Sin(2.42f*x + hand);
+
+    private static void BuildSummerBank(SurfaceTool bank, SurfaceTool rocks, Mesh shape,
+        List<Transform3D> plants, float[] level, float mouth, int side, int hand)
+    {
+        var random = new System.Random(843 + 19 * side + hand);
+        // Cross sections follow the channel, with a low gravel shelf, a cut
+        // face and a buried seam beneath the unmodified grass at the rim.
+        Vector3[] last = new Vector3[8], row = new Vector3[8];
+        void Vertex(Vector3 p)
+        {
+            float distance = (p.Z - GorgeCentreZ(p.X)) * hand;
+            int index = Mathf.Clamp(Mathf.RoundToInt(Mathf.Abs(p.X - mouth) * 3), 0, level.Length - 1);
+            bank.SetUV(new(p.X, p.Y + distance*.4f));
+            bank.SetUV2(new(p.Y - level[index], distance));
+            bank.AddVertex(p);
+        }
+        for (int i = 0; i < level.Length; i++)
+        {
+            float x = mouth + side*i/3f, z = GorgeCentreZ(x), toe = BankToe(x, hand);
+            float shelf = .45f + .23f * Mathf.Sin(x * .74f + hand) + .11f * Mathf.Cos(x*2.7f);
+            float lip = 6.74f + .5f * Mathf.Sin(x*.37f + hand);
+            float rise = Field.CollisionGround(x, z + hand*7.9f) - level[i];
+            Vector3 At(float d, float h) => new(x, level[i] + h, z + hand*d);
+            row[0] = At(toe - .48f, -.75f);
+            row[1] = At(toe + .17f, .14f);
+            row[2] = At(toe + .63f, shelf);
+            row[3] = At(toe + 1.12f, shelf + .53f);
+            row[4] = At(4.96f + .32f * Mathf.Sin(x + hand), rise*.37f);
+            row[5] = At(5.47f + .29f * Mathf.Sin(x*.61f + hand), rise*.61f);
+            row[6] = At(lip, rise*.92f);
+            row[7] = At(7.92f, rise - .52f);
+            // Leave the tributary mouth open.
+            if (hand > 0 && i < 15) continue;
+            if (i > (hand > 0 ? 15 : 0))
+            {
+                for (int j = 1; j < row.Length; j++)
+                {
+                    var a = last[j-1]; var b = last[j]; var c = row[j]; var d = row[j-1];
+                    if (side * hand < 0) (b,d) = (d,b);
+                    Vertex(a); Vertex(d); Vertex(c);
+                    Vertex(a); Vertex(c); Vertex(b);
+                }
+            }
+            float patch = Mathf.Sin(x*.57f + hand) + .66f*Mathf.Cos(x*1.35f - hand);
+            if (patch > -.54f)
+            {
+                foreach (int j in new[] { 2, 5, 6 })
+                {
+                    if (random.NextSingle() > .58f + .3f*patch) continue;
+                    var root = row[j].Lerp(row[j+1], random.NextSingle() * .54f);
+                    root.Y -= .075f;
+                    var scale = 1.15f + random.NextSingle() * 1.15f;
+                    plants.Add(new Transform3D(new Basis(Vector3.Up, x*3.1f)
+                        * Basis.FromScale(Vector3.One * scale), root));
+                }
+            }
+            if (i % 3 == 0 && patch < .54f)
+            {
+                // Outcrops form low, broken shelves with smaller scree below.
+                for (int k = 0; k < 5; k++)
+                {
+                    int j = k == 0 ? 3 : random.Next(0, 3);
+                    float r = k == 0 ? .8f + .76f*random.NextSingle() : .11f + .39f*random.NextSingle();
+                    var centre = row[j].Lerp(row[j+1], random.NextSingle());
+                    centre.X += .25f * (random.NextSingle() - .5f);
+                    centre.Z += hand*r*.14f;
+                    var basis = new Basis(Vector3.Up, random.NextSingle()*.52f - .26f)
+                        * Basis.FromScale(new Vector3(1.62f, .57f, 1f)*r);
+                    rocks.AppendFrom(shape, 0, new Transform3D(basis, centre));
+                }
+            }
+            (row,last) = (last,row);
+        }
     }
 
     private static void AddRiverSpray(Node3D gorge, Vector3 at, int direction)
     {
         gorge.AddChild(new CpuParticles3D {
-            Position = at, Amount = 32, Lifetime = .62, Direction = new(direction * .72f, 1, 0),
-            Spread = 38, InitialVelocityMin = 2.1f, InitialVelocityMax = 4.1f,
+            Position = at, Amount = 64, Lifetime = .72, Direction = new(direction * .72f, 1, 0),
+            Spread = 38, InitialVelocityMin = 2.1f, InitialVelocityMax = 4.8f,
             Gravity = new(0, -9.8f, 0), ScaleAmountMin = .35f, ScaleAmountMax = 1,
             Mesh = new SphereMesh { Radius = .042f, Height = .12f, RadialSegments = 5, Rings = 2,
                 Material = new StandardMaterial3D { AlbedoColor = new Color("dcece2") } },
@@ -104,9 +202,7 @@ public partial class Act1ConnectedWorld
         });
     }
 
-    private const string RapidsShader = """
-        shader_type spatial;
-        render_mode cull_disabled;
+    private const string RiverNoise = """
         float grain(vec2 p) {
             vec2 i = floor(p);
             vec2 f = smoothstep(vec2(0.), vec2(1.), fract(p));
@@ -114,22 +210,55 @@ public partial class Act1ConnectedWorld
             h = fract(sin(h) * 43758.54);
             return mix(mix(h.x,h.y,f.x), mix(h.z,h.w,f.x), f.y);
         }
+        """;
+
+    private const string BankShader = """
+        shader_type spatial;
+        render_mode cull_disabled;
+        uniform sampler2D earth : source_color, repeat_enable, filter_linear_mipmap;
+        """ + RiverNoise + """
+        void fragment() {
+            float h = UV2.x;
+            float blotch = grain(UV * .51);
+            float grit = grain(UV * 5.3);
+            float layer = grain(vec2(UV.x * .37, UV.y * 3.2 + blotch * 2. + grit*.3));
+            vec3 soil = mix(vec3(.073,.045,.026),vec3(.29,.194,.113),layer);
+            float moss = smoothstep(.49,.74,blotch*.74 + grit*.23 + .035*h);
+            vec3 green = mix(vec3(.051,.086,.025),vec3(.22,.28,.067),grit);
+            float turf = smoothstep(5.5,7.3,UV2.y + blotch + .42*grit);
+            vec3 pigment = mix(soil,green,max(moss,turf));
+            float damp = smoothstep(.04,1.3,h + grit*.21);
+            vec3 detail = texture(earth, UV*.38).rgb;
+            ALBEDO = pigment * (.56 + detail * 2.6) * mix(.39,1.,damp);
+            ROUGHNESS = mix(.36,.93,damp);
+            SPECULAR = .16;
+        }
+        """;
+
+    private const string RapidsShader = """
+        shader_type spatial;
+        render_mode cull_disabled;
+        """ + RiverNoise + """
         void vertex() {
-            float a = UV.x * 4.3 + sin(UV.y * 3.) - TIME * 9.;
-            float b = UV.x * 6.7 - UV.y * 2.4 - TIME * 12.;
-            VERTEX.y += (sin(a) + .52 * sin(b)) * (.043 + .116 * COLOR.r);
+            float warp = grain(UV * vec2(.63, .82) - vec2(TIME, 0.));
+            float a = UV.x * 3.1 + 4. * warp + sin(UV.y * 3.) - TIME * 7.;
+            float b = UV.x * 5.2 - UV.y * 2.4 - TIME * 10.;
+            VERTEX.y += (sin(a) + .52 * sin(b)) * (.034 + .125 * COLOR.r)
+                + COLOR.r * .15 * warp;
         }
         void fragment() {
             float wake = COLOR.r;
-            vec2 p = UV - vec2(TIME * 2.35, 0.);
-            p.y += .16 * sin(p.x * 1.7 + UV.y * 2.) + wake * .22 * sin(UV.x * 4. + TIME * 3.);
-            float swell = grain(p * vec2(1.7, 2.8));
-            float froth = grain((p + vec2(TIME * .46, swell * .24)) * vec2(4., 8.));
-            float bubbles = grain(p * vec2(11., 16.));
-            float crest = .52 * swell + .31 * froth + .17 * bubbles;
-            float foam = smoothstep(.69, .86, crest + .41 * wake + .09 * COLOR.g);
-            vec3 deep = mix(vec3(.019,.074,.072), vec3(.105,.235,.198), COLOR.g);
-            ALBEDO = mix(deep + vec3(.09,.15,.15) * crest, vec3(.72,.84,.79) * (.72 + .28*bubbles), foam);
+            vec2 p = UV - vec2(TIME * 2.75, 0.);
+            p.y += .26 * sin(p.x * 1.7 + UV.y * 2.) + wake * .31 * sin(UV.x * 4. + TIME * 3.);
+            float swell = grain(p * vec2(.94, 2.3));
+            float froth = grain((p + vec2(TIME * .65, swell * .38)) * vec2(3.4, 7.));
+            float bubbles = grain((p + vec2(froth * .14, swell * .08)) * vec2(10., 17.));
+            float crest = .46 * swell + .34 * froth + .20 * bubbles;
+            float lace = 1. - smoothstep(.015,.095,abs(froth - .51));
+            float boil = grain(UV * vec2(2.,2.8) - vec2(TIME*3., sin(TIME + UV.x)));
+            float foam = smoothstep(.66, .845, crest + (.35 + .26*boil) * wake + .24 * COLOR.b + .11 * lace);
+            vec3 deep = mix(vec3(.012,.065,.067), vec3(.092,.21,.157), COLOR.g);
+            ALBEDO = mix(deep + vec3(.07,.135,.13) * crest, vec3(.82,.93,.87) * (.71 + .29*bubbles), foam);
             ROUGHNESS = mix(.19, .74, foam);
             vec3 slope = cross(dFdx(VERTEX), dFdy(VERTEX));
             NORMAL = normalize(faceforward(normalize(slope), -VIEW, normalize(slope))
