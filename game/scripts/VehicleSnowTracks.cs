@@ -77,7 +77,7 @@ public partial class VehicleSnowTracks : Node3D
     private Vector2[] _last = Array.Empty<Vector2>();
     private bool[] _hasLast = Array.Empty<bool>();
     private bool[] _lastOffRoad = Array.Empty<bool>();
-    private float[] _travelled = Array.Empty<float>();
+    private Vector2[] _station = Array.Empty<Vector2>();
     private readonly List<MeshInstance3D> _blockedSurfaces = new();
     private bool _blockedBound;
     private int _cursor;
@@ -125,7 +125,7 @@ public partial class VehicleSnowTracks : Node3D
         _last = new Vector2[TrackedWheels.Length];
         _hasLast = new bool[TrackedWheels.Length];
         _lastOffRoad = new bool[TrackedWheels.Length];
-        _travelled = new float[TrackedWheels.Length];
+        _station = new Vector2[TrackedWheels.Length];
         _radius = new float[TrackedWheels.Length];
         _rutWidth = new float[TrackedWheels.Length];
         _tyreWidth = new float[TrackedWheels.Length];
@@ -208,7 +208,7 @@ public partial class VehicleSnowTracks : Node3D
             if (wheel is null || !GodotObject.IsInstanceValid(wheel)) continue;
             var position = wheel.GlobalPosition;
             var here = new Vector2(position.X, position.Z);
-            if (!_hasLast[index]) { _last[index] = here; _hasLast[index] = true; _travelled[index] = 0f; continue; }
+            if (!_hasLast[index]) { _last[index] = _station[index] = here; _hasLast[index] = true; continue; }
             var previous = _last[index];
             _last[index] = here;
             var movement = here - previous;
@@ -217,12 +217,20 @@ public partial class VehicleSnowTracks : Node3D
             // Session boundaries and debug spawns teleport the car; the previous
             // session's ruts are dropped exactly like the footprint window resets.
             if (distance > Mathf.Max(MaximumFrameTravel, Mathf.Abs(speed) * dt * 2f + .2f)) { ClearRuts(); return; }
-            _travelled[index] += distance;
-            if (_travelled[index] < StationSpacing || Mathf.Abs(speed) < MinimumSpeed) continue;
-            if (TryStamp(index, position, previous, here, distance, movement / distance))
-                _travelled[index] -= StationSpacing;
-            else
-                _travelled[index] = 0f;
+            // The previous physics frame only guards teleports. Draw the
+            // entire chord since the last station, including slow frames.
+            var start = _station[index];
+            var chord = here - start;
+            if (Mathf.Abs(speed) < MinimumSpeed)
+            {
+                _station[index] = here;
+                _lastOffRoad[index] = false;
+                continue;
+            }
+            if (chord.LengthSquared() < StationSpacing * StationSpacing) continue;
+            _station[index] = here;
+            var span = chord.Length();
+            TryStamp(index, position, start, here, span, chord / span);
         }
     }
 
@@ -247,9 +255,9 @@ public partial class VehicleSnowTracks : Node3D
         // The packed carriageway owns its own authored ruts; start and stop the
         // decal at its verge instead of bridging the packed lane.
         if (!offRoad || !_lastOffRoad[index]) { _lastOffRoad[index] = offRoad; return false; }
-        if (BlockedByIce(here)) return false;
+        if (BlockedByIce(here) || BlockedByIce(previous)) return false;
         // VIS-016: the pressed pair is only drawn where the wheel actually travelled. The
-        // straight segment between two physics frames can cut the corner of a fence, a wall
+        // straight segment between two wheel stations can cut the corner of a fence, a wall
         // or a stack; a rut that crosses one of those claims a drive that never happened, so
         // the stamp is dropped and the chain restarts on the next station.
         if (SnowTrackObstruction.CrossesSolid(GetWorld3D(), previous, here, hubHeight,
@@ -272,7 +280,11 @@ public partial class VehicleSnowTracks : Node3D
         basis = basis.Rotated(basis.X, -along);
         basis = basis.Rotated(basis.Z, roll);
         var midpoint = (previous + here) * .5f;
-        var transform = new Transform3D(basis.Scaled(new Vector3(rutWidth, 1f, length)),
+        // Scale along the tyre axes. World scaling swaps width and length
+        // on east-west runs and shears diagonal tracks. Include the rise.
+        var slopeLength = new Vector2(length, support - previousSupport).Length();
+        var stamp = new Basis(basis.X * rutWidth, basis.Y, basis.Z * slopeLength);
+        var transform = new Transform3D(stamp,
             new Vector3(midpoint.X, (support + previousSupport) * .5f + SurfaceOffset, midpoint.Y));
         var slot = _cursor;
         _cursor = (_cursor + 1) % QuadBudget;
@@ -428,7 +440,7 @@ public partial class VehicleSnowTracks : Node3D
     private void ClearRuts()
     {
         for (var index = 0; index < _hasLast.Length; index++)
-        { _hasLast[index] = false; _lastOffRoad[index] = false; _travelled[index] = 0f; }
+        { _hasLast[index] = false; _lastOffRoad[index] = false; }
         for (var index = 0; index < _hasStamp.Length; index++)
         { _hasStamp[index] = false; _stampCentre[index] = Vector2.Zero; _stamps[index] = 0; }
         _cursor = 0;
@@ -469,7 +481,10 @@ public partial class VehicleSnowTracks : Node3D
             float press = 1.0 - smoothstep(0.30, 0.72, across);
             ALBEDO = snow_tint.rgb * (vec3(0.90) + detail * 0.12)
                 * mix(vec3(1.0), rut_instance.rgb, 0.35) * mix(1.0, 0.93, press);
-            ROUGHNESS = 0.81;
+            // A compressed icy floor with a bright rim of displaced powder.
+            float rim = smoothstep(0.42, 0.63, across) * (1.0 - smoothstep(0.65, 0.88, across));
+            ALBEDO *= 1.0 + 0.10 * rim - 0.055 * press;
+            ROUGHNESS = 0.84 + 0.10 * rim - 0.23 * press;
             SPECULAR = 0.25;
             METALLIC = 0.0;
             float fade = 1.0 - smoothstep(fade_near, fade_far, distance(rut_world.xz, fade_origin.xz));
