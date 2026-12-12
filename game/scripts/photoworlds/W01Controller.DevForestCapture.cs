@@ -33,10 +33,14 @@ public partial class W01Controller
             // URMAN_FOREST_STILLS="20,60:25,104": stand at those metres (optional :pitch degrees), shoot, quit.
             _devStills = System.Environment.GetEnvironmentVariable("URMAN_FOREST_STILLS")?.Split(',', StringSplitOptions.RemoveEmptyEntries);
         }
-        void Place(float progress, float pitch, float turn = 0f)
+        void Place(float progress, float pitch, float turn = 0f, float? stopAcross = null)
         {
-            var at = ToGlobal(PrologueRoutePoint(progress, 0f, .05f));
-            var ahead = ToGlobal(PrologueRoutePoint(Mathf.Min(progress + 3f, PrologueRouteLength), 0f, .05f));
+            // A fourth coordinate specifies a cross-road offset in the stop set,
+            // so stills can be framed at the side porch instead of on the main trail.
+            Vector3 Point(float u) => ToGlobal(stopAcross is float v ? StopPoint(u, v, .05f)
+                : PrologueRoutePoint(Mathf.Min(u, PrologueRouteLength), 0f, .05f));
+            var at = Point(progress);
+            var ahead = Point(progress + 3f);
             player.GlobalPosition = at;
             player.Velocity = Vector3.Zero;
             var flat = new Vector3(ahead.X - at.X, 0f, ahead.Z - at.Z);
@@ -46,6 +50,7 @@ public partial class W01Controller
         void Save(string label)
         {
             var name = $"{DevForestCaptureDir}/f{_devShot++:000}_{label}.png";
+            if (OS.GetName() == "macOS") RenderingServer.ForceDraw(false);
             GetViewport().GetTexture().GetImage().SavePng(name);
             GD.Print($"forest-capture: {name}");
         }
@@ -54,7 +59,8 @@ public partial class W01Controller
         {
             if (_devStill >= stills.Length) { GetTree().Quit(); return; }
             var parts = stills[_devStill].Split(':');
-            Place(Number(parts[0]), parts.Length > 1 ? Number(parts[1]) : 0f, parts.Length > 2 ? Number(parts[2]) : 0f);
+            Place(Number(parts[0]), parts.Length > 1 ? Number(parts[1]) : 0f, parts.Length > 2 ? Number(parts[2]) : 0f,
+                parts.Length > 3 ? Number(parts[3]) : null);
             _devStillClock += delta;
             if (_devStillClock < (_devStill == 0 ? 4.0 : 1.6)) return;
             Save("p" + stills[_devStill].Replace(':', '_').Replace('-', 'm'));

@@ -1,5 +1,4 @@
 using System;
-using System.Text.Json.Nodes;
 using Godot;
 
 namespace Urman.Godot;
@@ -22,10 +21,6 @@ public partial class W01Controller
     private SpotLight3D? _stopLamp;
     private OmniLight3D? _stopLampFill, _stopShelterFill;
     private StandardMaterial3D? _stopBulb;
-    private Node3D? _stopMitten;
-    private InteractionTarget? _stopMittenTarget;
-    private bool _takingMitten;
-    private readonly bool[] _stopFired = new bool[12];
     private bool _stopLeft;
     // The journal is available on demand, including before the voice or the signal.
     internal RuntimeBridge.PhotoWorldHintProjection StopJournalHint(bool branchMoved)
@@ -34,7 +29,7 @@ public partial class W01Controller
             return new("prologue-exit", "К дороге", "За поворотом тропа выходит на поляну.", "Бегите по следам до конца поляны.");
         if (_loop == Loop.Escape)
             return new("prologue-branch", "За сторожкой", "За сторожкой тропу перегородила ветка.", LoopInstruction());
-        return new("prologue-hut", LoopInstruction(), "Тропа к роднику", LoopInstruction());
+        return new("prologue-hut", LoopInstruction(), "Лес у остановки", LoopInstruction());
     }
 
     private static (Vector2 Along, Vector2 Across) PrologueStopAxes()
@@ -89,7 +84,8 @@ public partial class W01Controller
                 material.SetShaderParameter("snow_sparkle", 0f);
                 material.SetShaderParameter("snow_roughness_range", new Vector2(.88f, .97f));
                 material.SetShaderParameter("roughness_value", .94f);
-                material.SetShaderParameter("specular_value", .08f);
+                material.SetShaderParameter("specular_value", 0f);
+                material.SetShaderParameter("road_glaze", false);
                 material.SetShaderParameter("snow_relief_scale", .3f);
                 return material;
             }
@@ -162,7 +158,7 @@ public partial class W01Controller
         Piece(shelter, "BackWall", new(3.5f, 2.35f, .14f), new(0f, 1.17f, -.55f), paint, solid: true);
         Piece(shelter, "BackWallBand", new(3.52f, .5f, .15f), new(0f, .25f, -.55f), concrete);
         Piece(shelter, "Side-1.68", new(.14f, 2.35f, 1.6f), new(-1.68f, 1.17f, -.2f), paint, solid: true);
-        // Leave the front corner open to the outside view of the bench print.
+        // The shelter is open towards the road.
         Piece(shelter, "Side1.68", new(.14f, 2.35f, 1.15f), new(1.68f, 1.17f, -.55f), paint, solid: true);
         Piece(shelter, "Roof", new(4.0f, .12f, 2.3f), new(0f, 2.41f, -.05f), concrete, solid: true);
         if (VillageSeason.Winter) Piece(shelter, "RoofSnow", new(3.9f, .17f, 2.2f), new(0f, 2.55f, -.05f), snowMaterial);
@@ -171,12 +167,6 @@ public partial class W01Controller
         foreach (var x in new[] { -1.05f, 1.05f })
             Piece(shelter, "BenchLeg" + x, new(.07f, .46f, .36f), new(x, .23f, 0f), concrete);
         if (VillageSeason.Winter) Piece(shelter, "BenchSnow", new(.9f, .05f, .34f), new(.75f, .515f, 0f), snowMaterial);
-        // The print somebody left on the bench: the forest he is about to walk into.
-        // Move the existing readable photograph together with its interaction shape.
-        var print = GetNode<Marker3D>("Anchors/F00/ProloguePhotoSource");
-        print.GlobalTransform = shelter.GlobalTransform * new Transform3D(
-            Basis.FromEuler(new Vector3(-Mathf.Pi / 2f, Mathf.DegToRad(17f), 0f)),
-            new Vector3(1.2f, .496f, .15f));
         _stopShelterFill = new OmniLight3D
         {
             Name = "ShelterBounce", Position = new Vector3(0f, 1.5f, .35f), LightColor = new Color(1f, .9f, .75f),
@@ -202,16 +192,16 @@ public partial class W01Controller
         });
 
         // The only lamp for kilometres.
-        var lampFoot = StopPoint(-.4f, -2.6f);
+        var lampFoot = StopPoint(-.4f, -1.56f);
         stop.AddChild(new MeshInstance3D
         {
             Name = "LampPole", Mesh = new CylinderMesh { TopRadius = .05f, BottomRadius = .075f, Height = 5.6f, RadialSegments = 10 },
             Position = lampFoot + Vector3.Up * 2.8f, MaterialOverride = PainterlyMaterialLibrary.ForColor("5f6668", "metal")
         });
-        var head = lampFoot + Vector3.Up * 5.55f + across3 * 1.25f + along3 * .5f;
+        var head = lampFoot + Vector3.Up * 5.55f - across3 * .68f + along3 * .5f;
         var arm = new MeshInstance3D
         {
-            Name = "LampArm", Mesh = new BoxMesh { Size = new Vector3(.06f, .06f, 1.5f) },
+            Name = "LampArm", Mesh = new BoxMesh { Size = new Vector3(.06f, .06f, .9f) },
             MaterialOverride = PainterlyMaterialLibrary.ForColor("5f6668", "metal")
         };
         stop.AddChild(arm);
@@ -264,63 +254,12 @@ public partial class W01Controller
         };
         stop.AddChild(flakes);
 
-        // The mitten, on a stick someone pushed into the snow beside the prints.
-        var mittenAt = HutTrailPoint(.78f) + Vector3.Right * .8f;
-        var stick = new MeshInstance3D
-        {
-            Name = "MittenStick", Mesh = new CylinderMesh { TopRadius = .012f, BottomRadius = .02f, Height = 1.5f, RadialSegments = 6 },
-            Position = mittenAt + Vector3.Up * .72f, RotationDegrees = new Vector3(6f, 0f, -8f),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("3b3129", "wood_bark")
-        };
-        stop.AddChild(stick);
-        _stopMitten = AddSpringMitten(stop, mittenAt + new Vector3(.1f, 1.36f, 0f), new Vector3(0f, 30f, 172f));
-        // The thicket switches all its tree bodies to the walking collision layer.
-        // Keep the mitten's ray target with the controller, outside that tree.
-        _stopMittenTarget = new InteractionTarget
-        {
-            Name = "PrologueMittenPickup", Position = ToLocal(_stopMitten.GlobalPosition),
-            CollisionLayer = 4, CollisionMask = 0,
-            InteractionId = "urman.fullgame:local/prologue/blue-mitten", Prompt = "Взять варежку",
-            PresentationRepeatAvailable = () => _nightmareMoodApplied && !_nightmareClimax
-                && GodotObject.IsInstanceValid(_stopMitten) && _stopMitten.IsVisibleInTree(),
-            PresentationRepeat = () => _ = TakePrologueMittenAsync()
-        };
-        _stopMittenTarget.AddChild(new CollisionShape3D { Shape = new SphereShape3D { Radius = .32f } });
-        AddChild(_stopMittenTarget);
-
-    }
-
-    // Same pair as the pinned photograph. Stitches follow the curved hand, on both sides.
-    private static Node3D AddSpringMitten(Node3D owner, Vector3 at, Vector3 rotation)
-    {
-        var mitten = PrologueDeepForest.AddMitten(owner, at, rotation);
-        var knit = new ShaderMaterial { Shader = new Shader { Code = """
-            shader_type spatial;
-            varying vec3 local;
-            void vertex(){local=VERTEX;}
-            void fragment(){
-                vec2 p=local.xy+vec2(0.,.019);
-                float r=length(p);
-                float a=atan(p.y,p.x);
-                float spoke=abs(sin(a*3.0))*r;
-                float bar=1.-smoothstep(.004,.006,spoke);
-                float leaf=1.-smoothstep(.002,.0035,abs(spoke*.38-abs(r-.026)));
-                float star=max(bar,leaf*step(.024,r)*step(spoke,.022))*(1.-smoothstep(.043,.047,r));
-                float line=1.-smoothstep(.002,.004,abs(abs(local.y-.076)-.009));
-                float thread=cos(local.y*910.+abs(sin(local.x*530.))*2.);
-                ALBEDO=mix(vec3(.021,.068,.19),vec3(.76,.79,.74),max(star,line))*(.92+.08*thread);
-                ROUGHNESS=.97;
-            }
-            """ } };
-        mitten.GetChild<MeshInstance3D>(0).MaterialOverride = knit;
-        mitten.GetChild<MeshInstance3D>(2).MaterialOverride = PainterlyMaterialLibrary.ForColor("27457a", "fabric");
-        return mitten;
     }
 
     private void ResetPrologueStop()
     {
         Array.Clear(_roadChoiceNoticed);
-        Array.Clear(_stopFired);
+        StopForestRing();
         _stopLeft = false;
         ResetPhone();
         ResetBeacons();
@@ -329,13 +268,6 @@ public partial class W01Controller
         if (_stopShelterFill is { } bounce && GodotObject.IsInstanceValid(bounce)) bounce.LightEnergy = StopShelterFillEnergy;
         if (_stopBulb is { } bulb) bulb.EmissionEnergyMultiplier = 2f;
         RemoveDepartingCoach();
-    }
-
-    private bool StopOnce(int beat, bool condition)
-    {
-        if (_stopFired[beat] || !condition) return false;
-        _stopFired[beat] = true;
-        return true;
     }
 
     // ---- Every frame ---------------------------------------------------------------------------
@@ -361,9 +293,7 @@ public partial class W01Controller
             }
         }
 
-        TickStopPhone(player, t);
-        if (StopOnce(1, t > 1.15 && !_stopLeft && _loop == Loop.Door) && _noticeSheet is { } paper)
-            UiFoley.PlayWorld(this, paper.GlobalPosition, "forest/brush_rustle", -9, 8, 2);
+        TickStopPhone(t);
         if (!_stopLeft)
         {
             _torchOverride = 0f; // under the lamp the torch stays in his pocket
@@ -375,69 +305,6 @@ public partial class W01Controller
                 lamp.LightEnergy = StopLampEnergy * buzz;
             }
             if (u > StopLeaveAt + PrologueRoadBend(v)) LeavePrologueStop(player);
-        }
-        if (_stopMitten is { Visible: true } mitten && _loop == Loop.Door)
-        {
-            var gap = mitten.GlobalPosition.DistanceTo(player.GlobalPosition + Vector3.Up * 1.2f);
-            if (StopOnce(9, gap < 3.2f))
-            {
-                UiFoley.PlayWorld(this, mitten.GlobalPosition, "forest/brush_rustle", -7, 9, 2);
-                if (!_accessibility.ReducedMotion)
-                {
-                    var sway = mitten.CreateTween();
-                    sway.TweenProperty(mitten, "rotation:z", Mathf.DegToRad(149), .19);
-                    sway.TweenProperty(mitten, "rotation:z", Mathf.DegToRad(181), .31);
-                    sway.TweenProperty(mitten, "rotation:z", Mathf.DegToRad(172), .48);
-                }
-            }
-        }
-    }
-
-    private void ProjectStopObjects(RuntimeBridge bridge, bool inPrologue)
-    {
-        var props = inPrologue ? bridge.SelectWorldProps() : default;
-        if (_stopMittenTarget is not { } target || !GodotObject.IsInstanceValid(target)) return;
-        if (_stopMitten is not { } mitten || !GodotObject.IsInstanceValid(mitten))
-        {
-            target.SetPresentationEnabled(false);
-            return;
-        }
-        var available = inPrologue && !YardMechanism.Flag(props, PrologueMittenKey, "taken");
-        mitten.Visible = available;
-        available &= !YardMechanism.Flag(props, PrologueMittenKey, "examined");
-        target.SetPresentationEnabled(available && !_takingMitten);
-    }
-
-    private async Task TakePrologueMittenAsync()
-    {
-        if (_takingMitten || _nightmareClimax || _bridge is not { } bridge ||
-            bridge.ActiveSceneId != PrologueSceneId || bridge.SessionIdentity is not { } session ||
-            _stopMittenTarget is not { } target || !target.IsPresentationCurrent(bridge, session)) return;
-        _takingMitten = true;
-        target.SetPresentationEnabled(false);
-        try
-        {
-            var committed = await bridge.DispatchWorldPropsAsync(new JsonArray(new JsonObject
-            {
-                ["propId"] = PrologueMittenKey, ["examined"] = true, ["taken"] = true
-            }));
-            if (!GodotObject.IsInstanceValid(target) ||
-                !target.IsPresentationCurrent(bridge, session) || bridge.ActiveSceneId != PrologueSceneId) return;
-            if (!committed)
-            {
-                return;
-            }
-            UiFoley.PlayWorld(this, target.GlobalPosition, "forest/brush_rustle", -14f, 8f, 2f);
-        }
-        catch (Exception error)
-        {
-            GD.PushWarning($"Could not take the prologue mitten: {error.Message}");
-        }
-        finally
-        {
-            _takingMitten = false;
-            if (GodotObject.IsInstanceValid(this) && IsInsideTree() && GodotObject.IsInstanceValid(bridge))
-                ProjectStopObjects(bridge, bridge.SessionIdentity is not null && bridge.ActiveSceneId == PrologueSceneId);
         }
     }
 

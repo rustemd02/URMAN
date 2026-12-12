@@ -57,13 +57,13 @@ public partial class W01Controller
         {
             BuildCoachCabin(body);
             BuildKazan();
-            _coachView = new Camera3D { Name = "PassengerSeat", Fov = 47, Near = .035f,
-                Position = new(.64f, 1.23f, .31f), RotationDegrees = new(-19, -3, 0) };
+            _coachView = new Camera3D { Name = "PassengerSeat", Fov = 60, Near = .035f,
+                Position = new(.36f, 1.29f, .044f), RotationDegrees = new(0, -57, 0) };
             body.AddChild(_coachView);
             _coachView.MakeCurrent();
             _coachMotor = new VehicleMechanicalAudio { Name = "RearDiesel", Position = new(0, -.2f, 1.8f) };
             body.AddChild(_coachMotor);
-            // The window stays behind the drapes. Phone messages carry the only story text.
+            // Keep the time cut under the handset and above the 3D scene.
             _coachOverlay = new CanvasLayer { Name = "LastService", Layer = 36 };
             AddChild(_coachOverlay);
             _coachCut = new ColorRect { Color = Colors.Black, AnchorRight = 1, AnchorBottom = 1,
@@ -207,24 +207,18 @@ public partial class W01Controller
             if (paused) return true;
             float seconds = _coachTime;
             CoachPhone(seconds, before+CitySeconds);
-            var reading=Mathf.SmoothStep(3.2f,4.9f,seconds)-Mathf.SmoothStep(20.05f,20.95f,seconds);
-            body.Transform = new Transform3D(Basis.Identity, city.Position + new Vector3(0,.73f,38-5.8f*seconds));
+            TickKazan(seconds);
+            var view = Mathf.SmoothStep(0f,5.3f,seconds);
+            var reading = Mathf.SmoothStep(4.7f,6.3f,seconds);
+            body.Transform = new Transform3D(Basis.Identity, city.Position + new Vector3(0,.73f,38-6.7f*seconds));
             var calmCity = _accessibility.ReducedMotion;
-            // Establish the aisle and the grab rail before leaning towards the print.
-            var wide = calmCity ? 0f : 1f-Mathf.SmoothStep(.75f,3.65f,seconds);
-            var lean = calmCity ? 0f : (1-wide)*(1-reading);
-            _coachView!.Fov = 47f+12f*wide;
-            _coachView.Position = new(.64f-.22f*wide,1.21f-.028f*lean+.1f*wide,.286f-.072f*lean+.32f*wide);
-            _coachView.RotationDegrees = new(-20f-4f*reading+9f*wide,-3.5f-11f*reading-3f*wide,calmCity ? 0 : .35f*Mathf.Sin(2*seconds));
-            _coachReadingLight!.LightEnergy = .32f - .15f*reading;
+            _coachView!.Position = new(.36f,1.29f-.042f*reading,.044f);
+            _coachView.RotationDegrees = calmCity ? new(0,-69,0) :
+                new(1f-15*reading,Mathf.Lerp(-73,-71,view)+31*reading,.25f*Mathf.Sin(1.8f*seconds));
+            _coachReadingLight!.LightEnergy = .33f-.04f*reading;
             return true;
         }
-        if (_kazan != null)
-        {
-            HideProloguePhone();
-            DropKazan();
-            if (_emptyClearing is not null) _coachPrint!.AlbedoTexture = _emptyClearing;
-        }
+        if (_kazan != null) { HideProloguePhone(); DropKazan(); }
         // The brake hiss precedes the movement out of the seat.
         float brake = Mathf.Clamp(1f-t/8.2f,0,1);
         _coachMotor!.SetState(VehicleKind.Niva, true, brake*10.4f, .08f, paused, 740+brake*1050);
@@ -236,12 +230,12 @@ public partial class W01Controller
         }
         PlaceCoach(body,-3.5f-42.64f*brake*brake);
         var calm = _accessibility.ReducedMotion;
-        var leanIn = calm ? 0f : Mathf.SmoothStep(1.6f,6.8f,t);
+        var settle = Mathf.SmoothStep(4f,8.65f,t);
         var rise = calm ? 0f : Mathf.SmoothStep(8.7f,10.6f,t);
-        _coachView!.Fov = 47f+10f*rise;
-        _coachView.Position = new(.64f-.22f*rise,1.2f-.067f*leanIn+.29f*rise,.31f-.146f*leanIn+.135f*rise);
-        _coachView.RotationDegrees = new(-19f+2.5f*rise,-4f+21*rise,0);
-        _coachReadingLight!.LightEnergy = .13f+.27f*Mathf.SmoothStep(1.2f,4.2f,t);
+        _coachView!.Position = new(.36f-.13f*rise,1.29f+.19f*rise,.044f+.07f*rise);
+        _coachView.RotationDegrees = calm ? new(-3,-74,0) :
+            new(-3f-8f*settle-9f*rise,Mathf.Lerp(-59,-83,settle)+25f*rise,0);
+        _coachReadingLight!.LightEnergy = .055f+.23f*rise;
         if (before < 8.25f && t >= 8.25f) PlayCoachAirBrake(body);
         if (t>9.6f) _coachCut.Color = new Color(0,0,0,Mathf.SmoothStep(9.6f,10.6f,t));
         return true;
@@ -291,8 +285,6 @@ public partial class W01Controller
         _coachReturn = _coachView = null;
         _coachMotor = null;
         _coachOverlay = null;
-        _coachPrint = null;
-        _emptyClearing = null;
         _coachReadingLight = null;
         _coachCut = null;
     }

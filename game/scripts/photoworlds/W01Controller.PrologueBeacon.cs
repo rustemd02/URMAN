@@ -7,12 +7,12 @@ namespace Urman.Godot;
 public partial class W01Controller
 {
     private Node3D? _prologueBeaconSet;
-    private SpotLight3D? _crossingBeaconLight, _shoulderBeaconLight;
-    private StandardMaterial3D? _crossingBeaconLens, _shoulderBeaconLens;
-    private Vector3 _shoulderBeaconSwitch;
-    private bool _beaconShoulderActive;
+    private SpotLight3D? _crossingBeaconLight;
+    private OmniLight3D? _phoneSnowBounce;
+    private StandardMaterial3D? _crossingBeaconLens, _lostPhoneDisplay;
+    private Label3D? _lostCaller;
+    private static Vector3 LostPhonePoint => PrologueRoutePoint(28.7f, -.7f, .022f);
 
-    /// <summary>Build both lamps once; phase changes only switch their real lights.</summary>
     private void BuildBeacons(Node3D owner)
     {
         if (_prologueBeaconSet is { } existing && GodotObject.IsInstanceValid(existing)) return;
@@ -23,8 +23,6 @@ public partial class W01Controller
         var iron = PainterlyMaterialLibrary.ForColor("303438", "metal");
         var wornIron = PainterlyMaterialLibrary.ForColor("625f52", "metal");
         var brass = PainterlyMaterialLibrary.ForColor("9b7745", "metal");
-        var wood = PainterlyMaterialLibrary.ForColor("594938", "wood_facade");
-        var blueCloth = PainterlyMaterialLibrary.ForColor("405d73", "cloth");
         var snow = PainterlyMaterialLibrary.ForColor("e3eaf0", "snow_roof");
         var print = PainterlyMaterialLibrary.ForColor("718496", "snow_roof");
         var glass = new StandardMaterial3D
@@ -71,7 +69,7 @@ public partial class W01Controller
             var light = new SpotLight3D
             {
                 Name = name, Position = origin, Visible = false, LightColor = tint,
-                LightEnergy = energy, SpotRange = 19f, SpotAngle = 39f,
+                LightEnergy = energy, SpotRange = 8.5f, SpotAngle = 24f,
                 SpotAngleAttenuation = .82f, SpotAttenuation = .68f,
                 LightSpecular = .08f, ShadowEnabled = true, ShadowBias = .055f, ShadowBlur = 1.8f
             };
@@ -86,7 +84,7 @@ public partial class W01Controller
         var across = Vector3.Up.Cross(tangent).Normalized();
         var crossingAt = PrologueRoutePoint(27f, 2.1f);
         crossingAt.Y = ForestGroundHeight(crossingAt.X, crossingAt.Z) + .005f;
-        var crossingTarget = PrologueRoutePoint(28.7f, -.7f, .02f);
+        var crossingTarget = LostPhonePoint;
         var crossing = new Node3D { Name = "LanternInCrossingSnow" };
         set.AddChild(crossing);
         // The long body points down its own -Z axis toward the trail.
@@ -144,88 +142,77 @@ public partial class W01Controller
         var crossingSource = lens.Position + beamDir * .065f;
         _crossingBeaconLight = LampLight(crossing, "HandLampSpotlight", crossingSource, crossingTarget,
             new Color("ffd18a"), 2.35f);
-        // Second lamp is the same battered pattern, fixed to a roadside stake.
-        // Blue cloth tied below it catches the light before the player sees its source.
-        var shoulderCenter = HutTrailPoint(.34f);
-        var shoulderTangent = (HutTrailPoint(.37f) - HutTrailPoint(.31f)).Normalized();
-        var shoulderAcross = Vector3.Up.Cross(shoulderTangent).Normalized();
-        var shoulderAt = shoulderCenter + shoulderAcross * 2.05f;
-        shoulderAt.Y = ForestGroundHeight(shoulderAt.X, shoulderAt.Z);
-        var shoulderTarget = shoulderCenter - shoulderAcross * .5f + shoulderTangent * .9f;
-        shoulderTarget.Y = ForestGroundHeight(shoulderTarget.X, shoulderTarget.Z) + .035f;
-        var shoulder = new Node3D { Name = "LanternOnBlueClothStake" };
-        set.AddChild(shoulder);
-        // A split, weather-darkened stake and an old diagonal brace show how it stays up.
-        var stake = Cylinder(shoulder, "SplitFenceStake", .055f, 1.63f, shoulderAt + Vector3.Up * .81f, wood, 10);
-        stake.RotationDegrees = new Vector3(1.5f, 0f, -.8f);
-        Board(shoulder, "StakeFootBrace", new Vector3(.43f, .06f, .07f), shoulderAt + Vector3.Up * .18f, wornIron,
-            new Vector3(0f, 0f, Mathf.Pi / 2f));
-        Board(shoulder, "StakeShortBrace", new Vector3(.48f, .055f, .07f), shoulderAt + Vector3.Up * .58f + shoulderAcross * .11f,
-            wood, new Vector3(0f, 0f, -.34f));
-        Board(shoulder, "BlueClothKnot", new Vector3(.18f, .09f, .12f), shoulderAt + Vector3.Up * 1.02f, blueCloth,
-            new Vector3(.08f, -.2f, .1f));
-        Board(shoulder, "BlueClothTailLong", new Vector3(.12f, .38f, .025f), shoulderAt + Vector3.Up * .81f + shoulderAcross * .1f,
-            blueCloth, new Vector3(.12f, -.1f, -.12f));
-        Board(shoulder, "BlueClothTailShort", new Vector3(.11f, .23f, .025f), shoulderAt + Vector3.Up * .89f - shoulderAcross * .11f,
-            blueCloth, new Vector3(-.12f, .17f, .24f));
-        RuralPropGeometry.Tube(shoulder, "ClothTieLoop", shoulderAt + Vector3.Up * 1.01f - shoulderAcross * .1f,
-            shoulderAt + Vector3.Up * 1.01f + shoulderAcross * .1f, .018f, blueCloth, 8);
+        // Face up, with the keypad nearest the porch. The top rests on a little
+        // bank of snow, so the LCD is tilted towards a walker following the call.
+        var towardsHut = (HutTrailPoint(1f) - crossingTarget).Slide(Vector3.Up).Normalized();
+        var phone = new Node3D
+        {
+            Name = "LostKeypadPhone", Position = crossingTarget,
+            Basis = Basis.LookingAt(-towardsHut, Vector3.Up) * new Basis(Vector3.Right, .185f)
+        };
+        set.AddChild(phone);
+        Ball(phone, "SnowUnderEarpiece", new(0,-.021f,-.049f), new(.126f,.036f,.105f), snow);
+        var shell = new StandardMaterial3D { AlbedoColor = new("172332"), Roughness = .58f };
+        var bezel = new StandardMaterial3D { AlbedoColor = new("adb4af"), Roughness = .45f, Metallic = .33f };
+        var rubber = new StandardMaterial3D { AlbedoColor = new("394558"), Roughness = .87f };
+        Board(phone, "BatteryCover", new(.071f,.023f,.156f), Vector3.Zero, shell);
+        Board(phone, "AluminiumTrim", new(.069f,.006f,.152f), new(0,.01f,0), bezel);
+        Board(phone, "Faceplate", new(.067f,.007f,.15f), new(0,.013f,0), shell);
+        Board(phone, "Earpiece", new(.022f,.002f,.003f), new(0,.017f,-.065f), rubber);
+        var display = _lostPhoneDisplay = new StandardMaterial3D
+        {
+            AlbedoColor = new("192d2c"), EmissionEnabled = true, Emission = new("bcf3c7"),
+            EmissionEnergyMultiplier = 0f, Roughness = .41f, MetallicSpecular = .06f
+        };
+        Board(phone, "MonochromeLCD", new(.057f,.002f,.046f), new(0,.017f,-.034f), display);
+        _lostCaller = new Label3D
+        {
+            Name = "IncomingCaller", Text = "Айдар", Font = UrmanUiTheme.BodyBoldFont,
+            FontSize = 64, PixelSize = .00026f, OutlineSize = 0, Modulate = new Color("112529"),
+            Position = new(0,.0186f,-.034f), RotationDegrees = new(-90f,0,0),
+            Visible = false, DoubleSided = false
+        };
+        phone.AddChild(_lostCaller);
+        Board(phone, "Answer", new(.017f,.004f,.01f), new(-.021f,.017f,0),
+            new StandardMaterial3D { AlbedoColor = new("387f56") });
+        Board(phone, "HangUp", new(.017f,.004f,.01f), new(.021f,.017f,0),
+            new StandardMaterial3D { AlbedoColor = new("be534a") });
+        Board(phone, "Rocker", new(.019f,.0045f,.014f), new(0,.017f,0), bezel);
+        for (var row = 0; row < 4; row++)
+        for (var col = -1; col <= 1; col++)
+            Board(phone, "RubberKey", new(.017f,.0045f,.011f),
+                new(col*.0205f,.017f,.016f+row*.014f), rubber);
 
-        var shoulderAxis = shoulderAt + Vector3.Up * 1.4f;
-        var shoulderDir = (shoulderTarget - shoulderAxis).Normalized();
-        // The second body keeps the same model details; a low loop and bracket bolt it to the stake.
-        var shoulderHousing = Cylinder(shoulder, "HandLampEnamelHousing", .105f, .43f,
-            shoulderAxis + shoulderDir * .12f, iron, 20);
-        shoulderHousing.Basis = Basis.LookingAt(shoulderDir, Vector3.Up) * Basis.FromEuler(new Vector3(-Mathf.Pi / 2f, 0f, 0f));
-        var shoulderNose = Cylinder(shoulder, "WornBrassRim", .113f, .045f,
-            shoulderAxis + shoulderDir * .34f, brass, 20);
-        shoulderNose.Basis = shoulderHousing.Basis;
-        var shoulderLensMaterial = (StandardMaterial3D)glass.Duplicate();
-        _shoulderBeaconLens = shoulderLensMaterial;
-        var shoulderLens = Ball(shoulder, "AmberGlassLens", shoulderAxis + shoulderDir * .37f,
-            new Vector3(.16f, .16f, .075f), shoulderLensMaterial);
-        shoulderLens.Quaternion = Basis.LookingAt(shoulderDir, Vector3.Up).GetRotationQuaternion();
-        RuralPropGeometry.Tube(shoulder, "StakeLampClamp", shoulderAt + Vector3.Up * 1.31f - shoulderAcross * .13f,
-            shoulderAt + Vector3.Up * 1.31f + shoulderAcross * .13f, .018f, wornIron, 10);
-        _shoulderBeaconSwitch = shoulderAt + Vector3.Up * 1.13f + shoulderAcross * .08f;
-        var shoulderSource = shoulderLens.Position + shoulderDir * .065f;
-        _shoulderBeaconLight = LampLight(shoulder, "StakeLampSpotlight", shoulderSource, shoulderTarget,
-            new Color("ffd18a"), 2.15f);
+        // Only real geometry catches the reflected light. No billboard or glow disc.
+        _phoneSnowBounce = new OmniLight3D
+        {
+            Name = "LCDReflection", Visible = false, Position = new(0,.065f,-.034f),
+            LightColor = new Color("aff2cf"), LightSpecular = .02f, OmniRange = 1.15f,
+            OmniAttenuation = 1.3f, ShadowEnabled = false
+        };
+        phone.AddChild(_phoneSnowBounce);
     }
 
-    /// <summary>Light only the prop that belongs to the current loop beat.</summary>
-    private void TickBeacons(bool crossing, bool shoulder, double age)
+    private void TickBeacons(bool crossing, double age)
     {
         if (_prologueBeaconSet is not { } set || !GodotObject.IsInstanceValid(set)) return;
-        if (shoulder && !_beaconShoulderActive)
-            UiFoley.PlayWorld(this, ToGlobal(_shoulderBeaconSwitch), "sound_mood/tv_switch", -12f, 9f, .75f);
-
-        _beaconShoulderActive = shoulder;
-        var rise = Mathf.SmoothStep(0f, .72f, (float)age);
-        var settle = !_accessibility.ReducedMotion && age < .24
-            ? .7f + .3f * Mathf.Abs(Mathf.Sin((float)age * 22f)) : 1f;
-        var power = rise * settle;
-        if (_crossingBeaconLight is { } first)
+        var rise = crossing ? Mathf.SmoothStep(0f, .72f, (float)age) : 0f;
+        var pulse = _accessibility.ReducedMotion ? .7f :
+            .5f + .5f * Mathf.Cos((float)age * Mathf.Tau / 2.4f);
+        if (_crossingBeaconLight is { } lamp)
         {
-            first.Visible = crossing;
-            first.LightEnergy = 2.35f * power;
+            lamp.Visible = crossing;
+            lamp.LightEnergy = 3.2f * rise;
         }
-        if (_shoulderBeaconLight is { } second)
+        if (_crossingBeaconLens is { } glass) glass.EmissionEnergyMultiplier = .06f + rise;
+        if (_lostPhoneDisplay is { } lcd) lcd.EmissionEnergyMultiplier = rise * (.78f + .57f * pulse);
+        if (_lostCaller is { } caller) caller.Visible = crossing && rise > .25f;
+        if (_phoneSnowBounce is { } bounce)
         {
-            second.Visible = shoulder;
-            second.LightEnergy = 2.15f * power;
+            bounce.Visible = crossing;
+            bounce.LightEnergy = rise * (.18f + .35f * pulse);
         }
-        var glow = Mathf.Lerp(.06f, 1.1f, power);
-        if (_crossingBeaconLens is { } firstLens) firstLens.EmissionEnergyMultiplier = crossing ? glow : .06f;
-        if (_shoulderBeaconLens is { } secondLens) secondLens.EmissionEnergyMultiplier = shoulder ? glow : .06f;
     }
 
-    private void ResetBeacons()
-    {
-        _beaconShoulderActive = false;
-        if (_crossingBeaconLight is { } first && GodotObject.IsInstanceValid(first)) first.Visible = false;
-        if (_shoulderBeaconLight is { } second && GodotObject.IsInstanceValid(second)) second.Visible = false;
-        if (_crossingBeaconLens is { } firstLens && GodotObject.IsInstanceValid(firstLens)) firstLens.EmissionEnergyMultiplier = .06f;
-        if (_shoulderBeaconLens is { } secondLens && GodotObject.IsInstanceValid(secondLens)) secondLens.EmissionEnergyMultiplier = .06f;
-    }
+    private void ResetBeacons() => TickBeacons(false, 0);
 }

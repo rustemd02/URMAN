@@ -4,8 +4,6 @@ namespace Urman.Godot;
 
 public partial class W01Controller
 {
-    private StandardMaterial3D? _coachPrint;
-    private Texture2D? _emptyClearing;
     private OmniLight3D? _coachReadingLight;
 
     private void BuildPassengerRow(Node3D body)
@@ -24,7 +22,7 @@ public partial class W01Controller
                 ROUGHNESS=.96;
             }
             """ } };
-        // Closed pleats run all the way to the sill, with narrow gaps between the pairs.
+        // Tie the curtains back against the posts, leaving the central glass clear.
         using var folds = new SurfaceTool();
         folds.Begin(Mesh.PrimitiveType.Triangles);
         const int strips=96;
@@ -33,8 +31,8 @@ public partial class W01Controller
             float u=(float)i/strips;
             float a=u*Mathf.Tau*7;
             folds.SetUV(new Vector2(u,bottom));
-            folds.AddVertex(new Vector3(.041f*Mathf.Sin(a)+.008f*Mathf.Sin(2*a),
-                1.825f-bottom*(1.042f+.011f*Mathf.Cos(a)),(u-.5f)*.887f));
+            folds.AddVertex(new Vector3(.028f*Mathf.Sin(a)+.006f*Mathf.Sin(2*a),
+                1.825f-bottom*(1.042f+.011f*Mathf.Cos(a)),(u-.5f)*(.22f+.055f*bottom)));
         }
         for (var i=0;i<strips;i++)
         {
@@ -45,14 +43,33 @@ public partial class W01Controller
         foreach(var side in new[]{-1f,1f})
         {
             RuralPropGeometry.Tube(body,"CurtainRail",new(side*1.12f,1.84f,-3.68f),new(side*1.12f,1.84f,2.7f),.014f,metal);
-            for(int i=0;i<7;i++)
-                body.AddChild(new MeshInstance3D { Name="PleatedDrape",Mesh=panel,MaterialOverride=cloth,
-                    Position=new(side*1.136f,0,2.28f-i*.89f),CastShadow=GeometryInstance3D.ShadowCastingSetting.Off });
+            for(int i=0;i<4;i++)
+                body.AddChild(new MeshInstance3D { Name="GatheredDrape",Mesh=panel,MaterialOverride=cloth,
+                    Position=new(side*1.136f,0,2.28f-i*1.78f),CastShadow=GeometryInstance3D.ShadowCastingSetting.Off });
         }
+        // Thawing glass: a soft scattered reflection only near the cold rubber seals.
+        var glass = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled;
+            float grain(vec2 p){return fract(sin(dot(p,vec2(13.71,49.8)))*43758.55);}
+            void fragment(){
+                vec2 uv=UV;
+                float n=grain(floor(uv*vec2(910.,580.)));
+                vec2 edge=abs(uv*2.-1.);
+                float rim=smoothstep(.57,1.04,max(edge.x,edge.y)+.07*n);
+                float runs=pow(max(0.,cos(uv.x*347.+sin(uv.y*8.)*.24)),15.);
+                float band=1.-smoothstep(.0,.018,abs(uv.y-.18-.13*uv.x));
+                ALBEDO=mix(vec3(.09,.145,.2),vec3(.41,.5,.56),n*.27+rim*.38)+band*vec3(.17,.12,.064);
+                ALPHA=.023+rim*(.083+.089*n)+runs*.023+band*.045;
+            }
+            """ } };
+        foreach(var side in new[]{-1f,1f})
+        for(int i=0;i<3;i++)
+            body.AddChild(new MeshInstance3D { Name="SideGlass", Mesh=new QuadMesh { Size=new(1.775f,1.06f) },
+                Position=new(side*1.205f,1.29f,1.39f-i*1.78f), RotationDegrees=new(0,90,0),
+                MaterialOverride=glass, CastShadow=GeometryInstance3D.ShadowCastingSetting.Off });
 
-        // The print is braced by the lip of an actual seat pocket. Both views share
-        // the same backing, angle, paper edges and lighting across the time jump.
-        var row = new Node3D { Name="SeatAhead", Position=new(.718f,.97f,-.265f) };
+        var row = new Node3D { Name="SeatAhead", Position=new(.718f,.97f,-.79f) };
         body.AddChild(row);
         var upholstery = new ShaderMaterial { Shader = new Shader { Code = """
             shader_type spatial;
@@ -80,16 +97,6 @@ public partial class W01Controller
         RuralPropGeometry.Tube(row,"Grip",new(-.138f,.52f,0),new(.138f,.52f,0),.017f,metal);
         for(int i=0;i<50;i++)
             RuralPropGeometry.Tube(row,"Lockstitch",new(-.29f+i*.0117f,-.059f,.098f),new(-.284f+i*.0117f,-.059f,.098f),.00065f,thread,5);
-        var print = new Node3D { Name="AtTheSpring",Position=new(-.046f,.047f,.079f),
-            RotationDegrees=new(-4,0,5) };
-        row.AddChild(print);
-        RuralPropGeometry.Block(print,"AgedPaper",new(.263f,.195f,.002f),Vector3.Zero,
-            new StandardMaterial3D { AlbedoColor = new("ddc7a2"), Roughness=.85f },.0006f);
-        _coachPrint=new StandardMaterial3D { AlbedoTexture=LoadProloguePaper("res://assets/textures/prologue/spring_family.png"),
-            Roughness=.86f, MetallicSpecular=.07f };
-        _emptyClearing=LoadProloguePaper("res://assets/textures/prologue/spring_empty.png");
-        print.AddChild(new MeshInstance3D { Name="FamilyPhotograph",Mesh=new QuadMesh { Size=new(.244f,.1627f) },
-            Position=new(0,.007f,.0016f),MaterialOverride=_coachPrint });
         _coachReadingLight=new OmniLight3D { Name="ReadingPool",Position=new(.55f,1.43f,.15f),
             LightColor=new("ffdfa9"),LightEnergy=.44f,OmniRange=1.36f,LightSpecular=.04f,ShadowEnabled=false };
         body.AddChild(_coachReadingLight);

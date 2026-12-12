@@ -17,7 +17,7 @@ namespace Urman.Godot;
 public partial class W01Controller
 {
     // ---- Tuning ---------------------------------------------------------------------------
-    private const float TorchEnergy = 3.4f;
+    private const float TorchEnergy = 1.95f;
     private const float TorchRange = 32f;
     private const float TorchAngle = 25f;
     private const float TorchLag = 9f;
@@ -176,9 +176,9 @@ public partial class W01Controller
             LightEnergy = TorchEnergy,
             SpotRange = TorchRange,
             SpotAngle = TorchAngle,
-            SpotAngleAttenuation = .75f,
+            SpotAngleAttenuation = 1.65f,
             SpotAttenuation = .55f,
-            LightSpecular = .16f,
+            LightSpecular = .015f,
             ShadowEnabled = true,
             ShadowBias = .06f,
             ShadowBlur = 1.4f
@@ -232,7 +232,7 @@ public partial class W01Controller
         if (DreadFire(0, fraction > .28f)) StartNightmareSound(ref _dreadDrone, DreadDroneStream, -22f);
 
         // Sounds without an owner. Sparse at first, closer and stranger later.
-        if (time >= _dreadNextSound)
+        if (_forestRingPlayer == null && time >= _dreadNextSound)
         {
             _dreadNextSound = time + Mathf.Lerp(9f, 4.5f, fraction) + _dreadRng.Randf() * 5f;
             DreadAmbient(player, fraction);
@@ -241,13 +241,6 @@ public partial class W01Controller
         // What happens on the trail. Each is small and has no owner he can
         // see; they come closer together and stranger as the prints go on.
         if (VillageSeason.Winter && DreadScare(1, fraction > .10f, time)) SnowFallsFromABough(progress);
-        if (DreadScare(2, fraction > .22f, time))
-        {
-            // Behind him: a branch gives way under a weight.
-            var behind = player.GlobalPosition + player.GlobalBasis.Z.Normalized() * 9f + Vector3.Up;
-            UiFoley.PlayWorld(this, behind, "forest/branch_crack", -4f, 40f, 6f);
-            UiFoley.PlayWorld(this, behind + Vector3.Right * 2f, "forest/brush_rustle", -7f, 30f, 4f);
-        }
         if (DreadScare(3, fraction > .36f, time)) BirdsBreakCover(progress);
         if (DreadScare(4, fraction > .48f, time))
             UiFoley.PlayWorld(this, DreadAround(player, 55f, 75f, 1f), "forest/fox_scream", -10f, 180f, 24f);

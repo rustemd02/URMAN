@@ -10,7 +10,23 @@ public partial class W01Controller
     private object? _prologueExitSession;
     private bool _prologueEndNoticed;
     private bool _prologueExitDispatching;
-    private static Vector2 PrologueMittenPoint => new(BranchF01.X + 3.5f, BranchF01.Z + 6f);
+
+    // Start in the rider's line of sight. A single set of boots crosses the ruts,
+    // drifts round the verge, then bends back into the existing porch clearing.
+    private static Vector3 InboundPrint(float t)
+    {
+        var route = StopPoint(-1.35f, -3.98f).BezierInterpolate(
+            StopPoint(7.4f, -4.14f), StopPoint(22f, -4.1f), HutTrailPoint(1f), t);
+        route.Y = ForestGroundHeight(route.X, route.Z);
+        return route;
+    }
+
+    private static float SnowSurface(Vector3 at)
+    {
+        var (along, _) = PrologueStopAxes();
+        var u = new Vector2(at.X, at.Z).Dot(along);
+        return ForestGroundHeight(at.X, at.Z) + (u is >= StopRoadNear and <= StopRoadFar ? .084f : 0f);
+    }
 
     private void BuildPrologueTracks()
     {
@@ -26,15 +42,20 @@ public partial class W01Controller
             if (direction == Vector3.Zero) return;
             var side = direction.Cross(Vector3.Up);
             var point = here + side * ((left ? -.12f : .12f) * grown + .1f * Mathf.Sin(along * .31f));
-            point.Y = ForestGroundHeight(point.X, point.Z);
+            point.Y = SnowSurface(point);
             var basis = new Basis(Vector3.Up, Mathf.Atan2(-direction.X, -direction.Z) + (left ? .11f : -.11f));
             soles.Add(new Transform3D(basis * Basis.FromScale(new Vector3(.85f * grown, 1f, 1.4f * grown)), point + basis * new Vector3(0, .028f, -.035f * grown)));
-            heels.Add(new Transform3D(basis * Basis.FromScale(new Vector3(grown, 1f, grown)), point + basis * new Vector3(0, .029f, .075f * grown)));
+            heels.Add(new Transform3D(basis * Basis.FromScale(new Vector3(grown, 1f, grown)), point + basis * new Vector3(0, .029f, .065f * grown)));
             left = !left;
         }
-        var length = HutPathStart.DistanceTo(HutTrailPoint(1f));
-        for (var along = 0f; along < length; along += .54f + .06f * Mathf.Sin(along * .8f))
-            Stamp(HutTrailPoint(along / length), HutTrailPoint((along + .5f) / length), along, .82f);
+        for (var t = 0f; t < 1f;)
+        {
+            var here = InboundPrint(t);
+            var next = InboundPrint(Mathf.Min(t + .01f, 1f));
+            var speed = here.DistanceTo(next);
+            Stamp(here, next, t * 40, 1.08f);
+            t += (.56f + .055f * Mathf.Sin(t * 37f)) * .01f / Mathf.Max(speed,.1f);
+        }
         BuildTroddenTrail(trail);
         AddBootPrints(trail, soles, heels, false);
         soles.Clear();
@@ -95,9 +116,9 @@ public partial class W01Controller
             return;
         }
         PrologueDeepForest.AddPrintLayer(trail, "Soles", soles,
-            new CylinderMesh { TopRadius = .064f, BottomRadius = .069f, Height = .004f, RadialSegments = 12 }, fresh ? "5c7086" : "8999ac");
+            new CylinderMesh { TopRadius = .064f, BottomRadius = .069f, Height = .004f, RadialSegments = 12 }, fresh ? "455774" : "788ba0");
         PrologueDeepForest.AddPrintLayer(trail, "Heels", heels,
-            new CylinderMesh { TopRadius = .045f, BottomRadius = .05f, Height = .004f, RadialSegments = 10 }, fresh ? "50637b" : "7c8ca1");
+            new CylinderMesh { TopRadius = .045f, BottomRadius = .05f, Height = .004f, RadialSegments = 10 }, fresh ? "394e66" : "6b7e95");
     }
 
     /// <summary>
@@ -114,17 +135,17 @@ public partial class W01Controller
         Vector3 previousLeft = default, previousRight = default, previousCentre = default;
         var previousShade = 0f;
         var first = true;
-        var distance = HutPathStart.DistanceTo(HutTrailPoint(1f));
+        const float distance = 40f;
         for (var along = 0f; along < distance; along += step)
         {
-            var here = HutTrailPoint(along / distance);
-            var next = HutTrailPoint((along + step) / distance);
+            var here = InboundPrint(along / distance);
+            var next = InboundPrint(Mathf.Min(1f, (along + step) / distance));
             var direction = new Vector3(next.X - here.X, 0, next.Z - here.Z).Normalized();
             if (direction == Vector3.Zero) continue;
             var side = direction.Cross(Vector3.Up);
-            var half = .34f + .1f * Mathf.Sin(along * .9f) + rng.RandfRange(-.07f, .07f);
+            var half = .27f + .075f * Mathf.Sin(along * .9f) + rng.RandfRange(-.07f, .07f);
             var drift = .08f * Mathf.Sin(along * .43f);
-            Vector3 OnGround(Vector3 point) => new(point.X, ForestGroundHeight(point.X, point.Z) + .016f, point.Z);
+            Vector3 OnGround(Vector3 point) => new(point.X, SnowSurface(point) + .016f, point.Z);
             var centre = OnGround(here + side * drift);
             var leftEdge = OnGround(here + side * (drift - half - rng.RandfRange(.05f, .22f)));
             var rightEdge = OnGround(here + side * (drift + half + rng.RandfRange(.05f, .22f)));

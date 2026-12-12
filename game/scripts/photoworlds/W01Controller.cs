@@ -83,6 +83,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         render_mode diffuse_burley, specular_schlick_ggx;
 
         varying vec2 ground_xz;
+        uniform float prologue_lane = 1.0;
         uniform sampler2D snow_grain : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
         uniform sampler2D fresh_snow : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
         uniform sampler2D trampled_snow : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -98,8 +99,8 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             // ForestMasks is exported as COLOR_0; R is the packed walking track.
             // Keep the authored 2.1 m packed core; lower mask coverage belongs
             // to soft snowy shoulders, not another full-strength lane.
-            float track = smoothstep(0.72, 1.0, COLOR.r);
-            float track_shoulder = smoothstep(0.04, 0.60, COLOR.r);
+            float track = prologue_lane * smoothstep(0.72, 1.0, COLOR.r);
+            float track_shoulder = prologue_lane * smoothstep(0.04, 0.60, COLOR.r);
             // Packed snow records the narrow walked route; the surrounding snow
             // stays pale. This is authored vertex coverage, not a new path mesh.
             vec3 fresh = texture(fresh_snow, UV2).rgb * vec3(0.94, 0.97, 0.91);
@@ -1610,7 +1611,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
 
         var projection = bridge.CurrentW01BranchProjection();
         ApplyPrologueMood(projection?.ActiveSceneId == PrologueSceneId);
-        ProjectStopObjects(bridge, projection?.ActiveSceneId == PrologueSceneId);
         RefreshForestPhotoComparisonTarget();
         if (ForestEpisodeReady)
         {
@@ -1672,7 +1672,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
 
         visual.Visible = true;
         SetWorldPresentationVisible(true);
-        SetProloguePhotoSourceVisible(bridge, projection.ActiveSceneId == PrologueSceneId);
+        SetProloguePhotoSourceVisible(bridge, false);
         SetCollisionLayer(_groundBody, 1u);
         SetCollisionLayer(_movingBranchBody, 1u);
         SetCollisionLayer(_leftRootBody, 1u);

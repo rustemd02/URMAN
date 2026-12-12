@@ -189,6 +189,7 @@ public partial class W01Controller
         catch (Exception e) { GD.PushWarning($"Could not save hut arrival: {e.Message}"); return; }
         finally { _writingKnock = false; }
         _prologueHutExtinguished = true;
+        StopForestRing();
         _hutArrivalPending = true;
         CutHutLight();
         _hutReplyBeat = 0;
@@ -216,8 +217,11 @@ public partial class W01Controller
             if (_prologueHutLamp is { LightEnergy: > 0 } && _prologueHutGlass is { } glass)
             {
                 var shimmer = 1f + .035f * Mathf.Sin((float)_nightmareElapsed * 2.4f);
-                _prologueHutLamp.LightEnergy = 1.05f * shimmer;
-                glass.EmissionEnergyMultiplier = 3.3f * shimmer;
+                // A light goes on across the road when the failed call answers in the woods.
+                float answer = Mathf.SmoothStep(4.8f,5.35f,(float)_nightmareElapsed);
+                _prologueHutLamp.LightEnergy = Mathf.Lerp(.19f,1.34f,answer) * shimmer;
+                if (_prologueHutPathLight is { } path) path.LightEnergy = Mathf.Lerp(.1f,3.1f,answer);
+                glass.EmissionEnergyMultiplier = Mathf.Lerp(.12f,3.65f,answer) * shimmer;
             }
             if (!_hutArrivalPending && GetViewport().GetCamera3D() is { } camera)
             {
@@ -353,7 +357,6 @@ public partial class W01Controller
         }
         foreach(var side in new[]{-1f,1f})
             RuralPropGeometry.Tube(ruin,"BareEnd",r+cable,r+cable+new Vector3(side*.03f,-.068f,.011f),.006f,rust,6);
-        AddSpringMitten(ruin, r + new Vector3(-.105f,.245f,.038f), new Vector3(-90, 24, 0));
         Snow("SnowOnDial",r+new Vector3(-.17f,-.094f,.23f),new(.318f,.074f,.085f));
     }
 

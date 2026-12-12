@@ -383,7 +383,7 @@ public partial class W01Controller
         }
         ProcessPrologueHut();
         ProcessPrologueStop(player, feet, p, t);
-        TickForestLoop(player, feet, branchMoved);
+        TickForestLoop(feet, branchMoved);
         if (Fire(9, t > .4)) StartNightmareSound(ref _nightmareAir, NightmareAirStream, -24f);
 
         ProcessDread(player, p, t, (float)delta);

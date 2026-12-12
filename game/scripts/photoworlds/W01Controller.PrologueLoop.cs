@@ -7,7 +7,7 @@ namespace Urman.Godot;
 public partial class W01Controller
 {
     // One physical clearing. Only change the roof when the whole hut is behind the viewer.
-    private enum Loop { Door, Crossing, Window, Shoulder, Receiver, Echo, Escape }
+    private enum Loop { Door = 0, Crossing = 1, Receiver = 4, Echo = 5, Escape = 6 }
     private Loop _loop;
     private bool _coachChecked;
     private double _loopSince;
@@ -17,7 +17,7 @@ public partial class W01Controller
     private Node3D? _paneShadow;
     private double _nextForestCue;
     private double _nextBranchTry;
-    private bool _reachedPost;
+    private double _phoneReachedAt;
     private float _nearestCue;
     private AudioStreamPlayer3D? _passingFeet;
     private Vector3 _feetFrom, _feetTo;
@@ -62,13 +62,10 @@ public partial class W01Controller
     }
     private Node3D? _bearing;
     private static Vector3 LoopCrossing => PrologueRoutePoint(27, 2.1f, 1);
-    private static Vector3 LoopShoulder => HutTrailPoint(.34f) + Vector3.Up;
 
     private string LoopInstruction() => _loop switch
     {
-        Loop.Crossing => "Идите к фонарю на тропе",
-        Loop.Window => "Вернитесь к окну сторожки",
-        Loop.Shoulder => "Идите на шаги к фонарю у дороги",
+        Loop.Crossing => "Телефон в снегу",
         Loop.Receiver => "Подойдите к приёмнику",
         Loop.Echo => "Прислушаться у двери",
         Loop.Escape => "По свежим следам за дом",
@@ -82,7 +79,7 @@ public partial class W01Controller
         _nextForestCue = phase == Loop.Door ? 7.6 : 6.5;
         _nearestCue = float.MaxValue;
         _nextBranchTry = 0;
-        _reachedPost = false;
+        _phoneReachedAt = -1;
         _loop = phase;
         _loopSince = _nightmareElapsed;
         _echoBeat = 0;
@@ -94,22 +91,13 @@ public partial class W01Controller
         }
         _bearing.Position = phase switch
         {
-            Loop.Crossing => LoopCrossing,
-            Loop.Shoulder => LoopShoulder,
+            Loop.Crossing => LostPhonePoint,
             Loop.Receiver => HutRadioPoint,
             Loop.Escape => BranchF01,
             _ => HutTrailPoint(1f) + Vector3.Up
         };
-        if (phase == Loop.Window)
-        {
-            if (_prologueHutPathLight is { } path) path.LightEnergy = 3.2f;
-            if (_prologueHutLamp is { } lamp) lamp.LightEnergy = 1.65f;
-            if (_prologueHutGlass is { } glass)
-            {
-                glass.EmissionEnabled = true;
-                glass.AlbedoColor = new Color("a67742");
-            }
-        }
+        if (phase == Loop.Crossing) RingInForest(LostPhonePoint);
+        else StopForestRing();
         if (save && phase != Loop.Echo) SaveLoop(phase);
     }
 
@@ -134,7 +122,8 @@ public partial class W01Controller
         var phase = moved ? Loop.Escape : knocked ? Loop.Crossing : Loop.Door;
         if (arrived && knocked && !moved && props.GetProperty("prologue/coach").TryGetProperty("trail", out var value)
             && value.TryGetInt32(out var step) && step >= (int)Loop.Crossing && step <= (int)Loop.Escape)
-            phase = step == (int)Loop.Echo ? Loop.Receiver : (Loop)step;
+            // The two extra walks to the window and shoulder used to occupy slots 2 and 3.
+            phase = step switch { 2 or 3 => Loop.Crossing, (int)Loop.Echo => Loop.Receiver, _ => (Loop)step };
         if (phase >= Loop.Receiver) RevealHutRuin();
         else if (phase != Loop.Door) RestoreHutKnock();
         SetLoop(phase, !arrived && !DevForestCaptureActive);
@@ -143,7 +132,7 @@ public partial class W01Controller
     private void BeginForestLoop()
     {
         SetLoop(Loop.Crossing);
-        PlayNightmareSample("res://assets/audio/act1/sound_mood/laughter.wav", ToGlobal(LoopCrossing), -7, 36, 9);
+        MovingFootsteps(HutTrailPoint(.88f) + Vector3.Up*.15f, LostPhonePoint);
     }
 
     private void MovingFootsteps(Vector3 start, Vector3 end)
@@ -155,13 +144,13 @@ public partial class W01Controller
         _passingFeet = PlayNightmareSample(NightmareStepsStream, ToGlobal(start), -4, 45, 10);
     }
 
-    private void TickForestLoop(FirstPersonController player, Vector2 feet, bool moved)
+    private void TickForestLoop(Vector2 feet, bool moved)
     {
         if (_bearing is null || GetViewport().GetCamera3D() is not { } camera) return;
         var age = _nightmareElapsed - _loopSince;
         TickBranchMist(moved,age);
         TickEscapeTracks(_loop == Loop.Escape || moved);
-        TickBeacons(_loop == Loop.Crossing, _loop == Loop.Shoulder, age);
+        TickBeacons(_loop == Loop.Crossing, age);
         if (GodotObject.IsInstanceValid(_passingFeet))
             _passingFeet!.GlobalPosition = ToGlobal(_feetFrom.Lerp(_feetTo, Mathf.SmoothStep(0,2.4f,(float)(_nightmareElapsed-_feetSince))));
         if (moved) return;
@@ -179,44 +168,29 @@ public partial class W01Controller
         if (age >= _nextForestCue && !PhoneVisible && _loop != Loop.Echo)
         {
             _nextForestCue = age + 11.5;
-            if (_loop == Loop.Door && !_prologueHutExtinguished)
-            {
-                if (Fire(0, true))
-                    PlayPrologueForestVoice(new Vector2(target.X,target.Z), "forest-name-call", -2, 70);
-                else UiFoley.PlayWorld(this, ToGlobal(target), "door_creak", -3, 80, 28);
-            }
-            else if (_loop == Loop.Receiver)
+            if (_loop == Loop.Receiver)
                 UiFoley.PlayWorld(this, ToGlobal(target), "forest/radio_evp", -5, 50, 16);
-            else if (_loop == Loop.Window)
-                UiFoley.PlayWorld(this, ToGlobal(target), "door_creak", -4, 42, 12);
-            else if (_loop is Loop.Crossing or Loop.Shoulder or Loop.Escape)
+            else if (_loop == Loop.Escape)
                 PlayNightmareSample(NightmareStepsStream, ToGlobal(target), -4, 55, 14);
         }
-        if (_loop == Loop.Window) TickPaneShadow(gap);
+        if (_loop == Loop.Door && !_prologueHutExtinguished) TickPaneShadow(gap);
         switch (_loop)
         {
-            case Loop.Crossing when gap < 2.8f || camera.GlobalPosition.Slide(Vector3.Up)
-                .DistanceTo(ToGlobal(PrologueRoutePoint(28.7f,-.7f)).Slide(Vector3.Up)) < 1.8f:
-                SetLoop(Loop.Window);
-                UiFoley.PlayWorld(this, ToGlobal(HutTrailPoint(1)), "door_creak", -3, 40, 13);
-                break;
-            case Loop.Window when gap < 4.3f:
-                CutHutLight();
-                SetLoop(Loop.Shoulder);
-                MovingFootsteps(HutTrailPoint(.83f)+Vector3.Up*.15f, LoopShoulder);
-                break;
-            case Loop.Shoulder when _reachedPost || gap < 3.2f:
-                _reachedPost = true;
-                // A backwards walker can still hear the movement continue past the post.
+            case Loop.Crossing:
+                var lamp = LoopCrossing;
+                if (_phoneReachedAt < 0 && (gap < 2.65f || feet.DistanceTo(new(lamp.X,lamp.Z)) < 2.1f))
+                    _phoneReachedAt = age;
+                if (_phoneReachedAt < 0 || age-_phoneReachedAt < 1.65) break;
+                // Keep the phone audible if the player backed up while watching the house.
                 if (camera.ToLocal(ToGlobal(PrologueHutPosition + Vector3.Up * 1.8f)).Z < 5)
                 {
-                    if (Fire(5, true)) MovingFootsteps(LoopShoulder,HutPathStart);
+                    if (Fire(5, true)) MovingFootsteps(LostPhonePoint,HutPathStart);
                     break;
                 }
                 RevealHutRuin();
                 SetLoop(Loop.Receiver);
-                UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/radio_evp", -4, 46, 15);
-                PlayPrologueForestVoice(new Vector2(HutRadioPoint.X, HutRadioPoint.Z), "forest-name-call", -2, 45);
+                UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/radio_evp", -10, 46, 15);
+                PlayPrologueForestVoice(new Vector2(HutRadioPoint.X, HutRadioPoint.Z), "forest-name-call", -1, 45);
                 break;
             case Loop.Receiver when gap < 2.05f && inside:
                 SetLoop(Loop.Echo);

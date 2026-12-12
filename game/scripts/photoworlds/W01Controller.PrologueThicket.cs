@@ -82,6 +82,8 @@ public partial class W01Controller
         }
         if (_prologueThicket is { } thicket && GodotObject.IsInstanceValid(thicket))
         {
+            if (!visible || !thicket.Visible || _mistOpening < 0f)
+                SetBranchOpening(visible ? 0f : 1f);
             thicket.Visible = visible;
             foreach(var body in Descendants<StaticBody3D>(thicket))body.CollisionLayer=visible?1u:0u;
         }
@@ -125,7 +127,6 @@ public partial class W01Controller
         var originalGround = GroundBoundsLocal();
         var ground = originalGround.Grow(32f);
         BuildPrologueStop(thicket);
-        BuildPrologueNotices();
         BuildPrologueForestLandmarks(thicket);
         BuildBeacons(thicket);
         BuildBranchMist(thicket);
@@ -235,6 +236,48 @@ public partial class W01Controller
                 +new Vector2(rng.RandfRange(-2f,2f),rng.RandfRange(-2f,2f));
             Plant(point,PrologueRouteProgress(point).Lateral);
         }
+        // A staggered edge of young firs breaks the long sight line down the
+        // main clearing. These use the existing visual batches, never trunk contacts.
+        // Leave the lantern crossing and the turn out of the doorway unobstructed.
+        var fork = new RandomNumberGenerator { Seed = 0x46495253 };
+        var firs = new List<Transform3D>();
+        var join = Xz(PrologueRoutePoint(46, 0));
+        var exitTurn = Xz(HutTrailPoint(1f)
+            + Vector3.Up.Cross((HutPathStart - PrologueHutPosition).Slide(Vector3.Up).Normalized()) * 4.4f);
+        void Fir(float u, float v, float height)
+        {
+            var root = StopPoint(u, v);
+            var point = Xz(root);
+            var width = height * fork.RandfRange(.64f, .8f);
+            var clearance = 1.8f + width * .24f;
+            if (DistanceToLane(point, threshold, Xz(LoopCrossing)) < clearance
+                || DistanceToLane(point, threshold, exitTurn) < clearance
+                || DistanceToLane(point, exitTurn, join) < clearance
+                || DistanceToLane(point, join, Xz(BranchF01)) < clearance
+                || DistanceToLane(point, shelterEye, window) < clearance + .6f
+                || DistanceToLane(point, shoulder, threshold) < clearance
+                || point.DistanceTo(Xz(LoopCrossing)) < clearance + 1f
+                || point.DistanceTo(window) < clearance + 1.5f) return;
+            foreach (var (at, radius) in planted)
+                if (point.DistanceTo(at) < radius + .9f) return;
+            var basis = new Basis(Vector3.Up, fork.RandfRange(0, Mathf.Tau))
+                * Basis.FromScale(new Vector3(width, height, width));
+            firs.Add(new Transform3D(basis, root - Vector3.Up * (height * PrologueTreeSink)));
+            planted.Add((point, .022f * width));
+        }
+        for (var u = 12f; u < 49f; u += fork.RandfRange(1.7f, 3.1f))
+        {
+            Fir(u, fork.RandfRange(3.2f, 5.2f), fork.RandfRange(5.5f, 12f));
+            Fir(u + .85f, fork.RandfRange(1.3f, 3.4f), fork.RandfRange(2.4f, 6.2f));
+            if (u > 31f)
+                Fir(u - .5f, fork.RandfRange(-1.6f, .4f), fork.RandfRange(4f, 9.5f));
+        }
+        // Low clusters fill the gaps below the crowns, not the walking corridor.
+        for (var i = 0; i < 36; i++)
+            Fir(fork.RandfRange(29, 48), fork.RandfRange(-4.8f, 4.5f), fork.RandfRange(1.5f, 4f));
+        if (firs.Count > 0)
+            AddThicketBatches(thicket, "ForkFirs", "PineLod1", firs, castShadow: true, cell: 16f, end: 65f, endMargin: 8f);
+        trees += firs.Count;
         AddThicketLodBatches(thicket, "MeshyPine", "PineLod0", "PineLod1", "PineLod2", pines);
         AddThicketLodBatches(thicket, "MeshyBirch", "BirchLod0", "BirchLod1", "BirchLod2", birches);
         var undergrowth=new List<Transform3D>();
