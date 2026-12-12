@@ -30,20 +30,26 @@ public partial class Act1ConnectedWorld
 
         var benchGround = (float)AgentBAct1HeightField.CollisionGround(4.9f, 6.1f);
         var wellGround = (float)AgentBAct1HeightField.CollisionGround(-4.9f, 4.6f);
-        var signGround = (float)AgentBAct1HeightField.CollisionGround(-2.05f, 5.8f);
+        // West of the 1.36 m footpath, beyond the crossing and clear of the well.
+        // Both the arrival cache and the full street use this world-space anchor.
+        const float signX = -4.46f, signZ = 6.95f;
+        var signFoot = new Vector3(signX, AgentBAct1HeightField.CollisionGround(signX, signZ), signZ);
         BuildArrivalBenchDiscovery(arrival, benchGround);
         BuildArrivalWellDiscovery(mainStreet, authoredWell, wellGround);
-        BuildMainStreetSignDiscovery(mainStreet, signGround);
+        BuildMainStreetSignDiscovery(mainStreet, signFoot);
         _arrivalDiscoveryCollision = new StaticBody3D { Name = "ArrivalDiscoveryCollision" };
         village.AddChild(_arrivalDiscoveryCollision);
         foreach (var (name, size, at) in new (string, Vector3, Vector3)[]
         {
             ("BenchSeat", new(1.8f, .53f, .42f), new(4.9f, benchGround + .265f, 6.1f)),
             ("BenchBack", new(1.8f, .50f, .12f), new(4.9f, benchGround + .75f, 6.27f)),
-            ("SignPost", new(.11f, 1.80f, .11f), new(-2.05f, signGround + .90f, 5.8f))
+            ("SignPost", new(.11f, 1.80f, .11f), signFoot + Vector3.Up * .90f)
         })
             _arrivalDiscoveryCollision.AddChild(new CollisionShape3D
-            { Name = name, Position = village.ToLocal(at), Shape = new BoxShape3D { Size = size } });
+            {
+                Name = name, Position = village.ToLocal(at), Shape = new BoxShape3D { Size = size },
+                RotationDegrees = name == "SignPost" ? new Vector3(0, SignVergeYaw, 0) : Vector3.Zero
+            });
 
         // The targets remain owned by the existing logical village zone. The
         // visible counterparts live in Act1CoreWorldGreybox because the legacy
@@ -53,7 +59,7 @@ public partial class Act1ConnectedWorld
         DiscoveryTarget(village, "arrival-insulated-well", new(1.6f, 1.7f, 1.2f),
             new(-4.2f, wellGround + 1.35f, 4.6f), true);
         DiscoveryTarget(village, "main-street-sign-reverse", new(1.35f, .95f, .80f),
-            new(-2.05f, signGround + 1.68f, 5.8f), true);
+            _mainStreetSignBoard!.GlobalPosition, true);
 
     }
 
@@ -142,12 +148,15 @@ public partial class Act1ConnectedWorld
         _arrivalWellMitten.AddChild(thumb);
     }
 
-    private void BuildMainStreetSignDiscovery(Node3D parent, float groundY)
+    private const float SignVergeYaw = 29f;
+
+    private void BuildMainStreetSignDiscovery(Node3D parent, Vector3 signFoot)
     {
         var sign = new Node3D
         {
             Name = "DiscoveryMainStreetSign",
-            Position = new(-2.05f, groundY, 5.8f)
+            Position = parent.ToLocal(signFoot),
+            RotationDegrees = new(0, SignVergeYaw, 0)
         };
         sign.SetMeta("visualOnly", true);
         sign.SetMeta("presentationRole", "reused wayfinding board with readable reverse word");
