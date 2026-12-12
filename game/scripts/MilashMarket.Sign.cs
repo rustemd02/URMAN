@@ -6,28 +6,50 @@ public partial class MilashMarket
 {
     private void ShellSign()
     {
-        var plaque = new Node3D { Name = "MilashEnamelFascia", Position = new(0, 3.24f, 4.758f) };
-        AddChild(plaque);
-        plaque.AddChild(new MeshInstance3D
-        {
-            Name = "CherryEnamel", Position = new(0, 0, -.048f),
-            Mesh = RuralPropGeometry.ChamferBox(new(4.56f, .97f, .096f), .031f),
-            MaterialOverride = RuralPropMaterials.Surface("enamel", "771c2e")
-        });
-        var edge = new ShellBatch();
         var brass = RuralPropMaterials.Surface("brass", "ffdc9a");
         var zinc = RuralPropMaterials.Surface("zinc", "abadab");
-        foreach (var side in new[] { -1, 1 })
+        var frame = RuralPropMaterials.Surface("enamel", "154638");
+        var cabinet = new Node3D { Name = "MilashLightbox", Position = new(0, 3.32f, 4.86f) };
+        AddChild(cabinet);
+        var edge = new ShellBatch();
+        edge.Box(frame, new(0,0,-.091f), new(4.62f,1.08f,.18f));
+        foreach (float side in new[]{-1f,1f})
         {
-            edge.Box(brass, new(0, side * .418f, .005f), new(4.42f, .015f, .012f));
-            edge.Box(brass, new(side * 2.203f, 0, .005f), new(.015f, .848f, .012f));
-            foreach (var y in new[] { -.34f, .34f })
-                edge.Bead(zinc, new(side * 2.124f, y, .004f), new(.017f, .017f, .011f));
+            edge.Box(frame, new(0,side*.519f,.012f), new(4.62f,.042f,.032f));
+            edge.Box(frame, new(side*2.289f,0,.012f), new(.042f,1f,.032f));
+            foreach (float y in new[]{-.45f,.45f})
+                edge.Bead(zinc, new(side*2.22f,y,.009f), new(.017f,.017f,.008f));
         }
-        edge.Mount(plaque, "GiltLine");
-        ShellWordmark(plaque, neon: true);
-        ShellLight("NeonSpill", new(0, 3.17f, 5.08f), "ffbb80", .27f, 2.40f);
-        ShellLight("RowanSpill", new(1.69f, 3.18f, 5.02f), "ff5329", .19f, 1.15f);
+        edge.Mount(cabinet,"FoldedEnamel");
+
+        const string path = "res://assets/generated/milash/lightbox.png";
+        Texture2D print;
+        if (ResourceLoader.Exists(path)) print=ResourceLoader.Load<Texture2D>(path);
+        else
+        {
+            using var pixels=Image.LoadFromFile(ProjectSettings.GlobalizePath(path));
+            pixels.GenerateMipmaps();
+            print=ImageTexture.CreateFromImage(pixels);
+        }
+        // Keep the opaque green ink dark. Light comes through the opal panel,
+        // with a shallow falloff behind the retaining lip, not from point lights.
+        var diffuser = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode unshaded;
+            uniform sampler2D artwork : source_color, filter_linear_mipmap_anisotropic;
+            void fragment() {
+                vec2 uv = vec2(UV.x, 0.49 + (UV.y - 0.5) * 0.69);
+                vec3 ink = texture(artwork, uv).rgb;
+                vec2 rim = min(UV, 1.0 - UV) * vec2(4.54, 1.0);
+                float light = mix(0.61, 1.0, smoothstep(0.0, 0.105, min(rim.x, rim.y)));
+                ALBEDO = ink * vec3(1.13, 1.0, 0.80) * light;
+            }
+            """ }};
+        diffuser.SetShaderParameter("artwork",print);
+        cabinet.AddChild(new MeshInstance3D {
+            Name="MilashOpalFace", Position=new(0,0,.006f),
+            Mesh=new QuadMesh { Size=new(4.54f,1f) }, MaterialOverride=diffuser,
+            CastShadow=GeometryInstance3D.ShadowCastingSetting.Off });
 
         var indoor = new Node3D { Name = "MilashWallLetters", Position = new(0, 2.74f, -3.69f),
             Scale = Vector3.One * .85f };
@@ -43,19 +65,19 @@ public partial class MilashMarket
         }
         mounts.Mount(this,"IndoorSign");
         AddChild(indoor);
-        ShellWordmark(indoor, neon: false);
+        ShellWordmark(indoor);
     }
 
     // Tubes are drawn from a fixed Cyrillic skeleton. In particular Ә has its own
     // lower bowl, open upper-left counter and crossbar, independent of OS fonts.
-    private static void ShellWordmark(Node3D owner, bool neon)
+    private static void ShellWordmark(Node3D owner)
     {
         var work = new ShellBatch();
-        var backing = RuralPropMaterials.Surface("enamel", neon ? "401827" : "641628");
-        var lettering = neon ? ShellGlow("ffe3a2", 1.32f) : RuralPropMaterials.Surface("enamel", "ae2436");
-        var red = neon ? ShellGlow("ff381c", 1.13f) : RuralPropMaterials.Surface("enamel", "c32b22");
-        var leaves = neon ? ShellGlow("9ec752", .52f) : RuralPropMaterials.Surface("enamel", "437748");
-        var glint = ShellGlow("ffe8ae", neon ? 1.6f : .03f);
+        var backing = RuralPropMaterials.Surface("enamel", "641628");
+        var lettering = RuralPropMaterials.Surface("enamel", "ae2436");
+        var red = RuralPropMaterials.Surface("enamel", "c32b22");
+        var leaves = RuralPropMaterials.Surface("enamel", "437748");
+        var glint = ShellGlow("ffe8ae", .03f);
 
         void Stroke(int letter, params Vector2[] path)
         {
@@ -72,7 +94,7 @@ public partial class MilashMarket
                 }
             }
             Trace(backing, .041f, .054f);
-            Trace(lettering, .076f, neon ? .031f : .046f);
+            Trace(lettering, .076f, .046f);
         }
 
         Stroke(0, new(-.247f, -.277f), new(-.247f, .277f), new(0, -.064f), new(.247f, .277f), new(.247f, -.277f));
