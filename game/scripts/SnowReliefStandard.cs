@@ -82,6 +82,49 @@ internal static class SnowReliefStandard
     public const float MassSolidMargin = 1.0f;
 
     private static readonly List<SnowCorridor> _corridors = new();
+    // Place a segment in every tile reached by its occupied band plus
+    // the largest common query margin. The exact test stays in Clearance.
+    private const float TileSize = 8f;
+    private const float IndexedMargin = 2f;
+    private static readonly Dictionary<Vector2I, List<int>> CorridorTiles = new();
+    private static readonly List<int> LongCorridors = new();
+    private static int _indexedCorridors;
+
+    private static Vector2I Tile(Vector2 point) =>
+        new(Mathf.FloorToInt(point.X / TileSize), Mathf.FloorToInt(point.Y / TileSize));
+
+    private static void ResetCorridorIndex()
+    {
+        CorridorTiles.Clear();
+        LongCorridors.Clear();
+        _indexedCorridors = 0;
+    }
+
+    private static void IndexNewCorridors()
+    {
+        for (; _indexedCorridors < _corridors.Count; _indexedCorridors++)
+        {
+            var c = _corridors[_indexedCorridors];
+            var pad = Vector2.One * (c.Half + IndexedMargin);
+            var first = Tile(new Vector2(Mathf.Min(c.A.X, c.B.X), Mathf.Min(c.A.Y, c.B.Y)) - pad);
+            var last = Tile(new Vector2(Mathf.Max(c.A.X, c.B.X), Mathf.Max(c.A.Y, c.B.Y)) + pad);
+            // Bound memory even for a single diagonal across the entire map.
+            if ((long)(last.X - first.X + 1) * (last.Y - first.Y + 1) > 64)
+            {
+                LongCorridors.Add(_indexedCorridors);
+                continue;
+            }
+            for (int x = first.X; x <= last.X; x++)
+            for (int y = first.Y; y <= last.Y; y++)
+            {
+                var key = new Vector2I(x, y);
+                if (!CorridorTiles.TryGetValue(key, out var ids))
+                    CorridorTiles.Add(key, ids = new List<int>());
+                ids.Add(_indexedCorridors);
+            }
+        }
+    }
+
     private static readonly List<Aabb> _solids = new();
     private static readonly List<Vector2[]> _footprints = new();
     // Publication is additive and owner-keyed: the world publishes its access walks, gates,
@@ -99,6 +142,7 @@ internal static class SnowReliefStandard
 
     public static void Clear()
     {
+        ResetCorridorIndex();
         _corridors.Clear(); _solids.Clear(); _footprints.Clear(); _owners.Clear();
         _publishedRevision++;
     }
@@ -154,7 +198,13 @@ internal static class SnowReliefStandard
             _corridors.RemoveAt(i);
             retired++;
         }
-        if (retired > 0) _publishedRevision++;
+        if (retired > 0)
+        {
+            // RemoveAt shifts later indices. Rebuild only on the next query
+            // so several route revisions in one frame share one rebuild.
+            ResetCorridorIndex();
+            _publishedRevision++;
+        }
         return retired;
     }
 
@@ -167,7 +217,17 @@ internal static class SnowReliefStandard
         return best;
     }
 
-    public static bool InsideCorridor(Vector2 point, float margin) => CorridorClearance(point) < margin;
+    public static bool InsideCorridor(Vector2 point, float margin)
+    {
+        if (margin > IndexedMargin) return CorridorClearance(point) < margin;
+        if (_indexedCorridors < _corridors.Count) IndexNewCorridors();
+        if (CorridorTiles.TryGetValue(Tile(point), out var ids))
+            foreach (var id in ids)
+                if (_corridors[id].Clearance(point) < margin) return true;
+        foreach (var id in LongCorridors)
+            if (_corridors[id].Clearance(point) < margin) return true;
+        return false;
+    }
 
     public static bool InsideSolid(Vector2 point, float margin)
     {

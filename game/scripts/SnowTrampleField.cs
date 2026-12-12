@@ -175,8 +175,8 @@ public partial class SnowTrampleField : Node3D
         _footSide = -_footSide;
         if (!_surfacesBound) BindSurfaces();
         var road = AgentBAct1HeightField.RoadInfo(foot.X, foot.Y);
-        var corridor = SnowReliefStandard.CorridorClearance(foot);
-        var packed = road.Distance < road.HalfWidth || corridor < PackedCorridorMargin;
+        var packed = road.Distance < road.HalfWidth
+            || SnowReliefStandard.InsideCorridor(foot, PackedCorridorMargin);
         if (packed) _packedCorridorStamps++;
         var strength = .85f + .08f * Mathf.Sin(_totalStamps * 1.71f);
         _stamps.Add((foot, Mathf.Atan2(direction.Y, direction.X), strength, support, packed ? .010f : .035f));

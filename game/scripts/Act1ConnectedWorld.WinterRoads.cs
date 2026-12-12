@@ -5,6 +5,7 @@ namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
+    private readonly List<string> _retiredWinterPaths = new();
     private readonly Dictionary<string, MeshInstance3D> _winterAccessMeshes = new(StringComparer.Ordinal);
     // The revision is a pure function of the verified path array, and committing a
     // route stores a freshly built array (Compact returns a new Vector3[]), so the
@@ -18,17 +19,23 @@ public partial class Act1ConnectedWorld
     // the standing body and connected street graph have accepted that route.
     private void RefreshVerifiedWinterFootpaths()
     {
-        var accepted = _addressVerifiedPaths.Where(pair => AddressRegistry!.AccessPoints[pair.Key].State == "verified")
-            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-        foreach (var id in _winterAccessMeshes.Keys.Where(id => !accepted.ContainsKey(id)).ToArray())
+        // A verification batch can publish one address at a time. Avoid
+        // copying every accepted route on each publication.
+        _retiredWinterPaths.Clear();
+        foreach (var id in _winterAccessMeshes.Keys)
+            if (!_addressVerifiedPaths.ContainsKey(id) || AddressRegistry!.AccessPoints[id].State != "verified")
+                _retiredWinterPaths.Add(id);
+        foreach (var id in _retiredWinterPaths)
         {
+            SnowReliefStandard.RetireCorridors($"winterPath:{id}#");
             NpcStreets.RemovePath(id);
             _winterAccessMeshes[id].QueueFree();
             _winterAccessMeshes.Remove(id);
             _winterAccessRevisions.Remove(id);
         }
-        foreach (var (id, path) in accepted)
+        foreach (var (id, path) in _addressVerifiedPaths)
         {
+            if (AddressRegistry!.AccessPoints[id].State != "verified") continue;
             if (!_winterAccessRevisions.TryGetValue(id, out var recorded) || !ReferenceEquals(recorded.Path, path))
                 _winterAccessRevisions[id] = recorded = (path, string.Join(";", path.Select(point => point.ToString())));
             var revision = recorded.Revision;

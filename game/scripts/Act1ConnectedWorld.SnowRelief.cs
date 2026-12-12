@@ -292,7 +292,7 @@ public partial class Act1ConnectedWorld
             }
             var aperture = new bool[stations];
             for (var s = 0; s < stations; s++)
-                aperture[s] = SnowReliefStandard.CorridorClearance(centres[s]) < BankApertureClearance;
+                aperture[s] = SnowReliefStandard.InsideCorridor(centres[s], BankApertureClearance);
 
             // Arc distance to the nearest aperture station, from both directions.
             var reach = BankApertureTaper + arc[^1] + 1f;
@@ -395,6 +395,9 @@ public partial class Act1ConnectedWorld
             if (aperture[0] || aperture[^1]) mesh.SetMeta("snowBankEndsInCorridor", true);
             reworked++;
         }
+        // Late paths commonly find only already-shaped banks. Preserve
+        // the initial audit instead of replacing its measurements with zeros.
+        if (reworked == 0 && unparsed == 0 && HasMeta("streetBanksReworked")) return;
         SetMeta("streetBanksReworked", reworked);
         SetMeta("streetBankApertures", apertures);
         SetMeta("streetBankCorridorCrossings", residualCrossings);
