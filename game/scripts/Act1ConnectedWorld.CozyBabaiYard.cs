@@ -33,6 +33,7 @@ public partial class Act1ConnectedWorld
         core.AddChild(shed);
         shed.SetMeta("presentationRole","one orderly tool store; original item/mechanism IDs remain available");
         BuildBabaiToolStore(shed);
+        SeatResidentByFirewood(shed);
         FitStorageWalk(core, shed);
         FitYardSweepWell(core.GetNode<Node3D>("BabaiEbiYard/BabaiYardSweepWell"), shed);
         if (_babaiYardSideFenceCollision is { } fence)

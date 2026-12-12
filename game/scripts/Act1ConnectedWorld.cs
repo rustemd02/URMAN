@@ -14,6 +14,7 @@ public partial class Act1ConnectedWorld : Node3D
 {
     private const string VillageExteriorKitScenePath =
         "res://assets/models/act1/urman_village_exterior_kit.glb";
+    internal const string YardCatScenePath = "res://assets/generated/babai_cat.glb";
     private const string VillageExteriorKitRootName = "URMAN_VillageExteriorKit";
 
     // Authored kit families whose bulk volume must stop the player. Open
@@ -208,10 +209,8 @@ public partial class Act1ConnectedWorld : Node3D
     private Node3D? _yardCat;
     private Node3D[] _crows = [];
     private CpuParticles3D[] _chimneySmoke = [];
-    private (Node3D Node, Basis RestBasis, float Phase)[] _catLegs = [];
     private (Node3D Node, Basis RestBasis, float Side)[] _birdWings = [];
-    private Skeleton3D? _residentSkeleton;
-    private (int Bone, Quaternion Rotation)[] _residentRest = [];
+    private LookAtModifier3D? _residentGlance;
     private readonly RandomNumberGenerator _lifeRandom = new();
     private FirstPersonController? _lifePlayer;
     private AudioCueUi? _lifeCue;
@@ -226,11 +225,6 @@ public partial class Act1ConnectedWorld : Node3D
     private float _lifeTime;
     private int _lifeEvent;
     private int _lastLifeEvent;
-    private bool _catAtEastEnd;
-    private float _catStartYaw;
-    private Vector3 _catStart;
-    private Vector3 _catEnd;
-
 
     public IReadOnlyDictionary<string, Node3D> ZoneInstances => _zoneInstances;
 
@@ -985,11 +979,7 @@ public partial class Act1ConnectedWorld : Node3D
         _lifeWait = _lifeRandom.RandfRange(24f, 38f);
 
         var (cat, bird) = BuildVillageLifeKitPlacements(_villageLife);
-        _yardCat = cat;
-        _catLegs = FindDescendants<Node3D>(_yardCat)
-            .Where(node => node.Name.ToString().StartsWith("CatLeg", StringComparison.Ordinal))
-            .Select(node => (node, node.Basis,
-                node.Name == "CatLegFrontL" || node.Name == "CatLegBackR" ? 0f : Mathf.Pi)).ToArray();
+        BuildBabaiCat(cat);
         _crows = [bird, (Node3D)bird.Duplicate(), (Node3D)bird.Duplicate()];
         for (var i = 0; i < _crows.Length; i++)
         {
@@ -999,25 +989,15 @@ public partial class Act1ConnectedWorld : Node3D
         _birdWings = _crows.SelectMany(FindDescendants<Node3D>)
             .Where(node => node.Name == "BirdWingL" || node.Name == "BirdWingR")
             .Select(node => (node, node.Basis, node.Name == "BirdWingL" ? -1f : 1f)).ToArray();
-        foreach (var mesh in FindDescendants<MeshInstance3D>(_villageLife))
+        // The tabby's articulated parts carry their own hand-coloured coat.
+        // Only the three birds use the older kit's slate material palette.
+        foreach (var mesh in _crows.SelectMany(FindDescendants<MeshInstance3D>))
         for (var surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
         {
             var materialName = mesh.GetActiveMaterial(surface)?.ResourceName ?? string.Empty;
-            var isCat = _yardCat.IsAncestorOf(mesh);
-            var color = isCat ? materialName.Contains("WetSlate", StringComparison.Ordinal) ? "382f2b"
-                    : materialName.Contains("LightFace", StringComparison.Ordinal) ? "b5aaa0" : "65544a"
-                : materialName.Contains("WetSlate", StringComparison.Ordinal) ? "242a2e" : "394149";
+            var color = materialName.Contains("WetSlate", StringComparison.Ordinal) ? "242a2e" : "394149";
             mesh.SetSurfaceOverrideMaterial(surface, PainterlyMaterialLibrary.ForColor(color));
         }
-        // One anonymous background resident: the neighbour at the woodpile, on
-        // the human kit like the named cast. No NPC, interaction, route or
-        // persistent identity; he breathes in his looping idle.
-        var residentHost = new Node3D { Name = "ResidentAtFirewood" };
-        _villageLife.AddChild(residentHost);
-        residentHost.GlobalPosition = LifeGround(-13.3f, -1.5f);
-        residentHost.RotationDegrees = new Vector3(0f, -90f, 0f);
-        GeneratedCharacterKitDressing.Attach(residentHost, "background_resident", "Resident", Vector3.Zero);
-
         var radial = new GradientTexture2D
         {
             Width = 64, Height = 64, Fill = GradientTexture2D.FillEnum.Radial,
@@ -1100,6 +1080,31 @@ public partial class Act1ConnectedWorld : Node3D
         _lifeSmokeMoving = null;
     }
 
+    private void SeatResidentByFirewood(Node3D shed)
+    {
+        if (_studioPreview || _villageLife is null) return;
+        // The yard is final here. A resident placed on the old woodpile datum
+        // would have been suppressed with the buildings inside the new house.
+        var foot = shed.ToGlobal(new(-1.45f, 0, 3.40f));
+        var host = new Node3D { Name = "ResidentAtFirewood", RotationDegrees = new(0, 36, 0) };
+        _villageLife.AddChild(host);
+        host.GlobalPosition = LifeGround(foot.X, foot.Z);
+        var actor = GeneratedCharacterKitDressing.Attach(host, "background_resident", "Resident", Vector3.Zero);
+        if (_yardCat is not { Visible: true } cat
+            || actor.FindChild("Resident_Body_LOD0", true, false) is not MeshInstance3D body
+            || body.GetNodeOrNull<Skeleton3D>(body.Skeleton) is not { } rig || rig.FindBone("Head") < 0) return;
+        _residentGlance = new LookAtModifier3D
+        {
+            Name = "LookAcrossYard", BoneName = "Head", Active = false, Influence = 0,
+            ForwardAxis = SkeletonModifier3D.BoneAxis.PlusZ, PrimaryRotationAxis = Vector3.Axis.Y,
+            UseSecondaryRotation = true, SecondaryLimitAngle = Mathf.DegToRad(16),
+            UseAngleLimitation = true, SymmetryLimitation = true,
+            PrimaryLimitAngle = Mathf.DegToRad(34), Duration = .28f
+        };
+        rig.AddChild(_residentGlance);
+        _residentGlance.TargetNode = _residentGlance.GetPathTo(cat);
+    }
+
     private void BuildVillageLifePreviewPlacements(Node3D core)
     {
         _villageLife = new Node3D { Name = "VillageLife" };
@@ -1114,13 +1119,33 @@ public partial class Act1ConnectedWorld : Node3D
 
     private (Node3D Cat, Node3D Crow) BuildVillageLifeKitPlacements(Node3D parent)
     {
-        // The last core job consumes these two unique components. The
-        // remaining preview board is still owned by BuildCoreWorldJobs.
-        var source = ActiveVillageKit;
-        var cat = source.GetNode<Node3D>("AmbientCat");
-        var crow = source.GetNode<Node3D>("AmbientCrow");
-        var placedCat = AttachAct1ExteriorKitComponent(parent, cat, "YardCat",
-            LifeGround(-28.3f, 6.4f), 90f, Vector3.One, "village_day@babai-cleared-approach");
+        // The original grey kit cat stays on the disposable preview board.
+        // Reuse the same authored placement so Studio and play share one cat.
+        var source = ResourceLoader.Load<PackedScene>(YardCatScenePath)?.Instantiate<Node3D>()
+            ?? throw new InvalidOperationException($"Missing yard cat at {YardCatScenePath}.");
+        // A single-node GLB can arrive with or without a scene wrapper.
+        if (source.HasNode("CatHead"))
+        {
+            var model = source;
+            model.Name = "AmbientCat";
+            source = new Node3D();
+            source.AddChild(model);
+        }
+        Node3D placedCat;
+        try
+        {
+            var cat = source.GetNode<Node3D>("AmbientCat");
+            placedCat = AttachAct1ExteriorKitComponent(parent, cat, "YardCat",
+                LifeGround(-8.04f, 1.52f), 90f, Vector3.One, "village_day@babai-cleared-approach", YardCatScenePath);
+        }
+        finally
+        {
+            source.Free();
+        }
+        var actual = placedCat.GlobalPosition;
+        placedCat.GlobalPosition = LifeGround(actual.X, actual.Z);
+        placedCat.SetMeta("babaiRelocated", true);
+        var crow = ActiveVillageKit.GetNode<Node3D>("AmbientCrow");
         var placedCrow = AttachAct1ExteriorKitComponent(parent, crow, "Crow0", Vector3.Zero,
             90f, Vector3.One, "village_day@above-street");
         return (placedCat, placedCrow);
@@ -1174,9 +1199,10 @@ public partial class Act1ConnectedWorld : Node3D
         WatchSuspensionBridge();
         TickSuspensionDynamics(delta);
         if (_villageLife is null) return;
-        var inhabited = ActiveZoneId == "village_day";
+        var onPorch = player is not null && _restView is { } view && view.Seat == _porchSeat && IsRestingAtHome(player);
+        var inhabited = ActiveZoneId == "village_day" || (ActiveZoneId == "house_old_pc" && onPorch);
         if (_villageLife.Visible != inhabited) _villageLife.Visible = inhabited;
-        var moving = inhabited && player is not null && !player.ModalOpen
+        var moving = inhabited && player is not null && (!player.ModalOpen || onPorch)
             && !player.ReducedMotion && !presenting;
         var smokeMoving = moving || inhabited && player?.ReducedMotion != true && _lifeCameraIsArrivalFlyover;
         if (_lifeSmokeMoving != smokeMoving)
@@ -1194,7 +1220,13 @@ public partial class Act1ConnectedWorld : Node3D
         {
             _villageLife.SetMeta("motionAllowed", moving);
             _lifeMotionAllowed = moving;
+            if (!moving && _residentGlance is { Active: true } resting)
+            {
+                resting.Active = false;
+                resting.Influence = 0;
+            }
         }
+        TickBabaiCat(player, moving, presenting, onPorch, delta);
         if (!moving) return;
         var elapsed = (float)Math.Min(delta, .1);
         if (_lifeEvent == 0)
@@ -1208,9 +1240,7 @@ public partial class Act1ConnectedWorld : Node3D
             _villageLife.SetMeta("event", _lifeEvent);
             if (_lifeEvent == 1)
             {
-                _catStart = _yardCat!.GlobalPosition;
-                _catEnd = LifeGround(_catAtEastEnd ? -28.3f : -26.9f, 6.4f);
-                _catStartYaw = _yardCat.Rotation.Y;
+                BeginBabaiCatWalk();
             }
             else if (_lifeEvent == 2)
             {
@@ -1222,13 +1252,7 @@ public partial class Act1ConnectedWorld : Node3D
         var t = Mathf.Clamp(_lifeTime / duration, 0f, 1f);
         if (_lifeEvent == 1)
         {
-            var position = _catStart.Lerp(_catEnd, Mathf.Clamp((t - .15f) / .85f, 0f, 1f));
-            _yardCat!.GlobalPosition = LifeGround(position.X, position.Z);
-            _yardCat.Rotation = new Vector3(0f, Mathf.LerpAngle(_catStartYaw,
-                _catAtEastEnd ? -Mathf.Pi * .5f : Mathf.Pi * .5f, Mathf.SmoothStep(0f, .15f, t)), 0f);
-            var envelope = Mathf.Min(1f, Mathf.Min(t, 1f - t) * 12f);
-            foreach (var (leg, rest, phase) in _catLegs)
-                leg.Basis = rest * new Basis(Vector3.Right, Mathf.Sin(_lifeTime * 11f + phase) * .23f * envelope);
+            WalkBabaiCat(t);
         }
         else if (_lifeEvent == 2)
         {
@@ -1241,22 +1265,21 @@ public partial class Act1ConnectedWorld : Node3D
             foreach (var (wing, rest, side) in _birdWings)
                 wing.Basis = rest * new Basis(Vector3.Back, side * flap);
         }
-        else if (_residentSkeleton is not null)
+        else if (_residentGlance is { } glance)
         {
-            // Briefly brush snow from sleeves beside the woodpile, with feet fixed.
-            var envelope = Mathf.SmoothStep(0f, .2f, t) * (1f - Mathf.SmoothStep(.8f, 1f, t));
-            for (var index = 0; index < _residentRest.Length; index++)
+            // Blend a brief glance over the idle clip without moving the feet
+            // or restarting a distant resident's suspended animation player.
+            var weight = _yardCat is { } cat && player!.GlobalPosition.DistanceSquaredTo(cat.GlobalPosition) < 18f * 18f
+                ? Mathf.SmoothStep(.04f, .16f, t) * (1f - Mathf.SmoothStep(.29f, .43f, t))
+                : 0f;
+            if (weight > 0 || glance.Active)
             {
-                var angle = index switch { 0 => .08f, 1 => -.12f,
-                    2 => -.48f + .06f * Mathf.Sin(_lifeTime * 5f),
-                    _ => -.42f - .06f * Mathf.Sin(_lifeTime * 5f) };
-                var (bone, rest) = _residentRest[index];
-                _residentSkeleton.SetBonePoseRotation(bone, rest * new Quaternion(Vector3.Right, angle * envelope));
+                glance.Active = weight > 0;
+                glance.Influence = weight;
             }
         }
         _villageLife.SetMeta(LifeEventTimeKey, _lifeTime);
         if (t < 1f) return;
-        if (_lifeEvent == 1) _catAtEastEnd = !_catAtEastEnd;
         _lifeEvent = 0;
         _lifeWait = _lifeRandom.RandfRange(45f, 120f);
         _villageLife.SetMeta("event", 0);

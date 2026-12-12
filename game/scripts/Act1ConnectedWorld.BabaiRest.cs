@@ -34,7 +34,9 @@ public partial class Act1ConnectedWorld
         bench.AddChild(new CollisionShape3D { Name = "BenchSurface", Shape = new BoxShape3D { Size = new(.254f,.115f,.713f) } });
         bench.PresentationGate = () => CanSitAtHome(room, bench);
         bench.PresentationRepeat = () => SitAtHome(room, bench, seat + Vector3.Up*.76f,
-            room.ToGlobal(seat + new Vector3(1.55f,.385f,3.45f)));
+            _babaiCat is not null && _yardCat is { } cat && ActiveZoneId is "house_old_pc" or "village_day"
+                ? cat.GlobalPosition + Vector3.Up * .24f
+                : room.ToGlobal(seat + new Vector3(1.55f,.385f,3.45f)));
         room.AddChild(bench);
         RefreshBabaiRest();
     }
@@ -82,8 +84,6 @@ public partial class Act1ConnectedWorld
             || (seat == _restDaybed && bridge.IsInteractionAvailable(FirstNightSleepId))) return;
         var source = player.GetNode<Camera3D>("Head/Camera3D");
         if (!source.Current) return;
-        var reticle = player.GetNode<Control>("Hud/Reticle");
-        bool showReticle = reticle.Visible;
         var before = Input.MouseMode;
         var revision = player.PresentationTransformRevision;
         var zone = ActiveZoneId;
@@ -94,6 +94,8 @@ public partial class Act1ConnectedWorld
             KeepAspect = source.KeepAspect, Environment = source.Environment, Attributes = source.Attributes,
             Compositor = source.Compositor
         };
+        if (seat == _porchSeat && _babaiCat is not null && ActiveZoneId is "house_old_pc" or "village_day")
+            view.CallCat = CallCatFromPorch;
         _restView = view;
         view.StillCurrent = () => IsInstanceValid(bridge) && ReferenceEquals(session, bridge.SessionIdentity)
             && ReferenceEquals(_runtimeBridge, bridge) && IsInstanceValid(player) && player.IsInsideTree()
@@ -113,7 +115,6 @@ public partial class Act1ConnectedWorld
             player.SetModalOpen(true);
             Input.MouseMode = Input.MouseModeEnum.Captured;
             player.SetCaptureBodyHidden(true);
-            reticle.Visible = false;
             view.Begin(room.ToGlobal(localEye), focus);
         }
         catch
@@ -134,7 +135,6 @@ public partial class Act1ConnectedWorld
             _restView = null;
             if (!IsInstanceValid(player) || !player.IsInsideTree() || player.VehicleControlled) return;
             player.SetCaptureBodyHidden(false);
-            if (IsInstanceValid(reticle)) reticle.Visible = showReticle;
             if (IsInstanceValid(source) && source.IsInsideTree() && view.Current) source.MakeCurrent();
             if (!IsInsideTree() || !IsInstanceValid(bridge) || !ReferenceEquals(session, bridge.ProjectionSessionIdentity)
                 || !ReferenceEquals(player, GetTree().GetFirstNodeInGroup("player_controller"))
@@ -154,6 +154,7 @@ internal sealed partial class BabaiRestView : Camera3D
     internal Camera3D Source = null!;
     internal Func<bool>? StillCurrent;
     internal Action? Finished;
+    internal Action? CallCat;
     private ColorRect _shade = null!;
     private Label _hint = null!;
     private Vector3 _eye;
@@ -174,6 +175,11 @@ internal sealed partial class BabaiRestView : Camera3D
             MouseFilter = Control.MouseFilterEnum.Ignore, Theme = UrmanUiTheme.For(Player.Accessibility),
             ThemeTypeVariation = UrmanUiTheme.Subtitle, HorizontalAlignment = HorizontalAlignment.Center
         };
+        if (CallCat is not null)
+        {
+            var key = InputBindingService.ActionHint("jump", Player.CurrentInputDevice == "gamepad");
+            _hint.Text = $"{key} Позвать кота     {Player.InteractionHint} Встать";
+        }
         overlay.AddChild(_hint);
         _hint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
         _hint.OffsetTop = -98;
@@ -203,6 +209,8 @@ internal sealed partial class BabaiRestView : Camera3D
         if (inputEvent.IsActionPressed("pause") || inputEvent.IsActionPressed("ui_cancel")
             || inputEvent.IsActionPressed("interact"))
             _leaving = true;
+        else if (_sitting && !_leaving && inputEvent.IsActionPressed("jump"))
+            CallCat?.Invoke();
         else if (!_leaving && inputEvent is InputEventMouseMotion motion)
             Look(motion.ScreenRelative * Player.MouseSensitivity);
     }
@@ -239,6 +247,7 @@ internal sealed partial class BabaiRestView : Camera3D
         if (Finished is not { } release) return;
         Finished = null;
         StillCurrent = null;
+        CallCat = null;
         release();
         if (IsInsideTree() && !IsQueuedForDeletion()) QueueFree();
     }

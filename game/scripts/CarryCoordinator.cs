@@ -22,7 +22,7 @@ public partial class CarryCoordinator : Node
     private object? _registeredSession;
     private bool _registering;
     private bool _busy;
-    private string? _lastProjection;
+    private JsonElement? _lastProjection;
     private CarryableProp? _held;
     private string _feedback = string.Empty;
     private ulong _feedbackUntil;
@@ -222,6 +222,15 @@ public partial class CarryCoordinator : Node
     }
 
     private string Hint(string action) => InputBindingService.ActionHint(action, _player?.CurrentInputDevice == "gamepad");
+
+    // Called only when the controller found no usable action or authored hint
+    // after looking past a repeat target. Keep the same placement preview.
+    internal string HeldPlacementFallback()
+    {
+        if (_held is null || ActionInProgress || _bridge?.SessionIdentity is not { } session
+            || !ReferenceEquals(_registeredSession, session)) return string.Empty;
+        return Time.GetTicksMsec() < _feedbackUntil ? _feedback : PlacementHint() + RecoveryPlacementHint();
+    }
 
     // Only the controller reports an actual attempted input. Read-only sweep
     // diagnostics do not produce feedback or mutate this presentation state.
@@ -589,6 +598,27 @@ public partial class CarryCoordinator : Node
         ApplyWorldState(registerItems: false);
     }
 
+    private bool SameProjectionInputs(JsonElement previous, JsonElement current)
+    {
+        // Compare whole records so new fields on a carried item cannot silently
+        // bypass restoration. A deleted record restores its authored defaults.
+        bool Unchanged(string key)
+        {
+            var hadRecord = previous.TryGetProperty(key, out var before);
+            var hasRecord = current.TryGetProperty(key, out var after);
+            return hadRecord == hasRecord && (!hadRecord || JsonElement.DeepEquals(before, after));
+        }
+
+        foreach (var prop in _props)
+            if (!Unchanged(prop.ItemId)) return false;
+        foreach (var tool in _tools)
+        foreach (var target in tool.Targets)
+            if (!Unchanged(target.StateKey)) return false;
+        foreach (var mechanism in _mechanisms)
+            if (!Unchanged(mechanism.StateKey)) return false;
+        return true;
+    }
+
     private void ApplyWorldState(bool registerItems)
     {
         var session = registerItems ? _bridge?.SessionIdentity : _bridge?.ProjectionSessionIdentity;
@@ -599,9 +629,25 @@ public partial class CarryCoordinator : Node
             return;
         }
         var props = _bridge.SelectWorldProps();
-        var projection = props.GetRawText();
-        if (_lastProjection == projection && _approvedHeldPose is null) return;
-        _lastProjection = projection;
+        // The runtime shares an immutable snapshot between commits. A second
+        // notification for the same element needs no further work.
+        if (_approvedHeldPose is null && _lastProjection is { } previous)
+        {
+            if (props.Equals(previous)) return;
+            if (SameProjectionInputs(previous, props))
+            {
+                _lastProjection = props;
+                // Another owner may have changed a nearby obstacle. Retain the
+                // ordinary clearance checks without resetting the whole yard.
+                if (_held is not null)
+                {
+                    _placementPreviewUntil = 0;
+                    UpdateHeld();
+                }
+                return;
+            }
+        }
+        _lastProjection = props;
         _placementPreviewUntil = 0;
         var previousHeldId = _held?.ItemId;
         var previousHeldPosition = _held?.GlobalPosition;

@@ -715,6 +715,7 @@ public partial class Act1FullRouteCoreWorldCapture : Node
         var world = main.ConnectedWorld!;
         var life = world.GetNode<Node3D>("Act1CoreWorldGreybox/VillageLife");
         var cat = life.GetNode<Node3D>("YardCat");
+        var catPathCentre = cat.GlobalPosition + Vector3.Right * .70f;
         var resident = life.GetNode<Node3D>("ResidentAtFirewood");
         var smoke = life.GetChildren().OfType<CpuParticles3D>().ToArray();
         if (smoke.Length != 2 || FindDescendants(life).Any(node => node is CollisionObject3D or WorldEnvironment))
@@ -746,9 +747,9 @@ public partial class Act1FullRouteCoreWorldCapture : Node
                 recording = !seen.Contains(current);
                 if (recording)
                 {
-                    var target = current == 1 ? new Vector3(-27.6f, AgentBAct1HeightField.CollisionGround(-27.6f, 6.4f) + .25f, 6.4f)
+                    var target = current == 1 ? catPathCentre + Vector3.Up * .25f
                         : current == 2 ? new Vector3(0f, 17f, -5f) : resident.GlobalPosition + Vector3.Up;
-                    var eye = current == 1 ? new Vector3(-27.6f, AgentBAct1HeightField.CollisionGround(-27.6f, 9.6f) + 1.7f, 9.6f)
+                    var eye = current == 1 ? catPathCentre + new Vector3(.1f, 1.28f, -2.05f)
                         : current == 2 ? new Vector3(0f, 1.7f, 18f) : resident.GlobalPosition + new Vector3(-8f, 1.7f, 7f);
                     if (current == 3)
                     {

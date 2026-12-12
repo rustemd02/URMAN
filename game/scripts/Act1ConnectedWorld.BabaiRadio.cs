@@ -158,21 +158,21 @@ public partial class Act1ConnectedWorld
             tuningMotion.TweenProperty(selector, "rotation:z", angle, .25);
         }
 
-        float RoomTransmission(VehicleRadioPlayer radio, Vector3 feet, bool porch)
+        float RoomTransmission(VehicleRadioPlayer radio, Vector3 listener, bool porch)
         {
             // Keep a single pair of voices. In an adjoining room the apparent
             // source lies behind the aperture at the full, bent path length.
             // Moving it directly onto the sill would amplify it at the door.
-            var ear = new Vector2(feet.X, feet.Z);
+            var ear = new Vector2(listener.X, listener.Z);
             var apparent = origin;
             var filter = 0f;
             var gain = 1f;
-            if (feet.Z < BabaiHousePlan.ZalBack)
+            if (listener.Z < BabaiHousePlan.ZalBack)
             {
                 // KitchenDoor in BuildNewBabaiHouse: 1.25 m wide, X = 1.55.
                 var t = (BabaiHousePlan.ZalBack - origin.Y) / (ear.Y - origin.Y);
                 var aperture = new Vector2(Mathf.Clamp(Mathf.Lerp(origin.X, ear.X, t), .925f, 2.175f), BabaiHousePlan.ZalBack);
-                var blend = Mathf.SmoothStep(0, .95f, BabaiHousePlan.ZalBack - feet.Z);
+                var blend = Mathf.SmoothStep(0, .95f, BabaiHousePlan.ZalBack - listener.Z);
                 var path = origin.DistanceTo(aperture) + ear.DistanceTo(aperture);
                 var bend = Mathf.Clamp((path - origin.DistanceTo(ear)) / 3, 0, 1);
                 var direction = ear.DirectionTo(origin).Lerp(ear.DirectionTo(aperture), blend).Normalized();
@@ -180,7 +180,7 @@ public partial class Act1ConnectedWorld
                 filter = blend * (.46f + .40f * bend);
                 gain = 1 - filter * .18f;
             }
-            else if (porch || (feet.X < BabaiHousePlan.LobbyEast && feet.Z > BabaiHousePlan.LobbyBack))
+            else if (porch || (listener.X < BabaiHousePlan.LobbyEast && listener.Z > BabaiHousePlan.LobbyBack))
             {
                 var passage = new Vector2(BabaiHousePlan.LobbyAxis, BabaiHousePlan.LobbyBack);
                 var door = new Vector2(StyleBenchmarkInteriorFactory.DoorX, BabaiHousePlan.Front - .12f);
@@ -188,15 +188,15 @@ public partial class Act1ConnectedWorld
                 if (porch)
                 {
                     // Through the closed timber leaf and only over the landing.
-                    var edge = 1 - Mathf.SmoothStep(BabaiHousePlan.PorchEnd - .2f, BabaiHousePlan.PorchEnd + .8f, feet.Z);
-                    var side = 1 - Mathf.SmoothStep(1.05f, 1.55f, Mathf.Abs(feet.X - door.X));
+                    var edge = 1 - Mathf.SmoothStep(BabaiHousePlan.PorchEnd - .2f, BabaiHousePlan.PorchEnd + .8f, listener.Z);
+                    var side = 1 - Mathf.SmoothStep(1.05f, 1.55f, Mathf.Abs(listener.X - door.X));
                     gain = .31f * edge * side;
                     filter = 1;
                     apparent = ear + ear.DirectionTo(door) * (path + passage.DistanceTo(door) + ear.DistanceTo(door));
                 }
                 else
                 {
-                    var blend = Mathf.SmoothStep(0, .85f, feet.Z - BabaiHousePlan.LobbyBack);
+                    var blend = Mathf.SmoothStep(0, .85f, listener.Z - BabaiHousePlan.LobbyBack);
                     var direction = ear.DirectionTo(origin).Lerp(ear.DirectionTo(passage), blend).Normalized();
                     apparent = ear + direction * Mathf.Lerp(ear.DistanceTo(origin), path + ear.DistanceTo(passage), blend);
                     filter = blend * .58f;
@@ -260,7 +260,11 @@ public partial class Act1ConnectedWorld
             // Fade the old voice fully before NextStation changes its stream.
             // The programme player itself ramps in the incoming recording.
             level = Mathf.MoveToward(level, powered && !tuning ? .56f : 0, (float)delta * 3.2f);
-            receiver.SetVolume(level * RoomTransmission(receiver, local, porch));
+            // The body stays on the floor when seated. Locate the sound
+            // relative to the active eye while keeping the foot-based limits.
+            var listener = _restView is { } view && IsRestingAtHome(player)
+                ? room.ToLocal(view.GlobalPosition) : local;
+            receiver.SetVolume(level * RoomTransmission(receiver, listener, porch));
             if (level > 0) return;
             if (!powered) Release();
             else if (tuning) ChangeStation(receiver);

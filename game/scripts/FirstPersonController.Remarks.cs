@@ -15,6 +15,7 @@ public partial class FirstPersonController
     private const double RemarkFadeOutSeconds = .6;
     private Label? _remarkLabel;
     private Tween? _remarkTween;
+    private int _pausedRemarkRevision;
 
     /// <summary>The remark currently on screen, or empty.</summary>
     public string CurrentRemark => _remarkLabel is { Visible: true } label && label.Modulate.A > 0 ? label.Text : string.Empty;
@@ -41,6 +42,30 @@ public partial class FirstPersonController
         _remarkTween.TweenProperty(label, "modulate:a", 1f, RemarkFadeInSeconds);
         _remarkTween.TweenInterval(RemarkSeconds);
         _remarkTween.TweenProperty(label, "modulate:a", 0f, RemarkFadeOutSeconds);
+    }
+
+    private void SetRemarkPaused(bool paused)
+    {
+        if (_remarkLabel is not { } label || !IsInstanceValid(label)
+            || _remarkTween is not { } tween || !tween.IsValid()) return;
+        if (paused)
+        {
+            _pausedRemarkRevision = PresentationTransformRevision;
+            tween.Pause();
+            label.Visible = false;
+        }
+        else if (_pausedRemarkRevision == PresentationTransformRevision)
+        {
+            // Give the player the rest of the line after closing the book.
+            label.Visible = true;
+            tween.Play();
+        }
+        else
+        {
+            // A load or a move to a new scene left the speaker behind.
+            tween.Kill();
+            _remarkTween = null;
+        }
     }
 
     private Label EnsureRemarkLabel()

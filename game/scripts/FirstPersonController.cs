@@ -28,6 +28,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
     private Camera3D _camera = null!;
     private RayCast3D _interactionRay = null!;
     private ColorRect _reticle = null!;
+    private Color? _reticleTintBeforeModal;
     private Label _interactionPrompt = null!;
     private InteractionTarget? _focusedTarget;
     private InteractionTarget? _focusCandidate;
@@ -580,6 +581,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
     {
         if (active) ClearPhotoBookGrip();
         _sessionTransition = active;
+        RefreshModalHud();
         _worldInteractionNeedsRelease = true;
         Velocity = Vector3.Zero;
         IsSprinting = false;
@@ -593,6 +595,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         if (_modalOpen != open)
             _worldInteractionNeedsRelease = true;
         _modalOpen = open;
+        RefreshModalHud();
         RefreshInteractionHints();
         if (open)
         {
@@ -600,6 +603,24 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         }
 
         Input.MouseMode = open ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Captured;
+    }
+
+    private void RefreshModalHud()
+    {
+        // A load can overlap a reader or menu. The vehicle owns Reticle.Visible,
+        // cinematics own Hud.Visible and accessibility owns the reticle colour.
+        if (ModalOpen == _reticleTintBeforeModal.HasValue) return;
+        if (_reticleTintBeforeModal is { } tint)
+        {
+            if (_reticle.SelfModulate == Colors.Transparent) _reticle.SelfModulate = tint;
+            _reticleTintBeforeModal = null;
+        }
+        else
+        {
+            _reticleTintBeforeModal = _reticle.SelfModulate;
+            _reticle.SelfModulate = Colors.Transparent;
+        }
+        SetRemarkPaused(ModalOpen);
     }
 
     private void RotateView(float yawDegrees, float pitchDegrees)
@@ -754,11 +775,14 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         {
             // A shut world gate is not "nothing here": the place is authored and
             // the player is looking straight at it, so name what is missing.
-            SetInteractionPrompt(target.HeldByGate
+            var reason = target.HeldByGate
                 ? target.PresentationGateHint
                 : target.IsSemanticallyAvailable() && target.HasMeta("observationBlockedHint")
                     ? target.GetMeta("observationBlockedHint").AsString()
-                    : string.Empty);
+                    : string.Empty;
+            if (string.IsNullOrEmpty(reason) && _carryCoordinator is { HeldItem: not null } carry && target.IsRepeatOnly)
+                reason = carry.HeldPlacementFallback();
+            SetInteractionPrompt(reason);
             _promptTarget = null;
             return;
         }

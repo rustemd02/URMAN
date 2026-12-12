@@ -216,7 +216,8 @@ public static class GeneratedCharacterKitDressing
         // Visible idle life is carried by the authored clip itself, which needs
         // the exported skin to reach the bones (see the skinning note in
         // tools/blender/generate_character_kit.py). Callers that drive their own
-        // sway simply stop the player after Attach, as the woodpile resident does.
+        // sway may stop the player after Attach. The neighbour by the woodpile
+        // keeps the idle clip and blends a brief look over it.
         // Attach can run while a zone is still being assembled off-tree (for
         // example in the scene smoke test), so persist a stable node name
         // rather than calling GetPath before the instance enters SceneTree.

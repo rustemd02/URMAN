@@ -61,6 +61,7 @@ public static partial class StyleBenchmarkInteriorFactory
         yield return GeneratedCharacterKitDressing.HumanScenePath;
         yield return HomeCupboardPbrModelPath;
         yield return BabaiHousePlan.JoineryScene;
+        yield return Act1ConnectedWorld.YardCatScenePath;
         yield return "res://assets/images/arrival_marat_childhood_existing_v1.png";
         yield return "res://assets/textures/painterly/old_fabric_v3_albedo.png";
         foreach (var path in ArrivalPersonalProps.FamilyBookResourcePaths()) yield return path;
