@@ -279,6 +279,10 @@ public static partial class StyleBenchmarkInteriorFactory
                 0, new Transform3D(Basis.Identity, centre));
         var part = RuralPropGeometry.Part(room, name, batch.Commit(), Vector3.Zero,
             PainterlyMaterialLibrary.ForColor(color, surface, sheltered:true));
+        // Preserve the actual occupied volumes when disconnected trim is batched for drawing.
+        var boxes = new global::Godot.Collections.Array<Aabb>();
+        foreach (var (size, centre) in pieces) boxes.Add(new Aabb(centre-size*.5f, size));
+        part.SetMeta("roomDetailBounds", boxes);
         part.VisibilityRangeEnd = range;
     }
 
