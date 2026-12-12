@@ -271,6 +271,7 @@ public partial class W01Controller
         if (paused) return true;
         PlaceCoach(body,-3.5f-42.64f*brake*brake);
         TickShelterSteps(t);
+        TickWaitingShadow(body,t);
         var calm = _accessibility.ReducedMotion;
         var settle = Mathf.SmoothStep(4f,8.65f,t);
         if (before < 8.25f && t >= 8.25f) PlayCoachAirBrake(body);
@@ -295,6 +296,57 @@ public partial class W01Controller
         _coachReadingLight!.LightEnergy = .055f;
         if (t>9.6f) _coachCut.Color = new Color(0,0,0,Mathf.SmoothStep(9.6f,10.6f,t));
         return true;
+    }
+
+    // The empty bench is in the coach's side light. The shadow stands up first.
+    // Borrow the later forest rig only while the passenger camera owns the shot.
+    private MeshInstance3D? _waitingSkin;
+    private SpotLight3D? _waitingLight;
+
+    private void TickWaitingShadow(Node3D body, float t)
+    {
+        if (t < 3.6f || _watchFigure is not { } actor) return;
+        if (t >= 8.35f) { ClearWaitingShadow(); return; }
+        if (_waitingSkin == null)
+        {
+            _waitingSkin = RequireDescendant<MeshInstance3D>(actor, "ShuraleBody_LOD1");
+            _waitingSkin.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
+            _waitingSkin.MaterialOverride = null;
+            _footShade!.AlbedoColor = Colors.Transparent;
+            _watchMotion?.Play("noticed");
+            actor.Show();
+            _waitingLight = new SpotLight3D
+            {
+                Name = "CoachSideSpill", Position = new(1.47f, .93f, .44f),
+                LightColor = new("ffdfa8"), LightSpecular = 0, SpotRange = 8,
+                SpotAngle = 32, SpotAngleAttenuation = .78f, SpotAttenuation = .68f,
+                ShadowEnabled = true, ShadowBias = .035f, ShadowBlur = 1.15f
+            };
+            body.AddChild(_waitingLight);
+        }
+        var beam = _waitingLight!;
+        beam.LookAt(ToGlobal(StopPoint(-2.39f,-3.64f,1.28f)),Vector3.Up);
+        beam.LightEnergy = 4.1f * Mathf.SmoothStep(3.9f,5.3f,t) * (1 - Mathf.SmoothStep(7.68f,8.3f,t));
+        float rise = Mathf.SmoothStep(5.28f,6.45f,t);
+        float walk = Mathf.SmoothStep(6.27f,8.13f,t);
+        var pos = InboundPrint(walk * .062f);
+        actor.Position = pos - Vector3.Up * (.09f + .58f*(1-rise));
+        actor.LookAt(new Vector3(beam.GlobalPosition.X,actor.GlobalPosition.Y,beam.GlobalPosition.Z),Vector3.Up);
+        PoseWatchFigure(t-5.22f);
+    }
+
+    private void ClearWaitingShadow()
+    {
+        if (_waitingSkin == null) return;
+        if (GodotObject.IsInstanceValid(_waitingSkin))
+        {
+            _watchFigure!.Hide();
+            _waitingSkin.MaterialOverride = _watchShade;
+            _waitingSkin.CastShadow = GeometryInstance3D.ShadowCastingSetting.On;
+        }
+        if (GodotObject.IsInstanceValid(_waitingLight)) _waitingLight!.QueueFree();
+        _waitingSkin = null;
+        _waitingLight = null;
     }
 
     private static void PlayCoachAirBrake(Node3D body)
@@ -322,6 +374,7 @@ public partial class W01Controller
 
     private void ClearCoach(bool keepTrail = false)
     {
+        ClearWaitingShadow();
         if (!keepTrail) ShowArrivalSteps(-1);
         HideProloguePhone();
         DropKazan();
