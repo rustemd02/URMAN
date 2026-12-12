@@ -54,6 +54,9 @@ def _summer(actor, data, tri, group):
     plain[:, 0] = .5 + (uv[:, 0] - .5) * .84
     plain[:, 1] = .263 - (uv[:, 1] - .465) * .785
     fabric = next(i for i, mat in enumerate(actor.d["materials"]) if mat["name"] == "f008_body")
+    x, y, z = panel["POSITION"].T
+    panel["TEXCOORD_1"] = np.column_stack((.5+x/.30,(1.365-y)/.30))
+    panel["COLOR_0"] = np.column_stack((dye,z>0))
     actor.mesh("Top", panel, tri[front], fabric)
     # F08 left a hole behind the neck underneath the original long
     # hair, with its shadow painted on the shoulder blades. Continue
@@ -75,7 +78,18 @@ def _summer(actor, data, tri, group):
         for j in range(len(side)-1):
             a,b,c,d = side[j], center[j], side[j+1], center[j+1]
             strips.extend([(b,a,c),(b,c,d)] if left else [(a,b,c),(c,b,d)])
-    return np.vstack((tri[~front],strips))
+    # Keep one pair of hands, jeans and footwear for both silhouettes.
+    # Split the covered forearms and the watch off the shared body.
+    import rocket_alsu_hood
+    import rocket_alsu_sleeves
+    joined = np.vstack((tri,strips))
+    rocket_alsu_sleeves.make(actor, data, joined, data["POSITION"])
+    rocket_alsu_hood.make(actor, data, joined, data["POSITION"])
+    ids = group[tri[:,0]]
+    actor.mesh("Tee", data, np.vstack((tri[(ids<=4) & ~front],strips)), fabric)
+    bare = np.isin(ids,[17,19,21,22,23,24])
+    actor.mesh("Forearms", data, tri[bare], fabric)
+    return tri[(ids>4) & ~bare]
 
 
 def dress(role, actor, data, tri, xyz):

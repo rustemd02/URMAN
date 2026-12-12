@@ -57,8 +57,9 @@ void fragment() {
     // The F07 teeth and oral cavity share a chart inside the lip loops.
     // Attenuate direct light here even with scene shadows disabled.
     if (liner && eye < .5 && COLOR.b < .5) {
-        ALBEDO = ALBEDO * vec3(.32,.276,.265) + vec3(.039,.010,.009)
-                 * (1.-smoothstep(.06,.3,base.g));
+        vec3 enamel = base*vec3(.32,.276,.265);
+        vec3 tissue = vec3(.048,.011,.011)+base*vec3(.192,.133,.154);
+        ALBEDO = mix(enamel,tissue,smoothstep(.075,.2,COLOR.b));
     }
     ROUGHNESS = mix(.76, .39, eye);
     SPECULAR = mix(.16, .23, eye);

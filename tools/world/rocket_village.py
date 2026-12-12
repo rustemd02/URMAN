@@ -222,7 +222,7 @@ class Actor:
         weights = np.zeros((len(points), 4))
         weights[:, 0] = 1
         joints = weights*(self.bones[bone]-2)
-        if name == "Braid":
+        if name in ("Braid", "HoodBraid"):
             # The crown follows head turns, the braid rests on the jacket.
             neck = smooth((points[:,1]-1.425)/.125)
             crown = smooth((points[:,1]-1.50)/.103)
@@ -277,7 +277,7 @@ def smooth(t):
     return t*t*(3-2*t)
 
 
-def features(role, points, shapes):
+def features(role, points, shapes, groups=None):
     """Adjust the soft tissues in rest space, with the same fit on lash cards."""
     x, y, z = points.T.copy()
     if role=="Kid3":
@@ -326,6 +326,9 @@ def features(role, points, shapes):
             # The captured U retains the wide resting lip line. Draw
             # corners in and outwards from the teeth, leave the hinge free.
             purse = front*np.exp(-((y-1.549)/.014)**2-(x/.036)**4)
+            if groups is not None:
+                # The mucosa follows the lips, teeth remain rigid.
+                purse *= np.isin(groups,(0,3,10))
             shapes["Round"][:,0] -= .0126*np.tanh(64*x)*purse
             shapes["Round"][:,2] += .005*purse
             shapes["Round"][:,1] += purse*(.0028*np.tanh((y-1.549)*380)
@@ -452,18 +455,28 @@ def build(path, output, role):
         expressions = ALSU_EXPRESSIONS if role.startswith("Alsu") else EXPRESSIONS
         for expression, indices in expressions.items():
             shapes[expression] = sum(world(src.read(prim["targets"][i]["POSITION"])) for i in indices)
+        if role.startswith("Alsu") and part == "head":
+            # Couple the central and outer brow actions, letting the
+            # conversational arch lead on her left, without pulling the lids.
+            for index, gain in ((18,.86),(19,.38)):
+                shapes["Concern"] += gain*world(src.read(prim["targets"][index]["POSITION"]))
         if part=="head":
             groups = panels(xyz, tri)
             rocket_faces.register(role, xyz, groups, data)
             if role.startswith("Alsu"):
                 tri = tri[~np.isin(groups[tri[:,0]], [1,2])]  # replace the ponytail
-        features(role, xyz, shapes)
+        features(role, xyz, shapes, groups if part=="head" else None)
         heads.append(xyz)
         if role.startswith("Alsu") and part == "head":
             # Round carries the inner corners with the lip seam. The
             # tongue rests behind the teeth, with a slight domed centre.
             tongue = np.isin(groups, (7,8,11))
-            xyz[tongue,1] += .0013*np.exp(-(xyz[tongue,0]/.010)**2)
+            xyz[tongue,1] += .0018*np.exp(-(xyz[tongue,0]/.011)**2)
+            xyz[tongue,2] -= .0021*np.exp(-(xyz[tongue,0]/.013)**2)
+            # Round the inner cheek contact at the back teeth.
+            inner = np.isin(groups, (3,5,7,8,10,11))
+            data["COLOR_0"][inner,2] = .25
+            data["NORMAL"][inner] = unit(data["NORMAL"][inner]+[0,.12,.65])
             import rocket_alsu_choker
             rocket_alsu_choker.make(actor, data, tri, xyz)
             if role == "AlsuSummer":
@@ -486,6 +499,10 @@ def build(path, output, role):
         actor.cloth(jewelry, "Bip01 Head", *silver)
         for name, *ribbons in rocket_braid.pieces(heads[0], collar=False, with_uv=True):
             actor.cloth(name, "Bip01 Head", *ribbons)
+            if role == "AlsuSummer" and name == "Braid":
+                import rocket_alsu_hood
+                braid = rocket_alsu_hood.braid(ribbons[0].copy())
+                actor.cloth("HoodBraid", "Bip01 Head", braid, *ribbons[1:])
     for name, pos, tri, rgb in rocket_headwear.pieces(role, np.vstack(heads)):
         actor.cloth("Hat" if name=="Turban" else name, "Bip01 Head", pos, tri, rgb)
     if role.startswith("Kid"):

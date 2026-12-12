@@ -75,6 +75,9 @@ def refine(motions):
         elif action == "Idle":
             _turn(tracks, "Head", 1, _curve(t, [(0, .2), (.12, .2), (.35, 2.1),
                                                (.51, 2.1), (.83, .2), (1, .2)]))
+            # A brief listening tilt as the hands return to rest.
+            _turn(tracks, "Head", 2, _curve(t, [(0, 0), (.039, -1.35), (.082, -1.6),
+                                                (.168, 0), (1, 0)]))
             _turn(tracks, "R Forearm", 2, _curve(t, [(0, -2), (.24, -2), (.47, -5.3),
                                                     (.64, -4), (.88, -2), (1, -2)]))
         elif action == "Tension":

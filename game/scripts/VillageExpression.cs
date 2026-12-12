@@ -19,6 +19,8 @@ internal partial class VillageExpression : Node
     private AlsuSpeech? _speech;
     private bool _gesture;
     private float _nextBlink, _blinkAge = 1, _beat, _glanceAge;
+    private float _listening, _brow, _greeting;
+    private bool _lastSpoken;
     private int _blinkCount, _glanceCount;
     private Vector2 _fixation;
     private const string Speakers = "village_speaking_face";
@@ -82,7 +84,12 @@ internal partial class VillageExpression : Node
             nearest = distance;
             speaker = face;
         }
-        speaker?._speech?.Start(text, duration);
+        if (speaker?._speech is { } speech)
+        {
+            speech.Start(text, duration);
+            speaker._greeting = id.Contains(":text/greeting-", StringComparison.Ordinal) ? 1.58f : 0;
+            speaker._listening = 0;
+        }
         return speaker;
     }
 
@@ -144,6 +151,14 @@ internal partial class VillageExpression : Node
             return;
         }
 
+        if (_speech != null)
+        {
+            if (_lastSpoken && !speaking) _listening = .78f;
+            _lastSpoken = speaking;
+            _listening = Mathf.Max(0, _listening-dt);
+            _greeting = speaking ? Mathf.Max(0, _greeting-dt) : 0;
+            _brow = Mathf.Lerp(_brow, _speech.Question, 1-Mathf.Exp(-16*dt));
+        }
         _active = true;
         _time += dt;
         var clip = _player.CurrentAnimation.ToString();
@@ -159,7 +174,9 @@ internal partial class VillageExpression : Node
         if (_speech != null)
         {
             float smile = .25f + .115f*Mathf.Sin(1.11f*_time) + .067f*Mathf.Sin(2.57f*_time);
-            warmth = (1-_worry) * Mathf.Clamp(smile + .16f*_beat - .12f*_talk, .035f, .62f);
+            var greeting = Mathf.SmoothStep(0,.57f,_greeting) * (1-Mathf.SmoothStep(.71f,1.58f,_greeting));
+            warmth = (1-_worry) * Mathf.Clamp(smile + .16f*_beat - .12f*_talk
+                + .19f*greeting - .095f*_brow - .075f*_listening, .035f, .62f);
         }
         // Keep walkers looking along their route. During a conversation
         // follow a nearby listener within the natural range of eye travel.
@@ -176,7 +193,7 @@ internal partial class VillageExpression : Node
                 _fixation = new Vector2(.108f*Mathf.Sin(4.2f*_glanceCount),
                     .048f*Mathf.Sin(1.89f*_glanceCount) - (_glanceCount % 5 == 0 ? .105f : 0));
             }
-            aim = _fixation;
+            aim = _fixation * (1-.73f*Mathf.SmoothStep(0,.30f,_listening));
         }
         bool listening = _alsu && _combined && clip.EndsWith("_Idle", StringComparison.Ordinal);
         if (_head >= 0 && (_talk > 0 || listening))
@@ -190,7 +207,7 @@ internal partial class VillageExpression : Node
             var view = head.AffineInverse() * camera.GlobalPosition - pivot;
             if (view.Z > .2f)
             {
-                var contact = _talk;
+                var contact = Mathf.Max(_talk, Mathf.SmoothStep(0,.35f,_listening));
                 if (listening)
                 {
                     float near = 1 - Mathf.SmoothStep(2f, 3.8f, view.Length());
@@ -214,7 +231,7 @@ internal partial class VillageExpression : Node
             _face.SetBlendShapeValue(0, Mathf.Lerp(_alsu ? .035f : .155f, 1f, blink));
             _face.SetBlendShapeValue(1, line ? mouth.Open : voice * (1-round-spread) * (_alsu ? .52f : .68f));
             _face.SetBlendShapeValue(2, line ? warmth * (1-mouth.Round-1.6f*mouth.Open) : warmth * .46f * (_alsu ? 1 - .65f * voice * round : 1));
-            _face.SetBlendShapeValue(3, _worry * .52f + .075f * _beat);
+            _face.SetBlendShapeValue(3, _worry * .52f + .075f * _beat + .37f*_brow);
             _face.SetBlendShapeValue(4, line ? mouth.Round : voice * round);
             _face.SetBlendShapeValue(5, line ? mouth.Closed : _alsu ? .16f * Mathf.Max(0, _talk - 3 * voice) : (_talk-voice) * .26f);
             _face.SetBlendShapeValue(6, line ? mouth.Wide : voice * spread);
@@ -258,6 +275,22 @@ internal sealed class AlsuSpeech
     private int _count, _index;
     private float _time, _rate, _cursor, _beat;
     private bool _phrase;
+    private readonly List<float> _questions = new(2);
+
+    internal float Question
+    {
+        get
+        {
+            if (!Active) return 0;
+            foreach (float at in _questions)
+            {
+                var t = _time-at;
+                if (t is > -.285f and < .245f)
+                    return Mathf.SmoothStep(-.285f,-.044f,t) * (1-Mathf.SmoothStep(.085f,.245f,t));
+            }
+            return 0;
+        }
+    }
     private Cue _last;
     private float _release;
 
@@ -275,6 +308,7 @@ internal sealed class AlsuSpeech
         _count = _index = 0;
         _time = _cursor = _release = 0;
         _last = default;
+        _questions.Clear();
         _beat = -1;
         _phrase = true;
     }
@@ -334,6 +368,7 @@ internal sealed class AlsuSpeech
             if (c is 'ь' or 'ъ' or '\u0301') continue;
             if (!char.IsLetterOrDigit(c))
             {
+                if (c == '?') _questions.Add(_cursor);
                 if (char.IsWhiteSpace(c)) _cursor += .018f;
                 else if (c is '.' or '!' or '?') Pause(.26f);
                 else if (c == '…') Pause(.41f);
