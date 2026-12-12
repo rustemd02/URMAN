@@ -15,13 +15,18 @@ public partial class OldPcUi
     private const string Columnist = "А. Хуннов";
     private Texture2D? _travelSheet;
 
-    private void AppendTravelPhoto(PortalArticle story, float width, bool openStory)
+    private AtlasTexture TravelPhoto(PortalArticle story)
     {
         _travelSheet ??= OldPcWallpaper.LoadPhoto("res://assets/textures/vakyt_travel.png");
         var cell = _travelSheet.GetSize() / 2;
         var origin = new Vector2(story.Photo % 2, story.Photo / 2) * cell;
-        var photo = new AtlasTexture { Atlas = _travelSheet,
+        return new AtlasTexture { Atlas = _travelSheet,
             Region = new Rect2(origin + Vector2.One * 2, cell - Vector2.One * 4), FilterClip = true };
+    }
+
+    private void AppendTravelPhoto(PortalArticle story, float width, bool openStory)
+    {
+        var photo = TravelPhoto(story);
         if (openStory) _portalPage.PushMeta(story.Id);
         _portalPage.AddImage(photo, width: width, widthUnit: RichTextLabel.ImageUnit.Percent,
             altText: story.Caption ?? story.Title);
@@ -328,29 +333,25 @@ public partial class OldPcUi
     private VBoxContainer _portalRail = null!;
     private ScrollContainer _portalScroll = null!;
     private HFlowContainer _portalNav = null!;
-    private Button _portalBack = null!;
+    private VBoxContainer _portalSite = null!;
     private object? _portalSession;
     private readonly HashSet<string> _portalClips = [];
     private readonly HashSet<string> _portalRead = [];
-    private readonly List<(string Route, int Offset)> _portalHistory = [];
     private string _portalRoute = "wiki";
     private int _portalRevision;
 
     private void BuildPortal(Control parent)
     {
+        _portalSite = new VBoxContainer { Name = "PressAndWiki", Visible = false,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        parent.AddChild(_portalSite);
+        parent = _portalSite;
+        _portalSky = new OldPcPortalBanner { Name = "Masthead" };
+        parent.AddChild(_portalSky);
         var tools = _portalNav = new HFlowContainer { Name = "Navigation" };
         parent.AddChild(tools);
-        _portalBack = DesktopButton(tools, "Back", "←", () =>
-        {
-            if (_portalHistory.Count == 0) return;
-            var last = _portalHistory[^1];
-            _portalHistory.RemoveAt(_portalHistory.Count - 1);
-            _portalRoute = last.Route;
-            RefreshPortal(last.Offset);
-        });
-        _portalBack.TooltipText = "Назад";
-        DesktopButton(tools, "Wiki", WikiDesk, () => OpenPortal(false));
-        DesktopButton(tools, "News", "Вакыт Online", () => OpenPortal(true));
+        DesktopButton(tools, "Index", "Главная", () => PortalGo(_portalSky.Wiki ? "wiki" : "news"));
+        DesktopButton(tools, "East", EastDesk, () => PortalGo("east"));
         DesktopButton(tools, "Ticket", "Билет", () => PortalGo("folder"));
         DesktopButton(tools, "Stamps", "Марки", () => PortalGo("stamps"));
         DesktopButton(tools, "Press", "Фотонабор", () => PortalGo("press"));
@@ -361,8 +362,6 @@ public partial class OldPcUi
         DesktopButton(tools, "Search", "Найти", () => PortalFind(_portalQuery.Text));
         _portalPage = new RichTextLabel { Name = "Page", BbcodeEnabled = true, SelectionEnabled = true,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill, FocusMode = Control.FocusModeEnum.All };
-        _portalSky = new OldPcPortalBanner { Name = "Masthead" };
-        parent.AddChild(_portalSky);
         var spread = new HBoxContainer { Name = "Spread", SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         parent.AddChild(spread);
         _portalPage.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
@@ -378,10 +377,7 @@ public partial class OldPcUi
         _portalRail.AddThemeConstantOverride("separation", 8);
         _portalScroll.AddChild(_portalRail);
         _portalPage.MetaClicked += meta => PortalGo(meta.AsString());
-        RefreshPortal();
     }
-
-    private void OpenPortal(bool news) => PortalGo(news ? "news" : "wiki");
 
     private void PortalFind(string text)
     {
@@ -408,13 +404,37 @@ public partial class OldPcUi
             SetMark(route);
             route = "folder";
         }
-        if (_portalRoute != route)
+        ShowBrowserAddress(PortalAddress(route));
+    }
+
+    private static string PortalAddress(string route)
+    {
+        if (route == "wiki") return "tatwiki";
+        if (route == "news") return "vakyt.local";
+        if (route.StartsWith("find:", StringComparison.Ordinal)) return "vakyt.local/search?q=" + route[5..];
+        bool wiki = route is "press" or "prints" or "stamps"
+            || PortalArchive.Any(x => x.Id == route && x.Section == WikiDesk);
+        return (wiki ? "tatwiki.local/page/" : "vakyt.local/") + route;
+    }
+
+    private bool TryShowPortal(string address, int offset)
+    {
+        const string search = "vakyt.local/search?q=";
+        var route = address switch
         {
-            _portalHistory.Add((_portalRoute, (int)_portalPage.GetVScrollBar().Value));
-            if (_portalHistory.Count > 64) _portalHistory.RemoveAt(0);
-        }
+            "tatwiki" => "wiki",
+            "vakyt.local" => "news",
+            _ when address.StartsWith(search, StringComparison.Ordinal) => "find:" + address[search.Length..],
+            _ => address[(address.LastIndexOf('/') + 1)..]
+        };
+        if (route is not ("wiki" or "news" or "local" or "wire" or "east" or "album"
+            or "press" or "prints" or "stamps" or "folder") && !PortalArchive.Any(x => x.Id == route)
+            && !(route.StartsWith("find:", StringComparison.Ordinal) && route.Length is > 5 and <= 105)) return false;
+        if (address != PortalAddress(route) || address.Any(char.IsControl)) return false;
         _portalRoute = route;
-        RefreshPortal();
+        _portalSite.Show();
+        RefreshPortal(offset);
+        return true;
     }
 
     private void RefreshPortal(int offset = 0)
@@ -423,7 +443,6 @@ public partial class OldPcUi
         if (!ReferenceEquals(_portalSession, _bridge?.SessionIdentity))
         {
             _portalSession = _bridge?.SessionIdentity;
-            _portalHistory.Clear();
             _portalRead.Clear();
             _portalClips.Clear();
             foreach (var entry in PortalArchive)
@@ -434,7 +453,6 @@ public partial class OldPcUi
             _portalQuery.Clear();
             _portalPress.Restore(_desktop.NeighborMarks.FirstOrDefault(x=>x.StartsWith("press:",StringComparison.Ordinal)));
         }
-        _portalBack.Disabled = _portalHistory.Count == 0;
         var route = _portalRoute;
         var article = PortalArchive.FirstOrDefault(item => item.Id == route);
         var search = route.StartsWith("find:", StringComparison.Ordinal);
@@ -615,15 +633,14 @@ public partial class OldPcUi
             else
             {
                 if (route != "news") Line(Hot(Heading(route == "wire" ? "За проливом" : "Наши новости", 32)));
-                Line(Link("news", "Весь номер") + "    " + Link("local", LocalDesk) + "    " + Link("wire", WireDesk)
-                    + "    " + Link("east", EastDesk));
+                Line(Link("local", LocalDesk) + "    " + Link("wire", WireDesk) + "    " + Link("album", "Фоторепортажи"));
                 if (route == "news")
                 {
                     Line(Small("Кара-Урман   +18 °C     •     За проливом   +27 °C     •     Молоко   32 коп./л"));
                     var cover = PortalArchive.First(x => x.Section == EastDesk);
-                    Photo(cover, 76, true);
-                    Line(Hot(Heading(Columnist, 20)) + "    /    " + Small(cover.Stamp));
                     Line(Heading(StoryLink(cover), 28));
+                    Line(Hot(Heading(Columnist, 20)) + "    /    " + Small(cover.Stamp));
+                    Photo(cover, 76, true);
                     Line(cover.Lead);
                     Line(Link("east", "Все четыре поездки") + "     " + Link("album", "Смотреть фотографии"));
                 }
@@ -719,7 +736,7 @@ public partial class OldPcUi
         _portalSky.HighContrast=high;
         _portalSky.TextScale=scale;
         _portalSky.Collected=stampCount;
-        _portalSky.CustomMinimumSize = new(0,Pt(96));
+        _portalSky.CustomMinimumSize = new(0,Pt(88));
         _portalSky.QueueRedraw();
         _portalPage.Visible=!press;
         _portalPress.Visible=press;
@@ -730,33 +747,40 @@ public partial class OldPcUi
         _portalPage.AddThemeConstantOverride("line_separation",Pt(4));
         _portalPage.AddThemeFontSizeOverride("normal_font_size",Pt(21));
         _portalPage.AddThemeFontSizeOverride("bold_font_size",Pt(22));
-        _portalScroll.CustomMinimumSize=new(310*Math.Min(scale,1.35f),0);
+        _portalScroll.CustomMinimumSize=new(286*Math.Min(scale,1.25f),0);
         _portalScroll.AddThemeStyleboxOverride("panel",DesktopStyle(dark,high?"ffffff":dark,1,11));
         _portalScroll.ScrollVertical=0;
         foreach (var old in _portalRail.GetChildren()) { _portalRail.RemoveChild(old); old.QueueFree(); }
 
         void StyleButton(Button btn,bool selected=false,bool sidebar=false)
         {
-            btn.AddThemeStyleboxOverride("normal",DesktopStyle(selected?bright:sidebar?baseColor:dark,high?"ffffff":dark,1,sidebar?9:7));
+            var light = sidebar && !high && !selected && _portalRoute != "press";
+            btn.AddThemeStyleboxOverride("normal", DesktopStyle(selected ? bright : light ? paper : sidebar ? baseColor : dark,
+                high ? "ffffff" : light ? paper : dark, 1, sidebar ? 8 : 6));
             btn.AddThemeStyleboxOverride("hover",DesktopStyle(action,bright,2,sidebar?8:6));
             btn.AddThemeStyleboxOverride("pressed",DesktopStyle(baseColor,bright,2,sidebar?8:6));
             btn.AddThemeStyleboxOverride("focus",DesktopFocus(true));
-            btn.AddThemeFontSizeOverride("font_size",Pt(18));
-            btn.AddThemeColorOverride("font_color",new Color(selected?"14152f":"ffffff"));
-            btn.AddThemeColorOverride("font_focus_color",new Color(selected?"14152f":"ffffff"));
+            btn.AddThemeFontSizeOverride("font_size",Pt(sidebar ? 17 : 18));
+            btn.AddThemeColorOverride("font_color",new Color(selected ? "14152f" : light ? dark : "ffffff"));
+            btn.AddThemeColorOverride("font_focus_color",new Color(selected ? "14152f" : light ? dark : "ffffff"));
             btn.AddThemeColorOverride("font_hover_color",Colors.White);
             btn.AddThemeColorOverride("font_pressed_color",Colors.White);
             btn.AddThemeColorOverride("font_disabled_color",new Color("9296a0"));
             btn.AddThemeStyleboxOverride("disabled",DesktopStyle(dark,dark,1,7));
             btn.MouseDefaultCursorShape=Control.CursorShape.PointingHand;
         }
+        _portalNav.GetNode<Button>("East").Visible = !wiki;
+        _portalNav.GetNode<Button>("Ticket").Visible = !wiki;
+        _portalNav.GetNode<Button>("Press").Visible = wiki;
         foreach (var button in _portalNav.GetChildren().OfType<Button>())
         {
             var current = _portalRoute switch
             {
                 "folder"=>"Ticket", "stamps"=>"Stamps", "press"=>"Press",
                 _ when _portalRoute.StartsWith("find:",StringComparison.Ordinal) => "Search",
-                _ => wiki?"Wiki":"News"
+                "album" or "east" => "East",
+                "news" or "wiki" => "Index",
+                _ => ""
             };
             StyleButton(button,button.Name==current);
         }
@@ -812,8 +836,9 @@ public partial class OldPcUi
             Caption("ВОСТОЧНЫЕ ЗАПИСКИ", 18, true);
             Pick(Columnist + "   /   Все статьи", () => PortalGo("east"), _portalRoute == "east");
             Pick("Фотоальбом", () => PortalGo("album"), _portalRoute == "album");
-            foreach (var story in PortalArchive.Where(x => x.Section == EastDesk))
-                Pick(story.Stamp.Split('/')[0].Trim(), () => PortalGo(story.Id), article == story);
+            if (_portalRoute != "news")
+                foreach (var story in PortalArchive.Where(x => x.Section == EastDesk))
+                    Pick(story.Stamp.Split('/')[0].Trim(), () => PortalGo(story.Id), article == story);
             if (article != null)
             {
                 var related = PortalArchive.Single(x => x.Id == article.See);
@@ -821,8 +846,7 @@ public partial class OldPcUi
                 Pick(related.Title, () => PortalGo(related.Id));
             }
             Caption("ЛЕНТА НОВОСТЕЙ", 17, true);
-            Pick(LocalDesk, () => PortalGo("local"));
-            Pick(WireDesk, () => PortalGo("wire"));
+
             foreach (var story in PortalArchive.Where(x => x.Section == LocalDesk || x.Section == WireDesk))
                 Pick(story.Stamp[..5] + "   " + story.Title, () => PortalGo(story.Id));
         }

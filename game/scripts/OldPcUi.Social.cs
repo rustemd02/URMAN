@@ -41,18 +41,19 @@ public partial class OldPcUi
     private void BeginSocialPage()
     {
         ResetSocialPage();
-        SetWebTheme("yalkyn");
+        _browserTitle.Hide();
         _socialScroll.Show();
         _socialScroll.ScrollVertical = 0;
         _browserReader.Hide();
         var brand = new PanelContainer { Name = "Masthead" };
         brand.SetMeta("socialRole", "brand");
         _socialFeed.AddChild(brand);
-        var row = new HBoxContainer();
+        var row = new HFlowContainer();
         brand.AddChild(row);
         row.AddChild(new Label { Name = "Brand", Text = "ЯЛКЫН", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
-        DesktopButton(row,"Wall","Стена",()=>LaunchShortcut("neighbors"));
-        DesktopButton(row,"Private","Личные",()=> { LaunchShortcut("neighbors"); ShowShelf(Shelf.Private); });
+        DesktopButton(row,"Wall","Стена",()=>ShowBrowserAddress("yalkyn.local/wall"));
+        DesktopButton(row,"Private","Личные",()=>ShowBrowserAddress("yalkyn.local/private"));
+        DesktopButton(row,"People","Люди и группы",()=>ShowBrowserAddress("yalkyn"));
         DesktopButton(row,"Chat","Чат",()=>LaunchApplication("chat"));
     }
 
@@ -131,7 +132,16 @@ public partial class OldPcUi
     {
         if (_bridge is null) return;
         BeginSocialPage();
-        _socialFeed.AddChild(new Label { Text = "Страницы жителей и старые сообщества",
+        var latest = Correspondence.First(x => x.Folder == Shelf.Wall);
+        var post = new VBoxContainer();
+        SocialPanel("post").AddChild(post);
+        post.AddChild(new Label { Text = latest.Author + "    ·    " + latest.Date,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart });
+        SocialText(post, latest.Text);
+        var discussion = DesktopButton(post, "Discussion", $"Комментарии ({latest.Comments?.Length ?? 0})",
+            () => ReadLetter(latest));
+        discussion.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+        _socialFeed.AddChild(new Label { Text = "Люди и группы",
             AutowrapMode = TextServer.AutowrapMode.WordSmart });
         foreach (var document in _bridge.OldPcDocuments.Where(document => _bridge.IsOldPcDocumentAccessible(document.Id)
                      && (document.SearchTerms.Contains("site:yalkyn") || document.Section == "saved_messages"

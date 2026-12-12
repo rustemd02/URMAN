@@ -795,25 +795,40 @@ public partial class OldPcUi
     private void BuildBrowser()
     {
         var body = CreateDesktopWindow("browser", "Интернет", out _);
+        _windows["browser"].Title.ClipText = true;
         var navigation = new HBoxContainer { Name = "Navigation" };
         body.AddChild(navigation);
         _browserBack = DesktopButton(navigation, "Back", "←", () => BrowseHistory(-1));
         _browserForward = DesktopButton(navigation, "Forward", "→", () => BrowseHistory(1));
         DesktopButton(navigation, "Home", "Домой", () => ShowBrowserAddress("home"));
+        navigation.AddChild(new Label { Text = "Адрес" });
         _browserAddress = new LineEdit { Name = "Address", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            PlaceholderText = "tatwiki.local", MaxLength = 192 };
+            PlaceholderText = "Введите адрес сайта", SelectAllOnFocus = true, MaxLength = 192 };
         navigation.AddChild(_browserAddress);
         DesktopButton(navigation, "Go", "Перейти", () => ShowBrowserAddress(_browserAddress.Text));
         _browserAddress.TextSubmitted += text => ShowBrowserAddress(text);
-        var favorites = new HFlowContainer { Name = "Favorites" };
-        body.AddChild(favorites);
-        foreach (var (route, label) in new[] {
-            ("tatwiki", "TatWiki"), ("yalkyn", "Ялкын"), ("village", "Сайт авыла"), ("mail", "Почта") })
+        _favorites = new HFlowContainer { Name = "Favorites" };
+        body.AddChild(_favorites);
+        _favorites.AddChild(new Label { Text = "★  Избранное", VerticalAlignment = VerticalAlignment.Center,
+            CustomMinimumSize = new(0, 34) });
+        foreach (var site in SavedSites)
         {
-            var address = route;
-            DesktopButton(favorites, "Site_" + route, label, () => ShowBrowserAddress(address));
+            var button = DesktopButton(_favorites, "Site_" + site.Address.Split('.')[0], site.Name, () => ShowBrowserAddress(site.Address));
+            button.TooltipText = DisplayBrowserAddress(site.Address);
+            button.SetMeta("site", site.Address);
+            var icon = new OldPcDesktopIcon { Kind = site.Icon };
+            button.AddChild(icon);
+            icon.AnchorTop = icon.AnchorBottom = .5f;
+            icon.OffsetTop = -11; icon.OffsetBottom = 11;
+            icon.OffsetLeft = 5; icon.OffsetRight = 27;
         }
-        DesktopButton(favorites, "History", "История", ShowBrowserHistory);
+        DesktopButton(_favorites, "History", "Журнал", () => ShowBrowserAddress("about:history"));
+        BuildPortal(body);
+        BuildNeighbors(body);
+        _homeScroll = new ScrollContainer { Name = "StartPage", Visible = false,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        body.AddChild(_homeScroll);
         BuildVillageWeb(body);
         _browserTitle = new Label { Name = "PageTitle", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _browserTitle.AddThemeFontSizeOverride("font_size", 22);
@@ -849,6 +864,7 @@ public partial class OldPcUi
         var route = address.Trim();
         if (route.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) route = route[7..];
         else if (route.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) route = route[8..];
+        if (route.StartsWith("vakyt.local/search?q=", StringComparison.Ordinal)) return route;
         route = route.TrimEnd('/');
         // URLs are a readable projection. History, documents and gates retain
         // their stable content IDs, including when a street/title is renamed.
@@ -861,11 +877,15 @@ public partial class OldPcUi
         return route.ToLowerInvariant() switch
         {
             "" or "home" or "about:home" => "home",
-            "tatwiki" or "tatwiki.local" => "tatwiki",
+            "tatwiki" or "tatwiki.local" or "portal" or "тат.вики" => "tatwiki",
+            "news" or "vakyt" or "вакыт" or "vakyt.local" => "vakyt.local",
+            "neighbors" => "yalkyn.local/wall",
+            "exchange" => "kara-urman.local/exchange",
+            "inbox" => "mail",
             "yalkyn" or "yalkyn.local" => "yalkyn",
             "village" or "kara-urman.local" => "village",
             "mail" or "mail.local" => "mail",
-            _ => route
+            _ => route.Contains(".local/", StringComparison.OrdinalIgnoreCase) ? route.ToLowerInvariant() : route
         };
     }
 
@@ -903,6 +923,20 @@ public partial class OldPcUi
         var session = bridge.SessionIdentity;
         var version = ++_browserVersion;
         address = NormalizeBrowserAddress(address);
+        if (_browserHistoryAddress is { } previous)
+        {
+            if (_webPositions.Count >= 64 && !_webPositions.ContainsKey(previous)) _webPositions.Remove(_webPositions.Keys.First());
+            _webPositions[previous] = (BrowserScroll(), _neighborPage.Visible ? _neighborQuery : "");
+        }
+        var (offset, query) = !addHistory && _webPositions.TryGetValue(address, out var saved) ? saved : (0, "");
+        _browserHistoryAddress = null;
+        _portalSite.Hide();
+        _neighborPage.Hide();
+        _homeScroll.Hide();
+        _browserTitle.Show();
+        _browserSave.Hide();
+        _browserReader.Text = "";
+        _browserStatus.Text = "Открываю страницу…";
         _browserExcerpts.Clear();
         _browserImages.SetImages(null);
         ResetSocialPage();
@@ -924,7 +958,7 @@ public partial class OldPcUi
                 // opened source may be projected; no openEffects are replayed.
                 var opened = bridge.SelectRuntimeState().GetProperty("presentation").GetProperty("openedDocumentIds")
                     .EnumerateArray().Any(id => id.GetString() == document.Id);
-                if (!opened) { RenderBrowserIndex("home"); return; }
+                if (!opened) { ShowBrowserAddress("home"); return; }
             }
             else
             {
@@ -949,33 +983,50 @@ public partial class OldPcUi
             _browserImages.SetImages(social ? null : document.Images);
             _browserReader.Visible = !social;
             _browserExcerpts.Bind(bridge, document.Id);
+            _browserSave.Show();
             _browserSave.Disabled = false;
             _browserStatus.Text = "Страница открыта. Ссылки ведут к связанным материалам.";
             if (!restoreOnly && !_desktop.VisitedDocumentIds.Contains(document.Id))
                 _desktop.VisitedDocumentIds.Add(document.Id);
             RefreshResults();
         }
-        else if (address is "home" or "tatwiki" or "yalkyn" or "village" or "mail")
+        else if (address is "home" or "village" or "yalkyn" or "kara-urman.local/exchange" or "about:history")
             RenderBrowserIndex(address);
+        else if (TryShowPortal(address, offset) || TryShowNeighbors(address, offset, query))
+        {
+            _browserReader.Hide();
+            _browserTitle.Hide();
+            _browserStatus.Text = "Готово";
+        }
         else
         {
             BrowserUnavailable("Адрес не найден. Проверьте написание или выберите сохранённый сайт.");
             return;
         }
         _browserHistoryAddress = address;
-        if (addHistory)
-        {
-            if (_desktop.BrowserIndex + 1 < _desktop.BrowserHistory.Count)
-                _desktop.BrowserHistory.RemoveRange(_desktop.BrowserIndex + 1,
-                    _desktop.BrowserHistory.Count - _desktop.BrowserIndex - 1);
-            if (_desktop.BrowserHistory.Count == 0 || _desktop.BrowserHistory[^1] != address)
-                _desktop.BrowserHistory.Add(address);
-            if (_desktop.BrowserHistory.Count > 64) _desktop.BrowserHistory.RemoveAt(0);
-            _desktop.BrowserIndex = _desktop.BrowserHistory.Count - 1;
-        }
-        _browserBack.Disabled = _desktop.BrowserIndex <= 0;
-        _browserForward.Disabled = _desktop.BrowserIndex >= _desktop.BrowserHistory.Count - 1;
+        if (addHistory) RememberAddress(address);
+        ApplyBrowserStyle();
+        if (offset > 0 && !_portalSite.Visible && !_neighborPage.Visible)
+            Callable.From(() =>
+            {
+                if (_browserVersion != version) return;
+                if (_socialScroll.Visible) _socialScroll.ScrollVertical = offset;
+                else if (_homeScroll.Visible) _homeScroll.ScrollVertical = offset;
+                else _browserReader.GetVScrollBar().Value = offset;
+            }).CallDeferred();
+        else _browserReader.ScrollToLine(0);
         MarkDesktopChanged();
+    }
+
+    private void RememberAddress(string address)
+    {
+        if (_desktop.BrowserIndex >= 0 && CurrentBrowserAddress() == address) return;
+        var history = _desktop.BrowserHistory;
+        int next = _desktop.BrowserIndex + 1;
+        if (next < history.Count) history.RemoveRange(next, history.Count - next);
+        history.Add(address);
+        if (history.Count > 64) history.RemoveAt(0);
+        _desktop.BrowserIndex = history.Count - 1;
     }
 
     private bool BrowserRequestCurrent(RuntimeBridge bridge, object? session, long version) =>
@@ -988,80 +1039,70 @@ public partial class OldPcUi
         _browserHistoryAddress = null;
         _browserTitle.Text = "Страница недоступна";
         _browserReader.Text = EscapeBbCode(message) + "\n\n[url=home][u]Домашняя страница[/u][/url]";
-        _browserStatus.Text = "Другие программы и архив доступны.";
+        _browserStatus.Text = "Проверьте адрес или откройте сайт из избранного.";
+        ApplyBrowserStyle();
     }
 
     private void RenderBrowserIndex(string address)
     {
-        ResetSocialPage();
-        _browserReader.Visible = true;
-        SetWebTheme(address);
-        _browserTitle.Text = address switch
+        _browserTitle.Hide();
+        _browserStatus.Text = "Готово";
+        switch (address)
         {
-            "tatwiki" => "TatWiki · Татарвики", "yalkyn" => "Ялкын · Люди рядом",
-            "village" => "Кара-Урман · сайт авыла", "mail" => "Почта · сохранённые письма",
-            _ => "Домашняя страница Мансура"
-        };
-        var builder = new StringBuilder(address switch
-        {
-            "tatwiki" => "[url=portal][u]Читать Тат.Вики и собирать марки[/u][/url]    •    Энциклопедия местной памяти. Названия, люди и рассказы: у каждой записи свой источник.\n\n",
-            "yalkyn" => "Профили, старые сообщества и фотографии. Здесь остались разговоры, которые не помещаются в справку.\n\n",
-            "village" => "[url=exchange][u]Книга телефонистки   /   Дозвонитесь за лес[/u][/url]\n\nИсәнмесез! Новости, гостевая книга и старые страницы нашего авыла.\n\n",
-            "mail" => "[url=inbox][u]Открыть входящие Мансура[/u][/url]    •    Письма и черновики, сохранённые на этом компьютере.\n\n",
-            _ => "[b]ВЕЧЕР В КАРА-УРМАНЕ[/b]\n\n[url=exchange][u]Книга телефонистки[/u][/url]   •   Восемь звонков по старой линии. Кто ответит за лесом?\n\n"
-                + "[url=news][u]Вакыт Online[/u][/url]   •   Новости, восточные записки и фотоальбом\n\n"
-                + "[url=portal][u]Тат.Вики[/u][/url]   •   Соберите коллекцию марок\n\n"
-                + "[url=neighbors][u]Ялкын[/u][/url]    /    [url=inbox][u]Входящие[/u][/url]    /    [url=village][u]Сайт авыла[/u][/url]\n\n"
-                + "[url=lines][u]Связист[/u][/url]    /    [url=avyl][u]Кубок Рината[/u][/url]\n\n[b]СТАРЫЕ ЗАКЛАДКИ[/b]\n\n"
-        });
-        if (_bridge is not null)
-        {
-            foreach (var document in _bridge.OldPcDocuments.Where(document => _bridge.IsOldPcDocumentAccessible(document.Id)
-                && (address switch
+            case "home":
+                _browserReader.Hide();
+                _homeScroll.Show();
+                RenderHome();
+                break;
+            case "yalkyn":
+                RenderSocialIndex();
+                break;
+            case "about:history":
+                _browserTitle.Show();
+                _browserTitle.Text = "Журнал посещений";
+                _journalLinks.Clear();
+                var history = new StringBuilder();
+                foreach (var route in _desktop.BrowserHistory.AsEnumerable().Reverse().Distinct())
                 {
-                    "tatwiki" => document.Section == "tatarwiki",
-                    "yalkyn" => document.SearchTerms.Contains("site:yalkyn") || document.Section == "saved_messages"
-                        && !document.SearchTerms.Contains("site:mail"),
-                    "village" => document.SearchTerms.Contains("site:village"),
-                    "mail" => document.SearchTerms.Contains("site:mail"),
-                    _ => document.SearchTerms.Contains("site:home")
-                })))
-            {
-                builder.Append("[url=doc:").Append(document.Id).Append("][u]").Append(EscapeBbCode(document.Title))
-                    .Append("[/u][/url]\n\n");
-            }
+                    if (route == address) continue;
+                    var display = DisplayBrowserAddress(route);
+                    if (display == "about:blank") continue;
+                    // History text can include a typed search. Never put it in a BBCode tag.
+                    int slot = _journalLinks.Count;
+                    _journalLinks.Add(route);
+                    history.AppendLine($"[url=visit:{slot}][u]{EscapeBbCode(display)}[/u][/url]").AppendLine();
+                }
+                _browserReader.Text = history.Length == 0 ? "Журнал пока пуст." : history.ToString();
+                break;
+            default:
+                ShowVillageBanner();
+                if (address == "kara-urman.local/exchange")
+                {
+                    _exchange.Show();
+                    _connectedLine = Enumerable.Range(0, 8).LastOrDefault(i => HasMark("call." + i));
+                    ShowLineBook();
+                    _number.GrabFocus();
+                    break;
+                }
+                var builder = new StringBuilder("[b]Исәнмесез![/b]    [url=exchange][u]Книга телефонистки[/u][/url]    •    [url=neighbors][u]Стена авыла[/u][/url]\n\n");
+                builder.AppendLine("[b]Дела в деревне[/b]").AppendLine();
+                foreach (var item in PortalArchive.Where(x => x.Section == LocalDesk).Take(3))
+                    builder.AppendLine($"[url={PortalAddress(item.Id)}][u]{item.Title}[/u][/url]").AppendLine();
+                builder.AppendLine("[b]Деревенский архив[/b]").AppendLine();
+                if (_bridge is { } bridge)
+                    foreach (var doc in bridge.OldPcDocuments.Where(x => x.SearchTerms.Contains("site:village")
+                                 && bridge.IsOldPcDocumentAccessible(x.Id)))
+                        builder.AppendLine($"[url=doc:{doc.Id}][u]{EscapeBbCode(doc.Title)}[/u][/url]").AppendLine();
+                var tint = _accessibility.HighContrast ? "99dfff" : "0755a1";
+                _browserReader.Text = builder.ToString().Replace("[u]", $"[color=#{tint}][u]")
+                    .Replace("[/u]", "[/u][/color]");
+                break;
         }
-        _browserReader.Text = builder.ToString();
-        if (address == "yalkyn") RenderSocialIndex();
-        _browserStatus.Text = address == "village" ? "Сохранённая копия · архив страниц 2010–2026" : "Готово";
-    }
-
-    private void ShowBrowserHistory()
-    {
-        ResetSocialPage();
-        _browserVersion++;
-        _browserExcerpts.Clear();
-        _browserImages.SetImages(null);
-        _browserDocumentId = null;
-        _browserSave.Disabled = true;
-        _browserTitle.Text = "История посещений";
-        var builder = new StringBuilder();
-        foreach (var route in _desktop.BrowserHistory.AsEnumerable().Reverse().Distinct())
-        {
-            if (route.StartsWith("doc:", StringComparison.Ordinal))
-            {
-                var document = _bridge?.OldPcDocuments.FirstOrDefault(item => item.Id == route[4..]);
-                if (document is null || !_bridge!.IsOldPcDocumentAccessible(document.Id)) continue;
-                builder.Append("[url=").Append(route).Append("][u]").Append(EscapeBbCode(document.Title)).Append("[/u][/url]\n\n");
-            }
-            else builder.Append("[url=").Append(route).Append("][u]").Append(DisplayBrowserAddress(route)).Append("[/u][/url]\n\n");
-        }
-        _browserReader.Text = builder.Length == 0 ? "Вы ещё не открывали страницы." : builder.ToString();
     }
 
     private void BrowseHistory(int direction)
     {
-        var index = _desktop.BrowserIndex + direction;
+        var index = _desktop.BrowserIndex + (_browserHistoryAddress == null && direction < 0 ? 0 : direction);
         if (index < 0 || index >= _desktop.BrowserHistory.Count) return;
         _desktop.BrowserIndex = index;
         ShowBrowserAddress(_desktop.BrowserHistory[index], false);
@@ -1083,6 +1124,7 @@ public partial class OldPcUi
         {
             if (!BrowserRequestCurrent(bridge, session, version)) return;
             _browserStatus.Text = error.Message;
+            _browserSave.Show();
             _browserSave.Disabled = false;
         }
     }

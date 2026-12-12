@@ -28,6 +28,20 @@ public sealed class OldPcDesktopSnapshot
     public List<OldPcWindowSnapshot> Windows { get; set; } = [];
     public string? ActiveWindowId { get; set; }
     public List<OldPcNoteSnapshot> Files { get; set; } = [];
+    // A history entry is a local view, never an external URL or a document grant.
+    private static bool IsLocalPage(string address)
+    {
+        if (address is "vakyt.local" or "about:history" or "kara-urman.local/exchange") return true;
+        const string search = "vakyt.local/search?q=";
+        if (address.StartsWith(search, StringComparison.Ordinal))
+            return address.Length > search.Length && address.Length <= search.Length + 100 && !address.Any(char.IsControl);
+        var slash = address.LastIndexOf('/');
+        return slash > 0 && slash < address.Length - 1
+            && address[..slash] is "vakyt.local" or "tatwiki.local/page" or "mail.local"
+                or "mail.local/letter" or "yalkyn.local" or "yalkyn.local/post"
+            && address[(slash + 1)..].All(char.IsAsciiLetterOrDigit);
+    }
+
     public List<string> BrowserHistory { get; set; } = [];
     public int BrowserIndex { get; set; } = -1;
     public List<string> VisitedDocumentIds { get; set; } = [];
@@ -124,6 +138,7 @@ public sealed class OldPcDesktopSnapshot
         {
             if (address is null || address.Length > 192
                 || !(address is "home" or "tatwiki" or "yalkyn" or "village" or "mail"
+                    || IsLocalPage(address)
                     || address.StartsWith("doc:", StringComparison.Ordinal) && documents.Contains(address[4..])))
                 throw new InvalidDataException("Old PC browser history contains an unknown page.");
         }

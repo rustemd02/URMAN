@@ -89,28 +89,32 @@ public partial class OldPcUi
     private bool _inMail;
     private string _neighborQuery = "";
     private Letter? _reading;
-    private readonly Stack<(bool Mail, Shelf Folder, string Query, Letter? Reading, int Scroll)> _neighborBack = new();
-
     private void BuildNeighbors(Control parent)
     {
-        _neighborPage = new VBoxContainer { Name = "Neighbors", SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+        _neighborPage = new VBoxContainer { Name = "Neighbors", Visible = false,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         parent.AddChild(_neighborPage);
-        OpenNeighbors(true);
     }
 
-    private void OpenNeighbors(bool mail)
+    private static string ShelfAddress(bool mail, Shelf shelf) => shelf == Shelf.Inbox ? "mail"
+        : (mail ? "mail.local/" : "yalkyn.local/") + shelf.ToString().ToLowerInvariant();
+
+    private bool TryShowNeighbors(string address, int scroll, string query)
     {
-        _neighborBack.Clear();
+        bool mail = address == "mail" || address.StartsWith("mail.local/", StringComparison.Ordinal);
+        if (!mail && !address.StartsWith("yalkyn.local/", StringComparison.Ordinal)) return false;
+        var letter = Correspondence.FirstOrDefault(x => IsMail(x) == mail && LetterAddress(x) == address);
+        var folder = letter?.Folder ?? Enum.GetValues<Shelf>().FirstOrDefault(x => ShelfAddress(mail, x) == address);
+        if (letter == null && (ShelfAddress(mail, folder) != address
+            || folder is not (Shelf.Archive or Shelf.Stars) && mail != (folder is Shelf.Inbox or Shelf.Sent or Shelf.Drafts))) return false;
+        _reading = letter;
         _inMail = mail;
-        ShowShelf(mail ? Shelf.Inbox : Shelf.Wall);
-    }
-
-    private void ShowShelf(Shelf shelf, string query = "")
-    {
-        _reading = null;
-        _shelf = shelf;
+        _shelf = folder;
         _neighborQuery = query;
-        RenderNeighbors();
+        if (letter != null) SetMark("read." + letter.Id);
+        _neighborPage.Show();
+        RenderNeighbors(scroll);
+        return true;
     }
 
     private bool HasMark(string key) => _desktop.NeighborMarks.Contains(key);
@@ -129,25 +133,15 @@ public partial class OldPcUi
 
     private static bool IsMail(Letter letter) => letter.Folder is Shelf.Inbox or Shelf.Sent or Shelf.Drafts;
 
-    private void ReadLetter(Letter letter)
-    {
-        if (_neighborBack.TryPeek(out var last) && last.Reading == letter)
-        {
-            NeighborBack();
-            return;
-        }
-        _neighborBack.Push((_inMail, _shelf, _neighborQuery, _reading, _neighborScroll.ScrollVertical));
-        _reading = letter;
-        _inMail = IsMail(letter);
-        SetMark("read." + letter.Id);
-        RenderNeighbors();
-    }
+    private static string LetterAddress(Letter letter) =>
+        (IsMail(letter) ? "mail.local/letter/" : "yalkyn.local/post/") + letter.Id;
+
+    private void ReadLetter(Letter letter) => ShowBrowserAddress(LetterAddress(letter));
 
     private void NeighborBack()
     {
-        if (!_neighborBack.TryPop(out var previous)) { OpenNeighbors(_inMail); return; }
-        (_inMail, _shelf, _neighborQuery, _reading) = (previous.Mail, previous.Folder, previous.Query, previous.Reading);
-        RenderNeighbors(previous.Scroll);
+        if (_desktop.BrowserIndex > 0) BrowseHistory(-1);
+        else ShowBrowserAddress(ShelfAddress(_inMail, _shelf));
     }
 
     private static void ClearNeighborChildren(Node parent)
@@ -192,15 +186,25 @@ public partial class OldPcUi
     private void RenderNeighbors(int scroll = 0)
     {
         ClearNeighborChildren(_neighborPage);
-        WebSign(_neighborPage, _inMail ? "ПОЧТА   /   МАНСУР" : "ЯЛКЫН   /   КАРА-УРМАН", !_inMail);
         var mast = NeighborPaper(_neighborPage, "brand");
         var top = new HFlowContainer();
+        var unread = Correspondence.Count(x => x.Folder == (_inMail ? Shelf.Inbox : Shelf.Private) && !HasMark("read." + x.Id));
+        string suffix = unread == 0 ? "" : $" ({unread})";
         mast.AddChild(top);
-        NeighborButton(top, "Почта", () => OpenNeighbors(true), _inMail ? "current" : "tab");
-        NeighborButton(top, "ЯЛКЫН", () => OpenNeighbors(false), !_inMail ? "current" : "tab");
-        NeighborButton(top, "Чат", () => LaunchApplication("chat"), "tab");
-        NeighborButton(top, $"Связист   ★ {_desktop.LineStars.Sum()}", () => LaunchApplication("lines"), "tab");
-        NeighborButton(top, "Газета", () => LaunchShortcut("news"), "tab");
+        if (_inMail)
+        {
+            NeighborButton(top, "Почта Мансура", () => ShowBrowserAddress("mail"), "current");
+            NeighborButton(top, "Входящие" + suffix, () => ShowBrowserAddress("mail"), "tab");
+            NeighborButton(top, "Отправленные", () => ShowBrowserAddress("mail.local/sent"), "tab");
+            NeighborButton(top, "Черновики", () => ShowBrowserAddress("mail.local/drafts"), "tab");
+        }
+        else
+        {
+            NeighborButton(top, "ЯЛКЫН", () => ShowBrowserAddress("yalkyn"), "current");
+            NeighborButton(top, "Стена", () => ShowBrowserAddress("yalkyn.local/wall"), "tab");
+            NeighborButton(top, "Личные" + suffix, () => ShowBrowserAddress("yalkyn.local/private"), "tab");
+            NeighborButton(top, "Люди и группы", () => ShowBrowserAddress("yalkyn"), "tab");
+        }
         if (_reading != null) NeighborButton(top, "← Назад", NeighborBack, "tab");
 
         _neighborScroll = new ScrollContainer { Name = "Letters", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
@@ -217,26 +221,18 @@ public partial class OldPcUi
     private void RenderNeighborIndex()
     {
         var head = NeighborPaper(_neighborRows, "header");
-        NeighborLabel(head, _inMail ? "Мансур   /   Личные папки" : "Кара-Урман   /   Наш авыл", "heading");
+        NeighborLabel(head, _shelf switch {
+            Shelf.Inbox => "Входящие", Shelf.Sent => "Отправленные", Shelf.Drafts => "Черновики",
+            Shelf.Wall => "Кара-Урман   /   Стена", Shelf.Private => "Личные сообщения",
+            Shelf.Archive => "Архив", _ => "Избранное"
+        }, "heading");
         var folders = new HFlowContainer();
         head.AddChild(folders);
         void Folder(Shelf shelf, string name)
         {
-            int unread = Correspondence.Count(x => x.Folder == shelf && !HasMark("read." + x.Id));
-            if ((shelf is Shelf.Inbox or Shelf.Private) && unread > 0) name += $" ({unread})";
-            NeighborButton(folders, name, () => { _neighborBack.Clear(); ShowShelf(shelf); }, _shelf == shelf ? "selected" : "link");
+            NeighborButton(folders, name, () => ShowBrowserAddress(ShelfAddress(_inMail, shelf)), _shelf == shelf ? "selected" : "link");
         }
-        if (_inMail)
-        {
-            Folder(Shelf.Inbox, "Входящие");
-            Folder(Shelf.Sent, "Отправленные");
-            Folder(Shelf.Drafts, "Черновики");
-        }
-        else
-        {
-            Folder(Shelf.Wall, "Стена");
-            Folder(Shelf.Private, "Личные");
-        }
+
         Folder(Shelf.Stars, "Избранное");
         Folder(Shelf.Archive, _inMail ? "Старая почта" : "Страницы");
 
@@ -258,6 +254,7 @@ public partial class OldPcUi
             ClearButtonEnabled = true };
         head.AddChild(search);
         var results = new VBoxContainer();
+        if (_inMail) results.AddThemeConstantOverride("separation", 0);
         _neighborRows.AddChild(results);
         void Filter(string query)
         {
@@ -272,6 +269,12 @@ public partial class OldPcUi
                         .Contains(term, StringComparison.OrdinalIgnoreCase)) continue;
                 }
                 else if (_shelf == Shelf.Stars ? !HasMark("star." + item.Id) : item.Folder != _shelf) continue;
+                if (_inMail)
+                {
+                    if (results.GetChildCount() == 0) MailRow(results, null);
+                    MailRow(results, item);
+                    continue;
+                }
                 var row = NeighborPaper(results, item.Folder == Shelf.Wall ? "post" : "paper");
                 var layout = new HBoxContainer();
                 row.AddChild(layout);
@@ -300,6 +303,28 @@ public partial class OldPcUi
         }
         search.TextChanged += query => { Filter(query); ApplyNeighborPresentation(); };
         Filter(_neighborQuery);
+    }
+
+    private void MailRow(VBoxContainer parent, Letter? item)
+    {
+        bool unread = item?.Folder == Shelf.Inbox && !HasMark("read." + item.Id);
+        var row = NeighborPaper(parent, item == null ? "columns" : unread ? "fresh" : "letter");
+        var line = new HBoxContainer();
+        row.AddChild(line);
+        string marker = item == null ? "" : HasMark("star." + item.Id) ? "★  " : unread ? "●  " : "";
+        var sender = NeighborLabel(line, marker + (item?.Author ??
+            (_shelf is Shelf.Drafts or Shelf.Sent ? "Кому" : "От кого")), unread ? "unread" : "body");
+        sender.SizeFlagsStretchRatio = .8f;
+        if (item == null) NeighborLabel(line, "Тема");
+        else
+        {
+            var subject = NeighborButton(line, item.Subject, () => ReadLetter(item), "row");
+            subject.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            subject.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        }
+        var date = NeighborLabel(line, item?.Date ?? "Дата", "byline");
+        date.SizeFlagsStretchRatio = .4f;
+        date.HorizontalAlignment = HorizontalAlignment.Right;
     }
 
     private void RenderLetter(Letter letter)
@@ -334,7 +359,6 @@ public partial class OldPcUi
     {
         void Site(string page, string caption) => NeighborButton(_neighborRows, caption, () =>
         {
-            LaunchApplication("portal");
             PortalGo(page);
         }, "row");
         void Sound(int track) => NeighborButton(_neighborRows, "Послушать   /   "+TapeSongs[track].Name, () =>
@@ -500,14 +524,23 @@ public partial class OldPcUi
                 {
                     "brand" => _inMail ? "12548a" : "332151",
                     "header" => _inMail ? "d6effa" : "f2e7fc",
+                    "columns" => "d8e6f4",
+                    "fresh" => "f0f7ff",
                     "post" => "fff9ec",
                     "reply" => "eff4f7",
                     _ => "ffffff"
                 };
-                panel.AddThemeStyleboxOverride("panel", DesktopStyle(bg, edge, 1, role == "brand" ? 5 : 10));
+                var style = DesktopStyle(bg, edge, 1, role == "brand" ? 5 : 10);
+                if (role is "columns" or "fresh" or "letter")
+                {
+                    style.ContentMarginTop = style.ContentMarginBottom = 5;
+                    style.BorderWidthTop = 0;
+                }
+                panel.AddThemeStyleboxOverride("panel", style);
             }
             if (node is Label label)
             {
+                label.AddThemeColorOverride("font_shadow_color", Colors.Transparent);
                 label.AddThemeColorOverride("font_color", role == "body" ? ink : accent);
                 label.AddThemeFontSizeOverride("font_size", (int)((role switch
                 {

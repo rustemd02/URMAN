@@ -20,12 +20,9 @@ public partial class MansurRoom : Node
     {
         GetWindow().Title = "Кара-Урман   •   Компьютер Мансура";
         AddChild(_bridge);
-        AddChild(new StyleBenchmarkZone { ZoneKind = StyleBenchmarkZone.BenchmarkKind.HouseOldPc });
-        _camera = new Camera3D { Current = true, Attributes = new CameraAttributesPractical { ExposureMultiplier = .78f }, Fov = 52, Near = .035f };
-        AddChild(_camera);
-        SetView(0);
-        AddChild(new OmniLight3D { Position = new(-.46f,1.93f,-1.84f), LightColor = new("ffebce"),
-            LightEnergy = .12f, OmniRange = 2.4f, ShadowEnabled = true });
+        var args = OS.GetCmdlineUserArgs();
+        bool internet = args.FirstOrDefault() == "--internet";
+        if (!internet) BuildRoom();
         var layer = new CanvasLayer { Layer = -1 };
         AddChild(layer);
         var button = _seat = new Button { Text = "  Сесть за компьютер   [Enter]     •     Осмотреть   [←  →]     •     Весь стол   [↑]  " };
@@ -35,11 +32,18 @@ public partial class MansurRoom : Node
         button.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom);
         button.Position -= new Vector2(0,75);
         button.Pressed += Enter;
+        button.Visible = !internet;
         _ui = GD.Load<PackedScene>("res://scenes/ui/old_pc_ui.tscn").Instantiate<OldPcUi>();
         AddChild(_ui);
         _screen = _ui.GetNode<Control>("Screen");
         _screen.VisibilityChanged += () =>
         {
+            if (internet && !_screen.Visible)
+            {
+                Store();
+                GetTree().Quit();
+                return;
+            }
             button.Visible = !_screen.Visible;
             GetViewport().Disable3D = _screen.Visible;
         };
@@ -54,7 +58,8 @@ public partial class MansurRoom : Node
             catch (Exception ex)
             {
                 GD.PrintErr("Профиль компьютера оставлен без изменений: "+ex.Message);
-                button.Text = "Открыть без сохранения [Enter]";
+                if (internet) { Enter(); _ui.NavigateBrowser("home"); }
+                else button.Text = "Открыть без сохранения [Enter]";
                 return;
             }
         }
@@ -62,6 +67,21 @@ public partial class MansurRoom : Node
         var timer = new global::Godot.Timer { WaitTime = 2, Autostart = true };
         timer.Timeout += Store;
         AddChild(timer);
+        if (internet)
+        {
+            Enter();
+            _ui.NavigateBrowser(args.ElementAtOrDefault(1) ?? "home");
+        }
+    }
+
+    private void BuildRoom()
+    {
+        AddChild(new StyleBenchmarkZone { ZoneKind = StyleBenchmarkZone.BenchmarkKind.HouseOldPc });
+        _camera = new Camera3D { Current = true, Attributes = new CameraAttributesPractical { ExposureMultiplier = .78f }, Fov = 52, Near = .035f };
+        AddChild(_camera);
+        SetView(0);
+        AddChild(new OmniLight3D { Position = new(-.46f,1.93f,-1.84f), LightColor = new("ffebce"),
+            LightEnergy = .12f, OmniRange = 2.4f, ShadowEnabled = true });
     }
 
     private void Enter()
@@ -112,7 +132,7 @@ public partial class MansurRoom : Node
     }
     public override void _UnhandledInput(InputEvent e)
     {
-        if (_screen.Visible || e is not InputEventKey { Pressed:true, Echo:false } key) return;
+        if (_camera == null || _screen.Visible || e is not InputEventKey { Pressed:true, Echo:false } key) return;
         switch(key.Keycode)
         {
             case Key.Enter: Enter(); break;

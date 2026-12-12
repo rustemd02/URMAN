@@ -104,11 +104,11 @@ public partial class OldPcPortalBanner : Control
         else
         {
             Type("ВАКЫТ",6,17,37,"ffffff");
-            Type("ONLINE",52,17,37,yellow);
+            Type("ONLINE",53,17,37,yellow);
         }
         Type(Wiki ? "КАРА-УРМАН   /   КАРТОТЕКА" : "№ 1842    ВЕЧЕРНИЙ ВЫПУСК",6,26,15,yellow);
         if (w<175) return;
-        R(w-53,3,49,10,"100e24"); R(w-52,4,47,8,dark);
+        DrawRect(new Rect2((w-55)*px, 2*px, 52*px, 11*px), new Color(dark));
         Type($"МАРКИ   {Collected:00}/16",w-50,10,15,yellow);
     }
 }
