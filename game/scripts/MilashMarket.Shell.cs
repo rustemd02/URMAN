@@ -117,6 +117,7 @@ public partial class MilashMarket
         var ivory = RuralPropMaterials.Surface("steel", "f9eccd");
         var zinc = RuralPropMaterials.Surface("zinc", "d7dad5");
         var glass = ShopSurface("glass");
+        glass.SetShaderParameter("winter_frontage", Winter);
         void Solid(string name, Vector3 at, Vector3 size)
         {
             ShellPanel(this, name, at, size, plaster);

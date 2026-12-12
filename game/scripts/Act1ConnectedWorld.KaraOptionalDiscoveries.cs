@@ -483,12 +483,16 @@ public partial class Act1ConnectedWorld
         endpoint.SetMeta("targetZonePolicy", "empty; remain in kara_urman_night");
     }
 
+    private object? _karaOptionalDiscoverySession;
+
     private void UpdateAct1KaraOptionalDiscoveries()
     {
         if (_runtimeBridge?.ActiveSceneId is null)
         {
             return;
         }
+        if (DiscoverySessionChanged(ref _karaOptionalDiscoverySession))
+            _karaSideTrackFound = null;
 
         var knowledge = _runtimeBridge.SelectRuntimeState().GetProperty("knowledge");
         bool Found(string slug) => knowledge.TryGetProperty(DiscoveryPrefix + slug, out var entry)
@@ -501,7 +505,7 @@ public partial class Act1ConnectedWorld
             _karaSideTrackMove?.Kill();
             var destination = sideTrackFound ? _karaSideTrackBranchCleared : _karaSideTrackBranchRest;
             var rotation = sideTrackFound ? _karaSideTrackBranchClearedRotation : Vector3.Zero;
-            if (_karaSideTrackFound == false && sideTrackFound && exteriorActive)
+            if (_karaSideTrackFound == false && sideTrackFound && exteriorActive && CanAnimateDiscovery())
             {
                 _karaSideTrackMove = CreateTween();
                 _karaSideTrackMove.TweenProperty(_karaSideTrackBranch, "position", destination, .55f);

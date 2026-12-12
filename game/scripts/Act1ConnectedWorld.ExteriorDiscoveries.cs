@@ -72,10 +72,14 @@ public partial class Act1ConnectedWorld
 
         _arrivalBenchSnow = new Node3D { Name = "SnowCap" };
         bench.AddChild(_arrivalBenchSnow);
-        AddVisualBox(_arrivalBenchSnow, "SeatSnow", new(1.82f, .07f, .42f),
-            new(0f, .565f, 0f), "eef2f6", "snow_ground");
-        AddVisualBox(_arrivalBenchSnow, "BackSnow", new(1.82f, .06f, .08f),
-            new(0f, 1.061f, .285f), "eef2f6", "snow_ground");
+        if (VillageSeason.Winter)
+        {
+            AddSettledPowder(_arrivalBenchSnow, "SeatSnow", new(0, .53f, 0), new(1.81f, .081f, .424f), .3f);
+            // Top edge of the third back plank after SlattedBench fitting.
+            var top = new Vector3(0, .46f, -.224f)
+                + new Basis(Vector3.Right, Mathf.DegToRad(-12f)) * new Vector3(0, .438f, .036f);
+            AddSettledPowder(_arrivalBenchSnow, "BackSnow", seat.Transform * top, new(1.81f, .059f, .067f), 2.7f);
+        }
 
         // Rear face of the middle slat in build_village_bench.py, before
         // width/depth fitting. Keep the four marks inside the bevels.
@@ -181,9 +185,27 @@ public partial class Act1ConnectedWorld
         reverseText.Modulate = new Color("e2d5b8");
     }
 
+    // The arrival sector and full world can project different subsets. Each
+    // group resets its own nullable flags before applying a newly loaded slot,
+    // even if the new save has the same flag as a still-running animation.
+    private bool DiscoverySessionChanged(ref object? previous)
+    {
+        var current = _runtimeBridge?.ProjectionSessionIdentity;
+        if (ReferenceEquals(previous, current)) return false;
+        previous = current;
+        return true;
+    }
+
+    private bool CanAnimateDiscovery() => _runtimeBridge?.SessionIdentity is not null
+        && GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController { ReducedMotion: true };
+
+    private object? _exteriorDiscoverySession;
+
     private void UpdateAct1ExteriorDiscoveries()
     {
         if (_runtimeBridge?.ActiveSceneId is null) return;
+        if (DiscoverySessionChanged(ref _exteriorDiscoverySession))
+            _arrivalBenchFound = _arrivalWellFound = _mainStreetSignFound = null;
         if (_arrivalDiscoveryCollision is not null)
             _arrivalDiscoveryCollision.CollisionLayer = ActiveZoneId is "village_day" or "zirat_road" or "kara_urman_night" ? 1u : 0u;
         var state = _runtimeBridge.SelectRuntimeState();
@@ -204,7 +226,7 @@ public partial class Act1ConnectedWorld
         {
             _arrivalWellMittenTurn?.Kill();
             var targetYaw = wellFound ? Mathf.Pi : 0f;
-            if (_arrivalWellFound == false && wellFound && ActiveZoneId == "village_day")
+            if (_arrivalWellFound == false && wellFound && ActiveZoneId == "village_day" && CanAnimateDiscovery())
             {
                 _arrivalWellMittenTurn = CreateTween();
                 _arrivalWellMittenTurn.TweenProperty(_arrivalWellMitten, "rotation:y", targetYaw, .55f);
@@ -223,7 +245,7 @@ public partial class Act1ConnectedWorld
             _mainStreetSignTurn?.Kill();
             var targetYaw = Mathf.DegToRad(signFound ? 176f : -4f);
             _mainStreetSignReverseSide.Visible = signFound;
-            if (_mainStreetSignFound == false && signFound && ActiveZoneId == "village_day")
+            if (_mainStreetSignFound == false && signFound && ActiveZoneId == "village_day" && CanAnimateDiscovery())
             {
                 _mainStreetSignTurn = CreateTween();
                 _mainStreetSignTurn.TweenProperty(_mainStreetSignBoard, "rotation:y", targetYaw, .60f);

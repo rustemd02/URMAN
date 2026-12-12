@@ -64,9 +64,12 @@ internal static class WinterStreetCache
                 street.SetMeta("parking", fleet.Vehicles.Select(vehicle => vehicle.GlobalPosition).ToArray());
             if (!street.HasNode("HouseLeaf") || !street.HasNode("Well") || solids.Count == 0)
                 throw new InvalidDataException("Missing house entrance or ground.");
-            using var scene = new PackedScene();
-            if (scene.Pack(street) != Error.Ok || ResourceSaver.Save(scene, temporary) != Error.Ok)
-                throw new IOException("Unable to pack street geometry.");
+            PainterlyMaterialLibrary.WithoutSnowTrampleForExport(() =>
+            {
+                using var scene = new PackedScene();
+                if (scene.Pack(street) != Error.Ok || ResourceSaver.Save(scene, temporary) != Error.Ok)
+                    throw new IOException("Unable to pack street geometry.");
+            });
             File.WriteAllText(file + ".key", Fingerprint(file));
             File.Move(file, PathOnDisk, true);
             File.Move(file + ".key", PathOnDisk + ".key", true);
@@ -139,7 +142,12 @@ internal static class WinterStreetCache
             body.AddChild(copy);
             copy.Owner = root;
         }
-        else if (node is OmniLight3D lamp && Near.HasPoint(lamp.GlobalPosition)
+        // Store every mount, not the selection lit around the camera during export.
+        // Continue traversing the row for its fixture and halo geometry.
+        else if (node is Act1ConnectedWorld.LanternRow row && row.IsVisibleInTree())
+            root.SetMeta(Act1ConnectedWorld.LanternRow.CacheKey, row.WorldPositions());
+        else if (node is OmniLight3D lamp && lamp.GetParent() is not Act1ConnectedWorld.LanternRow
+            && Near.HasPoint(lamp.GlobalPosition)
             && lamp.IsVisibleInTree() && lamp.GetChildCount() == 0 && lamp.GetScript().AsGodotObject() is null)
         {
             var light = (OmniLight3D)lamp.Duplicate(0);

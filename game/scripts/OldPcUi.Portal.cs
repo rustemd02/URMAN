@@ -9,7 +9,21 @@ public partial class OldPcUi
 {
     private sealed record PortalArticle(string Id, string Section, string Stamp, string Title,
         string Lead, string Body, string Response, string See, string? Clip = null,
-        int Photo = -1, string? Caption = null);
+        int Photo = -1, string? Caption = null)
+    {
+        // The archive is immutable. Fold its text once, keeping the spelling
+        // displayed in the issue and the campaign's document search untouched.
+        private readonly string _searchText = FoldSearchText(
+            $"{Title}\n{Section} {Stamp} {Lead} {Body} {Response} {Clip} {Caption} {(Photo >= 0 ? Columnist : "")}");
+
+        internal bool Matches(string folded) => folded.Length != 0
+            && _searchText.Contains(folded, StringComparison.Ordinal);
+    }
+
+    private static string FoldPortalQuery(string query) => FoldSearchText(query)
+        .Replace("милэш", "милаш", StringComparison.Ordinal)
+        .Replace("милеш", "милаш", StringComparison.Ordinal)
+        .Replace("milash", "милаш", StringComparison.Ordinal);
 
     private const string EastDesk = "Восточные записки";
     private const string Columnist = "А. Хуннов";
@@ -457,6 +471,7 @@ public partial class OldPcUi
         var article = PortalArchive.FirstOrDefault(item => item.Id == route);
         var search = route.StartsWith("find:", StringComparison.Ordinal);
         var query = search ? route[5..] : "";
+        var foldedQuery = search ? FoldPortalQuery(query) : "";
         _portalQuery.Text = query;
         var wiki = route is "wiki" or "press" or "stamps" or "prints" || article?.Section == WikiDesk;
         PaintPortal(wiki, article);
@@ -666,8 +681,7 @@ public partial class OldPcUi
                 foreach (var entry in PortalArchive.Where(x => x.Section == desk))
                 {
                     if (route == "news" && entry.Photo == 0) continue;
-                    if (search && !MatchesGlobalQuery(entry.Title,
-                        $"{entry.Section} {entry.Stamp} {entry.Lead} {entry.Body} {entry.Response} {entry.Clip} {entry.Caption} {(entry.Photo >= 0 ? Columnist : "")}", query)) continue;
+                    if (search && !entry.Matches(foldedQuery)) continue;
                     if (first) Line(Hot(Heading(desk == WikiDesk ? "Тат.Вики   /   новые записи" : desk, 21)));
                     Story(entry, first && !search);
                     first = false;

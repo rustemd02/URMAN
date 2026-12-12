@@ -48,6 +48,7 @@ public partial class VehicleSnowTracks : Node3D
 {
     public const int QuadBudget = 512;
     private const float StationSpacing = .42f;
+    private const float MinimumSegment = .06f;
     // VIS-050: the pressed snow is the tyre plus what the shoulder squeezes out,
     // so the width is derived from each tracked wheel's own roadTyreWidth meta
     // instead of a second constant that the factory has to remember to keep in
@@ -74,9 +75,10 @@ public partial class VehicleSnowTracks : Node3D
     private MultiMesh _multimesh = null!;
     private ShaderMaterial _material = null!;
     private VehicleController? _vehicle;
-    private Vector2[] _last = Array.Empty<Vector2>();
+    private Vector3[] _last = Array.Empty<Vector3>();
     private bool[] _hasLast = Array.Empty<bool>();
-    private bool[] _lastOffRoad = Array.Empty<bool>();
+    private bool?[] _lastOffRoad = Array.Empty<bool?>();
+    private bool _wasRolling;
     private Vector2[] _station = Array.Empty<Vector2>();
     private readonly List<MeshInstance3D> _blockedSurfaces = new();
     private bool _blockedBound;
@@ -92,6 +94,7 @@ public partial class VehicleSnowTracks : Node3D
     private float[] _radius = Array.Empty<float>();
     private float[] _rutWidth = Array.Empty<float>();
     private float[] _tyreWidth = Array.Empty<float>();
+    private float[] _treadPhase = Array.Empty<float>();
     private Vector2[] _stampCentre = Array.Empty<Vector2>();
     private bool[] _hasStamp = Array.Empty<bool>();
     private int[] _stamps = Array.Empty<int>();
@@ -122,9 +125,9 @@ public partial class VehicleSnowTracks : Node3D
         SetMeta("vehicleTrackStationSpacingMetres", StationSpacing);
         SetMeta("vehicleTrackFadeMetres", $"{FadeNear}-{FadeFar}");
         SetMeta("vehicleTrackRejectedObstruction", 0);
-        _last = new Vector2[TrackedWheels.Length];
+        _last = new Vector3[TrackedWheels.Length];
         _hasLast = new bool[TrackedWheels.Length];
-        _lastOffRoad = new bool[TrackedWheels.Length];
+        _lastOffRoad = new bool?[TrackedWheels.Length];
         _station = new Vector2[TrackedWheels.Length];
         _radius = new float[TrackedWheels.Length];
         _rutWidth = new float[TrackedWheels.Length];
@@ -132,6 +135,7 @@ public partial class VehicleSnowTracks : Node3D
         _stampCentre = new Vector2[TrackedWheels.Length];
         _hasStamp = new bool[TrackedWheels.Length];
         _stamps = new int[TrackedWheels.Length];
+        _treadPhase = new float[TrackedWheels.Length];
         // VIS-050 step 1: the geometry of the rut comes from the wheel that makes
         // it. A tracked wheel publishes its own tyre through the same metadata the
         // collision hull reads (VehicleController.WheelCollision), so the stamp can
@@ -163,6 +167,7 @@ public partial class VehicleSnowTracks : Node3D
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
             UseColors = true,
+            UseCustomData = true,
             Mesh = quad,
             InstanceCount = QuadBudget
         };
@@ -201,6 +206,9 @@ public partial class VehicleSnowTracks : Node3D
         _vehicle ??= FindVehicle();
         if (_vehicle is null || !GodotObject.IsInstanceValid(_vehicle) || !_vehicle.IsInsideTree()) return;
         var speed = _vehicle.Speed;
+        var rolling = Mathf.Abs(speed) >= MinimumSpeed;
+        var stopping = _wasRolling && !rolling;
+        _wasRolling = rolling;
         var wheels = Mathf.Min(TrackedWheels.Length, _last.Length);
         for (var index = 0; index < wheels; index++)
         {
@@ -208,12 +216,13 @@ public partial class VehicleSnowTracks : Node3D
             if (wheel is null || !GodotObject.IsInstanceValid(wheel)) continue;
             var position = wheel.GlobalPosition;
             var here = new Vector2(position.X, position.Z);
-            if (!_hasLast[index]) { _last[index] = _station[index] = here; _hasLast[index] = true; continue; }
-            var previous = _last[index];
-            _last[index] = here;
+            var previousHub = _last[index];
+            _last[index] = position;
+            if (!_hasLast[index]) { _station[index] = here; _hasLast[index] = true; continue; }
+            var previous = new Vector2(previousHub.X, previousHub.Z);
             var movement = here - previous;
             var distance = movement.Length();
-            if (distance < .0001f) continue;
+            if (distance < .0001f && !stopping) continue;
             // Session boundaries and debug spawns teleport the car; the previous
             // session's ruts are dropped exactly like the footprint window resets.
             if (distance > Mathf.Max(MaximumFrameTravel, Mathf.Abs(speed) * dt * 2f + .2f)) { ClearRuts(); return; }
@@ -221,11 +230,28 @@ public partial class VehicleSnowTracks : Node3D
             // entire chord since the last station, including slow frames.
             var start = _station[index];
             var chord = here - start;
-            if (Mathf.Abs(speed) < MinimumSpeed)
+            if (!rolling)
             {
+                // Finish a short parking manoeuvre once, including a stop
+                // with no movement on the final physics tick.
+                var tail = chord.Length();
+                if (stopping && tail >= MinimumSegment)
+                    TryStamp(index, position, start, here, tail, chord / tail);
                 _station[index] = here;
-                _lastOffRoad[index] = false;
+                _lastOffRoad[index] = null;
                 continue;
+            }
+            // A reversal between ticks can skip the stopped state entirely.
+            // Finish at the previous contact before accumulating the return.
+            var pending = previous - start;
+            if (pending.Dot(movement) < 0f)
+            {
+                var tail = pending.Length();
+                if (tail >= MinimumSegment)
+                    TryStamp(index, previousHub, start, previous, tail, pending / tail);
+                else _lastOffRoad[index] = null;
+                _station[index] = start = previous;
+                chord = movement;
             }
             if (chord.LengthSquared() < StationSpacing * StationSpacing) continue;
             _station[index] = here;
@@ -243,7 +269,9 @@ public partial class VehicleSnowTracks : Node3D
 
     private bool TryStamp(int index, Vector3 wheelWorld, Vector2 previous, Vector2 here, float length, Vector2 direction)
     {
-        if (length < .06f || length > MaximumFrameTravel) return false;
+        var startOffRoad = _lastOffRoad[index];
+        _lastOffRoad[index] = null;
+        if (length < MinimumSegment || length > MaximumFrameTravel) return false;
         if (!WithinTerrain(here) || !WithinTerrain(previous)) return false;
         var hubHeight = wheelWorld.Y - _radius[index];
         var support = (float)AgentBAct1HeightField.CollisionGround(here.X, here.Y);
@@ -254,7 +282,14 @@ public partial class VehicleSnowTracks : Node3D
         var offRoad = road.Distance > road.HalfWidth + .05f;
         // The packed carriageway owns its own authored ruts; start and stop the
         // decal at its verge instead of bridging the packed lane.
-        if (!offRoad || !_lastOffRoad[index]) { _lastOffRoad[index] = offRoad; return false; }
+        _lastOffRoad[index] = offRoad;
+        if (!offRoad) return false;
+        if (startOffRoad is null)
+        {
+            var startRoad = AgentBAct1HeightField.RoadInfo(previous.X, previous.Y);
+            startOffRoad = startRoad.Distance > startRoad.HalfWidth + .05f;
+        }
+        if (startOffRoad != true) return false;
         if (BlockedByIce(here) || BlockedByIce(previous)) return false;
         // VIS-016: the pressed pair is only drawn where the wheel actually travelled. The
         // straight segment between two wheel stations can cut the corner of a fence, a wall
@@ -289,6 +324,17 @@ public partial class VehicleSnowTracks : Node3D
         var slot = _cursor;
         _cursor = (_cursor + 1) % QuadBudget;
         _multimesh.SetInstanceTransform(slot, transform);
+        // The road wheel has 32 transverse blocks per revolution. Carry a
+        // bounded phase per wheel across chords, unwinding it on reverse.
+        // PlaneMesh lies in XZ; local -Z is the start of this chord.
+        var pitch = Mathf.Tau * Mathf.Max(.1f, _radius[index]) / 32f;
+        var tread = VehicleWheelGeometry.TreadSize(_tyreWidth[index]);
+        var cycles = slopeLength / pitch;
+        if (_vehicle is { } car && basis.Z.Dot(car.GlobalBasis.Z) > 0f) cycles = -cycles;
+        var phase = _treadPhase[index];
+        _multimesh.SetInstanceCustomData(slot, new Color(phase, cycles,
+            tread.X / rutWidth, VillageSeason.Winter ? Mathf.Min(.42f, tread.Z / (2f * pitch)) : 0f));
+        _treadPhase[index] = phase + cycles - Mathf.Floor(phase + cycles);
         var tint = .97f + .03f * Mathf.Sin(_metres * 2.3f + index);
         _multimesh.SetInstanceColor(slot, new Color(tint, tint, tint, 1f));
         // VIS-050: keep the centre of the last print of every tracked wheel. The
@@ -440,7 +486,9 @@ public partial class VehicleSnowTracks : Node3D
     private void ClearRuts()
     {
         for (var index = 0; index < _hasLast.Length; index++)
-        { _hasLast[index] = false; _lastOffRoad[index] = false; }
+        { _hasLast[index] = false; _lastOffRoad[index] = null; }
+        _wasRolling = false;
+        Array.Clear(_treadPhase);
         for (var index = 0; index < _hasStamp.Length; index++)
         { _hasStamp[index] = false; _stampCentre[index] = Vector2.Zero; _stamps[index] = 0; }
         _cursor = 0;
@@ -470,7 +518,9 @@ public partial class VehicleSnowTracks : Node3D
         uniform float fade_far = 58.0;
         varying vec3 rut_world;
         varying vec4 rut_instance;
+        varying vec3 tread;
         void vertex() {
+            tread = vec3(INSTANCE_CUSTOM.x + (VERTEX.z + 0.5) * INSTANCE_CUSTOM.y, INSTANCE_CUSTOM.zw);
             rut_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
             rut_instance = COLOR;
         }
@@ -485,6 +535,17 @@ public partial class VehicleSnowTracks : Node3D
             float rim = smoothstep(0.42, 0.63, across) * (1.0 - smoothstep(0.65, 0.88, across));
             ALBEDO *= 1.0 + 0.10 * rim - 0.055 * press;
             ROUGHNESS = 0.84 + 0.10 * rim - 0.23 * press;
+            // Fade fine grooves before their pitch falls below a few pixels.
+            // The original snow sample breaks up the pressed edges.
+            float footprint = fwidth(tread.x);
+            float resolved = 1.0 - smoothstep(0.14, 0.44, footprint);
+            float aa = clamp(footprint * 0.5, 0.025, 0.22);
+            float band = abs(fract(tread.x + 0.5) - 0.5);
+            float block = 1.0 - smoothstep(tread.z - aa, tread.z + aa, band);
+            float shoulder = 1.0 - smoothstep(tread.y - 0.08, tread.y + 0.04, across);
+            float imprint = block * shoulder * resolved * step(0.001, tread.z);
+            ALBEDO *= 1.0 - imprint * (0.045 + 0.035 * detail.r);
+            ROUGHNESS -= 0.11 * imprint;
             SPECULAR = 0.25;
             METALLIC = 0.0;
             float fade = 1.0 - smoothstep(fade_near, fade_far, distance(rut_world.xz, fade_origin.xz));

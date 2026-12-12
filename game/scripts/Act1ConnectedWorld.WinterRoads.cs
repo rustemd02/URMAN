@@ -219,26 +219,19 @@ public partial class Act1ConnectedWorld
             if (length < .01f || walked + length < target) { walked += length; continue; }
             var at = a.Lerp(b, (target - walked) / length);
             var across = new Vector2(flat.Y, -flat.X) / length;
-            var footprints = AddressRegistry?.Buildings.Values
-                .Where(building => building.Footprint.Count >= 3)
-                .Select(building => building.Footprint.Select(q => new Vector2((float)q.X, (float)q.Z)).ToArray())
-                .ToArray() ?? [];
+            var pathGround = AgentBAct1HeightField.CollisionGround(at.X, at.Z);
+            if (Mathf.Abs(at.Y - .035f - pathGround) > .12f) return;
+            var along = flat / length * .6f;
             // Prefer a side by the access id so neighbouring houses do not all
             // throw their snow the same way; fall back to the other side.
             var first = TimberHomeStyle.StableHash(accessId) % 2 == 0 ? 1f : -1f;
-            foreach (var sign in new[] { first, -first })
+            for (int side = 0; side < 2; side++)
             {
+                var sign = side == 0 ? first : -first;
                 var centre = new Vector2(at.X, at.Z) + across * sign * 1.0f;
                 var ground = AgentBAct1HeightField.CollisionGround(centre.X, centre.Y);
-                var pathGround = AgentBAct1HeightField.CollisionGround(at.X, at.Z);
-                if (Mathf.Abs(ground - pathGround) > .12f || Mathf.Abs(at.Y - .035f - pathGround) > .12f) continue;
-                var clear = true;
-                foreach (var offset in new[] { 0f, -.6f, .6f })
-                {
-                    var probe = centre + across * sign * .45f + new Vector2(flat.X, flat.Y) / length * offset;
-                    if (footprints.Any(polygon => PointInPolygon(polygon, probe))) { clear = false; break; }
-                }
-                if (!clear) continue;
+                if (Mathf.Abs(ground - pathGround) > .12f) continue;
+                if (HeapTouchesBuilding(centre + across * sign * .45f, along)) continue;
                 // Near-round footprint: the detail is conformed to the terrain in its
                 // own frame, so it is not rotated afterwards.
                 var heap = AddYardSnowDetail(pathMesh, "ShovelHeap", new(.85f, .26f, .95f),
@@ -250,12 +243,43 @@ public partial class Act1ConnectedWorld
         }
     }
 
+    private bool HeapTouchesBuilding(Vector2 probe, Vector2 along)
+    {
+        if (AddressRegistry is not { } registry) return false;
+        // Read live footprints: registration may replace a building between paths.
+        // Project each edge once for the three original ray-crossing tests.
+        var left = probe - along;
+        var right = probe + along;
+        foreach (var building in registry.Buildings.Values)
+        {
+            var outline = building.Footprint;
+            if (outline.Count < 3) continue;
+            var last = outline[outline.Count - 1];
+            var previous = new Vector2((float)last.X, (float)last.Z);
+            bool middleInside = false, leftInside = false, rightInside = false;
+            for (int i = 0; i < outline.Count; i++)
+            {
+                var p = outline[i];
+                var current = new Vector2((float)p.X, (float)p.Z);
+                middleInside ^= CrossesSnowFootprint(current, previous, probe);
+                leftInside ^= CrossesSnowFootprint(current, previous, left);
+                rightInside ^= CrossesSnowFootprint(current, previous, right);
+                previous = current;
+            }
+            if (middleInside || leftInside || rightInside) return true;
+        }
+        return false;
+    }
+
+    private static bool CrossesSnowFootprint(Vector2 a, Vector2 b, Vector2 point) =>
+        (a.Y > point.Y) != (b.Y > point.Y)
+        && point.X < (b.X - a.X) * (point.Y - a.Y) / (b.Y - a.Y + 1e-6f) + a.X;
+
     private static bool PointInPolygon(Vector2[] polygon, Vector2 point)
     {
         var inside = false;
         for (int i = 0, j = polygon.Length - 1; i < polygon.Length; j = i++)
-            if ((polygon[i].Y > point.Y) != (polygon[j].Y > point.Y)
-                && point.X < (polygon[j].X - polygon[i].X) * (point.Y - polygon[i].Y) / (polygon[j].Y - polygon[i].Y + 1e-6f) + polygon[i].X)
+            if (CrossesSnowFootprint(polygon[i], polygon[j], point))
                 inside = !inside;
         return inside;
     }

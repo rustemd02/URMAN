@@ -1077,6 +1077,8 @@ public static class PainterlyMaterialLibrary
             WearBottom = .22f, WearBottomHeight = .45f },
         ["stone"] = new() { Relief = .45f, ReliefFreq = new(4.5f, 4.5f), ReliefRoughness = .12f,
             WearBottom = .20f, WearBottomHeight = .22f },
+        ["brick"] = new() { Relief = .32f, ReliefFreq = new(9f, 12f), ReliefRoughness = .13f,
+            TilesPerMetre = 2.4f },
         ["stone_foundation"] = new() { Relief = .48f, ReliefFreq = new(4.5f, 4.5f), ReliefRoughness = .12f,
             WearBottom = .30f, WearBottomHeight = .26f },
         // Metal is split by physical finish, not by specular (VIS-095).
@@ -1267,8 +1269,6 @@ public static class PainterlyMaterialLibrary
         PrepareTrampleMaterials();
         foreach (var material in TrampleMaterials)
         {
-            if (mask is null && !material.GetShaderParameter("has_trample_map").AsBool()) continue;
-
             material.SetShaderParameter("has_trample_map", mask is not null);
             if (mask is not null)
             {
@@ -1276,11 +1276,48 @@ public static class PainterlyMaterialLibrary
                 material.SetShaderParameter("trample_origin", origin);
                 material.SetShaderParameter("trample_extent", extent);
             }
+            else
+            {
+                // Disabling sampling alone leaves the GPU texture referenced by
+                // each cached ShaderMaterial after the field has been disposed.
+                material.SetShaderParameter("trample_map", default(Variant));
+                material.SetShaderParameter("trample_origin", Vector2.Zero);
+                material.SetShaderParameter("trample_extent", 0f);
+            }
         }
         _boundTrampleMask = mask;
         _boundTrampleOrigin = origin;
         _boundTrampleExtent = extent;
         _boundTrampleMaterialCount = Materials.Count;
+    }
+
+    internal static void ReleaseSnowTrample(Texture2D owner)
+    {
+        // A replacement field may already be bound when the old scene exits.
+        if (ReferenceEquals(owner, _boundTrampleMask))
+            SetSnowTrample(null, Vector2.Zero, 0f);
+    }
+
+    internal static void WithoutSnowTrampleForExport(Action write)
+    {
+        // Capture shares live materials. Keep this entirely synchronous so no
+        // frame renders between detaching the session mask and restoring it.
+        if (_boundTrampleMask is not { } mask)
+        {
+            write();
+            return;
+        }
+        var origin = _boundTrampleOrigin;
+        var extent = _boundTrampleExtent;
+        try
+        {
+            SetSnowTrample(null, Vector2.Zero, 0f);
+            write();
+        }
+        finally
+        {
+            SetSnowTrample(mask, origin, extent);
+        }
     }
 
     /// <summary>Snow-only NextPass for imported roofs; the base material keeps its PBR finish.</summary>
@@ -1849,7 +1886,10 @@ public static class PainterlyMaterialLibrary
         // has a tuned response without an albedo map (the map stays an M01 request).
         // `zinc_sheet` is the new explicit exposed-galvanised mode; `paper` and
         // `leather` gained their own roughness/fibre response for the same reason.
-        "metal", "zinc_sheet", "paper", "leather"
+        "metal", "zinc_sheet", "paper", "leather",
+        // Chimney courses already have physical joints. A second grid in
+        // world-space albedo would run through the faces of the bricks.
+        "brick"
     };
     private static readonly HashSet<string> FlatByDesign = new(StringComparer.Ordinal)
     {
@@ -2196,6 +2236,7 @@ public static class PainterlyMaterialLibrary
             "wood_prop" => (Roughness: 0.86f, Specular: 0.12f, WetGrade: 0.28f),
             "wood_bark" => (Roughness: 0.90f, Specular: 0.08f, WetGrade: 0.24f),
             "stone" => (Roughness: 0.91f, Specular: 0.12f, WetGrade: 0.22f),
+            "brick" => (Roughness: 0.93f, Specular: 0.10f, WetGrade: 0.18f),
             "foliage" => (Roughness: 0.95f, Specular: 0.07f, WetGrade: 0.12f),
             "plaster" => (Roughness: 0.96f, Specular: 0.06f, WetGrade: 0.04f),
             "fabric" or "fabric_upholstery" or "cloth" or "cloth_clinic" or "cloth_towel" => (Roughness: 0.98f, Specular: 0.04f, WetGrade: 0.01f),

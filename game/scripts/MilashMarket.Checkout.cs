@@ -91,11 +91,29 @@ public partial class MilashMarket : Node3D
         return new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = rate, Data = bytes };
     }
 
+    private bool _retrySaveOnReceipt;
+
     private void HideSlip()
     {
+        _retrySaveOnReceipt = false;
         _feedMotor.Stop();
         _receipt.Visible = false;
         _receiptRay.SetPresentationEnabled(false);
+    }
+
+    private async Task RetryReceiptSaveAsync()
+    {
+        var session = _session;
+        var generation = _tillGeneration;
+        if (_bridge is null || session is null || !ReferenceEquals(session, _bridge.SessionIdentity)) return;
+        bool saved = false;
+        try { saved = await _bridge.SaveCheckpointAsync(force: true); }
+        catch (Exception error) { GD.PushError($"Milash receipt checkpoint: {error.Message}"); }
+        if (!IsInstanceValid(this) || !IsInsideTree() || generation != _tillGeneration
+            || !ReferenceEquals(session, _session) || !ReferenceEquals(session, _bridge.SessionIdentity)
+            || !IsInstanceValid(_player)) return;
+        Hint(saved ? "Чек у вас. Игра сохранена."
+            : "Покупка оплачена. Автосохранение снова не удалось. Сохраните игру вручную.");
     }
 
     private void EnableRevision(bool enabled)
@@ -310,7 +328,8 @@ public partial class MilashMarket : Node3D
 
     private async Task PayAtTill()
     {
-        var generation = _tillGeneration;
+        var generation = ++_tillGeneration;
+        var session = _session;
         var ids = CartItems();
         var total = BasketTotal();
         _tillState = TillState.Paying;
@@ -318,25 +337,31 @@ public partial class MilashMarket : Node3D
         _cardTime = .71f;
         _paymentStatus.Text = "ТҮЛӘҮ";
         _beltButton.Prompt = _paymentRay.Prompt = "Проверка оплаты";
-        bool paid = false;
-        try { paid = await BuyAsync(ids); }
+        RuntimeBridge.TillResult sale = default;
+        try { sale = await BuyAsync(ids); }
         catch (Exception error) { GD.PushError($"Milash checkout: {error.Message}"); }
-        if (!IsInstanceValid(this) || !IsInsideTree() || _tillGeneration != generation) return;
-        if (!paid)
+        if (!IsInstanceValid(this) || !IsInsideTree() || _tillGeneration != generation
+            || !ReferenceEquals(session, _session)) return;
+        if (!sale.Committed)
         {
             _tillState = TillState.Total;
             _paymentStatus.Text = "КАБАТЛАГЫЗ";
             _beltButton.Prompt = _paymentRay.Prompt = $"Оплатить {total} сум";
             EnableRevision(true);
-            Hint("Оплата не прошла. Повторите или измените покупки жёлтой кнопкой.");
+            Hint(sale.Reason ?? "Оплата не прошла. Повторите или измените покупки жёлтой кнопкой.");
             return;
         }
+        ClearPurchases();
+        RefreshStock([]);
         _customerItem.Text = "РӘХМӘТ!";
         _paymentStatus.Text = "ТҮЛӘНДЕ";
         _cardLeds.Visible = true;
+        _retrySaveOnReceipt = !sale.Saved;
+        _receiptRay.Prompt = sale.Saved ? "Забрать чек" : "Забрать чек и повторить сохранение";
         PrintSlip(ids, total);
-        ClearPurchases();
-        Hint($"Оплачено {total} сум. Заберите чек у принтера.");
+        Hint(sale.Saved
+            ? $"Оплачено {total} сум. Заберите чек у принтера."
+            : $"Оплачено {total} сум. Автосохранение не удалось. Заберите чек, чтобы повторить сохранение.");
     }
 
     private void ClearPurchases()

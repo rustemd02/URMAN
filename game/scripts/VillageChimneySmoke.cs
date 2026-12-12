@@ -64,6 +64,9 @@ public partial class VillageChimneySmoke : Node3D
     private string _windProfileId = string.Empty;
     private Vector2 _windDirection = AtmosphereProfiles.AuthoredWindDirection;
     private float _windSpeed = AtmosphereProfiles.AuthoredWindSpeed;
+    private AgentBAct1ExteriorLayer? _weather;
+    private readonly List<CpuParticles3D> _yardPlumes = new(2);
+    private float _gustScale = 1f;
     private Color _plumeColor = AtmosphereProfiles.DefaultSmokeColor;
     private float _plumeOpacity = AtmosphereProfiles.DefaultSmokeOpacity;
 
@@ -78,11 +81,15 @@ public partial class VillageChimneySmoke : Node3D
     public void Initialize(Node3D world, VillageHouseholdDirector households, Node3D? existingSmokeRoot, Vector3 initialViewer)
     {
         if (_emitters[0] is not null) return;
+        _weather = world.GetNodeOrNull<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld");
         var claimed = new List<string>(4);
         if (existingSmokeRoot is not null)
             foreach (var child in existingSmokeRoot.GetChildren())
-                if (child is CpuParticles3D && child.HasMeta("chimneyOwner"))
+                if (child is CpuParticles3D smoke && child.HasMeta("chimneyOwner"))
+                {
+                    _yardPlumes.Add(smoke);
                     claimed.Add(child.GetMeta("chimneyOwner").AsString());
+                }
 
         var candidates = new List<Chimney>(32);
         var ownerIndex = new Dictionary<ulong, int>(32);
@@ -209,14 +216,18 @@ public partial class VillageChimneySmoke : Node3D
     /// atmosphere owner on a zone switch, so an ordinary frame costs one string
     /// comparison and nothing is allocated.
     /// </summary>
-    private void ApplyAtmosphereState()
+    private void ApplyAtmosphereState(float gustScale = 1f)
     {
         var profile = AtmosphereProfiles.Applied;
         var profileId = AtmosphereProfiles.AppliedProfileId;
         if (profile is null) return;
         if (string.Equals(profileId, _windProfileId, StringComparison.Ordinal)
             && profile.WindDirection == _windDirection && profile.WindSpeed == _windSpeed
-            && profile.SmokeColor == _plumeColor && profile.SmokeOpacity == _plumeOpacity) return;
+            && profile.SmokeColor == _plumeColor && profile.SmokeOpacity == _plumeOpacity)
+        {
+            if (gustScale != _gustScale) ApplyPlumeWind(gustScale);
+            return;
+        }
         _windProfileId = profileId;
         _windDirection = profile.WindDirection;
         _windSpeed = profile.WindSpeed;
@@ -224,7 +235,23 @@ public partial class VillageChimneySmoke : Node3D
         _plumeOpacity = profile.SmokeOpacity;
         if (_plumeMaterial is not null)
             _plumeMaterial.AlbedoColor = new Color(_plumeColor.R, _plumeColor.G, _plumeColor.B, _plumeOpacity);
-        var (direction, gravity) = PlumeTrajectory(_windDirection, _windSpeed);
+        ApplyPlumeWind(gustScale);
+        SetMeta("chimneySmokeWind", $"{_windDirection.X:0.###},{_windDirection.Y:0.###}");
+        SetMeta("chimneySmokeWindSpeed", _windSpeed);
+        SetMeta("chimneySmokePlumeColor", _plumeColor.ToHtml());
+        SetMeta("chimneySmokeProfile", _windProfileId);
+    }
+
+    private void ApplyPlumeWind(float gustScale)
+    {
+        _gustScale = gustScale;
+        var (direction, gravity) = PlumeTrajectory(_windDirection, _windSpeed * gustScale);
+        foreach (var plume in _yardPlumes)
+        {
+            if (!IsInstanceValid(plume)) continue;
+            plume.Direction = direction;
+            plume.Gravity = gravity;
+        }
         for (var slot = 0; slot < EmitterBudget; slot++)
         {
             var emitter = _emitters[slot];
@@ -232,10 +259,6 @@ public partial class VillageChimneySmoke : Node3D
             if (emitter.Direction != direction) emitter.Direction = direction;
             if (emitter.Gravity != gravity) emitter.Gravity = gravity;
         }
-        SetMeta("chimneySmokeWind", $"{_windDirection.X:0.###},{_windDirection.Y:0.###}");
-        SetMeta("chimneySmokeWindSpeed", _windSpeed);
-        SetMeta("chimneySmokePlumeColor", _plumeColor.ToHtml());
-        SetMeta("chimneySmokeProfile", _windProfileId);
     }
 
     /// <summary>
@@ -287,6 +310,9 @@ public partial class VillageChimneySmoke : Node3D
     public void Tick(double delta, Vector3 viewer, bool present, bool animate)
     {
         if (_emitters[0] is null) return;
+        var gustScale = IsInstanceValid(_weather)
+            ? _weather!.AdvanceVillageWind(delta, present && animate)
+            : 1f;
         if (!present)
         {
             if (!_present) return;
@@ -312,9 +338,8 @@ public partial class VillageChimneySmoke : Node3D
             return;
         }
         if (!_animating) { _animating = true; SetSpeedScale(1f); }
-        // Cheap: one string comparison plus four value comparisons against the last
-        // applied state. Only a real atmosphere change walks the fourteen emitters.
-        ApplyAtmosphereState();
+        // Only a profile change or a new wind step touches the emitters.
+        ApplyAtmosphereState(gustScale);
         _tick += delta;
         if (_tick < SelectionInterval) return;
         _tick = 0;
@@ -352,12 +377,33 @@ public partial class VillageChimneySmoke : Node3D
                 break;
             }
         }
+        // Distances reorder while driving. A chimney that is still selected
+        // keeps the same emitter, including its particle ages and wind phase.
+        // Mark every survivor before releasing any reverse binding.
+        Span<bool> keep = stackalloc bool[EmitterBudget];
+        keep.Clear();
+        foreach (var index in _nearest)
+        {
+            if (index < 0) break;
+            var slot = _boundSlot[index];
+            if (slot >= 0) keep[slot] = true;
+        }
+        var rank = 0;
         for (var slot = 0; slot < EmitterBudget; slot++)
         {
-            var next = _nearest[slot];
-            if (_slotChimney[slot] == next) continue;
-            Unbind(slot);
-            if (next >= 0) Bind(slot, next);
+            if (keep[slot]) continue;
+            while (rank < EmitterBudget && _nearest[rank] >= 0 && _boundSlot[_nearest[rank]] >= 0)
+                rank++;
+            if (rank == EmitterBudget || _nearest[rank] < 0)
+            {
+                Unbind(slot);
+                continue;
+            }
+            // Reuse a running emitter without toggling emission. World-space
+            // particles finish at the old roof and only new puffs move.
+            var previous = _slotChimney[slot];
+            if (previous >= 0) _boundSlot[previous] = -1;
+            Bind(slot, _nearest[rank++]);
         }
         UpdateCounters();
     }
@@ -368,7 +414,7 @@ public partial class VillageChimneySmoke : Node3D
         var emitter = _emitters[slot];
         emitter.GlobalPosition = chimney.Top;
         emitter.SetMeta("chimneyOwner", chimney.Path);
-        emitter.Emitting = true;
+        if (!emitter.Emitting) emitter.Emitting = true;
         _slotChimney[slot] = index;
         _boundSlot[index] = slot;
     }

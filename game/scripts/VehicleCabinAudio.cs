@@ -49,7 +49,12 @@ public partial class VehicleCabinAudio : Node3D
 
     private VehicleController? _controller;
     private AudioStreamPlayer? _bedPlayer;
-    private AudioStreamWav? _bedStream;
+    private AudioStreamPlayer? _rolling;
+    private static System.Threading.Tasks.Task<byte[]>? _rollingPcm;
+    private float _rollingSpeed;
+    private bool _rollingUnavailable;
+    // Share only the immutable PCM. Godot resources stay on the scene thread.
+    private static System.Threading.Tasks.Task<byte[]>? _heaterPcm;
     private bool _inside;
     private bool _passengerCar;
     private float _glass;
@@ -68,6 +73,8 @@ public partial class VehicleCabinAudio : Node3D
         SetMeta("paMix", $"lowPassHz={PaLowPassHz};amplifyDb={PaAmplifyDb}");
         _controller = GetParent() is { } visual ? visual.GetParent() as VehicleController : null;
         _passengerCar = _controller is null && GetParent().Name.ToString() is "PhotoWorldNivaArrival" or "PrologueNivaRide";
+        if (DisplayServer.GetName() != "headless")
+            _heaterPcm ??= System.Threading.Tasks.Task.Run(GenerateHeaterPcm);
     }
 
     public override void _Process(double delta)
@@ -101,20 +108,69 @@ public partial class VehicleCabinAudio : Node3D
 
         UpdateGlass(dt);
         FadeBed(dt);
+        UpdateRolling(dt);
+    }
+
+    private void UpdateRolling(float dt)
+    {
+        if (_rollingUnavailable) return;
+        var driving = _inside && _controller?.Definition?.Kind == VehicleKind.Niva && !GetTree().Paused;
+        if (!driving && _rolling is null) return;
+        if (_rolling is null)
+        {
+            if (DisplayServer.GetName() == "headless")
+            {
+                _rollingUnavailable = true;
+                return;
+            }
+            var pcm = _rollingPcm ??= System.Threading.Tasks.Task.Run(() => GenerateCabinPcm(true));
+            if (!pcm.IsCompletedSuccessfully)
+            {
+                if (pcm.IsFaulted || pcm.IsCanceled)
+                {
+                    _rollingUnavailable = true;
+                    GD.PushWarning($"Cabin road audio unavailable: {pcm.Exception?.GetBaseException().Message ?? "cancelled"}");
+                }
+                return;
+            }
+            _rolling = new AudioStreamPlayer
+            {
+                Name = "CabinRolling", Bus = CabinBus,
+                Stream = BuildHeaterBed(pcm.Result), VolumeDb = BedSilentDb
+            };
+            AddChild(_rolling);
+        }
+
+        // Road noise follows chassis speed even in neutral or with the engine off.
+        var speed = driving ? Mathf.Abs(_controller!.Speed) : 0f;
+        _rollingSpeed = Mathf.Lerp(_rollingSpeed, speed, 1f - Mathf.Exp(-dt * 13f));
+        if (_rollingSpeed < .2f && speed < .2f)
+        {
+            if (_rolling.Playing) _rolling.Stop();
+            return;
+        }
+        var travel = Mathf.Clamp(_rollingSpeed / 16f, 0f, 1f);
+        _rolling.PitchScale = .69f + .63f * travel;
+        _rolling.VolumeDb = -22f + Mathf.LinearToDb(Mathf.Max(.01f, travel));
+        if (!_rolling.Playing) _rolling.Play();
     }
 
     public override void _ExitTree()
     {
+        _inside = false;
+        _rolling?.Stop();
+        _rollingSpeed = 0f;
         RemoveAppliedEffects();
         RestoreRadioBus();
+        SetMeta("cabinMix", "outside");
         if (_bedPlayer is not null && GodotObject.IsInstanceValid(_bedPlayer))
         {
             _bedPlayer.Stop();
-            _bedPlayer.Stream = null;
+            _bedPlayer.VolumeDb = BedSilentDb;
         }
-
-        _bedPlayer = null;
-        _bedStream = null;
+        // A detached visual may be reattached. Rebind its controller and
+        // reuse the existing child rather than adding a second heater.
+        RequestReady();
     }
 
     private void ApplyCabinMix()
@@ -277,17 +333,20 @@ public partial class VehicleCabinAudio : Node3D
 
     private void EnsureBedPlayer()
     {
-        if (_bedPlayer is not null || DisplayServer.GetName() == "headless")
+        if (_bedPlayer is not null && GodotObject.IsInstanceValid(_bedPlayer)) return;
+        _bedPlayer = null;
+        if (_heaterPcm is not { IsCompleted: true } pcm) return;
+        if (!pcm.IsCompletedSuccessfully)
         {
+            _heaterPcm = null;
+            GD.PushWarning($"Cabin heater audio unavailable: {pcm.Exception?.GetBaseException().Message ?? "cancelled"}");
             return;
         }
-
-        _bedStream = BuildHeaterBed();
         _bedPlayer = new AudioStreamPlayer
         {
             Name = "CabinHeaterBed",
             Bus = CabinBus,
-            Stream = _bedStream,
+            Stream = BuildHeaterBed(pcm.Result),
             VolumeDb = BedSilentDb,
             Autoplay = false
         };
@@ -301,14 +360,16 @@ public partial class VehicleCabinAudio : Node3D
     // ring buffer, so the loop is exactly periodic at the seam and there is
     // nothing to crossfade. 4 s of 22.05 kHz mono PCM16 is 172 KiB.
     // ------------------------------------------------------------------------
-    private static AudioStreamWav BuildHeaterBed()
+    private static byte[] GenerateHeaterPcm() => GenerateCabinPcm(false);
+
+    private static byte[] GenerateCabinPcm(bool rolling)
     {
         const int frames = BedRate * BedSeconds;
         const int laps = 4;
-        var fanCoefficient = 1f - Mathf.Exp(-Mathf.Tau * 1500f / BedRate);
-        var bodyCoefficient = 1f - Mathf.Exp(-Mathf.Tau * 260f / BedRate);
+        var fanCoefficient = 1f - Mathf.Exp(-Mathf.Tau * (rolling ? 310f : 1500f) / BedRate);
+        var bodyCoefficient = 1f - Mathf.Exp(-Mathf.Tau * (rolling ? 52f : 260f) / BedRate);
         var samples = new float[frames];
-        var peak = GenerateBedSamples(samples, laps, fanCoefficient, bodyCoefficient);
+        var peak = GenerateBedSamples(samples, laps, fanCoefficient, bodyCoefficient, rolling);
         var gain = peak > .0001f ? .58f / peak : 0f;
         var data = new byte[frames * 2];
         for (var index = 0; index < frames; index++)
@@ -318,6 +379,11 @@ public partial class VehicleCabinAudio : Node3D
             data[index * 2] = (byte)(sample & 0xff);
             data[index * 2 + 1] = (byte)((sample >> 8) & 0xff);
         }
+        return data;
+    }
+
+    private static AudioStreamWav BuildHeaterBed(byte[] data)
+    {
         return new AudioStreamWav
         {
             Data = data,
@@ -326,11 +392,11 @@ public partial class VehicleCabinAudio : Node3D
             Stereo = false,
             LoopMode = AudioStreamWav.LoopModeEnum.Forward,
             LoopBegin = 0,
-            LoopEnd = frames
+            LoopEnd = BedRate * BedSeconds
         };
     }
 
-    private static float GenerateBedSamples(float[] samples, int laps, float fanCoefficient, float bodyCoefficient)
+    private static float GenerateBedSamples(float[] samples, int laps, float fanCoefficient, float bodyCoefficient, bool rolling)
     {
         var fan = 0f;
         var body = 0f;
@@ -338,7 +404,7 @@ public partial class VehicleCabinAudio : Node3D
         for (var lap = 0; lap < laps; lap++)
         {
             // Warm up on the same ring that the last lap will render.
-            var random = new System.Random(0x5A1A);
+            var random = new System.Random(rolling ? 0x31B7 : 0x5A1A);
             for (var index = 0; index < samples.Length; index++)
             {
                 var white = (float)(random.NextDouble() * 2.0 - 1.0);
@@ -347,7 +413,7 @@ public partial class VehicleCabinAudio : Node3D
                 if (lap != laps - 1) continue;
                 // Retain the exact final-lap samples while measuring their peak;
                 // encoding then needs no second replay of the RNG and filters.
-                samples[index] = BedSample(fan, body, index);
+                samples[index] = rolling ? fan - body : BedSample(fan, body, index);
                 var magnitude = Mathf.Abs(samples[index]);
                 if (magnitude > peak) peak = magnitude;
             }

@@ -26,6 +26,15 @@ public partial class Act1ConnectedWorld
         if (street.HasMeta("parking")) StreetVehicles = street.GetMeta("parking").AsVector3Array();
         core.AddChild(street);
         PainterlyMaterialLibrary.BindStreetMaterials(street);
+        if (street.HasMeta(LanternRow.CacheKey))
+        {
+            // Capture flattens world transforms into street-local coordinates.
+            var row = new LanternRow { Name = "WinterHouseLights" };
+            street.AddChild(row);
+            foreach (var point in street.GetMeta(LanternRow.CacheKey).AsVector3Array())
+                row.AddLamp(point);
+            row.PrepareLights();
+        }
         var people = StageStreetPeople();
         var rinat = GeneratedCharacterKitDressing.Attach(people, "rinat", "Rinat",
             new(-1.5f, AgentBAct1HeightField.CollisionGround(-1.5f, -3.8f), -3.8f));

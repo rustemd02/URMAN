@@ -3,6 +3,7 @@ render_mode cull_back, depth_draw_never, specular_schlick_ggx;
 
 uniform mat4 world_to_shop;
 uniform bool chilled = false;
+uniform bool winter_frontage = false;
 varying vec3 shop;
 varying flat vec3 eye;
 
@@ -43,4 +44,17 @@ void fragment() {
     ROUGHNESS = 0.12 + fog*0.3;
     SPECULAR = 0.39;
     ALPHA = clamp((chilled ? 0.064 : 0.14)+angle*0.45+fog*0.48+drop*0.28+0.092*streak,0.0,0.81);
+    if (winter_frontage && !chilled) {
+        // The haze clings to the moving pane. The light stays above the
+        // entrance in shop space as the two leaves slide behind the sidelights.
+        float spill = max(0.0, 1.0 - abs(shop.x) * 0.34);
+        float lintel = smoothstep(1.48, 2.45, shop.y) * spill * spill;
+        float porch = smoothstep(4.0, 4.5, shop.z) * smoothstep(4.5, 5.2, eye.z);
+        float mist = (1.0 - smoothstep(0.015, 0.145, edge)) * (0.32 + 0.22 * drip + 0.10 * grain);
+        float amber = porch * lintel;
+        EMISSION += vec3(1.0, 0.51, 0.19) * amber * (0.45 + mist)
+                  + vec3(0.22, 0.32, 0.44) * mist;
+        ROUGHNESS += 0.35 * mist;
+        ALPHA = min(0.84, ALPHA + 0.17 * mist + 0.10 * amber);
+    }
 }

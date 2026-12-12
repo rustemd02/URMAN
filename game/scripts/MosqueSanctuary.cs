@@ -199,6 +199,8 @@ public partial class MosqueSanctuary : Node3D
     private void EnterSanctuary(Vector3 playerPosition)
     {
         _enters++;
+        if (IsInsideTree() && GetTree().GetFirstNodeInGroup("footstep_audio") is FootstepAudioController footsteps)
+            footsteps.FadeOutdoorStep();
         _lastForestCues = _forestEdge is not null && IsInstanceValid(_forestEdge) ? _forestEdge.CuesStarted : 0;
         _lastBathManifestations = _bathSpirit is not null && IsInstanceValid(_bathSpirit) ? _bathSpirit.Manifestations : 0;
 

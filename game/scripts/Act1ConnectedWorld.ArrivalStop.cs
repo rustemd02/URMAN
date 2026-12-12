@@ -66,11 +66,78 @@ public partial class Act1ConnectedWorld
         stop.AddChild(_arrivalTimetable);
         foreach (var x in new[] { -.313f, .313f }) foreach (var y in new[] { .78f, 1.69f })
             AddVisualBox(stop, "PaperPin" + x + "_" + y, new(.019f, .019f, .014f), new(x, y, .061f), "6c786e", "metal");
-        AddVisualBox(stop, "CaseSnowLip", new(.80f, .036f, .10f), new(0, 1.795f, .020f), "e8edf0", "snow_ground");
+        if (VillageSeason.Winter)
+            AddSettledPowder(stop, "CaseSnowLip", new(0, 1.78f, .016f), new(.78f, .035f, .088f), 1.4f);
         var target = FacilityTarget("ArrivalStopTimetable", "urman.chapter1:interaction/arrival-stop-timetable",
             "Прочитать расписание и объявления", stop, new(0, 1.235f, .075f), new(.72f, 1.02f, .025f));
         target.DocumentId = ArrivalTimetableDocument;
         if (VillageSeason.Winter) DressArrivalShelter(stop);
+    }
+
+    // Rounded lip over a narrow support. Densely sample both ends, where
+    // the powder turns under, and close the underside above the slat gaps.
+    private static void AddSettledPowder(Node3D owner, string name, Vector3 contact, Vector3 size, float phase)
+    {
+        const int columns = 22, rows = 10;
+        using var tool = new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+        for (int i = 0; i <= columns; i++)
+        for (int j = 0; j <= rows; j++)
+        {
+            float x = -Mathf.Cos(Mathf.Pi * i / columns);
+            float z = -Mathf.Cos(Mathf.Pi * j / rows);
+            float end = Mathf.SmoothStep(.84f, 1f, Mathf.Abs(x));
+            float rim = Mathf.SmoothStep(.55f, 1f, Mathf.Abs(z));
+            float crown = Mathf.Sqrt(Mathf.Max(0f, (1f - end) * (1f - rim)));
+            float depth = .79f + .11f * Mathf.Sin(6f*x + 1.7f*z + phase)
+                + .06f * Mathf.Cos(14f*x - 3f*z) + .04f * z;
+            float px = x * size.X * .5f;
+            float pz = z * size.Z * .5f * (1f - .19f * end + .025f * Mathf.Sin(x * 17f + phase));
+            tool.SetUV(new(px, pz));
+            tool.AddVertex(new(px, size.Y * crown * depth - .003f, pz));
+        }
+        // Separate vertices keep the downward normals off the visible rim.
+        const int baseIndex = (columns + 1) * (rows + 1);
+        for (int i = 0; i <= columns; i++)
+        {
+            float x = -Mathf.Cos(Mathf.Pi * i / columns);
+            float end = Mathf.SmoothStep(.84f, 1f, Mathf.Abs(x));
+            float px = x * size.X * .5f;
+            float depth = size.Z * .5f * (1f - .19f * end + .025f * Mathf.Sin(x * 17f + phase));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                tool.SetUV(new(px, side * depth));
+                tool.AddVertex(new(px, -.003f, side * depth));
+            }
+        }
+        void Face(int a, int b, int c)
+        {
+            tool.AddIndex(a);
+            tool.AddIndex(b);
+            tool.AddIndex(c);
+        }
+        for (int i = 0; i < columns; i++)
+        {
+            var start = i * (rows + 1);
+            for (int j = 0; j < rows; j++)
+            {
+                var a = start + j;
+                var b = a + rows + 1;
+                Face(a, b, b + 1);
+                Face(a, b + 1, a + 1);
+            }
+            var bottom = baseIndex + i * 2;
+            Face(bottom, bottom + 1, bottom + 3);
+            Face(bottom, bottom + 3, bottom + 2);
+        }
+        tool.GenerateNormals();
+        var cap = new MeshInstance3D
+        {
+            Name = name, Position = contact, Mesh = tool.Commit(),
+            MaterialOverride = PainterlyMaterialLibrary.ForColor("eef2f6", "snow_ground")
+        };
+        cap.SetMeta("visualOnly", true);
+        owner.AddChild(cap);
     }
 
     // Sleeve the shelter over the steel back uprights of village_bench.glb.
@@ -170,8 +237,67 @@ public partial class Act1ConnectedWorld
     private void FinalizeArrivalBusStop()
     {
         if (_arrivalTimetable is null || _runtimeBridge is null) return;
-        _arrivalTimetable.Text = _runtimeBridge.RequireDocument(ArrivalTimetableDocument).BodyMarkdown
-            .Replace("**", string.Empty, StringComparison.Ordinal).Replace("#", string.Empty, StringComparison.Ordinal).Trim();
+        var source = _runtimeBridge.RequireDocument(ArrivalTimetableDocument).BodyMarkdown;
+        var plain = source.Replace("**", string.Empty, StringComparison.Ordinal)
+            .Replace("#", string.Empty, StringComparison.Ordinal).Trim();
+        _arrivalTimetable.Text = plain;
         _arrivalTimetable.SetMeta("contentOwner", ArrivalTimetableDocument);
+        LayoutStopPrint(_arrivalTimetable, plain);
+    }
+
+    // Keep the readable street sheet and the full interaction on the same
+    // document. If an edition changes format, retain its plain transcription.
+    private static void LayoutStopPrint(Label3D paper, string plain)
+    {
+        var lines = plain.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        paper.Position = new(0, 1.235f, .056f);
+        paper.PixelSize = .00093f;
+        paper.Width = 680;
+        foreach (var child in paper.GetChildren())
+            if (child is Label3D oldLine) oldLine.Visible = false;
+        if (lines.Length < 7 || lines[1].Length > 40 || plain.Length > 900) return;
+        var rows = new (string Direction, string Times)[2];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var line = lines[2 + i];
+            var split = line.IndexOf(": ", StringComparison.Ordinal);
+            if (split is <= 0 or > 31) return;
+            var times = line[(split + 2)..].TrimEnd('.');
+            var clocks = times.Split('·', StringSplitOptions.TrimEntries);
+            if (clocks.Length != 3 || !Array.TrueForAll(clocks, clock =>
+                System.TimeOnly.TryParseExact(clock, "HH:mm", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out _))) return;
+            rows[i] = (line[..split], string.Join(" · ", clocks));
+        }
+
+        // The centre of the printed sheet is the origin. All sizes are
+        // relative to the 69 x 102 cm case and its four corner pins.
+        // Keep the entire signed-off notice in the lower half, including
+        // the snow clearance and chimney notices. Enlarge departures above.
+        const float noticeOffset = -.247f;
+        paper.Position += Vector3.Up * noticeOffset;
+        paper.PixelSize = .00055f;
+        paper.Width = 1140;
+        void Print(string id, string text, float y, int size, string ink)
+        {
+            var label = paper.GetNodeOrNull<Label3D>(id);
+            if (label is null)
+            {
+                label = new Label3D { Name = id, Position = new(0, y - noticeOffset, 0),
+                    FontSize = size, PixelSize = .00093f, Width = 680,
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart, OutlineSize = 0,
+                    Shaded = true, DoubleSided = false, Modulate = Color.FromHtml(ink),
+                    VisibilityRangeEnd = 16f };
+                paper.AddChild(label);
+            }
+            label.Text = text;
+            label.Visible = true;
+        }
+        Print("Heading", lines[1], .42f, 32, "2c5048");
+        for (int i = 0; i < rows.Length; i++)
+        {
+            Print("Direction" + i, rows[i].Direction, .334f - i * .183f, 34, "3b453e");
+            Print("Service" + i, rows[i].Times, .257f - i * .183f, 58, i == 0 ? "204a45" : "813c28");
+        }
     }
 }

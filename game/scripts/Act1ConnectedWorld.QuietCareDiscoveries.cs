@@ -302,9 +302,13 @@ public partial class Act1ConnectedWorld
         careTarget.SetMeta("physicalAction", "lift and turn the enamel cup");
     }
 
+    private object? _quietCareDiscoverySession;
+
     private void UpdateAct1QuietCareDiscoveries()
     {
         if (_runtimeBridge?.ActiveSceneId is null) return;
+        if (DiscoverySessionChanged(ref _quietCareDiscoverySession))
+            _connectiveBenchFound = _fapCareFound = null;
         var knowledge = _runtimeBridge.SelectRuntimeState().GetProperty("knowledge");
         bool Found(string slug) => knowledge.TryGetProperty(DiscoveryPrefix + slug, out var entry)
             && entry.GetProperty("status").GetString() is "confirmed" or "hypothesis";
@@ -316,7 +320,7 @@ public partial class Act1ConnectedWorld
         if (_connectiveBenchShelf is not null && _connectiveBenchFound != benchFound)
         {
             _connectiveBenchShelfMove?.Kill();
-            if (_connectiveBenchFound == false && benchFound && exterior)
+            if (_connectiveBenchFound == false && benchFound && exterior && CanAnimateDiscovery())
             {
                 _connectiveBenchShelf.Rotation = new Vector3(0f, 0f, Mathf.Pi / 2f);
                 _connectiveBenchShelfMove = CreateTween();
@@ -337,7 +341,7 @@ public partial class Act1ConnectedWorld
             _fapCareReveal?.Kill();
             if (_fapCareNapkin is not null)
                 _fapCareNapkin.Visible = careFound;
-            if (_fapCareFound == false && careFound && exterior)
+            if (_fapCareFound == false && careFound && exterior && CanAnimateDiscovery())
             {
                 var cup = _fapCareCup;
                 cup.Position = _fapCareCupAtRest;

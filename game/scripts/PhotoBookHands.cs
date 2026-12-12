@@ -6,10 +6,8 @@ namespace Urman.Godot;
 // contract, but never translate a whole arm when the left cover opens.
 internal static class PhotoBookHands
 {
-    public static Node3D Create()
+    private static StandardMaterial3D GloveMaterial()
     {
-        var root = new Node3D { Name = "BookHands_Root" };
-        root.SetMeta("assetSource", "procedural-book-grip");
         // Winter, an unheated bus and a cold car: he has not taken his gloves off.
         // Dark knitted wool reads as a hand at this distance far better than bare skin did.
         var skin = Material("3d4347", 1f);
@@ -25,6 +23,14 @@ internal static class PhotoBookHands
                 skin.NormalTexture = knitNormal;
             }
         }
+        return skin;
+    }
+
+    public static Node3D Create()
+    {
+        var root = new Node3D { Name = "BookHands_Root" };
+        root.SetMeta("assetSource", "procedural-book-grip");
+        var skin = GloveMaterial();
         var coat = Material("353b37", .98f);
         var knit = Material("6d6258", 1f);
         var nails = Material("3d4347", 1f);
@@ -154,6 +160,58 @@ internal static class PhotoBookHands
             new Section(wrist + forearm * .09f, .034f, .029f)
         }, Vector3.Right);
         AddMesh(parent, $"CuffBand.{suffix}", cuff, knit);
+    }
+
+    // Both palms support the lower log across its axis. In bundle space
+    // the coat is behind +Z and the fingertips curl away from the torso.
+    internal static void AddFirewoodGrip(Node3D bundle, float radius, float lowerY)
+    {
+        using var gloves = new SurfaceTool();
+        using var sleeves = new SurfaceTool();
+        gloves.Begin(Mesh.PrimitiveType.Triangles);
+        sleeves.Begin(Mesh.PrimitiveType.Triangles);
+        foreach (var side in new[] { -1, 1 })
+        {
+            Vector3 P(float outward, float y, float z) =>
+                new(side * (.164f + outward), lowerY + y, z);
+            var wrist = P(.018f, -radius - .021f, .067f);
+            Sweep(sleeves, [
+                new Section(P(.097f, -.151f, .303f), .064f, .059f),
+                new Section(P(.076f, -.145f, .244f), .061f, .056f),
+                new Section(P(.051f, -.120f, .165f), .055f, .049f),
+                new Section(P(.031f, -.101f, .108f), .049f, .044f),
+                new Section(wrist, .039f, .033f)
+            ], Vector3.Right);
+            Sweep(gloves, [
+                new Section(P(.026f, -.101f, .093f), .034f, .028f),
+                new Section(wrist, .032f, .024f),
+                new Section(P(.004f, -radius - .015f, .018f), .044f, .018f),
+                new Section(P(0, -radius - .011f, -.013f), .045f, .015f),
+                new Section(P(0, -radius - .007f, -.027f), .039f, .011f)
+            ], Vector3.Right);
+            for (var finger = 0; finger < 4; finger++)
+            {
+                var x = (finger - 1.5f) * .021f;
+                var bend = finger switch { 0 => 1.28f, 1 => 1.36f, 2 => 1.26f, _ => 1.04f };
+                Section Curl(float angle, float thickness)
+                {
+                    var r = radius + thickness - .001f;
+                    return new Section(P(x, -r * Mathf.Cos(angle), -r * Mathf.Sin(angle)),
+                        thickness, thickness);
+                }
+                Sweep(gloves, [Curl(.19f,.011f), Curl(.44f,.011f), Curl(.74f,.0105f),
+                    Curl(bend - .09f,.0095f), Curl(bend,.005f)], Vector3.Right, 8);
+            }
+            Sweep(gloves, [
+                new Section(P(-.019f, -.091f, .040f), .018f, .016f),
+                new Section(P(-.042f, -.072f, .059f), .016f, .015f),
+                new Section(P(-.056f, -.042f, .077f), .014f, .013f),
+                new Section(P(-.061f, -.021f, .085f), .011f, .010f),
+                new Section(P(-.061f, -.015f, .084f), .006f, .006f)
+            ], Vector3.Right, 10);
+        }
+        AddMesh(bundle, "FirewoodGloves", gloves, GloveMaterial());
+        AddMesh(bundle, "FirewoodSleeves", sleeves, Material("353b37", .98f));
     }
 
     private readonly record struct Section(Vector3 Centre, float Width, float Depth);

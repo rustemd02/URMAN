@@ -146,6 +146,7 @@ public partial class Act1ConnectedWorld
         FacilityTarget("BathCondensationRead", BathhouseObservationInteraction, "Рассмотреть запотевшее стекло", _bathhouse,
             new(.65f, 1.725f, -2.465f), new(.53f, .42f, .04f));
         FitMunchaActions(_bathhouse);
+        BuildBathWoodRun();
         ApplyBathhouseState();
         EnsureFacilityTick();
     }
@@ -488,7 +489,16 @@ public partial class Act1ConnectedWorld
         if (FacilityNumber(props, BathStoveKey, "burnUntil") > _runtimeBridge.PlayTimeSeconds)
         { reason = "Полено ещё горит; добавлять дрова пока не нужно."; return false; }
         if (FacilityNumber(props, BathStoveKey, "logsRemaining", 5) < 1)
-        { reason = "Сухие поленья на полке закончились. Остаточное тепло ещё держится после топки."; return false; }
+        {
+            reason = FacilityNumber(props, BathStoveKey, "heatUntil") > _runtimeBridge.PlayTimeSeconds
+                ? "Дров больше нет. Камни ещё горячие."
+                : "Печь остыла. На полке не осталось сухих поленьев.";
+            if (_bathRackTarget is not null && !YardMechanism.Flag(props, BathReserveKey, "stored"))
+                reason = YardMechanism.Flag(props, BathReserveKey, "taken")
+                    ? "Сначала сложи принесённые поленья на полку в предбаннике."
+                    : "Полка пуста. Проверь запас у поленницы во дворе бабая.";
+            return false;
+        }
         reason = string.Empty;
         return true;
     }
@@ -531,9 +541,10 @@ public partial class Act1ConnectedWorld
             // Reuse the bank stove_kindling.wav under the ordinary ignition
             // tap: the crackle starts where the wood actually caught.
             _bathSteamAtmosphere?.PlayStoveKindling();
+            var next = _bathHasWater ? "Можно поддать воды на камни." : BathWaterHint;
             player?.NotifyTraversal(usePurchased
-                ? "Полено занялось. Купленный коробок оставлен на полке; можно поддать воды на камни."
-                : "Полено занялось от спичек с полки. Можно поддать немного воды на камни.");
+                ? $"Полено занялось. Купленный коробок на полке. {next}"
+                : $"Полено занялось от спичек с полки. {next}");
         }
         catch (Exception error)
         {
@@ -551,7 +562,7 @@ public partial class Act1ConnectedWorld
         var water = FacilityNumber(_facilityProps, "bathhouse/water", "ladles", 8);
         var player = (FirstPersonController)GetTree().GetFirstNodeInGroup("player_controller");
         if (FacilityNumber(_facilityProps, BathStoveKey, "heatUntil") <= now) { player.NotifyTraversal("Камни холодные. Сначала нужно растопить печь."); return; }
-        if (water < 1) { player.NotifyTraversal("Ведро пустое. В предбаннике осталась вода в закрытом бачке."); return; }
+        if (water < 1) { player.NotifyTraversal(BathWaterHint); return; }
         if (FacilityNumber(_facilityProps, BathSteamKey, "until") > now) { player.NotifyTraversal("Пар ещё держится. Одного ковша достаточно."); return; }
         if (await CommitFacilityProps(new JsonArray {
             new JsonObject { ["propId"] = "bathhouse/water", ["ladles"] = water - 1 },
@@ -571,7 +582,7 @@ public partial class Act1ConnectedWorld
         var full = BathFlag("ladle");
         if (!full && FacilityNumber(_facilityProps,"bathhouse/water","ladles",8) < 1)
         {
-            BathHint("Ведро пустое. В предбаннике есть бачок.");
+            BathHint(BathWaterHint);
             return;
         }
         // Reserve a scoop visually. A unit leaves the shared supply only
@@ -584,12 +595,12 @@ public partial class Act1ConnectedWorld
     {
         if (!BathPlayerInside()) return;
         var water = FacilityNumber(_facilityProps, "bathhouse/water", "ladles", 8);
-        if (water >= 8) { (GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController)?.NotifyTraversal("Воды в ведре достаточно."); return; }
+        if (water >= 8) { BathHint("Кадка уже полна."); return; }
         var tank = FacilityNumber(_facilityProps, "bathhouse/water", "tankLadles", 40);
         var fill = Math.Min(8 - water, tank);
-        if (fill <= 0) { (GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController)?.NotifyTraversal("Бачок пуст. Для сегодняшней топки воды больше не осталось."); return; }
+        if (fill <= 0) { BathHint(water >= 1 ? "Бачок пуст. В кадке ещё есть вода." : BathWaterHint); return; }
         if (await CommitFacilityProps(new JsonArray { new JsonObject { ["propId"] = "bathhouse/water", ["ladles"] = water + fill, ["tankLadles"] = tank - fill } },
-            "Вода из бачка снова наполнила ведро.", _bathhouse!.ToGlobal(new(-.82f, .49f, 1.91f)), "metal_rattle"))
+            water + fill >= 8 ? "Кадка снова полна." : "Последняя вода из бачка перелита в кадку.", _bathhouse!.ToGlobal(new(-.82f, .49f, 1.91f)), "metal_rattle"))
         {
             _bathSteamAtmosphere?.PlayWaterScoop();
             _fillTime = .6f + .11f * (float)fill;
@@ -607,18 +618,183 @@ public partial class Act1ConnectedWorld
             _bathhouse!.ToGlobal(new(-1.30f, 2.045f, -2.36f)), "wood_tap");
     }
 
+    // A single optional pair of dry logs under the yard shelter. The loose
+    // carry-log and the spinner above the pile keep their own interactions.
+    private const string BathReserveKey = "bathhouse/yard-reserve";
+    private InteractionTarget? _bathPileTarget, _bathRackTarget;
+    private Node3D? _bathBundle;
+    private bool _carryingBathReserve;
+    private float _bathLift;
+    private object? _bathReserveSession;
+    private bool _bathResumeHint, _bathRackHint;
+    private float _bathHintDelay;
+
+    private void GuideBathDelivery(FirstPersonController player, float delta)
+    {
+        if ((!_bathResumeHint && !_bathRackHint) || delta <= 0f || _bathhouse is null
+            || !FacilityExteriorActive || player.ModalOpen || player.VehicleControlled
+            || player.InIntro || player.SessionTransitionActive || player.IsClimbingLadder
+            || player.HasPhotoBookGrip || _facilityBusy || _bathIgnitionPending
+            || _carryCoordinator is not { HeldItem: null, ActionInProgress: false }) return;
+
+        // Let the pickup or load notice finish first. Only count playable time.
+        _bathHintDelay -= delta;
+        if (_bathHintDelay > 0f) return;
+        var local = _bathhouse.ToLocal(player.GlobalPosition);
+        if (!_bathResumeHint && (local.Z <= .30f || local.LengthSquared() > 16f)) return;
+        var indoors = FacilityInteriorAt(player.GlobalPosition) == "bathhouse";
+        if (!_bathResumeHint && !indoors) return;
+        if (_runtimeBridge?.CapturePlayTimeBlocks() != RuntimeBridge.PlayTimeBlock.None) return;
+
+        _bathResumeHint = false;
+        if (indoors && local.Z > .30f)
+        {
+            _bathRackHint = false;
+            player.NotifyTraversal("Полка для дров внизу, напротив входа.");
+        }
+        else
+        {
+            player.NotifyTraversal(indoors ? "Отнеси поленья в предбанник." : "Два полена с собой. Отнеси их в баню.");
+            _bathHintDelay = 2.5f;
+        }
+    }
+
+    private void ShowBathReserve(FirstPersonController? player, float delta)
+    {
+        if (!_carryingBathReserve || !FacilityExteriorActive || player is null
+            || player.VehicleControlled || player.ModalOpen || player.SessionTransitionActive
+            || player.IsClimbingLadder || player.HasPhotoBookGrip || _carryCoordinator?.HeldItem is not null
+            || GetViewport().GetCamera3D() is not { } camera || !player.IsAncestorOf(camera))
+        {
+            if (_bathBundle is { Visible: true }) _bathBundle.Visible = false;
+            return;
+        }
+
+        var forward = -camera.GlobalBasis.Z;
+        forward.Y = 0;
+        forward = forward.Normalized();
+        if (!player.TryGetCarryGrip(forward, out var grip))
+        {
+            if (_bathBundle is not null) _bathBundle.Visible = false;
+            return;
+        }
+        if (_bathBundle is null)
+        {
+            // Share the actual split-wood and end-grain surfaces of the rack.
+            // No new body, carry item, interaction ray or saved transform.
+            _bathBundle = new Node3D { Name = "BathReserveInArms", Visible = false };
+            AddChild(_bathBundle);
+            const float radius = .075f;
+            const float spacing = 2f * radius - .001f;
+            for (var i = 0; i < 2; i++)
+            {
+                var source = _bathhouse!.GetNode<MeshInstance3D>("BathDryFirewood" + i);
+                _bathBundle.AddChild(new MeshInstance3D {
+                    Name = "SplitLog" + i, Mesh = source.Mesh,
+                    Position = new Vector3(i == 0 ? -.018f : .012f, (i - .5f) * spacing, 0),
+                    Basis = new Basis(Vector3.Down, Vector3.Right, Vector3.Back).Rotated(Vector3.Right, i * 1.7f),
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+                });
+            }
+            PhotoBookHands.AddFirewoodGrip(_bathBundle, radius, -spacing * .5f);
+        }
+        // Keep the centre of the screen free when looking down at the shelf.
+        // Pitch follows the coat, not the camera looking up or down.
+        var right = forward.Cross(Vector3.Up);
+        _bathLift = player.ReducedMotion ? 1f : Mathf.MoveToward(_bathLift, 1f, delta / .36f);
+        var reach = 1f - Mathf.SmoothStep(0f, 1f, _bathLift);
+        var at = grip.CoatFront + forward * (.095f + .06f * reach)
+            - right * .034f - Vector3.Up * (.17f + .19f * reach);
+        var frame = new Basis(right, Vector3.Up, -forward);
+        _bathBundle.GlobalTransform = new Transform3D(frame.Rotated(forward, .055f + .08f * reach), at);
+        if (!_bathBundle.Visible) _bathBundle.Visible = true;
+    }
+
+    private void BuildBathWoodRun()
+    {
+        if (_yardSpinner is not { } spinner || spinner.GetParent() is not Node3D pile) return;
+        // The spinner's own interaction extends .425 m below its origin.
+        // Leave a gap between the two aim volumes even on a low stack.
+        var top = spinner.Position.Y;
+        _bathPileTarget = FacilityTarget("BathReservePickup", "urman.chapter1:local/bathhouse/reserve",
+            "Взять два сухих полена для бани", pile, new(0, top - .62f, 0), new(1.05f, .30f, 1.05f));
+        _bathPileTarget.PresentationRepeatAvailable = () => FacilityExteriorActive;
+        _bathPileTarget.PresentationRepeat = () => _ = MoveBathReserve(false);
+        _bathRackTarget = BathLocalTarget("BathReserveRack", "rack", "Проверить запас дров",
+            new(-1.62f, .23f, 1.015f), new(.54f, .39f, .58f), () => MoveBathReserve(true));
+    }
+
+    private static bool BathPileCleared(System.Text.Json.JsonElement props) =>
+        props.ValueKind == System.Text.Json.JsonValueKind.Object
+        && props.TryGetProperty("tool/shovel/woodpile", out var pile)
+        && pile.ValueKind == System.Text.Json.JsonValueKind.Object
+        && pile.TryGetProperty("visible", out var snow) && snow.ValueKind == System.Text.Json.JsonValueKind.False;
+
+    private async Task MoveBathReserve(bool atRack)
+    {
+        var target = atRack ? _bathRackTarget : _bathPileTarget;
+        if (target is null || !target.IsAvailable() || _facilityBusy || _bathIgnitionPending
+            || !FacilityExteriorActive || _runtimeBridge?.SessionIdentity is null
+            || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
+            || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder
+            || player.GlobalPosition.DistanceSquaredTo(target.GlobalPosition) > 9f
+            || (atRack ? !BathPlayerInside() : FacilityInteriorAt(player.GlobalPosition) != "")) return;
+        var props = _runtimeBridge.SelectWorldProps();
+        var logs = FacilityNumber(props, BathStoveKey, "logsRemaining", 5);
+        if (logs is < 0 or > 3 || logs != Math.Floor(logs) || YardMechanism.Flag(props, BathReserveKey, "stored")) return;
+        var taken = YardMechanism.Flag(props, BathReserveKey, "taken");
+        if (atRack && !taken)
+        {
+            BathHint(BathPileCleared(props) ? "Под навесом у поленницы остались два сухих полена."
+                : "У поленницы во дворе намело снег. Расчисти его лопатой, чтобы добраться до сухих дров.");
+            return;
+        }
+        if (taken != atRack || (!atRack && !BathPileCleared(props))) return;
+        if (_carryCoordinator is not { HeldItem: null, ActionInProgress: false })
+        { BathHint("Сначала освободи руки."); return; }
+        var changes = new JsonArray(new JsonObject {
+            ["propId"] = BathReserveKey, ["taken"] = !atRack, ["stored"] = atRack });
+        if (atRack) changes.Add(new JsonObject { ["propId"] = BathStoveKey, ["logsRemaining"] = logs + 2 });
+        await CommitFacilityProps(changes, atRack ? "На полке ещё два сухих полена."
+            : "Отнеси оба полена в предбанник.", target.GlobalPosition, "wood_tap");
+    }
+
     private void ApplyBathhouseState()
     {
         if (_bathhouse is null || _bathLadleTarget is null) return;
         if (_bathCondensation is not null) _bathCondensation.Visible = YardMechanism.Flag(_facilityProps, BathSteamKey, "condensed");
         ProjectMunchaDetails();
-        if (_bathWater is not null) _bathWater.Visible = FacilityNumber(_facilityProps, "bathhouse/water", "ladles", 8) > 0;
+        _bathHasWater = FacilityNumber(_facilityProps, "bathhouse/water", "ladles", 8) >= 1;
+        if (_bathWater is not null) _bathWater.Visible = _bathHasWater;
         if (_bathPurchasedMatches is not null) _bathPurchasedMatches.Visible = YardMechanism.Flag(_facilityProps, "shop/used/matches", "used");
         var logs = (int)Math.Clamp(FacilityNumber(_facilityProps, BathStoveKey, "logsRemaining", 5), 0, 5);
+        _bathHasFuel = logs > 0;
+        if (_bathPileTarget is not null && _bathRackTarget is not null)
+        {
+            var available = logs <= 3 && !YardMechanism.Flag(_facilityProps, BathReserveKey, "stored");
+            var taken = YardMechanism.Flag(_facilityProps, BathReserveKey, "taken");
+            // Resume an existing delivery in its settled pose after loading.
+            var resumed = !ReferenceEquals(_bathReserveSession, _facilitySession);
+            if (resumed || !_carryingBathReserve)
+            {
+                _bathLift = resumed ? 1f : 0f;
+                _bathResumeHint = resumed && taken && available;
+                _bathRackHint = taken && available;
+                _bathHintDelay = 2.5f;
+            }
+            _bathReserveSession = _facilitySession;
+            _carryingBathReserve = taken && available;
+            if (!_carryingBathReserve && _bathBundle is not null) _bathBundle.Visible = false;
+            _bathPileTarget.SetPresentationEnabled(available && !taken && BathPileCleared(_facilityProps));
+            _bathRackTarget.SetPresentationEnabled(available);
+            _bathRackTarget.Prompt = taken ? "Сложить два полена на полку" : "Проверить запас дров";
+        }
         for (var i = 0; i < 5; i++) _bathhouse.GetNode<Node3D>("BathDryFirewood" + i).Visible = i < logs;
         var vent = _bathhouse.GetNodeOrNull<Node3D>("BathVentSlider");
         if (vent is not null) vent.Position = new(YardMechanism.Flag(_facilityProps, "bathhouse/vent", "open") ? -.93f : -1.30f, 2.045f, -2.355f);
     }
+
+    private bool _bathHasWater = true, _bathHasFuel = true;
 
     private void TickBathhouse(bool paused)
     {
@@ -640,26 +816,34 @@ public partial class Act1ConnectedWorld
         if (_bathSteam is not null) { _bathSteam.Emitting = steam && FacilityExteriorActive && !paused; _bathSteam.Visible = FacilityExteriorActive; _bathSteam.SpeedScale = paused ? 0 : 1; }
         if (_bathSmoke is not null) { _bathSmoke.Emitting = burn && FacilityExteriorActive && !paused; _bathSmoke.Visible = FacilityExteriorActive; _bathSmoke.SpeedScale = paused ? 0 : 1; }
         TickBathAtmosphere(burn, paused ? 0 : GetPhysicsProcessDeltaTime());
+        var bathPlayer = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
+        if (_carryingBathReserve || _bathBundle is { Visible: true })
+        {
+            ShowBathReserve(bathPlayer, paused ? 0f : (float)GetPhysicsProcessDeltaTime());
+            if (_carryingBathReserve && !paused && bathPlayer is not null)
+                GuideBathDelivery(bathPlayer, (float)GetPhysicsProcessDeltaTime());
+        }
         if (_bathSteamAtmosphere is not null)
         {
             _bathSteamAtmosphere.Steamy = steam;
             _bathSteamAtmosphere.FireBurning = burn;
-            var bathPlayer = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
             _bathSteamAtmosphere.Tick(GetPhysicsProcessDeltaTime(),
                 bathPlayer?.GlobalPosition ?? _bathhouse.GlobalPosition,
                 FacilityExteriorActive && !paused && bathPlayer is not null);
         }
-        if (_bathStoveTarget is not null) _bathStoveTarget.Prompt = burn ? "Проверить топку" : "Растопить печь сухим поленом";
-        if (_bathWaterTarget is not null) _bathWaterTarget.Prompt = hot ? BathFlag("ladle") ? "Поддать воды на камни" : "Зачерпнуть и поддать пару" : "Камни холодные — проверить печь";
+        if (_bathStoveTarget is not null) _bathStoveTarget.Prompt = burn ? "Проверить топку"
+            : !_bathHasFuel ? "Дров нет — проверить жар" : "Растопить печь сухим поленом";
+        if (_bathWaterTarget is not null) _bathWaterTarget.Prompt = !hot ? "Камни холодные — проверить печь"
+            : !_bathHasWater ? "Проверить запас воды" : steam ? "Пар ещё держится"
+            : BathFlag("ladle") ? "Поддать воды на камни" : "Зачерпнуть и поддать пару";
         if (_bathVentTarget is not null) _bathVentTarget.Prompt = YardMechanism.Flag(_facilityProps, "bathhouse/vent", "open") ? "Закрыть отдушину" : "Открыть небольшую отдушину";
         // Мунча иясе: presentation-only manifestation. The public
         // Initialize/Tick contract stays open for the owner to re-wire; the
         // spirit's own real-time step guard makes a second caller harmless.
-        if (_bathSpirit is not null
-            && GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController spiritPlayer)
+        if (_bathSpirit is not null && bathPlayer is not null)
         {
             _bathSpirit.Tick(paused ? 0 : GetPhysicsProcessDeltaTime(),
-                spiritPlayer.GlobalPosition, FacilityExteriorActive && !paused);
+                bathPlayer.GlobalPosition, FacilityExteriorActive && !paused);
         }
     }
 

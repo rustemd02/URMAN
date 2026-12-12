@@ -102,21 +102,20 @@ public partial class MilashMarket : Node3D
         {
             await previous;
             if (_bridge is not null && session != null && ReferenceEquals(session, _bridge.SessionIdentity))
-                await _bridge.SaveMilashCartAsync(ids);
+                _ = await _bridge.SaveMilashCartAsync(ids);
         }
         catch (Exception error) { GD.PushError($"Milash cart: {error.Message}"); }
     }
 
-    private async Task<bool> BuyAsync(int[] ids)
+    private async Task<RuntimeBridge.TillResult> BuyAsync(int[] ids)
     {
         var session = _session;
         await _cartWrite;
-        if (_bridge is null || session == null || !ReferenceEquals(session, _bridge.SessionIdentity)) return false;
-        await _bridge.SaveMilashCartAsync(ids);
-        if (!ReferenceEquals(session, _bridge.SessionIdentity) || !await _bridge.PurchaseMilashCartAsync(ids)) return false;
-        if (!IsInstanceValid(this) || !IsInsideTree() || !ReferenceEquals(session, _session)) return false;
-        RefreshStock([]);
-        return true;
+        if (_bridge is null || session == null || !ReferenceEquals(session, _bridge.SessionIdentity)) return default;
+        if (!await _bridge.SaveMilashCartAsync(ids))
+            return new(false, false, "Не удалось записать состав тележки. Оплата не прошла. Попробуйте ещё раз.");
+        if (!ReferenceEquals(session, _bridge.SessionIdentity)) return default;
+        return await _bridge.CheckoutMilashAsync(ids);
     }
 
     private void MarkGlassBroken()

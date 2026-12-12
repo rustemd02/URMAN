@@ -29,6 +29,7 @@ public partial class VillageSoundMoodDirector : Node
     private VillageHouseholdDirector? _households;
     private AmbientAudioDirector? _ambient;
     private bool _headless;
+    private RiverRush? _underIce;
     private string _zone = string.Empty;
     private bool _audible;
     private float _mood = DefaultMood;
@@ -54,6 +55,18 @@ public partial class VillageSoundMoodDirector : Node
         _ambient = ambient;
         _headless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.Ordinal);
         AddToGroup("village_sound_mood");
+        if (!_headless && VillageSeason.Winter && GetParent() is Act1ConnectedWorld world
+            && world.GetNodeOrNull<Node3D>("Act1CoreWorldGreybox/VillageForestGorge") is { } gorge
+            && gorge.GetNodeOrNull<RiverRush>("UnderIceCurrent") is null)
+        {
+            _underIce = new RiverRush { Name = "UnderIceCurrent", World = world, UnderIce = true };
+            gorge.AddChild(_underIce);
+            if (world.GetNodeOrNull<Node3D>("Act1CoreWorldGreybox/VillageRavine") is { } ravine)
+                ravine.AddChild(new RiverRush
+                {
+                    Name = "UnderIceTributary", World = world, UnderIce = true, MainChannel = _underIce
+                });
+        }
         for (var index = 0; index < _layers.Length; index++)
         {
             var path = index == 0 ? VillageLayerPath : DreadLayerPath;
@@ -174,6 +187,8 @@ public partial class VillageSoundMoodDirector : Node
         var target = audible && AudibleZone ? 1f : 0f;
         var previous = _openness;
         _openness = Mathf.MoveToward(previous, target, (float)delta / (audible ? .45f : .28f));
+        if (_underIce is not null && _openness != previous)
+            _underIce.Openness = _openness;
         if (!zoneChanged && !audibilityChanged && _openness == previous)
         {
             return;

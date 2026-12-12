@@ -331,9 +331,13 @@ public partial class Act1ConnectedWorld
         }
     }
 
+    private object? _bypassDiscoverySession;
+
     private void UpdateAct1BypassDiscoveries()
     {
         if (_runtimeBridge?.ActiveSceneId is null) return;
+        if (DiscoverySessionChanged(ref _bypassDiscoverySession))
+            _mainStreetFencedServiceLaneFound = _connectiveStreetShedBypassFound = null;
         var knowledge = _runtimeBridge.SelectRuntimeState().GetProperty("knowledge");
         bool Found(string slug) => knowledge.TryGetProperty(DiscoveryPrefix + slug, out var entry)
             && entry.GetProperty("status").GetString() is "confirmed" or "hypothesis";
@@ -344,7 +348,7 @@ public partial class Act1ConnectedWorld
         {
             _mainStreetServiceGateTween?.Kill();
             var targetYaw = mainFound ? Mathf.DegToRad(92f) : 0f;
-            if (_mainStreetFencedServiceLaneFound == false && mainFound && ActiveZoneId == "village_day")
+            if (_mainStreetFencedServiceLaneFound == false && mainFound && ActiveZoneId == "village_day" && CanAnimateDiscovery())
             {
                 _mainStreetServiceGateTween = CreateTween();
                 _mainStreetServiceGateTween.TweenProperty(
@@ -366,7 +370,7 @@ public partial class Act1ConnectedWorld
         {
             _connectiveShedBypassGateTween?.Kill();
             var targetYaw = connectiveFound ? _connectiveShedBypassOpenYawRadians : 0f;
-            if (_connectiveStreetShedBypassFound == false && connectiveFound && ActiveZoneId == "village_day")
+            if (_connectiveStreetShedBypassFound == false && connectiveFound && ActiveZoneId == "village_day" && CanAnimateDiscovery())
             {
                 _connectiveShedBypassGateTween = CreateTween();
                 _connectiveShedBypassGateTween.TweenProperty(

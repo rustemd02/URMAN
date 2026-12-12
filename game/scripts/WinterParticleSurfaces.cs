@@ -103,39 +103,69 @@ public static class WinterParticleSurfaces
                 uniform sampler2D snow_mask : source_color;
                 uniform vec4 snow_tint : source_color;
                 uniform vec3 snow_velocity = vec3(0.0);
+                uniform bool beams_on = false;
+                uniform vec4 lamp_left;
+                uniform vec4 lamp_right;
+                uniform vec4 beam_axis;
+                uniform vec3 beam_color;
+                varying float reflected_light;
+                float beam_at(vec3 point, vec4 lamp) {
+                    vec3 ray = point - lamp.xyz;
+                    float along = dot(ray, beam_axis.xyz);
+                    float radius = max(0.01, along * beam_axis.w);
+                    vec3 radial = ray - along * beam_axis.xyz;
+                    float edge = 1.0 - smoothstep(0.28, 1.0, dot(radial, radial) / (radius * radius));
+                    return edge * smoothstep(0.1, 1.0, along)
+                        * (1.0 - smoothstep(lamp.w * 0.18, lamp.w, along));
+                }
                 uniform float flake_size = 0.044;
                 uniform bool shelter_enabled = false;
                 uniform mat4 shelter_from_world;
                 uniform vec3 shelter_centre;
                 uniform vec3 shelter_half;
-                varying float in_room;
                 varying float near_fade;
                 void vertex() {
-                    vec3 local = (shelter_from_world * MODEL_MATRIX[3]).xyz - shelter_centre;
-                    in_room = shelter_enabled && all(lessThan(abs(local), shelter_half)) ? 1.0 : 0.0;
-                    // Project the existing world wind into the camera plane. A short
-                    // exposure stretches powder along its motion, never along screen Y.
-                    vec3 view_position = (VIEW_MATRIX * MODEL_MATRIX[3]).xyz;
-                    vec3 velocity = (VIEW_MATRIX * vec4(snow_velocity, 0.0)).xyz;
-                    vec2 wind = velocity.xy - view_position.xy * velocity.z / min(view_position.z, -0.6);
-                    float speed = length(wind);
-                    vec2 along = speed > 0.001 ? wind / speed : vec2(0.0, 1.0);
-                    vec2 across = vec2(along.y, -along.x);
-                    mat4 facing = mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
-                    facing[0].xyz = (INV_VIEW_MATRIX[0].xyz * across.x + INV_VIEW_MATRIX[1].xyz * across.y)
-                        * length(MODEL_MATRIX[0].xyz);
-                    facing[1].xyz = (INV_VIEW_MATRIX[0].xyz * along.x + INV_VIEW_MATRIX[1].xyz * along.y)
-                        // Bound the streak inside the occupied room's 0.15m shelter margin.
-                        * (length(MODEL_MATRIX[1].xyz) + min(speed * 0.012, 0.16) / flake_size);
-                    facing[2].xyz *= length(MODEL_MATRIX[2].xyz);
-                    near_fade = smoothstep(0.6, 1.8, distance(MODEL_MATRIX[3].xyz, INV_VIEW_MATRIX[3].xyz));
-                    MODELVIEW_MATRIX = VIEW_MATRIX * facing;
+                    float visibility = smoothstep(0.6, 1.8, distance(MODEL_MATRIX[3].xyz, INV_VIEW_MATRIX[3].xyz));
+                    if (shelter_enabled) {
+                        vec3 local = (shelter_from_world * MODEL_MATRIX[3]).xyz - shelter_centre;
+                        vec3 outside = abs(local) - shelter_half;
+                        // Feather outwards only. The padded room stays completely dry.
+                        float gap = max(outside.x, max(outside.y, outside.z));
+                        visibility *= smoothstep(0.0, 0.24, gap);
+                    }
+                    reflected_light = 0.0;
+                    near_fade = visibility;
+                    if (visibility <= 0.0) {
+                        // All four vertices share a particle centre. Collapse the quad
+                        // before rasterization, including the streak and headlight pass.
+                        VERTEX = vec3(0.0);
+                    } else {
+                        if (beams_on) {
+                            reflected_light = max(beam_at(MODEL_MATRIX[3].xyz, lamp_left),
+                                                  beam_at(MODEL_MATRIX[3].xyz, lamp_right));
+                        }
+                        // Project the existing world wind into the camera plane. A short
+                        // exposure stretches powder along its motion, never along screen Y.
+                        vec3 view_position = (VIEW_MATRIX * MODEL_MATRIX[3]).xyz;
+                        vec3 velocity = (VIEW_MATRIX * vec4(snow_velocity, 0.0)).xyz;
+                        vec2 wind = velocity.xy - view_position.xy * velocity.z / min(view_position.z, -0.6);
+                        float speed = length(wind);
+                        vec2 along = speed > 0.001 ? wind / speed : vec2(0.0, 1.0);
+                        vec2 across = vec2(along.y, -along.x);
+                        mat4 facing = mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+                        facing[0].xyz = (INV_VIEW_MATRIX[0].xyz * across.x + INV_VIEW_MATRIX[1].xyz * across.y)
+                            * length(MODEL_MATRIX[0].xyz);
+                        facing[1].xyz = (INV_VIEW_MATRIX[0].xyz * along.x + INV_VIEW_MATRIX[1].xyz * along.y)
+                            // Half the added streak stays within the 0.12 m roof margin.
+                            * (length(MODEL_MATRIX[1].xyz) + min(speed * 0.012, 0.16) / flake_size);
+                        facing[2].xyz *= length(MODEL_MATRIX[2].xyz);
+                        MODELVIEW_MATRIX = VIEW_MATRIX * facing;
+                    }
                 }
                 void fragment() {
-                    if (in_room > 0.5) discard;
                     vec4 flake = texture(snow_mask, UV) * snow_tint * COLOR;
-                    ALBEDO = flake.rgb;
-                    ALPHA = flake.a * near_fade;
+                    ALBEDO = flake.rgb + reflected_light * beam_color;
+                    ALPHA = min(1.0, flake.a * (1.0 + 0.24 * reflected_light)) * near_fade;
                 }
                 """ };
             var snow = new ShaderMaterial { Shader = _roomExclusionShader };

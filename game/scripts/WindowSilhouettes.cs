@@ -70,6 +70,7 @@ public partial class WindowSilhouettes : Node3D
 
     private readonly MeshInstance3D[] _slots = new MeshInstance3D[PoolBudget];
     private readonly int[] _slotWindow = new int[PoolBudget];
+    private readonly bool[] _retiring = new bool[PoolBudget];
     private readonly int[] _nearest = new int[PoolBudget];
     private readonly float[] _distances = new float[PoolBudget];
     private readonly Vector3[] _slotOrigin = new Vector3[PoolBudget];
@@ -86,6 +87,56 @@ public partial class WindowSilhouettes : Node3D
     private bool? _nightOverride;
     private bool _night;
     private double _tick = SelectionInterval;
+    private VillageHouseholdDirector? _spillOwner;
+    private ImageTexture? _curtainProjection;
+    private bool _projecting;
+
+    // The existing spot pool moves with the viewer. Keep the pattern on
+    // those lights so it falls on actual snow, steps and fences, even on a slope.
+    private void SyncCurtainProjection()
+    {
+        var enabled = GraphicsQuality.Preset == "high" && VillageSeason.Winter;
+        if (enabled == _projecting || _spillOwner is null || !IsInstanceValid(_spillOwner)) return;
+        _projecting = enabled;
+        for (var i = 0; i < VillageHouseholdDirector.SpillBudget; i++)
+        {
+            var light = _spillOwner.GetNodeOrNull<SpotLight3D>("WindowSpill" + i);
+            if (light is null) continue;
+            if (enabled && light.LightProjector is null)
+                light.LightProjector = _curtainProjection ??= MakeCurtainProjection();
+            else if (!enabled && light.LightProjector == _curtainProjection)
+                light.LightProjector = null;
+        }
+    }
+
+    private static ImageTexture MakeCurtainProjection()
+    {
+        const int size = 96;
+        var pixels = new byte[size * size * 4];
+        for (var row = 0; row < size; row++)
+        {
+            var y = (row + .5f) * (2f / size) - 1f;
+            var crossbar = 1f - Mathf.SmoothStep(.014f, .079f, Mathf.Abs(y + .15f));
+            var opening = .39f + .11f * (1f - y * y);
+            for (var col = 0; col < size; col++)
+            {
+                var x = (col + .5f) * (2f / size) - 1f;
+                var side = Mathf.Abs(x);
+                var mullion = 1f - Mathf.SmoothStep(.012f, .067f, side);
+                var fabric = Mathf.SmoothStep(opening - .09f, opening + .08f, side);
+                var folds = .17f + .045f * Mathf.Cos((side - opening) * 47f);
+                // Diffuse room light fills the shadows; avoid black bars.
+                var transmission = (1f - .23f * Mathf.Max(mullion, crossbar)) * (1f - fabric * folds);
+                var value = (byte)Mathf.RoundToInt(255f * transmission);
+                var offset = (row * size + col) * 4;
+                pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = value;
+                pixels[offset + 3] = 255;
+            }
+        }
+        using var image = Image.CreateFromData(size, size, false, Image.Format.Rgba8, pixels);
+        image.GenerateMipmaps();
+        return ImageTexture.CreateFromImage(image);
+    }
     private double _time;
     private float _life;
     private int _boundCount = -1;
@@ -102,6 +153,11 @@ public partial class WindowSilhouettes : Node3D
     public void Initialize(Node3D world)
     {
         if (_slots[0] is not null) return;
+        if (DisplayServer.GetName() != "headless")
+        {
+            _spillOwner = world.GetNodeOrNull<VillageHouseholdDirector>("InhabitedVillage");
+            SyncCurtainProjection();
+        }
         _sun = world.FindChild("AgentBSun", true, false) as DirectionalLight3D;
         DirectionalLight3D? fallback = null;
         if (_sun is null)
@@ -225,6 +281,7 @@ public partial class WindowSilhouettes : Node3D
         if (_tick >= SelectionInterval)
         {
             _tick = 0d;
+            SyncCurtainProjection();
             _night = _nightOverride ?? (_sun is not null && IsInstanceValid(_sun) && _sun.LightEnergy < NightSunEnergy);
             Select(viewer);
         }
@@ -247,7 +304,8 @@ public partial class WindowSilhouettes : Node3D
         {
             var distance = viewer.DistanceSquaredTo(_windows[index].Centre);
             if (distance >= maxSquared) continue;
-            if (_boundSlot[index] >= 0) distance *= IncumbentFactor;
+            var bound = _boundSlot[index];
+            if (bound >= 0 && !_retiring[bound]) distance *= IncumbentFactor;
             if (distance >= _distances[pool - 1] || !_windows[index].Pane.IsVisibleInTree()) continue;
             for (var slot = 0; slot < pool; slot++)
             {
@@ -262,12 +320,38 @@ public partial class WindowSilhouettes : Node3D
                 break;
             }
         }
+        // Rank is not identity. Two panes swapping distance order must keep
+        // both their fades and their reverse bindings. Release before binding
+        // so an old slot cannot erase a newly assigned window's reverse link.
+        var occupied = 0;
         for (var slot = 0; slot < PoolBudget; slot++)
         {
-            var next = _nearest[slot];
-            if (_slotWindow[slot] == next) continue;
+            var current = _slotWindow[slot];
+            if (current < 0) continue;
+            _retiring[slot] = Array.IndexOf(_nearest, current, 0, pool) < 0;
+            if (_retiring[slot] && (!_slots[slot].Visible
+                || viewer.DistanceSquaredTo(_windows[current].Centre) >= maxSquared
+                || !_windows[current].Pane.IsVisibleInTree()))
+                Unbind(slot);
+            else occupied++;
+        }
+        // A switch to daylight reduces the hard budget immediately. Only
+        // departing occupants may be removed to satisfy the smaller limit.
+        for (var slot = PoolBudget - 1; occupied > pool && slot >= 0; slot--)
+        {
+            if (!_retiring[slot]) continue;
             Unbind(slot);
-            if (next >= 0) Bind(slot, next);
+            occupied--;
+        }
+        var free = 0;
+        for (var rank = 0; rank < pool && occupied < pool; rank++)
+        {
+            var next = _nearest[rank];
+            if (next < 0 || _boundSlot[next] >= 0) continue;
+            while (free < PoolBudget && _slotWindow[free] >= 0) free++;
+            if (free == PoolBudget) break;
+            Bind(free++, next);
+            occupied++;
         }
         UpdateCounters();
     }
@@ -306,6 +390,7 @@ public partial class WindowSilhouettes : Node3D
         if (index < 0) return;
         _boundSlot[index] = -1;
         _slotWindow[slot] = -1;
+        _retiring[slot] = false;
         var node = _slots[slot];
         node.Visible = false;
         node.Mesh = null;
@@ -331,7 +416,7 @@ public partial class WindowSilhouettes : Node3D
             var window = _windows[index];
             var node = _slots[slot];
             var fade = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp((viewer.DistanceTo(window.Centre) - fadeBegin) / (fadeEnd - fadeBegin), 0f, 1f));
-            var target = _life * window.Presence * opacity * fade;
+            var target = _retiring[slot] ? 0f : _life * window.Presence * opacity * fade;
             var next = Mathf.MoveToward(1f - node.Transparency, target, step * 2.2f);
             node.Transparency = 1f - next;
             node.Visible = next > .004f;
