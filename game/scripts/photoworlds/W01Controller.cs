@@ -379,6 +379,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     {
         SetProcess(false);
         SetPhysicsProcess(false);
+        ResetPhone();
         ClearCoach();
         ReleaseForestWorldGuard();
         if (_bridge is { } bridge && GodotObject.IsInstanceValid(bridge))
@@ -2082,6 +2083,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
 
     public override void _Input(InputEvent inputEvent)
     {
+        if (HandleNoticesInput(inputEvent)) return;
         if (HandleCoachInput(inputEvent)) return;
         // A configured Pause binding belongs to the normal pause shell, even
         // when it shares a key with skipping. The dedicated action avoids

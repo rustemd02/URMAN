@@ -27,8 +27,6 @@ public partial class W01Controller
     private SpotLight3D? _stopLamp;
     private OmniLight3D? _stopLampFill, _stopShelterFill;
     private StandardMaterial3D? _stopBulb;
-    private MeshInstance3D? _stopSignal;
-    private OmniLight3D? _stopSignalLight;
     private Node3D? _stopMitten;
     private InteractionTarget? _stopMittenTarget;
     private bool _takingMitten;
@@ -278,26 +276,6 @@ public partial class W01Controller
         };
         stop.AddChild(flakes);
 
-        // The torch that answers from the trees: two short blinks.
-        _stopSignal = new MeshInstance3D
-        {
-            Name = "AnsweringTorch", Visible = false, Position = StopPoint(34f, 1.2f, 1.25f),
-            Mesh = new SphereMesh { Radius = .07f, Height = .14f, RadialSegments = 8, Rings = 4 },
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            MaterialOverride = new StandardMaterial3D
-            {
-                AlbedoColor = new Color(1f, .95f, .8f), EmissionEnabled = true, Emission = new Color(1f, .93f, .75f),
-                EmissionEnergyMultiplier = 6f, DisableFog = true
-            }
-        };
-        stop.AddChild(_stopSignal);
-        _stopSignalLight = new OmniLight3D
-        {
-            Name = "AnsweringTorchLight", Visible = false, Position = _stopSignal.Position,
-            LightColor = new Color(1f, .93f, .75f), LightEnergy = 1.6f, OmniRange = 7f, ShadowEnabled = false
-        };
-        stop.AddChild(_stopSignalLight);
-
         // The mitten, on a stick someone pushed into the snow beside the prints.
         var mittenAt = HutTrailPoint(.78f) + Vector3.Right * .8f;
         var stick = new MeshInstance3D
@@ -358,8 +336,9 @@ public partial class W01Controller
         _stopSignalAt = -1;
         _replyAt = -1;
         HideSignalPrompt();
-        if (GodotObject.IsInstanceValid(_stopSignal) && GodotObject.IsInstanceValid(_stopSignalLight))
-            _stopSignal.Position = _stopSignalLight.Position = StopPoint(34f, 1.2f, 1.25f);
+        ResetPhone();
+        ResetNotices();
+        ResetBeacons();
         if (_stopLamp is { } lamp && GodotObject.IsInstanceValid(lamp)) lamp.LightEnergy = StopLampEnergy;
         if (_stopLampFill is { } fill && GodotObject.IsInstanceValid(fill)) fill.LightEnergy = StopLampFillEnergy;
         if (_stopShelterFill is { } bounce && GodotObject.IsInstanceValid(bounce)) bounce.LightEnergy = StopShelterFillEnergy;
@@ -403,16 +382,11 @@ public partial class W01Controller
             }
         }
 
-        if (_loop == Loop.Door && !_prologueHutExtinguished)
-        {
-            if (StopOnce(1, t > 1.6))
-            {
-                UiFoley.PlayWorld(this, player.GlobalPosition, "ui_click", -5f, 5f, 1f);
-                ShowNightmareThought("Нет сети     ·     Бабай\n«Егерме минуттан килеп җитәм. Көт.»\nЧерез двадцать минут буду. Жди.", 4.9);
-            }
-            if (StopOnce(2, t > 6.7))
-                ShowNightmareThought("Как оно дошло без сети?.. Замёрзну тут. Срежу к роднику через сторожку.", 4.7);
-        }
+        TickStopPhone(player, t);
+        if (StopOnce(2, t > 8.6 && !PhoneVisible && !_stopLeft && !_noticesRead && _loop == Loop.Door))
+            ShowNightmareThought("Даже одной полоски нет. Как он это прислал?", 3);
+        if (StopOnce(1, _noticesRead && !PhoneVisible && !_stopLeft && _loop == Loop.Door))
+            ShowNightmareThought("Через сторожку к роднику… Бабай как раз там проедет. Пойду навстречу.", 4.5);
         if (!_stopLeft)
         {
             _torchOverride = 0f; // under the lamp the torch stays in his pocket
@@ -429,38 +403,25 @@ public partial class W01Controller
                 ShowNightmareThought("Два коротких. Мы так друг друга искали.", 3);
             if (u > StopLeaveAt + PrologueRoadBend(v)) LeavePrologueStop(player);
         }
-        else
-        {
-            if (StopOnce(7, progress >= PrologueRouteLength * .5f))
-                ShowNightmareThought("У дороги был детский след. Этот — больше моего.", 3.5);
-        }
-        // He can test whether those are headlights. The returning light has crossed
-        // the distance from the trees to the shoulder between two flashes.
-        if (_stopSignal is { } signal && _stopSignalLight is { } signalLight && GodotObject.IsInstanceValid(signal))
         {
             var since = _stopSignalAt < 0 ? -1.0 : t - _stopSignalAt;
             var replying = _replyAt >= 0 ? t - _replyAt : -1;
-            var pulse = since >= 0 && !_stopLeft && !_answeredSignal ? since % 7.0 : -1;
-            var lit = _accessibility.ReducedMotion ? pulse is >= 0 and < 1.2 : pulse is >= 0 and < .34 or >= .78 and < 1.15;
             if (replying >= 0)
             {
                 if (!_stopLeft && replying < 1.2)
                     _torchOverride = (_accessibility.ReducedMotion || replying is < .34 or >= .78) ? 1f : 0f;
                 if (replying >= 1.45)
                 {
-                    lit = replying < 3.25;
                     if (StopOnce(10, true))
                     {
-                        signal.Position = signalLight.Position = StopPoint(StopRoadFar + 1.1f, 1.2f, 1.25f);
-                        UiFoley.PlayWorld(this, signal.GlobalPosition, "forest/brush_rustle", -8f, 18f, 2f);
-                        ShowNightmareThought("Уже у дороги. Как он так быстро?..", 2.5);
+                        UiFoley.PlayWorld(this, ToGlobal(LoopShoulder), "forest/brush_rustle", -5f, 35f, 5f);
+                        ShowNightmareThought("Кто-то пошёл мне навстречу.", 2.5);
                     }
                 }
             }
-            signal.Visible = signalLight.Visible = lit;
             var camera = GetViewport().GetCamera3D();
-            var facing = since >= 1.2 && !_stopLeft && !_answeredSignal && !_writingSignal
-                && camera is not null && (-camera.GlobalBasis.Z).Dot(camera.GlobalPosition.DirectionTo(signal.GlobalPosition)) > .77f;
+            var facing = !PhoneVisible && _loop == Loop.Door && since >= 1.2 && !_stopLeft && !_answeredSignal && !_writingSignal
+                && camera is not null && (-camera.GlobalBasis.Z).Dot(camera.GlobalPosition.DirectionTo(ToGlobal(LoopShoulder))) > .77f;
             if (facing && _signalPrompt is { } prompt)
             {
                 if (!prompt.Visible || prompt.GetMeta("binding", "").AsString() != player.InteractionHint)
@@ -480,7 +441,7 @@ public partial class W01Controller
         {
             var gap = mitten.GlobalPosition.DistanceTo(player.GlobalPosition + Vector3.Up * 1.2f);
             if (StopOnce(9, gap < 4.2f))
-                ShowNightmareThought("Одна варежка. А где вторая?", 3);
+                ShowNightmareThought(_noticesRead ? "Та же синяя варежка. Как на листке." : "Синяя варежка. Бабай про неё спрашивал.", 3);
         }
     }
 

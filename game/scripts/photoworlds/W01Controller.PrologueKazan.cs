@@ -8,7 +8,7 @@ public partial class W01Controller
     // A passing view from the bridge. The bus and the first-person camera stay
     // together through the cut. The player and W01 physics never leave the stop.
     private Node3D? _kazan;
-    private const float CitySeconds = 6.4f;
+    private const float CitySeconds = 23.5f;
 
     private void BuildKazan()
     {

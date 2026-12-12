@@ -66,15 +66,18 @@ public partial class W01Controller
     private static Vector3 LoopCrossing => PrologueRoutePoint(27, 0, 1);
     private static Vector3 LoopShoulder => HutTrailPoint(.34f) + Vector3.Up;
 
+    private bool SeekingNotice => !_noticesRead && !_stopLeft && _noticesTarget is not null && _loop == Loop.Door;
+
     private string LoopInstruction() => _loop switch
     {
-        Loop.Crossing => "Найти вспышки между деревьями",
-        Loop.Window => "Вернуться к освещённому окну",
-        Loop.Shoulder => "Выйти на звук к дороге",
-        Loop.Receiver => "Зайти в сторожку к приёмнику",
+        Loop.Crossing => "Идите к фонарю на тропе",
+        Loop.Window => "Вернитесь к окну сторожки",
+        Loop.Shoulder => "Идите на шаги к фонарю у дороги",
+        Loop.Receiver => "Подойдите к приёмнику",
         Loop.Echo => "Прислушаться у двери",
-        Loop.Escape => "Отвести ветку на тропе",
-        _ => "Постучать в сторожку за дорогой"
+        Loop.Escape => "Отведите ветку на тропе",
+        _ when SeekingNotice => "К объявлениям под навесом",
+        _ => "Постучите в дверь сторожки"
     };
 
     private void SetLoop(Loop phase, bool save = true)
@@ -151,7 +154,7 @@ public partial class W01Controller
         if (_accessibility.Subtitles) ShowNightmareThought("[Смех за спиной]", 2);
     }
 
-    private void TickForestLoop(Vector2 feet, bool moved)
+    private void TickForestLoop(FirstPersonController player, Vector2 feet, bool moved)
     {
         if (_bearing is null || _stopCard is null || GetViewport().GetCamera3D() is not { } camera) return;
         if (_direction is null)
@@ -159,38 +162,66 @@ public partial class W01Controller
             _direction = new Label { Name = "TrailDirection", AnchorLeft = .5f, AnchorRight = .5f,
                 OffsetLeft = -380, OffsetRight = 380, OffsetTop = 42, OffsetBottom = 82,
                 HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
-            _direction.AddThemeFontSizeOverride("font_size", 19);
+            _direction.AddThemeFontSizeOverride("font_size", 23);
             _direction.AddThemeConstantOverride("outline_size", 5);
+            _direction.AddThemeColorOverride("font_color", new Color("fff3db"));
+            _direction.AddThemeStyleboxOverride("normal", new StyleBoxFlat {
+                BgColor = new Color(.035f,.055f,.065f,.72f), CornerRadiusTopLeft = 7,
+                CornerRadiusTopRight = 7, CornerRadiusBottomLeft = 7, CornerRadiusBottomRight = 7 });
+            _direction.VerticalAlignment = VerticalAlignment.Center;
+            AccessibilityPresentation.ApplyToControl(_direction, _accessibility);
             _stopCard.AddChild(_direction);
         }
-        var at = _bearing.Position;
+        var age = _nightmareElapsed - _loopSince;
+        var signal = _loop == Loop.Door && !_stopLeft && _stopSignalAt >= 0 && !_answeredSignal;
+        var beat = (_nightmareElapsed - _stopSignalAt) % 7;
+        var flash = signal && (_accessibility.ReducedMotion || beat is < .34 or >= .78 and < 1.15);
+        TickBeacons(_loop == Loop.Crossing, flash || _loop == Loop.Shoulder,
+            signal ? _nightmareElapsed - _stopSignalAt : age);
         if (moved)
         {
-            // Let the scene carry the chase. Only steer a runner facing away from the trail.
             var (progress, lateral) = PrologueRouteProgress(feet);
-            var ahead = PrologueRoutePoint(progress + 9, 0, 1);
-            var relative = camera.ToLocal(ToGlobal(ahead));
-            _direction.Visible = !_nightmareSilence && (relative.Z > 0 || lateral > 4);
-            if (_direction.Visible) _direction.Text = relative.X < 0 ? "←   К следам" : "К следам   →";
+            var relative = camera.ToLocal(ToGlobal(PrologueRoutePoint(progress + 9, 0, 1)));
+            var steer = relative.Z > 0 || Math.Abs(lateral) > 4;
+            var instruction = PursuitInstruction(player);
+            _direction.Visible = !_nightmareClimax && instruction.Length > 0;
+            _direction.Text = (steer ? relative.X < 0 ? "←   " : "→   " : "") + instruction;
             return;
         }
+        var goal = LoopInstruction();
+        var porch = HutTrailPoint(1f) + Vector3.Up;
+        var inside = _foresterHut is { } building && building.ToLocal(camera.GlobalPosition).Z < 2.2f;
+        if (_loop == Loop.Door)
+        {
+            _bearing.Position = SeekingNotice ? NoticePoint : porch;
+            if (!_stopLeft && !SeekingNotice) goal = "Перейдите дорогу к свету в окне";
+        }
+        if (_loop == Loop.Receiver)
+        {
+            var approach = !inside && feet.DistanceTo(new Vector2(porch.X,porch.Z)) > 1.5f;
+            _bearing.Position = approach ? porch : HutRadioPoint;
+            if (approach) goal = "Вернитесь к двери сторожки";
+        }
+        if (_loop == Loop.Escape)
+        {
+            _bearing.Position = inside ? porch : BranchF01;
+            if (inside) goal = "Выйдите через дверь";
+        }
+        var at = _bearing.Position;
         var gap = feet.DistanceTo(new Vector2(at.X, at.Z));
         if (_loop == Loop.Window) TickPaneShadow(camera, gap);
-        var age = _nightmareElapsed - _loopSince;
         var local = camera.ToLocal(_bearing.GlobalPosition);
-        var arrow = local.Z > 0 ? (local.X < 0 ? "↶" : "↷") : Math.Abs(local.X) < -.25f*local.Z ? "↑" : local.X < 0 ? "←" : "→";
-        _direction.Visible = (_loop is Loop.Door or Loop.Escape || age > 2.1) && _loop != Loop.Echo && (_loop != Loop.Door || (!_prologueHutExtinguished && _nightmareElapsed > 8))
-            && gap > 2.2f && (_loop != Loop.Window || gap > 5);
+        var arrow = local.X < 0 ? "←" : "→";
+        if (SeekingNotice && gap < 2.8f) goal = "Найдите листок с синей варежкой";
+        if (local.Z > 0) goal = "Обернитесь  ·  " + goal;
+        else if (Math.Abs(local.X) < -.25f*local.Z) arrow = "↑";
+        _direction.Visible = !PhoneVisible && !_noticesOpen && _loop != Loop.Echo
+            && (_loop != Loop.Door || (!_prologueHutExtinguished && _phoneArrived))
+            && (_loop is Loop.Door or Loop.Escape || age > .85);
         if (_direction.Visible)
         {
-            var line = $"{arrow}   {LoopInstruction()}   ·   {Mathf.CeilToInt(gap)} м";
-            if (_direction.Text != line) _direction.Text = line;
-        }
-        if (_loop is Loop.Crossing or Loop.Shoulder && _stopSignal is { } signal && _stopSignalLight is { } light)
-        {
-            signal.Position = light.Position = at;
-            var beat = age % 3.4;
-            signal.Visible = light.Visible = _accessibility.ReducedMotion || beat < .35 || beat is > .65 and < 1;
+            var distance = gap < 2 ? "" : $"   ·   {Mathf.CeilToInt(gap)} м";
+            _direction.Text = $"{arrow}   {goal}{distance}";
         }
         switch (_loop)
         {
@@ -209,7 +240,7 @@ public partial class W01Controller
                 if (camera.ToLocal(ToGlobal(PrologueHutPosition + Vector3.Up * 1.8f)).Z < 5)
                 {
                     _direction.Visible = true;
-                    _direction.Text = "Обернуться к дороге";
+                    _direction.Text = "Повернитесь к дороге";
                     break;
                 }
                 RevealHutRuin();
@@ -221,7 +252,7 @@ public partial class W01Controller
                 SetLoop(Loop.Echo);
                 _direction.Hide();
                 UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/strange_clicks", -8, 8, 2);
-                ShowNightmareThought("У него провод оборван.", 1.65);
+                ShowNightmareThought("Он же не подключён…", 1.65);
                 break;
             case Loop.Echo:
                 if (_echoBeat < 3 && age >= (_echoBeat switch { 0 => 1.4, 1 => 1.68, _ => 2.22 }))
@@ -265,7 +296,7 @@ public partial class W01Controller
                 {
                     SetLoop(Loop.Escape);
                     UiFoley.PlayWorld(this, ToGlobal(BranchF01), "forest/branch_crack", -3, 35, 7);
-                    ShowNightmareThought("Там дорога. Бегом!", 2);
+                    ShowNightmareThought("Следы за сторожкой. Должны выйти к дороге.", 2);
                 }
                 break;
         }

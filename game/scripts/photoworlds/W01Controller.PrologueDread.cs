@@ -717,10 +717,10 @@ public partial class W01Controller
     }
 
     /// <summary>Something tall crosses the trail at the edge of the torch beam.</summary>
-    private async void RunAcrossTrail(FirstPersonController player, float progress)
+    private async void RunAcrossTrail(FirstPersonController player, float progress, float ahead = 14f)
     {
-        var from = ToGlobal(PrologueRoutePoint(Math.Min(progress + 14f, PrologueRouteLength - 6f), -7f, 0f));
-        var to = ToGlobal(PrologueRoutePoint(Math.Min(progress + 16f, PrologueRouteLength - 4f), 7f, 0f));
+        var from = ToGlobal(PrologueRoutePoint(Math.Min(progress + ahead, PrologueRouteLength - 6f), -7f, 0f));
+        var to = ToGlobal(PrologueRoutePoint(Math.Min(progress + ahead + 2f, PrologueRouteLength - 4f), 7f, 0f));
         UiFoley.PlayWorld(this, (from + to) * .5f + Vector3.Up, "forest/runner_past", -2f, 50f, 8f);
         if (_accessibility.ReducedMotion) return;
         if (_dreadRunner is null || !GodotObject.IsInstanceValid(_dreadRunner))
@@ -733,7 +733,7 @@ public partial class W01Controller
         runner.Scale = new Vector3(1.2f, 1.7f, 1.2f);
         var session = _nightmareSession;
         var elapsed = 0f;
-        const float seconds = .75f;
+        var seconds = ahead < 10f ? 1.24f : .85f;
         while (elapsed < seconds && GodotObject.IsInstanceValid(this) && IsInsideTree()
                && GodotObject.IsInstanceValid(runner) && ReferenceEquals(session, _nightmareSession))
         {
@@ -759,6 +759,12 @@ public partial class W01Controller
     private bool _pursuitActive;
     private float _pursuitStepIn;
     private float _pursuitSide;
+    private float _pursuitAge;
+    private float _pursuitGap;
+    private float _pursuitProgress;
+    private float _pursuitSnag;
+    private float _pursuitRearm;
+    private float _pursuitOffset;
     private int _pursuitStep;
     private int _pursuitOverrun;
     private float _listeningTime;
@@ -775,6 +781,9 @@ public partial class W01Controller
     private void ResetPursuit()
     {
         _pursuitActive = false;
+        _pursuitAge = _pursuitSnag = _pursuitRearm = 0f;
+        _pursuitGap = 8.5f;
+        _pursuitOffset = -2f;
         _heardBreath = false;
         _listeningTime = 0;
         _pursuitStepIn = .36f;
@@ -786,28 +795,95 @@ public partial class W01Controller
         _passingSound = null;
     }
 
-    // The stalker follows the trail, not the camera. Turning around moves the sound
-    // in the stereo field. Stopping reveals two more footfalls, then it listens too.
+    private string PursuitInstruction(FirstPersonController player)
+    {
+        if (_nightmareSilence) return "Дойти до машины";
+        if (!_pursuitActive) return "По следам к дороге";
+        var target = _pursuitLights is null ? "по следам" : "к фарам";
+        if (player.IsSprinting && _pursuitGap > 3f && _pursuitAge > 2f)
+            return _pursuitLights is null ? "Держаться следов" : "К фарам";
+        var key = InputBindingService.ActionHint("sprint", player.CurrentInputDevice == "gamepad");
+        return _pursuitGap <= 3f ? $"За спиной!  {key} Бежать {target}" : $"{key} Бежать {target}";
+    }
+
+    // Only metres gained down the trail count. Turning the camera or sprinting
+    // against a tree buys no distance. A missed grab gives the player a head start.
+    private float AdvancePursuer(FirstPersonController player, float p, float dt)
+    {
+        _pursuitAge += dt;
+        // Render frames can outnumber physics steps. Preserve the whole step
+        // even when a short frame receives two ticks of movement.
+        var gain = Mathf.Clamp(p - _pursuitProgress, -1f, 1f);
+        _pursuitProgress = p;
+        _pursuitSnag = Mathf.Max(0f, _pursuitSnag - dt);
+        var closing = _pursuitAge < 1.35f ? 0f : _pursuitSnag > 0f ? -3.2f : 2.95f;
+        _pursuitGap = Mathf.Clamp(_pursuitGap + gain - closing * dt, 1.12f, 10f);
+        var pressure = 1f - Mathf.SmoothStep(1.1f, 10f, _pursuitGap);
+        _pursuitOffset = Mathf.MoveToward(_pursuitOffset,
+            _pursuitSide * Mathf.Lerp(2.2f, .32f, pressure), dt * 2.5f);
+        var at = PrologueRoutePoint(p - _pursuitGap, _pursuitOffset);
+        // Follow a sidestep near contact, without leaving the ground or snapping across the lane.
+        var local = ToLocal(player.GlobalPosition);
+        var across = local - PrologueRoutePoint(p, 0f);
+        at += across.Slide(Vector3.Up) * pressure;
+        at.Y = ForestGroundHeight(at.X, at.Z);
+        if (_lurker is null || !GodotObject.IsInstanceValid(_lurker))
+        {
+            _lurker = new ProloguePresence { Name = "ProloguePursuer" };
+            AddChild(_lurker);
+        }
+        var shadow = _lurker;
+        shadow.Visible = true;
+        shadow.Position = at;
+        shadow.Scale = new Vector3(1.35f, 1.52f, 1.35f);
+        var face = new Vector3(player.GlobalPosition.X, shadow.GlobalPosition.Y, player.GlobalPosition.Z);
+        if (face.DistanceSquaredTo(shadow.GlobalPosition) > .001f)
+            shadow.LookAt(face, Vector3.Up, true);
+        shadow.SetVeil(Mathf.SmoothStep(1f, 1.7f, _pursuitAge) * (.58f + .42f * pressure),
+            _pursuitAge * (_accessibility.ReducedMotion ? 1f : 7f));
+
+        // One tug per encounter, never a repeated penalty for standing still.
+        // No camera override, input lock, health loss or checkpoint reload.
+        if (_pursuitGap <= 1.2f && p >= _pursuitRearm && _pursuitSnag <= 0f)
+        {
+            var firstGrab = _pursuitRearm == 0f;
+            _pursuitRearm = p + 12f;
+            _pursuitSnag = 1.55f;
+            var shoulder = shadow.GlobalPosition + Vector3.Up * 1.42f;
+            UiFoley.PlayWorld(this, shoulder, "forest/rush_close", -2f, 12f, 3f);
+            UiFoley.PlayWorld(this, player.GlobalPosition + Vector3.Up, "forest/brush_rustle", -4f, 8f, 2f);
+            if (!_accessibility.ReducedMotion) _torchFailure = .38f;
+            if (firstGrab && _prologueCaptionRemaining <= 0)
+                ShowNightmareThought("Чуть куртку не порвало…", 1.7);
+        }
+        if (_pursuitSnag > 1.22f) player.HoldPaceScale(.58f);
+        return pressure;
+    }
+
     private void TickPursuit(FirstPersonController player, double delta)
     {
         if (_nightmareClimax || ProloguePresentationPaused()) return;
         var local = ToLocal(player.GlobalPosition);
         var (p, _) = PrologueRouteProgress(new Vector2(local.X, local.Z));
         var left = PrologueRouteLength - p;
-        var pressure = Mathf.Clamp(1f - (left - 5f) / 108f, 0f, 1f);
+        if (_dreadFired[13]) return;
         var dt = (float)delta;
         if (!_pursuitActive)
         {
             _pursuitActive = true;
+            _pursuitProgress = p;
             HideDreadActors();
+            RunAcrossTrail(player, p, 8f);
+            ShowNightmareThought("Оно за мной!", 1.8);
             _pursuitSide = -1f;
             _pursuitStepIn = .36f;
             UiFoley.PlayWorld(this, ToGlobal(PrologueRoutePoint(p - 4f, -5f, 1f)),
                 "forest/branch_crack", -3f, 26f, 6f);
             StartNightmareSound(ref _dreadHeart, DreadHeartStream, -26f);
         }
+        var pressure = AdvancePursuer(player, p, dt);
         if (_dreadHeart is { } pulse && GodotObject.IsInstanceValid(pulse))
-            pulse.VolumeDb = Mathf.Lerp(-26f, -12f, pressure);
+            pulse.VolumeDb = Mathf.Lerp(-23f, -9f, pressure);
 
         if (DreadFire(9, left < 88f) || DreadFire(10, left < 46f))
         {
@@ -837,6 +913,7 @@ public partial class W01Controller
         if (DreadFire(13, left < 11f))
         {
             _nightmareSilence = true;
+            HideDreadActors();
             StopNightmareSound(ref _nightmareAir, .42);
             StopNightmareSound(ref _dreadHeart, .28);
             StopNightmareSound(ref _dreadDrone, .38);
@@ -845,7 +922,7 @@ public partial class W01Controller
 
         var speed = new Vector2(player.Velocity.X, player.Velocity.Z).Length();
         var moving = speed > .34f;
-        if (moving)
+        if (moving || _pursuitGap > 1.25f)
         {
             _pursuitOverrun = 2;
             _listeningTime = 0;
@@ -867,9 +944,8 @@ public partial class W01Controller
         if (_pursuitOverrun == 0 || (_pursuitStepIn -= dt) > 0) return;
         if (!moving) _pursuitOverrun--;
         _pursuitStepIn = (player.IsSprinting ? .34f : .52f) - .105f * pressure + _dreadRng.RandfRange(-.025f, .025f);
-        var behind = Mathf.Lerp(8.5f, 1.8f, pressure) - (moving ? 0f : .6f);
-        var side = _pursuitSide * Mathf.Lerp(4.5f, .5f, pressure) + (_pursuitStep % 2 == 0 ? .19f : -.19f);
-        var at = ToGlobal(PrologueRoutePoint(p - behind, side, .14f));
+        var at = _lurker!.GlobalPosition + Vector3.Up * .14f
+            + _lurker.GlobalBasis.X.Normalized() * (_pursuitStep % 2 == 0 ? .19f : -.19f);
         _lastFootfall = at;
         var surface = VillageSeason.Winter ? "snow_soft" : "grass";
         var sample = $"res://assets/audio/act1/footsteps/step_{surface}_0{_pursuitStep++ % 3}.wav";

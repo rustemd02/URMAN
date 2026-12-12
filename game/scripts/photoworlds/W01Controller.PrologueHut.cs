@@ -322,6 +322,16 @@ public partial class W01Controller
         // enabled across scene visibility changes without affecting the approach.
         contact.AddChild(new CollisionShape3D { Position=new(-.93f,.46f,-.61f),
             Shape=new BoxShape3D { Size=new(1.22f,.84f,.64f) } });
+        if (_noticeArt is { } sheet)
+        {
+            // The same pencilled route, folded beside the set.
+            ruin.AddChild(new Sprite3D {
+                Name = "SpringDirections", Texture = sheet, RegionEnabled = true,
+                RegionRect = new Rect2(635,592,510,308), PixelSize = .00055f,
+                Position = desk + new Vector3(-.495f,.045f,.055f),
+                RotationDegrees = new Vector3(-90,87,0), Shaded = true, DoubleSided = true
+            });
+        }
         var r = RadioCabinetPosition;
         Block("OldRadio",new(.78f,.36f,.42f),r,timber);
         Block("Cloth",new(.68f,.24f,.014f),r+new Vector3(0,.025f,.216f),shadow);

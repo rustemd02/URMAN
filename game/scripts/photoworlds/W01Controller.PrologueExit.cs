@@ -197,6 +197,7 @@ public partial class W01Controller
                 StartCoach(player);
         }
         if (TickCoach(GetProcessDeltaTime())) return;
+        TickNotices(player);
         DevForestCaptureTick(player, GetProcessDeltaTime());
         if (_nightmareClimax && !ProloguePresentationPaused())
         {
@@ -209,10 +210,11 @@ public partial class W01Controller
             TickDreadPresentation(player, 1f, _nightmareElapsed, (float)step);
             return;
         }
-        if (ProloguePresentationPaused() || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder)
+        if (_noticesOpen || ProloguePresentationPaused() || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder)
         {
             _direction?.Hide();
             HideSignalPrompt();
+            HideProloguePhone();
             if (_prologueVoiceCaption is { } hidden) hidden.Hide();
             return;
         }

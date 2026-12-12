@@ -384,8 +384,8 @@ public partial class W01Controller
         }
         ProcessPrologueHut();
         ProcessPrologueStop(player, feet, p, t);
-        TickForestLoop(feet, branchMoved);
-        if (Fire(0, t > 12 && _loop == Loop.Door && !_prologueHutExtinguished))
+        TickForestLoop(player, feet, branchMoved);
+        if (Fire(0, t > 12 && _prologueCaptionRemaining <= 0 && !PhoneVisible && _noticesRead && !_stopLeft && _loop == Loop.Door && !_prologueHutExtinguished))
         {
             var ahead = PrologueHutPosition;
             var length = PlayPrologueForestVoice(new Vector2(ahead.X, ahead.Z), "forest-name-call", "«Айдар…»", -3f, 66f);
@@ -510,7 +510,10 @@ public partial class W01Controller
         return true;
     }
 
-    private bool ProloguePresentationPaused() => GetTree().Paused || (!DisplayServer.WindowIsFocused() && !DevForestCaptureActive)
+    internal static readonly bool PrologueCaptureUnattended = DevForestCaptureActive
+        || !string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("URMAN_SHOT_DIR"));
+
+    private bool ProloguePresentationPaused() => GetTree().Paused || (!DisplayServer.WindowIsFocused() && !PrologueCaptureUnattended)
         || MainMenuUi.AnyUndismissed(GetTree())
         || GetTree().GetFirstNodeInGroup("pause_menu") is PauseMenuUi { IsOpen: true }
         || GetTree().GetFirstNodeInGroup("dialogue_ui") is DialogueUi { IsOpen: true }

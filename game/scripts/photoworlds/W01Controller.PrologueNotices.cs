@@ -1,14 +1,30 @@
+using System;
+using System.Text.Json.Nodes;
 using Godot;
 
 namespace Urman.Godot;
 
 public partial class W01Controller
 {
-    /// <summary>
-    /// A lived-in village noticeboard. The paper layer suggests a long history
-    /// without dates, named people, or a single story tying every notice together.
-    /// Call after BuildPrologueStop.
-    /// </summary>
+    private const string NoticesKey = "prologue/stop-notices";
+    private const string NoticesTexturePath = "res://assets/textures/prologue/stop_notices_v2.png";
+    private InteractionTarget? _noticesTarget;
+    private CanvasLayer? _noticesReader;
+    private TextureRect? _noticesImage;
+    private Button? _noticesClose;
+    private Label? _noticesControls;
+    private FirstPersonController? _noticesPlayer;
+    private bool _noticesSaving;
+    private bool _noticesRead;
+    private bool _noticesOpen;
+
+    // Shared with the torn-paper clue in the forester's hut.
+    private Texture2D? _noticeArt;
+
+    // Aim at the paper itself. The player can stand on either side of the bench.
+    private Vector3 NoticePoint => _noticesTarget is { } board && GodotObject.IsInstanceValid(board)
+        ? ToLocal(board.GlobalPosition) : StopPoint(-2.1f, -3.5f, 1.6f);
+
     private void BuildPrologueNotices()
     {
         if (_stop?.GetNodeOrNull<Node3D>("Shelter") is not { } shelter) return;
@@ -17,206 +33,214 @@ public partial class W01Controller
         var board = new Node3D { Name = "LayeredNotices" };
         shelter.AddChild(board);
 
-        StandardMaterial3D Surface(string color, float roughness = .96f, float metallic = 0f)
-            => new()
-            {
-                AlbedoColor = Color.FromHtml(color),
-                Roughness = roughness,
-                Metallic = metallic,
-                CullMode = BaseMaterial3D.CullModeEnum.Disabled
-            };
-
-        MeshInstance3D Block(string name, Vector3 size, Vector3 at, Material material,
-            Vector3? rotation = null, Node3D? parent = null)
+        var frame = new StandardMaterial3D
         {
-            var mesh = new MeshInstance3D
+            AlbedoColor = new Color("594a39"), Roughness = .96f,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled
+        };
+        void Rail(string name, Vector3 size, Vector3 at)
+        {
+            board.AddChild(new MeshInstance3D
             {
-                Name = name,
-                Mesh = new BoxMesh { Size = size },
-                Position = at,
-                MaterialOverride = material,
+                Name = name, Mesh = new BoxMesh { Size = size }, Position = at,
+                MaterialOverride = frame, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
+        }
+        Rail("NoticeboardBacking", new Vector3(2.48f, 1.38f, .075f), new Vector3(0f, 1.61f, -.402f));
+        Rail("NoticeboardTopRail", new Vector3(2.55f, .075f, .09f), new Vector3(0f, 2.29f, -.385f));
+        Rail("NoticeboardBottomRail", new Vector3(2.55f, .07f, .09f), new Vector3(0f, .93f, -.385f));
+        Rail("NoticeboardLeftRail", new Vector3(.075f, 1.4f, .09f), new Vector3(-1.24f, 1.61f, -.385f));
+        Rail("NoticeboardRightRail", new Vector3(.075f, 1.4f, .09f), new Vector3(1.24f, 1.61f, -.385f));
+
+        _noticeArt = LoadNoticeArt();
+        if (_noticeArt is { } art)
+        {
+            var imageMaterial = new StandardMaterial3D
+            {
+                AlbedoTexture = art, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
+            };
+            board.AddChild(new MeshInstance3D
+            {
+                Name = "PrintedNoticeSheet", Mesh = new QuadMesh { Size = new Vector2(2.39f, 1.32f) },
+                Position = new Vector3(0f, 1.61f, -.348f), MaterialOverride = imageMaterial,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            };
-            if (rotation is { } euler) mesh.Rotation = euler;
-            (parent ?? board).AddChild(mesh);
-            return mesh;
+            });
         }
+        else GD.PushWarning($"Could not load prologue notice art: {NoticesTexturePath}");
 
-        // A faded fibreboard backing and a mismatched timber surround sit over
-        // the shelter's original painted concrete wall.
-        Block("NoticeboardBacking", new Vector3(3.2f, 1.78f, .075f),
-            new Vector3(0f, 1.405f, -.402f), Surface("594b3d"));
-        var surround = Surface("725c46");
-        var wornPaint = Surface("87918d");
-        Block("NoticeboardTopRail", new Vector3(3.28f, .075f, .09f),
-            new Vector3(0f, 2.29f, -.385f), surround);
-        Block("NoticeboardBottomRail", new Vector3(3.28f, .07f, .09f),
-            new Vector3(0f, .52f, -.385f), surround);
-        Block("NoticeboardLeftRail", new Vector3(.075f, 1.81f, .09f),
-            new Vector3(-1.64f, 1.405f, -.385f), surround);
-        Block("NoticeboardRightRail", new Vector3(.075f, 1.81f, .09f),
-            new Vector3(1.64f, 1.405f, -.385f), surround);
-        Block("OldPaintGhost", new Vector3(.47f, .032f, .004f),
-            new Vector3(-1.18f, .72f, -.359f), wornPaint, new Vector3(0f, 0f, -.11f));
-
-        var printed = UrmanUiTheme.DisplayRegularFont;
-        var heading = UrmanUiTheme.DisplayFont;
-        var hand = UrmanUiTheme.HandFont;
-
-        Node3D Poster(string name, Vector2 center, Vector2 size, float depth, float lean,
-            string paperColor, string headline, string body, bool handwritten, bool old,
-            string? footer = null)
+        _noticesTarget = new InteractionTarget
         {
-            var sheet = new Node3D
-            {
-                Name = name,
-                Position = new Vector3(center.X, center.Y, depth),
-                Rotation = new Vector3(0f, 0f, lean)
-            };
-            board.AddChild(sheet);
-            var paper = Surface(paperColor);
-            Block("Paper", new Vector3(size.X, size.Y, old ? .011f : .008f),
-                Vector3.Zero, paper, parent: sheet);
+            Name = "PrologueStopNotices", Position = new Vector3(0f, 1.61f, -.19f),
+            CollisionLayer = 4, CollisionMask = 0,
+            InteractionId = "urman.fullgame:local/prologue/stop-notices",
+            Prompt = "Проверить листок с синей варежкой",
+            PresentationRepeatAvailable = () => _phoneArrived && !_stopLeft && !_nightmareClimax
+                && _bridge?.ActiveSceneId == PrologueSceneId && !PhoneVisible,
+            PresentationRepeat = BeginNoticesReading
+        };
+        _noticesTarget.AddChild(new CollisionShape3D
+        {
+            Shape = new BoxShape3D { Size = new Vector3(2.4f, 1.33f, .22f) }
+        });
+        shelter.AddChild(_noticesTarget);
+        BuildNoticesReader();
+    }
 
-            // Slightly uneven ink rules and one broad, visibly faded fold.
-            var fadedInk = Surface(old ? "a99b7c" : "a69b83");
-            Block("Rule", new Vector3(size.X * .82f, .009f, .0025f),
-                new Vector3(0f, size.Y * .29f, .007f), fadedInk,
-                new Vector3(0f, 0f, -.008f), sheet);
-            if (old)
-            {
-                Block("Fold", new Vector3(size.X * .88f, .006f, .002f),
-                    new Vector3(0f, -size.Y * .15f, .0075f), fadedInk, parent: sheet);
-                Block("WaterStain", new Vector3(size.X * .11f, size.Y * .34f, .0015f),
-                    new Vector3(size.X * .37f, -size.Y * .24f, .007f), Surface("c5b794"), parent: sheet);
-                // Soft, irregular-looking remnants where a previous sheet tore away.
-                Block("TornCorner", new Vector3(size.X * .15f, .025f, .0015f),
-                    new Vector3(-size.X * .34f, size.Y * .47f, .007f), Surface("877457"),
-                    new Vector3(0f, 0f, -.055f), sheet);
-            }
+    private static Texture2D? LoadNoticeArt()
+    {
+        if (ResourceLoader.Exists(NoticesTexturePath)
+            && ResourceLoader.Load<Texture2D>(NoticesTexturePath) is { } imported)
+            return imported;
 
-            var headingLabel = new Label3D
-            {
-                Name = "Headline",
-                Text = headline,
-                Position = new Vector3(0f, size.Y * .33f, .012f),
-                Font = handwritten ? UrmanUiTheme.HandBoldFont : heading,
-                FontSize = handwritten ? 51 : old ? 48 : 54,
-                PixelSize = handwritten ? .00079f : .00083f,
-                Width = Mathf.RoundToInt(size.X * (handwritten ? 940f : 900f)),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                OutlineSize = 0,
-                Shaded = false,
-                DoubleSided = false,
-                Modulate = old ? new Color(.30f, .27f, .22f) : new Color(.18f, .18f, .16f),
-                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
-            };
-            sheet.AddChild(headingLabel);
+        // The game can launch before Godot has generated the .import sidecar.
+        var sourcePath = ProjectSettings.GlobalizePath(NoticesTexturePath);
+        var image = Image.LoadFromFile(sourcePath);
+        if (image.IsEmpty()) return null;
+        return ImageTexture.CreateFromImage(image);
+    }
 
-            var copy = new Label3D
-            {
-                Name = handwritten ? "HandwrittenCopy" : "PrintedCopy",
-                Text = body,
-                Position = new Vector3(0f, size.Y * .005f, .0125f),
-                Font = handwritten ? hand : printed,
-                FontSize = handwritten ? 43 : old ? 39 : 40,
-                PixelSize = handwritten ? .00069f : .00070f,
-                Width = Mathf.RoundToInt(size.X * 880f),
-                AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                OutlineSize = 0,
-                Shaded = false,
-                DoubleSided = false,
-                Modulate = old ? new Color(.35f, .31f, .25f) : new Color(.25f, .23f, .20f),
-                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
-            };
-            sheet.AddChild(copy);
+    private void BuildNoticesReader()
+    {
+        if (_noticesReader is not null) return;
+        _noticesReader = new CanvasLayer { Name = "PrologueNoticeReader", Layer = 91, Visible = false };
+        AddChild(_noticesReader);
+        var shade = new ColorRect
+        {
+            Color = new Color(0.025f, 0.035f, 0.04f, .92f),
+            MouseFilter = Control.MouseFilterEnum.Stop
+        };
+        shade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        _noticesReader.AddChild(shade);
+        var margin = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        margin.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        foreach (var side in new[] { "left", "right", "top", "bottom" })
+            margin.AddThemeConstantOverride("margin_" + side, 28);
+        shade.AddChild(margin);
+        var panel = new PanelContainer { ThemeTypeVariation = UrmanUiTheme.Plate };
+        margin.AddChild(panel);
+        var column = new VBoxContainer();
+        column.AddThemeConstantOverride("separation", 12);
+        panel.AddChild(column);
+        var title = new Label
+        {
+            Text = "Листок с синей варежкой", HorizontalAlignment = HorizontalAlignment.Center,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+        title.AddThemeFontOverride("font", UrmanUiTheme.DisplayFont);
+        title.AddThemeFontSizeOverride("font_size", 30);
+        column.AddChild(title);
+        _noticesImage = new TextureRect
+        {
+            Texture = _noticeArt, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(480f, 300f), MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        column.AddChild(_noticesImage);
+        var hint = new Label
+        {
+            Text = "На трёх листках один и тот же парень. Почему бабай спросил именно про варежку?",
+            HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+        hint.AddThemeFontOverride("font", UrmanUiTheme.BodyFont);
+        column.AddChild(hint);
+        var controls = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        column.AddChild(controls);
+        _noticesControls = new Label
+        {
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _noticesControls.AddThemeFontOverride("font", UrmanUiTheme.BodyFont);
+        controls.AddChild(_noticesControls);
+        _noticesClose = new Button { Text = "Закрыть", FocusMode = Control.FocusModeEnum.All };
+        _noticesClose.Pressed += CloseNoticesReader;
+        controls.AddChild(_noticesClose);
+    }
 
-            if (!string.IsNullOrWhiteSpace(footer))
-            {
-                sheet.AddChild(new Label3D
-                {
-                    Name = "MarginalNote",
-                    Text = footer,
-                    Position = new Vector3(0f, -size.Y * .37f, .013f),
-                    RotationDegrees = new Vector3(0f, 0f, handwritten ? -5f : 0f),
-                    Font = handwritten ? hand : printed,
-                    FontSize = 31,
-                    PixelSize = .00062f,
-                    Width = Mathf.RoundToInt(size.X * .72f * 1450f),
-                    AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    OutlineSize = 0,
-                    Shaded = false,
-                    DoubleSided = false,
-                    Modulate = old ? new Color(.39f, .33f, .25f) : new Color(.35f, .31f, .25f)
-                });
-            }
+    private void BeginNoticesReading()
+    {
+        if (_noticesOpen || _noticesReader is null || _bridge is not { } bridge
+            || bridge.SessionIdentity is not { } session || bridge.ActiveSceneId != PrologueSceneId
+            || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
+            || player.ModalOpen || PhoneVisible) return;
 
-            var pin = Surface(old ? "796846" : "777b76", .54f, .46f);
-            foreach (var side in new[] { -.39f, .39f })
-            {
-                var tack = new MeshInstance3D
-                {
-                    Name = "Thumbtack",
-                    Mesh = new SphereMesh { Radius = .022f, Height = .036f, RadialSegments = 7, Rings = 4 },
-                    Position = new Vector3(size.X * side, size.Y * .44f, .025f),
-                    MaterialOverride = pin,
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-                };
-                sheet.AddChild(tack);
-            }
-            return sheet;
+        _noticesPlayer = player;
+        _noticesOpen = true;
+        _noticesReader.Visible = true;
+        player.SetModalOpen(true);
+        _noticesClose?.GrabFocus();
+        if (_noticesImage is not null) _noticesImage.Texture = _noticeArt;
+        if (_noticesControls is not null)
+        {
+            var gamepad = player.CurrentInputDevice == "gamepad";
+            _noticesControls.Text = $"{InputBindingService.ActionHint("interact", gamepad)} / "
+                + $"{InputBindingService.ActionHint("ui_cancel", gamepad)} / "
+                + $"{InputBindingService.ActionHint("pause", gamepad)} — закрыть";
         }
+        ApplyAccessibilitySettings(player.Accessibility);
+        _ = SaveNoticesReadAsync(bridge, session);
+    }
 
-        // Old notices sit against the board; newer requests overlap them,
-        // creating a believable accumulation instead of a uniform UI grid.
-        Poster("OldTatarSearch", new Vector2(-1.12f, 1.56f), new Vector2(.88f, 1.32f),
-            -.345f, -.035f, "c4b38c",
-            "ЭЗЛӘҮ",
-            "Абыем югалды.\nУрманга киткән иде.\nӨйгә кайтмады.\n\nТатарская АССР",
-            true, true, "сораштырабыз");
-        Poster("OldForestSearch", new Vector2(-.34f, 1.80f), new Vector2(.84f, .83f),
-            -.327f, .042f, "d2c49f",
-            "РОЗЫСК",
-            "Ушёл в лес за дровами.\nДомой не вернулся.\nСпросить у лесной дороги.",
-            false, true, "у сторожки спрашивали");
-        Poster("HandwrittenFamilyNotice", new Vector2(-.32f, .91f), new Vector2(.91f, .65f),
-            -.302f, -.055f, "e3d8b8",
-            "Ищем отца",
-            "Урман юлы белән\nавыл ягына чыккан.\nӨйгә кайтмады.",
-            true, false, "Күрсәгез, хәбәр итегез");
-        Poster("WeatheredBrotherNotice", new Vector2(.47f, 1.60f), new Vector2(.94f, 1.22f),
-            -.291f, .028f, "d8ccae",
-            "ПРОПАЛ БРАТ",
-            "Последний раз его видели\nу старой лесной дороги.\n\nКто знает, где он,\nпередайте семье.",
-            false, true, "пока не нашли");
-        Poster("RecentSearchNotice", new Vector2(1.14f, 1.83f), new Vector2(.74f, .79f),
-            -.276f, -.064f, "f0e9d8",
-            "ИЩЕМ МАТЬ",
-            "Из дома вышла одна.\nИскать начали у родника.\n\nЕсли встретите,\nпожалуйста, позвоните.",
-            false, false, "семья ждёт");
-        Poster("WoodForSale", new Vector2(.98f, 1.06f), new Vector2(.73f, .67f),
-            -.264f, .047f, "e8dfc9",
-            "УТЫН САТАМ",
-            "Каен утыны.\nӨйгә китерәбез.\n\nБерёзовые дрова\nс доставкой.",
-            true, false);
-        Poster("EverydayRepairs", new Vector2(-1.16f, 1.98f), new Vector2(.78f, .54f),
-            -.252f, .019f, "ece3cd",
-            "РЕМОНТ ПЕЧЕЙ",
-            "Кладка и чистка труб.\nСпросить в деревне.",
-            false, false);
-        Poster("SmallHandwrittenSearch", new Vector2(.03f, 1.31f), new Vector2(.67f, .68f),
-            -.245f, -.04f, "eee2c3",
-            "КТО ВИДЕЛ?",
-            "Дустыбызны эзлибез.\nУрман янында югалды.",
-            true, false, "очень ждём");
-        Poster("FoundDogNotice", new Vector2(1.23f, 1.27f), new Vector2(.65f, .59f),
-            -.23f, .035f, "d7c89e",
-            "ТАБЫЛГАН ЭТ",
-            "Муены ак, үзе кара.\nКибет янында көтә.",
-            true, true);
+    private async System.Threading.Tasks.Task SaveNoticesReadAsync(RuntimeBridge bridge,
+        Urman.Core.Runtime.RuntimeKernel session)
+    {
+        if (_noticesRead || _noticesSaving) return;
+        _noticesSaving = true;
+        try
+        {
+            if (await bridge.DispatchWorldPropsAsync(new JsonArray(new JsonObject
+                { ["propId"] = NoticesKey, ["read"] = true }))
+                && GodotObject.IsInstanceValid(this) && IsInsideTree()
+                && GodotObject.IsInstanceValid(bridge) && ReferenceEquals(session, bridge.SessionIdentity)
+                && bridge.ActiveSceneId == PrologueSceneId)
+                _noticesRead = true;
+        }
+        catch (Exception error) { GD.PushWarning($"Could not save prologue notice read: {error.Message}"); }
+        finally { _noticesSaving = false; }
+    }
+
+    private bool HandleNoticesInput(InputEvent e)
+    {
+        if (!_noticesOpen) return false;
+        if (e is InputEventKey { Echo: true }) return true;
+        if (e.IsActionPressed("interact") || e.IsActionPressed("ui_cancel") || e.IsActionPressed("pause"))
+        {
+            CloseNoticesReader();
+            GetViewport().SetInputAsHandled();
+            return true;
+        }
+        return false;
+    }
+
+    private void CloseNoticesReader()
+    {
+        if (!_noticesOpen) return;
+        _noticesOpen = false;
+        if (GodotObject.IsInstanceValid(_noticesReader)) _noticesReader!.Hide();
+        if (_noticesPlayer is { } player && GodotObject.IsInstanceValid(player))
+            player.SetModalOpen(false);
+        _noticesPlayer = null;
+    }
+
+    private void TickNotices(FirstPersonController player)
+    {
+        if (_bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)) return;
+        var active = bridge.ActiveSceneId == PrologueSceneId;
+        if (active) _noticesRead = YardMechanism.Flag(bridge.SelectWorldProps(), NoticesKey, "read");
+        if (_noticesTarget is { } target && GodotObject.IsInstanceValid(target))
+            target.SetPresentationEnabled(active && _phoneArrived && !_stopLeft && !_nightmareClimax
+                && !PhoneVisible && !_noticesOpen);
+        if (_noticesOpen && (!active || PhoneVisible || player.SessionTransitionActive)) CloseNoticesReader();
+    }
+
+    private void ResetNotices()
+    {
+        CloseNoticesReader();
+        _noticesRead = _bridge is { } bridge && bridge.ActiveSceneId == PrologueSceneId
+            && YardMechanism.Flag(bridge.SelectWorldProps(), NoticesKey, "read");
+        if (GodotObject.IsInstanceValid(_noticesReader)) _noticesReader!.Hide();
     }
 }

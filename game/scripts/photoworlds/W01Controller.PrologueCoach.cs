@@ -220,7 +220,8 @@ public partial class W01Controller
 
     private bool HandleCoachInput(InputEvent e)
     {
-        if (_coach == null || e is InputEventKey { Echo: true } || e.IsActionPressed("pause")
+        if (_coach == null) return HandlePhoneInput(e);
+        if (e is InputEventKey { Echo: true } || e.IsActionPressed("pause")
             || !e.IsActionPressed(PrologueSkipAction) || ProloguePresentationPaused()) return false;
         GetViewport().SetInputAsHandled();
         LeaveCoach();
@@ -238,55 +239,66 @@ public partial class W01Controller
         }
         bool paused = ProloguePresentationPaused() || _coachRider?.UiModalOpen == true;
         _coachOverlay!.Visible = !paused;
+        if (paused) HideProloguePhone();
         if (_prologueSkipButton is { Visible: true } button) button.Hide();
         var before = _coachTime - CitySeconds;
         if (!paused) _coachTime += (float)delta;
         float t = _coachTime - CitySeconds;
         if (t < 0 && _kazan is { } city)
         {
-            _coachMotor!.SetState(VehicleKind.Niva, true, 10f, .22f, paused, 1630);
+            _coachMotor!.SetState(VehicleKind.Niva, true, 6f, .22f, paused, 1470);
             if (paused) return true;
             float seconds = _coachTime;
-            body.Transform = new Transform3D(Basis.Identity, city.Position + new Vector3(0,.73f,38-10*seconds));
-            _coachView!.RotationDegrees = new(0, _accessibility.ReducedMotion ? -68 : -59 - seconds*4, 0);
-            _coachLine!.Text = seconds < 3.1f ? "К А З А Н Ь    /    К А З А Н" : "Столько лет не был дома. А поворот помню.";
-            _coachFade!.Color = new Color(0,0,0,1-Mathf.SmoothStep(0,.55f,seconds)+Mathf.SmoothStep(-.56f,0,t));
+            CoachPhone(seconds, before+CitySeconds);
+            var lookingDown=Mathf.SmoothStep(4.05f,5.15f,seconds)-Mathf.SmoothStep(21.3f,22.72f,seconds);
+            var cityYaw=Mathf.Lerp(-59,-92,Mathf.Clamp(seconds/12f,0,1));
+            body.Transform = new Transform3D(Basis.Identity, city.Position + new Vector3(0,.73f,38-5.8f*seconds));
+            _coachView!.RotationDegrees = _accessibility.ReducedMotion ? new(0,-68,0)
+                : new(-17*lookingDown, Mathf.Lerp(cityYaw,-67,lookingDown), -1.6f*lookingDown);
+            _coachLine!.Text = seconds < 3.9f ? "К А З А Н Ь    /    К А З А Н" : "";
+            _coachFade!.Color = new Color(0,0,0,1-Mathf.SmoothStep(0,.55f,seconds)+Mathf.SmoothStep(-.72f,0,t));
             return true;
         }
-        if (_kazan != null) DropKazan();
+        if (_kazan != null) { HideProloguePhone(); DropKazan(); }
         // A single decelerating approach; the stop lantern sweeps the seats.
-        float brake = Mathf.Clamp(1f-t/8.5f,0,1);
-        _coachMotor!.SetState(VehicleKind.Niva, true, brake*11.4f, .08f, paused, 740+brake*1050);
+        float brake = Mathf.Clamp(1f-t/16.5f,0,1);
+        _coachMotor!.SetState(VehicleKind.Niva, true, brake*10.4f, .08f, paused, 740+brake*1050);
         if (paused) return true;
-        if (t >= 10.9f)
+        if (t >= 19.5f)
         {
             LeaveCoach();
             return false;
         }
-        PlaceCoach(body, -3.5f-48.5f*brake*brake);
+        PlaceCoach(body, -3.5f-86f*brake*brake);
         var calm = _accessibility.ReducedMotion;
-        var glance = Mathf.SmoothStep(1.24f,2.55f,t)-Mathf.SmoothStep(4.65f,6.45f,t);
-        var settle = Mathf.Sin(Mathf.Clamp((t-7f)*1.6f,0,Mathf.Pi));
+        var glance = Mathf.SmoothStep(1.38f,2.77f,t)-Mathf.SmoothStep(7.5f,9f,t)
+            +Mathf.SmoothStep(10.62f,11.67f,t)-Mathf.SmoothStep(13.45f,15.55f,t);
+        var settle = Mathf.Sin(Mathf.Clamp((t-15f)*1.6f,0,Mathf.Pi));
         _coachView!.RotationDegrees = new(-5f-(calm?0:4*settle),calm?-9:Mathf.Lerp(-58,51,glance),0);
         _coachView.Position = new(.08f,1.24f+(calm?0:.007f*brake*Mathf.Sin(21*t)),.12f-(calm?0:settle*.068f));
-        // The three taps on the moving bus recur at the door, then outside it.
-        if ((before < .64f && t >= .64f) || (before < .92f && t >= .92f) || (before < 1.46f && t >= 1.46f))
-            UiFoley.PlayWorld(body, body.ToGlobal(new Vector3(1.23f,1.2f,0)), "wood_tap", -6, 8, 2);
+        // A word of recognition first. The knocks interrupt an ordinary conversation.
         if (before<1.6f && t>=1.6f) UiFoley.PlayWorld(body, _coachView.GlobalPosition, "metal_rattle", -13f, 4, 2);
-        if (before<8.18f && t>=8.18f) UiFoley.PlayWorld(body, _coachView.GlobalPosition, "door_creak", -11f, 4, 2);
+        if ((before < 8.86f && t >= 8.86f) || (before < 9.14f && t >= 9.14f) || (before < 9.68f && t >= 9.68f))
+            UiFoley.PlayWorld(body, body.ToGlobal(new Vector3(1.23f,1.2f,0)), "wood_tap", -6, 8, 2);
+        if (before<16.61f && t>=16.61f) UiFoley.PlayWorld(body, _coachView.GlobalPosition, "door_creak", -11f, 4, 2);
         _coachLine!.Text = t switch
         {
-            <1.7f => "К А З А Н Ь    —    К А Р А   У Р М А Н",
-            <5.1f => "Тәрәзәгә кем шакый соң?\nА кто это в окно стучит?",
-            <8.48f => "Кара Урманда төнлә куркыныч, улым. Машинаны көт.\nВ Кара-Урмане ночью опасно, сынок. Дождись машины.",
+            <1.7f => "К А Р А   У Р М А Н",
+            <4.8f => "Син Мансур оныгымы әллә?\nТы, случаем, не внук Мансура?",
+            <6.6f => "Әйе. Таныдыгызмы?\nДа. Узнали?",
+            <8.78f => "Күзләрең нәкъ аныкы.\nГлаза один в один его.",
+            <10.46f => _accessibility.Subtitles ? "[Три удара в стекло]" : "",
+            <12.9f => "Син дә ишеттеңме?\nТы тоже слышал?",
+            <16.66f => "Кара Урманда төнлә куркыныч, улым. Машинаны көт.\nВ Кара-Урмане ночью опасно, сынок. Дождись машины.",
             _ => "Кара Урман! Кем төшә?\nКара-Урман! Кто выходит?"
         };
-        _coachFade!.Color = new Color(0,0,0,1-Mathf.SmoothStep(0,.52f,t)+Mathf.SmoothStep(10.3f,10.87f,t));
+        _coachFade!.Color = new Color(0,0,0,1-Mathf.SmoothStep(0,.52f,t)+Mathf.SmoothStep(18.86f,19.47f,t));
         return true;
     }
 
     private void ClearCoach()
     {
+        HideProloguePhone();
         DropKazan();
         if (_coachRider is { } rider && GodotObject.IsInstanceValid(rider))
         {
