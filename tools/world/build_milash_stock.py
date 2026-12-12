@@ -2,7 +2,8 @@
 
 Usage: python3 tools/world/build_milash_stock.py /path/to/Milash
 The art directory contains original PNGs under single/ and optional Tatar
-replacements under tat/. Keep these masters and their prompts outside the game.
+replacements under tat/. Matching photo_wraps/<key>.png contains the rear
+and both side continuations in one ImageGen sheet per product. Keep these masters and their prompts outside the game.
 Requires NumPy, Pillow and SciPy. The JPEG stream is the embedded glTF texture.
 """
 import io
@@ -14,6 +15,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from scipy import ndimage
+import milash_print
 
 root = Path(__file__).resolve().parents[2]
 art = Path(sys.argv[1])
@@ -397,7 +399,7 @@ def finish(positions,uv,indices):
     return pos,normals,np.array(uv,dtype='<f4'),faces
 
 
-def glb(key, file, family, length):
+def glb(key, file, family, length, index, sheet_path):
     image = Image.open(file).convert('RGB')
     pos,normals,uv,faces = solid(image, family, length*.01, key)
     limits = np.array([.1861,.3001,.1281])
@@ -407,6 +409,7 @@ def glb(key, file, family, length):
         raise ValueError(f"{key} print extends beyond the source photograph")
     # Embed a GPU-sized copy. The unmodified high-resolution master remains in art.
     image.thumbnail((768,768),Image.Resampling.LANCZOS)
+    image,(pos,normals,uv,faces)=milash_print.wrap(image,(pos,normals,uv,faces),index,sheet_path,family)
     stream = io.BytesIO()
     image.save(stream, format='JPEG', quality=91, subsampling=0)
     views, acc, data = [], [], bytearray()
@@ -440,6 +443,7 @@ def generate():
         records = json.loads((art/(group+'.json')).read_text())
         catalogue.append((group, '|'.join(r[5] for r in records), ''.join(r[6] for r in records),
                           [r[7] for r in records], [r[8] for r in records]))
+    print_time=Path(milash_print.__file__).stat().st_mtime
     missing = []
     for group,names,families,spans,grams in catalogue:
         listing = art/(group+'.json')
@@ -451,15 +455,17 @@ def generate():
             file = art/'tat'/(key+'.png')
             if not file.exists():
                 file = art/'single'/file.name
+            unit = unit.replace(' шт.', ' данә').replace(' пара', ' пар').replace('листов','бит').replace('цветов','төс').replace('коробок','кап')
             family = families[i]
             if file.exists():
                 path = dest/(key+'.glb')
-                if not path.exists() or path.stat().st_mtime < max(file.stat().st_mtime,Path(__file__).stat().st_mtime):
-                    dims = glb(key,file,family,spans[i])
+                sheet_path = art/'photo_wraps'/file.name
+                sheet_time = sheet_path.stat().st_mtime if sheet_path.exists() else 0
+                if not path.exists() or path.stat().st_mtime < max(sheet_time,print_time,listing.stat().st_mtime,file.stat().st_mtime,Path(__file__).stat().st_mtime):
+                    dims = glb(key,file,family,spans[i],len(lines),sheet_path)
                     print(key, np.rint(dims*1000).astype(int))
             else:
                 missing.append(key)
-            unit = unit.replace(' шт.', ' данә').replace(' пара', ' пар').replace('листов','бит').replace('цветов','төс').replace('коробок','кап')
             values = [supplies.get(key,key),key,names.split('|')[i],title,unit,origin,price,grams[i],family]
             lines.append('        new('+', '.join(json.dumps(x,ensure_ascii=False) for x in values)+'),')
     out = root/'game/scripts/MilashStock.cs'
