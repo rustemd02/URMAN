@@ -3,7 +3,7 @@ using Godot;
 namespace Urman.Godot;
 
 /// <summary>
-/// Presentation-only bridge from the Blender character kit with CC0 head derivatives.
+/// Presentation bridge for the fitted Rocketbox cast and the legacy Blender kits.
 /// One authored character prefix is selected per NPC placement; the adapter
 /// never creates physics bodies or owns dialogue/progression state.
 /// </summary>
@@ -12,21 +12,38 @@ public static class GeneratedCharacterKitDressing
     public const string ScenePath = "res://assets/generated/urman_character_kit.glb";
 
     /// <summary>
-    /// Skinned village cast. Refit the clothes against the checked-in bind
-    /// poses with tools/world/village_people.py --wardrobe.
+    /// Legacy village kit retained for the uniformed officer. Individual
+    /// residents are exported by tools/world/rocket_village.py.
     /// </summary>
     public const string HumanScenePath = "res://assets/generated/urman_character_kit_v2.glb";
     private static readonly HashSet<string> HumanPrefixes = new(StringComparer.Ordinal) { "Mansur", "Gulsina", "Naila", "TimurHazrat", "Alsu", "Rinat", "Resident", "Tamara", "PhoneGuy" };
     private static PackedScene? _humanKit;
+    private static readonly Dictionary<string, PackedScene> ResidentScenes = new(StringComparer.Ordinal);
+
+    // Keep the officer's authored uniform and catalogue seat. The three
+    // pupils have independent bodies even though their story prefixes are shared.
+    private static string? ResidentModel(string id, string prefix) => (id, prefix) switch
+    {
+        ("police-duty-officer", _) => null,
+        ("resident-kid-1", "PhoneGuy") => "Kid1",
+        ("resident-kid-2", "Alsu") => "Kid2",
+        ("resident-kid-3", "PhoneGuy") => "Kid3",
+        (_, "Alsu") when VillageSeason.Summer && VillageFabric.IsAlsu(id) => "AlsuSummer",
+        _ => prefix
+    };
+
+    private static PackedScene LoadResident(string source)
+    {
+        if (!ResidentScenes.TryGetValue(source, out var scene) || !GodotObject.IsInstanceValid(scene))
+            ResidentScenes[source] = scene = ResourceLoader.Load<PackedScene>(source);
+        return scene;
+    }
 
     public static bool UsesHumanKit(string prefix) => HumanPrefixes.Contains(prefix);
 
     /// <summary>
     /// VIS-044/VIS-103: the people a conversation camera actually holds at 1–2 m.
-    /// Only these prefixes get the hero face pass (mid-forms in the source mesh,
-    /// softened skin-scan detail at runtime); the rest of the cast keeps the
-    /// ordinary soft response. The set is deliberate, not a template: every entry
-    /// carries its own authored shape in tools/blender/generate_character_kit_v2.py.
+    /// Used to tag the close-camera skin response.
     /// </summary>
     public static readonly IReadOnlyCollection<string> HeroConversationPrefixes =
         new HashSet<string>(StringComparer.Ordinal) { "Mansur", "Gulsina", "Alsu", "TimurHazrat" };
@@ -34,7 +51,7 @@ public static class GeneratedCharacterKitDressing
     /// <summary>VIS-048 prototype: the woodpile resident has no authored resident ID.</summary>
     private const string GovernedDistantCharacterId = "background_resident";
 
-    // Every NPC instantiates this one kit. Without a managed owner its C#
+    // Without a managed owner the cached PackedScene C#
     // wrapper can be collected between two loads while Godot still caches the
     // native scene; the next Load then swaps a dead GC handle ("Handle is not
     // initialized") and the NPC is not attached. Keep the wrapper alive.
@@ -52,6 +69,7 @@ public static class GeneratedCharacterKitDressing
     {
         _kit = null;
         _humanKit = null;
+        ResidentScenes.Clear();
         HumanMaterials.Clear();
         VillageFabric.ClearCache();
         VillageGarmentMotion.ClearCache();
@@ -65,11 +83,13 @@ public static class GeneratedCharacterKitDressing
         bool sheltered = false)
     {
         var human = UsesHumanKit(prefix);
-        var source = human ? HumanScenePath : ScenePath;
+        var model = human ? ResidentModel(characterId, prefix) : null;
+        var source = model != null ? $"res://assets/third_party/rocketbox/{model}.glb"
+            : human ? HumanScenePath : ScenePath;
         // VIS-048 step 1: startup is measured in its own phases so a station receipt
         // can separate "the kit was loaded" from "this person is being animated".
         var startupBegin = Time.GetTicksUsec();
-        var packed = human
+        var packed = model != null ? LoadResident(source) : human
             ? _humanKit is not null && GodotObject.IsInstanceValid(_humanKit) ? _humanKit : _humanKit = ResourceLoader.Load<PackedScene>(source)
             : _kit is not null && GodotObject.IsInstanceValid(_kit) ? _kit : _kit = ResourceLoader.Load<PackedScene>(source);
         if (packed is null)
@@ -159,30 +179,16 @@ public static class GeneratedCharacterKitDressing
             instance.QueueFree();
             throw new InvalidOperationException($"Generated character prefix '{prefix}' selected no meshes.");
         }
-        if (portrait.Length != 0)
-            FitSchoolchild(selected, portrait == "Older" ? 1.10f : 1.16f);
-        // The named adult has her own cut, shoes and hair. Preserve the
-        // schoolchild and village extras on the shared rig in both LODs.
+        if (model != null)
+        {
+            instance.SetMeta("rocketbox", model);
+            // The authored placement already scales its walker to 80–84%.
+            // Compensate on the model, leaving the actor and route untouched.
+            if (portrait.Length != 0)
+                instance.GetNode<Node3D>($"{prefix}_Rig").Scale = Vector3.One *
+                    (model switch { "Kid1" => 1.15f, "Kid2" => 1.17f, _ => 1.22f });
+        }
         var lead = prefix == "Alsu" && VillageFabric.IsAlsu(characterId);
-        if (lead)
-        {
-            foreach (var panel in selected.Where(m => NodeName(m).StartsWith("Alsu_Lead", StringComparison.Ordinal)))
-            {
-                var name = NodeName(panel).Replace("_Lead", "_", StringComparison.Ordinal);
-                selected.Single(m => NodeName(m) == name).Mesh = panel.Mesh;
-            }
-        }
-        if (bench && prefix == "Mansur")
-        {
-            // Swap the cut, keeping the normal material names and the
-            // original skeleton. The front folds onto the seated thighs.
-            foreach (var panel in selected.Where(m => NodeName(m).StartsWith("Mansur_BenchCoat", StringComparison.Ordinal)))
-            {
-                var name = NodeName(panel).Replace("_BenchCoat", "_Coat", StringComparison.Ordinal);
-                selected.Single(m => NodeName(m) == name).Mesh = panel.Mesh;
-            }
-        }
-
         // Preserve the full head and private role costumes. Background
         // walkers already have a separate hair mesh below the winter hat.
         bool summerWalker = VillageSeason.Summer && prefix == "Resident" && !sheltered
@@ -196,7 +202,18 @@ public static class GeneratedCharacterKitDressing
             var name = NodeName(mesh);
             var isSelected = selected.Contains(mesh);
             var piece = string.Empty;
-            if (isSelected && human)
+            if (isSelected && model != null)
+            {
+                piece = name.Split('_')[1];
+                isSelected = piece switch
+                {
+                    "Knit" => VillageSeason.Winter && !sheltered,
+                    "BenchSkirt" => bench,
+                    "Skirt" => !bench,
+                    _ => true
+                };
+            }
+            else if (isSelected && human)
             {
                 piece = name.Split('_')[1];
                 isSelected = !piece.StartsWith("BenchCoat", StringComparison.Ordinal)
@@ -217,7 +234,8 @@ public static class GeneratedCharacterKitDressing
             }
 
             ConfigureVisibilityRange(mesh);
-            if (human) ApplyHumanMaterials(mesh, prefix, characterId, piece, sheltered, coatDye);
+            if (model != null) DressResident(mesh, model, piece, prefix);
+            else if (human) ApplyHumanMaterials(mesh, prefix, characterId, piece, sheltered, coatDye);
             else ApplyPainterlyMaterial(mesh, prefix, sheltered);
         }
         if (!human) FitLegacyClothes(selected, characterId, prefix);
@@ -260,7 +278,14 @@ public static class GeneratedCharacterKitDressing
                     animationPlayer.GetAnimation($"{prefix}_{suffix}").LoopMode = Animation.LoopModeEnum.Linear;
         }
         animationPlayer.Play(idleClip);
-        if (human && selected.FirstOrDefault(part => part.Visible && part.GetBlendShapeCount() == 8) is { } face
+        if (model != null)
+        {
+            var portraitMesh = selected.Single(m => NodeName(m) == $"{prefix}_FaceEyes_LOD0");
+            var lashes = selected.FirstOrDefault(m => NodeName(m) == $"{prefix}_Hair_LOD0" && m.GetBlendShapeCount() == 12);
+            instance.AddChild(new VillageExpression(portraitMesh, lashes ?? portraitMesh, animationPlayer,
+                TimberHomeStyle.StableHash(characterId), portrait.Length != 0, lead));
+        }
+        else if (human && selected.FirstOrDefault(part => part.Visible && part.GetBlendShapeCount() == 8) is { } face
             && selected.FirstOrDefault(part => part.Visible && part.GetBlendShapeCount() == 7) is { } eyes)
             instance.AddChild(new VillageExpression(face, eyes, animationPlayer, TimberHomeStyle.StableHash(characterId),
                 portrait.Length != 0, prefix == "Alsu" && lead));
@@ -281,7 +306,7 @@ public static class GeneratedCharacterKitDressing
         // person built from it stands on the ground, not only those whose
         // staging grounds them explicitly.
         if (human) GroundSolesOnAnchor(instance);
-        if (human && !bench)
+        if (model == null && human && !bench)
             VillageGarmentMotion.Attach(instance, selected, characterId, prefix, sheltered || prefix == "TimurHazrat");
         instance.SetMeta("visibleMeshCount", lod0 + lod1);
         instance.SetMeta("lod0Count", lod0);
@@ -310,38 +335,53 @@ public static class GeneratedCharacterKitDressing
         return instance;
     }
 
-    private static void FitSchoolchild(MeshInstance3D[] pieces, float headScale)
+    private static void DressResident(MeshInstance3D mesh, string model, string piece, string prefix)
     {
-        // The placement scales the whole walker down. Scale the head back up
-        // around eye level, including the hair and both seasonal hats. Share
-        // one private set of binds per source skin, across both distances.
-        foreach (var group in pieces.Where(p => p.Skin != null).GroupBy(p => p.Skin))
+        var face = piece == "FaceEyes";
+        for (int i = 0; i < mesh.Mesh.GetSurfaceCount(); i++)
         {
-            var skin = (Skin)group.Key.Duplicate();
-            var rig = group.First().GetNode<Skeleton3D>(group.First().Skeleton);
-            var head = rig.FindBone("Head");
-            for (int i = 0; i < skin.GetBindCount(); i++)
+            var key = $"rocket/{model}/{piece}/{i}";
+            if (!HumanMaterials.TryGetValue(key, out var mat))
             {
-                var name = skin.GetBindName(i).ToString();
-                if (name.Length > 0 ? name != "Head" : head < 0 || skin.GetBindBone(i) != head) continue;
-                var bind = skin.GetBindPose(i);
-                var pivot = bind.AffineInverse().Origin + new Vector3(0, .105f, .045f);
-                var fit = new Transform3D(Basis.FromScale(Vector3.One * headScale), pivot * (1f - headScale));
-                skin.SetBindPose(i, bind * fit);
-                // All weighted facial bones must scale about this same
-                // point, including jaw, teeth and the outer lip corners.
-                for (int j = 0; j < skin.GetBindCount(); j++)
+                var original = (StandardMaterial3D)mesh.Mesh.SurfaceGetMaterial(i);
+                var surface = face ? SoftSkinResponse(original, prefix) : (StandardMaterial3D)original.Duplicate();
+                surface.VertexColorUseAsAlbedo = true;
+                surface.VertexColorIsSrgb = false;
+                surface.MetallicSpecular = face ? .16f : .22f;
+                surface.Roughness = face ? .74f : .81f;
+                if (piece == "Silver")
                 {
-                    var joint = skin.GetBindName(j).ToString();
-                    if (joint.Length == 0 && skin.GetBindBone(j) >= 0)
-                        joint = rig.GetBoneName(skin.GetBindBone(j));
-                    if (joint.StartsWith("Face_", StringComparison.Ordinal))
-                        skin.SetBindPose(j, skin.GetBindPose(j) * fit);
+                    surface.Metallic = .62f;
+                    surface.MetallicSpecular = .68f;
+                    surface.Roughness = .25f;
                 }
-                foreach (var piece in group) piece.Skin = skin;
-                break;
+                var atlas = model switch
+                {
+                    "Mansur" or "Gulsina" => "elders",
+                    "TimurHazrat" => "timur",
+                    "Kid1" or "Kid2" or "Kid3" or "Rinat" => "family",
+                    "Alsu" or "AlsuSummer" => "alsu",
+                    _ => null
+                };
+                mat = surface;
+                if (face && atlas != null)
+                {
+                    var portrait = new ShaderMaterial {
+                        Shader = ResourceLoader.Load<Shader>("res://assets/third_party/rocketbox/portrait.gdshader")
+                    };
+                    portrait.SetShaderParameter("skin_map", original.AlbedoTexture);
+                    portrait.SetShaderParameter("liner", atlas == "alsu");
+                    portrait.SetShaderParameter("portrait", ResourceLoader.Load<Texture2D>(
+                        $"res://assets/textures/characters/volga_{atlas}.png"));
+                    mat = portrait;
+                }
+                HumanMaterials[key] = mat;
             }
+            mesh.SetSurfaceOverrideMaterial(i, mat);
         }
+        if (face) mesh.SetMeta("softSkinResponse", HeroConversationPrefixes.Contains(prefix) ? "hero" : "cast");
+        if (piece == "Body") SetClothAnchorMeta(mesh, true);
+        mesh.SetMeta("painterlyMaterial", "skinned resident");
     }
 
     private static void FitLegacyClothes(MeshInstance3D[] pieces, string characterId, string prefix)

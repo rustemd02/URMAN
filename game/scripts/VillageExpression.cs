@@ -3,7 +3,8 @@ using Godot;
 namespace Urman.Godot;
 
 // Clips drive posture, this layer articulates just the nearby face.
-// Shape names and bone names come from village_people and village_face_rig.
+// The resident order is defined in rocket_village.EXPRESSIONS. The legacy
+// kit has separate face and eyeball channels.
 internal partial class VillageExpression : Node
 {
     private MeshInstance3D _face = null!, _eyes = null!;
@@ -13,7 +14,7 @@ internal partial class VillageExpression : Node
     private double _elapsed;
     private int _head, _jaw, _left, _right;
     private Vector2 _gaze;
-    private bool _child, _alsu, _active;
+    private bool _child, _alsu, _active, _combined;
 
     public VillageExpression() { }
 
@@ -22,6 +23,7 @@ internal partial class VillageExpression : Node
     {
         Name = "VillageExpression";
         _face = face;
+        _combined = face.GetBlendShapeCount() == 12;
         _eyes = eyes;
         _player = player;
         _rig = face.GetNode<Skeleton3D>(face.Skeleton);
@@ -65,8 +67,9 @@ internal partial class VillageExpression : Node
             if (_active)
             {
                 Articulate(0, 0);
-                for (int i = 0; i < 8; i++) _face.SetBlendShapeValue(i, 0);
-                for (int i = 0; i < 7; i++) _eyes.SetBlendShapeValue(i, 0);
+                for (int i = 0; i < _face.GetBlendShapeCount(); i++) _face.SetBlendShapeValue(i, 0);
+                if (_eyes != _face)
+                    for (int i = 0; i < _eyes.GetBlendShapeCount(); i++) _eyes.SetBlendShapeValue(i, 0);
                 _active = false;
                 _talk = _worry = 0;
                 _gaze = Vector2.Zero;
@@ -84,8 +87,46 @@ internal partial class VillageExpression : Node
         var voice = _talk * Mathf.Clamp(.34f + .31f*Mathf.Sin(21*_time) + .27f*Mathf.Sin(13*_time), 0, 1);
         var warmth = (1-_worry) * ((_child ? .066f : _alsu ? .26f : .09f)
             + .036f*Mathf.Sin(1.64f*_time) + .20f*_talk);
+        // Keep walkers looking along their route. During a conversation
+        // follow a nearby listener within the natural range of eye travel.
+        var aim = new Vector2(.08f*Mathf.Sin(2.16f*_time), .034f*Mathf.Sin(1.32f*_time));
+        if (_head >= 0 && _talk > 0)
+        {
+            var head = _rig.GlobalTransform * _rig.GetBoneGlobalPose(_head);
+            // The imported head bone uses the FBX local axes. Remove its
+            // bind rotation so the aim is measured in the actor's +Z frame.
+            if (_combined)
+                head.Basis *= _rig.GetBoneGlobalRest(_head).Basis.Inverse();
+            var view = head.AffineInverse() * camera.GlobalPosition - new Vector3(0,.105f,.045f);
+            if (view.Z > .2f)
+                aim += new Vector2(Mathf.Clamp(3.2f*view.X/view.Z, -.62f,.62f),
+                    Mathf.Clamp(4f*view.Y/view.Z, -.55f,.5f)) * _talk;
+        }
+        _gaze = _gaze.Lerp(aim, 1-Mathf.Exp(-14f*dt));
         Articulate(voice, warmth);
         var closure = Mathf.Lerp(_child ? .128f : _alsu ? .092f : .055f, 1f, blink);
+        if (_combined)
+        {
+            // Complete visemes already include the jaw. Crossfade between
+            // them rather than adding three independent jaw displacements.
+            var round = Mathf.Max(0, Mathf.Sin(8.7f * _time)) * .64f;
+            var spread = Mathf.Max(0, -Mathf.Sin(8.7f * _time)) * .52f;
+            _face.SetBlendShapeValue(0, Mathf.Lerp(_alsu ? .125f : .155f, 1f, blink));
+            _face.SetBlendShapeValue(1, voice * (1-round-spread) * .68f);
+            _face.SetBlendShapeValue(2, warmth * .46f);
+            _face.SetBlendShapeValue(3, _worry * .52f);
+            _face.SetBlendShapeValue(4, voice * round);
+            _face.SetBlendShapeValue(5, (_talk-voice) * .26f);
+            _face.SetBlendShapeValue(6, voice * spread);
+            _face.SetBlendShapeValue(7, (.22f*warmth + .24f*_worry) * (1-blink));
+            _face.SetBlendShapeValue(8, Mathf.Max(0, _gaze.X));
+            _face.SetBlendShapeValue(9, Mathf.Max(0, -_gaze.X));
+            _face.SetBlendShapeValue(10, Mathf.Max(0, _gaze.Y));
+            _face.SetBlendShapeValue(11, Mathf.Max(0, -_gaze.Y));
+            if (_eyes != _face)
+                for (int i = 0; i < 12; i++) _eyes.SetBlendShapeValue(i, _face.GetBlendShapeValue(i));
+            return;
+        }
         _face.SetBlendShapeValue(0, closure);
         _face.SetBlendShapeValue(1, voice);
         _face.SetBlendShapeValue(2, warmth);
@@ -95,18 +136,6 @@ internal partial class VillageExpression : Node
         _face.SetBlendShapeValue(6, voice * Mathf.Max(0, -Mathf.Sin(8.7f*_time)));
         _face.SetBlendShapeValue(7, (.12f*warmth + .24f*_worry) * (1-blink));
 
-        // Keep walkers looking along their route. During a conversation
-        // follow a nearby listener within the natural range of eye travel.
-        var aim = new Vector2(.08f*Mathf.Sin(2.16f*_time), .034f*Mathf.Sin(1.32f*_time));
-        if (_head >= 0 && _talk > 0)
-        {
-            var head = _rig.GlobalTransform * _rig.GetBoneGlobalPose(_head);
-            var view = head.AffineInverse() * camera.GlobalPosition - new Vector3(0,.105f,.045f);
-            if (view.Z > .2f)
-                aim += new Vector2(Mathf.Clamp(3.2f*view.X/view.Z, -.62f,.62f),
-                    Mathf.Clamp(4f*view.Y/view.Z, -.55f,.5f)) * _talk;
-        }
-        _gaze = _gaze.Lerp(aim, 1-Mathf.Exp(-14f*dt));
         _eyes.SetBlendShapeValue(0, closure);
         _eyes.SetBlendShapeValue(1, Mathf.Max(0, _gaze.X));
         _eyes.SetBlendShapeValue(2, Mathf.Max(0, -_gaze.X));
