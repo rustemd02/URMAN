@@ -82,7 +82,12 @@ public partial class W01Controller
             phase = step == (int)Loop.Echo ? Loop.Receiver : (Loop)step;
         if (phase >= Loop.Receiver) RevealHutRuin();
         else if (phase != Loop.Door) RestoreHutKnock();
-        if (arrived || knocked || moved) _stopBusLights?.Hide();
+        if (knocked || moved)
+        {
+            _stopFired[1] = _stopFired[2] = true;
+            _stopCardLabel?.Hide();
+        }
+        else _stopCardLabel?.Show();
         SetLoop(phase, !arrived && !DevForestCaptureActive);
     }
 
@@ -106,18 +111,27 @@ public partial class W01Controller
             _stopCard.AddChild(_direction);
         }
         var at = _bearing.Position;
+        if (moved)
+        {
+            // Let the scene carry the chase. Only steer a runner facing away from the trail.
+            var (progress, lateral) = PrologueRouteProgress(feet);
+            var ahead = PrologueRoutePoint(progress + 9, 0, 1);
+            var relative = camera.ToLocal(ToGlobal(ahead));
+            _direction.Visible = !_nightmareSilence && (relative.Z > 0 || lateral > 4);
+            if (_direction.Visible) _direction.Text = relative.X < 0 ? "←   К следам" : "К следам   →";
+            return;
+        }
         var gap = feet.DistanceTo(new Vector2(at.X, at.Z));
         var age = _nightmareElapsed - _loopSince;
         var local = camera.ToLocal(_bearing.GlobalPosition);
         var arrow = local.Z > 0 ? (local.X < 0 ? "↶" : "↷") : Math.Abs(local.X) < -.25f*local.Z ? "↑" : local.X < 0 ? "←" : "→";
-        _direction.Visible = !moved && _loop != Loop.Echo && (_loop != Loop.Door || (!_prologueHutExtinguished && _nightmareElapsed > 8))
+        _direction.Visible = _loop != Loop.Echo && (_loop != Loop.Door || (!_prologueHutExtinguished && _nightmareElapsed > 8))
             && gap > 2.2f && (_loop != Loop.Window || gap > 5);
         if (_direction.Visible)
         {
             var line = $"{arrow}   {LoopInstruction()}   ·   {Mathf.CeilToInt(gap)} м";
             if (_direction.Text != line) _direction.Text = line;
         }
-        if (moved) return;
         if (_loop is Loop.Crossing or Loop.Shoulder && _stopSignal is { } signal && _stopSignalLight is { } light)
         {
             signal.Position = light.Position = at;
@@ -138,7 +152,7 @@ public partial class W01Controller
                 ShowNightmareThought("Кто-то побежал к остановке.", 2.3);
                 break;
             case Loop.Shoulder when gap < 5:
-                if (camera.ToLocal(ToGlobal(PrologueHutPosition)).Z < 5)
+                if (camera.ToLocal(ToGlobal(PrologueHutPosition + Vector3.Up * 1.8f)).Z < 5)
                 {
                     _direction.Visible = true;
                     _direction.Text = "Обернуться к дороге";
@@ -146,7 +160,7 @@ public partial class W01Controller
                 }
                 RevealHutRuin();
                 SetLoop(Loop.Receiver);
-                UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "metal_rattle", -3, 40, 12);
+                UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/radio_evp", -5, 40, 12);
                 PlayPrologueForestVoice(new Vector2(HutRadioPoint.X, HutRadioPoint.Z), "forest-name-call", "«Айдар…»", -2, 45);
                 break;
             case Loop.Receiver when gap < 2 && _foresterHut is { } hut && hut.ToLocal(camera.GlobalPosition).Z < 1.65f:

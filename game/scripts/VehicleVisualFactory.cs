@@ -58,9 +58,9 @@ public static partial class VehicleVisualFactory
         return steering;
     }
 
-    private static void BuildParkedNiva(Node3D root)
+    internal static void BuildParkedNiva(Node3D root, bool district = true)
     {
-        BuildNivaShell(root, district: true);
+        BuildNivaShell(root, district);
         NivaSteering(root);
         foreach (var x in new[] { -.78f, .78f })
         foreach (var z in new[] { -1.18f, 1.10f })

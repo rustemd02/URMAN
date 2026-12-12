@@ -209,6 +209,7 @@ public partial class W01Controller
         }
         if (ProloguePresentationPaused() || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder)
         {
+            _direction?.Hide();
             HideSignalPrompt();
             if (_prologueVoiceCaption is { } hidden) hidden.Hide();
             return;

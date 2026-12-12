@@ -845,21 +845,26 @@ public partial class W01Controller
 
     private void SignalFromRoad()
     {
-        var direction = (PrologueF03 - PrologueF02).Normalized();
-        var at = PrologueF03 + direction * 3f;
-        at.Y = ForestGroundHeight(at.X, at.Z) + .86f;
+        var direction = (PrologueF03 - PrologueF02).Slide(Vector3.Up).Normalized();
+        var at = PrologueF03 + direction * 4.8f;
+        at.Y = ForestGroundHeight(at.X, at.Z);
         var lights = new Node3D
         {
             Name = "RoadSignal", Position = at, Basis = Basis.LookingAt(-direction, Vector3.Up)
         };
         AddChild(lights);
         _pursuitLights = lights;
+        if (DisplayServer.GetName() != "headless" && ResourceLoader.Exists(VehicleVisualFactory.NivaModelPath))
+        {
+            try { VehicleVisualFactory.BuildParkedNiva(lights, district: false); }
+            catch (Exception e) { GD.PushWarning($"Road silhouette unavailable: {e.Message}"); }
+        }
         var glow = SoftDot();
         foreach (var side in new[] { -.63f, .63f })
         {
             var lamp = new SpotLight3D
             {
-                Position = Vector3.Right * side, LightColor = new Color(1f, .82f, .54f),
+                Position = new Vector3(side, .784f, -1.87f), LightColor = new Color(1f, .82f, .54f),
                 SpotRange = 46f, SpotAngle = 24f, LightEnergy = 6f, SpotAttenuation = .65f
             };
             lights.AddChild(lamp);

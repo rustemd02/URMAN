@@ -7,7 +7,31 @@ public partial class W01Controller
 {
     // Last metres of the Kazan service. The window looks out on the actual
     // turnout and porch light. No second forest and no movement of Aidar's body.
-    private Node3D? _coach;
+    private Node3D? _coach, _departingCoach;
+    private VehicleMechanicalAudio? _departingMotor;
+
+    private static void PlaceCoach(Node3D body, float v)
+    {
+        static Vector3 Road(float distance) => StopPoint(4.15f + PrologueRoadBend(distance), distance, .73f);
+        body.Position = Road(v);
+        body.Basis = Basis.LookingAt(Road(v + 2) - Road(v - 2), Vector3.Up);
+    }
+
+    private void LeaveCoach()
+    {
+        _departingCoach = _coach;
+        _departingMotor = _coachMotor;
+        _coach = null;
+        ClearCoach();
+    }
+
+    private void RemoveDepartingCoach()
+    {
+        if (GodotObject.IsInstanceValid(_departingCoach)) _departingCoach!.QueueFree();
+        _departingCoach = null;
+        _departingMotor = null;
+    }
+
     private Camera3D? _coachView, _coachReturn;
     private FirstPersonController? _coachRider;
     private ProcessModeEnum _coachPreviousMode;
@@ -26,13 +50,8 @@ public partial class W01Controller
         _coachSession = session;
         _coachReturn = previous;
         _coachTime = 0;
-        var (_, across) = PrologueStopAxes();
-        var body = _coach = new Node3D
-        {
-            Name = "KazanLastService",
-            Position = StopPoint(4.15f, -52f, .73f),
-            Basis = Basis.LookingAt(new Vector3(across.X, 0, across.Y), Vector3.Up)
-        };
+        var body = _coach = new Node3D { Name = "KazanLastService" };
+        PlaceCoach(body, -52);
         AddChild(body);
         try
         {
@@ -123,6 +142,39 @@ public partial class W01Controller
                 Part("Grab",new(x,1.175f,back),new(.35f,.042f,.047f), rim);
             }
         }
+        // Keep the same lit interior visible from the stop after the doors shut.
+        var enamel = PainterlyMaterialLibrary.ForColor("c9c4a4", "metal");
+        var skirt = PainterlyMaterialLibrary.ForColor("315654", "metal");
+        var tail = new StandardMaterial3D { AlbedoColor = new("841915"), EmissionEnabled = true,
+            Emission = new("ff2916"), EmissionEnergyMultiplier = 4 };
+        Part("RearApron", new(0,.15f,2.77f), new(2.53f,1.29f,.08f), enamel);
+        Part("RearWindow", new(0,1.33f,2.75f), new(2.52f,1.09f,.055f), rim);
+        Part("RearHeader", new(0,2.04f,2.77f), new(2.54f,.43f,.08f), enamel);
+        Part("RearBumper", new(0,-.28f,2.85f), new(2.61f,.16f,.19f), rim);
+        Part("VentPanel", new(0,.22f,2.83f), new(1.38f,.46f,.04f), skirt);
+        for (int i=0; i<7; i++)
+            Part("Vent", new(0,.04f+i*.055f,2.86f), new(1.31f,.023f,.026f), rim);
+        foreach (var side in new[] {-1f, 1f})
+        {
+            Part("SidePanel", new(side*1.275f,.28f,-.5f), new(.055f,.95f,6.6f), enamel);
+            Part("Belt", new(side*1.31f,.61f,-.5f), new(.022f,.14f,6.6f), skirt);
+            Part("Corner", new(side*1.22f,1.3f,2.62f), new(.15f,1.14f,.34f), enamel);
+            Part("TailHousing", new(side*1.03f,.14f,2.846f), new(.28f,.47f,.09f), rim);
+            Part("StopLamp", new(side*1.03f,.17f,2.9f), new(.21f,.19f,.04f), tail);
+            Part("MarkerLamp", new(side*1.06f,2.08f,2.83f), new(.16f,.065f,.04f), tail);
+            foreach (var z in new[] {-2.48f,1.59f})
+            {
+                foreach (var hub in new[] {false,true})
+                {
+                    float radius = hub ? .224f : .45f;
+                    body.AddChild(new MeshInstance3D { Name = hub ? "SteelHub" : "Tyre",
+                        Position = new(side*(hub ? 1.322f : 1.18f),-.225f,z),
+                        Rotation = new(0,0,Mathf.Pi/2), MaterialOverride = hub ? skirt : rim,
+                        Mesh = new CylinderMesh { TopRadius=radius, BottomRadius=radius,
+                            Height=hub ? .048f : .28f, RadialSegments=24 } });
+                }
+            }
+        }
         // Reuse the dressed, seated village cast. This is a fellow passenger,
         // never a registered villager, quest giver or persistent scene actor.
         var seat = new Node3D { Name = "Passenger", Position = new(-.83f,0,-.39f), RotationDegrees = new(0,38,0) };
@@ -141,7 +193,7 @@ public partial class W01Controller
         if (_coach == null || e is InputEventKey { Echo: true } || e.IsActionPressed("pause")
             || !e.IsActionPressed(PrologueSkipAction) || ProloguePresentationPaused()) return false;
         GetViewport().SetInputAsHandled();
-        ClearCoach();
+        LeaveCoach();
         return true;
     }
 
@@ -165,22 +217,25 @@ public partial class W01Controller
         if (paused) return true;
         if (t >= 10.9f)
         {
-            ClearCoach();
+            LeaveCoach();
             return false;
         }
-        body.Position=StopPoint(4.15f,-3.5f-48.5f*brake*brake,.73f);
+        PlaceCoach(body, -3.5f-48.5f*brake*brake);
         var calm = _accessibility.ReducedMotion;
         var glance = Mathf.SmoothStep(1.24f,2.55f,t)-Mathf.SmoothStep(5.1f,7.44f,t);
         var settle = Mathf.Sin(Mathf.Clamp((t-7f)*1.6f,0,Mathf.Pi));
         _coachView!.RotationDegrees = new(-5f-(calm?0:4*settle),calm?-9:Mathf.Lerp(-58,51,glance),0);
         _coachView.Position = new(.08f,1.24f+(calm?0:.007f*brake*Mathf.Sin(21*t)),.12f-(calm?0:settle*.068f));
+        // The three taps on the moving bus recur at the door, then outside it.
+        if ((before < .64f && t >= .64f) || (before < .92f && t >= .92f) || (before < 1.46f && t >= 1.46f))
+            UiFoley.PlayWorld(body, body.ToGlobal(new Vector3(1.23f,1.2f,0)), "wood_tap", -6, 8, 2);
         if (before<1.6f && t>=1.6f) UiFoley.PlayWorld(body, _coachView.GlobalPosition, "metal_rattle", -13f, 4, 2);
         if (before<8.18f && t>=8.18f) UiFoley.PlayWorld(body, _coachView.GlobalPosition, "door_creak", -11f, 4, 2);
         _coachLine!.Text = t switch
         {
             <1.7f => "К А З А Н Ь    —    К А Р А   У Р М А Н",
-            <5.1f => "Кара Урманда караңгыда йөрү куркыныч, улым.\nВ Кара-Урмане в темноте опасно, сынок.",
-            <8.48f => "Сукмактан барма. Машинаны көт.\nНе ходи по тропе. Дождись машины.",
+            <5.1f => "Ишеттеңме? Мин дә ишеттем.\nСлышал? Я тоже слышала.",
+            <8.48f => "Кара Урманда хәзер куркыныч. Машинаны көт.\nВ Кара-Урмане сейчас опасно. Дождись машины.",
             _ => "Кара Урман! Кем төшә?\nКара-Урман! Кто выходит?"
         };
         _coachFade!.Color = new Color(0,0,0,1-Mathf.SmoothStep(0,.52f,t)+Mathf.SmoothStep(10.3f,10.87f,t));

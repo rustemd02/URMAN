@@ -27,7 +27,6 @@ public partial class W01Controller
     private SpotLight3D? _stopLamp;
     private OmniLight3D? _stopLampFill, _stopShelterFill;
     private StandardMaterial3D? _stopBulb;
-    private Node3D? _stopBusLights;
     private MeshInstance3D? _stopSignal;
     private OmniLight3D? _stopSignalLight;
     private Node3D? _stopMitten;
@@ -279,21 +278,6 @@ public partial class W01Controller
         };
         stop.AddChild(flakes);
 
-        // The tail lights of the bus that has just left him here.
-        _stopBusLights = new Node3D { Name = "BusTailLights", Position = StopPoint(StopRoadNear + 1.6f, 7f, .95f) };
-        var red = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(.3f, .02f, .02f), EmissionEnabled = true, Emission = new Color(1f, .12f, .08f),
-            EmissionEnergyMultiplier = 3.2f, DisableFog = true
-        };
-        foreach (var side in new[] { -.85f, .85f })
-            _stopBusLights.AddChild(new MeshInstance3D
-            {
-                Mesh = new SphereMesh { Radius = .09f, Height = .18f, RadialSegments = 8, Rings = 4 },
-                Position = along3 * side, MaterialOverride = red, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            });
-        stop.AddChild(_stopBusLights);
-
         // The torch that answers from the trees: two short blinks.
         _stopSignal = new MeshInstance3D
         {
@@ -380,11 +364,8 @@ public partial class W01Controller
         if (_stopLampFill is { } fill && GodotObject.IsInstanceValid(fill)) fill.LightEnergy = StopLampFillEnergy;
         if (_stopShelterFill is { } bounce && GodotObject.IsInstanceValid(bounce)) bounce.LightEnergy = StopShelterFillEnergy;
         if (_stopBulb is { } bulb) bulb.EmissionEnergyMultiplier = 2f;
-        if (_stopBusLights is { } bus && GodotObject.IsInstanceValid(bus))
-        {
-            bus.Visible = true;
-            bus.Position = StopPoint(StopRoadNear + 1.6f, 7f, .95f);
-        }
+        RemoveDepartingCoach();
+        _direction?.Hide();
         if (_stopCardLabel is { } card && GodotObject.IsInstanceValid(card)) card.Modulate = new Color(1, 1, 1, 0);
     }
 
@@ -411,11 +392,15 @@ public partial class W01Controller
         if (_stopCardLabel is { } card && GodotObject.IsInstanceValid(card))
             card.Modulate = new Color(1, 1, 1, Mathf.SmoothStep(1.2f, 2.8f, (float)t) * (1f - Mathf.SmoothStep(8f, 10f, (float)t)));
         // The bus pulls away down the road and is gone.
-        if (_stopBusLights is { Visible: true } bus && GodotObject.IsInstanceValid(bus))
+        if (_departingCoach is { } bus && GodotObject.IsInstanceValid(bus))
         {
-            var travelled = 7f + (float)(t * t) * .55f + (float)t * 2.2f;
-            bus.Position = StopPoint(StopRoadNear + 1.6f, travelled, .95f);
-            if (travelled > 150f) bus.Visible = false;
+            var travelled = -3.5f + (float)(t * t) * .55f + (float)t * 3.2f;
+            if (travelled > 79f) RemoveDepartingCoach();
+            else
+            {
+                PlaceCoach(bus, travelled);
+                _departingMotor?.SetState(VehicleKind.Niva, true, 3.2f + 1.1f*(float)t, .35f, false, 1550);
+            }
         }
 
         if (_loop == Loop.Door && !_prologueHutExtinguished)
@@ -599,6 +584,5 @@ public partial class W01Controller
                 glow.CreateTween().TweenProperty(glow, "light_energy", 0f, .8);
         if (_stopBulb is { } bulb)
             GetTree().CreateTimer(.8).Timeout += () => bulb.EmissionEnergyMultiplier = 0f;
-        _stopFired[1] = true;
     }
 }

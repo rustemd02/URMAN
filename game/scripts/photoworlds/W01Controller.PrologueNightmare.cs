@@ -24,7 +24,6 @@ public partial class W01Controller
     private double _nightmareRecognitionAt;
     // The dream walk is a little heavier than the village walk. Tune here.
     private const float NightmarePaceScale = .90f;
-    private float _nightmareBestProgress;
     private bool _nightmareSilence;
     private bool _nightmareClimax;
     private bool _prologueCaptionThought;
@@ -360,7 +359,6 @@ public partial class W01Controller
         Array.Clear(_nightmareFired);
         _nightmareElapsed = 0;
         _nightmareRecognitionAt = 0;
-        _nightmareBestProgress = 0;
         _nightmareSilence = false;
         _nightmareClimax = false;
         _prologueCaptionThought = false;
@@ -376,10 +374,6 @@ public partial class W01Controller
         var t = _nightmareElapsed;
         player.HoldPaceScale(branchMoved ? 1f : NightmarePaceScale);
         var (p, _) = PrologueRouteProgress(feet);
-        if (p > _nightmareBestProgress + .5f)
-        {
-            _nightmareBestProgress = p;
-        }
         if (_nightmareEyeLight is { } eyeLight && GodotObject.IsInstanceValid(eyeLight))
             eyeLight.GlobalPosition = player.GlobalPosition + Vector3.Up * 1.9f - player.GlobalBasis.Z * .6f;
 
@@ -447,6 +441,7 @@ public partial class W01Controller
     {
         if (_nightmareClimax) return;
         _nightmareClimax = true;
+        _direction?.Hide();
         _prologueExitDispatching = true;
         _prologueEndTarget?.SetPresentationEnabled(false);
         var cut = false;
