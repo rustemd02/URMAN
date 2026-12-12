@@ -92,12 +92,13 @@ public partial class Act1ConnectedWorld
 
     private ShaderMaterial? _warmFootpath;
 
-    private static ShaderMaterial CompactedSoil(bool footpath)
+    private static ShaderMaterial CompactedSoil(bool footpath, bool apron = true)
     {
         var soil = new ShaderMaterial { Shader = new Shader { Code = """
             shader_type spatial;
             render_mode cull_disabled;
             uniform bool footpath;
+            uniform bool apron;
             uniform bool autumn;
             varying vec2 ground;
             void vertex() {
@@ -114,7 +115,7 @@ public partial class Act1ConnectedWorld
                 if (footpath) {
                     // UV2 holds metres outside the road and metres to the door.
                     // Break up the ends of the short apron at each threshold.
-                    if (rim > 1.02 || UV2.x < .04+ragged*.51 || UV2.y < .13+ragged*.49) discard;
+                    if (rim > 1.02 || (apron && (UV2.x < .04+ragged*.51 || UV2.y < .13+ragged*.49))) discard;
                 } else if (rim > .96) discard;
                 float moss = smoothstep(footpath ? .44 : .72,1.,rim);
                 float track = footpath ? 0. : 1.-smoothstep(.05,.21,abs(side-.4+ragged*.1));
@@ -127,6 +128,7 @@ public partial class Act1ConnectedWorld
             }
             """ } };
         soil.SetShaderParameter("footpath", footpath);
+        soil.SetShaderParameter("apron", apron);
         soil.SetShaderParameter("autumn", VillageSeason.Autumn);
         return soil;
     }
@@ -134,8 +136,10 @@ public partial class Act1ConnectedWorld
     private static void DressMainStreet(Node3D core)
     {
         var soil = CompactedSoil(false);
+        var pathSoil = CompactedSoil(true, false);
         foreach (var lane in core.GetNode<Node3D>("OpenPartStreets").GetChildren().OfType<MeshInstance3D>())
-            if (!lane.Name.ToString().Contains("walk", StringComparison.Ordinal)) lane.MaterialOverride = soil;
+            lane.MaterialOverride = lane.Name.ToString().Contains("walk", StringComparison.Ordinal)
+                ? pathSoil : soil;
         var pavement = new ShaderMaterial { Shader = new Shader { Code = """
             shader_type spatial;
             render_mode cull_disabled;
@@ -188,5 +192,188 @@ public partial class Act1ConnectedWorld
         pavement.SetShaderParameter("autumn", VillageSeason.Autumn);
         core.GetNode<MeshInstance3D>("AgentBExteriorWorld/AgentB_TerrainRoadKit/URMAN_AgentB_TerrainRoadKit/Road_Main").MaterialOverride = pavement;
         core.GetNode<MeshInstance3D>("NorthContinuousWinterRoads/Main").MaterialOverride = pavement;
+    }
+
+    // Road triangles and the jittered ground grid have different diagonals.
+    // Split at those diagonals once, after the last terrain grading pass.
+    private readonly record struct RoadPoint(Vector2 Xz, Vector2 Uv, Vector2 Secondary, Color Tint)
+    {
+        public RoadPoint Between(RoadPoint b, float t) =>
+            new(Xz.Lerp(b.Xz,t), Uv.Lerp(b.Uv,t), Secondary.Lerp(b.Secondary,t), Tint.Lerp(b.Tint,t));
+    }
+
+    private static Vector2 FlatRoadPoint(Vector3 p) => new(p.X, p.Z);
+    private static Vector2I RoadCell(Vector2 p) => new(Mathf.FloorToInt(p.X / 2), Mathf.FloorToInt(p.Y / 2));
+
+    private void FitVillageStreets()
+    {
+        NpcStreets.PendingPaving.Add(GetNode<MeshInstance3D>("Act1CoreWorldGreybox/SovkhozSquare/MaidanPaving"));
+        var contact = GetNode<CollisionShape3D>(
+            "Act1CoreWorldGreybox/AgentBExteriorWorld/AgentB_TerrainCollision/AgentB_TerrainFaces");
+        var ground = ((ConcavePolygonShape3D)contact.Shape).GetFaces();
+        var world = contact.GlobalTransform;
+        for (int i = 0; i < ground.Length; i++) ground[i] = world * ground[i];
+        var cells = new Dictionary<Vector2I, List<int>>();
+        for (int i = 0; i < ground.Length; i += 3)
+        {
+            var a = FlatRoadPoint(ground[i]);
+            var b = FlatRoadPoint(ground[i+1]);
+            var c = FlatRoadPoint(ground[i+2]);
+            var lo = RoadCell(a.Min(b).Min(c));
+            var hi = RoadCell(a.Max(b).Max(c));
+            for (int z = lo.Y; z <= hi.Y; z++)
+            for (int x = lo.X; x <= hi.X; x++)
+            {
+                var cell = new Vector2I(x,z);
+                if (!cells.TryGetValue(cell, out var faces)) cells[cell] = faces = [];
+                faces.Add(i);
+            }
+        }
+        var visited = new int[ground.Length / 3];
+        int stamp = 0;
+        foreach (var lane in NpcStreets.PendingPaving)
+        {
+            var source = lane.Mesh;
+            var isPlaza = lane.Name == "MaidanPaving";
+            float lift = isPlaza ? .022f : lane.Name.ToString().Contains("walk", StringComparison.Ordinal) ? .014f : .018f;
+            bool snow = VillageSeason.Winter && !isPlaza;
+            using var arrays = source.SurfaceGetArrays(0);
+            var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            var uv = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+            var uv2 = arrays[(int)Mesh.ArrayType.TexUV2].VariantType == Variant.Type.Nil
+                ? Array.Empty<Vector2>() : arrays[(int)Mesh.ArrayType.TexUV2].AsVector2Array();
+            var colors = arrays[(int)Mesh.ArrayType.Color].VariantType == Variant.Type.Nil
+                ? Array.Empty<Color>() : arrays[(int)Mesh.ArrayType.Color].AsColorArray();
+            var indices = arrays[(int)Mesh.ArrayType.Index].VariantType == Variant.Type.Nil
+                ? Array.Empty<int>() : arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+            if (indices.Length == 0) indices = Enumerable.Range(0,vertices.Length).ToArray();
+            var toWorld = lane.GlobalTransform;
+            var local = toWorld.AffineInverse();
+            var points = new RoadPoint[vertices.Length];
+            // Retain the moulded winter shoulder offset over the new base plane.
+            // At the square carry the paving to the two drive entries and the walk.
+            var plaza = AgentBAct1Layout.PlazaRect;
+            var drive = AgentBAct1Layout.PlazaDriveAxis;
+            for (int i = 0; i < points.Length; i++)
+            {
+                var point = toWorld * vertices[i];
+                var tex = uv[i];
+                if (isPlaza && Mathf.IsEqualApprox(point.X, plaza.X1))
+                {
+                    float Entry(Vector2 end, float halfWidth) =>
+                        1f - Mathf.SmoothStep(halfWidth, halfWidth + 1f, Mathf.Abs(point.Z - end.Y));
+                    var reach = Mathf.Max(Entry(AgentBAct1Layout.PlazaWalkAxis[0], 1f),
+                        Mathf.Max(Entry(drive[0], 2f), Entry(drive[^1], 2f)));
+                    point.X += reach * StreetClearance(point);
+                    tex = FlatRoadPoint(point) * .25f;
+                }
+                var extra = uv2.Length == 0 ? default : uv2[i];
+                if (snow) extra.X = Mathf.Clamp(point.Y - AgentBAct1HeightField.CollisionGround(point.X, point.Z), .01f, .11f);
+                points[i] = new(FlatRoadPoint(point), tex, extra, colors.Length == 0 ? Colors.White : colors[i]);
+            }
+            var output = new List<int>(indices.Length);
+            var positions = new List<Vector3>();
+            var normals = new List<Vector3>();
+            var texture = new List<Vector2>();
+            var secondary = new List<Vector2>();
+            var tones = new List<Color>();
+            var remap = new Dictionary<RoadPoint,int>();
+            int Vertex(RoadPoint v, Vector3 origin, Vector3 n)
+            {
+                if (remap.TryGetValue(v, out int index)) return index;
+                index = positions.Count;
+                remap[v] = index;
+                var d = v.Xz - FlatRoadPoint(origin);
+                float y = origin.Y - (d.X*n.X + d.Y*n.Z)/n.Y;
+                positions.Add(local * new Vector3(v.Xz.X, y + (snow ? v.Secondary.X : lift), v.Xz.Y));
+                normals.Add(Vector3.Zero);
+                texture.Add(v.Uv);
+                if (uv2.Length > 0) secondary.Add(v.Secondary);
+                if (colors.Length > 0) tones.Add(v.Tint);
+                return index;
+            }
+            var input = new RoadPoint[8];
+            var clipped = new RoadPoint[8];
+            for (int k = 0; k < indices.Length; k += 3)
+            {
+                var a = points[indices[k]];
+                var b = points[indices[k+1]];
+                var c = points[indices[k+2]];
+                var min = a.Xz.Min(b.Xz).Min(c.Xz);
+                var max = a.Xz.Max(b.Xz).Max(c.Xz);
+                var lo = RoadCell(min);
+                var hi = RoadCell(max);
+                stamp++;
+                for (int z = lo.Y; z <= hi.Y; z++)
+                for (int x = lo.X; x <= hi.X; x++)
+                {
+                    if (!cells.TryGetValue(new(x,z), out var faces)) continue;
+                    foreach (int i in faces)
+                    {
+                        if (visited[i/3] == stamp) continue;
+                        visited[i/3] = stamp;
+                        var p = ground[i];
+                        var q = ground[i+1];
+                        var r = ground[i+2];
+                        var low = p.Min(q).Min(r);
+                        var high = p.Max(q).Max(r);
+                        if (high.X <= min.X || high.Z <= min.Y || low.X >= max.X || low.Z >= max.Y) continue;
+                        var n = (r-p).Cross(q-p);
+                        if (Mathf.Abs(n.Y) < .000001f) continue;
+                        var sign = Mathf.Sign(n.Y);
+                        input[0] = a; input[1] = b; input[2] = c;
+                        int count = 3;
+                        for (int edge = 0; edge < 3 && count >= 3; edge++)
+                        {
+                            var start = FlatRoadPoint(ground[i+edge]);
+                            var delta = FlatRoadPoint(ground[i+(edge+1)%3]) - start;
+                            var prev = input[count-1];
+                            float last = sign * delta.Cross(prev.Xz-start);
+                            int kept = 0;
+                            for (int j = 0; j < count; j++)
+                            {
+                                var next = input[j];
+                                float distance = sign * delta.Cross(next.Xz-start);
+                                if (last * distance < 0)
+                                    clipped[kept++] = prev.Between(next, last/(last-distance));
+                                if (distance >= 0) clipped[kept++] = next;
+                                prev = next;
+                                last = distance;
+                            }
+                            count = kept;
+                            (input,clipped) = (clipped,input);
+                        }
+                        for (int j = 2; j < count; j++)
+                        {
+                            var area = (input[j-1].Xz-input[0].Xz).Cross(input[j].Xz-input[0].Xz);
+                            if (Mathf.Abs(area) < 1e-8f) continue;
+                            int u = Vertex(input[0],p,n), v = Vertex(input[j-1],p,n), w = Vertex(input[j],p,n);
+                            if (area < 0) (v,w) = (w,v);
+                            var normal = (positions[w]-positions[u]).Cross(positions[v]-positions[u]);
+                            normals[u] += normal; normals[v] += normal; normals[w] += normal;
+                            output.Add(u); output.Add(v); output.Add(w);
+                        }
+                    }
+                }
+            }
+            if (output.Count > 0)
+            {
+                for (int i = 0; i < normals.Count; i++) normals[i] = normals[i].Normalized();
+                using var result = new global::Godot.Collections.Array();
+                result.Resize((int)Mesh.ArrayType.Max);
+                result[(int)Mesh.ArrayType.Vertex] = positions.ToArray();
+                result[(int)Mesh.ArrayType.Normal] = normals.ToArray();
+                result[(int)Mesh.ArrayType.TexUV] = texture.ToArray();
+                if (secondary.Count > 0) result[(int)Mesh.ArrayType.TexUV2] = secondary.ToArray();
+                if (tones.Count > 0) result[(int)Mesh.ArrayType.Color] = tones.ToArray();
+                result[(int)Mesh.ArrayType.Index] = output.ToArray();
+                var mesh = new ArrayMesh();
+                mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, result);
+                mesh.SurfaceSetMaterial(0, source.SurfaceGetMaterial(0));
+                lane.Mesh = mesh;
+            }
+            NpcStreets.Add(lane);
+        }
+        NpcStreets.PendingPaving.Clear();
     }
 }

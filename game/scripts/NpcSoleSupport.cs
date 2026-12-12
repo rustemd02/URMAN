@@ -34,6 +34,8 @@ internal sealed class NpcWalkSurface
         }
     }
 
+    internal readonly List<MeshInstance3D> PendingPaving = [];
+
     internal void Add(MeshInstance3D lane, string? path = null)
     {
         HashSet<Vector2I>? touched = null;

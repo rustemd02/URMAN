@@ -1488,6 +1488,17 @@ public partial class Act1ConnectedWorld : Node3D
             "Ditch_East"
         };
         var meshes = FindDescendants<MeshInstance3D>(roadKit).ToArray();
+        // The kit's preview banks rise up to 70 cm through today's streets.
+        // Keep Grade_Street_West: Tamara's crossing has its own support there.
+        foreach (var bank in meshes)
+        {
+            var name = bank.Name.ToString();
+            if (!name.StartsWith("Ditch_FieldBank_", StringComparison.Ordinal)
+                && name is not ("Grade_Fap_East" or "Grade_Arrival_East" or "Grade_Arrival_West"
+                    or "Grade_Street_East" or "Grade_Zirat_East" or "Grade_Zirat_West")) continue;
+            bank.Visible = false;
+            bank.SetMeta("agentBPresentationSuppressed", "district-roads-replace-preview-banks");
+        }
         // These four imported ribbons sit over the recessed terrain. Unlike
         // new street meshes, they were already built when the world loaded.
         if (NpcWalkSurface.For(layer) is { } streets)
@@ -6628,7 +6639,7 @@ public partial class Act1ConnectedWorld : Node3D
         // not a uniform grass carpet or another row along the road shoulders.
         var regrowth = new (float X, float Z, float Height)[]
         {
-            (-5.1f, -113f, 2.2f), (-9f, -117.9f, 3.4f), (-11.8f, -121.4f, 2.6f),
+            (-9.3f, -114.8f, 2.2f), (-9f, -117.9f, 3.4f), (-11.8f, -121.4f, 2.6f),
             (5.6f, -119f, 2.8f), (9.8f, -122f, 1.9f), (7.2f, -127f, 3.8f),
             (1.8f, -132.8f, 4.6f), (-3.2f, -130.6f, 3.7f), (-0.5f, -136f, 5.2f),
             (-7.4f, -135f, 3.1f)
