@@ -170,7 +170,9 @@ public partial class MilashMarket : Node3D
             Hint("Подкатите тележку к зелёной кнопке.");
             return;
         }
-        HideSlip();
+        // A new basket is not a checkpoint. Only a committed sale can replace
+        // the previous paid receipt when its save still needs a retry.
+        if (!_retrySaveOnReceipt) HideSlip();
         _returnItem.SetPresentationEnabled(false);
         // Lift the topmost pack first. Freeze only the simulation, keeping
         // every visible mesh exactly where the customer last saw it.
@@ -343,6 +345,7 @@ public partial class MilashMarket : Node3D
         var ids = CartItems();
         var total = BasketTotal();
         _tillState = TillState.Paying;
+        if (_retrySaveOnReceipt) _receiptRay.SetPresentationEnabled(false);
         EnableRevision(false);
         _cardTime = .71f;
         _paymentStatus.Text = "ТҮЛӘҮ";
@@ -355,6 +358,7 @@ public partial class MilashMarket : Node3D
         if (!sale.Committed)
         {
             _tillState = TillState.Total;
+            if (_retrySaveOnReceipt && _paperFeed >= 1f) _receiptRay.SetPresentationEnabled(true);
             _paymentStatus.Text = "КАБАТЛАГЫЗ";
             _beltButton.Prompt = _paymentRay.Prompt = $"Оплатить {total} сум";
             EnableRevision(true);
@@ -366,6 +370,7 @@ public partial class MilashMarket : Node3D
         _customerItem.Text = "РӘХМӘТ!";
         _paymentStatus.Text = "ТҮЛӘНДЕ";
         _cardLeds.Visible = true;
+        HideSlip();
         _retrySaveOnReceipt = !sale.Saved;
         _receiptRay.Prompt = sale.Saved ? "Забрать чек" : "Забрать чек и повторить сохранение";
         PrintSlip(ids, total);

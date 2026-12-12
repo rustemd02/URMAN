@@ -340,7 +340,7 @@ public partial class MilashMarket
         stripes.Mount(_receiptCode, "Code");
         _receiptRay = Target(owner, "receipt", "Забрать чек", new(3.606f,1.091f,3.00f), new(.18f,.21f,.09f), () =>
         {
-            if (!_receipt.Visible || _paperFeed < 1f || _receiptSavePending) return;
+            if (!_receipt.Visible || _paperFeed < 1f || _receiptSavePending || _tillState == TillState.Paying) return;
             if (_retrySaveOnReceipt)
             {
                 _ = RetryReceiptSaveAsync();
@@ -357,7 +357,8 @@ public partial class MilashMarket
     {
         HideSlip();
         UiFoley.PlayWorld(this, _receipt.GlobalPosition, "paper_open");
-        ShowTillIdle();
+        // Collecting a previous receipt must not erase the next order's total.
+        if (_tillState == TillState.Shopping) ShowTillIdle();
     }
 
     private static AudioStreamPlayer3D TillMotor(Node3D owner, string name, Vector3 at, bool paper)
@@ -429,7 +430,7 @@ public partial class MilashMarket
         if (_paperFeed >= 1)
         {
             _receiptCode.Visible = true;
-            _receiptRay.SetPresentationEnabled(true);
+            _receiptRay.SetPresentationEnabled(_tillState != TillState.Paying);
         }
     }
 
