@@ -761,6 +761,9 @@ public partial class W01Controller
     private float _pursuitSide;
     private int _pursuitStep;
     private int _pursuitOverrun;
+    private float _listeningTime;
+    private bool _heardBreath;
+    private Vector3 _lastFootfall;
     private Node3D? _pursuitLights;
     private AudioStreamPlayer3D? _passingSound;
     private float _passingAge;
@@ -772,6 +775,8 @@ public partial class W01Controller
     private void ResetPursuit()
     {
         _pursuitActive = false;
+        _heardBreath = false;
+        _listeningTime = 0;
         _pursuitStepIn = .36f;
         _pursuitStep = _pursuitOverrun = 0;
         _pursuitSide = -1f;
@@ -840,13 +845,32 @@ public partial class W01Controller
 
         var speed = new Vector2(player.Velocity.X, player.Velocity.Z).Length();
         var moving = speed > .34f;
-        if (moving) _pursuitOverrun = 2;
+        if (moving)
+        {
+            _pursuitOverrun = 2;
+            _listeningTime = 0;
+        }
+        else if (!_heardBreath && _pursuitStep >= 4 && _pursuitOverrun == 0 && left > 18)
+        {
+            // The last step fixes the source in the world. Turning doesn't drag it round the listener.
+            _listeningTime += dt;
+            if (_listeningTime > .95f)
+            {
+                _heardBreath = true;
+                var ear = player.GlobalPosition + Vector3.Up * 1.54f;
+                var source = ear + ear.DirectionTo(_lastFootfall + Vector3.Up * 1.4f) * 1.15f;
+                var breath = UiFoley.PlayWorld(this, source, "forest/gasp", -10, 5, 1);
+                if (breath is not null) breath.PitchScale = .71f;
+                if (_accessibility.Subtitles) ShowNightmareThought("[Чужой вдох совсем рядом]", 1.5);
+            }
+        }
         if (_pursuitOverrun == 0 || (_pursuitStepIn -= dt) > 0) return;
         if (!moving) _pursuitOverrun--;
         _pursuitStepIn = (player.IsSprinting ? .34f : .52f) - .105f * pressure + _dreadRng.RandfRange(-.025f, .025f);
         var behind = Mathf.Lerp(8.5f, 1.8f, pressure) - (moving ? 0f : .6f);
         var side = _pursuitSide * Mathf.Lerp(4.5f, .5f, pressure) + (_pursuitStep % 2 == 0 ? .19f : -.19f);
         var at = ToGlobal(PrologueRoutePoint(p - behind, side, .14f));
+        _lastFootfall = at;
         var surface = VillageSeason.Winter ? "snow_soft" : "grass";
         var sample = $"res://assets/audio/act1/footsteps/step_{surface}_0{_pursuitStep++ % 3}.wav";
         var step = PlayNightmareSample(sample, at, Mathf.Lerp(-7f, -2f, pressure), 26f, 5f);

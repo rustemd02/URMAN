@@ -127,6 +127,7 @@ public partial class W01Controller
             EmissionEnabled=true,Emission=new Color("e0a457"),EmissionEnergyMultiplier=1.75f };
         _hutRoof.AddChild(new MeshInstance3D { Name="WarmWindow",Position=new(.7f,1.47f,1.73f),
             Mesh=new BoxMesh { Size=new(.88f,.84f,.018f) },MaterialOverride=_prologueHutGlass });
+        BuildPaneShadow(_hutRoof);
         _prologueHutLamp=new OmniLight3D { Name="WindowLight",Position=new(.7f,1.50f,2.38f),
             LightColor=new Color("ffc884"),LightEnergy=1.05f,LightSpecular=.03f,OmniRange=9f,ShadowEnabled=GraphicsQuality.Preset=="high",LightSize=.22f,
             DistanceFadeEnabled=true,DistanceFadeBegin=52f,DistanceFadeShadow=16f,DistanceFadeLength=10f };

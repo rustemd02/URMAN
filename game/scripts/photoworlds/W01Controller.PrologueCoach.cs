@@ -249,7 +249,7 @@ public partial class W01Controller
             float seconds = _coachTime;
             body.Transform = new Transform3D(Basis.Identity, city.Position + new Vector3(0,.73f,38-10*seconds));
             _coachView!.RotationDegrees = new(0, _accessibility.ReducedMotion ? -68 : -59 - seconds*4, 0);
-            _coachLine!.Text = seconds < 3.1f ? "К А З А Н Ь    /    К А З А Н" : "Сколько лет я тут не ездил…";
+            _coachLine!.Text = seconds < 3.1f ? "К А З А Н Ь    /    К А З А Н" : "Столько лет не был дома. А поворот помню.";
             _coachFade!.Color = new Color(0,0,0,1-Mathf.SmoothStep(0,.55f,seconds)+Mathf.SmoothStep(-.56f,0,t));
             return true;
         }
@@ -265,7 +265,7 @@ public partial class W01Controller
         }
         PlaceCoach(body, -3.5f-48.5f*brake*brake);
         var calm = _accessibility.ReducedMotion;
-        var glance = Mathf.SmoothStep(1.24f,2.55f,t)-Mathf.SmoothStep(5.1f,7.44f,t);
+        var glance = Mathf.SmoothStep(1.24f,2.55f,t)-Mathf.SmoothStep(4.65f,6.45f,t);
         var settle = Mathf.Sin(Mathf.Clamp((t-7f)*1.6f,0,Mathf.Pi));
         _coachView!.RotationDegrees = new(-5f-(calm?0:4*settle),calm?-9:Mathf.Lerp(-58,51,glance),0);
         _coachView.Position = new(.08f,1.24f+(calm?0:.007f*brake*Mathf.Sin(21*t)),.12f-(calm?0:settle*.068f));
@@ -277,8 +277,8 @@ public partial class W01Controller
         _coachLine!.Text = t switch
         {
             <1.7f => "К А З А Н Ь    —    К А Р А   У Р М А Н",
-            <5.1f => "Ишеттеңме? Мин дә ишеттем.\nСлышал? Я тоже слышала.",
-            <8.48f => "Кара Урманда хәзер куркыныч. Машинаны көт.\nВ Кара-Урмане сейчас опасно. Дождись машины.",
+            <5.1f => "Тәрәзәгә кем шакый соң?\nА кто это в окно стучит?",
+            <8.48f => "Кара Урманда төнлә куркыныч, улым. Машинаны көт.\nВ Кара-Урмане ночью опасно, сынок. Дождись машины.",
             _ => "Кара Урман! Кем төшә?\nКара-Урман! Кто выходит?"
         };
         _coachFade!.Color = new Color(0,0,0,1-Mathf.SmoothStep(0,.52f,t)+Mathf.SmoothStep(10.3f,10.87f,t));

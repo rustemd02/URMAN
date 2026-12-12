@@ -14,6 +14,53 @@ public partial class W01Controller
     private int _echoBeat;
     private ProloguePresence? _doorShadow;
     private double _shadowSeenAt;
+    private Node3D? _paneShadow;
+    private int _paneTaps;
+
+    // A silhouette on the lit face of the glass, behind the actual crossbars.
+    // The wrist stays below the sill. One finger reaches the top pane by itself.
+    private void BuildPaneShadow(Node3D roof)
+    {
+        var hand = _paneShadow = new Node3D { Name = "BehindTheGlass", Visible = false };
+        roof.AddChild(hand);
+        var dark = new StandardMaterial3D { AlbedoColor = new Color("261710"),
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+        var shape = new SphereMesh { Radius = .5f, Height = 1, RadialSegments = 12, Rings = 6 };
+        void Part(float x, float y, float width, float length, float angle)
+        {
+            hand.AddChild(new MeshInstance3D { Mesh = shape, MaterialOverride = dark,
+                Position = new(x,y,0), Scale = new(width,length,.009f),
+                RotationDegrees = new(0,0,angle), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        }
+        Part(.025f,.055f,.104f,.26f,10);
+        Part(0,.204f,.17f,.228f,-6);
+        Part(-.089f,.218f,.047f,.144f,35);
+        Part(-.048f,.387f,.038f,.241f,7);
+        Part(-.064f,.557f,.032f,.151f,-3);
+        Part(-.053f,.674f,.024f,.103f,-10);
+        Part(.003f,.348f,.04f,.179f,-3);
+        Part(.049f,.328f,.037f,.166f,-13);
+        Part(.087f,.288f,.031f,.134f,-21);
+    }
+
+    private void TickPaneShadow(Camera3D camera, float gap)
+    {
+        if (_paneShadow is not { } hand || _foresterHut is not { } hut) return;
+        var point = hut.ToGlobal(new Vector3(.91f,1.51f,1.75f));
+        if (!_accessibility.ReducedMotion && gap is > 5 and < 14)
+        {
+            var rise = 1-Mathf.SmoothStep(8,14,gap);
+            hand.Position = new(.92f,1.06f-.74f*(1-rise),1.747f);
+            hand.Visible = true;
+        }
+        else hand.Visible = false;
+        if (_paneTaps >= 3 || gap > 10 || (-camera.GlobalBasis.Z).Dot(camera.GlobalPosition.DirectionTo(point)) < .75f) return;
+        if (_paneTaps == 0) _paneStart = _nightmareElapsed;
+        if (_nightmareElapsed - _paneStart < (_paneTaps switch { 0 => 0, 1 => .28, _ => .82 })) return;
+        UiFoley.PlayWorld(this, point, "wood_tap", -4, 18, 5);
+        if (_paneTaps++ == 0 && _accessibility.Subtitles) ShowNightmareThought("[Стук по стеклу]", 1.25);
+    }
+    private double _paneStart;
     private Node3D? _bearing;
     private Label? _direction;
     private static Vector3 LoopCrossing => PrologueRoutePoint(27, 0, 1);
@@ -33,6 +80,8 @@ public partial class W01Controller
     private void SetLoop(Loop phase, bool save = true)
     {
         if (_doorShadow is { } shadow && GodotObject.IsInstanceValid(shadow)) shadow.Hide();
+        _paneShadow?.Hide();
+        _paneTaps = 0;
         _loop = phase;
         _loopSince = _nightmareElapsed;
         _echoBeat = 0;
@@ -99,7 +148,7 @@ public partial class W01Controller
     {
         SetLoop(Loop.Crossing);
         PlayNightmareSample("res://assets/audio/act1/sound_mood/laughter.wav", ToGlobal(LoopCrossing), -7, 36, 9);
-        ShowNightmareThought("За спиной. Там же только что никого не было.", 3);
+        if (_accessibility.Subtitles) ShowNightmareThought("[Смех за спиной]", 2);
     }
 
     private void TickForestLoop(Vector2 feet, bool moved)
@@ -126,10 +175,11 @@ public partial class W01Controller
             return;
         }
         var gap = feet.DistanceTo(new Vector2(at.X, at.Z));
+        if (_loop == Loop.Window) TickPaneShadow(camera, gap);
         var age = _nightmareElapsed - _loopSince;
         var local = camera.ToLocal(_bearing.GlobalPosition);
         var arrow = local.Z > 0 ? (local.X < 0 ? "↶" : "↷") : Math.Abs(local.X) < -.25f*local.Z ? "↑" : local.X < 0 ? "←" : "→";
-        _direction.Visible = _loop != Loop.Echo && (_loop != Loop.Door || (!_prologueHutExtinguished && _nightmareElapsed > 8))
+        _direction.Visible = (_loop is Loop.Door or Loop.Escape || age > 2.1) && _loop != Loop.Echo && (_loop != Loop.Door || (!_prologueHutExtinguished && _nightmareElapsed > 8))
             && gap > 2.2f && (_loop != Loop.Window || gap > 5);
         if (_direction.Visible)
         {
@@ -147,13 +197,13 @@ public partial class W01Controller
             case Loop.Crossing when gap < 4:
                 SetLoop(Loop.Window);
                 UiFoley.PlayWorld(this, ToGlobal(HutTrailPoint(1)), "door_creak", -4, 34, 9);
-                ShowNightmareThought("В окне опять свет.", 2.2);
+                ShowNightmareThought("Я же видел, как он погас.", 2);
                 break;
             case Loop.Window when gap < 5:
                 CutHutLight();
                 SetLoop(Loop.Shoulder);
                 PlayNightmareSample(NightmareStepsStream, ToGlobal(LoopShoulder), -3, 42, 12);
-                ShowNightmareThought("Кто-то побежал к остановке.", 2.3);
+                if (_accessibility.Subtitles) ShowNightmareThought("[Быстрые шаги в сторону дороги]", 2.3);
                 break;
             case Loop.Shoulder when gap < 5:
                 if (camera.ToLocal(ToGlobal(PrologueHutPosition + Vector3.Up * 1.8f)).Z < 5)
