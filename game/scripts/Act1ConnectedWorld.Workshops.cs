@@ -605,6 +605,18 @@ public partial class Act1ConnectedWorld
         foreach (var batch in new[] { brick, trim, metal, paint })
             batch.Begin(Mesh.PrimitiveType.Triangles);
 
+        // Lift the enamel plate clear of the sightline across the canopy.
+        var sign = room.GetNode<Node3D>("PoliceMainEnamelSign");
+        sign.Position = new(0, 3.37f, 4.57f);
+        foreach (var y in new[] { 3.12f, 3.61f })
+            WorkshopMember(metal, new(0, y, 4.54f), new(3.08f, .046f, .05f));
+
+        var steps = room.GetChildren().OfType<MeshInstance3D>()
+            .Where(node => node.Name.ToString().StartsWith("PorchStep", StringComparison.Ordinal))
+            .OrderBy(node => node.Position.Z).ToArray();
+        // Each step is a nested box reaching back to the landing.
+        var run = steps.Length * .34f;
+        var drop = steps.Length == 0 ? 0f : -(steps[^1].Position.Y + steps[^1].GetAabb().Size.Y / 2);
         foreach (var s in new[] { -1f, 1f })
         {
             // Keep the entire doorway swing and over two metres free between posts.
@@ -618,6 +630,32 @@ public partial class Act1ConnectedWorld
             WorkshopMember(trim, new(s * 1.15f, 2.394f, 5.205f), new(.094f, .115f, 1.344f));
             WorkshopMember(trim, new(s * .683f, 1.125f, 4.55f), new(.078f, 2.25f, .08f));
 
+            // Painted steel returns land on the outer tread, outside the door arc.
+            if (steps.Length > 0)
+            {
+                var x = s * 1.035f;
+                var end = 6f + run - .12f;
+                var start = 5.88f;
+                foreach (var point in new[] { new Vector3(x, 0, start), new Vector3(x, -drop, end) })
+                {
+                    WorkshopMember(metal, point + Vector3.Up * .016f, new(.112f, .032f, .112f), edge: .004f);
+                    WorkshopMember(paint, point + Vector3.Up * .45f, new(.041f, .9f, .041f), edge: .005f);
+                }
+                var slope = new Basis(Vector3.Right, Mathf.Atan2(drop, run));
+                var length = Mathf.Sqrt(run * run + drop * drop);
+                foreach (var height in new[] { .45f, .9f })
+                {
+                    WorkshopMember(paint, new(x, height - drop / 2, start + run / 2),
+                        new(.052f, .047f, length + .044f), slope, .009f);
+                    WorkshopMember(paint, new(s * 1.0925f, height, 5.785f),
+                        new(.045f, .045f, .23f), new Basis(Vector3.Up, -s * .544f), .006f);
+                }
+            }
+
+            // Continuous drip edge above the foundation and folded canopy sides.
+            WorkshopMember(metal, new(s * 3.67f, .042f, 4.58f), new(4.72f, .045f, .15f), edge: .006f);
+            WorkshopMember(metal, new(s * 6.076f, .042f, 0), new(.15f, .045f, 9.16f), edge: .006f);
+            WorkshopMember(paint, new(s * 1.39f, 2.473f, 5.205f), new(.05f, .156f, 1.41f), edge: .005f);
             var wx = s * 3.6f;
             foreach (var dx in new[] { -.696f, .696f })
                 WorkshopMember(trim, new(wx + dx, 1.75f, 4.545f), new(.097f, 1.30f, .072f), edge: .006f);
@@ -670,7 +708,7 @@ public partial class Act1ConnectedWorld
             batch.Index();
             RuralPropGeometry.Part(room, name, batch.Commit(), Vector3.Zero, material);
         }
-        Finish(brick, "DistrictMasonry", PoliceExteriorBrickMaterial());
+        Finish(brick, "DistrictMasonry", room.GetNode<MeshInstance3D>("PoliceGableInfill").MaterialOverride!);
         Finish(trim, "DistrictCornice", RuralPropMaterials.Surface("steel", "e2dfd0"));
         Finish(metal, "DistrictGutters", RuralPropMaterials.Surface("zinc", "849492"));
         Finish(paint, "DistrictPorch", RuralPropMaterials.Surface("steel", "365071"));

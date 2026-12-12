@@ -26,6 +26,45 @@ public partial class Act1ConnectedWorld
     private static StandardMaterial3D PoliceExteriorBrickMaterial()=>PoliceMetricFinish(
         "realism_20260929/public_red_brick_source_v1_basecolor.png","c4b8a8",new(1,1.5f,1));
 
+    // One metric bond across separate piers, window spandrels and gables.
+    // The bakery still uses the original shared brick finish.
+    private static ShaderMaterial DistrictBrick(Node3D room)
+    {
+        var material = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            uniform mat4 to_room;
+            uniform sampler2D patina : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+            varying vec3 wall;
+            varying vec3 facing;
+            void vertex() {
+                mat4 local = to_room * MODEL_MATRIX;
+                wall = (local * vec4(VERTEX, 1.0)).xyz;
+                facing = mat3(local) * NORMAL;
+            }
+            void fragment() {
+                vec2 uv = vec2(abs(facing.x) > abs(facing.z) ? wall.z : wall.x, wall.y);
+                vec2 grid = uv / vec2(0.26, 0.075);
+                vec2 aa = clamp(fwidth(grid) * 0.5, vec2(0.002), vec2(0.48));
+                grid.x += mod(floor(grid.y), 2.0) * 0.5;
+                vec2 gap = abs(fract(grid) - 0.5);
+                vec2 edge = vec2(0.481, 0.433);
+                vec2 inside = 1.0 - smoothstep(edge - aa, edge + aa, gap);
+                float clay = fract(52.982 * fract(dot(floor(grid), vec2(0.06711, 0.00584))));
+                float grain = texture(patina, uv * 0.52).r;
+                float fade = smoothstep(0.08, 0.38, aa.y);
+                float bond = mix(inside.x * inside.y, 0.83, fade);
+                vec3 fired = mix(vec3(0.26,0.091,0.054), vec3(0.45,0.19,0.105), mix(clay,0.5,fade));
+                ALBEDO = mix(vec3(0.37,0.305,0.23), fired, bond)
+                    * (0.76 + 0.60 * grain) * mix(0.71,1.0,smoothstep(0.0,0.52,wall.y));
+                ROUGHNESS = 0.91;
+            }
+            """ } };
+        material.SetShaderParameter("to_room", room.GlobalTransform.AffineInverse());
+        material.SetShaderParameter("patina", ResourceLoader.Load<Texture2D>(
+            "res://assets/textures/painterly/aged_plaster_v3_albedo.png"));
+        return material;
+    }
+
     // Opt in only this new placement; existing houses and drivable vehicles keep their materials.
     private static void ApplyPoliceSurfaceMaterials(Node3D room)
     {
@@ -62,14 +101,19 @@ public partial class Act1ConnectedWorld
     {
         // Thin exterior finish follows the existing structural shell and its
         // exact openings; interior paint and every physical contact stay intact.
+        var brick = DistrictBrick(room);
+        room.GetNode<MeshInstance3D>("PoliceGableInfill").MaterialOverride = brick;
         void Face(string name,Vector3 size,Vector3 at)
         {
             var mesh=new MeshInstance3D {Name=name,Mesh=new BoxMesh {Size=size},Position=at,
-                MaterialOverride=PoliceExteriorBrickMaterial()};
+                MaterialOverride=brick};
             room.AddChild(mesh);
         }
         foreach(var sign in new[]{-1f,1f})
+        {
+            Face("PoliceCornerReturn"+sign,new(.127f,3,.024f),new(sign*5.9635f,1.5f,4.514f));
             Face("PoliceBrickSide"+sign,new(.024f,3,9.025f),new(sign*6.014f,1.5f,0));
+        }
         Face("PoliceBrickRear",new(12.025f,3,.024f),new(0,1.5f,-4.514f));
         foreach(var mesh in room.GetChildren().OfType<MeshInstance3D>().ToArray())
         {
