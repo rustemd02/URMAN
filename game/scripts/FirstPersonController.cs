@@ -630,8 +630,6 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         var dt = (float)delta;
         var sprint = moving && (IsSprinting || IsSliding) ? 1f : 0f;
         var bobHeight = Mathf.Lerp(WalkBobHeight, SprintBobHeight, sprint) * (IsCrouching ? .5f : 1f);
-        if (WinterTerrain!=null)
-            bobHeight *= .72f*Mathf.SmoothStep(.15f,1.5f,new Vector2(Velocity.X,Velocity.Z).Length());
         // Two dips per stride (one per foot contact) and one side sway per stride.
         var bobTarget = HeadBobEnabled && moving && !IsSliding && _stepBlendTime <= 0f
             ? -Mathf.Abs(Mathf.Sin(StridePhase * Mathf.Tau)) * bobHeight + bobHeight * .5f : 0f;
@@ -658,7 +656,6 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         var kickTarget = motion && IsSliding ? SprintFovKick * 1.4f : motion && IsSprinting
             ? SprintFovKick * Mathf.Clamp((horizontalSpeed - WalkSpeed) / Mathf.Max(WalkSpeed * (SprintMultiplier - 1f), .1f), 0f, 1f)
             : 0f;
-        if (WinterTerrain!=null) { rollTarget*=.58f; kickTarget*=.64f; }
         var roll = Mathf.Lerp(_cameraRoll, rollTarget, Mathf.Clamp(dt * 7f, 0f, 1f));
         var kick = Mathf.Lerp(_fovKick, kickTarget, Mathf.Clamp(dt * 5f, 0f, 1f));
         if (Mathf.Abs(roll) < .0002f && rollTarget == 0f) roll = 0f;

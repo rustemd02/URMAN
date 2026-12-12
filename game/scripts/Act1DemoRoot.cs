@@ -452,7 +452,6 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             return;
         }
         if (StudioPreviewMode) return;
-        TickWinterDistrict();
         // Fixed-scale diagnostics own their own viewport timers.
         if (UsesPhotoWorldsCampaign && !_performanceProbe)
         {
@@ -545,7 +544,6 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
 
     public override void _ExitTree()
     {
-        ReleaseWinterGuard();
 #if DEBUG
         AbortManualPhotoWorldFrameSample("root-exit");
         if (_pauseMenu is not null) _pauseMenu.PauseChanged -= OnManualPhotoWorldPauseChanged;
@@ -2064,7 +2062,6 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
 
     private void UpdateRouteCue()
     {
-        if (_winter is not null) { HideRouteCue(); return; }
         var bridge = _bridge;
         if (_routeCue is null
             || _routeCuePanel is null
@@ -2233,7 +2230,6 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
 
     private bool RouteCueBlockedByModal()
     {
-        if (_winter is not null) return true;
         if (_player?.ModalOpen == true || MainMenuVisible || IntroVisible || _endingShown
             || _pauseMenu?.IsOpen == true || _photoNivaDriving || _introReplay || _photoWorldReplay) return true;
         // The forest prologue has no tasks and no waypoint: only the prints.

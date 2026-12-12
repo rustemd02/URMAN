@@ -21,16 +21,7 @@ public partial class Act1DemoRoot
     {
         var spec = System.Environment.GetEnvironmentVariable("URMAN_WALK_PROBE");
         if (string.IsNullOrEmpty(spec)) return;
-        var district = _winterRequested;
-        if (district)
-        {
-            // Studio starts the real session. Wait until both the entrance
-            // and its collision owners have changed neighbourhoods.
-            for (int i=0; i<1800 && !OnWinterRoad; i++)
-                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            if (!OnWinterRoad) { GD.PushError("Winter district did not open."); GetTree().Quit(1); return; }
-        }
-        else if (System.Environment.GetEnvironmentVariable("URMAN_START") == "newgame")
+        if (System.Environment.GetEnvironmentVariable("URMAN_START") == "newgame")
         {
             // Let DevNewGameBoot own selection, physical placement and dismissal.
             while (IsInsideTree() && !_playerSessionSelected)
@@ -61,8 +52,6 @@ public partial class Act1DemoRoot
             if (DisplayServer.GetName() != "headless") DisplayServer.WindowMoveToForeground();
             for (var frame = 0; frame < 20; frame++) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
             if (_pauseMenu?.IsOpen == true) _pauseMenu.Resume();
-            if (district && building is VehicleController)
-                GD.Print($"walk-probe-view: action={action} target={_player.PeekRayTarget()?.InteractionId} seated={_player.VehicleControlled} vehicle={building.GlobalPosition}");
             Input.ActionPress(action);
             var elapsed = 0d;
             while (elapsed < seconds || _player.SessionTransitionActive)
@@ -77,12 +66,7 @@ public partial class Act1DemoRoot
             GD.Print(string.Format(ci, "walk-probe: {0} start=({1},{2},{3}) yaw={4} floorY={5:0.00} startGlobal={6} -> local=({7:0.00},{8:0.00},{9:0.00}) global={10}",
                 parts[0], n[0], n[1], n[2], yaw, building.GlobalPosition.Y, start, local.X, local.Y, local.Z, _player.GlobalPosition));
         }
-        if (district)
-        {
-            ToggleWinterDistrict();
-            for (int i=0; i<6; i++) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
-        }
-        RequestOrderlyShutdown();
+        GetTree().Quit();
     }
 
     private static readonly JsonSerializerOptions ViewJsonOptions = new() { WriteIndented = true };

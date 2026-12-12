@@ -259,8 +259,7 @@ public partial class RuntimeBridge : Node
         if (_content.HasPhotoWorlds)
             PhotoWorldState.ValidateCurrentSnapshot(
                 runtime.State, _content.CampaignId, _content.CampaignExactVersion, requireNamespace: true);
-        var playerTransform = GetParent()?.GetParent() is Act1DemoRoot root
-            ? root.WinterReturnPose(player) : player.CapturePortableTransform();
+        var playerTransform = player.CapturePortableTransform();
         if (_content.HasPhotoWorlds
             && GetTree().GetFirstNodeInGroup("zone_manager") is Main { EnableFullGamePhotoWorldRouting: true } main
             && SessionIdentity is { } session

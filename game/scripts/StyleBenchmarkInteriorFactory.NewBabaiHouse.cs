@@ -158,6 +158,7 @@ public static partial class StyleBenchmarkInteriorFactory
             };
         yield return () =>
         {
+            FitBabaiSoftRooms(interior);
             FirstPersonController.SealedInteriorVolume = point =>
             {
                 if (!GodotObject.IsInstanceValid(room) || !room.IsInsideTree()) return false;

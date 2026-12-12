@@ -112,10 +112,35 @@ public partial class WindowSilhouettes : Node3D
             }
         _sun ??= fallback;
 
+        // One translucent film on the opening sashes, front faces only.
+        // Leave the actual room visible and keep the original moving glass.
+        ShaderMaterial? lamplight = null;
         var found = new List<Window>(64);
         foreach (var pane in world.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
         {
             if (pane.Mesh is null || !pane.IsVisibleInTree()) continue;
+            if (VillageSeason.Winter && pane.HasMeta("babaiOperableGlass") && pane.MaterialOverlay is null)
+            {
+                lamplight ??= new ShaderMaterial { Shader = new Shader { Code = """
+                    shader_type spatial;
+                    render_mode unshaded, blend_add, cull_back, depth_draw_never;
+                    varying float room;
+                    void vertex() {
+                        room = fract(sin(dot(floor(MODEL_MATRIX[3].xz * .36), vec2(3.43,7.19))) * 185.73);
+                    }
+                    void fragment() {
+                        vec2 edge = min(UV,vec2(1.)-UV);
+                        float rim = 1.-smoothstep(.0,.13,min(edge.x,edge.y));
+                        float pleats = .88+.12*sin(33.*UV.x+2.*sin(4.*UV.y));
+                        float centre = 1.-smoothstep(.1,.76,length(UV-vec2(.45,.43)));
+                        float angle = smoothstep(.08,.58,abs(dot(VIEW,NORMAL)));
+                        float lamp = (.26+.41*centre+.21*rim)*(.64+.36*room);
+                        ALBEDO = vec3(1.,.405,.107)*pleats;
+                        ALPHA = lamp*angle;
+                    }
+                    """ } };
+                pane.MaterialOverlay = lamplight;
+            }
             var name = pane.Name.ToString();
             var glass = name.Contains("Window", StringComparison.Ordinal) && name.Contains("Glass", StringComparison.Ordinal);
             if (!glass && !pane.HasMeta("occupiedWindow")) continue;

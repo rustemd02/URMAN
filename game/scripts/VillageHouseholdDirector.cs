@@ -197,6 +197,7 @@ public partial class VillageHouseholdDirector : Node3D
 
     public void Tick(double delta,Vector3 viewer,Vector3 listener,bool audible,bool night)
     {
+        AdvanceFlight(delta,viewer,audible && !night);
         _now+=Math.Min(delta,.5); _tick+=delta;
         if(!audible) StopVoices(); // Dialogue/prologue/pause/shelter/ending gate.
         if(_tick<.25) return;
@@ -233,6 +234,110 @@ public partial class VillageHouseholdDirector : Node3D
         _nextEvent=_now+2.5; // Prevent a chorus at a crossroads.
     }
 
+    // Rooks crossing the village to roost. One silhouette mesh for the
+    // entire flight. No simulated rigid bodies or extra light/shadow passes.
+    private ShaderMaterial? _flightMaterial;
+    private MeshInstance3D? _flight;
+    private double _flightTime;
+    private double _nextFlight = 5;
+    private int _pass;
+
+    private void AdvanceFlight(double delta, Vector3 viewer, bool outdoors)
+    {
+        if (!VillageSeason.Winter || !outdoors)
+        {
+            if (_flight is { Visible:true }) _flight.Visible=false;
+            return;
+        }
+        _flightTime+=Math.Min(delta,.1);
+        if (_flightTime < _nextFlight) return;
+        float age=(float)(_flightTime-_nextFlight);
+        if (age>26f)
+        {
+            if (_flight != null) _flight.Visible=false;
+            _nextFlight=_flightTime+98+(_pass++*29)%65;
+            return;
+        }
+        if (_flight == null)
+        {
+            _flight=BuildFlight();
+            AddChild(_flight);
+        }
+        if (!_flight.Visible)
+        {
+            var heading=GetViewport().GetCamera3D()?.GlobalBasis.Z ?? Vector3.Back;
+            heading.Y=0;
+            if (heading.LengthSquared()<.01f) heading=Vector3.Back;
+            heading=heading.Normalized();
+            var origin=viewer-heading*58f;
+            origin.Y=Math.Max(viewer.Y+18f,18f);
+            _flight.GlobalTransform=new Transform3D(Basis.LookingAt(-heading,Vector3.Up),origin);
+            _flight.Visible=true;
+        }
+        _flightMaterial!.SetShaderParameter("age",age);
+    }
+
+    private MeshInstance3D BuildFlight()
+    {
+        using var tool=new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+        // Vertex colour encodes per-bird phase, lag and separation.
+        for(int i=0;i<23;i++)
+        {
+            var seed=new Color((i*37%23)/23f,(i*7%23)/23f,(i*17%23)/23f,i/23f);
+            void Tri(Vector3 a,Vector3 b,Vector3 c)
+            {
+                tool.SetColor(seed);
+                tool.AddVertex(a);tool.AddVertex(b);tool.AddVertex(c);
+            }
+            foreach (int side in new[]{-1,1})
+            {
+                var breast=new Vector3(.16f,0,.052f*side);
+                var hip=new Vector3(-.14f,0,.042f*side);
+                var crown=new Vector3(.18f,.077f,0);
+                var tail=new Vector3(-.32f,.012f,.074f*side);
+                Tri(breast,hip,crown);
+                Tri(breast,hip,new(0,-.076f,0));
+                Tri(crown,breast,new(.29f,.015f,0));
+                Tri(hip,tail,new(-.31f,.012f,0));
+                Tri(hip,new(-.31f,.012f,0),new(.04f,0,0));
+                var wrist=new Vector3(.13f,.02f,.30f*side);
+                var elbow=new Vector3(-.098f,0,.26f*side);
+                Tri(breast,hip,wrist);
+                Tri(wrist,hip,elbow);
+                for(int j=0;j<6;j++)
+                {
+                    float t=j/5f;
+                    var tip=new Vector3(.095f-.259f*t,0,side*(.54f-.089f*t*t));
+                    Tri(wrist.Lerp(elbow,Math.Max(0,t-.24f)),wrist.Lerp(elbow,Math.Min(1,t+.24f)),tip);
+                }
+            }
+        }
+        _flightMaterial=new ShaderMaterial { Shader=new Shader { Code="""
+            shader_type spatial;
+            render_mode unshaded, cull_disabled;
+            uniform float age;
+            void vertex(){
+                vec4 s=COLOR;
+                float t=age-12.+s.a*2.7;
+                float beat=age*(23.+s.r*3.)+s.g*28.;
+                float glide=smoothstep(-.86,-.18,sin(age*1.41+s.g*19.));
+                float wing=abs(VERTEX.z);
+                float bend=.14+glide*.86*sin(beat-1.6*wing);
+                float bank=sin(t*.72+s.r*3.)*.38;
+                float angle=sign(VERTEX.z)*bend+bank;
+                VERTEX.yz=mat2(vec2(cos(angle),-sin(angle)),vec2(sin(angle),cos(angle)))*VERTEX.yz;
+                VERTEX+=vec3(t*9.6+sin(t*.72+s.b*8.)*1.7,
+                    2.4*sin(t*.48+s.a*2.)+s.g*5.+.035*cos(beat),
+                    (s.b-.5)*16.+sin(t*.24+s.a)*5.);
+            }
+            void fragment(){ ALBEDO=vec3(.014,.019,.035); }
+            """ }};
+        return new MeshInstance3D { Name="RooksAtDusk",Mesh=tool.Commit(),Visible=false,
+            MaterialOverride=_flightMaterial,CustomAabb=new Aabb(-160,-6,-18,320,18,36),
+            CastShadow=GeometryInstance3D.ShadowCastingSetting.Off };
+    }
+
     private void UpdateSpills(Vector3 viewer,bool night)
     {
         Array.Fill(_nearest,-1);Array.Fill(_distances,18f*18f);
@@ -253,9 +358,9 @@ public partial class VillageHouseholdDirector : Node3D
             var light=_lights[slot]; var index=_nearest[slot];
             if(index<0) {light.Visible=false;continue;}
             var w=_windows[index]; light.GlobalPosition=w.Centre+w.Normal*.13f;
-            light.LookAt(light.GlobalPosition+w.Normal+Vector3.Down*.22f);
+            light.LookAt(light.GlobalPosition+w.Normal+Vector3.Down*(VillageSeason.Winter ? .48f : .22f));
             // Fade distant spill before the material-only handoff; no global glow.
-            light.LightEnergy=(night?1.25f:.78f)*(1-Mathf.SmoothStep(0f,1f,Mathf.Clamp((Mathf.Sqrt(_distances[slot])-12f)/6f,0f,1f)));
+            light.LightEnergy=(VillageSeason.Winter ? (night ? 2.45f : 2.1f) : (night ? 1.25f : .78f))*(1-Mathf.SmoothStep(0f,1f,Mathf.Clamp((Mathf.Sqrt(_distances[slot])-12f)/6f,0f,1f)));
             light.Visible=true;
             if(_boundWindows[slot]!=index) {light.SetMeta("sourcePane",w.Path);_boundWindows[slot]=index;}
         }

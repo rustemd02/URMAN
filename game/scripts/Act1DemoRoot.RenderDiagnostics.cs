@@ -336,7 +336,6 @@ public partial class Act1DemoRoot
 
     public override void _Input(InputEvent inputEvent)
     {
-        if (HandleWinterKey(inputEvent)) return;
 #if DEBUG
         if (HandleManualPhotoWorldSampleShortcut(inputEvent)) return;
 #endif

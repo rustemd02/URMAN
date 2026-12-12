@@ -62,8 +62,12 @@ public partial class VehicleController
         var body = new Transform3D(rotation, pivot - rotation * pivot + Vector3.Up * _bodyHeave);
         // Wheels are children of the shell; put them back on the road.
         var inverse = body.AffineInverse();
+        // The rigid wheel envelope rides above the road by SafeMargin.
+        // Take up that clearance in the displayed suspension, in chassis
+        // space before cancelling shell roll. Keep the physics pivots fixed.
+        var tyreDrop = Vector3.Down * SafeMargin;
         for (var index = 0; index < _visualWheels.Length; index++)
-            _visualWheels[index].Position = inverse * _wheelRest[index];
+            _visualWheels[index].Position = inverse * (_wheelRest[index] + tyreDrop);
         return body;
     }
 

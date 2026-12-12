@@ -445,6 +445,52 @@ public partial class Act1ConnectedWorld
         })
             SquareInteriorDoor(corridorWall, name, key, x, 1.1f, 2.2f, .16f, -1, -1, .90f);
         SquareLightSwitch(school, "SquareSchoolLightSwitch", "school-light", new(1.3f, 1.42f, 5.1375f), lamps);
+        InstallMuseumBells(school);
         EnsureFacilityTick();
+    }
+
+    // The table was moved to the east wall in the new furniture layout.
+    // Work in its own frame, keeping the old and new visitor aisles clear.
+    private void InstallMuseumBells(Node3D school)
+    {
+        var table = school.GetNode<Node3D>("MuseumTable");
+        var brass = RuralPropMaterials.Surface("brass");
+        var walnut = RuralPropMaterials.Surface("wood", "643a20");
+        var bowl = RuralPropGeometry.Lathe("museum-handbell",
+            [new(0,.122f),new(.033f,.117f),new(.042f,.08f),new(.051f,.042f),
+             new(.072f,.014f),new(.078f,.002f),new(.083f,0),new(.084f,.007f),
+             new(.081f,.012f),new(.067f,.026f),new(.057f,.044f),new(.05f,.08f),
+             new(.047f,.112f),new(.037f,.129f),new(.019f,.135f),new(0,.135f)], 32);
+        var handle = RuralPropGeometry.Lathe("museum-handbell-grip",
+            [new(0,0),new(.017f,0),new(.018f,.012f),new(.012f,.026f),
+             new(.016f,.085f),new(.022f,.1f),new(.018f,.112f),new(0,.118f)], 20);
+        for (int i=0; i<3; ++i)
+        {
+            float scale = 1.08f - .12f*i;
+            var rest = new Vector3((i-1)*.36f,.74f,0);
+            var bell = new Node3D { Name = $"SchoolHandbell{i}", Position = rest, Scale = Vector3.One*scale };
+            table.AddChild(bell);
+            RuralPropGeometry.Part(bell,"Bell",bowl,Vector3.Zero,brass);
+            RuralPropGeometry.Part(bell,"Handle",handle,Vector3.Up*.134f,walnut);
+            RuralPropGeometry.Tube(bell,"Clapper",new(0,.017f,0),new(0,.122f,0),.009f,brass,12);
+            var target = FacilityTarget($"SchoolBell{i}", $"urman.chapter1:local/square/school-bell-{i}",
+                "Позвонить в колокольчик", table, rest + Vector3.Up*(.128f*scale),new(.25f,.28f*scale,.24f));
+            var sound = SquareInstrumentVoice(bell, Vector3.Up*.08f, i, true);
+            bool lifted = false;
+            target.PresentationRepeatAvailable = () => FacilityExteriorActive;
+            target.PresentationRepeat = () =>
+            {
+                if (lifted) return;
+                lifted = true;
+                var motion = bell.CreateTween().SetTrans(Tween.TransitionType.Sine);
+                motion.TweenProperty(bell,"position",rest+Vector3.Up*.126f,.14);
+                motion.TweenCallback(Callable.From(() => sound.Play()));
+                motion.TweenProperty(bell,"rotation:z",-.38f,.085);
+                motion.TweenProperty(bell,"rotation:z",.31f,.14);
+                motion.TweenProperty(bell,"rotation:z",0f,.105);
+                motion.TweenProperty(bell,"position",rest,.15);
+                motion.TweenCallback(Callable.From(() => { lifted = false; }));
+            };
+        }
     }
 }

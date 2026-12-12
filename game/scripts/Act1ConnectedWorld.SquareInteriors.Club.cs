@@ -342,6 +342,89 @@ public partial class Act1ConnectedWorld
         SquareInteriorDoor(foyerWall, "SquareClubFoyerL", "square/club/foyer-door-l", -3.8f, 1.1f, 2.2f, .3f, -1, -1, .90f);
         SquareInteriorDoor(foyerWall, "SquareClubFoyerR", "square/club/foyer-door-r", 3.8f, 1.1f, 2.2f, .3f, -1, 1, .90f);
         SquareLightSwitch(club, "SquareClubLightSwitch", "club-light", new(1.45f, 1.42f, 5.6375f), lamps);
+        InstallClubPiano(club);
         EnsureFacilityTick();
+    }
+
+    private void InstallClubPiano(Node3D club)
+    {
+        // Use the physical key rail, on both the single model and the newer
+        // individually keyed cabinet. Keep the areas above its wooden shelf.
+        var piano = club.GetNode<Node3D>("UprightPiano");
+        var shelf = club.GetNodeOrNull<Node3D>("PianoShelf");
+        var centre = shelf != null ? shelf.Position+new Vector3(0,.088f,.061f)
+            : piano.Position+new Vector3(0,.22f,.38f);
+        string[] prompts = ["Сыграть бас", "Сыграть созвучие", "Сыграть верхние ноты"];
+        for (int i=0; i<3; ++i)
+        {
+            var at = centre+Vector3.Right*((i-1)*.39f);
+            var target = FacilityTarget($"ClubPiano{i}", $"urman.chapter1:local/square/club-piano-{i}",
+                prompts[i],club,at,new(.383f,.13f,.19f));
+            var sound = SquareInstrumentVoice(club,at,i,false);
+            target.PresentationRepeatAvailable = () => FacilityExteriorActive;
+            target.PresentationRepeat = () => sound.Play();
+        }
+    }
+
+    // Three handbells and three registers of the upright share a D/A/E
+    // voicing. Each is played individually, without an ambient audio loop.
+    // The short mono samples are produced once at construction. No work on
+    // audio callbacks, no file access and no global bus changes.
+    private static AudioStreamPlayer3D SquareInstrumentVoice(Node3D parent, Vector3 at, int key, bool bell)
+    {
+        const int rate=22050;
+        int count=bell ? rate*2 : rate*3/2;
+        var pcm=new byte[count*2];
+        double root = key switch { 0=>146.8324, 1=>220.0, _=>329.6276 };
+        void Partial(double hz, double amplitude, double decay, double delay=0)
+        {
+            int start=(int)(delay*rate);
+            double phase=System.Math.Tau*hz/rate;
+            double radius=System.Math.Exp(-decay/rate);
+            double a=2*radius*System.Math.Cos(phase), b=radius*radius;
+            double x=0, y=-amplitude*System.Math.Sin(phase)/radius;
+            for (int j=start; j<count; j++)
+            {
+                double next=a*x-b*y;
+                double fade=System.Math.Min(1.0,System.Math.Min((j-start)/54.0,(count-j)/640.0));
+                var bytes=pcm.AsSpan(j*2,2);
+                int prior=System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(bytes);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(bytes,
+                    (short)System.Math.Clamp(prior+(int)(x*fade*22000),-32767,32767));
+                y=x;
+                x=next;
+            }
+        }
+        if (bell)
+        {
+            for(int strike=0;strike<2;strike++)
+            {
+                double v=strike==0 ? 1 : .59, delay=strike*.214;
+                Partial(root*4,.44*v,2.1,delay);
+                Partial(root*4.017,.15*v,2.8,delay);
+                Partial(root*6.11,.22*v,4.4,delay);
+                Partial(root*9.24,.13*v,6.1,delay);
+                Partial(root*14.77,.08*v,16,delay);
+            }
+        }
+        else
+        {
+            Partial(root,.49,2.9);
+            Partial(root*1.004,.24,3.8);
+            Partial(root*2.002,.25,5.1);
+            Partial(root*3.007,.15,9.3);
+            Partial(root*6.052,.07,21);
+            Partial(root*1.498,.22,4.6,.049);
+            Partial(root*3.001,.13,7.8,.049);
+        }
+        var voice = new AudioStreamPlayer3D
+        {
+            Name = bell ? "BellTone" : $"PianoTone{key}",
+            Position = at, Bus = AudioSettingsService.SfxBus, UnitSize = 2.4f,
+            VolumeDb = bell ? -12 : -9, MaxDistance=14,
+            Stream = new AudioStreamWav { MixRate=rate, Format=AudioStreamWav.FormatEnum.Format16Bits, Data=pcm }
+        };
+        parent.AddChild(voice);
+        return voice;
     }
 }

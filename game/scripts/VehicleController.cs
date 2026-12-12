@@ -238,7 +238,10 @@ public partial class VehicleController : CharacterBody3D
     public override void _PhysicsProcess(double delta)
     {
         if (!_configured) return;
-        if (_fleet.WinterSaveOnly && PlacementAvailable && Driver is { ModalOpen:false }) return;
+        // A world-props flush can span several physics ticks. Freeze the
+        // snapshot pose without idling the drivetrain or latching the release
+        // gate. A real pause, a load and a blocked placement still win.
+        if (_fleet.HoldingSavePose && PlacementAvailable && Driver is { ModalOpen:false }) return;
         var dt = Math.Min((float)delta, .05f);
         if (_fleet.Suspended || !PlacementAvailable || Driver is null || Driver.ModalOpen || _controlsNeedRelease)
             UpdatePedalVisuals(0, false);
@@ -359,8 +362,6 @@ public partial class VehicleController : CharacterBody3D
             decision = new(false,"Лошадь упёрлась. Можно отъехать назад или развернуться.");
         var running = EngineRunning && _engineWarmup <= 0;
         var enabled = running && !ParkingBrake && !footBrake;
-        if (_mechanics is not null && _fleet.InWinterValley)
-            steeringInput = WinterSteering(steeringInput,dt);
         var previousSteering=_steering;
         var previousLean=_motorcycleLean;
         float lateral=0;float yaw;float desired;bool braking;
@@ -376,8 +377,6 @@ public partial class VehicleController : CharacterBody3D
             Speed = _mechanics.ForwardSpeed;
             lateral = _mechanics.LateralSpeed;
             yaw = _mechanics.YawDelta;
-            if (_fleet.InWinterValley)
-                WinterSlide(dt, footBrake, ref lateral, ref yaw);
             braking = footBrake || ParkingBrake || _mechanics.ServiceBraking;
             desired = Speed;
         }
@@ -719,6 +718,18 @@ public partial class VehicleController : CharacterBody3D
     }
 
     private void Notice(string message){_notice=message;_noticeSeconds=2.5f;LastRefusal=message;}
+
+    internal string MovingHint()
+    {
+        if(_noticeSeconds>0)return _notice;
+        var pad=Driver?.CurrentInputDevice=="gamepad";
+        var state=ParkingBrake?InputBindingService.ActionHint("crouch",pad)+" снять с ручника"
+            : !EngineRunning?InputBindingService.ActionHint("carry_use",pad)+" завести"
+            : _mechanics?.GearLabel??Definition.DisplayName;
+        var station=Radio is {Enabled:true} radio?"   ·   "+radio.Display:string.Empty;
+        return $"{Mathf.RoundToInt(Math.Abs(Speed)*3.6f)} км/ч   ·   {state}"+station
+            +(pad?string.Empty:"   ·   F1 помощь");
+    }
 
     public string ControlHint()
     {

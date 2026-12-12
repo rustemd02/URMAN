@@ -101,6 +101,7 @@ public partial class Act1ConnectedWorld
         BuildBabaiOuthouse(core, new(-14.10f, 0, BabaiRelocation.DoorZ - BabaiRelocation.YardSideMin - 1.32f));
         RegisterAddressInheritedBuilding(shed,"act1/babai-storage-barn","ADR-BABAI","shed");
         RegisterAddressInheritedBuilding(core.GetNode<Node3D>("BabaiMoonOuthouse"),"act1/babai-moon-outhouse","ADR-BABAI","outhouse");
+        PlantBabaiRowan(core);
         SetMeta("babaiStorageBuilt",true);
     }
 

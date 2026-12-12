@@ -143,9 +143,6 @@ public sealed class VehicleMechanics
     public float LateralSpeed => _lateralSpeed;
     public float YawRate => _yawRate;
     public float YawDelta { get; private set; }
-    // Supplied by mixed-surface districts only. Keep the existing tyre
-    // model and gearing, varying friction continuously across the shoulder.
-    internal float? PackedRoadFraction { get; set; }
     public float WheelSpin => (_frontSpin + _rearSpin) * .5f;
     public float SlipRatio => _slipRatio;
     public float SlipAngle => _slipAngle;
@@ -212,10 +209,8 @@ public sealed class VehicleMechanics
         var reverseLimit = Math.Max(.15f, _maxReverseSpeed * Math.Clamp(speedFactor, .1f, 1f));
         var surfaceGrip = surface switch
         {
-            VehicleSurfaceKind.Snow when PackedRoadFraction is null => _profile.SnowGrip,
+            VehicleSurfaceKind.Snow => _profile.SnowGrip,
             VehicleSurfaceKind.Ice => _profile.IceGrip,
-            _ when PackedRoadFraction is float fraction =>
-                _profile.SnowGrip + (_profile.PeakGrip-_profile.SnowGrip) * fraction,
             _ => _profile.PeakGrip,
         };
         var throttle = Math.Clamp(throttleInput, -1f, 1f);

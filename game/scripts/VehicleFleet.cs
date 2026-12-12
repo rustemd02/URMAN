@@ -34,6 +34,10 @@ public partial class VehicleFleet : Node3D
     private Task<bool> _pending=Task.FromResult(true);
     private Task<bool>? _flushTask;
     private float _textScale=-1;
+    private double _movingHintSeconds;
+    private double _hintRefresh;
+    private bool _shortHint;
+    private string? _lastHint;
     private Label _hint=null!;
     private CanvasLayer _hud=null!;
     public IReadOnlyList<VehicleController> Vehicles=>_vehicles;
@@ -47,8 +51,8 @@ public partial class VehicleFleet : Node3D
             return null;
         }
     }
-    internal bool WinterSaveOnly {get; private set;}
     public bool Suspended { get; private set; }
+    internal bool HoldingSavePose { get; private set; }
     public string? ProjectionFailure=>_projectionFailure;
     public bool PlacementValidationDeferred=>_placementValidationDeferred;
 
@@ -131,12 +135,13 @@ public partial class VehicleFleet : Node3D
         // group, preserving "at least one un-dismissed MainMenuUi".
         var menu=MainMenuUi.AnyUndismissed(GetTree());
         var demo=_bridge?.GetParent()?.GetParent() as Act1DemoRoot;
-        Suspended=_loading||_projectionFrames>0||_projectionFailure is not null||menu||demo?.DemoEnded==true
+        var paused=_loading||_projectionFrames>0||_projectionFailure is not null||menu||demo?.DemoEnded==true
             ||_pauseMenu is {IsOpen:true}
             ||_settingsUi is {IsOpen:true};
-        WinterSaveOnly = _saving && !Suspended && InWinterValley;
-        Suspended |= _saving;
-        var hudVisible=!Suspended&&Occupied is not null&&_player?.ModalOpen==false;
+        HoldingSavePose=_saving&&!paused;
+        Suspended=_saving||paused;
+        var vehicle=Occupied;
+        var hudVisible=!paused&&vehicle is not null&&_player?.ModalOpen==false;
         if(_hud.Visible!=hudVisible)_hud.Visible=hudVisible;
         if(_hud.Visible)
         {
@@ -146,18 +151,22 @@ public partial class VehicleFleet : Node3D
                 _textScale=scale;_hint.AddThemeFontSizeOverride("font_size",Mathf.RoundToInt(20*scale));
                 _hint.OffsetTop=-165*scale;
             }
-            if (InWinterValley)
+            // Debounce slow manoeuvres so easing off the accelerator does not
+            // fill the windscreen with several rows of controls at every turn.
+            if(Math.Abs(vehicle!.Speed)>.8f)_movingHintSeconds=1.2;
+            else _movingHintSeconds=Math.Max(0,_movingHintSeconds-delta);
+            var compact=vehicle.Definition.Kind==VehicleKind.Niva&&_movingHintSeconds>0
+                &&!Input.IsPhysicalKeyPressed(Key.F1);
+            _hintRefresh-=delta;
+            if(_hintRefresh<=0||compact!=_shortHint)
             {
-                if (!ReferenceEquals(_hintDriver,Occupied)) _hintSeconds=6;
-                _hintDriver=Occupied;
-                if (Math.Abs(Occupied!.Speed)>1.4f) _hintSeconds=0;
-                _hintSeconds=Math.Max(0,_hintSeconds-delta);
-                _hint.Text=_hintSeconds>0 || Input.IsPhysicalKeyPressed(Key.F1)
-                    ? Occupied.ControlHint() : Occupied.WinterDashHint();
+                _shortHint=compact;
+                _hintRefresh=.10;
+                var text=compact?vehicle.MovingHint():vehicle.ControlHint();
+                if(text!=_lastHint) _hint.Text=_lastHint=text;
             }
-            else _hint.Text=Occupied!.ControlHint();
         }
-        else _hintDriver=null;
+        else _movingHintSeconds=_hintRefresh=0;
         if(Suspended)return;
         _commitDelay+=delta;
         if(_dirty&&_pending.IsCompleted&&_commitDelay>=2)
@@ -166,7 +175,6 @@ public partial class VehicleFleet : Node3D
 
     private void ProjectSession(object session)
     {
-        ResetWinterDistrict();
         if(_restorePlayerHeld&&_player is not null)_player.SetVehicleControl(false);
         _projectionFailure=null;_restorePlayerHeld=false;
         _sessionProjectionPending=true;_placementValidationDeferred=true;
@@ -175,7 +183,6 @@ public partial class VehicleFleet : Node3D
         _session=session;_dirty=false;_commitDelay=0;_pending=Task.FromResult(true);
         _lowFrictionBound=false;_lowFrictionOwners.Clear();_lowFrictionBounds.Clear();
         var props=_bridge!.SelectWorldProps();
-        ReadWinterParking(props);
         foreach(var vehicle in _vehicles)
             if(props.TryGetProperty(vehicle.Definition.StateId,out var record)&&!vehicle.Restore(record))
                 GD.PushWarning("Invalid saved vehicle pose ignored for "+vehicle.Definition.Id+"; authored parking retained.");
@@ -348,7 +355,6 @@ public partial class VehicleFleet : Node3D
 
     public VehicleTravelDecision EvaluateTravel(VehicleController vehicle,Vector3 from,Vector3 to)
     {
-        if (InWinterValley && vehicle.Definition.Kind != VehicleKind.HorseCart) return WinterTravel(to);
         if(!IsWithinTerrain(to))return new(false,"Здесь нет проезда.");
         // Existing scene transitions stay explicit. Driving never dispatches a quest,
         // unlocks a gate, discovers a clue, or silently switches the active chapter.
@@ -380,7 +386,6 @@ public partial class VehicleFleet : Node3D
     /// </summary>
     public VehicleSurfaceKind SurfaceAt(Vector3 position, Vector3 forward)
     {
-        if (InWinterValley && position.X > 1024f) return WinterSurface(position);
         if (OnLowFrictionSurface(position)) return VehicleSurfaceKind.Ice;
         if (_world is null) return VehicleSurfaceKind.Road;
         var direction = new Vector3(forward.X, 0f, forward.Z);
@@ -447,8 +452,7 @@ public partial class VehicleFleet : Node3D
         }
     }
 
-    public bool IsWithinTerrain(Vector3 position)=>
-        InWinterValley && position.X > 1024f ? InWinterTerrain(position) : float.IsFinite(position.X)&&float.IsFinite(position.Y)&&float.IsFinite(position.Z)
+    public bool IsWithinTerrain(Vector3 position)=>float.IsFinite(position.X)&&float.IsFinite(position.Y)&&float.IsFinite(position.Z)
         &&position.X>AgentBAct1HeightField.MinX+3&&position.X<AgentBAct1HeightField.MaxX-3
         &&position.Z>AgentBAct1HeightField.MinZ+3&&position.Z<AgentBAct1HeightField.MaxZ-3
         &&Math.Abs(position.Y-AgentBAct1HeightField.CollisionGround(position.X,position.Z))<2.5f;
@@ -457,7 +461,6 @@ public partial class VehicleFleet : Node3D
 
     private JsonArray Capture()
     {
-        if (InWinterValley || _winterParking.Count != 0 || WinterDelivery != 0) return CaptureParkedFleet();
         var records=new JsonArray();
         foreach(var vehicle in _vehicles)records.Add(vehicle.Capture());
         records.Add(new JsonObject{["propId"]=FleetStateId,["version"]=1,["occupiedId"]=Occupied?.Definition.Id});
