@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 namespace Urman.Godot;
@@ -16,9 +17,31 @@ public static partial class StyleBenchmarkInteriorFactory
     {
         var interior = new Node3D { Name = "NewBabaiHouseInterior" };
         room.AddChild(interior);
+        var opaquePanels = new List<Vector3>(192);
+        // Only use the solid pieces returned by WallRun and Floor. The
+        // doorways and the two stair openings never get an occlusion plane.
+        void Panel(StaticBody3D body, Transform3D parent, Vector3 u, Vector3 v)
+        {
+            if (body.GetNodeOrNull<MeshInstance3D>("Visible") is not { Visible: true, Mesh: { } mesh } part
+                || !body.Visible || part.Transparency > 0 || part.MaterialOverlay is not null
+                || !PainterlyMaterialLibrary.UsesSharedShadowMaterial(part.GetActiveMaterial(0))) return;
+            var bounds = mesh.GetAabb().Grow(-.018f); // stay within the 15 mm corner bevel
+            var half = bounds.Size * .5f;
+            if (half.Dot(u) <= 0 || half.Dot(v) <= 0) return;
+            var local = parent * body.Transform * part.Transform;
+            var c = local * bounds.GetCenter();
+            var a = local.Basis * (u * half);
+            var b = local.Basis * (v * half);
+            opaquePanels.Add(c-a-b); opaquePanels.Add(c+a-b); opaquePanels.Add(c+a+b);
+            opaquePanels.Add(c-a-b); opaquePanels.Add(c+a+b); opaquePanels.Add(c-a+b);
+        }
+
         void Floor(string name, float x0, float x1, float z0, float z1, float top)
-            => Block(interior, name, new(x1-x0, BabaiHousePlan.Slab, z1-z0),
+        {
+            var slab = Block(interior, name, new(x1-x0, BabaiHousePlan.Slab, z1-z0),
                 new((x0+x1)*.5f, top-BabaiHousePlan.Slab*.5f, (z0+z1)*.5f), "7a4634", "wood_floor_planked");
+            Panel(slab, Transform3D.Identity, Vector3.Right, Vector3.Back);
+        }
         yield return () =>
         {
             Floor("GroundFloor", BabaiHousePlan.West, BabaiHousePlan.East, BabaiHousePlan.Back, BabaiHousePlan.Front, 0);
@@ -40,6 +63,9 @@ public static partial class StyleBenchmarkInteriorFactory
                 : new[] { new Opening(door, width, 0, 2.25f) };
             WallRun(wall, "Partition", alongX, plane, start, end, BabaiHousePlan.Headroom, PartitionHalf * 2,
                 holes, floor == 0 ? "e2d5b9" : "d5c9ae", "plaster_domestic");
+            foreach (var piece in wall.GetChildren())
+                if (piece is StaticBody3D solid)
+                    Panel(solid, wall.Transform, alongX ? Vector3.Right : Vector3.Back, Vector3.Up);
             if (!float.IsNaN(door)) DoorCasing(wall, "PassageTrim", alongX, plane, door, width, 2.25f, .16f);
         }
         // A straight view from the threshold to the hearth and family table.
@@ -63,6 +89,15 @@ public static partial class StyleBenchmarkInteriorFactory
         yield return () => Partition("BedroomSouth", true, -3.25f, BabaiHousePlan.West, .08f, BabaiHousePlan.Storey, -2.7f, 1.2f);
         yield return () => Partition("UpperHallEast", false, 3.42f, -.5f, BabaiHousePlan.Front, BabaiHousePlan.Storey);
         yield return () => Partition("UpperFamilyRoom", false, -1.6f, -3.25f, BabaiHousePlan.Front, BabaiHousePlan.Storey, -1.55f, 1.25f);
+        yield return () =>
+        {
+            if (opaquePanels.Count == 0) return;
+            var occluder = new ArrayOccluder3D();
+            occluder.SetArrays(opaquePanels.ToArray(), Enumerable.Range(0, opaquePanels.Count).ToArray());
+            // The exterior remains visible in other interior scenes. These
+            // panels must instead follow the room's visibility and transform.
+            interior.AddChild(new OccluderInstance3D { Name = "InteriorOccluder", Occluder = occluder });
+        };
         yield return () => FinishHouseRooms(interior);
         yield return () => DressNewBabaiFamilyRoom(interior);
         yield return () => BuildBabaiSewingRoom(interior);
@@ -82,9 +117,16 @@ public static partial class StyleBenchmarkInteriorFactory
                 return p.X > BabaiHousePlan.West && p.X < BabaiHousePlan.East
                     && p.Z > BabaiHousePlan.Back && p.Z < BabaiHousePlan.WallFront + .1f && p.Y > -.4f && p.Y < BabaiHousePlan.Ridge;
             };
-            room.SetMeta("houseRooms", "seni|larder|zal|kitchen|toilet|linen|upper-bedroom|upper-hall|reading-room|inhabited-attic");
+            room.SetMeta("houseRooms", "seni|larder|zal|kitchen|toilet|linen|upper-bedroom|upper-hall|reading-room|sewing-room|inhabited-attic");
             room.SetMeta("houseWingPolicy", "one physical house; two full stair flights; legacy underground retired");
         };
+    }
+
+    private static void AttachAndBatchFurniture(Node3D item, StaticBody3D contacts)
+    {
+        // Keep each solid and the air between the legs before merging the visual parts.
+        RuralPropGeometry.AttachMemberContacts(item, contacts);
+        BatchFixedFittings(item);
     }
 
     private static void BuildBabaiSeni(Node3D interior)
@@ -93,7 +135,7 @@ public static partial class StyleBenchmarkInteriorFactory
         var contacts = new StaticBody3D { Name = "SeniContacts", CollisionLayer = 1, CollisionMask = 0 };
         seni.AddChild(contacts);
         var bench = RuralPropModels.Bench(seni, "ChangingBench", new(-4.42f, 0, 3.14f), 180, 1.30f, false);
-        RuralPropGeometry.AttachMemberContacts(bench, contacts);
+        AttachAndBatchFurniture(bench, contacts);
         var rose = RuralPropGeometry.Lathe("SeniCeilingRose",
             [new(0,0), new(.094f,0), new(.105f,.014f), new(.106f,.038f), new(.14f,.053f), new(.14f,.067f), new(0,.067f)], 20);
         var glass = RuralPropGeometry.Lathe("SeniMilkGlass",
@@ -423,10 +465,10 @@ public static partial class StyleBenchmarkInteriorFactory
         var contacts = new StaticBody3D { Name="FurnitureContacts", CollisionLayer=1, CollisionMask=0 };
         furnishings.AddChild(contacts);
         var table = RuralPropModels.Desk(furnishings,"ReadingTable",new(-3.8f,0,-.7f),0,1.6f,.8f,.76f);
-        RuralPropGeometry.AttachMemberContacts(table,contacts);
+        AttachAndBatchFurniture(table, contacts);
         foreach (var (at,yaw) in new[] { (new Vector3(-3.8f,0,.25f),0f), (new Vector3(-3.8f,0,-1.65f),180f) })
-            RuralPropGeometry.AttachMemberContacts(RuralPropModels.Chair(furnishings,"ReadingChair",at,yaw),contacts);
-        RuralPropGeometry.AttachMemberContacts(RuralPropModels.Bench(furnishings,"WindowBench",new(-3.8f,0,2.55f),0,2.4f,false),contacts);
+            AttachAndBatchFurniture(RuralPropModels.Chair(furnishings,"ReadingChair",at,yaw), contacts);
+        AttachAndBatchFurniture(RuralPropModels.Bench(furnishings,"WindowBench",new(-3.8f,0,2.55f),0,2.4f,false), contacts);
         Prop(furnishings,"WovenRunner",new(2.9f,.014f,2.7f),new(-3.8f,.008f,-.7f),"645244","carpet");
         // The shelf faces the table on the reading-room side of the partition.
         // Leave the opening to the landing and the window bench unobstructed.

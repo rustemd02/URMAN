@@ -8779,17 +8779,24 @@ public partial class Act1ConnectedWorld : Node3D
 
     private static IEnumerable<T> FindDescendants<T>(Node root) where T : Node
     {
-        // Zone switches and interaction routing need fresh bodies even after
-        // a shell refresh. Let Godot filter out the large visual subtrees
-        // before crossing into C#. Include runtime nodes with no scene owner.
+        // A zone contains thousands of decorative children. For whole-zone
+        // lighting, mesh registration and collision routing, cross the native
+        // boundary only for matching descendants, including ownerless nodes.
+        // InteractionTarget is managed, so ask Godot for its native base.
+        string? nativeType = null;
         if ((root is Act1ConnectedWorld or StyleBenchmarkZone)
             && (typeof(T) == typeof(StaticBody3D) || typeof(T) == typeof(InteractionTarget)))
+            nativeType = nameof(StaticBody3D);
+        else if (root is StyleBenchmarkZone)
         {
-            using var bodies = (global::Godot.Collections.Array)root.FindChildren("*", nameof(StaticBody3D), true, false);
-            foreach (var candidate in bodies)
-            {
-                if (candidate.AsGodotObject() is T body) yield return body;
-            }
+            if (typeof(T) == typeof(Light3D)) nativeType = nameof(Light3D);
+            else if (typeof(T) == typeof(MeshInstance3D)) nativeType = nameof(MeshInstance3D);
+        }
+        if (nativeType is not null)
+        {
+            using var matches = (global::Godot.Collections.Array)root.FindChildren("*", nativeType, true, false);
+            foreach (var candidate in matches)
+                if (candidate.AsGodotObject() is T match) yield return match;
             yield break;
         }
 

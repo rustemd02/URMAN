@@ -642,6 +642,7 @@ public static partial class StyleBenchmarkInteriorFactory
                 Shape = member.Mesh.CreateConvexShape(clean: true, simplify: true) });
             count++;
         }
+        BatchFixedFittings(chair);
         // A short offset above the stove carries the exhaust into a masonry
         // riser. Its axis stays west of the reading table and the attic trunk.
         const float flue = BabaiHousePlan.FlueX;

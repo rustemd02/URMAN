@@ -18,9 +18,9 @@ public static partial class StyleBenchmarkInteriorFactory
         // to the handles around either end of the cutting table.
         const float width = 2.04f, depth = .84f, height = RuralPropModels.TableCrownMetres;
         var table = new Vector3(2.42f, 0, -5.84f);
-        Furnish(RuralPropModels.Desk(room,"CuttingTable",table,0,width,depth,height));
-        Furnish(RuralPropModels.Chair(room,"MachinistChair",new(2.65f,0,-5.05f),180));
-        Furnish(RuralPropModels.Stool(room,"MendingStool",new(1.81f,0,-5.02f)));
+        AttachAndBatchFurniture(RuralPropModels.Desk(room,"CuttingTable",table,0,width,depth,height),room);
+        AttachAndBatchFurniture(RuralPropModels.Chair(room,"MachinistChair",new(2.65f,0,-5.05f),180),room);
+        AttachAndBatchFurniture(RuralPropModels.Stool(room,"MendingStool",new(1.81f,0,-5.02f)),room);
         RuralPropGeometry.Part(room,"WorkroomRug",RuralPropGeometry.Box(new(2.56f,.011f,2.01f)),
             new(2.42f,.0055f,-5.31f),PainterlyMaterialLibrary.ForHeroCarpet("886456"));
         RuralPropGeometry.Part(room,"MendingCloth",RuralPropGeometry.DrapedCloth(width,depth,.16f),
@@ -49,12 +49,6 @@ public static partial class StyleBenchmarkInteriorFactory
                 RuralPropMaterials.Surface("metal"),6);
         }
         BatchFixedFittings(mending);
-
-        void Furnish(Node3D item)
-        {
-            RuralPropGeometry.AttachMemberContacts(item,room);
-            BatchFixedFittings(item);
-        }
     }
 
     private static void BuildSewingMachine(StaticBody3D room, Vector3 at, Material cloth)

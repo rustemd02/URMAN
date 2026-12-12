@@ -3980,21 +3980,32 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         }
         _weatherShelters.Add((owner, centre, half));
     }
-    private bool WeatherSheltered(Vector3 point)
-        => _weatherShelters.Any(shelter => GodotObject.IsInstanceValid(shelter.Owner)
-            && Inside(shelter.Owner.ToLocal(point) - shelter.Centre, shelter.Half + PrecipitationThresholdMargin));
     private static readonly Vector3 PrecipitationThresholdMargin = new(.30f, .12f, .30f);
-    public bool IsPrecipitationSheltered(Vector3 point) => WeatherSheltered(point);
-
-    private int NearestPrecipitationShelter(Vector3 focus)
+    public bool IsPrecipitationSheltered(Vector3 point)
     {
+        foreach (var shelter in _weatherShelters)
+            if (GodotObject.IsInstanceValid(shelter.Owner)
+                && Inside(shelter.Owner.ToLocal(point) - shelter.Centre, shelter.Half + PrecipitationThresholdMargin))
+                return true;
+        return false;
+    }
+
+    private int NearestPrecipitationShelter(Vector3 focus, out bool underCover, out bool windowView)
+    {
+        underCover = false;
+        windowView = false;
         var nearest = -1;
         var best = float.PositiveInfinity;
         for (var i = 0; i < _weatherShelters.Count; i++)
         {
             var shelter = _weatherShelters[i];
             if (!GodotObject.IsInstanceValid(shelter.Owner)) continue;
-            var p = (shelter.Owner.ToLocal(focus) - shelter.Centre).Abs() - shelter.Half;
+            // Sample each live volume once. The threshold may belong to a
+            // different roof than the nearest one used for clipping flakes.
+            var local = shelter.Owner.ToLocal(focus) - shelter.Centre;
+            if (!underCover) underCover = Inside(local, shelter.Half + PrecipitationThresholdMargin);
+            if (_windowSnowView && i == _windowWeatherShelter) windowView = Inside(local, shelter.Half);
+            var p = local.Abs() - shelter.Half;
             var distance = new Vector3(Mathf.Max(p.X, 0), Mathf.Max(p.Y, 0), Mathf.Max(p.Z, 0)).LengthSquared();
             if (distance >= best) continue;
             best = distance; nearest = i;
@@ -4026,11 +4037,10 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     {
         if (_rain is null) return;
         var material = (ShaderMaterial)((QuadMesh)_rain.Mesh).Material;
-        var windowView = false;
         // Clip flakes from the nearest actual roof volume while the viewer is
         // still outside its doorway, rather than waiting for feet to be inside.
         // The special house-window mode remains a separate presentation choice.
-        var shelterIndex = NearestPrecipitationShelter(focus);
+        var shelterIndex = NearestPrecipitationShelter(focus, out var underCover, out var windowView);
         var validShelter = shelterIndex >= 0;
         if (_snowShelterEnabled != validShelter)
         {
@@ -4061,13 +4071,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                 _snowShelterHalf = half;
             }
         }
-        if (_windowSnowView && _windowWeatherShelter >= 0
-            && GodotObject.IsInstanceValid(_weatherShelters[_windowWeatherShelter].Owner))
-        {
-            var windowShelter = _weatherShelters[_windowWeatherShelter];
-            windowView = Inside(windowShelter.Owner.ToLocal(focus) - windowShelter.Centre, windowShelter.Half);
-        }
-        var enabled = windowView || (_exteriorPresentationEnabled && !_sheltered && !WeatherSheltered(focus));
+        var enabled = windowView || (_exteriorPresentationEnabled && !_sheltered && !underCover);
         // Compared against the live properties and meta, so an external change is
         // still re-asserted exactly as the previous unconditional writes did.
         if (_rain.Emitting != enabled) _rain.Emitting = enabled;
