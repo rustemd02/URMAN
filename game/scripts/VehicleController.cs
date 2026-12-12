@@ -629,47 +629,58 @@ public partial class VehicleController : CharacterBody3D
         var side = Definition.HullSize.X*.5f + player.BodyRadius + .19f;
         var seatZ = Definition.Kind == VehicleKind.HorseCart ? .39f : .15f;
         // Prefer the sides; a motorcycle can also be left behind its rear wheel.
-        var offsets = passengerOnly
-            ? new List<Vector3>{new(side,0,seatZ),new(side,0,seatZ+.7f)}
-            : new List<Vector3>{new(-side,0,seatZ),new(side,0,seatZ),
-                new(-side,0,seatZ+.7f),new(side,0,seatZ+.7f)};
+        Span<Vector3> offsets = stackalloc Vector3[5];
+        var count = 0;
+        if (!passengerOnly) offsets[count++] = new(-side,0,seatZ);
+        offsets[count++] = new(side,0,seatZ);
+        if (!passengerOnly) offsets[count++] = new(-side,0,seatZ+.7f);
+        offsets[count++] = new(side,0,seatZ+.7f);
         if (Definition.Kind == VehicleKind.Motorcycle)
-            offsets.Add(new(0,0,Definition.HullSize.Z*.5f+player.BodyRadius+.19f));
-        foreach (var offset in offsets)
+            offsets[count++] = new(0,0,Definition.HullSize.Z*.5f+player.BodyRadius+.19f);
+        var bestStep = float.PositiveInfinity;
+        var exclude = Excluded();
+        if (!ReferenceEquals(Driver, player)) exclude.Add(player.GetRid());
+        using var excludeOwner = (global::Godot.Collections.Array)exclude;
+        var space = GetWorld3D().DirectSpaceState;
+        using var ray = PhysicsRayQueryParameters3D.Create(Vector3.Zero, Vector3.Down, 3);
+        ray.Exclude = exclude;
+        _exitShape.Height = player.StandingBodyHeight;
+        _exitShape.Radius = player.BodyRadius;
+        using var sweep = new PhysicsShapeQueryParameters3D {
+            Shape = _exitShape, CollisionMask = 3, Exclude = exclude, Margin = .01f };
+        foreach (var offset in offsets[..count])
         {
             var candidate = ToGlobal(offset);
-            // Owned per call, released here: the parameters, the exclusion array and
-            // the returned dictionary otherwise all end up in the finalizer queue.
-            using var ray = PhysicsRayQueryParameters3D.Create(candidate+Vector3.Up*2.0f,candidate-Vector3.Up*2.1f,3);
-            var exclude = Excluded();
-            if (!ReferenceEquals(Driver, player)) exclude.Add(player.GetRid());
-            using var excludeOwner = (global::Godot.Collections.Array)exclude;
-            ray.Exclude = exclude;
-            using var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
+            ray.From = candidate + Vector3.Up * 2f;
+            ray.To = candidate - Vector3.Up * 2.1f;
+            using var hit = space.IntersectRay(ray);
             if (hit.Count == 0 || hit["normal"].AsVector3().Y < .82f) continue;
-            candidate = hit["position"].AsVector3()+Vector3.Up*.035f;
+            var ground = hit["position"].AsVector3();
+            var step = Math.Abs(ground.Y - GlobalPosition.Y);
+            if (step >= bestStep) continue;
+            candidate = ground + Vector3.Up * .035f;
             if (Math.Abs(candidate.Y-GlobalPosition.Y) > .65f || !player.CanStandAt(candidate)) continue;
-            _exitShape.Height = player.StandingBodyHeight; _exitShape.Radius = player.BodyRadius;
             var start = offset.X == 0
                 ? ToGlobal(new(0,0,Definition.HullSize.Z*.5f+.02f))
                 : ToGlobal(new(Math.Sign(offset.X)*(Definition.HullSize.X*.5f+.02f),0,offset.Z));
             start.Y = candidate.Y;
-            var sweepExclude = Excluded();
-            if (!ReferenceEquals(Driver, player)) sweepExclude.Add(player.GetRid());
-            using var sweepExcludeOwner = (global::Godot.Collections.Array)sweepExclude;
-            using var sweep = new PhysicsShapeQueryParameters3D { Shape = _exitShape,
-                Transform = new(Basis.Identity,start+Vector3.Up*(player.StandingBodyHeight*.5f+.025f)),
-                Motion = candidate-start, CollisionMask = 3, Exclude = sweepExclude, Margin = .01f };
+            sweep.Transform = new(Basis.Identity,start+Vector3.Up*(player.StandingBodyHeight*.5f+.025f));
+            sweep.Motion = candidate-start;
             // CastMotion explicitly ignores shapes already overlapped at its
             // origin. A thin fence beside the door must not be crossed on exit.
-            var overlap = GetWorld3D().DirectSpaceState.IntersectShape(sweep,1);
+            var overlap = space.IntersectShape(sweep,1);
             using var overlapOwner = (global::Godot.Collections.Array)overlap;
             if(overlap.Count>0)continue;
-            var travel = GetWorld3D().DirectSpaceState.CastMotion(sweep);
+            var travel = space.CastMotion(sweep);
             if (travel.Length >= 1 && travel[0] < .995f) continue;
-            feet = candidate; return true;
+            feet = candidate;
+            // Keep the first comfortable exit in door order. On a bank, keep
+            // the shallowest valid fallback while looking for level ground.
+            if (passengerOnly || Definition.Kind != VehicleKind.Niva ||
+                step <= FirstPersonController.MaximumStepHeight) return true;
+            bestStep = step;
         }
-        return false;
+        return float.IsFinite(bestStep);
     }
 
     private global::Godot.Collections.Array<Rid> Excluded()
