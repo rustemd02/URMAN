@@ -76,6 +76,12 @@ public partial class OldPcDesktopIcon : Control
                 DrawLine(new(24, 5), new(24, 43), cream, 1.2f);
                 DrawArc(new(24, 12), 25, .40f, 2.74f, 24, new Color("9dc7d2"), 1.4f);
                 break;
+            case "lines":
+                Box(3,3,42,42,"193353",outline);
+                DrawPolyline([new(10,11),new(24,11),new(24,36),new(37,36)],new Color("73ffc1"),4);
+                DrawCircle(new(10,11),6,new Color("ffd66b"));
+                DrawCircle(new(37,36),6,new Color("e99566"));
+                break;
             case "mosaic":
                 for(int piece=0;piece<4;piece++)
                     Box(4+21*(piece%2),4+21*(piece/2),19,19,new[]{"faba25","70a836","e55528","2b89d8"}[piece],outline);

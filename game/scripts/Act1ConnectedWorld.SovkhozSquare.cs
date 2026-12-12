@@ -106,6 +106,7 @@ public partial class Act1ConnectedWorld
         BuildBusPavilion(square, new(-4.4f, 20f));
         BuildPlazaPaving(square, _civicApproaches);
         BuildCivicGarden(square);
+        DressMaidan(square.GetNode<MeshInstance3D>("MaidanPaving"));
         AddOpenPartStreets(core, _civicApproaches);
     }
 

@@ -1,0 +1,345 @@
+--- a/game/scripts/VehicleVisualFactory.cs
++++ b/game/scripts/VehicleVisualFactory.cs
+@@ -42,5 +42,5 @@
+             NivaModelPart(root, part, part, district);
+         if (!district) NivaModelPart(root, "NivaRack", "NivaRack");
+-        BuildNivaInterior(root);
++        BuildNivaInterior(root, district);
+         NivaModelPart(root, "NivaRadio", "NivaRadio");
+         root.SetMeta("roadVehicleGeometryRevision", 6);
+@@ -99,4 +99,10 @@
+         foreach(var x in new[]{-.78f,.78f}) foreach(var z in new[]{-1.18f,1.10f})
+         {var wheel=NivaWheel(root,new(x,.345f,z)); wheels.Add(wheel);if(z<0)front.Add(wheel);else rear.Add(wheel);}
++        SkinRefinement.Fit(root);
++        root.AddChild(new BabayCrush { Name = "CrushField" });
++        var script = GD.Load<GDScript>("res://scripts/niva_exterior/babay_finish.gd");
++        var finish = script.New().As<Node3D>();
++        root.AddChild(finish);
++        finish.Call("apply_to", root);
+         // Two continuous pressed-snow ruts behind the rear wheels. The decal
+         // skips the packed carriageway, ice and water, interiors and bridge
+--- a/game/scripts/VehicleController.cs
++++ b/game/scripts/VehicleController.cs
+@@ -98,4 +98,52 @@
+         ["focus"]=DisplayServer.WindowIsFocused(),["physicsFrame"]=Engine.GetPhysicsFrames(),["processFrame"]=Engine.GetProcessFrames()};
+
++    private Node3D? _babayFinish;
++    private InteractionTarget? _nivaWash;
++    private int _indicators;
++    private bool _glove, _autoCancel;
++    private float _washer;
++    private Vector3 _impactTravel;
++
++    private void NivaSwitch(Key key)
++    {
++        switch (key)
++        {
++            case Key.Z: case Key.X: case Key.V:
++                var command = key == Key.Z ? -1 : key == Key.X ? 1 : 2;
++                _indicators = _indicators == command ? 0 : command;
++                _autoCancel = false;
++                break;
++            case Key.G: _glove = !_glove; break;
++            case Key.K: _washer = 2.9f; break;
++            default: return;
++        }
++        GetViewport().SetInputAsHandled();
++    }
++
++    private void PresentNiva(float dt, float rpm)
++    {
++        if (_babayFinish is null) return;
++        if (_indicators is -1 or 1)
++        {
++            if (Math.Abs(_steering) > .21f) _autoCancel = true;
++            if (_autoCancel && Math.Abs(_steering)<.04f) _indicators = 0;
++        }
++        bool driver = Driver is { ModalOpen:false } && !_controlsNeedRelease;
++        _washer = Math.Max(0, _washer-dt);
++        _impactTravel = _babayFinish.Call("drive", dt, EngineRunning, Speed, rpm, _mechanics?.Gear ?? 0,
++            ServiceBraking, driver, _mechanics?.Accelerator ?? 0f, _steering, HighBeams,
++            Headlights, _indicators, _glove, VillageSeason.Winter, Wipers, _washer>0,
++            driver && Input.IsPhysicalKeyPressed(Key.B), _mechanics?.TractionLoss ?? 0f).AsVector3();
++        _look.Position = Definition.Seat + Vector3.Up * .75f + _impactTravel;
++        if (_nivaWash is not null)
++        {
++            bool available = Driver is null && _babayFinish.Call("needs_wash").AsBool();
++            if (_nivaWash.PresentationEnabled != available) _nivaWash.SetPresentationEnabled(available);
++        }
++    }
++
++    internal bool WasherActive => _washer > 0;
++
++
+     public void Configure(VehicleFleet fleet, VehicleDefinition definition)
+     {
+@@ -108,4 +156,5 @@
+         _exitShape = new CapsuleShape3D { Radius = .35f, Height = 1.8f };
+         _visual = VehicleVisualFactory.Build(definition); AddChild(_visual.Root);
++        _babayFinish = _visual.Root.GetNodeOrNull<Node3D>("BabayFinish");
+         _visualWheels = new Node3D[_visual.Wheels.Count];
+         _visualFrontWheel = new bool[_visualWheels.Length];
+@@ -173,4 +222,5 @@
+         LastRefusal = string.Empty; _noticeSeconds = 0;
+         Radio?.Restore(null);
++        _babayFinish?.Call("restore_wear", string.Empty);
+         UpdateVisuals(0);
+     }
+@@ -225,4 +275,5 @@
+         Speed = 0; Velocity = Vector3.Zero;
+         if (Definition.Kind == VehicleKind.Niva) ResetNivaPanels(forSession: true);
++        _indicators=0; _autoCancel=false; _washer=0; _glove=false;
+         _mechanical?.ResetForSession();
+         _mechanics?.Reset();
+@@ -233,4 +284,7 @@
+         if (Driver is not { ModalOpen: false } player || _fleet.Suspended
+             || Input.MouseMode != Input.MouseModeEnum.Captured) return;
++        if (_babayFinish is not null && !_controlsNeedRelease &&
++            inputEvent is InputEventKey { Pressed: true, Echo:false, CtrlPressed:false, AltPressed:false, MetaPressed:false } key)
++            NivaSwitch(key.PhysicalKeycode);
+         if (inputEvent is InputEventMouseMotion motion)
+         {
+@@ -437,4 +491,7 @@
+         var diagnosticRequestedVelocity = _collisionStopDiagnostics ? Velocity : default;
+         MoveAndSlide();
++        if (IsOnWall() && planar.LengthSquared() > .001f && _babayFinish is not null
++            && _babayFinish.Call("observe", this, planar).AsBool())
++            _fleet.MarkDirty();
+         var actual = new Vector2(GlobalPosition.X-previous.X, GlobalPosition.Z-previous.Z).Length();
+         TotalTravelMetres += actual;
+@@ -679,4 +736,5 @@
+             var rpm = _mechanics?.Rpm ?? (EngineRunning ? VehicleMechanicalAudio.EstimateRpm(Definition.Kind, Speed, 0) : 0f);
+             VehicleVisualFactory.SetNivaInstruments(_visual, Speed, rpm);
++            PresentNiva(delta, rpm);
+         }
+         else if (_visual.SpeedNeedle is { } speedNeedle)
+@@ -691,4 +749,5 @@
+         // inside the real one-metre hull even at the maximum permitted bank.
+         var visualTransform = MotorcycleLeanTransform() * NivaBodyTransform(delta);
++        if (_babayFinish is not null) visualTransform.Origin += _impactTravel;
+         if (_visual.Root.Transform != visualTransform) _visual.Root.Transform = visualTransform;
+         _visual.HorsePose?.UpdatePose(this,delta,Speed,_steering,HorseState);
+@@ -759,5 +818,6 @@
+             +(Definition.Kind!=VehicleKind.HorseCart?" · "+H("carry_rotate")+" фары · "
+                 +H("vehicle_high_beam")+" дальний":"")
+-            +(Definition.Kind==VehicleKind.Niva?" · "+H("vehicle_wipers")+" дворники":"")
++            +(Definition.Kind==VehicleKind.Niva?" · "+H("vehicle_wipers")+" дворники"+(pad?"":" · K омыватель"):"")
++            +(_babayFinish is not null && !pad?"\nZ / X поворотники · V аварийка · G бардачок · B гудок":"")
+             +(Radio is null?"":"\n"+H("carry_place")+" радио · "+(Radio.Enabled?Radio.Display:"выключено")
+                 +(Radio.StationCount>1?" · "+H("radio_station")+" канал":""));
+@@ -773,9 +833,17 @@
+         // repeated indoor round trip cannot compare two different records.
+         JsonArray V(Vector3 vector)=>new(vector.X,vector.Y,vector.Z);
+-        return new JsonObject { ["propId"]=Definition.StateId,["version"]=1,["position"]=V(GlobalPosition),
++        var state = new JsonObject { ["propId"]=Definition.StateId,["version"]=1,["position"]=V(GlobalPosition),
+             ["yawDegrees"]=CaptureYawDegrees(),["engineRunning"]=EngineRunning,["parkingBrake"]=ParkingBrake,
+             ["headlights"]=Headlights,["highBeams"]=HighBeams,["wipers"]=Wipers,
+             ["travelMetres"]=TotalTravelMetres,["radio"]=Radio?.Capture(),
+             ["steeringRadians"]=_steering,["leanRadians"]=_motorcycleLean };
++        if (_babayFinish is not null)
++        {
++            var dirt = _babayFinish.Call("dirt_amount").AsDouble();
++            if (dirt>0) state["roadDirt"] = dirt;
++            var wear = _babayFinish.Call("capture_wear").AsString();
++            if (wear.Length > 0) state["paintWearV1"] = wear;
++        }
++        return state;
+     }
+
+@@ -830,4 +898,10 @@
+         TotalTravelMetres=record.TryGetProperty("travelMetres",out var metres)&&metres.TryGetSingle(out var value)&&float.IsFinite(value)?Math.Max(0,value):0;
+         Radio?.Restore(record.TryGetProperty("radio",out var radio)&&radio.ValueKind==JsonValueKind.Object?radio:null);
++        _babayFinish?.Call("restore_wear",
++            record.TryGetProperty("paintWearV1", out var wear) && wear.ValueKind == JsonValueKind.String
++                ? wear.GetString() ?? string.Empty : string.Empty);
++        if (_babayFinish is not null && record.TryGetProperty("roadDirt",out var dirt)
++            && dirt.ValueKind == JsonValueKind.Number && dirt.TryGetSingle(out var amount) && float.IsFinite(amount))
++            _babayFinish.Call("set_dirt",Math.Clamp(amount,0,1));
+         _controlsNeedRelease=true;UpdateVisuals(0);return true;
+     }
+--- a/game/scripts/VehicleController.NivaPanels.cs
++++ b/game/scripts/VehicleController.NivaPanels.cs
+@@ -75,4 +75,18 @@
+         }
+
++        if (_babayFinish is { } finish)
++        {
++            _nivaWash = Target("WashBody","Вымыть Ниву",new(.953f,.85f,.12f),new(.065f,.8f,1.05f));
++            _nivaWash.SetPresentationEnabled(false);
++            _nivaWash.PresentationRepeat = () =>
++            {
++                if (Driver is not null || !finish.Call("needs_wash").AsBool()) return;
++                finish.Call("wash_body");
++                _nivaWash.SetPresentationEnabled(false);
++                _fleet.MarkDirty();
++                if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
++                    player.NotifyTraversal("Грязь смыта. Повреждения остались.");
++            };
++        }
+         var bonnet = Target("HoodGrip", "Открыть капот", new(0, 1.21f, front), new(1.46f, .78f, .05f));
+         var boot = Target("HatchGrip", "Открыть багажник", new(0, 1.25f, rear), new(1.29f, .86f, .05f));
+--- a/game/scripts/VehicleVisualFactory.Cabin.cs
++++ b/game/scripts/VehicleVisualFactory.Cabin.cs
+@@ -80,11 +80,11 @@
+     public static readonly Vector3 WindscreenTopLeft = new(-.554f, 1.583f, -.277f);
+     public static readonly Vector3 WindscreenNormal = new Vector3(0f, .318f, -.389f).Normalized();
+-    public static readonly Vector3 WiperPivotLeft = OnWindscreen(-.06f, 1.206f);
+-    public static readonly Vector3 WiperPivotRight = OnWindscreen(.16f, 1.206f);
+-    public static readonly Vector3 WiperOuterLeft = OnWindscreen(-.51f, 1.202f);
+-    public static readonly Vector3 WiperOuterRight = OnWindscreen(.605f, 1.202f);
++    public static readonly Vector3 WiperPivotLeft = OnWindscreen(-.012f, 1.206f);
++    public static readonly Vector3 WiperPivotRight = OnWindscreen(.012f, 1.206f);
++    public static readonly Vector3 WiperOuterLeft = OnWindscreen(-.506f, 1.202f);
++    public static readonly Vector3 WiperOuterRight = OnWindscreen(.506f, 1.202f);
+     private static Vector3 OnWindscreen(float x, float y)
+         => new(x, y, WindscreenBottomLeft.Z + (y - WindscreenBottomLeft.Y) * .318f / .389f);
+-    public const float WiperSweepRadians = 1.02f;   // ~58.5 degrees of upward sweep
++    public const float WiperSweepRadians = 1.53f;   // ~88 degrees of upward sweep
+     public const float WiperCycleSeconds = 1.45f;   // out stroke, return and pause
+     // --- snow model -----------------------------------------------------------
+@@ -196,5 +196,5 @@
+     {
+         var controller = _controller;
+-        var wipersOn = controller is not null && VehicleCabinState.ReadWipers(controller);
++        var wipersOn = controller is not null && (VehicleCabinState.ReadWipers(controller) || controller.WasherActive);
+         if (wipersOn)
+         {
+--- a/game/scripts/VehicleVisualFactory.NivaInterior.cs
++++ b/game/scripts/VehicleVisualFactory.NivaInterior.cs
+@@ -5,10 +5,20 @@
+ public static partial class VehicleVisualFactory
+ {
+-    private static void BuildNivaInterior(Node3D root)
++    private static void BuildNivaInterior(Node3D root, bool district)
+     {
+         var cabin = new Batch(root, "NivaInterior", interiorFinishes: true);
+         // Continuous padded dash, with the live instruments and imported radio
+         // inset into it. The old GLB interior is never added to this vehicle.
+-        cabin.RoundedBox(new(1.52f, .22f, .31f), new(0, .992f, -.556f), .035f, "262826", "plastic");
++        if (district)
++            cabin.RoundedBox(new(1.52f, .22f, .31f), new(0, .992f, -.556f), .035f, "262826", "plastic");
++        else
++        {
++            // The lid and its shelf in niva_cabin.gd open into this void.
++            // Retain a continuous padded top from vent to vent.
++            cabin.RoundedBox(new(1.52f, .102f, .31f), new(0, 1.051f, -.556f), .018f, "262826", "plastic");
++            cabin.RoundedBox(new(1.084f, .120f, .31f), new(-.218f, .942f, -.556f), .011f, "262826", "plastic");
++            cabin.RoundedBox(new(.094f, .120f, .31f), new(.713f, .942f, -.556f), .011f, "262826", "plastic");
++            cabin.Box(new(.344f, .019f, .300f), new(.495f, .8915f, -.558f), "262826", "plastic");
++        }
+         cabin.RoundedBox(new(.46f, .205f, .15f), new(-.44f, 1.085f, -.481f), .028f, "262826", "plastic");
+         cabin.RoundedBox(new(.405f, .151f, .006f), new(-.44f, 1.092f, -.402f), .012f, "151b18", "plastic");
+@@ -20,16 +30,25 @@
+                 .003f, "8f948c", "metal");
+         }
+-        foreach (var x in new[] { -.69f, .30f, .67f })
++        if (district)
+         {
+-            cabin.RoundedBox(new(.115f, .048f, .009f), new(x, 1.034f, -.397f), .008f, "141614", "plastic");
+-            for (var slat = 0; slat < 3; slat++)
+-                cabin.Box(new(.097f, .003f, .009f), new(x, 1.022f + slat * .012f, -.390f), "383c36", "plastic");
++            foreach (var x in new[] { -.69f, .30f, .67f })
++            {
++                cabin.RoundedBox(new(.115f, .048f, .009f), new(x, 1.034f, -.397f), .008f, "141614", "plastic");
++                for (var slat = 0; slat < 3; slat++)
++                    cabin.Box(new(.097f, .003f, .009f), new(x, 1.022f + slat * .012f, -.390f), "383c36", "plastic");
++            }
+         }
+-        // Glovebox is a narrow recessed seam in the same fascia, not a second slab.
+-        cabin.Beam(new(.325f, .955f, -.399f), new(.665f, .955f, -.399f), .0015f, "141614", "plastic");
+-        cabin.RoundedBox(new(.045f, .012f, .009f), new(.495f, .971f, -.397f), .003f, "1b1d1b", "plastic");
+-        cabin.Beam(new(.36f, 1.083f, -.413f), new(.38f, 1.119f, -.393f), .009f, "1b1d1b", "plastic");
+-        cabin.Beam(new(.38f, 1.119f, -.393f), new(.62f, 1.119f, -.393f), .009f, "1b1d1b", "plastic");
+-        cabin.Beam(new(.62f, 1.119f, -.393f), new(.64f, 1.083f, -.413f), .009f, "1b1d1b", "plastic");
++        if (district)
++        {
++            // Glovebox is a narrow recessed seam in the same fascia, not a second slab.
++            cabin.Beam(new(.325f, .955f, -.399f), new(.665f, .955f, -.399f), .0015f, "141614", "plastic");
++            cabin.RoundedBox(new(.045f, .012f, .009f), new(.495f, .971f, -.397f), .003f, "1b1d1b", "plastic");
++        }
++        if (district)
++        {
++            cabin.Beam(new(.36f, 1.083f, -.413f), new(.38f, 1.119f, -.393f), .009f, "1b1d1b", "plastic");
++            cabin.Beam(new(.38f, 1.119f, -.393f), new(.62f, 1.119f, -.393f), .009f, "1b1d1b", "plastic");
++            cabin.Beam(new(.62f, 1.119f, -.393f), new(.64f, 1.083f, -.413f), .009f, "1b1d1b", "plastic");
++        }
+         // Column ends at the wheel pivot. Keeping both on the same axis avoids
+         // a floating rim; all controller-owned pivots retain their old coordinates.
+@@ -37,17 +56,23 @@
+         var columnAxis = Basis.FromEuler(new(Mathf.DegToRad(NivaSteeringTiltDegrees), 0, 0)) * Vector3.Back;
+         cabin.Beam(hub - columnAxis * .32f, hub, .035f, "1b1d1b", "plastic");
+-        cabin.Beam(hub - columnAxis * .11f, hub - columnAxis * .11f + new Vector3(-.14f, 0, 0),
+-            .008f, "1b1d1b", "plastic");
++        if (district)
++        {
++            cabin.Beam(hub - columnAxis * .11f, hub - columnAxis * .11f + new Vector3(-.14f, 0, 0),
++                .008f, "1b1d1b", "plastic");
++        }
+         cabin.Beam(new(-.58f, .80f, -.60f), new(-.58f, .64f, -.53f), .012f, "2e332e", "metal");
+         cabin.RoundedBox(new(.07f, .075f, .014f), new(-.58f, .62f, -.52f), .005f, "141614", "rubber", new(-35, 0, 0));
+         cabin.RoundedBox(new(.29f, .13f, 1.28f), new(0, .558f, .02f), .05f, "33312d", "carpet");
+-        cabin.Cylinder(.045f, .025f, new(.015f, .635f, -.19f), "141614", "rubber");
+-        cabin.Beam(new(.015f, .635f, -.19f), new(.02f, .855f, -.14f), .012f, "2e332e", "metal");
+-        cabin.Sphere(new(.025f, .028f, .025f), new(.02f, .855f, -.14f), "1b1d1b", "plastic");
+-        foreach (var x in new[] { -.07f, .075f })
++        if (district)
+         {
+-            cabin.Cylinder(.025f, .02f, new(x, .632f, .02f), "141614", "rubber");
+-            cabin.Beam(new(x, .64f, .02f), new(x, .76f, .06f), .009f, "2e332e", "metal");
+-            cabin.Sphere(new(.018f, .022f, .018f), new(x, .76f, .06f), "1b1d1b", "plastic");
++            cabin.Cylinder(.045f, .025f, new(.015f, .635f, -.19f), "141614", "rubber");
++            cabin.Beam(new(.015f, .635f, -.19f), new(.02f, .855f, -.14f), .012f, "2e332e", "metal");
++            cabin.Sphere(new(.025f, .028f, .025f), new(.02f, .855f, -.14f), "1b1d1b", "plastic");
++            foreach (var x in new[] { -.07f, .075f })
++            {
++                cabin.Cylinder(.025f, .02f, new(x, .632f, .02f), "141614", "rubber");
++                cabin.Beam(new(x, .64f, .02f), new(x, .76f, .06f), .009f, "2e332e", "metal");
++                cabin.Sphere(new(.018f, .022f, .018f), new(x, .76f, .06f), "1b1d1b", "plastic");
++            }
+         }
+         foreach (var side in new[] { -1f, 1f })
+@@ -57,12 +82,16 @@
+             cabin.RoundedBox(new(.46f, .012f, .65f), new(x, .506f, -.35f), .005f, "141614", "rubber");
+             cabin.RoundedBox(new(.46f, .012f, .37f), new(x, .506f, .77f), .005f, "141614", "rubber");
+-            cabin.RoundedBox(new(.025f, .49f, 1.07f), new(side * .757f, .835f, -.07f), .01f, "3a3833", "vinyl");
+-            cabin.RoundedBox(new(.032f, .20f, .70f), new(side * .743f, .86f, -.10f), .012f, "5a5046", "cloth");
+-            cabin.RoundedBox(new(.066f, .055f, .31f), new(side * .727f, .925f, .07f), .02f, "302f2b", "vinyl");
+-            cabin.RoundedBox(new(.026f, .10f, .50f), new(side * .737f, .645f, -.08f), .008f, "302f2b", "vinyl");
+-            cabin.Beam(new(side * .729f, .86f, -.33f), new(side * .722f, .81f, -.38f), .008f, "8f948c", "metal");
+-            cabin.Sphere(new(.013f, .013f, .013f), new(side * .719f, .81f, -.38f), "1b1d1b", "plastic");
+-            cabin.RoundedBox(new(.016f, .025f, .10f), new(side * .731f, 1.003f, -.42f), .007f, "8f948c", "metal");
+-            cabin.RoundedBox(new(.025f, .37f, .88f), new(side * .724f, .90f, 1.025f), .008f, "3a3833", "vinyl");
++            if (district)
++            {
++                cabin.RoundedBox(new(.025f, .49f, 1.07f), new(side * .757f, .835f, -.07f), .01f, "3a3833", "vinyl");
++                cabin.RoundedBox(new(.032f, .20f, .70f), new(side * .743f, .86f, -.10f), .012f, "5a5046", "cloth");
++                cabin.RoundedBox(new(.066f, .055f, .31f), new(side * .727f, .925f, .07f), .02f, "302f2b", "vinyl");
++                cabin.RoundedBox(new(.026f, .10f, .50f), new(side * .737f, .645f, -.08f), .008f, "302f2b", "vinyl");
++                cabin.Beam(new(side * .729f, .86f, -.33f), new(side * .722f, .81f, -.38f), .008f, "8f948c", "metal");
++                cabin.Sphere(new(.013f, .013f, .013f), new(side * .719f, .81f, -.38f), "1b1d1b", "plastic");
++                cabin.RoundedBox(new(.016f, .025f, .10f), new(side * .731f, 1.003f, -.42f), .007f, "8f948c", "metal");
++                cabin.RoundedBox(new(.025f, .37f, .88f), new(side * .724f, .90f, 1.025f), .008f, "3a3833", "vinyl");
++            }
++            else EarlyDoor(cabin, side);
+             cabin.Beam(new(side * .739f, 1.52f, .50f), new(side * .67f, .72f, .42f), .005f, "2a2b28", "cloth");
+         }
+@@ -79,4 +108,6 @@
+         cabin.RoundedBox(new(.12f, .021f, .07f), new(0, 1.622f, .40f), .008f, "d8d4c4", "plastic");
+         cabin.Finish();
++        if (!district)
++            cabin.NameCabinSurfaces((ArrayMesh)root.GetNode<MeshInstance3D>("NivaInterior").Mesh);
+         root.GetNode<MeshInstance3D>("NivaInterior").SetMeta("assetSource", "procedural fitted cabin");
+     }
+@@ -106,4 +137,12 @@
+     private sealed partial class Batch
+     {
++        // Match Finish() insertion order without assigning names to shared materials.
++        public void NameCabinSurfaces(ArrayMesh mesh)
++        {
++            var index = 0;
++            foreach (var key in _surfaces.Keys)
++                mesh.SurfaceSetName(index++, key);
++        }
++
+         public void RoundedBox(Vector3 size, Vector3 pos, float radius, string color, string surface, Vector3 rotation = default)
+         {

@@ -118,6 +118,20 @@ public static class AnimationCatalog
             character.SetMeta("animationClip", seated);
             return new(true, seated, "");
         }
+        if (character.HasMeta("rocketbox"))
+        {
+            // A catalogue quaternion in the UE65 rest basis would twist the
+            // Rocketbox shoulders. In the Niva the existing pedal/wheel IK
+            // supplies the reach on top of the seated mocap.
+            if (clip == "Driving_Loop" && character.GetMeta("characterId").AsString() == "prologue-mansur")
+            {
+                var seated = $"{prefix}_Bench";
+                player.Play(seated, 0, speed);
+                character.SetMeta("animationClip", seated);
+                return new(true, seated, "");
+            }
+            return new(false, clip, "Для этого движения нужен перенос на скелет Rocketbox.");
+        }
         if (!TryClip(clip, out var original))
         {
             return new(false, clip, $"В библиотеке нет клипа {clip}.");
@@ -227,6 +241,10 @@ public static class AnimationCatalog
         var kit = ResolveKitPlayer(character);
         var prefix = kit.Prefix;
         var player = kit.Player;
+        if (character.HasMeta("rocketbox"))
+            return (clip == "Sitting_Idle_Loop" && character.HasMeta("fittedBench"))
+                || (clip == "Driving_Loop" && character.GetMeta("characterId").AsString() == "prologue-mansur")
+                ? "совместим" : "нужен перенос на скелет Rocketbox";
         if (player is null || !TryClip(clip, out var animation)) return "нет данных";
         var skeleton = player.GetNode(player.RootNode).GetNodeOrNull<Skeleton3D>(SkeletonPath(player, prefix));
         if (skeleton is null) return "нет скелета";

@@ -593,18 +593,22 @@ public partial class Act1ConnectedWorld
             MaterialOverride = crust, VisibilityRangeEnd = 26f, VisibilityRangeEndMargin = 3f });
     }
 
-    // Keep the open doorway, reception window, physical signage and original
-    // brick skin intact. All additions sit on the exterior side of the wall.
     private static void DetailDistrictOffice(Node3D room)
     {
         var body = room.GetNode<StaticBody3D>("FarBankPublicBody");
-        using var brick = new SurfaceTool();
+        using var stone = new SurfaceTool();
         using var trim = new SurfaceTool();
         using var metal = new SurfaceTool();
         using var paint = new SurfaceTool();
-        foreach (var batch in new[] { brick, trim, metal, paint })
+        foreach (var batch in new[] { stone, trim, metal, paint })
             batch.Begin(Mesh.PrimitiveType.Triangles);
 
+        var steps = room.GetChildren().OfType<MeshInstance3D>()
+            .Where(node => node.Name.ToString().StartsWith("PorchStep", StringComparison.Ordinal))
+            .OrderBy(node => node.Position.Z).ToArray();
+        // Each step is a nested box reaching back to the landing.
+        var run = steps.Length * .34f;
+        var drop = steps.Length == 0 ? 0f : -(steps[^1].Position.Y + steps[^1].GetAabb().Size.Y / 2);
         foreach (var s in new[] { -1f, 1f })
         {
             // Keep the entire doorway swing and over two metres free between posts.
@@ -618,50 +622,50 @@ public partial class Act1ConnectedWorld
             WorkshopMember(trim, new(s * 1.15f, 2.394f, 5.205f), new(.094f, .115f, 1.344f));
             WorkshopMember(trim, new(s * .683f, 1.125f, 4.55f), new(.078f, 2.25f, .08f));
 
+            // Painted steel returns land on the outer tread, outside the door arc.
+            if (steps.Length > 0)
+            {
+                var x = s * 1.035f;
+                var end = 6f + run - .12f;
+                var start = 5.88f;
+                foreach (var point in new[] { new Vector3(x, 0, start), new Vector3(x, -drop, end) })
+                {
+                    WorkshopMember(metal, point + Vector3.Up * .016f, new(.112f, .032f, .112f), edge: .004f);
+                    WorkshopMember(paint, point + Vector3.Up * .45f, new(.041f, .9f, .041f), edge: .005f);
+                }
+                var slope = new Basis(Vector3.Right, Mathf.Atan2(drop, run));
+                var length = Mathf.Sqrt(run * run + drop * drop);
+                foreach (var height in new[] { .45f, .9f })
+                {
+                    WorkshopMember(paint, new(x, height - drop / 2, start + run / 2),
+                        new(.052f, .047f, length + .044f), slope, .009f);
+                    WorkshopMember(paint, new(s * 1.0925f, height, 5.785f),
+                        new(.045f, .045f, .23f), new Basis(Vector3.Up, -s * .544f), .006f);
+                }
+            }
+
+            // Continuous drip edge above the foundation and folded canopy sides.
+            WorkshopMember(metal, new(s * 3.67f, .042f, 4.58f), new(4.72f, .045f, .15f), edge: .006f);
+            WorkshopMember(metal, new(s * 6.076f, .042f, -1.5f), new(.15f, .045f, 12.16f), edge: .006f);
+            WorkshopMember(paint, new(s * 1.39f, 2.473f, 5.205f), new(.05f, .156f, 1.41f), edge: .005f);
             var wx = s * 3.6f;
             foreach (var dx in new[] { -.696f, .696f })
                 WorkshopMember(trim, new(wx + dx, 1.75f, 4.545f), new(.097f, 1.30f, .072f), edge: .006f);
             WorkshopMember(trim, new(wx, 1.056f, 4.575f), new(1.61f, .094f, .197f), edge: .009f);
             WorkshopMember(trim, new(wx, 2.452f, 4.561f), new(1.57f, .107f, .124f), edge: .007f);
-            for (var i = -6; i <= 6; i++)
-                WorkshopMember(brick, new(wx + i * .118f, 2.624f, 4.541f),
-                    new(.11f, .229f, .063f), edge: .003f);
-
-            // The exterior windowless walls enclose a store and office. Keep
-            // them opaque; use recessed brick bays and high ventilation grilles.
-            foreach (var z in new[] { -4.31f, -1.6f, 1.6f, 4.31f })
+            WorkshopMember(stone, new(wx, 2.61f, 4.54f), new(1.84f, .20f, .105f), edge: .012f);
+            // High wall vents on the service side, with a folded rain hood.
+            foreach (var z in new[] { -5.95f, -1.2f })
             {
-                WorkshopMember(brick, new(s * 6.058f, 1.46f, z), new(.078f, 2.92f, .314f));
-                WorkshopMember(trim, new(s * 6.074f, 2.88f, z), new(.117f, .11f, .394f));
-                WorkshopMember(brick, new(s * 6.069f, .175f, z), new(.119f, .35f, .385f));
+                WorkshopMember(metal, new(s * 6.044f, 2.43f, z), new(.055f, .42f, .76f));
+                WorkshopMember(trim, new(s * 6.12f, 2.68f, z), new(.22f, .039f, .86f),
+                    new Basis(Vector3.Back, -s * .18f));
+                for (var i = -2; i <= 2; i++)
+                    WorkshopMember(trim, new(s * 6.096f, 2.43f + i * .078f, z),
+                        new(.094f, .042f, .70f), new Basis(Vector3.Back, -s * .32f));
             }
-            WorkshopMember(trim, new(s * 6.07f, 2.971f, 0), new(.15f, .104f, 9.066f));
-            WorkshopMember(metal, new(s * 6.044f, 2.48f, -3f), new(.055f, .43f, .78f));
-            for (var i = -2; i <= 2; i++)
-                WorkshopMember(trim, new(s * 6.096f, 2.48f + i * .078f, -3f),
-                    new(.094f, .042f, .70f), new Basis(Vector3.Back, -s * .32f));
-            WorkshopMember(metal, new(s * 6.47f, 3.035f, 0), new(.123f, .105f, 9.78f), edge: .028f);
-            var pipe = s * 6.109f;
-            var zinc = RuralPropMaterials.Surface("zinc", "849492");
-            RuralPropGeometry.Tube(room, "OfficeRainPipe" + s, new(pipe, .16f, -3.84f),
-                new(pipe, 2.68f, -3.84f), .052f, zinc, 12);
-            RuralPropGeometry.Tube(room, "OfficeRainElbow" + s, new(pipe, 2.65f, -3.84f),
-                new(s * 6.47f, 3.04f, -3.84f), .052f, zinc, 12);
-            foreach (var y in new[] { .34f, 1.43f, 2.53f })
-                WorkshopMember(metal, new(s * 6.09f, y, -3.84f), new(.16f, .048f, .132f), edge: .009f);
-
-            // Raking fascia follows the actual police roof pitch (2 : 6.4).
-            foreach (var edge in new[] { -1f, 1f })
-                WorkshopMember(trim, new(edge * 3.2f, 4.092f, s * 4.919f),
-                    new(6.72f, .163f, .066f), new Basis(Vector3.Back, -edge * Mathf.Atan2(2, 6.4f)), .006f);
-            WorkshopMember(paint, new(0, 4.105f, s * 4.535f), new(1.16f, .643f, .064f));
-            for (var i = -2; i <= 2; i++)
-                WorkshopMember(trim, new(0, 4.105f + i * .115f, s * 4.595f),
-                    new(1.045f, .067f, .103f), new Basis(Vector3.Right, s * .44f), .004f);
         }
-        foreach (var x in new[] { -5.81f, -2.05f, 2.05f, 5.81f })
-            WorkshopMember(brick, new(x, 1.49f, -4.549f), new(.322f, 2.98f, .069f));
-        WorkshopMember(trim, new(0, 2.962f, -4.562f), new(12.04f, .125f, .144f));
+        WorkshopMember(metal, new(0, .042f, -7.58f), new(12.04f, .045f, .15f));
         WorkshopMember(paint, new(0, 2.397f, 5.849f), new(2.824f, .145f, .121f), edge: .008f);
         WorkshopMember(trim, new(0, 2.304f, 4.554f), new(1.52f, .11f, .097f), edge: .004f);
 
@@ -670,7 +674,7 @@ public partial class Act1ConnectedWorld
             batch.Index();
             RuralPropGeometry.Part(room, name, batch.Commit(), Vector3.Zero, material);
         }
-        Finish(brick, "DistrictMasonry", PoliceExteriorBrickMaterial());
+        Finish(stone, "DistrictMasonry", RuralPropMaterials.Surface("concrete", "a6a59c"));
         Finish(trim, "DistrictCornice", RuralPropMaterials.Surface("steel", "e2dfd0"));
         Finish(metal, "DistrictGutters", RuralPropMaterials.Surface("zinc", "849492"));
         Finish(paint, "DistrictPorch", RuralPropMaterials.Surface("steel", "365071"));

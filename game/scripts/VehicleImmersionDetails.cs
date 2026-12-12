@@ -8,7 +8,7 @@ namespace Urman.Godot;
 /// carried into the driver's footwell, live dashboard lamps/backlight, and
 /// the quiet tick of the cooling exhaust after shutdown. Presentation only:
 /// no collision, no save or story state. Reads only public VehicleController
-/// state (EngineRunning, Speed, TotalTravelMetres, ParkingBrake, Headlights) plus the
+/// state (EngineRunning, Speed, ParkingBrake, Headlights, Driver) plus the
 /// inside/outside flag handed to Tick.
 ///
 /// Wiring: the node locates its VehicleController through the parent chain
@@ -28,7 +28,7 @@ public partial class VehicleImmersionDetails : Node3D
     private const float FootSnowMeltSeconds = 95f;
     private const float CoolingSeconds = 12f;
     private const int TickMixRate = 22050;
-    private static readonly Vector3 ExhaustTip = new(-.419f, .39f, 2.014f);
+    private static readonly Vector3 ExhaustTip = new(-.52f, .47f, 1.92f);
     private static readonly Vector3 FootSnowBase = new(.30f, .11f, .22f);
 
     private VehicleController? _vehicle;
@@ -42,9 +42,7 @@ public partial class VehicleImmersionDetails : Node3D
     private MeshInstance3D? _footSnow;
     private StandardMaterial3D? _footSnowMaterial;
     private MeshInstance3D? _brakeLamp;
-    private readonly List<StandardMaterial3D> _gaugeInk = new();
-    private Label3D? _kmDrums, _tenthDrum;
-    private int _lastTenths = -1;
+    private MeshInstance3D[] _gaugeGlows = Array.Empty<MeshInstance3D>();
     private AudioStreamPlayer3D? _tickAudio;
     private AudioStreamGeneratorPlayback? _tickPlayback;
     private Vector2[][] _tickBuffers = Array.Empty<Vector2[]>();
@@ -158,7 +156,7 @@ public partial class VehicleImmersionDetails : Node3D
         UpdateVapor(running);
         UpdateRoofSnow(Mathf.Abs(vehicle.Speed));
         UpdateFootSnow(dt, inside);
-        UpdateDash(vehicle.ParkingBrake, vehicle.Headlights, vehicle.TotalTravelMetres);
+        UpdateDash(vehicle.ParkingBrake, vehicle.Headlights);
         UpdateCooling(dt);
         _wasInside = inside;
     }
@@ -231,21 +229,12 @@ public partial class VehicleImmersionDetails : Node3D
         if (!_footSnow.Visible) _footSnow.Visible = true;
     }
 
-    private void UpdateDash(bool parkingBrake, bool headlights, float travelledMetres)
+    private void UpdateDash(bool parkingBrake, bool headlights)
     {
         if (_brakeLamp is not null && _brakeLamp.Visible != parkingBrake) _brakeLamp.Visible = parkingBrake;
-        // The pale roller reads tenths of a kilometre. Mileage is the controller's
-        // saved wheel travel, including reversing, with no second trip accumulator.
-        var tenths = (int)(travelledMetres / 100f % 100000f);
-        if (_kmDrums is not null && _tenthDrum is not null && tenths != _lastTenths)
-        {
-            _kmDrums.Text = (tenths / 10).ToString("D4");
-            _tenthDrum.Text = (tenths % 10).ToString();
-            _lastTenths = tenths;
-        }
         if (_dashGlowOn == headlights) return;
         _dashGlowOn = headlights;
-        foreach (var ink in _gaugeInk) ink.EmissionEnabled = headlights;
+        for (var index = 0; index < _gaugeGlows.Length; index++) _gaugeGlows[index].Visible = headlights;
     }
 
     private void BeginCooling()
@@ -440,29 +429,43 @@ public partial class VehicleImmersionDetails : Node3D
                 ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
                 CullMode = BaseMaterial3D.CullModeEnum.Disabled
             },
-            Position = new Vector3(-.509f, 1.024f, -.393f),
+            Position = new Vector3(-.509f, 1.024f, -.402f),
             Visible = false
         };
         Attach(_brakeLamp);
 
-        if (_visual.GetNodeOrNull<Node3D>("Speedometer") is { } speedometer)
-            (_kmDrums, _tenthDrum) = VehicleVisualFactory.BuildNivaOdometer(speedometer);
-
-        // These dial materials are local to the instrument batches. Backlight
-        // the print and needles without a translucent disc over the reading.
-        foreach (var dial in new[] { "Speedometer", "Tachometer" })
-        foreach (var part in new[] { "ScaleInk", "Needle/NeedleMesh" })
+        var glowMaterial = new StandardMaterial3D
         {
-            if (_visual.GetNodeOrNull<MeshInstance3D>(dial + "/" + part) is not { } mesh) continue;
-            for (var i = 0; i < mesh.Mesh.GetSurfaceCount(); i++)
-            {
-                if (mesh.Mesh.SurfaceGetMaterial(i) is not StandardMaterial3D ink || ink.Metallic > 0) continue;
-                ink.Emission = ink.AlbedoColor * new Color(.92f, 1f, .73f);
-                ink.EmissionEnergyMultiplier = .78f;
-                _gaugeInk.Add(ink);
-            }
-        }
+            AlbedoColor = new Color(1f, .86f, .62f, .3f),
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled
+        };
+        _gaugeGlows = new[]
+        {
+            GaugeGlow("SpeedometerGlow", new Vector3(-.52f, 1.102f, -.384f), glowMaterial),
+            GaugeGlow("TachometerGlow", new Vector3(-.36f, 1.102f, -.384f), glowMaterial)
+        };
+        for (var index = 0; index < _gaugeGlows.Length; index++) Attach(_gaugeGlows[index]);
     }
+
+    private static MeshInstance3D GaugeGlow(string name, Vector3 position, Material material)
+        => new()
+        {
+            Name = name,
+            Mesh = RegisterMesh(new CylinderMesh
+            {
+                TopRadius = .052f,
+                BottomRadius = .052f,
+                Height = .0012f,
+                RadialSegments = 20,
+                Rings = 1
+            }),
+            MaterialOverride = material,
+            Position = position,
+            RotationDegrees = new Vector3(90f, 0f, 0f),
+            Visible = false
+        };
 
     private void BuildCoolingTicks()
     {

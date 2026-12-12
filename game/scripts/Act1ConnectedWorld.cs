@@ -6081,7 +6081,7 @@ public partial class Act1ConnectedWorld : Node3D
         // not a uniform grass carpet or another row along the road shoulders.
         var regrowth = new (float X, float Z, float Height)[]
         {
-            (-5.1f, -113f, 2.2f), (-9f, -117.9f, 3.4f), (-11.8f, -121.4f, 2.6f),
+            (-9.3f, -114.8f, 2.2f), (-9f, -117.9f, 3.4f), (-11.8f, -121.4f, 2.6f),
             (5.6f, -119f, 2.8f), (9.8f, -122f, 1.9f), (7.2f, -127f, 3.8f),
             (1.8f, -132.8f, 4.6f), (-3.2f, -130.6f, 3.7f), (-0.5f, -136f, 5.2f),
             (-7.4f, -135f, 3.1f)
@@ -6492,14 +6492,20 @@ public partial class Act1ConnectedWorld : Node3D
     {
         var snowBank = surface == "snow_ground";
         var trodden = surface == "snow_trampled";
-        var crossSections = snowBank || trodden ? 9 : 5;
+        // Graded lanes are split on the final ground triangles. Only snow
+        // needs additional samples to model the displaced banks. Keep the
+        // centre vertex for the approach metadata in every season.
+        bool flatLane = !VillageSeason.Winter && trodden && centerline != null
+            && (name.StartsWith("OpenPartStreet_", StringComparison.Ordinal)
+                || name.StartsWith("FarBankStreet_", StringComparison.Ordinal));
+        float[] xProfile = flatLane ? [-.5f, 0f, .5f]
+            : snowBank || trodden ? [-.5f, -.38f, -.26f, -.12f, 0f, .12f, .26f, .38f, .5f]
+            : [-.5f, -.24f, 0f, .24f, .5f];
+        var crossSections = xProfile.Length;
         var lengthSections = conformToTerrain || centerline is not null ? Mathf.CeilToInt(length / .4f) + 1 : 7;
         var vertices = new Vector3[crossSections * lengthSections];
         var normals = new Vector3[vertices.Length];
         var uvs = new Vector2[vertices.Length];
-        var xProfile = snowBank || trodden
-            ? new[] { -.5f, -.38f, -.26f, -.12f, 0f, .12f, .26f, .38f, .5f }
-            : new[] { -0.5f, -0.24f, 0f, 0.24f, 0.5f };
         var phase = name.Length * 0.37f;
         var localTransform = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(yawDegrees)), center);
         var worldTransform = parent.GlobalTransform * localTransform;

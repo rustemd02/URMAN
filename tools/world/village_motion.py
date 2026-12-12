@@ -98,11 +98,18 @@ def _pose(who, action, t, duration, p, rest, floor):
     sway = math.sin(cycle) if walking else breath * .25
     yaw = -5.8 * math.cos(cycle) if walking else lead * (4.8 + 1.65 * breath)
     roll = 1.65 * sway if walking else lead * (1.9 + .55 * breath)
+    if not walking and not seated:
+        # Settle on the supporting foot. The shoulder girdle turns back
+        # towards the listener when the hand comes up during speech.
+        roll += lead * (.82 if older else 1.22) * (1.-.7*reach)
+        yaw += lead * 2.8 * (1.-reach)
     if seated:
         yaw = roll = 0.
     pelvis = _ry(yaw) @ _rz(roll)
     root = p[1].copy()
     root[0] += .018 * sway + (0 if walking else lead * .014)
+    if not walking and not seated:
+        root[0] += lead * (.007 if older else .013) * (1.-.66*reach)
     root[1] += floor - sole
     if seated:
         # Local origin is the centre of the board. Leave 19 cm between
@@ -169,6 +176,10 @@ def _pose(who, action, t, duration, p, rest, floor):
         upper_angle = -6.5 + 14 * swing + 10 * gesture + breath
         lower_angle = 12 + 17 * swing + 46 * gesture + 7 * alert + (6+2*breath) * resting
         lateral = elbow_x - abs(p[upper, 0]) - .008 + .013 * gesture
+        if not walking and not seated:
+            upper_angle += 4.3*resting - 1.8*side*lead*breath
+            lower_angle += 5.3*resting + 2.1*side*lead*breath
+            lateral += .005*side*lead
         if seated:
             lateral = .272 - abs(p[upper, 0])
         length = np.linalg.norm(p[upper+1] - p[upper])

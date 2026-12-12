@@ -4,17 +4,17 @@ namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
-    private void BuildPoliceOfficer(Node3D room)
+    private void BuildPoliceOfficer(Node3D room, Node3D station)
     {
-        PolicePostAssets.Attach(room,"office_chair","PoliceOfficerChair",new(-3.1f,0,1.43f));
-        FacilitySolid(room,"PoliceOfficerChairSeat",new(.46f,.06f,.46f),new(-3.1f,.46f,1.45f),"5e5b48","wood_furniture");
-        FacilitySolid(room,"PoliceOfficerChairBack",new(.46f,.55f,.055f),new(-3.1f,.75f,1.19f),"655a47","wood_furniture");
-        foreach(var x in new[]{-3.28f,-2.92f}) foreach(var z in new[]{1.27f,1.63f})
-            FacilitySolid(room,"PoliceChairLeg"+x+"_"+z,new(.045f,.44f,.045f),new(x,.22f,z),"615841","wood_furniture");
-        foreach(var mesh in room.GetChildren().OfType<MeshInstance3D>())
-            if(mesh.Name.ToString().StartsWith("PoliceOfficerChair",StringComparison.Ordinal)
-                ||mesh.Name.ToString().StartsWith("PoliceChairLeg",StringComparison.Ordinal))mesh.Visible=false;
-        var officer=GeneratedCharacterKitDressing.Attach(room,"police-duty-officer","Resident",new(-3.1f,0,1.43f),sheltered:true);
+        var chairAt = new Vector3(0,0,DistrictSeatZ);
+        PolicePostAssets.Attach(station,"office_chair","PoliceOfficerChair",chairAt);
+        FacilitySolid(station,"PoliceOfficerChairSeat",new(.46f,.49f,.46f),
+            chairAt + Vector3.Up*.245f,"5e5b48","wood_furniture").Visible = false;
+        FacilitySolid(station,"PoliceOfficerChairBack",new(.46f,.55f,.055f),
+            chairAt + new Vector3(0,.75f,-.21f),"655a47","wood_furniture").Visible = false;
+        var seat = station.Transform * chairAt;
+        var officer=GeneratedCharacterKitDressing.Attach(room,"police-duty-officer","Resident",seat,sheltered:true);
+        officer.Basis = station.Basis * officer.Basis;
         officer.Name="PoliceDutyOfficer";
         officer.SetMeta("narrativeRole","author-requested unnamed background duty officer; existing Rinat story actor is independent");
         foreach(var mesh in officer.FindChildren("*",nameof(MeshInstance3D),true,false).OfType<MeshInstance3D>())
@@ -63,9 +63,9 @@ public partial class Act1ConnectedWorld
             AddVisualBox(epaulette,"Braid",new(.051f,.003f,.010f),new(0,.008f,.03f),"b2a473","cloth");
             DiscoveryCylinder(epaulette,"Button",.009f,.009f,.005f,new(0,.012f,-.045f),"c5b57a");
         }
-        var presentation=new PolicePostPresentation {Name="PolicePostPresentation",Room=room,Officer=officer,
+        var presentation=new PolicePostPresentation {Name="PolicePostPresentation",Room=room,Officer=officer,SeatHip=seat+Vector3.Up*.56f,
             Mouse=room.GetNode<Node3D>("PoliceCellMouse"),IsActive=()=>FacilityExteriorActive};room.AddChild(presentation);
-        var talk=FacilityTarget("PoliceDutyOfficerTalk","presentation.police-duty-officer","Поговорить с участковым",room,new(-3.1f,1.4f,2.34f),new(1.2f,1.25f,.12f));
+        var talk=FacilityTarget("PoliceDutyOfficerTalk","presentation.police-duty-officer","Поговорить с участковым",station,new(0,1.4f,.464f),new(1.24f,1.25f,.12f));
         talk.PresentationRepeatAvailable=()=>FacilityExteriorActive
             &&GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player&&InPolicePost(player.GlobalPosition);
         talk.PresentationRepeat=presentation.BeginGreeting;

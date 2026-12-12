@@ -315,6 +315,17 @@ public partial class AgentBAct1ExteriorLayer
             families[key] = entry;
         }
 
+        var silhouetteCache = new Dictionary<ulong, AgentBFoliageSilhouette.Sample>();
+        AgentBFoliageSilhouette.Sample SampleOf(ArrayMesh? mesh)
+        {
+            if (mesh is null) return default;
+            var rid = mesh.GetRid().Id;
+            if (silhouetteCache.TryGetValue(rid, out var cached)) return cached;
+            var measured = AgentBFoliageSilhouette.Measure(mesh);
+            silhouetteCache[rid] = measured;
+            return measured;
+        }
+
         var audited = 0;
         var worstCrown = 0f;
         var worstHeight = 0f;
@@ -326,9 +337,9 @@ public partial class AgentBAct1ExteriorLayer
         {
             if (pair.Value.Near is not { } nearMesh || pair.Value.Light is not { } lightMesh || pair.Value.Far is not { } farMesh)
                 continue;
-            var near = AgentBFoliageSilhouette.Measure(nearMesh);
-            var light = AgentBFoliageSilhouette.Measure(lightMesh);
-            var far = AgentBFoliageSilhouette.Measure(farMesh);
+            var near = SampleOf(nearMesh);
+            var light = SampleOf(lightMesh);
+            var far = SampleOf(farMesh);
             if (!near.IsUsable || !light.IsUsable || !far.IsUsable) continue;
             audited++;
             // Both adjacent switches matter: 0→1 is the one a walking player crosses,
@@ -370,16 +381,6 @@ public partial class AgentBAct1ExteriorLayer
         var cellsOverFootprint = 0;
         var maxSwayReserve = 0f;
         var uncoveredInstances = 0;
-        var silhouetteCache = new Dictionary<ulong, AgentBFoliageSilhouette.Sample>();
-        AgentBFoliageSilhouette.Sample SampleOf(ArrayMesh? mesh)
-        {
-            if (mesh is null) return default;
-            var rid = mesh.GetRid().Id;
-            if (silhouetteCache.TryGetValue(rid, out var cached)) return cached;
-            var measured = AgentBFoliageSilhouette.Measure(mesh);
-            silhouetteCache[rid] = measured;
-            return measured;
-        }
         static Vector3 TransformedSwayExtent(Basis basis, AgentBFoliageSilhouette.Sample sample)
         {
             // The shader's local X/Z offsets are transformed with each tree's

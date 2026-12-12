@@ -91,25 +91,34 @@ public partial class Act1ConnectedWorld
     {
         foreach(var label in room.FindChildren("*",nameof(Label3D),true,false).OfType<Label3D>())
             if(label.Name=="NameBoardText"||label.Name.ToString().StartsWith("Police",StringComparison.Ordinal))label.Visible=false;
-        var oldBoard=room.GetNode<MeshInstance3D>("NameBoard");oldBoard.Visible=false;
-        PoliceSignPlate(room,"PoliceMainEnamelSign","police_main.png",oldBoard.Position+Vector3.Up*.15f,new(3.2f,.72f));
-        PoliceSignPlate(room,"PoliceDistrictEnamelPlaque","police_district.png",new(1.8f,2.07f,4.548f),new(.58f,.387f));
-        PoliceSignPlate(room,"PoliceReceptionInformation","police_hours.png",new(1.8f,1.49f,4.548f),new(.58f,.483f));
-        room.GetNode<MeshInstance3D>("PoliceReceptionPlaque").Visible=false;
-        PoliceSignPlate(room,"PoliceReceptionEnamelSign","police_reception.png",new(-3.1f,2.47f,2.12f),new(1.35f,.2475f));
-        // Plates follow the rebuilt plan: everything hangs on the lobby face of the one partition.
-        const float face=.468f;
-        PoliceSignPlate(room,"PoliceStaffDoorPlate-1","police_staff.png",new(-5.15f,2.38f,face),new(.38f,.10f));
-        PoliceSignPlate(room,"PoliceStaffDoorPlate1","police_store.png",new(3.65f,2.38f,face),new(.38f,.10f));
-        PoliceSignPlate(room,"PoliceHoldingRoomPlate","police_cell.png",new(0,2.71f,face),new(1.72f,.263f));
-        PoliceSignPlate(room,"PoliceBlankFormsPlate","police_forms.png",new(4.95f,1.4f,face),new(.56f,.124f));
-        PoliceSignPlate(room,"PoliceFilesCabinetPlate","police_files.png",new(-4.2f,1.6f,-4.292f),new(.72f,.158f));
-        var xs=new[]{2.05f,2.47f,2.89f};
-        for(var i=0;i<xs.Length;i++)
-            PoliceSignPlate(room,"PolicePrintedNotice"+i,"police_notice_"+(i+1)+".png",new(xs[i],1.84f,.505f),new(.38f,.54f),paper:true);
+        room.GetNode<MeshInstance3D>("NameBoard").Visible = false;
+        var plate = new Node3D { Name = "PoliceMainEnamelSign", Position = new(1.88f,1.84f,4.538f) };
+        room.AddChild(plate);
+        // Original enamel artwork includes its own brass edging and four fasteners.
+        // Sample only the rectangular face of the unmodified 2172 x 724 source.
+        var enamel = new StandardMaterial3D
+        {
+            AlbedoTexture = ResourceLoader.Load<Texture2D>(
+                "res://assets/textures/police_signage_imagegen_v1/district_enamel.png")
+                ?? throw new InvalidOperationException("District enamel sign texture missing"),
+            Uv1Offset = new(28f / 2172, 212f / 724, 0),
+            Uv1Scale = new(2116f / 2172, 298f / 724, 1),
+            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
+            Roughness = .38f, MetallicSpecular = .22f
+        };
+        RuralPropGeometry.Block(plate, "PressedSteel", new(1.04f, .155f, .024f),
+            Vector3.Zero, RuralPropMaterials.Surface("steel", "192c43"), .009f);
+        plate.AddChild(new MeshInstance3D { Name = "EnamelFace", Mesh = new QuadMesh { Size = new(1.036f, .151f) },
+            Position = new(0, 0, .0126f), MaterialOverride = enamel });
+        PoliceSignPlate(room,"PoliceReceptionInformation","police_hours.png",new(1.88f,1.45f,4.536f),new(.49f,.41f));
+        PoliceSignPlate(room,"PoliceStaffDoorPlate-1","police_staff.png",new(-2.30f,2.49f,-.829f),new(.44f,.13f));
+        PoliceSignPlate(room,"PoliceStoreDoorPlate1","police_store.png",new(2.30f,2.49f,-.829f),new(.44f,.13f));
+        PoliceSignPlate(room,"PoliceBlankFormsPlate","police_forms.png",new(3.43f,1.41f,-.829f),new(.68f,.14f));
+        PoliceSignPlate(room, "ApplicationSample", "police_form.png",
+            new(4.58f,1.81f,-.764f), new(.383f,.54f), paper:true);
+        PoliceSignPlate(room, "ReceptionNotice", "police_hours.png",
+            new(5.04f,1.85f,-.755f), new(.427f,.36f));
         PoliceDeskPrint(room,"PoliceForms","police_form.png",new(.245f,.325f));
-        PoliceDeskPrint(room,"PolicePaperStack","police_form.png",new(.215f,.295f));
-        PoliceDeskPrint(room,"PoliceLedger","police_ledger.png",new(.294f,.362f));
         foreach(var label in room.FindChildren("DistrictDoorLettering*",nameof(Label3D),true,false).OfType<Label3D>())
         {
             label.Visible=false;
@@ -124,12 +133,13 @@ public partial class Act1ConnectedWorld
         }
     }
 
-    private static void PoliceDeskPrint(Node3D room,string target,string file,Vector2 size)
+    private static void PoliceDeskPrint(Node3D room,string target,string file,Vector2 size,bool facingOfficer = false)
     {
         var surface=room.GetNode<MeshInstance3D>(target);
         var height=surface.Mesh!.GetAabb().Size.Y*.5f;
         room.AddChild(new MeshInstance3D {Name=target+"PrintedTop",Position=surface.Position+Vector3.Up*(height+.001f),
-            Rotation=new(-Mathf.Pi*.5f,0,0),Mesh=new QuadMesh {Size=size},
+            Basis=new Basis(Vector3.Up, facingOfficer ? Mathf.Pi : 0) * new Basis(Vector3.Right, -Mathf.Pi/2),
+            Mesh=new QuadMesh {Size=size},
             MaterialOverride=PolicePrintedMaterial(file,paper:true),CastShadow=GeometryInstance3D.ShadowCastingSetting.Off});
     }
 }

@@ -10,8 +10,8 @@ import numpy as np
 # shoulder, waist, chest, hip half-widths, front depth, hem above hip,
 # cuff width, trouser cut, facing, style, hand length.
 PATTERNS = {
-    "Mansur":      (.202,.173,.193,.186,.137,-.122,.044,"regular","24453e","field",.182),
-    "Gulsina":     (.161,.159,.178,.204,.140,-.133,.041,"taper","704657","cardigan",.156),
+    "Mansur":      (.202,.173,.193,.186,.137,-.122,.044,"regular","443327","field",.182),
+    "Gulsina":     (.161,.159,.178,.204,.140,-.133,.041,"taper","573a2f","cardigan",.156),
     "Tamara":      (.196,.182,.199,.219,.156,-.077,.042,"regular","36546b","blazer",.170),
     "PhoneGuy":    (.202,.157,.182,.178,.126,-.041,.039,"taper","343d51","zip",.182),
     "TimurHazrat": (.189,.166,.183,.190,.134,-.159,.041,"straight","293430","stand",.180),
@@ -83,12 +83,30 @@ class _Piece:
             n[left] = n[right] = n[left] + n[right]
         if len(v) > 65535:
             raise ValueError("Garment exceeds the 16-bit index budget")
+        # Crevice shadow stays fixed to the cloth even when the elbow
+        # turns. Work on unit-length edges so a long hem has the same
+        # response as a tightly sampled seam. Average the two UV borders.
+        normals = _unit(n)
+        total = np.zeros(len(v))
+        degree = np.zeros(len(v))
+        for i in range(3):
+            start,end = f[:,i],f[:,(i+1)%3]
+            direction = _unit(v[end]-v[start])
+            for a,ray in ((start,direction),(end,-direction)):
+                np.add.at(total,a,np.einsum("ij,ij->i",ray,normals[a]))
+                np.add.at(degree,a,1)
+        for left,right in self.seams:
+            total[left] = total[right] = total[left]+total[right]
+            degree[left] = degree[right] = degree[left]+degree[right]
+        valley = total/np.maximum(1,degree)
+        shade = 1.-np.clip((valley+.025)*1.57,0,.47)
         weights = np.array(self.weights)
         weights /= weights.sum(axis=1, keepdims=True)
         return dict(material=material,
                     indices=put(f.astype(np.uint16).reshape(-1,1)),
                     attributes=dict(POSITION=put(v.astype(np.float32)),
-                                    NORMAL=put(_unit(n).astype(np.float32)),
+                                    NORMAL=put(normals.astype(np.float32)),
+                                    COLOR_0=put(np.repeat(shade[:,None],3,1).astype(np.float32)),
                                     TEXCOORD_0=put(np.array(self.uv,np.float32)),
                                     JOINTS_0=put(np.array(self.joints,np.uint8)),
                                     WEIGHTS_0=put(weights.astype(np.float32))))
@@ -113,6 +131,7 @@ def _arms(coat, cuffs, joints, count, cuff, style):
         "cardigan":  (.067, .055, .052, .057, .003),
         "blazer":    (.072, .057, .053, .031, .002),
         "zip":       (.073, .060, .056, .032, .004),
+        "suede":     (.056, .045, .042, .042, .003),
         "bomber":    (.068, .057, .054, .047, .004),
         "overshirt": (.075, .060, .057, .059, .003),
         "knit":      (.066, .053, .050, .051, .003),
@@ -127,13 +146,18 @@ def _arms(coat, cuffs, joints, count, cuff, style):
         length = np.linalg.norm(wrist-elbow)
         end = 2-(band-.009)/length
         rows = []
-        for f,r in ((-.40,.024),(-.28,upper*.69),(-.135,upper*.92),
+        sections = [(-.40,.024),(-.28,upper*.69),(-.135,upper*.92),
                     (-.032,upper),(.07,upper*1.025),(.23,upper),
                     (.49,upper*.94),(.74,elbow_r*1.09),(.89,elbow_r*1.02),
                     (.97,elbow_r),(1.04,elbow_r+.45*crease),(1.12,forearm),
                     (1.21,forearm+.002),(1.45,forearm),
                     (end-.19,forearm*.94),(end-.094,forearm*(1.025 if gathered else .91)),
-                    (end-.051,forearm*(.98 if gathered else .88)),(end,cuff*.94)):
+                    (end-.051,forearm*(.98 if gathered else .88)),(end,cuff*.94)]
+        if count>=12:
+            sections = [(f,r) for i,(f0,r0) in enumerate(sections[:-1])
+                        for f1,r1 in [sections[i+1]]
+                        for f,r in [(f0,r0),((f0+f1)/2,(r0+r1)/2)]] + [sections[-1]]
+        for f,r in sections:
             centre = shoulder+(elbow-shoulder)*f if f<1 else elbow+(wrist-elbow)*(f-1)
             if f<.27:
                 # The cap starts inside the yoke. Let the clavicle carry
@@ -143,11 +167,17 @@ def _arms(coat, cuffs, joints, count, cuff, style):
                 skin = {4:(1-roll)*(1-attach),arm-1:(1-roll)*attach,arm:roll}
             else:
                 skin = _mix(arm,arm+1,(f-.71)/.58)
+            # Sleeve head to upper arm, then a soft hollow above the
+            # cuff. The inside of the elbow gathers more than the back.
+            r *= np.interp(f,[-.4,.07,.45,.82,1.,1.24,1.52,end],[1.,1.,.945,.902,.958,.964,.898,1.])
             row = []
             for t in angles:
                 fold = crease*np.sin(3*t+f*20)*np.exp(-((f-1.08)/.21)**2)
                 fold += .0028*np.sin(5*t+f*5+side)*np.exp(-((f-.52)/.36)**2)
                 fold += .0035*np.cos(2*t+f*33+side)*np.exp(-((f-1.27)/.17)**2)
+                inner = .5+.5*np.sin(t)
+                fold += 1.65*crease*np.cos(42*(f-1)+3*np.cos(t)+.3*side)*inner*np.exp(-((f-1)/.25)**2)
+                fold += crease*np.sin(38*f-3*np.sin(t)+side)*np.exp(-((f-end+.133)/.154)**2)
                 if gathered:
                     fold += crease*np.cos(5*t+side)*np.exp(-((f-end+.083)/.054)**2)
                 cap = np.clip((.31-f)/.55,0,1)
@@ -172,7 +202,7 @@ def _arms(coat, cuffs, joints, count, cuff, style):
                      (-.009,1.09 if pressed else .96),(.001,1.02 if pressed else .94),
                      (.005,.78),(.002,.58)]
         cuffs.panel([wrist_ring(dx,r) for dx,r in cuff_rows],circular=True,invert=side<0)
-        if style in ("bomber","knit","zip") and count>=12:
+        if style in ("bomber","knit","zip","suede") and count>=12:
             rows = []
             for f,extra in ((.63,-.012),(.58,.035),(.42,.035),(.37,-.012)):
                 dx = -band*f
@@ -186,10 +216,18 @@ def _legs(piece, stitch, joints, count, cut, hip_width, hem, leggings=False):
     # on the uppers of the shoes, with a second turn of fabric inside.
     waist = joints[1,1]
     wide = cut=="wide"
-    belt = waist+(.115 if wide else .071)
+    belt = waist+(.115 if wide or cut=="slim" else .071)
     def pelvis(t,y,rx,rz):
         leg = 55 if np.sin(t)>0 else 60
-        w = np.clip((waist-y)/.118,0,.9)*abs(np.sin(t))
+        # Blend each side of the seat over most of the thigh root.
+        # A narrow front/back falloff keeps the central seam stationary
+        # while allowing the outer panel to follow the walking leg.
+        influence = min(1.,abs(np.sin(t))*2.45)
+        w = np.clip((waist+.025-y)/.163,0,.88)*influence*(2-influence)
+        if cut=="slim":
+            tuck = np.clip((y-waist+.005)/.096,0.,1.)
+            rx -= .021*tuck
+            rz -= .020*tuck
         return ((rx*np.sin(t),y,-.030+rz*np.cos(t)),{1:1-w,leg:w})
 
     # Each trouser leg meets one half of the same high waist. Join along
@@ -200,17 +238,19 @@ def _legs(piece, stitch, joints, count, cut, hip_width, hem, leggings=False):
         angles = side * (np.arange(count)*2*np.pi/count-np.pi*.5)
         hip,knee,ankle = joints[thigh:thigh+3]
         k = knee[1]
-        cuff = {"wide":.082,"straight":.073,"regular":.070,"taper":.062,"tucked":.050}[cut]
+        cuff = {"slim":.049,"wide":.082,"straight":.073,"regular":.070,"taper":.062,"tucked":.050}[cut]
         # A low trainer ends only 13 mm above the male ankle pivot. Carry
         # the denim past it so toe-off never exposes a gap to the foot.
         low = ankle[1]+(.004 if wide else -.006 if cut in ("straight","taper") else .025)
-        if cut=="tucked":
+        if cut=="slim":
+            base = [(.354,.045),(.382,.053),(.419,.052),(.441,.055),(.454,.059)]
+        elif cut=="tucked":
             base = [(.329,.045),(.454,.061),(.493,.065)]
         else:
             base = [(low+.013,cuff*.86),(low,cuff),(low+.021,cuff*1.01),
                     (low+.042,cuff*.97),(low+.063,cuff*1.01),
                     (low+.091,cuff*.955),((low+k)*.5,cuff*1.06),(k-.128,max(.074,cuff*1.04))]
-        mid = max(cuff,.072)
+        mid = .057 if cut=="slim" else max(cuff,.069)
         if leggings:
             base = [(y, r * .88) for y, r in base]
             mid = .057
@@ -218,16 +258,18 @@ def _legs(piece, stitch, joints, count, cut, hip_width, hem, leggings=False):
         for y,r in base+[(k-.059,mid*.97),(k-.027,mid*1.025),(k,mid),
                           (k+.036,mid*1.04),(k+.072,mid*1.02),
                           (k+.16,max(cuff,.081)),(waist-.192,.088),(waist-.140,.092)]:
+            if cut=="slim":
+                r=np.interp(y,[.354,.41,k-.058,k-.029,k,k+.062,k+.138,waist-.14],
+                            [.045,.053,.054,.058,.057,.063,.078,.087])
             if leggings and y > k + .08:
                 break
             bend = np.clip((y-k+.074)/.148,0,1)
-            sit = np.clip((y-waist+.14)/.16,0,1)
+            sit = np.clip((y-waist+.224)/.38,0,.24)
             close = np.clip((y-k)/(waist-k),0,1)
             # Keep each thigh over its own knee. Transition to the actual
             # half-seat at the crotch instead of pinching both legs together.
             x = np.interp(y,[ankle[1],k,waist-.14],[ankle[0],knee[0],side*hip_width*.49])
             z = np.interp(y,[ankle[1],k,hip[1]],[ankle[2],knee[2],hip[2]])
-            skin = {thigh+1:1-bend,thigh:bend*(1-sit),1:sit}
             row = []
             for t in angles:
                 fold = .0035*np.cos(3*t+y*45)*np.exp(-((y-k)/.108)**2)
@@ -238,8 +280,15 @@ def _legs(piece, stitch, joints, count, cut, hip_width, hem, leggings=False):
                 fold += .0048 * np.cos(3*t+side+y*76) * ankle_fold
                 fold += .0032*np.sin(t*2-y*73)*np.exp(-((y-k-.009)/.074)**2)
                 calf = .009*np.exp(-((y-k+.145)/.101)**2)
+                # Roll the inseam inwards and let the thigh ease into
+                # the seat, continuing the pelvis weights over the fold.
+                inside = max(0.,-side*np.sin(t))
+                lock = sit*(1+1.50*inside**3)
+                skin = {thigh+1:1-bend,thigh:bend*(1-lock),1:bend*lock}
+                hip_blend = np.clip((y-waist+.242)/.105,0,1)
+                z0 = z + (-.032-z)*hip_blend
                 row.append(((x+(r+fold)*np.sin(t),y+fold,
-                             z-calf+(r+.009+calf+crease+fold)*np.cos(t)),skin))
+                             z0-calf+(r+.009+calf+crease+fold)*np.cos(t)),skin))
             rows.append(row)
         if not leggings:
             join = [pelvis(side*t,waist-.092,hip_width*.992,.106) for t in arch]
@@ -247,13 +296,26 @@ def _legs(piece, stitch, joints, count, cut, hip_width, hem, leggings=False):
                 return ((0.,waist-.092-.021*(1-t*t),-.030+.106*t),{1:1.})
             saddle = ([bridge(i/gusset) for i in range(gusset)] + join +
                       [bridge(-i/gusset) for i in range(gusset-1,0,-1)])
+            if count>=16:
+                def between(lo,hi):
+                    a,skin_a=lo
+                    b,skin_b=hi
+                    mid=(np.array(a)+np.array(b))*.5
+                    mid[2]+=.0025*np.sign(mid[2]+.031)
+                    return mid,{k:.5*(skin_a.get(k,0)+skin_b.get(k,0)) for k in skin_a.keys()|skin_b.keys()}
+                rows.append([between(a,b) for a,b in zip(rows[-1],saddle)])
             rows.append(saddle)
             seat = [join]
             for y,rx,rz in ((waist-.056,hip_width,.116),(waist-.008,hip_width,.123),
                             (waist+.023,hip_width*.96,.123),(belt-.036,hip_width*.895,.118),
                             (belt,hip_width*.84,.111)):
                 seat.append([pelvis(side*t,y,rx,rz) for t in arch])
+            upper_start=len(piece.v)
             piece.panel(seat,invert=side<0)
+            lower_start=len(piece.v)+(len(rows)-1)*(count+1)
+            for i in range(len(arch)):
+                j=(i+gusset-count//2)%count
+                piece.seams.append((upper_start+i,lower_start+j))
         piece.panel(rows,circular=True,invert=side<0)
 
     if leggings:
@@ -522,6 +584,7 @@ def _bodice(coat, lower, facing, rib, inner, joints, count, pattern):
     # Half of the front opening at hem, waist, chest, break, collar and nape.
     breaks = (hem, max(hip+.120,hem+.062),neck-.210,neck-.117,neck-.050,neck+.012)
     gaps = {
+        "field":     (.006, .001, .002, .042, .057, .028),
         "cardigan":  (.046, .003, .016, .053, .067, .042),
         "blazer":    (.028, .002, .004, .052, .073, .045),
         "bomber":    (.054, .061, .067, .068, .059, .037),
@@ -546,6 +609,16 @@ def _bodice(coat, lower, facing, rib, inner, joints, count, pattern):
         ease = .004*np.cos(5*t+y*19)*np.exp(-((y-hem-.055)/.105)**2)
         ease += .004*np.sin(56*y+2.7*x)*np.exp(-((y-hip-.146)/.122)**2)*x*x
         ease += .0028*np.sin(16*t+y*5)*np.exp(-((y-neck+.17)/.112)**2)
+        # Oblique pull lines from the armholes converge at the fasteners.
+        dart = (y-hip-.126)-.107*abs(x)-.038*x
+        ease += .0054*np.sin(74*dart)*np.exp(-(dart/.131)**2)*abs(x)
+        ease += .0048*np.sin(47*y+4*x+z)*np.exp(-((y-neck+.257)/.14)**2)
+        rx -= (.019 if style in ("knit","cardigan","blazer","zip") else .012)*np.exp(-((y-hip-.121)/.106)**2)
+        if style in ("knit","cardigan","blazer","clinic"):
+            rz += (.011*z-.012)*np.exp(-((y-neck+.183)/.106)**2)
+            centre += .012*np.exp(-((y-neck+.195)/.087)**2)
+        else:
+            rz -= .009*np.exp(-((y-hip-.185)/.168)**2)
         if style in ("zip","bomber"):
             ease += .004*np.sin(8*t)*abs(x)*np.exp(-((y-hem-.082)/.052)**2)
         rise = .038*x*x*np.clip(1-(y-hem)/.154,0,1) if style=="overshirt" else 0
@@ -571,6 +644,9 @@ def _bodice(coat, lower, facing, rib, inner, joints, count, pattern):
                       *[y for y in breaks[1:-1] if y>seam+.003]})
     if style == "field":
         heights = sorted(set(heights + [hip+dy for dy in (-.059, -.013, .074, .146, .178)]))
+    if near:
+        heights = sorted(heights + [float(y) for a,b in zip(heights,heights[1:])
+                         for y in np.linspace(a,b,int(np.ceil((b-a)/.021))+1)[1:-1]])
     coat.panel([ring(y) for y in heights])
     # Turn the yoke into the shirt rather than leaving an open top behind
     # a loose collar. Its final edge is inside the inner neck ring.
@@ -636,8 +712,9 @@ def _bodice(coat, lower, facing, rib, inner, joints, count, pattern):
 
     if style=="field":
         for side in (-1,1):
-            pocket(side,.565,.284,hem+.062,.154,True)
-            pocket(side,.511,.263,neck-.289,.107,True)
+            pocket(side,.638,.313,hem+.072,.146,False)
+            if side==1:
+                pocket(side,.596,.219,neck-.301,.105,True)
             # Keep the side opening flush when the coat folds onto a bench.
             welt(side,1.22,hem+.039,.122,-.24)
     elif style=="clinic":
@@ -697,10 +774,13 @@ def _bodice(coat, lower, facing, rib, inner, joints, count, pattern):
                                               (-.008,.004,.018),(.002,.006,.015))]
                     facing.panel(rows)
 
-        if style in ("overshirt","blazer","knit","shirt"):
+        if style in ("field","overshirt","blazer","knit","shirt"):
             # A separate collar leaf rolls over the open neck. Curve the
             # tailored lapel into a notch and keep its pointed tip free.
-            if style=="blazer":
+            if style=="field":
+                cuts = [(-.224,.004,.014),(-.138,.029,.012),(-.095,.049,.022),
+                        (-.071,.027,.014),(-.067,.056,.019)]
+            elif style=="blazer":
                 cuts = [(-.274,.003,.008),(-.186,.035,.017),(-.110,.067,.022),
                         (-.084,.055,.022),(-.077,.026,.015),(-.066,.062,.021)]
             else:
@@ -716,7 +796,7 @@ def _bodice(coat, lower, facing, rib, inner, joints, count, pattern):
     if style in ("field","cardigan","blazer","overshirt","shirt","stand","clinic"):
         start,stop,n = {
             "cardigan":(hip+.026,neck-.252,4),"blazer":(hip+.047,neck-.226,3),
-            "field":(hem+.056,neck-.083,6), "clinic":(hem+.068,neck-.133,6),
+            "field":(hem+.056,neck-.196,5), "clinic":(hem+.068,neck-.133,6),
         }.get(style,(hem+.060,neck-.134,6))
         for y in np.linspace(start,stop,n):
             fastener(y,edge(y)+.010/radius(y),.014,.011 if style=="cardigan" else .008)
@@ -724,7 +804,7 @@ def _bodice(coat, lower, facing, rib, inner, joints, count, pattern):
     if style in ("field","stand","zip","bomber","cardigan","knit"):
         # A low ribbed bomber collar, a deep folded field collar or the
         # continuous roll from the cardigan's front facings round the nape.
-        height = {"field":.043,"stand":.036,"zip":.033,"bomber":.023,
+        height = {"field":.021,"stand":.036,"zip":.033,"bomber":.023,
                   "cardigan":.012,"knit":.017}[style]
         rows = []
         for dy,rx,rz in ((-.031,.122,.103),(-.010,.113,.108),
@@ -962,13 +1042,13 @@ def _schoolbag(bag, trim, joints, count, hero):
     guide = np.array([
         (.073, top-neck-.047, -.209 if slim else -.253, -.020, .000, -.004),
         (.107, -.112, -.151 if slim else -.196, -.022, .000, -.017),
-        (.138, -.067, -.133 if slim else -.149, -.022, .002, -.012),
-        (.141, -.037, -.097 if slim else -.109, -.022, .006, -.003),
-        (.134 if slim else .143, -.021 if slim else -.023, -.046, -.022, .008, .000),
-        (.137, -.030, .012, -.022, .006, .005),
-        (.133, -.044, .071 if slim else .059, -.020, .002, .012),
-        (.113, -.096, .109 if slim else .092, -.020, .000, .010),
-        (.108, -.153, .125 if slim else .116, -.020, .000, .010),
+        (.138, -.054, -.141 if slim else -.159, -.022, .002, -.012),
+        (.141, -.022, -.102 if slim else -.120, -.022, .006, -.003),
+        (.134 if slim else .143, -.006 if slim else -.008, -.046, -.022, .008, .000),
+        (.137, -.014, .012, -.022, .006, .005),
+        (.133, -.032, .077 if slim else .074, -.020, .002, .012),
+        (.113, -.096, .119 if slim else .113, -.020, .000, .010),
+        (.108, -.153, .125 if slim else .124, -.020, .000, .010),
         (.123, -.219, .118 if slim else .106, -.018, -.002, .012),
         (.142, -.263, .111 if slim else .092, -.015, -.006, .013),
         (.165, -.301, .089 if slim else .077, -.007, -.008, .008),
@@ -1042,9 +1122,9 @@ def _winter_wrap(wool, edging, joints, count, hero):
         section = []
         for angle in angles:
             x, z = np.sin(angle), np.cos(angle)
-            tilt = .011*x + .009*np.sin(2*angle+.9)
+            tilt = .005*x + .004*np.sin(2*angle+.9)
             roll = .0025*np.sin(angle*5+dy*23)
-            drop = (.038 if slim else .024) * max(0,z)**2
+            drop = (.026 if slim else .015) * max(0,z)**2
             y = neck[1]+dy+tilt-drop
             r = radius+roll+inset
             pos = (r*x, y, neck[2]+.025 + r*(1.025 if slim else 1.09)*z)
@@ -1053,7 +1133,7 @@ def _winter_wrap(wool, edging, joints, count, hero):
 
     wool.panel([ring(y,r) for y,r in ((-.058,.101),(-.052,.137),(-.041,.149),
                 (-.019,.148),(-.010,.136),(.003,.143),(.026,.139),
-                (.041,.121),(.044,.088),(.032,.069),(.004,.058),(-.030,.051))], circular=True)
+                (.050,.121),(.059,.088),(.050,.069),(.004,.058),(-.030,.051))], circular=True)
     for y,r in ((-.038,.150),(-.029,.150)):
         edging.panel([ring(y,r,.0015), ring(y+.003,r,.0015)], circular=True)
 
@@ -1125,9 +1205,10 @@ def _headwear(piece, hero, near, summer=False):
             # Clear Alsu's thick fringe on both temples. Lift the edge
             # over the eyebrows and let it drop towards the nape.
             brim = max(0,z) * (1-arc) if hero == "Alsu" else 0
+            clearance = .011*max(0,z)**2*(1-arc) if hero == "PhoneGuy" and not summer else 0
             rise = (.018 if hero == "PhoneGuy" else .011)*max(0,z)*(1-arc) + .006*brim
             row.append((((rx+r+.015*brim)*x, y+rise,
-                         centre+shift*arc+(rz+r+.012*brim)*z), {6:1.}))
+                         centre+shift*arc+(rz+r+.012*brim+clearance)*z), {6:1.}))
         rows.append(row)
     piece.panel(rows, circular=True)
     apex = len(piece.v)
@@ -1211,6 +1292,14 @@ def tailor(d, arr, put, wardrobe_only=False):
                 _winter_wrap(wool, edging, joints, count, hero)
                 garment(hero, "WinterWrap", lod, [wool.mesh(put, fabric("bba589")),
                     edging.mesh(put, fabric("71534a" if hero == "Alsu" else "9aa7ad"))])
+            if hero == "Alsu":
+                from village_outerwear import dress_alsu
+                if not wardrobe_only:
+                    garment(hero,"LeadHair",lod,mesh("Hair")["primitives"])
+                soles = {part:min(arr(p["attributes"]["POSITION"])[:,1].min()
+                                   for p in mesh(part)["primitives"])
+                         for part in ("BootLeft","BootRight")}
+                dress_alsu(joints,x,lod,garment,put,fabric,soles)
             if hero == "Resident":
                 # Keep the original kit for the duty desk. The work jacket
                 # is a complete replacement shell only for village walkers.
@@ -1262,7 +1351,7 @@ def tailor(d, arr, put, wardrobe_only=False):
             lower_part = mesh("Skirt" if hero in ("Tamara","Gulsina") else "CoatSkirt")
             lower_part["primitives"] = [lower.mesh(put,outer)]
             if inner.v:
-                under = {"Gulsina": "435950", "Tamara": "e5d7bd", "Alsu": "e4d3b6",
+                under = {"Mansur": "999575", "Gulsina": "435950", "Tamara": "e5d7bd", "Alsu": "e4d3b6",
                          "Rinat": "b9c9c4", "Naila": "e8dfcb"}.get(hero, "dbcdb6")
                 lower_part["primitives"].append(inner.mesh(put,fabric(under)))
             mesh("Sash")["primitives"] = [rib.mesh(put,fabric(color))]

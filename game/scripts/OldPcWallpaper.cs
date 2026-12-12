@@ -7,7 +7,12 @@ public partial class OldPcWallpaper : Control
     private const string Summer = "res://assets/textures/mansur_summer.png";
     private Texture2D _summer = null!;
     private Texture2D? _alternative;
-    internal void SetPhoto(Texture2D? photo) { _alternative = photo; QueueRedraw(); }
+    internal void SetPhoto(Texture2D? photo)
+    {
+        _alternative = photo;
+        if (IsInsideTree()) BabaiComputer.SetDesktopPhoto(this, photo ?? _summer);
+        QueueRedraw();
+    }
     internal static Texture2D LoadPhoto(string path) => ResourceLoader.Exists(path)
         ? GD.Load<Texture2D>(path)
         : ImageTexture.CreateFromImage(Image.LoadFromFile(path));

@@ -51,6 +51,10 @@ public partial class Act1PolicePostSmokeTest : Node
             var foot=_room.GetMeta("porchFoot").AsVector3();
             foot.Y=Urman.Experiments.AgentBAct1.AgentBAct1HeightField.CollisionGround(foot.X,foot.Z)+.035f;
             _player.ApplyZoneSpawn(foot,90);await Frames(14);
+            // The first visit to this map cell queues a checkpoint five seconds
+            // later. Let its vehicle, door and NPC writes finish before comparing
+            // the entire runtime snapshot across the optional lobby remarks.
+            await ToSignal(GetTree().CreateTimer(5.5), SceneTreeTimer.SignalName.Timeout);
             await WalkTo(new(0,.035f,5.1f));
             var target=(InteractionTarget)_world.FindChild("PoliceEntranceUse",true,false);
             Check(target.IsAvailable(),"normal entrance action available");target.Interact();

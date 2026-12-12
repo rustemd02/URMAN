@@ -3,8 +3,9 @@ using Godot;
 namespace Urman.Godot;
 
 /// <summary>
-/// Metre-scale vehicles assembled from URMAN controls and fitted meshes.
-/// The Niva shell, drivetrain and wheels use marcteuber's CC BY 4.0 model.
+/// Original metre-scale stylized meshes. Chassis panels, glazing, wheel arches,
+/// passenger space, controls, drivetrain and harness are modelled as geometry.
+/// No internet image or historical photograph is represented as a licensed model.
 /// </summary>
 public static partial class VehicleVisualFactory
 {
@@ -24,7 +25,7 @@ public static partial class VehicleVisualFactory
         root.SetMeta("artReview", "candidate; requires actual exterior/interior frames");
         return definition.Kind switch
         {
-            VehicleKind.Niva => Niva(root, definition),
+            VehicleKind.Niva => Niva(root),
             VehicleKind.Motorcycle => Motorcycle(root),
             _ => Cart(root)
         };
@@ -36,58 +37,38 @@ public static partial class VehicleVisualFactory
     /// <summary>Lift of the Niva handbrake about its authored base when ParkingBrake is engaged.</summary>
     public const float NivaParkingBrakeRaisedXDegrees = -45f;
 
-    private static void BuildNivaShell(Node3D root, bool district)
+    private static Visual Niva(Node3D root)
     {
-        foreach (var part in new[] { "NivaBody", "NivaHood", "NivaHatch" })
-            NivaModelPart(root, part, part, district);
-        if (!district) NivaModelPart(root, "NivaRack", "NivaRack");
+        // The imported exterior and controls share one procedural cabin. The baked
+        // interior is deliberately not instantiated alongside its replacement.
+        NivaModelPart(root,"NivaBody","NivaBody");
         BuildNivaInterior(root);
-        NivaModelPart(root, "NivaRadio", "NivaRadio");
-        root.SetMeta("roadVehicleGeometryRevision", 6);
-        root.SetMeta("assetOrigin", "Lada Niva 1600 by marcteuber, CC BY 4.0 / URMAN adaptation");
-        root.SetMeta("assetSource", NivaModelPath);
-        root.SetMeta("cabinSource", "procedural NivaInterior; baked interior excluded");
-    }
-
-    private static Node3D NivaSteering(Node3D root)
-    {
-        var steering = new Node3D { Name = "SteeringWheel", Position = new(-.40f, 1.10f, -.16f),
-            RotationDegrees = new(NivaSteeringTiltDegrees, 0, 0) };
-        root.AddChild(steering);
-        NivaModelPart(steering, "NivaSteering", "SteeringRim");
-        return steering;
-    }
-
-    private static void BuildParkedNiva(Node3D root)
-    {
-        BuildNivaShell(root, district: true);
-        NivaSteering(root);
-        foreach (var x in new[] { -.78f, .78f })
-        foreach (var z in new[] { -1.18f, 1.10f })
-            NivaWheel(root, new(x, .345f, z));
-    }
-
-    private static Visual Niva(Node3D root, VehicleDefinition definition)
-    {
-        BuildNivaShell(root, district: false);
+        BuildNivaGlazing(root);
+        NivaModelPart(root,"NivaRadio","NivaRadio");
         var parkingBrakeLever = NivaModelPart(root,"NivaHandbrake","ParkingBrakeLever");
         var throttlePedal = NivaModelPart(root,"NivaThrottlePedal","ThrottlePedal");
         var brakePedal = NivaModelPart(root,"NivaBrakePedal","BrakePedal");
-        var speed=Gauge(root,"Speedometer",new(-.52f,1.102f,-.397f),.061f,"км/ч",NivaSpeedScale);
-        var revs=Gauge(root,"Tachometer",new(-.36f,1.102f,-.397f),.061f,"×1000",NivaTachScale, definition.Mechanics?.MaxRpm ?? 0f);
+        root.SetMeta("roadVehicleGeometryRevision",5);
+        root.SetMeta("assetOrigin","URMAN imported exterior with procedural fitted cabin");
+        root.SetMeta("assetSource",NivaModelPath);
+        root.SetMeta("cabinSource","procedural NivaInterior; baked interior excluded");
+        var speed=Gauge(root,"Speedometer",new(-.52f,1.102f,-.397f),.061f,"км/ч",160);
+        var revs=Gauge(root,"Tachometer",new(-.36f,1.102f,-.397f),.061f,"×1000",8);
         var radioDisplay=CabinLabel(root,"RadioTuningDisplay","101.4",new(.10f,1.008f,-.362f),.00025f,new(.76f,.83f,.43f));
-        var steering = NivaSteering(root);
+        var steering = new Node3D { Name="SteeringWheel", Position=new(-.40f,1.10f,-.16f), RotationDegrees=new(NivaSteeringTiltDegrees,0,0) };
+        root.AddChild(steering);
+        NivaModelPart(steering,"NivaSteering","SteeringRim");
         // Shamail and tasbih hang under the rear-view mirror. VehicleMirrorCharm
         // (VehicleVisualFactory.MirrorCharm.cs) is a self-driven, measured damped
         // pendulum; it is deliberately NOT handed back as Visual.Charm, which
         // disables the legacy VehicleController.SwingCharm clamp-and-ring from
         // this side without editing the physics lane's controller file. Do not
         // re-attach it there; the pendulum owns its own state and limits.
-        var charm = new VehicleMirrorCharm { Name="MirrorCharm", Position=new(.07f,1.548f,-.19f), Scale=Vector3.One*.82f };
+        var charm = new VehicleMirrorCharm { Name="MirrorCharm", Position=new(.07f,1.548f,-.35f), Scale=Vector3.One*.82f };
         root.AddChild(charm);
         NivaModelPart(charm,"NivaCharm","MirrorCharmMesh");
-        NivaPlate(root,"FrontPlate",new(0,.537f,-1.904f),180f);
-        NivaPlate(root,"RearPlate",new(0,.707f,1.932f),0f);
+        NivaPlate(root,"FrontPlate",new(0,.63f,-2.0800f),180f);
+        NivaPlate(root,"RearPlate",new(0,.80f,1.877f),0f);
         // Cabin presentation (windscreen snow, live wipers, high-beam dash tell)
         // and the cabin audio mix are self-driven presentation nodes: they read
         // the controller's public state, own no physics or save data and are
@@ -105,7 +86,8 @@ public static partial class VehicleVisualFactory
         // Five small immersion details (VehicleImmersionDetails.cs): session-only
         // presentation that reads the controller's public state and self-ticks.
         root.AddChild(new VehicleImmersionDetails { Name="ImmersionDetails" });
-        var lamps=Headlights(root,new[]{new Vector3(-.623f,.784f,-1.79f),new Vector3(.623f,.784f,-1.79f)});
+        // Optical centres of the recessed lamps, just ahead of their glass.
+        var lamps=Headlights(root,new[]{new Vector3(-.56f,.832f,-2.04f),new Vector3(.56f,.832f,-2.04f)});
         return new(root,wheels,front,Array.Empty<Node3D>(),null,steering,lamps,speed,revs,radioDisplay,
             Charm:null,ParkingBrakeLever:parkingBrakeLever,ThrottlePedal:throttlePedal,BrakePedal:brakePedal);
     }
@@ -125,8 +107,7 @@ public static partial class VehicleVisualFactory
     {
         var pivot=new Node3D{Name="Wheel"+root.GetChildCount(),Position=position};root.AddChild(pivot);
         pivot.SetMeta("roadTyreRadius",.345f);pivot.SetMeta("roadTyreWidth",.19f);
-        var wheel = NivaModelPart(pivot,"NivaWheel","RoadWheelMesh");
-        if (position.X < 0) wheel.RotateY(Mathf.Pi);
+        NivaModelPart(pivot,"NivaWheel","RoadWheelMesh");
         return pivot;
     }
 
@@ -194,89 +175,30 @@ public static partial class VehicleVisualFactory
         parent.AddChild(label);return label;
     }
 
-    private const int NivaSpeedScale = 160, NivaTachScale = 8;
-
-    internal static void SetNivaInstruments(Visual visual, float speedMetresPerSecond, float rpm)
+    private static Node3D Gauge(Node3D parent,string name,Vector3 position,float radius,string unit,int maximum)
     {
-        static float Angle(float value) => 130f - Mathf.Clamp(value, 0f, 1f) * 260f;
-        if (visual.SpeedNeedle is { } speed)
-            speed.RotationDegrees = new(0, 0, Angle(Mathf.Abs(speedMetresPerSecond) * 3.6f / NivaSpeedScale));
-        if (visual.EngineNeedle is { } tach)
-            tach.RotationDegrees = new(0, 0, Angle(rpm / (NivaTachScale * 1000f)));
-    }
-
-    private static Node3D Gauge(Node3D parent, string name, Vector3 position, float radius, string unit,
-        int maximum, float redlineRpm = 0f)
-    {
-        var dial = new Node3D { Name = name, Position = position };
-        parent.AddChild(dial);
-        dial.SetMeta("instrumentUnit", unit);
-        dial.SetMeta("instrumentMaximum", maximum);
-        var face = new Batch(dial, "GaugeFace");
-        face.Cylinder(radius + .003f, .014f, Vector3.Zero, "676d62", "metal", new(90, 0, 0));
-        face.Cylinder(radius, .004f, new(0, 0, .009f), "101513", "dial", new(90, 0, 0));
-
-        // Front-facing print sits inside the rolled lip. Keep the ink separate
-        // from the black dial so the night light can pick out just the markings.
-        var ink = new Batch(dial, "ScaleInk");
-        Vector3 Radial(float fraction)
+        var dial=new Node3D{Name=name,Position=position};parent.AddChild(dial);
+        dial.SetMeta("instrumentUnit",unit);dial.SetMeta("instrumentMaximum",maximum);
+        var face=new Batch(dial,"GaugeFace");
+        face.Cylinder(radius+.003f,.014f,Vector3.Zero,"676d62","metal",new(90,0,0));
+        face.Cylinder(radius,.004f,new(0,0,.009f),"151b18","dial",new(90,0,0));
+        for(var i=0;i<=32;i++)
         {
-            var angle = Mathf.DegToRad(-130f + fraction * 260f);
-            return new Vector3(Mathf.Sin(angle), Mathf.Cos(angle), 0);
-        }
-        if (redlineRpm > 0f && redlineRpm < maximum * 1000f)
-        {
-            var limit = redlineRpm / (maximum * 1000f);
-            var depth = Vector3.Back * .0116f;
-            for (var i = 0; i < 32; i++)
-            {
-                var a = Radial(Mathf.Lerp(limit, 1f, i / 32f)) * radius;
-                var b = Radial(Mathf.Lerp(limit, 1f, (i + 1) / 32f)) * radius;
-                ink.Panel(a * .855f + depth, b * .855f + depth, b * .96f + depth, a * .96f + depth,
-                    Vector3.Back, "cb392d", "dial");
-            }
-        }
-        for (var i = 0; i <= 32; i++)
-        {
-            var direction = Radial(i / 32f);
-            var major = i % 4 == 0;
-            var halfWidth = new Vector3(direction.Y, -direction.X, 0) * radius * (major ? .024f : .011f);
-            var inner = direction * radius * (major ? .735f : i % 2 == 0 ? .79f : .845f) + Vector3.Back * .0125f;
-            var outer = direction * radius * .925f + Vector3.Back * .0125f;
-            ink.Panel(inner - halfWidth, outer - halfWidth, outer + halfWidth, inner + halfWidth,
-                Vector3.Back, "efe9ce", "dial");
-            if (major) CabinLabel(dial, "Scale" + i, (i * maximum / 32).ToString(),
-                direction * radius * .55f + Vector3.Back * .013f, radius * .0049f, new Color("efe9ce"));
+            var angle=Mathf.DegToRad(-130+i*260f/32);
+            var direction=new Vector3(Mathf.Sin(angle),Mathf.Cos(angle),0);
+            var major=i%4==0;
+            face.Beam(direction*radius*(major ? .69f : .81f)+Vector3.Back*.013f,
+                direction*radius*.91f+Vector3.Back*.013f,major ? .0011f : .00065f,"d4d9bc","dial");
+            if(major)CabinLabel(dial,"Scale"+i,(i*maximum/32).ToString(),direction*radius*.51f+Vector3.Back*.016f,
+                radius*.003f,new(.84f,.87f,.76f));
         }
         face.Finish();
-        ink.Finish();
-        CabinLabel(dial, "Unit", unit, new(0, -radius * .32f, .013f), radius * .0036f, new Color("ddd9c1"));
-        if (name == "Tachometer")
-            CabinLabel(dial, "Rpm", "об/мин", new(0, -radius * .51f, .013f), radius * .0034f, new Color("ddd9c1"));
-
-        var pointer = new Node3D { Name = "Needle", Position = new(0, 0, .017f), RotationDegrees = new(0, 0, 130) };
-        dial.AddChild(pointer);
-        var needle = new Batch(pointer, "NeedleMesh");
-        needle.Panel(new(-.0022f, -radius * .18f, 0), new(-.00065f, radius * .865f, 0),
-            new(.00065f, radius * .865f, 0), new(.0022f, -radius * .18f, 0),
-            Vector3.Back, "ff7039", "dial");
-        needle.Cylinder(.006f, .003f, Vector3.Zero, "72796a", "metal", new(90, 0, 0));
-        needle.Cylinder(.0045f, .002f, new(0, 0, .0015f), "101513", "dial", new(90, 0, 0));
-        needle.Finish();
+        CabinLabel(dial,"Unit",unit,new(0,-radius*.35f,.017f),radius*.0024f,new(.78f,.82f,.70f));
+        var pointer=new Node3D{Name="Needle",Position=new(0,0,.021f),RotationDegrees=new(0,0,130)};dial.AddChild(pointer);
+        var needle=new Batch(pointer,"NeedleMesh");
+        needle.Beam(new(0,-radius*.15f,0),new(0,radius*.77f,0),.0016f,"c89363","dial");
+        needle.Cylinder(.005f,.003f,Vector3.Zero,"72796a","metal",new(90,0,0));needle.Finish();
         return pointer;
-    }
-
-    // Only the driveable car has a saved mileage source. The parked police car
-    // and the independent passenger scene should never show invented readings.
-    internal static (Label3D Kilometres, Label3D Tenths) BuildNivaOdometer(Node3D speedometer)
-    {
-        var frame = new Batch(speedometer, "OdometerFrame");
-        frame.Box(new(.043f, .014f, .001f), new(0, -.038f, .012f), "676d62", "metal");
-        frame.Box(new(.041f, .012f, .001f), new(0, -.038f, .013f), "0b0d0a", "dial");
-        frame.Box(new(.008f, .012f, .001f), new(.0165f, -.038f, .014f), "e1d8b7", "dial");
-        frame.Finish();
-        return (CabinLabel(speedometer, "OdometerKm", "", new(-.004f, -.038f, .015f), .000325f, new Color("f5efd8")),
-            CabinLabel(speedometer, "OdometerTenths", "", new(.0165f, -.038f, .015f), .000325f, new Color("4b211c")));
     }
 
     private static Material TrimMaterial(string color,string surface)

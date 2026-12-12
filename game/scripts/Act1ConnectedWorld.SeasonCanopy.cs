@@ -39,23 +39,39 @@ public partial class Act1ConnectedWorld
         mat.SetShaderParameter("lime", new Color(VillageSeason.Autumn ? "d99a45" : fern ? "82a346" : "b3b755"));
         tool.SetMaterial(mat);
         var rng = new Random(207);
-        for (int i = 0; i < (fern ? 10 : GraphicsQuality.Low ? 10 : 16); i++)
+        for (int i = 0; i < (fern ? (GraphicsQuality.Low ? 6 : 8) : GraphicsQuality.Low ? 10 : 16); i++)
         {
             var outwards = new Vector3(Mathf.Cos(i * 2.4f), 0, Mathf.Sin(i * 2.4f));
             var right = outwards.Cross(Vector3.Up);
             var f = rng.NextSingle();
-            var root = outwards * (fern ? .03f : rng.NextSingle() * .185f);
+            var root = outwards * (fern ? .025f : rng.NextSingle() * .115f);
             var h = fern ? .27f + f * .28f : .155f + f * .24f;
             var spread = fern ? .51f - f * .31f : .07f + rng.NextSingle() * .16f;
-            var elbow = root + Vector3.Up * h * (fern ? .89f : .69f) + outwards * spread * .41f;
+            var elbow = root + Vector3.Up * h * (fern ? .84f : .69f) + outwards * spread * .41f;
             var tip = root + Vector3.Up * h + outwards * spread;
-            var width = right * (fern ? .094f : .012f);
+            var width = right * (fern ? .037f + f*.023f : .012f);
             var foot = right * (fern ? .008f : .018f);
             tool.SetNormal((Vector3.Up + outwards * .55f).Normalized());
             void V(Vector3 v, float y)
             {
                 tool.SetUV(new(f, y));
                 tool.AddVertex(v);
+            }
+            if (fern)
+            {
+                // A narrow stem, a folded blade and a drooping point. Offset
+                // the two margins so the leaf reads in profile on the bank.
+                var baseLeaf = root.Lerp(elbow, .48f);
+                var bend = elbow + Vector3.Up * .023f;
+                tip.Y -= spread * .34f;
+                V(root - foot, 0); V(root + foot, 0); V(baseLeaf + foot, .3f);
+                V(root - foot, 0); V(baseLeaf + foot, .3f); V(baseLeaf - foot, .3f);
+                V(baseLeaf - foot, .3f); V(baseLeaf + foot, .3f); V(bend, .67f);
+                V(baseLeaf - foot, .3f); V(bend, .67f); V(elbow - width, .6f);
+                V(baseLeaf + foot, .3f); V(elbow + width, .6f); V(bend, .67f);
+                V(elbow - width, .6f); V(bend, .67f); V(tip, 1);
+                V(bend, .67f); V(elbow + width, .6f); V(tip, 1);
+                continue;
             }
             V(root - foot, 0); V(root + foot, 0); V(elbow - width, .62f);
             V(root + foot, 0); V(elbow + width, .62f); V(elbow - width, .62f);
@@ -285,13 +301,18 @@ public partial class Act1ConnectedWorld
                 var p = centre + new Vector3(dir.X, 0, dir.Y) * (radius * VegetationHash(centre, 27 + i));
                 var road = AgentBAct1HeightField.RoadInfo(p.X, p.Z);
                 if (road.Distance < road.HalfWidth + .18 || AgentBAct1HeightField.InsideGorgeOrRavine(p.X, p.Z)) continue;
-                p.Y = AgentBAct1HeightField.CollisionGround(p.X, p.Z) - .042f;
+                p.Y = AgentBAct1HeightField.CollisionGround(p.X, p.Z);
                 var seed = VegetationHash(p, 32);
                 var size = .65f + VegetationHash(p, 17) * .69f;
+                var herb = i == 0 && phase > .63f;
+                float reach = (herb ? .56f : .34f) * size;
+                if (road.Distance < road.HalfWidth + reach) continue;
+                float tall = height * size * (.75f + phase * .41f);
+                p.Y -= .029f * Mathf.Min(1f, tall);
                 var t = new Transform3D(new Basis(Vector3.Up, seed * Mathf.Tau)
-                    * Basis.FromScale(new Vector3(size, height * size * (.64f + phase * .47f), size)), p);
+                    * Basis.FromScale(new Vector3(size, tall, size)), p);
                 var grove = At(p);
-                (i == 0 && phase > .63f ? grove.Herbs : grove.Verges).Add(new(t, Colors.White));
+                (herb ? grove.Herbs : grove.Verges).Add(new(t, Colors.White));
             }
         }
 

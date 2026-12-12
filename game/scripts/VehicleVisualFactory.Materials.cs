@@ -6,8 +6,17 @@ namespace Urman.Godot;
 /// <summary>
 /// VIS-105 — the one place that decides how a vehicle finish answers the light.
 ///
-/// Procedural finishes use the village material library. NivaModel retains
-/// the licensed exterior's UV-mapped paint, steel, optics and mechanical parts.
+/// Every transport surface resolves through the village's own painterly response
+/// library (VIS-092) with the metal rules of VIS-095: paint carries no metal at
+/// all, exposed steel and bright trim differ by roughness and highlight shape,
+/// the tyre is the dullest and darkest member of the set. Nothing here is a
+/// colour decision — colours still come from the authored hex — and nothing is
+/// an asset-pack PBR set: no ORM, no 4K obligation, no new render framework.
+///
+/// The old path gave the body a metallic enamel trick and left `metal`, `rubber`
+/// and the fallback a flat untuned default, so a hero closeup could show
+/// material-less grey and the car sat outside the village frame. An unmapped
+/// finish name is now an error at build time instead of a silent grey.
 /// </summary>
 public static partial class VehicleVisualFactory
 {
@@ -142,6 +151,19 @@ public static partial class VehicleVisualFactory
         return material;
     }
 
+    /// <summary>
+    /// VIS-105 step 1 for the one licensed third-party vehicle in Act I: the
+    /// VAZ-2106 prop arrives with its source PBR set (photo textures, metallic
+    /// steel, a flat grey-green snow patch). Geometry, UV, scale and the CC BY
+    /// attribution stay exactly as ingested; only the material slots are rebinded
+    /// onto the URMAN families, so the parked Zhiguli belongs to the same frame
+    /// as the Niva and the village instead of sitting next to them as an asset
+    /// pack. The source photo maps are not carried into the new families: the
+    /// recipe normalises the response, and a photographic albedo under a painterly
+    /// fence is exactly the salad the reset removes. Mesh resources are shared by
+    /// every instance of the imported scene, so the rebind is an instance-level
+    /// surface override and never edits the licensed source asset.
+    /// </summary>
     internal static IReadOnlyList<string> RebindThirdPartyVehicleMaterials(Node3D model, string paintColor,
         List<string> unmapped, string? paintedBodySlot = null)
     {

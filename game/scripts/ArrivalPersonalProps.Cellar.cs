@@ -51,7 +51,7 @@ internal partial class ArrivalPersonalProps
                              && (body.Name == "FamilyPhotoShelfBracketRear"
                                  || body.Name == "FamilyPhotoShelfBracketFront"))))
         {
-            if (Overlaps(boxBounds, PublicBuildingShell.Bounds(house, mesh)))
+            if (OccupiedBounds(house, mesh).Any(bounds => Overlaps(boxBounds, bounds)))
                 throw new InvalidOperationException($"The family photo box overlaps existing home prop {mesh.GetPath()}.");
         }
 

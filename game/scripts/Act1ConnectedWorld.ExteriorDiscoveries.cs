@@ -68,29 +68,29 @@ public partial class Act1ConnectedWorld
         bench.SetMeta("presentationRole", "arrival bench with snow-covered childhood race notches");
         parent.AddChild(bench);
 
-        // Seat surface at .46m and back crest at 1.0m keep this as a
-        // grounded human bench instead of a chest-height signboard.
-        AddVisualBox(bench, "Seat", new(1.8f, .14f, .42f), new(0f, .46f, 0f), "6f543c", "wood_furniture");
-        AddVisualBox(bench, "Back", new(1.8f, .50f, .12f), new(0f, .75f, .17f), "604a37", "wood_furniture");
-        AddVisualBox(bench, "LegLeft", new(.12f, .40f, .12f), new(-.68f, .20f, 0f), "594332", "wood_furniture");
-        AddVisualBox(bench, "LegRight", new(.12f, .40f, .12f), new(.68f, .20f, 0f), "594332", "wood_furniture");
+        var seat = RuralPropModels.SlattedBench(bench, "Seat", Vector3.Zero, 180f, 1.8f, .53f, .42f);
 
         _arrivalBenchSnow = new Node3D { Name = "SnowCap" };
         bench.AddChild(_arrivalBenchSnow);
-        AddVisualBox(_arrivalBenchSnow, "SeatSnow", new(1.92f, .07f, .46f),
-            new(0f, .57f, .02f), "eef2f6", "snow_ground");
-        AddVisualBox(_arrivalBenchSnow, "BackSnow", new(1.92f, .06f, .16f),
-            new(0f, 1.03f, .16f), "eef2f6", "snow_ground");
+        AddVisualBox(_arrivalBenchSnow, "SeatSnow", new(1.82f, .07f, .42f),
+            new(0f, .565f, 0f), "eef2f6", "snow_ground");
+        AddVisualBox(_arrivalBenchSnow, "BackSnow", new(1.82f, .06f, .08f),
+            new(0f, 1.061f, .285f), "eef2f6", "snow_ground");
 
-        _arrivalBenchNotches = new Node3D { Name = "RaceNotches" };
-        bench.AddChild(_arrivalBenchNotches);
+        // Rear face of the middle slat in build_village_bench.py, before
+        // width/depth fitting. Keep the four marks inside the bevels.
+        var tilt = Mathf.DegToRad(-12f);
+        var rail = new Basis(Vector3.Right, tilt);
+        _arrivalBenchNotches = new Node3D
+        {
+            Name = "RaceNotches", Basis = rail,
+            Position = new Vector3(0, .46f, -.224f) + rail * new Vector3(0, .248f, .019f)
+        };
+        seat.AddChild(_arrivalBenchNotches);
         for (var index = 0; index < 4; index++)
         {
-            // A shallow dark inset reads as a knife mark on the back rail;
-            // wood_furniture has zero blanket coverage, so snow stays only
-            // on the authored cap until the action reveals these marks.
-            AddVisualBox(_arrivalBenchNotches, $"RaceNotch{index}", new(.012f, .11f, .002f),
-                new(-.56f + index * .37f, .76f, .231f), "4b362a", "wood_furniture",
+            AddVisualBox(_arrivalBenchNotches, $"RaceNotch{index}", new(.012f, .088f, .003f),
+                new(-.56f + index * .37f, 0, 0), "402716", "wood_furniture",
                 rollDegrees: index % 2 == 0 ? -4f : 3f);
         }
     }

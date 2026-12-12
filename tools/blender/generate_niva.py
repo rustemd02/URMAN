@@ -1,27 +1,46 @@
-"""Assemble the driveable and district Nivas for URMAN in Blender 4.5.
+"""Generate babay's VAZ-2121 Niva body, wheel and car radio for URMAN.
 
-  blender -b -P tools/blender/generate_niva.py -- --root <repo> --source <original.glb>
+Run with Blender 4.5 LTS:
+  blender --background --python tools/blender/generate_niva.py -- --root <repo>
 
-Download the unmodified GLB from SOURCE_URL below. The digest pins the source
-and its neutral panel coordinates. The exterior, wheels and engine are adapted
-from marcteuber's Lada Niva 1600, CC BY 4.0 (see CREDIT and game/content/credits.ru.txt).
-The controls, winter rack and cabin are original URMAN geometry. The game adds
-the fitted interior, wipers, gauges, licence lettering and wheel instances.
-Godot coordinates are in metres, +Y up, -Z forward.
+Project-original geometry, modelled from the car's public proportions
+(3.74 m long, 1.68 m wide, 2.20 m wheelbase) rather than any photograph or
+third-party model. The runtime keeps its own live nodes (wheel pivots, steering
+wheel, gauges, headlights and the "101.4" tuning label); this file supplies
+only presentation meshes with no collision authority:
+
+  NivaBody   hollow painted shell with real window openings, flared arches,
+             chrome bumpers, round headlamps, grille, lamps, seals, mirrors
+  NivaWheel  stamped steel wheel with hubcap and a rounded tyre, axle on X
+  NivaRadio  a 1-DIN cassette car radio: LCD window, knobs, presets, tape door
+  NivaInterior  dash around the live gauges, seats (sheepskin on the driver's),
+             clutch, rubber mats, levers, door cards, headliner, mirror, visors
+  NivaThrottlePedal / NivaBrakePedal  separate hinge-origin driver controls
+  NivaSteering  two-spoke VAZ wheel in a laced leather cover (local XY rim)
+  NivaCharm  shamail medallion with the name of God in square Kufic and a
+             wooden tasbih, hung from the mirror (local origin = hanging point)
+
+The body shell is lofted from sections; road grime is a vertex colour.
+
+Coordinates are authored in Godot space (x right, y up, -z forward) and mapped
+to Blender (x, -z, y) so the glTF +Y-up export lands back in Godot space.
+Material names are "<hex>__<surface>"; VehicleVisualFactory resolves them with
+the same glass/trim/painterly rules as the procedural cabin.
 """
 
 from __future__ import annotations
 
 import argparse
 import math
-import hashlib
 import sys
 from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
+PAINT = "596c59"
+PAINT_DARK = "4c5d4c"
 CHROME = "c9cdc6"
 RUBBER = "1f2320"
 PLASTIC = "2a2e2b"
@@ -170,27 +189,188 @@ def _rot_x90():
     return Matrix.Rotation(math.radians(90), 3, "X")
 
 
-def bar_snow(parent, z, index):
-    """Wind leaves tapering drifts on the rack slats, with open air between."""
-    vertices, faces = [], []
-    for i in range(25):
-        t = i / 24
-        x = -.57 + .05 * math.cos(index * 3) + t * (1.07 + .05 * math.sin(index))
-        wave = math.sin(13*t + index) + .52 * math.cos(31*t - index*3)
-        taper = (.38 + .62 * math.sin(math.pi*t)**.5)
-        height = (.014 + .005*wave) * taper
-        half_width = (.021 + .003*wave) * taper
-        for j in range(8):
-            a = math.tau*j/8
-            vertices.append(G(x, 1.741 + height * math.sin(a), z + half_width * math.cos(a)))
-            if i:
-                v, w = i * 8 + j, i * 8 + (j + 1) % 8
-                faces.append((v-8, v, w, w-8))
-    faces.extend((tuple(range(8)), tuple(reversed(range(192, 200)))))
-    mesh = bpy.data.meshes.new("SnowOnRack")
-    mesh.from_pydata(vertices, [], faces)
-    mesh.update()
-    assign(new_object("SnowOnRack", mesh, parent), material("eef2f6", "snow"))
+def extrude_profile(name, points_zy, x0, x1, color, surface, parent, drop_top_between=None):
+    """Side silhouette (Godot z, y) extruded across x0..x1. Optionally removes the
+    top face spanning drop_top_between=(z_from, z_to) to open the cabin."""
+    bm = bmesh.new()
+    left = [bm.verts.new(G(x0, y, z)) for z, y in points_zy]
+    right = [bm.verts.new(G(x1, y, z)) for z, y in points_zy]
+    bm.faces.new(left)
+    bm.faces.new(list(reversed(right)))
+    count = len(points_zy)
+    for i in range(count):
+        j = (i + 1) % count
+        face = bm.faces.new((left[i], left[j], right[j], right[i]))
+        if drop_top_between is not None:
+            (za, ya), (zb, yb) = points_zy[i], points_zy[j]
+            lo, hi = drop_top_between
+            if abs(ya - yb) < 1e-4 and min(za, zb) >= lo - 1e-4 and max(za, zb) <= hi + 1e-4:
+                bm.faces.remove(face)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = new_object(name, mesh, parent)
+    assign(obj, material(color, surface))
+    return obj
+
+
+def quad(name, a, b, c, d, color, surface, parent, thickness=0.006):
+    """Thin double-sided pane through four Godot points."""
+    bm = bmesh.new()
+    pts = [G(*p) for p in (a, b, c, d)]
+    normal = (pts[1] - pts[0]).cross(pts[3] - pts[0]).normalized() * (thickness * 0.5)
+    front = [bm.verts.new(p + normal) for p in pts]
+    back = [bm.verts.new(p - normal) for p in pts]
+    bm.faces.new(front)
+    bm.faces.new(list(reversed(back)))
+    for i in range(4):
+        j = (i + 1) % 4
+        bm.faces.new((front[i], back[i], back[j], front[j]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = new_object(name, mesh, parent)
+    assign(obj, material(color, surface))
+    return obj
+
+
+def arch_flare(name, axle_z, side, parent):
+    """Pronounced Niva wheel-arch flare: a bevelled arc over the wheel."""
+    curve = bpy.data.curves.new(name, "CURVE")
+    curve.dimensions = "3D"
+    curve.bevel_depth = 0.028
+    curve.bevel_resolution = 2
+    spline = curve.splines.new("POLY")
+    steps = 22
+    spline.points.add(steps)
+    for i in range(steps + 1):
+        a = math.radians(-12 + (204 * i / steps))  # from rear-low through top to front-low
+        z = axle_z + math.cos(a) * 0.415
+        y = 0.345 + math.sin(a) * 0.415
+        p = G(side * 0.822, max(y, 0.43), z)
+        spline.points[i].co = (p.x, p.y, p.z, 1)
+    obj = bpy.data.objects.new(name, curve)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.parent = parent
+    curve.materials.append(material(PAINT, "paint"))
+    bpy.context.view_layer.objects.active = obj
+    for other in bpy.context.selected_objects:
+        other.select_set(False)
+    obj.select_set(True)
+    bpy.ops.object.convert(target="MESH")
+    return bpy.context.view_layer.objects.active
+
+
+def boolean_cut(target, cutter):
+    mod = target.modifiers.new("Cut", "BOOLEAN")
+    mod.operation = "DIFFERENCE"
+    mod.solver = "EXACT"
+    mod.object = cutter
+    apply_modifiers(target)
+    bpy.data.objects.remove(cutter, do_unlink=True)
+
+
+FRONT_Z = -1.985
+REAR_Z = 1.862
+HALF_W = .812
+
+
+def _round_in(distance: float, radius: float) -> float:
+    """How far a corner of the given radius pulls in at `distance` from its edge."""
+    if distance >= radius:
+        return 0.0
+    d = radius - distance
+    return radius - math.sqrt(max(radius * radius - d * d, 0.0))
+
+
+def _station(z: float) -> tuple[float, float, float, float]:
+    """(half width, bottom, top, crown) of the body section at Godot z."""
+    from_front = z - FRONT_Z
+    from_rear = REAR_Z - z
+    w = HALF_W - _round_in(from_front, .075) - _round_in(from_rear, .06)
+    if z < -.70:
+        # Bonnet rises gently from the grille to the cowl.
+        t = (z - FRONT_Z) / (-.70 - FRONT_Z)
+        top = 1.036 + .058 * t
+        crown = .016
+    else:
+        top = 1.100 - .028 * max(0.0, (z - 1.805) / (REAR_Z - 1.805))
+        crown = .006
+    top -= _round_in(from_front, .055) + _round_in(from_rear, .04)
+    return w, .47, top, crown
+
+
+def _section(z: float) -> list[tuple[float, float]]:
+    """Closed-over-the-top body section, left sill to right sill: tucked sill,
+    upright side with the Niva's shoulder crease, tumblehome and a rounded
+    shoulder into a crowned top."""
+    w, yb, yt, crown = _station(z)
+    left = [(-(w - .032), yb), (-(w - .008), yb + .05), (-w, yb + .14), (-w, yt - .15),
+            (-(w + .006), yt - .125), (-(w + .006), yt - .105), (-w, yt - .088),
+            (-(w - .010), yt - .048), (-(w - .026), yt - .018), (-(w - .052), yt - .004), (-(w - .09), yt)]
+    top = [(-.55, yt + crown * .55), (-.28, yt + crown * .92), (0.0, yt + crown),
+           (.28, yt + crown * .92), (.55, yt + crown * .55)]
+    right = [(-x, y) for x, y in reversed(left)]
+    return left + top + right
+
+
+def loft_shell(name, parent):
+    """Body shell lofted from sections, so its sides, shoulders and plan
+    corners are curved surfaces rather than one extruded silhouette. The top
+    between the cowl and the hatch stays open for the cabin."""
+    stations = {FRONT_Z, REAR_Z, -.70, 1.805}
+    for d in (.004, .012, .025, .04, .06, .085, .11, .15, .2):
+        stations.add(FRONT_Z + d)
+        stations.add(REAR_Z - d)
+    z = FRONT_Z + .3
+    while z < REAR_Z - .25:
+        stations.add(round(z, 4))
+        z += .1
+    stations = sorted(stations)
+    sections = [_section(z) for z in stations]
+    count = len(sections[0])
+    top_from, top_to = 10, count - 11  # indices of the flat top run
+    bm = bmesh.new()
+    rows = [[bm.verts.new(G(x, y, z)) for x, y in section] for z, section in zip(stations, sections)]
+    for i in range(len(rows) - 1):
+        z0, z1 = stations[i], stations[i + 1]
+        cabin = z0 >= -.70 - 1e-4 and z1 <= 1.805 + 1e-4
+        for j in range(count - 1):
+            if cabin and top_from <= j < top_to:
+                continue
+            bm.faces.new((rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]))
+    # Front and rear faces close the section outline.
+    bm.faces.new(list(reversed(rows[0])))
+    bm.faces.new(rows[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = new_object(name, mesh, parent)
+    assign(obj, material(PAINT, "paint"))
+    solid = obj.modifiers.new("Solidify", "SOLIDIFY")
+    solid.thickness = .03
+    solid.offset = -1
+    apply_modifiers(obj)
+    return obj
+
+
+def snow_cap(name, size, center, parent, bumps=.018, seed=0):
+    """A soft settled snow layer: a subdivided slab whose top is lifted by noise."""
+    obj = box(name, size, center, "eef2f6", "snow", parent, .02, 2)
+    sub = obj.modifiers.new("Sub", "SUBSURF")
+    sub.levels = 2
+    sub.render_levels = 2
+    tex = bpy.data.textures.new(name + "Noise", "CLOUDS")
+    tex.noise_scale = .18
+    disp = obj.modifiers.new("Lumps", "DISPLACE")
+    disp.texture = tex
+    disp.strength = bumps
+    disp.direction = "Z"
+    apply_modifiers(obj)
+    return obj
 
 
 def tube(name, points, radius, color, surface, parent, resolution=3):
@@ -217,211 +397,197 @@ def tube(name, points, radius, color, surface, parent, resolution=3):
     return bpy.context.view_layer.objects.active
 
 
-# The source is a posed Sketchfab still. The neutral coordinates of its
-# articulated panels are in the same centimetre frame as the main shell.
-SOURCE_URL = "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-057/f6f344ba44464afcaecd6e73ac59f50b.glb"
-SOURCE_HASH = "cccd87352a0d6fbbbb6d3258d2fa46b9c03a91f870bed120e0731048409fa4f9"
-CREDIT = ("Lada Niva 1600 - ВАЗ-2121 «Нива» by marcteuber, CC BY 4.0, "
-          "https://sketchfab.com/3d-models/lada-niva-1600-2121-f6f344ba44464afcaecd6e73ac59f50b "
-          "via Objaverse / AI2. URMAN: fitted, repainted, reduced, rerigged and dressed.")
+def build_body(root):
+    shell = loft_shell("NivaBody_Shell", root)
+    for axle in (-1.18, 1.10):
+        cutter = cylinder_x("ArchCutter", .392, 2.2, (0, .345, axle), PAINT, "paint", None, segments=40)
+        boolean_cut(shell, cutter)
+
+    for side in (-1, 1):
+        box(f"NivaBody_Sill{side}", (.03, .07, 1.20), (side * .80, .49, -.08), "262a26", "plastic", root, .012)
+        arch_flare(f"NivaBody_ArchFlareFront{side}", -1.18, side, root)
+        arch_flare(f"NivaBody_ArchFlareRear{side}", 1.10, side, root)
+        for axle in (-1.18, 1.10):
+            cylinder_x(f"NivaBody_WellLiner{side}_{axle}", .40, .30, (side * .64, .40, axle), "161a18", "rubber", root, 28)
+        # Mud flaps behind every wheel: black rubber with a stiff top edge.
+        for axle in (-1.18, 1.10):
+            box(f"NivaBody_MudFlap{side}_{axle}", (.012, .24, .22), (side * .70, .30, axle + .43), "181a18", "rubber", root, .004)
+        # Side repeater on the front wing.
+        box(f"NivaBody_Repeater{side}", (.012, .025, .055), (side * .818, .975, -1.52), "d9912f", "lamp", root, .005)
+
+    # Cabin tub and a closed underbody so nothing shows through from low views.
+    box("NivaBody_Floor", (1.52, .04, 2.52), (0, .48, .54), "262a26", "rubber", root)
+    box("NivaBody_Firewall", (1.54, .60, .03), (0, .80, -.705), "2e332e", "metal", root)
+    box("NivaBody_CargoFloor", (1.40, .05, .52), (0, .72, 1.55), "2a2f2a", "rubber", root)
+    box("NivaUnder_Pan", (1.50, .02, 3.55), (0, .455, -.06), "141614", "rubber", root)
+    # Running gear under the body: axles, differentials, propshafts, exhaust.
+    cylinder_x("NivaUnder_RearAxle", .042, 1.30, (0, .345, 1.10), "1d201d", "metal", root, 14)
+    for name, center, r in (("NivaUnder_RearDiff", (0, .34, 1.10), .13), ("NivaUnder_FrontDiff", (.08, .37, -1.18), .11)):
+        obj = cylinder_z(name, r, .22, center, "1d201d", "metal", root, 18, .03)
+    cylinder_x("NivaUnder_FrontShafts", .022, 1.24, (0, .345, -1.18), "2a2d2a", "metal", root, 10)
+    beam("NivaUnder_RearProp", (0, .36, -.05), (0, .35, 1.0), .05, "252825", "metal", root)
+    beam("NivaUnder_FrontProp", (.05, .37, -.15), (.08, .37, -1.05), .045, "252825", "metal", root)
+    tube("NivaUnder_Exhaust", [(-.25, .36, -1.45), (-.30, .33, -.80), (-.32, .33, .40), (-.40, .33, 1.35), (-.52, .40, 1.72),
+                               (-.52, .47, 1.90)], .024, "3a3833", "metal", root)
+    cylinder_z("NivaUnder_Muffler", .075, .50, (-.33, .33, .80), "34322e", "metal", root, 18, .02)
+
+    # Greenhouse: crowned roof, pillars, drip rails, hatch frame.
+    roof = box("NivaBody_Roof", (1.50, .05, 1.84), (0, 1.668, .615), PAINT, "paint", root, .04, 4)
+    for side in (-1, 1):
+        beam(f"NivaBody_APillar{side}", (side * .783, 1.10, -.70), (side * .735, 1.645, -.30), .055, PAINT, "paint", root, .05)
+        beam(f"NivaBody_BPillar{side}", (side * .790, 1.10, .505), (side * .742, 1.645, .505), .085, PAINT, "paint", root, .045)
+        cp = extrude_profile(f"NivaBody_CPillar{side}", [(1.36, 1.10), (1.815, 1.10), (1.545, 1.645), (1.30, 1.645)],
+                             side * .745, side * .790, PAINT, "paint", root)
+        bevel(cp, .014, 3)
+        apply_modifiers(cp)
+        beam(f"NivaBody_DripRail{side}", (side * .752, 1.652, -.30), (side * .752, 1.652, 1.53), .016, "485648", "paint", root)
+        beam(f"NivaBody_BeltSeal{side}", (side * .795, 1.108, -.66), (side * .795, 1.108, 1.36), .016, RUBBER, "rubber", root, .02)
+        beam(f"NivaBody_QuarterVent{side}", (side * .788, 1.12, -.52), (side * .752, 1.52, -.40), .012, RUBBER, "rubber", root)
+    beam("NivaBody_Header", (-.73, 1.645, -.302), (.73, 1.645, -.302), .045, PAINT, "paint", root, .05)
+    beam("NivaBody_Cowl", (-.78, 1.105, -.705), (.78, 1.105, -.705), .05, PAINT, "paint", root, .06)
+    box("NivaBody_CowlGrille", (1.30, .008, .07), (0, 1.112, -.745), "1a1d1a", "plastic", root, .003)
+    beam("NivaBody_HatchSill", (-.77, 1.10, 1.818), (.77, 1.10, 1.818), .045, PAINT, "paint", root, .05)
+    beam("NivaBody_HatchTop", (-.70, 1.64, 1.545), (.70, 1.64, 1.545), .04, PAINT, "paint", root, .04)
+
+    # Roof rack: the village Niva always carries one.
+    for side in (-1, 1):
+        for z in (-.12, 1.32):
+            box(f"NivaRack_Foot{side}_{z}", (.035, .08, .06), (side * .735, 1.70, z), "232523", "metal", root, .008)
+        tube(f"NivaRack_Rail{side}", [(side * .70, 1.745, -.22), (side * .70, 1.75, 1.42)], .013, "2b2d2a", "metal", root)
+    for z in (-.14, .26, .66, 1.06, 1.34):
+        tube(f"NivaRack_Bar{z}", [(-.70, 1.748, z), (.70, 1.748, z)], .011, "2b2d2a", "metal", root)
+
+    # Settled snow: roof, the bonnet's cowl corner and the rack bars' shelter.
+    snow_cap("NivaSnow_Roof", (1.38, .045, 1.66), (0, 1.705, .62), root, .02)
+    snow_cap("NivaSnow_Cowl", (1.30, .035, .24), (0, 1.12, -.84), root, .014)
+    snow_cap("NivaSnow_HatchSill", (1.30, .02, .08), (0, 1.13, 1.80), root, .008)
+
+    # Glass: windshield, doors, rear quarters and hatch, with black seals.
+    quad("NivaGlass_Windshield", (-.745, 1.12, -.69), (.745, 1.12, -.69), (.715, 1.63, -.31), (-.715, 1.63, -.31), "83988c", "glass", root)
+    for side in (-1, 1):
+        def P(z, y):
+            return (side * (0.788 - (y - 1.12) / .51 * .045), y, z)
+        quad(f"NivaGlass_Door{side}", P(-.66, 1.125), P(.46, 1.125), P(.46, 1.625), P(-.27, 1.625), "83988c", "glass", root)
+        quad(f"NivaGlass_Quarter{side}", P(.55, 1.125), P(1.33, 1.125), P(1.29, 1.625), P(.55, 1.625), "83988c", "glass", root)
+    quad("NivaGlass_Hatch", (-.72, 1.14, 1.806), (.72, 1.14, 1.806), (.68, 1.615, 1.552), (-.68, 1.615, 1.552), "83988c", "glass", root)
+    for x0, x1, y0, y1, z0, z1 in ((-.745, .745, 1.115, 1.115, -.695, -.695), (-.715, .715, 1.635, 1.635, -.305, -.305)):
+        beam(f"NivaSeal_W{y0}", (x0, y0, z0), (x1, y1, z1), .018, RUBBER, "rubber", root)
+    # Wipers parked at the base of the windshield and on the hatch.
+    for name, a, b in (("NivaWiper_L", (-.52, 1.15, -.70), (-.06, 1.20, -.665)), ("NivaWiper_R", (.16, 1.15, -.70), (.62, 1.20, -.665)),
+                       ("NivaWiper_Rear", (0, 1.17, 1.815), (.42, 1.26, 1.77))):
+        beam(name + "Arm", a, b, .008, "1c1f1c", "plastic", root)
+        beam(name + "Blade", (a[0] + .02, a[1] + .012, a[2] + .01), (b[0] + .02, b[1] + .012, b[2] + .01), .012, "111311", "rubber", root)
+    for x in (-.30, .30):
+        box(f"NivaWasher{x}", (.02, .012, .025), (x, 1.10, -.74), "1a1d1a", "plastic", root, .003)
+
+    # Doors: seams, handles, locks, mirrors.
+    for side in (-1, 1):
+        x = side * .815
+        beam(f"NivaDoor_FrontSeam{side}", (x, .50, -.64), (x, 1.10, -.66), .006, "1a1e1b", "rubber", root, .01)
+        beam(f"NivaDoor_RearSeam{side}", (x, .50, .49), (x, 1.10, .49), .006, "1a1e1b", "rubber", root, .01)
+        beam(f"NivaDoor_LowerSeam{side}", (x, .50, -.64), (x, .50, .49), .006, "1a1e1b", "rubber", root, .01)
+        box(f"NivaDoor_Handle{side}", (.02, .022, .13), (side * .826, 1.035, .33), CHROME, "chrome", root, .006)
+        box(f"NivaDoor_HandleRecess{side}", (.006, .03, .15), (side * .818, 1.035, .33), "1c201d", "rubber", root)
+        cylinder_x(f"NivaDoor_Lock{side}", .011, .012, (side * .822, 1.035, .43), CHROME, "chrome", root, 14)
+        beam(f"NivaMirror_Arm{side}", (side * .80, 1.16, -.57), (side * .873, 1.215, -.53), .02, PLASTIC, "plastic", root)
+        box(f"NivaMirror_Housing{side}", (.035, .10, .14), (side * .898, 1.235, -.52), PLASTIC, "plastic", root, .015)
+        box(f"NivaMirror_Glass{side}", (.004, .08, .115), (side * .899, 1.235, -.453), "9aa8a2", "glass", root)
+    cylinder_x("NivaBody_FuelCap", .045, .012, (.818, .96, 1.47), PAINT_DARK, "paint", root, 20)
+    # Whip antenna on the right front wing.
+    cylinder_z("NivaAntenna_Base", .016, .03, (.70, 1.06, -1.05), "1a1d1a", "plastic", root, 12)
+    tube("NivaAntenna_Whip", [(.70, 1.07, -1.05), (.70, 1.50, -1.16), (.70, 1.77, -1.30)], .0025, "2a2c2a", "metal", root, 1)
+
+    # Front: black grille panel with the headlamps in chrome rings, plastic bumper.
+    box("NivaFront_GrillePanel", (1.40, .21, .035), (0, .925, -1.99), "181a18", "plastic", root, .012)
+    for i in range(6):
+        box(f"NivaFront_GrilleBar{i}", (.72, .010, .018), (0, .842 + i * .033, -2.006), "2b2e2b", "plastic", root, .003)
+    box("NivaFront_Badge", (.07, .045, .008), (0, .925, -2.018), CHROME, "chrome", root, .01)
+    for side in (-1, 1):
+        cylinder_z(f"NivaFront_LampBezel{side}", .094, .03, (side * .56, .925, -2.0), CHROME, "chrome", root, 40, .008)
+        cylinder_z(f"NivaFront_LampLens{side}", .079, .02, (side * .56, .925, -2.012), "e6ecea", "lamp", root, 40, .012)
+        box(f"NivaFront_Indicator{side}", (.13, .05, .03), (side * .56, .79, -1.99), "d9912f", "lamp", root, .01)
+        box(f"NivaFront_TowHook{side}", (.03, .04, .06), (side * .40, .50, -2.03), "2a2e2a", "metal", root)
+    box("NivaFront_Bumper", (1.62, .13, .13), (0, .615, -2.015), "262826", "plastic", root, .035, 4)
+    for side in (-1, 1):
+        box(f"NivaFront_BumperWrap{side}", (.07, .13, .30), (side * .79, .615, -1.90), "262826", "plastic", root, .03, 3)
+    box("NivaFront_PlateHolder", (.54, .13, .012), (0, .63, -2.079), "151715", "plastic", root, .004)
+    box("NivaFront_Plate", (.52, .112, .008), (0, .63, -2.0815), "f2f2ec", "metal", root, .004)
+    beam("NivaFront_HoodSeamL", (-.70, 1.034, -1.93), (-.70, 1.094, -.74), .006, "343d34", "rubber", root, .004)
+    beam("NivaFront_HoodSeamR", (.70, 1.034, -1.93), (.70, 1.094, -.74), .006, "343d34", "rubber", root, .004)
+    beam("NivaFront_HoodSeamFront", (-.70, 1.030, -1.93), (.70, 1.030, -1.93), .006, "343d34", "rubber", root, .004)
+
+    # Rear: vertical lamp clusters, plastic bumper, plate, handle, towbar, exhaust.
+    for side in (-1, 1):
+        x = side * .665
+        box(f"NivaRear_LampHousing{side}", (.17, .30, .03), (x, .85, 1.862), "1c201d", "plastic", root, .01)
+        box(f"NivaRear_Indicator{side}", (.14, .08, .02), (x, .955, 1.874), "d9912f", "lamp", root, .005)
+        box(f"NivaRear_Tail{side}", (.14, .11, .02), (x, .855, 1.874), "a12b22", "lamp", root, .005)
+        box(f"NivaRear_Reverse{side}", (.14, .06, .02), (x, .755, 1.874), "e9ece4", "lamp", root, .005)
+        box(f"NivaRear_BumperWrap{side}", (.07, .13, .28), (side * .79, .62, 1.78), "262826", "plastic", root, .03, 3)
+    box("NivaRear_Bumper", (1.62, .13, .13), (0, .62, 1.915), "262826", "plastic", root, .035, 4)
+    box("NivaRear_Plate", (.52, .112, .008), (0, .80, 1.872), "f2f2ec", "metal", root, .004)
+    box("NivaRear_PlateLight", (.10, .02, .03), (0, .87, 1.878), "1c201d", "plastic", root, .005)
+    box("NivaRear_Handle", (.18, .025, .03), (0, 1.03, 1.855), CHROME, "chrome", root, .008)
+    beam("NivaRear_TowbarBar", (0, .52, 1.90), (0, .52, 2.08), .05, "1d1f1d", "metal", root)
+    cylinder_z("NivaRear_TowbarNeck", .018, .06, (0, .56, 2.08), "1d1f1d", "metal", root, 12)
+    obj = cylinder_z("NivaRear_TowbarBall", .025, .05, (0, .60, 2.08), "7c7f78", "chrome", root, 16, .02)
 
 
-def refinish_enamel(mat):
-    """Bake a neutral, weathered enamel for the two in-engine paint tints.
-
-    Keep the source UV islands, chipped edges, oil and streaks. Reduce the
-    oxidation on the panel faces; the original depicts a yellow wreck.
-    """
-    import numpy as np
-    images = [node.image for node in mat.node_tree.nodes if node.type == "TEX_IMAGE"]
-    albedo = next(image for image in images if image.colorspace_settings.name == "sRGB")
-    pixels = np.empty(len(albedo.pixels), dtype=np.float32)
-    albedo.pixels.foreach_get(pixels)
-    rgb = pixels.reshape(-1, 4)[:, :3]
-    r, g, b = rgb.copy().T
-    value = np.clip(.46 + .38 * g + .16 * r, .12, .98)
-    patina = np.clip((r - g - .07) * 3.2, 0, 1)
-    shade = np.clip((r + g + b) * 2.4, .10, 1)
-    rgb[:] = value[:, None] * shade[:, None] * (1 - patina[:, None] * np.array([.12, .29, .38]))
-    albedo.pixels.foreach_set(pixels)
-    albedo.update()
-    albedo.pack()
-    # Restrict steel to actual chips. The unpainted trim, rubber and lenses
-    # retain their own roughness, normal and base-colour maps.
-    orm = next(image for image in images if image.name == "Image_10")
-    orm.pixels.foreach_get(pixels)
-    rgba = pixels.reshape(-1, 4)
-    rgba[:, 1] = .21 + .45 * rgba[:, 1]
-    rgba[:, 2] *= .58
-    orm.pixels.foreach_set(pixels)
-    orm.update()
-    orm.pack()
-
-
-def fit_shell(p):
-    # Axles land at -1.18 / +1.10. Retain the passenger headroom and the
-    # steering-wheel datum, without enlarging the physical tyres.
-    x, y, z = p
-    lift = min(1, max(0, (z - 40) / 120)) * .095
-    return G(-x * .00949, (z + .9) * .00911 + lift, y * (2.28 / 248.263) + .0703)
-
-
-def fit_wheel(obj):
-    # Retain one outward-facing wheel. The left pair is turned 180° at
-    # assembly, inside the steering and spin pivots.
+def lathe_x(name, profile_xr, color, surface, parent, steps=40):
+    """Revolve a closed (x, radius) profile around Godot X: a real tyre ring
+    or rim, open in the middle so the disc inside stays visible."""
     bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.x < 0], context="VERTS")
-    for v in bm.verts:
-        x, y, z = v.co
-        x = max(-.09485, min(.09485, (x - .779) * .92))
-        y = (y - 1.18) * .990
-        z = (z - .3535) * .963
-        # The convex contact shoulder narrows beyond 66.5 mm. Keep even
-        # the outermost winter tread inside the envelope at every spin angle.
-        limit = .345 - .0416 * max(0, (abs(x) - .0665) / .0285)
-        k = min(1, limit / max(.001, math.hypot(y, z)))
-        v.co = (x, y * k, z * k)
-    bm.to_mesh(obj.data)
+    verts = [bm.verts.new((x, 0.0, r)) for x, r in profile_xr]
+    edges = [bm.edges.new((verts[i], verts[(i + 1) % len(verts)])) for i in range(len(verts))]
+    bmesh.ops.spin(bm, geom=verts + edges, cent=(0, 0, 0), axis=(1, 0, 0), angle=math.tau, steps=steps,
+                   use_merge=True)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
     bm.free()
+    obj = new_object(name, mesh, parent)
+    assign(obj, material(color, surface))
+    return obj
 
 
-def import_body(source, body, hood, hatch, wheel):
-    if hashlib.sha256(source.read_bytes()).hexdigest() != SOURCE_HASH:
-        raise ValueError(f"Expected the marcteuber CC BY 4.0 source from {SOURCE_URL}")
-    bpy.ops.import_scene.gltf(filepath=str(source))
-    bpy.context.view_layer.update()
-    imported = list(bpy.context.selected_objects)
-    empties = [obj for obj in imported if obj.type == "EMPTY"]
-    palette = {"Material.001": "NivaEnamel", "Material.002": "NivaTrim",
-               "Material.003": "NivaMechanical", "lights": "NivaOptics"}
-    refinish_enamel(bpy.data.materials["Material.001"])
-    for name, new_name in palette.items():
-        bpy.data.materials[name].name = new_name
-    # Decorative wipers, the prop holding the hood open, display seats,
-    # wheel and dash are superseded by the game's moving controls and cabin.
-    omit = {"Cube.047", "Cube.042", "Cube.021", "Cube.043", "Cube.001", "Cube.002",
-            "Cube.003", "Cube.005", "Circle.002", "tire.002", "NurbsPath.024"}
-    moving_hatch = {"karosse_kofferraumklappe", "gummi_ruckscheibe", "metall_ruckscheibe",
-                    "ruckscheibe", "ruckscheibe_halter.001"}
-    driver_door = {"schutzbleche.001", "gummi_scheibe_seite-vorne", "scheibe_seite_vorne",
-                   "scheibe_seite_vorne.003", "turgriff", "metall_scheibe_seite_vorne", "auuenspiegel.002"}
-    glass = {"front_scheibe", "ruckscheibe", "scheibe_seite_hinten", "scheibe_seite_vorne",
-             "scheibe_seite_vorne.002", "scheibe_seite_vorne.003"}
-    for obj in imported:
-        if obj.type != "MESH":
-            continue
-        name = obj.parent.name.replace("��", "u")
-        mat = obj.data.materials[0]
-        if name in omit or mat.name in {"Material.004", "Material.005", "Material.006"} or name.startswith("karosse_ruckscheibe."):
-            bpy.data.objects.remove(obj, do_unlink=True)
-            continue
-        transform = obj.matrix_world.copy()
-        group = body
-        if name == "karosse_motorhaube":
-            group = hood
-        if name in moving_hatch:
-            group = hatch
-        if group != body or name in driver_door:
-            transform = Matrix.Rotation(-math.pi / 2, 4, "X") @ Matrix.Scale(100, 4)
-        if name in {"auuenspiegel", "auuenspiegel.003"}:
-            transform = (Matrix.Rotation(math.radians(33.457), 4, "Z")
-                         @ Matrix.Translation((-50.978, -36.089, 0)) @ transform)
-        # Bake transform into positions and split normals, including the
-        # imported FBX axis change. Applying only vertex positions corrupts
-        # normal maps on the doors and rings.
-        obj.parent = None
-        obj.matrix_world = Matrix.Identity(4)
-        obj.data.transform(transform)
-        obj.data.transform(Matrix.Rotation(math.pi, 4, "Z"))
-        for v in obj.data.vertices:
-            v.co = fit_shell((-v.co.x, -v.co.y, v.co.z))
-        obj.data.update()
-        if name in {"tire", "Circle.003"}:
-            group = wheel
-            fit_wheel(obj)
-        if name in glass:
-            assign(obj, material("83988c", "glass"))
-        elif mat.name == "Material.007":
-            assign(obj, bpy.data.materials["NivaTrim"])
-        if name == "scheinwerfer":
-            lens = mat.copy()
-            lens.name = "NivaHeadlamps"
-            assign(obj, lens)
-        if name == "schlussleuchten":
-            lens = mat.copy()
-            lens.name = "NivaTailLamps"
-            assign(obj, lens)
-        obj.parent = group
-        # The shiny gutter alone is 112,640 triangles in the gallery mesh.
-        # Reduce only over-tessellated strips and the smooth shell surfaces.
-        if len(obj.data.polygons) > 5000:
-            mod = obj.modifiers.new("Road detail", "DECIMATE")
-            mod.ratio = .055 if name.startswith("design_metall") else .33
-            apply_modifiers(obj)
-    for obj in empties:
-        bpy.data.objects.remove(obj, do_unlink=True)
-
-
-def body_details(body, hatch, wheel, rack):
-    # A ribbed boot mat at the old 2121's high loading lip. Leave a clear
-    # patch between the two wheel housings for the interactive keepsake.
-    box("BootFloor", (1.161, .12, .36), (0, .853, 1.651), "262826", "plastic", body, .028, 3)
-    box("BootMat", (1.121, .018, .365), (0, .921, 1.658), "1f2320", "rubber", body, .005)
-    for i in range(-16, 17):
-        box("MatFlute", (.009, .004, .35), (i * .034, .931, 1.66), "141614", "rubber", body)
+def build_wheel(root):
+    # 175/80 R16 on a stamped steel wheel: a rounded tyre ring with sidewall
+    # and shoulders, the rim flange and disc inside it, slots and a hubcap.
+    # Stays inside the physical wheel (r .345, half-width .095): the vehicle
+    # smoke checks every tyre vertex against that envelope while steering.
+    # The physical tyre (VehicleWheelGeometry) rounds its shoulder from
+    # (x .068, r .342) to (x .095, r .304); the profile stays just inside it.
+    # The outer sidewall reaches the section's own corner (x .0949, r .3033):
+    # a steered wheel must still sweep past x 1.017 like the physical tyre.
+    tyre = lathe_x("NivaWheel_Tyre", [(-.080, .205), (-.090, .232), (-.093, .258), (-.0949, .290), (-.0949, .3033),
+                                      (-.086, .314), (-.070, .336), (-.045, .340), (.045, .340), (.070, .336),
+                                      (.086, .314), (.0949, .3033), (.0949, .290), (.093, .258), (.090, .232),
+                                      (.080, .205)],
+                   "262a26", "rubber", root, 44)
+    lathe_x("NivaWheel_Rim", [(-.086, .200), (-.090, .212), (-.084, .214), (-.080, .204), (.080, .204),
+                              (.084, .214), (.090, .212), (.086, .200)], "8f948c", "metal", root, 40)
     for side in (-1, 1):
-        box("BootLiner", (.075, .18, .32), (.538*side, .93, 1.624), "302f2b", "vinyl", body, .033, 3)
-    box("HatchPull", (.21, .033, .045), (0, 1.003, 1.883), "262826", "plastic", hatch, .012)
-    cylinder_z("Lock", .012, .012, (0, 1.004, 1.908), "a0a39b", "chrome", hatch, 16)
-    box("Floor", (1.48, .035, 2.14), (0, .48, .402), "141614", "rubber", body)
-    box("Firewall", (1.44, .57, .025), (0, .781, -.721), "262826", "plastic", body)
-    for label, y, z in (("Front", .537, -1.889), ("Back", .707, 1.917)):
-        box(label+"Bezel", (.538, .126, .022), (0, y, z), "141614", "rubber", body, .009)
-        dz = -.013 if z < 0 else .013
-        box(label+"Plate", (.520, .112, .007), (0, y, z+dz), "e6e5db", "enamel", body, .003)
-        for side in (-1, 1):
-            cylinder_z("PlateBolt", .004, .006, (side * .243, y, z+dz*1.35), "5b5f57", "metal", body, 8)
-    # Small enamel inset and raised brightwork inside the original grille bezel.
-    box("GrilleInset", (.044, .056, .005), (0, .779, -1.755), "70211d", "enamel", body, .002)
-    tube("GrilleTrim", [(-.015,.775,-1.759),(-.009,.768,-1.759),(.009,.768,-1.759),
-                        (.015,.775,-1.759),(0,.775,-1.759),(0,.799,-1.759),
-                        (-.012,.781,-1.759),(0,.781,-1.759)], .0018, CHROME,"chrome",body,1)
-    # Actual steel rim fasteners and winter tread. The top of each chevron
-    # remains inside VehicleWheelGeometry's swept volume.
-    for i in range(5):
-        a = i * math.tau / 5
-        cylinder_x("HexNut", .010, .017, (.077, .081*math.cos(a), .081*math.sin(a)), "8f948c", "metal", wheel, 6, .001)
-    for i in range(52):
-        a = i * math.tau / 52
-        for sign in (-1, 1):
-            block = box("Tread", (.060, .009, .019), (0, 0, 0), "1f2320", "rubber", wheel)
-            block.matrix_world = Matrix.Rotation(a, 4, "X") @ Matrix.Translation(G(.033*sign, .341, 0)) @ Matrix.Rotation(sign*.40, 4, "Z")
-    # Low, galvanised winter rack fixed to the gutter, exclusive to Babay.
-    for side in (-1, 1):
-        for z, h in ((.035, 1.643), (1.126, 1.625)):
-            beam("Clamp", (side*.678, h-.024, z), (side*.587, 1.738, z), .026, "5b5f57", "metal", rack, .041)
-            box("Gutter", (.041, .035, .08), (side*.68, h-.026, z), "1f2320", "rubber", rack, .006)
-        tube("Rail", [(side*.60,1.738,-.122),(side*.60,1.738,1.293)], .011, "8f948c","metal",rack,1)
-        tube("Rim", [(side*.60,1.74,-.115),(side*.60,1.78,-.08),(side*.60,1.78,1.25),(side*.60,1.74,1.28)],
-             .008,"8f948c","metal",rack,1)
-        for z in (.24,.90):
-            beam("Support",(side*.6,1.738,z),(side*.6,1.78,z),.012,"5b5f57","metal",rack)
-    for i in range(7):
-        z = -.097 + i * .226
-        box("Crossbar", (1.22,.013,.043), (0,1.735,z),"5b5f57","metal",rack,.004)
-        bar_snow(rack, z, i)
-    # A length of rope tied to the back crossbar, with the loose end tucked.
-    for i in range(5):
-        tube("Rope", [(.25 + .009*i, 1.735+.013*math.sin(a), 1.26+.024*math.cos(a))
-                      for a in [j * math.tau / 14 for j in range(15)]], .0045, "5a5046", "cloth", rack, 1)
-
-
-def set_origin(obj, xyz):
-    # Keep pivot-space transforms rigid so the runtime only rotates local X.
-    origin = G(*xyz)
-    obj.data.transform(Matrix.Translation(-origin) @ obj.matrix_world)
-    obj.matrix_world = Matrix.Translation(origin)
+        # The disc is dished: an outer ring, a raised stamped ridge and a hub plate.
+        cylinder_x(f"NivaWheel_Disc{side}", .201, .008, (side * .060, 0, 0), "9aa097", "metal", root, 36)
+        lathe_x(f"NivaWheel_Ridge{side}", [(side * .064, .150), (side * .075, .158), (side * .075, .172),
+                                           (side * .064, .180)], "a3a99f", "metal", root, 36)
+        for i in range(5):
+            a = math.tau * i / 5
+            box(f"NivaWheel_Slot{side}_{i}", (.006, .045, .026),
+                (side * .065, math.cos(a) * .125, math.sin(a) * .125), "262a26", "rubber", root,
+                rotation=(math.degrees(a), 0, 0))
+        cylinder_x(f"NivaWheel_Hubcap{side}", .078, .022, (side * .076, 0, 0), CHROME, "chrome", root, 28, .010)
+        for i in range(5):
+            a = math.tau * i / 5 + .3
+            cylinder_x(f"NivaWheel_Nut{side}_{i}", .010, .010, (side * .066, math.cos(a) * .098, math.sin(a) * .098),
+                       "5b5f57", "metal", root, 8)
+    # Shallow tread blocks: they break the silhouette without reading as teeth.
+    for i in range(36):
+        a = math.tau * i / 36
+        box(f"NivaWheel_Tread{i}", (.12, .008, .030), (0, math.cos(a) * .3385, math.sin(a) * .3385),
+            "1d201d", "rubber", root, rotation=(math.degrees(a), 0, 0))
+    return tyre
 
 
 def build_radio(root):
@@ -514,7 +680,7 @@ def door_card(side, parent):
     box(f"NivaCab_Lever{side}", (.012, .014, .10), (side * .752, .99, -.47), "a2a69e", "chrome", parent, .004)
     cylinder_z(f"NivaCab_LockKnob{side}", .007, .05, (side * .77, 1.13, .38), "1d1f1d", "plastic", parent, 10)
     # Rear quarter trim behind the B-pillar.
-    box(f"NivaCab_QuarterTrim{side}", (.02, .37, .88), (side * .724, .90, 1.025), "3a3833", "vinyl", parent, .008)
+    box(f"NivaCab_QuarterTrim{side}", (.02, .40, 1.20), (side * .772, .90, 1.10), "3a3833", "vinyl", parent, .008)
 
 
 def kufic_allah(prefix, parent, z, scale, cy=0.0, color="d6ae4a"):
@@ -689,17 +855,17 @@ def build_interior(root):
         tube(f"NivaCab_Belt{side}", [(side * .74, 1.52, .49), (side * .60, 1.20, .43), (side * .66, .70, .30)], .004,
              "2a2b28", "cloth", root, 1)
         box(f"NivaCab_BeltAnchor{side}", (.02, .05, .03), (side * .74, 1.52, .49), "3a3c38", "metal", root, .005)
-    box("NivaCab_Headliner", (1.234, .012, 1.473), (0, 1.636, .569), "c9c3b3", "headliner", root, .006)
+    box("NivaCab_Headliner", (1.46, .012, 1.84), (0, 1.636, .615), "c9c3b3", "headliner", root, .006)
     for x in (-.36, .36):
         # Flipped up against the roof and slimmer (author feedback 2026-09-29: the
         # passenger's visor filled the view from the front seat).
-        box(f"NivaCab_Visor{x}", (.30, .012, .10), (x, 1.622, -.115), "bfb9a8", "vinyl", root, .005, rotation=(-3, 0, 0))
+        box(f"NivaCab_Visor{x}", (.30, .012, .10), (x, 1.622, -.27), "bfb9a8", "vinyl", root, .005, rotation=(-3, 0, 0))
     # A tucked card and a folded paper in the driver's visor strap.
-    box("NivaCab_VisorPaper", (.12, .003, .07), (-.40, 1.613, -.110), "e8e2cf", "cloth", root, rotation=(-3, 0, 0))
-    box("NivaCab_VisorStrap", (.02, .005, .09), (-.30, 1.614, -.115), "3a3833", "vinyl", root, rotation=(-3, 0, 0))
-    beam("NivaCab_MirrorStem", (0, 1.63, -.154), (0, 1.60, -.188), .014, "1d1f1d", "plastic", root)
-    box("NivaCab_Mirror", (.17, .05, .022), (0, 1.578, -.19), "1d1f1d", "plastic", root, .012, 3, rotation=(8, 0, 0))
-    box("NivaCab_MirrorGlass", (.155, .038, .003), (0, 1.578, -.176), "9aa8a2", "glass", root, rotation=(8, 0, 0))
+    box("NivaCab_VisorPaper", (.12, .003, .07), (-.40, 1.613, -.265), "e8e2cf", "cloth", root, rotation=(-3, 0, 0))
+    box("NivaCab_VisorStrap", (.02, .005, .09), (-.30, 1.614, -.27), "3a3833", "vinyl", root, rotation=(-3, 0, 0))
+    beam("NivaCab_MirrorStem", (0, 1.63, -.33), (0, 1.60, -.345), .014, "1d1f1d", "plastic", root)
+    box("NivaCab_Mirror", (.17, .05, .022), (0, 1.578, -.355), "1d1f1d", "plastic", root, .012, 3, rotation=(8, 0, 0))
+    box("NivaCab_MirrorGlass", (.155, .038, .003), (0, 1.578, -.341), "9aa8a2", "glass", root, rotation=(8, 0, 0))
     box("NivaCab_DomeLight", (.12, .022, .07), (0, 1.622, .40), "d8d4c4", "plastic", root, .008)
 
 
@@ -772,11 +938,6 @@ def consolidate_materials(obj: bpy.types.Object) -> None:
     unique: list[bpy.types.Material] = []
     remap = []
     for mat in mesh.materials:
-        if mat.name.startswith("Niva"):
-            if mat not in unique:
-                unique.append(mat)
-            remap.append(unique.index(mat))
-            continue
         colour, surface = mat.name.split("__", 1)
         if surface in PALETTE:
             c = _rgb(colour)
@@ -793,22 +954,45 @@ def consolidate_materials(obj: bpy.types.Object) -> None:
         polygon.material_index = remap[index]
 
 
+def paint_road_grime(body: bpy.types.Object) -> None:
+    """Winter road grime as a vertex colour the paint multiplies: grey-brown
+    salt slush thick along the sills, thrown up behind each wheel and onto the
+    tailgate by the rear vortex, fading to clean paint by the shoulder line."""
+    def smooth(a, b, v):
+        t = min(max((v - a) / (b - a), 0.0), 1.0)
+        return t * t * (3 - 2 * t)
+    mesh = body.data
+    attr = mesh.color_attributes.new("Grime", "FLOAT_COLOR", "POINT")
+    clean, dirty, mud = Vector((1, 1, 1)), Vector((.60, .57, .52)), Vector((.46, .40, .33))
+    for index, vertex in enumerate(mesh.vertices):
+        world = body.matrix_world @ vertex.co
+        x, y, z = world.x, world.z, -world.y  # back to Godot axes
+        low = smooth(.98, .52, y)
+        arch = 0.0
+        for axle in (-1.18, 1.10):
+            d = math.hypot(y - .345, (z - axle) * .8)
+            behind = 1.0 if z > axle else .55
+            arch = max(arch, (1 - smooth(.36, .66, d)) * behind * smooth(.55, .75, abs(x)))
+        tail = smooth(1.55, 1.86, z) * smooth(1.25, .70, y) * .7
+        streak = .82 + .18 * math.sin(z * 23.0 + x * 7.0) * math.sin(y * 31.0)
+        g = min(1.0, (.85 * low + .6 * arch + tail) * streak)
+        colour = clean.lerp(dirty, g).lerp(mud, min(1.0, arch * .8 + low * low * .35))
+        attr.data[index].color = (colour.x, colour.y, colour.z, 1.0)
+    mesh.color_attributes.active_color = attr
+
+
 def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", required=True)
-    parser.add_argument("--source", type=Path, required=True)
     args = parser.parse_args(argv)
     root = Path(args.root)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     body = empty("NivaBody_Group")
-    hood = empty("NivaHood_Group")
-    hatch = empty("NivaHatch_Group")
+    build_body(body)
     wheel = empty("NivaWheel_Group")
-    rack = empty("NivaRack_Group")
-    import_body(args.source, body, hood, hatch, wheel)
-    body_details(body, hatch, wheel, rack)
+    build_wheel(wheel)
     radio = empty("NivaRadio_Group")
     build_radio(radio)
     interior = empty("NivaInterior_Group")
@@ -856,23 +1040,14 @@ def main() -> None:
              join_children(charm, "NivaCharm")]
     for part in parts:
         consolidate_materials(part)
-    parts.extend([join_children(hood, "NivaHood"), join_children(hatch, "NivaHatch"), join_children(rack, "NivaRack")])
-    for part in parts[-3:]:
-        consolidate_materials(part)
-    bpy.context.view_layer.update()
-    set_origin(parts[0], (0, 0, 0))
-    set_origin(parts[1], (0, 0, 0))
-    set_origin(parts[-3], (0, 1.015, -1.69))
-    set_origin(parts[-2], (0, 1.59, 1.46))
+    paint_road_grime(parts[0])
     for part in parts:
         bpy.context.view_layer.objects.active = part
         for other in bpy.context.selected_objects:
             other.select_set(False)
         part.select_set(True)
-        adapted = part.name in {"NivaBody", "NivaWheel", "NivaHood", "NivaHatch"}
-        if not adapted:
-            bpy.ops.object.shade_auto_smooth(angle=math.radians(35))
-        part["urman_provenance"] = CREDIT if adapted else "URMAN / tools/blender/generate_niva.py"
+        bpy.ops.object.shade_auto_smooth(angle=math.radians(35))
+        part["urman_provenance"] = "project-original procedural VAZ-2121 proportions; tools/blender/generate_niva.py"
         tris = sum(len(p.vertices) - 2 for p in part.data.polygons)
         # The runtime and the vehicle smoke compare the imported index count
         # with this authored count: no triangle may be lost on the way to Godot.
@@ -881,12 +1056,10 @@ def main() -> None:
 
     blend = root / "assets/source/blender/urman_niva.blend"
     glb = root / "game/assets/generated/urman_niva.glb"
-    bpy.data.orphans_purge(do_recursive=True)
-    bpy.context.preferences.filepaths.save_version = 0
-    bpy.ops.wm.save_as_mainfile(filepath=str(blend), compress=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(blend))
     bpy.ops.export_scene.gltf(filepath=str(glb), export_format="GLB", export_yup=True,
                               export_apply=True, export_materials="EXPORT", export_animations=False,
-                              export_copyright=CREDIT, export_extras=True, export_vertex_color="ACTIVE",
+                              export_extras=True, export_vertex_color="ACTIVE",
                               export_active_vertex_color_when_no_material=True)
     print(f"niva-generator: wrote {blend} and {glb}")
 

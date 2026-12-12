@@ -63,19 +63,19 @@ public static partial class VehicleVisualFactory
             cabin.Beam(new(side * .729f, .86f, -.33f), new(side * .722f, .81f, -.38f), .008f, "8f948c", "metal");
             cabin.Sphere(new(.013f, .013f, .013f), new(side * .719f, .81f, -.38f), "1b1d1b", "plastic");
             cabin.RoundedBox(new(.016f, .025f, .10f), new(side * .731f, 1.003f, -.42f), .007f, "8f948c", "metal");
-            cabin.RoundedBox(new(.025f, .37f, .88f), new(side * .724f, .90f, 1.025f), .008f, "3a3833", "vinyl");
+            cabin.RoundedBox(new(.025f, .39f, 1.17f), new(side * .766f, .90f, 1.10f), .008f, "3a3833", "vinyl");
             cabin.Beam(new(side * .739f, 1.52f, .50f), new(side * .67f, .72f, .42f), .005f, "2a2b28", "cloth");
         }
         cabin.RoundedBox(new(1.26f, .13f, .45f), new(0, .69f, 1.13f), .04f, "302f2b", "vinyl");
         cabin.RoundedBox(new(1.26f, .46f, .11f), new(0, .96f, 1.42f), .035f, "302f2b", "vinyl", new(10, 0, 0));
         cabin.RoundedBox(new(1.03f, .014f, .35f), new(0, .756f, 1.12f), .006f, "5a5046", "cloth");
         cabin.RoundedBox(new(.42f, .065f, .30f), new(.30f, .793f, 1.12f), .025f, "7b3a2d", "wool");
-        cabin.RoundedBox(new(1.234f, .012f, 1.473f), new(0, 1.636f, .569f), .005f, "c9c3b3", "headliner");
+        cabin.RoundedBox(new(1.46f, .012f, 1.84f), new(0, 1.636f, .615f), .005f, "c9c3b3", "headliner");
         foreach (var x in new[] { -.40f, .40f })
-            cabin.RoundedBox(new(.30f, .015f, .10f), new(x, 1.619f, -.115f), .006f, "bfb9a8", "vinyl");
-        cabin.Beam(new(0, 1.63f, -.154f), new(0, 1.60f, -.188f), .012f, "1b1d1b", "plastic");
-        cabin.RoundedBox(new(.17f, .05f, .022f), new(0, 1.578f, -.19f), .01f, "1b1d1b", "plastic", new(8, 0, 0));
-        cabin.Box(new(.151f, .033f, .002f), new(0, 1.578f, -.176f), "9aa8a2", "glass", new(8, 0, 0));
+            cabin.RoundedBox(new(.30f, .015f, .10f), new(x, 1.619f, -.27f), .006f, "bfb9a8", "vinyl");
+        cabin.Beam(new(0, 1.63f, -.33f), new(0, 1.60f, -.345f), .012f, "1b1d1b", "plastic");
+        cabin.RoundedBox(new(.17f, .05f, .022f), new(0, 1.578f, -.355f), .01f, "1b1d1b", "plastic", new(8, 0, 0));
+        cabin.Box(new(.151f, .033f, .002f), new(0, 1.578f, -.342f), "9aa8a2", "glass", new(8, 0, 0));
         cabin.RoundedBox(new(.12f, .021f, .07f), new(0, 1.622f, .40f), .008f, "d8d4c4", "plastic");
         cabin.Finish();
         root.GetNode<MeshInstance3D>("NivaInterior").SetMeta("assetSource", "procedural fitted cabin");

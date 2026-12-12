@@ -328,7 +328,7 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         light.Pressed += () => SelectLook(null);
         look.AddChild(light);
         var season = new OptionButton { Name = "Season", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        foreach (var label in new[] { "Зима", "Лето · Тишина", "Лето · Чаепитие", "Осень" })
+        foreach (var label in new[] { "Зима", "Лето · Тишина", "Лето · Чаепитие", "Осенняя ярмарка" })
             season.AddItem(label);
         season.Selected = (int)VillageSeason.Scene;
         season.TooltipText = "F6 — следующий сезон";

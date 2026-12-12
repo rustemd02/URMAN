@@ -57,12 +57,20 @@ public static partial class VehicleVisualFactory
         if (niva)
         {
             // No cabin controller, audio, player vehicle, lights or fleet state.
-            BuildNivaShell(root, district: false);
-            NivaSteering(root);
-            foreach (var panel in root.GetChildren().OfType<MeshInstance3D>())
-            for (var i=0;i<panel.Mesh.GetSurfaceCount();i++)
-                if (panel.Mesh.SurfaceGetMaterial(i)?.ResourceName.EndsWith("__paint",StringComparison.Ordinal)==true)
-                    panel.SetSurfaceOverrideMaterial(i,ForFinish(paint,"paint"));
+            var body = NivaModelPart(root, "NivaBody", "ResidentShell");
+            for (var i = 0; i < body.Mesh.GetSurfaceCount(); i++)
+            {
+                var slot = body.Mesh.SurfaceGetMaterial(i)?.ResourceName ?? "";
+                if (slot.EndsWith("__paint", StringComparison.Ordinal))
+                    body.SetSurfaceOverrideMaterial(i, ForFinish(paint, "paint"));
+                if (!VillageSeason.Winter && slot.EndsWith("__snow", StringComparison.Ordinal))
+                    body.SetSurfaceOverrideMaterial(i, new StandardMaterial3D
+                    {
+                        Transparency = BaseMaterial3D.TransparencyEnum.Alpha, AlbedoColor = Colors.Transparent
+                    });
+            }
+            NivaModelPart(root, "NivaInterior", "ResidentSeats");
+            BuildNivaGlazing(root);
             foreach (var x in new[] { -.78f, .78f })
             foreach (var z in new[] { -1.18f, 1.10f })
                 NivaWheel(root, new(x, .345f, z));
