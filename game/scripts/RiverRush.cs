@@ -14,6 +14,8 @@ public partial class RiverRush : AudioStreamPlayer3D
     private const int Rate = 22050, Frames = Rate * 9;
     private System.Threading.Tasks.Task<byte[]>? _samples;
     private float _sourceAlong = float.NaN;
+    private bool _continuousReach;
+    private float _reachStart, _reachEnd, _waterLift, _leadGainDb;
 
     public override void _Ready()
     {
@@ -21,6 +23,24 @@ public partial class RiverRush : AudioStreamPlayer3D
         UnitSize = 10;
         MaxDistance = UnderIce ? 35 : 49;
         VolumeDb = UnderIce ? -60 : -8;
+        var tributary = MainChannel is not null;
+        // The original village uses a short row of separate ice meshes.
+        // AddChannelReach instead builds continuous sections up to the map edge.
+        _continuousReach = UnderIce && GetParent().HasNode(tributary ? "RavineIce_0" : "GorgeIce_0");
+        var inset = _continuousReach ? .25f : 2f;
+        _reachStart = tributary ? -84f : Field.MinX + inset;
+        _reachEnd = tributary ? 66f : Field.MaxX - inset;
+        _waterLift = UnderIce ? .08f : 1f;
+        if (_continuousReach)
+        {
+            _waterLift = tributary ? .164f : .092f;
+            if (tributary)
+            {
+                var mouth = (float)Field.RavineCentre(-97f);
+                _reachStart = Act1ConnectedWorld.GorgeCentreZ(mouth) + .8f * Mathf.Sin(mouth / 7f);
+                _reachEnd = Field.MaxZ - inset;
+            }
+        }
         if (MainChannel is not null)
         {
             UnitSize = 5;
@@ -52,13 +72,12 @@ public partial class RiverRush : AudioStreamPlayer3D
         float x, z;
         if (tributary)
         {
-            // Only the iced reach beside the village path, including the bridge.
-            z = Mathf.Clamp(listener.Z, -84f, 66f);
+            z = Mathf.Clamp(listener.Z, _reachStart, _reachEnd);
             x = (float)Field.RavineCentre(z);
         }
         else
         {
-            x = Mathf.Clamp(listener.X, Field.MinX + 2f, Field.MaxX - 2f);
+            x = Mathf.Clamp(listener.X, _reachStart, _reachEnd);
             z = Act1ConnectedWorld.GorgeCentreZ(x);
             if (UnderIce) z += .8f * Mathf.Sin(x / 7f);
         }
@@ -71,13 +90,22 @@ public partial class RiverRush : AudioStreamPlayer3D
         var along = tributary ? z : x;
         if (!float.IsFinite(_sourceAlong) || Mathf.Abs(along - _sourceAlong) >= .25f)
         {
-            Position = new(x, Field.CollisionGround(x, z) + (UnderIce ? .08f : 1f), z);
+            Position = new(x, Field.CollisionGround(x, z) + _waterLift, z);
             _sourceAlong = along;
+            if (_continuousReach)
+            {
+                // Match the ice openings in AddChannelReach.Row. Reuse the
+                // existing voice and keep the original peak at exposed water.
+                var pulse = Mathf.Sin(along * .47f) * .17f + .24f * Mathf.Sin(along * .19f);
+                var exposure = Mathf.SmoothStep(-.16f, .52f, Mathf.Sin(along * .29f) * .51f + pulse);
+                _leadGainDb = -3f * (1f - exposure);
+            }
         }
         if (UnderIce)
         {
             var shore = 1f - Mathf.SmoothStep(tributary ? 10f : 19f, MaxDistance, lateral);
-            var level = (tributary ? -17f : -14f) + Mathf.LinearToDb(Mathf.Max(.005f, shore * channel.Openness));
+            var level = (tributary ? -17f : -14f) + _leadGainDb
+                + Mathf.LinearToDb(Mathf.Max(.005f, shore * channel.Openness));
             if (Mathf.Abs(VolumeDb - level) > .05f) VolumeDb = level;
         }
         if (Playing) return;
