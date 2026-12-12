@@ -345,6 +345,21 @@ public partial class VehicleController : CharacterBody3D
         return Mathf.MoveToward(_steering, target, dt * rate);
     }
 
+    private TyreContacts ReadTyreContacts()
+    {
+        // Match the visible hubs used for snow ruts, regardless of mesh order.
+        Span<VehicleSurfaceKind> samples = stackalloc VehicleSurfaceKind[4];
+        int front = 0, rear = 2;
+        for (int i = 0; i < _visualWheels.Length; i++)
+        {
+            if (_visualFrontWheel[i] ? front >= 2 : rear >= 4) break;
+            samples[_visualFrontWheel[i] ? front++ : rear++] = _fleet.TyreSurfaceAt(_visualWheels[i].GlobalPosition);
+        }
+        if (front != 2 || rear != 4)
+            return TyreContacts.Uniform(_fleet.SurfaceAt(GlobalPosition, -GlobalBasis.Z));
+        return new(samples[0], samples[1], samples[2], samples[3]);
+    }
+
     private void Advance(float dt, float throttle, float steeringInput, bool footBrake)
     {
         UpdatePedalVisuals(throttle, footBrake);
@@ -373,8 +388,8 @@ public partial class VehicleController : CharacterBody3D
             // yaw; parking, zone gates and collision stops stay unchanged.
             _steering = ConstrainSteering(SteerToward(steeringInput, dt));
             ApplySteeringCollision();
-            _mechanics.Step(dt, throttle, _steering, footBrake, ParkingBrake, running,
-                factor, _fleet.SurfaceAt(previous, -GlobalBasis.Z));
+            _mechanics.StepWithContacts(dt, throttle, _steering, footBrake, ParkingBrake, running,
+                factor, ReadTyreContacts());
             Speed = _mechanics.ForwardSpeed;
             lateral = _mechanics.LateralSpeed;
             yaw = _mechanics.YawDelta;

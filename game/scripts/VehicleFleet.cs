@@ -407,6 +407,18 @@ public partial class VehicleFleet : Node3D
             ? VehicleSurfaceKind.Road : VehicleSurfaceKind.Snow;
     }
 
+    internal VehicleSurfaceKind TyreSurfaceAt(Vector3 hub)
+    {
+        if (IceSurfaces.Contains(this, hub)) return VehicleSurfaceKind.Ice;
+        if (_world is null) return VehicleSurfaceKind.Road;
+        // The hub already includes the lateral offset. Applying the whole car's
+        // .92 m traversal radius here would count its half-width a second time.
+        var road = _world.AddressRegistry?.Graph.Nearest(Act1ConnectedWorld.AddressPoint(hub),
+            mode: SettlementTravelMode.Car);
+        return road is { } hit && hit.Distance <= hit.Edge.Width * .5 + .10
+            ? VehicleSurfaceKind.Road : VehicleSurfaceKind.Snow;
+    }
+
     // Ice and open water meshes already carry PainterlyMaterialLibrary's
     // "snowTrampleBlocked" material meta (the same contract the snow-rut lane
     // reads). They never move, so their world AABBs are cached once per
