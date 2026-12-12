@@ -124,15 +124,26 @@ public static class WinterParticleSurfaces
                 uniform mat4 shelter_from_world;
                 uniform vec3 shelter_centre;
                 uniform vec3 shelter_half;
+                uniform bool adjacent_enabled = false;
+                uniform mat4 adjacent_from_world;
+                uniform vec3 adjacent_centre;
+                uniform vec3 adjacent_half;
+                float outside_room(vec3 local, vec3 half_size) {
+                    vec3 d = abs(local) - half_size;
+                    return smoothstep(0.0, 0.24, max(d.x, max(d.y, d.z)));
+                }
                 varying float near_fade;
                 void vertex() {
                     float visibility = smoothstep(0.6, 1.8, distance(MODEL_MATRIX[3].xyz, INV_VIEW_MATRIX[3].xyz));
                     if (shelter_enabled) {
                         vec3 local = (shelter_from_world * MODEL_MATRIX[3]).xyz - shelter_centre;
-                        vec3 outside = abs(local) - shelter_half;
                         // Feather outwards only. The padded room stays completely dry.
-                        float gap = max(outside.x, max(outside.y, outside.z));
-                        visibility *= smoothstep(0.0, 0.24, gap);
+                        float open_air = outside_room(local, shelter_half);
+                        if (adjacent_enabled) {
+                            vec3 other = (adjacent_from_world * MODEL_MATRIX[3]).xyz - adjacent_centre;
+                            open_air = min(open_air, outside_room(other, adjacent_half));
+                        }
+                        visibility *= open_air;
                     }
                     reflected_light = 0.0;
                     near_fade = visibility;

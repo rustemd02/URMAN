@@ -4137,14 +4137,22 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     {
         var nearest = -1;
         var best = float.PositiveInfinity;
+        // Keep the adjacent room dry when the entrance becomes the nearest
+        // volume. Reuse this scan, and skip the second clip on open streets.
+        _adjacentShelter = -1;
+        var second = 12f * 12f;
         for (var i = 0; i < _weatherShelters.Count; i++)
         {
             var shelter = _weatherShelters[i];
             if (!GodotObject.IsInstanceValid(shelter.Owner)) continue;
             var p = (shelter.Owner.ToLocal(focus) - shelter.Centre).Abs() - shelter.Half;
             var distance = new Vector3(Mathf.Max(p.X, 0), Mathf.Max(p.Y, 0), Mathf.Max(p.Z, 0)).LengthSquared();
-            if (distance >= best) continue;
-            best = distance; nearest = i;
+            if (distance < best)
+            {
+                if (best < second) { second = best; _adjacentShelter = nearest; }
+                best = distance; nearest = i;
+            }
+            else if (distance < second) { second = distance; _adjacentShelter = i; }
         }
         return nearest;
     }
@@ -4210,6 +4218,28 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     private Transform3D? _snowShelterOwner;
     private Vector3? _snowShelterCentre;
     private Vector3? _snowShelterHalf;
+    private int _adjacentShelter = -1;
+    private bool? _adjacentEnabled;
+    private (Transform3D Frame, Vector3 Centre, Vector3 Half)? _adjacentClip;
+
+    private void UpdateAdjacentClip(ShaderMaterial material)
+    {
+        var active = _adjacentShelter >= 0;
+        if (_adjacentEnabled != active)
+        {
+            material.SetShaderParameter("adjacent_enabled", active);
+            _adjacentEnabled = active;
+        }
+        if (!active) return;
+        var room = _weatherShelters[_adjacentShelter];
+        var frame = room.Owner.GlobalTransform;
+        if (_adjacentClip is { } old && old.Frame == frame
+            && old.Centre == room.Centre && old.Half == room.Half) return;
+        material.SetShaderParameter("adjacent_from_world", frame.AffineInverse());
+        material.SetShaderParameter("adjacent_centre", room.Centre);
+        material.SetShaderParameter("adjacent_half", room.Half + PrecipitationThresholdMargin);
+        _adjacentClip = (frame, room.Centre, room.Half);
+    }
 
     /// <summary>Forget the pushed snow uniforms so the next pass rewrites all of them.</summary>
     private void InvalidateSnowPresentationParameters()
@@ -4218,6 +4248,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         _snowShelterOwner = null;
         _snowShelterCentre = null;
         _snowShelterHalf = null;
+        _adjacentEnabled = null;
+        _adjacentClip = null;
     }
 
     private void UpdateSnowPresentation(Vector3 focus)
@@ -4230,6 +4262,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         // The special house-window mode remains a separate presentation choice.
         var shelterIndex = NearestPrecipitationShelter(focus);
         var validShelter = shelterIndex >= 0;
+        UpdateAdjacentClip(material);
         if (_snowShelterEnabled != validShelter)
         {
             material.SetShaderParameter("shelter_enabled", validShelter);
