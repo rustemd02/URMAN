@@ -204,7 +204,7 @@ public partial class Act1ConnectedWorld
         desk.AddChild(body);
         RuralPropGeometry.AttachMemberContacts(desk, body);
         _facilityBodies.Add(body);
-        PolicePostAssets.Attach(room, "office_dining_chair", "PoliceWritingChair", new(4.18f, 0, .49f), 0, .88f);
+        PolicePostAssets.Attach(desk, "office_dining_chair", "PoliceWritingChair", new(-.05f, 0, .64f), 180, .88f);
 
         // Keep the form at room level for PoliceDeskPrint. The old stack floated
         // 10.5 mm above the top. It now rests on the open writing pad.
@@ -309,8 +309,16 @@ public partial class Act1ConnectedWorld
             RuralPropGeometry.Block(table, "Folio", new(.41f,.016f,.30f), new(.04f*side,.773f,.26f*side),
                 RuralPropMaterials.Surface("cloth",side < 0 ? "654537" : "394837"), .004f);
         }
-        PolicePostAssets.Attach(table,"desk_lamp_arm_01","InterviewLamp",new(-.82f,.765f,.04f),92,.66f);
-        table.AddChild(new OmniLight3D { Name="InterviewTask", Position = new(-.63f,1.18f,0),
+        var lampFoot = new Vector3(-.82f, .765f, 0);
+        RuralPropGeometry.Part(table, "InterviewLampFoot", RuralPropGeometry.Lathe("InterviewWeightedBase", new Vector2[]
+        {
+            new(0,0), new(.107f,0), new(.114f,.005f), new(.114f,.013f), new(.108f,.019f),
+            new(.072f,.025f), new(.034f,.028f), new(.024f,.034f), new(.024f,.041f), new(0,.041f)
+        }, 36), lampFoot, RuralPropMaterials.Surface("steel", "493e37"));
+        // The GLB starts at the swivel and the shade extends along local -Z.
+        var lamp = PolicePostAssets.Attach(table, "desk_lamp_arm_01", "InterviewLamp",
+            lampFoot + Vector3.Up * .041f, -90, .66f);
+        lamp.AddChild(new OmniLight3D { Name="InterviewTask", Position = new(0,.67f,-.23f),
             LightColor = new Color("ffdda7"), LightEnergy=.48f, OmniRange=1.72f });
         DistrictCabinet(room, new(-5.52f,0,-2.36f),90);
         BuildDistrictBlinds(room, new(-3.60f,0,-7.23f),0);
