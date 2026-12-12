@@ -38,7 +38,8 @@ public partial class Act1ConnectedWorld
         var villagePeople = _zoneInstances["village_day"].GetNode<Node3D>("Act1NpcPresentation");
         villagePeople.Reparent(host, keepGlobalTransform: true);
         var alsu = villagePeople.GetNode<Node3D>("Npc_alsu");
-        alsu.Position = new(.85f, AgentBAct1HeightField.CollisionGround(.85f, 2.05f), 2.05f);
+        var start = AlsuStreetWalkPresentation.Waypoints[0];
+        alsu.Position = new(start.X, AgentBAct1HeightField.CollisionGround(start.X, start.Y), start.Y);
         alsu.RotationDegrees = new(0, -15f, 0);
         GeneratedCharacterKitDressing.GroundSolesOnAnchor(alsu);
         _alsuWalk = AlsuStreetWalkPresentation.Attach(alsu,

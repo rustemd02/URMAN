@@ -13,7 +13,11 @@ public partial class AlsuStreetWalkPresentation : Node3D
 {
     public const string CharacterId = "urman.chapter1:character/alsu";
     private const string Group = "alsu_street_walk";
+    // The eastern shoulder follows the bend of the 4.5 m carriageway.
     public static readonly Vector2[] Waypoints =
+        [new(2.49f, 2.05f), new(2.29f, -1.5f), new(1.93f, -5.5f), new(1.81f, -8.8f)];
+    private Vector2[] _route = Waypoints;
+    private static readonly Vector2[] OriginalRoute =
         [new(.85f, 2.05f), new(.70f, -1.5f), new(.15f, -5.5f), new(.05f, -8.8f)];
     private Node3D _actor = null!;
     private InteractionTarget _target = null!;
@@ -212,8 +216,8 @@ public partial class AlsuStreetWalkPresentation : Node3D
         _arrived = ReadBool(person, "walk_arrived");
         var checkpoint = person.ValueKind == JsonValueKind.Object && person.TryGetProperty("walk_checkpoint", out var saved)
             && saved.ValueKind == JsonValueKind.Number && saved.TryGetInt32(out var value)
-            ? Math.Clamp(value, 0, Waypoints.Length - 1) : 0;
-        if (_arrived) checkpoint = Waypoints.Length - 1;
+            ? Math.Clamp(value, 0, _route.Length - 1) : 0;
+        if (_arrived) checkpoint = _route.Length - 1;
         if (freshSession)
         {
             // Covers both a loaded session and reconstruction of an existing
@@ -250,12 +254,12 @@ public partial class AlsuStreetWalkPresentation : Node3D
         if (_bridge?.SessionIdentity is not { } session || !ReferenceEquals(_session, session)
             || !PhysicalAccessReady
             || !_requested || _arrived || next != _checkpoint + 1 || next != _pendingCheckpoint
-            || next >= Waypoints.Length || _stepping || _player is null || _player.ModalOpen
+            || next >= _route.Length || _stepping || _player is null || _player.ModalOpen
             || _player.VehicleControlled || _bridge.CurrentZoneId != "village_day"
             || _actor.GlobalPosition.DistanceTo(_player.GlobalPosition) > 4.1f) return false;
-        var target = Waypoints[next];
+        var target = _route[next];
         return new Vector2(_actor.GlobalPosition.X, _actor.GlobalPosition.Z).DistanceTo(target) <= .035f
-            && _segmentTravel >= Waypoints[next - 1].DistanceTo(target) - .06f;
+            && _segmentTravel >= _route[next - 1].DistanceTo(target) - .06f;
     }
 
     private async void CommitCheckpoint(int next)
@@ -338,6 +342,7 @@ public partial class AlsuStreetWalkPresentation : Node3D
                 ["position"] = new JsonObject { ["x"] = position.X, ["y"] = position.Y, ["z"] = position.Z },
                 ["yaw"] = CaptureYaw(), ["segmentTravel"] = _segmentTravel,
                 ["pendingCheckpoint"] = _pendingCheckpoint,
+                ["streetRoute"] = ReferenceEquals(_route, OriginalRoute) ? "original" : "east-verge",
                 ["photoWorldPose"] = PhotoWorldPoseForSave,
                 ["photoBankGroundSnapPending"] = _photoBankMeetingMode && _photoBankGroundSnapPending
             };
@@ -369,15 +374,31 @@ public partial class AlsuStreetWalkPresentation : Node3D
         var state = _bridge.SelectRuntimeState();
         var person = state.TryGetProperty("npc", out var people) && people.TryGetProperty(CharacterId, out var alsu)
             ? alsu : default;
+        // Older records express both position and travel in the original
+        // segments. Select those before validating either presentation mode.
+        _route = Waypoints;
+        if (state.TryGetProperty("world.props", out var worldProps) && worldProps.ValueKind == JsonValueKind.Object
+            && worldProps.TryGetProperty(SavePropId, out var savedWalk) && savedWalk.ValueKind == JsonValueKind.Object)
+        {
+            if (!savedWalk.TryGetProperty("streetRoute", out var route)) _route = OriginalRoute;
+            else if (route.ValueKind != JsonValueKind.String)
+                throw new InvalidDataException("Invalid street route for Alsu.");
+            else _route = route.GetString() switch
+            {
+                "original" => OriginalRoute,
+                "east-verge" => Waypoints,
+                _ => throw new InvalidDataException("Unknown street route for Alsu.")
+            };
+        }
         if (ProjectLoadedPhotoBankMeetingPose(state, person, session, deferValidation)) return;
         var checkpoint = 0;
         if (person.ValueKind == JsonValueKind.Object && person.TryGetProperty("walk_checkpoint", out var savedCheckpoint)
             && (savedCheckpoint.ValueKind != JsonValueKind.Number || !savedCheckpoint.TryGetInt32(out checkpoint)
-                || checkpoint < 0 || checkpoint >= Waypoints.Length))
+                || checkpoint < 0 || checkpoint >= _route.Length))
             throw new InvalidDataException("Alsu's saved checkpoint is invalid.");
         var arrived = ReadBool(person, "walk_arrived");
         if (arrived && checkpoint != 3) throw new InvalidDataException("Alsu's saved arrival disagrees with its checkpoint.");
-        var point = Waypoints[checkpoint];
+        var point = _route[checkpoint];
         _authoredAnchorHeight ??= _actor.GlobalPosition.Y;
         var position = new Vector3(point.X, _authoredAnchorHeight.Value, point.Y);
         var yaw = checkpoint == 0 ? Mathf.DegToRad(-15) : Mathf.Pi;
@@ -406,7 +427,7 @@ public partial class AlsuStreetWalkPresentation : Node3D
             }
             else
             {
-                var segment = Waypoints[checkpoint + 1] - point;
+                var segment = _route[checkpoint + 1] - point;
                 var length = segment.Length();
                 var along = offset.Dot(segment / length);
                 var across = (offset - segment.Normalized() * along).Length();
@@ -576,8 +597,8 @@ public partial class AlsuStreetWalkPresentation : Node3D
     {
         // An inconsistent imported snapshot must not manufacture arrival or
         // index beyond the path. The atomic runtime writer never creates it.
-        if (_checkpoint < 0 || _checkpoint >= Waypoints.Length - 1) return false;
-        var next = Waypoints[_checkpoint + 1];
+        if (_checkpoint < 0 || _checkpoint >= _route.Length - 1) return false;
+        var next = _route[_checkpoint + 1];
         var direction = new Vector3(next.X, _actor.GlobalPosition.Y, next.Y) - _actor.GlobalPosition;
         var remaining = direction.Length();
         if (remaining < .002f) { _pendingCheckpoint = _checkpoint + 1; return false; }
@@ -689,7 +710,7 @@ public partial class AlsuStreetWalkPresentation : Node3D
         if (_stepT < 1) return;
         _stepping = false;
         if (!_stepSound.Playing) _stepSound.Play();
-        var point = Waypoints[_checkpoint + 1];
+        var point = _route[_checkpoint + 1];
         if (new Vector2(at.X, at.Z).DistanceTo(point) < .002f) _pendingCheckpoint = _checkpoint + 1;
     }
 
