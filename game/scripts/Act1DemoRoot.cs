@@ -359,6 +359,10 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             _main.InitialSpawnPointId = _performanceSample.SpawnPointId;
             _main.EnableZoneTransitionFade = true;
             _main.EnableAct1ConnectedWorld = true;
+            _main.DeferInitialVillageForMenu = !StudioPreviewMode && !_performanceProbe
+                && DisplayServer.GetName() != "headless"
+                && commandLine.Contains("--urman-menu-first", StringComparer.Ordinal)
+                && StudioPlayRequest.Parse([.. commandLine, .. OS.GetCmdlineUserArgs()]) is null;
         }
         AddChild(_main);
         _player = _main.GetNodeOrNull<FirstPersonController>("Player")
@@ -1381,6 +1385,10 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         var now = Time.GetTicksUsec();
         var frameMilliseconds = (now - _startupGuardLastTicks) / 1000.0;
         _startupGuardLastTicks = now;
+        // Measure the playable view, never the menu, scene construction or
+        // Metal's first pipeline compilations. A preset change recompiles again.
+        if (GraphicsQuality.AppleWinter && (!_playerSessionSelected || MainMenuVisible
+            || _menuBusy || GetTree().Paused || !DisplayServer.WindowIsFocused())) return;
         _startupGuardElapsed += delta;
 
         if (_startupGuardWarmupFrames > 0)
@@ -1390,7 +1398,7 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         }
 
         _startupGuardSamples.Add(frameMilliseconds);
-        if (_startupGuardSamples.Count < 4 && _startupGuardElapsed < 6.0)
+        if (_startupGuardSamples.Count < (GraphicsQuality.AppleWinter ? 60 : 4) && _startupGuardElapsed < 6.0)
         {
             return;
         }

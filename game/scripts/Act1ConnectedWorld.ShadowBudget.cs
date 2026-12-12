@@ -17,6 +17,46 @@ namespace Urman.Godot;
 /// </summary>
 public partial class Act1ConnectedWorld
 {
+    // Occupied rooms are separate from the street lights. Keep the warm pool
+    // visible through the window beyond the last close-up shadow map.
+    private void ConfigureWinterFacilityShadows()
+    {
+        if (_studioPreview || !GraphicsQuality.AppleWinter || GraphicsQuality.Preset == "high") return;
+        foreach (var lamp in _facilityLights)
+        {
+            if (!lamp.ShadowEnabled || lamp.DistanceFadeEnabled) continue;
+            lamp.DistanceFadeEnabled = true;
+            lamp.DistanceFadeShadow = Mathf.Max(12f, lamp.OmniRange * 1.5f);
+            lamp.DistanceFadeBegin = Mathf.Max(32f, lamp.DistanceFadeShadow + 10f);
+            lamp.DistanceFadeLength = 8f;
+        }
+
+        if (!_zoneInstances.TryGetValue("house_old_pc", out var room)) return;
+        foreach (var bulb in room.FindChildren("*Bulb", nameof(OmniLight3D), true, false).OfType<OmniLight3D>())
+        {
+            if (!bulb.ShadowEnabled || !bulb.DistanceFadeEnabled) continue;
+            bulb.DistanceFadeShadow = Mathf.Max(7.25f, bulb.OmniRange);
+            bulb.DistanceFadeBegin = 30f;
+            bulb.DistanceFadeLength = 3f;
+        }
+
+        // The small brass fittings and books have no legible silhouette at
+        // street distance. Only the render instances fade; all contacts stay.
+        foreach (var mesh in room.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+        {
+            if (mesh.VisibilityRangeEnd > 0 || mesh.Mesh is null) continue;
+            var name = mesh.Name.ToString();
+            if (name == "Visible") name = mesh.GetParent().Name.ToString();
+            var small = name is "HingePin" or "SashHingeStrap" or "FixedHingeStrap" or "InnerLatch" or "OuterPull"
+                || name.StartsWith("BoundBook", StringComparison.Ordinal);
+            if (!small && !name.StartsWith("ShaftBaluster", StringComparison.Ordinal)) continue;
+            if (small) mesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            mesh.VisibilityRangeEnd = small ? 16f : 24f;
+            mesh.VisibilityRangeEndMargin = 3f;
+            mesh.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
+        }
+    }
+
     private static readonly string[] ShadowlessJoinery =
     [
         "_Glass", "_Mullion", "_Rail", "_Jamb", "_Sill", "SillDrip", "RafterTail", "Gutter",

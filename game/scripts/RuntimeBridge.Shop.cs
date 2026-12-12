@@ -99,9 +99,18 @@ public partial class RuntimeBridge
 
     public bool HasPocketShopItem(string sku)
     {
-        if (_kernel is null || ShopCatalog.Find(sku) is not { } product) return false;
-        return ReadCustodyItems(_kernel.SelectState()).Any(item => item["itemId"]?.GetValue<string>() == product.ItemId
-            && item["custodyOwnerId"]?.GetValue<string>() == PocketOwner);
+        if (_kernel is null || ShopCatalog.Find(sku) is not { } product
+            || !_kernel.SelectState().TryGetProperty(CustodyStore.DefaultStateKey, out var stored)
+            || stored.ValueKind != JsonValueKind.Array) return false;
+        // The interaction ray checks this every physics tick. Only transactions
+        // need editable custody objects. Read directly from the current snapshot.
+        var expected = product.ItemId;
+        foreach (var item in stored.EnumerateArray())
+            if (item.ValueKind == JsonValueKind.Object
+                && item.TryGetProperty("itemId", out var id) && id.ValueKind == JsonValueKind.String && id.ValueEquals(expected)
+                && item.TryGetProperty("custodyOwnerId", out var owner) && owner.ValueKind == JsonValueKind.String
+                && owner.ValueEquals(PocketOwner)) return true;
+        return false;
     }
 
     public string ShopLedgerText()

@@ -32,6 +32,8 @@ public partial class AddressAccessVerifier : Node3D
     private long _firstSearchFrame=-1;
     private bool _diagnostics;
     private ulong _presentationRevision;
+    private SettlementRoadGraph.PendingTopology? _topology;
+    private ulong _lastAuditFrame = ulong.MaxValue;
 
     internal void NotifyPresentationChanged()=>_presentationRevision++;
     /// <summary>Diagnostic summary for smokes waiting on one access point.</summary>
@@ -113,6 +115,24 @@ public partial class AddressAccessVerifier : Node3D
     public override void _PhysicsProcess(double delta)
     {
         if (!ObservePresentation()) return;
+        // Multiple physics substeps may belong to one late rendered frame.
+        var frame = Engine.GetProcessFrames();
+        if (frame == _lastAuditFrame) return;
+        _lastAuditFrame = frame;
+        if (_world.AddressGraphAttachmentPending)
+        {
+            var registry = _world.AddressRegistry!;
+            _topology ??= new(registry.Graph, registry.Streets);
+            if (!_topology.IsComplete) return;
+            var finished = _topology;
+            _topology = null;
+            // Recheck the inputs before publication. Gates and road closures
+            // are evaluated on this tick, after the topology swap.
+            if (finished.TryPublish(registry.Graph, registry.Streets))
+                _world.PublishVerifiedAddressAccessPaths();
+            return;
+        }
+        _topology = null;
         // One context snapshot for this tick's loop. The loop re-checks it through
         // Refresh(tick) (paused flag + presentation revision), which is provably the
         // same predicate: see the comment on Refresh. The post-loop check below keeps
@@ -122,7 +142,7 @@ public partial class AddressAccessVerifier : Node3D
         var started = Time.GetTicksUsec();
         // One yield performs one bounded 8 cm body motion (including the six
         // tread rays when necessary), not a whole route or synchronous search.
-        for (var probes = 0; probes < 48 && Time.GetTicksUsec() - started < 2000; probes++)
+        for (var probes = 0; probes < 48 && Time.GetTicksUsec() - started < 600; probes++)
         {
             if (_job is null)
             {
@@ -152,13 +172,16 @@ public partial class AddressAccessVerifier : Node3D
         // Publish only whole physical results while this collision presentation
         // is still ready. No route is exposed by an unfinished iterator, and a
         // verified entrance no longer waits for all remaining village houses.
-        if(_world.AddressGraphAttachmentPending
-            &&_world.AddressGraphAttachmentFrame==Engine.GetPhysicsFrames())return;
+        if (_world.AddressGraphAttachmentPending)
+        {
+            var registry = _world.AddressRegistry!;
+            _topology = new(registry.Graph, registry.Streets);
+            return;
+        }
         if(_job is null&&_current is null&&_pending.Count==0)
         {
             _world.CompleteAddressAccessAudit();SetPhysicsProcess(false);SetMeta("completed",true);
         }
-        else if(_world.AddressGraphAttachmentPending)_world.AttachVerifiedAddressAccessPaths();
     }
 
     public override void _ExitTree() { _job?.Dispose(); _job = null; }

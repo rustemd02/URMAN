@@ -44,8 +44,8 @@ public sealed record CarTravelPolicy(double VergeWidth, CarBox? Boundary, IReadO
 public sealed class SettlementRoadGraph
 {
     private readonly Dictionary<string, SettlementRoad> _roads = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, SettlementGraphNode> _nodes = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, SettlementGraphEdge> _edges = new(StringComparer.Ordinal);
+    private Dictionary<string, SettlementGraphNode> _nodes = new(StringComparer.Ordinal);
+    private Dictionary<string, SettlementGraphEdge> _edges = new(StringComparer.Ordinal);
     // Reachability topology is immutable between RebuildCore calls. Keep an
     // ordered edge table plus per-node edge indices so each access query does
     // not reconstruct its own dictionary of neighbor lists.
@@ -61,7 +61,7 @@ public sealed class SettlementRoadGraph
     private Dictionary<long,List<int>>? _carYardCells;
     private (double MinX,double MinZ,double MaxX,double MaxZ)[] _carBlockedBounds=Array.Empty<(double MinX,double MinZ,double MaxX,double MaxZ)>();
     private const double CarYardCellSize=4;
-    private readonly bool _measureRebuild = Environment.GetEnvironmentVariable("URMAN_ADDRESS_GRAPH_PERF") == "1";
+    private bool _measureRebuild = Environment.GetEnvironmentVariable("URMAN_ADDRESS_GRAPH_PERF") == "1";
     // Cell-index storage is bounded so a pathological import cannot allocate an
     // unbounded bucket table. A segment that would overrun the budget is not
     // dropped: it is compared against every other segment in the candidate loop
@@ -101,7 +101,7 @@ public sealed class SettlementRoadGraph
     // to it, so the returned id is unchanged while the per-call scan over every node
     // (once per verified route on every publication) disappears. _nodes is written
     // only by RebuildCore, which rebuilds this index right after filling it.
-    private readonly Dictionary<long,List<string>> _nodeCells=new();
+    private Dictionary<long,List<string>> _nodeCells=new();
     // _nodes and _nodeCells are written together only by RebuildCore, and the cell
     // function below must stay identical to the one NodeAt uses: a plain (int) cast
     // would round towards zero and break the neighbour guarantee for negative
@@ -247,6 +247,53 @@ public sealed class SettlementRoadGraph
         return determinant>1e-9&&determinant<=.001*(Math.Abs(productA)+Math.Abs(productB));
     }
     public void Rebuild(IReadOnlyDictionary<string, SettlementStreet> streets)=>RebuildCore(streets,true);
+
+    // Intersecting every road can take several frames. Build just the derived
+    // topology on a worker. No live gates, vehicle policy or scene callbacks.
+    internal sealed class PendingTopology
+    {
+        private readonly SettlementRoadGraph _copy = new() { _measureRebuild = false };
+        private readonly Dictionary<string, SettlementStreet> _streets;
+        private readonly Task _build;
+
+        internal PendingTopology(SettlementRoadGraph source, IReadOnlyDictionary<string, SettlementStreet> streets)
+        {
+            _streets = new(streets, StringComparer.Ordinal);
+            foreach (var (id, road) in source._roads)
+                _copy._roads.Add(id, road with { Points = road.Points.ToArray(), PointKeys = road.PointKeys?.ToArray() });
+            _build = Task.Run(() =>
+            {
+                _copy.Rebuild(_streets);
+                _copy.EnsureReachabilityTopology();
+            });
+        }
+
+        internal bool IsComplete => _build.IsCompleted;
+
+        internal bool TryPublish(SettlementRoadGraph target, IReadOnlyDictionary<string, SettlementStreet> streets)
+        {
+            if (!IsComplete) return false;
+            _build.GetAwaiter().GetResult();
+            if (target._roads.Count != _copy._roads.Count || streets.Count != _streets.Count) return false;
+            foreach (var (key, street) in _streets)
+                if (!streets.TryGetValue(key, out var current) || current != street) return false;
+            foreach (var (id, road) in _copy._roads)
+            {
+                if (!target._roads.TryGetValue(id, out var current)
+                    || (current with { Points = road.Points, PointKeys = road.PointKeys }) != road
+                    || !current.Points.SequenceEqual(road.Points)
+                    || (current.PointKeys is null) != (road.PointKeys is null)
+                    || (current.PointKeys is not null && !current.PointKeys.SequenceEqual(road.PointKeys!))) return false;
+            }
+            target._nodes = _copy._nodes;
+            target._edges = _copy._edges;
+            target._nodeCells = _copy._nodeCells;
+            target._reachabilityEdges = _copy._reachabilityEdges;
+            target._reachabilityAdjacency = _copy._reachabilityAdjacency;
+            target._vehicleNearestEdges = null;
+            return true;
+        }
+    }
     // Same builder and narrow phase, with candidate indices disabled for equivalence
     // checks. No second graph algorithm or alternative production data owner.
     internal void RebuildExhaustiveForDiagnostics(IReadOnlyDictionary<string, SettlementStreet> streets)=>RebuildCore(streets,false);

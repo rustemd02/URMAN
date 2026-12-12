@@ -121,6 +121,7 @@ public partial class Act1ConnectedWorld
 
     private void RegisterFacilityPrecipitationShelters()
     {
+        ConfigureWinterFacilityShadows();
         var weather = GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld");
         if (_mosqueRoom is { } mosque)
         {
