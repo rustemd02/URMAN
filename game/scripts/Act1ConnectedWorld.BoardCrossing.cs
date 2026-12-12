@@ -11,7 +11,10 @@ public partial class Act1ConnectedWorld
         // It sits on the authoritative terrain; neither a cut nor an invisible
         // bridge changes that terrain. The two ends support the ordinary board.
         var crossing = new Node3D { Name = "BabaiDrainBoardCrossing",
-            Position = YardGround(-15.5f, 8.8f), RotationDegrees = new(0, -45, 0) };
+            Position = YardGround(-14.35f, 9.15f) };
+        // This strip is between the bath and the tool store in the final yard.
+        // Its vertices, contacts and carry targets all sample this same frame.
+        crossing.SetMeta("babaiRelocated", true);
         core.AddChild(crossing);
         ConformExistingDrainBank(core, crossing);
         var highestGround = float.NegativeInfinity;
@@ -49,14 +52,17 @@ public partial class Act1ConnectedWorld
                 AddCrossingTopTriangle(bed, vertices[x, row], vertices[x + 1, row + 1], vertices[x, row + 1], iceFaces);
                 AddCrossingTopTriangle(bed, vertices[x, row], vertices[x + 1, row], vertices[x + 1, row + 1], iceFaces);
             }
-            AddCrossingMesh(crossing, "ShallowFrozenDrainBed", bed, "8e9da8", "ice", "ice", DrainIceMaterial());
+            if (VillageSeason.Winter)
+                AddCrossingMesh(crossing, "ShallowFrozenDrainBed", bed, "8e9da8", "ice", "ice", DrainIceMaterial());
+            else
+                AddCrossingMesh(crossing, "ShallowFrozenDrainBed", bed, "695748", "earth", "earth");
         }
 
         // Move the existing single board before the coordinator enters the
         // tree. Old placed/held snapshots still override this authored rest.
         var board = carry.Items.Single(item => item.ItemId == "carry-board");
-        const float storageX = 2.15f;
-        const float storageZ = -.78f;
+        const float storageX = 1.24f;
+        const float storageZ = .04f;
         var storageY = float.NegativeInfinity;
         foreach (var x in new[] { storageX - .23f, storageX + .23f })
         foreach (var z in new[] { storageZ - .90f, storageZ + .90f })
@@ -227,7 +233,7 @@ public partial class Act1ConnectedWorld
         // Snow belongs to the real sloping ground around each stone. A light
         // powder on the worn crown leaves its bearing face legible in winter.
         var material = (ShaderMaterial)PainterlyMaterialLibrary.ForColor("76796d", "stone", sheltered: true);
-        material.SetShaderParameter("snow_coverage", .16f);
+        material.SetShaderParameter("snow_coverage", VillageSeason.Winter ? .16f : 0f);
         AddCrossingMesh(crossing, side < 0 ? "NearStoneBank" : "FarStoneBank", stone,
             "76796d", "stone", "stone", material);
         var wear = MechanismVisual(crossing, $"WornBearingSeat{side}", new(.31f, .0015f, .19f),
@@ -282,7 +288,8 @@ public partial class Act1ConnectedWorld
             AddCrossingTopTriangle(snow, vertices[i, j], vertices[i + 1, j], vertices[i + 1, j + 1], faces);
         }
         AddCrossingMesh(crossing, side < 0 ? "NearSnowSlope" : "FarSnowSlope", snow,
-            "eef2f6", "snow_ground", "snow");
+            "eef2f6", "snow_ground", VillageSeason.Winter ? "snow" : "earth");
+        if (!VillageSeason.Winter) return;
         // Project every sole onto these actual triangles, including the slope.
         // The marks suggest a used household path without granting knowledge.
         for (var step = 0; step < 4; step++)

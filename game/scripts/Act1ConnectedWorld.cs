@@ -864,21 +864,21 @@ public partial class Act1ConnectedWorld : Node3D
         trail.SetMeta("snowTramplePolicy", "authored and static; survives the session-only trample reset");
         trail.SetMeta("babaiRelocated", true);
         core.AddChild(trail);
-        for (var i = 0; i < 11; i++)
+        var sole = new SphereMesh { Radius = .13f, Height = .012f, RadialSegments = 10, Rings = 2 };
+        for (var i = 0; i < 7; i++)
         {
-            var t = i / 10f;
-            var x = Mathf.Lerp(-1.65f, BabaiFenceX + .35f, t);
-            var z = Mathf.Lerp(BabaiSideHingeZ + 3.2f, BabaiSideHingeZ + .85f, t);
-            for (var foot = 0; foot < 2; foot++)
-            {
-                var offset = (i % 2 == 0 ? 1f : -1f) * 0.10f;
-                var at = GroundedYardPoint(new(x + (foot == 0 ? offset : -offset), 0f, z + (foot == 0 ? .10f : -.10f)));
-                var print = AddVisualBox(trail, $"Print{i}_{foot}",
-                    new(0.13f, 0.016f, 0.26f), at + Vector3.Up * .003f,
-                    "aebec9", "snow_trampled", yawDegrees: 51f);
-                print.Mesh = new SphereMesh { Radius = .13f, Height = .012f, RadialSegments = 10, Rings = 2 };
-                print.Scale = new Vector3(.55f, 1f, 1f);
-            }
+            var t = i / 6f;
+            var side = i % 2 == 0 ? 1f : -1f;
+            var x = Mathf.Lerp(-2.75f, BabaiFenceX + .35f, t) + side * .06f;
+            var z = Mathf.Lerp(BabaiSideHingeZ + 2.55f, BabaiSideHingeZ + .85f, t) - side * .06f;
+            var at = GroundedYardPoint(new(x, 0f, z));
+            var print = AddVisualBox(trail, $"Print{i}_{i % 2}",
+                new(.13f, .016f, .26f), at + Vector3.Up * .003f,
+                VillageSeason.Winter ? "aebec9" : "675741",
+                VillageSeason.Winter ? "snow_trampled" : "earth", yawDegrees: 48f + side * 5f);
+            print.Mesh = sole;
+            print.Scale = new Vector3(.48f, 1f, 1f);
+            print.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         }
 
         var gateGround = GroundedYardPoint(BabaiFenceStation(BabaiServiceGapZ));

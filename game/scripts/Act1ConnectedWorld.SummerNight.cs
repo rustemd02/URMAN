@@ -366,13 +366,13 @@ public partial class Act1ConnectedWorld
                 Hardware.Box(socket, last.DirectionTo(next), new(last.DistanceTo(next) + .008f,.018f,.018f), Wire);
                 last = next;
                 var large = i % 4 == 2;
-                var width = large ? .185f : .101f;
+                var width = large ? .106f : .072f;
                 var drop = large ? .10f : .061f;
                 Hardware.Box(socket - Vector3.Up * (.5f * drop), right, new(.044f,drop + .01f,.044f), Wire);
                 var p = socket - Vector3.Up * (drop + .43f * width);
                 var glass = new Color(1f, large ? .48f : .69f, large ? .092f : .24f);
                 Bulbs.Add((Pose(p, width), glass));
-                Specks.Add((Pose(p, width * 6.7f), new(1f,.48f,.095f,.75f)));
+                Specks.Add((Pose(p, width * 4.5f), new(1f,.48f,.095f,.75f)));
                 if (large && spillOwner != null && i >= count / 2 - 1)
                 {
                     // The run over the table gets one shared pool of light.
@@ -433,7 +433,7 @@ public partial class Act1ConnectedWorld
         void fragment() {
             float core = pow(max(dot(NORMAL, VIEW), 0.0), 2.0);
             ALBEDO = COLOR.rgb;
-            EMISSION = COLOR.rgb * (2.1 + 3.9 * core) + vec3(1.0, 0.68, 0.19) * core;
+            EMISSION = COLOR.rgb * (1.3 + 2.1 * core) + vec3(.55, .32, .09) * core;
         }
         """;
 
