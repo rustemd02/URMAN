@@ -274,7 +274,7 @@ public partial class Act1ConnectedWorld
         var farY = (float)AgentBAct1HeightField.CollisionGround(x, farZ) + .12f;
         var wood = PainterlyMaterialLibrary.ForColor("5c4a38", "wood");
         var old = PainterlyMaterialLibrary.ForColor("4a3d30", "wood");
-        var rope = PainterlyMaterialLibrary.ForColor("9c8a6a", "fabric");
+
 
         var root = new Node3D { Name = "SuspensionBridge" };
         root.SetMeta("presentationRole", "old rope-and-plank suspension bridge over the gorge; barely holds");
@@ -294,7 +294,7 @@ public partial class Act1ConnectedWorld
             foreach (var side in new[] { -1f, 1f })
             {
                 AddRavineLog(root, $"SuspensionAnchorTie_{end}_{(side < 0 ? "w" : "e")}",
-                    new Vector3(x + side * .95f, y + 1.58f, z), new Vector3(x + side * .78f, y + .98f, z), .045f, "9c8a6a");
+                    new Vector3(x + side * .82f, y + 1.76f, z), new Vector3(x + side * .82f, y + .95f, z), .045f, "9c8a6a");
                 AddRavineLog(root, $"SuspensionAnchorBrace_{end}_{(side < 0 ? "w" : "e")}",
                     new Vector3(x + side * .95f, y + .60f, z), new Vector3(x + side * .55f, y + .01f, z + inward * .55f), .07f, "574d3d");
             }
@@ -309,7 +309,7 @@ public partial class Act1ConnectedWorld
             "every box is 0.10 m thick and set so its top equals the 0.06 m plank top (VIS-015)");
         _suspensionIntact.AddChild(_suspensionDeckBody);
         var length = nearZ - farZ;
-        var spacing = .36f;
+        var spacing = .235f;
         var planks = Mathf.CeilToInt(length / spacing);
         var patches = 0;
         for (var i = 0; i < planks; i++)
@@ -317,26 +317,24 @@ public partial class Act1ConnectedWorld
             var t = (i + .5f) / planks;
             var z = Mathf.Lerp(nearZ, farZ, t);
             var y = SuspensionDeckHeight(t, nearY, farY);
+            float pitch=Mathf.Atan2(farY-nearY-.75f*Mathf.Pi*Mathf.Cos(Mathf.Pi*t),length);
             var loose = i % 7 == 3;
             var patch = i % 11 == 7;   // reads as a replaced board, not as a hole
             if (patch) patches++;
             _suspensionIntact.AddChild(new MeshInstance3D
             {
                 Name = patch ? $"SuspensionPatch_{i:00}" : $"SuspensionPlank_{i:00}",
-                Position = new Vector3(x + (loose ? .10f : 0f), patch ? y - .012f : y, z),
-                RotationDegrees = new Vector3(0, loose ? 6f : (i % 3 - 1) * 2f, loose ? 2f : 0f),
-                // 0.38 m deep on a 0.36 m rhythm: neighbouring boards overlap, so the
-                // walking surface never shows a slit to the gorge or to the sky.
-                Mesh = new BoxMesh { Size = new Vector3(1.4f, .06f, .38f) },
+                Position = new Vector3(x + .013f*Mathf.Sin(i*2.7f) + (loose ? .028f : 0f), y, z),
+                Rotation = new Vector3(pitch, .002f*Mathf.Sin(i*1.7f), loose ? .006f : 0f),
+                Mesh = new BoxMesh { Size = new Vector3(1.42f+.025f*Mathf.Sin(i*3.4f), .06f,
+                    (length/planks+.006f)/Mathf.Cos(pitch)) },
                 MaterialOverride = patch || i % 4 == 0 ? old : wood
             });
             if (!patch) continue;
-            // The repair board is narrower and pinned by two cross battens: it keeps
-            // the "held together by habit" reading while staying fully walkable.
-            AddVisualBox(_suspensionIntact, $"SuspensionBatten_{i:00}_a", new(1.42f, .045f, .13f),
-                new(x, y + .012f, z - .17f), "3f3428", "wood", yawDegrees: 3f * Mathf.Sin(i));
-            AddVisualBox(_suspensionIntact, $"SuspensionBatten_{i:00}_b", new(1.42f, .045f, .13f),
-                new(x, y + .012f, z + .17f), "3f3428", "wood", yawDegrees: -3f * Mathf.Cos(i));
+            // Flush repair straps sit over the stringers.
+            foreach(float side in new[]{-1f,1f})
+                AddTiltedBoard(_suspensionIntact, $"SuspensionBatten_{i:00}_{(side<0?"w":"e")}",
+                    new(.083f,.009f,.53f),new(x+side*.61f,y+.032f,z),new(pitch,0,0),"51443a","metal");
         }
         const int segments = SuspensionDeckSections;
         for (var i = 0; i < segments; i++)
@@ -366,20 +364,14 @@ public partial class Act1ConnectedWorld
             foreach (var side in new[] { -1f, 1f })
             {
                 // Hand ropes double as the walls of the walk: nobody steps off the side.
-                AddRavineLog(_suspensionIntact, $"SuspensionHandRope_{(side < 0 ? "w" : "e")}_{i:00}",
-                    a + new Vector3(side * .78f, .95f, 0), b + new Vector3(side * .78f, .95f, 0), .025f, "9c8a6a");
                 _suspensionDeckBody.AddChild(new CollisionShape3D
                 {
                     Name = $"SuspensionRopeWall_{(side < 0 ? "w" : "e")}_{i:00}", Position = mid + new Vector3(side * .8f, .5f, 0),
                     Rotation = new Vector3(tilt, 0, 0), Shape = new BoxShape3D { Size = new Vector3(.08f, 1.0f, span) }
                 });
-                if (i % 2 == 0)
-                    AddRavineLog(_suspensionIntact, $"SuspensionHanger_{(side < 0 ? "w" : "e")}_{i:00}",
-                        a + new Vector3(side * .7f, 0, 0), a + new Vector3(side * .78f, .95f, 0), .012f, "9c8a6a");
             }
         }
-        foreach (var child in _suspensionIntact.GetChildren().OfType<MeshInstance3D>().Where(m => m.Name.ToString().StartsWith("SuspensionHand", StringComparison.Ordinal)))
-            child.MaterialOverride = rope;
+        var rig = new SuspensionRig(root,_suspensionIntact,new(x,nearY,nearZ),new(x,farY,farZ));
 
         // The ends: five boards per rim on a ramp from the deck line down to the real
         // ground, a sleeper on the ground under the outermost board and a collision
@@ -475,7 +467,7 @@ public partial class Act1ConnectedWorld
         // The dynamics pre-collects every animated node (planks, repairs, stringers,
         // ropes, hangers, deck/rope-wall collision shapes) and its three audio voices.
         // Initialize is idempotent; the owner only has to wire Tick.
-        _suspensionDynamics = new SuspensionBridgeDynamics();
+        _suspensionDynamics = new SuspensionBridgeDynamics { Rig=rig };
         _suspensionDynamics.Initialize(this);
     }
 

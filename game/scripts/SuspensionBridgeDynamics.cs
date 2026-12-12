@@ -33,6 +33,7 @@ namespace Urman.Godot;
 /// </summary>
 public sealed class SuspensionBridgeDynamics
 {
+    internal SuspensionRig? Rig { get; init; }
     public const int VoiceBudget = 3;
     public const int MaxSections = 20;
     public const int DefaultSections = 14;
@@ -43,8 +44,8 @@ public sealed class SuspensionBridgeDynamics
     public const float WakeDistanceMeters = 78f;
     public const float AudibleDistanceMeters = 62f;
 
-    private const float WalkAmpY = .18f;
-    private const float WalkAmpX = .14f;
+    private const float WalkAmpY = .052f;
+    private const float WalkAmpX = .042f;
     private const float WalkRoll = .030f;
     private const float PresenceSag = .05f;
     private const float PresenceSigma = 5.5f;
@@ -337,6 +338,16 @@ public sealed class SuspensionBridgeDynamics
                 roll *= .5f;
             }
 
+            // Limit the step at a joint even during a landing impulse.
+            // Work in displacement space, excluding the resting deck slope.
+            if (section>0)
+            {
+                var previous = _sectionPivot[section-1];
+                var offset = _sectionDelta[section-1]*previous-previous;
+                dy = Mathf.Clamp(dy,offset.Y-.021f,offset.Y+.021f);
+                dx = Mathf.Clamp(dx,offset.X-.022f,offset.X+.022f);
+            }
+
             // Rotate the section about its own deck centre, then translate it.
             var basis = new Basis(Vector3.Back, roll);
             var pivot = _sectionPivot[section];
@@ -350,6 +361,7 @@ public sealed class SuspensionBridgeDynamics
             entry.Node.Transform = _sectionDelta[entry.Section] * entry.Rest;
         }
 
+        Rig?.Update(_sectionDelta);
         UpdateAudio(step, distance, onDeck, playerPosition, move);
     }
 
@@ -363,6 +375,7 @@ public sealed class SuspensionBridgeDynamics
 
     private void RestoreRest()
     {
+        Rig?.Update(null);
         for (var index = 0; index < _entryCount; index++)
         {
             var entry = _entries[index];
