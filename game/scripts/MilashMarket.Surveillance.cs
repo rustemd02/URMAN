@@ -19,7 +19,7 @@ public partial class MilashMarket
     private Skeleton3D? _trackedRig;
     private int _portraitSpine, _trackedSpine, _leftArm, _rightArm, _head;
     private object? _feedSession;
-    private double _feedDelay;
+    private double _feedElapsed;
     private bool _feeding;
 
     private void BuildSurveillance()
@@ -189,24 +189,27 @@ public partial class MilashMarket
         if (!_feeding) return;
         _feeding = false;
         _feedSession = null;
-        _feedDelay = 0;
+        _feedElapsed = 0;
         _portrait.Visible = false;
         _phosphor.SetShaderParameter("online", false);
         _surveillanceView!.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
     }
 
-    private bool TubeInView(Camera3D viewer)
+    private bool TubeInView(Camera3D viewer, out float distanceSquared)
     {
+        distanceSquared = 0f;
         if ((viewer.CullMask & TubeLayer) == 0) return false;
         var face = _tube.GlobalTransform;
-        var offset = viewer.GlobalPosition - face.Origin;
-        if (offset.LengthSquared() > 46f || face.Basis.Z.Dot(offset) <= 0f) return false;
+        var view = viewer.GetCameraTransform();
+        var offset = view.Origin - face.Origin;
+        distanceSquared = offset.LengthSquared();
+        if (face.Basis.Z.Dot(offset) <= 0f) return false;
         if (viewer.IsPositionInFrustum(face.Origin)) return true;
 
         // A visible sliver must keep playing even with the centre off screen.
         // Reject only if all four corners lie outside the same clip plane.
         // This also covers a close-up where no corner is itself on screen.
-        var local = viewer.GetCameraTransform().AffineInverse() * face;
+        var local = view.AffineInverse() * face;
         var projection = viewer.GetCameraProjection();
         int outside = 63;
         for (int i = 0; i < 4; i++)
@@ -229,13 +232,21 @@ public partial class MilashMarket
         if (_session == null || !Active || _player is not { VehicleControlled: false } player
             || !ContainsPoint(player.GlobalPosition)
             || GetViewport().GetCamera3D() is not { } viewer
-            || !TubeInView(viewer))
+            || !TubeInView(viewer, out var distanceSquared))
         {
             StopSurveillance();
             return;
         }
-        if ((_feedDelay -= delta) > 0) return;
-        _feedDelay = Math.Max(0, _feedDelay + .125);
+        // The rear aisle is still inside the shop. Reduce capture frequency
+        // instead of blanking the CRT while it remains in sight.
+        var interval = distanceSquared <= 25f ? .125 : distanceSquared <= 46f ? .25 : .5;
+        if (_feeding)
+        {
+            _feedElapsed += delta;
+            if (_feedElapsed < interval) return;
+            // A close approach or a stalled frame must not queue catch-up renders.
+            _feedElapsed %= interval;
+        }
         UpdatePortrait(player, viewer);
         _surveillanceView.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         if (_feeding) return;
