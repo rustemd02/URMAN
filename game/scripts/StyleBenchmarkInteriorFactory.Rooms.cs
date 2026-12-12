@@ -127,7 +127,12 @@ public static partial class StyleBenchmarkInteriorFactory
             Collider(root,$"KitchenStoolContact{dx}{dz}",new(.32f,.46f,.32f),table+new Vector3(dx,.23f,dz));
         }
         BatchFixedFittings(RuralPropModels.Samovar(root,"KitchenSamovar",table+new Vector3(-.30f,.77f,-.015f)));
-        BatchFixedFittings(RuralPropModels.Teapot(root,"KitchenTeapot",table+new Vector3(.055f,.77f,.025f)));
+        var pot = RuralPropModels.Teapot(root, "KitchenTeapot", table + new Vector3(.055f, .77f, .025f));
+        // The lid comes off when brewing. Only batch the fixed spout, handle and body.
+        var lid = pot.GetNode<MeshInstance3D>("Lid");
+        pot.RemoveChild(lid);
+        BatchFixedFittings(pot);
+        pot.AddChild(lid);
         var saucer = RuralPropGeometry.Lathe("BabaiTeaSaucer", [new(0,0), new(.046f,0), new(.079f,.012f),
             new(.079f,.016f), new(.043f,.005f), new(0,.005f)], 20);
         var china = RuralPropMaterials.Surface("ceramic","ede7d9");

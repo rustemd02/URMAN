@@ -34,13 +34,14 @@ internal partial class BabaiDominoes
     {
         float step = Mathf.Min(80, 1268f / _mine.Count);
         float side = Mathf.Min(62f, step - 8);
-        return new(720 + (i - (_mine.Count-1)*.5f)*step - side*.5f, 669 - side, side, side*2);
+        float centre = i == _selected ? 657 : 669;
+        return new(720 + (i - (_mine.Count-1)*.5f)*step - side*.5f, centre - side, side, side*2);
     }
 
     private Hit HitTest(Vector2 p)
     {
-        if (ExitBox.HasPoint(p)) return new(Area.Exit);
         if (_rules) return GotIt.HasPoint(p) ? new(Area.Help) : default;
+        if (ExitBox.HasPoint(p)) return new(Area.Exit);
         if (HelpBox.HasPoint(p)) return new(Area.Help);
         if (_finished) return PlayBox.HasPoint(p) ? new(Area.Confirm) : default;
         if (!MyTurn) return default;
@@ -54,7 +55,6 @@ internal partial class BabaiDominoes
         for (int i = 0; i < _mine.Count; i++)
         {
             var hit = HandBox(i);
-            if (i == _selected) hit = hit.GrowIndividual(0, 12, 0, 0);
             if (hit.HasPoint(p) && Fits(_mine[i]) != Ends.None) return new(Area.Hand, i);
         }
         return default;
@@ -145,8 +145,13 @@ internal partial class BabaiDominoes
             if (i == _line.Count-1) end = turn ? new(x,y+side*.5f) : new(x+(reverse ? -1 : 1)*side*.5f,y);
             var extent = turn ? new Vector2(side, 2*side) : new Vector2(2*side,side);
             float lift = i == _landing ? _settle/.17f : 0;
-            var box = new Rect2(new Vector2(x,y-lift*lift*24)-extent*.5f, extent);
-            if (lift > 0) Plate(box.Grow(4), FocusInk, 9);
+            // Settle inside this tile's footprint, even at the tight elbow.
+            var box = new Rect2(new Vector2(x, y) - extent * .5f, extent);
+            if (lift > 0)
+            {
+                Plate(box.Grow(2), FocusInk, 9);
+                box = box.Grow(-lift * lift * 4);
+            }
             Face(box, reverse ? _line[i].Reversed : _line[i]);
         }
         if (_finished) return;
@@ -202,11 +207,7 @@ internal partial class BabaiDominoes
         {
             bool playable = MyTurn && Fits(_mine[i]) != Ends.None;
             var box = HandBox(i);
-            if (i == _selected)
-            {
-                box.Position -= Vector2.Down*12;
-                Plate(box.Grow(5), FocusInk, 11);
-            }
+            if (i == _selected) Plate(box.Grow(5), FocusInk, 11);
             Face(box, _mine[i], MyTurn && !playable);
             if (playable)
                 DrawLine(new(box.Position.X+8, 735), new(box.End.X-8,735), FocusInk, 4);

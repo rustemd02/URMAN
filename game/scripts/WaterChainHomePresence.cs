@@ -112,10 +112,9 @@ internal partial class WaterChainHomePresence : Node3D
         const string photographerPermissionId = "urman.fullgame:interaction/pw-photographer-photo-permission";
         const string photographerVerifyId = "urman.fullgame:interaction/pw-verify-photographer-evidence";
         var homeActive = bridge.ActiveSceneId == "urman.fullgame:scene/pw-home";
-        const string initialPhotoTalkId = "urman.fullgame:interaction/pw-home-forest-print";
         var initialPhotoPending = JournalUi.InitialHomePhotoTaskPending(bridge);
         var initialPhotoTalkLive = homeActive && initialPhotoPending
-            && bridge.IsInteractionAvailable(initialPhotoTalkId);
+            && bridge.IsInteractionAvailable(JournalUi.InitialPhotoTalkId);
         var photographerFound = bridge.PhotoWorldFactObserved("photographer_copy_found");
         var photographerPhoto = photos.FirstOrDefault(photo => photo.PhotoId == "S-PHOTOGRAPHER");
         var photographerAcquired = photographerPhoto is not null;
@@ -254,7 +253,7 @@ internal partial class WaterChainHomePresence : Node3D
         {
             // The same physical NPC owns the tea greeting and earned photo conversations.
             teaTarget.SetAuthoredBinding(
-                initialPhotoTalkLive ? initialPhotoTalkId
+                initialPhotoTalkLive ? JournalUi.InitialPhotoTalkId
                     : houseNoteComparisonLive ? houseNoteComparisonInteractionId
                     : photographerAuthorLive ? photographerAuthorInteractionId : "urman.fullgame:interaction/pw-arrival-tea-talk",
                 initialPhotoTalkLive ? "Показать әби оборот лесного снимка"

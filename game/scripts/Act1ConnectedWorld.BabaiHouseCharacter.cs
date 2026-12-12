@@ -26,7 +26,25 @@ public partial class Act1ConnectedWorld
                 "SeniBulb" or "ToiletBulb" => night ? 1f : .70f,
                 _ => night ? 1f : VillageSeason.Cozy || VillageSeason.Autumn ? .58f : .42f
             };
+            if (_babaiSwitchedLamps.TryGetValue(lamp, out var control))
+                gain = control.Mode switch { BabaiLightMode.Off => 0f, BabaiLightMode.On => 1f, _ => gain };
             lamp.LightEnergy = full * gain;
+        }
+        foreach (var control in _babaiLightSwitches)
+        {
+            // Only the ceiling shade has its own emissive material. Swap the
+            // two fabric shades locally, without modifying a shared finish.
+            if (control.Ceiling)
+            {
+                if (control.Shade.MaterialOverride is StandardMaterial3D shade)
+                    shade.EmissionEnergyMultiplier = control.Mode == BabaiLightMode.Off ? 0f : .45f;
+            }
+            else
+            {
+                var tint = control.Mode == BabaiLightMode.Off ? "a9957b"
+                    : control.Mode == BabaiLightMode.On || night ? "f6d69d" : "d8b88e";
+                control.Shade.MaterialOverride = Mat(tint, "fabric_pattern");
+            }
         }
         if (_babaiLampGlass is { } glass && IsInstanceValid(glass))
             glass.EmissionEnergyMultiplier = night ? 1.15f : .065f;

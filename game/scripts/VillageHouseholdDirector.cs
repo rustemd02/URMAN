@@ -190,10 +190,11 @@ public partial class VillageHouseholdDirector : Node3D
         return null;
     }
 
-    /// <summary>True for the exact owner node the window pass counted as an
-    /// inhabited home. Chimney smoke uses this house list, so a chimney on a
-    /// building the director does not know as a home never smokes.</summary>
-    public bool IsInhabitedOwner(Node3D owner) => _inhabitedOwners.Contains(owner.GetInstanceId());
+    // A playable interior has real transparent sashes. It is intentionally
+    // absent from the fictitious window lights and recorded voice schedule.
+    public bool IsInhabitedOwner(Node3D owner) => _inhabitedOwners.Contains(owner.GetInstanceId())
+        || (owner.HasMeta("occupiedInterior")
+            && owner.GetNodeOrNull<Node3D>(owner.GetMeta("occupiedInterior").AsString()) is not null);
 
     public void Tick(double delta,Vector3 viewer,Vector3 listener,bool audible,bool night)
     {

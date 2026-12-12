@@ -415,6 +415,7 @@ public partial class Act1ConnectedWorld : Node3D
                     && light is not DirectionalLight3D;
                 var enabled = (isActive || visibleHouseLamp)
                     && (!useExteriorAtmosphere || light is not DirectionalLight3D);
+                if (enabled && candidateZoneId == "house_old_pc") enabled = BabaiLampEnabled(light);
                 light.Visible = enabled;
                 if (enabled)
                 {
@@ -636,6 +637,8 @@ public partial class Act1ConnectedWorld : Node3D
 
         SetMeta("activeInteractionTargetCount", ActiveInteractionTargetCount);
         RefreshBabaiDominoes();
+        RefreshBabaiRest();
+        RouteBabaiLightSwitches();
     }
 
     private static void ApplyLogicalZonePresentationSuppressions(Node zone, string zoneId)

@@ -151,20 +151,25 @@ public partial class Act1FirstPersonWalkthroughSmokeTest : Node
         {
             foreach (var point in AgentBAct1Layout.WalkChain.Skip(1).Take(3).Concat(AgentBAct1Layout.HousePathAxis.Skip(1)))
                 if (!await WalkTo(player, new(point.X, player.GlobalPosition.Y, point.Y), $"rear-house-approach-{point.X}-{point.Y}")) return;
-            // The authored Babai house volume closed the old west rear corridor
-            // and the workshop board-rest stand now fills the north strip. The
-            // rear yard (bathhouse, woodpile, the minaret view) is reached
-            // through the EX13 service gap, opened by shovelling its snow drift:
-            // take the yard shovel, clear the drift, pass through the opened
-            // gap, around the fence end to the rear corner discovery, and back
-            // through the same opened passage (standability grid, 2026-09-28).
+            // The shovel is stored behind the east-hand bucket in the barn.
+            // Enter and leave down the middle of the open double doors.
             var carry = GetTree().GetFirstNodeInGroup("carry_coordinator") as CarryCoordinator;
             var shovel = carry?.Items.FirstOrDefault(item => item.ItemId == "carry-tool-shovel");
             var fenceUse = carry?.GetChildren().OfType<YardTool>()
                 .SelectMany(tool => tool.Targets).FirstOrDefault(target => target.UseId == "fence");
             if (carry is null || shovel is null || fenceUse is null)
             { Fail("rear-house requires the yard shovel and its fence drift use."); return; }
-            foreach (var point in new Vector2[] { BabaiRelocation.Apply(new Vector2(-25.2f,2.6f)), BabaiRelocation.Apply(new Vector2(-26.05f,2.6f)), BabaiRelocation.Apply(new Vector2(-26.05f,.2f)), BabaiRelocation.Apply(new Vector2(-26.8f,.75f)) })
+            var yardCore = main.ConnectedWorld.GetNode<Node3D>("Act1CoreWorldGreybox");
+            var shedDoor = yardCore.GetNode<CollisionShape3D>("BabaiStorageBarn/TimberMembers/DoorHeadContact").GlobalPosition;
+            var gapAt = new Vector2(fenceUse.GlobalPosition.X, fenceUse.GlobalPosition.Z);
+            var insideGap = gapAt + Vector2.Left * 1.20f;
+            var yardTurn = new Vector2(insideGap.X, AgentBAct1Layout.HousePathAxis[^1].Y);
+            var storeWalk = new Vector2[]
+            {
+                yardTurn, new(shedDoor.X + 2.46f, shedDoor.Z - 3.26f), new(shedDoor.X + 1.46f, shedDoor.Z - 2.83f),
+                new(shedDoor.X, shedDoor.Z - 1.49f), new(shedDoor.X, shovel.GlobalPosition.Z - .48f)
+            };
+            foreach (var point in storeWalk.Append(new Vector2(shovel.GlobalPosition.X - 1.28f, storeWalk[^1].Y)))
                 if (!await WalkTo(player, new(point.X, player.GlobalPosition.Y, point.Y), $"rear-house-yard-{point.X}-{point.Y}")) return;
             AimAt(player, shovel.GlobalPosition + Vector3.Up * .45f);
             await PhysicsFrames(2);
@@ -174,7 +179,9 @@ public partial class Act1FirstPersonWalkthroughSmokeTest : Node
             await Frames(6);
             if (carry.HeldItem != shovel)
             { Fail($"rear-house could not take the yard shovel through ordinary input: held={carry.HeldItem?.ItemId}."); return; }
-            foreach (var point in new Vector2[] { BabaiRelocation.Apply(new Vector2(-26.05f,.2f)), BabaiRelocation.Apply(new Vector2(-25.9f,-2.3f)) })
+            // Turn past the porch, then line up with the gap before aiming.
+            foreach (var point in storeWalk.Reverse().Concat(new Vector2[] {
+                         new(insideGap.X, BabaiRelocation.DoorZ - 2.25f), gapAt + Vector2.Left * 3.10f, insideGap }))
                 if (!await WalkTo(player, new(point.X, player.GlobalPosition.Y, point.Y), $"rear-house-drift-approach-{point.X}-{point.Y}")) return;
             AimAt(player, fenceUse.GlobalPosition);
             await PhysicsFrames(2);
@@ -200,29 +207,26 @@ public partial class Act1FirstPersonWalkthroughSmokeTest : Node
             { Fail($"rear-house could not set the shovel down: held={carry.HeldItem.ItemId}."); return; }
             // The opened service gap is walked through to the lower street
             // side and back: the EX13 chain's short passage works both ways.
-            foreach (var point in new Vector2[] { BabaiRelocation.Apply(new Vector2(-24.3f,-2.85f)), BabaiRelocation.Apply(new Vector2(-25.4f,-2.85f)) })
+            foreach (var point in new Vector2[] { gapAt + Vector2.Right * 1.10f, insideGap })
                 if (!await WalkTo(player, new(point.X, player.GlobalPosition.Y, point.Y), $"rear-house-gap-{point.X}-{point.Y}")) return;
             GD.Print($"act1-discovery-walk: PASS loop=yard-service-gap mode=physical-characterbody-walk distance={_walkedMeters:F2}m no-player-teleport=true ex13-shovel-clear-gap-open=true");
-            // The rear minaret-view discovery is reached through the yard's
-            // south band behind the house and the south-fence opening at
-            // x=-32.5 (verified by the standability grid, 2026-09-28).
-            // Through the rear neighbour gate (the deliberate 2026-09-28
-            // passage) and down the west field into the rear field.
-            foreach (var point in new Vector2[] { new(-30.5f, -.8f), new(-32.3f, -1.6f), new(-33.4f, -2.2f),
-                         new(-34.4f, -2.7f), new(-35.2f, -3.0f), new(-36.0f, -3.25f), new(-36.4f, -4.4f),
-                         new(-36.5f, -6.0f), new(-36.5f, -7.2f), new(-35.8f, -8.8f), new(-34.6f, -12.0f),
-                         new(-34.9f, -13.4f) })
+            // Cross the rear gate on its centre line, then step back inside
+            // to the sight line at the rebuilt house's actual rear corner.
+            var rearPost = yardCore.GetNode<Node3D>("RearYardGate/RearGateLeafHinge").GlobalPosition;
+            var throughGate = new Vector2(rearPost.X - .95f, rearPost.Z - .67f);
+            var rearWalk = new Vector2[] { insideGap, yardTurn, storeWalk[1],
+                new(shedDoor.X, throughGate.Y), new(rearPost.X + 1f, throughGate.Y) };
+            foreach (var point in rearWalk.Skip(1).Append(throughGate).Append(rearWalk[^1]))
                 if (!await WalkTo(player, new(point.X, player.GlobalPosition.Y, point.Y), $"rear-house-rear-{point.X}-{point.Y}")) return;
             var sceneBefore = bridge.ActiveSceneId;
-            if (!await InteractAt(player, ray, Interaction("discover-house-exterior-rear-minaret-view"))) return;
+            var rearViewId = Interaction("discover-house-exterior-rear-minaret-view");
+            var rearStand = FindInteraction(rearViewId, GetTree().Root)?.GetMeta("accessAnchor").AsVector3();
+            if (!await InteractAt(player, ray, rearViewId, approachOverride: rearStand)) return;
             (GetTree().GetFirstNodeInGroup("journal_ui") as JournalUi)?.GetNode<Button>("Screen/Book/Layout/Header/Close").EmitSignal(Button.SignalName.Pressed);
             await Frames(35);
             if (bridge.ActiveSceneId != sceneBefore)
             { Fail("The rear minaret view discovery changed the scene."); return; }
-            foreach (var point in new Vector2[] { new(-34.6f, -12.0f), new(-35.8f, -8.8f), new(-36.5f, -7.2f),
-                         new(-36.5f, -6.0f), new(-36.4f, -4.4f), new(-36.0f, -3.25f), new(-35.2f, -3.0f),
-                         new(-34.4f, -2.7f), new(-33.4f, -2.2f), new(-32.3f, -1.6f), new(-30.5f, -.8f),
-                         BabaiRelocation.Apply(new Vector2(-25.9f,-2.3f)), BabaiRelocation.Apply(new Vector2(-26.2f,-2.85f)) })
+            foreach (var point in rearWalk.Reverse())
                 if (!await WalkTo(player, new(point.X, player.GlobalPosition.Y, point.Y), $"rear-house-return-{point.X}-{point.Y}")) return;
             GD.Print($"act1-discovery-walk: PASS loop=rear-minaret-view mode=physical-characterbody-walk distance={_walkedMeters:F2}m no-player-teleport=true");
             await GodotSmokeCleanup.ReleaseAsync(demo);

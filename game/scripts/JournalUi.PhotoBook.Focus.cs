@@ -141,6 +141,10 @@ public partial class JournalUi
         {
             status.Text = !_photoBookActionBusy && _focusedPhotoEntry is { Visible: true, Disabled: true }
                 ? _photoBookEntryHint.Text : _photoBookActionStatus.Text;
+            if (!_photoBookActionBusy && _focusedPhotoBack && selected is { PhotoId: "P-FOREST", BackRead: true }
+                && _bridge is { ActiveSceneId: "urman.fullgame:scene/pw-home", IsPhotoBookProjectionDeferred: false } bridge
+                && bridge.IsInteractionAvailable(InitialPhotoTalkId) && InitialHomePhotoTaskPending(bridge))
+                status.Text = "Әби рядом. Можно вернуться к столу и спросить, кто это написал.";
             status.Visible = !string.IsNullOrWhiteSpace(status.Text);
         }
     }

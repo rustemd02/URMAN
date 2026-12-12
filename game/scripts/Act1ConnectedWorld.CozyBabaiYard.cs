@@ -35,6 +35,8 @@ public partial class Act1ConnectedWorld
         BuildBabaiToolStore(shed);
         FitStorageWalk(core, shed);
         FitYardSweepWell(core.GetNode<Node3D>("BabaiEbiYard/BabaiYardSweepWell"), shed);
+        if (_babaiYardSideFenceCollision is { } fence)
+            BuildBabaiFrontGarden(core.GetNode<Node3D>("BabaiYardSideGateExploration"), fence);
         var workshop=core.GetNode<Node3D>("YardRepairCorner");
         var before=workshop.GlobalTransform;
         workshop.GlobalTransform=new Transform3D(new Basis(Vector3.Up,Mathf.Pi),shed.ToGlobal(new(0,.10f,-1.42f)));

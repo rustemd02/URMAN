@@ -324,6 +324,7 @@ public partial class Act1ConnectedWorld
         }
         ApplyBathhouseState();
         ApplyPlayerFootwearState();
+        RefreshBabaiLightSwitches();
     }
 
     internal bool TryGetSchoolEntranceObjectivePoint(Node3D school, float closedStandoffZ,

@@ -51,7 +51,10 @@ public partial class OldPcUi
     private DocumentImageReader _pictureReader = null!;
     private long _pictureVersion;
     private bool _settingEditor;
-    private ItemList _vocabularyList = null!;
+    private ItemList _dictionaryList = null!;
+    private object? _vocabularySession;
+    // The desktop restores focus here after Alt+Tab or a minimize.
+    private Control _vocabularyList => _pairRound is null ? _dictionaryList : PairFocus;
     private RichTextLabel _vocabularyReader = null!;
     private Label _vocabularyStatus = null!;
     private Button _vocabularySearch = null!;
@@ -82,9 +85,9 @@ public partial class OldPcUi
         var body = CreateDesktopWindow("vocabulary", "Татарский словарь", out _);
         var split = new HSplitContainer { Name = "Layout", SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         body.AddChild(split);
-        _vocabularyList = new ItemList { Name = "Entries", SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+        _dictionaryList = new ItemList { Name = "Entries", SizeFlagsVertical = Control.SizeFlags.ExpandFill,
             CustomMinimumSize = new Vector2(220, 0), FocusMode = Control.FocusModeEnum.All };
-        split.AddChild(_vocabularyList);
+        split.AddChild(_dictionaryList);
         var reader = new VBoxContainer { Name = "Reader", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         split.AddChild(reader);
         _vocabularyReader = new RichTextLabel { Name = "Text", BbcodeEnabled = false,
@@ -100,29 +103,44 @@ public partial class OldPcUi
             var word = bridge.LearnedVocabulary().FirstOrDefault(item => item.Id == wordId);
             if (word is not null) SearchForTerm(word.Term);
         });
-        _vocabularyList.ItemSelected += SelectVocabulary;
+        _dictionaryList.ItemSelected += SelectVocabulary;
+        BuildWordPairs(body, split, reader);
         RefreshVocabulary();
     }
 
     private void RefreshVocabulary()
     {
-        if (_vocabularyList is null) return;
-        var previous = _activeVocabularyId;
-        _vocabularyEntries = _bridge?.LearnedVocabulary() ?? [];
-        _vocabularyList.Clear();
+        if (_dictionaryList is null) return;
+        var session = _bridge?.SessionIdentity;
+        IReadOnlyList<ResolvedVocabularyEntry> entries = session is null ? [] : _bridge!.LearnedVocabulary();
+        var changedSession = !ReferenceEquals(_vocabularySession, session);
+        // Desktop checkpoints also notify the UI. Do not reset the reading
+        // position or the board unless the vocabulary projection changed.
+        if (!changedSession && session is not null && entries.Count == _vocabularyEntries.Count
+            && entries.Zip(_vocabularyEntries).All(pair => pair.First.Id == pair.Second.Id
+                && pair.First.Term == pair.Second.Term && pair.First.Language == pair.Second.Language
+                && pair.First.Meaning == pair.Second.Meaning && pair.First.Status == pair.Second.Status
+                && pair.First.SourceTitle == pair.Second.SourceTitle && pair.First.SourceId == pair.Second.SourceId
+                && pair.First.Examples.SequenceEqual(pair.Second.Examples))) return;
+
+        _vocabularySession = session;
+        var previous = changedSession ? null : _activeVocabularyId;
+        _vocabularyEntries = entries;
+        RefreshWordPairs(changedSession);
+        _dictionaryList.Clear();
         foreach (var entry in _vocabularyEntries)
         {
             var status = entry.Status == "confirmed" ? "✓" : "?";
-            var row = _vocabularyList.AddItem($"{status} {entry.Term}");
-            _vocabularyList.SetItemMetadata(row, entry.Id);
-            _vocabularyList.SetItemTooltip(row,
+            var row = _dictionaryList.AddItem($"{status} {entry.Term}");
+            _dictionaryList.SetItemMetadata(row, entry.Id);
+            _dictionaryList.SetItemTooltip(row,
                 entry.Status == "confirmed" ? "Значение подтверждено" : "Пока только гипотеза");
         }
 
         _vocabularySearch.Visible = _vocabularyEntries.Count > 0;
-        _vocabularyStatus.Text = _vocabularyEntries.Count == 0
-            ? "В словаре пока нет найденных слов."
-            : $"Слов в словаре: {_vocabularyEntries.Count} · показываются только найденные слова";
+        _vocabularyStatus.Text = _pairStart.Disabled
+            ? "Чтобы собрать пары, нужны два слова с подтверждённым значением."
+            : $"Слов в словаре — {_vocabularyEntries.Count}. В игре участвуют только слова с галочкой.";
         if (_vocabularyEntries.Count == 0)
         {
             _activeVocabularyId = null;
@@ -141,9 +159,9 @@ public partial class OldPcUi
             }
         }
         index = Math.Clamp(index, 0, _vocabularyEntries.Count - 1);
-        _vocabularyList.Select(index);
+        _dictionaryList.Select(index);
         RenderVocabulary(_vocabularyEntries[index]);
-        _vocabularyList.EnsureCurrentIsVisible();
+        _dictionaryList.EnsureCurrentIsVisible();
     }
 
     private void SelectVocabulary(long index)

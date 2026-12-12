@@ -119,7 +119,8 @@ public partial class Act1ConnectedWorld
             var front = shell.GlobalBasis.Z.Normalized();
             var right = Vector3.Up.Cross(front);
             if (VillageSeason.Cozy)
-                PlaceTeaTable(tables, shell.ToGlobal(new(2.62f, 0, BabaiHousePlan.WallFront + 1.48f)),
+                // Keep the stool clear of the service gap and shovel drop.
+                PlaceTeaTable(tables, shell.ToGlobal(new(.45f, 0, BabaiHousePlan.WallFront + 1.48f)),
                     new Basis(right, Vector3.Up, front));
             // Low fruit bushes below the last window, beyond the porch steps.
             foreach (var x in new[] { 4.38f, 5.29f, 6.05f })

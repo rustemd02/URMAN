@@ -266,6 +266,7 @@ internal partial class BabaiDominoes : Control, IAccessibilitySettingsTarget
     {
         _rules = !_rules;
         _hover = default;
+        MouseDefaultCursorShape = CursorShape.Arrow;
         SetProcess(!_rules && ((_babai && !_finished) || _settle > 0));
         QueueRedraw();
     }
@@ -295,6 +296,7 @@ internal partial class BabaiDominoes : Control, IAccessibilitySettingsTarget
             bool accept = inputEvent.IsActionPressed("ui_accept");
             if (_rules) { if (accept) ToggleRules(); return; }
             _hover = default;
+            MouseDefaultCursorShape = CursorShape.Arrow;
             if (accept) Confirm();
             else if (inputEvent.IsActionPressed("ui_left")) Navigate(-1);
             else if (inputEvent.IsActionPressed("ui_right")) Navigate(1);

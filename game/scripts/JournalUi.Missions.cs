@@ -9,6 +9,8 @@ public partial class JournalUi
 {
     private const string MissionHomeZone = "house_old_pc";
     private const string MissionStreetZone = "village_day";
+    private const string InitialPhotoTalkSlug = "pw-home-forest-print";
+    internal const string InitialPhotoTalkId = "urman.fullgame:interaction/" + InitialPhotoTalkSlug;
     private const string MissionPcAnchor = "ZoneHost/Act1ConnectedWorld/babay-abi-house/OldPc";
     private const string MissionBookAnchor = "ZoneHost/Act1ConnectedWorld/babay-abi-house/PhotoWorldFamilyBookTarget";
 
@@ -131,7 +133,14 @@ public partial class JournalUi
             return null;
 
         if (InitialHomePhotoTaskPending(bridge))
+        {
+            // The caption unlocks a real conversation. Keep the album actions
+            // available independently, including direct entry on existing saves.
+            if (activeSceneId == "urman.fullgame:scene/pw-home" && bridge.IsInteractionAvailable(InitialPhotoTalkId))
+                return HomeMission(bridge, "forest-family-caption", "Чей почерк?",
+                    "Покажите Гөлсинә надпись на обороте лесного снимка.", InitialPhotoTalkSlug, "Гөлсинә");
             return PhotoBookForestMission(bridge);
+        }
 
         if (ForestHomeResultPending(bridge))
             return HomeMission(bridge, "first-return-talk", "Рассказать о лесном снимке",

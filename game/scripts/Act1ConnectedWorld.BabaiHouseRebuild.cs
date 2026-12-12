@@ -40,7 +40,10 @@ public partial class Act1ConnectedWorld
             var joinery = DressBabaiLandmarkHouse(shell);
             BuildBabaiPorchNook(facade, shell, joinery);
             BuildBabaiClock(room);
+            BuildBabaiRadio(room);
+            BuildBabaiLightSwitches(room);
         };
+        yield return () => BuildBabaiTea(room);
         yield return () => AttachBabaiHouseOccluder(shell, roof);
         yield return () =>
         {

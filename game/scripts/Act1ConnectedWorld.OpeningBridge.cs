@@ -23,7 +23,7 @@ public partial class Act1ConnectedWorld
         var bounds = PublicBuildingShell.Bounds(house, cushion);
         var bed = new InteractionTarget
         {
-            Name = "FirstNightSleep", InteractionId = "urman.chapter1:interaction/first-night-sleep",
+            Name = "FirstNightSleep", InteractionId = FirstNightSleepId,
             Prompt = "Лечь спать до утра", CollisionLayer = 4, CollisionMask = 0,
             Position = bounds.GetCenter() + Vector3.Up * .15f
         };
@@ -35,6 +35,7 @@ public partial class Act1ConnectedWorld
             return false;
         };
         house.AddChild(bed);
+        BuildBabaiRest(house, bed, bounds);
     }
 
     internal void SetOpeningBridgeCollapse(float progress)
