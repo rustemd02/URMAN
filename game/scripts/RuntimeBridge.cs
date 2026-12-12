@@ -406,7 +406,8 @@ public partial class RuntimeBridge : Node
         _loadingTimeSampleUsec = Time.GetTicksUsec();
         player.SetSessionTransition(true);
         PlayTimeBoundary?.Invoke("load-start");
-        var loadingScreen = LoadingScreenUi.Show(this, "Возвращение в деревню", "Начинаем новую историю");
+        // The first image of the journey belongs to the bus. The album comes later.
+        var loadingScreen = LoadingScreenUi.Show(this, string.Empty, showPhotos: false);
         var sessionStarted = false;
         try
         {

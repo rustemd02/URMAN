@@ -18,7 +18,7 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
     private bool _cancelPointerPressed;
     private AccessibilitySettingsSnapshot _accessibility = AccessibilitySettingsSnapshot.Default;
 
-    public static LoadingScreenUi Show(Node owner, string title, string detail = "", Action? cancel = null)
+    public static LoadingScreenUi Show(Node owner, string title, string detail = "", Action? cancel = null, bool showPhotos = true)
     {
         var loading = new LoadingScreenUi
         {
@@ -26,6 +26,7 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
             Layer = 130,
             ProcessMode = ProcessModeEnum.Always
         };
+        loading._showPhotos = showPhotos;
         loading._titleText = title;
         loading._detailText = detail;
         loading._cancel = cancel;
@@ -149,6 +150,7 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
     }
 
     private Label _loadingWord = null!;
+    private bool _showPhotos = true;
     private PolaroidWall? _polaroids;
     private double _dotsElapsed;
     private int _dots;
@@ -174,23 +176,26 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
         shade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         _screen.AddChild(shade);
 
-        // A print develops in the middle of the dark while the place is prepared.
-        // Now and then something stands in it that should not be there.
-        _polaroids = new PolaroidWall
+        if (_showPhotos)
         {
-            Name = "LoadingPolaroids",
-            Slots = new[] { new Vector3(.5f, .42f, -3f), new Vector3(.52f, .43f, 4f) },
-            PrintWidth = 485f,
-            ResponsiveLayout = true,
-            MaxVisible = 2,
-            Interval = 5.2,
-            FigureEvery = 2,
-            ReducedMotion = _accessibility.ReducedMotion,
-            MouseFilter = Control.MouseFilterEnum.Ignore
-        };
-        _screen.AddChild(_polaroids);
-        _polaroids.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        _polaroids.AnchorBottom = .79f;
+            // A print develops in the middle of the dark while the place is prepared.
+            // Now and then something stands in it that should not be there.
+            _polaroids = new PolaroidWall
+            {
+                Name = "LoadingPolaroids",
+                Slots = new[] { new Vector3(.5f, .42f, -3f), new Vector3(.52f, .43f, 4f) },
+                PrintWidth = 485f,
+                ResponsiveLayout = true,
+                MaxVisible = 2,
+                Interval = 5.2,
+                FigureEvery = 2,
+                ReducedMotion = _accessibility.ReducedMotion,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            _screen.AddChild(_polaroids);
+            _polaroids.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+            _polaroids.AnchorBottom = .79f;
+        }
 
         var bottom = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         bottom.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
