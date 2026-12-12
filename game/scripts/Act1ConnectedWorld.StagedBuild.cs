@@ -306,38 +306,23 @@ public partial class Act1ConnectedWorld
     private IEnumerable<Action> BuildCoreWorldJobs()
     {
         Node3D? importedRoot = null;
-        yield return () =>
-        {
-            var packed = ResourceLoader.Load<PackedScene>(VillageExteriorKitScenePath)
-                ?? throw new InvalidOperationException(
-                    $"Act I village exterior neighbor parcel kit is missing: {VillageExteriorKitScenePath}.");
-            importedRoot = packed.Instantiate<Node3D>()
-                ?? throw new InvalidOperationException(
-                    $"Act I village exterior neighbor parcel kit did not instantiate: {VillageExteriorKitScenePath}.");
-        };
         try
         {
+            // Cancellation can happen after the instantiate job and before
+            // validation. Own the detached source from the first yield.
+            yield return () =>
+            {
+                var packed = ResourceLoader.Load<PackedScene>(VillageExteriorKitScenePath)
+                    ?? throw new InvalidOperationException(
+                        $"Act I village exterior neighbor parcel kit is missing: {VillageExteriorKitScenePath}.");
+                importedRoot = packed.Instantiate<Node3D>()
+                    ?? throw new InvalidOperationException(
+                        $"Act I village exterior neighbor parcel kit did not instantiate: {VillageExteriorKitScenePath}.");
+            };
             yield return () =>
             {
                 var root = importedRoot ?? throw new InvalidOperationException("The staged village kit was not prepared.");
-                var kitRoot = root;
-                            if (!string.Equals(root.Name.ToString(), VillageExteriorKitRootName, StringComparison.Ordinal))
-                            {
-                                kitRoot = root.GetNodeOrNull<Node3D>(VillageExteriorKitRootName)
-                                    ?? throw new InvalidOperationException(
-                                        $"Act I village exterior neighbor parcel is missing authored root '{VillageExteriorKitRootName}'.");
-                            }
-
-                            var collisionNodes = FindDescendants<Node>(kitRoot)
-                                .Where(node => node is CollisionObject3D or CollisionShape3D)
-                                .ToArray();
-                            if (collisionNodes.Length > 0)
-                            {
-                                throw new InvalidOperationException(
-                                    $"Act I village exterior neighbor parcel kit must be presentation-only; found {collisionNodes.Length} collision nodes.");
-                            }
-
-                            _activeVillageExteriorKitRoot = kitRoot;
+                _activeVillageExteriorKitRoot = RequireVillageKitRoot(root);
             };
             var core = new Node3D { Name = "Act1CoreWorldGreybox" };
             yield return () =>

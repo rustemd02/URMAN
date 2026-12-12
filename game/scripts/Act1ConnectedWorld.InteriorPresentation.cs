@@ -33,22 +33,11 @@ public partial class Act1ConnectedWorld
         }
     }
 
-    private void UpdatePhysicalInteriorPresentation()
+    private void UpdatePhysicalInteriorPresentation(Vector3 viewer, Vector3 weatherViewer)
     {
-        // Uses the Act1ConnectedWorld._lifePlayer cache through LifePlayer(): the same
-        // node the group query returned while it is alive, re-resolved only after it
-        // was disposed. This pass runs before the cache line in _Process, so the
-        // first frame still fills the cache here and no query is repeated after it.
-        if (!IsBuilt || LifePlayer() is not { } player) return;
-        // A protected view capture flies its own camera into rooms while the player
-        // stays parked outside; shelter follows that camera so a frame of the mosque
-        // hall is not snowed on (station capture 10.10, mosque_hall).
-        var viewer = GetViewport().GetCamera3D() is { } camera && camera.Name == "DevViewCamera"
-            ? camera.GlobalPosition : player.GlobalPosition;
         // Precipitation is a camera/roof boundary, independent of foot-based
         // interaction and atmosphere states. Hide it immediately at the threshold.
         _physicalWeather ??= GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld");
-        var weatherViewer = GetViewport().GetCamera3D()?.GlobalPosition ?? viewer;
         var precipitationSheltered = _physicalWeather.IsPrecipitationSheltered(weatherViewer);
         if (_physicalPrecipitationSheltered != precipitationSheltered)
         {
@@ -74,7 +63,6 @@ public partial class Act1ConnectedWorld
             return;
         }
         _physicalInterior = interior;
-        _physicalWeather ??= GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld");
         _physicalAmbience ??= GetTree().GetFirstNodeInGroup("ambient_audio") as AmbientAudioDirector;
         _physicalAmbience?.SetPhysicalShelter(interior.Length > 0);
         RefreshIndoorAtmosphereGrade();

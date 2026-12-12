@@ -72,43 +72,42 @@ public partial class Act1ConnectedWorld
         _chimneySmokeSystem.Initialize(this,_households,_villageLife,
             GetViewport().GetCamera3D()?.GlobalPosition??LifePlayer()?.GlobalPosition??Vector3.Zero);
     }
-    private void UpdateVillageHouseholds(double delta)
+    private void UpdateVillageHouseholds(double delta, FirstPersonController player, Vector3 position,
+        Vector3 cameraPosition, bool presenting)
     {
-        if(_households is null || LifePlayer() is not { } player)return;
-        var camera=GetViewport().GetCamera3D();
-        var contextAudible=_physicalInterior.Length==0 && !player.ModalOpen && !player.SessionTransitionActive
-            && _lifeCue?.IsPresenting!=true && !GetTree().Paused && !ArrivalFlyoverCameraActive();
+        if (_households is null) return;
+        var audible = !player.ModalOpen && !presenting && !GetTree().Paused && !_lifeCameraIsArrivalFlyover;
+        var outside = _physicalInterior.Length == 0;
+        var transitioning = player.SessionTransitionActive;
+        var day = ActiveZoneId == "village_day";
+        var night = ActiveZoneId == "kara_urman_night";
+        var forestAudible = (day || night) && outside && audible;
+        var villageAudible = forestAudible && !transitioning;
+        var clubAudible = day && audible;
         // The Kara night zone is the authored night state of the same village,
         // so it gets its own audible path instead of the director going fully
         // silent there: night-only motifs and the VillageSoundMoodDirector
         // night levels become reachable, while interiors, the mosque, dialogue,
         // pause and the flyover still cut both zones. The day zone keeps
         // night=false, so dayOnly filtering stays honest.
-        var dayAudible=ActiveZoneId=="village_day" && contextAudible;
-        var night=ActiveZoneId=="kara_urman_night";
-        var villageAudible=dayAudible || (night && contextAudible);
         // Inaudible Tick still advances the director's clock. A transition
         // must also preserve its remaining deadline and fractional tick.
-        _households.Tick(player.SessionTransitionActive ? 0d : delta,
-            camera?.GlobalPosition??player.GlobalPosition,player.GlobalPosition,villageAudible,night);
-        _soundMood?.Tick(delta,ActiveZoneId,villageAudible);
+        _households.Tick(transitioning ? 0d : delta, cameraPosition, position, villageAudible, night);
+        _soundMood?.Tick(delta, ActiveZoneId, villageAudible);
         // Smoke follows the zone gate, not the audio gate: it stays alive during
         // dialogue and the arrival flyover, and freezes under reduced motion
         // exactly like the authored village-life plumes already do.
-        _chimneySmokeSystem?.Tick(delta,camera?.GlobalPosition??player.GlobalPosition,
-            ActiveZoneId=="village_day",!player.ReducedMotion);
-        var forestAudible=(ActiveZoneId is "village_day" or "kara_urman_night")
-            && _physicalInterior.Length==0 && !player.ModalOpen && _lifeCue?.IsPresenting!=true
-            && !GetTree().Paused && !ArrivalFlyoverCameraActive();
-        _forestEdge?.Tick(delta,player.GlobalPosition,forestAudible);
-        var clubAudible=ActiveZoneId=="village_day" && !player.ModalOpen && _lifeCue?.IsPresenting!=true
-            && !GetTree().Paused && !ArrivalFlyoverCameraActive();
-        _gramophone?.Tick(delta,player.GlobalPosition,clubAudible);
+        _chimneySmokeSystem?.Tick(delta, cameraPosition, day, !player.ReducedMotion);
+        _forestEdge?.Tick(delta, position, forestAudible);
+        _gramophone?.Tick(delta, position, clubAudible);
         // Indoors goes to the PA separately: the square horns must stop in the
         // mosque/bath/school while the club's own speakers stay an indoor
         // exception (VillagePaSystem.Tick decides by mode).
-        _paSystem?.Tick(delta,player.GlobalPosition,clubAudible,_physicalInterior.Length>0);
-        _silhouettes?.Tick(delta,camera?.GlobalPosition??player.GlobalPosition,dayAudible);
-        _mosqueSanctuary?.Tick(delta,player.GlobalPosition,FacilityInteriorAt(player.GlobalPosition)=="mosque");
+        _paSystem?.Tick(delta, position, clubAudible, !outside);
+        _silhouettes?.Tick(delta, cameraPosition, day && villageAudible);
+        // The live room was resolved at the player's feet earlier this frame.
+        // A detached capture camera can be in a different building.
+        _mosqueSanctuary?.Tick(delta, position,
+            (IsBuilt && !_lifeCameraIsDevView ? _physicalInterior : FacilityInteriorAt(position)) == "mosque");
     }
 }

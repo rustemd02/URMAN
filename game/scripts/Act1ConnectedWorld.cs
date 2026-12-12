@@ -216,11 +216,12 @@ public partial class Act1ConnectedWorld : Node3D
     private FirstPersonController? _lifePlayer;
     private AudioCueUi? _lifeCue;
     private bool? _lifeMotionAllowed;
-    // Active camera of the moment plus the answer for it. Only a Node reference is
-    // retained (non-owning), never a String/StringName, and the name is converted
-    // once per camera change instead of allocating a String on every frame.
+    private bool? _lifeSmokeMoving;
+    private static readonly StringName LifeEventTimeKey = "eventTime";
+    private static readonly StringName LegacySignSuppressionKey = "legacySignSuppression";
     private Camera3D? _lifeCamera;
     private bool _lifeCameraIsArrivalFlyover;
+    private bool _lifeCameraIsDevView;
     private float _lifeWait = 28f;
     private float _lifeTime;
     private int _lifeEvent;
@@ -303,6 +304,10 @@ public partial class Act1ConnectedWorld : Node3D
     {
         VisibilityChanged -= OnConnectedWorldVisibilityChanged;
         RestoreConnectedWorldOcclusionCulling();
+        _lifePlayer = null;
+        _lifeCue = null;
+        _lifeCamera = null;
+        _lifeCameraIsArrivalFlyover = _lifeCameraIsDevView = false;
         if (_runtimeBridgeSubscribed && _runtimeBridge is not null && GodotObject.IsInstanceValid(_runtimeBridge))
         {
             _runtimeBridge.RuntimeStateChanged -= OnRuntimeStateChanged;
@@ -599,28 +604,32 @@ public partial class Act1ConnectedWorld : Node3D
     private void ApplyInteractionRouting()
     {
         ActiveInteractionTargetCount = 0;
+        var night = ActiveZoneId == "kara_urman_night";
         foreach (var (candidateZoneId, bindings) in _interactionsByZone)
         {
             var isActiveZone = string.Equals(candidateZoneId, ActiveZoneId, StringComparison.Ordinal);
-            foreach (var binding in bindings)
+            for (var i = 0; i < bindings.Count; i++)
             {
+                var binding = bindings[i];
+                var target = binding.Node;
                 // A suppressed legacy target keeps layer 0 for good: this pass
                 // re-applies the captured layer on every scene change, so a
                 // one-shot suppression is undone the next time the zone routes.
-                var enabled = !binding.Node.HasMeta("legacySignSuppression")
-                    && !(ActiveZoneId == "kara_urman_night" && (binding.Node.Name == "AlsuNpc"
-                        || _rinatStage is null or "village" && binding.Node.Name == "RinatNpc"))
-                    && (isActiveZone || _runtimeBridge?.IsWorldInteraction(binding.Node.InteractionId) == true)
+                var enabled = !target.HasMeta(LegacySignSuppressionKey)
+                    && !(night && (target.Name == "AlsuNpc"
+                        || _rinatStage is null or "village" && target.Name == "RinatNpc"))
+                    && (isActiveZone || _runtimeBridge?.IsWorldInteraction(target.InteractionId) == true)
                     // Routing follows authored availability: a shut world gate
                     // must keep the target aimable, otherwise the player never
                     // learns why the place cannot be read yet.
-                    && binding.Node.IsSemanticallyAvailable();
-                binding.Node.CollisionLayer = enabled ? binding.CollisionLayer : 0;
-                binding.Node.CollisionMask = enabled ? binding.CollisionMask : 0;
-                if (enabled)
-                {
-                    ActiveInteractionTargetCount++;
-                }
+                    && target.IsSemanticallyAvailable();
+                // Availability and the night owner can also update these
+                // live. Compare with the body itself on every routing pass.
+                var layer = enabled ? binding.CollisionLayer : 0u;
+                var mask = enabled ? binding.CollisionMask : 0u;
+                if (target.CollisionLayer != layer) target.CollisionLayer = layer;
+                if (target.CollisionMask != mask) target.CollisionMask = mask;
+                if (enabled) ActiveInteractionTargetCount++;
             }
         }
 
@@ -1018,26 +1027,36 @@ public partial class Act1ConnectedWorld : Node3D
             CullMode = BaseMaterial3D.CullModeEnum.Disabled, Roughness = 1f
         };
         var smokeMesh = new QuadMesh { Size = Vector2.One, Material = smokeMaterial };
-        var anchors = new List<Vector3>();
-        var roofMeshes = FindDescendants<MeshInstance3D>(core).Where(mesh => mesh.Mesh is not null && mesh.IsVisibleInTree()
-            && (mesh.Name.ToString().Contains("Roof", StringComparison.OrdinalIgnoreCase)
-                || mesh.Name.ToString().Contains("Chimney", StringComparison.OrdinalIgnoreCase))).ToArray();
-        foreach (var chimney in FindDescendants<MeshInstance3D>(core)
-            .Where(mesh => mesh.Mesh is not null && mesh.IsVisibleInTree()
-                && mesh.Name.ToString().Contains("Chimney", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(mesh => mesh.GlobalPosition.DistanceSquaredTo(new Vector3(-12f, 0f, 8f))))
+        // A chimney is also a possible obstruction. Take a single snapshot
+        // before adding smoke, with each world-space bound measured once.
+        var roofs = new List<(MeshInstance3D Mesh, Aabb Bounds, bool IsChimney)>();
+        foreach (var mesh in FindDescendants<MeshInstance3D>(core))
         {
-            var bounds = chimney.GlobalTransform * chimney.Mesh.GetAabb();
+            if (!mesh.IsVisibleInTree()) continue;
+            var name = mesh.Name.ToString();
+            var chimney = name.Contains("Chimney", StringComparison.OrdinalIgnoreCase);
+            if (!chimney && !name.Contains("Roof", StringComparison.OrdinalIgnoreCase)) continue;
+            if (mesh.Mesh is not { } source) continue;
+            var bounds = mesh.GlobalTransform * source.GetAabb();
+            if (bounds.End.X < -42f || bounds.Position.X > 42f
+                || bounds.End.Z < -40f || bounds.Position.Z > 40f) continue;
+            roofs.Add((mesh, bounds, chimney));
+        }
+        var smokeSources = new CpuParticles3D[2];
+        var placed = 0;
+        var previousTop = Vector3.Zero;
+        foreach (var (chimney, bounds, _) in roofs.Where(candidate => candidate.IsChimney)
+            .OrderBy(candidate => candidate.Mesh.GlobalPosition.DistanceSquaredTo(new Vector3(-12f, 0f, 8f))))
+        {
             var top = bounds.GetCenter(); top.Y = bounds.End.Y;
             if (top.Z < -40f || top.Z > 40f || Mathf.Abs(top.X) > 42f
-                || anchors.Any(anchor => anchor.DistanceTo(top) < 14f)) continue;
+                || placed != 0 && previousTop.DistanceTo(top) < 14f) continue;
             // IsVisibleInTree does not prove that a kit chimney emerges above
             // overlapping authored roofs. Reject covered outlets using real faces.
             var covered = false;
-            foreach (var roof in roofMeshes)
+            foreach (var (roof, roofBounds, _) in roofs)
             {
                 if (roof == chimney) continue;
-                var roofBounds = roof.GlobalTransform * roof.Mesh.GetAabb();
                 if (top.X < roofBounds.Position.X || top.X > roofBounds.End.X
                     || top.Z < roofBounds.Position.Z || top.Z > roofBounds.End.Z || roofBounds.End.Y <= top.Y + .03f) continue;
                 var from = roof.ToLocal(top + Vector3.Up * .03f);
@@ -1049,12 +1068,12 @@ public partial class Act1ConnectedWorld : Node3D
                 if (covered) break;
             }
             if (covered) continue;
-            anchors.Add(top);
+            previousTop = top;
             GD.Print($"village-chimney: {chimney.GetPath()} top={top}");
             var scale = new Curve(); scale.AddPoint(new Vector2(0f, .20f)); scale.AddPoint(new Vector2(1f, 1.65f));
             var smoke = new CpuParticles3D
             {
-                Name = $"ChimneySmoke{anchors.Count}", Emitting = true, Amount = 18, Lifetime = 6.5, Preprocess = 4,
+                Name = $"ChimneySmoke{placed + 1}", Emitting = true, Amount = 18, Lifetime = 6.5, Preprocess = 4,
                 LocalCoords = false, Mesh = smokeMesh, Direction = new Vector3(.20f, 1f, .10f),
                 Spread = 8f, Gravity = new Vector3(.08f, .04f, .045f),
                 InitialVelocityMin = .45f, InitialVelocityMax = .65f,
@@ -1068,10 +1087,12 @@ public partial class Act1ConnectedWorld : Node3D
             smoke.GlobalPosition = top;
             smoke.Restart();
             smoke.SetMeta("chimneyOwner", chimney.GetPath().ToString());
-            if (anchors.Count == 2) break;
+            smokeSources[placed++] = smoke;
+            if (placed == smokeSources.Length) break;
         }
-        _chimneySmoke = _villageLife.GetChildren().OfType<CpuParticles3D>().ToArray();
-        if (anchors.Count != 2) throw new InvalidOperationException("Village life requires two uncovered chimney tops.");
+        if (placed != smokeSources.Length) throw new InvalidOperationException("Village life requires two uncovered chimney tops.");
+        _chimneySmoke = smokeSources;
+        _lifeSmokeMoving = null;
     }
 
     private void BuildVillageLifePreviewPlacements(Node3D core)
@@ -1086,57 +1107,43 @@ public partial class Act1ConnectedWorld : Node3D
         BuildVillageLifeKitPlacements(_villageLife);
     }
 
-    private static (Node3D Cat, Node3D Crow) BuildVillageLifeKitPlacements(Node3D parent)
+    private (Node3D Cat, Node3D Crow) BuildVillageLifeKitPlacements(Node3D parent)
     {
-        var source = ResourceLoader.Load<PackedScene>(VillageExteriorKitScenePath).Instantiate<Node3D>();
-        try
-        {
-            var cat = FindDescendants<Node3D>(source).Single(node => node.Name == "AmbientCat");
-            var placedCat = AttachAct1ExteriorKitComponent(parent, cat, "YardCat",
-                LifeGround(-28.3f, 6.4f), 90f, Vector3.One, "village_day@babai-cleared-approach");
-            var crow = FindDescendants<Node3D>(source).Single(node => node.Name == "AmbientCrow");
-            var placedCrow = AttachAct1ExteriorKitComponent(parent, crow, "Crow0", Vector3.Zero,
-                90f, Vector3.One, "village_day@above-street");
-            return (placedCat, placedCrow);
-        }
-        finally
-        {
-            source.Free();
-        }
+        // The last core job consumes these two unique components. The
+        // remaining preview board is still owned by BuildCoreWorldJobs.
+        var source = ActiveVillageKit;
+        var cat = source.GetNode<Node3D>("AmbientCat");
+        var crow = source.GetNode<Node3D>("AmbientCrow");
+        var placedCat = AttachAct1ExteriorKitComponent(parent, cat, "YardCat",
+            LifeGround(-28.3f, 6.4f), 90f, Vector3.One, "village_day@babai-cleared-approach");
+        var placedCrow = AttachAct1ExteriorKitComponent(parent, crow, "Crow0", Vector3.Zero,
+            90f, Vector3.One, "village_day@above-street");
+        return (placedCat, placedCrow);
     }
 
     private static Vector3 LifeGround(float x, float z) =>
         new(x, AgentBAct1HeightField.CollisionGround(x, z) - .01f, z);
 
-    /// <summary>
-    /// The one player controller, resolved through the existing field cache.
-    /// IsInstanceValid re-resolves only after a zone rebuild disposed the node, so
-    /// the per-frame GetFirstNodeInGroup query disappears while a live player is
-    /// cached; which node is returned is unchanged.
-    /// </summary>
     private FirstPersonController? LifePlayer()
     {
-        if (_lifePlayer is not null && !IsInstanceValid(_lifePlayer)) _lifePlayer = null;
+        if (_lifePlayer is not null && (!IsInstanceValid(_lifePlayer) || !_lifePlayer.IsInsideTree()))
+            _lifePlayer = null;
         return _lifePlayer ??= GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
     }
 
-    /// <summary>
-    /// True while the active camera is the authored arrival flyover camera. The name
-    /// is only converted when the active camera changes, so no String is allocated per
-    /// frame; the camera is created and named once in Act1DemoRoot.IntroFlyover and is
-    /// never renamed in code, so a cached answer stays valid for as long as that node
-    /// remains the current camera.
-    /// </summary>
-    private bool ArrivalFlyoverCameraActive()
+    // Both special cameras are named once when created. The active camera
+    // can change at any frame, including a cut in the middle of a zone.
+    private Camera3D? CurrentLifeCamera()
     {
         var camera = GetViewport().GetCamera3D();
         if (!ReferenceEquals(camera, _lifeCamera))
         {
             _lifeCamera = camera;
-            _lifeCameraIsArrivalFlyover = camera is not null
-                && camera.Name.ToString() == "Act1ArrivalFlyoverCamera";
+            var name = camera?.Name.ToString();
+            _lifeCameraIsArrivalFlyover = name == "Act1ArrivalFlyoverCamera";
+            _lifeCameraIsDevView = name == "DevViewCamera";
         }
-        return _lifeCameraIsArrivalFlyover;
+        return camera;
     }
 
     public override void _Process(double delta)
@@ -1145,28 +1152,35 @@ public partial class Act1ConnectedWorld : Node3D
 
         // First frame: every owner has placed its solids; trim relief that shows through them.
         if (!_snowReliefClipped) ClipSnowReliefUnderStructures();
-        UpdatePhysicalInteriorPresentation();
-        UpdateVillageHouseholds(delta);
+        var player = LifePlayer();
+        var camera = CurrentLifeCamera();
+        if (_lifeCue is not null && (!IsInstanceValid(_lifeCue) || !_lifeCue.IsInsideTree()))
+            _lifeCue = null;
+        _lifeCue ??= GetTree().GetFirstNodeInGroup("audio_cue_ui") as AudioCueUi;
+        var presenting = _lifeCue?.IsPresenting == true;
+        if (player is not null)
+        {
+            var position = player.GlobalPosition;
+            var cameraPosition = camera?.GlobalPosition ?? position;
+            if (IsBuilt)
+                UpdatePhysicalInteriorPresentation(_lifeCameraIsDevView ? cameraPosition : position, cameraPosition);
+            UpdateVillageHouseholds(delta, player, position, cameraPosition, presenting);
+        }
         WatchSuspensionBridge();
         TickSuspensionDynamics(delta);
         if (_villageLife is null) return;
-        _lifePlayer = LifePlayer();
-        _lifeCue ??= GetTree().GetFirstNodeInGroup("audio_cue_ui") as AudioCueUi;
         var inhabited = ActiveZoneId == "village_day";
         if (_villageLife.Visible != inhabited) _villageLife.Visible = inhabited;
-        var moving = inhabited && _lifePlayer is not null && !_lifePlayer.ModalOpen
-            && !_lifePlayer.ReducedMotion && _lifeCue?.IsPresenting != true;
-        var smokeMoving = moving || inhabited && _lifePlayer?.ReducedMotion != true
-            && ArrivalFlyoverCameraActive();
-        foreach (var smoke in _chimneySmoke)
+        var moving = inhabited && player is not null && !player.ModalOpen
+            && !player.ReducedMotion && !presenting;
+        var smokeMoving = moving || inhabited && player?.ReducedMotion != true && _lifeCameraIsArrivalFlyover;
+        if (_lifeSmokeMoving != smokeMoving)
         {
-            // Writing an unchanged SpeedScale is unobservable (the property already
-            // holds this exact float), so only the target that actually differs is set.
-            var speedScale = smokeMoving ? 1f : 0f;
-            if (smoke.SpeedScale != speedScale) smoke.SpeedScale = speedScale;
+            foreach (var smoke in _chimneySmoke) smoke.SpeedScale = smokeMoving ? 1f : 0f;
+            _lifeSmokeMoving = smokeMoving;
         }
 
-        UpdateConversationFacing();
+        if (player is not null) UpdateConversationFacing();
         // motionAllowed is read back as a bool (AsBool() in the route capture, so the
         // key must exist from the first pass) and set nowhere else: caching the last
         // value written keeps the first write unconditional and skips a native
@@ -1186,9 +1200,17 @@ public partial class Act1ConnectedWorld : Node3D
             _lifeEvent = ((_lastLifeEvent + _lifeRandom.RandiRange(0, 1)) % 3) + 1;
             _lastLifeEvent = _lifeEvent;
             _lifeTime = 0f;
-            _catStart = _yardCat!.GlobalPosition;
-            _catEnd = LifeGround(_catAtEastEnd ? -28.3f : -26.9f, 6.4f);
-            _catStartYaw = _yardCat.Rotation.Y;
+            _villageLife.SetMeta("event", _lifeEvent);
+            if (_lifeEvent == 1)
+            {
+                _catStart = _yardCat!.GlobalPosition;
+                _catEnd = LifeGround(_catAtEastEnd ? -28.3f : -26.9f, 6.4f);
+                _catStartYaw = _yardCat.Rotation.Y;
+            }
+            else if (_lifeEvent == 2)
+            {
+                foreach (var crow in _crows) crow.Visible = true;
+            }
         }
         _lifeTime += elapsed;
         var duration = _lifeEvent == 1 ? 6f : _lifeEvent == 2 ? 12f : 9f;
@@ -1207,11 +1229,12 @@ public partial class Act1ConnectedWorld : Node3D
         {
             for (var i = 0; i < _crows.Length; i++)
             {
-                _crows[i].Visible = t < 1f;
+                if (t >= 1f) _crows[i].Visible = false;
                 _crows[i].GlobalPosition = new Vector3(-50f + t * 120f - i * 1.5f, 17f + i * .7f, -5f - i * 2f);
             }
+            var flap = Mathf.Sin(_lifeTime * 13f) * .5f;
             foreach (var (wing, rest, side) in _birdWings)
-                wing.Basis = rest * new Basis(Vector3.Back, side * Mathf.Sin(_lifeTime * 13f) * .5f);
+                wing.Basis = rest * new Basis(Vector3.Back, side * flap);
         }
         else if (_residentSkeleton is not null)
         {
@@ -1226,8 +1249,7 @@ public partial class Act1ConnectedWorld : Node3D
                 _residentSkeleton.SetBonePoseRotation(bone, rest * new Quaternion(Vector3.Right, angle * envelope));
             }
         }
-        _villageLife.SetMeta("event", _lifeEvent);
-        _villageLife.SetMeta("eventTime", _lifeTime);
+        _villageLife.SetMeta(LifeEventTimeKey, _lifeTime);
         if (t < 1f) return;
         if (_lifeEvent == 1) _catAtEastEnd = !_catAtEastEnd;
         _lifeEvent = 0;
@@ -3592,6 +3614,25 @@ public partial class Act1ConnectedWorld : Node3D
         kitRoot.SetMeta("wetRoadMaterialGradeReboundCount", rebound);
     }
 
+    private Node3D ActiveVillageKit => _activeVillageExteriorKitRoot
+        ?? throw new InvalidOperationException("Village components require an active core build.");
+
+    private static Node3D RequireVillageKitRoot(Node3D source)
+    {
+        // Godot can keep the import wrapper or expose the authored root directly.
+        var kit = source.Name.ToString() == VillageExteriorKitRootName
+            ? source
+            : source.GetNodeOrNull<Node3D>(VillageExteriorKitRootName)
+                ?? throw new InvalidOperationException(
+                    $"Act I village exterior kit is missing authored root '{VillageExteriorKitRootName}'.");
+        var collisionCount = FindDescendants<Node>(kit)
+            .Count(node => node is CollisionObject3D or CollisionShape3D);
+        if (collisionCount > 0)
+            throw new InvalidOperationException(
+                $"Act I village exterior kit must be presentation-only; found {collisionCount} collision nodes.");
+        return kit;
+    }
+
     private void BuildAct1AuthoredExteriorKit(Node3D core)
     {
         var presentation = new Node3D { Name = "Act1AuthoredExteriorKitPresentation" };
@@ -3607,36 +3648,7 @@ public partial class Act1ConnectedWorld : Node3D
             "extract named authored roots, clear preview-board offsets, and place only in declared Act I parcels");
         core.AddChild(presentation);
 
-
-        var packed = ResourceLoader.Load<PackedScene>(VillageExteriorKitScenePath)
-            ?? throw new InvalidOperationException(
-                $"Act I village exterior kit is missing: {VillageExteriorKitScenePath}.");
-        var importedRoot = packed.Instantiate<Node3D>()
-            ?? throw new InvalidOperationException(
-                $"Act I village exterior kit did not instantiate: {VillageExteriorKitScenePath}.");
-        var kitRoot = importedRoot;
-
-        // Godot may expose the authored GLB root directly or retain an import
-        // wrapper. Resolve the named authored root before extracting its
-        // components so the neutral preview-board translation never becomes a
-        // connected-world coordinate.
-        if (!string.Equals(importedRoot.Name.ToString(), VillageExteriorKitRootName, StringComparison.Ordinal))
-        {
-            kitRoot = importedRoot.GetNodeOrNull<Node3D>(VillageExteriorKitRootName)
-                ?? throw new InvalidOperationException(
-                    $"Act I village exterior kit is missing authored root '{VillageExteriorKitRootName}'.");
-        }
-
-        var collisionNodes = FindDescendants<Node>(kitRoot)
-            .Where(node => node is CollisionObject3D or CollisionShape3D)
-            .ToArray();
-        if (collisionNodes.Length > 0)
-        {
-            importedRoot.QueueFree();
-            throw new InvalidOperationException(
-                $"Act I village exterior kit must be presentation-only; found {collisionNodes.Length} collision nodes.");
-        }
-
+        var kitRoot = ActiveVillageKit;
         var components = VillageExteriorKitComponentNames
             .Select(componentName => (
                 Name: componentName,
@@ -3648,14 +3660,12 @@ public partial class Act1ConnectedWorld : Node3D
             .ToArray();
         if (missingComponents.Length > 0)
         {
-            importedRoot.QueueFree();
             throw new InvalidOperationException(
                 $"Act I village exterior kit is missing required direct component roots: {string.Join('|', missingComponents)}.");
         }
 
         if (!Act1WorldLayout.TryGetPlacement("house_old_pc", out var housePlacement))
         {
-            importedRoot.QueueFree();
             throw new InvalidOperationException("Connected Act I layout is missing house_old_pc placement.");
         }
 
@@ -3663,10 +3673,8 @@ public partial class Act1ConnectedWorld : Node3D
         var houseSide = new Vector3(houseApproach.Z, 0f, -houseApproach.X);
         var houseYaw = DirectionYaw(houseApproach);
 
-        // The six canonical roots and three full-volume parcel variants are
-        // resolved once from the neutral source board. Their preview-board
-        // origins are removed before stable placement nodes own world-space
-        // translation, yaw and scale.
+        // The hero facade is unique. Leave the five reusable yard templates
+        // on the source board for the neighbouring parcels and later jobs.
         var babaiApproachFacade = AttachAct1ExteriorKitComponent(
             presentation,
             components[9].Root!,
@@ -3695,7 +3703,7 @@ public partial class Act1ConnectedWorld : Node3D
             housePlacement.Origin + houseSide * 7.0f + houseApproach * 3.8f,
             houseYaw - 18f,
             Vector3.One * 0.86f,
-            "house_old_pc@yard-return-parcel");
+            "house_old_pc@yard-return-parcel", copySource: true);
         AttachAct1ExteriorKitComponent(
             presentation,
             components[2].Root!,
@@ -3703,7 +3711,7 @@ public partial class Act1ConnectedWorld : Node3D
             housePlacement.Origin + houseSide * -11.5f + houseApproach * 0.5f,
             houseYaw - 90f,
             new Vector3(1.85f, 0.82f, 1f),
-            "house_old_pc@west-yard-boundary");
+            "house_old_pc@west-yard-boundary", copySource: true);
         var babaiGate = AttachAct1ExteriorKitComponent(
             presentation,
             components[3].Root!,
@@ -3711,7 +3719,7 @@ public partial class Act1ConnectedWorld : Node3D
             housePlacement.Origin + houseApproach * 6.0f,
             houseYaw,
             Vector3.One * 0.92f,
-            "house_old_pc@yard-entry");
+            "house_old_pc@yard-entry", copySource: true);
         foreach (var mesh in FindDescendants<MeshInstance3D>(babaiGate))
         {
             if (mesh.Mesh is not null && mesh.Name.ToString().Contains("Gate_", StringComparison.Ordinal))
@@ -3726,7 +3734,7 @@ public partial class Act1ConnectedWorld : Node3D
             housePlacement.Origin + houseSide * -5.7f - houseApproach * 3.0f,
             houseYaw + 90f,
             Vector3.One * 1.05f,
-            "house_old_pc@yard-firewood");
+            "house_old_pc@yard-firewood", copySource: true);
         AddVisualCanopy(presentation, "BabaiFirewoodShelter",
             housePlacement.Origin + houseSide * -5.7f - houseApproach * 3.0f,
             2.7f, 2.2f, houseYaw + 90f, "626b66", "605044");
@@ -3749,7 +3757,7 @@ public partial class Act1ConnectedWorld : Node3D
             new Vector3(-4.9f, 0f, 4.6f),
             0f,
             Vector3.One * 0.90f,
-            "village_day@arrival-main-street-landmark");
+            "village_day@arrival-main-street-landmark", copySource: true);
 
         // One authored near/mid pass closes the first-person arrival and the
         // two most exposed lateral turns. These replace the already-suppressed
@@ -4401,8 +4409,6 @@ public partial class Act1ConnectedWorld : Node3D
         // these two edge trees are not a substitute for inhabited plots.
         AddVisualTree(perimeterParcels, "ZiratEastFieldEdgeBirch", new(31.5f, 0f, -64.5f), 7.1f, VegetationStyle.Birch, "596047");
         AddVisualTree(perimeterParcels, "ZiratEastFieldEdgeConifer", new(34.0f, 0f, -71.0f), 8.0f, VegetationStyle.Conifer, "30483f");
-
-        importedRoot.QueueFree();
     }
 
     private static void BuildAct1SightlineClosurePass(Node3D core)
@@ -5045,22 +5051,7 @@ public partial class Act1ConnectedWorld : Node3D
                     ?? throw new InvalidOperationException(
                         $"Act I village exterior neighbor parcel kit did not instantiate: {VillageExteriorKitScenePath}.");
 
-                kitRoot = importedRoot;
-                if (!string.Equals(importedRoot.Name.ToString(), VillageExteriorKitRootName, StringComparison.Ordinal))
-                {
-                    kitRoot = importedRoot.GetNodeOrNull<Node3D>(VillageExteriorKitRootName)
-                        ?? throw new InvalidOperationException(
-                            $"Act I village exterior neighbor parcel is missing authored root '{VillageExteriorKitRootName}'.");
-                }
-
-                var collisionNodes = FindDescendants<Node>(kitRoot)
-                    .Where(node => node is CollisionObject3D or CollisionShape3D)
-                    .ToArray();
-                if (collisionNodes.Length > 0)
-                {
-                    throw new InvalidOperationException(
-                        $"Act I village exterior neighbor parcel kit must be presentation-only; found {collisionNodes.Length} collision nodes.");
-                }
+                kitRoot = RequireVillageKitRoot(importedRoot);
             }
 
             var missingComponents = placements
@@ -5077,20 +5068,6 @@ public partial class Act1ConnectedWorld : Node3D
             foreach (var placement in placements)
             {
                 var component = kitRoot.GetNode<Node3D>(placement.ComponentName);
-                string? originalComponentName = null;
-                if (sharedKitRoot is not null)
-                {
-                    originalComponentName = component.Name.ToString();
-                    var sourceParent = component.GetParent()
-                        ?? throw new InvalidOperationException(
-                            $"Act I authored kit component '{component.Name}' has no authored root parent.");
-                    component = component.Duplicate() as Node3D
-                        ?? throw new InvalidOperationException(
-                            $"Act I village exterior neighbor parcel component '{placement.ComponentName}' could not be duplicated.");
-                    // Preserve the complete imported ancestor chain for Attach's basis composition.
-                    sourceParent.AddChild(component);
-                }
-
                 var attached = AttachAct1ExteriorKitComponent(
                     parcel,
                     component,
@@ -5099,8 +5076,7 @@ public partial class Act1ConnectedWorld : Node3D
                     placement.YawDegrees,
                     placement.Scale,
                     placement.LogicalAnchor,
-                    VillageExteriorKitScenePath,
-                    originalComponentName);
+                    copySource: sharedKitRoot is not null);
                 if (placement.ComponentName.StartsWith("VillageParcel_", StringComparison.Ordinal))
                 {
                     // DressParcel fits the joinery and lights its measured panes in one pass.
@@ -5133,61 +5109,16 @@ public partial class Act1ConnectedWorld : Node3D
         Vector3 scale,
         string logicalAnchor,
         string assetSource = VillageExteriorKitScenePath,
-        string? originalComponentName = null)
+        bool copySource = false)
     {
         var sourceParent = component.GetParent()
             ?? throw new InvalidOperationException(
                 $"Act I authored kit component '{component.Name}' has no authored root parent.");
+        var componentName = component.Name.ToString();
         var authoredPreviewOrigin = component.Position;
+        // Read the original chain before duplicating. A copy never needs to
+        // join the board (where Godot would rename it to avoid a sibling).
         var importedAncestorBasis = ComposeImportedAncestorBasis(component);
-        sourceParent.RemoveChild(component);
-        if (originalComponentName is not null)
-        {
-            component.Name = originalComponentName;
-        }
-
-        // An extracted GLB subtree still carries the imported scene root as
-        // Owner. That owner is no longer an ancestor after extraction, so
-        // clear Node.Owner recursively before the runtime reparent; runtime
-        // ownership metadata above remains unchanged.
-        ClearExtractedSceneOwnership(component);
-
-        // Preserve the imported GLB coordinate/scale basis while removing only
-        // the neutral preview-board origin. The placement node owns the world
-        // anchor/yaw/scale; the component keeps the source conversion basis.
-        //
-        // The legacy wet-road kit was authored in Blender with its long road
-        // axis on the exported Y channel. Godot imports that GLB as Y-up, so
-        // an uncorrected component becomes a vertical wall (the 28 m road
-        // length lands in world Y instead of world Z). Apply the one explicit
-        // source correction at extraction time; all newer authored kits use
-        // the canonical Godot-facing basis and remain unchanged.
-        var correctedBasis = importedAncestorBasis;
-        if (string.Equals(assetSource, WetVillageRoadKitScenePath, StringComparison.Ordinal))
-        {
-            correctedBasis = Basis.FromEuler(new Vector3(Mathf.Pi * 0.5f, 0f, 0f)) * correctedBasis;
-        }
-
-        component.Transform = new Transform3D(correctedBasis, Vector3.Zero);
-        component.SetMeta("presentationOnly", true);
-        component.SetMeta("visualOnly", true);
-        component.SetMeta("presentationOnlyInstance", true);
-        component.SetMeta("assetSource", assetSource);
-        component.SetMeta("authoredPreviewOrigin", authoredPreviewOrigin);
-        component.SetMeta(
-            "rebasedLocalTransform",
-            "imported ancestor basis preserved; preview-board origin removed before placement");
-        if (string.Equals(assetSource, WetVillageRoadKitScenePath, StringComparison.Ordinal))
-        {
-            component.SetMeta(
-                "sourceAxisCorrection",
-                "legacy wet-road GLB Y-length rotated +90deg around local X into Godot Z-length");
-        }
-        component.SetMeta("collisionOwner", "none");
-        component.SetMeta("navigationOwner", "none");
-        component.SetMeta("interactionOwner", "none");
-        component.SetMeta("logicalAnchor", logicalAnchor);
-
         var placement = new Node3D
         {
             Name = placementName,
@@ -5202,18 +5133,79 @@ public partial class Act1ConnectedWorld : Node3D
         placement.SetMeta("interactionOwner", "none");
         placement.SetMeta("assetSource", assetSource);
         placement.SetMeta("logicalAnchor", logicalAnchor);
-        parent.AddChild(placement);
-        var componentName = component.Name.ToString();
-        placement.AddChild(component);
+        try
+        {
+            if (copySource)
+            {
+                component = component.Duplicate() as Node3D
+                    ?? throw new InvalidOperationException(
+                        $"Act I village exterior component '{componentName}' could not be duplicated.");
+                component.Name = componentName;
+            }
+            else
+            {
+                sourceParent.RemoveChild(component);
+            }
+
+            // An extracted GLB subtree still carries the imported scene root as
+            // Owner. That owner is no longer an ancestor after extraction, so
+            // clear Node.Owner recursively before the runtime reparent; runtime
+            // ownership metadata above remains unchanged.
+            ClearExtractedSceneOwnership(component);
+
+            // Preserve the imported GLB coordinate/scale basis while removing only
+            // the neutral preview-board origin. The placement node owns the world
+            // anchor/yaw/scale; the component keeps the source conversion basis.
+            //
+            // The legacy wet-road kit was authored in Blender with its long road
+            // axis on the exported Y channel. Godot imports that GLB as Y-up, so
+            // an uncorrected component becomes a vertical wall (the 28 m road
+            // length lands in world Y instead of world Z). Apply the one explicit
+            // source correction at extraction time; all newer authored kits use
+            // the canonical Godot-facing basis and remain unchanged.
+            var correctedBasis = importedAncestorBasis;
+            if (string.Equals(assetSource, WetVillageRoadKitScenePath, StringComparison.Ordinal))
+            {
+                correctedBasis = Basis.FromEuler(new Vector3(Mathf.Pi * 0.5f, 0f, 0f)) * correctedBasis;
+            }
+
+            component.Transform = new Transform3D(correctedBasis, Vector3.Zero);
+            component.SetMeta("presentationOnly", true);
+            component.SetMeta("visualOnly", true);
+            component.SetMeta("presentationOnlyInstance", true);
+            component.SetMeta("assetSource", assetSource);
+            component.SetMeta("authoredPreviewOrigin", authoredPreviewOrigin);
+            component.SetMeta(
+                "rebasedLocalTransform",
+                "imported ancestor basis preserved; preview-board origin removed before placement");
+            if (string.Equals(assetSource, WetVillageRoadKitScenePath, StringComparison.Ordinal))
+            {
+                component.SetMeta(
+                    "sourceAxisCorrection",
+                    "legacy wet-road GLB Y-length rotated +90deg around local X into Godot Z-length");
+            }
+            component.SetMeta("collisionOwner", "none");
+            component.SetMeta("navigationOwner", "none");
+            component.SetMeta("interactionOwner", "none");
+            component.SetMeta("logicalAnchor", logicalAnchor);
+            parent.AddChild(placement);
+            placement.AddChild(component);
+        }
+        catch
+        {
+            if (GodotObject.IsInstanceValid(component) && component.GetParent() is null) component.Free();
+            placement.Free();
+            throw;
+        }
         KitPlacementTakeover.Apply(placement, componentName, assetSource, logicalAnchor);
         component = placement.GetNodeOrNull<Node3D>(componentName)
             ?? throw new InvalidOperationException(
                 $"Act I kit takeover for '{logicalAnchor}' removed required component '{componentName}' without replacing it.");
         if (assetSource == WetVillageRoadKitScenePath
-            && (component.Name.ToString().StartsWith("RoadCrown_", StringComparison.Ordinal)
-                || component.Name.ToString().StartsWith("RoadRuts_", StringComparison.Ordinal)
-                || component.Name.ToString().StartsWith("MuddyShoulder_", StringComparison.Ordinal)
-                || component.Name.ToString().StartsWith("RoadsideDitch_", StringComparison.Ordinal)))
+            && (componentName.StartsWith("RoadCrown_", StringComparison.Ordinal)
+                || componentName.StartsWith("RoadRuts_", StringComparison.Ordinal)
+                || componentName.StartsWith("MuddyShoulder_", StringComparison.Ordinal)
+                || componentName.StartsWith("RoadsideDitch_", StringComparison.Ordinal)))
         {
             // Keep imported contracts, but render only the continuous terrain-
             // following road owner instead of stacked flat preview-board tiles.
@@ -5224,10 +5216,10 @@ public partial class Act1ConnectedWorld : Node3D
         {
             var groundAnchor = placement.GlobalPosition;
             var yardProp = assetSource == FapClinicKitScenePath
-                || component.Name.ToString().StartsWith("Woodpile_", StringComparison.Ordinal)
-                || component.Name.ToString().StartsWith("FenceSegment_", StringComparison.Ordinal)
-                || component.Name.ToString().StartsWith("Gate_", StringComparison.Ordinal)
-                || component.Name.ToString().StartsWith("Well_", StringComparison.Ordinal);
+                || componentName.StartsWith("Woodpile_", StringComparison.Ordinal)
+                || componentName.StartsWith("FenceSegment_", StringComparison.Ordinal)
+                || componentName.StartsWith("Gate_", StringComparison.Ordinal)
+                || componentName.StartsWith("Well_", StringComparison.Ordinal);
             groundAnchor.Y = yardProp ? AgentBAct1HeightField.CollisionGround(groundAnchor.X, groundAnchor.Z) - .04f
                 : (float)AgentBAct1HeightField.Ground(groundAnchor.X, groundAnchor.Z) + .03f;
             placement.GlobalPosition = groundAnchor;
@@ -7648,13 +7640,15 @@ public partial class Act1ConnectedWorld : Node3D
         MeshInstance3D Foundation, MeshInstance3D Recess, Plane FrontCut, Plane RearCut,
         StandaloneFenceRailRecord[] Rails, StandaloneFencePostRecord[] Posts);
     internal StandaloneFenceJunctionRecord? ZiratShedFenceJunction { get; private set; }
+    private const string ZiratEdgeShedPath =
+        "Act1CoreWorldGreybox/Act1AuthoredExteriorKitPresentation/ZiratVillageEdgeAuthoredParcels/ZiratVillageEdgeEastShed";
 
     private void RepairStandaloneZiratFenceJunction()
     {
         // StandaloneAccess02 identified these two old presentation rails. Keep
         // their external geometry and paths, ending them against the actual shed
         // instead of running through its right door recess and occupied volume.
-        var shed = FindDescendants<Node3D>(this).Single(n => n.Name == "ZiratVillageEdgeEastShed");
+        var shed = GetNode<Node3D>(ZiratEdgeShedPath);
         // Relayout v3 retired this yard (its household is a parcel on Тукай урамы now).
         if (shed.HasMeta(KitPlacementTakeover.RetiredMeta)) return;
         MeshInstance3D Part(string name) => FindDescendants<MeshInstance3D>(shed).Single(m => m.Name == name);
@@ -7886,8 +7880,8 @@ public partial class Act1ConnectedWorld : Node3D
 
     private void FinalizeStandaloneZiratFenceContacts()
     {
-        if (ZiratShedFenceJunction is null && FindDescendants<Node3D>(this).Any(n => n.Name == "ZiratVillageEdgeEastShed"
-                && n.HasMeta(KitPlacementTakeover.RetiredMeta))) return;
+        if (ZiratShedFenceJunction is null && GetNode<Node3D>(ZiratEdgeShedPath).HasMeta(KitPlacementTakeover.RetiredMeta))
+            return;
         var repair = ZiratShedFenceJunction ?? throw new InvalidOperationException("Missing Zirat fence projection.");
         var contacts = FindDescendants<CollisionShape3D>(this).Where(s => s.HasMeta("authoredSourceMesh")).ToArray();
         // This exact low foundation is a visible support for the new rail ends.
@@ -8753,6 +8747,20 @@ public partial class Act1ConnectedWorld : Node3D
 
     private static IEnumerable<T> FindDescendants<T>(Node root) where T : Node
     {
+        // Zone switches and interaction routing need fresh bodies even after
+        // a shell refresh. Let Godot filter out the large visual subtrees
+        // before crossing into C#. Include runtime nodes with no scene owner.
+        if ((root is Act1ConnectedWorld or StyleBenchmarkZone)
+            && (typeof(T) == typeof(StaticBody3D) || typeof(T) == typeof(InteractionTarget)))
+        {
+            using var bodies = (global::Godot.Collections.Array)root.FindChildren("*", nameof(StaticBody3D), true, false);
+            foreach (var candidate in bodies)
+            {
+                if (candidate.AsGodotObject() is T body) yield return body;
+            }
+            yield break;
+        }
+
         // GetChildren() allocated one Godot array per visited node, and those arrays
         // are finalizable: the address registry walks the connected world once per
         // manifest row, and the finalizer thread was the busiest thread of the world
@@ -8816,7 +8824,7 @@ public partial class Act1ConnectedWorld : Node3D
                      .ToArray())
         {
             HidePresentationNode(legacySign);
-            legacySign.SetMeta("legacySignSuppression",
+            legacySign.SetMeta(LegacySignSuppressionKey,
                 "board hidden in this composition; the readable sign is DiscoveryMainStreetSign");
             suppressed++;
         }
@@ -8828,7 +8836,7 @@ public partial class Act1ConnectedWorld : Node3D
     private void DressDeferredPaintedWindowSurrounds()
     {
         using var naming = InvariantNameScope();
-        if (FindChild("Act1AuthoredExteriorKitPresentation", true, false) is Node3D presentation)
+        if (GetNodeOrNull<Node3D>("Act1CoreWorldGreybox/Act1AuthoredExteriorKitPresentation") is { } presentation)
         {
             DressPaintedWindowSurrounds(presentation);
             BatchPaintedWindowSurrounds(presentation);

@@ -38,10 +38,11 @@ public partial class AuthoredWorldDirector : Node3D
     private readonly Dictionary<(string ScenePath, string CatalogId), PackedScene> _visualTemplates = [];
     private RuntimeBridge? _bridge;
     private Node _interactionHost = null!;
-    // Number of objects whose PendingState is currently non-null. Rebuilt from
-    // scratch on every ApplyStates pass, which is the only place PendingState is
-    // written (set at the overlap guard, cleared when the state is committed).
-    private int _pendingStates;
+    // Static objects need one initial projection. Only authored variants can
+    // change again, and only blocked solids need a retry between transactions.
+    private readonly List<AuthoredObject> _stateObjects = [];
+    private readonly List<AuthoredObject> _blockedSolids = [];
+    private bool _initialProjection = true;
     private bool _buildJobsStarted;
     private bool _contentReady;
     private bool _activated;
@@ -59,7 +60,7 @@ public partial class AuthoredWorldDirector : Node3D
         public Vector3 BasePosition;
         public float BaseYaw;
         public string? AppliedState;
-        public string? PendingState;
+        public JsonElement States;
         public readonly HashSet<ulong> Inside = [];
         public bool FiredThisRun;
     }
@@ -144,6 +145,7 @@ public partial class AuthoredWorldDirector : Node3D
         if (_activated) return;
         if (!_contentReady) throw new InvalidOperationException("Authored world cannot activate before all content exists.");
         _activated = true;
+        IndexObjects();
         AddToGroup("authored_world_director");
         _bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
         if (_bridge is not null)
@@ -169,15 +171,14 @@ public partial class AuthoredWorldDirector : Node3D
     public override void _PhysicsProcess(double delta)
     {
         if (!_activated) return;
+        // Resolve once per step, never across scene changes or Studio previews.
+        var player = GetTree().GetFirstNodeInGroup("player_controller") as Node3D;
+        StepAmbientPresence(delta, player);
+        StepGreetings(delta, player as FirstPersonController);
+        StepRoutines((float)delta, player);
         // A state held back because the player stood where its collision
         // would appear is applied as soon as they step away (STATE05).
-        StepAmbientPresence(delta);
-        StepGreetings(delta);
-        StepRoutines((float)delta);
-        // Same "is there at least one held-back state" test as the previous LINQ
-        // scan; ApplyStates itself clears PendingState, so a stale non-zero count
-        // can only keep re-running the pass, never hide a pending state.
-        if (_pendingStates > 0) ApplyStates();
+        if (_blockedSolids.Count > 0) RetryBlockedSolids(player);
     }
 
     /// <summary>
@@ -192,18 +193,37 @@ public partial class AuthoredWorldDirector : Node3D
         var id = entity.GetProperty("id").GetString()!;
         PreviewRemove(id);
         BuildObject(entity);
-        if (!_objects.TryGetValue(id, out var item)) return;
-        item.AppliedState = null;
+        if (!_objects.ContainsKey(id)) return;
+        IndexObjects();
         ApplyStates();
     }
 
     public void PreviewRemove(string id)
     {
-        _routines.Remove(id);
+        RemoveRoutine(id);
         _ambientVisits.RemoveAll(visit => visit.Item.Id == id);
         if (!_objects.Remove(id, out var item)) return;
+        _stateObjects.Remove(item);
+        _blockedSolids.Remove(item);
+        _greetingResidents.RemoveAll(resident => resident.Item == item);
+        _greetings.Remove(id);
         item.Target?.QueueFree();
         item.Root.QueueFree();
+    }
+
+    // Rebuild after loading or editing, in the same order used to arbitrate
+    // simultaneous greetings and apply trigger/prop projections.
+    private void IndexObjects()
+    {
+        _initialProjection = true;
+        _stateObjects.Clear();
+        _greetingResidents.Clear();
+        foreach (var item in _objects.Values)
+        {
+            item.Params.TryGetProperty("states", out item.States);
+            if (item.AppliedState is null || item.States.ValueKind != JsonValueKind.Undefined) _stateObjects.Add(item);
+            if (item.Kind == "npc") IndexGreeting(item);
+        }
     }
 
     // ---- building --------------------------------------------------------------
@@ -724,79 +744,92 @@ public partial class AuthoredWorldDirector : Node3D
         }
 
         var player = GetTree().GetFirstNodeInGroup("player_controller") as Node3D;
-        // The pass below visits every object exactly once and writes PendingState on
-        // every one of them, so counting assignments here reproduces the exact
-        // "values.Where(PendingState is not null).Any()" answer for the next tick.
-        _pendingStates = 0;
-        foreach (var item in _objects.Values)
+        _blockedSolids.Clear();
+        var triggerChanged = false;
+        foreach (var item in _stateObjects)
         {
-            JsonElement? chosen = null;
-            if (item.Params.TryGetProperty("states", out var states))
-            {
-                foreach (var candidate in states.EnumerateArray())
-                {
-                    if (ContentRuleEngine.EvaluateAll(candidate.GetProperty("when"), state))
-                    {
-                        chosen = candidate;
-                        break;
-                    }
-                }
-            }
-
-            var stateId = chosen?.GetProperty("id").GetString() ?? "base";
-            if (stateId == item.AppliedState)
-            {
-                // An object can still hold a PendingState from an earlier pass whose
-                // desired state has since reverted to the applied one. The pass writes
-                // nothing for it, but the old "is there any non-null PendingState" scan
-                // still saw it, so the count keeps tracking that answer exactly.
-                if (item.PendingState is not null) _pendingStates++;
-                continue;
-            }
-
-            var visible = chosen is not { } visibleState || !visibleState.TryGetProperty("visible", out var visibleValue) || visibleValue.GetBoolean();
-            var solid = visible && (chosen is not { } solidState || !solidState.TryGetProperty("collision", out var solidValue) || solidValue.GetBoolean());
-            var position = chosen is { } placed && placed.TryGetProperty("position", out _) ? Ground(ReadVector(placed, "position")) : item.BasePosition;
-            var yaw = chosen is { } turned && turned.TryGetProperty("yawDegrees", out var yawValue) ? yawValue.GetSingle() : item.BaseYaw;
-
-            // Collision appearing on top of the player waits until they leave;
-            // the player is never pushed or trapped by a story change (STATE05).
-            if (solid && item.Body is not null && item.Body.CollisionLayer == 0 && player is not null
-                && OverlapsBody(item, position, player.GlobalPosition))
-            {
-                item.PendingState = stateId;
-                _pendingStates++;
-                continue;
-            }
-
-            item.Root.Visible = visible;
-            if (!_routines.ContainsKey(item.Id))
-            {
-                // A character with a routine is placed by the routine alone.
-                item.Root.Position = position;
-                item.Root.RotationDegrees = new Vector3(0, yaw, 0);
-            }
-
-            if (item.Body is not null) item.Body.CollisionLayer = solid ? item.BodyLayer : 0u;
-            if (item.Target is not null)
-            {
-                item.Target.Visible = visible;
-                item.Target.CollisionLayer = visible ? 4u : 0u;
-            }
-
-            if (item.Area is not null) item.Area.Monitoring = visible;
-            item.AppliedState = stateId;
-            item.PendingState = null;
-            RecheckInside(item);
+            var before = item.AppliedState;
+            if (!TryApplyState(item, state, player)) _blockedSolids.Add(item);
+            if (item.Area is not null && item.AppliedState != before) triggerChanged = true;
+        }
+        if (_initialProjection)
+        {
+            _stateObjects.RemoveAll(static item => item.States.ValueKind == JsonValueKind.Undefined);
+            _initialProjection = false;
         }
 
-        ApplyRoutines();
-        ApplyAmbientPresence();
+        // A newly active trigger can synchronously dispatch an interaction
+        // from RecheckInside. Preserve the post-trigger snapshot for routines.
+        if (triggerChanged && _bridge?.SelectRuntimeState() is { ValueKind: JsonValueKind.Object } updated)
+            state = updated;
+        ApplyRoutines(state);
+        ApplyAmbientPresence(player);
+    }
+
+    private void RetryBlockedSolids(Node3D? player)
+    {
+        // A transaction may have reverted a proposed solid since the last
+        // physics frame. Resolve against the live state, never a saved pose.
+        if (_bridge?.SelectRuntimeState() is not { ValueKind: JsonValueKind.Object } state) return;
+        var kept = 0;
+        for (var i = 0; i < _blockedSolids.Count; i++)
+        {
+            var item = _blockedSolids[i];
+            if (!TryApplyState(item, state, player)) _blockedSolids[kept++] = item;
+        }
+        _blockedSolids.RemoveRange(kept, _blockedSolids.Count - kept);
+    }
+
+    private bool TryApplyState(AuthoredObject item, JsonElement state, Node3D? player)
+    {
+        JsonElement? chosen = null;
+        if (item.States.ValueKind != JsonValueKind.Undefined)
+        {
+            foreach (var candidate in item.States.EnumerateArray())
+            {
+                if (!ContentRuleEngine.EvaluateAll(candidate.GetProperty("when"), state)) continue;
+                chosen = candidate;
+                break;
+            }
+        }
+
+        var stateId = chosen?.GetProperty("id").GetString() ?? "base";
+        if (stateId == item.AppliedState) return true;
+
+        var visible = chosen is not { } visibleState || !visibleState.TryGetProperty("visible", out var visibleValue) || visibleValue.GetBoolean();
+        var solid = visible && (chosen is not { } solidState || !solidState.TryGetProperty("collision", out var solidValue) || solidValue.GetBoolean());
+        var position = chosen is { } placed && placed.TryGetProperty("position", out _) ? Ground(ReadVector(placed, "position")) : item.BasePosition;
+        var yaw = chosen is { } turned && turned.TryGetProperty("yawDegrees", out var yawValue) ? yawValue.GetSingle() : item.BaseYaw;
+
+        // Collision appearing on top of the player waits until they leave;
+        // the player is never pushed or trapped by a story change (STATE05).
+        if (solid && item.Body is not null && item.Body.CollisionLayer == 0 && player is not null
+            && OverlapsBody(item, position, player.GlobalPosition)) return false;
+
+        item.Root.Visible = visible;
+        if (!_routines.ContainsKey(item.Id))
+        {
+            // A character with a routine is placed by the routine alone.
+            item.Root.Position = position;
+            item.Root.RotationDegrees = new Vector3(0, yaw, 0);
+        }
+
+        if (item.Body is not null) item.Body.CollisionLayer = solid ? item.BodyLayer : 0u;
+        if (item.Target is not null)
+        {
+            item.Target.Visible = visible;
+            item.Target.CollisionLayer = visible ? 4u : 0u;
+        }
+
+        if (item.Area is not null) item.Area.Monitoring = visible;
+        item.AppliedState = stateId;
+        RecheckInside(item);
+        return true;
     }
 
     private bool OverlapsBody(AuthoredObject item, Vector3 position, Vector3 player)
     {
-        var size = item.Root.GetNodeOrNull<StaticBody3D>("Collision")?.GetChild<CollisionShape3D>(0).Shape is BoxShape3D box ? box.Size : Vector3.One;
+        var size = item.Body?.GetChild<CollisionShape3D>(0).Shape is BoxShape3D box ? box.Size : Vector3.One;
         var local = (player - position).Rotated(Vector3.Up, -Mathf.DegToRad(item.Root.RotationDegrees.Y));
         return Mathf.Abs(local.X) < size.X / 2 + .45f && Mathf.Abs(local.Z) < size.Z / 2 + .45f;
     }

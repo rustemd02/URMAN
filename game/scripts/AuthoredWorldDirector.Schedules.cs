@@ -32,6 +32,10 @@ public partial class AuthoredWorldDirector
     private const string DefaultWalkMotion = "urman.anim:walk";
     private const string DefaultIdleMotion = "urman.anim:idle";
     private readonly Dictionary<string, RoutineRun> _routines = new(StringComparer.Ordinal);
+    private Dictionary<string, RoutineRun>? _routinesByCharacter;
+    private readonly List<RoutineRun> _steppingRoutines = [];
+    private bool _routineVisibilityDirty;
+    private readonly List<Waypoint> _planPoints = [];
 
     /// <summary>A route point: where, how long to stand there, and what to look at while standing.</summary>
     private readonly record struct Waypoint(Vector3 At, float Wait, Vector3? Look, bool LookAtPlayer);
@@ -40,6 +44,8 @@ public partial class AuthoredWorldDirector
     {
         public required AuthoredObject Item;
         public required Node3D Character;
+        public required JsonElement Schedule;
+        public required bool FixedBlock;
         public string? BlockId;
         public JsonElement Block;
         public bool NeedsPlan;
@@ -101,7 +107,8 @@ public partial class AuthoredWorldDirector
         run.Next = 0;
         run.Following = false;
         run.Status = $"занят: {owner}";
-        ApplyAmbientPresence();
+        _steppingRoutines.Remove(run);
+        ApplyAmbientPresence(GetTree().GetFirstNodeInGroup("player_controller") as Node3D);
         return true;
     }
 
@@ -111,33 +118,59 @@ public partial class AuthoredWorldDirector
         if (Routine(npc) is not { } run || run.Claim != owner) return;
         run.Claim = null;
         run.BlockId = null; // re-plan the current block from the new position
-        ApplyRoutines();
+        if (_bridge?.SelectRuntimeState() is { ValueKind: JsonValueKind.Object } state) ApplyRoutines(state);
         run.RepeatPauseLeft = 0; // Resume from the scene's position without another initial home pause.
     }
 
     // Accepts the placed object's ID or the character ID it shows.
-    private RoutineRun? Routine(string npc) =>
-        _routines.TryGetValue(npc, out var direct) ? direct
-        : _routines.Values.FirstOrDefault(run => run.Item.Params.TryGetProperty("characterId", out var character) && character.GetString() == npc);
+    private RoutineRun? Routine(string npc)
+    {
+        if (_routines.TryGetValue(npc, out var direct)) return direct;
+        if (_routinesByCharacter is null)
+        {
+            // Studio can place a character twice. Preserve the old first-match
+            // rule, including the dictionary order after a remove/reinsert.
+            _routinesByCharacter = new(StringComparer.Ordinal);
+            foreach (var run in _routines.Values)
+                _routinesByCharacter.TryAdd(run.Item.Params.GetProperty("characterId").GetString()!, run);
+        }
+        return _routinesByCharacter.GetValueOrDefault(npc);
+    }
+
+    private void RemoveRoutine(string id)
+    {
+        if (!_routines.Remove(id, out var run)) return;
+        if (IsInstanceValid(run.Item.Root)) run.Item.Root.VisibilityChanged -= InvalidateRoutineVisibility;
+        _routinesByCharacter = null;
+        _steppingRoutines.Remove(run);
+    }
 
     private void RegisterRoutine(AuthoredObject item, Node3D character)
     {
-        _routines.Remove(item.Id);
+        RemoveRoutine(item.Id);
         if (item.Params.TryGetProperty("schedule", out var schedule) && schedule.ValueKind == JsonValueKind.Array && schedule.GetArrayLength() > 0)
         {
-            _routines[item.Id] = new RoutineRun { Item = item, Character = character };
+            _routinesByCharacter = null;
+            _routines[item.Id] = new RoutineRun
+            {
+                Item = item, Character = character, Schedule = schedule,
+                FixedBlock = !schedule[0].TryGetProperty("when", out _)
+            };
+            item.Root.VisibilityChanged += InvalidateRoutineVisibility;
             VaryProportions(item.Id, character);
         }
     }
 
-    private void ApplyRoutines()
+    private void ApplyRoutines(JsonElement state)
     {
-        if (_bridge?.SelectRuntimeState() is not { ValueKind: JsonValueKind.Object } state) return;
+        var changed = false;
         foreach (var run in _routines.Values)
         {
-            if (run.Claim is not null || !run.Item.Root.IsInsideTree()) continue;
+            // First matching block wins, so an unconditional first block can
+            // only need selecting again after Release or a Studio edit.
+            if (run.Claim is not null || run.FixedBlock && run.BlockId is not null || !run.Item.Root.IsInsideTree()) continue;
             JsonElement? chosen = null;
-            foreach (var block in run.Item.Params.GetProperty("schedule").EnumerateArray())
+            foreach (var block in run.Schedule.EnumerateArray())
             {
                 if (!block.TryGetProperty("when", out var when) || ContentRuleEngine.EvaluateAll(when, state))
                 {
@@ -148,6 +181,7 @@ public partial class AuthoredWorldDirector
 
             var blockId = chosen?.GetProperty("id").GetString();
             if (blockId == run.BlockId) continue;
+            changed = true;
             run.MotionPaused = false;
             EndRoutineGreeting(run, resumeMotion: false);
             run.BlockId = blockId;
@@ -170,7 +204,31 @@ public partial class AuthoredWorldDirector
             }
             run.NeedsPlan = true; // routes are probed inside the physics step
         }
+
+        if (changed) InvalidateRoutineVisibility();
     }
+
+    private void InvalidateRoutineVisibility() => _routineVisibilityDirty = true;
+
+    private void RefreshSteppingRoutines()
+    {
+        // A whole zone may hide at once. Coalesce its signals until just
+        // before movement, while retaining the original dictionary order.
+        _routineVisibilityDirty = false;
+        _steppingRoutines.Clear();
+        foreach (var run in _routines.Values)
+        {
+            if (!NeedsStep(run) || !IsInstanceValid(run.Item.Root)) continue;
+            // A greeting pose must still be paused when the actor disappears.
+            if (run.GreetingMotion.Length > 0 || run.Item.Root.IsVisibleInTree())
+                _steppingRoutines.Add(run);
+        }
+    }
+
+    // Settled residents with no borrowed greeting motion keep their current
+    // animation. They wake on block change or Release, never on a polling timer.
+    private static bool NeedsStep(RoutineRun run) => run.Claim is null &&
+        (run.NeedsPlan || run.Following || run.Next < run.Route.Count || run.GreetingMotion.Length > 0);
 
     /// <summary>
     /// Reads the block's scalars and motion names once, when the block becomes
@@ -195,14 +253,19 @@ public partial class AuthoredWorldDirector
         }
     }
 
-    private void StepRoutines(float delta)
+    private void StepRoutines(float delta, Node3D? player)
     {
-        Node3D? player = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
+        if (_routineVisibilityDirty) RefreshSteppingRoutines();
+        if (_steppingRoutines.Count == 0) return;
         var paused = player is FirstPersonController { ModalOpen: true } or FirstPersonController { SessionTransitionActive: true };
-        foreach (var run in _routines.Values)
+        var kept = 0;
+        for (var index = 0; index < _steppingRoutines.Count; index++)
         {
+            var run = _steppingRoutines[index];
+            if (!NeedsStep(run)) continue;
+            if (kept != index) _steppingRoutines[kept] = run;
+            kept++;
             if (!IsInstanceValid(run.Item.Root) || !run.Item.Root.IsInsideTree()) { run.GreetingLeft = 0; run.MotionPaused = false; continue; }
-            if (run.Claim is not null) { run.GreetingLeft = 0; run.MotionPaused = false; continue; }
             if (paused || !run.Item.Root.IsVisibleInTree())
             {
                 if (run.GreetingMotion.Length > 0 && !run.MotionPaused)
@@ -242,7 +305,6 @@ public partial class AuthoredWorldDirector
             var speed = run.Speed;
             if (run.Following)
             {
-                player ??= GetTree().GetFirstNodeInGroup("player_controller") as Node3D;
                 Follow(run, player, speed * 1.4f, delta);
                 continue;
             }
@@ -254,10 +316,6 @@ public partial class AuthoredWorldDirector
             {
                 // Standing at a route point: face what the author chose.
                 run.WaitLeft -= delta;
-                // The player node is only needed when the waypoint asks to look at
-                // them; resolving it otherwise cost a group query every physics tick
-                // for every resident standing at a route point.
-                if (waypoint.LookAtPlayer) player ??= GetTree().GetFirstNodeInGroup("player_controller") as Node3D;
                 if ((waypoint.LookAtPlayer ? player?.GlobalPosition : waypoint.Look) is { } look) Face(root, look);
                 if (run.WaitLeft <= 0) Advance(run);
                 continue;
@@ -282,6 +340,7 @@ public partial class AuthoredWorldDirector
                 }
             }
         }
+        if (kept < _steppingRoutines.Count) _steppingRoutines.RemoveRange(kept, _steppingRoutines.Count - kept);
     }
 
     private void BeginRoutineGreeting(RoutineRun run, FirstPersonController player)
@@ -339,7 +398,9 @@ public partial class AuthoredWorldDirector
         var distance = run.FollowDistance;
         var lose = run.FollowLose;
         var root = run.Item.Root;
-        var gap = new Vector2(player.GlobalPosition.X - root.GlobalPosition.X, player.GlobalPosition.Z - root.GlobalPosition.Z).Length();
+        var playerAt = player.GlobalPosition;
+        var offset = playerAt - root.GlobalPosition;
+        var gap = new Vector2(offset.X, offset.Z).Length();
         if (gap > lose)
         {
             if (run.Status.StartsWith("отстал", StringComparison.Ordinal)) return;
@@ -350,7 +411,7 @@ public partial class AuthoredWorldDirector
 
         if (gap <= distance)
         {
-            Face(root, player.GlobalPosition);
+            if (gap > .05f) TurnBody(root, Mathf.Atan2(offset.X, offset.Z));
             if (run.Status != "рядом с игроком") AnimationCatalog.Play(run.Character, run.IdleMotion);
             run.Status = "рядом с игроком";
             return;
@@ -358,11 +419,10 @@ public partial class AuthoredWorldDirector
 
         if (run.Status != "идёт за игроком") AnimationCatalog.Play(run.Character, run.WalkMotion);
         run.Status = "идёт за игроком";
-        var target = player.GlobalPosition - (player.GlobalPosition - root.GlobalPosition).Normalized() * distance;
+        var target = playerAt - offset.Normalized() * distance;
         MoveTowards(root, root.GetParent<Node3D>().ToLocal(target), speed * delta);
     }
 
-    /// <summary>One walking step on the ground; true when the point is reached.</summary>
     // Residents share one base body; a few percent of height and shoulder width,
     // fixed by the resident's id, keeps a street from reading as copies.
     private static void VaryProportions(string id, Node3D character)
@@ -376,9 +436,11 @@ public partial class AuthoredWorldDirector
         character.SetMeta("proportionVariant", true);
     }
 
+    /// <summary>One walking step on the ground; true when the point is reached.</summary>
     private static bool MoveTowards(Node3D root, Vector3 target, float step)
     {
-        var flat = new Vector3(target.X - root.Position.X, 0, target.Z - root.Position.Z);
+        var position = root.Position;
+        var flat = new Vector3(target.X - position.X, 0, target.Z - position.Z);
         if (flat.Length() <= step)
         {
             root.Position = Ground(new Vector3(target.X, 0, target.Z));
@@ -386,7 +448,7 @@ public partial class AuthoredWorldDirector
         }
 
         var direction = flat.Normalized();
-        var at = root.Position + direction * step;
+        var at = position + direction * step;
         root.Position = Ground(new Vector3(at.X, 0, at.Z));
         TurnBody(root, Mathf.Atan2(direction.X, direction.Z));
         return false;
@@ -394,16 +456,19 @@ public partial class AuthoredWorldDirector
 
     private static void Face(Node3D root, Vector3 look)
     {
-        var flat = new Vector2(look.X - root.GlobalPosition.X, look.Z - root.GlobalPosition.Z);
+        var position = root.GlobalPosition;
+        var flat = new Vector2(look.X - position.X, look.Z - position.Z);
         if (flat.Length() > .05f) TurnBody(root, Mathf.Atan2(flat.X, flat.Y));
     }
 
     // Called once per physics tick by the mover: a turn of the shoulders, not a snap.
     private static void TurnBody(Node3D root, float yaw)
     {
+        var rotation = root.Rotation;
+        var difference = Mathf.AngleDifference(rotation.Y, yaw);
         var step = BodyTurnRate / Mathf.Max(Engine.PhysicsTicksPerSecond, 1);
-        var difference = Mathf.AngleDifference(root.Rotation.Y, yaw);
-        root.Rotation = new Vector3(0, root.Rotation.Y + Mathf.Clamp(difference, -step, step), 0);
+        var next = new Vector3(0, rotation.Y + Mathf.Clamp(difference, -step, step), 0);
+        if (rotation != next) root.Rotation = next;
     }
 
     private void Plan(RoutineRun run)
@@ -417,7 +482,8 @@ public partial class AuthoredWorldDirector
         }
 
         var place = Ground(ReadVector(block, "place"));
-        var points = new List<Waypoint>();
+        var points = _planPoints;
+        points.Clear();
         if (block.TryGetProperty("route", out var route))
         {
             foreach (var point in route.EnumerateArray())
@@ -440,7 +506,8 @@ public partial class AuthoredWorldDirector
         run.Route.Clear();
         run.Next = 0;
         run.WaitLeft = 0;
-        var from = run.Item.Root.Position;
+        var origin = run.Item.Root.Position;
+        var from = origin;
         var blockedAt = (Vector3?)null;
         foreach (var point in points)
         {
@@ -478,9 +545,11 @@ public partial class AuthoredWorldDirector
             }
         }
 
-        run.Route.AddRange(points.SkipWhile(point => point.Wait <= 0 && point.At.DistanceTo(run.Item.Root.Position) < .05f));
-        run.Next = 0;
-        run.WaitLeft = 0;
+        foreach (var point in points)
+        {
+            if (run.Route.Count == 0 && point.Wait <= 0 && point.At.DistanceTo(origin) < .05f) continue;
+            run.Route.Add(point);
+        }
         if (run.Route.Count == 0)
         {
             Arrive(run);
@@ -488,7 +557,7 @@ public partial class AuthoredWorldDirector
         }
 
         run.Status = "идёт";
-        AnimationCatalog.Play(run.Character, Text(block, "walkMotion", "urman.anim:walk"));
+        AnimationCatalog.Play(run.Character, run.WalkMotion);
     }
 
     // Object points may name an actual street gate instead of an authored vector.
@@ -561,17 +630,16 @@ public partial class AuthoredWorldDirector
         var flat = new Vector2(to.X - from.X, to.Z - from.Z);
         var steps = Math.Max(1, (int)Mathf.Ceil(flat.Length()));
         var previous = from + Vector3.Up * RouteProbeHeight;
+        // Each metre still gets its own ground sample and collision result.
+        // Only the two endpoints change between queries on this segment.
+        using var query = new PhysicsRayQueryParameters3D { CollisionMask = RouteProbeMask, CollideWithAreas = false };
         for (var index = 1; index <= steps; index++)
         {
             var t = index / (float)steps;
             var ground = Ground(new Vector3(Mathf.Lerp(from.X, to.X, t), 0, Mathf.Lerp(from.Z, to.Z, t)));
             var point = ground + Vector3.Up * RouteProbeHeight;
-            // The parameters object and the returned dictionary are both owned by
-            // this call. Leaving them to the finalizer fed the finalizer thread that
-            // the managed profile showed busy, once for every sampled metre of every
-            // routine step.
-            using var query = PhysicsRayQueryParameters3D.Create(previous, point, RouteProbeMask);
-            query.CollideWithAreas = false;
+            query.From = previous;
+            query.To = point;
             using var hit = space.IntersectRay(query);
             if (hit.Count > 0) return (Vector3)hit["position"];
             previous = point;
