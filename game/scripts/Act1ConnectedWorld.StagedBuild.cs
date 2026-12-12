@@ -73,6 +73,8 @@ public partial class Act1ConnectedWorld
         yield return () => BuildRinatRoadsidePresentation();
         yield return () => BuildWatchingFormsPilot(GetNode<Node3D>("Act1CoreWorldGreybox"));
         yield return () => BuildSovkhozSquare(GetNode<Node3D>("Act1CoreWorldGreybox"));
+        if (!VillageSeason.Winter)
+            yield return () => DressMainStreet(GetNode<Node3D>("Act1CoreWorldGreybox"));
         yield return () => BuildRearYardGate(GetNode<Node3D>("Act1CoreWorldGreybox"));
         yield return () => ConfigureInvestigationRevisits();
         yield return () => BuildOpeningSleep();
@@ -422,6 +424,7 @@ public partial class Act1ConnectedWorld
                 new Vector3(-40f, (float)AgentBAct1HeightField.Ground(-40f, -260f), -260f), 250f, 10f, 110f, 0f);
             };
             yield return () => AddBackdropGround(core);
+            yield return () => AddTelevisionTower(core);
             yield return () =>
             {
                 // The first connected-world pass used generic SphereMesh "faceted
@@ -499,6 +502,7 @@ public partial class Act1ConnectedWorld
         var layer = new AgentBAct1ExteriorLayer { Name = "AgentBExteriorWorld" };
         yield return () => core.AddChild(layer);
         foreach (var job in layer.BuildJobs()) yield return job;
+        yield return () => AlignMainStreet(layer);
         yield return () => SuppressAgentBOverlappingRoadDecor(layer);
     }
 }

@@ -24,7 +24,26 @@ public partial class Act1ConnectedWorld
     private static void DrawVillageLane(Node3D owner, string prefix, FarBankRoad road)
     {
         using var curve = new Curve3D();
-        foreach (var point in road.Points) curve.AddPoint(new Vector3(point.X, 0f, point.Y));
+        for (int i = 0; i < road.Points.Length; i++)
+        {
+            var point = road.Points[i];
+            // Keep the address graph connected at the centreline. Only the
+            // drawn gravel and its NPC support stop at the paved shoulder.
+            if (i == 0 && !road.FootOnly && road.Points.Length > 1 && Mathf.Abs(point.X) < 1f
+                && Mathf.Abs(road.Points[1].X) > 3 && point.Y >= -53 && point.Y <= 150)
+            {
+                var axis = AgentBAct1Layout.MainRoadAxis;
+                for (int k = 1; k < axis.Length; k++)
+                {
+                    if (point.Y > axis[k-1].Y || point.Y < axis[k].Y) continue;
+                    float t = Mathf.InverseLerp(axis[k-1].Y, axis[k].Y, point.Y);
+                    float edge = Mathf.Lerp(axis[k-1].X, axis[k].X, t) + Mathf.Sign(road.Points[1].X)*2.12f;
+                    point = point.Lerp(road.Points[1], Mathf.InverseLerp(point.X, road.Points[1].X, edge));
+                    break;
+                }
+            }
+            curve.AddPoint(new Vector3(point.X, 0f, point.Y));
+        }
         var lane = AddVisualLandformSurface(owner, prefix + road.Id, road.Width, .025f, curve.GetBakedLength(),
             new(0f, .02f, 0f), road.FootOnly ? "cbd3d8" : road.Width >= 3.5f ? "afb9c0" : "bec8cf",
             "snow_trampled", 0f, true, curve);

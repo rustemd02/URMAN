@@ -28,6 +28,25 @@ vec3 cloud_plate(vec2 uv) {
     return body;
 }
 
+// Winter keeps the painted cloud plate. Project the other layers onto
+// a plane above the viewer so they meet across the longitude seam.
+uniform int season_clouds = 0;
+float vapour(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = smoothstep(vec2(0.), vec2(1.), fract(p));
+    vec4 h = dot(i, vec2(1.,157.)) + vec4(0.,1.,157.,158.);
+    h = fract(sin(h) * 43758.54);
+    return mix(mix(h.x,h.y,f.x), mix(h.z,h.w,f.x), f.y);
+}
+float cloud_mass(vec2 p) {
+    mat2 turn = mat2(vec2(1.63,1.31),vec2(-1.31,1.63));
+    float n = vapour(p)*.52;
+    p = turn*p;
+    n += vapour(p)*.27;
+    p = turn*p;
+    return n + vapour(p)*.14 + vapour(turn*p)*.07;
+}
+
 void sky() {
     float height = EYEDIR.y;
     if (height < 0.0) {
@@ -56,6 +75,23 @@ void sky() {
         vec3 silver = sheet * cloud_tint.rgb * (0.9 + daylight * 0.65);
         vec3 rim = key * density * (0.10 + 0.80 * aureole);
         vec3 sky_light = mix(air, base, veil * 0.74) + (silver + rim) * cloud_tint.a;
+
+        if (season_clouds != 0) {
+            bool overcast = season_clouds == 2;
+            vec2 p = EYEDIR.xz / (height + .15);
+            p *= overcast ? vec2(1.5, 5.2) : vec2(3.2, 3.2);
+            p += season_clouds == 3 ? vec2(7.5,2.) : vec2(-3.,4.);
+            float mass = cloud_mass(p);
+            float light_edge = cloud_mass(p + key_direction.xz * .19);
+            float cover = smoothstep(overcast ? .28 : .48, overcast ? .64 : .69, mass);
+            cover *= smoothstep(.015,.23,height);
+            vec3 shade = mix(sky_top.rgb, ground_horizon.rgb, .38);
+            vec3 light = mix(cloud_tint.rgb, key_color.rgb, .27) * (.11 + daylight*.82);
+            float lit = clamp(.58 + (mass-light_edge)*2.1 + aureole*.4,0.,1.);
+            vec3 bank = mix(shade, light, lit * (overcast ? .52 : 1.));
+            sky_light = mix(mix(air,sky_light,.23), bank,cover);
+            veil = max(veil*.23,cover);
+        }
 
         float radius = radians(max(sun_angle, 0.01));
         float distance_sq = 2.0 * offset / (radius * radius);
