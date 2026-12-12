@@ -136,6 +136,7 @@ public partial class Main
 
     public override void _Process(double delta)
     {
+        CheckStreetBoundary();
         if (_arrivalStageSession is not { } session) return;
         if (!IsCurrentArrivalStage(session)) { CancelStagedArrival(); return; }
         if (_arrivalNewNodes.Count > 0) QuarantineArrivalNodes();

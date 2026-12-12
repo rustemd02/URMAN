@@ -444,7 +444,7 @@ public partial class RuntimeBridge : Node
         if (!await InitializeEntrypointAsync())
             throw new InvalidDataException("The new session entrypoint was rejected.");
 
-        var projectedPhoto = false;
+        var physicalWorldReady = false;
         if (GetTree().GetFirstNodeInGroup("zone_manager") is Main main)
         {
             var session = _kernel!;
@@ -455,12 +455,37 @@ public partial class RuntimeBridge : Node
             {
                 if (!(await ProjectReservedPhotoWorldAsync(main, session, sceneId)).Ready)
                     throw new InvalidDataException("The new game's photo scene or supported player pose could not be prepared.");
-                projectedPhoto = true;
+                physicalWorldReady = true;
+            }
+            else if (!debugSession && InitialMenuAwaitingWorld && !_content.HasPhotoWorlds
+                && CurrentZoneId == "village_day" && CurrentSpawnPointId == "arrival"
+                && WinterStreetCache.Enabled)
+            {
+                if (!await main.EnterWinterStreetAsync(this, player))
+                {
+                    // Imported GLBs can embed PortableCompressedTexture2D. Godot
+                    // normally discards their bytes when uploading to Metal.
+                    // Retain them only for this build so the sector can be saved.
+                    var keep = PortableCompressedTexture2D.IsKeepingAllCompressedBuffers();
+                    PortableCompressedTexture2D.SetKeepAllCompressedBuffers(true);
+                    try
+                    {
+                        main.SwitchZone(CurrentZoneId, CurrentSpawnPointId);
+                        await ProjectPhysicalWorldAsync();
+                        if (main.ConnectedWorld is { IsBuilt: true } world)
+                            WinterStreetCache.Write(world);
+                    }
+                    finally
+                    {
+                        PortableCompressedTexture2D.SetKeepAllCompressedBuffers(keep);
+                    }
+                    physicalWorldReady = true;
+                }
             }
             else main.SwitchZone(CurrentZoneId, CurrentSpawnPointId);
         }
 
-        if (!projectedPhoto) await ProjectPhysicalWorldAsync();
+        if (!physicalWorldReady) await ProjectPhysicalWorldAsync();
         player.ApplySettings(preservedSettings);
         QueueRuntimeStateChanged();
         GD.Print(debugSession

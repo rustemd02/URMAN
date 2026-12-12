@@ -297,6 +297,9 @@ public partial class Main : Node3D
 
     public override void _ExitTree()
     {
+        _street = null;
+        _streetRequest = null;
+        _streetResources.Clear();
         CancelStagedArrival();
         RestoreW04CameraFar();
         InvalidatePhotoScenePreload();
@@ -349,7 +352,13 @@ public partial class Main : Node3D
                 && !await companion.FlushForSaveAsync()) return false;
             if (!IsInsideTree() || IsQueuedForDeletion() || !ReferenceEquals(session, bridge.SessionIdentity))
                 return false;
+            var fromStreet = _street is not null;
+            if (fromStreet && Act1WorldLayout.ContainsZone(zoneId))
+            {
+                if (!await FinishStreetTransitionAsync(bridge, session)) return false;
+            }
             SwitchZone(zoneId, spawnPointId);
+            if (fromStreet) await bridge.ProjectPhysicalWorldAsync();
             return bridge.CurrentZoneId == zoneId && bridge.CurrentSpawnPointId == spawnPointId;
         }
         finally
@@ -494,6 +503,7 @@ public partial class Main : Node3D
     private void EnsureConnectedWorld()
     {
         if (_connectedWorld is not null) return;
+        RetireStreet();
         if (_arrivalStageSession is not null) CancelStagedArrival();
 
         AlsuStreetWalkPresentation.SessionOwner(GetTree())?.DisableContactForZoneDisposal();
@@ -510,6 +520,7 @@ public partial class Main : Node3D
             Name = Act1WorldLayout.ConnectedWorldRootName
         };
         _zoneHost.AddChild(_connectedWorld);
+        _streetResources.Clear();
     }
 
     internal async Task RebuildSeasonAsync(RuntimeBridge bridge, FirstPersonController player)

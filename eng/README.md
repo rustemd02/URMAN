@@ -58,6 +58,21 @@ before the physical village loads, pass
 `--scene res://scenes/act1_demo.tscn --urman-menu-first`. Performance probes
 still construct the real world before measurement.
 
+On the protected Mac launcher, the first winter New Game for each lighting mode
+builds the village and caches its arrival geometry and contacts in
+`game/.godot/winter-street-*.scn`. The next New Game with the same build,
+asset revision and display backend loads that sector and its live interactions
+first. House resources stream in while walking. Changing location, walking
+out of the sector or approaching a vehicle still requires a transition to the
+complete village. Continue always restores the complete world. Use
+`URMAN_FORCE_REFRESH=1` to skip this cache too. Keep generated caches local.
+
+For timing, `village-player-ready` is emitted after menu dismissal and release
+of the input hold. Only `rendered=True` includes the first post-draw signal.
+The engine clock excludes launcher preparation. Use an external timer when
+measuring from the desktop shortcut, with `URMAN_START=newgame` to remove
+the time spent choosing a menu item.
+
 The desktop export command produces unsigned local debug packages in an isolated fresh staging directory, verifies them before publication and replaces `build/windows` wholesale so previous payloads cannot leak into a new archive. Export/publication and standalone verification share the atomic `build/.desktop-artifacts.lock`; contention fails closed, and an interrupted owner must be confirmed dead before its stale lock is removed manually. Nested staged/final checks use the export owner's exact token rather than opening a second lock. HUP, INT and TERM always clean task-owned temporary files/locks and exit non-zero.
 
 The Windows ZIP is built without macOS resource-fork metadata. The verifier canonicalizes all input/receipt paths before mutation, rejects a receipt that aliases any artifact, and fails closed on corrupt, unsafe, duplicate, NFKC/case-fold-colliding, Windows-reserved or host-metadata ZIP entries. Path traversal and separator checks are repeated after Unicode normalization. It also requires an exact macOS `arm64` + `x86_64` executable, checks the three self-contained .NET dependency closures, compares the archived and staged Windows executables and scans each packaged payload once for required content markers. Any previous receipt is invalidated before publication; `build/desktop-artifact-receipt.json` appears atomically only after its schema, paths, sizes, SHA-256 values and full Windows payload manifest are rebound to all three final artifacts. The standalone form uses current `build/` paths, while a staged caller may pass `mac_zip windows_exe windows_zip receipt` as four positional arguments. The read-only `--check-receipt` form never removes or rewrites the receipt and compares the published ZIP, artifact digests, archive entry count and every regular file in `build/windows` against the retained manifest. This is structural package evidence only. `verify-macos-host.sh` separately launches the extracted macOS app with Forward+, Dummy audio and a bounded headless quit; Windows host execution, signing, notarization and release-hardware performance remain separate open gates.

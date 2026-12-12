@@ -60,6 +60,7 @@ def snapshot():
     images = [p for p in game if p.startswith("game/assets/images/") and not p.endswith(".import")]
     imported = list(files("game/.godot/imported")) if Path("game/.godot/imported").is_dir() else []
     return {
+        "shaders": stamp(shaders),
         "packs": [stamp(common + list(files("content")) + list(files("tools-dotnet/Urman.ContentCli"))
                         + ["eng/compile-game-content.sh", "eng/package-document-images.py"]),
                   stamp(packs + images)],
@@ -85,6 +86,7 @@ def prepare(import_assets):
                 or None in before[step] or os.environ.get("URMAN_FORCE_REFRESH") == "1")
 
     steps = []
+    after = before
     if changed("packs"):
         subprocess.run(["/bin/sh", "eng/compile-game-content.sh"], check=True)
         steps.append("packs")
@@ -108,8 +110,16 @@ def prepare(import_assets):
         with tempfile.NamedTemporaryFile("w", dir=CACHE.parent, delete=False) as f:
             json.dump(after, f)
         os.replace(f.name, CACHE)
+    # Only the protected source-tree launcher can vouch for the complete
+    # asset set. An editor run or a packaged build never adopts this cache.
+    if os.environ.get("URMAN_FORCE_REFRESH") != "1":
+        os.environ["URMAN_STREET_REVISION"] = hashlib.sha256(
+            json.dumps(after, sort_keys=True).encode()).hexdigest()
     print("local-launch: " + (", ".join(steps) if steps else "up to date"), flush=True)
 
 
 if __name__ == "__main__":
     prepare(lambda: subprocess.run([str(GODOT), "--headless", "--path", "game", "--import"], check=True))
+    if sys.argv[1:2] == ["--play"]:
+        from local_metal import run
+        sys.exit(run(sys.argv[2:]))

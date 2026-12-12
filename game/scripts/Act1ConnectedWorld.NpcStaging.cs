@@ -20,7 +20,7 @@ public partial class Act1ConnectedWorld
     private object? _gulsinaSession;
     private AlsuStreetWalkPresentation? _alsuWalk;
 
-    private void BuildAct1NpcStaging()
+    private Node3D StageStreetPeople()
     {
         var exterior = GetNode<Node3D>("Act1CoreWorldGreybox");
         var host = new Node3D { Name = "Act1People" };
@@ -46,7 +46,12 @@ public partial class Act1ConnectedWorld
             && Act1WorldLayout.TryGetPlacement(activeZone, out var activePlacement)
             && !activePlacement.Interior;
         _alsuWalk.SetZonePresentation(activeZone, exteriorActive);
+        return host;
+    }
 
+    private void BuildAct1NpcStaging()
+    {
+        var host = StageStreetPeople();
         _gulsinaNpc = _zoneInstances["house_old_pc"]
             .GetNode<Node3D>("Act1NpcPresentation/Npc_gulsina");
         _gulsinaRestYaw = _gulsinaNpc.Rotation.Y;

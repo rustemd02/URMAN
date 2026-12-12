@@ -1133,6 +1133,36 @@ public static class PainterlyMaterialLibrary
     private static float _boundTrampleExtent;
     private static int _boundTrampleMaterialCount = -1;
     private static readonly List<ShaderMaterial> TrampleMaterials = [];
+    // Streaming a packed sector produces independent material instances.
+    // Bind these to live preferences and footprints only while resident.
+    // Their day grade has already been applied by the original build.
+    private static readonly HashSet<ShaderMaterial> StreetMaterials = [];
+
+    internal static void BindStreetMaterials(Node3D root)
+    {
+        void Register(Material? material)
+        {
+            if (material is not ShaderMaterial shader
+                || shader.GetShaderParameter("wind_enabled").VariantType != Variant.Type.Bool
+                || !StreetMaterials.Add(shader)) return;
+            shader.SetShaderParameter("wind_enabled", _windMotion);
+            shader.SetShaderParameter("low_quality", _lowQualityMaterials);
+        }
+        foreach (var child in root.GetChildren())
+        {
+            if (child is MeshInstance3D { Mesh: { } mesh } instance)
+                for (int i = 0; i < mesh.GetSurfaceCount(); i++) Register(instance.GetActiveMaterial(i));
+            else if (child is MultiMeshInstance3D { Multimesh.Mesh: { } batch } multi)
+                for (int i = 0; i < batch.GetSurfaceCount(); i++) Register(multi.MaterialOverride ?? batch.SurfaceGetMaterial(i));
+        }
+        _boundTrampleMaterialCount = _indexedMaterialCount = -1;
+        root.TreeExiting += () =>
+        {
+            StreetMaterials.Clear();
+            _boundTrampleMaterialCount = _indexedMaterialCount = -1;
+            PrepareTrampleMaterials();
+        };
+    }
     private static int _indexedMaterialCount = -1;
 
     // Include duplicated trodden paths as well as the base snow materials.
@@ -1141,7 +1171,7 @@ public static class PainterlyMaterialLibrary
     {
         if (_indexedMaterialCount == Materials.Count) return;
         TrampleMaterials.Clear();
-        foreach (var material in Materials.Values)
+        foreach (var material in Materials.Values.Concat(StreetMaterials))
             if (material.GetShaderParameter("trample_ground_surface").AsBool())
                 TrampleMaterials.Add(material);
         _indexedMaterialCount = Materials.Count;
@@ -1265,7 +1295,7 @@ public static class PainterlyMaterialLibrary
         // pick up the current value in ForColor.
         if (_windMotionBroadcast == enabled) return;
         _windMotion = enabled;
-        foreach (var material in Materials.Values)
+        foreach (var material in Materials.Values.Concat(StreetMaterials))
         {
             material.SetShaderParameter("wind_enabled", enabled);
         }
@@ -1351,7 +1381,7 @@ public static class PainterlyMaterialLibrary
     public static void SetGraphicsPreset(string graphicsPreset)
     {
         _lowQualityMaterials = string.Equals(graphicsPreset, "low", StringComparison.OrdinalIgnoreCase);
-        foreach (var material in Materials.Values)
+        foreach (var material in Materials.Values.Concat(StreetMaterials))
         {
             material.SetShaderParameter("low_quality", _lowQualityMaterials);
         }
