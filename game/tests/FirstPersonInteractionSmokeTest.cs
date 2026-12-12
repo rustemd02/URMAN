@@ -106,9 +106,8 @@ public partial class FirstPersonInteractionSmokeTest : Node
         mansurDialogue.GetNode<Button>("Screen/Panel/Layout/Continue").EmitSignal(Button.SignalName.Pressed);
         await Frames(2);
 
-        // Approach the desk and look down at the tabletop-sized CRT, within
-        // the production ray's 2.7 m reach. Its physical target must receive E.
-        if (!await StandFacing(player, "urman.chapter1:interaction/oldpc-power", 1.2f)
+        // Face the system unit from the bedroom desk's standing position.
+        if (!await StandFacing(player, "urman.chapter1:interaction/oldpc-power", localStand: StyleBenchmarkInteriorFactory.PcApproach)
             || !AssertRayTarget(ray, "urman.chapter1:interaction/oldpc-power"))
         {
             return;
@@ -192,10 +191,9 @@ public partial class FirstPersonInteractionSmokeTest : Node
         await PhysicsFrames(1);
     }
 
-    // The house interior was rebuilt (StyleBenchmarkInteriorFactory), so fixed
-    // room coordinates go stale. Stand on the entry side of the actual target,
-    // at a reach the production ray covers, and look straight at it.
-    private async Task<bool> StandFacing(FirstPersonController player, string interactionId, float standOff)
+    // Mansur stands on the entry floor. The PC has its own upstairs approach.
+    private async Task<bool> StandFacing(FirstPersonController player, string interactionId, float standOff = 1.3f,
+        Vector3? localStand = null)
     {
         var target = GetTree().Root.FindChildren("*", "", true, false)
             .OfType<InteractionTarget>().FirstOrDefault(candidate => candidate.InteractionId == interactionId);
@@ -212,7 +210,9 @@ public partial class FirstPersonInteractionSmokeTest : Node
         away.Y = 0f;
         away = away.LengthSquared() > 0.0001f ? away.Normalized() : Vector3.Back;
         var stand = target.GlobalPosition + away * standOff;
-        player.GlobalPosition = new Vector3(stand.X, entry.Y, stand.Z);
+        player.GlobalPosition = localStand is { } approach
+            ? target.GetParent<Node3D>().ToGlobal(approach)
+            : new Vector3(stand.X, entry.Y, stand.Z);
         player.RotationDegrees = Vector3.Zero;
         await PhysicsFrames(1);
         var toward = target.GlobalPosition - player.GetNode<Camera3D>("Head/Camera3D").GlobalPosition;

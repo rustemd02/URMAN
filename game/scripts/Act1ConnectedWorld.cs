@@ -632,6 +632,8 @@ public partial class Act1ConnectedWorld : Node3D
         SetMeta("activeInteractionTargetCount", ActiveInteractionTargetCount);
         RefreshBabaiDominoes();
         RefreshBabaiRest();
+        RefreshBabaiTelevision();
+        _bedroomArchive?.SetPresentationEnabled(BabaiWindowsActive);
         RouteBabaiLightSwitches();
     }
 
@@ -1198,6 +1200,7 @@ public partial class Act1ConnectedWorld : Node3D
         }
         WatchSuspensionBridge();
         TickSuspensionDynamics(delta);
+        TickBabaiTextiles(player, delta);
         if (_villageLife is null) return;
         var onPorch = player is not null && _restView is { } view && view.Seat == _porchSeat && IsRestingAtHome(player);
         var inhabited = ActiveZoneId == "village_day" || (ActiveZoneId == "house_old_pc" && onPorch);

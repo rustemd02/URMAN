@@ -432,11 +432,11 @@ public partial class JournalUi
         if (!photos.Any(photo => photo.PhotoId == "S-PRINT"))
         {
             if (!bridge.PhotoWorldFactObserved("contact_sheet_found"))
-                return HomeMission(bridge, "common-contact-sheet", "Контактный лист", "На ПК откройте «Семейные снимки» → «Контактный лист».", "pw-contact-sheet-source", "Домашний ПК", MissionPcAnchor);
-            return HomeMission(bridge, "common-contact-copy", "Копия контактного листа", "На ПК сохраните копию контактного листа в книгу.", "pw-contact-sheet-permission", "Домашний ПК", MissionPcAnchor);
+                return HomeMission(bridge, "common-contact-sheet", "Контактный лист", "В спальне на втором этаже откройте на ПК «Семейные снимки» → «Контактный лист».", "pw-contact-sheet-source", "ПК в спальне на втором этаже", MissionPcAnchor);
+            return HomeMission(bridge, "common-contact-copy", "Копия контактного листа", "На ПК сохраните копию контактного листа в книгу.", "pw-contact-sheet-permission", "ПК в спальне на втором этаже", MissionPcAnchor);
         }
         if (!bridge.PhotoWorldFactObserved("common_marat_file_found"))
-            return HomeMission(bridge, "common-file", "Общий кадр Марата", "В папке «Семейные снимки» на ПК найдите «общий_кадр.jpg».", "pw-common-file-source", "Домашний ПК", MissionPcAnchor);
+            return HomeMission(bridge, "common-file", "Общий кадр Марата", "В папке «Семейные снимки» на ПК найдите «общий_кадр.jpg».", "pw-common-file-source", "ПК в спальне на втором этаже", MissionPcAnchor);
         if (common is null)
             return HomeMission(bridge, "common-permission", "Разрешение на копию", "Попросите у Гөлсинә разрешение скопировать общий кадр Марата.", "pw-common-file-permission", "Гөлсинә");
         if (!common.Mounted)
@@ -445,7 +445,7 @@ public partial class JournalUi
                 return bridge.CanPreparePhotoWorldCaption("P-COMMON")
                     ? HomeMission(bridge, "common-caption", "Своя подпись", "На ПК откройте «Блокнот», напишите подпись и нажмите «Составить подпись».", anchor: MissionPcAnchor) : null;
             if (!bridge.HasPrintedCommonPhoto)
-                return HomeMission(bridge, "common-print", "Бумажный снимок", "В «Блокноте» на ПК нажмите «Напечатать подписанный снимок для книги».", "pw-print-common-photo", "Домашний ПК", MissionPcAnchor);
+                return HomeMission(bridge, "common-print", "Бумажный снимок", "В «Блокноте» на ПК нажмите «Напечатать подписанный снимок для книги».", "pw-print-common-photo", "ПК в спальне на втором этаже", MissionPcAnchor);
             if (bridge.CurrentZoneId != MissionHomeZone || common.CanMount)
                 return new("common-mount", "Общий снимок", "Вклейте снимок в книгу.", BookPhotoId: common.PhotoId, BookAction: PlayerBookAction.Mount);
             return null;

@@ -32,14 +32,20 @@ internal static class BabaiHousePlan
     public const float FlueX = West + .33f;
     public const float ZalWest = -4.10f;
     public const float ZalBack = -3.60f;
-    public const float StairX = 5.85f;
-    public const float StairStart = 3.14f;
-    public const float StairTread = .28f;
-    public const int StairCount = 18;
+    // The full entrance bay stays level up to the face of the first riser.
+    // The two flights share a straight run and the same northern landing.
+    public const float StairWidth = 1.30f;
+    public const float StairX = East - StairWidth * .5f;
+    public const float StairStart = Front - 1.40f;
+    public const float StairTread = .25f;
+    public const int StairCount = 16;
+    public const float StairRise = Storey / StairCount;
     public const float StairRun = StairTread * StairCount;
     public const float StairEnd = StairStart - StairRun;
-    public const float ShaftWest = 5.15f;
-    public const float ShaftSouth = 3.20f;
+    public const float ShaftWest = East - StairWidth;
+    // The slab carries the full foot of the next stringer. The underside
+    // above the second tread still leaves 2.29 m before the ceiling finish.
+    public const float ShaftSouth = StairStart - 2 * StairTread;
     public const float PantryCupboardYaw = -90f;
     public static readonly Vector3 PantryCupboard = new(-4.73f, 1.86f, -3.19f);
     public const float KitchenYaw = 90f;

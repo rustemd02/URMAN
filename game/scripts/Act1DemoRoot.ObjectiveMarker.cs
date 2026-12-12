@@ -224,6 +224,10 @@ public partial class Act1DemoRoot
         label = string.Empty;
         inspectionTarget = false;
         var playerPosition = player.GlobalPosition;
+        if (bridge.CurrentZoneId == "house_old_pc" && mission.TargetZoneId == "house_old_pc"
+            && _main.ConnectedWorld?.GetZoneInstance("house_old_pc") is { } home
+            && TryGetHomeStoreyWaypoint(home, playerPosition, target, out waypoint, out label))
+            return true;
         if (mission.InteractionId == PhotoBankApproachPresence.RiverPhotoEntryInteractionId
             && bridge.CurrentZoneId == "village_day")
         {
@@ -1064,8 +1068,11 @@ public partial class Act1DemoRoot
 
         var anchor = string.IsNullOrWhiteSpace(mission.AnchorPath) ? null : _main.GetNodeOrNull<Node3D>(mission.AnchorPath);
         // Guide players to the stance first when an action checks their position.
+        // The PC actions run in OldPcUi. Their physical destination is
+        // the computer itself, with no second interaction out in the scene.
         if ((mission.BookAction == PlayerBookAction.Enter
-                || mission.InteractionId == PhotoWorldEpiloguePresence.TakeNowInteractionId)
+                || mission.InteractionId == PhotoWorldEpiloguePresence.TakeNowInteractionId
+                || (mission.TargetZoneId == "house_old_pc" && anchor is not null && anchor.Name == "OldPc"))
             && ObjectiveMarkerTargetAvailable(anchor, mission, endpoint: true))
         {
             usingAnchor = true;

@@ -27,7 +27,12 @@ public static partial class StyleBenchmarkInteriorFactory
     public static readonly Vector3 RoomOffset = new(1.658f, .246f, -2.634f);
     public static readonly Vector3 Entry = new(DoorX, .05f, 2.30f);
     public static readonly Vector3 ExitTarget = new(DoorX, 1.05f, 3.40f);
-    public static readonly Vector3 PcAnchor = new(0, 1.15f, -2.68f);
+    public static readonly Vector3 PcDesk = new(-.72f, BabaiHousePlan.Storey, -5.40f);
+    public const float PcDesktopHeight = .78f;
+    public const float PcYaw = -90f;
+    public static readonly Basis PcBasis = new(Vector3.Up, Mathf.DegToRad(PcYaw));
+    public static readonly Vector3 PcAnchor = PcDesk + PcBasis * new Vector3(0, PcDesktopHeight + .26f, -.08f);
+    public static readonly Vector3 PcApproach = new(-1.69f, BabaiHousePlan.Storey + .05f, PcDesk.Z);
     public static readonly Vector3 MansurAnchor = new(1.20f, 0, .85f);
     public static readonly Vector3 GulsinaAnchor = new(-1.75f, 0, -.50f);
     public static readonly Vector3 RinatAnchor = new(2.60f, 0, -1.75f);

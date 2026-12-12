@@ -7,7 +7,7 @@ namespace Urman.Godot;
 public static partial class StyleBenchmarkInteriorFactory
 {
     private const float ZalEastWall = 4f;
-    private const float StairDoor = 2.75f, StairDoorWidth = 1.30f;
+    private const float StairDoorWidth = 1.30f, StairDoor = BabaiHousePlan.StairStart + StairDoorWidth * .5f;
     private const float KitchenDoor = 1.55f, KitchenDoorWidth = 1.25f;
     private const float PartitionHalf = .06f;
 
@@ -64,25 +64,12 @@ public static partial class StyleBenchmarkInteriorFactory
         yield return () => FinishHouseRooms(interior);
         yield return () => DressNewBabaiFamilyRoom(interior);
         var stringer = BabaiCutStringer();
-        yield return () => BuildNewBabaiStairFlight(interior, 0, stringer);
-        yield return () => BuildNewBabaiStairFlight(interior, BabaiHousePlan.Storey, stringer);
-        // Guard the open shaft, leaving a full side-entry bay beside the low
-        // treads. The .30 m strip at the south facade is not a turning landing.
+        // A shared cut profile keeps the passage below the high end open.
+        var stringerContact = stringer.CreateTrimeshShape();
+        yield return () => BuildNewBabaiStairFlight(interior, 0, stringer, stringerContact);
+        yield return () => BuildNewBabaiStairFlight(interior, BabaiHousePlan.Storey, stringer, stringerContact);
         foreach (var level in new[] { BabaiHousePlan.Storey, BabaiHousePlan.Loft })
-            yield return () =>
-            {
-                var last = level == BabaiHousePlan.Loft ? BabaiHousePlan.ShaftSouth : 2.30f;
-                const float first = BabaiHousePlan.StairEnd;
-                const float railX = BabaiHousePlan.ShaftWest + .03f;
-                var guard = new StaticBody3D { Name = "ShaftGuard"+level, CollisionLayer = 1, CollisionMask = 0 };
-                interior.AddChild(guard);
-                var rails = new List<(Vector3 Size, Vector3 Centre)>();
-                rails.Add((new(.055f,.06f,last-first), new(railX,level+.96f,(first+last)*.5f)));
-                int bays = Mathf.CeilToInt((last-first)/.22f);
-                for (var i=0; i<=bays; i++)
-                    rails.Add((new(.035f,.93f,.035f), new(railX,level+.465f,Mathf.Lerp(first,last,(float)i/bays))));
-                StairTimber(guard, "Balustrade", rails, "594132", spindleStart: 1);
-            };
+            yield return () => GuardBabaiStairLanding(interior, level);
         yield return () =>
         {
             FirstPersonController.SealedInteriorVolume = point =>
@@ -439,14 +426,62 @@ public static partial class StyleBenchmarkInteriorFactory
             RuralPropGeometry.Part(body, name+"Spindles", batch.Commit(), Vector3.Zero,
                 PainterlyMaterialLibrary.ForColor("826043","wood_furniture_interior",sheltered:true));
         }
+        // Identical boards and spindles are consecutive in each batch.
+        BoxShape3D? shape = null;
         for (var i=0; i<parts.Count; i++)
-            body.AddChild(new CollisionShape3D { Name=name+i, Shape=new BoxShape3D { Size=parts[i].Size },
-                Position=parts[i].Centre });
+        {
+            if (shape is null || parts[i].Size != parts[i-1].Size)
+                shape = new BoxShape3D { Size = parts[i].Size };
+            body.AddChild(new CollisionShape3D { Name=name+i, Shape=shape, Position=parts[i].Centre });
+        }
     }
+
+    private static void GuardBabaiStairLanding(Node3D interior, float level)
+    {
+        // Fix both ends to the slab, not the void beyond its edge. At the
+        // middle storey the corridor returns to the foot of the next flight.
+        // On the loft the exposed short side needs its own return to the wall.
+        const float west = BabaiHousePlan.ShaftWest - .045f;
+        const float south = BabaiHousePlan.ShaftSouth + .045f;
+        const float north = BabaiHousePlan.StairEnd + BabaiHousePlan.StairTread * .5f;
+        const float east = BabaiHousePlan.East - .045f;
+        var guard = new StaticBody3D { Name = "ShaftGuard"+level, Position = Vector3.Up*level,
+            CollisionLayer = 1, CollisionMask = 0 };
+        guard.SetMeta("collisionOwner", "house-interior-architecture");
+        interior.AddChild(guard);
+        var rails = new List<(Vector3 Size, Vector3 Centre)>();
+        var spindles = new List<(Vector3 Size, Vector3 Centre)>();
+        void Post(float x, float z) => rails.Add((new(.074f,1.04f,.074f), new(x,.52f,z)));
+        void Span(Vector3 start, Vector3 end)
+        {
+            var axis = end-start;
+            var centre = (start+end)*.5f;
+            var length = axis.Length()-.074f;
+            foreach (float y in new[] { .033f, .966f })
+                rails.Add((axis.X == 0 ? new(.064f,.066f,length) : new(length,.066f,.064f), centre+Vector3.Up*y));
+            var bays = Mathf.CeilToInt(axis.Length()/.135f);
+            for (var i=1; i<bays; i++)
+                spindles.Add((new(.035f,.867f,.035f), start+axis*((float)i/bays)+Vector3.Up*.4995f));
+        }
+
+        Post(west,north);
+        Post(west,south);
+        Span(new(west,0,north),new(west,0,south));
+        if (level == BabaiHousePlan.Loft)
+        {
+            Post(east,south);
+            Span(new(west,0,south),new(east,0,south));
+        }
+        var firstSpindle = rails.Count;
+        rails.AddRange(spindles);
+        StairTimber(guard, "Balustrade", rails, "594132", firstSpindle);
+    }
+
+    private const float StairHeaderDepth = .095f, StairStringerDepth = .165f, StairBoard = .045f;
 
     private static ArrayMesh BabaiCutStringer()
     {
-        const float rise = BabaiHousePlan.Storey / BabaiHousePlan.StairCount, tread = BabaiHousePlan.StairTread;
+        const float rise = BabaiHousePlan.StairRise, tread = BabaiHousePlan.StairTread;
         const float half = .0435f;
         using var stock = new SurfaceTool();
         stock.Begin(Mesh.PrimitiveType.Triangles);
@@ -467,9 +502,9 @@ public static partial class StyleBenchmarkInteriorFactory
             // horizontal cut. Only the underside follows the pitch.
             bool last = i == BabaiHousePlan.StairCount-1;
             float front = BabaiHousePlan.StairStart - i*tread - .025f;
-            float back = last ? BabaiHousePlan.StairEnd : front-tread;
-            float top = (i+1)*rise-.045f, previous = Mathf.Max(0, i*rise-.045f);
-            float foot = Mathf.Max(0, previous-.12f), heel = Mathf.Max(0, top-.12f);
+            float back = last ? BabaiHousePlan.StairEnd+StairHeaderDepth : front-tread;
+            float top = (i+1)*rise-StairBoard, previous = Mathf.Max(0, i*rise-StairBoard);
+            float foot = Mathf.Max(0, previous-StairStringerDepth), heel = Mathf.Max(0, top-StairStringerDepth);
             foreach (float x in new[] { -half, half })
                 Face(new(x,foot,front),new(x,heel,back),new(x,top,back),new(x,top,front),Vector3.Right*Mathf.Sign(x));
             Face(new(-half,top,front),new(half,top,front),new(half,top,back),new(-half,top,back),Vector3.Up);
@@ -481,50 +516,51 @@ public static partial class StyleBenchmarkInteriorFactory
         return stock.Commit();
     }
 
-    private static void BuildNewBabaiStairFlight(Node3D parent, float floor, ArrayMesh stringer)
+    private static void BuildNewBabaiStairFlight(Node3D parent, float floor, ArrayMesh stringer, Shape3D stringerContact)
     {
         var stairs = new StaticBody3D { Name = "StairsFrom"+floor, Position = Vector3.Up*floor,
             CollisionLayer = 1, CollisionMask = 0 };
         stairs.SetMeta("collisionOwner", "house-interior-architecture");
         parent.AddChild(stairs);
-        const float rise=BabaiHousePlan.Storey/BabaiHousePlan.StairCount, tread=BabaiHousePlan.StairTread;
+        const float rise = BabaiHousePlan.StairRise, tread = BabaiHousePlan.StairTread;
         const float high = BabaiHousePlan.StairEnd, low = BabaiHousePlan.StairStart;
-        // The side landing bridges the east corridor to the first tread. The
-        // narrow strip at the front wall alone can't accommodate a capsule.
+        const float width = BabaiHousePlan.StairWidth, axis = BabaiHousePlan.StairX;
+        const float riser = rise-StairBoard;
         var steps = new List<(Vector3 Size, Vector3 Centre)>();
         var joinery = new List<(Vector3 Size, Vector3 Centre)>();
         var lips = new List<(Vector3 Size, Vector3 Centre)>();
-        for (var i=0;i<BabaiHousePlan.StairCount;i++)
+        for (var i=0; i<BabaiHousePlan.StairCount; i++)
         {
-            var top=(i+1)*rise; var z=low-(i+.5f)*tread;
-            steps.Add((new(1.15f,.045f,tread),new(BabaiHousePlan.StairX,top-.0225f,z)));
-            joinery.Add((new(1.15f,rise-.045f,.025f),
-                new(BabaiHousePlan.StairX,i*rise+(rise-.045f)*.5f,z+tread*.5f-.0125f)));
-            lips.Add((new(1.145f,.029f,.018f),new(BabaiHousePlan.StairX,top-.019f,z+tread*.5f+.003f)));
+            var top = (i+1)*rise;
+            var front = low-i*tread;
+            steps.Add((new(width,StairBoard,tread),new(axis,top-StairBoard*.5f,front-tread*.5f)));
+            joinery.Add((new(width,riser,.025f),new(axis,top-StairBoard-riser*.5f,front-.0125f)));
+            lips.Add((new(width-.012f,.029f,.018f),new(axis,top-.019f,front+.003f)));
         }
-        int firstSpindle = joinery.Count;
-        steps.Add((new(1.175f,rise,.80f), new(4.6875f,rise*.5f,3.10f)));
-        var wood=PainterlyMaterialLibrary.ForColor("523a2a","wood_prop",sheltered:true);
-        if (floor > 0)
-        {
-            // Carry the foot of the upper flight back to the shaft header.
-            const float length = BabaiHousePlan.ShaftSouth - low + tread;
-            RuralPropGeometry.Block(stairs,"StairHeelBeam",new(1.15f,BabaiHousePlan.Slab,length),
-                new(BabaiHousePlan.StairX,-BabaiHousePlan.Slab*.5f,BabaiHousePlan.ShaftSouth-length*.5f),wood,.004f);
-        }
-        foreach (var x in new[] { 5.32f,6.38f })
+
+        // Both cut stringers end against the same full-width trimmer. The
+        // last tread bears on it and meets the landing at exactly floor level.
+        joinery.Add((new(width,StairStringerDepth,StairHeaderDepth),
+            new(axis,BabaiHousePlan.Storey-StairBoard-StairStringerDepth*.5f,high+StairHeaderDepth*.5f)));
+        var wood = PainterlyMaterialLibrary.ForColor("523a2a","wood_prop",sheltered:true);
+        var sides = new[] { BabaiHousePlan.ShaftWest+.12f, BabaiHousePlan.East-.12f };
+        foreach (var x in sides)
         {
             RuralPropGeometry.Part(stairs,"Stringer"+x,stringer,new(x,0,0),wood);
-            var first=x<5.8f?4:0;
-            for(var i=first;i<BabaiHousePlan.StairCount;i+=2)
-                joinery.Add((new(.035f,.88f,.035f),
-                    new(x,(i+1)*rise+.44f,low-(i+.5f)*tread)));
-            var a=new Vector3(x,(first+1)*rise+.90f,low-(first+.5f)*tread);
-            var b=new Vector3(x,BabaiHousePlan.Storey+.90f,high+tread*.5f);
-            var rail=RuralPropGeometry.Tube(stairs,"Handrail"+x,a,b,.032f,wood);
+            stairs.AddChild(new CollisionShape3D { Name="StringerContact"+x, Shape=stringerContact, Position=new(x,0,0) });
+            var a = new Vector3(x,rise+.91f,low-tread*.5f);
+            var b = new Vector3(x,BabaiHousePlan.Storey+.91f,high+tread*.5f);
+            foreach (var end in new[] { a,b })
+                joinery.Add((new(.074f,1.02f,.074f),end-Vector3.Up*.40f));
+            var rail = RuralPropGeometry.Tube(stairs,"Handrail"+x,a,b,.032f,wood);
             stairs.AddChild(new CollisionShape3D { Name="HandrailContact"+x, Transform=rail.Transform,
                 Shape=new CylinderShape3D { Radius=.032f, Height=a.DistanceTo(b) } });
         }
+        var firstSpindle = joinery.Count;
+        foreach (var x in sides)
+            for (var i=1; i<BabaiHousePlan.StairCount-1; i++)
+                joinery.Add((new(.035f,.885f,.035f),
+                    new(x,(i+1)*rise+.4425f,low-(i+.5f)*tread)));
         StairTimber(stairs, "Tread", steps, "956745");
         StairTimber(stairs, "StairJoinery", joinery, "82978a", firstSpindle);
         BatchedRoomDetail(stairs, "RoundedNosing", lips, .008f, "bb9060", "wood_furniture_interior");

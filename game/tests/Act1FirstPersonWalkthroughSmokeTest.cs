@@ -1519,26 +1519,41 @@ public partial class Act1FirstPersonWalkthroughSmokeTest : Node
             approachOverride = player.GlobalPosition;
         }
         var targetPosition = expected.GlobalPosition;
-        var approach = approachOverride ?? ApproachPosition(player, expected);
         if (expected.GetParent() is StyleBenchmarkZone
-            { ZoneKind: StyleBenchmarkZone.BenchmarkKind.HouseOldPc } house
-            && expected.Position.DistanceTo(StyleBenchmarkInteriorFactory.PcAnchor) < .50f)
+            { ZoneKind: StyleBenchmarkZone.BenchmarkKind.HouseOldPc } house)
         {
-            // A cardinal stand-off from the rotated computer put the returning
-            // player behind Gulsina and walked straight through her body. Use
-            // the furnished room's central aisle for every interaction at this
-            // physical desk, including the later message/article/sketch visits.
-            var floorY = house.ToLocal(player.GlobalPosition).Y;
-            foreach (var local in new[] { new Vector3(-.15f, floorY, 1.10f),
-                new Vector3(StyleBenchmarkInteriorFactory.PcAnchor.X, floorY, -1.15f) })
+            var feet = house.ToLocal(player.GlobalPosition);
+            var upstairs = feet.Y > BabaiHousePlan.Storey * .5f;
+            var toPc = expected.Name == "OldPc" || expected.Position.DistanceTo(StyleBenchmarkInteriorFactory.PcAnchor) < .50f;
+            if (toPc != upstairs)
             {
-                var point = house.ToGlobal(local);
-                if (!player.CanStandAt(point))
-                { Fail($"The computer aisle does not fit a standing player: local={local}, world={point}."); return false; }
-                if (!await WalkTo(player, point, $"computer-aisle-{local.X:F2}-{local.Z:F2}")) return false;
+                // Follow the same landings and doorways in both directions.
+                // Consecutive documents are read from the same upstairs spot.
+                var throughLobby = toPc ? feet.X < BabaiHousePlan.LobbyEast && feet.Z > BabaiHousePlan.LobbyBack
+                    : expected.Name == "HouseExit";
+                var walk = Act1DemoRoot.HomePcWalk;
+                var path = walk.Skip(throughLobby ? 0 : 1);
+                // Rinat stands on the far side of the daybed. Follow its open
+                // side until the turn towards the stair doorway.
+                if (toPc ? feet.X > 1.65f && feet.Z < -.7f : expected.Name == "InternalRegisterToRinat")
+                    path = walk.Skip(4).Prepend(walk[3] with { X = 1.94f }).Prepend(new Vector3(1.94f, .05f, -1.24f));
+                var hallStand = path.First();
+                if (!toPc) path = path.Reverse();
+                foreach (var local in path)
+                {
+                    var point = house.ToGlobal(local);
+                    // The standing capsule can straddle two treads. Let the
+                    // controller climb the risers between the level landings.
+                    if ((local == hallStand || local == StyleBenchmarkInteriorFactory.PcApproach) && !player.CanStandAt(point))
+                    { Fail($"The computer aisle does not fit a standing player: local={local}, world={point}."); return false; }
+                    if (!await WalkTo(player, point, $"computer-aisle-{local.X:F2}-{local.Z:F2}", .10f)) return false;
+                }
+                if (!toPc) approachOverride = throughLobby
+                    ? house.ToGlobal(StyleBenchmarkInteriorFactory.Entry) : player.GlobalPosition;
             }
-            approach = player.GlobalPosition;
+            if (toPc) approachOverride = house.ToGlobal(StyleBenchmarkInteriorFactory.PcApproach);
         }
+        var approach = approachOverride ?? ApproachPosition(player, expected);
         if (interactionId == Interaction("talk-naila") && expected.GetParent() is StyleBenchmarkZone
             { ZoneKind: StyleBenchmarkZone.BenchmarkKind.FapClinic } clinic)
         {
@@ -1579,7 +1594,7 @@ public partial class Act1FirstPersonWalkthroughSmokeTest : Node
         }
         if (interactionId == Interaction("route-to-fap"))
             approach = new Vector3(expected.GlobalPosition.X, player.GlobalPosition.Y, expected.GlobalPosition.Z + 1.50f);
-        if (expected.Name == "HouseExit" && expected.GetParent() is StyleBenchmarkZone
+        if (expected.Name == "HouseExit" && approachOverride is null && expected.GetParent() is StyleBenchmarkZone
             { ZoneKind: StyleBenchmarkZone.BenchmarkKind.HouseOldPc } room)
         {
             // The house is rotated in the connected world. A world-cardinal

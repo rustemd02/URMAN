@@ -149,13 +149,42 @@ public partial class JournalUi
         }
     }
 
+    // Physical folders only revisit entries that this save already owns.
+    // Early in the photo campaign the family volume may be the only source.
+    internal void OpenFamilyArchive(RuntimeBridge bridge)
+    {
+        if (_notesLoadInProgress || _screen.Visible || bridge.SessionIdentity is null
+            || bridge.IsPhotoBookProjectionDeferred) return;
+        var entries = bridge.JournalEntries();
+        if (entries.Any(IsArchiveDocument)) _notebookSection.Select(3);
+        else if (entries.Count > 0) _notebookSection.Select(0);
+        else if (bridge.PhotoWorldKnowledgeEntries().Count > 0) _notebookSection.Select(5);
+        else if (bridge.CanInspectReceivedPhotoBook)
+        {
+            OpenPhotoBook(bridge);
+            return;
+        }
+        else
+        {
+            (GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController)
+                ?.NotifyTraversal("Сюда можно будет вернуться за прочитанными документами.");
+            return;
+        }
+        ActiveEntryId = null;
+        _tabs.CurrentTab = 0;
+        Open(bridge);
+    }
+
+    private static bool IsArchiveDocument(ResolvedJournalEntry entry) =>
+        entry.EntryId.Contains(":document/", StringComparison.Ordinal);
+
     private IReadOnlyList<ResolvedJournalEntry> NotebookProjection()
     {
         return _notebookSection.Selected switch
         {
             1 => _bridge?.NotebookPeople() ?? [],
             2 => _bridge?.NotebookAddresses() ?? [],
-            3 => _sourceProjection.Where(entry => entry.EntryId.Contains(":document/", StringComparison.Ordinal)).ToArray(),
+            3 => _sourceProjection.Where(IsArchiveDocument).ToArray(),
             4 => _bridge?.NotebookPlaces() ?? [],
             5 => _sourceProjection.Where(entry => !entry.EntryId.Contains(":document/", StringComparison.Ordinal)
                     && !entry.EntryId.Contains(":knowledge/address-", StringComparison.Ordinal))

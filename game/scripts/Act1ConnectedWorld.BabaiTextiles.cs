@@ -1,0 +1,266 @@
+using System.Collections.Generic;
+using Godot;
+
+namespace Urman.Godot;
+
+public partial class Act1ConnectedWorld
+{
+    private readonly List<BabaiCloth> _babaiCloths = new();
+    private Node3D? _babaiClothRoom;
+    private Vector3? _lastClothFeet;
+    private float _clothElapsed, _clothTime, _clothIdle;
+    private bool _clothAwake;
+
+    private void BuildBabaiTextiles(Node3D room, Node3D shell)
+    {
+        _babaiClothRoom = room;
+        _babaiCloths.Clear();
+        _lastClothFeet = null;
+        var curtains = new Dictionary<(string Panel, Aabb Bounds), ArrayMesh>();
+        const string rack = "NewBabaiHouseInterior/Seni/PegRail/";
+        Add(room, rack + "WorkApron", .043f);
+        Add(room, rack + "FoldedScarfBack", .026f);
+        Add(room, rack + "FoldedScarfFront", .040f);
+        Add(room, "ThresholdHook/HouseThresholdMutedCoat", .028f);
+        Add(room, "WashHook/HouseWashTowel", .043f);
+        Add(room, "Kitchen/KitchenTowel", .033f);
+        Add(room, "Kitchen/KitchenShawl", -.042f);
+        Add(room, "Toilet/ToiletTowel", .038f);
+        Add(room, "WashBench/Drying/DryingTowel", .046f);
+        Add(room, "TeaTablecloth", .032f, Hem.Table, .24f);
+        Add(room, "Kitchen/KitchenCottonTablecloth", .026f, Hem.Table, .18f);
+        Add(room, "Bedroom/BedQuilt/Visible", .025f, Hem.DoubleBed);
+        Add(room, "Attic/AtticQuilt/Visible", .020f, Hem.SingleBed);
+
+        foreach (var door in _facilityDoors)
+        {
+            if (!door.IsWindow || door.Hinge.GetParent() is not Node3D frame || !shell.IsAncestorOf(frame)
+                || !frame.HasNode("CurtainPole")) continue;
+            // Both the inward and the outward opening leaves admit air into local -Z.
+            Add(frame, "LeftPanel", -.096f, sash: door);
+            Add(frame, "RightPanel", -.096f, sash: door);
+            Add(frame, "GatheredLinen", -.011f, sash: door);
+        }
+
+        void Add(Node3D parent, string path, float reach, Hem hem = Hem.Hanging,
+            float drop = 0, FacilityDoor? sash = null)
+        {
+            if (parent.GetNodeOrNull<MeshInstance3D>(path) is not { Mesh: ArrayMesh source } part
+                || source.GetSurfaceCount() != 1 || source.GetBlendShapeCount() != 0) return;
+            var local = room.GlobalTransform.AffineInverse() * part.GlobalTransform;
+            var bounds = source.GetAabb();
+            // DrapedFabric bakes the pole's position into the vertices. Neither
+            // the node origin nor the centre of its parent is a useful wind sample.
+            var centre = local * bounds.GetCenter();
+            var edges = hem switch { Hem.Table => 4, Hem.DoubleBed => 3, Hem.SingleBed => 2, _ => 1 };
+            // Identically cut window panels share targets. Their weights and
+            // colours live on the instances and follow different hinges.
+            if (sash is not null && curtains.TryGetValue((path, bounds), out var shared))
+                part.Mesh = shared;
+            else
+            {
+                var baked = BakeBabaiCloth(source, bounds, hem, reach, drop, edges);
+                if (baked is null) return;
+                if (sash is not null) curtains.Add((path,bounds), baked);
+                part.Mesh = baked;
+            }
+            _babaiCloths.Add(new BabaiCloth(part, local.AffineInverse(), centre, bounds,
+                edges, Mathf.Sign(reach), sash, _babaiCloths.Count * 2.4f));
+        }
+    }
+
+    private enum Hem { Hanging, Table, DoubleBed, SingleBed }
+
+    // Bake the two directions of a hanging fold, or one independently moving
+    // skirt per free edge. Absolute targets keep the original normals, tangents,
+    // UVs and index buffer. Shared tablecloth meshes and materials stay intact.
+    private static ArrayMesh? BakeBabaiCloth(ArrayMesh source, Aabb bounds, Hem hem, float reach, float drop, int edges)
+    {
+        using var arrays = source.SurfaceGetArrays(0);
+        var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        var uv = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+        var extent = Vector2.Zero;
+        if (hem != Hem.Hanging)
+            foreach (var p in uv) extent = extent.Max(p.Abs());
+        var mesh = new ArrayMesh { BlendShapeMode = Mesh.BlendShapeMode.Normalized,
+            CustomAabb = bounds.Grow(Mathf.Abs(reach) * 1.25f) };
+        var targets = new global::Godot.Collections.Array<global::Godot.Collections.Array>();
+        using var targetsOwner = (global::Godot.Collections.Array)targets;
+        for (var edge = 0; edge < System.Math.Max(2, edges); edge++)
+        {
+            var target = new Vector3[points.Length];
+            for (var i = 0; i < points.Length; i++)
+            {
+                var p = points[i];
+                if (hem == Hem.Hanging)
+                {
+                    float fall = Mathf.Clamp((bounds.End.Y - p.Y) / bounds.Size.Y, 0, 1);
+                    float across = (p.X - bounds.GetCenter().X) / bounds.Size.X;
+                    float bend = fall * fall * (.84f + .15f * Mathf.Sin(6f * across + 2.2f * fall));
+                    float swing = edge == 0 ? -.38f : .38f;
+                    target[i] = p + bend * new Vector3(Mathf.Abs(reach) * swing, Mathf.Abs(reach) * .067f, reach);
+                    continue;
+                }
+
+                // DrapedCloth UVs measure the unbent fabric from its corner.
+                // Bedspread uses signed u from -5/8 to 5/8 of the mattress
+                // width. Only the double bed has extra rows past the foot.
+                float tail = hem == Hem.Table
+                    ? drop - (edge switch { 0 => uv[i].X, 1 => extent.X - uv[i].X,
+                        2 => extent.Y - uv[i].Y, _ => uv[i].Y })
+                    : edge == 2 ? p.Z + bounds.Position.Z
+                    : (edge == 0 ? -uv[i].X : uv[i].X) - .8f * extent.X;
+                float length = hem == Hem.Table ? drop : edge == 2 ? .045f : .2f * extent.X;
+                float t = hem == Hem.Table && p.Y >= -.001f ? 0 : Mathf.Clamp(tail / length, 0, 1);
+                var axis = edge switch { 0 => Vector3.Left, 1 => Vector3.Right, 2 => Vector3.Back, _ => Vector3.Forward };
+                float ripple = .8f + .19f * Mathf.Sin(16f * (edge < 2 ? p.Z : p.X) + 2f * t);
+                target[i] = p + (axis + Vector3.Up * .09f) * (reach * t * t * ripple);
+            }
+            mesh.AddBlendShape("FreeHem" + edge);
+            using var shape = new global::Godot.Collections.Array();
+            shape.Resize((int)Mesh.ArrayType.Max);
+            shape[(int)Mesh.ArrayType.Vertex] = target;
+            shape[(int)Mesh.ArrayType.Normal] = arrays[(int)Mesh.ArrayType.Normal];
+            shape[(int)Mesh.ArrayType.Tangent] = arrays[(int)Mesh.ArrayType.Tangent];
+            targets.Add(shape);
+        }
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, targets);
+        if (mesh.GetSurfaceCount() != 1)
+        {
+            mesh.Dispose();
+            return null;
+        }
+        mesh.SurfaceSetMaterial(0, source.SurfaceGetMaterial(0));
+        return mesh;
+    }
+
+    private void TickBabaiTextiles(FirstPersonController? player, double delta)
+    {
+        if (_babaiClothRoom is not { } room) return;
+        if (player is not { ReducedMotion: false, InIntro: false, VehicleControlled: false,
+                SessionTransitionActive: false } || !BabaiWindowsActive || !IsBuilt || !IsInstanceValid(room))
+        {
+            Sleep();
+            return;
+        }
+        _clothElapsed += (float)delta;
+        if (_clothElapsed < 1f / 30f) return;
+        float elapsed = _clothElapsed;
+        _clothElapsed = 0;
+        var resting = IsRestingAtHome(player) ? _restView : null;
+        var feet = room.ToLocal(player.GlobalPosition);
+        // The seated camera moves to the cushion or the porch bench. It can
+        // see an open window but must not kick up a wake during a camera cut.
+        if (resting is not null) feet = room.ToLocal(resting.GlobalPosition) with { Y = feet.Y };
+        var front = resting is not null && resting.Seat == _porchSeat ? BabaiHousePlan.PorchEnd : BabaiHousePlan.Front;
+        if ((player.ModalOpen && resting is null) || feet.X < BabaiHousePlan.West || feet.X > BabaiHousePlan.East
+            || feet.Z < BabaiHousePlan.Back || feet.Z > front)
+        {
+            Sleep();
+            return;
+        }
+
+        var travel = resting is null ? feet - (_lastClothFeet ?? feet) : Vector3.Zero;
+        _lastClothFeet = resting is null ? feet : null;
+        travel.Y = 0;
+        // A projected save, teleport or long frame must not create a gust.
+        if (elapsed > .15f || travel.LengthSquared() > .36f) travel = Vector3.Zero;
+        float speed = Mathf.Clamp((travel.Length() / elapsed - .08f) / 2.6f, 0, 1);
+        if (!_clothAwake && speed == 0 && (_clothIdle += elapsed) < .14f) return;
+        _clothIdle = 0;
+        float step = Mathf.Min(.05f, elapsed);
+        _clothTime += step;
+        _clothAwake = false;
+        foreach (var cloth in _babaiCloths)
+            _clothAwake |= cloth.Step(feet, travel, speed, step, _clothTime);
+
+        void Sleep()
+        {
+            if (_clothAwake)
+                foreach (var cloth in _babaiCloths) cloth.Rest();
+            _clothAwake = false;
+            _lastClothFeet = null;
+        }
+    }
+
+    private sealed class BabaiCloth(MeshInstance3D part, Transform3D toLocal, Vector3 centre,
+        Aabb bounds, int edges, float facing, FacilityDoor? sash, float phase)
+    {
+        private readonly float _floor = Mathf.Floor(centre.Y / BabaiHousePlan.Storey) * BabaiHousePlan.Storey;
+        private readonly ClothSpring[] _springs = new ClothSpring[edges];
+        private bool _active;
+
+        internal void Rest()
+        {
+            if (!_active) return;
+            _active = false;
+            System.Array.Clear(_springs);
+            if (!IsInstanceValid(part)) return;
+            for (int i = 0; i < System.Math.Max(2, edges); i++) part.SetBlendShapeValue(i, 0);
+        }
+
+        internal bool Step(Vector3 feet, Vector3 travel, float speed, float dt, float time)
+        {
+            if (!_active && speed == 0 && sash is null) return false;
+            float range = sash is not null ? 4.2f : edges == 1 ? 1.5f : 3f;
+            if (!_active && (Mathf.Abs(feet.X-centre.X) > range || Mathf.Abs(feet.Z-centre.Z) > range))
+                return false;
+            if (Mathf.Abs(feet.Y - _floor) > .72f || !IsInstanceValid(part) || !part.IsVisibleInTree())
+            {
+                Rest();
+                return false;
+            }
+            var p = toLocal * (feet with { Y = centre.Y });
+            float x = Mathf.Clamp(p.X, bounds.Position.X, bounds.End.X);
+            float z = Mathf.Clamp(p.Z, bounds.Position.Z, bounds.End.Z);
+            _active = false;
+            for (int i = 0; i < edges; i++)
+            {
+                float dx = p.X - (edges > 1 && i < 2 ? i == 0 ? bounds.Position.X : bounds.End.X : x);
+                float dz = p.Z - (i >= 2 ? i == 2 ? bounds.End.Z : bounds.Position.Z : z);
+                float d2 = dx*dx + dz*dz;
+                float pull = speed * Mathf.SmoothStep(0, 1, 1f - d2 / 1.10f);
+                if (edges == 1)
+                {
+                    // A wall behind a hook blocks the player's wake.
+                    if (dz * facing < -.035f) pull = 0;
+                    if ((toLocal.Basis * travel).X < 0) pull = -pull;
+                    if (sash is not null && d2 < 12.25f && IsInstanceValid(sash.Hinge))
+                    {
+                        float open = Mathf.Clamp((sash.Hinge.Rotation.Y - sash.RestYaw) /
+                            (sash.OpenYaw - sash.RestYaw), 0, 1);
+                        float breeze = .58f + .21f * Mathf.Sin(time*2.3f + phase) + .13f * Mathf.Sin(time*3.7f + phase*.6f);
+                        pull += open * breeze * Mathf.SmoothStep(0, 1, 1f - d2 / 12.25f);
+                    }
+                }
+                ref var spring = ref _springs[i];
+                if (pull == 0 && spring.Sleeping) continue;
+                float last = spring.Offset;
+                spring.Step(Mathf.Clamp(pull, -1, 1), dt, sash is not null ? 8f : edges == 1 ? 11f : 14f);
+                _active |= !spring.Sleeping;
+                if (edges == 1)
+                {
+                    if (last < 0 || spring.Offset < 0) part.SetBlendShapeValue(0, Mathf.Max(0, -spring.Offset));
+                    if (last > 0 || spring.Offset > 0) part.SetBlendShapeValue(1, Mathf.Max(0, spring.Offset));
+                }
+                else part.SetBlendShapeValue(i, Mathf.Max(0, spring.Offset));
+            }
+            return _active;
+        }
+    }
+
+    private struct ClothSpring
+    {
+        internal float Offset;
+        private float _velocity;
+        internal readonly bool Sleeping => Offset == 0 && _velocity == 0;
+
+        internal void Step(float pull, float dt, float frequency)
+        {
+            _velocity += ((pull - Offset) * frequency * frequency - .92f * frequency * _velocity) * dt;
+            Offset = Mathf.Clamp(Offset + _velocity * dt, -1, 1);
+            if (pull == 0 && Mathf.Abs(Offset) < .002f && Mathf.Abs(_velocity) < .012f)
+                Offset = _velocity = 0;
+        }
+    }
+}

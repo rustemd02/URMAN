@@ -9,6 +9,7 @@ public static partial class StyleBenchmarkInteriorFactory
     public static readonly Vector3 WingOrigin = new(0f, -30f, 0f);
     public static Vector3 WingKitchenSpawn => BabaiHousePlan.KitchenArrival;
     public static Vector3 WingAtticSpawn => BabaiHousePlan.LoftArrival;
+    internal static readonly Vector3 BedroomArchiveFace = new(-.36f, BabaiHousePlan.Storey + 1.15f, -4.05f);
 
     private static IEnumerable<Action> BuildHouseRoomsJobs(Node3D room)
     {
@@ -20,6 +21,7 @@ public static partial class StyleBenchmarkInteriorFactory
         yield return () => BuildHall(room);
         yield return () => BuildBedroom(room);
         yield return () => FinishBedroomFurniture(room.GetNode<Node3D>("Bedroom"));
+        yield return () => FitBedroomArchive(room.GetNode<Node3D>("Bedroom"));
         yield return () => BuildToilet(room);
         yield return () => BuildLinenRoom(room);
         yield return () => BuildAttic(room);
@@ -264,6 +266,8 @@ public static partial class StyleBenchmarkInteriorFactory
 
     // ------------------------------------------------------------ bedroom
 
+    private const float BedroomWardrobeZ = -3.06f;
+
     private static void BuildBedroom(Node3D room)
     {
         var root = Group(room, "Bedroom", "bedroom");
@@ -301,15 +305,17 @@ public static partial class StyleBenchmarkInteriorFactory
         Prop(root,"BedCarpetRail",new(1.79f,.044f,.032f),new(.75f,2.378f,.473f),"684632","wood_furniture_interior");
         RuralPropGeometry.Part(root,"BedWallCarpet",BabaiHangingTextile(1.70f,1.30f,gathered:false),
             new(.75f,2.365f,.451f),PainterlyMaterialLibrary.ForHeroCarpet("9c766a"),new(0,180,0));
-        Block(root,"BedroomWardrobe",new(.62f,2.1f,1.3f),new(4.66f,1.05f,-.9f),"604432","wood_furniture_interior");
-        Prop(root,"WardrobeDoorSeam",new(.02f,1.9f,.02f),new(4.34f,1.05f,-.9f),"3e2a24","wood");
+        // The narrow wardrobe ends just before the desk on the east wall.
+        // Keep the bed, lamp, chest and dresser on their saved supports.
+        Block(root,"BedroomWardrobe",new(.62f,2.1f,1.06f),new(4.66f,1.05f,BedroomWardrobeZ),"604432","wood_furniture_interior");
+        Prop(root,"WardrobeDoorSeam",new(.02f,1.9f,.02f),new(4.34f,1.05f,BedroomWardrobeZ),"3e2a24","wood");
         Block(root,"BedroomChest",new(.9f,.5f,.5f),new(1.9f,.25f,-.98f),"5f4a38","wood_furniture_interior");
         Block(root,"BedroomDresser",new(.5f,.9f,1.1f),new(.06f,.45f,-2.8f),"705137","wood_furniture_interior");
         Block(root,"BedsideTable",new(.42f,.58f,.42f),new(3.06f,.29f,-3.1f),"7a6148","wood_furniture_interior");
         BedLamp(root,"BedsideLamp",new(3.06f,.58f,-3.1f));
         Prop(root,"BedroomRunner",new(.9f,.012f,2f),new(3.35f,.006f,-1.7f),"8e3b31","carpet");
-        Prop(root,"PrayerRug",new(.7f,.012f,.94f),new(3.7f,.006f,-.205f),"3f5d59","carpet");
-        Pendant(root,"BedroomBulb","BedroomLampCord",new(2f,2.25f,-1.5f),"d8b88e",.9f,5.5f,true);
+        Prop(root,"PrayerRug",new(.7f,.012f,.94f),new(.57f,.006f,-.46f),"3f5d59","carpet");
+        Pendant(root,"BedroomBulb","BedroomLampCord",new(2.6f,2.25f,-1.5f),"d8b88e",.9f,5.5f,true);
         Light(root,"BedsideGlow",new(3.06f,1f,-3.05f),"e8b878",.5f,2.2f,shadow:false);
     }
 
@@ -320,18 +326,18 @@ public static partial class StyleBenchmarkInteriorFactory
         var pulls = new List<(Vector3 Size, Vector3 Centre)>();
         foreach (var side in new[] { -1, 1 })
         {
-            float z = -.9f + side*.315f;
-            faces.Add((new(.025f,1.89f,.603f),new(4.34f,1.052f,z)));
+            float z = BedroomWardrobeZ + side*.255f;
+            faces.Add((new(.025f,1.89f,.49f),new(4.34f,1.052f,z)));
             foreach (var edge in new[] { -1,1 })
             {
-                wood.Add((new(.022f,1.84f,.041f),new(4.321f,1.05f,z+edge*.258f)));
-                wood.Add((new(.022f,.041f,.477f),new(4.321f,1.05f+edge*.894f,z)));
+                wood.Add((new(.022f,1.84f,.041f),new(4.321f,1.05f,z+edge*.205f)));
+                wood.Add((new(.022f,.041f,.37f),new(4.321f,1.05f+edge*.894f,z)));
             }
-            pulls.Add((new(.044f,.129f,.023f),new(4.292f,1.036f,-.9f+side*.063f)));
+            pulls.Add((new(.044f,.129f,.023f),new(4.292f,1.036f,BedroomWardrobeZ+side*.063f)));
             wood.Add((new(.05f,.385f,.03f),new(1.9f+side*.38f,.233f,-.722f)));
             pulls.Add((new(.056f,.092f,.026f),new(1.9f+side*.309f,.394f,-.714f)));
         }
-        wood.Add((new(.68f,.072f,1.365f),new(4.645f,2.063f,-.9f)));
+        wood.Add((new(.68f,.072f,1.11f),new(4.645f,2.063f,BedroomWardrobeZ)));
         wood.Add((new(.907f,.052f,.513f),new(1.9f,.473f,-.98f)));
         wood.Add((new(.538f,.043f,1.144f),new(.061f,.878f,-2.8f)));
         for (var i = 0; i < 3; i++)
@@ -358,6 +364,81 @@ public static partial class StyleBenchmarkInteriorFactory
         var vase = RuralPropGeometry.Lathe("BabaiDresserVase",[new(0,0),new(.05f,0),new(.057f,.02f),new(.081f,.094f),
             new(.063f,.15f),new(.032f,.191f),new(.036f,.23f),new(.029f,.23f),new(.025f,.19f),new(.056f,.15f)],20);
         RuralPropGeometry.Part(room,"DresserVase",vase,new(.108f,.90f,-2.49f),PainterlyMaterialLibrary.ForColor("3d6a73","enamel",sheltered:true));
+    }
+
+    // At the near end of the desk. The front is at x = 0 in this frame.
+    // Only the timber is solid, leaving a clear ray to the middle pigeonhole.
+    private static void FitBedroomArchive(Node3D bedroom)
+    {
+        var archive = new StaticBody3D
+        {
+            Name = "BedroomArchive", CollisionLayer = 1, CollisionMask = 0,
+            Position = (BedroomArchiveFace - BabaiHousePlan.Bedroom) with { Y = 0 }
+        };
+        bedroom.AddChild(archive);
+        var boards = new List<(Vector3 Size, Vector3 Centre)>();
+        var walnut = new List<(Vector3 Size, Vector3 Centre)>();
+        var paper = new List<(Vector3 Size, Vector3 Centre)>();
+        var green = new List<(Vector3 Size, Vector3 Centre)>();
+        var red = new List<(Vector3 Size, Vector3 Centre)>();
+        var brass = new List<(Vector3 Size, Vector3 Centre)>();
+        void Board(Vector3 size, Vector3 centre)
+        {
+            boards.Add((size,centre));
+            archive.AddChild(new CollisionShape3D { Name = "Panel"+boards.Count, Position = centre,
+                Shape = new BoxShape3D { Size = size } });
+        }
+
+        Board(new(.30f,.646f,.82f),new(.175f,.323f,0));
+        Board(new(.018f,1.10f,.82f),new(.316f,1.196f,0));
+        foreach (var side in new[] { -1, 1 })
+        {
+            Board(new(.325f,1.746f,.03f),new(.1625f,.873f,side*.425f));
+            walnut.Add((new(.026f,.58f,.398f),new(.012f,.342f,side*.204f)));
+            brass.Add((new(.032f,.028f,.073f),new(-.017f,.547f,side*.068f)));
+        }
+        foreach (var top in new[] { .68f, 1f, 1.385f })
+            Board(new(.32f,.034f,.82f),new(.147f,top-.017f,0));
+        Board(new(.357f,.042f,.902f),new(.1515f,1.767f,0));
+
+        // Cloth covers stand slightly proud of their page blocks. Five wide
+        // files with paper tabs occupy the eye-level shelf, books the one above.
+        void Volume(int i, float z, float bottom, float width, float height, float depth, bool folder)
+        {
+            var cover = i % 3 == 1 ? red : green;
+            float front = folder ? 0 : .033f + i%3*.008f;
+            float y = bottom + height*.5f;
+            cover.Add((new(.012f,height,width),new(front+.006f,y,z)));
+            foreach (var side in new[] { -1, 1 })
+                cover.Add((new(depth-.012f,height,.004f),new(front+depth*.5f+.006f,y,z+side*(width*.5f-.002f))));
+            paper.Add((new(depth-.019f,height-.012f,width-.008f),new(front+depth*.5f+.0025f,y,z)));
+            if (folder)
+                paper.Add((new(.003f,.105f,width-.018f),new(front-.0015f,y+.048f,z)));
+            brass.Add((new(.003f,.009f,width-.009f),new(front-.0015f,bottom+.042f,z)));
+        }
+        for (var i = 0; i < 5; i++)
+            Volume(i,(i-2)*.079f,1f,.075f,.302f + i%2*.014f,.262f,true);
+        for (var i = 0; i < 10; i++)
+            Volume(i,-.38f+i*.052f,1.385f,.049f,.217f+(i*3%5)*.021f,.164f+i%3*.012f,false);
+
+        // A pair of tied bundles and three loose envelopes, with no invented text.
+        foreach (var (z, bottom) in new[] { (-.192f,.68f), (.255f,1.385f) })
+        {
+            for (var i = 0; i < 4; i++)
+                paper.Add((new(.218f,.024f,.277f),new(.167f+i%2*.009f,bottom+.012f+i*.024f,z+i%3*.004f)));
+            red.Add((new(.233f,.005f,.016f),new(.1715f,bottom+.0985f,z)));
+            red.Add((new(.005f,.096f,.016f),new(.056f,bottom+.048f,z)));
+            red.Add((new(.005f,.096f,.016f),new(.287f,bottom+.048f,z)));
+        }
+        for (var i = 0; i < 3; i++)
+            paper.Add((new(.121f,.008f,.213f),new(.129f+i*.019f,.684f+.008f*i,.181f-i*.013f)));
+
+        BatchedRoomDetail(archive,"Bookcase",boards,.004f,"71543d","wood_furniture_interior");
+        BatchedRoomDetail(archive,"LowerDoors",walnut,.005f,"5c4132","wood_furniture_interior");
+        BatchedRoomDetail(archive,"PagesAndLetters",paper,.001f,"d4cbae","paper");
+        BatchedRoomDetail(archive,"GreenBindings",green,.0015f,"4d6266","cloth");
+        BatchedRoomDetail(archive,"RedBindingsAndTape",red,.0015f,"754a41","cloth");
+        BatchedRoomDetail(archive,"SpineBandsAndPulls",brass,.001f,"a88455","metal");
     }
 
     // ------------------------------------------------------------ toilet

@@ -43,7 +43,7 @@ internal partial class ArrivalPersonalProps : Node3D
         var table = house.FindChildren("*", nameof(MeshInstance3D), true, false)
             .OfType<MeshInstance3D>().Single(mesh => mesh.Name == "HouseInterior_TableTop_LOD0");
         var support = PublicBuildingShell.Bounds(house, table);
-        // The right-hand end is clear of the CRT, papers and tea invitation.
+        // The right-hand end is clear of the papers and tea invitation.
         var photoAt = new Vector3(support.End.X - .57f, support.End.Y + .006f, support.End.Z - .24f);
         var phoneAt = photoAt + new Vector3(.31f, .006f, 0);
         var things = new ArrivalPersonalProps { Name = "ArrivalPersonalThings" };
@@ -253,7 +253,7 @@ internal partial class ArrivalPersonalProps : Node3D
                      role: "water-print", preferred: new Vector2(.28f, -2.06f), clothLift: .004f)) yield return job;
         yield return StyleBenchmarkZone.HouseBuildJob("family-book/water-envelope",
             () => waterChain = BuildWaterChain(house, things, paper, waterEnvelopePosition));
-        foreach (var job in BuildHomePrinterJobs(house, things, paper, bookBounds)) yield return job;
+        foreach (var job in BuildHomePrinterJobs(house, things, paper)) yield return job;
         foreach (var job in BuildHousePhotoChainJobs(house, things, paper, waterChain, bookBounds)) yield return job;
         yield return StyleBenchmarkZone.HouseBuildJob("family-book/cellar-photo-box",
             () => BuildCellarPhotoChain(house, things, paper, waterChain));
@@ -561,7 +561,7 @@ internal partial class ArrivalPersonalProps : Node3D
 
     // The house does not move while these construction jobs run. Snapshot its
     // visible contacts once per search, before creating that search's prop.
-    // A later search takes a fresh snapshot, so the printer still blocks the
+    // A later search takes a fresh snapshot, so prior props still block the
     // envelope exactly as before. Candidate order, full triangle support, margins,
     // strict overlap and nearest-preferred-patch tie breaking remain unchanged.
     private static IEnumerable<Action> FindFreeTablePatchJobs(StyleBenchmarkZone house, Aabb bookBounds, string role,
@@ -648,36 +648,22 @@ internal partial class ArrivalPersonalProps : Node3D
         });
     }
 
-    // The desk printer beside the old PC. Its sheet is the same authored
-    // P-COMMON page the book mounts, so the paper never becomes a second
-    // source. The patch is picked from measured free table area: every
-    // candidate must sit flat on the real TableTop faces and stay clear of
-    // every already visible home prop, exactly like the book and envelope.
+    // Left of the CRT on the upstairs desktop. The 36 cm case occupies
+    // [-.772,-.412] along the desk, clear of the monitor at -.315 and
+    // the edge at -.84. Even with the tray extended it has 23 cm to spare.
     private static IEnumerable<Action> BuildHomePrinterJobs(StyleBenchmarkZone house, ArrivalPersonalProps things,
-        Material paper, Aabb bookBounds)
+        Material paper)
     {
         const float bodyWidth = .36f;
         const float bodyDepth = .30f;
         const float bodyHeight = .15f;
-        const float placementMargin = .01f;
-        const float footprintHalfWidth = bodyWidth * .5f + placementMargin;
-        const float footprintBack = -bodyDepth * .5f - placementMargin;
-        const float footprintFront = bodyDepth * .5f + .12f + placementMargin;
-        var footprint = new[]
-        {
-            Vector2.Zero, new Vector2(-footprintHalfWidth, footprintBack), new(-footprintHalfWidth, footprintFront),
-            new(footprintHalfWidth, footprintBack), new(footprintHalfWidth, footprintFront)
-        };
-        Vector3 chosen = default;
-        foreach (var job in FindFreeTablePatchJobs(house, bookBounds, "desk-printer", new(footprintHalfWidth, -footprintBack),
-                     new(footprintHalfWidth, footprintFront), footprint, 0, bodyHeight + .01f,
-                     new(-.55f, -2.08f), position => chosen = position)) yield return job;
         yield return StyleBenchmarkZone.HouseBuildJob("family-book/printer-geometry", () =>
         {
             var printer = new Node3D
             {
                 Name = "HomeDeskPrinter",
-                Position = chosen
+                Position = StyleBenchmarkInteriorFactory.OnPcDesk(-.592f, 0, -.09f),
+                Basis = StyleBenchmarkInteriorFactory.PcBasis
             };
             printer.SetMeta("geometryOwner", nameof(ArrivalPersonalProps));
             printer.SetMeta("presentationRole", "desk printer that turns the authored P-COMMON print into paper");
@@ -790,7 +776,7 @@ internal partial class ArrivalPersonalProps : Node3D
             }
 
             var entryPosition = things.Transform * printer.Transform * new Vector3(0f, .08f, .215f);
-            var entry = house.MakeInteractionBox("CommonPhotoEntryTarget", new(.22f, .14f, .18f),
+            var entry = house.MakeInteractionBox("CommonPhotoEntryTarget", new(.18f, .14f, .22f),
                 entryPosition, "8fa694", "urman.fullgame:interaction/pw-enter-common",
                 "Открыть общий кадр", rayOnly: true);
             entry.SetPresentationEnabled(false);

@@ -14,6 +14,38 @@ public partial class Act1ConnectedWorld
 
     private const string DiscoveryPrefix = "urman.chapter1:knowledge/discovery-";
 
+    private InteractionTarget? _bedroomArchive;
+
+    private void BuildBedroomArchive(Node3D room)
+    {
+        var papers = new InteractionTarget
+        {
+            Name = "BrowseFamilyArchive", InteractionId = "urman.chapter1:local/babai/bedroom-files",
+            Position = StyleBenchmarkInteriorFactory.BedroomArchiveFace + Vector3.Left * .023f,
+            Prompt = "Перелистать семейные бумаги", CollisionLayer = 4, CollisionMask = 0,
+            PresentationRepeatAvailable = () => true
+        };
+        bool CanRead() => BabaiWindowsActive && papers.IsVisibleInTree() && !GetTree().Paused
+            && _runtimeBridge is { SessionIdentity: not null, IsPhotoWorldPresentationDeferred: false }
+            && _lifeCue?.IsPresenting != true
+            && LifePlayer() is { ModalOpen: false, InIntro: false, VehicleControlled: false, IsClimbingLadder: false,
+                SessionTransitionActive: false, HasPhotoBookGrip: false } player
+            && _carryCoordinator is not ({ HeldItem: not null } or { ActionInProgress: true })
+            && Mathf.Abs(room.ToLocal(player.GlobalPosition).Y - BabaiHousePlan.Storey) < .3f
+            && player.GlobalPosition.DistanceSquaredTo(papers.GlobalPosition) < 2.45f * 2.45f;
+        papers.PresentationGate = CanRead;
+        papers.PresentationRepeat = () =>
+        {
+            if (CanRead() && _runtimeBridge is { } bridge
+                && bridge.CapturePlayTimeBlocks() == RuntimeBridge.PlayTimeBlock.None
+                && GetTree().GetFirstNodeInGroup("journal_ui") is JournalUi journal)
+                journal.OpenFamilyArchive(bridge);
+        };
+        papers.AddChild(new CollisionShape3D { Name = "FolderSpines", Shape = new BoxShape3D { Size = new(.07f,.29f,.39f) } });
+        room.AddChild(papers);
+        _bedroomArchive = papers;
+    }
+
     private void BuildAct1InteriorDiscoveries()
     {
         var house = (StyleBenchmarkZone)_zoneInstances["house_old_pc"];

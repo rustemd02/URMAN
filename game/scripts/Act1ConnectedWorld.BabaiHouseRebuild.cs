@@ -41,9 +41,12 @@ public partial class Act1ConnectedWorld
             BuildBabaiPorchNook(facade, shell, joinery);
             BuildBabaiClock(room);
             BuildBabaiRadio(room);
+            BuildBedroomArchive(room);
             BuildBabaiLightSwitches(room);
         };
+        yield return () => BuildBabaiTelevision(room);
         yield return () => BuildBabaiTea(room);
+        yield return () => BuildBabaiTextiles(room, shell);
         yield return () => AttachBabaiHouseOccluder(shell, roof);
         yield return () =>
         {
@@ -182,7 +185,7 @@ public partial class Act1ConnectedWorld
                 _babaiHouseLamps.Add((light, light.LightEnergy));
                 light.LightCullMask = Receiver((local * light.GlobalPosition).Y);
             }
-            else if (light.Name == "CrtScreenGlow") light.LightCullMask = Receiver(0);
+            else if (light.Name == "CrtScreenGlow") light.LightCullMask = Receiver((local * light.GlobalPosition).Y);
             else continue;
             light.DistanceFadeEnabled = true;
             light.DistanceFadeBegin = 18f;

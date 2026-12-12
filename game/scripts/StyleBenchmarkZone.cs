@@ -529,36 +529,37 @@ public partial class StyleBenchmarkZone : Node3D
         yield return HouseBuildJob("arrival-personal-props", () => ArrivalPersonalProps.Build(this, photoWorlds));
         yield return HouseBuildJob("small-domestic-props", () =>
         {
-        // A coat on the return wall of the cold entrance stays outside the
-        // door sweep. The wash pail and towel belong inside, by the stove.
-        MakeBox("HouseThresholdCoatRail", new(.08f, .08f, .65f), new(-1.94f, 1.98f, 2.12f), "5d4a38", collision: false, surface: "wood");
-        MakeBox("HouseThresholdCoatPeg", new(.13f, .08f, .045f), new(-2.01f, 1.96f, 2.12f), "5d4a38", collision: false, surface: "wood");
-        MakeRotatedBox("HouseThresholdMutedCoat", new(.064f, 1.10f, .43f), new(-2.02f, 1.39f, 2.12f), new(-3, 0, 0), "58656a", "fabric");
+        // Hang the jacket on the first turned peg, in front of the apron.
+        var coatHook = new Node3D { Name = "ThresholdHook", Position = new(-2.024f, 1.779f, 1.89f),
+            RotationDegrees = new(0,-90,0) };
+        AddChild(coatHook);
+        StyleBenchmarkInteriorFactory.HangHouseCoat(coatHook);
         MakeBox("HearthFirewoodLogBottom", new(.55f, .13f, .30f), new(-3.15f, .065f, .45f), "8a6b50", collision: false, surface: "wood");
         MakeBox("HearthFirewoodLogTop", new(.48f, .12f, .27f), new(-3.17f, .19f, .47f), "9a7a55", collision: false, surface: "wood");
         MakeBox("HouseWashTowelRail", new(.08f, .036f, .35f), new(-4.0f, 1.77f, .81f), "645441", collision: false, surface: "wood");
-        MakeRotatedBox("HouseWashTowel", new(.04f, .52f, .28f), new(-3.98f, 1.52f, .81f), new(0, 0, 2), "b3ac9d", "cloth_towel");
+        var washHook = new Node3D { Name = "WashHook", Position = new(-3.976f,1.788f,.81f),
+            RotationDegrees = new(0,90,0) };
+        AddChild(washHook);
+        StyleBenchmarkInteriorFactory.DrapedFabric(washHook,"HouseWashTowel",
+            0,.29f,0,-.54f,.017f,.012f,3,false,"c4b391");
         MakeDisc("HouseWashBucket", new(.26f, .26f, .26f), new(-3.77f, .13f, .81f), "6f6d61", "metal");
         MakeBox("HouseWashBucketHandle", new(.26f, .03f, .03f), new(-3.77f, .27f, .81f), "4c4c48", collision: false, surface: "metal");
-        MakeBox("PcSocketPlate", new(.12f, .16f, .03f), new(.62f, .42f, -3.48f), "c9c2ad", collision: false, surface: "plaster");
-        MakeBox("PcCordWallDrop", new(.025f, .34f, .02f), new(.62f, .17f, -3.47f), "2e2c29", collision: false, surface: "fabric");
-        MakeBox("PcCordFloorRun", new(.025f, .02f, .77f), new(.62f, .012f, -3.085f), "2e2c29", collision: false, surface: "fabric");
-        MakeBox("PcCordTableRise", new(.025f, .80f, .02f), new(.62f, .42f, -2.70f), "2e2c29", collision: false, surface: "fabric");
-        MakeDisc("Mouse", new(.09f, .035f, .13f), new(.46f, .925f, -2.22f), "6f6d61");
         MakeBox("DocumentStack", new(.36f, .035f, .46f), new(-1.05f, .915f, -2.30f), "b0a17e", collision: false);
         MakeBox("DocumentShadow", new(.38f, .015f, .48f), new(-1.03f, .899f, -2.32f), "5f5140", collision: false);
         MakeRotatedBox("DocumentTopPage", new(.30f, .008f, .40f), new(-.98f, .941f, -2.29f), new(0, -4, 1), "d3c39d");
         MakeBox("DocumentRedMark", new(.18f, .009f, .01f), new(-.98f, .947f, -2.37f), "9b5a4c", collision: false);
         MakeCup(new(-1.34f, .94f, -2.62f));
         });
+        yield return HouseBuildJob("bedroom-writing-desk", () => StyleBenchmarkInteriorFactory.BuildWritingDesk(this));
         var oldPcAnchor = StyleBenchmarkInteriorFactory.PcAnchor;
+        var pcBasis = StyleBenchmarkInteriorFactory.PcBasis;
         Node3D oldPc = null!;
         yield return HouseBuildJob("old-pc-source", () =>
         {
         MakeInteractionBox(
             "OldPc",
             new(0.94f, 0.66f, 0.50f),
-            oldPcAnchor + new Vector3(.14f, 0, 0),
+            oldPcAnchor + pcBasis * new Vector3(.14f, 0, 0),
             "3b403c",
             "urman.chapter1:interaction/oldpc-power",
             "Включить старый компьютер");
@@ -568,7 +569,7 @@ public partial class StyleBenchmarkZone : Node3D
             ["OldPc_"],
             oldPcAnchor,
             uniformScale: 0.45f,
-            yawDegrees: 0f);
+            yawDegrees: StyleBenchmarkInteriorFactory.PcYaw);
         oldPc.Name = "GeneratedOldPcAct1";
         oldPc.SetMeta("stylePresentationModule", "OldPc_project_original");
         SetMeta("styleImportedModules", "OldPc_project_original");
@@ -578,8 +579,7 @@ public partial class StyleBenchmarkZone : Node3D
         {
         SetMeta(
             "houseInteriorLivedInCluster",
-            "stove below chimney|indoor fuel and wash water|PC with powered desk|entry chest and coat|unscaled project-original furniture");
-        PainterlyEnvironmentDetails.AddCable(this, new Vector3(.60f, .94f, -2.78f), new Vector3(.60f, .10f, -2.70f));
+            "stove below chimney|indoor fuel and wash water|upstairs bedroom desk|entry chest and coat|unscaled project-original furniture");
         MakeCylinder("LampBase", .12f, .035f, new(-1.28f, .9075f, -2.99f), "6c573e");
         MakeCylinder("LampStem", .035f, .64f, new(-1.28f, 1.21f, -2.99f), "6c573e");
         var lampShade = new MeshInstance3D
@@ -689,7 +689,7 @@ public partial class StyleBenchmarkZone : Node3D
         MakeInteractionBox(
             "InternalRegisterToSavedMessage",
             new(1.15f, 0.72f, 0.22f),
-            oldPcAnchor + new Vector3(.14f, 0, .16f),
+            oldPcAnchor + pcBasis * new Vector3(.14f, 0, .16f),
             "6f735f",
             "urman.chapter1:interaction/internal-register-to-saved-message",
             "Открыть сохранённое сообщение Марата",
@@ -697,7 +697,7 @@ public partial class StyleBenchmarkZone : Node3D
         MakeInteractionBox(
             "SavedMessageToBoundarySource",
             new(1.15f, 0.72f, 0.22f),
-            oldPcAnchor + new Vector3(.14f, 0, .16f),
+            oldPcAnchor + pcBasis * new Vector3(.14f, 0, .16f),
             "77705b",
             "urman.chapter1:interaction/saved-message-to-boundary-source",
             "Найти статью о лесной границе",
@@ -705,7 +705,7 @@ public partial class StyleBenchmarkZone : Node3D
         MakeInteractionBox(
             "BoundarySourceToReread",
             new(1.15f, 0.72f, 0.22f),
-            oldPcAnchor + new Vector3(.14f, 0, .16f),
+            oldPcAnchor + pcBasis * new Vector3(.14f, 0, .16f),
             "687467",
             "urman.chapter1:interaction/boundary-source-to-reread",
             "Перечитать статью с понятыми словами",
@@ -713,7 +713,7 @@ public partial class StyleBenchmarkZone : Node3D
         MakeInteractionBox(
             "RereadToEdgeSketch",
             new(1.15f, 0.72f, 0.22f),
-            oldPcAnchor + new Vector3(.14f, 0, .16f),
+            oldPcAnchor + pcBasis * new Vector3(.14f, 0, .16f),
             "756a58",
             "urman.chapter1:interaction/reread-to-edge-sketch",
             "Проверить схему Мансура",
@@ -756,7 +756,7 @@ public partial class StyleBenchmarkZone : Node3D
         });
         AddChild(new OmniLight3D
         {
-            Name = "CrtScreenGlow", Position = oldPcAnchor + new Vector3(0, .04f, .24f),
+            Name = "CrtScreenGlow", Position = oldPcAnchor + pcBasis * new Vector3(0, .04f, .24f),
             LightColor = Color.FromHtml("78a59a"), LightEnergy = .48f,
             OmniRange = 1.25f, ShadowEnabled = false
         });
@@ -2248,8 +2248,10 @@ public partial class StyleBenchmarkZone : Node3D
         if (Bounds("OldPc_Tower_LOD0") is not { } tower || Bounds("OldPc_Crt_LOD0") is not { } crt) return;
         var margin = new Vector3(.04f, .04f, .04f);
         Fit("OldPc", tower.GetCenter(), tower.Size + margin);
-        var screen = new Vector3(crt.GetCenter().X, crt.GetCenter().Y, crt.End.Z + .05f);
-        var screenSize = new Vector3(crt.Size.X + .04f, crt.Size.Y + .04f, .12f);
+        // Use the glass itself. The bedroom wall turns the screen toward -X.
+        var face = Bounds("OldPc_Glass_LOD0") ?? crt;
+        var screen = face.GetCenter() with { X = face.Position.X - .03f };
+        var screenSize = new Vector3(.10f, face.Size.Y + .04f, face.Size.Z + .04f);
         foreach (var name in new[] { "InternalRegisterToSavedMessage", "SavedMessageToBoundarySource",
                      "BoundarySourceToReread", "RereadToEdgeSketch" })
             Fit(name, screen, screenSize);

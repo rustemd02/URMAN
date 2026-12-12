@@ -203,6 +203,38 @@ public partial class Act1ConnectedWorld
         return save;
     }
 
+    // The former 18-tread flights started against the front window, with
+    // one raised lateral step across the doorway. A capsule can rest on a
+    // riser edge even when its centre is still over the preceding tread.
+    private static bool WasOnFormerBabaiStair(Vector3 p, float radius, out float floor)
+    {
+        const float rise = BabaiHousePlan.Storey / 18;
+        floor = p.Y > BabaiHousePlan.Storey + rise*.5f ? BabaiHousePlan.Storey : 0;
+        if (p.X < 4.10f-radius || p.X > 6.425f+radius || p.Z < -1.90f-radius || p.Z > 3.5f+radius)
+            return false;
+        var support = float.NegativeInfinity;
+        void Consider(float west, float east, float back, float front, float top)
+        {
+            if (radius == 0)
+            {
+                if (p.X > west+.02f && p.X < east-.02f && p.Z > back+.02f && p.Z < front-.02f)
+                    support = top;
+                return;
+            }
+            var dx = p.X-Mathf.Clamp(p.X,west,east);
+            var dz = p.Z-Mathf.Clamp(p.Z,back,front);
+            var square = radius*radius-dx*dx-dz*dz;
+            if (square >= 0) support = Mathf.Max(support,top-radius+Mathf.Sqrt(square));
+        }
+        Consider(4.10f,5.275f,2.70f,3.50f,rise);
+        for (var i=0; i<18; i++)
+        {
+            var front = 3.14f-i*.28f;
+            Consider(5.275f,6.425f,front-.28f,front,(i+1)*rise);
+        }
+        return Math.Abs(p.Y-floor-support) < (radius == 0 ? .004f : .020f);
+    }
+
     private static bool TryMoveCompactBabaiSupport(Vector3 old, out Vector3 destination, out float yaw)
     {
         destination = old;
@@ -216,6 +248,24 @@ public partial class Act1ConnectedWorld
         static bool OnTop(Vector3 p, float x0, float x1, float z0, float z1, float top)
             => p.X > x0+.02f && p.X < x1-.02f && p.Z > z0+.02f && p.Z < z1-.02f
                 && Math.Abs(p.Y-top-.006f) < .004f;
+        if (WasOnFormerBabaiStair(old-Vector3.Up*.006f,0,out var floor))
+        {
+            var step = Mathf.Clamp(Mathf.CeilToInt((BabaiHousePlan.StairStart-old.Z)/BabaiHousePlan.StairTread),
+                0,BabaiHousePlan.StairCount);
+            var top = floor+step*BabaiHousePlan.StairRise;
+            if (Math.Abs(old.Y-top-.006f) < .004f) return false;
+            var z = step == 0 ? Mathf.Max(old.Z,BabaiHousePlan.StairStart+.15f)
+                : BabaiHousePlan.StairStart-(step-.5f)*BabaiHousePlan.StairTread;
+            destination = new(old.X,top+.006f,z);
+            return true;
+        }
+        if (OnTop(old,-.65f,-.03f,-5.35f,-4.05f,BabaiHousePlan.Storey+2.10f))
+        {
+            // The wardrobe moved to the north corner and became shallower.
+            // Keep the relative offset along its top. The family table stayed.
+            destination = old with { Z = BabaiHousePlan.Bedroom.Z-3.06f+(old.Z+4.70f)*(1.06f/1.30f) };
+            return true;
+        }
         // The small cupboard moved from the entrance wall to the larder.
         // Match the top of its tapered collision body, not the overhanging
         // decorative cap. Rotate the offset and orientation together.
@@ -290,8 +340,30 @@ public partial class Act1ConnectedWorld
         }
         var removedFloor = p.X < BabaiHousePlan.West && !HouseFloorSupports(destination);
         if (unsupportedWestWallExterior && !removedFloor) return false;
+        var fits = player.CanCrouchAt(destination);
+        if (fits && WasOnFormerBabaiStair(p,player.BodyRadius,out _))
+        {
+            // Only settle a lost support. Sweep the actual capsule so a new
+            // tread under its rounded foot wins over a centre-line floor ray.
+            using var contact = new KinematicCollision3D();
+            if (player.TestMove(player.GlobalTransform,Vector3.Down*.85f,contact,.001f,false,4)
+                && contact.GetCollisionCount() > 0 && contact.GetTravel().Y < -.025f
+                && contact.GetNormal().Y >= .7f && contact.GetCollider() is StaticBody3D support
+                && interior.IsAncestorOf(support))
+            {
+                var name = support.Name.ToString();
+                var settled = destination+contact.GetTravel()+Vector3.Up*.003f;
+                if ((name == "GroundFloor" || name.StartsWith("Floor",StringComparison.Ordinal)
+                    || name.StartsWith("StairsFrom",StringComparison.Ordinal)) && player.CanCrouchAt(settled))
+                {
+                    destination = settled;
+                    return true;
+                }
+            }
+        }
         var changedObstacle = false;
-        if (!player.CanCrouchAt(destination)
+        Vector3? preferred = null;
+        if (!fits
             && player.GetNodeOrNull<CollisionShape3D>("CollisionShape3D") is { Shape: { } shape } capsule)
         {
             using var query = new PhysicsShapeQueryParameters3D { Shape=shape,Transform=capsule.GlobalTransform,
@@ -306,6 +378,23 @@ public partial class Act1ConnectedWorld
                 // Only recover a player who actually overlaps a changed solid.
                 // A clear pose or an unrelated blocker must keep its normal
                 // validation, including a crouched save by the low eaves.
+                if (interior.IsAncestorOf(body) && (name.StartsWith("StairsFrom",StringComparison.Ordinal)
+                    || name.StartsWith("ShaftGuard",StringComparison.Ordinal)
+                    || body is StaticBody3D slab && slab.Position.Y+BabaiHousePlan.Slab*.5f > p.Y+.02f
+                        && p.Z >= BabaiHousePlan.StairEnd-player.BodyRadius && p.Z <= 3.20f+player.BodyRadius
+                        && (name.StartsWith("FloorSouth",StringComparison.Ordinal) && p.Z >= BabaiHousePlan.ShaftSouth-player.BodyRadius
+                            || name.StartsWith("FloorWest",StringComparison.Ordinal) && p.X >= 5.15f-player.BodyRadius)))
+                {
+                    changedObstacle = true;
+                    var level = Mathf.Clamp(Mathf.Round(p.Y/BabaiHousePlan.Storey),0,2)*BabaiHousePlan.Storey;
+                    preferred = new Vector3(BabaiHousePlan.StairX,level+.05f,
+                        p.Z > 0 ? BabaiHousePlan.StairStart+.65f : BabaiHousePlan.StairEnd-.70f);
+                }
+                if (room.IsAncestorOf(body) && (name is "BedroomWardrobe" or "BedroomArchive" or "WritingDeskContact"))
+                {
+                    changedObstacle = true;
+                    preferred = StyleBenchmarkInteriorFactory.PcApproach;
+                }
                 if (room.IsAncestorOf(body) && (owner is "SeniHeader" or "SeniReturn"
                     || owner == "ZalBack" && p.X < BabaiHousePlan.ZalWest
                     || (owner is "ToiletEast" or "ToiletWest" or "BedroomEast") && p.Z < -7.0f
@@ -316,12 +405,22 @@ public partial class Act1ConnectedWorld
                 if (name == "BabaiContinuousShellContacts" && p.X < BabaiHousePlan.West+player.BodyRadius+.05f
                     || room.IsAncestorOf(body) && (name is "KitchenCabinets" or "KitchenTableTop"
                         or "BedroomDresser" or "BedFrame" or "BedroomChest" or "BedsideTable"
+                        or "TelevisionStandContact" or "TelevisionCaseContact"
                         || name.StartsWith("KitchenStoolContact",StringComparison.Ordinal)
                         || name == "FurnitureContacts" && body.GetParent()?.Name.ToString() == "UpperFamilyRoomFurniture"
                             && p.X < -2.7f && p.Z > -2.1f && p.Z < .8f)) changedObstacle=true;
             }
         }
         if (!removedFloor && !changedObstacle) return false;
+        if (preferred is { } nearby)
+        {
+            var candidate = room.ToGlobal(nearby);
+            if (player.CanStandAt(candidate) && HouseFloorSupports(candidate))
+            {
+                destination = candidate;
+                return true;
+            }
+        }
         var candidates = p.Y < 2.5f
             ? new[] { StyleBenchmarkInteriorFactory.Entry, StyleBenchmarkInteriorFactory.WingKitchenSpawn, new Vector3(2.4f,.05f,1.5f) }
             : p.Y < 5.3f

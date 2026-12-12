@@ -19,7 +19,7 @@ public partial class Act1ConnectedWorld
         bed.PresentationRepeatAvailable = () => bed.InteractionId == DaybedRestId;
         bed.PresentationGate = () => bed.InteractionId == FirstNightSleepId || CanSitAtHome(room, bed);
         bed.PresentationRepeat = () => SitAtHome(room, bed, sofaEye,
-            room.GetNode<Node3D>("OldRadio").GlobalPosition);
+            (room.GetNodeOrNull<Node3D>("BabaiTelevision/ScreenCenter") ?? room.GetNode<Node3D>("OldRadio")).GlobalPosition);
 
         // These are the two larch seat planks in babai_joinery, above the
         // existing .485 m boot bench contact. The centre of the deck stays free.
@@ -95,7 +95,15 @@ public partial class Act1ConnectedWorld
             Compositor = source.Compositor
         };
         if (seat == _porchSeat && _babaiCat is not null && ActiveZoneId is "house_old_pc" or "village_day")
-            view.CallCat = CallCatFromPorch;
+        {
+            view.SeatAction = CallCatFromPorch;
+            view.SeatActionLabel = "Позвать кота";
+        }
+        else if (seat == _restDaybed && _televisionRemote is not null)
+        {
+            view.SeatAction = _televisionRemote;
+            view.SeatActionLabel = "Пульт телевизора";
+        }
         _restView = view;
         view.StillCurrent = () => IsInstanceValid(bridge) && ReferenceEquals(session, bridge.SessionIdentity)
             && ReferenceEquals(_runtimeBridge, bridge) && IsInstanceValid(player) && player.IsInsideTree()
@@ -154,7 +162,8 @@ internal sealed partial class BabaiRestView : Camera3D
     internal Camera3D Source = null!;
     internal Func<bool>? StillCurrent;
     internal Action? Finished;
-    internal Action? CallCat;
+    internal Action? SeatAction;
+    internal string SeatActionLabel = "";
     private ColorRect _shade = null!;
     private Label _hint = null!;
     private Vector3 _eye;
@@ -175,10 +184,10 @@ internal sealed partial class BabaiRestView : Camera3D
             MouseFilter = Control.MouseFilterEnum.Ignore, Theme = UrmanUiTheme.For(Player.Accessibility),
             ThemeTypeVariation = UrmanUiTheme.Subtitle, HorizontalAlignment = HorizontalAlignment.Center
         };
-        if (CallCat is not null)
+        if (SeatAction is not null)
         {
             var key = InputBindingService.ActionHint("jump", Player.CurrentInputDevice == "gamepad");
-            _hint.Text = $"{key} Позвать кота     {Player.InteractionHint} Встать";
+            _hint.Text = $"{key} {SeatActionLabel}     {Player.InteractionHint} Встать";
         }
         overlay.AddChild(_hint);
         _hint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
@@ -210,7 +219,7 @@ internal sealed partial class BabaiRestView : Camera3D
             || inputEvent.IsActionPressed("interact"))
             _leaving = true;
         else if (_sitting && !_leaving && inputEvent.IsActionPressed("jump"))
-            CallCat?.Invoke();
+            SeatAction?.Invoke();
         else if (!_leaving && inputEvent is InputEventMouseMotion motion)
             Look(motion.ScreenRelative * Player.MouseSensitivity);
     }
@@ -247,7 +256,7 @@ internal sealed partial class BabaiRestView : Camera3D
         if (Finished is not { } release) return;
         Finished = null;
         StillCurrent = null;
-        CallCat = null;
+        SeatAction = null;
         release();
         if (IsInsideTree() && !IsQueuedForDeletion()) QueueFree();
     }
