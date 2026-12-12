@@ -340,20 +340,24 @@ public partial class MilashMarket
         stripes.Mount(_receiptCode, "Code");
         _receiptRay = Target(owner, "receipt", "Забрать чек", new(3.606f,1.091f,3.00f), new(.18f,.21f,.09f), () =>
         {
-            if (!_receipt.Visible || _paperFeed < 1f) return;
-            var retrySave = _retrySaveOnReceipt;
-            HideSlip();
-            UiFoley.PlayWorld(this, _receipt.GlobalPosition, "paper_open");
-            ShowTillIdle();
-            if (retrySave)
+            if (!_receipt.Visible || _paperFeed < 1f || _receiptSavePending) return;
+            if (_retrySaveOnReceipt)
             {
-                Hint("Чек у вас. Сохраняем игру…");
                 _ = RetryReceiptSaveAsync();
+                return;
             }
-            else Hint("Чек у вас.");
+            CollectPrintedSlip();
+            Hint("Чек у вас.");
         });
         _feedMotor = TillMotor(printer, "PaperFeed", new(0,.088f,0), true);
         _beltDrive = TillMotor(owner, "BeltDrive", new(2.42f,.83f,3.25f), false);
+    }
+
+    private void CollectPrintedSlip()
+    {
+        HideSlip();
+        UiFoley.PlayWorld(this, _receipt.GlobalPosition, "paper_open");
+        ShowTillIdle();
     }
 
     private static AudioStreamPlayer3D TillMotor(Node3D owner, string name, Vector3 at, bool paper)

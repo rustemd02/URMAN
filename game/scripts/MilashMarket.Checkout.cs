@@ -92,10 +92,12 @@ public partial class MilashMarket : Node3D
     }
 
     private bool _retrySaveOnReceipt;
+    private bool _receiptSavePending;
 
     private void HideSlip()
     {
         _retrySaveOnReceipt = false;
+        _receiptSavePending = false;
         _feedMotor.Stop();
         _receipt.Visible = false;
         _receiptRay.SetPresentationEnabled(false);
@@ -105,15 +107,22 @@ public partial class MilashMarket : Node3D
     {
         var session = _session;
         var generation = _tillGeneration;
-        if (_bridge is null || session is null || !ReferenceEquals(session, _bridge.SessionIdentity)) return;
+        if (_receiptSavePending || !_retrySaveOnReceipt || _bridge is null || session is null
+            || !ReferenceEquals(session, _bridge.SessionIdentity)) return;
+        _receiptSavePending = true;
+        _receiptRay.Prompt = "Сохраняем покупку…";
         bool saved = false;
         try { saved = await _bridge.SaveCheckpointAsync(force: true); }
         catch (Exception error) { GD.PushError($"Milash receipt checkpoint: {error.Message}"); }
         if (!IsInstanceValid(this) || !IsInsideTree() || generation != _tillGeneration
-            || !ReferenceEquals(session, _session) || !ReferenceEquals(session, _bridge.SessionIdentity)
-            || !IsInstanceValid(_player)) return;
-        Hint(saved ? "Чек у вас. Игра сохранена."
-            : "Покупка оплачена. Автосохранение снова не удалось. Сохраните игру вручную.");
+            || !ReferenceEquals(session, _session) || !_receiptSavePending) return;
+        _receiptSavePending = false;
+        _receiptRay.Prompt = "Повторить сохранение покупки";
+        if (!ReferenceEquals(session, _bridge.SessionIdentity)) return;
+        if (saved) CollectPrintedSlip();
+        if (IsInstanceValid(_player))
+            Hint(saved ? "Чек у вас. Игра сохранена."
+                : "Покупка оплачена. Сохранить не удалось. Нажмите на чек ещё раз или сохранитесь через меню.");
     }
 
     private void EnableRevision(bool enabled)
@@ -139,6 +148,7 @@ public partial class MilashMarket : Node3D
 
     private void PressBelt()
     {
+        if (_receiptSavePending) { Hint("Сохраняем предыдущую покупку…"); return; }
         if (_tillState is TillState.Paying or TillState.Running) return;
         _pressedTime = .14f;
         UiFoley.PlayWorld(this, _greenKey.GlobalPosition, "ui_click");
