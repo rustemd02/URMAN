@@ -28,6 +28,65 @@ public partial class VehicleController
     private float _bodyLastSpeed;
     private Vector3[]? _wheelRest;
     private bool _suspensionAtRest;
+    private readonly float[] _roadHeight = new float[4], _roadTarget = new float[4];
+    private Transform3D _roadSamplePose, _restingShell;
+    private float _roadAge;
+    private bool _roadSampled;
+
+    // Sample the physical surface, including bridge decks, in chassis space.
+    // Never use the previously animated hub positions as the next ray origins.
+    private bool FollowRoad(Vector3[] hubs, float delta, out Vector3 tilt)
+    {
+        tilt = Vector3.Zero;
+        if (delta <= 0 || hubs.Length != 4)
+        {
+            _roadSampled = false;
+            Array.Clear(_roadHeight);
+            return false;
+        }
+        var pose = GlobalTransform;
+        _roadAge += delta;
+        if (!_roadSampled || (pose != _roadSamplePose && (_roadAge >= .08f || Speed == 0f)))
+        {
+            _roadSamplePose = pose;
+            _roadSampled = true;
+            _roadAge = 0f;
+            var excluded = PlacementExcluded();
+            using var excludedOwner = (global::Godot.Collections.Array)excluded;
+            using var ray = PhysicsRayQueryParameters3D.Create(Vector3.Zero, Vector3.Down, CollisionMask);
+            ray.Exclude = excluded;
+            var space = GetWorld3D().DirectSpaceState;
+            var minY = Mathf.Cos(FloorMaxAngle);
+            for (var i = 0; i < hubs.Length; i++)
+            {
+                var radius = VehicleWheelGeometry.TreadOuterRadius(hubs[i].Y);
+                var contact = pose * (hubs[i] - Vector3.Up * (radius + SafeMargin));
+                ray.From = contact + Vector3.Up * .09f;
+                ray.To = contact - Vector3.Up * .28f;
+                using var hit = space.IntersectRay(ray);
+                _roadTarget[i] = hit.Count != 0 && hit["normal"].AsVector3().Y >= minY
+                    ? Mathf.Clamp(hit["position"].AsVector3().Y - contact.Y, -.12f, .035f) : 0f;
+            }
+        }
+        var settled = true;
+        var centre = (hubs[0] + hubs[1] + hubs[2] + hubs[3]) * .25f;
+        float rise = 0, xy = 0, zz = 0, xx = 0, yz = 0;
+        for (var i = 0; i < hubs.Length; i++)
+        {
+            var h = Mathf.MoveToward(_roadHeight[i], _roadTarget[i], .85f * delta);
+            _roadHeight[i] = h;
+            settled &= h == _roadTarget[i];
+            var arm = hubs[i] - centre;
+            rise += h;
+            xy += arm.X * h;
+            yz += arm.Z * h;
+            xx += arm.X * arm.X;
+            zz += arm.Z * arm.Z;
+        }
+        // The rectangular axle layout has orthogonal pitch and roll axes.
+        tilt = new(-Mathf.Atan(yz / Mathf.Max(zz, .001f)), rise * .25f, Mathf.Atan(xy / Mathf.Max(xx, .001f)));
+        return settled;
+    }
 
     /// <summary>Degrees the driver's view leans with the shell (roll, pitch).</summary>
     private Vector2 DriverViewLean => Driver is { ReducedMotion: true }
@@ -43,7 +102,9 @@ public partial class VehicleController
             for (var index = 0; index < _visualWheels.Length; index++) _wheelRest[index] = _visualWheels[index].Position;
         }
         // A placed, settled car already has all four hubs at their rest offsets.
-        if (delta > 0 && _suspensionAtRest && Speed == 0f) return Transform3D.Identity;
+        if (delta > 0 && _suspensionAtRest && Speed == 0f && GlobalTransform == _roadSamplePose)
+            return _restingShell;
+        var roadSettled = FollowRoad(_wheelRest, delta, out var road);
         if (delta <= 0)
         {
             // Placement and restore are discontinuities, not sudden braking.
@@ -69,7 +130,7 @@ public partial class VehicleController
             Spring(ref _bodyPitchAngle, ref _bodyPitchRate, pitchTarget, BodySpring, BodyDamping, dt);
             Spring(ref _bodyHeave, ref _bodyHeaveRate, heaveTarget, BodyHeaveSpring, BodyHeaveDamping, dt);
         }
-        _suspensionAtRest = Speed == 0f &&
+        _suspensionAtRest = roadSettled && Speed == 0f &&
             Math.Abs(_bodyRoll) + Math.Abs(_bodyPitchAngle) + Math.Abs(_bodyHeave) < .00001f &&
             Math.Abs(_bodyRollRate) + Math.Abs(_bodyPitchRate) + Math.Abs(_bodyHeaveRate) < .0001f;
         if (_suspensionAtRest)
@@ -77,9 +138,10 @@ public partial class VehicleController
             _bodyRoll = _bodyPitchAngle = _bodyHeave = 0f;
             _bodyRollRate = _bodyPitchRate = _bodyHeaveRate = 0f;
         }
-        var rotation = new Basis(Vector3.Right, _bodyPitchAngle) * new Basis(Vector3.Back, _bodyRoll);
+        var rotation = new Basis(Vector3.Right, _bodyPitchAngle + road.X) * new Basis(Vector3.Back, _bodyRoll + road.Z);
         var pivot = new Vector3(0f, BodyPivotHeight, 0f);
-        var body = new Transform3D(rotation, pivot - rotation * pivot + Vector3.Up * _bodyHeave);
+        var body = new Transform3D(rotation, pivot - rotation * pivot + Vector3.Up * (_bodyHeave + road.Y));
+        if (_suspensionAtRest) _restingShell = body;
         // Wheels are children of the shell; put them back on the road.
         var inverse = body.AffineInverse();
         // The rigid wheel envelope rides above the road by SafeMargin.
@@ -87,7 +149,8 @@ public partial class VehicleController
         // space before cancelling shell roll. Keep the physics pivots fixed.
         var tyreDrop = Vector3.Down * SafeMargin;
         for (var index = 0; index < _visualWheels.Length; index++)
-            _visualWheels[index].Position = inverse * (_wheelRest[index] + tyreDrop);
+            _visualWheels[index].Position = inverse * (_wheelRest[index] + tyreDrop
+                + Vector3.Up * (_roadSampled ? _roadHeight[index] : 0f));
         return body;
     }
 
