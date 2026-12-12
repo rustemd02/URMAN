@@ -14,7 +14,10 @@ public partial class RuntimeBridge
 
     private const string ExcerptActionPrefix = "urman.chapter1:interaction/";
     private const string ExcerptKnowledgePrefix = "urman.chapter1:knowledge/";
-    private sealed record ExcerptBinding(string DocumentId, string Action, string Knowledge, string ParagraphStart);
+    private sealed record ExcerptBinding(string DocumentId, string Action, string Knowledge, string ParagraphStart)
+    {
+        public string ActionId { get; } = ExcerptActionPrefix + Action;
+    }
     private static readonly ExcerptBinding[] SourceExcerptBindings =
     [
         new("urman.oldpc:document/doc_marat_official_death_notice", "excerpt-notice-cause",
@@ -34,15 +37,23 @@ public partial class RuntimeBridge
     // The compiled interaction owns conditions, knowledge and the saved journal
     // record. Only a selection in the currently visible source may invoke it;
     // a direct world/journal dispatch cannot stand in for reading the source.
-    private bool IsSourceExcerptAction(string actionId) => SourceExcerptBindings
-        .Any(binding => ExcerptActionPrefix + binding.Action == actionId);
+    private static bool IsSourceExcerptAction(string actionId)
+    {
+        // Every focused interaction passes here, including ordinary room props.
+        foreach (var binding in SourceExcerptBindings)
+            if (binding.ActionId == actionId) return true;
+        return false;
+    }
 
     // These four actions belong to a previously read source, even when its
     // reader is reopened later in the investigation. They must not enter the
     // presentation-only registry scene or grant access to any other action.
-    private bool OwnsSourceExcerptInteraction(string actionId) => SourceExcerptBindings
-        .Any(binding => ExcerptActionPrefix + binding.Action == actionId
-            && TryReadExcerptDocument(binding.DocumentId, out _));
+    private bool OwnsSourceExcerptInteraction(string actionId)
+    {
+        foreach (var binding in SourceExcerptBindings)
+            if (binding.ActionId == actionId && TryReadExcerptDocument(binding.DocumentId, out _)) return true;
+        return false;
+    }
 
     private bool IsSourceExcerptAuthorized(string actionId) => SessionIdentity is { } session
         && ReferenceEquals(session, _sourceExcerptAuthorizedSession)
@@ -54,12 +65,12 @@ public partial class RuntimeBridge
         if (bindings.Length == 0 || !TryReadExcerptDocument(documentId, out _))
             return new(false, false, string.Empty);
 
-        var available = bindings.Any(binding => IsInteractionAvailable(ExcerptActionPrefix + binding.Action));
+        var available = bindings.Any(binding => IsInteractionAvailable(binding.ActionId));
         var complete = bindings.All(binding => ExcerptRecorded(binding.Knowledge));
         // A saved excerpt can require a fresh reading after the player's
         // mistaken interpretation. The existing action owns that request.
         if (complete && bindings.Any(binding => binding.Action == "excerpt-register-category"
-                && IsInteractionAvailable(ExcerptActionPrefix + binding.Action)))
+                && IsInteractionAvailable(binding.ActionId)))
             return new(available, complete, "Выписки сохранены. Наиля просила сверить поле «Категория». Выделите его заново целиком, вместе с заголовком.");
         if (bindings.Any(binding => ExcerptRecorded(binding.Knowledge)))
             return new(available, complete, SourceExcerptSavedHint(documentId, complete));
@@ -92,7 +103,7 @@ public partial class RuntimeBridge
                 ? "В этой выписке не хватает цельного наблюдения. Выделите один абзац, не обрывая оговорку автора."
                 : "Эта выписка не позволяет сопоставить поля. Выделите одну нужную строку целиком, вместе с её заголовком.");
 
-        var actionId = ExcerptActionPrefix + matched.Action;
+        var actionId = matched.ActionId;
         if (!IsInteractionAvailable(actionId))
             return new(false, ExcerptRecorded(matched.Knowledge)
                 ? "Эта строка уже сохранена в журнале."

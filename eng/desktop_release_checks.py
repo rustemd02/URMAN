@@ -162,6 +162,8 @@ act1_kits = (
     ("assets/generated", "urman_act1_village_landmark_kit"),
     ("assets/generated", "urman_modular_kit"),
     ("assets/generated", "urman_character_kit"),
+    ("assets/generated", "babai_cat"),
+    ("assets/generated", "babai_joinery"),
     # AgentBAct1ExteriorLayer resolves these two production foliage scenes
     # dynamically from FoliageMesh; their imported scenes are release deps.
     ("assets/models/act1", "urman_winter_pine"),
@@ -263,13 +265,14 @@ def assert_scope(raw: bytes, entries: dict[str, tuple[int, int]], label: str) ->
 
     # These owners load JSON dynamically; all_resources alone is not evidence
     # that the native package retained their complete registered dependencies.
+    radio_manifests = ("content/vehicles/avyl_radio.v1.json", "content/vehicles/kirlay_archive_radio.v1.json")
     vehicle_data = {}
-    for name in ("content/vehicles/act1_vehicles.v1.json", "content/vehicles/avyl_radio.v1.json"):
+    for name in ("content/vehicles/act1_vehicles.v1.json", *radio_manifests):
         packed = payload(raw, entries, name)
         if packed != Path("game", name).read_bytes():
             fail(f"{label} contains stale vehicle/radio data: {name}")
         vehicle_data[name] = json.loads(packed)
-    programme = vehicle_data["content/vehicles/avyl_radio.v1.json"]["segments"]
+    programme = [segment for name in radio_manifests for segment in vehicle_data[name]["segments"]]
     radio_paths = set()
     for segment in programme:
         resource = segment.get("streamPath")
@@ -325,7 +328,7 @@ def assert_scope(raw: bytes, entries: dict[str, tuple[int, int]], label: str) ->
             fail(f"public photograph must remain a registered PNG image: {asset_id}")
         for image in (asset, *asset.get("variants", [])):
             require_imported_resource(raw, entries, "assets/" + image["file"], ".ctex")
-    print(f"act1-release: {label} registered dependencies PASS vehicle-json=2 "
+    print(f"act1-release: {label} registered dependencies PASS vehicle-json={len(vehicle_data)} "
           f"radio-rows={len(programme)} unique-wav={len(radio_paths)} public-photos={len(public_photo_ids)} "
           f"book-images={len(book_images)}; "
           "presence only, not listening/art acceptance")
@@ -342,6 +345,7 @@ def assert_scope(raw: bytes, entries: dict[str, tuple[int, int]], label: str) ->
         require_prefix(entries, f".godot/imported/{kit}.glb-", ".scn")
 
     require(entries, "assets/audio/ambient_manifest.json")
+    require_imported_resource(raw, entries, "assets/audio/act1/village_life/cat.wav", ".sample")
     for stem in ambient_stems:
         require(entries, f"assets/audio/{stem}.wav.import")
         require_prefix(entries, f".godot/imported/{stem}.wav-", ".sample")

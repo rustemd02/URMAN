@@ -380,7 +380,12 @@ public partial class Act1ConnectedWorld
     }
     private void UpdateOrdinaryNpcNightPresence(bool night)
     {
-        if (FindChild("Npc_alsu", true, false) is Node3D alsu)
+        // Before the staging job reparents the actors, the village still
+        // owns Alsu. Afterwards her walk controller follows the same actor.
+        var alsu = _alsuWalk?.Actor;
+        if (alsu is null && _zoneInstances.TryGetValue("village_day", out var village))
+            alsu = village.GetNodeOrNull<Node3D>("Act1NpcPresentation/Npc_alsu");
+        if (alsu is not null && IsInstanceValid(alsu))
         {
             alsu.Visible = !night;
             alsu.SetMeta("nightPresence", night ? "indoors" : "daytime-street-route");

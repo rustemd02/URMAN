@@ -600,10 +600,27 @@ public partial class Act1ConnectedWorld
     internal async Task<bool> FlushFacilitiesForSaveAsync()
     {
         if (_runtimeBridge?.SessionIdentity is not { } session) return false;
-        var changes = new JsonArray();
+        // RuntimeStateChanged is deferred. Compare with the live snapshot,
+        // since a switch or door may have committed earlier in this frame.
+        var hasProps = _runtimeBridge.SelectRuntimeState().TryGetProperty("world.props", out var props)
+            && props.ValueKind == JsonValueKind.Object;
+        JsonArray? changes = null;
         foreach (var door in _facilityDoors)
-            changes.Add(FacilityDoorSnapshot(door, door.Open));
-        return changes.Count == 0 || await _runtimeBridge.DispatchWorldPropsAsync(changes) && ReferenceEquals(session, _runtimeBridge.SessionIdentity);
+        {
+            // Match the exact float used by RefreshFacilityState, including
+            // partially open leaves. Missing fields and old swing conventions
+            // still need the complete current snapshot, even for a shut door.
+            if (hasProps && props.TryGetProperty(door.Key, out var saved) && saved.ValueKind == JsonValueKind.Object
+                && saved.TryGetProperty("open", out var open) && open.ValueKind == (door.Open ? JsonValueKind.True : JsonValueKind.False)
+                && saved.TryGetProperty("angle", out var angle) && angle.ValueKind == JsonValueKind.Number
+                && angle.TryGetDouble(out var yaw) && double.IsFinite(yaw) && (float)yaw == door.Hinge.Rotation.Y
+                && (door.GeometryVersion <= 0 || saved.TryGetProperty("geometryVersion", out var version)
+                    && version.ValueKind == JsonValueKind.Number && version.TryGetInt32(out var value) && value == door.GeometryVersion))
+                continue;
+            (changes ??= new JsonArray()).Add(FacilityDoorSnapshot(door, door.Open));
+        }
+        if (changes is not null && !await _runtimeBridge.DispatchWorldPropsAsync(changes)) return false;
+        return ReferenceEquals(session, _runtimeBridge?.SessionIdentity);
     }
 
     private static JsonObject FacilityDoorSnapshot(FacilityDoor door, bool open)
