@@ -249,7 +249,13 @@ internal partial class VillageGarmentMotion : VisibleOnScreenNotifier3D, IAccess
         for (var s = 0; s < source.GetSurfaceCount(); s++)
         {
             using var arrays = source.SurfaceGetArrays(s);
-            var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            if (source.SurfaceGetPrimitiveType(s) != Mesh.PrimitiveType.Triangles)
+            {
+                result.Dispose();
+                return null;
+            }
+            var surface = new ClothBlendSurface(arrays);
+            var points = surface.Points;
             using var side = Bend(Directions[0]);
             using var back = Bend(Directions[1]);
             using var front = Bend(Directions[2]);
@@ -257,7 +263,7 @@ internal partial class VillageGarmentMotion : VisibleOnScreenNotifier3D, IAccess
             using var shapesOwner = (global::Godot.Collections.Array)shapes;
             using var lods = Act1ConnectedWorld.MosqueSockSurfaceLods(source, s);
             var flags = source.SurfaceGetFormat(s) & Mesh.ArrayFormat.FlagUse8BoneWeights;
-            result.AddSurfaceFromArrays(source.SurfaceGetPrimitiveType(s), arrays, shapes, lods, flags);
+            result.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, shapes, lods, flags);
             if (result.GetSurfaceCount() != s + 1)
             {
                 result.Dispose();
@@ -289,12 +295,7 @@ internal partial class VillageGarmentMotion : VisibleOnScreenNotifier3D, IAccess
                     float travel = 2f * cut.Travel * loose * (.72f + .28f * facing);
                     vertices[i] = p + new Vector3(direction.X, .085f, direction.Y) * travel;
                 }
-                var shape = new SurfaceArrays();
-                shape.Resize((int)Mesh.ArrayType.Max);
-                shape[(int)Mesh.ArrayType.Vertex] = vertices;
-                shape[(int)Mesh.ArrayType.Normal] = arrays[(int)Mesh.ArrayType.Normal];
-                shape[(int)Mesh.ArrayType.Tangent] = arrays[(int)Mesh.ArrayType.Tangent];
-                return shape;
+                return surface.Fold(vertices);
             }
         }
         return result;

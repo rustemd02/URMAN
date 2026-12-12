@@ -43,7 +43,11 @@ public partial class Act1ConnectedWorld
         var screen = RuralPropGeometry.Part(center, "Glass",
             RuralPropGeometry.BowedPanel(width, height, .006f, .041f, -.012f), new(0, 0, -.003f), glass);
         screen.SetMeta("surfaceUVContract", "4:3; local material maps metric panel UV to full image");
-        var status = DiscoveryLabel(center, "NoSignal", "НЕТ СИГНАЛА", new(0, 0, .002f), .00089f);
+        // A 256 × 192 title grid on the glass. At 64 px, the longer line
+        // spans 220 cells and leaves the rounded edges clear of the outline.
+        var status = DiscoveryLabel(center, "NoSignal", "НЕТ\nСИГНАЛА", new(0, 0, .002f), width / 256f);
+        status.Font = UrmanUiTheme.DisplayFont;
+        status.LineSpacing = -8f;
         status.Modulate = new Color("e6f4f3");
         status.Shaded = false;
         status.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;

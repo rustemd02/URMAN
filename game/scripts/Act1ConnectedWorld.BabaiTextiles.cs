@@ -89,13 +89,14 @@ public partial class Act1ConnectedWorld
     private enum Hem { Hanging, Coat, Table, DoubleBed, SingleBed }
 
     // Bake the two directions of a hanging fold, or one independently moving
-    // skirt per free edge. Absolute targets keep the original normals, tangents,
-    // UVs and index buffer. Shared tablecloth meshes and materials stay intact.
+    // skirt per free edge. Each pose has a matching shading frame while
+    // the original UVs, index buffer and shared materials stay intact.
     private static ArrayMesh? BakeBabaiCloth(ArrayMesh source, Aabb bounds, Hem hem, float reach, float drop, int edges)
     {
         using var arrays = source.SurfaceGetArrays(0);
-        var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-        var uv = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+        var surface = new ClothBlendSurface(arrays);
+        var points = surface.Points;
+        var uv = edges > 1 ? arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array() : System.Array.Empty<Vector2>();
         var extent = Vector2.Zero;
         if (edges > 1)
             foreach (var p in uv) extent = extent.Max(p.Abs());
@@ -134,11 +135,7 @@ public partial class Act1ConnectedWorld
                 target[i] = p + (axis + Vector3.Up * .09f) * (reach * t * t * ripple);
             }
             mesh.AddBlendShape("FreeHem" + edge);
-            using var shape = new global::Godot.Collections.Array();
-            shape.Resize((int)Mesh.ArrayType.Max);
-            shape[(int)Mesh.ArrayType.Vertex] = target;
-            shape[(int)Mesh.ArrayType.Normal] = arrays[(int)Mesh.ArrayType.Normal];
-            shape[(int)Mesh.ArrayType.Tangent] = arrays[(int)Mesh.ArrayType.Tangent];
+            using var shape = surface.Fold(target);
             targets.Add(shape);
         }
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, targets);
