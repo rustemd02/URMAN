@@ -127,7 +127,7 @@ public partial class Act1ConnectedWorld
         }
         canopy.Publish(garden, cherry);
         if (tables.Count > 0) BuildOutdoorTea(garden, tables);
-        if (VillageSeason.Summer && !VillageSeason.Day) BuildSummerNight(garden);
+        if (VillageSeason.Summer) BuildSummerNight(garden);
         if (VillageSeason.Cozy)
         {
             AudioSettingsService.EnsureBuses();

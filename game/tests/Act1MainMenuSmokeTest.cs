@@ -189,22 +189,8 @@ public partial class Act1MainMenuSmokeTest : Node
         demo.DemoMain?.SwitchZone("kara_urman_night", "village_path");
         await Frames(2);
 
-        var beforeReplayHashes = PlayerSaveHashes();
-        if (demo.MainMenu?.ReplayIntroButton is not { Visible: true } replayButton)
-        { Fail("The boot menu has no explicit intro replay."); return; }
-        replayButton.EmitSignal(BaseButton.SignalName.Pressed);
-        for (var frame = 0; frame < 900 && !demo.IntroVisible; frame++) await Frames(1);
-        if (!demo.IntroVisible || !bridge.IsDebugSession)
-        { Fail("Intro replay did not open in an isolated session."); return; }
-        if (await bridge.SaveSlotAsync("quick") || await bridge.LoadSlotAsync("quick"))
-        { Fail("The prologue allowed a save/load across its temporary forest and arrival poses."); return; }
-        demo._Input(new InputEventAction { Action = "ui_cancel", Pressed = true });
-        for (var frame = 0; frame < 900 && !demo.MainMenuVisible; frame++) await Frames(1);
-        continueButton = demo.MainMenu?.ContinueButton;
-        for (var frame = 0; frame < 900 && continueButton?.Visible != true; frame++) await Frames(1);
-        if (demo.IntroVisible || !demo.MainMenuVisible || continueButton?.Visible != true
-            || PlayerSaveHashes() != beforeReplayHashes)
-        { Fail("Replay return changed player saves or lost Continue."); return; }
+        if (demo.MainMenu?.FindChild("ReplayIntroButton", true, false) != null || demo.IntroVisible)
+        { Fail("The retired prologue is still accessible from the menu."); return; }
 
         // Refresh through the ordinary menu owner with unreadable files on disk.
         // Discovery handles this without dispatching a failed LoadSlot operation.

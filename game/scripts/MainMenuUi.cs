@@ -30,7 +30,6 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
     private Button? _newGameButton;
     private Button? _resumeButton;
     private Button? _continueButton;
-    private Button? _replayIntroButton;
     private Button? _settingsButton;
     private Button? _quitButton;
     private Button? _aboutButton;
@@ -79,7 +78,6 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
     public event Action? NewGameRequested;
     public event Action? ContinueRequested;
     public event Action? ResumeRequested;
-    public event Action? ReplayIntroRequested;
     public event Action? SettingsRequested;
     public event Action? QuitRequested;
     public event Action<string, string>? DebugZoneRequested;
@@ -87,7 +85,6 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
     public Button? NewGameButton => _newGameButton;
     public Button? ContinueButton => _continueButton;
     public Button? ResumeButton => _resumeButton;
-    public Button? ReplayIntroButton => _replayIntroButton;
     public Button? SettingsButton => _settingsButton;
     public Button? AboutButton => _aboutButton;
     public bool IsDismissed { get; private set; }
@@ -269,7 +266,6 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
             SetButtonAvailable(_resumeButton, _resumeAvailable && !_sessionBusy);
         }
 
-        SetButtonAvailable(_replayIntroButton, !_sessionBusy);
         SetButtonAvailable(_settingsButton, !_sessionBusy);
         SetButtonAvailable(_aboutButton, !_sessionBusy);
         SetButtonAvailable(_debugButton, !_sessionBusy);
@@ -517,12 +513,6 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
         layout.AddChild(_continueHint);
-
-        _replayIntroButton = MenuButton(
-            "ReplayIntroButton",
-            IsPhotoWorldsCampaign ? "Посмотреть пролог" : "Посмотреть вступление");
-        _replayIntroButton.Pressed += () => { DisarmNewGame(); ReplayIntroRequested?.Invoke(); };
-        layout.AddChild(_replayIntroButton);
 
         _settingsButton = MenuButton("SettingsButton", "Настройки");
         _settingsButton.Pressed += () => { DisarmNewGame(); SettingsRequested?.Invoke(); };

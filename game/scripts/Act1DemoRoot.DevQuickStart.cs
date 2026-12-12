@@ -2,40 +2,8 @@ using Godot;
 
 namespace Urman.Godot;
 
-// Development only, for fast iteration on the prologue:
-//   URMAN_START=ride | forest   skips the menu and starts that part at once.
-//   F5 (debug builds only)       reloads the scene and replays the current part.
-//   F6 (debug builds only)       reloads the scene and starts from the forest.
-// Exported release builds are not debug builds, so neither key exists there, and
-// without the variable a normal run is unchanged.
 public partial class Act1DemoRoot
 {
-    private static string? _devRestartSection;
-
-    private async void DevQuickStartBoot()
-    {
-        var section = _devRestartSection ?? System.Environment.GetEnvironmentVariable("URMAN_START");
-        _devRestartSection = null;
-        if (section is not ("ride" or "forest") || !string.IsNullOrEmpty(DevRideCaptureDir)) return;
-        for (var frame = 0; frame < 600 && !(MainMenuVisible && _main is not null && _player is not null); frame++)
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (!MainMenuVisible) return;
-        GD.Print($"dev-quick-start: {section}");
-        if (section == "forest")
-        {
-            await ShowIntroAfterMenuAsync();
-            return;
-        }
-        _mainMenu?.Dismiss();
-        _mainMenu = null;
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        BuildPrologueOverlay();
-        await RunPrologueNivaRideAsync();
-        FadePrologueBlackout(visible: false);
-        await PrologueWaitAsync(.3);
-        ReleasePrologueOverlay();
-    }
-
     // URMAN_START=newgame: the real campaign start, exactly as the menu's «Новая игра» does it.
     private async void DevNewGameBoot()
     {
@@ -75,16 +43,77 @@ public partial class Act1DemoRoot
         GetTree().Quit();
     }
 
+    private bool _changingVillage;
+
     private bool DevQuickKey(InputEvent inputEvent)
     {
-        if (UsesPhotoWorldsCampaign || !OS.IsDebugBuild()
-            || inputEvent is not InputEventKey { Pressed: true, Echo: false } key) return false;
-        if (key.Keycode is not (Key.F5 or Key.F6)) return false;
-        _devRestartSection = key.Keycode == Key.F6 ? "forest" : _rideCamera is not null ? "ride" : "forest";
-        GD.Print($"dev-quick-start: reload -> {_devRestartSection}");
-        PrologueVoice.Stop();
+        if (inputEvent is not InputEventKey { Pressed: true, Echo: false } key
+            || key.AltPressed || key.CtrlPressed || key.MetaPressed || key.ShiftPressed
+            || key.Keycode is not (Key.F5 or Key.F6) || !_playerSessionSelected || MainMenuVisible)
+            return false;
         GetViewport().SetInputAsHandled();
-        GetTree().ReloadCurrentScene();
+        if (_pauseMenu?.IsOpen == true) _pauseMenu.Resume();
+        ChangeVillageLook(key.Keycode == Key.F5 ? null : VillageSeason.Scene switch
+        {
+            VillageSeason.Setting.Winter => VillageSeason.Setting.Still,
+            VillageSeason.Setting.Still => VillageSeason.Setting.Tea,
+            VillageSeason.Setting.Tea => VillageSeason.Setting.Lanterns,
+            _ => VillageSeason.Setting.Winter
+        });
         return true;
+    }
+
+    private async void ChangeVillageLook(VillageSeason.Setting? season)
+    {
+        if (_changingVillage || _menuBusy || _orderlyShutdownRequested || _main is not { } main
+            || _bridge is not { } bridge || _player is not { ModalOpen: false, SessionTransitionActive: false } player)
+            return;
+        if (main.ConnectedWorld is not { } world)
+        {
+            player.NotifyTraversal("Вернитесь в деревню, чтобы изменить освещение и сезон.");
+            return;
+        }
+        if (season is null)
+        {
+            VillageSeason.Light = VillageSeason.IsNight(world.ActiveZoneId == "kara_urman_night")
+                ? VillageSeason.Lighting.Day : VillageSeason.Lighting.Night;
+            world.SetActiveLogicalZone(world.ActiveZoneId);
+            player.NotifyTraversal(VillageSeason.Night ? "Ночь" : "День");
+            return;
+        }
+        if (player.VehicleControlled || GetTree().GetFirstNodeInGroup("carry_coordinator") is CarryCoordinator { HeldItem: not null })
+        {
+            player.NotifyTraversal("Для смены сезона выйдите из транспорта и освободите руки.");
+            return;
+        }
+        _changingVillage = true;
+        player.SetSessionTransition(true);
+        var screen = LoadingScreenUi.Show(this, "Смена сезона", "Готовим деревню");
+        try
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (_orderlyShutdownRequested || main.ConnectedWorld != world) return;
+            VillageSeason.Scene = season.Value;
+            await main.RebuildSeasonAsync(bridge, player);
+            player.NotifyTraversal(VillageSeason.Scene switch
+            {
+                VillageSeason.Setting.Still => "Лето · Тишина",
+                VillageSeason.Setting.Tea => "Лето · Чаепитие",
+                VillageSeason.Setting.Lanterns => "Осень · Праздник огней",
+                _ => "Зима"
+            });
+        }
+        catch (System.Exception error)
+        {
+            GD.PushError($"Season change failed: {error}");
+            if (IsInstanceValid(player)) player.NotifyTraversal("Не удалось сменить сезон.");
+        }
+        finally
+        {
+            if (IsInstanceValid(screen)) screen.Hide();
+            if (IsInstanceValid(player)) player.SetSessionTransition(bridge.NeedsPhysicalRecovery);
+            _changingVillage = false;
+        }
     }
 }

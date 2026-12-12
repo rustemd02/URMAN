@@ -275,10 +275,8 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         InstallOrderlyShutdownHooks();
         if (!StudioPreviewMode && !UsesPhotoWorldsCampaign)
         {
-            DevRideCaptureBoot();
             DevViewCaptureBoot();
             DevWalkProbeBoot();
-            DevQuickStartBoot();
         }
         if (!StudioPreviewMode) DevNewGameBoot();
         if (!StudioPreviewMode) DevTimedShotsBoot();
@@ -1457,6 +1455,7 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         _pauseMenu = new PauseMenuUi { Name = "Act1PauseMenu" };
 #if DEBUG
         _pauseMenu.PauseChanged += OnManualPhotoWorldPauseChanged;
+        _pauseMenu.VillageLookRequested += ChangeVillageLook;
 #endif
         _pauseMenu.QuitRequested += RequestOrderlyShutdown;
         _pauseMenu.CanOpenPause = () =>
@@ -1548,7 +1547,6 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         _mainMenu.NewGameRequested += () => _ = OnMenuStartSessionAsync(startNewGame: true);
         _mainMenu.ContinueRequested += () => _ = OnMenuStartSessionAsync(startNewGame: false);
         _mainMenu.ResumeRequested += OnMenuResume;
-        _mainMenu.ReplayIntroRequested += () => _ = OnMenuReplayIntroAsync();
         _mainMenu.DebugZoneRequested += (zoneId, spawnPointId) => _ = OnMenuStartDebugZoneAsync(zoneId, spawnPointId);
         _mainMenu.SettingsRequested += () =>
         {
@@ -1562,7 +1560,6 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         AddChild(_mainMenu);
         RefreshMenuResumeAvailability();
         if (_mainMenu.ResumeButton is { Visible: true, Disabled: false } resume) resume.GrabFocus();
-        if (_mainMenu.ReplayIntroButton is { } replay) replay.Visible = !_playerSessionSelected;
 
         // Initial lookup begins when the bridge attaches. Do not allow a
         // fresh start before we know whether the confirmation is needed.
@@ -1650,66 +1647,17 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             _endingShown = false;
             _endingPending = false;
             _endingDelay = 0;
-            if (startNewGame && !UsesPhotoWorldsCampaign) await ShowIntroAfterMenuAsync();
-            else
-            {
-                menu.Dismiss();
-                _mainMenu = null;
-                _player?.SetModalOpen(false);
-                RefreshGameplayAudioPauseState();
-                EvaluateEndingState();
-            }
+            menu.Dismiss();
+            _mainMenu = null;
+            _player?.SetModalOpen(false);
+            RefreshGameplayAudioPauseState();
+            EvaluateEndingState();
             RecordM10Timing(startNewGame ? "new-game" : "continue", force: true);
         }
         catch (Exception error)
         {
             GD.PushWarning($"Main menu session start failed: {error.Message}");
             failure = "Не удалось открыть сеанс. Попробуйте ещё раз.";
-        }
-        finally
-        {
-            _menuBusy = false;
-            if (OwnsMenuOperation(menu, bridge))
-            {
-                menu.SetSessionBusy(false);
-                RefreshMenuResumeAvailability();
-                if (failure is not null) menu.ShowStatus(failure);
-            }
-        }
-    }
-
-    private async Task OnMenuReplayIntroAsync()
-    {
-        if (_orderlyShutdownRequested || _menuBusy || _playerSessionSelected || !MainMenuVisible
-            || _bridge is not { } bridge) return;
-        var menu = _mainMenu!;
-        _menuBusy = true;
-        menu.SetSessionBusy(true, "Открываем пролог…");
-        string? failure = null;
-        try
-        {
-            // A separate debug session supplies the arrival world without changing player saves.
-            if (!await bridge.StartDebugSessionAsync())
-            {
-                failure = UsesPhotoWorldsCampaign
-                    ? "Не удалось запустить пролог."
-                    : "Не удалось показать вступление.";
-                return;
-            }
-            if (!OwnsMenuOperation(menu, bridge)) return;
-            if (UsesPhotoWorldsCampaign)
-            {
-                _photoWorldReplay = true;
-                _mainMenu?.Dismiss();
-                _mainMenu = null;
-                _player?.SetModalOpen(false);
-                RefreshGameplayAudioPauseState();
-            }
-            else
-            {
-                _introReplay = true;
-                await ShowIntroAfterMenuAsync();
-            }
         }
         finally
         {
