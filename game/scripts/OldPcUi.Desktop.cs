@@ -53,12 +53,16 @@ public partial class OldPcUi
         _shortcuts.AddThemeConstantOverride("v_separation", 10);
         _desktopBackground.AddChild(_shortcuts);
         foreach (var (id, label) in new[] {
-            ("files", "Мой компьютер"), ("archive", "Архив"), ("browser", "Интернет"),
-            ("pictures", "Фотографии"), ("notepad", "Заметки"), ("chat", "Сообщения"),
-            ("tetris", "Тетрис"), ("trash", "Корзина · Чүплек") })
+            ("files", "Мой компьютер"), ("mail", "Почта Мансура"),
+            ("archive", "Архив"), ("neighbors", "Ялкын"),
+            ("portal", "Тат.Вики"), ("chat", "Сообщения"),
+            ("news", "Газета"), ("player", "Аудиоплеер"),
+            ("pictures", "Фотографии"), ("avyl", "Авыл 4×4"),
+            ("browser", "Интернет"), ("tetris", "Тетрис"),
+            ("mosaic", "Фотомозаика"), ("trash", "Корзина") })
         {
             var app = id;
-            var button = DesktopButton(_shortcuts, "Icon_" + id, label, () => LaunchApplication(app));
+            var button = DesktopButton(_shortcuts, "Icon_" + id, label, () => LaunchShortcut(app));
             button.CustomMinimumSize = new Vector2(190, 126);
             button.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             var glyph = new OldPcDesktopIcon { Name = "Glyph", Kind = id };
@@ -126,19 +130,21 @@ public partial class OldPcUi
         programs.AddChild(menu);
         foreach (var (id, label) in new[] {
             ("archive", "Архивный поиск"), ("browser", "Интернет"), ("chat", "Ялкын · Сообщения"),
+            ("portal", "Тат.Вики"), ("news", "Газета"), ("avyl", "Авыл 4×4"),
             ("notepad", "Блокнот"), ("writer", "Текстовый редактор"), ("tetris", "Тетрис") })
         {
             var app = id;
-            DesktopButton(menu, "Launch_" + id, label, () => { _startMenu.Hide(); LaunchApplication(app); });
+            DesktopButton(menu, "Launch_" + id, label, () => { _startMenu.Hide(); LaunchShortcut(app); });
         }
         var placeList = new VBoxContainer { Name = "PlaceList" };
         places.AddChild(placeList);
         foreach (var (id, label) in new[] {
+            ("mosaic", "Фотомозаика"), ("mail", "Почта Мансура"), ("neighbors", "Ялкын"), ("player", "Аудиоплеер"),
             ("files", "Мои документы"), ("pictures", "Мои рисунки"), ("vocabulary", "Татарский словарь · Сүзлек"),
             ("trash", "Корзина · Чүплек") })
         {
             var app = id;
-            DesktopButton(placeList, "Launch_" + id, label, () => { _startMenu.Hide(); LaunchApplication(app); });
+            DesktopButton(placeList, "Launch_" + id, label, () => { _startMenu.Hide(); LaunchShortcut(app); });
         }
         var footer = new OldPcXpBar { Name = "Footer", Kind = OldPcXpBar.BarKind.MenuFooter };
         frame.AddChild(footer);
@@ -148,6 +154,15 @@ public partial class OldPcUi
         RegisterDesktopWindow("archive", _computer, _title,
             GetNode<Control>("Screen/Computer/Layout/Header"), false);
         BuildDesktopApplications();
+        BuildPortal(CreateDesktopWindow("portal", "Тат.Вики  •  Газета", out _));
+        BuildNeighbors(CreateDesktopWindow("neighbors", "Ялкын  •  Почта Мансура", out _));
+        BuildTapeDeck(CreateDesktopWindow("player", "Мансур FM  •  Сборник № 3", out _));
+        BuildMosaic(CreateDesktopWindow("mosaic", "Фотомозаика  •  Август у Мансура", out _));
+        var favorites = _windows["browser"].Panel.GetNode<Control>("Layout/Content/Favorites");
+        foreach (var (id, label) in new[] { ("portal","Тат.Вики"), ("news","Округ"), ("neighbors","Лента"), ("mail","Входящие") })
+            DesktopButton(favorites,"Local_"+id,label,()=>LaunchShortcut(id));
+        BuildRace(CreateDesktopWindow("avyl", "Авыл  •  Нива 4×4", out _));
+        _screen.VisibilityChanged += () => { if (!_screen.Visible) _tape.Stop(); };
         _screen.Resized += LayoutDesktop;
         ApplyDesktopAccessibility(_accessibility);
     }
@@ -221,6 +236,13 @@ public partial class OldPcUi
         return content;
     }
 
+    private void LaunchShortcut(string id)
+    {
+        LaunchApplication(id switch { "news" => "portal", "mail" => "neighbors", _ => id });
+        if (id is "news" or "portal") OpenPortal(id == "news");
+        if (id is "mail" or "neighbors") OpenNeighbors(id == "mail");
+    }
+
     public void LaunchApplication(string id)
     {
         if (_bridge is null || !_windows.TryGetValue(id, out var window)) return;
@@ -228,12 +250,13 @@ public partial class OldPcUi
         if (!window.Open)
         {
             window.Open = true;
-            window.State = new OldPcWindowSnapshot { Id = id, X = .15f, Y = .07f, Width = .82f, Height = .84f };
+            window.State = new OldPcWindowSnapshot { Id = id, X = .19f, Y = .07f, Width = .79f, Height = .84f };
             _desktop.Windows.Add(window.State);
         }
         window.State.Minimized = false;
         window.Panel.Show();
         window.Task.Show();
+        LayoutDesktop();
         if (id is "files" or "trash") RefreshFileList(id == "trash");
         if (id == "pictures") RefreshPictures();
         if (id == "chat") RefreshChat();
@@ -271,7 +294,7 @@ public partial class OldPcUi
             window.Task.Hide();
         }
         if (_desktop.Windows.Count == 0)
-            _desktop.Windows.Add(new OldPcWindowSnapshot { Id = "archive", X = .145f, Y = .04f, Width = .84f, Height = .9f });
+            _desktop.Windows.Add(new OldPcWindowSnapshot { Id = "archive", X = .19f, Y = .04f, Width = .79f, Height = .9f });
         foreach (var saved in _desktop.Windows)
         {
             if (!_windows.TryGetValue(saved.Id, out var window)) continue;
@@ -296,6 +319,12 @@ public partial class OldPcUi
         RefreshChat();
         RefreshHints();
         RestoreTetrisRecord();
+        OpenNeighbors(true);
+        OpenPortal(false);
+        RefreshPortal();
+        _mosaic.Restore(_desktop);
+        ((OldPcWallpaper)_desktopBackground).SetPhoto(_desktop.CatWallpaper ? _mosaic.Photo : null);
+        _race.ResetSession(_desktop.AvylRecords);
         _restoringDesktop = false;
         LayoutDesktop();
     }
@@ -328,6 +357,10 @@ public partial class OldPcUi
         // non-focusable frame. GUI dispatch can still focus the clicked control.
         Control target = window.Id switch
         {
+            "mosaic" => _mosaic,
+            "avyl" => _race,
+            "neighbors" or "portal" or "player" => window.Panel.FindChildren("*", "Button", true, false)
+                .OfType<Button>().FirstOrDefault(b => b.IsVisibleInTree() && !b.Disabled) ?? window.Task,
             "archive" => _query,
             "files" => _fileList,
             "trash" => _trashList,
@@ -370,12 +403,14 @@ public partial class OldPcUi
     {
         if (!_windows.TryGetValue(id, out var window) || !window.Open) return;
         window.Open = false;
+        if (id == "player") _tape.Stop();
         window.Panel.Hide();
         window.Task.Hide();
         window.Header.Active = false;
         window.Task.ButtonPressed = false;
         if (id == "tetris") _tetris.Pause();
         _desktop.Windows.Remove(window.State);
+        LayoutDesktop();
         if (_focusedWindow == id) _focusedWindow = _desktop.ActiveWindowId = null;
         if (id == "browser") { _browserVersion++; _browserExcerpts.Clear(); }
         if (id == "files") ClearFamilyReader();
@@ -402,6 +437,9 @@ public partial class OldPcUi
     {
         if (_startMenu is null) return;
         _taskbar.OffsetTop = -DesktopBarHeight;
+        var available = Math.Max(0, _screen.Size.X - 310);
+        var taskWidth = Math.Clamp(available / Math.Max(1, _windows.Values.Count(w => w.Open)), 46, 224);
+        foreach (var task in _windows.Values) task.Task.CustomMinimumSize = new Vector2(taskWidth, 36);
         _startMenu.Position = new Vector2(4, Math.Max(4, _screen.Size.Y - DesktopBarHeight - 4 - _startMenu.Size.Y));
         foreach (var window in _windows.Values.Where(window => window.Open)) LayoutWindow(window);
     }
@@ -500,6 +538,8 @@ public partial class OldPcUi
         _desktopDirty = true;
         _desktopSaveDelay = .25;
     }
+
+    internal void FlushRoom() { if (_screen.Visible) PersistDesktop(); }
 
     private async void PersistDesktop()
     {
@@ -604,11 +644,12 @@ public partial class OldPcUi
             window.Title.AddThemeFontSizeOverride("font_size", (int)(24 * settings.TextScale));
             window.Header.Active = window.Id == _focusedWindow && window.Panel.Visible;
         }
-        _shortcuts.Columns = settings.TextScale > 1.25 ? 2 : 1;
+        _shortcuts.Columns = settings.TextScale > 1.15 ? 3 : 2;
         foreach (var shortcut in _shortcuts.GetChildren().OfType<Button>())
         {
             var sizeScale = Math.Max(1f, (float)settings.TextScale);
-            shortcut.CustomMinimumSize = new Vector2(190, 126) * sizeScale;
+            shortcut.AddThemeFontSizeOverride("font_size", (int)(18 * sizeScale));
+            shortcut.CustomMinimumSize = new Vector2(162, 108) * sizeScale;
             var clear = DesktopStyle("00000000", "00000000", 0, 8); clear.ContentMarginTop = 66;
             var hover = DesktopStyle("2e628caa", "a6c4df", 1, 8); hover.ContentMarginTop = 66;
             var selected = DesktopStyle("1f537ecc", "e3eff8", 1, 8); selected.ContentMarginTop = 66;
@@ -628,6 +669,9 @@ public partial class OldPcUi
         _shortcuts.ResetSize();
         ApplyXpChrome(settings);
         ApplySocialPresentation();
+        ApplyNeighborPresentation();
+        RefreshPortal();
+        StyleTapeDeck();
         _clock.AddThemeColorOverride("font_color", Colors.White);
         _excerpts?.ApplyPresentation();
         _browserExcerpts?.ApplyPresentation();

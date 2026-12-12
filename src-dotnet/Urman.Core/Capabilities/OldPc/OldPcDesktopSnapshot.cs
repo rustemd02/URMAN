@@ -15,7 +15,7 @@ public sealed class OldPcDesktopSnapshot
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
     public static readonly string[] Applications =
-        ["archive", "files", "browser", "notepad", "writer", "pictures", "trash", "chat", "tetris"];
+        ["archive", "files", "browser", "notepad", "writer", "pictures", "trash", "chat", "tetris", "vocabulary", "portal", "neighbors", "avyl", "player", "mosaic"];
     public static readonly string[] ChatThreads = ["alsu", "rinat", "mansur", "self"];
     public const int MaximumChatMessages = 64;
     public const int MaximumChatMessageLength = 500;
@@ -40,6 +40,11 @@ public sealed class OldPcDesktopSnapshot
     // the tetris record are presentation state that survives a load.
     public List<OldPcChatThreadSnapshot> Chat { get; set; } = [];
     public List<string> HintsSeen { get; set; } = [];
+    public List<string> NeighborMarks { get; set; } = [];
+    public int[] AvylRecords { get; set; } = new int[3];
+    public bool CatWallpaper { get; set; }
+    public int[] PhotoPieces { get; set; } = [];
+    public int PhotoMoves { get; set; }
     public int TetrisHigh { get; set; }
 
     public static OldPcDesktopSnapshot Restore(JsonElement json, IReadOnlySet<string> documents,
@@ -61,6 +66,12 @@ public sealed class OldPcDesktopSnapshot
 
     public void Validate(IReadOnlySet<string> documents, IReadOnlySet<string> sections)
     {
+        if (PhotoPieces is null || PhotoPieces.Length is not (0 or 12 or 48 or 108 or 192)
+            || PhotoMoves < 0 || !PhotoPieces.Order().SequenceEqual(Enumerable.Range(0, PhotoPieces.Length)))
+            throw new InvalidDataException("Invalid desktop photo puzzle.");
+        if (NeighborMarks is null || NeighborMarks.Count > 128 || NeighborMarks.Any(mark => mark is null || mark.Length > 64)
+            || AvylRecords is not { Length: 3 } || AvylRecords.Any(time => time < 0))
+            throw new InvalidDataException("Invalid mailbox or race records.");
         if (Windows is null || Files is null || BrowserHistory is null || VisitedDocumentIds is null
             || Chat is null || HintsSeen is null || Files.Count > 32
             || BrowserHistory.Count > 64 || VisitedDocumentIds.Count > documents.Count)

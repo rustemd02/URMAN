@@ -12,6 +12,19 @@ public partial class OldPcUi
 {
     private void ApplyXpChrome(AccessibilitySettingsSnapshot settings)
     {
+        static void SetGlyph(Button entry, string kind, int size, params StyleBoxFlat[] states)
+        {
+            foreach (var face in states) face.ContentMarginLeft = size+15;
+            if (entry.HasNode("ProgramIcon")) return;
+            var icon = new OldPcDesktopIcon { Name = "ProgramIcon", Kind = kind };
+            entry.AddChild(icon);
+            icon.AnchorTop = icon.AnchorBottom = .5f;
+            icon.OffsetTop = -size*.5f;
+            icon.OffsetBottom = size*.5f;
+            icon.OffsetLeft = 7;
+            icon.OffsetRight = size+7;
+        }
+
         var hc = settings.HighContrast;
         var scale = (float)settings.TextScale;
         if (_taskbar is OldPcXpBar bar) { bar.HighContrast = hc; bar.QueueRedraw(); }
@@ -51,7 +64,8 @@ public partial class OldPcUi
             var active = OldPcXp.Box(hc ? new Color("37465e") : new Color("1a47a8"), hc ? Colors.White : new Color("9cc2ff"), 1, 6);
             active.ShadowColor = new Color(0, 0, 0, .35f);
             active.ShadowSize = 2;
-            // XP task buttons keep a fixed width and cut long titles.
+            SetGlyph(task,task.Name.ToString()["Task_".Length..],24,face,hover,active);
+            task.TooltipText = task.Text;
             task.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
             task.CustomMinimumSize = new Vector2(230 * Math.Max(1f, scale), 36);
             task.ClipText = true;
@@ -118,6 +132,7 @@ public partial class OldPcUi
             entry.Alignment = HorizontalAlignment.Left;
             var clear = OldPcXp.Box(Colors.Transparent, Colors.Transparent, 0, 7, 2);
             var hover = OldPcXp.Box(hc ? new Color("254461") : new Color("316ac5"), Colors.Transparent, 0, 7, 2);
+            SetGlyph(entry,entry.Name.ToString()["Launch_".Length..],30,clear,hover);
             entry.AddThemeStyleboxOverride("normal", clear);
             entry.AddThemeStyleboxOverride("hover", hover);
             entry.AddThemeStyleboxOverride("pressed", hover);

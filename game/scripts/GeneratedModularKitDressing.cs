@@ -156,6 +156,7 @@ public static class GeneratedModularKitDressing
             instance.SetMeta("presentationOnlyInstance", true);
         }
 
+        if (variant == "style-house-old-pc") BabaiComputer.Install(instance);
         return instance;
     }
 
