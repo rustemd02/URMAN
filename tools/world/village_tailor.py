@@ -10,7 +10,7 @@ import numpy as np
 # shoulder, waist, chest, hip half-widths, front depth, hem above hip,
 # cuff width, trouser cut, facing, style, hand length.
 PATTERNS = {
-    "Mansur":      (.202,.173,.193,.184,.137,-.088,.044,"regular","24453e","field",.182),
+    "Mansur":      (.202,.173,.193,.186,.137,-.166,.044,"regular","24453e","field",.182),
     "Gulsina":     (.161,.159,.178,.204,.140,-.163,.041,"taper","704657","cardigan",.156),
     "Tamara":      (.196,.182,.199,.219,.156,-.077,.042,"regular","36546b","blazer",.170),
     "PhoneGuy":    (.202,.157,.182,.178,.126,-.041,.039,"taper","343d51","zip",.182),
@@ -111,7 +111,7 @@ def _arms(coat, cuffs, joints, count, cuff, style):
     upper, elbow_r, forearm, band, crease = {
         "field":     (.080, .065, .061, .050, .004),
         "cardigan":  (.071, .060, .055, .061, .003),
-        "blazer":    (.076, .059, .053, .031, .002),
+        "blazer":    (.076, .060, .055, .031, .002),
         "zip":       (.079, .066, .059, .032, .005),
         "bomber":    (.083, .066, .065, .055, .006),
         "overshirt": (.083, .068, .064, .059, .004),
@@ -621,8 +621,23 @@ def _bodice(coat, lower, facing, rib, inner, joints, count, pattern):
 
     if style=="field":
         for side in (-1,1):
-            pocket(side,.656,.308,hem+.047,.132,True)
+            pocket(side,.565,.284,hem+.062,.154,True)
             pocket(side,.511,.263,neck-.289,.107,True)
+            # A second, slanted side entry behind the cargo pocket.
+            # The palm rests against the raised lip in Mansur's idle.
+            rows = []
+            for f, lift in ((0,-.002),(.15,.021),(.48,.037),(.87,.047),
+                            (.98,.049),(1,.042),(1,-.005)):
+                row = []
+                for u in np.linspace(0,1,11 if near else 7):
+                    angle = .76+.92*u
+                    opening = hip-.034-.057*u
+                    y = (hem+.016)*(1-f) + opening*f
+                    depth = lift*np.sin(np.pi*u)**.5
+                    row.append(point(side*angle,y,depth))
+                rows.append(row)
+            coat.panel(rows[:-3],invert=side<0)
+            facing.panel(rows[-4:],invert=side<0)
     elif style=="clinic":
         for side in (-1,1):
             pocket(side,.64,.348,hem+.039,.122,False)
