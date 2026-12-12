@@ -61,7 +61,7 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         ("village_day", "arrival", "Кара-Урман · остановка"),
         ("village_day", "from_house", "Кара-Урман · от дома"),
         ("house_old_pc", "entry", "Дом Мансура и Гөлсинә"),
-        ("village_day", "shop", "Магазин"),
+        ("village_day", "shop", "Миләш · магазин"),
         ("village_day", "school", "Школа"),
         ("village_day", "council", "Сельсовет / ДК"),
         ("village_day", "mosque", "Мечеть"),

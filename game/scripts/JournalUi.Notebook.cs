@@ -101,8 +101,12 @@ public partial class JournalUi
         _inventoryPage.AddChild(new Label { Text = "При себе и в руках", FocusMode = Control.FocusModeEnum.All });
         _inventoryPage.AddChild(new Label { Text = "Вещи, которые я взял с собой.",
             AutowrapMode = TextServer.AutowrapMode.WordSmart });
-        _inventoryItems = new VBoxContainer { Name = "Items", SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-        _inventoryPage.AddChild(_inventoryItems);
+        var scroll = new ScrollContainer { Name = "InventoryScroll", SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        _inventoryPage.AddChild(scroll);
+        scroll.GetVScrollBar().FocusMode = Control.FocusModeEnum.All;
+        _inventoryItems = new VBoxContainer { Name = "Items", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        scroll.AddChild(_inventoryItems);
         _tabs.TabChanged += index =>
         {
             _inventoryPage.Visible = index == 6;
@@ -138,10 +142,12 @@ public partial class JournalUi
         }
         else Row("Руки свободны");
 
-        foreach (var item in bridge.ShopLedger().Where(item => item.InPocket))
-            Row("В кармане · " + item.Title);
-
-        if (_inventoryItems.GetChildCount() == 0) Row("Пока ничего нет при себе.");
+        foreach (var item in bridge.ShopLedger())
+        {
+            var location = item.InPocket ? "В кармане"
+                : item.ItemId.StartsWith("milash/", StringComparison.Ordinal) ? "В сумке" : "Использовано";
+            Row($"{location} · {item.Title} — {item.Unit}");
+        }
     }
 
     private IReadOnlyList<ResolvedJournalEntry> NotebookProjection()

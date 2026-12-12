@@ -8,7 +8,7 @@ namespace Urman.Godot;
 /// The school's gable board carries a painted enamel plate instead of the
 /// plain painted board and its localised label: one textured quad from a flat
 /// ChatGPT unwrap (game/assets/textures/act1/README.md), with the board still
-/// acting as its backing, exactly as on the shop's АШАМЛЫКЛАР sign and the
+/// acting as its backing, as on the
 /// FAP's state plate. The wording follows the 1992 Tatarstan rule that a sign
 /// carries a Tatar line over a Russian line; both lines are open in the Act I
 /// language review sheet. Presentation only: the door, the address, the

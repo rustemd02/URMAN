@@ -2332,6 +2332,7 @@ public partial class RuntimeBridge : Node
         handlers.Add("oldpc.document.open", HandleOldPcOpen);
         handlers.Add("oldpc.document.save", HandleOldPcSave);
         handlers.Add("shop.purchase", HandleShopPurchase);
+        handlers.Add("shop.checkout", HandleMilashCheckout);
         handlers.Add("shop.use", HandleShopUse);
         handlers.Add("bathhouse.ignite", HandleBathIgnition);
         handlers.Add("npc.alsu.walk-checkpoint", HandleAlsuWalkCheckpoint);

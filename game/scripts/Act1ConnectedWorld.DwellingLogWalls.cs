@@ -111,7 +111,7 @@ public partial class Act1ConnectedWorld
                 && !(darkHouse && materialName == "URMAN_Wood_WetShadow")) continue;
             if (wall.GetParent() is not Node3D parent) continue;
             // Public buildings borrow dwelling facades but must read as their own
-            // type (ACT1-PUBLIC.FACADES): shop, school and council/DK stay unlogged.
+            // type (ACT1-PUBLIC.FACADES): school and council/DK stay unlogged.
             if (IsPublicFacadeWall(wall)) continue;
             wall.SetMeta("logCrownBuilt", true);
 
@@ -312,7 +312,7 @@ public partial class Act1ConnectedWorld
         return null;
     }
 
-    private static readonly string[] PublicFacadeOwners = ["WestReturnMidFacade", "EastReturnMidFacade", "EastStreetHorizonFacade"];
+    private static readonly string[] PublicFacadeOwners = ["EastReturnMidFacade", "EastStreetHorizonFacade"];
 
     private static bool IsPublicFacadeWall(Node wall)
     {

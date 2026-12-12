@@ -1,0 +1,7 @@
+Glass breaking — Gravity Sound
+https://commons.wikimedia.org/wiki/File:Glass_breaking_(Gravity_Sound).wav
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Converted from stereo 24-bit to mono 16-bit PCM at 44.1 kHz for spatial playback.
+The game varies pitch and layers this recording with synthesized contact sounds.
+Original SHA-1 6ffa8067f26a9d085d6fa4b82227713c0df50911

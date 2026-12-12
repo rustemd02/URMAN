@@ -9,7 +9,7 @@ namespace Urman.Godot.Tests;
 
 /// <summary>
 /// Ordinary New Game plus a declared, supported local fixture outside the shop.
-/// Doors, the final approach, ray, purchase UI and custody rules remain active.
+/// Doors, the final approach, ray, cart, checkout and custody rules remain active.
 /// Disk failure is injected only by redirecting the existing store to an owned
 /// temporary file; no user slot or permission is damaged.
 /// </summary>
@@ -374,67 +374,90 @@ public partial class Act1NotebookShopSmokeTest : Node
     {
         var world = _demo.DemoMain.ConnectedWorld
             ?? throw new InvalidOperationException("The existing connected world is missing.");
-        var room = world.PublicBuildingRooms.Single(building => building.Id == "shop");
-        // Match the actual clear opening stance verified by PublicBuildings07.
-        // The address access point is nearer the door's outward swept volume.
-        var outside = room.Outside + room.Metric.GlobalBasis.Z.Normalized() * .55f;
-        outside.Y = Urman.Experiments.AgentBAct1.AgentBAct1HeightField.CollisionGround(outside.X, outside.Z) + .035f;
+        var market = world.Market ?? throw new InvalidOperationException("The village market is missing.");
+        Vector3 Floor(float x, float z) => market.ToGlobal(new(x, 0, z));
+        var outside = market.Outside;
         Require(_player.CanStandAt(outside), "shop-outside-fixture-fits-real-capsule");
         _player.ApplyZoneSpawn(outside, 0);
         await Frames(5);
         Require(_player.IsOnFloor(), "shop-outside-fixture-has-real-support");
         _checks.Add(new { kind = "local-fixture", at = _player.GlobalPosition.ToString(),
             purpose = "start outside existing shop entrance", traversalMeasurement = false });
-        await OpenPublicDoorAsync(room.OuterDoor, "shop/entrance",
-            room.Metric.GetNode<Node3D>("shopEntranceHinge"), -5f);
-        await WalkTo(room.Vestibule, "walk-through-outer-shop-door");
-        await OpenPublicDoorAsync(room.InnerDoor, "shop/inner-door",
-            room.Metric.GetNode<Node3D>("shopInnerDoorHinge"), -95f);
-        var vestibule = room.Metric.ToLocal(room.Vestibule);
-        var inside = room.Metric.ToLocal(room.Inside);
-        await WalkTo(room.Metric.ToGlobal(new(vestibule.X, vestibule.Y, inside.Z)),
-            "align-with-fixed-inner-shop-aperture");
-        await WalkTo(room.Inside, "walk-through-inner-shop-door");
-        await WalkTo(room.Room.ToGlobal(new Vector3(.65f, 0, -.58f)), "walk-to-real-counter");
+        var left = market.GetNode<AnimatableBody3D>("SlidingLeft");
+        var right = market.GetNode<AnimatableBody3D>("SlidingRight");
+        Require(left.Position.X > -.55f && right.Position.X < .55f, "market-doors-closed-before-approach");
+        await WalkTo(Floor(0, 5.85f), "walk-up-market-ramp");
+        await WaitFor(() => left.Position.X < -1.63f && right.Position.X > 1.63f, "both automatic doors open");
+        await WalkTo(Floor(0, 3.98f), "walk-through-automatic-shop-doors");
+        Require(world.FacilityInteriorAt(_player.GlobalPosition) == "shop", "entered-shop-on-foot");
+
+        var cart = market.GetNode<StaticBody3D>("Cart4");
+        var handle = cart.GetNode<InteractionTarget>("Use-cart-3");
+        await WalkTo(Floor(cart.Position.X, 3.98f), "walk-behind-outermost-trolley");
+        await AimAndPress(handle);
+        Require(handle.Prompt == "Отпустить тележку", "take-trolley-by-handle");
+        var ids = new List<int>();
+        var prompt = _player.GetNode<Label>("Hud/InteractionPrompt");
+        async Task PickFromShelf(string sku)
+        {
+            var id = Enumerable.Range(0, MilashStock.Count).Single(i => MilashStock.Get(i).Sku == sku);
+            var product = MilashStock.Get(id);
+            var shelf = market.FindChildren("Use-slot-*", "", true, false).OfType<InteractionTarget>()
+                .Single(t => t.Prompt.StartsWith($"{product.Name} · {product.Unit} · {product.Price} ₽", StringComparison.Ordinal));
+            var stock = shelf.GetParent().GetNode<MultiMeshInstance3D>(product.Model).Multimesh;
+            var count = stock.VisibleInstanceCount;
+            Require(count > 0 && prompt.GetThemeFontSize("font_size") > 20
+                && prompt.GetThemeColor("font_color") == Colors.White, "shelf-prompt-scale-and-contrast-" + sku);
+            await AimAndPress(shelf);
+            ids.Add(id);
+            await WaitFor(() => _bridge.SavedMilashCart().SequenceEqual(ids), "persist cart after picking " + sku);
+            Require(stock.VisibleInstanceCount == count - 1 && !_bridge.HasPocketShopItem(sku)
+                && _bridge.ShopLedger().Count == 0, "picked-from-shelf-without-premature-purchase-" + sku);
+        }
+
+        // Face down the aisle while pulling the cart out sideways and backing up.
+        // Let it turn in the cross aisle before pushing it towards the checkout.
+        await WalkTo(Floor(0, 3.98f), "pull-trolley-clear-of-bay", "move_right");
+        await WalkTo(Floor(0, -1.08f), "push-trolley-to-tea");
+        await PickFromShelf("tea");
+        await WalkTo(Floor(0, 2.36f), "back-trolley-out-of-tea-aisle", "move_backward");
+        var across = market.GlobalBasis.X;
+        _player.ApplySmokeLook(0, Mathf.RadToDeg(Mathf.Atan2(-across.X, -across.Z)));
+        await WaitFor(() => cart.Position.X > .70f && cart.Position.Z > 1.80f, "turn trolley at end of aisle");
+        await WalkTo(Floor(2.40f, 2.26f), "push-trolley-to-matches");
+        await PickFromShelf("matches");
+        try { Input.ActionPress("carry_place"); await Frames(2); }
+        finally { Input.ActionRelease("carry_place"); }
+        Require(handle.Prompt == "Взять свою тележку", "park-loaded-trolley-at-checkout");
+
         var counter = GetTree().GetNodesInGroup("village_shop_counter").OfType<InteractionTarget>().Single();
-        Require(counter.InteractionId == "urman.chapter1:local/shop-counter", "shared-real-shop-counter");
+        Require(counter == market.Counter && counter.InteractionId == "urman.chapter1:local/shop-counter", "shared-real-shop-counter");
+        var payment = market.Payment;
+        var receipt = market.GetNode<Node3D>("Checkout/ThermalPrinter/PaperReceipt");
+        var takeReceipt = market.GetNode<InteractionTarget>("Checkout/Use-receipt");
+        var total = ids.Sum(i => MilashStock.Get(i).Price);
         await AimAndPress(counter);
-        await WaitFor(() => GetTree().GetFirstNodeInGroup("village_shop_ui") is ShopUi,
-            "counter opens shop UI");
-        var shop = (ShopUi)GetTree().GetFirstNodeInGroup("village_shop_ui");
-        var screen = shop.GetNode<Control>("Screen");
-        Require(screen.Visible && _player.ModalOpen, "physical-counter-opens-modal-shop");
-        var stock = shop.FindChildren("*", "VBoxContainer", true, false).OfType<VBoxContainer>().Single(node => node.Name == "Stock");
-        var close = shop.FindChildren("*", "Button", true, false).OfType<Button>().Single(button => button.Text == "Закрыть");
-        Button ProductButton(string sku)
-        {
-            var product = ShopCatalog.Find(sku) ?? throw new InvalidOperationException("Missing stock: " + sku);
-            return stock.GetChildren().OfType<Button>().Single(button => button.Text.StartsWith(product.Title + " — ", StringComparison.Ordinal));
-        }
-        void CheckStockScale(string label)
-        {
-            Require(stock.GetChildren().OfType<Button>().All(button =>
-                button.GetThemeFontSize("font_size") == close.GetThemeFontSize("font_size")
-                && button.GetThemeFontSize("font_size") > 20
-                && button.GetThemeColor("font_color") == Colors.White), label);
-        }
-        CheckStockScale("new-shop-buttons-use-current-scale-and-contrast");
+        Require(counter.Prompt == "Запустить ленту", "unload-real-basket-onto-belt");
+        await AimAndPress(counter);
+        await WaitFor(() => payment.Prompt == $"Оплатить {total} ₽", "scan both products and show exact total");
+        Require(!receipt.Visible && _bridge.SavedMilashCart().SequenceEqual(ids)
+            && _bridge.ShopLedger().Count == 0, "scanning-does-not-charge-until-confirmed");
+        await AimAndPress(payment);
+        await WaitFor(() => receipt.Visible && takeReceipt.IsAvailable() && _bridge.SavedMilashCart().Length == 0,
+            "printed receipt and cleared cart");
+        var printed = receipt.GetChildren().OfType<Label3D>().Single().Text;
+        Require(printed.Contains($"{total} ₽", StringComparison.Ordinal) && printed.Contains("ТҮЛӘНДЕ", StringComparison.Ordinal)
+            && ids.All(id => printed.Contains(MilashStock.Get(id).Name, StringComparison.Ordinal))
+            && _bridge.ShopLedger().Count == 2, "receipt-and-ledger-match-the-purchase");
         foreach (var sku in new[] { "tea", "matches" })
-        {
-            ProductButton(sku).EmitSignal(BaseButton.SignalName.Pressed);
-            await WaitFor(() => !close.Disabled, "purchase " + sku);
             Require(_bridge.HasPocketShopItem(sku) && _bridge.ShopLedger().Count(entry => entry.Sku == sku) == 1,
                 "purchase-atomically-receives-and-records-" + sku);
-            Require(ProductButton(sku).Disabled, "received-product-disabled-" + sku);
-            CheckStockScale("rebuilt-shop-buttons-retain-scale-" + sku);
-        }
-        Require(!await _bridge.PurchaseShopItemAsync("tea")
+        Require(!await _bridge.PurchaseMilashCartAsync(ids.ToArray()) && !await _bridge.PurchaseShopItemAsync("tea")
             && _bridge.ShopLedger().Count(entry => entry.Sku == "tea") == 1,
             "duplicate-purchase-refused-with-one-ledger-row");
         await Capture("02_shop_purchases");
-        close.EmitSignal(BaseButton.SignalName.Pressed);
-        await Frames(2);
-        Require(!screen.Visible && !_player.ModalOpen, "shop-closes-and-releases-controls");
+        await AimAndPress(takeReceipt);
+        Require(!receipt.Visible && !_player.ModalOpen, "shop-closes-and-releases-controls");
         var foundSchool = await CheckHeardAndLocatedAddressAsync(world);
         Require(!await _bridge.TryUsePocketShopItemAsync("tea", "bathhouse/stove") && _bridge.HasPocketShopItem("tea"),
             "wrong-use-refuses-without-consuming-item");
@@ -979,44 +1002,6 @@ public partial class Act1NotebookShopSmokeTest : Node
             phase + "-paper-map-text-has-no-inherited-offset-shadow-or-dark-outline");
     }
 
-    private async Task OpenPublicDoorAsync(InteractionTarget target, string key, Node3D hinge, float openDegrees)
-    {
-        bool Open()
-        {
-            var props = _bridge.SelectWorldProps();
-            return props.TryGetProperty(key, out var record) && record.TryGetProperty("open", out var value)
-                && value.ValueKind == JsonValueKind.True;
-        }
-        void Record(string phase)
-        {
-            var evidence = new { kind = "notebook-shop-door", phase, key,
-                feet = _player.GlobalPosition.ToString(), target = target.GlobalPosition.ToString(),
-                hinge = hinge.GetPath().ToString(), angleDegrees = hinge.RotationDegrees.Y, open = Open(),
-                expectedAngleDegrees = openDegrees, modal = _player.ModalOpen, focus = DisplayServer.WindowIsFocused(),
-                actionNumber = target.GetMeta("lastDoorActionNumber", 0).AsInt32(),
-                result = target.GetMeta("lastDoorActionResult", "not-called").AsString(),
-                sweep = target.GetMeta("doorSweepProbe", "not-called").AsString() };
-            _checks.Add(evidence); GD.Print(JsonSerializer.Serialize(evidence));
-        }
-        Require(!Open(), key + "-starts-closed-before-deliberate-input");
-        var action = target.GetMeta("lastDoorActionNumber", 0).AsInt32();
-        Record("before-input");
-        try
-        {
-            await AimAndPress(target);
-            Record("after-input");
-            Require(target.GetMeta("lastDoorActionNumber", 0).AsInt32() == action + 1,
-                key + "-one-input-reaches-exactly-one-door-action");
-            await WaitFor(() => target.GetMeta("lastDoorActionResult", "not-called").AsString() is not ("received" or "not-called"),
-                key + " actual door transaction completes");
-            Require(target.GetMeta("lastDoorActionResult", "not-called").AsString() == "committed" && Open(),
-                key + "-ordinary-door-action-commits-open-state");
-            await WaitFor(() => Math.Abs(Mathf.Wrap(hinge.RotationDegrees.Y - openDegrees, -180f, 180f)) < .1f,
-                key + " actual leaf reaches its authored open angle");
-        }
-        finally { Record("finished"); }
-    }
-
     private async Task AimAndPress(InteractionTarget target)
     {
         // The first-person head offset moves the camera when the body turns.
@@ -1036,7 +1021,7 @@ public partial class Act1NotebookShopSmokeTest : Node
         await Frames(3);
     }
 
-    private async Task WalkTo(Vector3 point, string label)
+    private async Task WalkTo(Vector3 point, string label, string movement = "move_forward")
     {
         var from = _player.GlobalPosition;
         var revision = _player.PresentationTransformRevision;
@@ -1049,12 +1034,13 @@ public partial class Act1NotebookShopSmokeTest : Node
             {
                 var delta = point - _player.GlobalPosition;
                 if (new Vector2(delta.X, delta.Z).Length() < .13f) { reached = true; break; }
-                _player.ApplySmokeLook(0, Mathf.RadToDeg(Mathf.Atan2(-delta.X, -delta.Z)));
-                Input.ActionPress("move_forward");
+                var yaw = Mathf.RadToDeg(Mathf.Atan2(-delta.X, -delta.Z));
+                _player.ApplySmokeLook(0, yaw + (movement switch { "move_right" => 90f, "move_backward" => 180f, _ => 0f }));
+                Input.ActionPress(movement);
                 await Frames(1);
             }
         }
-        finally { Input.ActionRelease("move_forward"); }
+        finally { Input.ActionRelease(movement); }
         await Frames(3);
         var evidence = new { kind = "notebook-shop-walk", label, from = from.ToString(), goal = point.ToString(),
             feet = _player.GlobalPosition.ToString(), reached, onFloor = _player.IsOnFloor(),

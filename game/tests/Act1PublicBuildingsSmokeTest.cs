@@ -4,7 +4,7 @@ using Urman.Experiments.AgentBAct1;
 
 namespace Urman.Godot.Tests;
 
-/// <summary>Real pedestrian traversal of the three existing public footprints.
+/// <summary>Real pedestrian traversal of the school and council footprints.
 /// The recorded exterior setup for each building is a local fixture, not a playtime proof.</summary>
 public partial class Act1PublicBuildingsSmokeTest : Node
 {
@@ -38,12 +38,13 @@ public partial class Act1PublicBuildingsSmokeTest : Node
             _world = _demo.DemoMain.ConnectedWorld ?? throw new InvalidOperationException("Missing connected world.");
             _player = _demo.DemoMain.GetNode<FirstPersonController>("Player");
             _camera = _player.GetNode<Camera3D>("Head/Camera3D");
-            Require(!_player.ModalOpen && _world.PublicBuildingRooms.Count == 3, "three public rooms are in the ordinary connected world");
+            Require(!_player.ModalOpen && _world.PublicBuildingRooms.Count == 2 && _world.Market != null, "two annexes and the market are in the ordinary connected world");
             CheckNorthHouseholdBindings();
             CheckSchoolDeskContacts();
             var requested = System.Environment.GetEnvironmentVariable("URMAN_PUBLIC_BUILDING");
             var rooms = _world.PublicBuildingRooms.Where(room => string.IsNullOrEmpty(requested) || room.Id == requested).ToArray();
-            Require(rooms.Length > 0, "requested public building exists");
+            Require(rooms.Length > 0 || requested == "shop", "requested public building exists");
+            if (string.IsNullOrEmpty(requested) || requested == "shop") await VisitMarket();
             if (string.IsNullOrEmpty(requested) || requested == "school") await VisitCentralSchool();
             foreach (var building in rooms) await Visit(building);
             exit = 0;
@@ -72,6 +73,43 @@ public partial class Act1PublicBuildingsSmokeTest : Node
             if (_demo is not null) await GodotSmokeCleanup.ReleaseAsync(_demo);
         }
         GetTree().Quit(exit);
+    }
+
+    private async Task VisitMarket()
+    {
+        var market = _world.Market ?? throw new InvalidOperationException("Village market missing");
+        Vector3 At(float x, float z) => market.ToGlobal(new(x, 0, z));
+        Release();
+        Require(_player.CanStandAt(market.Outside), "shop: exterior setup fits the standing capsule");
+        _player.ApplyZoneSpawn(market.Outside, 0);
+        await Frames(8);
+        Require(_player.IsOnFloor(), "shop: exterior has support");
+        _events.Add(new { kind = "local-exterior-fixture", building = "shop", source = market.GetPath().ToString(),
+            feet = _player.GlobalPosition.ToString(), addressId = "ADR-H020", countsAsWalk = false });
+        Aim(At(0,4.55f) + Vector3.Up*1.72f);
+        await Capture("shop_01_closed_entrance");
+        await WalkTo(At(0,5.85f), "shop: walk onto ramp");
+        await Frames(32);
+        var left = market.GetNode<AnimatableBody3D>("SlidingLeft");
+        var right = market.GetNode<AnimatableBody3D>("SlidingRight");
+        Require(right.Position.X - left.Position.X > 3.2f, "shop: clear automatic doorway");
+        await Capture("shop_02_auto_entrance");
+        await WalkTo(At(0,2.14f), "shop: cross the threshold and stand in the aisle");
+        Require(_world.PublicInteriorAt(_player.GlobalPosition) == "shop", "shop: physical entrance");
+        await WalkTo(At(1.51f,2.2f), "shop: reach the belt button");
+        var counter = market.Counter;
+        Aim(counter.GlobalPosition); await Frames(3);
+        Require(counter.IsInGroup("village_shop_counter") && counter.IsAvailable() && RayTarget(counter),
+            "shop: counter is reachable from the aisle");
+        await Capture("shop_03_counter_and_razilya");
+        await WalkTo(At(3.57f,2.2f), "shop: reach the ledger");
+        var book = Target("urman.chapter1:interaction/shop-account-book");
+        Aim(book.GlobalPosition); await Frames(3);
+        Require(book.DocumentId == "urman.chapter1:document/shop-account-book" && book.IsAvailable() && RayTarget(book),
+            "shop: debt notebook readable on the customer side");
+        await WalkTo(At(0,2.14f), "shop: return to central aisle");
+        await WalkTo(market.Outside, "shop: walk down ramp");
+        Require(_world.PublicInteriorAt(_player.GlobalPosition) != "shop", "shop: ordinary exit reaches the exterior");
     }
 
     private async Task Visit(Act1ConnectedWorld.PublicBuildingRoom building)
@@ -274,20 +312,7 @@ public partial class Act1PublicBuildingsSmokeTest : Node
     private async Task ExploreRoom(Act1ConnectedWorld.PublicBuildingRoom building)
     {
         Vector3 At(float x, float z) => building.Room.ToGlobal(new(x, 0, z));
-        if (building.Id == "shop")
-        {
-            await WalkTo(At(.65f, -.58f), "shop: reach the front of Razilya's counter");
-            var counter = Target("urman.chapter1:local/shop-counter");
-            Aim(counter.GlobalPosition); await Frames(3);
-            Require(counter.IsInGroup("village_shop_counter") && counter.IsAvailable() && RayTarget(counter),
-                "shop: physical counter and shop UI use the same reachable target");
-            await Capture("shop_03_counter_and_razilya");
-            var book = Target("urman.chapter1:interaction/shop-account-book");
-            Aim(book.GlobalPosition); await Frames(3);
-            Require(book.DocumentId == "urman.chapter1:document/shop-account-book" && book.IsAvailable() && RayTarget(book),
-                "shop: the actual debt notebook is readable from the public side of the counter");
-        }
-        else if (building.Id == "school")
+        if (building.Id == "school")
         {
             await WalkTo(At(1.27f, -1.26f), "school: reach the corridor outside the office");
             await ToggleDoor(Target("urman.chapter1:local/school/office"), "school/office", true);
@@ -660,7 +685,7 @@ public partial class Act1PublicBuildingsSmokeTest : Node
         if (File.Exists(path)) throw new IOException("Refusing to overwrite " + path);
         using var image = GetViewport().GetTexture().GetImage();
         if (image.SavePng(path) != Error.Ok) throw new IOException(path);
-        if(name is "school_03_office" or "school_04_classroom_photo" or "shop_03_counter_and_razilya")
+        if(name is "school_03_office" or "school_04_classroom_photo")
         {
             Act1VisibleSurfaceProbe.Log(GetTree().Root,_camera,"public/"+name+"/floor-owner",
                 new Vector2(.45f,.92f),new Vector2(.9f,.9f));
@@ -671,7 +696,6 @@ public partial class Act1PublicBuildingsSmokeTest : Node
         var extra=name switch
         {
             "school_02_opened_outward"=>new[]{new Vector2(.448f,.227f),new(.468f,.233f)},
-            "shop_02_opened_outward"=>new[]{new Vector2(.450f,.161f),new(.477f,.160f)},
             "council_02_opened_outward"=>new[]{new Vector2(.450f,.231f),new(.472f,.234f),new(.550f,.617f),new(.500f,.563f),new(.560f,.710f),new(.519f,.642f)},
             _=>Array.Empty<Vector2>()
         };

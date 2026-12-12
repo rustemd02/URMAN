@@ -266,7 +266,7 @@ public partial class Act1ConnectedWorld
         SquareLook(school, "SchoolRegister", "Осмотреть журнал", register + Vector3.Up*.052f, new(.335f,.094f,.25f),
             "Классный журнал. На последней странице подряд одиннадцать фамилий. Раньше страницы кончались раньше, чем классы.");
         BuildSchoolPhotoCopyRequest(school);
-        PublicShelf(school, "StaffBooks", new(-9.45f,0,.35f), 1.9f, 1.63f, .33f, goods:false, yaw:-90);
+        PublicShelf(school, "StaffBooks", new(-9.45f,0,.35f), 1.9f, 1.63f, .33f, yaw:-90);
         SPicture(school, "StaffNotice", new(-6.30f, 1.7f, -2.4f), -90, new(.7f,.35f), null, "d9d0b8");
         SPicture(school, "CanteenMenu", new(-6.30f, 1.6f, -.4f), -90, new(.7f,.35f), null, "e8e2d0");
         var tea = new Vector3(-6.68f, SchoolPlan.DeskHeight, .01f);
@@ -544,12 +544,12 @@ public partial class Act1ConnectedWorld
                 boardCentre + new Vector3(0,.78f,0),180,new(1.58f,.29f));
         }
         // Leave the rear window reveal free and the chair backs clear.
-        PublicShelf(school, "ClassShelf_" + title, new(x0+.19f,0,-3.69f), 1.46f,1.6f,.32f,goods:false,yaw:-90);
+        PublicShelf(school, "ClassShelf_" + title, new(x0+.19f,0,-3.69f), 1.46f,1.6f,.32f,yaw:-90);
     }
 
     private void BuildSchoolMuseum(Node3D school, StaticBody3D body)
     {
-        PublicShelf(school,"MuseumBooks",new(5.48f,0,-2.39f),1.85f,1.75f,.32f,goods:false,yaw:-90);
+        PublicShelf(school,"MuseumBooks",new(5.48f,0,-2.39f),1.85f,1.75f,.32f,yaw:-90);
         // Keep the visitor on a continuous loop, with a place to turn at the
         // side window. An open-legged worktable replaces the central barrier.
         SDesk(school,body,"MuseumTable",new(9.20f,0,.7f),90,1.48f,.64f);
