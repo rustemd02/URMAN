@@ -1129,6 +1129,28 @@ public partial class W01Controller
             optics.EmissionEnergyMultiplier = 4.4f;
         }
         var glow = SoftDot();
+        // The headlights face away from the axles. Contact under the chassis
+        // must still read against the blue snow when the torch points down.
+        var contact = new StandardMaterial3D
+        {
+            AlbedoTexture = glow, AlbedoColor = new Color(.01f,.016f,.027f,.85f),
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+        };
+        void Shade(float x,float z,Vector2 size)
+        {
+            var point = lights.Position+lights.Basis*new Vector3(x,0,z);
+            point.Y = ForestGroundHeight(point.X,point.Z)+.022f;
+            lights.AddChild(new MeshInstance3D
+            {
+                Position = lights.Transform.AffineInverse()*point,
+                Mesh = new PlaneMesh { Size=size,Material=contact },
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
+        }
+        Shade(0,0,new(3.24f,5.42f));
+        foreach (float x in new[]{-.78f,.78f})
+        foreach (float z in new[]{-1.18f,1.10f}) Shade(x,z,new(.62f,.93f));
         foreach (var side in new[] { -.623f, .623f })
         {
             var lamp = new SpotLight3D

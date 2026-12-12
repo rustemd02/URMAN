@@ -59,7 +59,6 @@ public partial class W01Controller
         _prologueTracks = trail;
         AddChild(trail);
         var soles = new List<Transform3D>();
-        var heels = new List<Transform3D>();
         var left = true;
         void Stamp(Vector3 here, Vector3 next, float along, float grown)
         {
@@ -68,9 +67,13 @@ public partial class W01Controller
             var side = direction.Cross(Vector3.Up);
             var point = here + side * ((left ? -.12f : .12f) * grown + .1f * Mathf.Sin(along * .31f));
             point.Y = SnowSurface(point);
-            var basis = new Basis(Vector3.Up, Mathf.Atan2(-direction.X, -direction.Z) + (left ? .11f : -.11f));
-            soles.Add(new Transform3D(basis * Basis.FromScale(new Vector3(.85f * grown, 1f, 1.4f * grown)), point + basis * new Vector3(0, .028f, -.035f * grown)));
-            heels.Add(new Transform3D(basis * Basis.FromScale(new Vector3(grown, 1f, grown)), point + basis * new Vector3(0, .029f, .065f * grown)));
+            var facing = direction.Rotated(Vector3.Up, (left ? .11f : -.11f) + .037f*Mathf.Sin(along*3.74f));
+            const float d = .11f;
+            var normal = new Vector3(
+                ForestGroundHeight(point.X-d,point.Z)-ForestGroundHeight(point.X+d,point.Z),2*d,
+                ForestGroundHeight(point.X,point.Z-d)-ForestGroundHeight(point.X,point.Z+d)).Normalized();
+            var basis = Basis.LookingAt(facing.Slide(normal).Normalized(),normal);
+            soles.Add(new Transform3D(basis.ScaledLocal(new Vector3(grown,1,grown)), point+Vector3.Up*.021f));
             left = !left;
         }
         for (var t = 0f; t < 1f;)
@@ -84,9 +87,8 @@ public partial class W01Controller
         BuildTroddenTrail(trail);
         _inboundTracks = new Node3D { Name="ShelterToPorch" };
         trail.AddChild(_inboundTracks);
-        AddBootPrints(_inboundTracks, soles, heels, false);
+        AddBootPrints(_inboundTracks, soles, false);
         soles.Clear();
-        heels.Clear();
 
         // The same invisible walker that left the bench breaks away from the
         // old trail. His strides stop short of the handset, not at the road.
@@ -96,9 +98,8 @@ public partial class W01Controller
         var distanceToPhone = from.Slide(Vector3.Up).DistanceTo(LostPhonePoint.Slide(Vector3.Up));
         for (float d=.55f; d<distanceToPhone-.55f; d+=.87f)
             Stamp(from.Lerp(LostPhonePoint,d/distanceToPhone),LostPhonePoint,d,1.18f);
-        AddBootPrints(_crossingTracks,soles,heels,true);
+        AddBootPrints(_crossingTracks,soles,true);
         soles.Clear();
-        heels.Clear();
 
         // The return trail only appears after the encounter. Walk out of the doorway
         // before turning around the log ends, then join the cleared lane towards F01.
@@ -129,7 +130,7 @@ public partial class W01Controller
                 Mathf.Lerp(1.05f, 1.38f, along / PrologueRouteLength));
             if (along <= branchAt) _stepsToBranch = soles.Count;
         }
-        AddBootPrints(escape, soles, heels, true);
+        AddBootPrints(escape, soles, true);
     }
 
     private void TickEscapeTracks(bool visible)
@@ -170,32 +171,69 @@ public partial class W01Controller
             if (child is MultiMeshInstance3D layer) layer.Multimesh.VisibleInstanceCount = count;
     }
 
-    private static void AddBootPrints(Node3D trail, List<Transform3D> soles, List<Transform3D> heels, bool fresh)
+    // One surface per trail. The compressed snow, lugs and broken lip all
+    // share the same instance count, including during the first unseen steps.
+    private static void AddBootPrints(Node3D trail, List<Transform3D> soles, bool fresh)
     {
-        // With a drawn boot print in the texture slot, each step is that print
-        // lying on the snow; without it, the two simple pressed shapes below.
-        if (PrologueTextureSlot("footprint_decal", null) is { } printTexture)
+        var print = PrologueTextureSlot("footprint_decal", null);
+        var quad = new QuadMesh { Size = print == null ? new(.21f,.38f) : new(.15f,.34f),
+            Orientation = PlaneMesh.OrientationEnum.Y };
+        var multi = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            Mesh = quad, InstanceCount = soles.Count };
+        for (var i=0;i<soles.Count;i++) multi.SetInstanceTransform(i,soles[i]);
+        Material material;
+        if (print != null)
+            material = new StandardMaterial3D { AlbedoTexture = print,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 1, MetallicSpecular = 0 };
+        else
         {
-            var decal = new QuadMesh { Size = new Vector2(.15f, .34f), Orientation = PlaneMesh.OrientationEnum.Y };
-            var multi = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = decal, InstanceCount = heels.Count };
-            for (var index = 0; index < heels.Count; index++)
-                multi.SetInstanceTransform(index, new Transform3D(heels[index].Basis, heels[index].Origin + heels[index].Basis * new Vector3(0, .004f, -.06f)));
-            trail.AddChild(new MultiMeshInstance3D
-            {
-                Name = "PrintDecals", Multimesh = multi,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                MaterialOverride = new StandardMaterial3D
-                {
-                    AlbedoTexture = printTexture, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                    Roughness = 1f, MetallicSpecular = 0f
+            var snow = new ShaderMaterial { Shader = new Shader { Code = """
+                shader_type spatial;
+                render_mode depth_draw_never;
+                uniform float age;
+                varying vec2 boot;
+                varying flat float seed;
+                void vertex() {
+                    boot = VERTEX.xz;
+                    seed = float(INSTANCE_ID);
+                    boot.x *= mod(seed,2.) < 1. ? 1. : -1.;
                 }
-            });
-            return;
+                float rounded(vec2 p, vec2 half_size, float r) {
+                    vec2 q=abs(p)-half_size+r;
+                    return length(max(q,vec2(0.)))+min(max(q.x,q.y),0.)-r;
+                }
+                void fragment() {
+                    vec2 p = boot;
+                    float grain = sin(311.*p.x+seed)*sin(287.*p.y-2.*seed);
+                    float crest = .0029*grain+.0032*sin(98.*p.y+seed*.74);
+                    // A broad toe, a narrow arch and a separate heel block.
+                    float toe = rounded(p-vec2(.004,-.061),vec2(.058,.090),.049);
+                    float heel = rounded(p-vec2(-.004,.096),vec2(.049,.055),.026);
+                    float arch = rounded(p-vec2(-.015,.028),vec2(.031,.051),.024);
+                    float hollow = min(min(toe,heel),arch)+crest*.54;
+                    float edge = clamp(fwidth(hollow),.001,.018);
+                    float depth = 1.-smoothstep(-.012-edge,.002+edge,hollow);
+                    float band = p.y+abs(p.x)*.46;
+                    float tread = smoothstep(.25,.55,cos(band*236.)) *
+                        (1.-smoothstep(.004,.017,fwidth(band))) * step(.006,abs(p.x));
+                    float impression = mix(.16,.065,tread)+age*.072+.017*grain;
+                    if (min(toe,heel) > 0.) impression += .19;
+                    vec3 compressed = vec3(.62,.77,1.) * impression;
+                    vec3 snow = vec3(.73,.82,.93) * (.89+.09*sin(seed+boot.y*61.)+.05*grain);
+                    ALBEDO = mix(snow,compressed,depth);
+                    ROUGHNESS = 1.;
+                    SPECULAR = 0.;
+                    ALPHA = (1.-smoothstep(.001-edge,.016+edge,hollow+crest)) * mix(.56,.98,depth);
+                }
+                """ } };
+            snow.SetShaderParameter("age",fresh ? 0f : 1f);
+            material = snow;
         }
-        PrologueDeepForest.AddPrintLayer(trail, "Soles", soles,
-            new CylinderMesh { TopRadius = .064f, BottomRadius = .069f, Height = .004f, RadialSegments = 12 }, fresh ? "455774" : "788ba0");
-        PrologueDeepForest.AddPrintLayer(trail, "Heels", heels,
-            new CylinderMesh { TopRadius = .045f, BottomRadius = .05f, Height = .004f, RadialSegments = 10 }, fresh ? "394e66" : "6b7e95");
+        trail.AddChild(new MultiMeshInstance3D
+        {
+            Name = "PrintDecals", Multimesh = multi, MaterialOverride = material,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
     }
 
     /// <summary>
