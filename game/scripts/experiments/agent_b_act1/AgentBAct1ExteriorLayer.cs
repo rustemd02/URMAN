@@ -311,6 +311,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         public Vector3 Origin { get; }
         public MultiMeshInstance3D? Instance { get; set; }
         public bool IsResident { get; set; }
+        public int NearShadowCount { get; }
+        public float? WindMargin { get; set; }
         public float CullingSwayReserve { get; set; }
         public float CullingAabbDiagonal { get; set; }
         public float CullingAabbVolume { get; set; }
@@ -333,6 +335,9 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             NearTreeLod = nearTreeLod;
             Transforms = [];
             NearTreeTiers = nearTreeTiers;
+            foreach (var tier in nearTreeTiers)
+                if (tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off)
+                    NearShadowCount++;
             Origin = origin;
         }
     }
@@ -1689,6 +1694,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     {
         _groundCoverContainer = plants;
         _groundCoverStreamCells.Clear();
+        _coverWindDisplacements.Clear();
         _groundCoverLoadQueue.Clear();
         _groundCoverReleaseQueue.Clear();
         _groundCoverLoadQueueIndex = 0;
@@ -1754,12 +1760,10 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             _groundCoverStreamCells.Add(cell);
             _treeNearPlannedCellCount++;
             _treeNearPlannedInstanceCount += cell.NearTreeTiers.Length;
-            _treeNearPlannedShadowCasterCount += cell.NearTreeTiers.Count(tier =>
-                tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off);
+            _treeNearPlannedShadowCasterCount += cell.NearShadowCount;
             _treeNearPlannedCellsByLod[lod]++;
             _treeNearPlannedInstancesByLod[lod] += cell.NearTreeTiers.Length;
-            _treeNearPlannedShadowCastersByLod[lod] += cell.NearTreeTiers.Count(tier =>
-                tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off);
+            _treeNearPlannedShadowCastersByLod[lod] += cell.NearShadowCount;
         }
 
         _groundCoverInitialCells.Clear();
@@ -1863,6 +1867,22 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         return !lowCover && key.Lod < 1;
     }
 
+    // Each plan owns immutable transforms and shared foliage meshes. Wind sway
+    // is a material amplitude, independent of the current gust or camera.
+    private readonly Dictionary<ArrayMesh, Vector3> _coverWindDisplacements = new();
+
+    private Vector3 CoverWindDisplacement(ArrayMesh mesh)
+    {
+        if (_coverWindDisplacements.TryGetValue(mesh, out var cached)) return cached;
+        var height = Mathf.Max(0f, mesh.GetAabb().End.Y);
+        var sway = 0f;
+        var count = mesh.GetSurfaceCount();
+        for (var i = 0; i < count; i++)
+            if (mesh.SurfaceGetMaterial(i) is ShaderMaterial material)
+                sway = Mathf.Max(sway, material.GetShaderParameter("wind_sway").AsSingle());
+        return _coverWindDisplacements[mesh] = new Vector3(height * sway, 0f, height * sway * .6f);
+    }
+
     private void LoadGroundCoverCell(GroundCoverStreamCell cell)
     {
         if (cell.IsResident || _groundCoverContainer is not { } plants
@@ -1899,12 +1919,10 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             cell.IsResident = true;
             _treeNearResidentCellCount++;
             _treeNearResidentInstanceCount += cell.NearTreeTiers.Length;
-            _treeNearResidentShadowCasterCount += cell.NearTreeTiers.Count(tier =>
-                tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off);
+            _treeNearResidentShadowCasterCount += cell.NearShadowCount;
             _treeNearResidentCellsByLod[cell.NearTreeLod]++;
             _treeNearResidentInstancesByLod[cell.NearTreeLod] += cell.NearTreeTiers.Length;
-            _treeNearResidentShadowCastersByLod[cell.NearTreeLod] += cell.NearTreeTiers.Count(tier =>
-                tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off);
+            _treeNearResidentShadowCastersByLod[cell.NearTreeLod] += cell.NearShadowCount;
             return;
         }
 
@@ -1918,12 +1936,17 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             Mesh = mesh,
             InstanceCount = cell.Transforms.Length
         };
+        var measure = !cell.WindMargin.HasValue;
+        var displacement = measure ? CoverWindDisplacement(mesh) : Vector3.Zero;
+        var margin = cell.WindMargin.GetValueOrDefault();
         for (var index = 0; index < cell.Transforms.Length; index++)
         {
             var transform = cell.Transforms[index];
             transform.Origin -= cell.Origin;
             multi.SetInstanceTransform(index, transform);
+            if (measure) margin = Mathf.Max(margin, (transform.Basis * displacement).Length());
         }
+        if (measure) cell.WindMargin = margin;
 
         var group = new MultiMeshInstance3D
         {
@@ -1931,13 +1954,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             Position = cell.Origin,
             Multimesh = multi
         };
-        var meshTop = Mathf.Max(0f, multi.Mesh.GetAabb().End.Y);
-        var sway = 0f;
-        for (var surfaceIndex = 0; surfaceIndex < multi.Mesh.GetSurfaceCount(); surfaceIndex++)
-            if (multi.Mesh.SurfaceGetMaterial(surfaceIndex) is ShaderMaterial material)
-                sway = Mathf.Max(sway, material.GetShaderParameter("wind_sway").AsSingle());
-        var displacement = new Vector3(meshTop * sway, 0f, meshTop * sway * .6f);
-        group.ExtraCullMargin = cell.Transforms.Max(transform => (transform.Basis * displacement).Length());
+        group.ExtraCullMargin = margin;
         group.SetMeta("windCullMargin", group.ExtraCullMargin);
 
         var lowCover = key.Variant.Contains("Grass", StringComparison.Ordinal)
@@ -1990,12 +2007,10 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             cell.IsResident = false;
             _treeNearResidentCellCount--;
             _treeNearResidentInstanceCount -= cell.NearTreeTiers.Length;
-            _treeNearResidentShadowCasterCount -= cell.NearTreeTiers.Count(tier =>
-                tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off);
+            _treeNearResidentShadowCasterCount -= cell.NearShadowCount;
             _treeNearResidentCellsByLod[cell.NearTreeLod]--;
             _treeNearResidentInstancesByLod[cell.NearTreeLod] -= cell.NearTreeTiers.Length;
-            _treeNearResidentShadowCastersByLod[cell.NearTreeLod] -= cell.NearTreeTiers.Count(tier =>
-                tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off);
+            _treeNearResidentShadowCastersByLod[cell.NearTreeLod] -= cell.NearShadowCount;
             return;
         }
 
