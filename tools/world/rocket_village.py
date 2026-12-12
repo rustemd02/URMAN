@@ -220,6 +220,12 @@ class Actor:
                                   5123 if key=="JOINTS_0" else 5126, key=="POSITION")
                     for key, data in vertices.items()}
             mesh = {"name": name, "primitives": [prim]}
+            if lod == 0 and piece == "Silver" and self.prefix == "Alsu":
+                drops = list(rocket_silver.swing(vertices["POSITION"], vertices["NORMAL"]))
+                prim["targets"] = [{"POSITION": self.put(dp[indices], "VEC3", bounds=True),
+                                    "NORMAL": self.put(dn[indices], "VEC3")} for _, dp, dn in drops]
+                mesh["extras"] = {"targetNames": [label for label, _, _ in drops]}
+                mesh["weights"] = [0.] * len(drops)
             if shapes and lod == 0:
                 prim["targets"] = [{"POSITION": self.put(x[indices], "VEC3", bounds=True)} for x in shapes.values()]
                 if coarse is not None:
@@ -255,6 +261,15 @@ class Actor:
                  "JOINTS_0": joints, "WEIGHTS_0": weights}
         if uv is not None:
             chart["TEXCOORD_0"] = uv
+        elif name == "Silver" and self.prefix == "Alsu":
+            # Godot generates tangents for the four animated drops.
+            # Project the two faces obliquely to include the wire sides.
+            x, y, z = (points-[0.,1.56,-.037]).T
+            chart["TEXCOORD_0"] = np.column_stack((5*x+.93*z, 20*y+3.8*z))+.5
+        if name == "Wisps":
+            import rocket_braid
+            chart["TEXCOORD_1"], coverage = rocket_braid.hairline(points)
+            chart["COLOR_0"] = np.column_stack((chart["COLOR_0"], coverage))
         self.mesh(name, chart, faces, self.material(name+"Fabric"))
 
     def motions(self, clips):
@@ -296,6 +311,27 @@ def world(x):
 def smooth(t):
     t = np.clip(t, 0, 1)
     return t*t*(3-2*t)
+
+
+def fit_ear(points, groups):
+    """F07 in metres. Cup the helix and roll the underside around the stud."""
+    x,y,z = (points*1000.).T
+    r = np.abs(x)
+    # All fields use the same bind coordinates on both sides of UV cuts.
+    ear = (groups==0)*smooth((r-56)/15)*smooth((-z-14)/15)*smooth((z+82)/17)
+    # Open the upper ear gently, rounding back at the tip. Keep the
+    # attachment beneath the hair, and the tragus next to the cheek.
+    helix = ear*smooth((r-65)/13)*smooth((y-1575)/26)*smooth((1643-y)/23)
+    crest = np.exp(-((y-1611)/12)**2)
+    points[:,0] += .001*np.sign(x)*helix*(1.05+1.83*crest)
+    points[:,1] += .001*helix*(4.2+1.2*crest)
+    points[:,2] += .0016*helix*crest
+    # The silver loop passes through the lower lobe. Roll the attached
+    # underside up and slightly in, fading out before the piercing.
+    lower = ((groups==0)*smooth((r-44)/17)*smooth((-z-10)/18)
+             *smooth((z+65)/21)*smooth((y-1538)/20))
+    lift = lower*smooth((1571-y)/12)
+    points[:,1] += .001*lift*(4.4+.9*smooth((73-r)/9))
 
 
 def features(role, points, shapes, groups=None):
@@ -345,19 +381,26 @@ def features(role, points, shapes, groups=None):
         points[:,2] += front*np.exp(-(x/.026)**2)*(
             .0025*np.exp(-((y-1.52)/.014)**2)+.0012*np.exp(-((y-1.535)/.008)**2))
         if groups is not None:
+            fit_ear(points, groups)
             # Register the opening of the lids around the fixed cornea.
             # Carry both rims and the lash anchors equally during blinks.
             orbit = ((groups==0)*smooth((z-.018)/.018)*smooth((abs(x)-.006)/.013)
                      *smooth((.061-abs(x))/.014)*smooth((y-1.591)/.014)
                      *smooth((1.631-y)/.013))
             points[:,1] -= orbit*(.0015+.0011*np.exp(-((abs(x)-.018)/.009)**2))
+            # The inferior rim just touches the iris. Carry the upper lid
+            # with it at closure so the blink cannot open a new slit.
+            rim = .00047*orbit*np.exp(-((abs(x)-.031)/.011)**2)
+            lower_lid = smooth((1.612-y)/.004)
+            points[:,1] += rim*lower_lid
+            shapes["Blink"][:,1] += rim*(1.-lower_lid)
         # Relax the glabella instead of frowning in repose.
         points[:,2] -= .002*front*np.exp(-((y-1.634)/.016)**2-(x/.027)**2)
         if shapes:
             # Use a little of the captured upper lid descent at rest.
             # Leave full closure and contact with the lower rim unchanged.
-            points += .077*shapes["Blink"]
-            shapes["Blink"] *= .923
+            points += .038*shapes["Blink"]
+            shapes["Blink"] *= .962
             points += .027*shapes["Squint"]
             # The captured smile moves the lip loops very well but hardly
             # carries the cheek. Link the cheek pad and lower lid to it.
@@ -371,13 +414,14 @@ def features(role, points, shapes, groups=None):
             if groups is not None:
                 # The mucosa follows the lips, teeth remain rigid.
                 purse *= np.isin(groups,(0,3,10))
-            shapes["Round"][:,0] -= .0086*np.tanh(64*x)*purse
+            shapes["Round"][:,0] -= .0064*np.tanh(64*x)*purse
             shapes["Round"][:,2] += .005*purse
             shapes["Round"][:,1] += purse*(.0028*np.tanh((y-1.549)*380)
                                             - .0025*np.exp(-((abs(x)-.025)/.014)**2))
-            shapes["Open"][:,1] -= .0037*pad
+            # F07's left cheek already follows the jaw more than the right.
+            shapes["Open"][:,1] -= pad*(.0021-.00155*(x<0)*smooth((y-1.566)/.014))
             shapes["Open"][:,1] -= .004*lip_area*np.exp(-((abs(x)-.025)/.013)**2)
-            shapes["Open"][:,2] -= .0024*pad
+            shapes["Open"][:,2] -= .0015*pad
             # Close the two opposing inner lip loops a fraction of a
             # millimetre in rest. Speech still separates them normally.
             lip = smooth((z-.034)/.016)*np.exp(-((y-1.549)/.0038)**2-(x/.023)**4)
@@ -520,6 +564,14 @@ def build(path, output, role):
         heads.append(xyz)
         coarse = None
         if role.startswith("Alsu") and part == "head":
+            # Keep facial tissue motion off the eyeballs. Match the angular
+            # excursions of the two F07 globes for a conjugate gaze.
+            globes = data["COLOR_0"][:,1] > .5
+            for name, delta in shapes.items():
+                if not name.startswith("Look"):
+                    delta[globes] = 0.
+            for name, left, right in (("LookRight",.84,1.12),("LookUp",1.026,.976),("LookDown",.94,1.06)):
+                shapes[name][globes] *= np.where(xyz[globes,0:1]<0,left,right)
             data["NORMAL"] = transport(xyz)
             # Round carries the inner corners with the lip seam. The
             # tongue rests behind the teeth, with a slight domed centre.

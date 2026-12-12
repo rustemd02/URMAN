@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
+uniform sampler2D roots : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 
 // U labels the width and kind of a ribbon. V follows its sweep. Keep the
 // base opaque under the loose edges, including at a small screen size.
@@ -23,8 +24,22 @@ void fragment() {
     float fiber = 1. + .39*strand + .23*lock + .121*wave + .14*curl + .17*thread;
     vec3 tint = mix(COLOR.rgb, vec3(dot(COLOR.rgb,vec3(.29,.60,.11))),.16);
     ALBEDO = tint * vec3(.099,.139,.217) * fiber;
+    // UV2 stays on the head through the idle, speaking and walking clips.
+    // Keep fine crossing strands and the split roots from the portrait
+    // while letting the scene supply the broad directional highlight.
+    // Continue the short sampled swatch over the comb without a hard
+    // horizontal edge where it runs off the top of the original photo.
+    vec2 sample_uv = vec2(UV2.x,abs(UV2.y)+.001);
+    vec3 shaft = texture(roots, sample_uv, -.55).rgb;
+    vec3 broad = texture(roots, sample_uv, 1.64).rgb;
+    float part = 1.-smoothstep(.007,.032,abs(UV2.x-.4968));
+    float crown = COLOR.a*smoothstep(-.105,-.027,UV2.y)*step(.001,UV2.x);
+    vec3 dye = max(vec3(.0009), shaft+.43*(shaft-broad));
+    dye = min(dye, mix(vec3(.042,.03,.023),vec3(.21,.127,.095),part));
+    ALBEDO = mix(ALBEDO, dye*(.74+.095*fiber), crown*mix(.88,.985,part));
     ROUGHNESS = .51 + .083*strand - .04*wave + .043*lock + .047*thread;
     SPECULAR = .069 + .032*lock + .027*strand;
+    SPECULAR *= 1.-.49*crown;
     ANISOTROPY = .48;
     ANISOTROPY_FLOW = vec2(0.,1.);
     RIM = .072;
@@ -35,5 +50,9 @@ void fragment() {
     // Alternate small groups of shafts with fine gaps on the free ends.
     float taper = smoothstep(.01,width,edge+.064*curl+.105*strand+.058*thread);
     ALPHA = mix(1.,taper,loose);
+    // The scalp already carries the same roots. Let the luminous spaces
+    // between fibres reveal it locally along the forehead.
+    float line = smoothstep(.079,.12,sample_uv.y)*(1.-part);
+    ALPHA *= 1.-crown*line*smoothstep(.018,.069,shaft.r+.018*strand);
     ALPHA_SCISSOR_THRESHOLD = .53;
 }

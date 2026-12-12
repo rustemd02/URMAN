@@ -45,15 +45,22 @@ def register(role, xyz, regions, data):
         horizontal += nose_fit*(7+.36*x)
         vertical += nose_fit*4
         # The reference brow follows the arch above the mobile lid.
-        vertical += 5*np.exp(-((abs(x)-12)/17)**2-((y-eye-15)/11)**2)
+        vertical -= 9*np.exp(-((y-eye-17)/7)**2)*fade((abs(x)-6)/10)
         # Wrap the fine roots from the reference beneath the existing
         # hairline. Keep the eyebrows and the centre of the brow fixed.
-        vertical -= 42*fade((y-eye-24)/38)
+        roots = fade((y-eye-28)/28)
+        vertical -= 7*roots
+        horizontal -= 13*roots
         # Wrap the lateral jaw onto clear skin within the silhouette.
         # At the outer contour a flat projection includes the braid.
         width = np.interp(vertical,[720,885,970,1040,1110,1165],[359,316,274,226,164,92])
         excess = np.maximum(0.,abs(horizontal)-width*.78)
-        horizontal -= np.sign(horizontal)*(excess-.22*width*np.tanh(excess/(.22*width)))
+        # Restrict the wrap to the jaw. Clamping at the temples repeats a
+        # strip of skin all the way up to the edge of the hair mesh.
+        horizontal -= (np.sign(horizontal)*fade((vertical-525)/145)
+                       *(excess-.22*width*np.tanh(excess/(.22*width))))
+        temple = fade((abs(x)-42)/15)*fade((y-eye-2)/24)
+        horizontal += np.sign(x)*temple*np.where(x<0,46.,34.)
         vertical -= 48*fade((vertical-1080)/110)*fade((abs(x)-8)/22)
         # Round the normals across the wing of the nose. Preserve the
         # curved silhouette, retain a small hollow under the tip.
@@ -83,9 +90,13 @@ def register(role, xyz, regions, data):
         mix *= fade((2.35*dx-abs(x))/(dx*.58))*fade((socket-.62)/.51)
     if role=="Alsu":
         # Carry the actual albedo to the jaw, then feather underneath.
-        temple = fade((abs(x)-44)/16)*np.exp(-((y-eye-3)/26)**2)
-        mix = skin*fade((z+14+9*temple)/46)*fade((y-chin+7)/16)*fade((eye+86-y)/21)
+        mix = skin*fade((z+14)/46)*fade((y-chin+7)/16)*fade((eye+86-y)/21)
         mix *= fade((2.26*dx-abs(x))/(dx*.58))*fade((socket-.65)/.59)
+        # Carry the fine roots underneath the swept locks. A second edge
+        # appears across the brow if the blend ends on exposed scalp.
+        hairline = roots*fade((z+7)/27)*fade((71-abs(x))/14)*fade((eye+96-y)/15)
+        mix = np.maximum(mix,skin*hairline)
+        mix = np.maximum(mix,skin*temple*fade((z+7)/26)*fade((74-abs(x))/12))
         # Pick up the kohl and smoky shadow above the moving lid. Sample
         # only the surrounding skin outside the eyeball, including blinks.
         upper = fade((y-eye+3)/6)
@@ -128,6 +139,10 @@ def register(role, xyz, regions, data):
     # Blue distinguishes face, teeth and mouth. Fade the colour correction
     # across the neck to match both existing outfits at the collar.
     surface = skin*(.6+.4*fade((y-1418)/94)) if role=="Alsu" else np.ones_like(mix)
+    if role=="Alsu":
+        # Both corneal charts have the same winding. Store the eye side
+        # explicitly below the .5 threshold used to select facial skin.
+        surface[globe] = .4*(x[globe] > 0)
     data["COLOR_0"] = np.column_stack([mix,eyes,surface])
 
 

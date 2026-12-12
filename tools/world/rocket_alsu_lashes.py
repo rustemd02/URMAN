@@ -75,6 +75,7 @@ def make(actor, data, tri, shapes, xyz, regions):
         extent = (extent-extent[0])/(extent[-1]-extent[0])
         # Blend the tips toward warm brown instead of cutting an alpha map.
         # Each fan curls down with Blink while its root stays on the rim.
+        liner_end = len(rows)
         for n in range(57):
             t = .068 + .90*(n+rng.uniform(.15, .85))/57
             edge = np.searchsorted(extent, t)-1
@@ -86,8 +87,8 @@ def make(actor, data, tri, shapes, xyz, regions):
             length = (.35 + .65*np.sin(t*2.22))*rng.uniform(.79, 1.02)
             length *= 1.15 if cluster == 2 else .96
             sweep = side*(9.6*t-2.1 + (1.5-cluster)*.42 + rng.uniform(-.47, .47))*length
-            lift = (5.24 + rng.uniform(-.50, .58))*length
-            width = rng.uniform(.151, .209)*length
+            lift = (5.82 + rng.uniform(-.74, .83))*length
+            width = rng.uniform(.175, .236)*length
             for u in (0., .25, .53, .78, 1.):
                 x = sweep*u*(1.3-.3*u)
                 y = lift*u*(1.42*u-.42)
@@ -100,6 +101,7 @@ def make(actor, data, tri, shapes, xyz, regions):
         # away from the globe before sweeping down and toward the temple.
         extent = np.abs(xyz[list(lower), 0])
         extent = (extent-extent[0])/(extent[-1]-extent[0])
+        upper_end = len(rows)
         for n in range(35):
             t = .095 + .855*(n+lower_rng.uniform(.10, .90))/35
             edge = np.searchsorted(extent, t)-1
@@ -107,14 +109,19 @@ def make(actor, data, tri, shapes, xyz, regions):
             root = anchor(lower[edge], lower[edge+1], f)
             length = (.42+.58*np.sin(2.58*t))*lower_rng.uniform(.72, 1.15)
             sweep = side*(3.25*t-.78+lower_rng.uniform(-.48,.48))*length
-            width = lower_rng.uniform(.085,.132)*length
+            width = lower_rng.uniform(.118,.161)*length
             for u in (0., .34, .70, 1.):
                 x = sweep*u*(1.17-.17*u)
-                y = -.42-length*u*(1.82+1.28*u)
-                z = .27+length*u*(3.70-1.42*u)
+                y = -.42-length*u*(2.25+1.39*u)
+                z = .48+length*u*(4.50-1.36*u)
                 for v in (0, 1):
                     w = (2*v-1)*width*(1-.91*u*u)
                     add(root, (x+w, y+w*sweep*.29, z), u, v, 3.2+u**2*9.)
+        # Keep the continuous liner separate from the two fans in UV
+        # space so the shader can retire fine strands independently.
+        for i in range(liner_end, len(rows)):
+            p, normal, (u, v), tint, joints, weights = rows[i]
+            rows[i] = p, normal, (u+(2 if i < upper_end else 4), v), tint, joints, weights
     attrs = {name: np.asarray(values) for name, values in zip(
         ("POSITION", "NORMAL", "TEXCOORD_0", "COLOR_0", "JOINTS_0", "WEIGHTS_0"), zip(*rows))}
     faces = np.array(faces)

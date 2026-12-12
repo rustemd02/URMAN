@@ -110,6 +110,7 @@ public partial class Act1ConnectedWorld
     /// </summary>
     private void GroundZiratRoadsideContacts()
     {
+        GetNode<Node3D>("Act1CoreWorldGreybox/WetVillageRoadKitPresentation/WetVillageRoadReturnCulvert").Hide();
         var presentation = GetNode<Node3D>(
             "Act1CoreWorldGreybox/ZiratMemoryField/ZiratRoadsideAuthoredKitPresentation");
         var count = 0;
@@ -121,6 +122,22 @@ public partial class Act1ConnectedWorld
         })
         {
             var placement = presentation.GetNode<Node3D>(name);
+            if (name == "ZiratRoadsideDitch" && !placement.HasMeta("vergeAligned"))
+            {
+                // Preserve the sketch landmark and keep the sedges paired
+                // with their banks. Move before sampling terrain heights.
+                placement.GlobalPosition += Vector3.Right * 1.65f;
+                placement.SetMeta("vergeAligned", true);
+                foreach (var member in FindDescendants<MeshInstance3D>(placement))
+                {
+                    if (!member.IsVisibleInTree()) continue;
+                    var z = (member.GlobalTransform * member.GetAabb()).GetCenter().Z;
+                    if (Mathf.Abs(z - ZiratCulvertZ) < 1.2f)
+                        member.GlobalPosition += Vector3.Forward * 1.1f;
+                    if (Mathf.Abs(z + 72f) < 1f)
+                        member.GlobalPosition += Vector3.Back * 1.2f;
+                }
+            }
             foreach (var mesh in FindDescendants<MeshInstance3D>(placement))
             {
                 if (!mesh.IsVisibleInTree() || mesh.Mesh is null || mesh.HasMeta("roadsideGrounding")) continue;
