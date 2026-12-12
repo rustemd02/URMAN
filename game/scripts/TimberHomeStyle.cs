@@ -168,7 +168,8 @@ public static class TimberHomeStyle
         }
         // On the narrow plots the final outer casing and roofing can
         // consume up to 24 cm of the source envelope allowance.
-        const float gap = .98f;
+        // On a quarter turn the latch and eave point into this passage.
+        var gap = turn ? 1.035f : .98f;
         if (turn || existing < gap)
         {
             var usable = parcelWidth - gap - .06f;
@@ -435,176 +436,6 @@ public static class TimberHomeStyle
         }
     }
 
-    // Keep the paid B/C replacements' exact child counts and transforms.
-    // These visible, collidable repairs are siblings of their substrates,
-    // built in the final (possibly quarter-turned) shed frame.
-    private static void FitOutbuilding(Node3D dwelling, uint seed, string siding, string paint)
-    {
-        if (dwelling.GetParent().GetChildren().OfType<Node3D>().FirstOrDefault(n =>
-            n.Name.ToString().EndsWith("_Outbuilding",StringComparison.Ordinal)) is not { } shed
-            || !shed.IsVisibleInTree()) return;
-        var source = shed.GetChildren().OfType<MeshInstance3D>().Where(m => m.Mesh is not null).ToArray();
-        MeshInstance3D? Find(string suffix) => source.FirstOrDefault(m =>
-            m.Name.ToString().EndsWith(suffix,StringComparison.Ordinal));
-        var wall = Find("_Wall_LOD0");
-        var door = Find("_Door_LOD0") ?? Find("_Door_Panel_LOD0");
-        if (wall is null || door is null) return;
-        var annex = new Node3D { Name="YardJoinery" };
-        shed.GetParent().AddChild(annex);
-        annex.Transform = shed.Transform;
-        var inv = annex.GlobalTransform.AffineInverse();
-        Aabb Extent(MeshInstance3D m) => inv*m.GlobalTransform*m.GetAabb();
-        var body = Extent(wall);
-        var leaf = Extent(door);
-        var bath = Find("_EntryRoof_LOD0") is not null;
-        var bay = Find("_OpenBay_LOD0");
-        var frame = paint + "|wood_painted_trim";
-        var wood = ((seed >> 17)%3 == 0 ? siding : bath ? "77573f" : "685341")+"|wood_shed_dark";
-        var steel = "45423d|iron";
-        var members = new Dictionary<string,List<Transform3D>>();
-        void Part(string key, Vector3 size, float x, float y, float z, float roll = 0f)
-        {
-            if (!members.TryGetValue(key,out var list)) members.Add(key,list=[]);
-            list.Add(new Transform3D(new Basis(Vector3.Back,roll)*Basis.Identity.Scaled(size),new(x,y,z)));
-        }
-        // Corner binding, a raised skirting course and independent cladding on
-        // the exposed sides. Leave the west shed light and bath repair open.
-        foreach (var sign in new[] {-1f,1f})
-        {
-            var x = body.GetCenter().X+sign*body.Size.X*.5f;
-            foreach (var z in new[] {body.Position.Z,body.End.Z})
-                Part(wood,new(.132f,body.Size.Y,.128f),x,body.GetCenter().Y,z);
-            Part(wood,new(.075f,.15f,body.Size.Z),x,body.Position.Y+.09f,body.GetCenter().Z);
-            if (bath)
-            {
-                var a = body.Position.Z;
-                var b = body.End.Z;
-                // Keep the existing patched boarding on the east wall.
-                for (var i=0;i<9;i++)
-                {
-                    var y = body.Position.Y+.26f+i*.197f;
-                    if (sign > 0)
-                    {
-                        Part(wood,new(.088f,.182f,.55f),x,y,a+.275f);
-                        Part(wood,new(.088f,.182f,.87f),x,y,b-.435f);
-                    }
-                    else Part(wood,new(.088f,.182f,b-a),x,y,body.GetCenter().Z);
-                }
-            }
-            else
-            {
-                var westLight = Find("_SideWindow_Inset_LOD0");
-                for (var z = body.Position.Z+.22f; z < body.End.Z-.12f; z+=.31f)
-                {
-                    if (westLight is not null && sign < 0 && z > -.84f && z < .16f) continue;
-                    Part(wood,new(.072f,body.Size.Y-.19f,.065f),x,body.GetCenter().Y+.07f,z);
-                }
-            }
-        }
-        // A battened gate with real diagonal compression brace and strap iron.
-        var centre = leaf.GetCenter();
-        var face = leaf.End.Z+(bath || bay is not null ? 0f : .039f);
-        var run = leaf.Size.X-.095f;
-        var rise = leaf.Size.Y-.41f;
-        foreach (var sign in new[] {-1f,1f})
-        {
-            var x = centre.X + sign*(leaf.Size.X*.5f+.045f);
-            Part(wood,new(.105f,leaf.Size.Y+.08f,face-body.End.Z+.036f),
-                x,centre.Y,(face+body.End.Z)*.5f);
-            var y = centre.Y+sign*rise*.5f;
-            Part(wood,new(leaf.Size.X,.11f,.05f),centre.X,y,face+.021f);
-            Part(steel,new(run*.54f,.057f,.014f),centre.X-run*.25f,y,face+.05f);
-            Part(steel,new(.068f,.145f,.069f),leaf.Position.X,y,face+.027f);
-        }
-        Part(wood,new(Mathf.Sqrt(run*run+rise*rise),.068f,.044f),centre.X,centre.Y,
-            face+.02f,Mathf.Atan2(rise,run));
-        if (bath)
-        {
-            var canopy = Extent(Find("_EntryRoof_LOD0")!);
-            var baseStep = Find("_EntryStep_LOD0");
-            if (baseStep is not null)
-            {
-                var landing = Extent(baseStep);
-                var height = canopy.Position.Y - landing.End.Y;
-                foreach(var sign in new[] {-1f,1f})
-                    Part(wood,new(.092f,height+.04f,.092f),landing.GetCenter().X+sign*(landing.Size.X*.5f-.06f),
-                        landing.End.Y+height*.5f,canopy.End.Z-.084f);
-                Part(frame,new(canopy.Size.X,.134f,.06f),canopy.GetCenter().X,canopy.Position.Y+.025f,canopy.End.Z-.01f);
-            }
-            var rear = Find("_RearWindow_LOD0");
-            if(rear is not null)
-            {
-                var glass = Extent(rear);
-                foreach(var sign in new[] {-1f,1f})
-                {
-                    Part(frame,new(.083f,glass.Size.Y+.08f,.127f),glass.GetCenter().X+sign*glass.Size.X*.5f,
-                        glass.GetCenter().Y,body.Position.Z-.055f);
-                    Part(frame,new(glass.Size.X+.14f,.07f,.136f),glass.GetCenter().X,
-                        glass.GetCenter().Y+sign*glass.Size.Y*.5f,body.Position.Z-.06f);
-                }
-            }
-        }
-        else
-        {
-            // Seal the utility building's daylight slot under the metal sheet.
-            // Keep the dark work bay readable between the existing posts.
-            if (bay is not null)
-            {
-                var opening = Extent(bay);
-                // The kit roof drops from 2.34 to 2.06 across its 2.62 m
-                // depth. Fit side boards to that underside, not a level cap
-                // that leaves the rear of the shed hanging in the air.
-                if (Find("_Roof_LOD0") is { } roof)
-                {
-                    var r = Extent(roof);
-                    float Height(float z) => r.Position.Y + (r.End.Z-z)/r.Size.Z*(r.Size.Y-.14f) - body.End.Y;
-                    const int bays = 14;
-                    var pitch = body.Size.Z / bays;
-                    foreach (var sign in new[] {-1f,1f})
-                    {
-                        var z = body.GetCenter().Z + sign*(body.Size.Z*.5f-.06f);
-                        var h = Height(z)+.014f;
-                        Part(wood,new(body.Size.X,h,.12f),body.GetCenter().X,body.End.Y+h*.5f-.004f,z);
-                        var x = body.GetCenter().X + sign*(body.Size.X*.5f-.05f);
-                        for (var i=0; i<bays; i++)
-                        {
-                            z = body.Position.Z+pitch*(i+.5f);
-                            h = Height(z)+.017f;
-                            Part(wood,new(.105f,h,pitch),x,body.End.Y+h*.5f-.005f,z);
-                        }
-                    }
-                }
-                Part(wood,new(.13f,opening.Size.Y+.10f,.16f),opening.Position.X-.046f,
-                    opening.GetCenter().Y,opening.End.Z-.074f);
-                Part(frame,new(body.Size.X+.08f,.105f,.125f),body.GetCenter().X,body.End.Y-.07f,body.End.Z+.11f);
-            }
-            else
-            {
-                var gable = Find("_GableFront_LOD0");
-                if(gable is not null)
-                {
-                    var end = Extent(gable);
-                    Part(frame,new(end.Size.X,.127f,.098f),end.GetCenter().X,end.Position.Y,end.End.Z+.036f);
-                    for(var i=-5;i<=5;i++)
-                    {
-                        var h = end.Size.Y*(1f-(Math.Abs(i)+.33f)/6f);
-                        Part(wood,new(.081f,h,.07f),end.GetCenter().X+i*end.Size.X/12f,end.Position.Y+h*.5f,end.End.Z+.029f);
-                    }
-                }
-            }
-        }
-        foreach(var (mat,pieces) in members)
-        {
-            using var tool = new SurfaceTool();
-            tool.Begin(Mesh.PrimitiveType.Triangles);
-            foreach (var pose in pieces) AppendMetricBox(tool,pose);
-            tool.Index();
-            var fields = mat.Split('|');
-            annex.AddChild(new MeshInstance3D {Name="YardMember_"+fields[1],Mesh=tool.Commit(),
-                MaterialOverride=PainterlyMaterialLibrary.ForColor(fields[0],fields[1])});
-        }
-    }
-
     // The exported boarded ends are a single flat triangle. Fit a new overcladding
     // and a framed, rain-shedding attic grille to each *lifted* gable in metres.
     // These parts intentionally live under TatarCarpentry: the later PBR swap
@@ -788,6 +619,8 @@ public static class TimberHomeStyle
         };
         if (privateLot && (seed & 64) != 0)
             paint = variant switch { 0 => "b7d1be", 1 => "dbdbcf", 2 => "c2d7db", 3 => "b8bd9b", _ => "d9c8b1" };
+        // A street placement can be just the yard, without a dwelling.
+        if (!privateLot) ResidentBench.Fit(visual,seed,siding,paint);
         foreach(var dwelling in visual.FindChildren("*","Node3D",true,false).OfType<Node3D>()
             .Where(n=>n.Name.ToString().EndsWith("_Dwelling",StringComparison.Ordinal)).ToArray())
         {
@@ -810,8 +643,11 @@ public static class TimberHomeStyle
             }
             if (privateLot)
             {
+                ResidentBench.Fit(visual,seed,siding,paint);
                 FitPrivateRoof(root,source,seed,paint,siding,Box);
-                FitOutbuilding(dwelling,seed,siding,paint);
+                // H049 gets a complete replacement shed after the contact bake.
+                if (stableId != "urman.world:act1/open-part/h049-house")
+                    ResidentOutbuilding.Fit(dwelling,seed,siding,paint);
             }
             var windows=source.Where(m=>m.Name.ToString().Contains("_Window",StringComparison.Ordinal)
                 &&m.Name.ToString().Contains("_Glass",StringComparison.Ordinal)).ToArray();
