@@ -11,6 +11,45 @@ public partial class Act1ConnectedWorld
     private const float PolicePartitionZ = .4f;
     private const float PoliceCellHalf = 1.7f;
 
+    private void BuildPoliceWritingCorner(Node3D room)
+    {
+        const float top = .7825f; // existing seat clearance and writing surface
+        var desk = RuralPropModels.Desk(room, "PoliceWritingTable", new(4.95f, 0, .92f), 0, 1.1f, .60f, top);
+        var body = new StaticBody3D { Name = "WritingDeskContact", CollisionLayer = 2, CollisionMask = 0 };
+        body.SetMeta("collisionOwner", "act1-exterior-architecture");
+        body.SetMeta("facilityContact", true);
+        desk.AddChild(body);
+        RuralPropGeometry.AttachMemberContacts(desk, body);
+        _facilityBodies.Add(body);
+        PolicePostAssets.Attach(room, "office_dining_chair", "PoliceWritingChair", new(4.95f, 0, 1.72f), 0, .88f);
+
+        // Keep the form at room level for PoliceDeskPrint. The old stack floated
+        // 10.5 mm above the top. It now rests on the open writing pad.
+        var green = RuralPropMaterials.Surface("rubber", "36594c");
+        var chrome = RuralPropMaterials.Surface("metal");
+        var ink = RuralPropMaterials.Surface("plastic", "263f61");
+        RuralPropGeometry.Block(desk, "WritingPad", new(.61f, .006f, .44f), new(-.035f, top+.003f, 0), green, .002f);
+        AddVisualBox(room, "PoliceForms", new(.25f, .014f, .33f), new(4.9f, top+.013f, .9f), "ded3b7", "paper");
+        var pen = new Vector3(.157f, top+.012f, -.06f);
+        var axis = new Vector3(.28f, 0, .96f);
+        RuralPropGeometry.Tube(desk, "PenBarrel", pen, pen+axis*.119f, .005f, ink, 12);
+        RuralPropGeometry.Tube(desk, "PenTip", pen+axis*.119f, pen+axis*.132f, .002f, chrome, 10);
+        RuralPropGeometry.Tube(desk, "PenCap", pen-axis*.012f, pen+axis*.032f, .006f, ink, 12);
+        RuralPropGeometry.Tube(desk, "PenClip", pen+Vector3.Up*.006f, pen+axis*.03f+Vector3.Up*.006f, .0014f, chrome, 8);
+
+        var board = AddVisualBox(room, "PoliceNoticeBoard", new(1.36f, 1.1f, .04f),
+            new(2.47f, 1.82f, PolicePartitionZ+.08f), "796546", "wood_furniture");
+        var trim = RuralPropMaterials.Surface("wood", "906440");
+        foreach (var side in new[] { -1f, 1f })
+        {
+            RuralPropGeometry.Block(board, "FrameRail", new(1.36f, .045f, .036f), new(0, side*.5275f, .019f), trim);
+            RuralPropGeometry.Block(board, "FrameStile", new(.044f, 1.01f, .036f), new(side*.658f, 0, .019f), trim);
+            foreach (var x in new[] { -.42f, 0, .42f })
+                RuralPropGeometry.Tube(board, "NoticePin", new(x+side*.17f, .27f, .02f),
+                    new(x+side*.17f, .27f, .034f), .007f, chrome, 10);
+        }
+    }
+
     private void BuildPoliceInterior(Node3D room)
     {
         const string wall = "c3c8bc";
@@ -51,10 +90,7 @@ public partial class Act1ConnectedWorld
             PolicePostAssets.Attach(room, "painted_wooden_bench", "PoliceWaitingBench" + x, new(x, 0, 3.78f), 180);
             FacilitySolid(room, "PoliceWaitingSeatContact" + x, new(1.25f, .48f, .45f), new(x, .24f, 3.78f), "685847", "wood_furniture").Visible = false;
         }
-        FacilityTable(room, "PoliceWritingTable", new(4.95f, 0, .92f), new(1.1f, .76f, .60f));
-        PolicePostAssets.Attach(room, "office_dining_chair", "PoliceWritingChair", new(4.95f, 0, 1.72f), 0, .88f);
-        AddVisualBox(room, "PoliceForms", new(.25f, .014f, .33f), new(4.9f, .80f, .9f), "ded3b7", "paper");
-        AddVisualBox(room, "PoliceNoticeBoard", new(1.36f, 1.1f, .04f), new(2.47f, 1.82f, z + .08f), "796546", "wood_furniture");
+        BuildPoliceWritingCorner(room);
         for (var i = 0; i < 4; i++)
             FacilityRod(room, "PoliceCoatHook" + i, new(5.72f, 1.68f, 2.1f + i * .25f), new(5.6f, 1.75f, 2.1f + i * .25f), .018f, "6d716a");
 
