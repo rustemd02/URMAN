@@ -227,19 +227,10 @@ public partial class MilashMarket
         AddChild(bench);
         ShellContact(bench,"Seat",new(0,.224f,0),new(1.25f,.448f,.424f));
         ShellContact(bench,"Back",new(0,.65f,-.21f),new(1.25f,.404f,.065f));
+        RuralPropModels.SlattedBench(bench, "SeatAssembly", Vector3.Zero, 0, 1.25f, .448f, .424f);
+        if (!Winter) return;
         var set=new ShellBatch();
-        var iron=TillFinish("364747",.6f,.37f);
-        var paint=PainterlyMaterialLibrary.ForColor("42796c","wood_painted_trim");
-        foreach(float x in new[]{-.48f,.48f})
-        {
-            foreach(float z in new[]{-.154f,.154f})
-                set.Rod(iron,new(x,-.25f,z),new(x,.417f,z),.022f);
-            set.Box(iron,new(x,.39f,0),new(.052f,.05f,.43f));
-            set.Rod(iron,new(x,.374f,-.15f),new(x,.855f,-.26f),.019f);
-        }
-        for(int i=-1;i<=1;i++) set.Box(paint,new(0,.433f,i*.144f),new(1.26f,.038f,.133f));
-        for(int i=0;i<2;i++) set.Box(paint,new(0,.625f+.157f*i,-.181f-i*.036f),new(1.26f,.135f,.035f),pitch:-.22f);
-        if(Winter) set.Box(PainterlyMaterialLibrary.ForColor("e5eaec","snow_roof"),new(0,.465f,0),new(1.25f,.026f,.408f));
+        set.Box(PainterlyMaterialLibrary.ForColor("e5eaec","snow_roof"),new(0,.461f,0),new(1.25f,.026f,.408f));
         set.Mount(bench,"Slats",true);
     }
 }

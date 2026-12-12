@@ -160,7 +160,6 @@ public partial class W01Controller
         stop.AddChild(shelter);
         var concrete = PainterlyMaterialLibrary.ForColor("7f8a8c", "plaster");
         var paint = PainterlyMaterialLibrary.ForColor("5f8088", "plaster");
-        var wood = PainterlyMaterialLibrary.ForColor("6a5a48", "wood");
         var snowMaterial = PainterlyMaterialLibrary.ForColor("e8edf2", "snow_roof");
         var shelterBody = new StaticBody3D { Name = "ShelterBody", CollisionLayer = 1, CollisionMask = 0 };
         shelter.AddChild(shelterBody);
@@ -181,10 +180,12 @@ public partial class W01Controller
         Piece(shelter, "Side1.68", new(.14f, 2.35f, 1.15f), new(1.68f, 1.17f, -.55f), paint, solid: true);
         Piece(shelter, "Roof", new(4.0f, .12f, 2.3f), new(0f, 2.41f, -.05f), concrete, solid: true);
         if (VillageSeason.Winter) Piece(shelter, "RoofSnow", new(3.9f, .17f, 2.2f), new(0f, 2.55f, -.05f), snowMaterial);
-        Piece(shelter, "BenchSeat", new(2.5f, .06f, .4f), new(0f, .46f, 0f), wood, solid: true);
-        Piece(shelter, "BenchBack", new(2.5f, .28f, .05f), new(0f, .78f, -.22f), wood);
-        foreach (var x in new[] { -1.05f, 1.05f })
-            Piece(shelter, "BenchLeg" + x, new(.07f, .46f, .36f), new(x, .23f, 0f), concrete);
+        RuralPropModels.SlattedBench(shelter, "Bench", Vector3.Zero, 0, 2.5f, .49f, .40f);
+        shelterBody.AddChild(new CollisionShape3D
+        {
+            Name = "BenchSeatContact", Position = new(0, .46f, 0),
+            Shape = new BoxShape3D { Size = new(2.5f, .06f, .4f) }
+        });
         if (VillageSeason.Winter) Piece(shelter, "BenchSnow", new(.9f, .05f, .34f), new(.75f, .515f, 0f), snowMaterial);
         // The print somebody left on the bench: the forest he is about to walk into.
         // Move the existing readable photograph together with its interaction shape.

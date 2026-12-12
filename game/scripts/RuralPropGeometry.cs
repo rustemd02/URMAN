@@ -23,6 +23,16 @@ public static class RuralPropGeometry
     /// table legs. Shared meshes also share their static convex contact shapes.</summary>
     public static void AttachMemberContacts(Node3D model, StaticBody3D body)
     {
+        if (model.HasMeta("slattedBench"))
+        {
+            // One mesh contains both legs and armrests. A convex hull would
+            // fill the entire space between the legs and above the seat.
+            foreach (var part in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                if (part.Mesh is not null && !part.Name.ToString().EndsWith("_Bolts", StringComparison.Ordinal))
+                    body.AddChild(Act1ConnectedWorld.AuthoredSurfaceContact(body, part));
+            model.SetMeta("contactPolicy", "slatted bench surfaces without fasteners");
+            return;
+        }
         foreach (var part in model.GetChildren().OfType<MeshInstance3D>())
         {
             if (part.Mesh is null || part.Name.ToString().Contains("Bolt", StringComparison.Ordinal)) continue;

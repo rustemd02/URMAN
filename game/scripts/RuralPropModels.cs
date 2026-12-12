@@ -99,20 +99,50 @@ public static class RuralPropModels
         foreach(var z in new[]{-.13f,.13f})RuralPropGeometry.Tube(r,"CrossStretcher",new(-.13f,.15f,z),new(.13f,.15f,z),.012f,wood);
         return r;
     }
+    // The source is centred on the frame. Seat boards span z=-.19..+.29,
+    // crown y=.46. Keep props, snow and authored seat contacts on that plane.
+    internal static Node3D SlattedBench(Node3D parent, string name, Vector3 at, float yaw,
+        float width, float crown, float depth)
+    {
+        const string path = "res://assets/generated/village_bench.glb";
+        var scene = ResourceLoader.Load<PackedScene>(path)
+            ?? throw new System.InvalidOperationException("Missing bench model " + path);
+        var model = scene.Instantiate<Node3D>();
+        model.Name = name;
+        model.RotationDegrees = new(0, yaw, 0);
+        model.Scale = new(width / 1.9f, crown / .46f, depth / .48f);
+        model.Position = at - model.Basis.Z * .05f;
+        model.SetMeta("slattedBench", true);
+        parent.AddChild(model);
+        return model;
+    }
+
     public static Node3D Bench(Node3D parent,string name,Vector3 at,float yaw=0,float width=1.8f,bool backrest=true)
     {
-        var r=Root(parent,name,at,yaw);var wood=M("wood");var steel=M("steel","546459");
-        foreach(var z in new[]{-.14f,0,.14f})RuralPropGeometry.Block(r,"SeatPlank",new(width,.04f,.125f),new(0,.46f,z),wood,.008f);
-        if(backrest) foreach(var y in new[]{.68f,.85f})RuralPropGeometry.Block(r,"BackPlank",new(width,.13f,.033f),new(0,y,-.24f),wood,.008f,new(-8,0,0));
-        foreach(var x in new[]{-width*.36f,width*.36f})
+        if (backrest) return SlattedBench(parent, name, at, yaw, width, .475f, .42f);
+
+        var r=Root(parent,name,at,yaw);
+        var wood=M("wood");
+        var steel=M("steel","546459");
+        foreach(var z in new[]{-.14f,0,.14f})
+            RuralPropGeometry.Block(r,"SeatPlank",new(width,.04f,.125f),new(0,.46f,z),wood,.008f);
+
+        // A third trestle carries the long pavilion and window seats.
+        var span=width*.36f;
+        var supports=width>2.2f ? new[]{-span,0f,span} : new[]{-span,span};
+        RuralPropGeometry.Tube(r,"TieRail",new(-span,.396f,0),new(span,.396f,0),.02f,steel);
+        foreach(var x in supports)
         {
-            // The tube feet are housed into their own foot plate instead of ending
-            // in the air above it, and the plate lies flat on the floor it carries.
-            RuralPropGeometry.Tube(r,"FrontLeg",new(x,.010f,.20f),new(x,.44f,.14f),.023f,steel);
-            RuralPropGeometry.Tube(r,"RearLeg",new(x,.010f,-.26f),new(x,backrest ? .93f : .44f,-.26f),.023f,steel);
-            RuralPropGeometry.Tube(r,"SeatSupport",new(x,.42f,-.26f),new(x,.42f,.20f),.024f,steel);
-            RuralPropGeometry.Tube(r,"Brace",new(x,.12f,-.25f),new(x,.40f,.16f),.014f,steel);
-            foreach(var z in new[]{-.25f,.20f})RuralPropGeometry.Block(r,"FootPlate",new(.12f,.012f,.10f),new(x,.006f,z),steel,.003f);
+            RuralPropGeometry.Tube(r,"SeatSupport",new(x,.416f,-.19f),new(x,.416f,.19f),.024f,steel);
+            foreach(var side in new[]{-1f,1f})
+            {
+                var foot=side*.19f;
+                RuralPropGeometry.Tube(r,side<0?"RearLeg":"FrontLeg",new(x,.01f,foot),new(x,.416f,side*.14f),.023f,steel);
+                RuralPropGeometry.Tube(r,"Brace",new(x,.16f,side*.17f),new(x,.396f,0),.014f,steel);
+                RuralPropGeometry.Block(r,"FootPlate",new(.12f,.012f,.10f),new(x,.006f,foot),steel,.003f);
+            }
+            foreach(var z in new[]{-.14f,0,.14f})
+                RuralPropGeometry.Tube(r,"SeatBolt",new(x,.478f,z),new(x,.483f,z),.008f,M("metal"),10);
         }
         return r;
     }
