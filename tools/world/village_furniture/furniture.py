@@ -126,9 +126,10 @@ def grain(kind):
 
 
 class Kit:
-    def __init__(self, path):
+    def __init__(self, path, data=None):
         self.path = Path(path)
-        data = self.path.read_bytes()
+        if data is None:
+            data = self.path.read_bytes()
         n = struct.unpack_from("<I", data, 12)[0]
         self.d = json.loads(data[20 : 20 + n])
         self.bin = bytearray(data[28 + n :])
