@@ -86,7 +86,8 @@ public static partial class VehicleVisualFactory
         // Five small immersion details (VehicleImmersionDetails.cs): session-only
         // presentation that reads the controller's public state and self-ticks.
         root.AddChild(new VehicleImmersionDetails { Name="ImmersionDetails" });
-        var lamps=Headlights(root,new[]{new Vector3(-.60f,1.01f,-2.04f),new Vector3(.60f,1.01f,-2.04f)});
+        // Optical centres of the recessed lamps, just ahead of their glass.
+        var lamps=Headlights(root,new[]{new Vector3(-.56f,.832f,-2.04f),new Vector3(.56f,.832f,-2.04f)});
         return new(root,wheels,front,Array.Empty<Node3D>(),null,steering,lamps,speed,revs,radioDisplay,
             Charm:null,ParkingBrakeLever:parkingBrakeLever,ThrottlePedal:throttlePedal,BrakePedal:brakePedal);
     }
