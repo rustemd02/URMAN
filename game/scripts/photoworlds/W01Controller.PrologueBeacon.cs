@@ -91,6 +91,14 @@ public partial class W01Controller
         var crossingLensAt = crossingAt + Vector3.Up * .11f;
         var beamDir = (crossingTarget - crossingLensAt).Normalized();
         var lampBasis = Basis.LookingAt(beamDir, Vector3.Up) * Basis.FromEuler(new Vector3(-Mathf.Pi / 2f, 0f, 0f));
+        // Settle the metal against a compressed lip instead of balancing it
+        // above the terrain displaced by the snow shader.
+        var drift = Ball(crossing,"PowderAgainstCase",crossingAt + beamDir*.075f - Vector3.Up*.042f,
+            new(.45f,.215f,.78f),snow);
+        drift.Quaternion = Basis.LookingAt(beamDir,Vector3.Up).GetRotationQuaternion();
+        var contact = Ball(crossing,"CaseImprint",crossingAt + beamDir*.09f + Vector3.Up*.029f,
+            new(.245f,.082f,.54f),print);
+        contact.Quaternion = drift.Quaternion;
         var housing = Cylinder(crossing, "HandLampEnamelHousing", .105f, .43f, crossingAt + beamDir * .12f + Vector3.Up * .11f, iron, 20);
         housing.Basis = lampBasis;
         var nose = Cylinder(crossing, "WornBrassRim", .113f, .045f, crossingAt + beamDir * .34f + Vector3.Up * .11f, brass, 20);
@@ -187,7 +195,7 @@ public partial class W01Controller
         _phoneSnowBounce = new OmniLight3D
         {
             Name = "LCDReflection", Visible = false, Position = new(0,.065f,-.034f),
-            LightColor = new Color("aff2cf"), LightSpecular = .02f, OmniRange = 1.15f,
+            LightColor = new Color("aff2cf"), LightSpecular = .02f, OmniRange = 1.04f,
             OmniAttenuation = 1.3f, ShadowEnabled = false
         };
         phone.AddChild(_phoneSnowBounce);
@@ -197,22 +205,25 @@ public partial class W01Controller
     {
         if (_prologueBeaconSet is not { } set || !GodotObject.IsInstanceValid(set)) return;
         var rise = crossing ? Mathf.SmoothStep(0f, .72f, (float)age) : 0f;
-        var pulse = _accessibility.ReducedMotion ? .7f :
-            .5f + .5f * Mathf.Cos((float)age * Mathf.Tau / 2.4f);
+        var afterglow = _loop == Loop.Receiver ? 1f-Mathf.SmoothStep(1.4f,2.3f,(float)age) : 0f;
+        var display = Mathf.Max(rise, afterglow);
+        float beat = (float)age % RingPeriod;
+        var pulse = _accessibility.ReducedMotion ? .7f : (1-Mathf.SmoothStep(1.5f,2.1f,beat))
+            * (.68f+.32f*Mathf.Cos(beat*Mathf.Tau/.58f));
         if (_crossingBeaconLight is { } lamp)
         {
             lamp.Visible = crossing;
-            lamp.LightEnergy = 3.2f * rise;
+            lamp.LightEnergy = 2.1f * rise;
         }
         if (_crossingBeaconLens is { } glass) glass.EmissionEnergyMultiplier = .06f + rise;
-        if (_lostPhoneDisplay is { } lcd) lcd.EmissionEnergyMultiplier = rise * (.78f + .57f * pulse);
-        if (_lostCaller is { } caller) caller.Visible = crossing && rise > .25f;
+        if (_lostPhoneDisplay is { } lcd) lcd.EmissionEnergyMultiplier = display * (.78f + .57f * pulse);
+        if (_lostCaller is { } caller) caller.Visible = display > .25f;
         if (_phoneSnowBounce is { } bounce)
         {
-            bounce.Visible = crossing;
-            bounce.LightEnergy = rise * (.18f + .35f * pulse);
+            bounce.Visible = display > 0;
+            bounce.LightEnergy = display * (.055f + .135f * pulse);
         }
     }
 
-    private void ResetBeacons() => TickBeacons(false, 0);
+    private void ResetBeacons() => TickBeacons(false, 3);
 }

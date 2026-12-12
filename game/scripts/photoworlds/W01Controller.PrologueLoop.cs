@@ -17,7 +17,7 @@ public partial class W01Controller
     private Node3D? _paneShadow;
     private double _nextForestCue;
     private double _nextBranchTry;
-    private double _phoneReachedAt;
+    private double _phoneReachedAt, _phoneSeenAt;
     private float _nearestCue;
     private AudioStreamPlayer3D? _passingFeet;
     private Vector3 _feetFrom, _feetTo;
@@ -79,7 +79,7 @@ public partial class W01Controller
         _nextForestCue = phase == Loop.Door ? 7.6 : 6.5;
         _nearestCue = float.MaxValue;
         _nextBranchTry = 0;
-        _phoneReachedAt = -1;
+        _phoneReachedAt = _phoneSeenAt = -1;
         _loop = phase;
         _loopSince = _nightmareElapsed;
         _echoBeat = 0;
@@ -132,7 +132,7 @@ public partial class W01Controller
     private void BeginForestLoop()
     {
         SetLoop(Loop.Crossing);
-        MovingFootsteps(HutTrailPoint(.88f) + Vector3.Up*.15f, LostPhonePoint);
+        MovingFootsteps(HutTrailPoint(.97f) + Vector3.Up*.15f, LostPhonePoint);
     }
 
     private void MovingFootsteps(Vector3 start, Vector3 end)
@@ -141,7 +141,8 @@ public partial class W01Controller
         _feetSince = _nightmareElapsed;
         _feetFrom = start;
         _feetTo = end;
-        _passingFeet = PlayNightmareSample(NightmareStepsStream, ToGlobal(start), -4, 45, 10);
+        _passingFeet = PlayNightmareSample(NightmareStepsStream, ToGlobal(start), -9, 45, 8);
+        if (_passingFeet is { } steps) steps.MaxDb = -11f;
     }
 
     private void TickForestLoop(Vector2 feet, bool moved)
@@ -151,8 +152,14 @@ public partial class W01Controller
         TickBranchMist(moved,age);
         TickEscapeTracks(_loop == Loop.Escape || moved);
         TickBeacons(_loop == Loop.Crossing, age);
+        if (_radioGlow is { } radio && GodotObject.IsInstanceValid(radio))
+        {
+            float pulse = _accessibility.ReducedMotion ? 0 : .095f*Mathf.Sin((float)age*7);
+            radio.LightEnergy = _loop == Loop.Receiver ? .94f + pulse : .045f;
+            if (_radioDialGlow is { } dial) dial.EmissionEnergyMultiplier = _loop == Loop.Receiver ? 1.32f + pulse : .06f;
+        }
         if (GodotObject.IsInstanceValid(_passingFeet))
-            _passingFeet!.GlobalPosition = ToGlobal(_feetFrom.Lerp(_feetTo, Mathf.SmoothStep(0,2.4f,(float)(_nightmareElapsed-_feetSince))));
+            _passingFeet!.GlobalPosition = ToGlobal(_feetFrom.Lerp(_feetTo, Mathf.SmoothStep(0,_loop == Loop.Crossing ? 3.45f : 2.4f,(float)(_nightmareElapsed-_feetSince))));
         if (moved) return;
 
         var target = _bearing.Position;
@@ -180,9 +187,21 @@ public partial class W01Controller
                 var lamp = LoopCrossing;
                 if (_phoneReachedAt < 0 && (gap < 2.65f || feet.DistanceTo(new(lamp.X,lamp.Z)) < 2.1f))
                     _phoneReachedAt = age;
-                if (_phoneReachedAt < 0 || age-_phoneReachedAt < 1.65) break;
+                if (_phoneReachedAt < 0) break;
+                var phoneRay = camera.GlobalPosition.DirectionTo(ToGlobal(LostPhonePoint));
+                if (gap < 2.35f && (-camera.GlobalBasis.Z).Dot(phoneRay) > .88f && _phoneSeenAt < 0)
+                    _phoneSeenAt = age;
+                // Give the listener time to look down. A passing or low-vision
+                // player still gets the answering voice without precise aiming.
+                if ((_phoneSeenAt < 0 || age-_phoneSeenAt < 1.15) && age-_phoneReachedAt < 4.75) break;
                 // Keep the phone audible if the player backed up while watching the house.
-                if (camera.ToLocal(ToGlobal(PrologueHutPosition + Vector3.Up * 1.8f)).Z < 5)
+                var hutCenter = ToGlobal(PrologueHutPosition + Vector3.Up * 1.8f);
+                // A steep look at the LCD can put the entire hut above the top
+                // edge even though it is still near the camera's depth plane.
+                bool outOfFrame = false;
+                foreach (var plane in camera.GetFrustum())
+                    if (plane.DistanceTo(hutCenter) > 3.65f) { outOfFrame = true; break; }
+                if (!outOfFrame)
                 {
                     if (Fire(5, true)) MovingFootsteps(LostPhonePoint,HutPathStart);
                     break;

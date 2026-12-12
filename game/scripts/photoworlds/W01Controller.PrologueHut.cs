@@ -161,8 +161,14 @@ public partial class W01Controller
         // Match the snow on the sill with a shallow walkable slope up to the footing.
         contact.AddChild(new CollisionShape3D { Position=new(-.95f,.003f,2.09f),
             Rotation=new(Mathf.DegToRad(9f),0,0),Shape=new BoxShape3D { Size=new(1.05f,.09f,.76f) } });
-        _hutClosedContact = new CollisionShape3D { Position=new(-.95f,1.18f,1.7f),
-            Shape=new BoxShape3D { Size=new(1.02f,2.5f,.2f) } };
+        // Snow piled against the still-closed door stops the walker one step
+        // clear of the dark wall. It disappears with the intact porch.
+        var bank = new MeshInstance3D { Name="PorchDrift", Position=new(-.11f,-.04f,1.89f),
+            Mesh=new SphereMesh { Radius=.5f, Height=1, RadialSegments=24, Rings=12 },
+            Scale=new(3.93f,1.09f,1.31f), MaterialOverride=PainterlyMaterialLibrary.ForColor("c3d1db","snow_roof") };
+        _hutRoof.AddChild(bank);
+        _hutClosedContact = new CollisionShape3D { Position=new(-.12f,1.18f,1.99f),
+            Shape=new BoxShape3D { Size=new(3.43f,2.5f,.91f) } };
         contact.AddChild(_hutClosedContact);
         hut.AddChild(contact);
         // The thicket batches own walking collisions. Keep the actionable face
@@ -340,7 +346,7 @@ public partial class W01Controller
         _radioGlow = new OmniLight3D
         {
             Name = "RadioDialAmberGlow", Position = r + new Vector3(.16f,.12f,.35f),
-            LightColor = new Color("ffbf76"), LightEnergy = .22f, OmniRange = 2.3f,
+            LightColor = new Color("ffbf76"), LightEnergy = .9f, OmniRange = 4.2f,
             ShadowEnabled = false, LightSpecular = 0f
         };
         ruin.AddChild(_radioGlow);

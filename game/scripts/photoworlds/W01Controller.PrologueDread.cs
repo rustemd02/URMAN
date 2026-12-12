@@ -430,7 +430,10 @@ public partial class W01Controller
         var level = 1f - fraction * .22f;
         if (_torchDip > 0f) level *= _accessibility.ReducedMotion ? .7f : _dreadRng.RandfRange(.15f, .6f);
         if (_torchFailure > 0f) level *= _accessibility.ReducedMotion ? .25f : _dreadRng.RandfRange(0f, .35f);
-        torch.LightEnergy = TorchEnergy * level;
+        // The torch is at arm's length when looking down, not ten metres
+        // away. Keep the small display readable instead of bleaching the snow.
+        var near = Mathf.SmoothStep(.43f,.92f,eye.Basis.Z.Y);
+        torch.LightEnergy = TorchEnergy * level * Mathf.Lerp(1f,.21f,near);
     }
 
     private bool TorchReaches(Vector3 point)
@@ -947,8 +950,17 @@ public partial class W01Controller
             try { VehicleVisualFactory.BuildParkedNiva(lights, district: false); }
             catch (Exception e) { GD.PushWarning($"Road silhouette unavailable: {e.Message}"); }
         }
+        // The car already has two UV-mapped reflectors. Illuminate the lenses
+        // themselves, retaining the grille and the gap between the lamps.
+        var body = lights.GetNodeOrNull<MeshInstance3D>("NivaBody");
+        if (body is not null && body.HasMeta("NivaHeadlamps")
+            && body.GetSurfaceOverrideMaterial(body.GetMeta("NivaHeadlamps").AsInt32()) is StandardMaterial3D optics)
+        {
+            optics.EmissionEnabled = true;
+            optics.EmissionEnergyMultiplier = 4.4f;
+        }
         var glow = SoftDot();
-        foreach (var side in new[] { -.63f, .63f })
+        foreach (var side in new[] { -.623f, .623f })
         {
             var lamp = new SpotLight3D
             {
@@ -959,7 +971,7 @@ public partial class W01Controller
             lamp.AddChild(new Sprite3D
             {
                 Texture = glow, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-                Modulate = new Color(2.4f, 1.96f, 1.26f), PixelSize = 1.24f / glow.GetWidth()
+                Modulate = new Color(1.65f, 1.37f, .95f, .34f), PixelSize = .39f / glow.GetWidth()
             });
         }
         if (DisplayServer.GetName() == "headless") return;

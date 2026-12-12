@@ -11,7 +11,7 @@ public partial class Act1DemoRoot
     private AnimationPlayer? _photoNivaBookClosePose, _photoNivaHandsClosedPose;
     private AnimationPlayer? _photoNivaClosingBook;
     private bool _photoNivaBookRechecked, _photoNivaBookClosedForHome;
-    private bool _photoNivaPhotoInspected, _photoNivaPhotoShown, _photoNivaSignalAnswered, _photoNivaHutKnocked;
+    private bool _photoNivaPhotoInspected, _photoNivaPhotoShown;
     private float _photoNivaBookInspection, _photoNivaBookShowing;
     private float _photoNivaEvidenceClock = -1f;
     private Vector3 _photoNivaDriverGazeRest;
@@ -176,10 +176,7 @@ public partial class Act1DemoRoot
             FramePassengerAction(new Vector2(32f, -8f));
             StopRideRadio(.4);
             PrologueVoice.Stop();
-            ShowPrologueCaption(_photoNivaHutKnocked
-                ? "Айдар: «Бабай… Ты где меня забрал? У родника?»"
-                : _photoNivaSignalAnswered ? "Айдар: «Это ты мне мигал с дороги? Я тебе ответил»."
-                : "Айдар: «Я этот лес видел, пока спал. Посмотри на снимок».", 3.8);
+            ShowPrologueCaption("Айдар: «Бабай, ты мой звонок слышал?»", 3.2);
             _photoNivaNextBarkReady = _photoNivaDriveElapsed + 14.2f;
         }
         else if (!_photoNivaBookRechecked)
@@ -236,16 +233,9 @@ public partial class Act1DemoRoot
             var before = _photoNivaEvidenceClock;
             _photoNivaEvidenceClock += delta;
             if (before < 4f && _photoNivaEvidenceClock >= 4f)
-                ShowPrologueCaption(_photoNivaHutKnocked
-                    ? _photoNivaMittenTaken
-                        ? "Мансур бабай: «У остановки. Ты сел и сразу уснул»."
-                        : "Мансур бабай: «У остановки, улым. Я тебя еле разбудил»."
-                    : _photoNivaSignalAnswered ? "Мансур бабай: «Не я. Я тебе не мигал»."
-                        : "Мансур бабай: «Ты с этой книгой и задремал».", 2.9);
+                ShowPrologueCaption("Мансур бабай: «Нет, улым. Я тебя у остановки забрал. Ты сразу уснул».", 3.2);
             if (before < 7.2f && _photoNivaEvidenceClock >= 7.2f)
-                ShowPrologueCaption(_photoNivaHutKnocked
-                    ? "Айдар: «Я?.. Бабай, а эту берёзу помнишь?»"
-                    : "Айдар: «Да сон какой-то… Вот эта берёза там была. Помнишь её?»", 3.0);
+                ShowPrologueCaption("Айдар: «Я эту берёзу во сне видел. Помнишь её?»", 3.2);
             if (before < 10.6f && _photoNivaEvidenceClock >= 10.6f)
             {
                 ShowPrologueCaption("Мансур бабай: «Под ней жердь лежала. С дороги только конец видно. А на снимке?»", 4.0);

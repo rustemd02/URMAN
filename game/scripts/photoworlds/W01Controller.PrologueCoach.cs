@@ -50,6 +50,8 @@ public partial class W01Controller
         _coachSession = session;
         _coachReturn = previous;
         _coachTime = 0;
+        _shelterSteps = 0;
+        ShowArrivalSteps(0);
         var body = _coach = new Node3D { Name = "KazanLastService" };
         PlaceCoach(body, -52);
         AddChild(body);
@@ -229,6 +231,7 @@ public partial class W01Controller
             return false;
         }
         PlaceCoach(body,-3.5f-42.64f*brake*brake);
+        TickShelterSteps(t);
         var calm = _accessibility.ReducedMotion;
         var settle = Mathf.SmoothStep(4f,8.65f,t);
         var rise = calm ? 0f : Mathf.SmoothStep(8.7f,10.6f,t);
@@ -266,6 +269,7 @@ public partial class W01Controller
 
     private void ClearCoach()
     {
+        ShowArrivalSteps(-1);
         HideProloguePhone();
         DropKazan();
         if (_coachRider is { } rider && GodotObject.IsInstanceValid(rider))

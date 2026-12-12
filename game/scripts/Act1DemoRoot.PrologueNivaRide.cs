@@ -176,8 +176,6 @@ public partial class Act1DemoRoot
                 var openingProps = bridge.SelectWorldProps();
                 _photoNivaMittenTaken = YardMechanism.Flag(openingProps, W01Controller.PrologueMittenKey, "taken");
                 _photoNivaGateDone = YardMechanism.Flag(openingProps, W01Controller.PrologueMittenKey, "gateSeen");
-                _photoNivaSignalAnswered = YardMechanism.Flag(openingProps, W01Controller.PrologueSignalKey, "answered");
-                _photoNivaHutKnocked = YardMechanism.Flag(openingProps, W01Controller.PrologueHutKey, "knocked");
                 _photoNivaPlayer = player;
                 _photoNivaPhysicsEnabled = player.IsPhysicsProcessing();
                 _photoNivaInputEnabled = player.IsProcessingUnhandledInput();
@@ -219,6 +217,9 @@ public partial class Act1DemoRoot
                 }
                 if (staged) _main.NotifyStagedArrivalCabinReady(session);
                 UpdateRouteCue();
+                // Migrate saves from the retired pocket-mitten ending without
+                // replaying its cinematic. gateSeen remains the durable guard.
+                if (_photoNivaMittenTaken && !_photoNivaGateDone) CompletePhotoNivaGate();
             }
             catch (Exception error)
             {

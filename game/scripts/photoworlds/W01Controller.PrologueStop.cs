@@ -15,7 +15,6 @@ public partial class W01Controller
     private const float StopRoadReach = 62f;      // how far the road is drawn each way
 
     internal const string PrologueMittenKey = "prologue/blue-mitten";
-    internal const string PrologueSignalKey = "prologue/forest-signal";
 
     private Node3D? _stop;
     private SpotLight3D? _stopLamp;

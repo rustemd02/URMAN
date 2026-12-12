@@ -6,7 +6,27 @@ namespace Urman.Godot;
 public partial class W01Controller
 {
     private Node3D? _prologueTracks;
-    private Node3D? _escapeTracks;
+    private Node3D? _escapeTracks, _inboundTracks;
+    private Node3D? _crossingTracks;
+    private int _shelterSteps, _crossingSteps;
+    private void ShowArrivalSteps(int count)
+    {
+        if (_inboundTracks is not { } tracks || !GodotObject.IsInstanceValid(tracks)) return;
+        foreach (var child in tracks.GetChildren())
+            if (child is MultiMeshInstance3D layer) layer.Multimesh.VisibleInstanceCount = count;
+    }
+
+    // Three impressions form under the empty bench. The rest of the trail
+    // is outside the passenger's view by the time the coach pulls away.
+    private void TickShelterSteps(float seconds)
+    {
+        if (seconds < 6.65f || _shelterSteps >= 3) return;
+        if (seconds < 6.65f + .54f*_shelterSteps) return;
+        var at = InboundPrint(_shelterSteps * .024f);
+        PlayNightmareSample($"res://assets/audio/act1/footsteps/step_snow_packed_0{_shelterSteps}.wav",
+            ToGlobal(at),-8f,15f,5f);
+        ShowArrivalSteps(++_shelterSteps);
+    }
     private object? _prologueExitSession;
     private bool _prologueEndNoticed;
     private bool _prologueExitDispatching;
@@ -57,7 +77,22 @@ public partial class W01Controller
             t += (.56f + .055f * Mathf.Sin(t * 37f)) * .01f / Mathf.Max(speed,.1f);
         }
         BuildTroddenTrail(trail);
-        AddBootPrints(trail, soles, heels, false);
+        _inboundTracks = new Node3D { Name="ShelterToPorch" };
+        trail.AddChild(_inboundTracks);
+        AddBootPrints(_inboundTracks, soles, heels, false);
+        soles.Clear();
+        heels.Clear();
+
+        // The same invisible walker that left the bench breaks away from the
+        // old trail. His strides stop short of the handset, not at the road.
+        _crossingTracks = new Node3D { Name="StepsToHandset", Visible=false };
+        trail.AddChild(_crossingTracks);
+        var from = HutTrailPoint(1f);
+        var distanceToPhone = from.Slide(Vector3.Up).DistanceTo(LostPhonePoint.Slide(Vector3.Up));
+        for (float d=.55f; d<distanceToPhone-.55f; d+=.87f)
+            Stamp(from.Lerp(LostPhonePoint,d/distanceToPhone),LostPhonePoint,d,1.18f);
+        _crossingSteps = soles.Count;
+        AddBootPrints(_crossingTracks,soles,heels,true);
         soles.Clear();
         heels.Clear();
 
@@ -91,6 +126,16 @@ public partial class W01Controller
     private void TickEscapeTracks(bool visible)
     {
         if (_escapeTracks is { } tracks && tracks.Visible != visible) tracks.Visible = visible;
+        if (_inboundTracks is { } inbound) inbound.Visible = !visible && _loop == Loop.Door;
+        if (_crossingTracks is not { } crossing) return;
+        crossing.Visible = !visible && _loop is Loop.Crossing or Loop.Receiver or Loop.Echo;
+        if (!crossing.Visible) return;
+        var amount = _loop != Loop.Crossing || _accessibility.ReducedMotion ? 1f :
+            Mathf.SmoothStep(0,3.45f,(float)(_nightmareElapsed-_loopSince));
+        var count = Mathf.CeilToInt(_crossingSteps*amount);
+        if (crossing.GetChild<MultiMeshInstance3D>(0).Multimesh.VisibleInstanceCount == count) return;
+        foreach (var child in crossing.GetChildren())
+            if (child is MultiMeshInstance3D layer) layer.Multimesh.VisibleInstanceCount = count;
     }
 
     private static void AddBootPrints(Node3D trail, List<Transform3D> soles, List<Transform3D> heels, bool fresh)

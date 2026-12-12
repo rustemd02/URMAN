@@ -58,14 +58,14 @@ public partial class Act1DemoRoot
     private bool _photoNivaGateDone, _photoNivaGateCut;
     private bool _photoNivaMittenTaken, _photoNivaParkedGate, _photoNivaGateWritePending;
     private float _photoNivaGateBlack;
-    private Node3D? _photoNivaGateMitten;
     private readonly bool[] _photoNivaGateBeat = new bool[10];
     private const float PhotoNivaTalkCruise = 3.3f;   // babai eases off while they talk
     private const float PhotoNivaGateCutAt = 27.2f;   // seconds into the gate scene: black
     private static readonly bool PhotoNivaGateTest = System.Environment.GetEnvironmentVariable("URMAN_RIDE_GATE_TEST") == "1";
 
-    /// <summary>What he brought out of the "dream" is still in his pocket when the engine stops.</summary>
-    private bool PhotoNivaGatePending => (_photoNivaMittenTaken || PhotoNivaGateTest) && !_photoNivaGateDone;
+    // Retain the explicit QA gate. Legacy mitten saves are migrated to gateSeen
+    // when the ride opens, so they can continue along the ordinary arrival path.
+    private bool PhotoNivaGatePending => PhotoNivaGateTest && !_photoNivaGateDone;
 
     private bool PhotoNivaDialogueOpen =>
         GetTree().GetFirstNodeInGroup("dialogue_ui") is DialogueUi { IsOpen: true };
@@ -431,7 +431,7 @@ public partial class Act1DemoRoot
             if (gap < 30f) figure.Visible = false;
         }
         // The forest lets go, the village opens, and the film gets its name.
-        // (When he carries the mitten, the name waits for the black after the gate.)
+        // When the old-save or call gate is pending, the title waits for its black cut.
         if (!PhotoNivaGatePending && PhotoNivaOnce(7, remaining <= PhotoNivaTitleBeforeEnd))
         {
             _photoNivaTitleClock = 0f;
@@ -617,34 +617,23 @@ public partial class Act1DemoRoot
         }
         if (_photoNivaParkedGate)
         {
-            if (At(0, .2f))
-            {
-                ShowPhotoNivaGateMitten();
-                ShowPrologueCaption("Айдар (про себя): «Синяя варежка из леса. Всё ещё в кармане».", 3.2);
-            }
-            if (At(1, 3.7f)) ShowPrologueCaption("Мансур бабай: «Убери. Әби не показывай».", 2.8);
-            if (At(2, 6.9f))
-                ShowPrologueCaption("Мансур бабай: «Я тебя не на остановке подобрал, улым.\nТы вышел на дорогу из леса. Сам».", 5.0);
+            if (At(0, .2f)) ShowPrologueCaption("Айдар: «Бабай, ты мой звонок слышал?»", 3.0);
+            if (At(1, 3.7f)) ShowPrologueCaption("Мансур бабай: «Нет. У остановки подобрал. Ты уже спал». ", 3.2);
+            if (At(2, 6.9f)) ShowPrologueCaption("Айдар (про себя): «Значит, звонок был во сне». ", 2.5);
             FrameGateExchange(g, reveal: .2f, answer: 3.7f);
             if (g >= 12.3f) CompletePhotoNivaGate();
             return true;
         }
         if (At(0, 1.2f)) ShowPrologueCaption("Айдар (про себя): «Сон. Автобус, усталость, дорога. Просто сон».", 3.2);
-        if (At(1, 4.9f))
-        {
-            // His hand comes out of the pocket with it and lays it on the open album.
-            ShowPhotoNivaGateMitten();
-            if (_rideCamera is { } ear) UiFoley.PlayWorld(this, ear.GlobalPosition, "forest/brush_rustle", -16f, 4f, 2f);
-            ShowPrologueCaption("Айдар (про себя): «В кармане мокро. Что-то шерстяное».", 3.0);
-        }
-        if (At(2, 8.3f)) ShowPrologueCaption("Айдар (про себя): «Синяя детская варежка. Та самая. Снег на ней ещё не растаял».", 4.2);
-        if (At(3, 13.0f)) ShowPrologueCaption("Мансур бабай: «…Где взял?»", 2.3);
-        if (At(4, 15.6f)) ShowPrologueCaption("Айдар: «В лесу. Во сне».", 2.3);
-        if (At(5, 18.4f)) ShowPrologueCaption("Мансур бабай: «Убери. Әби не показывай».", 3.2);
+        if (At(1, 4.9f)) ShowPrologueCaption("Айдар: «Бабай, ты мой звонок слышал?»", 3.0);
+        if (At(2, 8.3f)) ShowPrologueCaption("Мансур бабай: «Нет. У остановки подобрал. Ты уже спал». ", 3.5);
+        if (At(3, 13.0f)) ShowPrologueCaption("Айдар (про себя): «Значит, звонок был во сне». ", 2.8);
+        if (At(4, 15.6f)) ShowPrologueCaption("Айдар: «Этот лес… Я его на снимке видел». ", 2.8);
+        if (At(5, 18.4f)) ShowPrologueCaption("Мансур бабай: «Дома поговорим, улым». ", 3.2);
         if (At(6, 22.2f))
         {
             if (_rideCamera is { } ear) UiFoley.PlayWorld(this, ear.GlobalPosition, "forest/dread_drone", -14f, 6f, 3f);
-            ShowPrologueCaption("Мансур бабай: «Я тебя не на остановке подобрал, улым.\nТы вышел на дорогу из леса. Сам».", 4.8);
+            ShowPrologueCaption("Мансур бабай: «Спи, улым. Доедем — поговорим». ", 3.2);
         }
         if (g < PhotoNivaGateCutAt) FrameGateExchange(g, reveal: 4.9f, answer: 13f);
         // Black. And only now, the name.
@@ -655,8 +644,6 @@ public partial class Act1DemoRoot
             _photoNivaTitleClock = 0f;
             ShowPrologueCaption(string.Empty, .01);
             if (_rideCamera is { } ear) UiFoley.PlayWorld(this, ear.GlobalPosition, "forest/body_fall", -5f, 6f, 3f);
-            if (_photoNivaGateMitten is { } mitten && IsInstanceValid(mitten)) mitten.QueueFree();
-            _photoNivaGateMitten = null;
         }
         var back = PhotoNivaGateCutAt + PhotoNivaTitleSeconds + .4f;
         if (g >= back)
@@ -671,19 +658,11 @@ public partial class Act1DemoRoot
         return true;
     }
 
-    private static readonly Vector3 GateMittenAt = new(.5f, 1.02f, -.2f);
-
     private void FrameGateExchange(float time, float reveal, float answer)
     {
         var still = _photoNivaPlayer?.ReducedMotion == true;
-        if (_photoNivaGateMitten is { } mitten && IsInstanceValid(mitten))
-        {
-            var amount = still ? 1f : Mathf.SmoothStep(reveal, reveal + .5f, time);
-            mitten.Scale = Vector3.One * Mathf.Lerp(.01f, .82f, amount);
-        }
-        // The reveal follows the hand. Hold the reaction on Mansur through
-        // his last line, avoiding a reverse pan on every change of speaker.
-        var detail = PassengerAim(GateMittenAt);
+        // Keep a restrained road-to-Mansur glance, with no pocket-object reveal.
+        var detail = PhotoNivaRoadGaze;
         var down = still ? (time >= reveal ? 1f : 0f) : Mathf.SmoothStep(reveal - .2f, reveal + 1.05f, time);
         var up = still ? (time >= answer ? 1f : 0f) : Mathf.SmoothStep(answer - .35f, answer + 1.45f, time);
         var start = _rideGateFrom;
@@ -692,15 +671,6 @@ public partial class Act1DemoRoot
         var speaker = still ? new Vector2(51f, -4f) : PassengerSpeakerLook();
         _rideLook = start.Lerp(detail, down).Lerp(speaker, up);
         ApplyPrologueRideLook();
-    }
-
-    private void ShowPhotoNivaGateMitten()
-    {
-        if (_rideNiva is not { } car || !IsInstanceValid(car)) return;
-        _photoNivaGateMitten = PrologueDeepForest.AddMitten(car, GateMittenAt, new Vector3(84f, 28f, 0f));
-        _photoNivaGateMitten.Scale = Vector3.One * .01f;
-        foreach (var mesh in _photoNivaGateMitten.FindChildren("*", nameof(GeometryInstance3D), true, false).OfType<GeometryInstance3D>())
-            mesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
     }
 
     private void CompletePhotoNivaGate()
@@ -716,11 +686,11 @@ public partial class Act1DemoRoot
         {
             if (_photoNivaMittenTaken && !await _bridge!.DispatchWorldPropsAsync(new JsonArray(new JsonObject
                 { ["propId"] = W01Controller.PrologueMittenKey, ["gateSeen"] = true })))
-                GD.PushWarning("The mitten aftermath could not be recorded; it may be shown again after loading.");
+                GD.PushWarning("The prologue finale could not be recorded; it may be shown again after loading.");
         }
         catch (Exception error)
         {
-            if (IsCurrentPhotoNivaArrival(session)) GD.PushWarning($"The mitten aftermath could not be recorded: {error.Message}");
+            if (IsCurrentPhotoNivaArrival(session)) GD.PushWarning($"The prologue finale could not be recorded: {error.Message}");
         }
         if (!IsCurrentPhotoNivaArrival(session, allowLiveMenu: true)) return;
         _photoNivaGateDone = true;
@@ -750,8 +720,6 @@ public partial class Act1DemoRoot
         _photoNivaEvidenceClock = -1f;
         _photoNivaGateClock = -1f;
         _photoNivaGateBlack = 0f;
-        if (_photoNivaGateMitten is { } mitten && IsInstanceValid(mitten)) mitten.QueueFree();
-        _photoNivaGateMitten = null;
         ReleasePhotoNivaLapBook();
         _photoNivaDriveVisual = null;
         _photoNivaBarTop = _photoNivaBarBottom = _photoNivaGrade = null;

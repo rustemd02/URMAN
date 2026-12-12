@@ -99,12 +99,12 @@ public partial class W01Controller
             * Mathf.Clamp((float)_accessibility.TextScale,1f,1.10f);
         var phone=_handset!;
         phone.Scale=Vector2.One*scale;
-        float cx = onBus ? viewport.X*.59f : viewport.X-391*scale;
+        float cx = onBus ? Mathf.Max(viewport.X*.60f,viewport.X-612*scale) : viewport.X-391*scale;
         float sway = _accessibility.ReducedMotion ? 0 : Mathf.Sin((onBus ? _coachTime : (float)_nightmareElapsed)*1.69f);
         cx += sway*3*scale;
         phone.Position=new(cx-241,viewport.Y*.539f-421+sway*3*scale+(_accessibility.ReducedMotion?0:(1-lift)*viewport.Y));
         phone.RotationDegrees=_accessibility.ReducedMotion ? 0 : (onBus?-3f:2f)+(1-lift)*6+sway*.38f;
-        phone.Modulate=new Color(onBus?1:.81f,onBus?.97f:.9f,1,_accessibility.ReducedMotion ? lift : 1);
+        phone.Modulate=new Color(onBus ? 1 : .81f, onBus ? .97f : .9f, 1, _accessibility.ReducedMotion ? lift : 1);
         phone.Visible = lift > 0;
         if (_phoneStage!=last)
         {

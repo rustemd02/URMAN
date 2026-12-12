@@ -44,8 +44,8 @@ public partial class W01Controller
             player.GlobalPosition = at;
             player.Velocity = Vector3.Zero;
             var flat = new Vector3(ahead.X - at.X, 0f, ahead.Z - at.Z);
-            if (flat.LengthSquared() > .01f) player.Rotation = new Vector3(0f, Mathf.Atan2(-flat.X, -flat.Z) + Mathf.DegToRad(turn), 0f);
-            if (player.GetNodeOrNull<Node3D>("Head") is { } head) head.RotationDegrees = new Vector3(pitch, 0f, 0f);
+            var yaw = flat.LengthSquared() > .01f ? Mathf.RadToDeg(Mathf.Atan2(-flat.X,-flat.Z)) + turn : player.RotationDegrees.Y;
+            player.ApplySmokeLook(pitch,yaw);
         }
         void Save(string label)
         {
