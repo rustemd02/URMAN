@@ -192,7 +192,7 @@ public static class GraphicsQuality
         {
             "low" => RenderingServer.ShadowQuality.SoftVeryLow,
             "high" => RenderingServer.ShadowQuality.SoftMedium,
-            _ => RenderingServer.ShadowQuality.SoftVeryLow
+            _ => RenderingServer.ShadowQuality.SoftLow
         };
         RenderingServer.DirectionalSoftShadowFilterSetQuality(filter);
         RenderingServer.PositionalSoftShadowFilterSetQuality(filter);
@@ -366,7 +366,7 @@ public static class GraphicsQuality
         // winter sun disc widens the PCSS blur with distance from the caster (real
         // sun ≈ 0.53°; a hazy winter sky spreads it). Low filters without angular penumbrae.
         // PCSS blocker search is paid per shadowed pixel; only high keeps it.
-        sun.LightAngularDistance = Preset == "high" ? 1.2f : 0f;
+        sun.LightAngularDistance = Preset == "high" ? .75f : 0f;
         if (!sun.ShadowEnabled) return;
         // Each cascade re-draws every caster in its range, so the split count is
         // the biggest shadow lever in a forest. Below high: two cascades.
@@ -375,5 +375,14 @@ public static class GraphicsQuality
         if (sun.HasMeta(ShadowReachMeta)) distance = Mathf.Min(distance, sun.GetMeta(ShadowReachMeta).AsSingle());
         sun.DirectionalShadowMaxDistance = distance;
         ApplyProbeShadowOverride(sun);
+        // Keep the entire foreground (including the opposite verge) in one
+        // cascade. With two splits the default 10% ends just in front of us.
+        bool four = sun.DirectionalShadowMode == DirectionalLight3D.ShadowMode.Parallel4Splits;
+        sun.DirectionalShadowSplit1 = four ? .075f : Low ? .24f : .19f;
+        sun.DirectionalShadowSplit2 = .28f;
+        sun.DirectionalShadowSplit3 = .49f;
+        sun.DirectionalShadowBlendSplits = !Low;
+        sun.DirectionalShadowFadeStart = Low ? .71f : .8f;
+        sun.ShadowBlur = Low ? 1.18f : 1f;
     }
 }

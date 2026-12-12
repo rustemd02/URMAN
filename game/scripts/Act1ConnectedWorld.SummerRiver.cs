@@ -65,25 +65,31 @@ public partial class Act1ConnectedWorld
 
             using var sheet = new SurfaceTool();
             sheet.Begin(Mesh.PrimitiveType.Triangles);
+            var trails = new List<(float Offset, float Width, float Weight)>();
             for (int i = 0; i <= rows; i++)
             {
                 float x = X(i), z = GorgeCentreZ(x);
+                // Longitudinal wake and bank profiles are shared by all 41 vertices.
+                trails.Clear();
+                float u = -i / 3f;
+                foreach (var rock in shoals)
+                {
+                    float d = u - rock.X;
+                    if (d < -1.6f || d > 6) continue;
+                    float trail = Mathf.SmoothStep(-1.6f, -.55f, d) * (1 - Mathf.SmoothStep(.3f, 6, d));
+                    trails.Add((rock.Y, .94f + .18f * Mathf.Max(0, d), trail));
+                }
+                float left = BankToe(x, -1), right = BankToe(x, 1);
                 for (int j = 0; j <= across; j++)
                 {
                     float lateral = side * (j - across / 2) * .32f;
-                    var uv = new Vector2(-i / 3f, lateral);
+                    var uv = new Vector2(u, lateral);
                     float wake = 0;
-                    foreach (var rock in shoals)
-                    {
-                        var d = uv - rock;
-                        if (d.X < -1.6f || d.X > 6) continue;
-                        float width = .94f + .18f * Mathf.Max(0, d.X);
-                        float trail = Mathf.SmoothStep(-1.6f, -.55f, d.X) * (1 - Mathf.SmoothStep(.3f, 6, d.X));
-                        wake = Mathf.Max(wake, trail * (1 - Mathf.SmoothStep(.25f, width, Mathf.Abs(d.Y))));
-                    }
-                    float shore = Mathf.SmoothStep(BankToe(x, Mathf.Sign(lateral)) - .68f,
-                        BankToe(x, Mathf.Sign(lateral)) + .4f, Mathf.Abs(lateral));
-                    sheet.SetColor(new Color(wake, Mathf.Abs(lateral) / 6.4f, shore));
+                    foreach (var trail in trails)
+                        wake = Mathf.Max(wake, trail.Weight * (1 - Mathf.SmoothStep(.25f, trail.Width, Mathf.Abs(lateral - trail.Offset))));
+                    float toe = lateral < 0 ? left : right;
+                    float shore = Mathf.SmoothStep(toe - .68f, toe + .4f, Mathf.Abs(lateral));
+                    sheet.SetColor(new Color(wake, Mathf.Abs(lateral) / 6.4f, shore, side > 0 ? 1f : 0f));
                     sheet.SetUV(uv);
                     sheet.SetNormal(Vector3.Up);
                     sheet.AddVertex(new(x, level[i], z + lateral));
@@ -262,10 +268,13 @@ public partial class Act1ConnectedWorld
         shader_type spatial;
         render_mode cull_disabled;
         """ + RiverNoise + """
+        varying vec2 wave_slope;
         void vertex() {
             float warp = grain(UV * vec2(.63, .82) - vec2(TIME, 0.));
             float a = UV.x * 3.1 + 4. * warp + sin(UV.y * 3.) - TIME * 7.;
             float b = UV.x * 5.2 - UV.y * 2.4 - TIME * 10.;
+            wave_slope = vec2(3.1*cos(a) + 2.704*cos(b), 3.*cos(UV.y*3.)*cos(a) - 1.248*cos(b))
+                * (.034 + .125 * COLOR.r);
             VERTEX.y += (sin(a) + .52 * sin(b)) * (.034 + .125 * COLOR.r)
                 + COLOR.r * .15 * warp;
         }
@@ -282,10 +291,14 @@ public partial class Act1ConnectedWorld
             float foam = smoothstep(.66, .845, crest + (.35 + .26*boil) * wake + .24 * COLOR.b + .11 * lace);
             vec3 deep = mix(vec3(.012,.065,.067), vec3(.092,.21,.157), COLOR.g);
             ALBEDO = mix(deep + vec3(.07,.135,.13) * crest, vec3(.82,.93,.87) * (.71 + .29*bubbles), foam);
-            ROUGHNESS = mix(.19, .74, foam);
-            vec3 slope = cross(dFdx(VERTEX), dFdy(VERTEX));
-            NORMAL = normalize(faceforward(normalize(slope), -VIEW, normalize(slope))
-                + vec3(froth - .5, swell - .5, 0.) * .38);
+            // Both arms use increasing U downstream. Rotate the ripples with
+            // the flow, then transform to view space only for lighting.
+            vec2 slope = wave_slope + vec2(froth - .5, swell - .5) * (.17 + .23*wake);
+            slope *= COLOR.a * 2. - 1.;
+            vec3 normal_world = normalize(vec3(slope.x, 1., -slope.y));
+            NORMAL = mat3(VIEW_MATRIX) * normal_world;
+            ROUGHNESS = mix(.105 + .18*wake + .07*swell, .8, foam);
+            SPECULAR = mix(.38, .12, foam);
         }
         """;
 }
