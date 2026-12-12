@@ -71,9 +71,9 @@ public partial class W01Controller
             _phoneTexts[index]=bubble;
             Ink(bubble,text,mine?"ecffef":"f3f2ea",27,17,0,width-29,height);
         }
-        Bubble(0,false,"Улым, в этот раз точно\nприедешь?",339,88);
-        Bubble(1,true,"Я уже в автобусе, бабай.\nИз Казани выезжаем.",365,88);
-        Bubble(2,false,"Как сойдёшь, набери.\nЯ встречу.",337,88);
+        Bubble(0,true,"Бабай, я в автобусе.\nИз Казани выезжаем.",349,88);
+        Bubble(1,false,"Я уж думал, опять\nне приедешь, улым.",321,88);
+        Bubble(2,false,"Как сойдёшь, набери.\nЯ в сторожке буду.",337,88);
         var input = Shape(screen,"203039",18,703,418,67,30);
         _phoneDraft=Ink(input,"Сообщение","b9cbc9",25,20,0,386,67);
         _outgoing=Shape(screen,"121e24",0,48,454,730,0);
@@ -152,6 +152,8 @@ public partial class W01Controller
 
     private void CoachPhone(float time, float previous)
     {
+        // The reply reaches his pocket before he turns away from the bridge.
+        if (previous < 4.4f && time >= 4.4f) PhoneChime();
         if (time<5.3f || time>=13.2f) { HideProloguePhone(); return; }
         if (previous<8.7f && time>=8.7f) PhoneChime();
         ShowThread(time<8.7f ? 1 : 2,"Сообщение",
