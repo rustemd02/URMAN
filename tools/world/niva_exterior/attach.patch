@@ -1,13 +1,65 @@
-diff --git a/game/scripts/VehicleVisualFactory.cs b/game/scripts/VehicleVisualFactory.cs
 --- a/game/scripts/VehicleVisualFactory.cs
 +++ b/game/scripts/VehicleVisualFactory.cs
-@@ -98,6 +98,9 @@
-         var wheels = new List<Node3D>(); var front=new List<Node3D>(); var rear=new List<Node3D>();
+@@ -99,4 +99,8 @@
          foreach(var x in new[]{-.78f,.78f}) foreach(var z in new[]{-1.18f,1.10f})
          {var wheel=NivaWheel(root,new(x,.345f,z)); wheels.Add(wheel);if(z<0)front.Add(wheel);else rear.Add(wheel);}
-+        var finishScript = GD.Load<GDScript>("res://scripts/babay_finish.gd");
-+        using var finish = finishScript.New().AsGodotObject();
++        var script = GD.Load<GDScript>("res://scripts/niva_exterior/babay_finish.gd");
++        var finish = script.New().As<Node3D>();
++        root.AddChild(finish);
 +        finish.Call("apply_to", root);
          // Two continuous pressed-snow ruts behind the rear wheels. The decal
          // skips the packed carriageway, ice and water, interiors and bridge
-         // decks (VehicleSnowTracks.cs owns the budget and exclusion contract).
+--- a/game/scripts/VehicleController.cs
++++ b/game/scripts/VehicleController.cs
+@@ -98,4 +98,6 @@
+         ["focus"]=DisplayServer.WindowIsFocused(),["physicsFrame"]=Engine.GetPhysicsFrames(),["processFrame"]=Engine.GetProcessFrames()};
+
++    private Node3D? _babayFinish;
++
+     public void Configure(VehicleFleet fleet, VehicleDefinition definition)
+     {
+@@ -108,4 +110,5 @@
+         _exitShape = new CapsuleShape3D { Radius = .35f, Height = 1.8f };
+         _visual = VehicleVisualFactory.Build(definition); AddChild(_visual.Root);
++        _babayFinish = _visual.Root.GetNodeOrNull<Node3D>("BabayFinish");
+         _visualWheels = new Node3D[_visual.Wheels.Count];
+         _visualFrontWheel = new bool[_visualWheels.Length];
+@@ -173,4 +176,5 @@
+         LastRefusal = string.Empty; _noticeSeconds = 0;
+         Radio?.Restore(null);
++        _babayFinish?.Call("restore_wear", string.Empty);
+         UpdateVisuals(0);
+     }
+@@ -437,4 +441,7 @@
+         var diagnosticRequestedVelocity = _collisionStopDiagnostics ? Velocity : default;
+         MoveAndSlide();
++        if (IsOnWall() && planar.LengthSquared() > .001f && _babayFinish is not null
++            && _babayFinish.Call("observe", this, planar).AsBool())
++            _fleet.MarkDirty();
+         var actual = new Vector2(GlobalPosition.X-previous.X, GlobalPosition.Z-previous.Z).Length();
+         TotalTravelMetres += actual;
+@@ -773,9 +780,15 @@
+         // repeated indoor round trip cannot compare two different records.
+         JsonArray V(Vector3 vector)=>new(vector.X,vector.Y,vector.Z);
+-        return new JsonObject { ["propId"]=Definition.StateId,["version"]=1,["position"]=V(GlobalPosition),
++        var state = new JsonObject { ["propId"]=Definition.StateId,["version"]=1,["position"]=V(GlobalPosition),
+             ["yawDegrees"]=CaptureYawDegrees(),["engineRunning"]=EngineRunning,["parkingBrake"]=ParkingBrake,
+             ["headlights"]=Headlights,["highBeams"]=HighBeams,["wipers"]=Wipers,
+             ["travelMetres"]=TotalTravelMetres,["radio"]=Radio?.Capture(),
+             ["steeringRadians"]=_steering,["leanRadians"]=_motorcycleLean };
++        if (_babayFinish is not null)
++        {
++            var wear = _babayFinish.Call("capture_wear").AsString();
++            if (wear.Length > 0) state["paintWearV1"] = wear;
++        }
++        return state;
+     }
+
+@@ -830,4 +843,7 @@
+         TotalTravelMetres=record.TryGetProperty("travelMetres",out var metres)&&metres.TryGetSingle(out var value)&&float.IsFinite(value)?Math.Max(0,value):0;
+         Radio?.Restore(record.TryGetProperty("radio",out var radio)&&radio.ValueKind==JsonValueKind.Object?radio:null);
++        _babayFinish?.Call("restore_wear",
++            record.TryGetProperty("paintWearV1", out var wear) && wear.ValueKind == JsonValueKind.String
++                ? wear.GetString() ?? string.Empty : string.Empty);
+         _controlsNeedRelease=true;UpdateVisuals(0);return true;
+     }
