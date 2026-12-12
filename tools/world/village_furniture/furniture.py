@@ -230,30 +230,60 @@ class Kit:
             "indices": indices,
         }
 
-    def replace(self, g, clinic):
+    def replace(self, g, clinic, origins=None):
+        origins = origins or {}
         nodes = self.d["nodes"]
-        roots = {k.split("_")[0] for k in g.parts} - {"FapInteriorCoatHookRail"}
+
+        def group_root(name):
+            return (
+                "BabaiShed_Woodpile"
+                if name.startswith("BabaiShed_Woodpile")
+                else name.split("_")[0]
+            )
+
+        roots = {group_root(k) for k in g.parts} - {"FapInteriorCoatHookRail"}
         for key in ("textures", "images"):
             self.d.setdefault(key, [])
         for root in sorted(roots):
+            # A separate nested assembly owns the firewood. At the council
+            # annex the engine clips three original rails against the rear wall.
+            prefix = "FenceSegment_Picket_" if root == "FenceSegment" else root + "_"
             old = {
                 i
                 for i, n in enumerate(nodes)
                 if "mesh" in n
-                and n["name"].startswith(root + "_" if root in ("Woodpile", "Well") else root)
+                and (
+                    n["name"].startswith(prefix)
+                    or root == "FapInteriorCoatHook"
+                    and n["name"].startswith(root)
+                )
+                and not (root == "BabaiShed" and n["name"].startswith("BabaiShed_Woodpile_"))
             }
             (parent,) = [n for n in nodes if old.intersection(n.get("children", []))]
             assert old.issubset(parent["children"])
             parent["children"] = [i for i in parent["children"] if i not in old]
             self.dead.update(old)
             for name, colors in g.parts.items():
-                if not name.startswith(root):
+                if group_root(name) != root and not (
+                    root == "FapInteriorCoatHook" and name == "FapInteriorCoatHookRail"
+                ):
                     continue
                 label = (
                     name
                     + ("_Frame" if name == root else "")
-                    + ("_LOD0" if clinic or root in ("Woodpile", "Well") else "")
+                    + (
+                        "_LOD0"
+                        if clinic
+                        or root in ("Woodpile", "Well", "FenceSegment", "Gate", "OutbuildingShed")
+                        else ""
+                    )
                 )
+                origin = origins.get(name)
+                if origin is not None:
+                    colors = {
+                        key: [points - np.array(origin) for points in faces]
+                        for key, faces in colors.items()
+                    }
                 mesh = self.add(
                     "meshes",
                     {
@@ -261,7 +291,10 @@ class Kit:
                         "primitives": [self.primitive(c, f) for c, f in colors.items()],
                     },
                 )
-                parent["children"].append(self.add("nodes", {"name": label, "mesh": mesh}))
+                node = {"name": label, "mesh": mesh}
+                if origin is not None:
+                    node["translation"] = origin
+                parent["children"].append(self.add("nodes", node))
         if clinic:
             for node in nodes:
                 if node["name"] == "FapInteriorBench_Left_LOD0":
@@ -326,22 +359,63 @@ class Kit:
 if __name__ == "__main__":
     import cabinets
     import clinic_furn
+    import clinic_out
     import desks
+    import gates
+    import lanes
+    import sheds
     import supplies
     import yard
 
-    for path, builders, clinic in [
+    buildings = Geometry()
+    sheds.build(buildings)
+    for path, builders, clinic, shed in [
         (
             "game/assets/models/act1/urman_fap_clinic_kit.glb",
-            [clinic_furn.build, supplies.build, desks.build, cabinets.build],
+            [
+                clinic_furn.build,
+                supplies.build,
+                desks.build,
+                cabinets.build,
+                clinic_out.build,
+                gates.clinic_boundary,
+            ],
             True,
+            "FapServiceShed",
         ),
-        ("game/assets/generated/urman_act1_village_landmark_kit.glb", [yard.build], False),
-        ("game/assets/models/act1/urman_village_exterior_kit.glb", [yard.street_props], False),
+        (
+            "game/assets/generated/urman_act1_village_landmark_kit.glb",
+            [yard.build, lanes.build],
+            False,
+            "BabaiShed",
+        ),
+        (
+            "game/assets/models/act1/urman_village_exterior_kit.glb",
+            [yard.street_props, gates.street_gate, gates.rough_fence],
+            False,
+            "OutbuildingShed",
+        ),
     ]:
         geom = Geometry()
         for build in builders:
             build(geom)
         kit = Kit(path)
-        kit.replace(geom, clinic)
+        geom.parts.update(
+            {
+                name: colors
+                for name, colors in buildings.parts.items()
+                if name.startswith(shed + "_")
+            }
+        )
+        if shed == "BabaiShed":
+            yard.pile(geom, "BabaiShed_Woodpile", 1)
+        kit.replace(geom, clinic, gates.ORIGINS)
+        if shed == "BabaiShed":
+            # Align the split stack with the long axis under the lean-to.
+            node = next(n for n in kit.d["nodes"] if n["name"] == "BabaiShed_Woodpile_Assembly")
+            node.update(
+                translation=[2.39, 0, -0.12],
+                rotation=[0, 2**-0.5, 0, 2**-0.5],
+                scale=[0.98, 0.9, 0.76],
+            )
         kit.save()
