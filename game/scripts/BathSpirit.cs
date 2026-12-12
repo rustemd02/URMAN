@@ -2,29 +2,9 @@ using Godot;
 
 namespace Urman.Godot;
 
-/// <summary>
-/// Мунча иясе, the owner of the bathhouse — redrawn after the author's
-/// 2026-10-04 review (the old shape read as a friendly glowing-eyed gremlin).
-/// The new presence is a tall, still, human-shaped silhouette built only from
-/// the project's own low-poly primitives and painterly material families:
-/// a dark hem like a wet robe, a too-wide shoulder shelf, a too-small
-/// featureless head under wet strands of hair, and arms that hang past the
-/// knees.  It has no eyes, no glow, no emission, no gore, no collision and no
-/// interaction; it never blocks the player and never attacks.
-///
-/// It is only ever glimpsed in the washing-room corner behind the stove, at
-/// the edge of the shielded wet lamp, in the steam.  It fades in once per
-/// visit, only when the player is alone in the bath in dim light (night, or
-/// the stove not burning), after a short delay, stays a few seconds with a
-/// slow breathing cadence and one slow turn of the head, then fades out.  A
-/// long cooldown prevents farming the scare.
-///
-/// Presentation only: no narrative state, no save data, no damage.  The class
-/// exposes the same wiring contract as ForestEdgePresence:
-/// <c>Initialize(Node3D world)</c> once and <c>Tick(delta, playerPosition,
-/// audible)</c> from the owner's presentation tick.  The owner wires Tick; the
-/// node itself is created by Act1ConnectedWorld.BuildBathAtmosphere.
-/// </summary>
+/// <summary>A solitary figure in the dark end of the washroom. Only the
+/// secondary, fleeting signs use glass and sound. No collider, dialogue,
+/// story unlock, player motion or inventory change belongs to this layer.</summary>
 public partial class BathSpirit : Node3D
 {
     public const int VoiceBudget = 2;
@@ -33,16 +13,16 @@ public partial class BathSpirit : Node3D
     public const float WetRoomLocalZ = .10f;
     public const float ArmDelayNightSeconds = 2.5f;
     public const float ArmDelayDimSeconds = 4.5f;
-    public const float FadeInSeconds = 1.4f;
-    public const float HoldNightSeconds = 5.2f;
-    public const float HoldDimSeconds = 4.2f;
-    public const float FadeOutSeconds = 1.1f;
-    public const float CooldownSeconds = 165f;
+    public const float FadeInSeconds = .52f;
+    public const float HoldNightSeconds = 2.85f;
+    public const float HoldDimSeconds = 1.65f;
+    public const float FadeOutSeconds = .42f;
+    public const float CooldownSeconds = 48f;
     public const float BreathPeriodSeconds = 4.6f; // one breath cycle of the bed sample
     public const float BreathAmplitude = .02f;
-    public const float HeadTurnStartSeconds = 1.1f;
-    public const float HeadTurnSeconds = 1.6f;
-    public const float CloseDissolveMeters = 1.6f;
+    public const float HeadTurnStartSeconds = .33f;
+    public const float HeadTurnSeconds = .95f;
+    public const float CloseDissolveMeters = 1.15f;
     public const float NpcQuietRadiusMeters = 4.5f;
     public const float BedIdleDb = -31f;
     public const float BedActiveDb = -24f;
@@ -88,7 +68,8 @@ public partial class BathSpirit : Node3D
     private double _breathClock;
     private double _cooldownLeft;
     private double _contextTimer;
-    private ulong _lastTickMsec;
+    private ulong _lastPhysicsFrame = ulong.MaxValue;
+    private Node3D[]? _nearbyActors;
     private double _bedDb = SilentDb;
     private bool _visitSpent;
     private bool _alone = true;
@@ -125,96 +106,18 @@ public partial class BathSpirit : Node3D
         _world = world;
         _bathRoot = GetParent() as Node3D ?? world;
         _headless = DisplayServer.GetName() == "headless";
-        ShaderMaterial RigidMaterial(string color, string surface, Vector3 restOffset) =>
-            PainterlyMaterialLibrary.ForLocalWoodPiece(color, restOffset, surface,
-                sheltered: true, preserveSurfaceDefaults: true);
-
-        _parts = new MeshInstance3D[16];
-        var partIndex = 0;
-        MeshInstance3D Part(string name, Mesh mesh, Vector3 at, Material material, Vector3 rotation = default, Node3D? parent = null)
-        {
-            var part = new MeshInstance3D
-            {
-                Name = name,
-                Mesh = mesh,
-                Position = at,
-                RotationDegrees = rotation,
-                MaterialOverride = material,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                Transparency = 1f
-            };
-            (parent ?? this).AddChild(part);
-            _parts[partIndex++] = part;
-            return part;
-        }
-
-        // A long wet hem instead of legs: wrong, robe-like, and it dissolves
-        // into the floor shadow before the player can read a stance.
-        Part("SpiritHem", new CylinderMesh { TopRadius = .20f, BottomRadius = .43f, Height = 1.30f, RadialSegments = 10, Rings = 1 },
-            new(0, .65f, 0), RigidMaterial("171310", "wood_furniture", new(0, .65f, 0)));
-        Part("SpiritTorso", new CylinderMesh { TopRadius = .17f, BottomRadius = .23f, Height = .64f, RadialSegments = 10, Rings = 1 },
-            new(0, 1.56f, 0), RigidMaterial("171310", "wood_furniture", new(0, 1.56f, 0)));
-        _chest = Part("SpiritChest", new BoxMesh { Size = new(.40f, .36f, .25f) }, new(0, 1.66f, .01f),
-            RigidMaterial("171310", "wood_furniture", new(0, 1.66f, .01f)));
-        _shoulders = Part("SpiritShoulderShelf", new BoxMesh { Size = new(.66f, .15f, .22f) }, new(0, 1.92f, 0),
-            RigidMaterial("171310", "wood_furniture", new(0, 1.92f, 0)));
-        Part("SpiritNeck", new CylinderMesh { TopRadius = .048f, BottomRadius = .058f, Height = .20f, RadialSegments = 8 },
-            new(0, 2.06f, 0), RigidMaterial("3d362e", "wood_prop", new(0, 2.06f, 0)));
-        _headPivot = new Node3D { Name = "SpiritHeadPivot", Position = new(0, 2.13f, 0) };
-        AddChild(_headPivot);
-        var headAt = new Vector3(0, .075f, .005f);
-        var head = new MeshInstance3D
-        {
-            Name = "SpiritHead",
-            Mesh = new SphereMesh { Radius = .10f, Height = .20f, RadialSegments = 10, Rings = 6 },
-            Position = headAt,
-            Scale = new(.94f, 1.03f, .9f),
-            MaterialOverride = RigidMaterial("3d362e", "wood_prop", _headPivot.Position + headAt),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            Transparency = 1f
-        };
-        _headPivot.AddChild(head);
-        _parts[partIndex++] = head;
-        // Wet hair hangs flat and uneven; the face stays an unreadable shadow.
-        for (var strand = 0; strand < 6; strand++)
-        {
-            var angle = -1.25f + strand * .5f;
-            var at = new Vector3(Mathf.Sin(angle) * .078f, .085f - (strand % 2) * .035f, Mathf.Cos(angle) * .062f - .01f);
-            var strandMesh = new MeshInstance3D
-            {
-                Name = "SpiritHair" + strand,
-                Mesh = new BoxMesh { Size = new(.026f, .34f, .012f) },
-                Position = at,
-                RotationDegrees = new(-7f + strand * 2f, 0, Mathf.Sin(angle) * 14f),
-                MaterialOverride = RigidMaterial("0b0908", "wood_prop", _headPivot.Position + at),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                Transparency = 1f
-            };
-            _headPivot.AddChild(strandMesh);
-            _parts[partIndex++] = strandMesh;
-        }
-        foreach (var side in new[] { -1f, 1f })
-        {
-            var suffix = side < 0 ? "Left" : "Right";
-            Part("SpiritArm" + suffix, new BoxMesh { Size = new(.075f, .98f, .075f) },
-                new(side * .38f, 1.42f, .04f),
-                RigidMaterial("171310", "wood_furniture", new(side * .38f, 1.42f, .04f)), new(4f, 0, side * 7f));
-            Part("SpiritHand" + suffix, new BoxMesh { Size = new(.10f, .19f, .08f) },
-                new(side * .43f, .86f, .06f),
-                RigidMaterial("3d362e", "wood_prop", new(side * .43f, .86f, .06f)), new(6f, 0, side * 4f));
-        }
-        _shouldersBase = _shoulders.Position;
-        _chestBase = _chest.Position;
-
+        BuildDrape();
         _breathSteam = BuildBreathSteam();
         SetMeta("presentationOnly", true);
         SetMeta("folklore", "мунча иясе: owner of the bathhouse, lives behind the stove (Proposal, mythology.md)");
         SetMeta("redrawReason", "author 2026-10-04: make it scarier and less obvious; no friendly glowing eyes");
-        SetMeta("manifestationRules", "once per visit, alone, dim/night, fade 1.4s, hold 4.2-5.2s, fade 1.1s, cooldown 165s");
-        SetMeta("redrawnParts", partIndex);
+        SetMeta("manifestationRules", "one body per visit, dissolves when watched; scattered sound and reflection cues");
+        SetMeta("redrawnParts", _parts.Length);
         SetMeta("voiceBudget", VoiceBudget);
         Visible = false;
         BuildVoices();
+        _tap = LoadOneShot("res://assets/audio/act1/foley/wood_tap.wav");
+        _splash = LoadOneShot("res://assets/audio/act1/banya/water_scoop.wav");
         _fireLight = _bathRoot.GetNodeOrNull<OmniLight3D>("BathFireLight");
     }
 
@@ -227,13 +130,11 @@ public partial class BathSpirit : Node3D
     {
         if (!_initialized) return;
         var step = (float)Mathf.Clamp(delta, 0, .1);
-        // A later owner wiring Tick a second time cannot double-drive the
-        // state machine: each accepted call advances by no more than the real
-        // time since the previous one, so a same-frame duplicate is a no-op.
-        var nowMsec = Time.GetTicksMsec();
-        if (_lastTickMsec != 0)
-            step = (float)Mathf.Clamp((nowMsec - _lastTickMsec) / 1000.0, 0, step);
-        _lastTickMsec = nowMsec;
+        // A low render rate can group several distinct physics ticks in
+        // the same millisecond. Count each simulation step exactly once.
+        var frame = Engine.GetPhysicsFrames();
+        if (_lastPhysicsFrame == frame) return;
+        _lastPhysicsFrame = frame;
         var bath = _bathRoot;
         if (bath is null || !IsInstanceValid(bath)) return;
         var local = bath.ToLocal(playerPosition);
@@ -242,13 +143,13 @@ public partial class BathSpirit : Node3D
         var wetRoom = inside && local.Z < WetRoomLocalZ;
 
         _contextTimer += step;
-        if (_contextTimer >= 1.0)
+        if (_contextTimer >= 1.0 || (inside && !_inBath && audible))
         {
             _contextTimer = 0;
-            RefreshContext(inside);
+            RefreshContext(local.LengthSquared() < 36);
         }
 
-        var dim = !_burning;
+        var dim = !_burning || LampOff;
         var bedAllowed = inside && audible && (dim || _night);
         if (!audible)
         {
@@ -257,9 +158,10 @@ public partial class BathSpirit : Node3D
         }
         _cooldownLeft = Mathf.Max(0, _cooldownLeft - step);
         UpdateBed(step, bedAllowed, Manifesting);
+        TickSigns(step, inside, wetRoom, local, bedAllowed);
 
         if (!inside && _phase == Phase.Arming) _phase = Phase.Dormant;
-        if (!inside && Manifesting && _phase != Phase.FadeOut) StartFadeOut();
+        if ((!wetRoom || !_alone) && Manifesting && _phase != Phase.FadeOut) StartFadeOut();
         if (!inside) _visitSpent = false;
 
         switch (_phase)
@@ -267,6 +169,7 @@ public partial class BathSpirit : Node3D
             case Phase.Dormant:
                 if (wetRoom && audible && bedAllowed && _alone && !_visitSpent && _cooldownLeft <= 0)
                 {
+                    _delay=(_night ? ArmDelayNightSeconds : ArmDelayDimSeconds)+_random.RandfRange(-.55f,1.55f);
                     _phase = Phase.Arming;
                     _phaseTime = 0;
                 }
@@ -274,7 +177,7 @@ public partial class BathSpirit : Node3D
             case Phase.Arming:
                 if (!wetRoom || !_alone || !bedAllowed) { _phase = Phase.Dormant; break; }
                 _phaseTime += step;
-                if (_phaseTime >= (_night ? ArmDelayNightSeconds : ArmDelayDimSeconds))
+                if (_phaseTime >= _delay && DistanceToPlayer(playerPosition)>CloseDissolveMeters+.16f)
                     BeginManifestation();
                 break;
             case Phase.FadeIn:
@@ -292,6 +195,12 @@ public partial class BathSpirit : Node3D
                 ApplyLevel(1f);
                 Breathe();
                 TurnHead((float)_phaseTime);
+                if (GetViewport().GetCamera3D() is {} view)
+                {
+                    var direction = (_headPivot.GlobalPosition - view.GlobalPosition).Normalized();
+                    _gaze = direction.Dot(-view.GlobalBasis.Z)>.971f ? _gaze+step : 0;
+                    if (_gaze>.54f) StartFadeOut();
+                }
                 if (_phaseTime >= 1.4 && !_cueCreakPlayed)
                 {
                     _cueCreakPlayed = true;
@@ -303,7 +212,7 @@ public partial class BathSpirit : Node3D
             case Phase.FadeOut:
                 _phaseTime += step;
                 var remaining = Mathf.SmoothStep(0f, 1f, (float)(_phaseTime / FadeOutSeconds));
-                ApplyLevel(1f - remaining);
+                ApplyLevel(_startFade * (1f - remaining));
                 Breathe();
                 if (_phaseTime >= FadeOutSeconds)
                 {
@@ -318,6 +227,8 @@ public partial class BathSpirit : Node3D
 
     private void BeginManifestation()
     {
+        _trace = Trace.None;
+        _gaze=0;
         _phase = Phase.FadeIn;
         _phaseTime = 0;
         _breathClock = 0;
@@ -333,6 +244,7 @@ public partial class BathSpirit : Node3D
     private void StartFadeOut()
     {
         if (_phase == Phase.FadeOut) return;
+        _startFade=_level;
         _phase = Phase.FadeOut;
         _phaseTime = 0;
         if (!_cueExhalePlayed)
@@ -361,10 +273,10 @@ public partial class BathSpirit : Node3D
         if (_world is not null && IsInstanceValid(_world))
         {
             var zone = _world.GetMeta("activeZoneId", "").AsString();
-            _night = zone == "kara_urman_night";
+            _night = VillageSeason.IsNight(zone == "kara_urman_night");
         }
         _burning = _fireLight is { Visible: true };
-        if (inside && _phase == Phase.Dormant) _alone = NoNpcNearBath();
+        if (inside) _alone = NoNpcNearBath();
     }
 
     /// <summary>
@@ -375,9 +287,12 @@ public partial class BathSpirit : Node3D
     {
         if (_world is null || !IsInstanceValid(_world) || _bathRoot is null) return true;
         var centre = _bathRoot.GlobalPosition;
-        foreach (var node in _world.FindChildren("Npc_*", "Node3D", true, false))
+        // The connected world stages its actors once and reparents them
+        // between zones. Keep references, never their original transforms.
+        _nearbyActors ??= _world.FindChildren("Npc_*", "Node3D", true, false).OfType<Node3D>().ToArray();
+        foreach (var npc in _nearbyActors)
         {
-            if (node is Node3D npc && npc.IsVisibleInTree() && npc.GlobalPosition.DistanceTo(centre) < NpcQuietRadiusMeters)
+            if (IsInstanceValid(npc) && npc.IsVisibleInTree() && npc.GlobalPosition.DistanceTo(centre) < NpcQuietRadiusMeters)
                 return false;
         }
         return true;
@@ -410,7 +325,8 @@ public partial class BathSpirit : Node3D
 
     private void ApplyLevel(float level)
     {
-        var transparency = 1f - Mathf.Clamp(level, 0f, 1f);
+        _level=Mathf.Clamp(level,0,1);
+        var transparency=1f-_level*.94f;
         for (var index = 0; index < _parts.Length; index++) _parts[index].Transparency = transparency;
     }
 
@@ -438,7 +354,7 @@ public partial class BathSpirit : Node3D
         var particles = new CpuParticles3D
         {
             Name = "SpiritBreathSteam",
-            Position = new(0, 1.95f, .06f),
+            Position = new(-.093f, 1.774f, .224f),
             Emitting = false,
             Amount = 10,
             Lifetime = 3.0f,
@@ -536,6 +452,7 @@ public partial class BathSpirit : Node3D
     private void PlayCue(AudioStream? stream, float pitch, float volumeDb)
     {
         if (_headless || stream is null || _cueVoice is null) return;
+        _cueVoice.Position=Vector3.Zero;
         _cueVoice.Stop();
         _cueVoice.Stream = stream;
         _cueVoice.PitchScale = pitch;

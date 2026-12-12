@@ -7,7 +7,14 @@ namespace Urman.Godot;
 
 public partial class MilashMarket : Node3D
 {
-    private enum TillState { Shopping, Loaded, Running, Total, Paying }
+    private enum TillState { Shopping, Unloading, Loaded, Running, Total, Paying }
+    private enum ScanStep { Advance, Read, Return }
+    private ScanStep _scanStep;
+    private readonly Transform3D[] _liftStart = new Transform3D[BasketLimit];
+    private int[] _liftOrder = [];
+    private int _liftIndex;
+    private bool _startAfterUnload;
+    private float _stageTime;
     private TillState _tillState;
     private InteractionTarget _beltButton = null!, _paymentRay = null!, _receiptRay = null!;
     private Node3D _greenKey = null!, _divider = null!, _receipt = null!;
@@ -87,12 +94,15 @@ public partial class MilashMarket : Node3D
         _pressedTime = .14f;
         UiFoley.PlayWorld(this, _greenKey.GlobalPosition, "ui_click");
         if (_tillState == TillState.Total) { _ = PayAtTill(); return; }
+        if (_tillState == TillState.Unloading)
+        {
+            _startAfterUnload = true;
+            _beltButton.Prompt = _paymentRay.Prompt = "Лента запустится после выкладки";
+            return;
+        }
         if (_tillState == TillState.Loaded)
         {
-            _tillState = TillState.Running;
-            if (DisplayServer.GetName() != "headless") _beltDrive.Play();
-            _paymentStatus.Text = "ИСӘПЛӘҮ";
-            _beltButton.Prompt = _paymentRay.Prompt = "Идёт сканирование";
+            StartConveyor();
             return;
         }
         if (_basket.Count == 0) { Hint("Возьмите тележку и выберите товары на полках."); return; }
@@ -103,23 +113,76 @@ public partial class MilashMarket : Node3D
         }
         HideSlip();
         _returnItem.SetPresentationEnabled(false);
-        StopBasketPhysics();
-        _tillState = TillState.Loaded;
-        _advance = 0;
-        _scanned = 0;
-        ShowTillIdle();
-        _customerItem.Text = $"МИЛӘШ    •    {_basket.Count} ДАНӘ";
-        _paymentStatus.Text = "ӘЗЕР";
+        // Lift the topmost pack first. Freeze only the simulation, keeping
+        // every visible mesh exactly where the customer last saw it.
+        _liftOrder = Enumerable.Range(0, _basket.Count)
+            .OrderByDescending(i => _basket[i].Cargo.Bounds.End.Y).ToArray();
         for (int i = 0; i < _basket.Count; i++)
         {
             var pack = _basket[i].Pack;
-            pack.Reparent(this, false);
-            pack.RotationDegrees = new(0, 180, 0);
-            pack.Position = new(FirstPackX() - i * Pitch, .895f, 3.25f);
+            pack.Reparent(this, true);
+            _liftStart[i] = pack.Transform;
         }
-        _divider.Position = new(1.445f, .913f, 3.25f);
-        _beltButton.Prompt = _paymentRay.Prompt = "Запустить ленту";
-        Hint("Товары на ленте. Нажмите зелёную кнопку, чтобы запустить её.");
+        StopBasketPhysics();
+        _tillState = TillState.Unloading;
+        _stageTime = _advance = 0;
+        _liftIndex = _scanned = 0;
+        _startAfterUnload = false;
+        ShowTillIdle();
+        _customerItem.Text = $"МИЛӘШ    •    {_basket.Count} ДАНӘ";
+        _paymentStatus.Text = "ӘЗЕР";
+        _divider.Position = new(1.445f,.913f,3.25f);
+        _beltButton.Prompt = _paymentRay.Prompt = "Запустить после выкладки";
+    }
+
+    private void StartConveyor()
+    {
+        _tillState = TillState.Running;
+        _scanStep = ScanStep.Advance;
+        _stageTime = 0;
+        _paymentStatus.Text = "ИСӘПЛӘҮ";
+        _beltButton.Prompt = _paymentRay.Prompt = "Идёт сканирование";
+        if (DisplayServer.GetName() != "headless") _beltDrive.Play();
+    }
+
+    private Transform3D BeltPose(int i, float advance)
+    {
+        var item = _basket[i];
+        var size = item.Cargo.Size;
+        var shape = MilashStock.Get(item.Id).Shape;
+        bool flat = shape is "f" or "p" || item.Id is 18 or 22 or >=28 and <=33;
+        var basis = new Basis(Vector3.Up, Mathf.Pi);
+        if (flat) basis *= new Basis(Vector3.Right, -Mathf.Pi * .5f);
+        var centre = new Vector3(FirstPackX() - i * Pitch + advance, .895f + .5f * (flat ? size.Z : size.Y), 3.25f);
+        return new Transform3D(basis, centre).TranslatedLocal(-item.Cargo.Center);
+    }
+
+    private bool LiftPack(Purchase item, Transform3D source, Transform3D target, float dt)
+    {
+        var pivot = item.Cargo.Center;
+        var a = source * pivot;
+        var b = target * pivot;
+        _stageTime += dt;
+        float duration = .42f + .132f * a.DistanceTo(b) + Mathf.Min(.105f, MilashStock.Get(item.Id).Grams * .000066f);
+        if (_stageTime >= duration)
+        {
+            _stageTime = 0;
+            item.Pack.Transform = target;
+            UiFoley.PlayWorld(this, item.Pack.GlobalPosition, item.Cargo.Sound, -28, 4, 1);
+            return true;
+        }
+        // Clear the rim and the payment terminal before crossing the counter.
+        // Rotate around the actual mesh centre, never its lower packaging seam.
+        float t = _stageTime / duration;
+        float across = Mathf.SmoothStep(.22f,.78f,t);
+        var at = a.Lerp(b, across);
+        float high = 1.24f + .5f * item.Cargo.Size.Length();
+        at.Y = Mathf.Lerp(a.Y, high, Mathf.SmoothStep(0,.27f,t))
+            + .043f * Mathf.Sin(Mathf.Pi * across)
+            - (high - b.Y) * Mathf.SmoothStep(.73f,1,t);
+        var orientation = source.Basis.Slerp(target.Basis, across);
+        item.Pack.Transform = new Transform3D(orientation, at).TranslatedLocal(-pivot);
+        return false;
     }
 
     private float FirstPackX() => 1.645f + (_basket.Count - 1) * Pitch;
@@ -136,31 +199,80 @@ public partial class MilashMarket : Node3D
             _greenKey.Position = new(1.51f, _pressedTime > 0 ? .923f : .933f, 2.996f);
         }
         if (_flashTime > 0) { _flashTime -= dt; _scanFlash.Visible = _flashTime > 0; }
+        if (_tillState == TillState.Unloading)
+        {
+            int index = _liftOrder[_liftIndex];
+            if (!LiftPack(_basket[index], _liftStart[index], BeltPose(index, 0), dt)) return;
+            if (++_liftIndex < _basket.Count) return;
+            _tillState = TillState.Loaded;
+            _beltButton.Prompt = _paymentRay.Prompt = "Запустить ленту";
+            if (_startAfterUnload) StartConveyor();
+            else Hint("Товары на ленте. Зелёная кнопка запускает сканирование.");
+            return;
+        }
         if (_tillState != TillState.Running) return;
-        _advance = Math.Min(ScanX - 1.645f, _advance + dt * .55f);
+        if (_scanStep == ScanStep.Return)
+        {
+            ReturnScannedPack(dt);
+            return;
+        }
+        if (_scanStep == ScanStep.Read)
+        {
+            var item = _basket[_scanned];
+            _stageTime += dt;
+            SweepLaser(item, _stageTime / .245f);
+            if (_stageTime < .245f) return;
+            _scanFan.Visible = false;
+            ((MeshInstance3D)item.Pack).MaterialOverlay = null;
+            _scanFlash.Visible = true;
+            _flashTime = .17f;
+            _scanned++;
+            _customerItem.Text = TillLine(item.Id);
+            _customerTotal.Text = _bill.Text = _basket.Take(_scanned).Sum(row => ItemPrice(row.Id)) + " сум";
+            if (DisplayServer.GetName() != "headless") _beep.Play();
+            _scanStep = ScanStep.Return;
+            _stageTime = 0;
+            return;
+        }
+        float stop = ScanX - (FirstPackX() - _scanned * Pitch);
+        _advance = Mathf.Min(stop, _advance + dt * .55f);
         _beltRubber.Uv1Offset = Vector3.Left * (_advance * _beltRubber.Uv1Scale.X);
         for (int i = 0; i < _beltSeams.Length; i++)
             _beltSeams[i].Position = new(1.35f + (.35f * i + _advance) % 1.75f, .8935f, 3.25f);
         _divider.Position = new(1.445f + _advance, .913f, 3.25f);
-        for (int i = _scanned; i < _basket.Count; i++)
-        {
-            var p = _basket[i];
-            var x = FirstPackX() - i * Pitch + _advance;
-            p.Pack.Position = new(x, .895f, 3.25f);
-            if (x < ScanX - .0001f) continue;
-            p.Pack.Visible = false;
-            _scanFlash.Visible = true;
-            _flashTime = .17f;
-            _scanned++;
-            _customerItem.Text = TillLine(p.Id);
-            _customerTotal.Text = _bill.Text = _basket.Take(_scanned).Sum(item => ItemPrice(item.Id)) + " ₽";
-            if (DisplayServer.GetName() != "headless") _beep.Play();
-        }
-        if (_scanned != _basket.Count) return;
+        for (int i = _scanned; i < _basket.Count; i++) _basket[i].Pack.Transform = BeltPose(i, _advance);
+        if (_advance < stop) return;
         _beltDrive.Stop();
+        _scanStep = ScanStep.Read;
+        _stageTime = 0;
+    }
+
+    private void ReturnScannedPack(float dt)
+    {
+        int i = _scanned - 1;
+        var item = _basket[i];
+        var trolley = _loadedTrolley!.Body;
+        // Return to the same cart, clear of the terminal and cashier.
+        var centre = BasketSlot(i, BasketFloor + item.Cargo.Size.Y * .5f + .003f);
+        var seat = new Transform3D(Basis.Identity, centre).TranslatedLocal(-item.Cargo.Center);
+        if (!LiftPack(item, BeltPose(i,_advance), trolley.Transform * seat, dt)) return;
+        item.Pack.Reparent(trolley, true);
+        if (_scanned < _basket.Count)
+        {
+            StartConveyor();
+            return;
+        }
+        // Re-enable contacts only after the last package has landed. No
+        // queued body from the previous basket remains in the physics world.
+        for (int index = 0; index < _basket.Count; index++)
+        {
+            var row = _basket[index];
+            var cargo = AddBasketBody(row.Id, dropping: false, returnSlot: index)!;
+            _basket[index] = row with { Cargo = cargo };
+        }
         _paymentStatus.Text = "КАРТАНЫ КУЕГЫЗ";
         _tillState = TillState.Total;
-        _beltButton.Prompt = _paymentRay.Prompt = $"Оплатить {BasketTotal()} ₽";
+        _beltButton.Prompt = _paymentRay.Prompt = $"Оплатить {BasketTotal()} сум";
         Hint("Сумма на терминале. Подтвердите оплату.");
     }
 
@@ -181,7 +293,7 @@ public partial class MilashMarket : Node3D
         {
             _tillState = TillState.Total;
             _paymentStatus.Text = "КАБАТЛАГЫЗ";
-            _beltButton.Prompt = _paymentRay.Prompt = $"Оплатить {total} ₽";
+            _beltButton.Prompt = _paymentRay.Prompt = $"Оплатить {total} сум";
             Hint("Оплата не прошла. Попробуйте ещё раз.");
             return;
         }
@@ -190,7 +302,7 @@ public partial class MilashMarket : Node3D
         _cardLeds.Visible = true;
         PrintSlip(ids, total);
         ClearPurchases();
-        Hint($"Оплачено {total} ₽. Заберите чек у принтера.");
+        Hint($"Оплачено {total} сум. Заберите чек у принтера.");
     }
 
     private void ClearPurchases()
@@ -213,7 +325,9 @@ public partial class MilashMarket : Node3D
         ClearPurchases();
         HideSlip();
         ShowTillIdle();
-        _cardTime = _flashTime = _pressedTime = 0;
+        _cardTime = _flashTime = _pressedTime = _stageTime = 0;
+        _cartHintShown = false;
+        _scanFan.Visible = false;
         _card.Visible = false;
         _greenKey.Position = new(1.51f,.933f,2.996f);
         _beltDrive.Stop();

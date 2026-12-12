@@ -10,6 +10,12 @@ public partial class Act1ConnectedWorld
     private void BuildMilashMarket()
     {
         var core = GetNode<Node3D>("Act1CoreWorldGreybox");
+        // Old reverse-arrival art crosses the public lot diagonally. These
+        // decorative rails never belonged to an addressable garden or quest.
+        foreach (var old in core.FindChildren("ArrivalReverse*", "", true, false))
+            if (old.Name.ToString() is "ArrivalReverseShedEast" ||
+                old.Name.ToString().StartsWith("ArrivalReverseFenceEast", StringComparison.Ordinal))
+                HidePresentationNode(old);
         var market = new MilashMarket
         {
             Name = "WestReturnMidFacade",
@@ -51,10 +57,11 @@ public partial class Act1ConnectedWorld
         RegisterPublicUse("shop", market.Counter, market);
         RegisterPublicUse("shop", market.Payment, market);
         BuildMilashShopkeeper(market);
-        var book = PublicDocument(market, "shop-account-book", new(3.76f, .881f, 3.28f),
-            Vector3.Zero, new(.30f, .30f), flat: true);
-        // The reader stands on the aisle side, facing local +Z.
-        book.RotationDegrees = new(-90, 180, 0);
+        var terminal = market.BuildAccountDisplay();
+        var account = FacilityTarget("shop_account_book_Use", "urman.chapter1:interaction/shop-account-book",
+            "Посмотреть счёт Мансура", terminal, new(0,0,.045f), new(.292f,.204f,.06f));
+        account.DocumentId = "urman.chapter1:document/shop-account-book";
+        RegisterPublicUse("shop", account, terminal);
     }
 
     private static void BuildMilashRamp(Node3D market, float start, float width, float run, float drop)

@@ -94,57 +94,7 @@ public partial class Act1ConnectedWorld
         RegisterAddressInheritedBuilding(_bathhouse, "act1/babai/bathhouse", "ADR-BABAI", "bathhouse");
 
         var footingDepth = high - low + .24f;
-        FacilitySolid(_bathhouse, "BathStoneFoundation", new(4.18f, footingDepth, 5.18f), new(0, -footingDepth * .5f - .015f, 0), "67665b", "stone");
-        UseLocalBathTimber(FacilitySolid(_bathhouse, "BathFloor", new(4, .06f, 5), new(0, -.03f, 0), "5a4634", "wood_bath_light"));
-        FacilitySolid(_bathhouse, "BathCeiling", new(4, .10f, 5), new(0, 2.60f, 0), "2c231b", "wood");
-        FacilitySolid(_bathhouse, "BathWestWall", new(.20f, 2.60f, 5), new(-2, 1.30f, 0), "3a2e24", "wood");
-        FacilitySolid(_bathhouse, "BathFrontWall", new(4, 2.60f, .20f), new(0, 1.30f, 2.5f), "3a2e24", "wood");
-        // Facilities03: the former outward arc hit the existing firewood
-        // shelter's Post. Shift only this opening 18 cm along the same wall
-        // and hang the full-width leaf on its opposite jamb. Preserve the
-        // shelter, useful logs, footprint, landing and 98-degree outward arc.
-        FacilitySolid(_bathhouse, "BathEastWallBack", new(.20f, 2.60f, 3.48f), new(2, 1.30f, -.76f), "3a2e24", "wood");
-        FacilitySolid(_bathhouse, "BathEastWallFront", new(.20f, 2.60f, .27f), new(2, 1.30f, 2.365f), "3a2e24", "wood");
-        FacilitySolid(_bathhouse, "BathEastDoorLintel", new(.20f, .48f, 1.25f), new(2, 2.36f, 1.605f), "3a2e24", "wood");
-        // Banya-window pass (author 2026-10-04: the banya window must be higher
-        // and smaller). The former 0.75 x 0.65 m pane sat at X .275..1.025,
-        // Y 1.225..1.875; the new pane is 0.55 x 0.45 m at X .375..0.925,
-        // Y 1.50..1.95 (sill +0.275 m, head +0.075 m, area -49%). The vent
-        // opening (X -1.46..-1.14, Y 1.925..2.165) and its slider/frames stay
-        // put, so the band between them is rebuilt around the narrower pane.
-        FacilitySolid(_bathhouse, "BathRearBelowWindow", new(4, 1.50f, .20f), new(0, .75f, -2.5f), "3a2e24", "wood");
-        FacilitySolid(_bathhouse, "BathRearAboveWindowHigh", new(4, .435f, .20f), new(0, 2.3825f, -2.5f), "3a2e24", "wood");
-        FacilitySolid(_bathhouse, "BathVentWallLeft", new(.54f, .24f, .20f), new(-1.73f, 2.045f, -2.5f), "3a2e24", "wood");
-        // Vent band, between the vent opening and the window's new left edge.
-        FacilitySolid(_bathhouse, "BathVentWallRight", new(1.515f, .24f, .20f), new(-.3825f, 2.045f, -2.5f), "3a2e24", "wood");
-        // Middle band (Y 1.50..1.925) split by the aperture.
-        FacilitySolid(_bathhouse, "BathRearWindowLeft", new(2.375f, .425f, .20f), new(-.8125f, 1.7125f, -2.5f), "3a2e24", "wood");
-        // Right of the aperture the wall runs from the new sill to the top band.
-        FacilitySolid(_bathhouse, "BathRearWindowRight", new(1.075f, .665f, .20f), new(1.4625f, 1.8325f, -2.5f), "3a2e24", "wood");
-        // The 0.075 m strip above the new head, inside the upper band.
-        FacilitySolid(_bathhouse, "BathRearWindowHeader", new(.55f, .215f, .20f), new(.65f, 2.0575f, -2.5f), "3a2e24", "wood");
-        FacilityWindow(_bathhouse, "BathWindow", new(.65f, 1.725f, -2.49f), new(.55f, .45f));
-        // The narrow board courses follow the real walls and stop at openings.
-        for (var course = 1; course < 13; course++)
-        {
-            var y = course * .20f;
-            AddVisualBox(_bathhouse, "BathWestBoardSeam" + course, new(.012f, .008f, 4.95f), new(-2.106f, y, 0), "211a14", "wood");
-            AddVisualBox(_bathhouse, "BathFrontBoardSeam" + course, new(3.95f, .008f, .012f), new(0, y, 2.606f), "211a14", "wood");
-        }
-        var roof = AddVisualPitchedRoof(_bathhouse, "BathMetalRoof", 4.12f, 5.12f, 2.52f, .58f, .20f, "636a66");
-        roof.MaterialOverride = PainterlyMaterialLibrary.ForColor("636a66", "metal");
-        var snow = AddVisualPitchedRoof(_bathhouse, "BathRoofSettledSnow", 4.12f, 5.12f, 2.545f, .58f, .20f, "dce4e5");
-        snow.MaterialOverride = PainterlyMaterialLibrary.ForColor("dce4e5", "snow_ground");
-        core.GetNode<AgentBAct1ExteriorLayer>("AgentBExteriorWorld").ReconcileBuildingFoliage(_bathhouse);
-        foreach (var x in new[] { -2.09f, 2.09f })
-            AddVisualBox(_bathhouse, "BathEave" + x, new(.11f, .17f, 5.43f), new(x, 2.61f, 0), "2e251d", "wood");
-        foreach (var z in new[] { -2.48f, 2.48f })
-        foreach (var x in new[] { -1.90f, 1.90f })
-            AddVisualBox(_bathhouse, $"BathCornerPost{x}_{z}", new(.16f, 2.55f, .17f), new(x, 1.275f, z), "33281f", "wood");
-
-        UseLocalBathTimber(FacilitySolid(_bathhouse, "BathPartitionLeft", new(2, 2.55f, .14f), new(-1, 1.275f, .35f), "4b3b2c", "wood_bath_light"));
-        UseLocalBathTimber(FacilitySolid(_bathhouse, "BathPartitionRight", new(.90f, 2.55f, .14f), new(1.55f, 1.275f, .35f), "4b3b2c", "wood_bath_light"));
-        UseLocalBathTimber(FacilitySolid(_bathhouse, "BathPartitionLintel", new(1.10f, .50f, .14f), new(.55f, 2.30f, .35f), "4b3b2c", "wood_bath_light"));
+        BuildBanyaShell(_bathhouse, footingDepth);
         var entrance = FacilityManualDoor(_bathhouse, "BathEntrance", "bathhouse/entrance", new(2.015f, 0, 2.13f), 1.10f, 2.10f, 180, -98);
         entrance.GeometryVersion = 2;
         entrance.LegacyAngleProjection = angle => Mathf.Pi - angle;
@@ -156,45 +106,29 @@ public partial class Act1ConnectedWorld
         var wetDoor = FacilityManualDoor(_bathhouse, "BathWetRoomDoor", "bathhouse/wet-door", new(0, 0, .24f), 1.10f, 2.0f, 90, 95);
         wetDoor.Hinge.SetMeta("geometryRepair", "Facilities05: BathPartitionRight first-sample contact; hinge Z .35 -> .24 on wet face; unchanged 90/185-degree saved angles, full leaf and 2mm sweep margin");
         entrance.Hinge.SetMeta("addressAccessPoint", true);
-        BathEntrySteps();
-        FacilityBench(_bathhouse, "BathChangingBench", new(-1.39f, 0, 1.22f), 1.28f, 90);
-        AddVisualBox(_bathhouse, "BathCoatRail", new(1.42f, .10f, .055f), new(-.98f, 1.85f, 2.375f), "4a3a2b", "wood");
-        for (var i = 0; i < 4; i++) FacilityRod(_bathhouse, "BathClothesHook" + i,
-            new(-1.50f + .35f * i, 1.86f, 2.33f), new(-1.50f + .35f * i, 1.76f, 2.25f), .013f, "686b61");
-        AddVisualBox(_bathhouse, "BathDryTowel", new(.36f, .69f, .018f), new(-1.1f, 1.48f, 2.28f), "c8baa0", "cloth_towel");
-        FacilityLamp(_bathhouse, "BathChangingLamp", new(.06f, 2.24f, 2.21f), "f8d399", .38f, 3.3f);
-        FacilityLamp(_bathhouse, "BathShieldedWetLamp", new(1.73f, 2.12f, -.56f), "ebbd79", .28f, 3.6f);
-        for (var slat = 0; slat < 4; slat++)
-            AddVisualBox(_bathhouse, "BathLampGuardSlat" + slat, new(.025f, .35f, .045f), new(1.48f + slat * .11f, 2.09f, -.40f), "4a3b2c", "wood");
-        FacilityBench(_bathhouse, "BathWashBench", new(1.37f, 0, -1.44f), 1.65f, 90);
-        var washBasin = FacilityVessel(_bathhouse, "BathWashBasin", new(1.37f, .56f, -1.88f), .22f, .17f, "b1b8b0", false);
-        var basinBowl = washBasin.GetNode<MeshInstance3D>("Bowl");
-        UseBathBasinEnamel(basinBowl);
-        if (basinBowl.Mesh is CylinderMesh outerBasinMesh)
-        {
-            // The duplicated primitive keeps the basin's open top and exact
-            // shape while reversing its faces so the inside wall is visible.
-            var innerBasinMesh = (CylinderMesh)outerBasinMesh.Duplicate();
-            innerBasinMesh.FlipFaces = true;
-            washBasin.AddChild(new MeshInstance3D
-            {
-                Name = "InnerEnamelWall",
-                Mesh = innerBasinMesh,
-                Transform = basinBowl.Transform,
-                MaterialOverride = basinBowl.MaterialOverride,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            });
-        }
+        BuildBanyaChanging(_bathhouse);
+        BuildBanyaWashing(_bathhouse);
+        DressMunchaDoors(entrance.Hinge, wetDoor.Hinge);
+
         var bucket = FacilityVessel(_bathhouse, "BathWaterBucket", new(-.82f, .30f, 1.91f), .23f, .42f, "969e98", true);
         _bathWater = bucket.GetNode<MeshInstance3D>("Water");
         FacilityRod(bucket, "BucketHandleLeft", new(-.23f, .11f, 0), new(-.15f, .35f, 0), .009f, "696f65");
         FacilityRod(bucket, "BucketHandleTop", new(-.15f, .35f, 0), new(.15f, .35f, 0), .009f, "696f65");
         FacilityRod(bucket, "BucketHandleRight", new(.15f, .35f, 0), new(.23f, .11f, 0), .009f, "696f65");
         FacilitySolid(_bathhouse, "BathWaterBucketRest", new(.57f, .085f, .52f), new(-.82f, .045f, 1.91f), "45372a", "wood");
-        FacilityVessel(_bathhouse, "BathLadleBowl", new(-.49f, .17f, 2.06f), .10f, .055f, "b0b5a7", false);
-        FacilityRod(_bathhouse, "BathLadleHandle", new(-.49f, .17f, 2.05f), new(-.31f, .48f, 2.30f), .022f, "997b50");
+        BuildBathReservoir(_bathhouse, bucket);
         BuildBathStove();
         BuildBathCondensation();
+    }
+
+    // Only the parcel moves rigidly. Sample the stairs and barrel from the
+    // finished yard, then anchor sound and interaction rays in world space.
+    private void SeatBathhouseInYard()
+    {
+        if (_bathhouse is null) return;
+        FitMunchaApproach(_bathhouse);
+        BathEntrySteps();
+        BuildBanyaGutter(_bathhouse);
         BuildBathAtmosphere();
         // The old-banya atmosphere owner: steam, local haze, lamp flicker and
         // the three-voice sound bed. It exposes Initialize(Node3D world) and
@@ -208,15 +142,11 @@ public partial class Act1ConnectedWorld
         _bathWaterTarget = BathLocalTarget("BathSteamUse", "water", "Поддать воды на камни", new(-1.34f, 1.06f, -1.03f), new(.74f, .18f, .68f), PourBathWater);
         _bathVentTarget = BathLocalTarget("BathVentUse", "vent", "Открыть небольшую отдушину", new(-1.30f, 2.045f, -2.365f), new(.34f, .26f, .06f), ToggleBathVent);
         BathLocalTarget("BathBucketFillUse", "bucket", "Долить воды из бачка", new(-.82f, .49f, 1.91f), new(.50f, .27f, .49f), RefillBathWater);
-        // Presentation-only look-target at the wet-room oak tub: a wooden
-        // ladle scoop plays the water cue and prose, no world state changes.
-        BathLocalTarget("BathWaterScoopUse", "scoop", "Зачерпнуть воды", new(1.62f, .62f, -.08f), new(.62f, .34f, .62f), ScoopBathWater);
-        // The visible covered water tank makes a refill finite and physically legible.
-        FacilitySolid(_bathhouse, "BathCoveredWaterTank", new(.55f, .77f, .50f), new(.04f, .385f, 2.07f), "8b9590", "metal");
-        AddVisualBox(_bathhouse, "BathTankLid", new(.60f, .035f, .54f), new(.04f, .79f, 2.07f), "747e78", "metal");
-        FacilityRod(_bathhouse, "BathTankTap", new(-.26f, .16f, 2.07f), new(-.43f, .16f, 1.93f), .018f, "969f95");
+        _bathLadleTarget = BathLocalTarget("BathWaterScoopUse", "scoop", "Зачерпнуть воды", new(1.56f, 1.22f, -1.83f), new(.54f, .34f, .55f), ScoopBathWater);
         FacilityTarget("BathCondensationRead", BathhouseObservationInteraction, "Рассмотреть запотевшее стекло", _bathhouse,
             new(.65f, 1.725f, -2.465f), new(.53f, .42f, .04f));
+        FitMunchaActions(_bathhouse);
+        ApplyBathhouseState();
         EnsureFacilityTick();
     }
 
@@ -233,6 +163,8 @@ public partial class Act1ConnectedWorld
         var approach = _bathhouse.ToGlobal(new(centerX, 0, 3.90f));
         var rise = Math.Max(.12f, _bathhouse.GlobalPosition.Y - AgentBAct1HeightField.CollisionGround(approach.X, approach.Z));
         var count = Math.Max(1, Mathf.CeilToInt(rise / .17f));
+        using var treads = new RoofWork();
+        using var nailHeads = new RoofWork();
         void Tread(string name, Vector3 size, Vector3 at, float top)
         {
             var bottom = float.PositiveInfinity;
@@ -243,7 +175,22 @@ public partial class Act1ConnectedWorld
                 bottom = Math.Min(bottom, AgentBAct1HeightField.CollisionGround(world.X, world.Z) - _bathhouse.GlobalPosition.Y - .05f);
             }
             var height = Math.Max(.08f, top - bottom);
-            FacilitySolid(_bathhouse, name, new(size.X, height, size.Z), new(at.X, top - height * .5f, at.Z), "8c7d64", "wood_furniture");
+            var core = FacilitySolid(_bathhouse, name, new(size.X, height, size.Z), new(at.X, top - height * .5f, at.Z), "504135", "wood_furniture");
+            // Keep each tread's one smooth collider. Recess the dark backing
+            // under the arrised nosing and two nailed boards of the step.
+            core.Scale = new(.979f, 1-.037f/height, .96f);
+            core.Position -= Vector3.Up*.0185f;
+            int boards = Mathf.Max(2,Mathf.RoundToInt(size.Z/.154f));
+            float pitch=size.Z/boards;
+            for (int i=0;i<boards;i++)
+            {
+                var c = new Vector3(at.X,top-.019f,at.Z-size.Z*.5f+(i+.5f)*pitch);
+                var edge=Vector3.Right*(size.X*.5f-.002f);
+                treads.Run(c-edge,c+edge,Vector3.Back*(pitch*.5f-.002f),Vector3.Up*.02f,
+                    (-1,-1),(1,-1),(1,.68f),(.92f,1),(-.92f,1),(-1,.68f));
+                foreach(float sign in new[]{-1f,1f})
+                    nailHeads.Turn(c+Vector3.Right*((size.X*.5f-.083f)*sign),8,(.019f,.007f),(.0215f,.006f),(.022f,0));
+            }
         }
         Tread("BathEntryLanding", new(1.12f, 0, landingEndZ - landingNearZ), new(centerX, 0, (landingNearZ + landingEndZ) * .5f), 0);
         // Facilities04: the fully opened leaf crosses the original narrow
@@ -259,6 +206,8 @@ public partial class Act1ConnectedWorld
             new(3.60f, 0, (bypassNearZ + landingEndZ) * .5f), 0);
         for (var step = 1; step < count; step++)
             Tread("BathEntryTread" + step, new(2.12f, 0, .35f), new(3.04f, 0, landingEndZ + (step - .5f) * .32f), -rise * step / count);
+        treads.Install(_bathhouse,"PorchPlanking","94765a","wood_furniture");
+        nailHeads.Install(_bathhouse,"PorchNails","514942","metal").VisibilityRangeEnd=9;
         var first = _bathhouse.ToGlobal(new(centerX, 0, landingEndZ + (count - 1) * .32f + .55f));
         first.Y = AgentBAct1HeightField.CollisionGround(first.X, first.Z) + .04f;
         _bathhouse.SetMeta("entryApproach", first);
@@ -283,25 +232,15 @@ public partial class Act1ConnectedWorld
             FacilitySolid(bath, $"BathStoveLeg{x}_{z}", new(.065f, .19f, .065f), new(x, .12f, z), "403f36", "metal");
         FacilitySolid(bath, "BathStoveFirebox", new(.71f, .63f, .66f), new(-1.33f, .525f, -1.09f), "494c44", "metal");
         FacilitySolid(bath, "BathStoneTray", new(.82f, .16f, .73f), new(-1.33f, .90f, -1.09f), "5e6057", "metal");
-        for (var stone = 0; stone < 9; stone++)
-        {
-            var mesh = new MeshInstance3D { Name = "BathHeaterStone" + stone,
-                Mesh = new SphereMesh { Radius = .115f, Height = .16f, RadialSegments = 8, Rings = 4 },
-                Position = new(-1.57f + (stone % 3) * .235f, 1.00f + (stone % 2) * .025f, -1.31f + (stone / 3) * .22f),
-                MaterialOverride = PainterlyMaterialLibrary.ForColor(stone % 2 == 0 ? "3f3d37" : "55524a", "stone", sheltered: true) };
-            bath.AddChild(mesh);
-        }
-        AddVisualBox(bath, "BathFireboxDoorFrame", new(.50f, .34f, .035f), new(-1.33f, .57f, -.74f), "333a32", "metal");
-        _bathEmbers = AddVisualBox(bath, "BathFireboxEmbers", new(.39f, .22f, .018f), new(-1.33f, .57f, -.715f), "be713c", "metal");
-        _bathEmbers.MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("a3572c"), EmissionEnabled = true,
-            Emission = new Color("d67a31"), EmissionEnergyMultiplier = .55f, Roughness = 1 };
-        for (var bar = 0; bar < 6; bar++) AddVisualBox(bath, "BathFireboxGrille" + bar, new(.018f, .25f, .015f), new(-1.495f + bar * .067f, .57f, -.702f), "383c33", "metal");
+        BuildMunchaIronwork(bath);
         AddBathFireboxSoot(bath);
         FacilityRod(bath, "BathFireboxHandle", new(-1.05f, .47f, -.69f), new(-1.05f, .65f, -.69f), .024f, "4b4d41");
         AddVisualBox(bath, "BathAshPan", new(.42f, .11f, .075f), new(-1.33f, .29f, -.72f), "55594d", "metal");
         FacilityRod(bath, "BathChimney", new(-1.58f, .99f, -1.31f), new(-1.58f, 3.88f, -1.31f), .095f, "2e2c28");
         DiscoveryCylinder(bath, "BathChimneyWeatherCap", .16f, .12f, .05f, new(-1.58f, 3.93f, -1.31f), "666c65");
-        FacilitySolid(bath, "BathStoveWoodGuard", new(.065f, .73f, 1.16f), new(-.71f, .39f, -1.09f), "4d3c2b", "wood_furniture");
+        FacilitySolid(bath, "BathStoveWoodGuard", new(.065f, .075f, 1.16f), new(-.71f, .73f, -1.09f), "6a4930", "wood_furniture");
+        foreach (float z in new[] { -1.58f, -.61f })
+            FacilitySolid(bath, "GuardUpright", new(.06f,.705f,.06f), new(-.71f,.3525f,z), "795036", "wood_furniture");
         for (var i = 0; i < 5; i++)
         {
             var a = new Vector3(-1.79f + (i % 3) * .17f, .12f + (i / 3) * .17f, .74f);
@@ -467,15 +406,7 @@ public partial class Act1ConnectedWorld
         var glassFilm = AddVisualBox(_bathCondensation, "WindowMoisture", new(.50f, .38f, .003f), new(.65f, 1.725f, -2.477f), "c5d1cb", "glass");
         glassFilm.MaterialOverride = new StandardMaterial3D { Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
             AlbedoColor = new Color(.71f, .77f, .74f, .26f), Roughness = .32f, CullMode = BaseMaterial3D.CullModeEnum.Disabled };
-        for (var drop = 0; drop < 26; drop++)
-        {
-            // Condensation stays inside the new 0.55 x 0.45 m pane and clear
-            // of its frame rails (sill rail top 1.5325, head rail bottom 1.9175).
-            var x = .42f + (drop * .137f) % .46f;
-            var y = 1.55f + (drop * .191f) % .32f;
-            var streak = AddVisualBox(_bathCondensation, "CondensationTrail" + drop, new(.005f, .017f + drop % 4 * .014f, .003f), new(x, y, -2.473f), "a6bdb5", "glass");
-            streak.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-        }
+        BuildMunchaDew(_bathCondensation);
         foreach (var x in new[] { -1.495f, -1.105f })
             AddVisualBox(bath, "BathVentFrameSide" + x, new(.04f, .35f, .035f), new(x, 2.045f, -2.383f), "594e3d", "wood");
         foreach (var y in new[] { 1.89f, 2.20f })
@@ -624,23 +555,29 @@ public partial class Act1ConnectedWorld
         if (FacilityNumber(_facilityProps, BathSteamKey, "until") > now) { player.NotifyTraversal("Пар ещё держится. Одного ковша достаточно."); return; }
         if (await CommitFacilityProps(new JsonArray {
             new JsonObject { ["propId"] = "bathhouse/water", ["ladles"] = water - 1 },
+            BathChange("ladle", false),
             new JsonObject { ["propId"] = BathSteamKey, ["until"] = now + (YardMechanism.Flag(_facilityProps, "bathhouse/vent", "open") ? 5 : 14), ["condensed"] = true } },
             "Вода зашипела на камнях. Стекло покрылось мелкими каплями; рядом отозвалась деревянная обшивка.",
-            _bathhouse!.ToGlobal(new(-1.33f, 1.03f, -1.09f)), "hollow_board")) PlayBathSteam();
+            _bathhouse!.ToGlobal(new(-1.33f, 1.03f, -1.09f)), "hollow_board"))
+        {
+            PlayBathSteam();
+            _bathSpirit?.Disturb("steam");
+        }
     }
 
-    /// <summary>
-    /// Presentation-only scoop at the oak tub: splash cue and prose, no ladle
-    /// count, no save write. The existing bucket/tank/vent interactions and
-    /// their state keep their own owners.
-    /// </summary>
-    private Task ScoopBathWater()
+    private async Task ScoopBathWater()
     {
-        if (!BathPlayerInside()) return Task.CompletedTask;
-        _bathSteamAtmosphere?.PlayWaterScoop();
-        (GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController)
-            ?.NotifyTraversal("Ковш зачерпнул холодной воды. По дереву кадки снова побежали капли, и пар шевельнулся над камнями.");
-        return Task.CompletedTask;
+        if (!BathPlayerInside()) return;
+        var full = BathFlag("ladle");
+        if (!full && FacilityNumber(_facilityProps,"bathhouse/water","ladles",8) < 1)
+        {
+            BathHint("Ведро пустое. В предбаннике есть бачок.");
+            return;
+        }
+        // Reserve a scoop visually. A unit leaves the shared supply only
+        // on actual use, in the same commit as the resulting steam or wash.
+        if (await SetBathFlag("ladle", !full, full ? "Вода снова в кадке." : "Полный ковш. На камни или на полок?", new(1.56f,1.22f,-1.83f)))
+            _bathSteamAtmosphere?.PlayWaterScoop();
     }
 
     private async Task RefillBathWater()
@@ -651,8 +588,12 @@ public partial class Act1ConnectedWorld
         var tank = FacilityNumber(_facilityProps, "bathhouse/water", "tankLadles", 40);
         var fill = Math.Min(8 - water, tank);
         if (fill <= 0) { (GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController)?.NotifyTraversal("Бачок пуст. Для сегодняшней топки воды больше не осталось."); return; }
-        await CommitFacilityProps(new JsonArray { new JsonObject { ["propId"] = "bathhouse/water", ["ladles"] = water + fill, ["tankLadles"] = tank - fill } },
-            "Вода из бачка снова наполнила ведро.", _bathhouse!.ToGlobal(new(-.82f, .49f, 1.91f)), "metal_rattle");
+        if (await CommitFacilityProps(new JsonArray { new JsonObject { ["propId"] = "bathhouse/water", ["ladles"] = water + fill, ["tankLadles"] = tank - fill } },
+            "Вода из бачка снова наполнила ведро.", _bathhouse!.ToGlobal(new(-.82f, .49f, 1.91f)), "metal_rattle"))
+        {
+            _bathSteamAtmosphere?.PlayWaterScoop();
+            _fillTime = .6f + .11f * (float)fill;
+        }
     }
 
     private async Task ToggleBathVent()
@@ -668,8 +609,9 @@ public partial class Act1ConnectedWorld
 
     private void ApplyBathhouseState()
     {
-        if (_bathhouse is null) return;
+        if (_bathhouse is null || _bathLadleTarget is null) return;
         if (_bathCondensation is not null) _bathCondensation.Visible = YardMechanism.Flag(_facilityProps, BathSteamKey, "condensed");
+        ProjectMunchaDetails();
         if (_bathWater is not null) _bathWater.Visible = FacilityNumber(_facilityProps, "bathhouse/water", "ladles", 8) > 0;
         if (_bathPurchasedMatches is not null) _bathPurchasedMatches.Visible = YardMechanism.Flag(_facilityProps, "shop/used/matches", "used");
         var logs = (int)Math.Clamp(FacilityNumber(_facilityProps, BathStoveKey, "logsRemaining", 5), 0, 5);
@@ -697,18 +639,18 @@ public partial class Act1ConnectedWorld
         }
         if (_bathSteam is not null) { _bathSteam.Emitting = steam && FacilityExteriorActive && !paused; _bathSteam.Visible = FacilityExteriorActive; _bathSteam.SpeedScale = paused ? 0 : 1; }
         if (_bathSmoke is not null) { _bathSmoke.Emitting = burn && FacilityExteriorActive && !paused; _bathSmoke.Visible = FacilityExteriorActive; _bathSmoke.SpeedScale = paused ? 0 : 1; }
-        TickBathAtmosphere(burn && !paused, GetProcessDeltaTime());
+        TickBathAtmosphere(burn, paused ? 0 : GetPhysicsProcessDeltaTime());
         if (_bathSteamAtmosphere is not null)
         {
             _bathSteamAtmosphere.Steamy = steam;
             _bathSteamAtmosphere.FireBurning = burn;
             var bathPlayer = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
-            _bathSteamAtmosphere.Tick(GetProcessDeltaTime(),
+            _bathSteamAtmosphere.Tick(GetPhysicsProcessDeltaTime(),
                 bathPlayer?.GlobalPosition ?? _bathhouse.GlobalPosition,
                 FacilityExteriorActive && !paused && bathPlayer is not null);
         }
         if (_bathStoveTarget is not null) _bathStoveTarget.Prompt = burn ? "Проверить топку" : "Растопить печь сухим поленом";
-        if (_bathWaterTarget is not null) _bathWaterTarget.Prompt = hot ? "Поддать воды на камни" : "Камни холодные — проверить печь";
+        if (_bathWaterTarget is not null) _bathWaterTarget.Prompt = hot ? BathFlag("ladle") ? "Поддать воды на камни" : "Зачерпнуть и поддать пару" : "Камни холодные — проверить печь";
         if (_bathVentTarget is not null) _bathVentTarget.Prompt = YardMechanism.Flag(_facilityProps, "bathhouse/vent", "open") ? "Закрыть отдушину" : "Открыть небольшую отдушину";
         // Мунча иясе: presentation-only manifestation. The public
         // Initialize/Tick contract stays open for the owner to re-wire; the
