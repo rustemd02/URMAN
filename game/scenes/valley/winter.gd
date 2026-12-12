@@ -149,10 +149,10 @@ func _daylight(_install=true):
 	sky_env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
 	sky_env.tonemap_white=4.8
 	sky_env.fog_sky_affect=.07
-	sky_env.glow_intensity=.92
-	sky_env.glow_hdr_threshold=.91
+	sky_env.glow_intensity=.56
+	sky_env.glow_hdr_threshold=1.18
 	sky_env.glow_hdr_scale=1.35
-	sky_env.glow_bloom=.035
+	sky_env.glow_bloom=.009
 	sky_env.adjustment_saturation=1.13
 	sky_env.adjustment_contrast=1.115
 	_time_of_day()
@@ -175,18 +175,19 @@ func _quality():
 		band[0].visibility_range_end=band[2] if low else band[1]
 
 func _time_of_day():
+	if land_shader: land_shader.set_shader_parameter("evening",night)
 	var mat=sky_env.sky.sky_material
 	sun_light.light_color=Color("ffcca0") if not night else Color("7d9de5")
-	sun_light.light_energy=.64 if night else 1.43
-	sky_env.ambient_light_color=Color("81a5de") if night else Color("adc7f6")
+	sun_light.light_energy=.76 if night else 1.43
+	sky_env.ambient_light_color=Color("93b3eb") if night else Color("adc7f6")
 	sky_env.ambient_light_energy=.23 if night else .46
-	sky_env.fog_density=.0062 if night else .0033
-	sky_env.fog_light_color=Color("57769b") if night else Color("c6cfe1")
+	sky_env.fog_density=.0049 if night else .0033
+	sky_env.fog_light_color=Color("617799") if night else Color("c6cfe1")
 	sky_env.fog_sun_scatter=.08 if night else .29
 	sky_env.tonemap_exposure=1.14 if night else 1.02
 	for key in {"sky_top":0,"sky_horizon":0,"ground_horizon":0,"cloud_tint":0,"key_color":0}:
 		var dusk={"sky_top":"3b6096","sky_horizon":"ffe2c2","ground_horizon":"d5c6cf","cloud_tint":"f6cfc783","key_color":"ffce9c"}
-		var blue={"sky_top":"0b2444","sky_horizon":"e4a998","ground_horizon":"6187ac","cloud_tint":"5678aabe","key_color":"aacaff"}
+		var blue={"sky_top":"102541","sky_horizon":"ffbb8b","ground_horizon":"6187ac","cloud_tint":"956782ae","key_color":"aacaff"}
 		mat.set_shader_parameter(key,Color(blue[key] if night else dusk[key]))
 	mat.set_shader_parameter("key_direction",sun_light.basis.z)
 	mat.set_shader_parameter("season_clouds",0)
@@ -630,10 +631,42 @@ func _woods():
 		if absf(p.y-_river_z(p.x))<38 or _lake_distance(p)<1.34 or i%4==0:
 			_tree(p,rng.randf_range(6.,14.),i%3!=0)
 
+# Half-metre light atlas shared by every terrain tile. Red stores window
+# spill, green stores contact shade. No additional lights or per-frame work.
+func _yard_light():
+	var atlas=Image.create(1280,1536,false,Image.FORMAT_RG8)
+	for i in lots.size():
+		var lot=lots[i]
+		var f:Vector2=lot.front
+		var side=f.orthogonal()
+		var centre:Vector2=lot.p-side*(1.93 if i%5 in [0,2] else 1.56)
+		var lit=i%5==0 if lot.far else i%7!=6
+		var pixel=Vector2i((centre+Vector2(320,448))*2.)
+		for y in range(pixel.y-23,pixel.y+24):
+			for x in range(pixel.x-23,pixel.x+24):
+				var delta=Vector2(x,y)*.5-Vector2(320,448)-centre
+				var along=delta.dot(f)
+				var across=absf(delta.dot(side))
+				var shade=1.-smoothstep(-.4,1.9,maxf(across-3.6,absf(along)-3.4))
+				var warm=0.
+				if lit and along>2. and along<10.:
+					var reach=(along-2.)/8.
+					var beam=absf(across-1.85)
+					var spread=.58+reach*1.25
+					var frame=smoothstep(.04,.19+reach*.51,beam)
+					warm=(1.-smoothstep(.2,1.,beam/spread))*(.44+.56*frame)
+					warm*=smoothstep(2.,3.7,along)*(1.-smoothstep(3.9,10.,along))
+				if shade+warm>0. and x>=0 and x<1280 and y>=0 and y<1536:
+					atlas.set_pixel(x,y,Color(warm,shade,0.))
+	atlas.generate_mipmaps()
+	return ImageTexture.create_from_image(atlas)
+
 func _landscape():
 	land_shader=ShaderMaterial.new()
 	land_shader.shader=load(LOCAL+"powder.gdshader")
 	land_shader.set_shader_parameter("simple",low)
+	land_shader.set_shader_parameter("yard_light",_yard_light())
+	land_shader.set_shader_parameter("evening",night)
 	land_shader.set_shader_parameter("field",ImageTexture.create_from_image(mask))
 	land_shader.set_shader_parameter("grit",load(PAINT+"snow_micro_response.png"))
 	land_shader.set_shader_parameter("fresh",load(PAINT+"snow_fresh_v2_albedo.png"))

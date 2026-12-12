@@ -58,11 +58,14 @@ void fragment() {
 	vec2 p = vec2(local.x + local.z, local.y);
 	float weave = texture(frost,p * vec2(.68,.75)).r;
 	float folds = .5+.5*cos(p.x*39.+seed*21.);
-	float lamp = .82+.18*cos(p.x*4.+seed*6.);
+	float lamp = .78+.22*cos(p.x*4.+seed*6.);
+	float side_light = smoothstep(.18,.93,fract(seed*7.31));
+	float gauze = .70+.30*smoothstep(.08,.33,abs(fract(p.x*.61+seed)-.5));
+	lamp *= gauze*(.92+.59*side_light);
 	float tint = .68+.41*weave+.17*folds;
-	vec3 linen = mix(vec3(1.,.51,.19),vec3(1.,.68,.37),seed);
+	vec3 linen = mix(vec3(1.,.36,.09),vec3(1.,.65,.32),seed);
 	ALBEDO = mix(vec3(.045,.078,.115),vec3(.29,.159,.079),occupied)*tint;
-	EMISSION = linen*tint*lamp*occupied*.97;
+	EMISSION = linen*tint*lamp*occupied*1.42;
 	ROUGHNESS = .25+.2*weave;
 }
 """

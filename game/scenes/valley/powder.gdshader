@@ -5,6 +5,8 @@ uniform sampler2D fresh : source_color,filter_linear_mipmap,repeat_enable;
 uniform sampler2D pack : source_color,filter_linear_mipmap,repeat_enable;
 uniform sampler2D detail : filter_linear_mipmap,repeat_enable;
 uniform sampler2D grit : filter_linear_mipmap,repeat_enable;
+uniform sampler2D yard_light : filter_linear_mipmap,repeat_disable;
+uniform bool evening;
 uniform bool simple;
 uniform bool fallback_cars=true;
 uniform vec4 vehicle;
@@ -72,6 +74,9 @@ void fragment(){
 		float broken=smoothstep(.15,.83,fine.r*.61+large.r*.39);
 		EMISSION=refl*(.12+broken*.64)*(vec3(.69,.31,.095)*pane+vec3(.47,.38,.21)*box);
 	}
+	vec2 yard=texture(yard_light,(p+vec2(320.25,448.25))/vec2(640.,768.)).rg;
+	ALBEDO*=1.-.49*yard.g;
+	EMISSION+=vec3(1.,.425,.115)*yard.r*(evening?.47:.083)*(.78+.36*fine.r);
 	vec2 rel=p-vehicle.xy;
 	vec2 offset=vec2(dot(rel,vec2(vehicle.z,-vehicle.w)),dot(rel,vec2(vehicle.w,vehicle.z)));
 	float occlusion=shadow_vehicle(offset);
