@@ -7613,14 +7613,20 @@ public partial class Act1ConnectedWorld : Node3D
     {
         var snowBank = surface == "snow_ground";
         var trodden = surface == "snow_trampled";
-        var crossSections = snowBank || trodden ? 9 : 5;
+        // Graded lanes are split on the final ground triangles. Only snow
+        // needs additional samples to model the displaced banks. Keep the
+        // centre vertex for the approach metadata in every season.
+        bool flatLane = !VillageSeason.Winter && trodden && centerline != null
+            && (name.StartsWith("OpenPartStreet_", StringComparison.Ordinal)
+                || name.StartsWith("FarBankStreet_", StringComparison.Ordinal));
+        float[] xProfile = flatLane ? [-.5f, 0f, .5f]
+            : snowBank || trodden ? [-.5f, -.38f, -.26f, -.12f, 0f, .12f, .26f, .38f, .5f]
+            : [-.5f, -.24f, 0f, .24f, .5f];
+        var crossSections = xProfile.Length;
         var lengthSections = conformToTerrain || centerline is not null ? Mathf.CeilToInt(length / .4f) + 1 : 7;
         var vertices = new Vector3[crossSections * lengthSections];
         var normals = new Vector3[vertices.Length];
         var uvs = new Vector2[vertices.Length];
-        var xProfile = snowBank || trodden
-            ? new[] { -.5f, -.38f, -.26f, -.12f, 0f, .12f, .26f, .38f, .5f }
-            : new[] { -0.5f, -0.24f, 0f, 0.24f, 0.5f };
         var phase = name.Length * 0.37f;
         var localTransform = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(yawDegrees)), center);
         var worldTransform = parent.GlobalTransform * localTransform;

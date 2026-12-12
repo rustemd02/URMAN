@@ -39,11 +39,12 @@ public partial class Act1ConnectedWorld
 
     // Final grading at the square changes the actual triangles after the
     // initial road pass. Reuse those faces for both rendering and shoe contact.
-    private void RefitNorthStreet(Vector3[] ground, Transform3D toWorld)
+    private void RefitNorthStreet(Vector3[] ground)
     {
         var lane = GetNode<MeshInstance3D>("Act1CoreWorldGreybox/NorthContinuousWinterRoads/Main");
-        var local = lane.GlobalTransform.AffineInverse() * toWorld;
-        for (int i = 0; i < ground.Length; i++) ground[i] = local * ground[i];
+        var local = lane.GlobalTransform.AffineInverse();
+        if (local != Transform3D.Identity)
+            for (int i = 0; i < ground.Length; i++) ground[i] = local * ground[i];
         lane.Mesh = StreetSurface(Transform3D.Identity, true, ground);
         NpcStreets.RemovePath(NorthLaneSupport);
         NpcStreets.Add(lane, NorthLaneSupport);
@@ -205,29 +206,42 @@ public partial class Act1ConnectedWorld
     private static Vector2 FlatRoadPoint(Vector3 p) => new(p.X, p.Z);
     private static Vector2I RoadCell(Vector2 p) => new(Mathf.FloorToInt(p.X / 2), Mathf.FloorToInt(p.Y / 2));
 
-    private void FitVillageStreets()
+    private Vector3[] FitVillageStreets()
     {
         NpcStreets.PendingPaving.Add(GetNode<MeshInstance3D>("Act1CoreWorldGreybox/SovkhozSquare/MaidanPaving"));
         var contact = GetNode<CollisionShape3D>(
             "Act1CoreWorldGreybox/AgentBExteriorWorld/AgentB_TerrainCollision/AgentB_TerrainFaces");
         var ground = ((ConcavePolygonShape3D)contact.Shape).GetFaces();
         var world = contact.GlobalTransform;
-        for (int i = 0; i < ground.Length; i++) ground[i] = world * ground[i];
-        var cells = new Dictionary<Vector2I, List<int>>();
+        if (world != Transform3D.Identity)
+            for (int i = 0; i < ground.Length; i++) ground[i] = world * ground[i];
+        // A compact index for this build only. Reserve cells for the road
+        // bounds, allowing one extra cell for the flared entrances to the square.
+        var bounds = NpcStreets.PendingPaving.Select(l => l.GlobalTransform * l.Mesh.GetAabb()).ToArray();
+        var extent = bounds.Aggregate((a,b) => a.Merge(b));
+        var minCell = RoadCell(FlatRoadPoint(extent.Position)) - Vector2I.One;
+        var maxCell = RoadCell(FlatRoadPoint(extent.End)) + Vector2I.One;
+        int stride = maxCell.X - minCell.X + 1;
+        int Cell(int x, int z) => (z - minCell.Y) * stride + x - minCell.X;
+        var cells = new List<int>?[stride * (maxCell.Y - minCell.Y + 1)];
+        foreach (var box in bounds)
+        {
+            var lo = RoadCell(FlatRoadPoint(box.Position)) - Vector2I.One;
+            var hi = RoadCell(FlatRoadPoint(box.End)) + Vector2I.One;
+            for (int z = lo.Y; z <= hi.Y; z++)
+            for (int x = lo.X; x <= hi.X; x++)
+                cells[Cell(x,z)] ??= new List<int>(12);
+        }
         for (int i = 0; i < ground.Length; i += 3)
         {
             var a = FlatRoadPoint(ground[i]);
             var b = FlatRoadPoint(ground[i+1]);
             var c = FlatRoadPoint(ground[i+2]);
-            var lo = RoadCell(a.Min(b).Min(c));
-            var hi = RoadCell(a.Max(b).Max(c));
+            var lo = RoadCell(a.Min(b).Min(c)).Max(minCell);
+            var hi = RoadCell(a.Max(b).Max(c)).Min(maxCell);
             for (int z = lo.Y; z <= hi.Y; z++)
             for (int x = lo.X; x <= hi.X; x++)
-            {
-                var cell = new Vector2I(x,z);
-                if (!cells.TryGetValue(cell, out var faces)) cells[cell] = faces = [];
-                faces.Add(i);
-            }
+                cells[Cell(x,z)]?.Add(i);
         }
         var visited = new int[ground.Length / 3];
         int stamp = 0;
@@ -272,12 +286,12 @@ public partial class Act1ConnectedWorld
                 points[i] = new(FlatRoadPoint(point), tex, extra, colors.Length == 0 ? Colors.White : colors[i]);
             }
             var output = new List<int>(indices.Length);
-            var positions = new List<Vector3>();
-            var normals = new List<Vector3>();
-            var texture = new List<Vector2>();
+            var positions = new List<Vector3>(points.Length);
+            var normals = new List<Vector3>(points.Length);
+            var texture = new List<Vector2>(points.Length);
             var secondary = new List<Vector2>();
             var tones = new List<Color>();
-            var remap = new Dictionary<RoadPoint,int>();
+            var remap = new Dictionary<RoadPoint,int>(points.Length);
             int Vertex(RoadPoint v, Vector3 origin, Vector3 n)
             {
                 if (remap.TryGetValue(v, out int index)) return index;
@@ -307,7 +321,7 @@ public partial class Act1ConnectedWorld
                 for (int z = lo.Y; z <= hi.Y; z++)
                 for (int x = lo.X; x <= hi.X; x++)
                 {
-                    if (!cells.TryGetValue(new(x,z), out var faces)) continue;
+                    if (cells[Cell(x,z)] is not { } faces) continue;
                     foreach (int i in faces)
                     {
                         if (visited[i/3] == stamp) continue;
@@ -327,8 +341,15 @@ public partial class Act1ConnectedWorld
                         {
                             var start = FlatRoadPoint(ground[i+edge]);
                             var delta = FlatRoadPoint(ground[i+(edge+1)%3]) - start;
+                            // Most candidates either miss this edge altogether
+                            // or need no new vertices. Keep the polygon in place.
                             var prev = input[count-1];
                             float last = sign * delta.Cross(prev.Xz-start);
+                            int inside = 0;
+                            for (int j = 0; j < count; j++)
+                                if (sign * delta.Cross(input[j].Xz-start) >= 0) inside++;
+                            if (inside == count) continue;
+                            if (inside == 0) { count = 0; break; }
                             int kept = 0;
                             for (int j = 0; j < count; j++)
                             {
@@ -371,9 +392,11 @@ public partial class Act1ConnectedWorld
                 mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, result);
                 mesh.SurfaceSetMaterial(0, source.SurfaceGetMaterial(0));
                 lane.Mesh = mesh;
+                NpcStreets.AddIndexed(toWorld, positions, output);
             }
-            NpcStreets.Add(lane);
+            else NpcStreets.Add(lane);
         }
         NpcStreets.PendingPaving.Clear();
+        return ground;
     }
 }

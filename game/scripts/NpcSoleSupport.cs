@@ -47,21 +47,36 @@ internal sealed class NpcWalkSurface
             var a = transform * vertices[i];
             var b = transform * vertices[i + 1];
             var c = transform * vertices[i + 2];
-            var ab = b - a;
-            var ac = c - a;
-            var det = ab.X * ac.Z - ab.Z * ac.X;
-            if (Mathf.Abs(det) < .000001f) continue;
-            var face = new Face(a, new Vector2(ac.Z, -ac.X) / det, new Vector2(-ab.Z, ab.X) / det, ab.Y, ac.Y, path);
-            var min = Cell(a.Min(b).Min(c));
-            var max = Cell(a.Max(b).Max(c));
-            for (var z = min.Y; z <= max.Y; z++)
-            for (var x = min.X; x <= max.X; x++)
-            {
-                var cell = new Vector2I(x, z);
-                if (!_cells.TryGetValue(cell, out var faces)) _cells[cell] = faces = [];
-                faces.Add(face);
-                touched?.Add(cell);
-            }
+            AddFace(a, b, c, path, touched);
+        }
+    }
+
+    // Consume the same CPU buffers that were just uploaded to the renderer.
+    internal void AddIndexed(Transform3D transform, List<Vector3> positions, List<int> indices, string? path = null)
+    {
+        HashSet<Vector2I>? touched = null;
+        if (path != null) _pathCells[path] = touched = new HashSet<Vector2I>();
+        for (int i = 0; i < indices.Count; i += 3)
+            AddFace(transform * positions[indices[i]], transform * positions[indices[i+1]],
+                transform * positions[indices[i+2]], path, touched);
+    }
+
+    private void AddFace(Vector3 a, Vector3 b, Vector3 c, string? path, HashSet<Vector2I>? touched)
+    {
+        var ab = b - a;
+        var ac = c - a;
+        var det = ab.X * ac.Z - ab.Z * ac.X;
+        if (Mathf.Abs(det) < .000001f) return;
+        var face = new Face(a, new Vector2(ac.Z, -ac.X) / det, new Vector2(-ab.Z, ab.X) / det, ab.Y, ac.Y, path);
+        var min = Cell(a.Min(b).Min(c));
+        var max = Cell(a.Max(b).Max(c));
+        for (var z = min.Y; z <= max.Y; z++)
+        for (var x = min.X; x <= max.X; x++)
+        {
+            var cell = new Vector2I(x, z);
+            if (!_cells.TryGetValue(cell, out var faces)) _cells[cell] = faces = [];
+            faces.Add(face);
+            touched?.Add(cell);
         }
     }
 

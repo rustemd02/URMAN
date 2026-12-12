@@ -120,6 +120,8 @@ public partial class Act1ConnectedWorld
         List<Transform3D> plants, float[] level, float mouth, int side, int hand)
     {
         var random = new System.Random(843 + 19 * side + hand);
+        // Independent streams keep plant density from rearranging the rocks.
+        var foliage = new System.Random(5217 + side * 197 + hand * 41);
         // Cross sections follow the channel, with a low gravel shelf, a cut
         // face and a buried seam beneath the unmodified grass at the rim.
         Vector3[] last = new Vector3[8], row = new Vector3[8];
@@ -159,16 +161,34 @@ public partial class Act1ConnectedWorld
                 }
             }
             float patch = Mathf.Sin(x*.57f + hand) + .66f*Mathf.Cos(x*1.35f - hand);
-            if (patch > -.54f)
+            // Choose pockets on the actual bank triangles. Keep bare gaps at
+            // the mouth and on the steep exposed faces between ledges.
+            if (i > (hand > 0 ? 15 : 0) && Mathf.Abs(x - SuspensionBridgeX) > 1.8f)
             {
-                foreach (int j in new[] { 2, 5, 6 })
+                for (int k = 0; k < 2; k++)
                 {
-                    if (random.NextSingle() > .58f + .3f*patch) continue;
-                    var root = row[j].Lerp(row[j+1], random.NextSingle() * .54f);
-                    root.Y -= .075f;
-                    var scale = 1.15f + random.NextSingle() * 1.15f;
-                    plants.Add(new Transform3D(new Basis(Vector3.Up, x*3.1f)
-                        * Basis.FromScale(Vector3.One * scale), root));
+                    int band = k == 0 ? 2 : foliage.NextSingle() < .78f ? 6 : 5;
+                    float clump = Mathf.Sin(.81f*x + 2.4f*band + hand)
+                        + .59f*Mathf.Cos(1.63f*x - band*hand) + .27f*patch;
+                    if (clump < -.36f || foliage.NextSingle() > .47f + .3f*clump) continue;
+                    var a = last[band]; var c = row[band+1];
+                    var b = last[band+1]; var d = row[band];
+                    var first = (b-a).Cross(c-a);
+                    var second = (c-a).Cross(d-a);
+                    bool upper = foliage.NextSingle() * (Mathf.Abs(first.Y) + Mathf.Abs(second.Y)) < Mathf.Abs(first.Y);
+                    var normal = (upper ? first : second).Normalized();
+                    if (band != 6 && Mathf.Abs(normal.Y) < .44f) continue;
+                    float u = foliage.NextSingle(), v = foliage.NextSingle();
+                    if (u+v > 1f) { u = 1f-u; v = 1f-v; }
+                    var root = a + (c-a)*u + ((upper ? b : d)-a)*v;
+                    // The last bank strip is buried under the grass to seal
+                    // the join. Keep roots on whichever surface is visible.
+                    var terrainY = Field.CollisionGround(root.X, root.Z);
+                    root.Y = Mathf.Max(terrainY, root.Y);
+                    float scale = .79f + foliage.NextSingle() * .83f;
+                    root.Y -= .035f * scale;
+                    var spin = new Basis(Vector3.Up, foliage.NextSingle() * Mathf.Tau);
+                    plants.Add(new Transform3D(spin * Basis.FromScale(new Vector3(scale,scale*1.11f,scale)), root));
                 }
             }
             if (i % 3 == 0 && patch < .54f)
@@ -220,6 +240,7 @@ public partial class Act1ConnectedWorld
         void fragment() {
             float h = UV2.x;
             float blotch = grain(UV * .51);
+            float grains = grain(UV * 19.7 + blotch * 1.3);
             float grit = grain(UV * 5.3);
             float layer = grain(vec2(UV.x * .37, UV.y * 3.2 + blotch * 2. + grit*.3));
             vec3 soil = mix(vec3(.073,.045,.026),vec3(.29,.194,.113),layer);
@@ -229,6 +250,8 @@ public partial class Act1ConnectedWorld
             vec3 pigment = mix(soil,green,max(moss,turf));
             float damp = smoothstep(.04,1.3,h + grit*.21);
             vec3 detail = texture(earth, UV*.38).rgb;
+            float close = 1. - smoothstep(.02,.10,max(length(dFdx(UV)),length(dFdy(UV))));
+            pigment *= 1. + (grains-.5)*.4*close;
             ALBEDO = pigment * (.56 + detail * 2.6) * mix(.39,1.,damp);
             ROUGHNESS = mix(.36,.93,damp);
             SPECULAR = .16;

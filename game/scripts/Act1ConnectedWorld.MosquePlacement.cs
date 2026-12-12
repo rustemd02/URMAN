@@ -62,10 +62,9 @@ public partial class Act1ConnectedWorld
     {
         var room = _mosqueRoom!;
         GradeCentralMosqueApproach(room);
-        FitVillageStreets();
-        var terrainContact = GetNode<CollisionShape3D>(
-            "Act1CoreWorldGreybox/AgentBExteriorWorld/AgentB_TerrainCollision/AgentB_TerrainFaces");
-        RefitNorthStreet(((ConcavePolygonShape3D)terrainContact.Shape).GetFaces(), terrainContact.GlobalTransform);
+        Vector3[] ground = [];
+        ProfileWorldBuildStep("fit-village-streets", () => ground = FitVillageStreets());
+        RefitNorthStreet(ground);
         BuildCentralMosqueAccessPath();
         // Cover both the occupied shell/annex and the new level garden, without
         // suppressing the surrounding square or modifying narrative objects.
