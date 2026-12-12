@@ -35,6 +35,6 @@ public partial class W01Controller
         var side = distance < 0f ? 0 : 1;
         if (_roadChoiceNoticed[side] || Math.Abs(distance) < RoadChoiceAt - 2f) return;
         _roadChoiceNoticed[side] = true;
-        ShowNightmareThought("За поворотом сугробы по пояс. К тропе надо от остановки.", 4);
+        PlayNightmareSample(NightmareStepsStream, ToGlobal(HutPathStart), -2f, 68f, 24f);
     }
 }

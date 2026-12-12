@@ -128,6 +128,7 @@ public partial class W01Controller
         BuildPrologueNotices();
         BuildPrologueForestLandmarks(thicket);
         BuildBeacons(thicket);
+        BuildBranchMist(thicket);
         BuildPrologueLandscape(thicket, originalGround);
         LoadThicketMeshLibrary();
         var dead = _thicketMeshes["DeadTree"];

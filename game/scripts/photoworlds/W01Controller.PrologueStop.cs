@@ -4,17 +4,12 @@ using Godot;
 
 namespace Urman.Godot;
 
-/// <summary>
-/// A late bus, a message from Babai and a light across the road. Aidar can
-/// signal back or cross without answering; only what he did carries into the ride.
-/// </summary>
 public partial class W01Controller
 {
     // ---- Staging, in metres along (u) and across (v) the first stretch of the trail -----------
     private const float StopRoadNear = 2.4f;
     private const float StopRoadFar = 8.4f;
     private const float StopLeaveAt = 8.9f;       // past the far edge of the road: the rule is broken
-    private const float StopPrintsFrom = 9.6f;    // the child's prints begin where the road ends
     private const float StopLampEnergy = 1.8f;
     private const float StopLampFillEnergy = .16f;
     private const float StopShelterFillEnergy = .28f;
@@ -30,22 +25,15 @@ public partial class W01Controller
     private Node3D? _stopMitten;
     private InteractionTarget? _stopMittenTarget;
     private bool _takingMitten;
-    private CanvasLayer? _stopCard;
-    private Label? _stopCardLabel;
     private readonly bool[] _stopFired = new bool[12];
     private bool _stopLeft;
-    private double _stopSignalAt = -1;
-    private double _replyAt = -1;
-    private bool _answeredSignal, _writingSignal, _signalInputReleased;
-    private Label? _signalPrompt;
-
     // The journal is available on demand, including before the voice or the signal.
     internal RuntimeBridge.PhotoWorldHintProjection StopJournalHint(bool branchMoved)
     {
         if (branchMoved)
             return new("prologue-exit", "К дороге", "За поворотом тропа выходит на поляну.", "Бегите по следам до конца поляны.");
         if (_loop == Loop.Escape)
-            return new("prologue-branch", "Отведите ветку", "За сторожкой тропу перегородила ветка.", LoopInstruction());
+            return new("prologue-branch", "За сторожкой", "За сторожкой тропу перегородила ветка.", LoopInstruction());
         return new("prologue-hut", LoopInstruction(), "Тропа к роднику", LoopInstruction());
     }
 
@@ -285,14 +273,14 @@ public partial class W01Controller
             MaterialOverride = PainterlyMaterialLibrary.ForColor("3b3129", "wood_bark")
         };
         stop.AddChild(stick);
-        _stopMitten = PrologueDeepForest.AddMitten(stop, mittenAt + new Vector3(.1f, 1.36f, 0f), new Vector3(0f, 30f, 172f));
+        _stopMitten = AddSpringMitten(stop, mittenAt + new Vector3(.1f, 1.36f, 0f), new Vector3(0f, 30f, 172f));
         // The thicket switches all its tree bodies to the walking collision layer.
         // Keep the mitten's ray target with the controller, outside that tree.
         _stopMittenTarget = new InteractionTarget
         {
             Name = "PrologueMittenPickup", Position = ToLocal(_stopMitten.GlobalPosition),
             CollisionLayer = 4, CollisionMask = 0,
-            InteractionId = "urman.fullgame:local/prologue/blue-mitten", Prompt = "Рассмотреть варежку",
+            InteractionId = "urman.fullgame:local/prologue/blue-mitten", Prompt = "Взять варежку",
             PresentationRepeatAvailable = () => _nightmareMoodApplied && !_nightmareClimax
                 && GodotObject.IsInstanceValid(_stopMitten) && _stopMitten.IsVisibleInTree(),
             PresentationRepeat = () => _ = TakePrologueMittenAsync()
@@ -300,32 +288,33 @@ public partial class W01Controller
         _stopMittenTarget.AddChild(new CollisionShape3D { Shape = new SphereShape3D { Radius = .32f } });
         AddChild(_stopMittenTarget);
 
-        // The place and the hour, written small in the corner.
-        _stopCard = new CanvasLayer { Name = "PrologueStopCard", Layer = 97 };
-        _stopCardLabel = new Label
-        {
-            Text = "Поворот на Кара-Урман\nДо рассвета ещё час.",
-            AnchorLeft = 0, AnchorRight = 0, AnchorTop = 1, AnchorBottom = 1,
-            OffsetLeft = 56, OffsetRight = 760, OffsetTop = -190, OffsetBottom = -96,
-            MouseFilter = Control.MouseFilterEnum.Ignore, Modulate = new Color(1, 1, 1, 0)
-        };
-        _stopCardLabel.AddThemeFontOverride("font", UrmanUiTheme.HandFont);
-        _stopCardLabel.AddThemeFontSizeOverride("font_size", 34);
-        _stopCardLabel.AddThemeColorOverride("font_color", new Color(.93f, .89f, .8f));
-        _stopCardLabel.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, .7f));
-        _stopCardLabel.AddThemeConstantOverride("outline_size", 6);
-        _stopCard.AddChild(_stopCardLabel);
-        _signalPrompt = new Label
-        {
-            Name = "AnswerTheLight", Visible = false, AnchorLeft = .5f, AnchorRight = .5f,
-            AnchorTop = .67f, AnchorBottom = .67f, OffsetLeft = -260, OffsetRight = 260,
-            HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore
-        };
-        _signalPrompt.AddThemeFontSizeOverride("font_size", 24);
-        _signalPrompt.AddThemeConstantOverride("outline_size", 6);
-        AccessibilityPresentation.ApplyToControl(_signalPrompt, _accessibility);
-        _stopCard.AddChild(_signalPrompt);
-        stop.AddChild(_stopCard);
+    }
+
+    // Same pair as the pinned photograph. Stitches follow the curved hand, on both sides.
+    private static Node3D AddSpringMitten(Node3D owner, Vector3 at, Vector3 rotation)
+    {
+        var mitten = PrologueDeepForest.AddMitten(owner, at, rotation);
+        var knit = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            varying vec3 local;
+            void vertex(){local=VERTEX;}
+            void fragment(){
+                vec2 p=local.xy+vec2(0.,.019);
+                float r=length(p);
+                float a=atan(p.y,p.x);
+                float spoke=abs(sin(a*3.0))*r;
+                float bar=1.-smoothstep(.004,.006,spoke);
+                float leaf=1.-smoothstep(.002,.0035,abs(spoke*.38-abs(r-.026)));
+                float star=max(bar,leaf*step(.024,r)*step(spoke,.022))*(1.-smoothstep(.043,.047,r));
+                float line=1.-smoothstep(.002,.004,abs(abs(local.y-.076)-.009));
+                float thread=cos(local.y*910.+abs(sin(local.x*530.))*2.);
+                ALBEDO=mix(vec3(.021,.068,.19),vec3(.76,.79,.74),max(star,line))*(.92+.08*thread);
+                ROUGHNESS=.97;
+            }
+            """ } };
+        mitten.GetChild<MeshInstance3D>(0).MaterialOverride = knit;
+        mitten.GetChild<MeshInstance3D>(2).MaterialOverride = PainterlyMaterialLibrary.ForColor("27457a", "fabric");
+        return mitten;
     }
 
     private void ResetPrologueStop()
@@ -333,19 +322,13 @@ public partial class W01Controller
         Array.Clear(_roadChoiceNoticed);
         Array.Clear(_stopFired);
         _stopLeft = false;
-        _stopSignalAt = -1;
-        _replyAt = -1;
-        HideSignalPrompt();
         ResetPhone();
-        ResetNotices();
         ResetBeacons();
         if (_stopLamp is { } lamp && GodotObject.IsInstanceValid(lamp)) lamp.LightEnergy = StopLampEnergy;
         if (_stopLampFill is { } fill && GodotObject.IsInstanceValid(fill)) fill.LightEnergy = StopLampFillEnergy;
         if (_stopShelterFill is { } bounce && GodotObject.IsInstanceValid(bounce)) bounce.LightEnergy = StopShelterFillEnergy;
         if (_stopBulb is { } bulb) bulb.EmissionEnergyMultiplier = 2f;
         RemoveDepartingCoach();
-        _direction?.Hide();
-        if (_stopCardLabel is { } card && GodotObject.IsInstanceValid(card)) card.Modulate = new Color(1, 1, 1, 0);
     }
 
     private bool StopOnce(int beat, bool condition)
@@ -366,10 +349,6 @@ public partial class W01Controller
         var u = fromStop.Dot(along);
         var v = fromStop.Dot(across);
 
-        // F00 already faces the road; on Continue the saved camera belongs to the player.
-        // The card in the corner.
-        if (_stopCardLabel is { } card && GodotObject.IsInstanceValid(card))
-            card.Modulate = new Color(1, 1, 1, Mathf.SmoothStep(1.2f, 2.8f, (float)t) * (1f - Mathf.SmoothStep(8f, 10f, (float)t)));
         // The bus pulls away down the road and is gone.
         if (_departingCoach is { } bus && GodotObject.IsInstanceValid(bus))
         {
@@ -383,10 +362,8 @@ public partial class W01Controller
         }
 
         TickStopPhone(player, t);
-        if (StopOnce(2, t > 8.6 && !PhoneVisible && !_stopLeft && !_noticesRead && _loop == Loop.Door))
-            ShowNightmareThought("Даже одной полоски нет. Как он это прислал?", 3);
-        if (StopOnce(1, _noticesRead && !PhoneVisible && !_stopLeft && _loop == Loop.Door))
-            ShowNightmareThought("Через сторожку к роднику… Бабай как раз там проедет. Пойду навстречу.", 4.5);
+        if (StopOnce(1, t > 1.15 && !_stopLeft && _loop == Loop.Door) && _noticeSheet is { } paper)
+            UiFoley.PlayWorld(this, paper.GlobalPosition, "forest/brush_rustle", -9, 8, 2);
         if (!_stopLeft)
         {
             _torchOverride = 0f; // under the lamp the torch stays in his pocket
@@ -397,85 +374,28 @@ public partial class W01Controller
                     : 1f - .08f * Mathf.Abs(Mathf.Sin((float)t * 31f)) - (Mathf.Sin((float)t * 2.3f) > .985f ? .5f : 0f);
                 lamp.LightEnergy = StopLampEnergy * buzz;
             }
-            // After the voice: two short blinks of a torch between the trunks.
-            if (StopOnce(3, _nightmareRecognitionAt > 0 && t >= _nightmareRecognitionAt + 4.5)) _stopSignalAt = t;
-            if (StopOnce(4, _stopSignalAt >= 0 && t >= _stopSignalAt + 1.2))
-                ShowNightmareThought("Два коротких. Мы так друг друга искали.", 3);
             if (u > StopLeaveAt + PrologueRoadBend(v)) LeavePrologueStop(player);
         }
-        {
-            var since = _stopSignalAt < 0 ? -1.0 : t - _stopSignalAt;
-            var replying = _replyAt >= 0 ? t - _replyAt : -1;
-            if (replying >= 0)
-            {
-                if (!_stopLeft && replying < 1.2)
-                    _torchOverride = (_accessibility.ReducedMotion || replying is < .34 or >= .78) ? 1f : 0f;
-                if (replying >= 1.45)
-                {
-                    if (StopOnce(10, true))
-                    {
-                        UiFoley.PlayWorld(this, ToGlobal(LoopShoulder), "forest/brush_rustle", -5f, 35f, 5f);
-                        ShowNightmareThought("Кто-то пошёл мне навстречу.", 2.5);
-                    }
-                }
-            }
-            var camera = GetViewport().GetCamera3D();
-            var facing = !PhoneVisible && _loop == Loop.Door && since >= 1.2 && !_stopLeft && !_answeredSignal && !_writingSignal
-                && camera is not null && (-camera.GlobalBasis.Z).Dot(camera.GlobalPosition.DirectionTo(ToGlobal(LoopShoulder))) > .77f;
-            if (facing && _signalPrompt is { } prompt)
-            {
-                if (!prompt.Visible || prompt.GetMeta("binding", "").AsString() != player.InteractionHint)
-                {
-                    prompt.SetMeta("binding", player.InteractionHint);
-                    prompt.Text = $"{player.InteractionHint}  Ответить фонариком";
-                    prompt.Show();
-                }
-                if (!Input.IsActionPressed("interact")) _signalInputReleased = true;
-                if (_signalInputReleased && Input.IsActionJustPressed("interact") && player.PeekRayTarget() is null)
-                    _ = AnswerForestSignalAsync();
-            }
-            else HideSignalPrompt();
-        }
-        // Walking past lets Aidar notice it. Only the focused object action takes it.
-        if (_stopMitten is { Visible: true } mitten && GodotObject.IsInstanceValid(mitten))
+        if (_stopMitten is { Visible: true } mitten && _loop == Loop.Door)
         {
             var gap = mitten.GlobalPosition.DistanceTo(player.GlobalPosition + Vector3.Up * 1.2f);
-            if (StopOnce(9, gap < 4.2f))
-                ShowNightmareThought(_noticesRead ? "Та же синяя варежка. Как на листке." : "Синяя варежка. Бабай про неё спрашивал.", 3);
-        }
-    }
-
-    private void HideSignalPrompt()
-    {
-        _signalInputReleased = false;
-        if (_signalPrompt is { } prompt && GodotObject.IsInstanceValid(prompt) && prompt.Visible) prompt.Hide();
-    }
-
-    private async Task AnswerForestSignalAsync()
-    {
-        if (_writingSignal || _answeredSignal || _stopLeft || _bridge is not { } bridge
-            || bridge.SessionIdentity is not { } session || bridge.ActiveSceneId != PrologueSceneId) return;
-        _writingSignal = true;
-        HideSignalPrompt();
-        try
-        {
-            if (await bridge.DispatchWorldPropsAsync(new JsonArray(new JsonObject
-                { ["propId"] = PrologueSignalKey, ["answered"] = true }))
-                && GodotObject.IsInstanceValid(this) && IsInsideTree() && GodotObject.IsInstanceValid(bridge)
-                && ReferenceEquals(session, bridge.SessionIdentity) && bridge.ActiveSceneId == PrologueSceneId)
+            if (StopOnce(9, gap < 3.2f))
             {
-                _answeredSignal = true;
-                _replyAt = _nightmareElapsed;
+                UiFoley.PlayWorld(this, mitten.GlobalPosition, "forest/brush_rustle", -7, 9, 2);
+                if (!_accessibility.ReducedMotion)
+                {
+                    var sway = mitten.CreateTween();
+                    sway.TweenProperty(mitten, "rotation:z", Mathf.DegToRad(149), .19);
+                    sway.TweenProperty(mitten, "rotation:z", Mathf.DegToRad(181), .31);
+                    sway.TweenProperty(mitten, "rotation:z", Mathf.DegToRad(172), .48);
+                }
             }
         }
-        catch (Exception error) { GD.PushWarning($"Could not answer the forest light: {error.Message}"); }
-        finally { _writingSignal = false; }
     }
 
     private void ProjectStopObjects(RuntimeBridge bridge, bool inPrologue)
     {
         var props = inPrologue ? bridge.SelectWorldProps() : default;
-        _answeredSignal = inPrologue && YardMechanism.Flag(props, PrologueSignalKey, "answered");
         if (_stopMittenTarget is not { } target || !GodotObject.IsInstanceValid(target)) return;
         if (_stopMitten is not { } mitten || !GodotObject.IsInstanceValid(mitten))
         {
@@ -499,17 +419,15 @@ public partial class W01Controller
         {
             var committed = await bridge.DispatchWorldPropsAsync(new JsonArray(new JsonObject
             {
-                ["propId"] = PrologueMittenKey, ["examined"] = true
+                ["propId"] = PrologueMittenKey, ["examined"] = true, ["taken"] = true
             }));
             if (!GodotObject.IsInstanceValid(target) ||
                 !target.IsPresentationCurrent(bridge, session) || bridge.ActiveSceneId != PrologueSceneId) return;
             if (!committed)
             {
-                ShowNightmareThought("Варежка осталась на палке.", 2);
                 return;
             }
             UiFoley.PlayWorld(this, target.GlobalPosition, "forest/brush_rustle", -14f, 8f, 2f);
-            ShowNightmareThought("Внутри ещё тепло.", 3.5);
         }
         catch (Exception error)
         {

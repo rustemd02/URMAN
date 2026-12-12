@@ -69,7 +69,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     private const float RootPassagePlaneHalfDepth = 1.15f;
     private const float RootPassageExitSweepDistance = 0.36f;
     private const float RootPassagePlaneSideEpsilon = 0.05f;
-    private const float PrologueBranchHintQuestionDistance = 18f;
     private const string SnowGrainPath = "res://assets/textures/painterly/snow_micro_normal.png";
     private const string FreshSnowTexturePath = "res://assets/textures/painterly/snow_fresh_v1_albedo.png";
     private const string TrampledSnowTexturePath = "res://assets/textures/painterly/snow_trampled_v2_albedo.png";
@@ -280,17 +279,9 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     private string? _branchMoveInteractionId;
     private string? _branchMoveSceneId;
     private object? _branchMoveSession;
-    private bool _branchMoveInProgress;
+    private bool _branchMoveInProgress, _branchCommitPending;
     private Button? _prologueSkipButton;
-    private string _prologueSkipCaption = string.Empty;
-    private Viewport? _prologueUiViewport;
-    private PanelContainer? _prologueHintPanel;
-    private Label? _prologueHintQuestionLabel;
-    private Label? _prologueHintAccessLabel;
-    private string? _prologueHintQuestion;
-    private string? _prologueHintApproach;
-    private string? _prologueHintKey;
-    private bool _prologueHintAvailable;
+    private FirstPersonController? _prologueHudOwner;
     private AccessibilitySettingsSnapshot _accessibility = AccessibilitySettingsSnapshot.Default;
 
     internal bool BuildForestEpisodeOnReady { get; set; } = true;
@@ -365,14 +356,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         var wasReducedMotion = _accessibility.ReducedMotion;
         _accessibility = settings;
         ApplyShuraleAccessibilitySettings(settings, wasReducedMotion);
-        if (GodotObject.IsInstanceValid(_signalPrompt)) AccessibilityPresentation.ApplyToControl(_signalPrompt, settings);
-        if (_prologueSkipButton is not { } button || !GodotObject.IsInstanceValid(button)) return;
-        AccessibilityPresentation.ApplyToControl(button, settings);
-        if (_prologueHintPanel is { } hintPanel && GodotObject.IsInstanceValid(hintPanel))
-            AccessibilityPresentation.ApplyToControl(hintPanel, settings);
-        if (_prologueVoiceCaption is { } voiceCaption && GodotObject.IsInstanceValid(voiceCaption))
-            AccessibilityPresentation.ApplyToControl(voiceCaption, settings);
-        RefitPrologueSkipButton();
     }
 
     public override void _ExitTree()
@@ -390,9 +373,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         ExitForestFieldPrintPresentation();
         ExitShuralePresentation();
         _rootLinkExitSweep.Dispose();
-        if (_prologueUiViewport is { } viewport && GodotObject.IsInstanceValid(viewport))
-            viewport.SizeChanged -= RefitPrologueSkipButton;
-        _prologueUiViewport = null;
+        SetPrologueHudHidden(false);
         _bridge = null;
         _branchTarget = null;
         _prologueEndTarget = null;
@@ -400,13 +381,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         _prologuePhotoTarget = null;
         _prologuePhotoCard = null;
         _prologueSkipButton = null;
-        _prologueHintPanel = null;
-        _prologueHintQuestionLabel = null;
-        _prologueHintAccessLabel = null;
-        _prologueHintQuestion = null;
-        _prologueHintApproach = null;
-        _prologueHintKey = null;
-        _prologueHintAvailable = false;
         _branchAnimation = null;
         _branchMoveInteractionId = null;
         _branchMoveSceneId = null;
@@ -1704,7 +1678,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         SetCollisionLayer(_leftRootBody, 1u);
         SetCollisionLayer(_rightRootBody, 1u);
         EnsureBranchTarget(interaction.Item1, interaction.Item2);
-        _branchTarget?.SetPresentationEnabled(!projection.Moved);
+        _branchTarget?.SetPresentationEnabled(projection.ActiveSceneId == ForestSceneId && !projection.Moved);
         SetPrologueEndVisible(bridge, projection.ActiveSceneId == PrologueSceneId);
         SetPrologueSkipVisible(bridge, projection.ActiveSceneId == PrologueSceneId);
         ApplyForestWorldGuardProjection(projection);
@@ -1982,10 +1956,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             return false;
 
         if (projection.ActiveSceneId == PrologueSceneId && _loop < Loop.Escape)
-        {
-            ShowNightmareThought(LoopInstruction(), 3);
             return false;
-        }
         _branchMoveInProgress = true;
         _branchMoveInteractionId = interactionId;
         _branchMoveSceneId = projection.ActiveSceneId;
@@ -2049,6 +2020,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
 
         try
         {
+            _branchCommitPending = true;
             await bridge.DispatchInteractionAsync(interactionId);
         }
         catch (Exception exception)
@@ -2058,6 +2030,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
                 ApplyProjection();
             return;
         }
+        finally { _branchCommitPending = false; }
 
         if (!GodotObject.IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion()) return;
         if (!GodotObject.IsInstanceValid(bridge) || !ReferenceEquals(session, bridge.SessionIdentity))
@@ -2083,7 +2056,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
 
     public override void _Input(InputEvent inputEvent)
     {
-        if (HandleNoticesInput(inputEvent)) return;
         if (HandleCoachInput(inputEvent)) return;
         // A configured Pause binding belongs to the normal pause shell, even
         // when it shares a key with skipping. The dedicated action avoids
@@ -2144,51 +2116,28 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     private void BuildPrologueUi()
     {
         _prologueSkipButton = GetNode<Button>("PrologueUI/SkipButton");
-        _prologueSkipButton.ThemeTypeVariation = UrmanUiTheme.QuietButton;
-        _prologueSkipButton.FocusMode = Control.FocusModeEnum.All;
-        _prologueSkipButton.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _prologueSkipButton.Pressed += OnPrologueSkipPressed;
+        // _Input and the coach share this availability flag. No pointer or focus
+        // target should steal an interaction through the transparent overlay.
+        _prologueSkipButton.Modulate = Colors.Transparent;
+        _prologueSkipButton.MouseFilter = Control.MouseFilterEnum.Ignore;
+        _prologueSkipButton.FocusMode = Control.FocusModeEnum.None;
         _prologueSkipButton.Visible = false;
         _prologueSkipButton.Disabled = true;
-        BuildPrologueVoiceCaption(_prologueSkipButton.GetParent());
-        _prologueHintPanel = new PanelContainer
-        {
-            Name = "HintAccessPanel",
-            ThemeTypeVariation = UrmanUiTheme.SubtitlePanel,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Visible = false
-        };
-        var hintLayout = new VBoxContainer { Name = "HintAccess", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        hintLayout.AddThemeConstantOverride("separation", UrmanUiTheme.Space.Xs);
-        _prologueHintQuestionLabel = new Label
-        {
-            Name = "Question",
-            ThemeTypeVariation = UrmanUiTheme.Subtitle,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            MouseFilter = Control.MouseFilterEnum.Ignore
-        };
-        _prologueHintAccessLabel = new Label
-        {
-            Name = "Access",
-            ThemeTypeVariation = UrmanUiTheme.Hint,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            MouseFilter = Control.MouseFilterEnum.Ignore
-        };
-        hintLayout.AddChild(_prologueHintQuestionLabel);
-        hintLayout.AddChild(_prologueHintAccessLabel);
-        _prologueHintPanel.AddChild(hintLayout);
-        _prologueSkipButton.GetParent().AddChild(_prologueHintPanel);
-        var viewport = GetViewport();
-        viewport.SizeChanged += RefitPrologueSkipButton;
-        _prologueUiViewport = viewport;
+    }
+
+    private void SetPrologueHudHidden(bool hidden)
+    {
+        var next = hidden ? GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController : null;
+        if (ReferenceEquals(_prologueHudOwner, next)) return;
+        if (_prologueHudOwner is { } previous && GodotObject.IsInstanceValid(previous))
+            previous.SetPrologueHudHidden(false);
+        _prologueHudOwner = next;
+        next?.SetPrologueHudHidden(true);
     }
 
     private void SetPrologueSkipVisible(RuntimeBridge bridge, bool visible)
     {
+        SetPrologueHudHidden(visible);
         if (_prologueSkipButton is not { } button || !GodotObject.IsInstanceValid(button)) return;
         if (visible && _prologueSkipTarget is null)
         {
@@ -2204,26 +2153,8 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         }
 
         _prologueSkipTarget?.SetPresentationEnabled(visible);
-        var hintPanelVisible = _prologueHintPanel is { } hintPanel
-            && GodotObject.IsInstanceValid(hintPanel)
-            && hintPanel.Visible;
-        var hint = visible && hintPanelVisible ? bridge.CurrentPhotoWorldHint() : null;
-        _prologueHintQuestion = string.IsNullOrWhiteSpace(hint?.Question) ? null : hint.Question;
-        _prologueHintApproach = string.IsNullOrWhiteSpace(hint?.Action) ? null : hint.Action;
-        _prologueHintKey = hint?.Key;
-        _prologueHintAvailable = _prologueHintQuestion is not null;
-        _prologueSkipCaption = bridge.ResolveText(PrologueSkipLabelTextId);
         button.Visible = visible;
         RefreshPrologueSkipButtonState();
-    }
-
-    private void OnPrologueSkipPressed()
-    {
-        if (GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController { ModalOpen: false }
-            || _prologueSkipButton is not { Visible: true, Disabled: false }
-            || _prologueSkipTarget is not { } target || !GodotObject.IsInstanceValid(target))
-            return;
-        target.Interact();
     }
 
     private void RefreshPrologueSkipButtonState()
@@ -2237,76 +2168,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
 
         var player = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
         button.Disabled = player is not { ModalOpen: false } || _prologueSkipTarget?.IsAvailable() != true;
-        var gamepad = player?.CurrentInputDevice == "gamepad";
-        var caption = $"{InputBindingService.ActionHint(PrologueSkipAction, gamepad)} {_prologueSkipCaption}";
-        if (!string.Equals(button.Text, caption, StringComparison.Ordinal)) button.Text = caption;
-        if (_prologueHintPanel is { } hintPanel && GodotObject.IsInstanceValid(hintPanel) && hintPanel.Visible)
-        {
-            var showBranchQuestion = _prologueHintKey != "prologue-branch"
-                || player is not null && IsPrologueBranchFramedForQuestion(player);
-            var question = (showBranchQuestion ? _prologueHintQuestion : _prologueHintApproach) ?? string.Empty;
-            var access = _prologueHintAvailable
-                ? $"Подробнее — {InputBindingService.ActionHint("journal", gamepad)}"
-                : string.Empty;
-            if (_prologueHintQuestionLabel is { } questionLabel
-                && !string.Equals(questionLabel.Text, question, StringComparison.Ordinal))
-                questionLabel.Text = question;
-            if (_prologueHintAccessLabel is { } hintLabel
-                && !string.Equals(hintLabel.Text, access, StringComparison.Ordinal))
-                hintLabel.Text = access;
-        }
-    }
-
-    private bool IsPrologueBranchFramedForQuestion(FirstPersonController player)
-    {
-        if (_branchVisual is not { Visible: true } branch || !GodotObject.IsInstanceValid(branch)
-            || _gripCenter is not { } grip || !GodotObject.IsInstanceValid(grip)
-            || player.ModalOpen
-            || player.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true } camera)
-            return false;
-
-        var eye = camera.GlobalPosition;
-        var point = grip.GlobalPosition;
-        var distance = eye.DistanceTo(point);
-        if (distance > PrologueBranchHintQuestionDistance) return false;
-
-        // _Process already refreshes this panel; delay the question until its
-        // authored grip point falls inside the current camera frame.
-        var local = camera.ToLocal(point);
-        if (local.Z >= -0.05f) return false;
-        var viewport = camera.GetViewport().GetVisibleRect().Size;
-        if (viewport.X <= 0f || viewport.Y <= 0f) return false;
-        var aspect = viewport.X / viewport.Y;
-        var tangent = Mathf.Tan(Mathf.DegToRad(camera.Fov) * 0.5f);
-        var halfWidth = camera.KeepAspect == Camera3D.KeepAspectEnum.Width ? tangent : tangent * aspect;
-        var halfHeight = camera.KeepAspect == Camera3D.KeepAspectEnum.Width ? tangent / aspect : tangent;
-        return Math.Abs(local.X / -local.Z) <= halfWidth
-            && Math.Abs(local.Y / -local.Z) <= halfHeight;
-    }
-
-    private void RefitPrologueSkipButton()
-    {
-        if (_prologueSkipButton is not { } button || !GodotObject.IsInstanceValid(button)) return;
-        var viewport = GetViewport().GetVisibleRect().Size;
-        var width = Mathf.Clamp(viewport.X * .25f, 220f, 320f);
-        var hintWidth = Mathf.Clamp(viewport.X * .42f, 280f, 560f);
-        var height = Mathf.Max(56f, 52f * (float)_accessibility.TextScale);
-        button.AnchorLeft = button.AnchorRight = 1f;
-        button.AnchorTop = button.AnchorBottom = 1f;
-        button.OffsetLeft = -width - 24f;
-        button.OffsetRight = -24f;
-        button.OffsetTop = -24f - height;
-        button.OffsetBottom = -24f;
-        button.CustomMinimumSize = new Vector2(width, height);
-        if (_prologueHintPanel is { } hintPanel && GodotObject.IsInstanceValid(hintPanel))
-        {
-            hintPanel.AnchorLeft = hintPanel.AnchorRight = 1f;
-            hintPanel.AnchorTop = hintPanel.AnchorBottom = 0f;
-            hintPanel.OffsetLeft = -hintWidth - 24f;
-            hintPanel.OffsetRight = -24f;
-            hintPanel.OffsetTop = 24f;
-            hintPanel.OffsetBottom = hintPanel.OffsetTop + Mathf.Max(152f, 152f * (float)_accessibility.TextScale);
-        }
     }
 
     private void EnsureBranchTarget(string interactionId, string prompt)

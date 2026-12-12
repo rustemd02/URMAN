@@ -235,24 +235,11 @@ public partial class Act1DemoRoot
         {
             var before = _photoNivaEvidenceClock;
             _photoNivaEvidenceClock += delta;
-            // Mansur taps the steering wheel while thinking. The same rhythm now has an ordinary source.
-            if (_photoNivaHutKnocked && _rideCamera is { } seat && GodotObject.IsInstanceValid(seat))
-            {
-                void Tap(float when)
-                {
-                    if (before < when && _photoNivaEvidenceClock >= when)
-                        UiFoley.PlayWorld(this, seat.GlobalPosition - seat.GlobalBasis.X*.75f - seat.GlobalBasis.Z*.5f,
-                            "wood_tap", -13, 4, 1);
-                }
-                Tap(3.08f);
-                Tap(3.36f);
-                Tap(3.90f);
-            }
             if (before < 4f && _photoNivaEvidenceClock >= 4f)
                 ShowPrologueCaption(_photoNivaHutKnocked
                     ? _photoNivaMittenTaken
                         ? "Мансур бабай: «У остановки. Ты сел и сразу уснул»."
-                        : "Мансур бабай: «У остановки, улым. Ты ещё в стекло постучал»."
+                        : "Мансур бабай: «У остановки, улым. Я тебя еле разбудил»."
                     : _photoNivaSignalAnswered ? "Мансур бабай: «Не я. Я тебе не мигал»."
                         : "Мансур бабай: «Ты с этой книгой и задремал».", 2.9);
             if (before < 7.2f && _photoNivaEvidenceClock >= 7.2f)

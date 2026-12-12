@@ -795,17 +795,6 @@ public partial class W01Controller
         _passingSound = null;
     }
 
-    private string PursuitInstruction(FirstPersonController player)
-    {
-        if (_nightmareSilence) return "Дойти до машины";
-        if (!_pursuitActive) return "По следам к дороге";
-        var target = _pursuitLights is null ? "по следам" : "к фарам";
-        if (player.IsSprinting && _pursuitGap > 3f && _pursuitAge > 2f)
-            return _pursuitLights is null ? "Держаться следов" : "К фарам";
-        var key = InputBindingService.ActionHint("sprint", player.CurrentInputDevice == "gamepad");
-        return _pursuitGap <= 3f ? $"За спиной!  {key} Бежать {target}" : $"{key} Бежать {target}";
-    }
-
     // Only metres gained down the trail count. Turning the camera or sprinting
     // against a tree buys no distance. A missed grab gives the player a head start.
     private float AdvancePursuer(FirstPersonController player, float p, float dt)
@@ -846,15 +835,12 @@ public partial class W01Controller
         // No camera override, input lock, health loss or checkpoint reload.
         if (_pursuitGap <= 1.2f && p >= _pursuitRearm && _pursuitSnag <= 0f)
         {
-            var firstGrab = _pursuitRearm == 0f;
             _pursuitRearm = p + 12f;
             _pursuitSnag = 1.55f;
             var shoulder = shadow.GlobalPosition + Vector3.Up * 1.42f;
             UiFoley.PlayWorld(this, shoulder, "forest/rush_close", -2f, 12f, 3f);
             UiFoley.PlayWorld(this, player.GlobalPosition + Vector3.Up, "forest/brush_rustle", -4f, 8f, 2f);
             if (!_accessibility.ReducedMotion) _torchFailure = .38f;
-            if (firstGrab && _prologueCaptionRemaining <= 0)
-                ShowNightmareThought("Чуть куртку не порвало…", 1.7);
         }
         if (_pursuitSnag > 1.22f) player.HoldPaceScale(.58f);
         return pressure;
@@ -874,7 +860,8 @@ public partial class W01Controller
             _pursuitProgress = p;
             HideDreadActors();
             RunAcrossTrail(player, p, 8f);
-            ShowNightmareThought("Оно за мной!", 1.8);
+            UiFoley.PlayWorld(this, ToGlobal(PrologueRoutePoint(p + 8f, -3f, .6f)),
+                "forest/runner_past", -5f, 30f, 6f);
             _pursuitSide = -1f;
             _pursuitStepIn = .36f;
             UiFoley.PlayWorld(this, ToGlobal(PrologueRoutePoint(p - 4f, -5f, 1f)),
@@ -938,7 +925,6 @@ public partial class W01Controller
                 var source = ear + ear.DirectionTo(_lastFootfall + Vector3.Up * 1.4f) * 1.15f;
                 var breath = UiFoley.PlayWorld(this, source, "forest/gasp", -10, 5, 1);
                 if (breath is not null) breath.PitchScale = .71f;
-                if (_accessibility.Subtitles) ShowNightmareThought("[Чужой вдох совсем рядом]", 1.5);
             }
         }
         if (_pursuitOverrun == 0 || (_pursuitStepIn -= dt) > 0) return;

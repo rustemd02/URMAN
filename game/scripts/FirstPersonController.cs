@@ -605,6 +605,14 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         Input.MouseMode = open ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Captured;
     }
 
+    // Leave ray selection and action dispatch live. Vehicle visibility, modal
+    // tint and accessibility changes can still update independently.
+    internal void SetPrologueHudHidden(bool hidden)
+    {
+        if (GodotObject.IsInstanceValid(_interactionPrompt)) _interactionPrompt.Visible = !hidden;
+        if (GodotObject.IsInstanceValid(_reticle)) _reticle.Modulate = hidden ? Colors.Transparent : Colors.White;
+    }
+
     private void RefreshModalHud()
     {
         // A load can overlap a reader or menu. The vehicle owns Reticle.Visible,

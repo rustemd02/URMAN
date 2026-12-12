@@ -1,6 +1,4 @@
-using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
 using Godot;
 
 namespace Urman.Godot;
@@ -8,11 +6,10 @@ namespace Urman.Godot;
 public partial class W01Controller
 {
     private Node3D? _prologueTracks;
-    private Label? _prologueVoiceCaption;
+    private Node3D? _escapeTracks;
     private object? _prologueExitSession;
     private bool _prologueEndNoticed;
     private bool _prologueExitDispatching;
-    private double _prologueCaptionRemaining;
     private static Vector2 PrologueMittenPoint => new(BranchF01.X + 3.5f, BranchF01.Z + 6f);
 
     private void BuildPrologueTracks()
@@ -20,7 +17,6 @@ public partial class W01Controller
         var trail = new Node3D { Name = "NightmareFootprints", Visible = false };
         _prologueTracks = trail;
         AddChild(trail);
-        var rims = new List<Transform3D>();
         var soles = new List<Transform3D>();
         var heels = new List<Transform3D>();
         var left = true;
@@ -32,7 +28,6 @@ public partial class W01Controller
             var point = here + side * ((left ? -.12f : .12f) * grown + .1f * Mathf.Sin(along * .31f));
             point.Y = ForestGroundHeight(point.X, point.Z);
             var basis = new Basis(Vector3.Up, Mathf.Atan2(-direction.X, -direction.Z) + (left ? .11f : -.11f));
-            rims.Add(new Transform3D(basis * Basis.FromScale(new Vector3(.72f * grown, 1f, 1.55f * grown)), point + Vector3.Up * .024f));
             soles.Add(new Transform3D(basis * Basis.FromScale(new Vector3(.85f * grown, 1f, 1.4f * grown)), point + basis * new Vector3(0, .028f, -.035f * grown)));
             heels.Add(new Transform3D(basis * Basis.FromScale(new Vector3(grown, 1f, grown)), point + basis * new Vector3(0, .029f, .075f * grown)));
             left = !left;
@@ -40,12 +35,45 @@ public partial class W01Controller
         var length = HutPathStart.DistanceTo(HutTrailPoint(1f));
         for (var along = 0f; along < length; along += .54f + .06f * Mathf.Sin(along * .8f))
             Stamp(HutTrailPoint(along / length), HutTrailPoint((along + .5f) / length), along, .82f);
-        // The fainter, older tracks resume deeper in the forest for those who explore past the cabin.
-        for (var along = 46f; along < PrologueRouteLength - 4f; along += .88f)
-            Stamp(PrologueRoutePoint(along, 0f), PrologueRoutePoint(along + .5f, 0f), along,
-                Mathf.Lerp(.76f, 1.38f, along / PrologueRouteLength));
         BuildTroddenTrail(trail);
+        AddBootPrints(trail, soles, heels, false);
+        soles.Clear();
+        heels.Clear();
 
+        // The return trail only appears after the encounter. Walk out of the doorway
+        // before turning around the log ends, then join the cleared lane towards F01.
+        var escape = _escapeTracks = new Node3D { Name = "FreshEscapeTracks", Visible = false };
+        trail.AddChild(escape);
+        var front = (HutPathStart - PrologueHutPosition).Slide(Vector3.Up).Normalized();
+        var right = Vector3.Up.Cross(front);
+        var porch = HutTrailPoint(1f);
+        const float join = 46f;
+        var bends = new[] { porch - front * .8f, porch + front * .46f,
+            porch + right * 3.64f + front * .41f, porch + right * 4.4f - front * .62f,
+            PrologueRoutePoint(join, 0f) };
+        var stride = 0f;
+        for (var i = 1; i < bends.Length; i++)
+        {
+            var a = bends[i - 1];
+            var b = bends[i];
+            var distance = (b - a).Slide(Vector3.Up).Length();
+            for (; stride < distance; stride += .61f)
+                Stamp(a.Lerp(b, stride / distance), b, stride, 1.12f);
+            stride -= distance;
+        }
+        for (var along = join + stride; along < PrologueRouteLength - 4f; along += .78f)
+            Stamp(PrologueRoutePoint(along, 0f), PrologueRoutePoint(along + .5f, 0f), along,
+                Mathf.Lerp(1.05f, 1.38f, along / PrologueRouteLength));
+        AddBootPrints(escape, soles, heels, true);
+    }
+
+    private void TickEscapeTracks(bool visible)
+    {
+        if (_escapeTracks is { } tracks && tracks.Visible != visible) tracks.Visible = visible;
+    }
+
+    private static void AddBootPrints(Node3D trail, List<Transform3D> soles, List<Transform3D> heels, bool fresh)
+    {
         // With a drawn boot print in the texture slot, each step is that print
         // lying on the snow; without it, the two simple pressed shapes below.
         if (PrologueTextureSlot("footprint_decal", null) is { } printTexture)
@@ -67,11 +95,9 @@ public partial class W01Controller
             return;
         }
         PrologueDeepForest.AddPrintLayer(trail, "Soles", soles,
-            new CylinderMesh { TopRadius = .064f, BottomRadius = .069f, Height = .004f, RadialSegments = 12 }, "8999ac");
+            new CylinderMesh { TopRadius = .064f, BottomRadius = .069f, Height = .004f, RadialSegments = 12 }, fresh ? "5c7086" : "8999ac");
         PrologueDeepForest.AddPrintLayer(trail, "Heels", heels,
-            new CylinderMesh { TopRadius = .045f, BottomRadius = .05f, Height = .004f, RadialSegments = 10 }, "7c8ca1");
-
-
+            new CylinderMesh { TopRadius = .045f, BottomRadius = .05f, Height = .004f, RadialSegments = 10 }, fresh ? "50637b" : "7c8ca1");
     }
 
     /// <summary>
@@ -136,31 +162,6 @@ public partial class W01Controller
         });
     }
 
-    private void BuildPrologueVoiceCaption(Node layer)
-    {
-        _prologueVoiceCaption = new Label
-        {
-            Name = "ForestVoiceCaption",
-            ThemeTypeVariation = UrmanUiTheme.Subtitle,
-            AnchorLeft = .5f,
-            AnchorRight = .5f,
-            AnchorTop = 1f,
-            AnchorBottom = 1f,
-            OffsetLeft = -490f,
-            OffsetRight = 490f,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            OffsetTop = -160f,
-            OffsetBottom = -92f,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Visible = false
-        };
-        _prologueVoiceCaption.AddThemeFontSizeOverride("font_size", (int)(30 * _accessibility.TextScale));
-        _prologueVoiceCaption.AddThemeConstantOverride("outline_size", 7);
-        layer.AddChild(_prologueVoiceCaption);
-    }
-
     private void ResetPrologueExitTracking(object? session)
     {
         if (_prologueExitSession is not null) PrologueVoice.StopSpatial(this);
@@ -168,8 +169,7 @@ public partial class W01Controller
         _prologueExitSession = session;
         _prologueEndNoticed = false;
         _prologueExitDispatching = false;
-        _prologueCaptionRemaining = 0;
-        if (_prologueVoiceCaption is { } caption) caption.Hide();
+        TickEscapeTracks(false);
     }
 
     private void ProcessPrologueExit()
@@ -197,39 +197,20 @@ public partial class W01Controller
                 StartCoach(player);
         }
         if (TickCoach(GetProcessDeltaTime())) return;
-        TickNotices(player);
         DevForestCaptureTick(player, GetProcessDeltaTime());
         if (_nightmareClimax && !ProloguePresentationPaused())
         {
-            // The walker is held for the finale (which reads as a modal below), but
-            // the torch still has to die, the eyes to open and the captions to run.
-            var step = GetProcessDeltaTime();
-            _prologueCaptionRemaining = Math.Max(0, _prologueCaptionRemaining - step);
-            if (_prologueVoiceCaption is { } line)
-                line.Visible = (_accessibility.Subtitles || _prologueCaptionThought) && _prologueCaptionRemaining > 0;
-            TickDreadPresentation(player, 1f, _nightmareElapsed, (float)step);
+            // The finale holds the walker while the torch and camera keep moving.
+            TickDreadPresentation(player, 1f, _nightmareElapsed, (float)GetProcessDeltaTime());
             return;
         }
-        if (_noticesOpen || ProloguePresentationPaused() || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder)
+        if (ProloguePresentationPaused() || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder)
         {
-            _direction?.Hide();
-            HideSignalPrompt();
             HideProloguePhone();
-            if (_prologueVoiceCaption is { } hidden) hidden.Hide();
             return;
         }
 
         var delta = GetProcessDeltaTime();
-        _prologueCaptionRemaining = Math.Max(0, _prologueCaptionRemaining - delta);
-        if (_prologueVoiceCaption is { } caption)
-            caption.Visible = (_accessibility.Subtitles || _prologueCaptionThought) && _prologueCaptionRemaining > 0;
-        if (_nightmareClimax)
-        {
-            // The walk is parked, but the torch still has to die and the eyes to open.
-            TickDreadPresentation(player, 1f, _nightmareElapsed, (float)delta);
-            return;
-        }
-
         var local = ToLocal(player.GlobalPosition);
         var feet = new Vector2(local.X, local.Z);
         ProcessPrologueNightmare(player, feet, projection.Moved, delta);
@@ -270,14 +251,6 @@ public partial class W01Controller
     private double PlayPrologueForestVoice(Vector2 point, string clip, string subtitle, float volume, float range = 36f)
     {
         var source = ToGlobal(new Vector3(point.X, ForestGroundHeight(point.X, point.Y) + 1.4f, point.Y));
-        var duration = PrologueVoice.PlayAt(this, source, clip, volume, range);
-        if (_prologueVoiceCaption is { } caption)
-        {
-            _prologueCaptionThought = false;
-            caption.Text = subtitle;
-            _prologueCaptionRemaining = Math.Max(2.4, duration);
-            caption.Visible = _accessibility.Subtitles;
-        }
-        return duration;
+        return PrologueVoice.PlayAt(this, source, clip, volume, range);
     }
 }

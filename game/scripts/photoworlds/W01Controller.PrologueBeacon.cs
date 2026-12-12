@@ -8,11 +8,9 @@ public partial class W01Controller
 {
     private Node3D? _prologueBeaconSet;
     private SpotLight3D? _crossingBeaconLight, _shoulderBeaconLight;
-    private MeshInstance3D? _crossingBeaconBeam, _shoulderBeaconBeam;
-    private MeshInstance3D? _crossingSnowBounce, _shoulderSnowBounce;
     private StandardMaterial3D? _crossingBeaconLens, _shoulderBeaconLens;
     private Vector3 _shoulderBeaconSwitch;
-    private bool _beaconCrossingActive, _beaconShoulderActive;
+    private bool _beaconShoulderActive;
 
     /// <summary>Build both lamps once; phase changes only switch their real lights.</summary>
     private void BuildBeacons(Node3D owner)
@@ -68,39 +66,14 @@ public partial class W01Controller
             parent.AddChild(part);
             return part;
         }
-        MeshInstance3D BeaconBeam(Node3D parent, string name, Vector3 from, Vector3 to, float width, Color tint)
-        {
-            var ray = to - from;
-            var length = ray.Length();
-            var material = new StandardMaterial3D
-            {
-                AlbedoColor = new Color(tint.R, tint.G, tint.B, .065f),
-                EmissionEnabled = true, Emission = tint, EmissionEnergyMultiplier = .14f,
-                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-                DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled
-            };
-            var part = new MeshInstance3D
-            {
-                Name = name, Position = (from + to) * .5f,
-                Mesh = new CylinderMesh { TopRadius = width, BottomRadius = .035f, Height = length, RadialSegments = 20, Rings = 1 },
-                MaterialOverride = material, Visible = false,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            };
-            part.Basis = Basis.LookingAt(ray.Normalized(), Vector3.Up)
-                * Basis.FromEuler(new Vector3(-Mathf.Pi / 2f, 0f, 0f));
-            parent.AddChild(part);
-            return part;
-        }
         SpotLight3D LampLight(Node3D parent, string name, Vector3 origin, Vector3 target, Color tint, float energy)
         {
             var light = new SpotLight3D
             {
                 Name = name, Position = origin, Visible = false, LightColor = tint,
-                LightEnergy = energy, SpotRange = 12f, SpotAngle = 46f,
-                SpotAngleAttenuation = .72f, SpotAttenuation = .55f,
-                LightSpecular = .14f, ShadowEnabled = true, ShadowBias = .045f, ShadowBlur = 1.3f
+                LightEnergy = energy, SpotRange = 19f, SpotAngle = 39f,
+                SpotAngleAttenuation = .82f, SpotAttenuation = .68f,
+                LightSpecular = .08f, ShadowEnabled = true, ShadowBias = .055f, ShadowBlur = 1.8f
             };
             light.Basis = Basis.LookingAt((target - origin).Normalized(), Vector3.Up);
             parent.AddChild(light);
@@ -111,14 +84,14 @@ public partial class W01Controller
         // lens aimed across the route. The body and its bent wire guard touch down.
         var tangent = (PrologueRoutePoint(28f, 0f) - PrologueRoutePoint(26f, 0f)).Normalized();
         var across = Vector3.Up.Cross(tangent).Normalized();
-        var crossingAt = PrologueRoutePoint(27f, -2.35f);
-        crossingAt.Y = ForestGroundHeight(crossingAt.X, crossingAt.Z) + .055f;
-        var crossingTarget = PrologueRoutePoint(27.5f, 1.1f, .06f);
-        var crossingSource = crossingAt + Vector3.Up * .15f;
+        var crossingAt = PrologueRoutePoint(27f, 2.1f);
+        crossingAt.Y = ForestGroundHeight(crossingAt.X, crossingAt.Z) + .005f;
+        var crossingTarget = PrologueRoutePoint(28.7f, -.7f, .02f);
         var crossing = new Node3D { Name = "LanternInCrossingSnow" };
         set.AddChild(crossing);
         // The long body points down its own -Z axis toward the trail.
-        var beamDir = (crossingTarget - crossingSource).Normalized();
+        var crossingLensAt = crossingAt + Vector3.Up * .11f;
+        var beamDir = (crossingTarget - crossingLensAt).Normalized();
         var lampBasis = Basis.LookingAt(beamDir, Vector3.Up) * Basis.FromEuler(new Vector3(-Mathf.Pi / 2f, 0f, 0f));
         var housing = Cylinder(crossing, "HandLampEnamelHousing", .105f, .43f, crossingAt + beamDir * .12f + Vector3.Up * .11f, iron, 20);
         housing.Basis = lampBasis;
@@ -130,14 +103,19 @@ public partial class W01Controller
         lens.Quaternion = Basis.LookingAt(beamDir, Vector3.Up).GetRotationQuaternion();
         _crossingBeaconLens = (StandardMaterial3D)glass.Duplicate();
         lens.MaterialOverride = _crossingBeaconLens;
-        // Two parallel wire rails and a raised grip make its scale readable against snow.
-        RuralPropGeometry.Tube(crossing, "BentGuardLeft", crossingAt + Vector3.Up * .21f + across * .065f,
-            crossingAt + Vector3.Up * .20f + beamDir * .33f + across * .065f, .009f, brass, 8);
-        RuralPropGeometry.Tube(crossing, "BentGuardRight", crossingAt + Vector3.Up * .21f - across * .065f,
-            crossingAt + Vector3.Up * .20f + beamDir * .33f - across * .065f, .009f, brass, 8);
-        RuralPropGeometry.Tube(crossing, "CarryGrip", crossingAt + Vector3.Up * .22f - across * .065f,
-            crossingAt + Vector3.Up * .22f + across * .065f, .012f, wornIron, 8);
-        // Five compressed pairs arrive at the lamp; the long narrow trough records
+        // A rigid bail follows the housing, even where the trail curves across it.
+        var gripSide = Vector3.Up.Cross(beamDir).Normalized() * .065f;
+        var gripUp = beamDir.Cross(gripSide).Normalized();
+        var gripBack = crossingLensAt + gripUp * .078f;
+        var gripTop = crossingLensAt + gripUp * .16f + beamDir * .04f;
+        var gripFront = crossingLensAt + beamDir * .31f + gripUp * .078f;
+        foreach (var side in new[] { -gripSide, gripSide })
+        {
+            RuralPropGeometry.Tube(crossing, "BailMount", gripBack + side, gripTop + side, .009f, brass, 8);
+            RuralPropGeometry.Tube(crossing, "BailRail", gripTop + side, gripFront + side, .009f, brass, 8);
+        }
+        RuralPropGeometry.Tube(crossing, "CarryGrip", gripTop - gripSide, gripTop + gripSide, .014f, wornIron, 8);
+        // Six compressed pairs arrive at the lamp; the long narrow trough records
         // the heavy object being dragged before it was dropped in the snow.
         var prints = new Node3D { Name = "PairedPressedFootprints" };
         set.AddChild(prints);
@@ -162,20 +140,10 @@ public partial class W01Controller
         var rut = Ball(prints, "NarrowDragFurrow", (rutStart + rutEnd) * .5f - Vector3.Up * .014f,
             new Vector3(.085f, .013f, rutStart.DistanceTo(rutEnd)), print);
         rut.Quaternion = Basis.LookingAt(rutEnd-rutStart, Vector3.Up).GetRotationQuaternion();
+        // Keep shadow-casting emitters beyond the convex lens and the brass rim.
+        var crossingSource = lens.Position + beamDir * .065f;
         _crossingBeaconLight = LampLight(crossing, "HandLampSpotlight", crossingSource, crossingTarget,
             new Color("ffd18a"), 2.35f);
-        _crossingBeaconBeam = BeaconBeam(set, "HandLampVisibleBeam", crossingSource, crossingTarget, 1.35f, new Color("ffda9d"));
-        var crossingPool = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(1f, .76f, .39f, .18f), EmissionEnabled = true,
-            Emission = new Color("ffd395"), EmissionEnergyMultiplier = .35f,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha
-        };
-        var bounceAt = crossingTarget;
-        bounceAt.Y = ForestGroundHeight(bounceAt.X, bounceAt.Z) + .012f;
-        _crossingSnowBounce = Ball(set, "WarmReflectionOnSnow", bounceAt, new Vector3(1.7f, .025f, 1.05f), crossingPool);
-        _crossingSnowBounce.Visible = false;
-
         // Second lamp is the same battered pattern, fixed to a roadside stake.
         // Blue cloth tied below it catches the light before the player sees its source.
         var shoulderCenter = HutTrailPoint(.34f);
@@ -203,32 +171,26 @@ public partial class W01Controller
         RuralPropGeometry.Tube(shoulder, "ClothTieLoop", shoulderAt + Vector3.Up * 1.01f - shoulderAcross * .1f,
             shoulderAt + Vector3.Up * 1.01f + shoulderAcross * .1f, .018f, blueCloth, 8);
 
-        var shoulderSource = shoulderAt + Vector3.Up * 1.42f;
-        var shoulderDir = (shoulderTarget - shoulderSource).Normalized();
+        var shoulderAxis = shoulderAt + Vector3.Up * 1.4f;
+        var shoulderDir = (shoulderTarget - shoulderAxis).Normalized();
         // The second body keeps the same model details; a low loop and bracket bolt it to the stake.
         var shoulderHousing = Cylinder(shoulder, "HandLampEnamelHousing", .105f, .43f,
-            shoulderAt + Vector3.Up * 1.4f + shoulderDir * .12f, iron, 20);
+            shoulderAxis + shoulderDir * .12f, iron, 20);
         shoulderHousing.Basis = Basis.LookingAt(shoulderDir, Vector3.Up) * Basis.FromEuler(new Vector3(-Mathf.Pi / 2f, 0f, 0f));
         var shoulderNose = Cylinder(shoulder, "WornBrassRim", .113f, .045f,
-            shoulderAt + Vector3.Up * 1.4f + shoulderDir * .34f, brass, 20);
+            shoulderAxis + shoulderDir * .34f, brass, 20);
         shoulderNose.Basis = shoulderHousing.Basis;
         var shoulderLensMaterial = (StandardMaterial3D)glass.Duplicate();
         _shoulderBeaconLens = shoulderLensMaterial;
-        var shoulderLens = Ball(shoulder, "AmberGlassLens", shoulderAt + Vector3.Up * 1.4f + shoulderDir * .37f,
+        var shoulderLens = Ball(shoulder, "AmberGlassLens", shoulderAxis + shoulderDir * .37f,
             new Vector3(.16f, .16f, .075f), shoulderLensMaterial);
         shoulderLens.Quaternion = Basis.LookingAt(shoulderDir, Vector3.Up).GetRotationQuaternion();
         RuralPropGeometry.Tube(shoulder, "StakeLampClamp", shoulderAt + Vector3.Up * 1.31f - shoulderAcross * .13f,
             shoulderAt + Vector3.Up * 1.31f + shoulderAcross * .13f, .018f, wornIron, 10);
         _shoulderBeaconSwitch = shoulderAt + Vector3.Up * 1.13f + shoulderAcross * .08f;
+        var shoulderSource = shoulderLens.Position + shoulderDir * .065f;
         _shoulderBeaconLight = LampLight(shoulder, "StakeLampSpotlight", shoulderSource, shoulderTarget,
             new Color("ffd18a"), 2.15f);
-        _shoulderBeaconBeam = BeaconBeam(set, "StakeLampVisibleBeam", shoulderSource, shoulderTarget, 1.25f, new Color("ffda9d"));
-        var shoulderPoolMaterial = (StandardMaterial3D)crossingPool.Duplicate();
-        var shoulderPoolAt = shoulderTarget;
-        shoulderPoolAt.Y = ForestGroundHeight(shoulderPoolAt.X, shoulderPoolAt.Z) + .012f;
-        _shoulderSnowBounce = Ball(set, "StakeLampReflectionOnSnow", shoulderPoolAt,
-            new Vector3(1.45f, .024f, .9f), shoulderPoolMaterial);
-        _shoulderSnowBounce.Visible = false;
     }
 
     /// <summary>Light only the prop that belongs to the current loop beat.</summary>
@@ -236,38 +198,33 @@ public partial class W01Controller
     {
         if (_prologueBeaconSet is not { } set || !GodotObject.IsInstanceValid(set)) return;
         if (shoulder && !_beaconShoulderActive)
-            UiFoley.PlayWorld(this, ToGlobal(_shoulderBeaconSwitch), "ui_click", -7f, 5f, .9f);
+            UiFoley.PlayWorld(this, ToGlobal(_shoulderBeaconSwitch), "sound_mood/tv_switch", -12f, 9f, .75f);
 
-        _beaconCrossingActive = crossing;
         _beaconShoulderActive = shoulder;
+        var rise = Mathf.SmoothStep(0f, .72f, (float)age);
+        var settle = !_accessibility.ReducedMotion && age < .24
+            ? .7f + .3f * Mathf.Abs(Mathf.Sin((float)age * 22f)) : 1f;
+        var power = rise * settle;
         if (_crossingBeaconLight is { } first)
         {
             first.Visible = crossing;
-            first.LightEnergy = 2.35f * (1f + .035f * Mathf.Sin((float)age * 2.3f));
+            first.LightEnergy = 2.35f * power;
         }
         if (_shoulderBeaconLight is { } second)
         {
             second.Visible = shoulder;
-            second.LightEnergy = 2.15f * (1f + .035f * Mathf.Sin((float)age * 1.9f + 1.2f));
+            second.LightEnergy = 2.15f * power;
         }
-        if (_crossingBeaconBeam is { } beam) beam.Visible = crossing;
-        if (_shoulderBeaconBeam is { } shoulderBeam) shoulderBeam.Visible = shoulder;
-        if (_crossingSnowBounce is { } pool) pool.Visible = crossing;
-        if (_shoulderSnowBounce is { } shoulderPool) shoulderPool.Visible = shoulder;
-        if (_crossingBeaconLens is { } firstLens) firstLens.EmissionEnergyMultiplier = crossing ? 1.1f : .06f;
-        if (_shoulderBeaconLens is { } secondLens) secondLens.EmissionEnergyMultiplier = shoulder ? 1.1f : .06f;
+        var glow = Mathf.Lerp(.06f, 1.1f, power);
+        if (_crossingBeaconLens is { } firstLens) firstLens.EmissionEnergyMultiplier = crossing ? glow : .06f;
+        if (_shoulderBeaconLens is { } secondLens) secondLens.EmissionEnergyMultiplier = shoulder ? glow : .06f;
     }
 
     private void ResetBeacons()
     {
-        _beaconCrossingActive = false;
         _beaconShoulderActive = false;
         if (_crossingBeaconLight is { } first && GodotObject.IsInstanceValid(first)) first.Visible = false;
         if (_shoulderBeaconLight is { } second && GodotObject.IsInstanceValid(second)) second.Visible = false;
-        if (_crossingBeaconBeam is { } beam && GodotObject.IsInstanceValid(beam)) beam.Visible = false;
-        if (_shoulderBeaconBeam is { } shoulderBeam && GodotObject.IsInstanceValid(shoulderBeam)) shoulderBeam.Visible = false;
-        if (_crossingSnowBounce is { } pool && GodotObject.IsInstanceValid(pool)) pool.Visible = false;
-        if (_shoulderSnowBounce is { } shoulderPool && GodotObject.IsInstanceValid(shoulderPool)) shoulderPool.Visible = false;
         if (_crossingBeaconLens is { } firstLens && GodotObject.IsInstanceValid(firstLens)) firstLens.EmissionEnergyMultiplier = .06f;
         if (_shoulderBeaconLens is { } secondLens && GodotObject.IsInstanceValid(secondLens)) secondLens.EmissionEnergyMultiplier = .06f;
     }

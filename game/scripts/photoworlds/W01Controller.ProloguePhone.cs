@@ -5,10 +5,10 @@ namespace Urman.Godot;
 
 public partial class W01Controller
 {
-    // One thread survives the cut from the bridge to the bus shelter.
+    // One thread survives the cut from Kazan to the bus shelter.
     private CanvasLayer? _phoneLayer;
     private Control? _handset;
-    private Label? _phoneNetwork, _phoneDraft, _phoneHint;
+    private Label? _phoneNetwork, _phoneDraft;
     private readonly Panel[] _phoneTexts = new Panel[6];
     private bool _phoneArrived, _phonePinned, _phoneDismissed;
     private float _phoneLift;
@@ -68,19 +68,15 @@ public partial class W01Controller
             _phoneTexts[index]=bubble;
             Ink(bubble,text,mine?"ecffef":"f3f2ea",27,17,0,width-29,height);
         }
-        Bubble(0,false,"Улым, ты в этот раз точно\nприедешь?",345,88);
-        Bubble(1,true,"Бабай, я уже на мосту.",309,58);
-        Bubble(2,false,"Тогда ставлю тесто.\nС картошкой будешь?",313,88);
-        Bubble(3,true,"А я помогу лепить.\nТы где?",341,88);
-        Bubble(4,false,"Еду мимо родника. Встречу\nна остановке. Глянь, там ещё\nвисит листок с синей\nварежкой?",392,152);
-        Bubble(5,false,"Буду через 20 минут.\nЖди.",311,90);
+        Bubble(0,true,"Выезжаем из Казани.\nЕщё часа два ехать.",328,88);
+        Bubble(1,false,"Синюю варежку помнишь?",385,58);
+        Bubble(2,true,"Со снежинкой? Я её\nу родника потерял.",326,88);
+        Bubble(3,false,"Одну я тогда нашёл.\nНа остановке посмотри\nна листок.",355,119);
+        Bubble(4,true,"Бабай, какой листок?",332,58);
+        Bubble(5,false,"Через двадцать минут буду.\nЗамёрзнешь — иди\nк сторожке. Там свет горит.",404,120);
         var input = Shape(screen,"203039",18,703,418,67,30);
         _phoneDraft=Ink(input,"Сообщение","b9cbc9",25,20,0,386,67);
         Shape(screen,"a2b3b0",157,793,140,5,3);
-        _phoneHint=Ink(_phoneLayer,"","f0f3ed",23,0,0,450,42,true);
-        _phoneHint.HorizontalAlignment=HorizontalAlignment.Right;
-        _phoneHint.AddThemeConstantOverride("outline_size",6);
-        _phoneHint.AddThemeColorOverride("font_outline_color",Colors.Black);
     }
 
     private void ShowThread(int last, string draft, float lift, bool onBus)
@@ -97,6 +93,7 @@ public partial class W01Controller
         phone.Position=new(cx-241,viewport.Y*.51f-421+(_accessibility.ReducedMotion?0:(1-lift)*viewport.Y));
         phone.RotationDegrees=_accessibility.ReducedMotion ? 0 : (onBus?-3f:2f)+(1-lift)*6;
         phone.Modulate=new Color(1,1,1,lift);
+        phone.Visible = lift > 0;
         if (_phoneStage!=last)
         {
             _phoneStage=last;
@@ -114,7 +111,6 @@ public partial class W01Controller
         _phoneNetwork!.Text=onBus?"LTE":"Нет сети";
         _phoneNetwork.Modulate=onBus ? Colors.White : new Color("ffbd94");
         _phoneDraft!.Text=draft;
-        _phoneHint!.Visible=false;
     }
 
     private void PhoneChime()
@@ -144,14 +140,13 @@ public partial class W01Controller
     private void CoachPhone(float time, float previous)
     {
         if (time<4.2f || time>=22.2f) { HideProloguePhone(); return; }
-        if (previous<4.2f || (previous<10 && time>=10) || (previous<16 && time>=16)) PhoneChime();
-        var last=time switch { <7.8f=>0, <10f=>1, <13.9f=>2, <16f=>3, _=>4 };
+        if ((previous<7.8f && time>=7.8f) || (previous<14.2f && time>=14.2f)) PhoneChime();
+        var last=time switch { <7.8f=>0, <10.9f=>1, <14.2f=>2, <18.8f=>3, _=>4 };
         var draft=time switch
         {
-            >=5.5f and <6.65f=>"Прости, что так долго…",
-            >=6.65f and <7.8f=>"Бабай, я уже на мосту.",
-            >=12.4f and <13.9f=>"А я помогу лепить. Ты где?",
-            _=>"Сообщение"
+            >=9.7f and <10.9f=>"Со снежинкой?",
+            >=17.5f and <18.8f=>"Бабай, какой листок?",
+            _=>""
         };
         ShowThread(last,draft,Mathf.SmoothStep(4.2f,4.7f,time)*(1-Mathf.SmoothStep(21.75f,22.2f,time)),true);
     }
@@ -170,12 +165,7 @@ public partial class W01Controller
         }
         var visible=_phonePinned || (!_phoneDismissed && t<8.5);
         var lift=Mathf.MoveToward(_phoneLift,visible?1:0,(float)GetProcessDeltaTime()*3.8f);
-        ShowThread(5,"Нет сети",lift,false);
-        var pad=player.CurrentInputDevice=="gamepad";
-        _phoneHint!.Visible = visible || (t<16 && !_stopLeft);
-        _phoneHint.Text=(pad ? "[Крестовина ↑]" : "[P]")+"   "+(visible?"Убрать телефон":"Прочесть SMS");
-        _phoneHint.Position=new Vector2(GetViewport().GetVisibleRect().Size.X-490,18);
-        _handset!.Visible=lift>0;
+        ShowThread(5,"",lift,false);
     }
 
     private bool HandlePhoneInput(InputEvent e)
@@ -202,7 +192,7 @@ public partial class W01Controller
         if (GodotObject.IsInstanceValid(_phoneLayer)) _phoneLayer!.QueueFree();
         _phoneLayer=null;
         _handset=null;
-        _phoneNetwork=_phoneDraft=_phoneHint=null;
+        _phoneNetwork=_phoneDraft=null;
         _phoneStage=-1;
         _phoneArrived=_phonePinned=_phoneDismissed=false;
         _phoneLift=0;

@@ -15,7 +15,13 @@ public partial class W01Controller
     private ProloguePresence? _doorShadow;
     private double _shadowSeenAt;
     private Node3D? _paneShadow;
-    private int _paneTaps;
+    private double _nextForestCue;
+    private double _nextBranchTry;
+    private bool _reachedPost;
+    private float _nearestCue;
+    private AudioStreamPlayer3D? _passingFeet;
+    private Vector3 _feetFrom, _feetTo;
+    private double _feetSince;
 
     // A silhouette on the lit face of the glass, behind the actual crossbars.
     // The wrist stays below the sill. One finger reaches the top pane by itself.
@@ -43,10 +49,9 @@ public partial class W01Controller
         Part(.087f,.288f,.031f,.134f,-21);
     }
 
-    private void TickPaneShadow(Camera3D camera, float gap)
+    private void TickPaneShadow(float gap)
     {
-        if (_paneShadow is not { } hand || _foresterHut is not { } hut) return;
-        var point = hut.ToGlobal(new Vector3(.91f,1.51f,1.75f));
+        if (_paneShadow is not { } hand || _foresterHut is null) return;
         if (!_accessibility.ReducedMotion && gap is > 5 and < 14)
         {
             var rise = 1-Mathf.SmoothStep(8,14,gap);
@@ -54,19 +59,10 @@ public partial class W01Controller
             hand.Visible = true;
         }
         else hand.Visible = false;
-        if (_paneTaps >= 3 || gap > 10 || (-camera.GlobalBasis.Z).Dot(camera.GlobalPosition.DirectionTo(point)) < .75f) return;
-        if (_paneTaps == 0) _paneStart = _nightmareElapsed;
-        if (_nightmareElapsed - _paneStart < (_paneTaps switch { 0 => 0, 1 => .28, _ => .82 })) return;
-        UiFoley.PlayWorld(this, point, "wood_tap", -4, 18, 5);
-        if (_paneTaps++ == 0 && _accessibility.Subtitles) ShowNightmareThought("[Стук по стеклу]", 1.25);
     }
-    private double _paneStart;
     private Node3D? _bearing;
-    private Label? _direction;
-    private static Vector3 LoopCrossing => PrologueRoutePoint(27, 0, 1);
+    private static Vector3 LoopCrossing => PrologueRoutePoint(27, 2.1f, 1);
     private static Vector3 LoopShoulder => HutTrailPoint(.34f) + Vector3.Up;
-
-    private bool SeekingNotice => !_noticesRead && !_stopLeft && _noticesTarget is not null && _loop == Loop.Door;
 
     private string LoopInstruction() => _loop switch
     {
@@ -75,16 +71,18 @@ public partial class W01Controller
         Loop.Shoulder => "Идите на шаги к фонарю у дороги",
         Loop.Receiver => "Подойдите к приёмнику",
         Loop.Echo => "Прислушаться у двери",
-        Loop.Escape => "Отведите ветку на тропе",
-        _ when SeekingNotice => "К объявлениям под навесом",
-        _ => "Постучите в дверь сторожки"
+        Loop.Escape => "По свежим следам за дом",
+        _ => "Подойдите к окну сторожки"
     };
 
     private void SetLoop(Loop phase, bool save = true)
     {
         if (_doorShadow is { } shadow && GodotObject.IsInstanceValid(shadow)) shadow.Hide();
         _paneShadow?.Hide();
-        _paneTaps = 0;
+        _nextForestCue = phase == Loop.Door ? 7.6 : 6.5;
+        _nearestCue = float.MaxValue;
+        _nextBranchTry = 0;
+        _reachedPost = false;
         _loop = phase;
         _loopSince = _nightmareElapsed;
         _echoBeat = 0;
@@ -104,6 +102,7 @@ public partial class W01Controller
         };
         if (phase == Loop.Window)
         {
+            if (_prologueHutPathLight is { } path) path.LightEnergy = 3.2f;
             if (_prologueHutLamp is { } lamp) lamp.LightEnergy = 1.65f;
             if (_prologueHutGlass is { } glass)
             {
@@ -138,12 +137,6 @@ public partial class W01Controller
             phase = step == (int)Loop.Echo ? Loop.Receiver : (Loop)step;
         if (phase >= Loop.Receiver) RevealHutRuin();
         else if (phase != Loop.Door) RestoreHutKnock();
-        if (knocked || moved)
-        {
-            _stopFired[1] = _stopFired[2] = true;
-            _stopCardLabel?.Hide();
-        }
-        else _stopCardLabel?.Show();
         SetLoop(phase, !arrived && !DevForestCaptureActive);
     }
 
@@ -151,119 +144,98 @@ public partial class W01Controller
     {
         SetLoop(Loop.Crossing);
         PlayNightmareSample("res://assets/audio/act1/sound_mood/laughter.wav", ToGlobal(LoopCrossing), -7, 36, 9);
-        if (_accessibility.Subtitles) ShowNightmareThought("[Смех за спиной]", 2);
+    }
+
+    private void MovingFootsteps(Vector3 start, Vector3 end)
+    {
+        if (GodotObject.IsInstanceValid(_passingFeet)) _passingFeet!.QueueFree();
+        _feetSince = _nightmareElapsed;
+        _feetFrom = start;
+        _feetTo = end;
+        _passingFeet = PlayNightmareSample(NightmareStepsStream, ToGlobal(start), -4, 45, 10);
     }
 
     private void TickForestLoop(FirstPersonController player, Vector2 feet, bool moved)
     {
-        if (_bearing is null || _stopCard is null || GetViewport().GetCamera3D() is not { } camera) return;
-        if (_direction is null)
-        {
-            _direction = new Label { Name = "TrailDirection", AnchorLeft = .5f, AnchorRight = .5f,
-                OffsetLeft = -380, OffsetRight = 380, OffsetTop = 42, OffsetBottom = 82,
-                HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
-            _direction.AddThemeFontSizeOverride("font_size", 23);
-            _direction.AddThemeConstantOverride("outline_size", 5);
-            _direction.AddThemeColorOverride("font_color", new Color("fff3db"));
-            _direction.AddThemeStyleboxOverride("normal", new StyleBoxFlat {
-                BgColor = new Color(.035f,.055f,.065f,.72f), CornerRadiusTopLeft = 7,
-                CornerRadiusTopRight = 7, CornerRadiusBottomLeft = 7, CornerRadiusBottomRight = 7 });
-            _direction.VerticalAlignment = VerticalAlignment.Center;
-            AccessibilityPresentation.ApplyToControl(_direction, _accessibility);
-            _stopCard.AddChild(_direction);
-        }
+        if (_bearing is null || GetViewport().GetCamera3D() is not { } camera) return;
         var age = _nightmareElapsed - _loopSince;
-        var signal = _loop == Loop.Door && !_stopLeft && _stopSignalAt >= 0 && !_answeredSignal;
-        var beat = (_nightmareElapsed - _stopSignalAt) % 7;
-        var flash = signal && (_accessibility.ReducedMotion || beat is < .34 or >= .78 and < 1.15);
-        TickBeacons(_loop == Loop.Crossing, flash || _loop == Loop.Shoulder,
-            signal ? _nightmareElapsed - _stopSignalAt : age);
-        if (moved)
+        TickBranchMist(moved,age);
+        TickEscapeTracks(_loop == Loop.Escape || moved);
+        TickBeacons(_loop == Loop.Crossing, _loop == Loop.Shoulder, age);
+        if (GodotObject.IsInstanceValid(_passingFeet))
+            _passingFeet!.GlobalPosition = ToGlobal(_feetFrom.Lerp(_feetTo, Mathf.SmoothStep(0,2.4f,(float)(_nightmareElapsed-_feetSince))));
+        if (moved) return;
+
+        var target = _bearing.Position;
+        var gap = feet.DistanceTo(new Vector2(target.X,target.Z));
+        var inside = _foresterHut is { } house && house.ToLocal(camera.GlobalPosition)
+            is { X: > -1.99f and < 1.99f, Z: > -1.72f and < 1.71f };
+        // Reward movement with silence. Repeat only for a lost or stationary listener.
+        if (gap < _nearestCue - 2f)
         {
-            var (progress, lateral) = PrologueRouteProgress(feet);
-            var relative = camera.ToLocal(ToGlobal(PrologueRoutePoint(progress + 9, 0, 1)));
-            var steer = relative.Z > 0 || Math.Abs(lateral) > 4;
-            var instruction = PursuitInstruction(player);
-            _direction.Visible = !_nightmareClimax && instruction.Length > 0;
-            _direction.Text = (steer ? relative.X < 0 ? "←   " : "→   " : "") + instruction;
-            return;
+            _nearestCue = gap;
+            if (age > 1) _nextForestCue = Math.Max(_nextForestCue, age + 5.5);
         }
-        var goal = LoopInstruction();
-        var porch = HutTrailPoint(1f) + Vector3.Up;
-        var inside = _foresterHut is { } building && building.ToLocal(camera.GlobalPosition).Z < 2.2f;
-        if (_loop == Loop.Door)
+        if (age >= _nextForestCue && !PhoneVisible && _loop != Loop.Echo)
         {
-            _bearing.Position = SeekingNotice ? NoticePoint : porch;
-            if (!_stopLeft && !SeekingNotice) goal = "Перейдите дорогу к свету в окне";
+            _nextForestCue = age + 11.5;
+            if (_loop == Loop.Door && !_prologueHutExtinguished)
+            {
+                if (Fire(0, true))
+                    PlayPrologueForestVoice(new Vector2(target.X,target.Z), "forest-name-call", "", -2, 70);
+                else UiFoley.PlayWorld(this, ToGlobal(target), "door_creak", -3, 80, 28);
+            }
+            else if (_loop == Loop.Receiver)
+                UiFoley.PlayWorld(this, ToGlobal(target), "forest/radio_evp", -5, 50, 16);
+            else if (_loop == Loop.Window)
+                UiFoley.PlayWorld(this, ToGlobal(target), "door_creak", -4, 42, 12);
+            else if (_loop is Loop.Crossing or Loop.Shoulder or Loop.Escape)
+                PlayNightmareSample(NightmareStepsStream, ToGlobal(target), -4, 55, 14);
         }
-        if (_loop == Loop.Receiver)
-        {
-            var approach = !inside && feet.DistanceTo(new Vector2(porch.X,porch.Z)) > 1.5f;
-            _bearing.Position = approach ? porch : HutRadioPoint;
-            if (approach) goal = "Вернитесь к двери сторожки";
-        }
-        if (_loop == Loop.Escape)
-        {
-            _bearing.Position = inside ? porch : BranchF01;
-            if (inside) goal = "Выйдите через дверь";
-        }
-        var at = _bearing.Position;
-        var gap = feet.DistanceTo(new Vector2(at.X, at.Z));
-        if (_loop == Loop.Window) TickPaneShadow(camera, gap);
-        var local = camera.ToLocal(_bearing.GlobalPosition);
-        var arrow = local.X < 0 ? "←" : "→";
-        if (SeekingNotice && gap < 2.8f) goal = "Найдите листок с синей варежкой";
-        if (local.Z > 0) goal = "Обернитесь  ·  " + goal;
-        else if (Math.Abs(local.X) < -.25f*local.Z) arrow = "↑";
-        _direction.Visible = !PhoneVisible && !_noticesOpen && _loop != Loop.Echo
-            && (_loop != Loop.Door || (!_prologueHutExtinguished && _phoneArrived))
-            && (_loop is Loop.Door or Loop.Escape || age > .85);
-        if (_direction.Visible)
-        {
-            var distance = gap < 2 ? "" : $"   ·   {Mathf.CeilToInt(gap)} м";
-            _direction.Text = $"{arrow}   {goal}{distance}";
-        }
+        if (_loop == Loop.Window) TickPaneShadow(gap);
         switch (_loop)
         {
-            case Loop.Crossing when gap < 4:
+            case Loop.Crossing when gap < 2.8f || camera.GlobalPosition.Slide(Vector3.Up)
+                .DistanceTo(ToGlobal(PrologueRoutePoint(28.7f,-.7f)).Slide(Vector3.Up)) < 1.8f:
                 SetLoop(Loop.Window);
-                UiFoley.PlayWorld(this, ToGlobal(HutTrailPoint(1)), "door_creak", -4, 34, 9);
-                ShowNightmareThought("Я же видел, как он погас.", 2);
+                UiFoley.PlayWorld(this, ToGlobal(HutTrailPoint(1)), "door_creak", -3, 40, 13);
                 break;
-            case Loop.Window when gap < 5:
+            case Loop.Window when gap < 4.3f:
                 CutHutLight();
                 SetLoop(Loop.Shoulder);
-                PlayNightmareSample(NightmareStepsStream, ToGlobal(LoopShoulder), -3, 42, 12);
-                if (_accessibility.Subtitles) ShowNightmareThought("[Быстрые шаги в сторону дороги]", 2.3);
+                MovingFootsteps(HutTrailPoint(.83f)+Vector3.Up*.15f, LoopShoulder);
                 break;
-            case Loop.Shoulder when gap < 5:
+            case Loop.Shoulder when _reachedPost || gap < 3.2f:
+                _reachedPost = true;
+                // A backwards walker can still hear the movement continue past the post.
                 if (camera.ToLocal(ToGlobal(PrologueHutPosition + Vector3.Up * 1.8f)).Z < 5)
                 {
-                    _direction.Visible = true;
-                    _direction.Text = "Повернитесь к дороге";
+                    if (Fire(5, true)) MovingFootsteps(LoopShoulder,HutPathStart);
                     break;
                 }
                 RevealHutRuin();
                 SetLoop(Loop.Receiver);
-                UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/radio_evp", -5, 40, 12);
-                PlayPrologueForestVoice(new Vector2(HutRadioPoint.X, HutRadioPoint.Z), "forest-name-call", "«Айдар…»", -2, 45);
+                UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/radio_evp", -4, 46, 15);
+                PlayPrologueForestVoice(new Vector2(HutRadioPoint.X, HutRadioPoint.Z), "forest-name-call", "", -2, 45);
                 break;
-            case Loop.Receiver when gap < 2 && _foresterHut is { } hut && hut.ToLocal(camera.GlobalPosition).Z < 1.65f:
+            case Loop.Receiver when gap < 2.05f && inside:
                 SetLoop(Loop.Echo);
-                _direction.Hide();
-                UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/strange_clicks", -8, 8, 2);
-                ShowNightmareThought("Он же не подключён…", 1.65);
+                UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/low_moan", -12, 8, 2);
+                break;
+            case Loop.Escape:
+                var (progress,lateral) = PrologueRouteProgress(feet);
+                if (!inside && !_branchMoveInProgress && !_branchCommitPending && age >= _nextBranchTry
+                    && (gap < 3.2f || (progress >= PrologueTrailNodes[0].Slide(Vector3.Up).DistanceTo(BranchF01.Slide(Vector3.Up)) && Math.Abs(lateral) < 8)))
+                {
+                    _nextBranchTry = age + 1.5;
+                    BeginBranchMove(PrologueBranchInteractionId);
+                }
                 break;
             case Loop.Echo:
-                if (_echoBeat < 3 && age >= (_echoBeat switch { 0 => 1.4, 1 => 1.68, _ => 2.22 }))
-                {
-                    UiFoley.PlayWorld(this, ToGlobal(HutTrailPoint(1)), "wood_tap", -2, 25, 4);
-                    _echoBeat++;
-                }
-                if (age >= 2.7 && _echoBeat == 3)
+                if (age >= 1.45 && _echoBeat == 0)
                 {
                     _echoBeat++;
-                    if (_accessibility.Subtitles) ShowNightmareThought("[Тот же стук. Снаружи.]", 2);
+                    UiFoley.PlayWorld(this, ToGlobal(HutTrailPoint(1)), "forest/wind_gust", -4, 18, 5);
                     if (!_accessibility.ReducedMotion && _foresterHut is { } shell)
                     {
                         if (_doorShadow is null)
@@ -281,7 +253,7 @@ public partial class W01Controller
                     var eye = camera.GlobalPosition;
                     var shoulder = room.ToGlobal(new Vector3(-.95f,1.45f,3.55f));
                     if (_shadowSeenAt < 0 && ((-camera.GlobalBasis.Z).Dot(eye.DirectionTo(shoulder)) > .84f
-                        || room.ToLocal(eye).Z > 1.4f || age > 4.7))
+                        || room.ToLocal(eye).Z > 1.4f || age > 3.6))
                         _shadowSeenAt = age;
                     var retreat = _shadowSeenAt < 0 ? 0f : Mathf.SmoothStep(.15f,.52f,(float)(age-_shadowSeenAt));
                     figure.Position = new(-.95f+retreat*3,0,3.55f+retreat);
@@ -292,11 +264,11 @@ public partial class W01Controller
                         UiFoley.PlayWorld(this, shoulder, "forest/rush_close", -4, 18, 5);
                     }
                 }
-                if (age >= 5.4)
+                if (age >= 4.4)
                 {
                     SetLoop(Loop.Escape);
                     UiFoley.PlayWorld(this, ToGlobal(BranchF01), "forest/branch_crack", -3, 35, 7);
-                    ShowNightmareThought("Следы за сторожкой. Должны выйти к дороге.", 2);
+                    MovingFootsteps(HutTrailPoint(1), BranchF01);
                 }
                 break;
         }

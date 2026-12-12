@@ -21,12 +21,10 @@ public partial class W01Controller
     private readonly bool[] _nightmareFired = new bool[20];
     private object? _nightmareSession;
     private double _nightmareElapsed;
-    private double _nightmareRecognitionAt;
     // The dream walk is a little heavier than the village walk. Tune here.
     private const float NightmarePaceScale = .90f;
     private bool _nightmareSilence;
     private bool _nightmareClimax;
-    private bool _prologueCaptionThought;
     private AudioStreamPlayer? _nightmareAir;
     private OmniLight3D? _nightmareEyeLight;
 
@@ -146,7 +144,6 @@ public partial class W01Controller
         if (nightmare && _authoredW01Environment is null) ApplyW01AtmosphereProjection(null);
         _nightmareMoodApplied = nightmare;
         SetPrologueThicketVisible(nightmare);
-        _hutDoorTarget?.SetPresentationEnabled(nightmare && !_prologueHutExtinguished);
         _daylightEnvironment ??= world.Environment;
         if (sun is not null && _daylightEnergy < 0f)
         {
@@ -192,7 +189,7 @@ public partial class W01Controller
     private const float NightMoonlight = .66f;
     private const float NightSightRadius = 5f;
     private const float NightSightEnergy = .3f;
-    private const float NightFogEnd = 75f;
+    private const float NightFogEnd = 50f;
     private const float NightShadowReach = 52f;
     private MeshInstance3D? _nightMoon;
 
@@ -301,9 +298,9 @@ public partial class W01Controller
         night.FogLightColor = new Color("22384e");
         night.FogLightEnergy = 1f;
         night.FogDensity = 1f;
-        night.FogDepthBegin = 8f;
+        night.FogDepthBegin = 3.5f;
         night.FogDepthEnd = NightFogEnd;
-        night.FogDepthCurve = 1.05f;
+        night.FogDepthCurve = 1.35f;
         night.FogSkyAffect = 0f;
         night.FogSunScatter = 0f;
         night.FogAerialPerspective = .18f;
@@ -358,10 +355,8 @@ public partial class W01Controller
         _nightmareSession = session;
         Array.Clear(_nightmareFired);
         _nightmareElapsed = 0;
-        _nightmareRecognitionAt = 0;
         _nightmareSilence = false;
         _nightmareClimax = false;
-        _prologueCaptionThought = false;
         StopNightmareSound(ref _nightmareAir, 0);
         ResetDread();
         ResetPrologueStop();
@@ -385,19 +380,9 @@ public partial class W01Controller
         ProcessPrologueHut();
         ProcessPrologueStop(player, feet, p, t);
         TickForestLoop(player, feet, branchMoved);
-        if (Fire(0, t > 12 && _prologueCaptionRemaining <= 0 && !PhoneVisible && _noticesRead && !_stopLeft && _loop == Loop.Door && !_prologueHutExtinguished))
-        {
-            var ahead = PrologueHutPosition;
-            var length = PlayPrologueForestVoice(new Vector2(ahead.X, ahead.Z), "forest-name-call", "«Айдар…»", -3f, 66f);
-            _nightmareRecognitionAt = t + Math.Max(2.4, length) + .25;
-        }
         if (Fire(9, t > .4)) StartNightmareSound(ref _nightmareAir, NightmareAirStream, -24f);
 
         ProcessDread(player, p, t, (float)delta);
-        if (_loop == Loop.Escape && !branchMoved && !_branchMoveInProgress && _prologueCaptionRemaining <= 0
-            && Fire(5, feet.DistanceTo(new Vector2(BranchF01.X, BranchF01.Z)) <= 6.5f))
-            ShowNightmareThought("Следы уходят под ветку.", 3);
-
         if (branchMoved) TickPursuit(player, delta);
     }
 
@@ -406,15 +391,6 @@ public partial class W01Controller
         if (_nightmareFired[index] || !condition) return false;
         _nightmareFired[index] = true;
         return true;
-    }
-
-    private void ShowNightmareThought(string text, double seconds)
-    {
-        if (_prologueVoiceCaption is not { } caption) return;
-        caption.Text = text;
-        _prologueCaptionRemaining = seconds;
-        _prologueCaptionThought = true;
-        caption.Visible = true;
     }
 
     private AudioStreamPlayer3D? PlayNightmareSample(string path, Vector3 at, float volumeDb, float maxDistance, float unitSize)
@@ -441,7 +417,6 @@ public partial class W01Controller
     {
         if (_nightmareClimax) return;
         _nightmareClimax = true;
-        _direction?.Hide();
         _prologueExitDispatching = true;
         _prologueEndTarget?.SetPresentationEnabled(false);
         var cut = false;
@@ -453,15 +428,11 @@ public partial class W01Controller
             PrologueVoice.StopSpatial(this);
             player.SetSessionTransition(true);
             transitionHeld = true;
-            if (_prologueVoiceCaption is { } spoken) spoken.Hide();
-            _prologueCaptionRemaining = 0;
             cut = true;
             if (!await RunDreadAttackAsync(player, session)) return;
             ReleaseFallCamera(player);
             PrologueVoice.StopSpatial(this);
             PrologueDreamCut.PlayVoiceMorph(GetTree());
-            if (_prologueVoiceCaption is { } caption) caption.Hide();
-            _prologueCaptionRemaining = 0;
             if (!await NightmareWaitAsync(.9, session)) return;
 
             // RuntimeBridge owns the actual scene transition and its checkpoint.

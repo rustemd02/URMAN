@@ -18,11 +18,14 @@ public partial class W01Controller
         ? hut.Transform * RadioCabinetPosition : PrologueHutPosition;
     private bool _writingKnock;
     private OmniLight3D? _prologueHutLamp;
+    private SpotLight3D? _prologueHutPathLight;
     private StandardMaterial3D? _prologueHutGlass;
     private bool _prologueHutExtinguished;
-    private InteractionTarget? _hutDoorTarget;
     private int _hutReplyBeat;
     private double _hutKnockTime;
+    private bool _hutArrivalPending;
+    private OmniLight3D? _radioGlow;
+    private StandardMaterial3D? _radioDialGlow;
     private Node3D? _hutDoorLatch;
     private CanvasLayer? _prologueOpeningEyes;
 
@@ -133,6 +136,18 @@ public partial class W01Controller
             DistanceFadeEnabled=true,DistanceFadeBegin=52f,DistanceFadeShadow=16f,DistanceFadeLength=10f };
         _prologueHutLamp.AddToGroup(GraphicsQuality.SoftShadowLampGroup);
         hut.AddChild(_prologueHutLamp);
+        var pathAt = new Vector3(.7f, 1.5f, 2.22f);
+        var pathTarget = new Vector3(-.72f, .08f, 8.3f);
+        _prologueHutPathLight = new SpotLight3D
+        {
+            Name = "WarmWindowLightOnSnow", Position = pathAt,
+            LightColor = new Color("ffd19a"), LightEnergy = 2.3f, SpotRange = 10.5f,
+            SpotAngle = 43f, SpotAttenuation = .86f, ShadowEnabled = false,
+            LightSpecular = .04f, DistanceFadeEnabled = true, DistanceFadeBegin = 48f,
+            DistanceFadeLength = 12f
+        };
+        _prologueHutPathLight.Basis = Basis.LookingAt((pathTarget - pathAt).Normalized(), Vector3.Up);
+        hut.AddChild(_prologueHutPathLight);
         var contact=new StaticBody3D { Name="ClosedHutContact",CollisionLayer=1,CollisionMask=0 };
         // Keep the doorway separate: the same physical shell can be entered later.
         // Shift the jamb contacts slightly into the wood to clear the player's capsule.
@@ -152,26 +167,17 @@ public partial class W01Controller
         hut.AddChild(contact);
         // The thicket batches own walking collisions. Keep the actionable face
         // on the controller's ray layer, clear of the closed door's solid face.
-        _hutDoorTarget = new InteractionTarget
-        {
-            Name = "WinterHutKnock", CollisionLayer = 4, CollisionMask = 0,
-            InteractionId = PrologueHutInteractionId, Prompt = "Постучать в дверь",
-            PresentationBeforeDispatch = () => { KnockOnHut(); return false; }
-        };
-        _hutDoorTarget.ConfigureRayOnly();
-        _hutDoorTarget.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(.86f, 1.6f, .23f) } });
-        AddChild(_hutDoorTarget);
-        _hutDoorTarget.GlobalTransform = hut.GlobalTransform * new Transform3D(Basis.Identity, new(-.95f, 1.02f, 1.85f));
+        // The arrival beat is triggered by reaching the porch or the lit window.
         // A few stacked firewood lengths are ordinary evidence of use.
         var stack=new Node3D { Name="CoveredFirewood",Position=new(2.3f,0,-.8f) };hut.AddChild(stack);
         for(var i=0;i<7;i++)RuralPropGeometry.Tube(stack,"SplitLog"+i,new(-.35f,.13f+i*.085f,-.32f),
             new(.35f,.13f+i*.085f,.32f),.075f,wood,8);
     }
 
-    private async void KnockOnHut()
+    private async void StartHutArrival()
     {
         if (!_nightmareMoodApplied || _nightmareClimax || _prologueHutExtinguished
-            || _writingKnock || _hutDoorTarget is not { } door || _bridge is not { } bridge
+            || _writingKnock || _bridge is not { } bridge
             || bridge.SessionIdentity is not { } session || bridge.ActiveSceneId != PrologueSceneId) return;
         _writingKnock = true;
         try
@@ -183,8 +189,7 @@ public partial class W01Controller
         catch (Exception e) { GD.PushWarning($"Could not record the knock: {e.Message}"); return; }
         finally { _writingKnock = false; }
         _prologueHutExtinguished = true;
-        door.SetPresentationEnabled(false);
-        UiFoley.PlayWorld(this, door.GlobalPosition, "wood_tap", -5f, 10f, 2f);
+        _hutArrivalPending = true;
         CutHutLight();
         _hutReplyBeat = 0;
         _hutKnockTime = _nightmareElapsed;
@@ -193,6 +198,7 @@ public partial class W01Controller
     private void CutHutLight()
     {
         if (_prologueHutLamp is { } lamp) lamp.LightEnergy = 0;
+        if (_prologueHutPathLight is { } pathLight) pathLight.LightEnergy = 0;
         if (_prologueHutGlass is { } glass)
         {
             glass.EmissionEnabled = false;
@@ -204,48 +210,40 @@ public partial class W01Controller
     // advances on the same playable clock as the rest of the walk.
     private void ProcessPrologueHut()
     {
-        if (_hutDoorTarget is not { } door || _hutReplyBeat >= 7) return;
+        if (_foresterHut is not { } hut) return;
         if (!_prologueHutExtinguished)
         {
-            // The first step on the porch kills the light, not the interaction.
-            // Keep the knock available and the world-prop write independent.
-            if (_prologueHutLamp is { LightEnergy: > 0 } && _foresterHut is { } hut
-                && GetViewport().GetCamera3D() is { } camera
-                && hut.ToLocal(camera.GlobalPosition) is { X: > -2.05f and < .18f, Z: > 1.7f and < 3.6f })
+            if (_prologueHutLamp is { LightEnergy: > 0 } && _prologueHutGlass is { } glass)
             {
-                CutHutLight();
-                UiFoley.PlayWorld(this, door.GlobalPosition, "door_creak", -13f, 9f, 2f);
-                if (_accessibility.Subtitles) ShowNightmareThought("[Скрип ступени. В окне погас свет.]", 1.7);
+                var shimmer = 1f + .035f * Mathf.Sin((float)_nightmareElapsed * 2.4f);
+                _prologueHutLamp.LightEnergy = 1.05f * shimmer;
+                glass.EmissionEnergyMultiplier = 1.75f * shimmer;
+            }
+            if (!_hutArrivalPending && GetViewport().GetCamera3D() is { } camera)
+            {
+                var local = hut.ToLocal(camera.GlobalPosition);
+                var atThreshold = local.Z is > 1.45f and < 4.5f && local.X is > -2.3f and < .45f;
+                var besideWindow = local.Z is > 1.25f and < 4.2f && local.X is > .2f and < 1.65f;
+                if (atThreshold || besideWindow) StartHutArrival();
             }
             return;
         }
-        // Two close taps and a third after a pause. The hidden reply repeats
-        // Aidar’s precise spacing a little deeper behind the boards.
-        var wait = _hutReplyBeat switch { 0 => .28, 1 => .82, 2 => 2.04, 3 => 2.32, 4 => 2.86, 5 => 3.6, _ => 5.3 };
-        if (_nightmareElapsed - _hutKnockTime < wait) return;
-        if (_hutReplyBeat < 2)
-            UiFoley.PlayWorld(this, door.GlobalPosition, "wood_tap", -5f, 10f, 2f);
-        else if (_hutReplyBeat < 5)
+        // The light dies first. A timber creak, then brush in the snow, then the path opens.
+        if (_hutReplyBeat == 0 && _nightmareElapsed - _hutKnockTime >= .48)
         {
-            UiFoley.PlayWorld(this, door.GlobalPosition - door.GlobalBasis.Z * .85f, "wood_tap", -8f, 15f, 3f);
-            if (_hutReplyBeat == 2 && _accessibility.Subtitles)
-                ShowNightmareThought("[Стук с другой стороны двери]", 2.2);
+            _hutReplyBeat = 1;
+            UiFoley.PlayWorld(this, hut.ToGlobal(new Vector3(.55f, 1.3f, 1.55f)), "door_creak", -12f, 12f, 2f);
         }
-        else if (_hutReplyBeat == 5)
+        else if (_hutReplyBeat == 1 && _nightmareElapsed - _hutKnockTime >= 1.55)
         {
-            if (_hutHinge is { } hinge) hinge.CreateTween().TweenProperty(hinge,"rotation:y",.11f,.85).SetTrans(Tween.TransitionType.Sine);
-            PlayPrologueForestVoice(new Vector2(PrologueHutPosition.X,PrologueHutPosition.Z),"forest-name-call","«Айдар…»",0f);
-            UiFoley.PlayWorld(this, door.GlobalPosition, "door_creak", -6f, 20f, 3f);
-            if (_hutDoorLatch is { } latch)
-            {
-                var lift = latch.CreateTween();
-                lift.TweenProperty(latch, "rotation:z", -.6f, .24);
-                lift.TweenInterval(.52);
-                lift.TweenProperty(latch, "rotation:z", 0f, .12);
-            }
+            _hutReplyBeat = 2;
+            UiFoley.PlayWorld(this, hut.ToGlobal(new Vector3(1.05f, .2f, -.7f)), "forest/brush_rustle", -10f, 14f, 2f);
         }
-        else BeginForestLoop();
-        _hutReplyBeat++;
+        else if (_hutReplyBeat == 2 && _nightmareElapsed - _hutKnockTime >= 2.65)
+        {
+            _hutReplyBeat = 3;
+            BeginForestLoop();
+        }
     }
 
     // A resumed knock is already committed. Do not replay the door animation or
@@ -253,8 +251,8 @@ public partial class W01Controller
     private void RestoreHutKnock()
     {
         _prologueHutExtinguished = true;
+        _hutArrivalPending = false;
         _hutReplyBeat = 7;
-        _hutDoorTarget?.SetPresentationEnabled(false);
         CutHutLight();
         if (_hutHinge is { } hinge) hinge.Rotation = new(0,.11f,0);
     }
@@ -322,22 +320,26 @@ public partial class W01Controller
         // enabled across scene visibility changes without affecting the approach.
         contact.AddChild(new CollisionShape3D { Position=new(-.93f,.46f,-.61f),
             Shape=new BoxShape3D { Size=new(1.22f,.84f,.64f) } });
-        if (_noticeArt is { } sheet)
-        {
-            // The same pencilled route, folded beside the set.
-            ruin.AddChild(new Sprite3D {
-                Name = "SpringDirections", Texture = sheet, RegionEnabled = true,
-                RegionRect = new Rect2(635,592,510,308), PixelSize = .00055f,
-                Position = desk + new Vector3(-.495f,.045f,.055f),
-                RotationDegrees = new Vector3(-90,87,0), Shaded = true, DoubleSided = true
-            });
-        }
         var r = RadioCabinetPosition;
         Block("OldRadio",new(.78f,.36f,.42f),r,timber);
         Block("Cloth",new(.68f,.24f,.014f),r+new Vector3(0,.025f,.216f),shadow);
         for (var j=0;j<7;j++)
             Block("GrilleBar",new(.36f,.009f,.016f),r+new Vector3(-.136f,.12f-j*.029f,.23f),boards);
         Block("Dial",new(.223f,.073f,.018f),r+new Vector3(.186f,.076f,.229f),ivory);
+        _radioDialGlow = new StandardMaterial3D
+        {
+            AlbedoColor = new Color("694b2d"), EmissionEnabled = true,
+            Emission = new Color("e2a35a"), EmissionEnergyMultiplier = .28f,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+        };
+        Block("RadioDialGlass",new(.191f,.052f,.012f),r+new Vector3(.186f,.078f,.242f),_radioDialGlow);
+        _radioGlow = new OmniLight3D
+        {
+            Name = "RadioDialAmberGlow", Position = r + new Vector3(.16f,.12f,.35f),
+            LightColor = new Color("ffbf76"), LightEnergy = .22f, OmniRange = 2.3f,
+            ShadowEnabled = false, LightSpecular = 0f
+        };
+        ruin.AddChild(_radioGlow);
         Block("Needle",new(.009f,.072f,.012f),r+new Vector3(.17f,.076f,.245f),rust);
         foreach(var x in new[]{.123f,.255f})
             RuralPropGeometry.Tube(ruin,"ReceiverKnob",r+new Vector3(x,-.045f,.219f),r+new Vector3(x,-.045f,.268f),.036f,rust,12);
@@ -351,7 +353,7 @@ public partial class W01Controller
         }
         foreach(var side in new[]{-1f,1f})
             RuralPropGeometry.Tube(ruin,"BareEnd",r+cable,r+cable+new Vector3(side*.03f,-.068f,.011f),.006f,rust,6);
-        Snow("SnowOnReceiver",r+new Vector3(-.028f,.18f,.02f),new(.69f,.136f,.38f));
+        AddSpringMitten(ruin, r + new Vector3(-.105f,.245f,.038f), new Vector3(-90, 24, 0));
         Snow("SnowOnDial",r+new Vector3(-.17f,-.094f,.23f),new(.318f,.074f,.085f));
     }
 
@@ -373,14 +375,15 @@ public partial class W01Controller
     private void ResetHutDoor()
     {
         _prologueHutExtinguished=false;
+        _hutArrivalPending=false;
         _hutReplyBeat=0;
         if (_hutRoof is { } roof) roof.Visible=true;
         if (_hutRuin is { } ruin) ruin.Visible=false;
         _hutClosedContact?.SetDeferred(CollisionShape3D.PropertyName.Disabled,false);
         if (_hutHinge is { } hinge) hinge.Rotation=Vector3.Zero;
-        _hutDoorTarget?.SetPresentationEnabled(true);
         if (_hutDoorLatch is { } latch) latch.Rotation = Vector3.Zero;
         if(_prologueHutLamp is { } lamp)lamp.LightEnergy=1.05f;
+        if(_prologueHutPathLight is { } pathLight)pathLight.LightEnergy=2.3f;
         if(_prologueHutGlass is { } glass){glass.EmissionEnabled=true;glass.AlbedoColor=new Color("a67742");}
     }
 
