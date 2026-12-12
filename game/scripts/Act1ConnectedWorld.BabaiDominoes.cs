@@ -1,9 +1,22 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Godot;
 
 namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
+    private const string DominoesKey = "babai/dominoes";
+    // A visit to a photo can dispose the house. Keep an uncommitted deal
+    // with its exact runtime session, never with a scene name or save slot.
+    private sealed class PendingDominoes
+    {
+        internal JsonElement Match;
+        internal bool Writing;
+    }
+
+    private static readonly ConditionalWeakTable<object, PendingDominoes> DominoesDrafts = new();
     private InteractionTarget? _dominoesTarget;
     private Node3D? _dominoesMansur;
     private CanvasLayer? _dominoesLayer;
@@ -198,13 +211,62 @@ public partial class Act1ConnectedWorld
                 },
                 Detached = CloseThisBoard
             });
-            board.Start(CloseThisBoard);
+            var saved = DominoesDrafts.TryGetValue(session, out var draft) ? draft.Match : SavedDominoes(bridge);
+            board.Start(match =>
+            {
+                // Only Esc and the table's Leave button arrive here. Loading,
+                // replacement and teardown use CloseThisBoard directly.
+                if (!ReferenceEquals(_dominoesLayer, layer)) return;
+                if (IsInstanceValid(bridge) && ReferenceEquals(session, bridge.SessionIdentity)
+                    && IsInstanceValid(player) && !player.SessionTransitionActive && !GetViewport().GuiDisableInput)
+                    _ = RememberDominoesAsync(bridge, session, match);
+                CloseThisBoard();
+            }, saved);
         }
         catch
         {
             CloseThisBoard();
             throw;
         }
+    }
+
+    private static JsonElement SavedDominoes(RuntimeBridge bridge)
+    {
+        var props = bridge.SelectWorldProps();
+        return props.TryGetProperty(DominoesKey, out var record) && record.ValueKind == JsonValueKind.Object
+            && record.TryGetProperty("match", out var match) ? match : default;
+    }
+
+    private static async Task RememberDominoesAsync(RuntimeBridge bridge, object session, JsonElement match)
+    {
+        var draft = DominoesDrafts.GetValue(session, static _ => new PendingDominoes());
+        draft.Match = match;
+        if (draft.Writing) return;
+        draft.Writing = true;
+        try
+        {
+            // A quick return to the table can overtake a pending dispatch.
+            // Serialize the latest revision only. Normal saves own disk I/O.
+            while (IsInstanceValid(bridge) && bridge.IsInsideTree() && ReferenceEquals(session, bridge.SessionIdentity)
+                && (bridge.CapturePlayTimeBlocks() & RuntimeBridge.PlayTimeBlock.Loading) == 0)
+            {
+                var current = draft.Match;
+                var prior = SavedDominoes(bridge);
+                if (prior.ValueKind != JsonValueKind.Object || !JsonElement.DeepEquals(prior, current))
+                {
+                    var change = new JsonObject { ["propId"] = DominoesKey, ["match"] = JsonSerializer.SerializeToNode(current) };
+                    if (!await bridge.DispatchWorldPropsAsync(new JsonArray(change))) return;
+                }
+                if (!draft.Match.Equals(current)) continue;
+                DominoesDrafts.Remove(session);
+                return;
+            }
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"Dominoes retained for this session: {error.Message}");
+        }
+        finally { draft.Writing = false; }
     }
 
     private void OnDominoesBoundary(string boundary)

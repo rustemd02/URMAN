@@ -19,12 +19,9 @@ public partial class Act1DemoRoot
     private const string BankCopyPermissionInteractionId = "urman.fullgame:interaction/pw-bank-copy-permission";
     private const string CouncilOfficeDoorInteractionId = "urman.chapter1:local/council/office";
     private static readonly Vector2[] ObjectiveArrow = [new(0, -16), new(13, 13), new(0, 6), new(-13, 13)];
-    private static readonly Lazy<IReadOnlyList<Vector2>> HomeObjectiveRoute = new(() => Array.AsReadOnly(
-        new[]
-        {
-            AgentBAct1Layout.WalkChain[2], AgentBAct1Layout.WalkChain[3], AgentBAct1Layout.WalkChain[4],
-            AgentBAct1Layout.WalkChain[5], AgentBAct1Layout.WalkChain[6], AgentBAct1Layout.WalkChain[7]
-        }));
+    private sealed record HomeApproach(Act1ConnectedWorld World, Vector2[] Walk, Vector2 RearPin,
+        Vector2 ShedDoor, Aabb OpenLeaf);
+    private HomeApproach? _homeApproach;
     private Control? _objectiveMarker;
     private Polygon2D? _objectiveMarkerGlyph;
     private Polygon2D? _objectiveMarkerOutline;
@@ -406,75 +403,7 @@ public partial class Act1DemoRoot
                 or PhotoBankApproachPresence.EnterBankInteractionId))
             return false;
 
-        var position = new Vector2(playerPosition.X, playerPosition.Z);
-        // Scope this detour to the Babai parcel and the short passage through
-        // the same gate plane used by the house-entry route. The school goal
-        // resumes after the player clears that gate approach.
-        if (BabaiRelocation.OutsideNewYard(position.X, position.Y) > .001f)
-            return false;
-
-        var route = HomeObjectiveRoute.Value;
-        var inward = (route[3] - route[2]).Normalized();
-        var gateOffset = (position - route[2]).Dot(inward);
-        if (gateOffset < 0f)
-        {
-            // Keep the exit cue until the capsule clears the gate post. The
-            // existing outside approach is only 1.2 m past the gate plane, so
-            // its short, narrow corridor cannot capture the street route.
-            const float corridorHalfWidth = .45f;
-            var outsideLeg = route[1] - route[2];
-            var routeFraction = (position - route[2]).Dot(outsideLeg) / outsideLeg.LengthSquared();
-            var fraction = Mathf.Clamp(routeFraction, 0f, 1f);
-            var corridorPoint = route[2] + outsideLeg * fraction;
-            if (position.DistanceSquaredTo(corridorPoint) > corridorHalfWidth * corridorHalfWidth
-                || routeFraction >= 1f)
-                return false;
-
-            waypoint = new Vector3(route[1].X,
-                AgentBAct1HeightField.CollisionGround(route[1].X, route[1].Y) + .05f,
-                route[1].Y);
-            label = "Дорожка за калиткой";
-            return true;
-        }
-
-        var closestDistance = float.PositiveInfinity;
-        var closestProgress = -1f;
-        var closestPoint = route[4];
-        var closestSegment = -1;
-        // HomeObjectiveRoute runs from the street through the gate to the door.
-        // Follow its last three segments in reverse, ending at the gate crossing.
-        for (var index = route.Count - 2; index >= 2; index--)
-        {
-            var outwardLeg = route[index] - route[index + 1];
-            var fraction = Mathf.Clamp((position - route[index + 1]).Dot(outwardLeg) / outwardLeg.LengthSquared(), 0f, 1f);
-            var point = route[index + 1] + outwardLeg * fraction;
-            var distance = position.DistanceSquaredTo(point);
-            var progress = route.Count - 2 - index + fraction;
-            if (distance < closestDistance - .0001f
-                || (Mathf.Abs(distance - closestDistance) <= .0001f && progress >= closestProgress))
-            {
-                closestDistance = distance;
-                closestProgress = progress;
-                closestPoint = point;
-                closestSegment = index;
-            }
-        }
-
-        if (closestSegment < 2)
-            return false;
-        var next = closestSegment;
-        // Advance a corner only after reaching it; never aim at the street-side
-        // continuation of the line, which would cut across the closed fence.
-        if (next > 2 && position.DistanceSquaredTo(route[next]) <= .15f * .15f)
-            next--;
-
-        var recovering = closestDistance > .5f * .5f;
-        var pointOnRoute = recovering ? closestPoint : route[next];
-        waypoint = new Vector3(pointOnRoute.X,
-            AgentBAct1HeightField.CollisionGround(pointOnRoute.X, pointOnRoute.Y) + .05f,
-            pointOnRoute.Y);
-        label = recovering ? "Дорожка к калитке" : next <= 3 ? "Калитка" : "Проход во дворе";
-        return true;
+        return TryGetHomeWalkWaypoint(playerPosition, leaving: true, out waypoint, out label);
     }
 
     private bool TryGetForestBridgeObjectiveWaypoint(PlayerMission mission, Vector3 playerPosition, float playerRadius,
@@ -543,6 +472,8 @@ public partial class Act1DemoRoot
             && local.Y > -.2f && local.Y < 3.4f;
         var clearingEntrance = Mathf.Abs(local.X) <= .85f && local.Z >= 5.15f && local.Z < exitPorchZ
             && local.Y > -.2f && local.Y < 3.4f;
+        if (schoolCopyGoal && !inside && !clearingEntrance
+            && TryGetSchoolStreetApproach(playerPosition, out waypoint, out label)) return true;
         if (!schoolCopyGoal && local.Z >= exitPorchZ && Mathf.Abs(local.X) <= 1.6f
             && connectedWorld?.AddressApproachPath("ACC-ADR-SQUARE-SCHOOL") is { Count: > 0 } schoolExit
             && local.Z < school.ToLocal(schoolExit[0]).Z - .15f)
@@ -588,22 +519,40 @@ public partial class Act1DemoRoot
             else if (schoolCopyGoal && local.Z >= schoolFront - frontWallThickness)
             {
                 label = "Вход в школу";
-                if (Mathf.Abs(local.X) > 1.25f)
+                if (connectedWorld?.AddressApproachPath("ACC-ADR-SQUARE-SCHOOL") is { Count: > 0 } schoolApproach
+                    && (Mathf.Abs(local.X) > 1.25f || local.Z > school.ToLocal(schoolApproach[0]).Z + .18f))
                 {
-                    if (connectedWorld?.AddressApproachPath("ACC-ADR-SQUARE-SCHOOL") is { Count: > 0 } schoolApproach)
-                    {
-                        // Align outside the dynamic stair flight before the marker resumes the centerline.
-                        waypoint = schoolApproach[0];
-                        return true;
-                    }
-                    // If the authored stair approach is unavailable, stay outside rather than aim through the wall.
-                    destination = new(0, .05f, closedDoorStandoffZ);
-                }
-                else if (connectedWorld?.TryGetSchoolEntranceObjectivePoint(school!, closedDoorStandoffZ,
-                    corridorZ, out waypoint, out _) == true)
+                    waypoint = schoolApproach[0];
+                    label = "Ступени школы";
                     return true;
-                else
-                    destination = new(0, .05f, closedDoorStandoffZ);
+                }
+                destination = new(0, .05f, closedDoorStandoffZ);
+                if (connectedWorld?.TryGetSchoolEntranceObjectivePoint(school, closedDoorStandoffZ,
+                    corridorZ, out var entry, out var open) == true)
+                {
+                    var gap = school.ToLocal(entry).X;
+                    var singleLeaf = open && Mathf.Abs(gap) > .1f;
+                    // In front of the sweep, offer the other leaf as well.
+                    // A single leaf leaves less than 4 cm beyond the capsule.
+                    if (!open || (singleLeaf && local.Z >= 6.75f))
+                    {
+                        var closed = singleLeaf && gap < 0f ? "SquareSchoolEntranceRUse" : "SquareSchoolEntranceLUse";
+                        if (Mathf.Abs(local.X) < .8f && Mathf.Abs(local.Z - closedDoorStandoffZ) < .35f
+                            && connectedWorld.GetZoneInstance("village_day")?.GetNodeOrNull<InteractionTarget>(closed) is { } door)
+                        {
+                            label = open ? "Откройте вторую створку" : "Откройте дверь школы";
+                            waypoint = door.GlobalPosition;
+                            return true;
+                        }
+                    }
+                    else
+                    {
+                        // Already passing through one side: lead forward on
+                        // its free centre line, never back to the other handle.
+                        if (singleLeaf) gap -= Mathf.Sign(gap) * .02f;
+                        destination = new(gap, .05f, singleLeaf ? Mathf.Max(corridorZ, local.Z - .45f) : corridorZ);
+                    }
+                }
             }
             else if (local.Z < 6.15f)
                 destination = new(local.X, .05f, 6.3f);
@@ -614,8 +563,16 @@ public partial class Act1DemoRoot
         {
             if (schoolCopyGoal && local.X < -6.28f)
             {
-                if (local.Z <= 2.4f) return false;
-                destination = new(staffX, .05f, roomSideZ);
+                if (local.Z > 2.4f) destination = new(staffX, .05f, roomSideZ);
+                else
+                {
+                    // The tea table and bookshelves leave one aisle. Both
+                    // targets are in reach from its far end, beside the desk.
+                    if (local.Z <= -1.5f || _player?.FocusedInteractionId == mission.InteractionId) return false;
+                    label = mission.InteractionId == "urman.fullgame:interaction/pw-school-copy-source"
+                        ? "Стол с альбомом" : "К учительнице";
+                    destination = new(-8f, .05f, -2.25f);
+                }
             }
             else
             {
@@ -657,6 +614,33 @@ public partial class Act1DemoRoot
         }
 
         waypoint = school.ToGlobal(destination);
+        return true;
+    }
+
+    private static bool TryGetSchoolStreetApproach(Vector3 player, out Vector3 waypoint, out string label)
+    {
+        waypoint = default;
+        label = "Главная улица";
+        var road = AgentBAct1Layout.MainRoadAxis;
+        var plaza = AgentBAct1Layout.PlazaWalkAxis;
+        var east = plaza[6];
+        Vector2 point;
+        // Approach from the house on the clear side of the parked Niva.
+        // Leave the road beyond the bus shelter, then skirt the garden.
+        var join = AgentBAct1Layout.HousePathAxis[0];
+        if (player.X < join.X - .35f && Mathf.Abs(player.Z - join.Y) < 1.4f)
+            point = join;
+        else if (player.Z < road[6].Y - .35f)
+            point = road[6] + Vector2.Right * .6f;
+        else if (player.Z < road[5].Y - .35f && player.X > plaza[1].X)
+            point = road[5] + Vector2.Right * .6f;
+        else if (player.Z < east.Y - .35f && player.X >= plaza[1].X - 1f)
+        {
+            point = east;
+            label = "Дорожка вдоль площади";
+        }
+        else return false;
+        waypoint = new(point.X, AgentBAct1HeightField.CollisionGround(point.X, point.Y) + .05f, point.Y);
         return true;
     }
 
@@ -870,63 +854,158 @@ public partial class Act1DemoRoot
             && _objectiveMarkerTarget is InteractionTarget doorTarget && doorTarget.IsAvailable())
             return false;
 
-        var route = HomeObjectiveRoute.Value;
+        return TryGetHomeWalkWaypoint(playerPosition, leaving: false, out waypoint, out label);
+    }
+
+    private HomeApproach? GetHomeApproach()
+    {
+        if (_main.ConnectedWorld is not { } world) return null;
+        if (_homeApproach is { } cached && ReferenceEquals(cached.World, world)) return cached;
+
+        // Read the settled gate and its actual open contact once per world.
+        // WalkChain's older interior corner is now on the wrong side of the leaf.
+        var core = world.GetNodeOrNull<Node3D>("Act1CoreWorldGreybox");
+        var gate = core?.GetNodeOrNull<Node3D>("Act1AuthoredExteriorKitPresentation/BabaiYardAuthoredGate");
+        var rear = core?.GetNodeOrNull<Node3D>("RearYardGate/RearGateLeafHinge");
+        var shed = core?.GetNodeOrNull<CollisionShape3D>("BabaiStorageBarn/TimberMembers/DoorHeadContact");
+        var leaf = world.GetZoneInstance("village_day")?.GetNodeOrNull<CollisionShape3D>(
+            "BabaiYardSideFenceCollision/OpenStreetLeaf");
+        if (gate is null || rear is null || shed is null || leaf?.Shape is not BoxShape3D box) return null;
+
+        static Vector2 Station(Node3D node) => new(node.GlobalPosition.X, node.GlobalPosition.Z);
+        var street = AgentBAct1Layout.HousePathAxis;
+        return _homeApproach = new HomeApproach(world,
+            [street[0], street[^2], Station(gate), .. Act1ConnectedWorld.BabaiPorchWalk.Points],
+            Station(rear), Station(shed), leaf.GlobalTransform * new Aabb(-box.Size * .5f, box.Size));
+    }
+
+    private bool TryGetHomeWalkWaypoint(Vector3 playerPosition, bool leaving, out Vector3 waypoint, out string label)
+    {
+        waypoint = default;
+        label = "Калитка";
+        if (GetHomeApproach() is not { } home) return false;
         var position = new Vector2(playerPosition.X, playerPosition.Z);
-        var door = _objectiveMarkerTarget!.GlobalPosition;
-        var fromDoor = playerPosition - door;
-        // The gate's infinite plane also cuts through the porch. Once in the
-        // narrow front-door approach, the door is the destination, not the gate behind us.
-        if (fromDoor.X >= 0f && fromDoor.X <= 3f && Mathf.Abs(fromDoor.Z) <= 1f)
-            return false;
-        var inward = (route[3] - route[2]).Normalized();
-        // Once across the gate plane, never send the player back to the street approach.
-        var insideYard = (position - route[2]).Dot(inward) >= 0f;
-        var firstSegment = insideYard ? 2 : 0;
-        var lastSegment = insideYard ? route.Count - 2 : 1;
-        var closestDistance = float.PositiveInfinity;
-        var closestProgress = -1f;
-        var closestPoint = route[firstSegment];
-        var closestSegment = firstSegment;
-        var next = firstSegment + 1;
-        for (var index = firstSegment; index <= lastSegment; index++)
+        if (HomeWalkTarget(home, position, leaving, out label) is not { } point) return false;
+        waypoint = new(point.X, AgentBAct1HeightField.CollisionGround(point.X, point.Y) + .05f, point.Y);
+        return true;
+    }
+
+    private static Vector2? HomeWalkTarget(HomeApproach home, Vector2 position, bool leaving, out string label)
+    {
+        var route = home.Walk;
+        var gate = route[2];
+        var offset = position - gate;
+        var rear = home.RearPin;
+        var rearZ = rear.Y - .67f;
+        var nearRear = Mathf.Abs(position.X - rear.X) < 2f && Mathf.Abs(position.Y - rearZ) < 1.5f;
+        var inside = offset.X <= 0f && (nearRear || BabaiRelocation.OutsideNewYard(position.X, position.Y) <= .001f);
+        // Keep the same direction through the full jamb depth, including the
+        // capsule clearance on the street side. No other fence span is an exit cue.
+        var inOpening = Mathf.Abs(offset.Y) <= .72f && Mathf.Abs(offset.X) < .85f;
+        label = "Калитка";
+        if (leaving && !inside && !inOpening) return null;
+        if (!leaving && inside && position.X >= BabaiRelocation.DoorX && position.X <= gate.X - 1f
+            && Mathf.Abs(position.Y - BabaiRelocation.DoorZ) < .6f) return null;
+
+        var road = AgentBAct1Layout.MainRoadAxis;
+        if (!inside && !inOpening && position.Y > road[6].Y + .35f)
         {
-            var leg = route[index + 1] - route[index];
-            var fraction = Mathf.Clamp((position - route[index]).Dot(leg) / leg.LengthSquared(), 0f, 1f);
-            var distance = position.DistanceSquaredTo(route[index] + leg * fraction);
-            var progress = index + fraction;
-            if (distance < closestDistance - .0001f
-                || (Mathf.Abs(distance - closestDistance) <= .0001f && progress >= closestProgress))
+            var east = AgentBAct1Layout.PlazaWalkAxis[6];
+            if (position.Y >= east.Y - 1f && position.X < east.X - .35f)
             {
-                closestDistance = distance;
-                closestProgress = progress;
-                closestPoint = route[index] + leg * fraction;
-                closestSegment = index;
-                next = index + 1;
+                label = "Дорожка вдоль площади";
+                return east;
+            }
+            label = "Главная улица";
+            return (position.Y > road[5].Y + .35f ? road[5] : road[6]) + Vector2.Right * .6f;
+        }
+        if (inside && !inOpening)
+        {
+            label = "Проход во дворе";
+            if (leaving && position.X < route[^1].X - .15f && Mathf.Abs(position.Y - route[^1].Y) < 1f)
+                return route[^1];
+
+            // Same centre and turns as the physical rear-house walk. Stay
+            // between the house and the barn until clear of the porch crate.
+            var shed = home.ShedDoor;
+            var fork = shed + new Vector2(2.46f, -3.26f);
+            if (nearRear && position.X < rear.X + .5f)
+            {
+                label = "Задняя калитка";
+                return position.X < rear.X - .35f && Mathf.Abs(position.Y - rearZ) > .2f
+                    ? new Vector2(rear.X - .95f, rearZ) : new Vector2(rear.X + 1f, rearZ);
+            }
+            if (position.Y > fork.Y - .4f && position.X < fork.X - .2f)
+            {
+                if (position.Y > shed.Y - 1.25f && Mathf.Abs(position.X - shed.X) < 2.5f)
+                    return new Vector2(shed.X, shed.Y - 1.49f);
+                return position.X < shed.X - .25f ? new Vector2(shed.X, rearZ) : fork;
+            }
+
+            // From the well side pass the sled and round the end of the
+            // open leaf before rejoining the yard side of the entrance.
+            var bypassX = home.OpenLeaf.Position.X - .7f;
+            if (position.Y > home.OpenLeaf.GetCenter().Z && position.X >= fork.X - .2f)
+            {
+                if (position.X > bypassX + .2f)
+                {
+                    var beyondSled = shed.Y - .38f;
+                    if (position.X > gate.X - 1.05f && position.Y < beyondSled - .12f)
+                        return new Vector2(position.X, beyondSled);
+                    return new Vector2(bypassX, beyondSled);
+                }
+                return new Vector2(bypassX, fork.Y);
+            }
+            if (position.Y > fork.Y - .4f && position.X < bypassX + .45f)
+                return Act1ConnectedWorld.BabaiPorchWalk.Points[3];
+
+            // The cleared service gap joins the lane beside the raised bed.
+            // Never route an ordinary objective through the optional drift.
+            var laneX = gate.X - 1.2f;
+            if (position.Y < BabaiRelocation.DoorZ - .65f || (position.X > laneX - .35f && offset.Y < -.72f))
+            {
+                if (Mathf.Abs(position.X - laneX) > .2f) return new Vector2(laneX, position.Y);
+                return new Vector2(laneX, leaving ? route[3].Y : BabaiRelocation.DoorZ);
             }
         }
 
-        // The inside node is only .85 m beyond the gate: .15 m leaves .70 m before the turn,
-        // keeping the .35 m capsule clear instead of cutting the corner through the fence.
-        if (position.DistanceSquaredTo(route[next]) <= .15f * .15f) next++;
-        if (next >= route.Count || closestProgress >= route.Count - 1) return false;
-        var point = route[next];
-        var recovering = closestDistance > .5f * .5f;
-        if (recovering)
+        // Project only onto the player's side, except in the actual opening.
+        // Both directions use one continuous walk and advance by metres, so
+        // the closely spaced points at the threshold cannot send us back.
+        var first = inside && !inOpening ? 2 : 0;
+        var last = inside || inOpening ? route.Length - 2 : 1;
+        var distance = float.PositiveInfinity;
+        var closest = route[first];
+        var next = first;
+        for (var i = first; i <= last; i++)
         {
-            // Recover onto the authored approach before aiming at its next corner through a fence.
-            point = closestPoint;
-            if (!insideYard && closestSegment == 1)
-            {
-                var approach = route[2] - route[1];
-                // Leave room outside the gate for the .35 m capsule to clear the fence end.
-                var lastRecoveryFraction = Mathf.Max(0f, 1f - .6f / approach.Dot(inward));
-                point = route[1] + approach * Mathf.Min(closestProgress - 1f, lastRecoveryFraction);
-            }
+            var leg = route[i + 1] - route[i];
+            var fraction = Mathf.Clamp((position - route[i]).Dot(leg) / leg.LengthSquared(), 0f, 1f);
+            var point = route[i] + leg * fraction;
+            var d = position.DistanceSquaredTo(point);
+            if (d >= distance) continue;
+            distance = d;
+            closest = point;
+            next = leaving ? i : i + 1;
         }
-        waypoint = new Vector3(point.X, AgentBAct1HeightField.CollisionGround(point.X, point.Y) + .05f, point.Y);
-        label = recovering ? "Дорожка к дому" : next == 1 ? "Подход к дому"
-            : next == 2 ? "Калитка" : next <= 4 ? "Проход во дворе" : "Вход в дом";
-        return true;
+
+        if (!inside && !inOpening && distance > .25f)
+        {
+            label = "Дорожка к дому";
+            // Recover on the street side with room to clear the fence post.
+            return closest.X < gate.X + .85f ? route[1].Lerp(route[0], .15f) : closest;
+        }
+        label = inOpening ? "Калитка" : !inside ? "Подход к дому"
+            : leaving ? "Дорожка к калитке" : "Вход в дом";
+        var ahead = .85f;
+        for (; next >= 0 && next < route.Length; next += leaving ? -1 : 1)
+        {
+            var length = closest.DistanceTo(route[next]);
+            if (length > ahead) return closest.MoveToward(route[next], ahead);
+            ahead -= length;
+            closest = route[next];
+        }
+        return leaving ? route[0] : null;
     }
 
     internal bool TryGetVillageMapNavigation(RuntimeBridge bridge, out Vector2 position, out Vector2 forward,

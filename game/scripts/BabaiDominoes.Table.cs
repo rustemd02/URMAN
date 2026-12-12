@@ -105,6 +105,7 @@ internal partial class BabaiDominoes
             else Back(rect);
         }
         Button(ExitBox, "Встать из-за стола   Esc", Area.Exit, false);
+        Text("Можно продолжить позже", new(1096, 88, 295, 25), 19, Palette.Text);
     }
 
     private void Stock()

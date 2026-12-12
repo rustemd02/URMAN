@@ -1,13 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using Godot;
 using Urman.Core.Persistence;
 
 namespace Urman.Godot;
 
-// A game at the family table. The host owns the modal and cursor. All hands,
-// the score and the independent shuffle disappear when the table closes.
+// The host owns the modal, cursor and session. Only a deliberate departure
+// hands the host a copy of the game at the family table.
 internal partial class BabaiDominoes : Control, IAccessibilitySettingsTarget
 {
     private const int TargetScore = 100;
@@ -29,14 +30,14 @@ internal partial class BabaiDominoes : Control, IAccessibilitySettingsTarget
     private string _message = "", _result = "";
     private float _thinkTime, _settle;
     private int _landing;
-    private Action? _close;
+    private Action<JsonElement>? _close;
     private AudioStreamPlayer? _sound;
     private AccessibilitySettingsSnapshot _settings = AccessibilitySettingsSnapshot.Default;
     private bool MatchOver => _myScore >= TargetScore || _hisScore >= TargetScore;
     private bool MyTurn => !_finished && !_babai;
     private bool NeedDrawOrPass => MyTurn && _selected < 0;
 
-    internal void Start(Action close)
+    internal void Start(Action<JsonElement> close, JsonElement saved)
     {
         _close = close;
         ProcessMode = ProcessModeEnum.Always;
@@ -50,7 +51,11 @@ internal partial class BabaiDominoes : Control, IAccessibilitySettingsTarget
             ?.Accessibility ?? AccessibilitySettingsSnapshot.Default);
         _sound = UiFoley.Attach(this);
         _random.Randomize();
-        Deal();
+        if (!TryResume(saved))
+        {
+            _myScore = _hisScore = _round = 0;
+            Deal();
+        }
     }
 
     public void ApplyAccessibilitySettings(AccessibilitySettingsSnapshot settings)
@@ -67,8 +72,8 @@ internal partial class BabaiDominoes : Control, IAccessibilitySettingsTarget
     private void Deal()
     {
         if (MatchOver) _myScore = _hisScore = _round = 0;
-        _round++;
-        _mine.Clear(); _his.Clear(); _line.Clear(); _stock.Clear();
+        if (_round < int.MaxValue) _round++;
+        _stock.Clear();
         for (int a = 0; a <= 6; a++)
         for (int b = a; b <= 6; b++)
             _stock.Add(new(a, b));
@@ -77,6 +82,16 @@ internal partial class BabaiDominoes : Control, IAccessibilitySettingsTarget
             int other = _random.RandiRange(0, i);
             (_stock[i], _stock[other]) = (_stock[other], _stock[i]);
         }
+        StartDeal();
+    }
+
+    private void StartDeal()
+    {
+        _deal = _stock.Select(bone => bone.A * 7 + bone.B).ToArray();
+        _moves.Clear();
+        _startingMine = _myScore;
+        _startingHis = _hisScore;
+        _mine.Clear(); _his.Clear(); _line.Clear();
         for (int i = 0; i < 7; i++)
         {
             Take(_mine);
@@ -112,6 +127,7 @@ internal partial class BabaiDominoes : Control, IAccessibilitySettingsTarget
 
     private void BeginTurn()
     {
+        if (_replaying) return;
         _choosing = false;
         _selected = MyTurn ? _mine.FindIndex(bone => Fits(bone) != Ends.None) : -1;
         _thinkTime = _babai ? _random.RandfRange(.68f, 1.24f) : 0;
@@ -126,6 +142,7 @@ internal partial class BabaiDominoes : Control, IAccessibilitySettingsTarget
         var hand = _babai ? _his : _mine;
         var bone = hand[index];
         if ((Fits(bone) & (first ? Ends.First : Ends.Last)) == 0) return;
+        _moves.Add(1 + index * 2 + (first ? 1 : 0));
         hand.RemoveAt(index);
         if (_line.Count != 0 && (first ? bone.B != _line[0].A : bone.A != _line[^1].B))
             bone = bone.Reversed;
@@ -144,13 +161,14 @@ internal partial class BabaiDominoes : Control, IAccessibilitySettingsTarget
     {
         var hand = _babai ? _his : _mine;
         if (hand.Any(bone => Fits(bone) != Ends.None)) return;
+        _moves.Add(0);
         if (_stock.Count > 0)
         {
             var bone = Take(hand);
             _message = _babai ? "Бабай берёт из базара" : $"Из базара вам досталась  {bone}";
             Tap(quiet: true);
             BeginTurn();
-            if (_babai) _thinkTime = _random.RandfRange(.34f, .58f);
+            if (_babai && !_replaying) _thinkTime = _random.RandfRange(.34f, .58f);
             return;
         }
         if (++_passes == 2) { FinishRound(); return; }
@@ -222,7 +240,7 @@ internal partial class BabaiDominoes : Control, IAccessibilitySettingsTarget
 
     private void Tap(bool quiet = false)
     {
-        if (_sound is null) return;
+        if (_replaying || _sound is null) return;
         _sound.PitchScale = _random.RandfRange(.96f, 1.09f);
         _sound.VolumeDb = quiet ? -21f : -14f;
         UiFoley.Play(_sound, "wood_tap");
@@ -276,7 +294,7 @@ internal partial class BabaiDominoes : Control, IAccessibilitySettingsTarget
         var close = _close;
         _close = null;
         SetProcess(false);
-        close?.Invoke();
+        close?.Invoke(CaptureMatch());
     }
 
     public override void _Input(InputEvent inputEvent)
