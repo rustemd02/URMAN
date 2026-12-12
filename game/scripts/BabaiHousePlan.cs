@@ -32,6 +32,13 @@ internal static class BabaiHousePlan
     public const float FlueX = West + .33f;
     public const float ZalWest = -4.10f;
     public const float ZalBack = -3.60f;
+    // The jamb meets the return of the washroom, leaving the full aisle
+    // alongside the 3.20 m family table free all the way to the kitchen.
+    public const float WashroomWest = 2.70f;
+    public const float KitchenDoor = 2.05f;
+    public const float KitchenDoorWidth = 1.18f;
+    public const float WashroomDoorZ = -5.40f;
+    public static readonly Vector3 WashroomArrival = new(3.19f, .05f, WashroomDoorZ);
     // The full entrance bay stays level up to the face of the first riser.
     // The two flights share a straight run and the same northern landing.
     public const float StairWidth = 1.30f;
@@ -50,6 +57,7 @@ internal static class BabaiHousePlan
     public static readonly Vector3 PantryCupboard = new(-4.73f, 1.86f, -3.19f);
     public const float KitchenYaw = 90f;
     public static readonly Vector3 Kitchen = new(-2.6f, 0, -8.8f);
+    public const float KitchenTableZ = -5.22f;
     public static readonly Vector3 Bedroom = new(-5, Storey, -3.8f);
     public static readonly Vector3 Hall = new(0, Storey, -.5f);
     public static readonly Vector3 Washroom = new(-1, 0, -7.4f);

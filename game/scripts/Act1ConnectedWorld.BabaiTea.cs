@@ -108,7 +108,7 @@ public partial class Act1ConnectedWorld
             if (LifePlayer() is not { ModalOpen: false, SessionTransitionActive: false, VehicleControlled: false,
                 IsClimbingLadder: false, HasPhotoBookGrip: false } player) return false;
             var feet = room.ToLocal(player.GlobalPosition);
-            return feet.Y is > -.25f and < 1f && feet.X > BabaiHousePlan.West && feet.X < BabaiHousePlan.East
+            return feet.Y is > -.25f and < 1f && feet.X > BabaiHousePlan.West && feet.X < BabaiHousePlan.WashroomWest
                 && feet.Z > BabaiHousePlan.Back && feet.Z < BabaiHousePlan.ZalBack;
         }
 

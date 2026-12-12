@@ -28,6 +28,59 @@ public partial class Act1DemoRoot
         StyleBenchmarkInteriorFactory.PcApproach
     ]);
 
+    private static Vector3? HomeKitchenAisle(Vector3 feet)
+    {
+        if (feet.Z < ZalBack)
+        {
+            // Clear the basin on its west side before turning through the door.
+            const float basinAisle = WashroomWest + .45f;
+            if (feet.X > WashroomWest && Mathf.Abs(feet.Z - WashroomDoorZ) > .12f)
+            {
+                var northOfBasin = feet.Z < -6.12f && feet.X > basinAisle + .03f;
+                return new Vector3(basinAisle, .05f, northOfBasin ? -6.62f : WashroomDoorZ);
+            }
+
+            // Round the nearer end of the kitchen table, keeping the north
+            // and south aisles clear of the stools until their eastern edge.
+            if (feet.X < -1.30f)
+            {
+                var fromTable = feet.Z - KitchenTableZ;
+                var lane = KitchenTableZ + (fromTable < 0f ? -1.105f : 1.105f);
+                if (feet.X < Kitchen.X - .43f && Mathf.Abs(fromTable) < 1.025f)
+                    return new Vector3(-4.05f, .05f, feet.X > -3.88f ? feet.Z : lane);
+                return new Vector3(-1.10f, .05f, lane);
+            }
+            if ((feet.X > WashroomWest - .45f && feet.Z < WashroomDoorZ + .55f)
+                || (feet.X < 1.42f && feet.Z < WashroomDoorZ + .15f))
+                return new Vector3(1.60f, .05f, WashroomDoorZ);
+            if (feet.X < KitchenDoor - .08f || feet.X > KitchenDoor + .15f || feet.Z < ZalBack - .95f)
+                return new Vector3(KitchenDoor, .05f, Mathf.Max(feet.Z, ZalBack - .58f));
+        }
+
+        // Stay beside the east end of the family table until past its corner.
+        if (feet.X > 1.65f && feet.Z < -1.56f)
+            return new Vector3(KitchenDoor, .05f, feet.X > KitchenDoor + .18f ? Mathf.Min(feet.Z, -2.04f) : -1.42f);
+        return null;
+    }
+
+    private static Vector3? HomeStairAisle(Vector3 feet)
+    {
+        if (feet.X > 4f) return new Vector3(4.60f, .05f, StairDoorZ);
+
+        // A standing player fits between Mansur and the daybed at X=1.86…2.03.
+        // Round the head of the bed first when coming from Rinat's side.
+        const float aisleX = 1.94f;
+        if (feet.X > 1.99f && feet.Z < -1.12f) return new Vector3(aisleX, .05f, -1.24f);
+
+        // From behind him, move out to the nearer side before heading south.
+        // The next point stays on that same side until his contact is clear.
+        var mansur = StyleBenchmarkInteriorFactory.MansurAnchor;
+        if (feet.Z < mansur.Z - .23f && Mathf.Abs(feet.X - mansur.X) < .66f)
+            return new Vector3(feet.X < mansur.X ? HomePcWalk[2].X : aisleX, .05f, .10f);
+        if (feet.X > 1.65f) return new Vector3(aisleX, .05f, HomePcWalk[3].Z);
+        return null;
+    }
+
     private static bool TryGetHomeStoreyWaypoint(Node3D home, Vector3 player, Node3D target,
         out Vector3 waypoint, out string label)
     {
@@ -84,6 +137,22 @@ public partial class Act1DemoRoot
 
         if (!upstairs)
         {
+            if (feet.X < 4f && (bedroom || goal.Z > ZalBack) && HomeKitchenAisle(feet) is { } passage)
+            {
+                label = "Пройдите в зал";
+                waypoint = home.ToGlobal(passage);
+                return true;
+            }
+            // From the kitchen side, pass south of the chair before aiming
+            // across the hall at Gulsina or turning back to the lobby.
+            if (!bedroom && goal.X < walk[1].X && goal.Z > -1f
+                && feet.X > walk[2].X && feet.X < 4f && feet.Z < 0f)
+            {
+                label = exit ? "К выходу из дома" : "Пройдите в зал";
+                waypoint = home.ToGlobal(new Vector3(0f, .05f, .12f));
+                return true;
+            }
+
             // Clear the lobby return before aiming at the family or the stairs.
             // From the changing bench, line up on the lobby side of the jamb.
             var inLobby = feet.X < LobbyEast && feet.Z > LobbyBack;
@@ -107,14 +176,11 @@ public partial class Act1DemoRoot
             }
             var atLobby = offset < .30f || inLobby;
             if (!bedroom && (feet.Z < 1.5f || feet.X < .55f)
-                && (!exit || atLobby || feet.Z < 0f)) return false;
-            if (bedroom && feet.X > 1.65f && feet.Z < 1.55f)
+                && (!exit || atLobby || (feet.Z < 0f && feet.X < walk[1].X))) return false;
+            if (bedroom && feet.Z < 1.55f && HomeStairAisle(feet) is { } aisle)
             {
-                // Reach the aisle beside the daybed before turning towards
-                // the stair door. Its eastern side is a separate passage.
                 label = "К лестнице наверх";
-                waypoint = home.ToGlobal(feet.X > 4f ? new Vector3(4.60f, .05f, StairDoorZ)
-                    : new Vector3(1.94f, .05f, feet.X > 2.03f ? -1.43f : walk[3].Z));
+                waypoint = home.ToGlobal(aisle);
                 return true;
             }
         }

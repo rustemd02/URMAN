@@ -169,9 +169,10 @@ public partial class Act1ConnectedWorld
             var gain = 1f;
             if (listener.Z < BabaiHousePlan.ZalBack)
             {
-                // KitchenDoor in BuildNewBabaiHouse: 1.25 m wide, X = 1.55.
+                const float left = BabaiHousePlan.KitchenDoor - BabaiHousePlan.KitchenDoorWidth * .5f;
                 var t = (BabaiHousePlan.ZalBack - origin.Y) / (ear.Y - origin.Y);
-                var aperture = new Vector2(Mathf.Clamp(Mathf.Lerp(origin.X, ear.X, t), .925f, 2.175f), BabaiHousePlan.ZalBack);
+                var aperture = new Vector2(Mathf.Clamp(Mathf.Lerp(origin.X, ear.X, t),
+                    left, left + BabaiHousePlan.KitchenDoorWidth), BabaiHousePlan.ZalBack);
                 var blend = Mathf.SmoothStep(0, .95f, BabaiHousePlan.ZalBack - listener.Z);
                 var path = origin.DistanceTo(aperture) + ear.DistanceTo(aperture);
                 var bend = Mathf.Clamp((path - origin.DistanceTo(ear)) / 3, 0, 1);
@@ -243,7 +244,7 @@ public partial class Act1ConnectedWorld
             var porch = OnPorch(local);
             if (!porch && !InHouse(local)) { Release(); return; }
             var quiet = local.Y >= BabaiHousePlan.Headroom || Quiet(bridge, player)
-                || (local.Z < BabaiHousePlan.ZalBack ? local.X >= 2.2f : local.X < BabaiHousePlan.ZalWest);
+                || (local.Z < BabaiHousePlan.ZalBack ? local.X >= BabaiHousePlan.WashroomWest : local.X < BabaiHousePlan.ZalWest);
             if (paused != quiet)
             {
                 paused = quiet;

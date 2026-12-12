@@ -117,7 +117,9 @@ public static partial class StyleBenchmarkInteriorFactory
 
     private static void SetKitchenTable(Node3D root)
     {
-        var table = new Vector3(-3.85f, 0, 0);
+        // The sideboard ends at Z = -6.78, the partition begins at -3.66.
+        // Centre the table between them to leave a .91 m aisle on either side.
+        var table = new Vector3(BabaiHousePlan.Kitchen.Z - BabaiHousePlan.KitchenTableZ, 0, 0);
         Block(root, "KitchenTableTop", new(1.3f, .05f, .86f), table + new Vector3(0, .74f, 0), "6b4e36", "wood_furniture_interior");
         RuralPropGeometry.Part(root,"KitchenCottonTablecloth",RuralPropGeometry.DrapedCloth(1.3f,.86f,.18f),
             table+new Vector3(0,.768f,0),RuralPropMaterials.Surface("cloth"));
@@ -150,8 +152,8 @@ public static partial class StyleBenchmarkInteriorFactory
         RuralPropGeometry.Part(root,"KitchenBowlOfSweets",RuralPropGeometry.Lathe("sweet-bowl",
             [new(0,0),new(.07f,0),new(.11f,.04f),new(.105f,.045f),new(.063f,.008f),new(0,.008f)]),
             table+new Vector3(.43f,.77f,0),RuralPropMaterials.Surface("earthenware"));
-        Prop(root, "KitchenRug", new(1.0f, .012f, 2.4f), new(-3.4f, .006f, .55f), "8e3b31", "carpet");
-        Pendant(root, "KitchenBulb", "KitchenBulbCord", new(-3.2f,2.25f,0), "ead7b9",1f,6.5f,true);
+        Prop(root, "KitchenRug", new(1.48f, .012f, 2.04f), table + Vector3.Up * .006f, "8e3b31", "carpet");
+        Pendant(root, "KitchenBulb", "KitchenBulbCord", table + new Vector3(0,2.25f,0), "ead7b9",1f,6.5f,true);
     }
 
     private static void FitKitchenStorage(Node3D root)
@@ -202,15 +204,16 @@ public static partial class StyleBenchmarkInteriorFactory
 
     private static void HangKitchenThings(Node3D root)
     {
-        // The kitchen coat is the local frame used by HomeMittenPresence. End
-        // both rails on this side of the washroom opening (local x = -2.9).
-        Prop(root, "KitchenHookRail", new(1.16f,.07f,.085f),new(-2.25f,1.77f,4.703f),"5d4a38","wood_prop");
-        HangCoat(root,"KitchenCoat",new(-2.45f,1.25f,4.62f),"58656a");
-        RuralPropGeometry.Tube(root, "ShawlPeg", new(-1.895f,1.786f,4.672f), new(-1.895f,1.786f,4.614f),
+        // The kitchen is turned 90 degrees. Both rails follow the face of
+        // the washroom return and the mitten stays in the coat's local frame.
+        var wall = BabaiHousePlan.WashroomWest - PartitionHalf - BabaiHousePlan.Kitchen.X;
+        Prop(root, "KitchenHookRail", new(1.16f,.07f,.085f),new(-2.25f,1.77f,wall-.0425f),"5d4a38","wood_prop");
+        HangCoat(root,"KitchenCoat",new(-2.45f,1.25f,wall-.12f),"58656a");
+        RuralPropGeometry.Tube(root, "ShawlPeg", new(-1.895f,1.786f,wall-.068f), new(-1.895f,1.786f,wall-.126f),
             .010f, PainterlyMaterialLibrary.ForColor("765037","wood_prop",sheltered:true), 8);
-        DrapedFabric(root, "KitchenShawl", -1.895f,.331f,1.79f,1.074f,4.635f,.029f,4,false,"905e4c");
-        Prop(root, "KitchenBootTray", new(.7f,.04f,.4f),new(-2.2f,.02f,4.45f),"3e3a34","plastic_abs");
-        Prop(root, "KitchenHerbRail", new(.90f,.045f,.085f),new(-2.22f,2.4f,4.7f),"5d4a38","wood_prop");
+        DrapedFabric(root, "KitchenShawl", -1.895f,.331f,1.79f,1.074f,wall-.105f,.029f,4,false,"905e4c");
+        Prop(root, "KitchenBootTray", new(.7f,.04f,.4f),new(-2.2f,.02f,wall-.29f),"3e3a34","plastic_abs");
+        Prop(root, "KitchenHerbRail", new(.90f,.045f,.085f),new(-2.22f,2.4f,wall-.0425f),"5d4a38","wood_prop");
         Prop(root, "KitchenOnionRail", new(.100f,.04f,.69f),new(-1.35f,2.23f,2.04f),"5d4a38","wood_prop");
         var herb = RuralPropGeometry.Lathe("BabaiDryHerbs",[new(0,0),new(.062f,.025f),
             new(.072f,.096f),new(.019f,.22f),new(.014f,.285f),new(0,.285f)],9);
@@ -227,7 +230,7 @@ public static partial class StyleBenchmarkInteriorFactory
                 RuralPropGeometry.Part(plait,"Onion",onion,new(0,-.148f-bulb*.059f,bulb%2==0?.031f:-.031f),straw,
                     new(bulb%2==0?-18:18,0,0));
             BatchFixedFittings(plait);
-            RuralPropGeometry.Part(root,$"KitchenHerbBundle{i}",herb,new(-2.49f+i*.27f,2.11f,4.625f),greens,new(7,0,i*4-4));
+            RuralPropGeometry.Part(root,$"KitchenHerbBundle{i}",herb,new(-2.49f+i*.27f,2.11f,wall-.115f),greens,new(7,0,i*4-4));
         }
         Cylinder(root, "KitchenClock", .154f,.04f,new(-1.321f,1.95f,2.736f),"d9d3c2","enamel",false,new(0,0,90));
         var dark = PainterlyMaterialLibrary.ForColor("3e3a34","iron",sheltered:true);
@@ -450,7 +453,7 @@ public static partial class StyleBenchmarkInteriorFactory
         var root = Group(room, "Toilet", "toilet");
         root.Position = BabaiHousePlan.Washroom;
         Prop(root, "ToiletBoardLining", new(.02f, 1.2f, 2.8f), new(4.99f, .6f, 2.0f), "b5ad98", "wood_furniture_interior");
-        var bowl = new Vector3(4.2f, 0, 3.0f);
+        var bowl = new Vector3(4.375f, 0, 3.2f);
         Block(root, "ToiletPedestal", new(.32f, .32f, .42f), bowl + new Vector3(0, .16f, .0f), "e2e1da", "enamel");
         var rim = RuralPropGeometry.Lathe("BabaiCeramicBowl", [new(.145f,.27f),new(.195f,.355f),
             new(.207f,.403f),new(.196f,.416f),new(.145f,.416f),new(.115f,.341f),new(0,.326f)], 24);
@@ -461,10 +464,10 @@ public static partial class StyleBenchmarkInteriorFactory
             PainterlyMaterialLibrary.ForColor("e8e7e0", "enamel", sheltered:true)).Scale = new(1,1,1.18f);
         RuralPropGeometry.Part(root, "ToiletSeat", seat, centre,
             PainterlyMaterialLibrary.ForColor("7a5a3e", "wood_furniture_interior", sheltered:true)).Scale = new(1,1,1.18f);
-        Prop(root, "ToiletCistern", new(.42f, .24f, .18f), new(4.2f, 1.9f, 3.45f), "d8d6cd", "enamel");
-        Prop(root, "ToiletPipe", new(.04f, 1.4f, .04f), new(4.2f, 1.15f, 3.4f), "807b70", "painted"); // VIS-095: painted sheet, dielectric
-        Prop(root, "ToiletChain", new(.008f, .55f, .008f), new(4.36f, 1.55f, 3.3f), "9a958a", "iron");
-        Cylinder(root, "ToiletChainPull", .02f, .07f, new(4.36f, 1.25f, 3.3f), "d8d6cd", "enamel", false);
+        Prop(root, "ToiletCistern", new(.42f, .24f, .18f), new(bowl.X, 1.9f, 3.65f), "d8d6cd", "enamel");
+        Prop(root, "ToiletPipe", new(.04f, 1.4f, .04f), new(bowl.X, 1.15f, 3.6f), "807b70", "painted"); // VIS-095: painted sheet, dielectric
+        Prop(root, "ToiletChain", new(.008f, .55f, .008f), new(bowl.X+.16f, 1.55f, 3.5f), "9a958a", "iron");
+        Cylinder(root, "ToiletChainPull", .02f, .07f, new(bowl.X+.16f, 1.25f, 3.5f), "d8d6cd", "enamel", false);
         // Wall-mounted washstand and towel.
         Prop(root, "WashstandTank", new(.14f, .34f, .30f), new(4.86f, 1.45f, 1.5f), "b8c0bf", "enamel");
         Prop(root, "WashstandSpout", new(.08f, .06f, .04f), new(4.78f, 1.26f, 1.5f), "807b70", "iron");
@@ -479,8 +482,8 @@ public static partial class StyleBenchmarkInteriorFactory
         Prop(root, "ToiletTowelHook", new(.09f,.04f,.34f), new(4.94f,1.59f,2.13f), "76644f", "wood_prop");
         RuralPropGeometry.Part(root,"ToiletTowel",BabaiHangingTextile(.321f,.516f,gathered:true),new(4.902f,1.608f,2.13f),
             PainterlyMaterialLibrary.ForColor("d6ceaf","cloth_towel",sheltered:true),new(0,-90,0));
-        Prop(root, "ToiletPaperNail", new(.05f, .02f, .02f), new(3.28f, 1.05f, 3.0f), "3b3936", "iron");
-        Pendant(root,"ToiletBulb","WashroomCord",new(4.2f,2.25f,2f),"e3c79a",.6f,3f,false);
+        Prop(root, "ToiletPaperNail", new(.05f, .02f, .02f), new(3.78f, 1.05f, 3.2f), "3b3936", "iron");
+        Pendant(root,"ToiletBulb","WashroomCord",new(bowl.X,2.25f,2f),"e3c79a",.6f,3f,false);
     }
 
     // The short passage past the stairs is the washing corner. Keep its

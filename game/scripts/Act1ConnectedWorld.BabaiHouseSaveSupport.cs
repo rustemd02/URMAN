@@ -102,7 +102,7 @@ public partial class Act1ConnectedWorld
             if (p.Y >= -27.3f) return (BabaiHousePlan.LoftArrival, BabaiHousePlan.Attic, 0);
             if (p.X < -1.5f) return (BabaiHousePlan.KitchenArrival, BabaiHousePlan.Kitchen, BabaiHousePlan.KitchenYaw);
             if (p.Z < .5f) return (new(-2.7f, 2.85f, -3.9f), BabaiHousePlan.Bedroom, 0);
-            if (p.X > 3.4f) return (new(2.85f, .05f, -5.4f), BabaiHousePlan.Washroom, 0);
+            if (p.X > 3.4f) return (BabaiHousePlan.WashroomArrival, BabaiHousePlan.Washroom, 0);
             return (new(1, 2.85f, 1), BabaiHousePlan.Hall, 0);
         }
 
@@ -295,7 +295,15 @@ public partial class Act1ConnectedWorld
         }
         var shift = 0f;
         if (OnTop(old,-6.09f,-5.51f,-6.60f,-3.90f,.84f)) shift=.82f; // Physical cabinet top; worktop has no contact.
-        else if (OnTop(old,-3.63f,-3.03f,-5.60f,-4.30f,.765f)) shift=.60f; // Kitchen table's retired strip.
+        else if (OnTop(old,-3.63f,-2.17f,-5.60f,-4.30f,.765f))
+        {
+            // Both the earlier westward layout and the table before the
+            // aisle adjustment can appear in saves. Map each lost strip once.
+            if (old.X < -3.03f) destination.X += .60f;
+            if (old.Z > BabaiHousePlan.KitchenTableZ + .65f)
+                destination.Z += BabaiHousePlan.KitchenTableZ - (-4.95f);
+            return destination != old;
+        }
         else if (OnTop(old,-6.39f,-5.89f,-7.15f,-6.05f,3.70f)) shift=1.20f; // Bedroom dresser.
         else if (OnTop(old,-2.75f,-2.33f,-7.11f,-6.69f,3.38f)) shift=.60f; // Bedside table.
         else if (OnTop(old,-4.15f,-3.55f,-5.03f,-4.53f,3.30f)) shift=.60f; // Chest's retired strip.
@@ -422,9 +430,20 @@ public partial class Act1ConnectedWorld
                 if (room.IsAncestorOf(body) && (name is "AtticEavesRack" or "AtticLinenChest"
                     or "AtticTvStand" or "AtticOldTv"))
                     changedObstacle = true;
+                if (room.IsAncestorOf(body) && (owner == "ToiletWest" || name == "ToiletPedestal"
+                    || owner == "ZalBack" && p.X is > .55f and < 1.85f || name == "InternalRegisterToRinat"))
+                {
+                    changedObstacle = true;
+                    preferred = name switch
+                    {
+                        "InternalRegisterToRinat" => new Vector3(BabaiHousePlan.KitchenDoor, .05f, -1.40f),
+                        "ToiletPedestal" => BabaiHousePlan.WashroomArrival,
+                        _ => new Vector3(BabaiHousePlan.KitchenDoor, .05f, BabaiHousePlan.WashroomDoorZ)
+                    };
+                }
                 if (room.IsAncestorOf(body) && (owner is "SeniHeader" or "SeniReturn"
                     || owner == "ZalBack" && p.X < BabaiHousePlan.ZalWest
-                    || (owner is "ToiletEast" or "ToiletWest" or "BedroomEast") && p.Z < -7.0f
+                    || (owner is "ToiletEast" or "BedroomEast") && p.Z < -7.0f
                     || name is "SeniContacts" or "PantryContact" or "PlasteredChimney" or "LinenCupboard" or "LinenCounter"
                     || name == "HouseInteriorFurnitureCollision" && p.X < -4f && p.Z < -2.35f
                     || p.Y > 5.3f && p.Z > 2f && name.StartsWith("Shaft", StringComparison.Ordinal)))

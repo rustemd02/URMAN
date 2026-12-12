@@ -35,7 +35,7 @@ public static partial class StyleBenchmarkInteriorFactory
     public static readonly Vector3 PcApproach = new(-1.69f, BabaiHousePlan.Storey + .05f, PcDesk.Z);
     public static readonly Vector3 MansurAnchor = new(1.20f, 0, .85f);
     public static readonly Vector3 GulsinaAnchor = new(-1.75f, 0, -.50f);
-    public static readonly Vector3 RinatAnchor = new(2.60f, 0, -1.75f);
+    public static readonly Vector3 RinatAnchor = new(3.02f, 0, -1.315f);
     public static readonly Vector3 PhotoAnchor = new(-3.60f, 1.47f, -2.50f);
     public const float PhotoYawDegrees = 90f;
     public static readonly Vector3 TinAnchor = new(-1.25f, .85f, 2.78f);

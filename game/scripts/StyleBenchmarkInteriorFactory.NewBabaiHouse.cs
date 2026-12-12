@@ -8,7 +8,8 @@ public static partial class StyleBenchmarkInteriorFactory
 {
     private const float ZalEastWall = 4f;
     private const float StairDoorWidth = 1.30f, StairDoor = BabaiHousePlan.StairStart + StairDoorWidth * .5f;
-    private const float KitchenDoor = 1.55f, KitchenDoorWidth = 1.25f;
+    private const float KitchenDoor = BabaiHousePlan.KitchenDoor;
+    private const float KitchenDoorWidth = BabaiHousePlan.KitchenDoorWidth;
     private const float PartitionHalf = .06f;
 
     private static IEnumerable<Action> BuildNewBabaiHouseInteriorJobs(Node3D room)
@@ -54,9 +55,10 @@ public static partial class StyleBenchmarkInteriorFactory
         yield return () => BuildBabaiSeni(interior);
         yield return () => FinishBabaiGroundFloor(interior);
         yield return () => HangBabaiDaybedCarpet(interior);
-        yield return () => Partition("ToiletWest", false, 2.2f, BabaiHousePlan.Back, -3.8f, 0, -5.4f, 1f);
+        // The washroom and the sitting room share a single solid wall.
+        yield return () => Partition("ToiletWest", false, BabaiHousePlan.WashroomWest, BabaiHousePlan.Back,
+            BabaiHousePlan.ZalBack, 0, BabaiHousePlan.WashroomDoorZ, 1f);
         yield return () => Partition("ToiletEast", false, 4.05f, BabaiHousePlan.Back, BabaiHousePlan.ZalBack, 0);
-        yield return () => Partition("ToiletSouth", true, -3.8f, 2.2f, 4.05f, 0);
         yield return () => Partition("BedroomEast", false, .08f, BabaiHousePlan.Back, -3.25f, BabaiHousePlan.Storey);
         yield return () => Partition("BedroomSouth", true, -3.25f, BabaiHousePlan.West, .08f, BabaiHousePlan.Storey, -2.7f, 1.2f);
         yield return () => Partition("UpperHallEast", false, 3.42f, -.5f, BabaiHousePlan.Front, BabaiHousePlan.Storey);
