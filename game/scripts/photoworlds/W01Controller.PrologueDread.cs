@@ -225,6 +225,8 @@ public partial class W01Controller
         var fraction = Mathf.Clamp(progress / Mathf.Max(PrologueRouteLength, 1f), 0f, 1f);
         TickDreadPresentation(player, fraction, time, delta);
         if (_pursuitActive || _nightmareSilence) return;
+        // The door has a precise rhythm. Don't play random wildlife over the answer.
+        if (_prologueHutExtinguished && _loop != Loop.Escape) return;
 
         // The bed under everything, rising with the walk.
         if (DreadFire(0, fraction > .28f)) StartNightmareSound(ref _dreadDrone, DreadDroneStream, -22f);
@@ -741,7 +743,8 @@ public partial class W01Controller
             if (GodotObject.IsInstanceValid(player))
                 runner.LookAt(new Vector3(player.GlobalPosition.X, runner.GlobalPosition.Y, player.GlobalPosition.Z), Vector3.Up, true);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            elapsed += (float)GetProcessDeltaTime();
+            if (GodotObject.IsInstanceValid(this) && IsInsideTree() && !ProloguePresentationPaused())
+                elapsed += (float)GetProcessDeltaTime();
         }
         if (GodotObject.IsInstanceValid(runner)) runner.Visible = false;
     }
@@ -815,7 +818,14 @@ public partial class W01Controller
             pass.GlobalPosition = _passingFrom.Lerp(_passingTo, Mathf.Min(1f, _passingAge / .86f));
         }
 
+        if (DreadFire(14, left < 78f && left > 70f)) BirdsBreakCover(p);
         if (DreadFire(11, left < 65f)) SignalFromRoad();
+        // This time the thing running beside us reaches the headlights first.
+        if (DreadFire(15, left < 33f && left > 28f))
+        {
+            _torchFailure = .58f;
+            RunAcrossTrail(player, p);
+        }
         if (DreadFire(12, left < 27f))
             PlayPrologueForestVoice(new Vector2(PrologueF03.X, PrologueF03.Z), "forest-come-here",
                 "«Айдар. Кил монда…»\n(Айдар, иди сюда…)", -3f, 48f);

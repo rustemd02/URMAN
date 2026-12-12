@@ -316,6 +316,15 @@ public partial class W01Controller
         foreach(var x in new[]{.123f,.255f})
             RuralPropGeometry.Tube(ruin,"ReceiverKnob",r+new Vector3(x,-.045f,.219f),r+new Vector3(x,-.045f,.268f),.036f,rust,12);
         RuralPropGeometry.Tube(ruin,"BentAerial",r+new Vector3(-.24f,.178f,-.107f),r+new Vector3(-.45f,.443f,-.07f),.008f,rust,8);
+        var cable = new Vector3(.35f,-.11f,0);
+        foreach (var next in new[] { new Vector3(.47f,-.16f,.12f), new Vector3(.51f,-.16f,.36f),
+            new Vector3(.51f,-.23f,.39f), new Vector3(.47f,-.44f,.42f) })
+        {
+            RuralPropGeometry.Tube(ruin,"BrokenCable",r+cable,r+next,.016f,shadow,7);
+            cable=next;
+        }
+        foreach(var side in new[]{-1f,1f})
+            RuralPropGeometry.Tube(ruin,"BareEnd",r+cable,r+cable+new Vector3(side*.03f,-.068f,.011f),.006f,rust,6);
         Snow("SnowOnReceiver",r+new Vector3(-.028f,.18f,.02f),new(.69f,.136f,.38f));
         Snow("SnowOnDial",r+new Vector3(-.17f,-.094f,.23f),new(.318f,.074f,.085f));
     }

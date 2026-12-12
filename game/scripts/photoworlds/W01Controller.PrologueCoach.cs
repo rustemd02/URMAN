@@ -19,6 +19,7 @@ public partial class W01Controller
 
     private void LeaveCoach()
     {
+        if (_coach is { } bus) PlaceCoach(bus, -3.5f);
         _departingCoach = _coach;
         _departingMotor = _coachMotor;
         _coach = null;
@@ -56,6 +57,7 @@ public partial class W01Controller
         try
         {
             BuildCoachCabin(body);
+            BuildKazan();
             _coachView = new Camera3D { Name = "PassengerWindow", Fov = 66, Near = .035f,
                 Position = new(.08f, 1.24f, .12f), RotationDegrees = new(-6, -58, 0) };
             body.AddChild(_coachView);
@@ -175,6 +177,29 @@ public partial class W01Controller
                 }
             }
         }
+        var glass = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode unshaded, cull_disabled, depth_draw_never;
+            float grit(vec2 p) {
+                vec3 r = fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
+                r += dot(r,r.yzx+33.33);
+                return fract((r.x+r.y)*r.z);
+            }
+            void fragment(){
+                vec2 uv=UV;
+                float n=grit(floor(uv*vec2(720.,390.)));
+                float drip=grit(floor(uv*vec2(230.,4.)));
+                float edge=pow(abs(uv.y*2.-1.),3.)+pow(abs(uv.x*2.-1.),5.);
+                float mist=clamp(.06+edge*(.23+.45*n)+.06*drip,.0,.76);
+                ALBEDO=mix(vec3(.045,.072,.10),vec3(.32,.44,.55),edge*.6+n*.16);
+                ALPHA=mist;
+            }
+            """ } };
+        foreach (var side in new[] {-1f, 1f})
+        for (int pane=0; pane<3; pane++)
+            body.AddChild(new MeshInstance3D { Name="ColdGlass", Mesh=new QuadMesh { Size=new(1.76f,1.04f) },
+                Position=new(side*1.215f,1.29f,1.39f-pane*1.78f), RotationDegrees=new(0,90,0),
+                MaterialOverride=glass, CastShadow=GeometryInstance3D.ShadowCastingSetting.Off });
         // Reuse the dressed, seated village cast. This is a fellow passenger,
         // never a registered villager, quest giver or persistent scene actor.
         var seat = new Node3D { Name = "Passenger", Position = new(-.83f,0,-.39f), RotationDegrees = new(0,38,0) };
@@ -208,9 +233,21 @@ public partial class W01Controller
         }
         bool paused = ProloguePresentationPaused() || _coachRider?.UiModalOpen == true;
         _coachOverlay!.Visible = !paused;
-        var before = _coachTime;
+        var before = _coachTime - CitySeconds;
         if (!paused) _coachTime += (float)delta;
-        float t = _coachTime;
+        float t = _coachTime - CitySeconds;
+        if (t < 0 && _kazan is { } city)
+        {
+            _coachMotor!.SetState(VehicleKind.Niva, true, 10f, .22f, paused, 1630);
+            if (paused) return true;
+            float seconds = _coachTime;
+            body.Transform = new Transform3D(Basis.Identity, city.Position + new Vector3(0,.73f,38-10*seconds));
+            _coachView!.RotationDegrees = new(0, _accessibility.ReducedMotion ? -68 : -59 - seconds*4, 0);
+            _coachLine!.Text = seconds < 3.25f ? "К А З А Н Ь    /    К А З А Н" : "Столько лет не был дома. А эту дорогу помню.";
+            _coachFade!.Color = new Color(0,0,0,1-Mathf.SmoothStep(0,.55f,seconds)+Mathf.SmoothStep(-.56f,0,t));
+            return true;
+        }
+        if (_kazan != null) DropKazan();
         // A single decelerating approach; the stop lantern sweeps the seats.
         float brake = Mathf.Clamp(1f-t/8.5f,0,1);
         _coachMotor!.SetState(VehicleKind.Niva, true, brake*11.4f, .08f, paused, 740+brake*1050);
@@ -244,6 +281,7 @@ public partial class W01Controller
 
     private void ClearCoach()
     {
+        DropKazan();
         if (_coachRider is { } rider && GodotObject.IsInstanceValid(rider)) rider.ProcessMode=_coachPreviousMode;
         if (_coachView is { } camera && GodotObject.IsInstanceValid(camera) && camera.IsInsideTree() && camera.Current
             && _coachReturn is { } previous && GodotObject.IsInstanceValid(previous) && previous.IsInsideTree())

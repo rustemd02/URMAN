@@ -639,9 +639,7 @@ public partial class RuntimeBridge : Node
     {
         // Resolve the candidate resource before replacing the current session
         // or testing a loaded pose. The existing projection/load guards remain.
-        var openingSave = _content.HasPhotoWorlds
-            && save.Runtime.State.GetProperty("activeScene").GetString() is Main.PrologueSceneId or Main.NivaArrivalSceneId;
-        if (!openingSave && GetTree().GetFirstNodeInGroup("zone_manager") is Main resourceOwner
+        if (GetTree().GetFirstNodeInGroup("zone_manager") is Main resourceOwner
             && !await resourceOwner.PreloadPhotoSceneAsync(save.Runtime.State.GetProperty("activeScene").GetString()!))
             throw new InvalidDataException("The saved photo scene resource could not be prepared.");
         if (Act1ConnectedWorld.NeedsLegacyBabaiHouseWorld(save)
@@ -650,7 +648,6 @@ public partial class RuntimeBridge : Node
             save = legacyHouseWorld.AdaptLegacyBabaiHouseSave(save);
         ResetAudioCuePresentation();
         RestoreSession(save);
-        if (openingSave) await StartAtVillageAsync(_kernel!);
         IsDebugSession = debugSession;
         if (_content.HasPhotoWorlds && TamaraFenceSnapshotNow() is { Crashed: true, Delivered: 6 })
         {
@@ -662,7 +659,7 @@ public partial class RuntimeBridge : Node
                 throw new InvalidDataException("The runtime session changed while restoring the saved fence task.");
         }
         var projectedPhoto = false;
-        var placedAtNivaArrival = openingSave;
+        var placedAtNivaArrival = false;
         if (GetTree().GetFirstNodeInGroup("zone_manager") is Main main)
         {
             var sceneId = ActiveSceneId ?? string.Empty;
@@ -673,7 +670,14 @@ public partial class RuntimeBridge : Node
                     throw new InvalidDataException("The loaded photo scene or supported player pose could not be prepared.");
                 projectedPhoto = true;
             }
-            else if (openingSave) main.SwitchZone(CurrentZoneId, CurrentSpawnPointId);
+            else if (_content.HasPhotoWorlds && main.EnableFullGamePhotoWorldRouting && sceneId == Main.NivaArrivalSceneId)
+            {
+                // The cabin is presentation-only. Its one standing exit is
+                // the village arrival, including for old saves with W01 feet.
+                if (!main.MountLoadedNivaArrival() || CurrentZoneId != "village_day" || CurrentSpawnPointId != "arrival")
+                    throw new InvalidDataException("The loaded Niva arrival could not be placed at the village stop.");
+                placedAtNivaArrival = true;
+            }
             else main.SwitchZone(save.CurrentZone.Value, save.SpawnPoint.Value);
         }
         if (!projectedPhoto)
@@ -2076,32 +2080,6 @@ public partial class RuntimeBridge : Node
         }
     }
 
-    // A single transition also upgrades an opening save while SessionIdentity is
-    // hidden by the load reservation. Never grant the book, clues or dialogue choices.
-    private async Task StartAtVillageAsync(RuntimeKernel session)
-    {
-        var home = _content.RequireScene("urman.fullgame:scene/pw-home");
-        var result = await session.DispatchAsync(new GameCommand(
-            "campaign-entry:village", PhotoWorldCommandHandler.InteractionApply,
-            JsonSerializer.SerializeToElement(new
-            {
-                namespaceId = PhotoWorldState.NamespaceId,
-                campaignId = _content.CampaignId, campaignExactVersion = _content.CampaignExactVersion,
-                activeSceneId = home.Id, conditions = home.EntryConditions,
-                effects = new object[]
-                {
-                    new { op = "photoworlds.prologue.enter" },
-                    new { op = "photoworlds.prologue.complete" },
-                    new { op = "beat.set-state", beatId = "urman.fullgame:beat/pw-b00-prologue", state = "completed" },
-                    new { op = "beat.set-state", beatId = "urman.fullgame:beat/pw-b01-niva-arrival", state = "completed" }
-                }
-            })));
-        if (result.Status != CommandStatus.Committed || !ReferenceEquals(session, _kernel))
-            throw new InvalidDataException($"Village entry failed: {result.Error?.Message}");
-        CurrentZoneId = "village_day";
-        CurrentSpawnPointId = "arrival";
-    }
-
     private async Task<bool> InitializeEntrypointAsync()
     {
         if (_kernel is null)
@@ -2109,13 +2087,6 @@ public partial class RuntimeBridge : Node
             return false;
         }
 
-        if (_content.Entrypoint == Main.PrologueSceneId)
-        {
-            await StartAtVillageAsync(_kernel);
-            await ReconcileQuestsAsync(_kernel);
-            QueueRuntimeStateChanged();
-            return true;
-        }
         var scene = _content.RequireScene(_content.Entrypoint);
         var result = await DispatchContentApplyAsync(
             $"campaign-entry:{scene.Id}",

@@ -12,6 +12,8 @@ public partial class W01Controller
     private bool _coachChecked;
     private double _loopSince;
     private int _echoBeat;
+    private ProloguePresence? _doorShadow;
+    private double _shadowSeenAt;
     private Node3D? _bearing;
     private Label? _direction;
     private static Vector3 LoopCrossing => PrologueRoutePoint(27, 0, 1);
@@ -30,9 +32,11 @@ public partial class W01Controller
 
     private void SetLoop(Loop phase, bool save = true)
     {
+        if (_doorShadow is { } shadow && GodotObject.IsInstanceValid(shadow)) shadow.Hide();
         _loop = phase;
         _loopSince = _nightmareElapsed;
         _echoBeat = 0;
+        _shadowSeenAt = -1;
         if (_bearing is null)
         {
             _bearing = new Marker3D { Name = "PrologueBearing" };
@@ -165,7 +169,9 @@ public partial class W01Controller
                 break;
             case Loop.Receiver when gap < 2 && _foresterHut is { } hut && hut.ToLocal(camera.GlobalPosition).Z < 1.65f:
                 SetLoop(Loop.Echo);
-                ShowNightmareThought("Снег внутри. А крыша?..", 2);
+                _direction.Hide();
+                UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/strange_clicks", -8, 8, 2);
+                ShowNightmareThought("У него провод оборван.", 1.65);
                 break;
             case Loop.Echo:
                 if (_echoBeat < 3 && age >= (_echoBeat switch { 0 => 1.4, 1 => 1.68, _ => 2.22 }))
@@ -176,9 +182,36 @@ public partial class W01Controller
                 if (age >= 2.7 && _echoBeat == 3)
                 {
                     _echoBeat++;
-                    ShowNightmareThought("Я же так стучал. Два раза быстро, потом ещё раз.", 3.1);
+                    if (_accessibility.Subtitles) ShowNightmareThought("[Тот же стук. Снаружи.]", 2);
+                    if (!_accessibility.ReducedMotion && _foresterHut is { } shell)
+                    {
+                        if (_doorShadow is null)
+                        {
+                            _doorShadow = new ProloguePresence { Name = "OutsideTheThreshold" };
+                            shell.AddChild(_doorShadow);
+                        }
+                        _doorShadow.Position = new(-.95f,0,3.55f);
+                        _doorShadow.Scale = new(1.1f,1.35f,1);
+                        _doorShadow.Show();
+                    }
                 }
-                if (age >= 5.9)
+                if (_doorShadow is { Visible: true } figure && _foresterHut is { } room)
+                {
+                    var eye = camera.GlobalPosition;
+                    var shoulder = room.ToGlobal(new Vector3(-.95f,1.45f,3.55f));
+                    if (_shadowSeenAt < 0 && ((-camera.GlobalBasis.Z).Dot(eye.DirectionTo(shoulder)) > .84f
+                        || room.ToLocal(eye).Z > 1.4f || age > 4.7))
+                        _shadowSeenAt = age;
+                    var retreat = _shadowSeenAt < 0 ? 0f : Mathf.SmoothStep(.15f,.52f,(float)(age-_shadowSeenAt));
+                    figure.Position = new(-.95f+retreat*3,0,3.55f+retreat);
+                    figure.SetVeil(.98f*(1-retreat),(float)age);
+                    if (retreat >= 1)
+                    {
+                        figure.Hide();
+                        UiFoley.PlayWorld(this, shoulder, "forest/rush_close", -4, 18, 5);
+                    }
+                }
+                if (age >= 5.4)
                 {
                     SetLoop(Loop.Escape);
                     UiFoley.PlayWorld(this, ToGlobal(BranchF01), "forest/branch_crack", -3, 35, 7);
