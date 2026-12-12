@@ -191,7 +191,7 @@ public partial class VehicleFleet : Node3D
         foreach(var vehicle in _vehicles)
         { vehicle.Radio?.SetPaused(true);vehicle.ResetAuthored(); }
         _session=session;_dirty=false;_commitDelay=0;_pending=Task.FromResult(true);
-        _lowFrictionBound=false;_lowFrictionOwners.Clear();_lowFrictionBounds.Clear();
+        IceSurfaces.Clear();
         var props=_bridge!.SelectWorldProps();
         foreach(var vehicle in _vehicles)
             if(props.TryGetProperty(vehicle.Definition.StateId,out var record)&&!vehicle.Restore(record))
@@ -398,7 +398,7 @@ public partial class VehicleFleet : Node3D
     /// </summary>
     public VehicleSurfaceKind SurfaceAt(Vector3 position, Vector3 forward)
     {
-        if (OnLowFrictionSurface(position)) return VehicleSurfaceKind.Ice;
+        if (IceSurfaces.Contains(this, position)) return VehicleSurfaceKind.Ice;
         if (_world is null) return VehicleSurfaceKind.Road;
         var direction = new Vector3(forward.X, 0f, forward.Z);
         if (direction.LengthSquared() < .0001f) direction = new Vector3(0, 0, -1);
@@ -413,54 +413,64 @@ public partial class VehicleFleet : Node3D
     // session; visibility is rechecked per candidate to respect zone
     // presentation. Frozen puddles are the one low-friction surface a vehicle
     // can actually reach, since the gorge/ravine water graph rejects driving.
-    private readonly List<MeshInstance3D> _lowFrictionOwners = new();
-    private readonly List<Aabb> _lowFrictionBounds = new();
-    private bool _lowFrictionBound;
+    internal IceSurfaceIndex IceSurfaces { get; } = new();
 
-    private bool OnLowFrictionSurface(Vector3 position)
+    internal sealed class IceSurfaceIndex
     {
-        if (!_lowFrictionBound) BindLowFrictionSurfaces();
-        if (_lowFrictionOwners.Count == 0) return false;
-        var support = float.NaN;
-        for (var index = 0; index < _lowFrictionOwners.Count; index++)
+        private readonly List<(MeshInstance3D Owner, Aabb Bounds, bool ArraySurface)> _entries = new();
+        private static readonly StringName Blocked = new("snowTrampleBlocked");
+        private bool _bound;
+
+        internal void Clear()
         {
-            var mesh = _lowFrictionOwners[index];
-            if (!GodotObject.IsInstanceValid(mesh)) { _lowFrictionBound = false; return false; }
-            var box = _lowFrictionBounds[index];
-            if (position.X < box.Position.X || position.X > box.End.X
-                || position.Z < box.Position.Z || position.Z > box.End.Z) continue;
-            if (!mesh.IsVisibleInTree()) continue;
-            if (float.IsNaN(support)) support = AgentBAct1HeightField.CollisionGround(position.X, position.Z);
-            if (box.End.Y >= support - .03f && box.Position.Y < support + .4f) return true;
+            _bound = false;
+            _entries.Clear();
         }
-        return false;
-    }
 
-    private void BindLowFrictionSurfaces()
-    {
-        _lowFrictionBound = true;
-        _lowFrictionOwners.Clear(); _lowFrictionBounds.Clear();
-        foreach (var mesh in Meshes(GetTree().Root))
+        internal bool Contains(Node owner, Vector3 position, bool rut = false)
         {
-            if (mesh.Mesh is null || !mesh.IsVisibleInTree()) continue;
-            for (var surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
+            if (!_bound)
             {
-                if (mesh.GetActiveMaterial(surface)?.GetMeta("snowTrampleBlocked", false).AsBool() != true) continue;
-                _lowFrictionOwners.Add(mesh); _lowFrictionBounds.Add(mesh.GlobalTransform * mesh.GetAabb());
-                break;
+                _entries.Clear();
+                Collect(owner.GetTree().Root);
+                _bound = true;
             }
-            if (_lowFrictionOwners.Count >= 96) break;
+            // Only grip has a 96-surface cap. Ruts exclude every marked ArrayMesh.
+            var count = rut ? _entries.Count : Math.Min(96, _entries.Count);
+            for (var i = 0; i < count; i++)
+            {
+                var (mesh, box, arraySurface) = _entries[i];
+                if (rut && !arraySurface) continue;
+                if (position.X < box.Position.X || position.X > box.End.X
+                    || position.Z < box.Position.Z || position.Z > box.End.Z) continue;
+                if (!GodotObject.IsInstanceValid(mesh)) { _bound = false; continue; }
+                if (!mesh.IsVisibleInTree()) continue;
+                // The wheel stamp already sampled terrain at both endpoints.
+                var support = rut ? position.Y : AgentBAct1HeightField.CollisionGround(position.X, position.Z);
+                if (box.End.Y >= support - .03f && box.Position.Y < support + .4f) return true;
+            }
+            return false;
         }
-    }
 
-    private static IEnumerable<MeshInstance3D> Meshes(Node node)
-    {
-        var count = node.GetChildCount();
-        for (var index = 0; index < count; index++)
+        // Preserve depth-first order without allocating an iterator for every node.
+        private void Collect(Node node)
         {
-            var child = node.GetChild(index);
-            if (child is MeshInstance3D mesh) yield return mesh;
-            foreach (var nested in Meshes(child)) yield return nested;
+            var count = node.GetChildCount();
+            for (var i = 0; i < count; i++)
+            {
+                var child = node.GetChild(i);
+                if (child is MeshInstance3D mesh && mesh.IsVisibleInTree() && mesh.Mesh is { } geometry)
+                {
+                    var surfaces = geometry.GetSurfaceCount();
+                    for (var j = 0; j < surfaces; j++)
+                    {
+                        if (mesh.GetActiveMaterial(j)?.GetMeta(Blocked, false).AsBool() != true) continue;
+                        _entries.Add((mesh, mesh.GlobalTransform * mesh.GetAabb(), geometry is ArrayMesh));
+                        break;
+                    }
+                }
+                Collect(child);
+            }
         }
     }
 

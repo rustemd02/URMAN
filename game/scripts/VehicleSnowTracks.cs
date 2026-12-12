@@ -80,8 +80,7 @@ public partial class VehicleSnowTracks : Node3D
     private bool?[] _lastOffRoad = Array.Empty<bool?>();
     private bool _wasRolling;
     private Vector2[] _station = Array.Empty<Vector2>();
-    private readonly List<MeshInstance3D> _blockedSurfaces = new();
-    private bool _blockedBound;
+    private VehicleFleet.IceSurfaceIndex? _iceSurfaces;
     private int _cursor;
     private int _segments;
     private float _metres;
@@ -290,7 +289,9 @@ public partial class VehicleSnowTracks : Node3D
             startOffRoad = startRoad.Distance > startRoad.HalfWidth + .05f;
         }
         if (startOffRoad != true) return false;
-        if (BlockedByIce(here) || BlockedByIce(previous)) return false;
+        _iceSurfaces ??= (_vehicle?.GetParent() as VehicleFleet)?.IceSurfaces ?? new VehicleFleet.IceSurfaceIndex();
+        if (_iceSurfaces.Contains(this, new(here.X, support, here.Y), rut: true)
+            || _iceSurfaces.Contains(this, new(previous.X, previousSupport, previous.Y), rut: true)) return false;
         // VIS-016: the pressed pair is only drawn where the wheel actually travelled. The
         // straight segment between two wheel stations can cut the corner of a fence, a wall
         // or a stack; a rut that crosses one of those claims a drive that never happened, so
@@ -421,47 +422,6 @@ public partial class VehicleSnowTracks : Node3D
             }
         }
         return result;
-    }
-
-    /// <summary>Ice and open water are already built surfaces, not loose snow.</summary>
-    private bool BlockedByIce(Vector2 point)
-    {
-        if (!_blockedBound) BindBlockedSurfaces();
-        var support = float.NaN;
-        for (var index = 0; index < _blockedSurfaces.Count; index++)
-        {
-            var mesh = _blockedSurfaces[index];
-            if (!GodotObject.IsInstanceValid(mesh) || !mesh.IsVisibleInTree()) continue;
-            var box = mesh.GlobalTransform * mesh.GetAabb();
-            if (point.X < box.Position.X || point.X > box.End.X
-                || point.Y < box.Position.Z || point.Y > box.End.Z) continue;
-            if (float.IsNaN(support)) support = (float)AgentBAct1HeightField.CollisionGround(point.X, point.Y);
-            if (box.End.Y >= support - .03f && box.Position.Y < support + .4f) return true;
-        }
-        return false;
-    }
-
-    private void BindBlockedSurfaces()
-    {
-        _blockedBound = true;
-        foreach (var mesh in Meshes(GetTree().Root))
-        {
-            if (mesh.Mesh is not ArrayMesh || !mesh.IsVisibleInTree()) continue;
-            for (var surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
-                if (mesh.GetActiveMaterial(surface)?.GetMeta("snowTrampleBlocked", false).AsBool() == true)
-                { _blockedSurfaces.Add(mesh); break; }
-        }
-    }
-
-    private static IEnumerable<MeshInstance3D> Meshes(Node node)
-    {
-        var count = node.GetChildCount();
-        for (var index = 0; index < count; index++)
-        {
-            var child = node.GetChild(index);
-            if (child is MeshInstance3D mesh) yield return mesh;
-            foreach (var nested in Meshes(child)) yield return nested;
-        }
     }
 
     private void UpdateWindow()
