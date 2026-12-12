@@ -92,7 +92,7 @@ public sealed class RuntimeKernel : IRuntimeKernel, IDisposable
         {
             return new(
                 SnapshotSchemaVersion,
-                ToElement(_state),
+                StateUnderLock(),
                 _claims.OrderBy(claim => claim.ResourceId, StringComparer.Ordinal)
                     .ThenBy(claim => claim.OwnerId, StringComparer.Ordinal)
                     .ToArray(),
@@ -113,14 +113,17 @@ public sealed class RuntimeKernel : IRuntimeKernel, IDisposable
         _dispatchLock.Wait();
         try
         {
-            // Immutable reads share one snapshot until a transaction commits.
-            return _selectedState ??= ToElement(_state);
+            return StateUnderLock();
         }
         finally
         {
             _dispatchLock.Release();
         }
     }
+
+    // Caller holds _dispatchLock. Only the immutable state is shared. Claims,
+    // ledger entries and sequence can change even when no state effect ran.
+    private JsonElement StateUnderLock() => _selectedState ??= ToElement(_state);
 
     public void Dispose()
     {
@@ -161,7 +164,7 @@ public sealed class RuntimeKernel : IRuntimeKernel, IDisposable
         CommandPlan plan;
         try
         {
-            plan = handler(command with { Payload = command.Payload.Clone() }, new(ToElement(_state), SnapshotClaims())) ?? new();
+            plan = handler(command with { Payload = command.Payload.Clone() }, new(StateUnderLock(), SnapshotClaims())) ?? new();
         }
         catch (Exception exception)
         {
@@ -181,7 +184,7 @@ public sealed class RuntimeKernel : IRuntimeKernel, IDisposable
                 plan.Rejection.Details));
         }
 
-        JsonObject draftState;
+        JsonObject? draftState = null;
         List<ResourceClaim> draftClaims;
         try
         {
@@ -190,8 +193,11 @@ public sealed class RuntimeKernel : IRuntimeKernel, IDisposable
                 plan.ReleaseClaimOwnerIds ?? [],
                 plan.ReleaseClaimLifecycleScopes ?? [],
                 plan.Claims ?? []);
-            draftState = (JsonObject)_state.DeepClone();
-            ApplyEffects(draftState, plan.Effects ?? []);
+            if (plan.Effects is { Count: > 0 } effects)
+            {
+                draftState = (JsonObject)_state.DeepClone();
+                ApplyEffects(draftState, effects);
+            }
         }
         catch (ResourceConflictException exception)
         {
@@ -229,8 +235,11 @@ public sealed class RuntimeKernel : IRuntimeKernel, IDisposable
             return Record(command.ActionOccurrenceId, fingerprint, Reject("PreflightError", exception.Message));
         }
 
-        _state = draftState;
-        _selectedState = null;
+        if (draftState is not null)
+        {
+            _state = draftState;
+            _selectedState = null;
+        }
         _claims = draftClaims;
         _eventSequence = nextSequence;
         var value = plan.Value.ValueKind == JsonValueKind.Undefined ? JsonSerializer.SerializeToElement<object?>(null) : plan.Value.Clone();
