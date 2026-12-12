@@ -12,6 +12,8 @@ namespace Urman.Godot;
 public partial class FootstepAudioController : Node
 {
     private FirstPersonController? _actor;
+    private PhysicsRayQueryParameters3D? _supportQuery;
+    private Rid _supportActor;
     private AudioStreamPlayer? _stepPlayer;
     private const float ThresholdFadeSeconds = .045f;
     private float _fadeRemaining;
@@ -58,6 +60,8 @@ public partial class FootstepAudioController : Node
 
     public override void _ExitTree()
     {
+        _supportQuery?.Dispose();
+        _supportQuery = null;
         // Release the last step stream synchronously so the evidence wrapper
         // does not report a false-positive resource leak at exit.
         if (_stepPlayer is not null)
@@ -112,7 +116,6 @@ public partial class FootstepAudioController : Node
             return;
         }
 
-        var position = new Vector2(_actor.GlobalPosition.X, _actor.GlobalPosition.Z);
         var contactCount = _actor.StrideContactCount;
         if (_lastFootContactCount is not ulong previous)
         {
@@ -128,16 +131,18 @@ public partial class FootstepAudioController : Node
         if (contactCount == previous) return;
 
         StepIntervalMeters = _actor.StrideStepMeters;
-        var bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
-        LastSurface = SurfaceUnderfoot(bridge?.CurrentZoneId ?? "village_day", position);
+        var feet = _actor.GlobalPosition;
         // The prayer hall and study are carpeted. Do not layer the outdoor
         // shoe samples or parquet creak over a socked foot contact.
         if (GetTree().GetFirstNodeInGroup("act1_connected_world") is Act1ConnectedWorld world
-            && world.FacilityInteriorAt(_actor.GlobalPosition) == "mosque")
+            && world.FacilityInteriorAt(feet) == "mosque")
         {
+            LastSurface = "carpet";
             FadeOutdoorStep();
             return;
         }
+        var bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
+        LastSurface = SurfaceUnderfoot(bridge?.CurrentZoneId ?? "village_day", new(feet.X, feet.Z));
         PlayStep(LastSurface);
         if (LastSurface == "grass" && VillageSeason.Autumn && FirstPersonController.DetachedWorldGuard is null
             && contactCount % 3 != 0)
@@ -148,7 +153,7 @@ public partial class FootstepAudioController : Node
             var now = Time.GetTicksMsec();
             if (_parquetSteps >= 6 && now - _lastCreak > 3400)
             {
-                var variant = ((int)Mathf.Floor(position.X * 2) ^ (int)Mathf.Floor(position.Y * 2)) & 3;
+                var variant = ((int)Mathf.Floor(feet.X * 2) ^ (int)Mathf.Floor(feet.Z * 2)) & 3;
                 UiFoley.PlayWorld(this, _actor.GlobalPosition + Vector3.Up * .015f,
                     $"parquet/creak_{variant % 3:00}", -29f, 5f, 1f);
                 _parquetSteps = 0;
@@ -223,39 +228,50 @@ public partial class FootstepAudioController : Node
         // a nearby wall or a carried item must not change the footstep family.
         if (_actor is not null)
         {
-            for (var index = 0; index < _actor.GetSlideCollisionCount(); index++)
+            var up = _actor.UpDirection;
+            var floorLimit = Mathf.Cos(_actor.FloorMaxAngle);
+            var slides = _actor.GetSlideCollisionCount();
+            for (var index = 0; index < slides; index++)
             {
                 var contact = _actor.GetSlideCollision(index);
-                if (contact.GetNormal().Dot(_actor.UpDirection) < Mathf.Cos(_actor.FloorMaxAngle)
-                    || contact.GetCollider() is not Node support
-                    || !support.HasMeta("footstepSurface")) continue;
-                var surface = ResolveContact(support);
-                if (_bySurface.ContainsKey(surface)) return surface;
+                var contacts = contact.GetCollisionCount();
+                for (var i = 0; i < contacts; i++)
+                {
+                    if (contact.GetNormal(i).Dot(up) < floorLimit
+                        || contact.GetCollider(i) is not Node support
+                        || !support.HasMeta("footstepSurface")) continue;
+                    var surface = ResolveContact(support);
+                    if (_bySurface.ContainsKey(surface)) return surface;
+                }
             }
 
             // Floor snapping can support a standing or tangentially moving
             // capsule without adding a slide collision. Resolve that support
             // at the actual feet, once per step, rather than reverting a wood
             // platform to the snow family underneath its XZ.
-            // Array<T> is not IDisposable in GodotSharp 4.7.1; the untyped alias of the
-            // same object releases the underlying array.
-            var supportExclude = new global::Godot.Collections.Array<Rid> { _actor.GetRid() };
-            using var supportExcludeOwner = (global::Godot.Collections.Array)supportExclude;
-            using var query = PhysicsRayQueryParameters3D.Create(
-                _actor.GlobalPosition + _actor.UpDirection * .03f,
-                _actor.GlobalPosition - _actor.UpDirection * .08f,
-                _actor.CollisionMask,
-                supportExclude);
-            using var hit = _actor.GetWorld3D().DirectSpaceState.IntersectRay(query);
+            // Reuse only the query, never the support result or world state.
+            var actorId = _actor.GetRid();
+            if (_supportQuery is null || _supportActor != actorId)
+            {
+                var exclude = new global::Godot.Collections.Array<Rid> { actorId };
+                using var owner = (global::Godot.Collections.Array)exclude;
+                _supportQuery?.Dispose();
+                _supportQuery = new PhysicsRayQueryParameters3D { Exclude = exclude };
+                _supportActor = actorId;
+            }
+            var feet = _actor.GlobalPosition;
+            _supportQuery.From = feet + up * .03f;
+            _supportQuery.To = feet - up * .08f;
+            _supportQuery.CollisionMask = _actor.CollisionMask;
+            using var hit = _actor.GetWorld3D().DirectSpaceState.IntersectRay(_supportQuery);
             if (hit.Count > 0
-                && hit["normal"].AsVector3().Dot(_actor.UpDirection) >= Mathf.Cos(_actor.FloorMaxAngle)
+                && hit["normal"].AsVector3().Dot(up) >= floorLimit
                 && hit["collider"].AsGodotObject() is Node floor && floor.HasMeta("footstepSurface"))
             {
                 var surface = ResolveContact(floor);
                 if (_bySurface.ContainsKey(surface)) return surface;
             }
         }
-        if (_actor?.IndoorFootwearActive == true) return "wood";
         return SurfaceForZone(zoneId, position);
     }
 
