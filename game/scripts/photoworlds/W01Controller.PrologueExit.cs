@@ -185,6 +185,16 @@ public partial class W01Controller
         if (!ReferenceEquals(_prologueExitSession, session)) ResetPrologueExitTracking(session);
         if (GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
             || !GodotObject.IsInstanceValid(player)) return;
+        if (!_coachChecked && !ProloguePresentationPaused() && !player.ModalOpen)
+        {
+            _coachChecked = true;
+            var props = bridge.SelectWorldProps();
+            if (!projection.Moved && !YardMechanism.Flag(props, PrologueHutKey, "knocked")
+                && !YardMechanism.Flag(props, "prologue/coach", "arrived")
+                && ToLocal(player.GlobalPosition).DistanceTo(PrologueTrailNodes[0]) < 5f)
+                StartCoach(player);
+        }
+        if (TickCoach(GetProcessDeltaTime())) return;
         DevForestCaptureTick(player, GetProcessDeltaTime());
         if (_nightmareClimax && !ProloguePresentationPaused())
         {
@@ -200,7 +210,6 @@ public partial class W01Controller
         if (ProloguePresentationPaused() || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder)
         {
             HideSignalPrompt();
-            StopParallelSteps();
             if (_prologueVoiceCaption is { } hidden) hidden.Hide();
             return;
         }

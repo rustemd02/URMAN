@@ -9,8 +9,8 @@ namespace Urman.Godot;
 /// The dread layer of the prologue. A dying hand torch; real eyes in the dark
 /// that shine back when the beam crosses them, move when he looks away and
 /// stand up when they should not; shapes at the edge of the light that will
-/// not hold still long enough to be understood; and, where the prints end,
-/// something tall with a spur over its brow and fingers that are far too long.
+/// not hold still long enough to be understood. A second set of footsteps
+/// follows him to the headlights. The person who grabs him stays out of sight.
 /// It is never named and never fully shown. Presentation only: nothing here
 /// writes story state, and every node lives under this scene.
 /// </summary>
@@ -96,11 +96,6 @@ public partial class W01Controller
     private AudioStreamPlayer? _dreadDrone;
     private AudioStreamPlayer? _dreadHeart;
     private Camera3D? _fallCamera;
-    private Node3D? _attackRig;
-    private readonly List<(Node3D Joint, float Direction, int Segment, float Phase)> _fingerJoints = new();
-    private float _fingerCurl;
-    private float _fingerCurlTarget;
-    private MeshInstance3D? _tallOne;
     private ProloguePresence? _dreadRunner;
     private ProloguePresence? _lurker;
     private float _lurkerAge = -1f;
@@ -121,6 +116,7 @@ public partial class W01Controller
             return;
         }
         ReleaseFallCamera(null);
+        ResetPursuit();
         if (_torch is { } torch && GodotObject.IsInstanceValid(torch)) torch.Visible = false;
         StopTrailSnow();
         HideDreadActors();
@@ -138,7 +134,6 @@ public partial class W01Controller
         }
         if (_dreadRunner is { } runner && GodotObject.IsInstanceValid(runner)) runner.Visible = false;
         if (_lurker is { } lurker && GodotObject.IsInstanceValid(lurker)) lurker.Visible = false;
-        if (_tallOne is { } tall && GodotObject.IsInstanceValid(tall)) tall.Visible = false;
         _lurkerAge = -1f;
     }
 
@@ -155,6 +150,7 @@ public partial class W01Controller
         _torchOverride = null;
         StopTrailSnow();
         ReleaseFallCamera(null);
+        ResetPursuit();
         HideDreadActors();
         if (_torch is { } torch && GodotObject.IsInstanceValid(torch))
         {
@@ -228,7 +224,7 @@ public partial class W01Controller
     {
         var fraction = Mathf.Clamp(progress / Mathf.Max(PrologueRouteLength, 1f), 0f, 1f);
         TickDreadPresentation(player, fraction, time, delta);
-        if (_nightmareSilence) return;
+        if (_pursuitActive || _nightmareSilence) return;
 
         // The bed under everything, rising with the walk.
         if (DreadFire(0, fraction > .28f)) StartNightmareSound(ref _dreadDrone, DreadDroneStream, -22f);
@@ -288,8 +284,7 @@ public partial class W01Controller
         if (camera is null) return;
         UpdateTorch(player, camera, fraction, delta);
         if (VillageSeason.Winter) UpdateTrailSnow(camera);
-        UpdateEyes(player, camera, fraction, time, delta);
-        UpdateFingers(delta);
+        if (!_pursuitActive && !_nightmareClimax) UpdateEyes(player, camera, fraction, time, delta);
     }
 
     // The shelter has its own lamp snow. Past the road the same flakes
@@ -751,378 +746,6 @@ public partial class W01Controller
         if (GodotObject.IsInstanceValid(runner)) runner.Visible = false;
     }
 
-    // ---- The end of the prints ------------------------------------------------------------
-
-    private async Task<bool> TorchFlashAsync(double seconds, object session)
-    {
-        if (_accessibility.ReducedMotion)
-        {
-            // No strobe: one steady, weak light for a little longer.
-            _torchOverride = .4f;
-            if (!await NightmareWaitAsync(seconds * 2.2, session)) return false;
-        }
-        else
-        {
-            _torchOverride = 1f;
-            if (!await NightmareWaitAsync(seconds * .45, session)) return false;
-            _torchOverride = .15f;
-            if (!await NightmareWaitAsync(.04, session)) return false;
-            _torchOverride = .9f;
-            if (!await NightmareWaitAsync(seconds * .55, session)) return false;
-        }
-        _torchOverride = 0f;
-        return true;
-    }
-
-    private MeshInstance3D EnsureTallOne()
-    {
-        if (_tallOne is { } existing && GodotObject.IsInstanceValid(existing)) return existing;
-        _tallOne = new MeshInstance3D
-        {
-            Name = "PrologueTallOne",
-            Mesh = PrologueTreeMeshes.TallOne(7),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
-            Visible = false
-        };
-        _tallOne.SetMeta("presentationOnly", true);
-        // Two dull eyes under the spur, pupils lying level like a goat's.
-        var material = NewEyeMaterial();
-        material.SetShaderParameter("tint", new Color(1f, .8f, .3f));
-        material.SetShaderParameter("slit", 1f);
-        material.SetShaderParameter("shine", .55f);
-        material.SetShaderParameter("open", .8f);
-        foreach (var x in new[] { .025f, .115f })
-        {
-            var eye = NewEyeQuad(material);
-            eye.Position = new Vector3(x, 3.13f, -.43f);
-            eye.Scale = Vector3.One * .05f;
-            _tallOne.AddChild(eye);
-        }
-        AddChild(_tallOne);
-        return _tallOne;
-    }
-
-    private void StandTallOne(Vector3 eye, Vector3 forward, float distance, float tiltDegrees)
-    {
-        var tall = EnsureTallOne();
-        var at = ToLocal(eye + forward * distance);
-        at.Y = ForestGroundHeight(at.X, at.Z);
-        tall.Position = at;
-        tall.LookAt(new Vector3(eye.X, tall.GlobalPosition.Y, eye.Z), Vector3.Up);
-        tall.RotateObjectLocal(Vector3.Back, Mathf.DegToRad(tiltDegrees));
-        tall.Visible = true;
-    }
-
-    /// <summary>The hands that come in from both edges of sight: five jointed fingers each, far too long.</summary>
-    private void BuildAttackRig(Camera3D camera)
-    {
-        ReleaseAttackRig();
-        var rig = new Node3D { Name = "PrologueAttackRig" };
-        rig.SetMeta("presentationOnly", true);
-        AddChild(rig);
-        rig.GlobalTransform = camera.GlobalTransform;
-        _attackRig = rig;
-        var skin = new StandardMaterial3D { AlbedoColor = new Color(.5f, .46f, .4f), Roughness = .85f, MetallicSpecular = .3f, AlbedoTexture = PrologueTextureSlot("finale_hand_skin_albedo", null) };
-        var lengths = new[] { .17f, .15f, .13f, .11f };
-        foreach (var side in new[] { -1f, 1f })
-        {
-            var direction = -side;
-            for (var finger = 0; finger < 5; finger++)
-            {
-                var root = new Node3D
-                {
-                    Position = new Vector3(side * .5f, (finger - 2) * .085f + .03f, -.46f - Mathf.Abs(finger - 2) * .025f),
-                    RotationDegrees = new Vector3(0f, 0f, (finger - 2) * 9f * direction)
-                };
-                rig.AddChild(root);
-                var parent = root;
-                for (var segment = 0; segment < lengths.Length; segment++)
-                {
-                    var joint = new Node3D { Position = segment == 0 ? Vector3.Zero : new Vector3(direction * lengths[segment - 1], 0f, 0f) };
-                    parent.AddChild(joint);
-                    var thick = Mathf.Lerp(.017f, .006f, segment / 3f);
-                    joint.AddChild(new MeshInstance3D
-                    {
-                        Mesh = new CylinderMesh
-                        {
-                            Height = lengths[segment], BottomRadius = thick, TopRadius = thick * .7f,
-                            RadialSegments = 5, Rings = 1, Material = skin
-                        },
-                        Position = new Vector3(direction * lengths[segment] * .5f, 0f, 0f),
-                        RotationDegrees = new Vector3(0f, 0f, direction > 0f ? -90f : 90f),
-                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-                    });
-                    // A knuckle at every joint.
-                    joint.AddChild(new MeshInstance3D
-                    {
-                        Mesh = new SphereMesh { Radius = thick * 1.35f, Height = thick * 2.7f, RadialSegments = 6, Rings = 3, Material = skin },
-                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-                    });
-                    _fingerJoints.Add((joint, direction, segment, _dreadRng.RandfRange(0f, Mathf.Tau)));
-                    parent = joint;
-                }
-            }
-        }
-        // Whatever it is stands between him and the forest: a mass with no edge.
-        var shade = new Gradient();
-        shade.Offsets = new[] { 0f, .55f, 1f };
-        shade.Colors = new[] { new Color(0f, 0f, 0f, 1f), new Color(0f, 0f, 0f, .96f), new Color(0f, 0f, 0f, 0f) };
-        rig.AddChild(new MeshInstance3D
-        {
-            Name = "LoomingMass",
-            Mesh = new QuadMesh { Size = new Vector2(3.4f, 4.2f) },
-            Position = new Vector3(0f, .25f, -1.25f),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            MaterialOverride = new StandardMaterial3D
-            {
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                DisableFog = true,
-                AlbedoTexture = new GradientTexture2D
-                {
-                    Gradient = shade, Width = 64, Height = 64, Fill = GradientTexture2D.FillEnum.Radial,
-                    FillFrom = new Vector2(.5f, .5f), FillTo = new Vector2(1f, .5f)
-                }
-            }
-        });
-        // The fingers catch the last of the torch whatever the beam is doing.
-        rig.AddChild(new OmniLight3D
-        {
-            Name = "LastSpark", Position = new Vector3(0f, -.05f, -.2f), LightColor = new Color(1f, .9f, .74f),
-            LightEnergy = .22f, OmniRange = 1.1f, OmniAttenuation = 1.2f, ShadowEnabled = false
-        });
-        _fingerCurl = .1f;
-        _fingerCurlTarget = .1f;
-        UpdateFingers(0f);
-    }
-
-    private void UpdateFingers(float delta)
-    {
-        if (_attackRig is null || !GodotObject.IsInstanceValid(_attackRig)) return;
-        _fingerCurl = Mathf.MoveToward(_fingerCurl, _fingerCurlTarget, delta * .75f);
-        var time = Time.GetTicksMsec() / 1000f;
-        foreach (var (joint, direction, segment, phase) in _fingerJoints)
-        {
-            if (!GodotObject.IsInstanceValid(joint)) continue;
-            // They never keep still: a small, quick working of every joint.
-            var twitch = _accessibility.ReducedMotion ? 0f : Mathf.Sin(time * 9f + phase + segment) * 3.5f;
-            var bend = 6f + _fingerCurl * (30f + segment * 6f) + twitch;
-            joint.RotationDegrees = new Vector3(0f, -direction * bend, 0f);
-        }
-    }
-
-    private void ReleaseAttackRig()
-    {
-        _fingerJoints.Clear();
-        var rig = _attackRig;
-        _attackRig = null;
-        if (rig is not null && GodotObject.IsInstanceValid(rig)) rig.QueueFree();
-    }
-
-    /// <summary>
-    /// The end of the prints. The torch dies. A voice he knows calls from ahead.
-    /// The sound approaches outside the view; consciousness cuts out before
-    /// its source is visible. Returns false if the session changes mid-sequence.
-    /// </summary>
-    private async Task<bool> RunDreadAttackAsync(FirstPersonController player, object session)
-    {
-        var camera = GetViewport().GetCamera3D();
-        if (camera is null) return true;
-        var eye = camera.GlobalPosition;
-        var calm = _accessibility.ReducedMotion;
-        // The scene is staged along the line the prints were following, and his
-        // head is brought round to it: he hears something and looks up.
-        var forward = GlobalBasis * new Vector3(PrologueF03.X - PrologueF02.X, 0f, PrologueF03.Z - PrologueF02.Z);
-        forward = new Vector3(forward.X, 0f, forward.Z).Normalized();
-        if (forward == Vector3.Zero) forward = Vector3.Forward;
-        var right = forward.Cross(Vector3.Up).Normalized();
-        var yaw = Mathf.Atan2(-forward.X, -forward.Z);
-        var turn = player.CreateTween().SetParallel();
-        turn.TweenProperty(player, "rotation:y", player.Rotation.Y + Mathf.AngleDifference(player.Rotation.Y, yaw), calm ? .05 : .9)
-            .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
-        if (player.GetNodeOrNull<Node3D>("Head") is { } head)
-            turn.TweenProperty(head, "rotation_degrees:x", 5f, calm ? .05 : .9)
-                .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
-
-        // 1. The torch stutters. While it is out, the tree is simply there.
-        if (DevForestCaptureActive) GD.Print("finale: step 1 torch=" + (_torch?.LightEnergy ?? -1f) + " t=" + Time.GetTicksMsec());
-        HideDreadActors();
-        _torchFailure = 0f;
-        _torchOverride = .1f;
-        StartNightmareSound(ref _dreadHeart, DreadHeartStream, -14f);
-        var trunkAt = ToLocal(eye + forward * FinaleTrunkDistance - right * .42f);
-        trunkAt.Y = ForestGroundHeight(trunkAt.X, trunkAt.Z);
-        var trunk = BuildFinaleTrunk(ToGlobal(trunkAt), eye);
-        if (!await NightmareWaitAsync(.9, session)) return false;
-        _torchOverride = .85f;
-        UiFoley.PlayWorld(this, eye, "ui_click", -9f, 6f, 1f);
-        if (!await NightmareWaitAsync(1.0, session)) return false;
-
-        // 2. A voice he knows, from behind that tree.
-        if (DevForestCaptureActive) GD.Print("finale: step 2 torch=" + (_torch?.LightEnergy ?? -1f) + " t=" + Time.GetTicksMsec());
-        var voiceAt = ToLocal(trunk.GlobalPosition);
-        var voice = PlayPrologueForestVoice(new Vector2(voiceAt.X, voiceAt.Z), "forest-come-here",
-            "«Айдар. Кил монда…»\n(Айдар, иди сюда…)", -4f);
-        if (!await NightmareWaitAsync(Math.Clamp(voice, 1.6, 3.2) + .3, session)) return false;
-        if (_prologueVoiceCaption is { } caption) caption.Hide();
-        _prologueCaptionRemaining = 0;
-
-        // 3. Fingers come round the trunk, one after another. Far too long.
-        if (DevForestCaptureActive) GD.Print("finale: step 3 torch=" + (_torch?.LightEnergy ?? -1f) + " t=" + Time.GetTicksMsec());
-        var hand = trunk.GetNode<Node3D>("Hand");
-        hand.Visible = true;
-        UiFoley.PlayWorld(this, trunk.GlobalPosition + Vector3.Up * 2f, "forest/strange_clicks", -3f, 30f, 5f);
-        hand.CreateTween().TweenProperty(hand, "rotation:y", hand.Rotation.Y + Mathf.DegToRad(FinaleHandCreepDegrees), calm ? .2 : 1.5)
-            .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
-        if (!await NightmareWaitAsync(1.9, session)) return false;
-
-        // 4. Then the eyes lean out after them, above where a head should be.
-        if (DevForestCaptureActive) GD.Print("finale: step 4 torch=" + (_torch?.LightEnergy ?? -1f) + " t=" + Time.GetTicksMsec());
-        var eyesAt = trunk.GlobalPosition + right * .42f + Vector3.Up * FinaleEyeHeight - forward * .05f;
-        EyeOwnGlow = .75f;
-        if (FreeEyePair() is not { } watcher) return true;
-        SpawnEyes(watcher, eyesAt - right * .3f, EyeKind.Watcher, .12f, .085f, true);
-        watcher.Pinned = true;
-        watcher.NextBlink = 100f;
-        watcher.Material.SetShaderParameter("tint", new Color(1f, .78f, .25f));
-        watcher.Root.CreateTween().TweenProperty(watcher.Root, "global_position", eyesAt, calm ? .2 : .9)
-            .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
-        UiFoley.PlayWorld(this, eye + forward * 3f, "forest/scare_sting", -6f, 20f, 8f);
-        if (!await NightmareWaitAsync(1.5, session)) return false;
-
-        // 5. The torch dies. The eyes do not. They come down to his height.
-        if (DevForestCaptureActive) GD.Print("finale: step 5 torch=" + (_torch?.LightEnergy ?? -1f) + " t=" + Time.GetTicksMsec());
-        _torchOverride = 0f;
-        UiFoley.PlayWorld(this, eye, "ui_click", -8f, 6f, 1f);
-        if (_nightmareEyeLight is { } sight && GodotObject.IsInstanceValid(sight))
-            sight.CreateTween().TweenProperty(sight, "light_energy", 0f, .6);
-        hand.Visible = false;
-        UiFoley.PlayWorld(this, eye + forward * 5f, "forest/low_moan", -3f, 30f, 6f);
-        watcher.Root.CreateTween().TweenProperty(watcher.Root, "global_position",
-            eye + forward * (FinaleTrunkDistance - 2.2f) + Vector3.Up * .25f, calm ? .3 : 1.5)
-            .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
-        if (!await NightmareWaitAsync(1.9, session)) return false;
-
-        // 6. And then they are here.
-        if (DevForestCaptureActive) GD.Print("finale: step 6 torch=" + (_torch?.LightEnergy ?? -1f) + " t=" + Time.GetTicksMsec());
-        var arrive = calm ? .9 : .42;
-        UiFoley.PlayWorld(this, eye + forward * 2f, "forest/rush_close", 3f, 20f, 8f);
-        var rush = watcher.Root.CreateTween().SetParallel();
-        rush.TweenProperty(watcher.Root, "global_position", eye + forward * 1.05f + Vector3.Up * .46f, arrive)
-            .SetTrans(Tween.TransitionType.Expo).SetEase(Tween.EaseType.In);
-        foreach (var quad in new[] { watcher.Left, watcher.Right })
-            rush.TweenProperty(quad, "scale", Vector3.One * .085f, arrive);
-        if (!await NightmareWaitAsync(arrive - .04, session)) return false;
-        BuildAttackRig(camera);
-        _fingerCurlTarget = 1f;
-        _fingerCurl = .55f;
-        // The last spark of the torch: what has him is all around the edge of sight.
-        _torchOverride = calm ? .5f : 1.2f;
-        UiFoley.PlayWorld(this, eye, "forest/scare_sting", 3f, 20f, 8f);
-        UiFoley.PlayWorld(this, eye, "forest/gasp", 1f, 10f, 4f);
-        if (!await NightmareWaitAsync(calm ? .5 : .22, session)) return false;
-        _torchOverride = 0f;
-        PrologueDreamCut.Show(GetTree(), fadeSeconds: .04);
-        UiFoley.PlayWorld(this, eye, "forest/body_fall", 2f, 10f, 4f);
-        if (!await NightmareWaitAsync(.5, session)) return false;
-        UiFoley.PlayWorld(this, eye, "forest/knockout_ring", -3f, 10f, 6f);
-        StopNightmareSound(ref _dreadDrone, .4);
-        StopNightmareSound(ref _dreadHeart, .9);
-        EyeOwnGlow = EyeRestGlow;
-        if (GodotObject.IsInstanceValid(trunk)) trunk.QueueFree();
-        return await NightmareWaitAsync(.6, session);
-    }
-
-    // Finale staging, in metres and degrees.
-    private const float FinaleTrunkDistance = 5.4f;
-    private const float FinaleTrunkRadius = .33f;
-    private const float FinaleHandHeight = 2.1f;
-    private const float FinaleEyeHeight = 2.75f;
-    private const float FinaleHandStartDegrees = 190f;
-    private const float FinaleHandCreepDegrees = -128f;
-
-    /// <summary>
-    /// A thick old trunk with something behind it. The hand is built on the
-    /// trunk's own surface: four fingers of four joints each, lying round the
-    /// bark from the far side, and turned into view when the scene calls for it.
-    /// </summary>
-    private Node3D BuildFinaleTrunk(Vector3 at, Vector3 watcher)
-    {
-        var root = new Node3D { Name = "PrologueFinaleTrunk" };
-        root.SetMeta("presentationOnly", true);
-        AddChild(root);
-        root.GlobalPosition = at;
-        var toWatcher = watcher - at;
-        root.Rotation = new Vector3(0f, Mathf.Atan2(toWatcher.X, toWatcher.Z), 0f); // +Z faces him
-        var normal = PrologueTextureSlot("finale_trunk_bark_normal", null);
-        var bark = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(1f, .96f, .9f), Roughness = 1f, MetallicSpecular = .1f,
-            AlbedoTexture = PrologueTextureSlot("finale_trunk_bark_albedo", "res://assets/textures/painterly/bark_pine_v1_albedo.png"),
-            NormalEnabled = normal is not null, NormalTexture = normal,
-            Uv1Scale = new Vector3(2f, 5f, 1f)
-        };
-        root.AddChild(new MeshInstance3D
-        {
-            Name = "Trunk",
-            Mesh = new CylinderMesh { BottomRadius = FinaleTrunkRadius + .05f, TopRadius = FinaleTrunkRadius - .05f, Height = 11f, RadialSegments = 18, Rings = 6 },
-            Position = new Vector3(0f, 5.2f, 0f), MaterialOverride = bark
-        });
-        // A flare of root, so it grows out of the drift.
-        root.AddChild(new MeshInstance3D
-        {
-            Name = "RootFlare",
-            Mesh = new CylinderMesh { BottomRadius = FinaleTrunkRadius + .2f, TopRadius = FinaleTrunkRadius + .04f, Height = .7f, RadialSegments = 14 },
-            Position = new Vector3(0f, .25f, 0f), MaterialOverride = bark
-        });
-        var skin = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(.78f, .74f, .66f), Roughness = .8f, MetallicSpecular = .3f,
-            AlbedoTexture = PrologueTextureSlot("finale_hand_skin_albedo", null)
-        };
-        // The fingers are authored reaching round the side that faces +X; the node is
-        // first turned so they are wholly behind the trunk, then crept round into view.
-        var hand = new Node3D { Name = "Hand", Position = new Vector3(0f, FinaleHandHeight, 0f), Visible = false };
-        hand.Rotation = new Vector3(0f, Mathf.DegToRad(FinaleHandStartDegrees), 0f);
-        root.AddChild(hand);
-        var radius = FinaleTrunkRadius + .06f; // the trunk is thicker at hand height than at its mean
-        for (var finger = 0; finger < 4; finger++)
-        {
-            var height = (1.5f - finger) * .17f + _dreadRng.RandfRange(-.02f, .02f);
-            var length = new[] { .92f, 1.05f, 1f, .8f }[finger];
-            Vector3 previous = default;
-            for (var joint = 0; joint <= 4; joint++)
-            {
-                var angle = Mathf.DegToRad(joint * 36f * length);
-                var lift = joint == 4 ? .035f : joint == 2 ? .012f : 0f; // the tip stands off the bark
-                var point = new Vector3(Mathf.Cos(angle) * (radius + lift), height - joint * (.022f + finger * .012f), Mathf.Sin(angle) * (radius + lift));
-                if (joint > 0)
-                {
-                    var thick = Mathf.Lerp(.055f, .02f, joint / 4f);
-                    var along = point - previous;
-                    var bone = new MeshInstance3D
-                    {
-                        Mesh = new CylinderMesh { Height = along.Length() + .004f, BottomRadius = thick, TopRadius = thick * .8f, RadialSegments = 6, Rings = 1 },
-                        MaterialOverride = skin, Position = (previous + point) * .5f
-                    };
-                    hand.AddChild(bone);
-                    bone.Quaternion = new Quaternion(Vector3.Up, along.Normalized());
-                    hand.AddChild(new MeshInstance3D
-                    {
-                        Mesh = new SphereMesh { Radius = thick * 1.3f, Height = thick * 2.6f, RadialSegments = 6, Rings = 3 },
-                        MaterialOverride = skin, Position = previous
-                    });
-                }
-                previous = point;
-            }
-        }
-        return root;
-    }
-
-    /// <summary>
-    /// An optional generated texture. Drop <c>name.png</c> into
-    /// res://assets/textures/prologue/ and it is used; until then the fallback (or nothing) is.
-    /// </summary>
     internal static Texture2D? PrologueTextureSlot(string name, string? fallback)
     {
         var path = $"res://assets/textures/prologue/{name}.png";
@@ -1130,19 +753,193 @@ public partial class W01Controller
         return fallback is not null && ResourceLoader.Exists(fallback) ? ResourceLoader.Load<Texture2D>(fallback) : null;
     }
 
-    /// <summary>Hands the view back to the walker's own camera and removes the hands.</summary>
+    private bool _pursuitActive;
+    private float _pursuitStepIn;
+    private float _pursuitSide;
+    private int _pursuitStep;
+    private int _pursuitOverrun;
+    private Node3D? _pursuitLights;
+    private AudioStreamPlayer3D? _passingSound;
+    private float _passingAge;
+    private Vector3 _passingFrom;
+    private Vector3 _passingTo;
+    private Vector2 _fallOffsets;
+    private Tween? _grabTween;
+
+    private void ResetPursuit()
+    {
+        _pursuitActive = false;
+        _pursuitStepIn = .36f;
+        _pursuitStep = _pursuitOverrun = 0;
+        _pursuitSide = -1f;
+        if (_pursuitLights is { } lights && GodotObject.IsInstanceValid(lights)) lights.QueueFree();
+        _pursuitLights = null;
+        if (_passingSound is { } pass && GodotObject.IsInstanceValid(pass)) pass.QueueFree();
+        _passingSound = null;
+    }
+
+    // The stalker follows the trail, not the camera. Turning around moves the sound
+    // in the stereo field. Stopping reveals two more footfalls, then it listens too.
+    private void TickPursuit(FirstPersonController player, double delta)
+    {
+        if (_nightmareClimax || ProloguePresentationPaused()) return;
+        var local = ToLocal(player.GlobalPosition);
+        var (p, _) = PrologueRouteProgress(new Vector2(local.X, local.Z));
+        var left = PrologueRouteLength - p;
+        var pressure = Mathf.Clamp(1f - (left - 5f) / 108f, 0f, 1f);
+        var dt = (float)delta;
+        if (!_pursuitActive)
+        {
+            _pursuitActive = true;
+            HideDreadActors();
+            _pursuitSide = -1f;
+            _pursuitStepIn = .36f;
+            UiFoley.PlayWorld(this, ToGlobal(PrologueRoutePoint(p - 4f, -5f, 1f)),
+                "forest/branch_crack", -3f, 26f, 6f);
+            StartNightmareSound(ref _dreadHeart, DreadHeartStream, -26f);
+        }
+        if (_dreadHeart is { } pulse && GodotObject.IsInstanceValid(pulse))
+            pulse.VolumeDb = Mathf.Lerp(-26f, -12f, pressure);
+
+        if (DreadFire(9, left < 88f) || DreadFire(10, left < 46f))
+        {
+            _passingFrom = ToGlobal(PrologueRoutePoint(p - 3f, 8f * _pursuitSide, 1f));
+            _pursuitSide *= -1f;
+            _passingTo = ToGlobal(PrologueRoutePoint(p + 5f, 7f * _pursuitSide, 1f));
+            _passingAge = 0f;
+            _passingSound = UiFoley.PlayWorld(this, _passingFrom, "forest/runner_past", -4f, 28f, 6f);
+        }
+        if (_passingSound is { } pass && GodotObject.IsInstanceValid(pass))
+        {
+            _passingAge += dt;
+            pass.GlobalPosition = _passingFrom.Lerp(_passingTo, Mathf.Min(1f, _passingAge / .86f));
+        }
+
+        if (DreadFire(11, left < 65f)) SignalFromRoad();
+        if (DreadFire(12, left < 27f))
+            PlayPrologueForestVoice(new Vector2(PrologueF03.X, PrologueF03.Z), "forest-come-here",
+                "«Айдар. Кил монда…»\n(Айдар, иди сюда…)", -3f, 48f);
+        if (DreadFire(13, left < 11f))
+        {
+            _nightmareSilence = true;
+            StopNightmareSound(ref _nightmareAir, .42);
+            StopNightmareSound(ref _dreadHeart, .28);
+            StopNightmareSound(ref _dreadDrone, .38);
+        }
+        if (_dreadFired[13]) return;
+
+        var speed = new Vector2(player.Velocity.X, player.Velocity.Z).Length();
+        var moving = speed > .34f;
+        if (moving) _pursuitOverrun = 2;
+        if (_pursuitOverrun == 0 || (_pursuitStepIn -= dt) > 0) return;
+        if (!moving) _pursuitOverrun--;
+        _pursuitStepIn = (player.IsSprinting ? .34f : .52f) - .105f * pressure + _dreadRng.RandfRange(-.025f, .025f);
+        var behind = Mathf.Lerp(8.5f, 1.8f, pressure) - (moving ? 0f : .6f);
+        var side = _pursuitSide * Mathf.Lerp(4.5f, .5f, pressure) + (_pursuitStep % 2 == 0 ? .19f : -.19f);
+        var at = ToGlobal(PrologueRoutePoint(p - behind, side, .14f));
+        var surface = VillageSeason.Winter ? "snow_soft" : "grass";
+        var sample = $"res://assets/audio/act1/footsteps/step_{surface}_0{_pursuitStep++ % 3}.wav";
+        var step = PlayNightmareSample(sample, at, Mathf.Lerp(-7f, -2f, pressure), 26f, 5f);
+        if (step is not null) step.PitchScale = _dreadRng.RandfRange(.79f, .93f);
+    }
+
+    private void SignalFromRoad()
+    {
+        var direction = (PrologueF03 - PrologueF02).Normalized();
+        var at = PrologueF03 + direction * 3f;
+        at.Y = ForestGroundHeight(at.X, at.Z) + .86f;
+        var lights = new Node3D
+        {
+            Name = "RoadSignal", Position = at, Basis = Basis.LookingAt(-direction, Vector3.Up)
+        };
+        AddChild(lights);
+        _pursuitLights = lights;
+        var glow = SoftDot();
+        foreach (var side in new[] { -.63f, .63f })
+        {
+            var lamp = new SpotLight3D
+            {
+                Position = Vector3.Right * side, LightColor = new Color(1f, .82f, .54f),
+                SpotRange = 46f, SpotAngle = 24f, LightEnergy = 6f, SpotAttenuation = .65f
+            };
+            lights.AddChild(lamp);
+            lamp.AddChild(new Sprite3D
+            {
+                Texture = glow, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
+                Modulate = new Color(2.4f, 1.96f, 1.26f), PixelSize = 1.24f / glow.GetWidth()
+            });
+        }
+        if (DisplayServer.GetName() == "headless") return;
+        // A short tap, then a held note from the same pair of horn diaphragms.
+        const int rate = 22050;
+        var data = new byte[rate * 2];
+        for (var i = 0; i < rate; i++)
+        {
+            var t = (double)i / rate;
+            var second = t >= .39;
+            if (second) t -= .39;
+            var edge = Math.Clamp(Math.Min(t, (second ? .49 : .17) - t) / .025, 0, 1);
+            var phase = Math.Tau * t;
+            var sample = (short)(11200 * edge * (Math.Sin(phase * 405) + Math.Sin(phase * 482)
+                + .27 * Math.Sin(phase * 810) + .23 * Math.Sin(phase * 964)));
+            data[i * 2] = (byte)(sample & 255);
+            data[i * 2 + 1] = (byte)(sample >> 8);
+        }
+        var horn = new WorldFoleyPlayer
+        {
+            Name = "RoadHorn", Bus = AudioSettingsService.SfxBus, VolumeDb = -5f, MaxDistance = 150f,
+            UnitSize = 38f, Stream = new AudioStreamWav
+            {
+                MixRate = rate, Format = AudioStreamWav.FormatEnum.Format16Bits, Data = data
+            }
+        };
+        lights.AddChild(horn);
+        horn.AddToGroup("world_foley");
+        horn.Finished += horn.QueueFree;
+        horn.RequestPlay(false);
+    }
+
+    private async Task<bool> RunDreadAttackAsync(FirstPersonController player, object session)
+    {
+        HideDreadActors();
+        var camera = GetViewport().GetCamera3D();
+        var eye = camera?.GlobalPosition ?? player.GlobalPosition + Vector3.Up * 1.6f;
+        var right = camera?.GlobalBasis.X ?? Vector3.Right;
+        var behind = camera?.GlobalBasis.Z ?? Vector3.Back;
+        _torchOverride = 0f;
+        UiFoley.PlayWorld(this, eye + behind * 1.6f - right * .6f, "forest/rush_close", -2f, 12f, 3f);
+        if (!await NightmareWaitAsync(.32, session)) return false;
+        // A grip at the shoulder, in the opposite ear to the rush. No reverse
+        // shot: did the driver pull him out of the way, or did it catch up?
+        UiFoley.PlayWorld(this, eye + right * .34f, "forest/brush_rustle", 1f, 8f, 2f);
+        UiFoley.PlayWorld(this, eye, "forest/gasp", -2f, 10f, 3f);
+        if (!_accessibility.ReducedMotion && camera is not null && GodotObject.IsInstanceValid(camera))
+        {
+            _fallCamera = camera;
+            _fallOffsets = new Vector2(camera.HOffset, camera.VOffset);
+            _grabTween = camera.CreateTween().SetParallel();
+            _grabTween.TweenProperty(camera, "h_offset", camera.HOffset + .18f, .16)
+                .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
+            _grabTween.TweenProperty(camera, "v_offset", camera.VOffset - .48f, .26)
+                .SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
+        }
+        if (!await NightmareWaitAsync(.18, session)) return false;
+        PrologueDreamCut.Show(GetTree(), fadeSeconds: .08);
+        UiFoley.PlayWorld(this, eye, "forest/body_fall", 1f, 10f, 4f);
+        if (!await NightmareWaitAsync(.23, session)) return false;
+        UiFoley.PlayWorld(this, eye, "forest/knockout_ring", -10f, 10f, 4f);
+        return await NightmareWaitAsync(.45, session);
+    }
+
     private void ReleaseFallCamera(FirstPersonController? player)
     {
-        var lift = _fallCamera;
+        if (_grabTween is { } tween && tween.IsValid()) tween.Kill();
+        _grabTween = null;
+        if (_fallCamera is { } camera && GodotObject.IsInstanceValid(camera))
+        {
+            camera.HOffset = _fallOffsets.X;
+            camera.VOffset = _fallOffsets.Y;
+        }
         _fallCamera = null;
-        var wasCurrent = lift is not null && GodotObject.IsInstanceValid(lift) && lift.Current;
-        var hadRig = _attackRig is not null;
-        ReleaseAttackRig();
-        if (_tallOne is { } tall && GodotObject.IsInstanceValid(tall)) tall.Visible = false;
-        if (lift is null && !hadRig) return;
-        player ??= IsInsideTree() ? GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController : null;
-        if (player is null || !GodotObject.IsInstanceValid(player)) return;
-        player.SetCaptureBodyHidden(false);
-        if (wasCurrent) player.GetNodeOrNull<Camera3D>("Head/Camera3D")?.MakeCurrent();
     }
 }

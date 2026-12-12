@@ -340,7 +340,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     {
         TryBindRuntimeBridge();
         ProcessForestWorldGuard();
-        ProcessPrologueRoadReturn(delta);
         ProcessPrologueExit();
         RefreshPrologueSkipButtonState();
         if (!ForestEpisodeReady) return;
@@ -380,7 +379,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     {
         SetProcess(false);
         SetPhysicsProcess(false);
-        ResetPrologueRoadReturn();
+        ClearCoach();
         ReleaseForestWorldGuard();
         if (_bridge is { } bridge && GodotObject.IsInstanceValid(bridge))
             bridge.RuntimeStateChanged -= ApplyProjection;
@@ -1981,6 +1980,11 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             || (projection.ActiveSceneId != PrologueSceneId && projection.ActiveSceneId != ForestSceneId))
             return false;
 
+        if (projection.ActiveSceneId == PrologueSceneId && _loop < Loop.Escape)
+        {
+            ShowNightmareThought(LoopInstruction(), 3);
+            return false;
+        }
         _branchMoveInProgress = true;
         _branchMoveInteractionId = interactionId;
         _branchMoveSceneId = projection.ActiveSceneId;
@@ -2078,6 +2082,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
 
     public override void _Input(InputEvent inputEvent)
     {
+        if (HandleCoachInput(inputEvent)) return;
         // A configured Pause binding belongs to the normal pause shell, even
         // when it shares a key with skipping. The dedicated action avoids
         // borrowing ui_accept, which also contains jump/interact controls.

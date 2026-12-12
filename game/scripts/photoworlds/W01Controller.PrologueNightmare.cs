@@ -22,11 +22,8 @@ public partial class W01Controller
     private object? _nightmareSession;
     private double _nightmareElapsed;
     private double _nightmareRecognitionAt;
-    private double _nightmareNextStep;
-    private AudioStreamPlayer3D? _nightmareParallelSteps;
-    private double _nightmareLastGain;
     // The dream walk is a little heavier than the village walk. Tune here.
-    private const float NightmarePaceScale = .74f;
+    private const float NightmarePaceScale = .90f;
     private float _nightmareBestProgress;
     private bool _nightmareSilence;
     private bool _nightmareClimax;
@@ -356,17 +353,17 @@ public partial class W01Controller
     private void ResetNightmare(object? session)
     {
         ReleasePrologueWaking();
+        ClearCoach();
+        _coachChecked = false;
+        _loop = Loop.Door;
         _nightmareSession = session;
         Array.Clear(_nightmareFired);
         _nightmareElapsed = 0;
         _nightmareRecognitionAt = 0;
-        _nightmareNextStep = 0;
-        _nightmareLastGain = 0;
         _nightmareBestProgress = 0;
         _nightmareSilence = false;
         _nightmareClimax = false;
         _prologueCaptionThought = false;
-        StopParallelSteps();
         StopNightmareSound(ref _nightmareAir, 0);
         ResetDread();
         ResetPrologueStop();
@@ -377,20 +374,24 @@ public partial class W01Controller
         if (_nightmareClimax) return;
         _nightmareElapsed += delta;
         var t = _nightmareElapsed;
-        player.HoldPaceScale(NightmarePaceScale);
+        player.HoldPaceScale(branchMoved ? 1f : NightmarePaceScale);
         var (p, _) = PrologueRouteProgress(feet);
         if (p > _nightmareBestProgress + .5f)
         {
             _nightmareBestProgress = p;
-            _nightmareLastGain = t;
         }
         if (_nightmareEyeLight is { } eyeLight && GodotObject.IsInstanceValid(eyeLight))
             eyeLight.GlobalPosition = player.GlobalPosition + Vector3.Up * 1.9f - player.GlobalBasis.Z * .6f;
 
-        if (Fire(16, t > .05)) BeginPrologueWaking();
+        if (Fire(16, t > .05))
+        {
+            BeginPrologueWaking();
+            RestoreForestLoop(branchMoved);
+        }
         ProcessPrologueHut();
         ProcessPrologueStop(player, feet, p, t);
-        if (Fire(0, t > 8.5))
+        TickForestLoop(feet, branchMoved);
+        if (Fire(0, t > 12 && _loop == Loop.Door && !_prologueHutExtinguished))
         {
             var ahead = PrologueHutPosition;
             var length = PlayPrologueForestVoice(new Vector2(ahead.X, ahead.Z), "forest-name-call", "«Айдар…»", -3f, 66f);
@@ -399,43 +400,11 @@ public partial class W01Controller
         if (Fire(9, t > .4)) StartNightmareSound(ref _nightmareAir, NightmareAirStream, -24f);
 
         ProcessDread(player, p, t, (float)delta);
-        if (!branchMoved && !_branchMoveInProgress && _prologueCaptionRemaining <= 0
+        if (_loop == Loop.Escape && !branchMoved && !_branchMoveInProgress && _prologueCaptionRemaining <= 0
             && Fire(5, feet.DistanceTo(new Vector2(BranchF01.X, BranchF01.Z)) <= 6.5f))
             ShowNightmareThought("Следы уходят под ветку.", 3);
 
-        if (Fire(4, branchMoved))
-        {
-            if (p < 80f)
-            {
-                var ahead = PrologueRoutePoint(p + 23f, 1.5f);
-                PlayPrologueForestVoice(new Vector2(ahead.X, ahead.Z), "forest-call-hey", "«Эй… эй… эй…»", -5f);
-            }
-        }
-        if (branchMoved && p >= 76f && p < PrologueRouteLength - 18f && !_nightmareSilence)
-        {
-            // One consistent presence: it walks when Aidar walks and stops with him.
-            var walking = new Vector2(player.Velocity.X, player.Velocity.Z).Length() > .4f;
-            if (!walking) StopParallelSteps();
-            else if (t >= _nightmareNextStep)
-            {
-                StopParallelSteps();
-                _nightmareNextStep = t + 1.25;
-                _nightmareParallelSteps = PlayNightmareSample(NightmareStepsStream,
-                    ToGlobal(PrologueRoutePoint(p + 1f, -8f, .2f)), -15f, 24f, 4f);
-            }
-        }
-        else StopParallelSteps();
-        if (Fire(8, p >= PrologueRouteLength - 18f))
-        {
-            _nightmareSilence = true;
-            StopParallelSteps();
-            StopNightmareSound(ref _nightmareAir, 2);
-        }
-        if (_stopLeft && t - _nightmareLastGain > 30 && !_nightmareSilence
-            && Fire(1, _prologueCaptionRemaining <= 0))
-        {
-            ShowNightmareThought("Следы ещё видно.", 2);
-        }
+        if (branchMoved) TickPursuit(player, delta);
     }
 
     private bool Fire(int index, bool condition)
@@ -471,19 +440,10 @@ public partial class W01Controller
         return player;
     }
 
-    private void StopParallelSteps()
-    {
-        var steps = _nightmareParallelSteps;
-        _nightmareParallelSteps = null;
-        if (steps is null || !GodotObject.IsInstanceValid(steps)) return;
-        steps.Stop();
-        steps.QueueFree();
-    }
-
     // ---- The end of the prints -----------------------------------------------------------
 
     /// <summary>The player has examined the last print. The answer comes from behind.</summary>
-    private async void RunNightmareClimaxAsync(RuntimeBridge bridge, object session, FirstPersonController player, bool atHut = false)
+    private async void RunNightmareClimaxAsync(RuntimeBridge bridge, object session, FirstPersonController player)
     {
         if (_nightmareClimax) return;
         _nightmareClimax = true;
@@ -494,25 +454,15 @@ public partial class W01Controller
         var committed = false;
         try
         {
-            StopParallelSteps();
             StopNightmareSound(ref _nightmareAir, 1.5);
             PrologueVoice.StopSpatial(this);
-            if (!atHut)
-            {
-                ShowNightmareThought("Следы обрываются. Дальше — чистый снег.", 3);
-                if (!await NightmareWaitAsync(2.6, session)) return;
-            }
             player.SetSessionTransition(true);
             transitionHeld = true;
             if (_prologueVoiceCaption is { } spoken) spoken.Hide();
             _prologueCaptionRemaining = 0;
             cut = true;
-            if (atHut) PrologueDreamCut.Show(GetTree(), fadeSeconds: .65);
-            else
-            {
-                if (!await RunDreadAttackAsync(player, session)) return;
-                ReleaseFallCamera(player);
-            }
+            if (!await RunDreadAttackAsync(player, session)) return;
+            ReleaseFallCamera(player);
             PrologueVoice.StopSpatial(this);
             PrologueDreamCut.PlayVoiceMorph(GetTree());
             if (_prologueVoiceCaption is { } caption) caption.Hide();
@@ -522,7 +472,7 @@ public partial class W01Controller
             // RuntimeBridge owns the actual scene transition and its checkpoint.
             player.SetSessionTransition(false);
             transitionHeld = false;
-            committed = await bridge.DispatchInteractionAsync(atHut ? PrologueHutInteractionId : PrologueEndInteractionId);
+            committed = await bridge.DispatchInteractionAsync(PrologueEndInteractionId);
         }
         catch (Exception error)
         {
@@ -539,7 +489,6 @@ public partial class W01Controller
                 && sameSession && bridge.ActiveSceneId == PrologueSceneId)
             {
                 _nightmareClimax = false;
-                if (atHut) ResetHutDoor();
                 _torchOverride = null;
                 _prologueExitDispatching = false;
                 _prologueEndTarget?.SetPresentationEnabled(true);

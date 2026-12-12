@@ -45,11 +45,11 @@ public partial class W01Controller
     // The journal is available on demand, including before the voice or the signal.
     internal RuntimeBridge.PhotoWorldHintProjection StopJournalHint(bool branchMoved)
     {
-        if (branchMoved && _nightmareBestProgress > PrologueRouteLength * .52f)
-            return new("prologue-exit", "Куда ведут следы?", "За поворотом тропа выходит на поляну.", "Осмотрите последние следы на поляне.");
-        return new("prologue-hut", "Где дождаться бабая?", "Через дорогу светится окно сторожки.",
-            "Перейдите дорогу и постучите в дверь сторожки.");
-
+        if (branchMoved)
+            return new("prologue-exit", "К дороге", "За поворотом тропа выходит на поляну.", "Бегите по следам до конца поляны.");
+        if (_loop == Loop.Escape)
+            return new("prologue-branch", "Отведите ветку", "За сторожкой тропу перегородила ветка.", LoopInstruction());
+        return new("prologue-hut", LoopInstruction(), "Тропа к роднику", LoopInstruction());
     }
 
     private static (Vector2 Along, Vector2 Across) PrologueStopAxes()
@@ -330,7 +330,7 @@ public partial class W01Controller
         {
             Name = "PrologueMittenPickup", Position = ToLocal(_stopMitten.GlobalPosition),
             CollisionLayer = 4, CollisionMask = 0,
-            InteractionId = "urman.fullgame:local/prologue/blue-mitten", Prompt = "Снять варежку с палки",
+            InteractionId = "urman.fullgame:local/prologue/blue-mitten", Prompt = "Рассмотреть варежку",
             PresentationRepeatAvailable = () => _nightmareMoodApplied && !_nightmareClimax
                 && GodotObject.IsInstanceValid(_stopMitten) && _stopMitten.IsVisibleInTree(),
             PresentationRepeat = () => _ = TakePrologueMittenAsync()
@@ -342,7 +342,7 @@ public partial class W01Controller
         _stopCard = new CanvasLayer { Name = "PrologueStopCard", Layer = 97 };
         _stopCardLabel = new Label
         {
-            Text = "Поворот на Кара-Урман\n23:40. Последний автобус ушёл.",
+            Text = "Поворот на Кара-Урман\nДо рассвета ещё час.",
             AnchorLeft = 0, AnchorRight = 0, AnchorTop = 1, AnchorBottom = 1,
             OffsetLeft = 56, OffsetRight = 760, OffsetTop = -190, OffsetBottom = -96,
             MouseFilter = Control.MouseFilterEnum.Ignore, Modulate = new Color(1, 1, 1, 0)
@@ -368,7 +368,7 @@ public partial class W01Controller
 
     private void ResetPrologueStop()
     {
-        ResetPrologueRoadReturn();
+        Array.Clear(_roadChoiceNoticed);
         Array.Clear(_stopFired);
         _stopLeft = false;
         _stopSignalAt = -1;
@@ -400,8 +400,7 @@ public partial class W01Controller
     private void ProcessPrologueStop(FirstPersonController player, Vector2 feet, float progress, double t)
     {
         if (_stop is null || !GodotObject.IsInstanceValid(_stop)) return;
-        ProcessPrologueRoadChoice(player, feet);
-        if (_roadReturning) return;
+        ProcessPrologueRoadChoice(feet);
         var (along, across) = PrologueStopAxes();
         var fromStop = feet - new Vector2(PrologueTrailNodes[0].X, PrologueTrailNodes[0].Z);
         var u = fromStop.Dot(along);
@@ -419,6 +418,16 @@ public partial class W01Controller
             if (travelled > 150f) bus.Visible = false;
         }
 
+        if (_loop == Loop.Door && !_prologueHutExtinguished)
+        {
+            if (StopOnce(1, t > 1.6))
+            {
+                UiFoley.PlayWorld(this, player.GlobalPosition, "ui_click", -5f, 5f, 1f);
+                ShowNightmareThought("Нет сети     ·     Бабай\n«Егерме минуттан килеп җитәм. Көт.»\nЧерез двадцать минут буду. Жди.", 4.9);
+            }
+            if (StopOnce(2, t > 6.7))
+                ShowNightmareThought("Как оно дошло без сети?.. Замёрзну тут. Срежу к роднику через сторожку.", 4.7);
+        }
         if (!_stopLeft)
         {
             _torchOverride = 0f; // under the lamp the torch stays in his pocket
@@ -429,9 +438,6 @@ public partial class W01Controller
                     : 1f - .08f * Mathf.Abs(Mathf.Sin((float)t * 31f)) - (Mathf.Sin((float)t * 2.3f) > .985f ? .5f : 0f);
                 lamp.LightEnergy = StopLampEnergy * buzz;
             }
-            // Babai's message. The one rule.
-            if (StopOnce(1, t > 2.4))
-                ShowNightmareThought("Бабай · 23:38\n«Жди у сторожки, там светло. Подъеду — посигналю».", 5);
             // After the voice: two short blinks of a torch between the trunks.
             if (StopOnce(3, _nightmareRecognitionAt > 0 && t >= _nightmareRecognitionAt + 4.5)) _stopSignalAt = t;
             if (StopOnce(4, _stopSignalAt >= 0 && t >= _stopSignalAt + 1.2))
@@ -532,6 +538,7 @@ public partial class W01Controller
         }
         var available = inPrologue && !YardMechanism.Flag(props, PrologueMittenKey, "taken");
         mitten.Visible = available;
+        available &= !YardMechanism.Flag(props, PrologueMittenKey, "examined");
         target.SetPresentationEnabled(available && !_takingMitten);
     }
 
@@ -546,7 +553,7 @@ public partial class W01Controller
         {
             var committed = await bridge.DispatchWorldPropsAsync(new JsonArray(new JsonObject
             {
-                ["propId"] = PrologueMittenKey, ["taken"] = true
+                ["propId"] = PrologueMittenKey, ["examined"] = true
             }));
             if (!GodotObject.IsInstanceValid(target) ||
                 !target.IsPresentationCurrent(bridge, session) || bridge.ActiveSceneId != PrologueSceneId) return;
@@ -556,7 +563,7 @@ public partial class W01Controller
                 return;
             }
             UiFoley.PlayWorld(this, target.GlobalPosition, "forest/brush_rustle", -14f, 8f, 2f);
-            ShowNightmareThought("Варежка совсем сухая. Спрошу у бабая, чья она.", 3.5);
+            ShowNightmareThought("Внутри ещё тепло.", 3.5);
         }
         catch (Exception error)
         {

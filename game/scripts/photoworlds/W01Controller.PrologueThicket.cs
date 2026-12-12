@@ -125,6 +125,7 @@ public partial class W01Controller
         var originalGround = GroundBoundsLocal();
         var ground = originalGround.Grow(32f);
         BuildPrologueStop(thicket);
+        BuildPrologueNotices();
         BuildPrologueForestLandmarks(thicket);
         BuildPrologueLandscape(thicket, originalGround);
         LoadThicketMeshLibrary();
@@ -160,7 +161,9 @@ public partial class W01Controller
                 if (point.DistanceTo(centre) < radius) return false;
             // Leave room for the branches as well as for the trunk. The familiar
             // window must remain visible from the roof, and the boot trail passable.
-            if (DistanceToLane(point, shoulder, threshold) < 4.8f + lane
+            if (DistanceToLane(point, threshold, Xz(LoopCrossing)) < lane + 1.6f
+                || DistanceToLane(point, threshold, Xz(PrologueRoutePoint(49f, 0))) < lane + 1.6f
+                || DistanceToLane(point, shoulder, threshold) < 4.8f + lane
                 || DistanceToLane(point, shelterEye, window) < 4.7f + lane) return false;
             return true;
         }

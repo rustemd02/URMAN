@@ -1,0 +1,176 @@
+using System;
+using System.Text.Json.Nodes;
+using Godot;
+
+namespace Urman.Godot;
+
+public partial class W01Controller
+{
+    // One physical clearing. Only change the roof when the whole hut is behind the viewer.
+    private enum Loop { Door, Crossing, Window, Shoulder, Receiver, Echo, Escape }
+    private Loop _loop;
+    private bool _coachChecked;
+    private double _loopSince;
+    private int _echoBeat;
+    private Node3D? _bearing;
+    private Label? _direction;
+    private static Vector3 LoopCrossing => PrologueRoutePoint(27, 0, 1);
+    private static Vector3 LoopShoulder => HutTrailPoint(.34f) + Vector3.Up;
+
+    private string LoopInstruction() => _loop switch
+    {
+        Loop.Crossing => "Найти вспышки между деревьями",
+        Loop.Window => "Вернуться к освещённому окну",
+        Loop.Shoulder => "Выйти на звук к дороге",
+        Loop.Receiver => "Зайти в сторожку к приёмнику",
+        Loop.Echo => "Прислушаться у двери",
+        Loop.Escape => "Отвести ветку на тропе",
+        _ => "Постучать в сторожку за дорогой"
+    };
+
+    private void SetLoop(Loop phase, bool save = true)
+    {
+        _loop = phase;
+        _loopSince = _nightmareElapsed;
+        _echoBeat = 0;
+        if (_bearing is null)
+        {
+            _bearing = new Marker3D { Name = "PrologueBearing" };
+            AddChild(_bearing);
+        }
+        _bearing.Position = phase switch
+        {
+            Loop.Crossing => LoopCrossing,
+            Loop.Shoulder => LoopShoulder,
+            Loop.Receiver => HutRadioPoint,
+            Loop.Escape => BranchF01,
+            _ => HutTrailPoint(1f) + Vector3.Up
+        };
+        if (phase == Loop.Window)
+        {
+            if (_prologueHutLamp is { } lamp) lamp.LightEnergy = 3.2f;
+            if (_prologueHutGlass is { } glass)
+            {
+                glass.EmissionEnabled = true;
+                glass.AlbedoColor = new Color("a67742");
+            }
+        }
+        if (save && phase != Loop.Echo) SaveLoop(phase);
+    }
+
+    private async void SaveLoop(Loop phase)
+    {
+        if (_bridge is not { ActiveSceneId: PrologueSceneId } bridge) return;
+        try
+        {
+            if (!await bridge.DispatchWorldPropsAsync(new JsonArray(new JsonObject
+                { ["propId"] = "prologue/coach", ["arrived"] = true, ["trail"] = (int)phase })))
+                GD.PushWarning("Could not save prologue trail position.");
+        }
+        catch (Exception e) { GD.PushWarning($"Prologue trail: {e.Message}"); }
+    }
+
+    private void RestoreForestLoop(bool moved)
+    {
+        if (_bridge is not { } bridge) return;
+        var props = bridge.SelectWorldProps();
+        var arrived = YardMechanism.Flag(props, "prologue/coach", "arrived");
+        var knocked = YardMechanism.Flag(props, PrologueHutKey, "knocked");
+        var phase = moved ? Loop.Escape : knocked ? Loop.Crossing : Loop.Door;
+        if (arrived && knocked && !moved && props.GetProperty("prologue/coach").TryGetProperty("trail", out var value)
+            && value.TryGetInt32(out var step) && step >= (int)Loop.Crossing && step <= (int)Loop.Escape)
+            phase = step == (int)Loop.Echo ? Loop.Receiver : (Loop)step;
+        if (phase >= Loop.Receiver) RevealHutRuin();
+        else if (phase != Loop.Door) RestoreHutKnock();
+        if (arrived || knocked || moved) _stopBusLights?.Hide();
+        SetLoop(phase, !arrived && !DevForestCaptureActive);
+    }
+
+    private void BeginForestLoop()
+    {
+        SetLoop(Loop.Crossing);
+        PlayNightmareSample("res://assets/audio/act1/sound_mood/laughter.wav", ToGlobal(LoopCrossing), -7, 36, 9);
+        ShowNightmareThought("За спиной. Там же только что никого не было.", 3);
+    }
+
+    private void TickForestLoop(Vector2 feet, bool moved)
+    {
+        if (_bearing is null || _stopCard is null || GetViewport().GetCamera3D() is not { } camera) return;
+        if (_direction is null)
+        {
+            _direction = new Label { Name = "TrailDirection", AnchorLeft = .5f, AnchorRight = .5f,
+                OffsetLeft = -380, OffsetRight = 380, OffsetTop = 42, OffsetBottom = 82,
+                HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+            _direction.AddThemeFontSizeOverride("font_size", 19);
+            _direction.AddThemeConstantOverride("outline_size", 5);
+            _stopCard.AddChild(_direction);
+        }
+        var at = _bearing.Position;
+        var gap = feet.DistanceTo(new Vector2(at.X, at.Z));
+        var age = _nightmareElapsed - _loopSince;
+        var local = camera.ToLocal(_bearing.GlobalPosition);
+        var arrow = local.Z > 0 ? (local.X < 0 ? "↶" : "↷") : Math.Abs(local.X) < -.25f*local.Z ? "↑" : local.X < 0 ? "←" : "→";
+        _direction.Visible = !moved && _loop != Loop.Echo && (_loop != Loop.Door || (!_prologueHutExtinguished && _nightmareElapsed > 8))
+            && gap > 2.2f && (_loop != Loop.Window || gap > 5);
+        if (_direction.Visible)
+        {
+            var line = $"{arrow}   {LoopInstruction()}   ·   {Mathf.CeilToInt(gap)} м";
+            if (_direction.Text != line) _direction.Text = line;
+        }
+        if (moved) return;
+        if (_loop is Loop.Crossing or Loop.Shoulder && _stopSignal is { } signal && _stopSignalLight is { } light)
+        {
+            signal.Position = light.Position = at;
+            var beat = age % 3.4;
+            signal.Visible = light.Visible = _accessibility.ReducedMotion || beat < .35 || beat is > .65 and < 1;
+        }
+        switch (_loop)
+        {
+            case Loop.Crossing when gap < 4:
+                SetLoop(Loop.Window);
+                UiFoley.PlayWorld(this, ToGlobal(HutTrailPoint(1)), "door_creak", -4, 34, 9);
+                ShowNightmareThought("В окне опять свет.", 2.2);
+                break;
+            case Loop.Window when gap < 5:
+                CutHutLight();
+                SetLoop(Loop.Shoulder);
+                PlayNightmareSample(NightmareStepsStream, ToGlobal(LoopShoulder), -3, 42, 12);
+                ShowNightmareThought("Кто-то побежал к остановке.", 2.3);
+                break;
+            case Loop.Shoulder when gap < 5:
+                if (camera.ToLocal(ToGlobal(PrologueHutPosition)).Z < 5)
+                {
+                    _direction.Visible = true;
+                    _direction.Text = "Обернуться к дороге";
+                    break;
+                }
+                RevealHutRuin();
+                SetLoop(Loop.Receiver);
+                UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "metal_rattle", -3, 40, 12);
+                PlayPrologueForestVoice(new Vector2(HutRadioPoint.X, HutRadioPoint.Z), "forest-name-call", "«Айдар…»", -2, 45);
+                break;
+            case Loop.Receiver when gap < 2 && _foresterHut is { } hut && hut.ToLocal(camera.GlobalPosition).Z < 1.65f:
+                SetLoop(Loop.Echo);
+                ShowNightmareThought("Снег внутри. А крыша?..", 2);
+                break;
+            case Loop.Echo:
+                if (_echoBeat < 3 && age >= (_echoBeat switch { 0 => 1.4, 1 => 1.68, _ => 2.22 }))
+                {
+                    UiFoley.PlayWorld(this, ToGlobal(HutTrailPoint(1)), "wood_tap", -2, 25, 4);
+                    _echoBeat++;
+                }
+                if (age >= 2.7 && _echoBeat == 3)
+                {
+                    _echoBeat++;
+                    ShowNightmareThought("Я же так стучал. Два раза быстро, потом ещё раз.", 3.1);
+                }
+                if (age >= 5.9)
+                {
+                    SetLoop(Loop.Escape);
+                    UiFoley.PlayWorld(this, ToGlobal(BranchF01), "forest/branch_crack", -3, 35, 7);
+                    ShowNightmareThought("Там дорога. Бегом!", 2);
+                }
+                break;
+        }
+    }
+}

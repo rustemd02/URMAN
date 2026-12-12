@@ -614,7 +614,7 @@ public partial class JournalUi
             (bridge.ActiveSceneId, hint.Key) switch
             {
                 ("urman.fullgame:scene/pw-prologue", "prologue-hut") =>
-                    (hint.Question, hint.Action, "pw-prologue-hut-door", "ZoneHost/W01/WinterHutKnock", "Сторожка"),
+                    (hint.Question, hint.Action, "pw-prologue-hut-door", "ZoneHost/W01/PrologueBearing", "Тропа к роднику"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-branch") =>
                     (hint.Question, hint.Action, "pw-prologue-branch-move", "ZoneHost/W01/Anchors/F01", "Следы"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-exit") =>
