@@ -27,6 +27,7 @@ public partial class VehicleController
     private float _bodyRoll, _bodyRollRate, _bodyPitchAngle, _bodyPitchRate, _bodyHeave, _bodyHeaveRate;
     private float _bodyLastSpeed;
     private Vector3[]? _wheelRest;
+    private bool _suspensionAtRest;
 
     /// <summary>Degrees the driver's view leans with the shell (roll, pitch).</summary>
     private Vector2 DriverViewLean => Driver is { ReducedMotion: true }
@@ -41,6 +42,8 @@ public partial class VehicleController
             _wheelRest = new Vector3[_visualWheels.Length];
             for (var index = 0; index < _visualWheels.Length; index++) _wheelRest[index] = _visualWheels[index].Position;
         }
+        // A placed, settled car already has all four hubs at their rest offsets.
+        if (delta > 0 && _suspensionAtRest && Speed == 0f) return Transform3D.Identity;
         if (delta <= 0)
         {
             // Placement and restore are discontinuities, not sudden braking.
@@ -65,6 +68,14 @@ public partial class VehicleController
             Spring(ref _bodyRoll, ref _bodyRollRate, rollTarget, BodySpring, BodyDamping, dt);
             Spring(ref _bodyPitchAngle, ref _bodyPitchRate, pitchTarget, BodySpring, BodyDamping, dt);
             Spring(ref _bodyHeave, ref _bodyHeaveRate, heaveTarget, BodyHeaveSpring, BodyHeaveDamping, dt);
+        }
+        _suspensionAtRest = Speed == 0f &&
+            Math.Abs(_bodyRoll) + Math.Abs(_bodyPitchAngle) + Math.Abs(_bodyHeave) < .00001f &&
+            Math.Abs(_bodyRollRate) + Math.Abs(_bodyPitchRate) + Math.Abs(_bodyHeaveRate) < .0001f;
+        if (_suspensionAtRest)
+        {
+            _bodyRoll = _bodyPitchAngle = _bodyHeave = 0f;
+            _bodyRollRate = _bodyPitchRate = _bodyHeaveRate = 0f;
         }
         var rotation = new Basis(Vector3.Right, _bodyPitchAngle) * new Basis(Vector3.Back, _bodyRoll);
         var pivot = new Vector3(0f, BodyPivotHeight, 0f);

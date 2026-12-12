@@ -688,12 +688,20 @@ public partial class VehicleController : CharacterBody3D
             brake.RotationDegrees = new(footBrake ? 8f : 0f, 0f, 0f);
     }
 
+    private float _shownWheelPhase = float.NaN, _shownSteering = float.NaN;
+
     private void UpdateVisuals(float delta)
     {
         if (delta == 0) UpdatePedalVisuals(0, false);
         ApplySteeringCollision();
-        for (var index = 0; index < _visualWheels.Length; index++)
-            _visualWheels[index].Rotation = new(_wheelPhase,_visualFrontWheel[index]?RoadWheelYaw(_steering):0,0);
+        if (delta <= 0 || _shownWheelPhase != _wheelPhase || _shownSteering != _steering)
+        {
+            _shownWheelPhase = _wheelPhase;
+            _shownSteering = _steering;
+            var yaw = RoadWheelYaw(_steering);
+            for (var index = 0; index < _visualWheels.Length; index++)
+                _visualWheels[index].Rotation = new(_wheelPhase, _visualFrontWheel[index] ? yaw : 0, 0);
+        }
         // Visually switching the lamps is a pure presentation write of the same
         // boolean; the native set only happens when Headlights actually changes.
         if(_lampsVisible!=Headlights)
