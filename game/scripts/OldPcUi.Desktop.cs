@@ -155,12 +155,12 @@ public partial class OldPcUi
         RegisterDesktopWindow("archive", _computer, _title,
             GetNode<Control>("Screen/Computer/Layout/Header"), false);
         BuildDesktopApplications();
-        BuildPortal(CreateDesktopWindow("portal", "Тат.Вики  •  Газета", out _));
+        BuildPortal(CreateDesktopWindow("portal", "Тат.Вики  •  Вакыт Online", out _));
         BuildNeighbors(CreateDesktopWindow("neighbors", "Ялкын  •  Почта Мансура", out _));
         BuildTapeDeck(CreateDesktopWindow("player", "Мансур FM  •  Сборник № 3", out _));
         BuildMosaic(CreateDesktopWindow("mosaic", "Фотомозаика  •  Август у Мансура", out _));
         var favorites = _windows["browser"].Panel.GetNode<Control>("Layout/Content/Favorites");
-        foreach (var (id, label) in new[] { ("news","Округ"), ("lines","Связист") })
+        foreach (var (id, label) in new[] { ("news","Вакыт Online"), ("lines","Связист") })
             DesktopButton(favorites,"Local_"+id,label,()=>LaunchShortcut(id));
         BuildLines(CreateDesktopWindow("lines", "Связист  •  Телефонная станция", out _));
         BuildRace(CreateDesktopWindow("avyl", "Авыл  •  Нива 4×4", out _));

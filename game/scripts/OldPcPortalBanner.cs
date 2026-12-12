@@ -23,7 +23,7 @@ public partial class OldPcPortalBanner : Control
         DrawSetTransform(Vector2.Zero, 0, Vector2.One * px);
         void R(int x,int y,int width,int h,string tint) =>
             DrawRect(new Rect2(x,y,width,h),new Color(tint));
-        var dark = Wiki ? "093e43" : "261b49";
+        var dark = Wiki ? "093e43" : "18293c";
         R(0,0,w,32,HighContrast ? "09121a" : dark);
         if (!HighContrast)
         {
@@ -94,13 +94,18 @@ public partial class OldPcPortalBanner : Control
             R(0,0,panel,32,dark);
             for (int i=0;i<8;i++) R(panel+i*2,i*4,2,32-i*4,dark);
         }
-        var yellow = HighContrast ? "ffffff": Wiki ? "cbff67" : "ffbc53";
+        var yellow = HighContrast ? "ffffff": Wiki ? "cbff67" : "ff9650";
         R(0,31,w,1,yellow);
         DrawSetTransform(Vector2.Zero);
         void Type(string text,float x,float y,int size,string tint) =>
             DrawString(ThemeDB.FallbackFont,new Vector2(x*px,y*px),text,HorizontalAlignment.Left,-1,
                 (int)(size*TextScale),new Color(tint));
-        Type(Wiki ? "ТАТ.ВИКИ" : "О К Р У Г",6,17,40,"ffffff");
+        if (Wiki) Type("ТАТ.ВИКИ",6,17,40,"ffffff");
+        else
+        {
+            Type("ВАКЫТ",6,17,37,"ffffff");
+            Type("ONLINE",52,17,37,yellow);
+        }
         Type(Wiki ? "КАРА-УРМАН   /   КАРТОТЕКА" : "№ 1842    ВЕЧЕРНИЙ ВЫПУСК",6,26,15,yellow);
         if (w<175) return;
         R(w-53,3,49,10,"100e24"); R(w-52,4,47,8,dark);

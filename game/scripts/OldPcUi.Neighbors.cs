@@ -345,7 +345,7 @@ public partial class OldPcUi
         switch (id)
         {
             case "undelivered":
-                Site("bus","Округ   /   Остановка по требованию");
+                Site("bus","Вакыт Online   /   Остановка по требованию");
                 NeighborButton(_neighborRows,"Проверить линию   /   Связист",()=>LaunchApplication("lines"),"row");
                 break;
             case "racing":
@@ -372,7 +372,7 @@ public partial class OldPcUi
                 Site("cassette","Тат.Вики   /   Кассета с двумя названиями");
                 Sound(2);
                 break;
-            case "mic": Site("film","Округ   /   Репортаж из клуба"); break;
+            case "mic": Site("film","Вакыт Online   /   Репортаж из клуба"); break;
 
             case "tires": Sound(0); break;
             case "ticket" when HasMark("coat"):
