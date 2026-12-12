@@ -255,6 +255,10 @@ class Actor:
                  "JOINTS_0": joints, "WEIGHTS_0": weights}
         if uv is not None:
             chart["TEXCOORD_0"] = uv
+        if name == "Wisps":
+            import rocket_braid
+            chart["TEXCOORD_1"], coverage = rocket_braid.hairline(points)
+            chart["COLOR_0"] = np.column_stack((chart["COLOR_0"], coverage))
         self.mesh(name, chart, faces, self.material(name+"Fabric"))
 
     def motions(self, clips):
@@ -345,6 +349,12 @@ def features(role, points, shapes, groups=None):
         points[:,2] += front*np.exp(-(x/.026)**2)*(
             .0025*np.exp(-((y-1.52)/.014)**2)+.0012*np.exp(-((y-1.535)/.008)**2))
         if groups is not None:
+            # Round the lower lobe up toward the fixed silver stud. Keep
+            # the neck seam and the upper ear's contact with the hair.
+            lobe = ((groups==0)*smooth((abs(x)-.060)/.012)*smooth((-z-.009)/.022)
+                    *smooth((z+.080)/.03)*smooth((1.572-y)/.011))
+            points[:,1] += .0031*lobe
+            points[:,0] -= .0007*np.sign(x)*lobe
             # Register the opening of the lids around the fixed cornea.
             # Carry both rims and the lash anchors equally during blinks.
             orbit = ((groups==0)*smooth((z-.018)/.018)*smooth((abs(x)-.006)/.013)
@@ -356,8 +366,8 @@ def features(role, points, shapes, groups=None):
         if shapes:
             # Use a little of the captured upper lid descent at rest.
             # Leave full closure and contact with the lower rim unchanged.
-            points += .077*shapes["Blink"]
-            shapes["Blink"] *= .923
+            points += .038*shapes["Blink"]
+            shapes["Blink"] *= .962
             points += .027*shapes["Squint"]
             # The captured smile moves the lip loops very well but hardly
             # carries the cheek. Link the cheek pad and lower lid to it.
@@ -520,6 +530,14 @@ def build(path, output, role):
         heads.append(xyz)
         coarse = None
         if role.startswith("Alsu") and part == "head":
+            # Keep facial tissue motion off the eyeballs. Match the angular
+            # excursions of the two F07 globes for a conjugate gaze.
+            globes = data["COLOR_0"][:,1] > .5
+            for name, delta in shapes.items():
+                if not name.startswith("Look"):
+                    delta[globes] = 0.
+            for name, left, right in (("LookRight",.84,1.12),("LookUp",1.026,.976),("LookDown",.94,1.06)):
+                shapes[name][globes] *= np.where(xyz[globes,0:1]<0,left,right)
             data["NORMAL"] = transport(xyz)
             # Round carries the inner corners with the lip seam. The
             # tongue rests behind the teeth, with a slight domed centre.

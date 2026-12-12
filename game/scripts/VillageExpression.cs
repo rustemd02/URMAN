@@ -65,7 +65,17 @@ internal partial class VillageExpression : Node
 
     public override void _Ready()
     {
-        if (_speech != null) AddToGroup(Speakers);
+        if (_speech == null) return;
+        AddToGroup(Speakers);
+        // The hairline and the skin share one registered portrait. Bind it
+        // once after the seasonal mesh selection, including both distances.
+        if (_face.GetSurfaceOverrideMaterial(0) is ShaderMaterial face)
+        {
+            var atlas = face.GetShaderParameter("portrait");
+            foreach (var mesh in GetParent().FindChildren("Alsu_Wisps_LOD*", "MeshInstance3D", true, false))
+                if (((MeshInstance3D)mesh).GetSurfaceOverrideMaterial(0) is ShaderMaterial hair)
+                    hair.SetShaderParameter("roots", atlas);
+        }
     }
 
     // One mouth per line, even during a swap of seasonal scenes. A world
@@ -217,11 +227,21 @@ internal partial class VillageExpression : Node
                 if (listening)
                 {
                     float near = 1 - Mathf.SmoothStep(2f, 3.8f, view.Length());
-                    float facing = 1 - Mathf.SmoothStep(.25f,.48f,Mathf.Abs(view.X/view.Z));
-                    contact = Mathf.Max(contact, .72f * near * facing);
+                    float facing = 1 - Mathf.SmoothStep(.40f,.72f,Mathf.Abs(view.X/view.Z));
+                    contact = Mathf.Max(contact, .98f * near * facing);
                 }
-                aim += new Vector2(Mathf.Clamp(3.2f*view.X/view.Z, -.62f,.62f),
-                    Mathf.Clamp(4f*view.Y/view.Z, -.55f,.5f)) * contact;
+                if (_speech != null)
+                {
+                    // The F07 eye poses span about 20 degrees horizontally
+                    // but only 7.4 up and 9.8 down. Measure pitch after yaw.
+                    float yaw = Mathf.Atan2(view.X, view.Z);
+                    float pitch = Mathf.Atan2(view.Y, new Vector2(view.X,view.Z).Length());
+                    aim += new Vector2(Mathf.Clamp(2.95f*yaw, -.88f,.88f),
+                        Mathf.Clamp((pitch > 0 ? 7.7f : 5.85f)*pitch, -.84f,.84f)) * contact;
+                }
+                else
+                    aim += new Vector2(Mathf.Clamp(3.2f*view.X/view.Z, -.62f,.62f),
+                        Mathf.Clamp(4f*view.Y/view.Z, -.55f,.5f)) * contact;
             }
         }
         _gaze = _gaze.Lerp(aim, 1-Mathf.Exp(-14f*dt));

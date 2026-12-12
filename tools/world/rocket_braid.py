@@ -55,8 +55,8 @@ class _Hair:
             x, y, z = (p*1000).T
             brow = np.exp(-(x/62.)**4-((y-1668.)/32.)**2)
             lift = brow*np.clip((z+4)/39, 0., 1.)
-            p[:,1] += .0115*lift
-            p[:,2] -= .004*lift
+            p[:,1] += (.014 + .003*np.exp(-(x/12.)**2))*lift
+            p[:,2] -= .006*lift
         return geometry + (np.array(self.uv, dtype='f'),) if with_uv else geometry
 
 
@@ -69,7 +69,7 @@ def _plait(collar):
     # Orient the flat side out over the back of the head, upwards at the
     # shoulder and forward on the chest. The three locks alternately pass
     # over and under each other on a figure-eight cross section.
-    t = np.linspace(0, 1, 70)
+    t = np.linspace(0, 1, 113)
     p = guide(t)
     if collar:
         # Allow for the rolled wool on the clavicle. Below the collar the
@@ -98,7 +98,7 @@ def _plait(collar):
         centre = p + a[:, None]*width + b[:, None]*front
         # Finer spacing on the visible outer half. Carry the grooves along
         # each twist rather than painting bands across a smooth tube.
-        angle = np.r_[np.linspace(0, np.pi, 8), [4., 4.8, 5.56]]
+        angle = np.r_[np.linspace(0, np.pi, 12), [3.74, 4.39, 5.03, 5.67]]
         theta = angle + (.32*np.sin(q)+.15*np.cos(31*t+k))[:, None]
         radial = np.cos(theta)[..., None]*width[:, None] + np.sin(theta)[..., None]*front[:, None]
         ridge = rng.uniform(-.72, .68, len(angle)) + .3*np.sin(3*theta+q[:, None]*2)
@@ -106,17 +106,17 @@ def _plait(collar):
         cross = 13.5*np.cos(theta)[..., None]*width[:, None] + 9.2*np.sin(theta)[..., None]*front[:, None]
         points = centre[:, None] + cross*radius[..., None]
         shade = (.79+.22*np.sin(theta)+.15*np.cos(2*q[:, None]+theta))
-        shade *= np.clip(.94+.59*ridge+.36*np.cos(11*angle), .27, 1.88)
+        shade *= np.clip(.98+.37*ridge+.19*np.cos(11*angle), .46, 1.6)
         shade *= [.91, .73, 1.48][k] * (.87 + .21*np.sin(2*q[:, None]))
         hair.grid(points, dye[:, None]*shade[..., None], closed=True, band=2)
 
         # Fine locks always follow the local surface tangent, so they read
         # as hair both across the shoulder and from a three-quarter view.
         for j in range(30):
-            first = rng.integers(1, 60)
-            sl = slice(first, first+10)
-            col = rng.integers(0, 8)
-            u = np.linspace(0, np.pi, 10)
+            first = rng.integers(1, len(t)-16)
+            sl = slice(first, first+16)
+            col = rng.integers(0, 12)
+            u = np.linspace(0, np.pi, 16)
             arc = np.sin(u)**.65
             normal = radial[sl, col]
             along = _unit(np.gradient(points[sl, col], axis=0))
@@ -124,7 +124,7 @@ def _plait(collar):
             pos = points[sl, col]+(arc[:, None]*rng.uniform(1.38, 2.73)-1.12)*normal
             pos += across*(arc*np.sin(u*1.6+j))[:, None]*rng.uniform(.24, 1.53)
             light = rng.uniform(1.59, 2.4) if j%3 else rng.uniform(.26, .53)
-            hair.wisp(pos, rng.uniform(.32, .76), dye[first]*light, across)
+            hair.wisp(pos, rng.uniform(.15, .41), dye[first]*light, across)
 
     # The velvet elastic covers the bases of the free ends.
     phi = np.arange(14)*2*np.pi/14
@@ -268,9 +268,9 @@ def _crown(hair, side, rng):
 def _face_locks(hair, side, rng):
     # Two distinct sweeps grow out of the parting. A strand above the ear
     # follows the silhouette back, another drapes along the cheek.
-    front = _path([[2,1680,43],[13,1681,50],[28,1678,49],[46,1667,41],
-                   [59,1654,32],[68,1630,18],[70,1602,5],[67,1581,5],
-                   [63,1557,11],[61,1531,17]])
+    front = _path([[2,1680,43],[13,1683,49],[28,1681,47],[46,1673,38],
+                   [60,1662,29],[69,1651,16],[75,1644,3],[79,1638,-13],
+                   [78,1628,-26],[73,1616,-36]])
     back = _path([[2,1684,39],[28,1689,48],[49,1683,45],[69,1669,28],
                   [84,1661,3],[91,1652,-31],[91,1650,-63],[84,1648,-92],
                   [69,1638,-113],[51,1623,-135]])
@@ -368,6 +368,25 @@ def _fringe():
         _face_locks(hair, side, rng)
         _roots(hair, side)
     return hair
+
+
+def hairline(points):
+    """Unwrap the front of the crown into the F07 portrait's hair swatch."""
+    x,y,z = (points*1000.).T
+    # The centre part curves back from the brow and is offset from the
+    # midpoint of the irises. Continue its coordinates across the cards.
+    mid = 1.45 + .62*np.sin(.092*(y-1679))
+    lateral = x-mid
+    u = 623 + 5.55*lateral + 4*np.tanh(lateral/3)
+    radius = np.abs(lateral)
+    span = [0,8,18,28,38,48,56,63,71,85]
+    root = np.interp(radius,span,[1679,1680,1684,1684,1680,1665,1650,1638,1626,1610])
+    start = np.interp(radius,span,[132,135,141,148,174,223,267,322,414,516])
+    v = start - 5.5*(y-root)
+    # Retire the transfer at the sides and beyond the crown where the
+    # reference ends. Keep the underlying fibre response on the back.
+    coverage = np.clip((z+44)/52,0,1)*np.clip((87-radius)/18,0,1)
+    return np.column_stack((u,v))/1254, coverage
 
 
 def pieces(xyz, collar=False, with_uv=False):
