@@ -46,6 +46,9 @@ def register(role, xyz, regions, data):
         vertical += nose_fit*4
         # The reference brow follows the arch above the mobile lid.
         vertical += 5*np.exp(-((abs(x)-12)/17)**2-((y-eye-15)/11)**2)
+        # Wrap the fine roots from the reference beneath the existing
+        # hairline. Keep the eyebrows and the centre of the brow fixed.
+        vertical -= 42*fade((y-eye-24)/38)
         # Wrap the lateral jaw onto clear skin within the silhouette.
         # At the outer contour a flat projection includes the braid.
         width = np.interp(vertical,[720,885,970,1040,1110,1165],[359,316,274,226,164,92])
@@ -80,7 +83,8 @@ def register(role, xyz, regions, data):
         mix *= fade((2.35*dx-abs(x))/(dx*.58))*fade((socket-.62)/.51)
     if role=="Alsu":
         # Carry the actual albedo to the jaw, then feather underneath.
-        mix = skin*fade((z+14)/46)*fade((y-chin+7)/16)*fade((eye+62-y)/30)
+        temple = fade((abs(x)-44)/16)*np.exp(-((y-eye-3)/26)**2)
+        mix = skin*fade((z+14+9*temple)/46)*fade((y-chin+7)/16)*fade((eye+86-y)/21)
         mix *= fade((2.26*dx-abs(x))/(dx*.58))*fade((socket-.65)/.59)
         # Pick up the kohl and smoky shadow above the moving lid. Sample
         # only the surrounding skin outside the eyeball, including blinks.
@@ -110,10 +114,20 @@ def register(role, xyz, regions, data):
         lower_lid = skin*along*fade((eye-y)/2)*fade((z-17)/12)*fade((y-eye+17)/8)
         line = ey-((y-eye)-lower+lift)*rx/dx
         data["TEXCOORD_1"][:,1] += lower_lid*(line/1254-data["TEXCOORD_1"][:,1])
-        mix = np.maximum(mix,.63*lower_lid*fade((eye+lower-y+1.6)/2.8))
+        mix = np.maximum(mix,.93*lower_lid*fade((eye+lower-y+2.6)/2.8))
+        # Map the actual upper lash line to the outer edge of the lid.
+        # Keep the captured iris on the globe, never on a closing eyelid.
+        upper_mm = [17,20.6,24.1,30.9,36.8,41.1,43.6,46,51]
+        margin = np.interp(abs(x),upper_mm,[0,-.8,1.7,3.3,2.6,.2,-1.7,-2.,-1])
+        brow_side = skin*fade((z-19)/16)*fade((abs(x)-12)/6)*fade((55-abs(x))/7)
+        amount = brow_side*fade((y-eye-margin+1.2)/1.2)*fade((eye+14-y)/9)
+        lash = np.interp(abs(x),upper_mm,[565,550,538,529,529,535,540,545,543])
+        line = lash - np.maximum(0.,y-eye-margin)*rx/dx
+        data["TEXCOORD_1"][:,1] += amount*(line/1254-data["TEXCOORD_1"][:,1])
+        mix = np.maximum(mix,amount)
     # Blue distinguishes face, teeth and mouth. Fade the colour correction
     # across the neck to match both existing outfits at the collar.
-    surface = skin*(.6+.4*fade((y-1450)/70)) if role=="Alsu" else np.ones_like(mix)
+    surface = skin*(.6+.4*fade((y-1418)/94)) if role=="Alsu" else np.ones_like(mix)
     data["COLOR_0"] = np.column_stack([mix,eyes,surface])
 
 
@@ -146,24 +160,32 @@ def skin_normals(points, triangles, normals, skin):
     return transport
 
 
-def refine_chin(data, tri, shapes, groups):
-    """Split the lower face along shared edges with a rounded profile.
-
-    Use a single midpoint per edge, even between a refined and a coarse
-    triangle. Preserve lip contact and all authored facial displacements.
-    """
-    xyz, normal = data["POSITION"], data["NORMAL"]
-    x, y, z = xyz.T
-    region = (groups == 0) & (y < 1.554) & (y > 1.484) & (z > -.02)
-    edges = np.sort(np.stack((tri, np.roll(tri, -1, axis=1)), axis=2), axis=-1)
-    edges = np.unique(edges[region[edges].all(axis=2)], axis=0)
+def _split_skin(data, faces, shapes, skin):
+    """Split long interior edges once. Both triangles share their new vertex."""
+    p, n = data["POSITION"], data["NORMAL"]
+    chart = faces[skin[faces[:, 0]]]
+    edges = np.sort(np.stack((chart, np.roll(chart, -1, axis=1)), axis=-1), axis=-1)
+    edges, counts = np.unique(edges.reshape(-1, 2), axis=0, return_counts=True)
+    mobile = _skin_freedom(p, skin, edges[counts == 1])
+    # Use small triangles around the alae, then cheeks and jaw. Leave the
+    # hidden crown, back of the skull and neck near their source density.
+    x, y, z = (p[edges].mean(1)*1000.).T
+    reach = fade((z+62)/68)*fade((y-1460)/42)*fade((1700-y)/45)
+    nose = np.exp(-(x/22)**2 - ((y-1575)/24)**2)
+    spacing = 15. - 10.4*reach - 2.6*nose*reach
+    lengths = np.linalg.norm(p[edges[:,1]]-p[edges[:,0]], axis=1)
+    selected = (counts == 2) & (mobile[edges].max(1) > 0) & (lengths*1000 > spacing)
+    edges = edges[selected]
     a, b = edges.T
-    left, right = normal[a], normal[b]
-    correction = (np.sum((xyz[b]-xyz[a])*right, axis=1)[:,None]*right
-                  + np.sum((xyz[a]-xyz[b])*left, axis=1)[:,None]*left)*.22
-    # Keep the new points exactly on the lip edges and on UV seams.
-    strength = fade((1.545-np.maximum(y[a],y[b]))/.012) * fade((np.minimum(z[a],z[b])+.02)/.025)
-    rounded = (xyz[a]+xyz[b])*.5 + np.clip(correction,-.0014,.0014)*strength[:,None]
+    left, right = n[a], n[b]
+    # Cubic Hermite midpoint, projecting each tangent onto its own plane.
+    # Limit the bend at hard creases and fade to linear at pinned loops.
+    chord = p[b]-p[a]
+    bend = (np.sum(chord*right, axis=1)[:,None]*right
+            - np.sum(chord*left, axis=1)[:,None]*left)*.125
+    limit = np.minimum(.0018, .095*lengths[selected])
+    gain = np.minimum(1., limit/np.maximum(np.linalg.norm(bend, axis=1), 1e-10))
+    rounded = (p[a]+p[b])*.5 + bend*(gain*mobile[edges].min(1))[:,None]
     joints = np.column_stack((data["JOINTS_0"][a],data["JOINTS_0"][b]))
     weights = np.column_stack((data["WEIGHTS_0"][a],data["WEIGHTS_0"][b]))*.5
     for i in range(1,8):
@@ -179,36 +201,65 @@ def refine_chin(data, tri, shapes, groups):
         for name, vec in attrs.items():
             mid = values[name] if name in values else (vec[a]+vec[b])*.5
             attrs[name] = np.vstack((vec,mid))
-    ids = {tuple(edge):i+len(xyz) for i,edge in enumerate(edges)}
-    faces = []
-    for row in tri:
+    ids = {tuple(edge):i+len(p) for i,edge in enumerate(edges)}
+    points = data["POSITION"]
+    result = []
+    for row in faces:
         m = [ids.get(tuple(sorted((row[j],row[(j+1)%3])))) for j in range(3)]
         count = sum(pt is not None for pt in m)
         if not count:
-            faces.append(row)
+            result.append(row)
         elif count == 3:
-            faces.append(m)
-            faces.extend((row[i],m[i],m[i-1]) for i in range(3))
-        else:
-            # At the boundary, edges exist iff both endpoints are in the
-            # region. A triangle with two selected vertices has one split.
+            result.append(m)
+            result.extend((row[i],m[i],m[i-1]) for i in range(3))
+        elif count == 1:
             i = next(i for i,pt in enumerate(m) if pt is not None)
-            faces.extend([(row[i],m[i],row[i-1]),(m[i],row[(i+1)%3],row[i-1])])
-    faces = np.asarray(faces)
-    # Round off the corners of the low-resolution jaw after subdivision.
-    # Two short passes keep the chin silhouette smooth across the midline.
-    # Leave the lip loops, the neck boundary and all internal parts alone.
-    p = data["POSITION"]
-    x, y, z = p.T
-    amount = (fade((1.534-y)/.016)*fade((y-1.482)/.014)
-              *fade((z+.017)/.03)*(data["COLOR_0"][:,2] > .5))
-    transport = skin_normals(p, faces, data["NORMAL"], data["COLOR_0"][:,2] > .5)
-    degree = 2*np.maximum(1, np.bincount(faces.ravel(), minlength=len(p)))[:,None]
+            result.extend([(row[i],m[i],row[i-1]),(m[i],row[(i+1)%3],row[i-1])])
+        else:
+            # One intact edge. Use the shorter diagonal of the remaining quad.
+            i = m.index(None)
+            u, v, w = row[i], row[(i+1)%3], row[i-1]
+            left_mid, right_mid = m[i-1], m[(i+1)%3]
+            result.append((left_mid,right_mid,w))
+            if np.linalg.norm(points[u]-points[right_mid]) < np.linalg.norm(points[v]-points[left_mid]):
+                result.extend(((u,v,right_mid),(u,right_mid,left_mid)))
+            else:
+                result.extend(((u,v,left_mid),(left_mid,v,right_mid)))
+    return np.asarray(result), np.r_[skin, np.ones(len(edges), dtype=bool)]
+
+
+def _skin_freedom(p, skin, boundary):
+    """Keep cut UV edges, collar, lashes, inner lips and lid contacts fixed."""
+    x, y, z = (p*1000.).T
+    lid = fade((abs(x)-8)/6)*fade((62-abs(x))/7)*fade((16-abs(y-1612))/5)
+    lips = fade((35-abs(x))/8)*fade((15-abs(y-1541))/7)
+    mobile = skin*fade((y-1460)/42)*fade((z+85)/67)*fade((1710-y)/40)
+    mobile *= 1.-np.maximum(lid,lips)*fade((z-10)/14)
+    mobile[boundary] = 0.
+    return mobile
+
+
+def refine_chin(data, tri, shapes, groups):
+    """Refine the visible head without moving seam pairs or expression anchors."""
+    skin = groups == 0
+    for _ in range(2):
+        tri, skin = _split_skin(data, tri, shapes, skin)
+
+    # Regularise the coarse corners along the contour without dragging
+    # the albedo or changing the alar profile. Never average across a cut.
+    p, normal = data["POSITION"], data["NORMAL"]
+    chart = tri[skin[tri[:,0]]]
+    edges = np.sort(np.stack((chart, np.roll(chart,-1,axis=1)), axis=-1), axis=-1)
+    edges, counts = np.unique(edges.reshape(-1,2), axis=0, return_counts=True)
+    mobile = _skin_freedom(p, skin, edges[counts == 1])
+    transport = skin_normals(p, tri, normal, skin)
+    a, b = np.vstack((edges, edges[:,::-1])).T
+    weight = 1./np.maximum(.0005, np.linalg.norm(p[b]-p[a],axis=1))
+    weight /= np.bincount(a, weights=weight)[a]
     for _ in range(2):
         mean = np.zeros_like(p)
-        for i in range(3):
-            np.add.at(mean, faces[:,i], p[faces[:,i-1]]+p[faces[:,(i+1)%3]])
-        mean /= degree
-        p += .39*amount[:,None]*(mean-p)
+        np.add.at(mean, a, weight[:,None]*(p[b]-p[a]))
+        offset = np.sum(mean*normal, axis=1)[:,None]*normal
+        p += mobile[:,None]*np.clip(.08*mean+.36*offset, -.00045, .00045)
     data["NORMAL"] = transport(p)
-    return faces
+    return tri

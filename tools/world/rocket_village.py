@@ -17,6 +17,9 @@ import rocket_faces
 import rocket_headwear
 import rocket_motion
 
+# Linear multiplier at the lower end of the neck in portrait.gdshader.
+ALSU_NECK_TINT = (.79, .76, .93)
+
 # Game prefix, clothed body, face. The same head fits both seasonal jackets.
 CAST = {
     "Alsu": ("Alsu", "F07", "F07"),
@@ -191,7 +194,10 @@ class Actor:
         self.d["materials"].append(m)
         return len(self.d["materials"])-1
 
-    def mesh(self, piece, vertices, triangles, material, shapes=None, *, animate_normals=False):
+    def mesh(self, piece, vertices, triangles, material, shapes=None, *, coarse=None):
+        if piece == "Nape" and self.prefix == "Alsu":
+            # The summer shirt exposes a separate strip of the head atlas.
+            vertices["COLOR_0"] *= ALSU_NECK_TINT
         indices, inverse = np.unique(triangles.ravel(), return_inverse=True)
         a = {}
         for key, data in vertices.items():
@@ -203,10 +209,20 @@ class Actor:
         for lod in (0, 1):
             name = f"{self.prefix}_{piece}_LOD{lod}"
             prim = dict(base)
+            if coarse is not None and lod == 1:
+                # The close-up subdivision retains the original point IDs.
+                # Restrict the far mesh to those points, including its
+                # vertex buffers, so only LOD0 pays for fine skin detail.
+                used, remap = np.unique(coarse.ravel(), return_inverse=True)
+                prim["indices"] = self.put(remap, "SCALAR", 5123)
+                prim["attributes"] = {
+                    key: self.put(data[used], "VEC"+str(data.shape[1]),
+                                  5123 if key=="JOINTS_0" else 5126, key=="POSITION")
+                    for key, data in vertices.items()}
             mesh = {"name": name, "primitives": [prim]}
             if shapes and lod == 0:
                 prim["targets"] = [{"POSITION": self.put(x[indices], "VEC3", bounds=True)} for x in shapes.values()]
-                if animate_normals:
+                if coarse is not None:
                     xyz, n = vertices["POSITION"], vertices["NORMAL"]
                     transport = rocket_faces.skin_normals(xyz, triangles, n, vertices["COLOR_0"][:,2] > .5)
                     for target, delta in zip(prim["targets"], shapes.values()):
@@ -329,10 +345,12 @@ def features(role, points, shapes, groups=None):
         points[:,2] += front*np.exp(-(x/.026)**2)*(
             .0025*np.exp(-((y-1.52)/.014)**2)+.0012*np.exp(-((y-1.535)/.008)**2))
         if groups is not None:
-            # Lift the outer canthus and its lash anchors as a single unit.
-            orbit = (groups==0)*front*np.exp(-((y-1.611)/.015)**2)
-            points[:,1] += orbit*(.00185*np.exp(-((abs(x)-.046)/.012)**2)
-                                    -.0007*np.exp(-((abs(x)-.018)/.009)**2))
+            # Register the opening of the lids around the fixed cornea.
+            # Carry both rims and the lash anchors equally during blinks.
+            orbit = ((groups==0)*smooth((z-.018)/.018)*smooth((abs(x)-.006)/.013)
+                     *smooth((.061-abs(x))/.014)*smooth((y-1.591)/.014)
+                     *smooth((1.631-y)/.013))
+            points[:,1] -= orbit*(.0015+.0011*np.exp(-((abs(x)-.018)/.009)**2))
         # Relax the glabella instead of frowning in repose.
         points[:,2] -= .002*front*np.exp(-((y-1.634)/.016)**2-(x/.027)**2)
         if shapes:
@@ -353,10 +371,10 @@ def features(role, points, shapes, groups=None):
             if groups is not None:
                 # The mucosa follows the lips, teeth remain rigid.
                 purse *= np.isin(groups,(0,3,10))
-            shapes["Round"][:,0] -= .0126*np.tanh(64*x)*purse
+            shapes["Round"][:,0] -= .0086*np.tanh(64*x)*purse
             shapes["Round"][:,2] += .005*purse
             shapes["Round"][:,1] += purse*(.0028*np.tanh((y-1.549)*380)
-                                            - .0048*np.exp(-((abs(x)-.025)/.014)**2))
+                                            - .0025*np.exp(-((abs(x)-.025)/.014)**2))
             shapes["Open"][:,1] -= .0037*pad
             shapes["Open"][:,1] -= .004*lip_area*np.exp(-((abs(x)-.025)/.013)**2)
             shapes["Open"][:,2] -= .0024*pad
@@ -458,6 +476,14 @@ def build(path, output, role):
             if role.startswith("Alsu"):
                 import rocket_alsu_style
                 tri = rocket_alsu_style.dress(role, actor, data, tri, xyz)
+                if role == "Alsu":
+                    # The F07 neckline is split between the portrait and
+                    # jacket materials. Match the exposed chest to the neck
+                    # tint in portrait.gdshader without dyeing the lapels.
+                    dye = data["COLOR_0"]
+                    chest = ((abs(xyz[:,0]) < .096) & (xyz[:,1] > 1.26)
+                             & (xyz[:,2] > -.04) & (dye[:,1] > .99))
+                    dye[chest] *= ALSU_NECK_TINT
             if role == "Gulsina":
                 import rocket_skirt
                 tri = rocket_skirt.dress(actor, data, tri, xyz)
@@ -492,6 +518,7 @@ def build(path, output, role):
                 transport = rocket_faces.skin_normals(xyz, tri, data["NORMAL"], groups == 0)
         features(role, xyz, shapes, groups if part=="head" else None)
         heads.append(xyz)
+        coarse = None
         if role.startswith("Alsu") and part == "head":
             data["NORMAL"] = transport(xyz)
             # Round carries the inner corners with the lip seam. The
@@ -509,10 +536,11 @@ def build(path, output, role):
                 rocket_alsu_choker.nape(actor, data, tri, xyz, body_data)
             import rocket_alsu_lashes
             rocket_alsu_lashes.make(actor, data, tri, shapes, xyz, groups)
+            coarse = tri
             tri = rocket_faces.refine_chin(data, tri, shapes, groups)
         actor.mesh("FaceEyes" if part=="head" else "Hair", data, tri, material,
                    shapes if part=="head" or np.max(np.abs(shapes["Blink"]))>.0001 else None,
-                   animate_normals=role.startswith("Alsu") and part=="head")
+                   coarse=coarse)
 
     if role=="Mansur":
         for name, pos, tri, rgb in rocket_beard.pieces(heads[0]):
@@ -523,6 +551,8 @@ def build(path, output, role):
         clasp, *gold = rocket_alsu_comb.piece(heads[0])
         actor.cloth(clasp, "Bip01 Head", *gold)
         jewelry, *silver = rocket_silver.pieces()
+        # Oxidised silver behind the lit rim and stone.
+        silver[2] *= [.43, .445, .49]
         actor.cloth(jewelry, "Bip01 Head", *silver)
         for name, *ribbons in rocket_braid.pieces(heads[0], collar=False, with_uv=True):
             actor.cloth(name, "Bip01 Head", *ribbons)

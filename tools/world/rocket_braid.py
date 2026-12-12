@@ -48,6 +48,15 @@ class _Hair:
     def mesh(self, name, offset, with_uv):
         geometry = (name, (np.array(self.v)*.001 + offset).astype('f'),
                 np.array(self.f, dtype='i'), np.array(self.c, dtype='f'))
+        if name == "Wisps":
+            # Lift the front edge, its cards and the tiny hairs together.
+            # Blend back to the existing ear and comb anchors on each side.
+            p = geometry[1]
+            x, y, z = (p*1000).T
+            brow = np.exp(-(x/62.)**4-((y-1668.)/32.)**2)
+            lift = brow*np.clip((z+4)/39, 0., 1.)
+            p[:,1] += .0115*lift
+            p[:,2] -= .004*lift
         return geometry + (np.array(self.uv, dtype='f'),) if with_uv else geometry
 
 
@@ -209,7 +218,7 @@ def _crown(hair, side, rng):
     light = (.87 + .11*flow) * rng.uniform(.68, 1.24, len(u[0]))
     light *= .65 + .37*np.sin(np.pi*v)**.47
     dye = light[..., None]*tone
-    dye[0] = [.169, .092, .06]
+    dye[0] = [.53, .28, .18]
     dye[1] *= .64
     hair.grid(cap[:, ::-side], dye[:, ::-side], band=0)
 
@@ -259,9 +268,9 @@ def _crown(hair, side, rng):
 def _face_locks(hair, side, rng):
     # Two distinct sweeps grow out of the parting. A strand above the ear
     # follows the silhouette back, another drapes along the cheek.
-    front = _path([[2,1680,43],[13,1681,50],[28,1678,52],[42,1667,50],
-                   [52,1654,44],[60,1630,35],[69,1602,24],[69,1581,21],
-                   [62,1557,26],[63,1531,29]])
+    front = _path([[2,1680,43],[13,1681,50],[28,1678,49],[46,1667,41],
+                   [59,1654,32],[68,1630,18],[70,1602,5],[67,1581,5],
+                   [63,1557,11],[61,1531,17]])
     back = _path([[2,1684,39],[28,1689,48],[49,1683,45],[69,1669,28],
                   [84,1661,3],[91,1652,-31],[91,1650,-63],[84,1648,-92],
                   [69,1638,-113],[51,1623,-135]])
@@ -284,23 +293,44 @@ def _face_locks(hair, side, rng):
         for i in range(5):
             s = np.linspace(0, 1, 19)[:, None]
             envelope = np.sin(np.pi*s)**.7
-            v = s*(rng.uniform(.83, 1.) if swept else rng.uniform(.63, .93))
+            v = s*(rng.uniform(.83, 1.) if swept else rng.uniform(.61, .85))
             k = np.array([-1., -.36, .34, 1.])
             width = (3.65 if i == 0 else rng.uniform(1.4, 3.5))*envelope*(1-.66*s) + .075
+            if not swept:
+                width *= .26
             shift = 0. if i == 0 else rng.uniform(-4.3, 4.3) + 2.2*np.cos(7*s+i)
             lift = (i*.72-1.6)*envelope - .61*k*k
             points, _ = curve(v, shift*envelope*(.94+.34*s)+k*width, lift)
             points[...,0] += s**2*rng.uniform(-2.2,2.2)
             light = (.11 + .89*envelope)*rng.uniform(.66, 1.23, 4)
-            hair.grid(points, light[..., None]*base, band=4 if i == 0 else 6)
+            hair.grid(points, light[..., None]*base, band=4 if swept and i == 0 else 6)
         for i in range(17):
             s = np.linspace(0, 1, 16)
-            v = s*rng.uniform(.66, .991)
+            v = s*rng.uniform(.66, .991)*(1. if swept else .9)
             envelope = np.sin(np.pi*s)**.55
             offset = rng.uniform(-6.2, 6.2)*envelope + 2.4*np.sin(11*s+i)*s
             rise = rng.uniform(1.3, 5.)*envelope
             points, across = curve(v, offset, rise)
-            hair.wisp(points, rng.uniform(.18, .52), base*rng.uniform(.64, 2.1), -across)
+            hair.wisp(points, rng.uniform(.065, .18), base*rng.uniform(.64, 2.1), -across)
+
+
+def _roots(hair, side):
+    # Stagger the short hairs that leave the part and follow the scalp.
+    # A separate stream keeps all the longer guides deterministic.
+    rng = np.random.default_rng(815+side)
+    sample = _surface(side)
+    t = np.linspace(0., 1., 14)
+    arc = np.sin(np.pi*t)
+    for i in range(140):
+        begin = rng.uniform(.0,.32)
+        v = begin + rng.uniform(.13,.31)*t
+        u = rng.uniform(.0,.04) + rng.uniform(.01,.06)*t
+        delta = rng.uniform(1.,4.7)*arc**.6
+        p = sample(u, v, delta-.75)
+        p[:,1] -= arc*rng.uniform(1.8,6.) + .42*np.sin(11*t+i)
+        p[:,2] += delta*.8
+        across = _unit(sample(u+.007,v)-sample(u-.007,v))
+        hair.wisp(p, rng.uniform(.06,.18), np.array([.093,.052,.044])*rng.uniform(.8,2.), across*side)
 
 
 def _fringe():
@@ -336,6 +366,7 @@ def _fringe():
     for side in (-1, 1):
         _crown(hair, side, rng)
         _face_locks(hair, side, rng)
+        _roots(hair, side)
     return hair
 
 

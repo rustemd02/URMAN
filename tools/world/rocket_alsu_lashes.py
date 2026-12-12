@@ -58,17 +58,18 @@ def make(actor, data, tri, shapes, xyz, regions):
             (upper[-1], upper[-2], .05, .91),
             (upper[-1], temple, .06, .94),
             (corner, temple, .13, .90),
-            (corner, outer, .22, .55),
-            (tip, outer, .47, .69),
+            (corner, outer, .17, .61),
+            (tip, outer, .39, .74),
         ))
         for i, (a, b, lo, hi) in enumerate(sections):
             settle = .42 if i == 7 else .24 if i == 8 else 0.
-            add(anchor(a, b, lo), (0, 0, .29), i/11, 0, 1., settle)
-            add(anchor(a, b, hi), (0, 0, .31), i/11, 1, 1.65, settle)
+            clearance = .29 + .32*np.clip((i-6)/3,0.,1.)
+            add(anchor(a, b, lo), (0, 0, clearance), i/11, 0, 1., settle)
+            add(anchor(a, b, hi), (0, 0, clearance+.02), i/11, 1, 1.65, settle)
         # A single point on the fixed temple triangle finishes the wing.
         # The tip remains clear of the mobile lid even at full closure.
         point = len(rows)
-        add(anchor(tip, brow, .66), (0, 0, .30), 1., 0., 1.6)
+        add(anchor(tip, brow, .66), (0, 0, .61), 1., 0., 1.6)
         faces.append((point-2, point, point-1))
         extent = np.abs(xyz[list(rim), 0])
         extent = (extent-extent[0])/(extent[-1]-extent[0])
@@ -84,7 +85,7 @@ def make(actor, data, tri, shapes, xyz, regions):
             cluster = n % 4
             length = (.35 + .65*np.sin(t*2.22))*rng.uniform(.79, 1.02)
             length *= 1.15 if cluster == 2 else .96
-            sweep = side*(7.6*t-1.8 + (1.5-cluster)*.24 + rng.uniform(-.23, .23))*length
+            sweep = side*(9.6*t-2.1 + (1.5-cluster)*.42 + rng.uniform(-.47, .47))*length
             lift = (5.24 + rng.uniform(-.50, .58))*length
             width = rng.uniform(.151, .209)*length
             for u in (0., .25, .53, .78, 1.):

@@ -10,17 +10,26 @@ void fragment() {
     // UV2 is registered in the neutral pose. Skinning and facial
     // displacements move the colour samples with the actual face.
     vec3 tone = texture(portrait, UV2, liner ? -.74 : 0.).rgb;
+    // Estimate microrelief in screen-space from the fine diffuse map.
+    // The gradient and its contrast fade as the projected face recedes.
+    float fine = 0.;
     if (liner) {
         // Retain small freckles and the fine colour transitions around
         // the mouth as the portrait passes through its mip levels.
         vec3 soft_tone = texture(portrait, UV2, 1.65).rgb;
-        tone = max(vec3(0.),tone+.38*(tone-soft_tone));
-        base *= mix(vec3(1.),vec3(.78,.74,.83),smoothstep(.6,1.,COLOR.b));
+        fine = dot(tone-soft_tone,vec3(.35,.52,.13));
+        tone = max(vec3(0.),tone+.48*(tone-soft_tone));
+        base *= mix(vec3(.79,.76,.93),vec3(.55,.54,.67),smoothstep(.6,1.,COLOR.b));
+        // The old stud is baked into the lobe on the F07 diffuse map.
+        float stain = smoothstep(.10,.24,base.r-2.4*base.g)*(1.-smoothstep(.0,.1,COLOR.r));
+        base = mix(base,vec3(.31,.125,.082),stain);
     }
+    vec2 gradient = vec2(dFdx(fine),dFdy(fine));
+    float skin_detail = 1.-smoothstep(.0012,.0048,length(fwidth(UV2)));
     float eye = COLOR.g;
     vec3 iris = mix(base * vec3(.68, .69, .69), vec3(.062, .034, .017),
                     .48 * (1.0 - smoothstep(.045, .28, base.g)));
-    ALBEDO = mix(mix(base, tone, COLOR.r*strength), iris, eye);
+    ALBEDO = mix(mix(base, tone, COLOR.r*(liner ? .985 : strength)), iris, eye);
     ROUGHNESS = mix(.76, .39, eye);
     SPECULAR = mix(.16, .23, eye);
     if (liner && eye < .5 && COLOR.b > .5) {
@@ -28,6 +37,10 @@ void fragment() {
         // above the lash margin, leaving the articulated globe untouched.
         vec2 point = (UV2 * 1254.0 - vec2(639., 550.)) * vec2(.17318, -.17318);
         float x = abs(point.x);
+        // Soften the baked shadow from the original hair at the temples.
+        float temple = smoothstep(48.,58.,x)*(1.-smoothstep(59.,64.,x));
+        float blend = temple*exp(-pow(abs(point.y)/18.,2.))*(1.-COLOR.r);
+        ALBEDO = mix(ALBEDO, vec3(.355,.168,.126), .56*blend);
         // The portrait's lower midline sits nine texels to the right of
         // the eye midpoint. Match the registration in rocket_faces.
         float lip_x = abs(point.x - 1.56);
@@ -38,40 +51,40 @@ void fragment() {
         // Treat the registered skin as albedo. Retain the fine freckles
         // and lip pigment, avoid doubling the occlusion under the nose.
         ALBEDO = mix(ALBEDO, vec3(.52,.265,.19), .055*bridge+.095*nose);
-        // Shadow follows the deforming skin. Actual mascara and the edge
-        // of the liner are separate geometry bound to the moving rim.
-        float span = smoothstep(14.,21.,x)*(1.-smoothstep(44.,54.,x));
-        float wing = smoothstep(24.,45.,x);
-        float arc = max(0.,1.-pow(abs(x-31.)/13.,2.));
-        float height = point.y - (3.9*arc + .075*(x-31.) - .65);
-        float upper = smoothstep(-1.3,1.3,point.y);
-        float socket = span*(1.-smoothstep(3.,9.,height))*upper;
-        vec3 lid = mix(vec3(.48,.23,.157),vec3(.243,.093,.069),.21+.53*wing);
-        ALBEDO = mix(ALBEDO, lid, socket*.83);
-        float fold = exp(-pow(abs(height-4.1)/.73,2.))*span;
-        float root = exp(-pow(abs(height-.21)/1.62,2.))*span;
-        float smoke = span * exp(-pow(abs(height-.55)/(2.3+2.25*wing),2.))*(.32+.68*wing);
-        ALBEDO = mix(ALBEDO,vec3(.014,.006,.017),.86*smoke);
-        ALBEDO *= 1.-.48*fold-.69*root;
-        float lip = exp(-pow(abs(point.y+71.)/7.8,2.)-pow(lip_x/21.,4.));
+        // A registered eyelid chart carries real pigment through blinks.
+        // Leave the narrow moist line between the lashes and the globe.
+        float span = smoothstep(15.,20.,x)*(1.-smoothstep(42.,51.,x));
+        float wing = smoothstep(29.,47.,x);
+        // The narrow lash ribbons supply the eyelashes themselves. Soften
+        // the scanned lash tips that would otherwise stretch over a blink.
+        float lid = span*smoothstep(-.8,2.4,point.y)*(1.-smoothstep(6.,10.,point.y));
+        ALBEDO = mix(ALBEDO, mix(vec3(.29,.144,.123),vec3(.09,.039,.049),wing),.61*lid);
+        float tail = smoothstep(45.,49.,x)*(1.-smoothstep(55.,60.,x));
+        ALBEDO = mix(ALBEDO,vec3(.31,.15,.13),.83*tail*exp(-pow(abs(point.y)/4.5,2.)));
+        float below = point.y + 7.0 - .008*(x-31.)*(x-31.) - .045*(x-31.);
+        float water = exp(-pow(abs(below-.14)/.49,2.))*span;
+        float lash = exp(-pow(abs(below+.74)/1.04,2.))*span;
+        float shadow = exp(-pow(abs(below+2.)/4.15,2.))*span;
+        ALBEDO *= 1.-.27*lash-.18*shadow;
+        ALBEDO = mix(ALBEDO, vec3(.33,.145,.119),water*.36);
+        float lip = exp(-pow(abs(point.y+71.)/8.6,2.)-pow(lip_x/21.,4.));
+        float fold = exp(-pow(abs(point.y+83.)/3.6,2.)-pow(lip_x/15.,2.));
+        ALBEDO *= 1.-.13*lip-.18*fold;
         float sheen = max(.58*max(nose,bridge),lip);
-        ROUGHNESS = mix(ROUGHNESS, .63-.18*sheen, COLOR.r);
-        SPECULAR = mix(SPECULAR, .245+.065*sheen, COLOR.r);
-        // Keep definition in the arch when the eye passes into shadow.
-        float brow = span*exp(-pow(abs(point.y-12.-wing*4.)/4.5,2.));
-        ALBEDO *= 1.-.11*brow*(1.-smoothstep(.085,.21,ALBEDO.g));
-        float below = point.y + 2.45 + 2.45*arc - .10*(x-31.);
-        float rim = span*exp(-pow(abs(below)/.94,2.))*(1.-upper);
-        ALBEDO = mix(ALBEDO,vec3(.057,.017,.027),(.28+.40*wing)*rim);
-        ALBEDO *= 1.-.54*span*exp(-pow(abs(below+1.)/3.,2.))*(.48+.52*wing);
-        vec2 inner = vec2((x-18.9)/2.6,(point.y+2.9)/1.95);
-        ALBEDO = mix(ALBEDO,vec3(.29,.084,.058),.57*exp(-dot(inner,inner)));
+        ROUGHNESS = mix(ROUGHNESS, .60-.18*sheen, COLOR.r);
+        SPECULAR = mix(SPECULAR, .255+.065*sheen, COLOR.r);
+        ROUGHNESS = mix(ROUGHNESS,.25,water);
+        SPECULAR = mix(SPECULAR,.36,water);
         vec2 corner = (vec2(lip_x,point.y)-vec2(23.,-71.))/vec2(8.,7.);
         float matte = exp(-dot(corner,corner));
         ROUGHNESS = mix(ROUGHNESS,.76,matte);
         SPECULAR = mix(SPECULAR,.11,matte);
+        float texture_weight = skin_detail*COLOR.r*(1.-max(shadow,water));
+        vec2 slope = clamp(gradient*1.6,vec2(-.085),vec2(.085));
+        NORMAL = normalize(NORMAL+vec3(-slope.x,slope.y,0.)*texture_weight*.67);
+        ROUGHNESS = clamp(ROUGHNESS-fine*texture_weight,.29,.8);
         // Compensate for the broad frontal fill of the portrait.
-        ALBEDO *= mix(vec3(1.),vec3(.731,.746,.748),COLOR.r);
+        ALBEDO *= mix(vec3(1.),vec3(.66,.65,.685),COLOR.r);
     }
     // The F07 teeth and oral cavity share a chart inside the lip loops.
     // Attenuate direct light here even with scene shadows disabled.
@@ -81,53 +94,66 @@ void fragment() {
         ALBEDO = mix(enamel,tissue,smoothstep(.075,.2,COLOR.b));
     }
     SSS_STRENGTH = .055 * (1.0-eye);
-    // F07. Only globe vertices carry a second chart in neutral eye space.
-    // A six-millimetre radius matches the first edge loop around each pupil.
+    // F07. Only globe vertices carry the corneal chart. UV is mirrored
+    // on one globe while UV2 is in anatomical millimetres on both.
     vec2 p = (UV2 - vec2(.5)) * 36.;
-    float r = length(p) / 6.34;
-    float aa = clamp(.5 * fwidth(r), .025, .24);
+    vec2 dx = dFdx(p), dy = dFdy(p);
+    float chart = dFdx(UV.x)*dy.y - dFdy(UV.x)*dx.y;
+    float det = dx.x*dy.y - dx.y*dy.x;
+    float pixel = clamp(max(length(dx),length(dy)),.075,2.4);
     if (liner && eye > .5) {
-        float phi = atan(p.y, p.x + 0.00001);
-        float thread = .16 * sin(18.*phi + 1.3*sin(7.*phi + 4.*r))
-                       + .095 * sin(41.*phi + 2.4*sin(13.*phi - 3.*r));
-        // Retire high frequencies as the eye becomes small in the frame.
-        thread *= 1. - smoothstep(.032,.118,aa);
-        vec3 hazel = mix(vec3(.142,.090,.037), vec3(.086,.111,.094),
-                         smoothstep(.34,.72,r)) * (1. + thread);
-        hazel *= 1. + .14 * smoothstep(.05,.70,p.y/6.05);
-        vec3 limbus = mix(hazel,vec3(.014,.013,.010),
-                         .84*smoothstep(.76-aa*.5,.974+aa*.35,r));
-        // Fine radial pigment from the lower half of the same reference
-        // iris. Leave the photographed catchlights outside the sample.
-        vec2 field = normalize(vec2(p.x,abs(p.y)+.01));
-        vec2 pigment_uv = (vec2(818.,548.) + field*min(.94,r)*32.)/1254.;
-        hazel = textureLod(portrait,pigment_uv,0.).rgb;
-        limbus = mix(limbus,hazel,.79*(1.-smoothstep(.76,1.,r))*(1.-smoothstep(.08,.2,aa)));
-        vec3 disc = mix(vec3(.004,.003,.002),limbus*vec3(.82,.88,.94),smoothstep(.275-aa,.34+aa,r));
-        // The source iris contains painted highlights, so only retain
-        // some of the texture on the white, beyond the limbus.
-        vec3 white = mix(vec3(.345,.295,.258),base*vec3(.51,.475,.455),
-                         .52*smoothstep(1.05,1.52,r));
-        float corner = smoothstep(6.7,12.,abs(p.x));
-        white *= 1.-.29*smoothstep(2.4,5.1,abs(p.y)+.033*p.x*p.x);
-        white = mix(white,vec3(.29,.142,.112),.64*corner);
-        float shade = 1. - .54*(1.-smoothstep(-3.2,2.55,p.y));
-        vec3 globe = mix(disc,.71*white,smoothstep(.897-aa,1.099+aa,r)) * shade;
-
-        // Tiny softbox catchlight in camera space. Albedo, not emission,
-        // so the highlight stays subordinate to the scene lighting.
-        vec3 h = normalize(VIEW + normalize(vec3(-.21,.057,.978)));
-        float glint = length((normalize(NORMAL) - h)*vec3(.84,1.3,1.));
-        float soft = .016 + .36*aa;
-        float reflection = 1.-smoothstep(.046-soft,.046+soft,glint);
-        // A faint second reflection from the frontal fill survives when
-        // the key grazes the upper lid as she glances toward the listener.
-        float fill = length((p-vec2(.65,-1.62))*vec2(.84,1.3));
-        float radius = clamp(aa*6.,.15,.85);
-        reflection = (.16*reflection+.18*(1.-smoothstep(.59-radius,.59+radius,fill)))
-                    * (1.-smoothstep(.12,.23,aa));
-        ALBEDO = mix(globe,vec3(.90,.92,.89),reflection);
-        ROUGHNESS = .225;
-        SPECULAR = .21;
+        float side = chart*det < 0. ? 1. : -1.;
+        vec2 center = vec2(638.5 + 177.5*side, 548.5);
+        // Keep the pupil a little below the upper lid. The outer iris
+        // recedes into the limbus, its visible diameter is about 12 mm.
+        vec2 q = p - vec2(0.,.72);
+        float radius = length(q);
+        float detail = 1.-smoothstep(.55,1.9,pixel);
+        float lod = clamp(log2(pixel*5.55)-.95,0.,2.);
+        // Read each iris from the uncovered half of the same portrait.
+        // Mirroring only the pigment keeps the original lashes, specular
+        // reflection and lid occlusion out of the animated cornea.
+        vec2 field = vec2(q.x,abs(q.y));
+        vec2 atlas = center + field * (5.55*min(1.,5.73/max(.01,radius)));
+        vec3 pigment = textureLod(portrait,atlas/1254.,lod).rgb;
+        vec3 local = textureLod(portrait,atlas/1254.,lod+1.25).rgb;
+        pigment = max(vec3(.006),pigment+.53*detail*(pigment-local));
+        // Amber collarette, then a cooler grey-green outer stroma.
+        float amber = 1.-smoothstep(2.15,3.8,radius);
+        pigment *= mix(vec3(.83,.96,1.06),vec3(.90,.86,.81),amber);
+        float rim = smoothstep(4.5,5.86,radius);
+        pigment = mix(pigment,vec3(.014,.011,.014),.58*rim);
+        float aperture = smoothstep(1.16-.49*pixel,1.62+.49*pixel,radius);
+        vec3 disc = mix(vec3(.0015,.001,.002),pigment,aperture);
+        // The narrow exposed strip either side of the iris supplies
+        // scleral colour and capillaries. Avoid sampling the painted lids.
+        vec2 scleral_uv = center + vec2(sign(q.x)*clamp(abs(q.x)*5.5,38.,56.),
+                                       clamp(q.y*2.7+6.,1.,15.));
+        vec3 white = textureLod(portrait,scleral_uv/1254.,lod).rgb;
+        white = mix(vec3(.217,.196,.205),white,.48);
+        float corner = smoothstep(7.,12.,abs(p.x));
+        white = mix(white,vec3(.20,.093,.081),.72*corner);
+        float limbus = smoothstep(5.72-.55*pixel,6.27+.55*pixel,radius);
+        // Curved contact shadow under the upper lashes and lower tear rim.
+        float arch = p.y + .078*p.x*side - .026*p.x*p.x;
+        float lid_light = smoothstep(-1.9,3.8,arch);
+        float lower = smoothstep(3.,6.,p.y+.024*p.x*p.x);
+        vec3 globe = mix(disc,.75*white,limbus);
+        globe *= mix(.23,1.,lid_light)*(1.-.23*lower);
+        // A broad faint sky reflection and a broken, narrow catchlight.
+        // View-space corneal curvature moves the highlight as she turns.
+        vec3 half_dir = normalize(VIEW + normalize(vec3(-.092,.108,.99)));
+        vec2 offset = (normalize(NORMAL)-half_dir).xy*vec2(12.,-12.);
+        vec2 spec = mix(offset,q+vec2(.15,.80),.60);
+        float sky = exp(-dot(spec*vec2(.27,.56),spec*vec2(.27,.56)));
+        float spot = length((spec-vec2(.48,0.))*vec2(.96,1.25));
+        float fill = length((spec+vec2(.67,.08))*vec2(1.15,1.55));
+        float feather = .48*pixel;
+        float glint = .24*(1.-smoothstep(.43-feather,.54+feather,spot))
+                     +.14*(1.-smoothstep(.30-feather,.47+feather,fill));
+        float reflection = (.021*sky+.72*glint*detail)*(1.-limbus);
+        ALBEDO = mix(globe,vec3(.77,.85,1.),reflection);
+        ROUGHNESS = mix(.255,.35,limbus);
+        SPECULAR = mix(.10,.12,limbus);
     }
 }

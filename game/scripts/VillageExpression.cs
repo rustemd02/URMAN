@@ -19,7 +19,7 @@ internal partial class VillageExpression : Node
     private AlsuSpeech? _speech;
     private bool _gesture;
     private float _nextBlink, _blinkAge = 1, _beat, _glanceAge;
-    private float _listening, _brow, _greeting;
+    private float _listening, _brow, _greeting, _lidResponse;
     private bool _lastSpoken;
     private int _blinkCount, _glanceCount;
     private Vector2 _fixation;
@@ -124,7 +124,10 @@ internal partial class VillageExpression : Node
     public override void _Process(double delta)
     {
         _elapsed += delta;
-        if (_elapsed < .033 || !GodotObject.IsInstanceValid(_face)
+        // Keep short consonants and eyelid closures smooth at 40–60 fps.
+        // Distant actors retain their slower visibility checks.
+        bool followFrame = _speech != null && (_speech.Active || _listening > 0 || _blinkAge < .25f);
+        if (_elapsed < (followFrame ? 0 : .033) || !GodotObject.IsInstanceValid(_face)
             || !GodotObject.IsInstanceValid(_eyes) || !GodotObject.IsInstanceValid(_rig)) return;
         var mouth = _speech?.Sample((float)_elapsed) ?? default;
         var dt = Mathf.Min(.1f, (float)_elapsed);
@@ -144,7 +147,7 @@ internal partial class VillageExpression : Node
                 if (_eyes != _face)
                     for (int i = 0; i < _eyes.GetBlendShapeCount(); i++) _eyes.SetBlendShapeValue(i, 0);
                 _active = false;
-                _talk = _worry = 0;
+                _talk = _worry = _lidResponse = 0;
                 _gaze = Vector2.Zero;
             }
             _elapsed = -.33;
@@ -158,6 +161,7 @@ internal partial class VillageExpression : Node
             _listening = Mathf.Max(0, _listening-dt);
             _greeting = speaking ? Mathf.Max(0, _greeting-dt) : 0;
             _brow = Mathf.Lerp(_brow, _speech.Question, 1-Mathf.Exp(-16*dt));
+            _lidResponse = Mathf.Lerp(_lidResponse, .10f*_brow + .055f*_listening, 1-Mathf.Exp(-9*dt));
         }
         _active = true;
         _time += dt;
@@ -230,14 +234,14 @@ internal partial class VillageExpression : Node
             var round = Mathf.Max(0, Mathf.Sin(8.7f * _time)) * (_alsu ? .55f : .64f);
             var spread = Mathf.Max(0, -Mathf.Sin(8.7f * _time)) * .52f;
             bool line = _speech != null && !talkClip;
-            _face.SetBlendShapeValue(0, Mathf.Lerp(_alsu ? .096f : .155f, 1f, blink));
+            _face.SetBlendShapeValue(0, Mathf.Lerp(_alsu ? .028f : .155f, 1f, blink));
             _face.SetBlendShapeValue(1, line ? mouth.Open : voice * (1-round-spread) * (_alsu ? .52f : .68f));
             _face.SetBlendShapeValue(2, line ? warmth * Mathf.Max(0, 1-mouth.Round-1.6f*mouth.Open) : warmth * .46f * (_alsu ? 1 - .65f * voice * round : 1));
             _face.SetBlendShapeValue(3, _worry * .52f + .075f * _beat + .37f*_brow);
             _face.SetBlendShapeValue(4, line ? mouth.Round : voice * round);
             _face.SetBlendShapeValue(5, line ? mouth.Closed : _alsu ? .16f * Mathf.Max(0, _talk - 3 * voice) : (_talk-voice) * .26f);
             _face.SetBlendShapeValue(6, line ? mouth.Wide : voice * spread);
-            _face.SetBlendShapeValue(7, ((_alsu ? .37f : .22f)*warmth + .24f*_worry) * (1-blink));
+            _face.SetBlendShapeValue(7, ((_alsu ? .37f : .22f)*warmth + .24f*_worry + _lidResponse) * (1-blink));
             _face.SetBlendShapeValue(8, Mathf.Max(0, _gaze.X));
             _face.SetBlendShapeValue(9, Mathf.Max(0, -_gaze.X));
             var vertical = _gaze.Y * (_alsu ? 1 - blink : 1);
