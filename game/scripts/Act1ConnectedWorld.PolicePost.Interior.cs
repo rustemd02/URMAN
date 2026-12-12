@@ -15,7 +15,7 @@ public partial class Act1ConnectedWorld
     {
         void Wall(string name, Vector3 size, Vector3 at) =>
             FacilitySolid(room, "Police" + name, size, at, "ede5d6", "plaster");
-        var wood = RuralPropMaterials.Surface("wood", "9d7554");
+        var wood = DistrictWalnut(true);
         foreach (var side in new[] { -1f, 1f })
         {
             Wall("RearRun" + side, new(3f, 3, .12f), new(side * 4.30f, 1.5f, -.9f));
@@ -40,7 +40,8 @@ public partial class Act1ConnectedWorld
 
         var floor = room.GetNode<MeshInstance3D>("PoliceFloor");
         floor.Visible = false; // original solid contact remains at y=0
-        CivicSurfaceLibrary.Floor(room, "DistrictOak", new(11.62f, 11.62f), new(0, 0, -1.5f));
+        CivicSurfaceLibrary.Floor(room, "DistrictOak", new(11.62f, 11.62f), new(0, 0, -1.5f))
+            .MaterialOverride = DistrictFloorFinish();
         BuildPoliceCell(room);
         BuildDistrictReception(room);
         BuildPoliceWritingCorner(room);
@@ -73,13 +74,18 @@ public partial class Act1ConnectedWorld
         room.GetNode<MeshInstance3D>(name + "Diffuser").Visible = false;
     }
 
+    private static StandardMaterial3D DistrictDeskLeather() => new()
+    {
+        AlbedoColor = new Color("414328"), Roughness = .65f, MetallicSpecular = .18f
+    };
+
     private void BuildDistrictReception(Node3D room)
     {
         var station = new Node3D { Name = "DistrictDeskGroup", Position = new(-2.52f, 0, 1.64f),
             RotationDegrees = new(0, 33, 0) };
         room.AddChild(station);
-        var oak = RuralPropMaterials.Surface("wood", "bc9063");
-        var dark = RuralPropMaterials.Surface("wood", "835f43");
+        var oak = DistrictWalnut();
+        var dark = DistrictWalnut(true);
         var paper = new StandardMaterial3D { AlbedoColor = new Color("f1e4c4") };
         var brass = new StandardMaterial3D { AlbedoColor = new Color("bd955c"), Metallic = .53f, Roughness = .31f };
         var green = RuralPropMaterials.Surface("enamel", "216744");
@@ -95,7 +101,7 @@ public partial class Act1ConnectedWorld
             WorkshopMember(flutes, new(i * .047f, .45f, .506f), new(.036f, .592f, .018f), edge: .006f);
         RuralPropGeometry.Part(station, "ReededOak", flutes.Commit(), Vector3.Zero, oak);
         RuralPropGeometry.Block(station, "WritingPad", new(.95f, .006f, .605f), new(0, DistrictTop+.003f, -.105f),
-            RuralPropMaterials.Surface("rubber", "365044"), .002f);
+            DistrictDeskLeather(), .002f);
 
         // Source GLB is lying on its back. Local +Z is the underside of the
         // base and +Y is the dial. Stand it up, then face it towards the chair.
@@ -198,17 +204,20 @@ public partial class Act1ConnectedWorld
     {
         const float top = .7825f; // existing seat clearance and writing surface
         var desk = RuralPropModels.Desk(room, "PoliceWritingTable", new(4.18f, 0, -.34f), 0, 1.95f, .75f, top);
+        FinishDistrictTable(desk);
         var body = new StaticBody3D { Name = "WritingDeskContact", CollisionLayer = 2, CollisionMask = 0 };
         body.SetMeta("collisionOwner", "act1-exterior-architecture");
         body.SetMeta("facilityContact", true);
         desk.AddChild(body);
         RuralPropGeometry.AttachMemberContacts(desk, body);
         _facilityBodies.Add(body);
-        PolicePostAssets.Attach(desk, "office_dining_chair", "PoliceWritingChair", new(-.05f, 0, .64f), 180, .88f);
+        var writingChair = PolicePostAssets.Attach(desk, "office_dining_chair", "PoliceWritingChair", new(-.05f, 0, .64f), 180, .88f);
+        foreach (var piece in writingChair.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+            piece.MaterialOverride = DistrictWalnut(true);
 
         // Keep the form at room level for PoliceDeskPrint. The old stack floated
         // 10.5 mm above the top. It now rests on the open writing pad.
-        var green = RuralPropMaterials.Surface("rubber", "36594c");
+        var green = DistrictDeskLeather();
         var chrome = RuralPropMaterials.Surface("metal");
         var ink = RuralPropMaterials.Surface("plastic", "263f61");
         RuralPropGeometry.Block(desk, "WritingPad", new(.61f, .006f, .44f), new(-.035f, top+.003f, 0), green, .002f);
@@ -220,7 +229,7 @@ public partial class Act1ConnectedWorld
         RuralPropGeometry.Tube(desk, "PenCap", pen-axis*.012f, pen+axis*.032f, .006f, ink, 12);
         RuralPropGeometry.Tube(desk, "PenClip", pen+Vector3.Up*.006f, pen+axis*.03f+Vector3.Up*.006f, .0014f, chrome, 8);
 
-        var walnut = RuralPropMaterials.Surface("wood", "835f43");
+        var walnut = DistrictWalnut(true);
         var ivory = new StandardMaterial3D { AlbedoColor = new Color("e3ddc6") };
         var clock = new Vector3(3.43f, 2.11f, -.838f);
         RuralPropGeometry.Tube(room, "ClockCase", clock, clock + Vector3.Back * .073f, .239f, walnut, 36);
@@ -250,7 +259,7 @@ public partial class Act1ConnectedWorld
     {
         var blind = new Node3D { Name = "SlattedBlind", Position = at, RotationDegrees = new(0, yaw, 0) };
         room.AddChild(blind);
-        var oak = RuralPropMaterials.Surface("wood", "9e7954");
+        var oak = DistrictWalnut(true);
         RuralPropGeometry.Block(blind, "Headrail", new(1.48f, .095f, .158f), new(0, 2.46f, 0), oak);
         using var sheets = new SurfaceTool();
         sheets.Begin(Mesh.PrimitiveType.Triangles);
@@ -268,8 +277,8 @@ public partial class Act1ConnectedWorld
     {
         var unit = new Node3D { Name = "CardIndex", Position = at, RotationDegrees = new(0,yaw,0) };
         room.AddChild(unit);
-        var dark = RuralPropMaterials.Surface("wood", "81583b");
-        var oak = RuralPropMaterials.Surface("wood", "c39a6f");
+        var dark = DistrictWalnut(true);
+        var oak = DistrictWalnut();
         var metal = new StandardMaterial3D { AlbedoColor = new Color("b18c52"), Metallic = .6f, Roughness = .33f };
         FacilitySolid(unit, "Carcass", new(2.16f,.86f,.46f), new(0,.43f,0), "775940","wood_furniture")
             .MaterialOverride = dark;
@@ -292,14 +301,25 @@ public partial class Act1ConnectedWorld
         RuralPropGeometry.Part(unit,"BrassPulls",pulls.Commit(),Vector3.Zero,metal);
     }
 
+    private static void FinishDistrictTable(Node3D table)
+    {
+        var frame = RuralPropMaterials.Surface("steel", "494438");
+        foreach (var piece in table.GetChildren().OfType<MeshInstance3D>())
+        {
+            if (piece.MaterialOverride == RuralPropMaterials.Surface("steel", "46675f"))
+                piece.MaterialOverride = frame;
+        }
+        table.GetNode<MeshInstance3D>("LaminatedTop").MaterialOverride = DistrictWalnut();
+        table.GetNode<MeshInstance3D>("ModestyPanel").MaterialOverride = DistrictWalnut(true);
+    }
+
     private void BuildDistrictInterview(Node3D room)
     {
         // A shared table for two, side by side with the yard window.
         var table = RuralPropModels.Desk(room, "InterviewTable", new(-3.64f,0,-4.58f),90,2.22f,1.00f,.765f);
         FacilitySolid(table, "InterviewContact", new(2.22f,.765f,1.0f), new(0,.3825f,0),
             "664634","wood_furniture").Visible = false;
-        var oak = RuralPropMaterials.Surface("wood","bd9264");
-        table.GetNode<MeshInstance3D>("LaminatedTop").MaterialOverride = oak;
+        FinishDistrictTable(table);
         foreach (var side in new[] { -1f, 1f })
         {
             var seat = new Node3D { Name = "InterviewSide", Position = new(-3.64f+side*.96f,0,-4.56f),
@@ -322,7 +342,16 @@ public partial class Act1ConnectedWorld
             LightColor = new Color("ffdda7"), LightEnergy=.48f, OmniRange=1.72f });
         DistrictCabinet(room, new(-5.52f,0,-2.36f),90);
         BuildDistrictBlinds(room, new(-3.60f,0,-7.23f),0);
-        PolicePostAssets.Attach(room,"painted_wooden_cabinet","InterviewCupboard",new(-2.28f,0,-6.88f));
+        var cupboard = PolicePostAssets.Attach(room,"painted_wooden_cabinet","InterviewCupboard",new(-2.28f,0,-6.88f));
+        // Preserve the imported hardware, wear and normal maps on this instance only.
+        foreach (var piece in cupboard.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+        for (var i = 0; i < piece.GetSurfaceOverrideMaterialCount(); i++)
+        {
+            if (piece.GetActiveMaterial(i) is not StandardMaterial3D source) continue;
+            var enamel = (StandardMaterial3D)source.Duplicate();
+            enamel.AlbedoColor *= new Color("89866b");
+            piece.SetSurfaceOverrideMaterial(i, enamel);
+        }
         FacilitySolid(room,"InterviewStorage",new(1.2f,1.19f,.62f),new(-2.28f,.595f,-6.88f),
             "6b5442","wood_furniture").Visible=false;
     }
@@ -330,7 +359,7 @@ public partial class Act1ConnectedWorld
     private void BuildDistrictArchive(Node3D room)
     {
         // Rolling access along the east wall, and a return behind the holding room.
-        var wood = RuralPropMaterials.Surface("wood","a67f58");
+        var wood = DistrictWalnut();
         var steel = RuralPropMaterials.Surface("steel","51655d");
         var batches = new[] { wood, steel, RuralPropMaterials.Surface("plywood","c8a572"),
             RuralPropMaterials.Surface("plywood","9c7550"), RuralPropMaterials.Surface("cloth","534c41") };
@@ -420,8 +449,8 @@ public partial class Act1ConnectedWorld
     {
         var seat = new Node3D { Name = name, Position = at };
         room.AddChild(seat);
-        var leather = new StandardMaterial3D { AlbedoColor = new Color("41765b"), Roughness = .53f };
-        var wood = RuralPropMaterials.Surface("wood", "9e7958");
+        var leather = new StandardMaterial3D { AlbedoColor = new Color("534f32"), Roughness = .59f, MetallicSpecular = .23f };
+        var wood = DistrictWalnut(true);
         RuralPropGeometry.Part(seat, "Seat", _districtSeatPad ??= DistrictCushion(false),
             new(0, .422f, -.014f), leather, new(90, 0, 0));
         RuralPropGeometry.Part(seat, "Back", _districtBackPad ??= DistrictCushion(true),

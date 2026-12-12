@@ -67,6 +67,29 @@ public partial class Act1ConnectedWorld
         return material;
     }
 
+    // One timber and one stain for fitted furniture, trim and loose pieces.
+    private static StandardMaterial3D DistrictWalnut(bool dark = false) =>
+        RuralPropMaterials.Surface("wood", dark ? "936f52" : "c19b73");
+
+    private static ShaderMaterial DistrictFloorFinish()
+    {
+        var finish = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            uniform sampler2D parquet : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+            uniform vec3 oak : source_color = vec3(0.61, 0.49, 0.36);
+            void fragment() {
+                vec3 sample_rgb = texture(parquet, UV / 1.85).rgb;
+                float grain = dot(sample_rgb, vec3(0.30, 0.59, 0.11));
+                // Retain the stave joints without the baked highlights in the source.
+                ALBEDO = oak * (0.73 + 0.56 * smoothstep(0.02, 0.54, grain));
+                ROUGHNESS = 0.68;
+                SPECULAR = 0.19;
+            }
+            """ } };
+        finish.SetShaderParameter("parquet", CivicSurfaceLibrary.Parquet().AlbedoTexture);
+        return finish;
+    }
+
     // Opt in only this new placement; existing houses and drivable vehicles keep their materials.
     private static void ApplyPoliceSurfaceMaterials(Node3D room)
     {
@@ -76,7 +99,7 @@ public partial class Act1ConnectedWorld
         {
             AlbedoColor = new Color(color), Roughness = roughness, MetallicSpecular = .14f
         };
-        var upper = Paint("f6efdb", .92f);
+        var upper = Paint("efe5cd", .92f);
         var ceiling = Paint("faf9f2", .97f);
         var rails = new List<Transform3D>();
         var wallPaint=new List<Transform3D>();var skirting=new List<Transform3D>();
@@ -106,9 +129,9 @@ public partial class Act1ConnectedWorld
                 }
             }
         }
-        PolicePaintBatch(room, "PoliceLowerWallPaint", wallPaint, Paint("526960", .68f));
-        PolicePaintBatch(room, "DistrictChairRail", rails, RuralPropMaterials.Surface("wood", "9f7652"));
-        PolicePaintBatch(room, "PoliceSkirting", skirting, RuralPropMaterials.Surface("wood", "765740"));
+        PolicePaintBatch(room, "PoliceLowerWallPaint", wallPaint, Paint("89866b", .74f));
+        PolicePaintBatch(room, "DistrictChairRail", rails, DistrictWalnut());
+        PolicePaintBatch(room, "PoliceSkirting", skirting, DistrictWalnut(true));
         BuildDistrictFacades(room);
     }
 
