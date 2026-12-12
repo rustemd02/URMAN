@@ -163,6 +163,16 @@ public partial class VehicleFleet : Node3D
                 _shortHint=compact;
                 _hintRefresh=.10;
                 var text=compact?vehicle.MovingHint():vehicle.ControlHint();
+                if(compact && vehicle.Velocity.Z < -.5f)
+                {
+                    // Use actual closing speed so driving along the boundary stays quiet.
+                    var inForest=_bridge?.CurrentZoneId=="kara_urman_night";
+                    var remaining=vehicle.GlobalPosition.Z-(inForest?ForestTrailZ:ForestApproachZ);
+                    var approach=-vehicle.Velocity.Z;
+                    var preview=Math.Clamp(approach*1.5f+approach*approach/8f,10f,65f);
+                    if(remaining>0 && remaining<=preview)
+                        text=(inForest?"Впереди тропа. Дальше пешком.":"Лесная дорога. Остановитесь у указателя.")+"\n"+text;
+                }
                 if(text!=_lastHint) _hint.Text=_lastHint=text;
             }
         }
@@ -309,7 +319,7 @@ public partial class VehicleFleet : Node3D
             // The shared Foot graph answers geometry, not story permission.
             // Recovery must stay on the already available side of the forest
             // approach, and must not advance beyond the vehicle stopping point.
-            if(candidate.Z < -118.5f||(candidate.Z < -91.5f&&zone!="kara_urman_night"))continue;
+            if(candidate.Z < ForestTrailZ||(candidate.Z < ForestApproachZ&&zone!="kara_urman_night"))continue;
             candidate.Y=AgentBAct1HeightField.CollisionGround(candidate.X,candidate.Z);
             if(!IsWithinTerrain(candidate))continue;
             if(!candidates.Any(existing=>existing.DistanceSquaredTo(candidate)<.0001f))candidates.Add(candidate);
@@ -353,14 +363,16 @@ public partial class VehicleFleet : Node3D
         return vehicle.Enter(_player);
     }
 
+    private const float ForestApproachZ=-91.5f, ForestTrailZ=-118.5f;
+
     public VehicleTravelDecision EvaluateTravel(VehicleController vehicle,Vector3 from,Vector3 to)
     {
         if(!IsWithinTerrain(to))return new(false,"Здесь нет проезда.");
         // Existing scene transitions stay explicit. Driving never dispatches a quest,
         // unlocks a gate, discovers a clue, or silently switches the active chapter.
-        if(to.Z < -91.5f && to.Z < from.Z && _bridge?.CurrentZoneId!="kara_urman_night")
+        if(to.Z < ForestApproachZ && to.Z < from.Z && _bridge?.CurrentZoneId!="kara_urman_night")
             return new(false,"Дальше лесная дорога. Остановитесь у указателя и осмотрите путь.");
-        if(to.Z < -118.5f && to.Z < from.Z)
+        if(to.Z < ForestTrailZ && to.Z < from.Z)
             return new(false,vehicle.Definition.Kind==VehicleKind.HorseCart
                 ?"Лошадь дальше не идёт. Здесь можно развернуться или сойти."
                 :"Дальше узкая тропа. Здесь можно оставить транспорт.");
