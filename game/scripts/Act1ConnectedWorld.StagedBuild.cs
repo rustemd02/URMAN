@@ -76,6 +76,7 @@ public partial class Act1ConnectedWorld
         if (!VillageSeason.Winter)
             yield return () => DressMainStreet(GetNode<Node3D>("Act1CoreWorldGreybox"));
         yield return () => BuildRearYardGate(GetNode<Node3D>("Act1CoreWorldGreybox"));
+        if (VillageSeason.Winter) yield return BuildSchoolYardHare;
         yield return () => ConfigureInvestigationRevisits();
         yield return () => BuildOpeningSleep();
         yield return () => BuildMosqueInterior();
