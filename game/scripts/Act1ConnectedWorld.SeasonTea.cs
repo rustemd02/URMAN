@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Urman.Core.Persistence;
 using Urman.Experiments.AgentBAct1;
 
 namespace Urman.Godot;
@@ -32,7 +33,7 @@ public partial class Act1ConnectedWorld
     private static readonly Vector3 TeaUrn = new(-.35f, .771f, -.07f);
     private const float UrnScale = 1.16f;
 
-    private static void BuildOutdoorTea(Node3D garden, List<Transform3D> tables)
+    private static void BuildOutdoorTea(SeasonGardens garden, List<Transform3D> tables)
     {
         // Bake one table by material and share the surfaces. The individual
         // handles, legs and crockery need no per-piece nodes in the live world.
@@ -48,8 +49,13 @@ public partial class Act1ConnectedWorld
             RuralPropModels.Stool(source, "Stool", new(side * .32f, 0, side > 0 ? .66f : .71f))
                 .RotationDegrees = new(0, side * 13f, 0);
         }
+        var linen = new ShaderMaterial { Shader = new Shader { Code = TeaClothShader } };
+        var climate = VillageSeason.Exterior(false);
+        linen.SetShaderParameter("wind_xz", climate.WindDirection
+            * Mathf.Clamp(climate.WindSpeed / AtmosphereProfiles.AuthoredWindSpeed, 0f, 1f));
+        garden.BindLinen(linen);
         RuralPropGeometry.Part(source, "Linen", RuralPropGeometry.DrapedCloth(1.32f,.8f,.20f),
-            new(0,.768f,0), new ShaderMaterial { Shader = new Shader { Code = TeaClothShader } });
+            new(0,.768f,0), linen);
         RuralPropModels.Samovar(source, "Samovar", TeaUrn).Scale = Vector3.One * UrnScale;
         RuralPropModels.Teapot(source, "Teapot", new(.09f,.77f,-.15f)).RotationDegrees = new(0,-29,0);
         var china = RuralPropMaterials.Surface("ceramic", "e6dbc4");
@@ -98,7 +104,7 @@ public partial class Act1ConnectedWorld
         for (int i = 0; i < tables.Count; i++)
         {
             var setting = new MeshInstance3D { Name = $"OutdoorTea{i}", Mesh = model, Transform = tables[i],
-                VisibilityRangeEnd = 39f };
+                VisibilityRangeEnd = 39f, ExtraCullMargin = .03f };
             garden.AddChild(setting);
             setting.AddChild(new Decal
             {
@@ -151,6 +157,26 @@ public partial class Act1ConnectedWorld
     private const string TeaClothShader = """
         shader_type spatial;
         render_mode cull_disabled;
+        uniform bool wind_enabled = false;
+        uniform vec2 wind_xz = vec2(0.0);
+        void vertex() {
+            // BakeTeaModel leaves vertices in table space. The board ends at
+            // .764 m and every point of the linen under the dishes is higher.
+            if (wind_enabled && VERTEX.y < .764) {
+                vec2 wind = vec2(dot(wind_xz, MODEL_MATRIX[0].xz), dot(wind_xz, MODEL_MATRIX[2].xz));
+                float phase = dot(MODEL_MATRIX[3].xz, vec2(.63, .37));
+                float wave = dot(VERTEX.xz, vec2(7.5, 6.0)) + phase * 2.7 + TIME * 2.51;
+                float gust = .56 + .30 * sin(phase + TIME * 1.94) + .14 * sin(wave);
+                // A quadratic bend has zero slope at the pinned edge. Let
+                // the longer corners rise slightly as the hem swings out.
+                float drop = .764 - VERTEX.y;
+                vec2 slope = wind * (.72 * gust * drop);
+                VERTEX.xz += .5 * drop * slope;
+                VERTEX.y += drop * dot(slope, slope) / 6.0;
+                NORMAL.y += dot(NORMAL.xz, slope);
+                NORMAL = normalize(NORMAL);
+            }
+        }
         void fragment() {
             vec2 thread = smoothstep(vec2(-0.15), vec2(0.15), sin(131.0 * UV));
             ALBEDO = mix(vec3(0.95, 0.78, 0.58), vec3(0.49, 0.059, 0.023),
@@ -179,4 +205,22 @@ public partial class Act1ConnectedWorld
             ALPHA = 0.42 * wisps * swirls * (1.0 - smoothstep(0.2, 1.0, y));
         }
         """;
+}
+
+// All tables share the baked cloth surface. Only gardens with a tea setting
+// need accessibility updates, including when built after the player is ready.
+internal sealed partial class SeasonGardens : Node3D, IAccessibilitySettingsTarget
+{
+    private ShaderMaterial? _linen;
+
+    internal void BindLinen(ShaderMaterial material)
+    {
+        _linen = material;
+        AddToGroup(AccessibilityPresentation.TargetGroup);
+        var player = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
+        ApplyAccessibilitySettings(player?.Accessibility ?? AccessibilitySettingsSnapshot.Default);
+    }
+
+    public void ApplyAccessibilitySettings(AccessibilitySettingsSnapshot settings) =>
+        _linen?.SetShaderParameter("wind_enabled", !settings.ReducedMotion);
 }

@@ -206,10 +206,12 @@ public static partial class StyleBenchmarkInteriorFactory
         // both rails on this side of the washroom opening (local x = -2.9).
         Prop(root, "KitchenHookRail", new(1.16f,.07f,.085f),new(-2.25f,1.77f,4.703f),"5d4a38","wood_prop");
         HangCoat(root,"KitchenCoat",new(-2.45f,1.25f,4.62f),"58656a");
+        RuralPropGeometry.Tube(root, "ShawlPeg", new(-1.895f,1.786f,4.672f), new(-1.895f,1.786f,4.614f),
+            .010f, PainterlyMaterialLibrary.ForColor("765037","wood_prop",sheltered:true), 8);
         DrapedFabric(root, "KitchenShawl", -1.895f,.331f,1.79f,1.074f,4.635f,.029f,4,false,"905e4c");
         Prop(root, "KitchenBootTray", new(.7f,.04f,.4f),new(-2.2f,.02f,4.45f),"3e3a34","plastic_abs");
         Prop(root, "KitchenHerbRail", new(.90f,.045f,.085f),new(-2.22f,2.4f,4.7f),"5d4a38","wood_prop");
-        Prop(root, "KitchenOnionRail", new(.095f,.04f,.69f),new(-1.35f,2.23f,2.04f),"5d4a38","wood_prop");
+        Prop(root, "KitchenOnionRail", new(.100f,.04f,.69f),new(-1.35f,2.23f,2.04f),"5d4a38","wood_prop");
         var herb = RuralPropGeometry.Lathe("BabaiDryHerbs",[new(0,0),new(.062f,.025f),
             new(.072f,.096f),new(.019f,.22f),new(.014f,.285f),new(0,.285f)],9);
         var onion = RuralPropGeometry.Lathe("BabaiOnion",[new(0,0),new(.036f,.011f),new(.045f,.041f),
@@ -475,7 +477,7 @@ public static partial class StyleBenchmarkInteriorFactory
             (new(.353f,.029f,.026f),new(4.803f,.785f,1.42f)),(new(.353f,.029f,.026f),new(4.803f,.785f,1.58f)),
             (new(.051f,.78f,.051f),new(4.72f,.39f,1.5f))],.005f,"807b70","painted");
         Prop(root, "ToiletTowelHook", new(.09f,.04f,.34f), new(4.94f,1.59f,2.13f), "76644f", "wood_prop");
-        RuralPropGeometry.Part(root,"ToiletTowel",BabaiHangingTextile(.321f,.516f,gathered:true),new(4.885f,1.608f,2.13f),
+        RuralPropGeometry.Part(root,"ToiletTowel",BabaiHangingTextile(.321f,.516f,gathered:true),new(4.902f,1.608f,2.13f),
             PainterlyMaterialLibrary.ForColor("d6ceaf","cloth_towel",sheltered:true),new(0,-90,0));
         Prop(root, "ToiletPaperNail", new(.05f, .02f, .02f), new(3.28f, 1.05f, 3.0f), "3b3936", "iron");
         Pendant(root,"ToiletBulb","WashroomCord",new(4.2f,2.25f,2f),"e3c79a",.6f,3f,false);

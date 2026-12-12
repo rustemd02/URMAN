@@ -9,6 +9,8 @@ public partial class Act1ConnectedWorld
 {
     private readonly List<StaticBody3D> _babaiWindowBodies = new();
     private readonly Dictionary<(string Part, float Width, float Height), Mesh> _babaiWindowMeshes = new();
+    // BuildBabaiTextiles releases the source meshes before fitting the animated hems.
+    private readonly Dictionary<StyleBenchmarkInteriorFactory.FabricCut, ArrayMesh> _babaiCurtainSources = new();
     private Material? _babaiClearWindowGlass;
 
     private bool BabaiWindowsActive => FacilityExteriorActive || ActiveZoneId == "house_old_pc";
@@ -400,9 +402,9 @@ public partial class Act1ConnectedWorld
         foreach (var side in new[] { -1, 1 })
             StyleBenchmarkInteriorFactory.DrapedFabric(root, side < 0 ? "LeftPanel" : "RightPanel",
                 side * fabricX, .207f, top, -size.Y * .5f + .035f, -.20f, .020f, 3, false,
-                name == "UpperRear1" ? "bfa67f" : VillageSeason.Winter ? "78908a" : "b6b190");
+                name == "UpperRear1" ? "bfa67f" : VillageSeason.Winter ? "78908a" : "b6b190", _babaiCurtainSources);
         if (name is "Front1" or "Front2")
             StyleBenchmarkInteriorFactory.DrapedFabric(root, "GatheredLinen", 0, size.X + .122f,
-                top, size.Y * .5f + .012f, -.211f, .012f, 6, false, "d9c9a7");
+                top, size.Y * .5f + .012f, -.211f, .012f, 6, false, "d9c9a7", _babaiCurtainSources);
     }
 }

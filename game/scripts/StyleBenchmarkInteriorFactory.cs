@@ -463,9 +463,36 @@ public static partial class StyleBenchmarkInteriorFactory
         return glass;
     }
 
+    // The rod position is baked into the vertices. Colour and opacity belong
+    // to the individual panel, even when two windows use the same cut.
+    internal readonly record struct FabricCut(float CenterX, float Width, float Top,
+        float Bottom, float Depth, float FoldDepth, int Folds);
+
     internal static void DrapedFabric(Node3D root, string name, float centerX, float width,
-        float top, float bottom, float depth, float foldDepth, int folds, bool sheer, string color = "94aaa4")
+        float top, float bottom, float depth, float foldDepth, int folds, bool sheer, string color = "94aaa4",
+        Dictionary<FabricCut, ArrayMesh>? sources = null)
     {
+        var cut = new FabricCut(centerX, width, top, bottom, depth, foldDepth, folds);
+        if (sources is null || !sources.TryGetValue(cut, out var mesh))
+        {
+            mesh = DrapedFabricMesh(cut);
+            sources?.Add(cut, mesh);
+        }
+        Material material = sheer ? new StandardMaterial3D
+        {
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            AlbedoColor = new Color(.81f, .79f, .71f, .10f), Roughness = .95f,
+            MetallicSpecular = 0f, CullMode = BaseMaterial3D.CullModeEnum.Disabled
+        } : PainterlyMaterialLibrary.ForColor(color, "cloth_curtain", sheltered: true);
+        var fabric = new MeshInstance3D { Name = name, Mesh = mesh, MaterialOverride = material,
+            CastShadow = sheer ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On };
+        fabric.SetMeta("householdRole", sheer ? "light transmitting sheer on rod" : "short privacy curtain gathered on rod");
+        root.AddChild(fabric);
+    }
+
+    private static ArrayMesh DrapedFabricMesh(FabricCut cut)
+    {
+        var (centerX, width, top, bottom, depth, foldDepth, folds) = cut;
         const int columns = 24;
         const int rows = 6;
         using var surface = new SurfaceTool();
@@ -500,16 +527,7 @@ public static partial class StyleBenchmarkInteriorFactory
             Quad(vertices[1,rows,x], vertices[1,rows,x + 1], vertices[0,rows,x + 1], vertices[0,rows,x]);
         }
         surface.GenerateNormals();
-        Material material = sheer ? new StandardMaterial3D
-        {
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            AlbedoColor = new Color(.81f, .79f, .71f, .10f), Roughness = .95f,
-            MetallicSpecular = 0f, CullMode = BaseMaterial3D.CullModeEnum.Disabled
-        } : PainterlyMaterialLibrary.ForColor(color, "cloth_curtain", sheltered: true);
-        var fabric = new MeshInstance3D { Name = name, Mesh = surface.Commit(), MaterialOverride = material,
-            CastShadow = sheer ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On };
-        fabric.SetMeta("householdRole", sheer ? "light transmitting sheer on rod" : "short privacy curtain gathered on rod");
-        root.AddChild(fabric);
+        return surface.Commit();
 
         void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
         {

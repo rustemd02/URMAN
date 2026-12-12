@@ -188,21 +188,15 @@ public static partial class StyleBenchmarkInteriorFactory
 
     private static void HangCoat(Node3D root, string name, Vector3 at, string color, bool againstRear = false)
     {
-        var coat = Prop(root, name, new(.50f,1f,.08f), at, color, "fabric_upholstery");
-        var cloth = coat.GetNode<MeshInstance3D>("Visible");
+        // The mitten interaction is relative to the kitchen coat's original
+        // centre. Only the garment hangs from the peg and faces into the room.
+        var coat = new Node3D { Name = name, Position = at };
+        root.AddChild(coat);
         float front = againstRear ? 1f : -1f;
         float height = againstRear ? .86f : 1f;
-        using var outer = new SurfaceTool();
-        outer.Begin(Mesh.PrimitiveType.Triangles);
-        outer.AppendFrom(RuralPropGeometry.BowedPanel(.416f,height,.069f,.085f,-front*.033f),0,Transform3D.Identity);
-        var sleeve = RuralPropGeometry.BowedPanel(.133f,.70f,.073f,.054f,.006f);
-        foreach (var side in new[] { -1, 1 })
-            outer.AppendFrom(sleeve,0,new Transform3D(new Basis(Vector3.Back,side*.164f),new(.218f*side,height*.5f-.378f,front*.012f)));
-        cloth.Mesh = outer.Commit();
-        var trim = PainterlyMaterialLibrary.ForColor("3c443f","fabric_upholstery",sheltered:true);
-        RuralPropGeometry.Part(coat,"FoldedCollar", RuralPropGeometry.BowedPanel(.204f,.102f,.035f,.04f,.014f),
-            new(0,height*.5f-.03f,.043f*front),trim);
-        RuralPropGeometry.Block(coat,"Placket",new(.025f,height-.12f,.012f),new(0,-.023f,.039f*front),trim,.004f);
+        var cloth = HangingCoat(coat, "Visible", new(0, height*.5f, -front*.026f), color);
+        cloth.RotationDegrees = new(0, againstRear ? 0 : 180, 0);
+        cloth.Scale = new(againstRear ? .93f : 1f, height, .82f);
         RuralPropGeometry.Tube(coat,"HangingPeg",new(0,height*.5f,-front*.078f),new(0,height*.5f,front*.027f),
             .014f, PainterlyMaterialLibrary.ForColor("5d4a38","wood_prop",sheltered:true),8);
     }

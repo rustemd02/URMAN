@@ -14,7 +14,7 @@ public partial class Act1ConnectedWorld
     {
         if (VillageSeason.Winter || _studioPreview || AddressRegistry is not { } registry) return;
         var core = GetNode<Node3D>("Act1CoreWorldGreybox");
-        var garden = new Node3D { Name = "SeasonGardens" };
+        var garden = new SeasonGardens { Name = "SeasonGardens" };
         core.AddChild(garden);
         garden.GlobalTransform = Transform3D.Identity;
         garden.SetMeta("presentationOnly", true);

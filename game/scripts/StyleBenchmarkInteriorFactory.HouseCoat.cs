@@ -4,9 +4,22 @@ namespace Urman.Godot;
 
 public static partial class StyleBenchmarkInteriorFactory
 {
+    private static ArrayMesh? _hangingCoat;
+
+    internal static void HangHouseCoat(Node3D hook) =>
+        HangingCoat(hook, "HouseThresholdMutedCoat", Vector3.Zero, "516466");
+
+    private static MeshInstance3D HangingCoat(Node3D hook, string name, Vector3 at, string color)
+    {
+        var garment = RuralPropGeometry.Part(hook, name, _hangingCoat ??= CutHouseCoat(), at,
+            PainterlyMaterialLibrary.ForColor(color, "fabric_upholstery", sheltered:true));
+        garment.VisibilityRangeEnd = 18;
+        return garment;
+    }
+
     // One hanging garment, with a folded neck, shoulders and two limp sleeves.
     // The three tubes share the same hanging axis for the cloth controller.
-    internal static void HangHouseCoat(Node3D hook)
+    private static ArrayMesh CutHouseCoat()
     {
         using var cloth = new SurfaceTool();
         cloth.Begin(Mesh.PrimitiveType.Triangles);
@@ -58,8 +71,6 @@ public static partial class StyleBenchmarkInteriorFactory
         Panel(1,13);
         cloth.Index();
         cloth.GenerateNormals();
-        var garment = RuralPropGeometry.Part(hook, "HouseThresholdMutedCoat", cloth.Commit(), Vector3.Zero,
-            PainterlyMaterialLibrary.ForColor("516466","fabric_upholstery",sheltered:true));
-        garment.VisibilityRangeEnd = 18;
+        return cloth.Commit();
     }
 }

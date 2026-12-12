@@ -15,28 +15,41 @@ public partial class Act1ConnectedWorld
     {
         _babaiClothRoom = room;
         _babaiCloths.Clear();
+        _babaiCurtainSources.Clear();
         _lastClothFeet = null;
-        var curtains = new Dictionary<(string Panel, Aabb Bounds), ArrayMesh>();
+        var cuts = new Dictionary<(string Panel, Aabb Bounds), ArrayMesh>();
+        var windows = new Dictionary<string, FacilityDoor>();
+        foreach (var door in _facilityDoors)
+            if (door.IsWindow && shell.IsAncestorOf(door.Hinge))
+                windows[door.Key] = door;
+
+        // Only feed hems that actually face a window in the same room.
+        // Each draft is sampled once per piece, never once per vertex.
+        FacilityDoor? Vent(string name) => windows.GetValueOrDefault("babai-window-" + name);
         const string rack = "NewBabaiHouseInterior/Seni/PegRail/";
         Add(room, rack + "WorkApron", .043f);
         Add(room, rack + "FoldedScarfBack", .026f);
         Add(room, rack + "FoldedScarfFront", .040f);
-        Add(room, "ThresholdHook/HouseThresholdMutedCoat", .028f);
+        Add(room, "ThresholdHook/HouseThresholdMutedCoat", .028f, Hem.Coat);
+        Add(room, "Kitchen/KitchenCoat/Visible", .028f, Hem.Coat, sash: Vent("Rear2"), draft: .22f);
+        Add(room, "Attic/AtticJacket/Visible", .028f, Hem.Coat);
         Add(room, "WashHook/HouseWashTowel", .043f);
-        Add(room, "Kitchen/KitchenTowel", .033f);
-        Add(room, "Kitchen/KitchenShawl", -.042f);
+        Add(room, "Kitchen/KitchenTowel", .033f, sash: Vent("WestRear0"), draft: .48f);
+        Add(room, "Kitchen/KitchenShawl", -.042f, sash: Vent("Rear2"), draft: .34f);
         Add(room, "Toilet/ToiletTowel", .038f);
-        Add(room, "WashBench/Drying/DryingTowel", .046f);
+        Add(room, "WashBench/Drying/DryingTowel", .046f, sash: Vent("EastRear0"), draft: .36f);
         Add(room, "TeaTablecloth", .032f, Hem.Table, .24f);
-        Add(room, "NewBabaiHouseInterior/UpperWorkroom/MendingCloth", .026f, Hem.Table, .16f);
-        Add(room, "Kitchen/KitchenCottonTablecloth", .026f, Hem.Table, .18f);
-        Add(room, "Bedroom/BedQuilt/Visible", .025f, Hem.DoubleBed);
+        Add(room, "NewBabaiHouseInterior/UpperWorkroom/MendingCloth", .026f, Hem.Table, .16f,
+            Vent("UpperRear3"), draft: .40f, draftEdge: 3);
+        Add(room, "Kitchen/KitchenCottonTablecloth", .026f, Hem.Table, .18f,
+            Vent("Rear1"), draft: .31f, draftEdge: 1);
+        Add(room, "Bedroom/BedQuilt/Visible", .025f, Hem.DoubleBed,
+            sash: Vent("WestRear1"), draft: .16f);
         Add(room, "Attic/AtticQuilt/Visible", .020f, Hem.SingleBed);
 
-        foreach (var door in _facilityDoors)
+        foreach (var door in windows.Values)
         {
-            if (!door.IsWindow || door.Hinge.GetParent() is not Node3D frame || !shell.IsAncestorOf(frame)
-                || !frame.HasNode("CurtainPole")) continue;
+            if (door.Hinge.GetParent() is not Node3D frame || !frame.HasNode("CurtainPole")) continue;
             // Both the inward and the outward opening leaves admit air into local -Z.
             Add(frame, "LeftPanel", -.096f, sash: door);
             Add(frame, "RightPanel", -.096f, sash: door);
@@ -44,7 +57,7 @@ public partial class Act1ConnectedWorld
         }
 
         void Add(Node3D parent, string path, float reach, Hem hem = Hem.Hanging,
-            float drop = 0, FacilityDoor? sash = null)
+            float drop = 0, FacilityDoor? sash = null, float draft = 1f, int draftEdge = 0)
         {
             if (parent.GetNodeOrNull<MeshInstance3D>(path) is not { Mesh: ArrayMesh source } part
                 || source.GetSurfaceCount() != 1 || source.GetBlendShapeCount() != 0) return;
@@ -54,23 +67,26 @@ public partial class Act1ConnectedWorld
             // the node origin nor the centre of its parent is a useful wind sample.
             var centre = local * bounds.GetCenter();
             var edges = hem switch { Hem.Table => 4, Hem.DoubleBed => 3, Hem.SingleBed => 2, _ => 1 };
-            // Identically cut window panels share targets. Their weights and
-            // colours live on the instances and follow different hinges.
-            if (sash is not null && curtains.TryGetValue((path, bounds), out var shared))
+            // Coats and identically cut window panels share targets. Their
+            // weights, dimensions and colours remain local to each instance.
+            var cut = hem == Hem.Coat ? "Coat" : parent != room ? path : null;
+            if (cut is not null && cuts.TryGetValue((cut, bounds), out var shared))
                 part.Mesh = shared;
             else
             {
                 var baked = BakeBabaiCloth(source, bounds, hem, reach, drop, edges);
                 if (baked is null) return;
-                if (sash is not null) curtains.Add((path,bounds), baked);
+                if (cut is not null) cuts.Add((cut, bounds), baked);
                 part.Mesh = baked;
             }
             _babaiCloths.Add(new BabaiCloth(part, local.AffineInverse(), centre, bounds,
-                edges, Mathf.Sign(reach), sash, _babaiCloths.Count * 2.4f));
+                edges, Mathf.Sign(reach), sash, draft, draftEdge, _babaiCloths.Count * 2.4f,
+                hem switch { Hem.Coat => 8.5f, Hem.DoubleBed or Hem.SingleBed => 10f, Hem.Table => 14f,
+                    _ => parent == room ? 11f : 8f }));
         }
     }
 
-    private enum Hem { Hanging, Table, DoubleBed, SingleBed }
+    private enum Hem { Hanging, Coat, Table, DoubleBed, SingleBed }
 
     // Bake the two directions of a hanging fold, or one independently moving
     // skirt per free edge. Absolute targets keep the original normals, tangents,
@@ -81,7 +97,7 @@ public partial class Act1ConnectedWorld
         var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
         var uv = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
         var extent = Vector2.Zero;
-        if (hem != Hem.Hanging)
+        if (edges > 1)
             foreach (var p in uv) extent = extent.Max(p.Abs());
         var mesh = new ArrayMesh { BlendShapeMode = Mesh.BlendShapeMode.Normalized,
             CustomAabb = bounds.Grow(Mathf.Abs(reach) * 1.25f) };
@@ -93,7 +109,7 @@ public partial class Act1ConnectedWorld
             for (var i = 0; i < points.Length; i++)
             {
                 var p = points[i];
-                if (hem == Hem.Hanging)
+                if (edges == 1)
                 {
                     float fall = Mathf.Clamp((bounds.End.Y - p.Y) / bounds.Size.Y, 0, 1);
                     float across = (p.X - bounds.GetCenter().X) / bounds.Size.X;
@@ -139,7 +155,8 @@ public partial class Act1ConnectedWorld
     {
         if (_babaiClothRoom is not { } room) return;
         if (player is not { ReducedMotion: false, InIntro: false, VehicleControlled: false,
-                SessionTransitionActive: false } || !BabaiWindowsActive || !IsBuilt || !IsInstanceValid(room))
+                SessionTransitionActive: false } || !BabaiWindowsActive || !IsBuilt
+            || (player.ModalOpen && _restView is null) || !IsInstanceValid(room))
         {
             Sleep();
             return;
@@ -185,7 +202,8 @@ public partial class Act1ConnectedWorld
     }
 
     private sealed class BabaiCloth(MeshInstance3D part, Transform3D toLocal, Vector3 centre,
-        Aabb bounds, int edges, float facing, FacilityDoor? sash, float phase)
+        Aabb bounds, int edges, float facing, FacilityDoor? sash, float draft, int draftEdge,
+        float phase, float frequency)
     {
         private readonly float _floor = Mathf.Floor(centre.Y / BabaiHousePlan.Storey) * BabaiHousePlan.Storey;
         private readonly ClothSpring[] _springs = new ClothSpring[edges];
@@ -226,18 +244,21 @@ public partial class Act1ConnectedWorld
                     // A wall behind a hook blocks the player's wake.
                     if (dz * facing < -.035f) pull = 0;
                     if ((toLocal.Basis * travel).X < 0) pull = -pull;
-                    if (sash is not null && d2 < 12.25f && IsInstanceValid(sash.Hinge))
+                }
+                if (i == draftEdge && sash is not null && d2 < 12.25f && IsInstanceValid(sash.Hinge))
+                {
+                    float open = Mathf.Clamp((sash.Hinge.Rotation.Y - sash.RestYaw) /
+                        (sash.OpenYaw - sash.RestYaw), 0, 1);
+                    if (open > .001f)
                     {
-                        float open = Mathf.Clamp((sash.Hinge.Rotation.Y - sash.RestYaw) /
-                            (sash.OpenYaw - sash.RestYaw), 0, 1);
                         float breeze = .58f + .21f * Mathf.Sin(time*2.3f + phase) + .13f * Mathf.Sin(time*3.7f + phase*.6f);
-                        pull += open * breeze * Mathf.SmoothStep(0, 1, 1f - d2 / 12.25f);
+                        pull += open * draft * breeze * Mathf.SmoothStep(0, 1, 1f - d2 / 12.25f);
                     }
                 }
                 ref var spring = ref _springs[i];
                 if (pull == 0 && spring.Sleeping) continue;
                 float last = spring.Offset;
-                spring.Step(Mathf.Clamp(pull, -1, 1), dt, sash is not null ? 8f : edges == 1 ? 11f : 14f);
+                spring.Step(Mathf.Clamp(pull, -1, 1), dt, frequency);
                 _active |= !spring.Sleeping;
                 if (edges == 1)
                 {

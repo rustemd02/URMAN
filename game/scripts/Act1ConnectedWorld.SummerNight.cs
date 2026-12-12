@@ -140,7 +140,7 @@ public partial class Act1ConnectedWorld
                 previous = tip;
             }
             if (previous == porch) cell.StringLights(porch, Yard(5.96f, 2.81f, BabaiHousePlan.WallFront + .17f), night);
-            cell.Lamp(Yard(StyleBenchmarkInteriorFactory.DoorX + .86f, 1.97f, 3.92f), 1.2f);
+            cell.Lamp(Yard(StyleBenchmarkInteriorFactory.DoorX + .89f, 1.725f, BabaiHousePlan.WallFront + .418f), 1.2f);
             cell.Swarm(NightGround(Yard(5.32f, 0, 5.04f)), 5, 1.57f);
             cell.Swarm(NightGround(Yard(-4.64f, 0, 5.1f)), 3, 1.24f);
             cell.Mist(NightGround(Yard(6.11f, 0, 6.14f)), 6.5f);

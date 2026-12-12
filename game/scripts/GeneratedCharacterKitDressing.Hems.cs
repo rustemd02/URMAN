@@ -19,7 +19,8 @@ internal partial class VillageGarmentMotion : VisibleOnScreenNotifier3D, IAccess
     private Cut _cut;
     private int _hip;
     private Vector3 _attachment;
-    private bool _sheltered, _reduced, _prepared, _sampling;
+    private Vector3? _shelterAnchor;
+    private bool _sheltered, _underCover, _reduced, _prepared, _sampling;
     private float _elapsed, _phase, _airSample;
     private Vector2 _anchor, _speed, _wind, _fairWind, _swing, _velocity;
     private Vector3 _weights;
@@ -28,28 +29,35 @@ internal partial class VillageGarmentMotion : VisibleOnScreenNotifier3D, IAccess
 
     internal static void Attach(Node3D actor, MeshInstance3D[] selected, string id, string prefix, bool sheltered)
     {
-        // Metres in village_tailor.py's bind pose. Some hems span two meshes:
-        // Gulsina's printed dress and the border sewn to it, for example.
-        bool neighbour = id == "background_resident" || id.StartsWith("resident-", StringComparison.Ordinal);
+        if (id is "prologue-mansur" or "aidar-first-person" or "police-duty-officer") return;
+        MeshInstance3D? Worn(string piece)
+        {
+            var name = $"{prefix}_{piece}_LOD0";
+            return selected.FirstOrDefault(mesh => mesh.Visible && mesh.Name == name);
+        }
+
+        // Match the visible costume after VillageFabric.WearLayer. The shop
+        // apron covers the knit, whereas the clinic tunic replaces it.
+        // All measurements are metres in village_tailor.py's bind pose.
         Cut cut = prefix switch
         {
-            "Resident" when neighbour => new(.862f, 1.010f, .010f, ["WorkJacket"]),
-            "Gulsina" when neighbour || id == "gulsina" => new(.411f, .690f, .023f, ["Coat", "Skirt"]),
-            "Mansur" when neighbour || id == "mansur" => new(.788f, .937f, .008f, ["Coat", "CoatSkirt"]),
-            "Tamara" when neighbour || id == "tamara" => new(.823f, .968f, .009f, ["Coat", "Skirt"]),
-            "Rinat" when neighbour || id == "rinat" => new(.905f, 1.066f, .011f, ["Coat", "CoatSkirt"]),
-            "PhoneGuy" when neighbour || id == "phone_guy" => new(.936f, 1.068f, .007f, ["Coat", "CoatSkirt"]),
-            "Alsu" when neighbour || id == "alsu" => new(.964f, 1.152f, .006f, ["Coat", "CoatSkirt", "Sash"]),
-            "Naila" when id == "razilya" => new(.589f, .868f, .017f, ["Apron"]),
-            "Naila" when id == "naila" => new(.787f, .952f, .009f, ["Clinic"]),
+            "Resident" => new(.862f, 1.010f, .010f, ["WorkJacket"]),
+            "Gulsina" => new(.411f, .690f, .023f, ["Coat", "Skirt"]),
+            "Mansur" => new(.788f, .937f, .008f, ["Coat", "CoatSkirt"]),
+            "Tamara" => new(.823f, .968f, .009f, ["Coat", "Skirt"]),
+            "Rinat" => new(.905f, 1.066f, .011f, ["Coat", "CoatSkirt"]),
+            "PhoneGuy" => new(.936f, 1.068f, .007f, ["Coat", "CoatSkirt"]),
+            "Alsu" => new(.964f, 1.152f, .006f, ["Coat", "CoatSkirt", "Sash"]),
+            "Naila" when Worn("Apron") is not null => new(.589f, .868f, .017f, ["Apron"]),
+            "Naila" when Worn("Clinic") is not null => new(.787f, .952f, .009f, ["Clinic"]),
+            "Naila" => new(.9624f, 1.043f, .003f, ["Coat", "CoatSkirt", "Sash"]),
             _ => default
         };
         if (cut.Panels is null) return;
         var panels = new MeshInstance3D[cut.Panels.Length];
         for (int i = 0; i < panels.Length; i++)
         {
-            var name = $"{prefix}_{cut.Panels[i]}_LOD0";
-            var part = selected.FirstOrDefault(mesh => mesh.Visible && mesh.Name == name);
+            var part = Worn(cut.Panels[i]);
             if (part?.Mesh is not ArrayMesh mesh || part.Skin is null || mesh.GetBlendShapeCount() != 0) return;
             panels[i] = part;
         }
@@ -99,6 +107,7 @@ internal partial class VillageGarmentMotion : VisibleOnScreenNotifier3D, IAccess
     private void Rest()
     {
         _sampling = false;
+        _shelterAnchor = null;
         _swing = _speed = _velocity = Vector2.Zero;
         ApplyWeights(Vector3.Zero);
     }
@@ -110,7 +119,8 @@ internal partial class VillageGarmentMotion : VisibleOnScreenNotifier3D, IAccess
         float dt = _elapsed;
         _elapsed = 0;
         var camera = GetViewport().GetCamera3D();
-        float distance = camera?.GlobalPosition.DistanceTo(_actor.GlobalPosition) ?? float.PositiveInfinity;
+        var position = _actor.GlobalPosition;
+        float distance = camera?.GlobalPosition.DistanceTo(position) ?? float.PositiveInfinity;
         if (distance >= FadeEnd || !_panels[0].IsVisibleInTree())
         {
             Rest();
@@ -142,7 +152,7 @@ internal partial class VillageGarmentMotion : VisibleOnScreenNotifier3D, IAccess
         if (!_sheltered && _airSample <= 0)
         {
             _airSample = .42f;
-            _wind = SampleWind(belt);
+            _wind = SampleWind(position, belt);
         }
         var speed = _speed.Lerp(step / dt, 1f - Mathf.Exp(-dt * 13f));
         var acceleration = (speed - _speed) / dt;
@@ -165,12 +175,14 @@ internal partial class VillageGarmentMotion : VisibleOnScreenNotifier3D, IAccess
         ApplyWeights(w / Mathf.Max(3f, w.X + w.Y + w.Z));
     }
 
-    private Vector2 SampleWind(Vector3 belt)
+    private Vector2 SampleWind(Vector3 position, Vector3 belt)
     {
         if (_weather is null || !IsInstanceValid(_weather))
         {
-            _weather = GetTree().GetFirstNodeInGroup("act1_connected_world")
-                ?.GetNodeOrNull<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld");
+            _shelterAnchor = null;
+            if (GetTree().GetFirstNodeInGroup("act1_connected_world") is not Act1ConnectedWorld { IsBuilt: true } world)
+                return Vector2.Zero;
+            _weather = world.GetNodeOrNull<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld");
             // Warm seasons have an atmosphere profile but no snow emitter.
             if (_weather is not null && !VillageSeason.Winter)
             {
@@ -178,7 +190,16 @@ internal partial class VillageGarmentMotion : VisibleOnScreenNotifier3D, IAccess
                 _fairWind = climate.WindDirection * (climate.WindSpeed / (AtmosphereProfiles.AuthoredWindSpeed * 2.4f));
             }
         }
-        if (_weather is null || _weather.IsPrecipitationSheltered(belt)) return Vector2.Zero;
+        if (_weather is null) return Vector2.Zero;
+        // Shelter volumes are fixed after world construction. A breathing
+        // animation moves the belt even on a stationary actor. Only walking
+        // moves the root, while the wind itself can change at any time.
+        if (_shelterAnchor is not { } last || last.DistanceSquaredTo(position) >= .01f)
+        {
+            _shelterAnchor = position;
+            _underCover = _weather.IsPrecipitationSheltered(belt);
+        }
+        if (_underCover) return Vector2.Zero;
         if (!VillageSeason.Winter) return _fairWind;
         var air = _weather.ExteriorWindVector;
         return new Vector2(air.X, air.Z) / (AtmosphereProfiles.AuthoredWindSpeed * 1.6f);
@@ -251,6 +272,14 @@ internal partial class VillageGarmentMotion : VisibleOnScreenNotifier3D, IAccess
                 for (int i = 0; i < points.Length; i++)
                 {
                     var p = points[i];
+                    // The knit lining is tucked into the trousers 4 mm below
+                    // the outer welt. Its next ring is above the pin line.
+                    // Allow 1 mm for rounding on the actual stitched edge.
+                    if (p.Y < cut.Edge - .001f || p.Y >= cut.Pin)
+                    {
+                        vertices[i] = p;
+                        continue;
+                    }
                     float x = p.X - centre;
                     float loose = (1f - Mathf.SmoothStep(cut.Edge, cut.Pin, p.Y))
                         * (1f - Mathf.SmoothStep(.275f, .32f, Mathf.Abs(x)));
