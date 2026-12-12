@@ -17,6 +17,10 @@ public partial class Act1ConnectedWorld
         _babaiCloths.Clear();
         _babaiCurtainSources.Clear();
         _lastClothFeet = null;
+        var houseFromWorld = room.GlobalTransform.AffineInverse();
+        var climate = VillageSeason.Exterior(false);
+        var wind = new Vector3(climate.WindDirection.X, 0, climate.WindDirection.Y)
+            * Mathf.Clamp(climate.WindSpeed / AtmosphereProfiles.AuthoredWindSpeed, 0, 1.35f);
         var cuts = new Dictionary<(string Panel, Aabb Bounds), ArrayMesh>();
         var windows = new Dictionary<string, FacilityDoor>();
         foreach (var door in _facilityDoors)
@@ -61,7 +65,7 @@ public partial class Act1ConnectedWorld
         {
             if (parent.GetNodeOrNull<MeshInstance3D>(path) is not { Mesh: ArrayMesh source } part
                 || source.GetSurfaceCount() != 1 || source.GetBlendShapeCount() != 0) return;
-            var local = room.GlobalTransform.AffineInverse() * part.GlobalTransform;
+            var local = houseFromWorld * part.GlobalTransform;
             var bounds = source.GetAabb();
             // DrapedFabric bakes the pole's position into the vertices. Neither
             // the node origin nor the centre of its parent is a useful wind sample.
@@ -81,6 +85,13 @@ public partial class Act1ConnectedWorld
             }
             if (part.MaterialOverride is ShaderMaterial fabric)
                 part.MaterialOverride = PainterlyMaterialLibrary.ForMovingCloth(fabric);
+            // The emitter itself stops under a roof. Sample the season's
+            // prevailing wind against the fixed reveal, never the rotating sash.
+            if (sash is not null)
+            {
+                var inward = -sash.Hinge.GetParent<Node3D>().GlobalBasis.Z.Normalized();
+                draft *= .55f + .45f * Mathf.Max(0, wind.Dot(inward));
+            }
             _babaiCloths.Add(new BabaiCloth(part, local.AffineInverse(), centre, bounds,
                 edges, Mathf.Sign(reach), sash, draft, draftEdge, _babaiCloths.Count * 2.4f,
                 hem switch { Hem.Coat => 8.5f, Hem.DoubleBed or Hem.SingleBed => 10f, Hem.Table => 14f,
@@ -170,16 +181,22 @@ public partial class Act1ConnectedWorld
         // The seated camera moves to the cushion or the porch bench. It can
         // see an open window but must not kick up a wake during a camera cut.
         if (resting is not null) feet = room.ToLocal(resting.GlobalPosition) with { Y = feet.Y };
-        var front = resting is not null && resting.Seat == _porchSeat ? BabaiHousePlan.PorchEnd : BabaiHousePlan.Front;
-        if ((player.ModalOpen && resting is null) || feet.X < BabaiHousePlan.West || feet.X > BabaiHousePlan.East
-            || feet.Z < BabaiHousePlan.Back || feet.Z > front)
+        // An open curtain is still visible from the path or the porch.
+        // Keep the 3.5 m breeze fade outside too, without carrying the
+        // player's wake through the wall to a towel hanging on the other side.
+        const float reach = 3.5f;
+        if ((player.ModalOpen && resting is null) || feet.X < BabaiHousePlan.West - reach || feet.X > BabaiHousePlan.East + reach
+            || feet.Z < BabaiHousePlan.Back - reach || feet.Z > BabaiHousePlan.Front + reach)
         {
             Sleep();
             return;
         }
 
-        var travel = resting is null ? feet - (_lastClothFeet ?? feet) : Vector3.Zero;
-        _lastClothFeet = resting is null ? feet : null;
+        bool indoors = feet.X >= BabaiHousePlan.West && feet.X <= BabaiHousePlan.East
+            && feet.Z >= BabaiHousePlan.Back && feet.Z <= BabaiHousePlan.Front;
+        bool walking = indoors && resting is null;
+        var travel = walking ? feet - (_lastClothFeet ?? feet) : Vector3.Zero;
+        _lastClothFeet = walking ? feet : null;
         travel.Y = 0;
         // A projected save, teleport or long frame must not create a gust.
         if (elapsed > .15f || travel.LengthSquared() > .36f) travel = Vector3.Zero;
@@ -251,7 +268,10 @@ public partial class Act1ConnectedWorld
                         (sash.OpenYaw - sash.RestYaw), 0, 1);
                     if (open > .001f)
                     {
-                        float breeze = .58f + .21f * Mathf.Sin(time*2.3f + phase) + .13f * Mathf.Sin(time*3.7f + phase*.6f);
+                        // Both sides of the window catch the same gust,
+                        // with a smaller flutter of their own.
+                        float breeze = .58f + .21f * Mathf.Sin(time*2.3f + centre.X*.28f + centre.Z*.33f)
+                            + .13f * Mathf.Sin(time*3.7f + phase*.6f);
                         pull += open * draft * breeze * Mathf.SmoothStep(0, 1, 1f - d2 / 12.25f);
                     }
                 }
