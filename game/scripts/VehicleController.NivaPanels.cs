@@ -74,6 +74,20 @@ public partial class VehicleController
             return target;
         }
 
+        if (_babayFinish is { } finish)
+        {
+            _nivaWash = Target("WashBody","Вымыть Ниву",new(.953f,.85f,.12f),new(.065f,.8f,1.05f));
+            _nivaWash.SetPresentationEnabled(false);
+            _nivaWash.PresentationRepeat = () =>
+            {
+                if (Driver is not null || !finish.Call("needs_wash").AsBool()) return;
+                finish.Call("wash_body");
+                _nivaWash.SetPresentationEnabled(false);
+                _fleet.MarkDirty();
+                if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
+                    player.NotifyTraversal("Грязь смыта. Повреждения остались.");
+            };
+        }
         var bonnet = Target("HoodGrip", "Открыть капот", new(0, 1.21f, front), new(1.46f, .78f, .05f));
         var boot = Target("HatchGrip", "Открыть багажник", new(0, 1.25f, rear), new(1.29f, .86f, .05f));
         var lamp = Target("WorkLamp", MountLamp,

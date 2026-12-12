@@ -24,7 +24,7 @@ public partial class OldPcUi
     private void BuildTapeDeck(Control parent)
     {
         AudioSettingsService.EnsureBuses();
-        _tape = new AudioStreamPlayer { Name = "Deck", Bus = AudioSettingsService.LoudspeakerBus, VolumeDb = -10 };
+        _tape = new AudioStreamPlayer { Name = "Deck", Bus = AudioSettingsService.AmbienceBus, VolumeDb = -10 };
         parent.AddChild(_tape);
         _tape.Finished += () => PlayTape(_repeatSong ? _song : _song+1);
         _lcd = new Label { Name = "Display", ClipText = true, CustomMinimumSize = new(0,72),

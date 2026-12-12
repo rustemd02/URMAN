@@ -341,6 +341,7 @@ public partial class JournalUi
         // photo state changes when the player examines the book's construction.
         Pose(_bookInspectionModel, open ? "open" : "close");
         Pose(_bookInspectionHands, open ? "hold_open" : "hold_closed");
+        if (_bookInspectionOpenPose != open) UiFoley.Play(_foley, open ? "prints" : "book_close");
         _bookInspectionOpenPose = open;
         RefreshBookInspectionPhoto();
         if (_bookInspectionViewport is not null) _bookInspectionViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;

@@ -21,58 +21,89 @@ public static partial class VehicleVisualFactory
     {
         _nivaModel = null;
         ModelMaterials.Clear();
-        _nivaBodyPresentationMesh = null;
+        NivaMeshes.Clear();
         // VIS-105 glass/snow finishes live in the same retained-material cache.
         FinishCache.Clear();
     }
 
-    /// <summary>
-    /// One named presentation mesh from the Blender-authored Niva (NivaBody,
-    /// NivaWheel or NivaRadio), re-materialled by the cabin's own rules. The
-    /// mesh has no collision; the vehicle's hull and wheel shapes stay authoritative.
-    /// </summary>
-    private static MeshInstance3D NivaModelPart(Node3D parent, string partName, string instanceName)
+    // Cache immutable resources, never tree nodes. Each car gets its own hinges
+    // and lamp materials, but reads the large shell arrays only once per import.
+    private static readonly Dictionary<string, (Mesh Mesh, Transform3D Pose)> NivaMeshes = new(StringComparer.Ordinal);
+
+    private static (Mesh Mesh, Transform3D Pose) NivaSource(string name)
     {
-        var model = _nivaModel is not null && GodotObject.IsInstanceValid(_nivaModel)
-            ? _nivaModel
-            : _nivaModel = ResourceLoader.Load<PackedScene>(NivaModelPath)
+        if (NivaMeshes.TryGetValue(name, out var cached) && GodotObject.IsInstanceValid(cached.Mesh)) return cached;
+        if (_nivaModel is null || !GodotObject.IsInstanceValid(_nivaModel))
+            _nivaModel = ResourceLoader.Load<PackedScene>(NivaModelPath)
                 ?? throw new InvalidOperationException("Niva model is missing: " + NivaModelPath);
-        var scene = model.Instantiate<Node3D>();
+        var scene = _nivaModel.Instantiate<Node3D>();
         try
         {
-            var source = scene.FindChild(partName, true, false) as MeshInstance3D
-                ?? throw new InvalidOperationException($"Niva model has no {partName} mesh.");
-            var part = new MeshInstance3D { Name = instanceName, Transform = source.Transform };
-            // Same batching contract as the procedural parts: the authored count
-            // (Blender extras) must equal what the import actually carries.
-            var authoredCorners = AuthoredCorners(source);
-            var importedCorners = 0;
-            for (var surface = 0; surface < source.Mesh.GetSurfaceCount(); surface++)
+            foreach (var source in scene.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
             {
-                using var arrays = source.Mesh.SurfaceGetArrays(surface);
-                var indices = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
-                importedCorners += indices.Length > 0 ? indices.Length : arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Length;
+                if (source.Name == "NivaInterior") continue; // Fitted live cabin owns this space.
+                var mesh = source.Mesh;
+                var expected = AuthoredCorners(source);
+                var actual = 0;
+                for (var surface = 0; surface < mesh.GetSurfaceCount(); surface++)
+                {
+                    using var arrays = mesh.SurfaceGetArrays(surface);
+                    var indices = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+                    actual += indices.Length > 0 ? indices.Length : arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Length;
+                }
+                if (actual != expected)
+                    throw new InvalidOperationException($"{source.Name} lost triangles on import: authored {expected}, imported {actual}.");
+                mesh.SetMeta("expectedTriangleCorners", expected);
+                mesh.SetMeta("manualTriangleCorners", expected);
+                NivaMeshes[source.Name.ToString()] = (mesh, source.Transform);
             }
-            if (authoredCorners != importedCorners)
-                throw new InvalidOperationException($"{partName} lost triangles on import: authored {authoredCorners}, imported {importedCorners}.");
-            source.Mesh.SetMeta("expectedTriangleCorners", authoredCorners);
-            source.Mesh.SetMeta("manualTriangleCorners", authoredCorners);
-            part.Mesh = partName == "NivaBody" ? NivaBodyPresentationMesh(source) : source.Mesh;
-            for (var surface = 0; surface < part.Mesh.GetSurfaceCount(); surface++)
-            {
-                var authored = part.Mesh.SurfaceGetMaterial(surface)?.ResourceName ?? string.Empty;
-                part.SetSurfaceOverrideMaterial(surface, ModelMaterial(
-                    authored, partName == "NivaWheel", partName == "NivaInterior"));
-            }
-            part.SetMeta("assetSource", NivaModelPath);
-            part.SetMeta("collisionAuthority", "none; VehicleController hull and wheel shapes");
-            parent.AddChild(part);
-            return part;
+            return NivaMeshes[name];
         }
-        finally
+        finally { scene.Free(); }
+    }
+
+    private static MeshInstance3D NivaModelPart(Node3D parent, string partName, string instanceName, bool district = false)
+    {
+        var (mesh, pose) = NivaSource(partName);
+        var part = new MeshInstance3D { Name = instanceName, Mesh = mesh, Transform = pose };
+        for (var i = 0; i < mesh.GetSurfaceCount(); i++)
         {
-            scene.Free();
+            var source = mesh.SurfaceGetMaterial(i);
+            var slot = source?.ResourceName ?? string.Empty;
+            // Keep the baked UV maps for worn steel, lenses, tyres and engine.
+            // A colour-only replacement erases the stamped rim and radiator.
+            if (slot is "NivaMechanical" or "NivaTrim" or "NivaOptics") continue;
+            if (slot is "NivaEnamel" or "NivaHeadlamps" or "NivaTailLamps")
+            {
+                var finish = (StandardMaterial3D)source!.Duplicate();
+                if (slot == "NivaEnamel")
+                {
+                    finish.AlbedoColor = new Color(district ? "e2e4df" : "769281");
+                    finish.ClearcoatEnabled = true;
+                    finish.Clearcoat = .44f;
+                    finish.ClearcoatRoughness = .24f;
+                }
+                else
+                {
+                    finish.Emission = slot == "NivaHeadlamps" ? new Color("ffe6b4") : new Color("ff1c0c");
+                    finish.EmissionTexture = finish.AlbedoTexture;
+                    finish.EmissionEnabled = false;
+                    part.SetMeta(slot, i);
+                }
+                part.SetSurfaceOverrideMaterial(i, finish);
+            }
+            else if (slot == "83988c__glass")
+            {
+                var pane = (StandardMaterial3D)GlassFinish("83988c").Duplicate();
+                pane.AlbedoColor = new Color(.48f, .57f, .53f, district ? .29f : .14f);
+                part.SetSurfaceOverrideMaterial(i, pane);
+            }
+            else part.SetSurfaceOverrideMaterial(i, ModelMaterial(slot, partName == "NivaWheel"));
         }
+        part.SetMeta("assetSource", NivaModelPath);
+        part.SetMeta("collisionAuthority", "none; vehicle or parked body owns collision");
+        parent.AddChild(part);
+        return part;
     }
 
     private static int AuthoredCorners(Node source)
@@ -85,7 +116,7 @@ public static partial class VehicleVisualFactory
 
     private static Material ModelMaterial(string authoredName, bool isNivaWheel = false, bool isNivaInterior = false)
     {
-        // The generator authors every finish as "<6 hex>__<surface>"
+        // The generator authors each untextured finish as "<6 hex>__<surface>"
         // (tools/blender/generate_niva.py); anything else is a hand-renamed slot
         // that would silently take the old 808080 default grey. VIS-105 forbids a
         // default grey on transport, so it is a build-time error instead.

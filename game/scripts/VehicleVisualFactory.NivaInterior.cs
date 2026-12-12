@@ -4,12 +4,22 @@ namespace Urman.Godot;
 
 public static partial class VehicleVisualFactory
 {
-    private static void BuildNivaInterior(Node3D root)
+    private static void BuildNivaInterior(Node3D root, bool district)
     {
         var cabin = new Batch(root, "NivaInterior", interiorFinishes: true);
         // Continuous padded dash, with the live instruments and imported radio
         // inset into it. The old GLB interior is never added to this vehicle.
-        cabin.RoundedBox(new(1.52f, .22f, .31f), new(0, .992f, -.556f), .035f, "262826", "plastic");
+        if (district)
+            cabin.RoundedBox(new(1.52f, .22f, .31f), new(0, .992f, -.556f), .035f, "262826", "plastic");
+        else
+        {
+            // The lid and its shelf in niva_cabin.gd open into this void.
+            // Retain a continuous padded top from vent to vent.
+            cabin.RoundedBox(new(1.52f, .102f, .31f), new(0, 1.051f, -.556f), .018f, "262826", "plastic");
+            cabin.RoundedBox(new(1.084f, .120f, .31f), new(-.218f, .942f, -.556f), .011f, "262826", "plastic");
+            cabin.RoundedBox(new(.094f, .120f, .31f), new(.713f, .942f, -.556f), .011f, "262826", "plastic");
+            cabin.Box(new(.344f, .019f, .300f), new(.495f, .8915f, -.558f), "262826", "plastic");
+        }
         cabin.RoundedBox(new(.46f, .205f, .15f), new(-.44f, 1.085f, -.481f), .028f, "262826", "plastic");
         cabin.RoundedBox(new(.405f, .151f, .006f), new(-.44f, 1.092f, -.402f), .012f, "151b18", "plastic");
         cabin.RoundedBox(new(.30f, .30f, .075f), new(.10f, .929f, -.412f), .018f, "262826", "plastic");
@@ -19,36 +29,51 @@ public static partial class VehicleVisualFactory
             cabin.RoundedBox(new(.018f, .013f, .013f), new(.06f + i * .04f, .91f - i * .025f, -.367f),
                 .003f, "8f948c", "metal");
         }
-        foreach (var x in new[] { -.69f, .30f, .67f })
+        if (district)
         {
-            cabin.RoundedBox(new(.115f, .048f, .009f), new(x, 1.034f, -.397f), .008f, "141614", "plastic");
-            for (var slat = 0; slat < 3; slat++)
-                cabin.Box(new(.097f, .003f, .009f), new(x, 1.022f + slat * .012f, -.390f), "383c36", "plastic");
+            foreach (var x in new[] { -.69f, .30f, .67f })
+            {
+                cabin.RoundedBox(new(.115f, .048f, .009f), new(x, 1.034f, -.397f), .008f, "141614", "plastic");
+                for (var slat = 0; slat < 3; slat++)
+                    cabin.Box(new(.097f, .003f, .009f), new(x, 1.022f + slat * .012f, -.390f), "383c36", "plastic");
+            }
         }
-        // Glovebox is a narrow recessed seam in the same fascia, not a second slab.
-        cabin.Beam(new(.325f, .955f, -.399f), new(.665f, .955f, -.399f), .0015f, "141614", "plastic");
-        cabin.RoundedBox(new(.045f, .012f, .009f), new(.495f, .971f, -.397f), .003f, "1b1d1b", "plastic");
-        cabin.Beam(new(.36f, 1.083f, -.413f), new(.38f, 1.119f, -.393f), .009f, "1b1d1b", "plastic");
-        cabin.Beam(new(.38f, 1.119f, -.393f), new(.62f, 1.119f, -.393f), .009f, "1b1d1b", "plastic");
-        cabin.Beam(new(.62f, 1.119f, -.393f), new(.64f, 1.083f, -.413f), .009f, "1b1d1b", "plastic");
+        if (district)
+        {
+            // Glovebox is a narrow recessed seam in the same fascia, not a second slab.
+            cabin.Beam(new(.325f, .955f, -.399f), new(.665f, .955f, -.399f), .0015f, "141614", "plastic");
+            cabin.RoundedBox(new(.045f, .012f, .009f), new(.495f, .971f, -.397f), .003f, "1b1d1b", "plastic");
+        }
+        if (district)
+        {
+            cabin.Beam(new(.36f, 1.083f, -.413f), new(.38f, 1.119f, -.393f), .009f, "1b1d1b", "plastic");
+            cabin.Beam(new(.38f, 1.119f, -.393f), new(.62f, 1.119f, -.393f), .009f, "1b1d1b", "plastic");
+            cabin.Beam(new(.62f, 1.119f, -.393f), new(.64f, 1.083f, -.413f), .009f, "1b1d1b", "plastic");
+        }
         // Column ends at the wheel pivot. Keeping both on the same axis avoids
         // a floating rim; all controller-owned pivots retain their old coordinates.
         var hub = new Vector3(-.40f, 1.10f, -.16f);
         var columnAxis = Basis.FromEuler(new(Mathf.DegToRad(NivaSteeringTiltDegrees), 0, 0)) * Vector3.Back;
         cabin.Beam(hub - columnAxis * .32f, hub, .035f, "1b1d1b", "plastic");
-        cabin.Beam(hub - columnAxis * .11f, hub - columnAxis * .11f + new Vector3(-.14f, 0, 0),
-            .008f, "1b1d1b", "plastic");
+        if (district)
+        {
+            cabin.Beam(hub - columnAxis * .11f, hub - columnAxis * .11f + new Vector3(-.14f, 0, 0),
+                .008f, "1b1d1b", "plastic");
+        }
         cabin.Beam(new(-.58f, .80f, -.60f), new(-.58f, .64f, -.53f), .012f, "2e332e", "metal");
         cabin.RoundedBox(new(.07f, .075f, .014f), new(-.58f, .62f, -.52f), .005f, "141614", "rubber", new(-35, 0, 0));
         cabin.RoundedBox(new(.29f, .13f, 1.28f), new(0, .558f, .02f), .05f, "33312d", "carpet");
-        cabin.Cylinder(.045f, .025f, new(.015f, .635f, -.19f), "141614", "rubber");
-        cabin.Beam(new(.015f, .635f, -.19f), new(.02f, .855f, -.14f), .012f, "2e332e", "metal");
-        cabin.Sphere(new(.025f, .028f, .025f), new(.02f, .855f, -.14f), "1b1d1b", "plastic");
-        foreach (var x in new[] { -.07f, .075f })
+        if (district)
         {
-            cabin.Cylinder(.025f, .02f, new(x, .632f, .02f), "141614", "rubber");
-            cabin.Beam(new(x, .64f, .02f), new(x, .76f, .06f), .009f, "2e332e", "metal");
-            cabin.Sphere(new(.018f, .022f, .018f), new(x, .76f, .06f), "1b1d1b", "plastic");
+            cabin.Cylinder(.045f, .025f, new(.015f, .635f, -.19f), "141614", "rubber");
+            cabin.Beam(new(.015f, .635f, -.19f), new(.02f, .855f, -.14f), .012f, "2e332e", "metal");
+            cabin.Sphere(new(.025f, .028f, .025f), new(.02f, .855f, -.14f), "1b1d1b", "plastic");
+            foreach (var x in new[] { -.07f, .075f })
+            {
+                cabin.Cylinder(.025f, .02f, new(x, .632f, .02f), "141614", "rubber");
+                cabin.Beam(new(x, .64f, .02f), new(x, .76f, .06f), .009f, "2e332e", "metal");
+                cabin.Sphere(new(.018f, .022f, .018f), new(x, .76f, .06f), "1b1d1b", "plastic");
+            }
         }
         foreach (var side in new[] { -1f, 1f })
         {
@@ -56,28 +81,34 @@ public static partial class VehicleVisualFactory
             NivaFrontSeat(cabin, x, side < 0);
             cabin.RoundedBox(new(.46f, .012f, .65f), new(x, .506f, -.35f), .005f, "141614", "rubber");
             cabin.RoundedBox(new(.46f, .012f, .37f), new(x, .506f, .77f), .005f, "141614", "rubber");
-            cabin.RoundedBox(new(.025f, .49f, 1.07f), new(side * .757f, .835f, -.07f), .01f, "3a3833", "vinyl");
-            cabin.RoundedBox(new(.032f, .20f, .70f), new(side * .743f, .86f, -.10f), .012f, "5a5046", "cloth");
-            cabin.RoundedBox(new(.066f, .055f, .31f), new(side * .727f, .925f, .07f), .02f, "302f2b", "vinyl");
-            cabin.RoundedBox(new(.026f, .10f, .50f), new(side * .737f, .645f, -.08f), .008f, "302f2b", "vinyl");
-            cabin.Beam(new(side * .729f, .86f, -.33f), new(side * .722f, .81f, -.38f), .008f, "8f948c", "metal");
-            cabin.Sphere(new(.013f, .013f, .013f), new(side * .719f, .81f, -.38f), "1b1d1b", "plastic");
-            cabin.RoundedBox(new(.016f, .025f, .10f), new(side * .731f, 1.003f, -.42f), .007f, "8f948c", "metal");
-            cabin.RoundedBox(new(.025f, .39f, 1.17f), new(side * .766f, .90f, 1.10f), .008f, "3a3833", "vinyl");
+            if (district)
+            {
+                cabin.RoundedBox(new(.025f, .49f, 1.07f), new(side * .757f, .835f, -.07f), .01f, "3a3833", "vinyl");
+                cabin.RoundedBox(new(.032f, .20f, .70f), new(side * .743f, .86f, -.10f), .012f, "5a5046", "cloth");
+                cabin.RoundedBox(new(.066f, .055f, .31f), new(side * .727f, .925f, .07f), .02f, "302f2b", "vinyl");
+                cabin.RoundedBox(new(.026f, .10f, .50f), new(side * .737f, .645f, -.08f), .008f, "302f2b", "vinyl");
+                cabin.Beam(new(side * .729f, .86f, -.33f), new(side * .722f, .81f, -.38f), .008f, "8f948c", "metal");
+                cabin.Sphere(new(.013f, .013f, .013f), new(side * .719f, .81f, -.38f), "1b1d1b", "plastic");
+                cabin.RoundedBox(new(.016f, .025f, .10f), new(side * .731f, 1.003f, -.42f), .007f, "8f948c", "metal");
+                cabin.RoundedBox(new(.025f, .37f, .88f), new(side * .724f, .90f, 1.025f), .008f, "3a3833", "vinyl");
+            }
+            else EarlyDoor(cabin, side);
             cabin.Beam(new(side * .739f, 1.52f, .50f), new(side * .67f, .72f, .42f), .005f, "2a2b28", "cloth");
         }
         cabin.RoundedBox(new(1.26f, .13f, .45f), new(0, .69f, 1.13f), .04f, "302f2b", "vinyl");
         cabin.RoundedBox(new(1.26f, .46f, .11f), new(0, .96f, 1.42f), .035f, "302f2b", "vinyl", new(10, 0, 0));
         cabin.RoundedBox(new(1.03f, .014f, .35f), new(0, .756f, 1.12f), .006f, "5a5046", "cloth");
         cabin.RoundedBox(new(.42f, .065f, .30f), new(.30f, .793f, 1.12f), .025f, "7b3a2d", "wool");
-        cabin.RoundedBox(new(1.46f, .012f, 1.84f), new(0, 1.636f, .615f), .005f, "c9c3b3", "headliner");
+        cabin.RoundedBox(new(1.234f, .012f, 1.473f), new(0, 1.636f, .569f), .005f, "c9c3b3", "headliner");
         foreach (var x in new[] { -.40f, .40f })
-            cabin.RoundedBox(new(.30f, .015f, .10f), new(x, 1.619f, -.27f), .006f, "bfb9a8", "vinyl");
-        cabin.Beam(new(0, 1.63f, -.33f), new(0, 1.60f, -.345f), .012f, "1b1d1b", "plastic");
-        cabin.RoundedBox(new(.17f, .05f, .022f), new(0, 1.578f, -.355f), .01f, "1b1d1b", "plastic", new(8, 0, 0));
-        cabin.Box(new(.151f, .033f, .002f), new(0, 1.578f, -.342f), "9aa8a2", "glass", new(8, 0, 0));
+            cabin.RoundedBox(new(.30f, .015f, .10f), new(x, 1.619f, -.115f), .006f, "bfb9a8", "vinyl");
+        cabin.Beam(new(0, 1.63f, -.154f), new(0, 1.60f, -.188f), .012f, "1b1d1b", "plastic");
+        cabin.RoundedBox(new(.17f, .05f, .022f), new(0, 1.578f, -.19f), .01f, "1b1d1b", "plastic", new(8, 0, 0));
+        cabin.Box(new(.151f, .033f, .002f), new(0, 1.578f, -.176f), "9aa8a2", "glass", new(8, 0, 0));
         cabin.RoundedBox(new(.12f, .021f, .07f), new(0, 1.622f, .40f), .008f, "d8d4c4", "plastic");
         cabin.Finish();
+        if (!district)
+            cabin.NameCabinSurfaces((ArrayMesh)root.GetNode<MeshInstance3D>("NivaInterior").Mesh);
         root.GetNode<MeshInstance3D>("NivaInterior").SetMeta("assetSource", "procedural fitted cabin");
     }
 
@@ -105,6 +136,14 @@ public static partial class VehicleVisualFactory
 
     private sealed partial class Batch
     {
+        // Match Finish() insertion order without assigning names to shared materials.
+        public void NameCabinSurfaces(ArrayMesh mesh)
+        {
+            var index = 0;
+            foreach (var key in _surfaces.Keys)
+                mesh.SurfaceSetName(index++, key);
+        }
+
         public void RoundedBox(Vector3 size, Vector3 pos, float radius, string color, string surface, Vector3 rotation = default)
         {
             using var tool = new SurfaceTool();

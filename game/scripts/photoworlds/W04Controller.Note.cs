@@ -9,6 +9,7 @@ public partial class W04Controller : IAccessibilitySettingsTarget
 {
     private const string DefaultCommonNote = "Это не весь вид";
     private Label3D? _commonNoteInk;
+    private AudioStreamPlayer? _pencil;
     private CanvasLayer? _commonNoteLayer;
     private ColorRect _commonNoteScreen = null!;
     private PanelContainer _commonNotePanel = null!;
@@ -240,6 +241,8 @@ public partial class W04Controller : IAccessibilitySettingsTarget
         _commonNoteSaving = false;
         if (result == RuntimeBridge.CommonNoteSaveResult.Stale) { CloseCommonNote(); return; }
         var committed = result is RuntimeBridge.CommonNoteSaveResult.Saved or RuntimeBridge.CommonNoteSaveResult.CommittedNotSaved;
+        if (committed && !_commonNoteRetrySave)
+            UiFoley.Play(_pencil ??= UiFoley.Attach(this), "pencil");
         _commonNoteReadOnly = committed;
         _commonNoteText.Text = committed ? text : _commonNoteText.Text;
         _commonNoteDefault.Visible = !committed;

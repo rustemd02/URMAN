@@ -15,6 +15,7 @@ public partial class SummerCrickets : AudioStreamPlayer
     {
         _world = (Act1ConnectedWorld)GetParent();
         _world.VisibilityChanged += FollowVisibility;
+        Bus = AudioSettingsService.OutdoorBus;
         Stream = Choir();
         VolumeDb = -80f;
     }
@@ -34,7 +35,8 @@ public partial class SummerCrickets : AudioStreamPlayer
 
     public override void _Process(double delta)
     {
-        var target = _world.IsVisibleInTree() && _world.ActiveZoneId == "village_day" ? 1f : 0f;
+        var target = _world.IsVisibleInTree() && _world.ActiveZoneId == "village_day" && VillageSeason.Summer
+            ? (VillageSeason.IsNight(false) ? 1f : .26f) : 0f;
         if (target == _gain) return;
         _gain = Mathf.MoveToward(_gain, target, (float)delta * .95f);
         VolumeDb = -29f + Mathf.LinearToDb(Mathf.Max(.002f, _gain));

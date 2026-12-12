@@ -33,6 +33,7 @@ public partial class ForestEdgePresence : Node3D
     private readonly AudioStreamPlayer3D[] _voices = new AudioStreamPlayer3D[VoiceBudget];
     private readonly RandomNumberGenerator _random = new();
     private Node3D? _edge;
+    private Act1ConnectedWorld? _village;
     private Vector3 _anchorPosition;
     private bool _anchorResolved;
     private double _now;
@@ -46,6 +47,7 @@ public partial class ForestEdgePresence : Node3D
     public void Initialize(Node3D world)
     {
         if (_voices[0] is not null) return;
+        _village = world as Act1ConnectedWorld;
         _random.Randomize();
         AudioSettingsService.EnsureBuses();
         for (var index = 0; index < _voices.Length; index++)
@@ -53,7 +55,7 @@ public partial class ForestEdgePresence : Node3D
             var voice = new AudioStreamPlayer3D
             {
                 Name = $"ForestEdgeVoice{index}",
-                Bus = AudioSettingsService.AmbienceBus,
+                Bus = AudioSettingsService.OutdoorBus,
                 VolumeDb = -18f,
                 MaxDistance = 130f,
                 UnitSize = 12f,
@@ -107,8 +109,10 @@ public partial class ForestEdgePresence : Node3D
     {
         if (_voices[0] is null) return;
         _now += Math.Min(delta, .5);
-        if (!audible || !_anchorResolved)
+        if (!audible || !_anchorResolved || _village?.AdhanPlaying == true)
         {
+            foreach (var channel in _voices)
+                if (channel.Playing) channel.Stop();
             return;
         }
 
@@ -146,7 +150,7 @@ public partial class ForestEdgePresence : Node3D
         voice.Stream = stream;
         voice.GlobalPosition = _anchorPosition + new Vector3(
             Mathf.Cos(angle) * spread, _random.RandfRange(2f, 9f), -Mathf.Abs(Mathf.Sin(angle)) * spread);
-        voice.VolumeDb = -20f + closeness * 9f + _random.RandfRange(-1.5f, 1.5f);
+        voice.VolumeDb = -23f + closeness * 8f + _random.RandfRange(-1.5f, 1.5f);
         voice.PitchScale = _random.RandfRange(.94f, 1.06f);
         voice.SetMeta("cue", sample);
         voice.Play();

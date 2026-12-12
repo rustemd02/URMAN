@@ -72,20 +72,20 @@ internal readonly record struct NivaCabinParts(
 public partial class VehicleNivaCabin : Node3D
 {
     // --- windscreen frame (tools/blender/generate_niva.py) -------------------
-    // NivaGlass_Windshield: (-.745,1.12,-.69) (.745,1.12,-.69) (.715,1.63,-.31) (-.715,1.63,-.31)
-    public static readonly Vector3 WindscreenBottomLeft = new(-.745f, 1.12f, -.69f);
-    public static readonly Vector3 WindscreenBottomRight = new(.745f, 1.12f, -.69f);
-    public static readonly Vector3 WindscreenTopRight = new(.715f, 1.63f, -.31f);
-    public static readonly Vector3 WindscreenTopLeft = new(-.715f, 1.63f, -.31f);
-    public static readonly Vector3 WindscreenNormal = new Vector3(0f, .38f, -.51f).Normalized();
-    // All four points lie on the glass. Baked front wipers are excluded from
-    // NivaBody; these are the only blades, including while parked.
-    public static readonly Vector3 WiperPivotLeft = OnWindscreen(-.06f, 1.154f);
-    public static readonly Vector3 WiperPivotRight = OnWindscreen(.16f, 1.154f);
-    public static readonly Vector3 WiperOuterLeft = OnWindscreen(-.52f, 1.15f);
-    public static readonly Vector3 WiperOuterRight = OnWindscreen(.62f, 1.15f);
-    private static Vector3 OnWindscreen(float x, float y) => new(x, y, -.69f + (y - 1.12f) * .38f / .51f);
-    public const float WiperSweepRadians = 1.02f;   // ~58.5 degrees of upward sweep
+    // Measured inside the rubber seal of the 1600. Keep the snow and both
+    // sweeps within the curved corners and just ahead of the optical pane.
+    public static readonly Vector3 WindscreenBottomLeft = new(-.637f, 1.194f, -.595f);
+    public static readonly Vector3 WindscreenBottomRight = new(.637f, 1.194f, -.595f);
+    public static readonly Vector3 WindscreenTopRight = new(.554f, 1.583f, -.277f);
+    public static readonly Vector3 WindscreenTopLeft = new(-.554f, 1.583f, -.277f);
+    public static readonly Vector3 WindscreenNormal = new Vector3(0f, .318f, -.389f).Normalized();
+    public static readonly Vector3 WiperPivotLeft = OnWindscreen(-.012f, 1.206f);
+    public static readonly Vector3 WiperPivotRight = OnWindscreen(.012f, 1.206f);
+    public static readonly Vector3 WiperOuterLeft = OnWindscreen(-.506f, 1.202f);
+    public static readonly Vector3 WiperOuterRight = OnWindscreen(.506f, 1.202f);
+    private static Vector3 OnWindscreen(float x, float y)
+        => new(x, y, WindscreenBottomLeft.Z + (y - WindscreenBottomLeft.Y) * .318f / .389f);
+    public const float WiperSweepRadians = 1.53f;   // ~88 degrees of upward sweep
     public const float WiperCycleSeconds = 1.45f;   // out stroke, return and pause
     // --- snow model -----------------------------------------------------------
     public const float SnowStartAmount = .12f;      // a parked car already carries a dusting
@@ -109,6 +109,8 @@ public partial class VehicleNivaCabin : Node3D
     private static readonly StringName SnowMoodParam = "snow_mood";
 
     private VehicleController? _controller;
+    private StandardMaterial3D? _headLens, _tailLens;
+    private (bool Lights, bool High, bool Braking)? _lastLensState;
     private VehicleFleet? _fleet;
     private ShaderMaterial? _snowMaterial;
     private Node3D? _wiperLeft;
@@ -161,6 +163,13 @@ public partial class VehicleNivaCabin : Node3D
         }
 
         _controller = ResolveController();
+        if (GetParent()?.GetNodeOrNull<MeshInstance3D>("NivaBody") is { } body)
+        {
+            StandardMaterial3D? Lens(string name) => body.HasMeta(name)
+                ? body.GetSurfaceOverrideMaterial(body.GetMeta(name).AsInt32()) as StandardMaterial3D : null;
+            _headLens = Lens("NivaHeadlamps");
+            _tailLens = Lens("NivaTailLamps");
+        }
         SetMeta("highBeamsBound", VehicleCabinState.HighBeamsBound);
         SetMeta("wipersBound", VehicleCabinState.WipersBound);
         SetMeta("cabinActionsMapped", VehicleCabinState.ActionsMapped);
@@ -186,7 +195,7 @@ public partial class VehicleNivaCabin : Node3D
     private void AnimateCabin(float dt)
     {
         var controller = _controller;
-        var wipersOn = controller is not null && VehicleCabinState.ReadWipers(controller);
+        var wipersOn = controller is not null && (VehicleCabinState.ReadWipers(controller) || controller.WasherActive);
         if (wipersOn)
         {
             _passSeconds += dt;
@@ -239,6 +248,21 @@ public partial class VehicleNivaCabin : Node3D
         ApplySnowUniforms(force: false);
         ApplySnowMood();
         UpdateHighBeams(controller);
+        var lights = _lamps.Length > 0 && _lamps[0].Visible;
+        var braking = controller?.ServiceBraking == true;
+        var high = lights && controller?.HighBeams == true;
+        if (_lastLensState == (lights, high, braking)) return;
+        _lastLensState = (lights, high, braking);
+        if (_headLens is not null)
+        {
+            _headLens.EmissionEnabled = lights;
+            _headLens.EmissionEnergyMultiplier = high ? 5f : 2.4f;
+        }
+        if (_tailLens is not null)
+        {
+            _tailLens.EmissionEnabled = lights || braking;
+            _tailLens.EmissionEnergyMultiplier = braking ? 3f : .45f;
+        }
     }
 
     /// <summary>
@@ -612,7 +636,7 @@ const float PIVOT_UR = __PIVOT_UR__;
 const float PIVOT_V = __PIVOT_V__;
 const float PARK_L = __PARK_L__;
 const float PARK_R = __PARK_R__;
-const float REACH = 0.50;
+const float REACH = 0.455;
 
 float cabin_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 

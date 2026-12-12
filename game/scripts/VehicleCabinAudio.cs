@@ -51,8 +51,11 @@ public partial class VehicleCabinAudio : Node3D
     private AudioStreamPlayer? _bedPlayer;
     private AudioStreamWav? _bedStream;
     private bool _inside;
-    private bool _cabinMute;
-    private float _cabinDb = float.PositiveInfinity;
+    private bool _passengerCar;
+    private float _glass;
+    private AudioEffectLowPassFilter? _ambientLow, _paLow;
+    private AudioEffectHighShelfFilter? _shelf;
+    private AudioEffectAmplify? _paLevel;
 
     public override void _Ready()
     {
@@ -64,6 +67,7 @@ public partial class VehicleCabinAudio : Node3D
         SetMeta("ambienceShelf", $"hz={AmbienceShelfHz};gain={AmbienceShelfGain}");
         SetMeta("paMix", $"lowPassHz={PaLowPassHz};amplifyDb={PaAmplifyDb}");
         _controller = GetParent() is { } visual ? visual.GetParent() as VehicleController : null;
+        _passengerCar = _controller is null && GetParent().Name.ToString() is "PhotoWorldNivaArrival" or "PrologueNivaRide";
     }
 
     public override void _Process(double delta)
@@ -74,7 +78,10 @@ public partial class VehicleCabinAudio : Node3D
         }
 
         var dt = Mathf.Min((float)delta, .05f);
-        var inside = _controller is not null && _controller.Driver is not null;
+        // The arrival ride uses a camera on the visual, without a driver
+        // controller. Hand the exterior back as soon as the player gets out.
+        var inside = _controller?.Driver is not null || (_passengerCar
+            && GetViewport().GetCamera3D() is { } camera && camera.GetParent() == GetParent());
         if (inside != _inside)
         {
             _inside = inside;
@@ -84,7 +91,6 @@ public partial class VehicleCabinAudio : Node3D
 
         if (_inside)
         {
-            MirrorCabinVolume();
             EnsureBedPlayer();
             if (_bedPlayer is not null && !_bedPlayer.Playing)
             {
@@ -93,6 +99,7 @@ public partial class VehicleCabinAudio : Node3D
             }
         }
 
+        UpdateGlass(dt);
         FadeBed(dt);
     }
 
@@ -113,46 +120,59 @@ public partial class VehicleCabinAudio : Node3D
     private void ApplyCabinMix()
     {
         AudioSettingsService.EnsureBuses();
-        EnsureCabinBus();
-        RemoveAppliedEffects();
+        // Turning back through the door can reverse an unfinished release.
+        if (_applied.Count != 0)
+        {
+            MoveRadioToCabin();
+            SetMeta("cabinMix", "inside");
+            return;
+        }
         var ambience = AudioServer.GetBusIndex(AudioSettingsService.AmbienceBus);
         if (ambience != -1)
         {
             // No AudioEffectAmplify on Ambience: AmbientAudioDirector's voice
-            // duck is the one Amplify owner on that bus, and its index is cached.
-            AppendEffect(ambience, new AudioEffectLowPassFilter
+            // duck is the one Amplify owner on that bus.
+            AppendEffect(ambience, _ambientLow = new AudioEffectLowPassFilter
             {
-                CutoffHz = AmbienceLowPassHz, Resonance = AmbienceLowPassResonance, Db = FilterOrder
+                CutoffHz = 19500f, Resonance = AmbienceLowPassResonance, Db = FilterOrder
             });
-            AppendEffect(ambience, new AudioEffectHighShelfFilter
+            AppendEffect(ambience, _shelf = new AudioEffectHighShelfFilter
             {
-                CutoffHz = AmbienceShelfHz, Gain = AmbienceShelfGain, Resonance = ShelfResonance
+                CutoffHz = AmbienceShelfHz, Gain = 1f, Resonance = ShelfResonance
             });
         }
 
         var loudspeaker = AudioServer.GetBusIndex(AudioSettingsService.LoudspeakerBus);
         if (loudspeaker != -1)
         {
-            AppendEffect(loudspeaker, new AudioEffectLowPassFilter
+            AppendEffect(loudspeaker, _paLow = new AudioEffectLowPassFilter
             {
-                CutoffHz = PaLowPassHz, Resonance = PaLowPassResonance, Db = FilterOrder
+                CutoffHz = 19500f, Resonance = PaLowPassResonance, Db = FilterOrder
             });
-            AppendEffect(loudspeaker, new AudioEffectAmplify { VolumeDb = PaAmplifyDb });
+            AppendEffect(loudspeaker, _paLevel = new AudioEffectAmplify { VolumeDb = 0f });
         }
 
         MoveRadioToCabin();
-        _cabinDb = float.PositiveInfinity;
-        MirrorCabinVolume();
         SetMeta("cabinMix", "inside");
         SetMeta("appliedCabinEffects", _applied.Count);
     }
 
     private void ReleaseCabinMix()
     {
-        RemoveAppliedEffects();
         RestoreRadioBus();
         SetMeta("cabinMix", "outside");
-        SetMeta("appliedCabinEffects", _applied.Count);
+    }
+
+    private void UpdateGlass(float dt)
+    {
+        if (_applied.Count == 0 || (_inside && _glass >= 1f)) return;
+        _glass = Mathf.MoveToward(_glass, _inside ? 1f : 0f, dt / (_inside ? .26f : .42f));
+        var mix = Mathf.SmoothStep(0f, 1f, _glass);
+        if (_ambientLow is not null) _ambientLow.CutoffHz = 19500f * Mathf.Pow(AmbienceLowPassHz / 19500f, mix);
+        if (_shelf is not null) _shelf.Gain = Mathf.Lerp(1f, AmbienceShelfGain, mix);
+        if (_paLow is not null) _paLow.CutoffHz = 19500f * Mathf.Pow(PaLowPassHz / 19500f, mix);
+        if (_paLevel is not null) _paLevel.VolumeDb = PaAmplifyDb * mix;
+        if (!_inside && _glass == 0f) RemoveAppliedEffects();
     }
 
     private void AppendEffect(int busIndex, AudioEffect effect)
@@ -179,44 +199,11 @@ public partial class VehicleCabinAudio : Node3D
         }
 
         _applied.Clear();
-    }
-
-    private void EnsureCabinBus()
-    {
-        if (AudioServer.GetBusIndex(CabinBus) != -1)
-        {
-            return;
-        }
-
-        var index = AudioServer.BusCount;
-        AudioServer.AddBus(index);
-        AudioServer.SetBusName(index, CabinBus);
-        AudioServer.SetBusSend(index, AudioSettingsService.MasterBus);
-    }
-
-    /// <summary>Keeps the interior bus on the user's Ambience volume, mute included.</summary>
-    private void MirrorCabinVolume()
-    {
-        var cabin = AudioServer.GetBusIndex(CabinBus);
-        var ambience = AudioServer.GetBusIndex(AudioSettingsService.AmbienceBus);
-        if (cabin == -1 || ambience == -1)
-        {
-            return;
-        }
-
-        var db = AudioServer.GetBusVolumeDb(ambience);
-        if (Mathf.Abs(db - _cabinDb) > .05f)
-        {
-            _cabinDb = db;
-            AudioServer.SetBusVolumeDb(cabin, db);
-        }
-
-        var mute = AudioServer.IsBusMute(ambience);
-        if (mute != _cabinMute)
-        {
-            _cabinMute = mute;
-            AudioServer.SetBusMute(cabin, mute);
-        }
+        _glass = 0f;
+        _ambientLow = _paLow = null;
+        _shelf = null;
+        _paLevel = null;
+        SetMeta("appliedCabinEffects", 0);
     }
 
     /// <summary>
@@ -272,7 +259,7 @@ public partial class VehicleCabinAudio : Node3D
             return;
         }
 
-        var target = !_inside ? BedSilentDb : (_controller?.EngineRunning == true ? BedRunningDb : BedIdleDb);
+        var target = !_inside ? BedSilentDb : (_controller?.EngineRunning == true || _passengerCar ? BedRunningDb : BedIdleDb);
         if (Mathf.Abs(_bedPlayer.VolumeDb - target) > .05f)
         {
             _bedPlayer.VolumeDb = Mathf.MoveToward(_bedPlayer.VolumeDb, target, dt * BedFadeDbPerSecond);
@@ -345,12 +332,13 @@ public partial class VehicleCabinAudio : Node3D
 
     private static float GenerateBedSamples(float[] samples, int laps, float fanCoefficient, float bodyCoefficient)
     {
-        var random = new System.Random(0x5A1A);
         var fan = 0f;
         var body = 0f;
         var peak = 0f;
         for (var lap = 0; lap < laps; lap++)
         {
+            // Warm up on the same ring that the last lap will render.
+            var random = new System.Random(0x5A1A);
             for (var index = 0; index < samples.Length; index++)
             {
                 var white = (float)(random.NextDouble() * 2.0 - 1.0);

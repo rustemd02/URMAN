@@ -782,8 +782,7 @@ public partial class Act1DemoRoot
         var throttle = running ? .35f : 0f;
         var rpm = running ? VehicleMechanicalAudio.EstimateRpm(VehicleKind.Niva, speed, throttle) : 0f;
         audio?.SetState(VehicleKind.Niva, running, speed, throttle, paused, rpm);
-        if (visual?.SpeedNeedle is {} needle) needle.RotationDegrees = new(0,0,130-Mathf.Clamp(Mathf.Abs(speed)*3.6f/160,0,1)*260);
-        if (visual?.EngineNeedle is {} revs) revs.RotationDegrees = new(0,0,130-Mathf.Clamp(rpm/8000f,0,1)*260);
+        if (visual is not null) VehicleVisualFactory.SetNivaInstruments(visual, speed, rpm);
     }
 
     private void SpinRideWheels(VehicleVisualFactory.Visual visual, Vector3 before)

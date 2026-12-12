@@ -11,7 +11,7 @@ public partial class RiverRush : AudioStreamPlayer3D
 
     public override void _Ready()
     {
-        Bus = AudioSettingsService.AmbienceBus;
+        Bus = AudioSettingsService.OutdoorBus;
         UnitSize = 10;
         MaxDistance = 49;
         VolumeDb = -8;

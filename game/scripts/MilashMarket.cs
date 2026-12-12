@@ -21,6 +21,8 @@ public partial class MilashMarket : Node3D
     internal void Build()
     {
         _bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
+        _skipShopMusic = DisplayServer.GetName() == "headless";
+        VisibilityChanged += () => { if (!IsVisibleInTree()) StopShopMusic(); };
         BuildShell();
         BuildCheckout();
         BuildShelves();
@@ -129,6 +131,7 @@ public partial class MilashMarket : Node3D
         if (_bridge == null || _trolleys.Count == 0) return;
         if (!ReferenceEquals(_session, _bridge.ProjectionSessionIdentity))
         {
+            StopShopMusic();
             _session = _bridge.ProjectionSessionIdentity;
             _taken.Clear();
             foreach (var fx in _fractures) StopFracture(fx);
@@ -143,12 +146,14 @@ public partial class MilashMarket : Node3D
         TickSurveillance(delta);
         if (_player == null || !Active || _player.GlobalPosition.DistanceSquaredTo(GlobalPosition) > 225)
         {
+            StopShopMusic();
             if (_heldTrolley != null) ReleaseCart();
             if (IsInstanceValid(_sample)) _sample!.Visible = false;
             return;
         }
         var p = ToLocal(_player.GlobalPosition);
         TickShell(delta, p);
+        TickShopMusic((float)delta, p);
         TickShelves(delta, p);
         TickCheckout(delta, _player, p);
     }

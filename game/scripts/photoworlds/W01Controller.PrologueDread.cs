@@ -231,10 +231,10 @@ public partial class W01Controller
         if (_nightmareSilence) return;
 
         // The bed under everything, rising with the walk.
-        if (DreadFire(0, fraction > .28f)) StartNightmareSound(ref _dreadDrone, DreadDroneStream, -22f);
+        if (DreadFire(0, fraction > .28f)) StartNightmareSound(ref _dreadDrone, DreadDroneStream, -29f);
 
         // Sounds without an owner. Sparse at first, closer and stranger later.
-        if (time >= _dreadNextSound)
+        if (time >= _dreadNextSound && _prologueCaptionRemaining <= 0)
         {
             _dreadNextSound = time + Mathf.Lerp(9f, 4.5f, fraction) + _dreadRng.Randf() * 5f;
             DreadAmbient(player, fraction);
@@ -276,7 +276,7 @@ public partial class W01Controller
                 "forest/low_moan", -8f, 60f, 8f);
         }
         if (DreadScare(8, fraction > .9f, time))
-            StartNightmareSound(ref _dreadHeart, DreadHeartStream, -18f);
+            StartNightmareSound(ref _dreadHeart, DreadHeartStream, -23f);
         UpdateLurker(player, progress, fraction, time, delta);
     }
 
@@ -724,7 +724,7 @@ public partial class W01Controller
     {
         var from = ToGlobal(PrologueRoutePoint(Math.Min(progress + 14f, PrologueRouteLength - 6f), -7f, 0f));
         var to = ToGlobal(PrologueRoutePoint(Math.Min(progress + 16f, PrologueRouteLength - 4f), 7f, 0f));
-        UiFoley.PlayWorld(this, (from + to) * .5f + Vector3.Up, "forest/runner_past", -2f, 50f, 8f);
+        UiFoley.PlayWorld(this, (from + to) * .5f + Vector3.Up, "forest/runner_past", -10f, 50f, 8f);
         if (_accessibility.ReducedMotion) return;
         if (_dreadRunner is null || !GodotObject.IsInstanceValid(_dreadRunner))
         {
@@ -949,13 +949,13 @@ public partial class W01Controller
         HideDreadActors();
         _torchFailure = 0f;
         _torchOverride = .1f;
-        StartNightmareSound(ref _dreadHeart, DreadHeartStream, -14f);
+        StartNightmareSound(ref _dreadHeart, DreadHeartStream, -19f);
         var trunkAt = ToLocal(eye + forward * FinaleTrunkDistance - right * .42f);
         trunkAt.Y = ForestGroundHeight(trunkAt.X, trunkAt.Z);
         var trunk = BuildFinaleTrunk(ToGlobal(trunkAt), eye);
         if (!await NightmareWaitAsync(.9, session)) return false;
         _torchOverride = .85f;
-        UiFoley.PlayWorld(this, eye, "ui_click", -9f, 6f, 1f);
+        UiFoley.PlayWorld(this, eye, "switch", -16f, 6f, 1f);
         if (!await NightmareWaitAsync(1.0, session)) return false;
 
         // 2. A voice he knows, from behind that tree.
@@ -971,7 +971,7 @@ public partial class W01Controller
         if (DevForestCaptureActive) GD.Print("finale: step 3 torch=" + (_torch?.LightEnergy ?? -1f) + " t=" + Time.GetTicksMsec());
         var hand = trunk.GetNode<Node3D>("Hand");
         hand.Visible = true;
-        UiFoley.PlayWorld(this, trunk.GlobalPosition + Vector3.Up * 2f, "forest/strange_clicks", -3f, 30f, 5f);
+        UiFoley.PlayWorld(this, trunk.GlobalPosition + Vector3.Up * 2f, "forest/strange_clicks", -12f, 30f, 5f);
         hand.CreateTween().TweenProperty(hand, "rotation:y", hand.Rotation.Y + Mathf.DegToRad(FinaleHandCreepDegrees), calm ? .2 : 1.5)
             .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
         if (!await NightmareWaitAsync(1.9, session)) return false;
@@ -987,17 +987,17 @@ public partial class W01Controller
         watcher.Material.SetShaderParameter("tint", new Color(1f, .78f, .25f));
         watcher.Root.CreateTween().TweenProperty(watcher.Root, "global_position", eyesAt, calm ? .2 : .9)
             .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
-        UiFoley.PlayWorld(this, eye + forward * 3f, "forest/scare_sting", -6f, 20f, 8f);
+        UiFoley.PlayWorld(this, eye + forward * 3f, "forest/brush_rustle", -16f, 20f, 8f);
         if (!await NightmareWaitAsync(1.5, session)) return false;
 
         // 5. The torch dies. The eyes do not. They come down to his height.
         if (DevForestCaptureActive) GD.Print("finale: step 5 torch=" + (_torch?.LightEnergy ?? -1f) + " t=" + Time.GetTicksMsec());
         _torchOverride = 0f;
-        UiFoley.PlayWorld(this, eye, "ui_click", -8f, 6f, 1f);
+        UiFoley.PlayWorld(this, eye, "switch", -14f, 6f, 1f);
         if (_nightmareEyeLight is { } sight && GodotObject.IsInstanceValid(sight))
             sight.CreateTween().TweenProperty(sight, "light_energy", 0f, .6);
         hand.Visible = false;
-        UiFoley.PlayWorld(this, eye + forward * 5f, "forest/low_moan", -3f, 30f, 6f);
+        UiFoley.PlayWorld(this, eye + forward * 5f, "forest/low_moan", -15f, 30f, 6f);
         watcher.Root.CreateTween().TweenProperty(watcher.Root, "global_position",
             eye + forward * (FinaleTrunkDistance - 2.2f) + Vector3.Up * .25f, calm ? .3 : 1.5)
             .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
@@ -1006,7 +1006,7 @@ public partial class W01Controller
         // 6. And then they are here.
         if (DevForestCaptureActive) GD.Print("finale: step 6 torch=" + (_torch?.LightEnergy ?? -1f) + " t=" + Time.GetTicksMsec());
         var arrive = calm ? .9 : .42;
-        UiFoley.PlayWorld(this, eye + forward * 2f, "forest/rush_close", 3f, 20f, 8f);
+        UiFoley.PlayWorld(this, eye + forward * 2f, "forest/rush_close", -11f, 20f, 8f);
         var rush = watcher.Root.CreateTween().SetParallel();
         rush.TweenProperty(watcher.Root, "global_position", eye + forward * 1.05f + Vector3.Up * .46f, arrive)
             .SetTrans(Tween.TransitionType.Expo).SetEase(Tween.EaseType.In);
@@ -1018,14 +1018,13 @@ public partial class W01Controller
         _fingerCurl = .55f;
         // The last spark of the torch: what has him is all around the edge of sight.
         _torchOverride = calm ? .5f : 1.2f;
-        UiFoley.PlayWorld(this, eye, "forest/scare_sting", 3f, 20f, 8f);
-        UiFoley.PlayWorld(this, eye, "forest/gasp", 1f, 10f, 4f);
+        UiFoley.PlayWorld(this, eye, "forest/gasp", -12f, 10f, 4f);
         if (!await NightmareWaitAsync(calm ? .5 : .22, session)) return false;
         _torchOverride = 0f;
         PrologueDreamCut.Show(GetTree(), fadeSeconds: .04);
-        UiFoley.PlayWorld(this, eye, "forest/body_fall", 2f, 10f, 4f);
+        UiFoley.PlayWorld(this, eye, "forest/body_fall", -10f, 10f, 4f);
         if (!await NightmareWaitAsync(.5, session)) return false;
-        UiFoley.PlayWorld(this, eye, "forest/knockout_ring", -3f, 10f, 6f);
+        UiFoley.PlayWorld(this, eye, "forest/knockout_ring", -19f, 10f, 6f);
         StopNightmareSound(ref _dreadDrone, .4);
         StopNightmareSound(ref _dreadHeart, .9);
         EyeOwnGlow = EyeRestGlow;
