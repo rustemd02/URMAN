@@ -177,7 +177,7 @@ public partial class Act1DemoRoot
             StopRideRadio(.4);
             PrologueVoice.Stop();
             ShowPrologueCaption(_photoNivaHutKnocked
-                ? "Айдар: «Ты велел ждать у сторожки. Я постучал. Кто там открыл?»"
+                ? "Айдар: «Бабай… Ты где меня забрал? У родника?»"
                 : _photoNivaSignalAnswered ? "Айдар: «Это ты мне мигал с дороги? Я тебе ответил»."
                 : "Айдар: «Я этот лес видел, пока спал. Посмотри на снимок».", 3.8);
             _photoNivaNextBarkReady = _photoNivaDriveElapsed + 14.2f;
@@ -238,12 +238,12 @@ public partial class Act1DemoRoot
             if (before < 4f && _photoNivaEvidenceClock >= 4f)
                 ShowPrologueCaption(_photoNivaHutKnocked
                     ? _photoNivaMittenTaken
-                        ? "Мансур бабай: «Не у сторожки я тебя взял. Ты один на дорогу вышел»."
-                        : "Мансур бабай: «Я тебя у остановки забрал. Ты один был»."
+                        ? "Мансур бабай: «У остановки. Ты сел и сразу уснул»."
+                        : "Мансур бабай: «Возле остановки, улым. А что?»"
                     : _photoNivaSignalAnswered ? "Мансур бабай: «Не я. Я тебе не мигал»."
                         : "Мансур бабай: «Ты с этой книгой и задремал».", 2.9);
             if (before < 7.2f && _photoNivaEvidenceClock >= 7.2f)
-                ShowPrologueCaption("Айдар: «А вот эта берёза, с двумя стволами. Её ты узнаёшь?»", 3.0);
+                ShowPrologueCaption("Айдар: «Да сон какой-то… Вот эта берёза там была. Помнишь её?»", 3.0);
             if (before < 10.6f && _photoNivaEvidenceClock >= 10.6f)
             {
                 ShowPrologueCaption("Мансур бабай: «Под ней жердь лежала. С дороги только конец видно. А на снимке?»", 4.0);
