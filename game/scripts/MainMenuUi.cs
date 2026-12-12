@@ -472,7 +472,7 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
             return choice;
         }
         _season = Choice("Время года и настроение", (int)VillageSeason.Scene, 1.8f,
-            "Зима", "Лето · Тишина", "Лето · Чаепитие", "Осень · Праздник огней");
+            "Зима", "Лето · Тишина", "Лето · Чаепитие", "Осенняя ярмарка");
         _lighting = Choice("Освещение мира", (int)VillageSeason.Light, 1f, "По сюжету", "День", "Ночь");
         _season.ItemSelected += index => VillageSeason.Scene = (VillageSeason.Setting)index;
         _lighting.ItemSelected += index => VillageSeason.Light = (VillageSeason.Lighting)index;

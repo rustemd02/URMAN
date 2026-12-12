@@ -208,7 +208,9 @@ public partial class Act1ConnectedWorld
 
     private Vector3[] FitVillageStreets()
     {
-        NpcStreets.PendingPaving.Add(GetNode<MeshInstance3D>("Act1CoreWorldGreybox/SovkhozSquare/MaidanPaving"));
+        var plazaSurface = GetNode<MeshInstance3D>("Act1CoreWorldGreybox/SovkhozSquare/MaidanPaving");
+        DressMaidan(plazaSurface);
+        NpcStreets.PendingPaving.Add(plazaSurface);
         var contact = GetNode<CollisionShape3D>(
             "Act1CoreWorldGreybox/AgentBExteriorWorld/AgentB_TerrainCollision/AgentB_TerrainFaces");
         var ground = ((ConcavePolygonShape3D)contact.Shape).GetFaces();
