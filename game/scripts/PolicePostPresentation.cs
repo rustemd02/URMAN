@@ -8,6 +8,7 @@ public partial class PolicePostPresentation : Node
 {
     public Node3D Room=null!;
     public Node3D Officer=null!;
+    public Vector3 SeatHip;
     public Node3D Mouse=null!;
     public Func<bool> IsActive=()=>true;
     private static JsonElement? _content;
@@ -38,7 +39,7 @@ public partial class PolicePostPresentation : Node
         var hip=Room.ToLocal(skeleton.ToGlobal(skeleton.GetBoneGlobalPose(pelvis).Origin));
         // Library root translation is owned by staging. Place the sitting pelvis
         // on this chair rather than retaining the standing ground-anchor height.
-        var seatHip=new Vector3(-3.1f,.56f,1.43f);
+        var seatHip=SeatHip;
         Officer.GlobalPosition+=Room.GlobalTransform.Basis*(seatHip-hip);
         Officer.SetMeta("seatedClip",played.Clip);
         Officer.SetMeta("seatContactHeight",.56f);

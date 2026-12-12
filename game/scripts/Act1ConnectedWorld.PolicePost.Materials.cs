@@ -76,7 +76,7 @@ public partial class Act1ConnectedWorld
         {
             AlbedoColor = new Color(color), Roughness = roughness, MetallicSpecular = .14f
         };
-        var upper = Paint("f3ebdc", .92f);
+        var upper = Paint("f6efdb", .92f);
         var ceiling = Paint("faf9f2", .97f);
         var rails = new List<Transform3D>();
         var wallPaint=new List<Transform3D>();var skirting=new List<Transform3D>();
@@ -106,7 +106,7 @@ public partial class Act1ConnectedWorld
                 }
             }
         }
-        PolicePaintBatch(room, "PoliceLowerWallPaint", wallPaint, Paint("779582", .62f));
+        PolicePaintBatch(room, "PoliceLowerWallPaint", wallPaint, Paint("526960", .68f));
         PolicePaintBatch(room, "DistrictChairRail", rails, RuralPropMaterials.Surface("wood", "9f7652"));
         PolicePaintBatch(room, "PoliceSkirting", skirting, RuralPropMaterials.Surface("wood", "765740"));
         BuildDistrictFacades(room);

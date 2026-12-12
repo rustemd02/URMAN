@@ -603,12 +603,6 @@ public partial class Act1ConnectedWorld
         foreach (var batch in new[] { stone, trim, metal, paint })
             batch.Begin(Mesh.PrimitiveType.Triangles);
 
-        // Lift the enamel plate clear of the sightline across the canopy.
-        var sign = room.GetNode<Node3D>("PoliceMainEnamelSign");
-        sign.Position = new(0, 3.345f, 4.64f);
-        foreach (var y in new[] { 3.16f, 3.53f })
-            WorkshopMember(metal, new(0, y, 4.57f), new(3.08f, .046f, .12f));
-
         var steps = room.GetChildren().OfType<MeshInstance3D>()
             .Where(node => node.Name.ToString().StartsWith("PorchStep", StringComparison.Ordinal))
             .OrderBy(node => node.Position.Z).ToArray();
