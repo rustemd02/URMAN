@@ -192,12 +192,15 @@ public partial class OldPcUi
     private void RenderNeighbors(int scroll = 0)
     {
         ClearNeighborChildren(_neighborPage);
+        WebSign(_neighborPage, _inMail ? "ПОЧТА   /   МАНСУР" : "ЯЛКЫН   /   КАРА-УРМАН", !_inMail);
         var mast = NeighborPaper(_neighborPage, "brand");
         var top = new HFlowContainer();
         mast.AddChild(top);
         NeighborButton(top, "Почта", () => OpenNeighbors(true), _inMail ? "current" : "tab");
         NeighborButton(top, "ЯЛКЫН", () => OpenNeighbors(false), !_inMail ? "current" : "tab");
         NeighborButton(top, "Чат", () => LaunchApplication("chat"), "tab");
+        NeighborButton(top, $"Связист   ★ {_desktop.LineStars.Sum()}", () => LaunchApplication("lines"), "tab");
+        NeighborButton(top, "Газета", () => LaunchShortcut("news"), "tab");
         if (_reading != null) NeighborButton(top, "← Назад", NeighborBack, "tab");
 
         _neighborScroll = new ScrollContainer { Name = "Letters", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
@@ -270,6 +273,20 @@ public partial class OldPcUi
                 }
                 else if (_shelf == Shelf.Stars ? !HasMark("star." + item.Id) : item.Folder != _shelf) continue;
                 var row = NeighborPaper(results, item.Folder == Shelf.Wall ? "post" : "paper");
+                var layout = new HBoxContainer();
+                row.AddChild(layout);
+                layout.AddThemeConstantOverride("separation",14);
+                var kind = item.Id switch
+                {
+                    "racing" or "tires" => "avyl", "mic" or "cassette" or "dial" or "air" => "player",
+                    "ladder" or "dot" or "clock" => "pictures", "undelivered" => "lines",
+                    "crop" or "seed" or "seedling" => "tulip", "repair" => "files",
+                    _ => _inMail ? "mail" : "person"
+                };
+                layout.AddChild(new OldPcDesktopIcon { Kind=kind, CustomMinimumSize=new(48,48),
+                    SizeFlagsVertical=Control.SizeFlags.ShrinkBegin });
+                row = new VBoxContainer { SizeFlagsHorizontal=Control.SizeFlags.ExpandFill };
+                layout.AddChild(row);
                 var unread = !HasMark("read." + item.Id) && (item.Folder is Shelf.Inbox or Shelf.Private);
                 var marker = HasMark("star." + item.Id) ? "★  " : unread ? "●  " : "";
                 NeighborLabel(row, $"{marker}{item.Author}    ·    {item.Date}", unread ? "unread" : "byline");
@@ -327,6 +344,10 @@ public partial class OldPcUi
         }, "row");
         switch (id)
         {
+            case "undelivered":
+                Site("bus","Округ   /   Остановка по требованию");
+                NeighborButton(_neighborRows,"Проверить линию   /   Связист",()=>LaunchApplication("lines"),"row");
+                break;
             case "racing":
                 var times = _desktop.AvylRecords;
                 var table = NeighborPaper(_neighborRows, "reply");
@@ -352,7 +373,7 @@ public partial class OldPcUi
                 Sound(2);
                 break;
             case "mic": Site("film","Округ   /   Репортаж из клуба"); break;
-            case "undelivered": Site("bus","Округ   /   Остановка по требованию"); break;
+
             case "tires": Sound(0); break;
             case "ticket" when HasMark("coat"):
                 Site("ticket","Тат.Вики   /   Ещё один билет");
@@ -468,7 +489,7 @@ public partial class OldPcUi
         var high = _accessibility.HighContrast;
         var scale = (float)_accessibility.TextScale;
         var ink = high ? Colors.White : new Color("213044");
-        var accent = high ? Colors.White : new Color(_inMail ? "104389" : "27536e");
+        var accent = high ? Colors.White : new Color(_inMail ? "104389" : "5b2a84");
         var edge = high ? "a7c7ec" : "bbcad7";
         foreach (var node in _neighborPage.FindChildren("*", "Control", true, false).OfType<Control>())
         {
@@ -477,8 +498,9 @@ public partial class OldPcUi
             {
                 var bg = high ? "101a27" : role switch
                 {
-                    "brand" => _inMail ? "2055a3" : "426686",
-                    "header" => _inMail ? "e6effc" : "dae6ee",
+                    "brand" => _inMail ? "12548a" : "332151",
+                    "header" => _inMail ? "d6effa" : "f2e7fc",
+                    "post" => "fff9ec",
                     "reply" => "eff4f7",
                     _ => "ffffff"
                 };
@@ -506,11 +528,11 @@ public partial class OldPcUi
             var background = role switch
             {
                 "current" => high ? "254461" : "f8fbff",
-                "selected" => "28599c",
+                "selected" => _inMail ? "10518a" : "623195",
                 _ => "00000000"
             };
             button.AddThemeStyleboxOverride("normal", DesktopStyle(background, edge, 0, 6));
-            button.AddThemeStyleboxOverride("hover", DesktopStyle("235da4", edge, 0, 6));
+            button.AddThemeStyleboxOverride("hover", DesktopStyle(_inMail ? "146b98" : "723a91", edge, 0, 6));
             button.AddThemeStyleboxOverride("pressed", DesktopStyle("133d76", edge, 0, 6));
             button.AddThemeStyleboxOverride("focus", DesktopFocus(high));
             button.AddThemeColorOverride("font_color", light ? Colors.White : accent);

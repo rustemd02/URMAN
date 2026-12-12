@@ -782,6 +782,11 @@ public partial class StyleBenchmarkZone : Node3D
 
         });
         foreach (var job in ArrivalPersonalProps.AddFamilyBookJobs(this, photoWorlds)) yield return job;
+        yield return HouseBuildJob("mansur-workspace", () =>
+        {
+            MansurLinen.Install(this);
+            MansurDesk.Install(this);
+        });
         yield return HouseBuildJob("epilogue-presence", () =>
         {
         if (photoWorlds)

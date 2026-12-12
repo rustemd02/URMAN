@@ -15,7 +15,7 @@ public sealed class OldPcDesktopSnapshot
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
     public static readonly string[] Applications =
-        ["archive", "files", "browser", "notepad", "writer", "pictures", "trash", "chat", "tetris", "vocabulary", "portal", "neighbors", "avyl", "player", "mosaic"];
+        ["archive", "files", "browser", "notepad", "writer", "pictures", "trash", "chat", "tetris", "vocabulary", "portal", "neighbors", "avyl", "player", "mosaic", "lines"];
     public static readonly string[] ChatThreads = ["alsu", "rinat", "mansur", "self"];
     public const int MaximumChatMessages = 64;
     public const int MaximumChatMessageLength = 500;
@@ -42,6 +42,11 @@ public sealed class OldPcDesktopSnapshot
     public List<string> HintsSeen { get; set; } = [];
     public List<string> NeighborMarks { get; set; } = [];
     public int[] AvylRecords { get; set; } = new int[3];
+    public int FlightHigh { get; set; }
+    public int LineLevel { get; set; }
+    public int LineMoves { get; set; }
+    public int[] LineStars { get; set; } = new int[120];
+    public int[] LineTiles { get; set; } = [];
     public bool CatWallpaper { get; set; }
     public int[] PhotoPieces { get; set; } = [];
     public int PhotoMoves { get; set; }
@@ -66,6 +71,12 @@ public sealed class OldPcDesktopSnapshot
 
     public void Validate(IReadOnlySet<string> documents, IReadOnlySet<string> sections)
     {
+        int side = 3 + LineLevel / 15;
+        if (FlightHigh < 0 || LineLevel is < 0 or >= 120 || LineMoves < 0
+            || LineStars is not { Length: 120 } || LineStars.Any(v=>v is < 0 or > 3)
+            || LineTiles is null || (LineTiles.Length != 0 && LineTiles.Length != side*side)
+            || LineTiles.Any(v=>v is < 1 or > 15))
+            throw new InvalidDataException("Invalid switchboard progress.");
         if (PhotoPieces is null || PhotoPieces.Length is not (0 or 12 or 48 or 108 or 192)
             || PhotoMoves < 0 || !PhotoPieces.Order().SequenceEqual(Enumerable.Range(0, PhotoPieces.Length)))
             throw new InvalidDataException("Invalid desktop photo puzzle.");

@@ -814,6 +814,7 @@ public partial class OldPcUi
             DesktopButton(favorites, "Site_" + route, label, () => ShowBrowserAddress(address));
         }
         DesktopButton(favorites, "History", "История", ShowBrowserHistory);
+        BuildVillageWeb(body);
         _browserTitle = new Label { Name = "PageTitle", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _browserTitle.AddThemeFontSizeOverride("font_size", 22);
         body.AddChild(_browserTitle);
@@ -821,7 +822,7 @@ public partial class OldPcUi
             SizeFlagsVertical = Control.SizeFlags.ExpandFill, ScrollActive = true,
             SelectionEnabled = true, FocusMode = Control.FocusModeEnum.All };
         body.AddChild(_browserReader);
-        _browserReader.MetaClicked += meta => ShowBrowserAddress(meta.AsString());
+        _browserReader.MetaClicked += meta => WebLink(meta.AsString());
         _browserImages = DocumentImageReader.Attach(_browserReader);
         BuildSocialBrowser(body);
         var footer = new HBoxContainer { Name = "Footer" };
@@ -994,6 +995,7 @@ public partial class OldPcUi
     {
         ResetSocialPage();
         _browserReader.Visible = true;
+        SetWebTheme(address);
         _browserTitle.Text = address switch
         {
             "tatwiki" => "TatWiki · Татарвики", "yalkyn" => "Ялкын · Люди рядом",
@@ -1002,11 +1004,15 @@ public partial class OldPcUi
         };
         var builder = new StringBuilder(address switch
         {
-            "tatwiki" => "Энциклопедия местной памяти. Названия, люди и рассказы: у каждой записи свой источник.\n\n",
+            "tatwiki" => "[url=portal][u]Читать Тат.Вики и собирать марки[/u][/url]    •    Энциклопедия местной памяти. Названия, люди и рассказы: у каждой записи свой источник.\n\n",
             "yalkyn" => "Профили, старые сообщества и фотографии. Здесь остались разговоры, которые не помещаются в справку.\n\n",
-            "village" => "Исәнмесез! Новости, гостевая книга и старые страницы нашего авыла.\n\n",
-            "mail" => "Письма и черновики, сохранённые на этом компьютере.\n\n",
-            _ => "[url=tatwiki][u]TatWiki[/u][/url]     [url=yalkyn][u]Ялкын[/u][/url]     [url=village][u]Сайт авыла[/u][/url]     [url=mail][u]Почта[/u][/url]\n\nИзбранное\n\n"
+            "village" => "[url=exchange][u]Книга телефонистки   /   Дозвонитесь за лес[/u][/url]\n\nИсәнмесез! Новости, гостевая книга и старые страницы нашего авыла.\n\n",
+            "mail" => "[url=inbox][u]Открыть входящие Мансура[/u][/url]    •    Письма и черновики, сохранённые на этом компьютере.\n\n",
+            _ => "[b]ВЕЧЕР В КАРА-УРМАНЕ[/b]\n\n[url=exchange][u]Книга телефонистки[/u][/url]   •   Восемь звонков по старой линии. Кто ответит за лесом?\n\n"
+                + "[url=news][u]Округ[/u][/url]   •   Газета, загадка зелёного билета и фотонабор\n\n"
+                + "[url=portal][u]Тат.Вики[/u][/url]   •   Соберите коллекцию марок\n\n"
+                + "[url=neighbors][u]Ялкын[/u][/url]    /    [url=inbox][u]Входящие[/u][/url]    /    [url=village][u]Сайт авыла[/u][/url]\n\n"
+                + "[url=lines][u]Связист[/u][/url]    /    [url=avyl][u]Кубок Рината[/u][/url]\n\n[b]СТАРЫЕ ЗАКЛАДКИ[/b]\n\n"
         });
         if (_bridge is not null)
         {

@@ -10,6 +10,7 @@ public partial class MansurRoom : Node
     private readonly RuntimeBridge _bridge = new();
     private OldPcUi _ui = null!;
     private Control _screen = null!;
+    private Button? _seat;
     private Camera3D _camera = null!;
     private string _last = "";
     private bool _canSave;
@@ -27,7 +28,7 @@ public partial class MansurRoom : Node
             LightEnergy = .12f, OmniRange = 2.4f, ShadowEnabled = true });
         var layer = new CanvasLayer { Layer = -1 };
         AddChild(layer);
-        var button = new Button { Text = "  Включить компьютер   [Enter]     •     Осмотреть   [←  →]  " };
+        var button = _seat = new Button { Text = "  Сесть за компьютер   [Enter]     •     Осмотреть   [←  →]     •     Весь стол   [↑]  " };
         button.AddThemeFontSizeOverride("font_size",25);
         button.CustomMinimumSize = new(0,55);
         layer.AddChild(button);
@@ -37,7 +38,11 @@ public partial class MansurRoom : Node
         _ui = GD.Load<PackedScene>("res://scenes/ui/old_pc_ui.tscn").Instantiate<OldPcUi>();
         AddChild(_ui);
         _screen = _ui.GetNode<Control>("Screen");
-        _screen.VisibilityChanged += () => button.Visible = !_screen.Visible;
+        _screen.VisibilityChanged += () =>
+        {
+            button.Visible = !_screen.Visible;
+            GetViewport().Disable3D = _screen.Visible;
+        };
         if (File.Exists(DesktopPath))
         {
             try
@@ -83,7 +88,25 @@ public partial class MansurRoom : Node
     private int _angle;
     private void SetView(int angle)
     {
-        _angle = Math.Clamp(angle,-1,1);
+        _angle = Math.Clamp(angle,-2,3);
+        if (_seat != null)
+        {
+            _seat.SetAnchorsAndOffsetsPreset(_angle==2 ? Control.LayoutPreset.BottomLeft : Control.LayoutPreset.CenterBottom);
+            _seat.Position+=new Vector2(_angle==2 ? 28 : 0,-51);
+        }
+        if (_angle == 3)
+        {
+            _camera.Position = new(.04f,1.65f,-.13f);
+            _camera.LookAt(new(0,1.055f,-2.53f));
+            return;
+        }
+        if (Math.Abs(_angle)==2)
+        {
+            int side = Math.Sign(_angle);
+            _camera.Position = new(side*2.15f,1.44f,-1.26f);
+            _camera.LookAt(new(side*1.19f,side>0 ? .858f : .98f,-2.45f));
+            return;
+        }
         _camera.Position = new(-.03f+_angle*.58f,1.46f,-1.44f);
         _camera.LookAt(new(-.03f,1.145f,-2.49f));
     }
@@ -93,8 +116,10 @@ public partial class MansurRoom : Node
         switch(key.Keycode)
         {
             case Key.Enter: Enter(); break;
-            case Key.Left: SetView(_angle-1); break;
-            case Key.Right: SetView(_angle+1); break;
+            case Key.Up: SetView(3); break;
+            case Key.Down: SetView(0); break;
+            case Key.Left: SetView(_angle==3 ? -2 : _angle-1); break;
+            case Key.Right: SetView(_angle==3 ? 2 : _angle+1); break;
             case Key.Escape: Store(); GetTree().Quit(); break;
         }
     }

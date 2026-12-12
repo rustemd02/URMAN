@@ -31,6 +31,8 @@ public partial class OldPcUi
     private void ResetSocialPage()
     {
         if (_socialScroll is null) return;
+        _webSign.Hide();
+        _exchange.Hide();
         _socialScroll.Hide();
         foreach (var child in _socialFeed.GetChildren()) { _socialFeed.RemoveChild(child); child.QueueFree(); }
         _browserReader.Show();
@@ -39,6 +41,7 @@ public partial class OldPcUi
     private void BeginSocialPage()
     {
         ResetSocialPage();
+        SetWebTheme("yalkyn");
         _socialScroll.Show();
         _socialScroll.ScrollVertical = 0;
         _browserReader.Hide();
@@ -48,7 +51,9 @@ public partial class OldPcUi
         var row = new HBoxContainer();
         brand.AddChild(row);
         row.AddChild(new Label { Name = "Brand", Text = "ЯЛКЫН", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
-        row.AddChild(new Label { Text = "Люди рядом · Кешеләр" });
+        DesktopButton(row,"Wall","Стена",()=>LaunchShortcut("neighbors"));
+        DesktopButton(row,"Private","Личные",()=> { LaunchShortcut("neighbors"); ShowShelf(Shelf.Private); });
+        DesktopButton(row,"Chat","Чат",()=>LaunchApplication("chat"));
     }
 
     private bool RenderSocialDocument(OldPcDocumentContent document)
@@ -171,8 +176,8 @@ public partial class OldPcUi
             if (node is PanelContainer panel && panel.HasMeta("socialRole"))
             {
                 var role = panel.GetMeta("socialRole").AsString();
-                var color = role == "brand" ? "456d87" : high ? "172430"
-                    : role == "comment" ? "e7eef2" : role is "profile" or "community" ? "d9e5ed" : "fffef8";
+                var color = role == "brand" ? "3d285c" : high ? "172430"
+                    : role == "comment" ? "ece6fc" : role is "profile" or "community" ? "ede1fa" : "fffef8";
                 panel.AddThemeStyleboxOverride("panel", DesktopStyle(color, high ? "91a9bc" : "b9c9d2", 1, 16));
             }
             if (node is Label label)

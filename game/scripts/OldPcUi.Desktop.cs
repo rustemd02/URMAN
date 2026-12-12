@@ -59,7 +59,8 @@ public partial class OldPcUi
             ("news", "Газета"), ("player", "Аудиоплеер"),
             ("pictures", "Фотографии"), ("avyl", "Авыл 4×4"),
             ("browser", "Интернет"), ("tetris", "Тетрис"),
-            ("mosaic", "Фотомозаика"), ("trash", "Корзина") })
+            ("mosaic", "Фотомозаика"), ("lines", "Связист"),
+            ("notepad", "Блокнот"), ("trash", "Корзина") })
         {
             var app = id;
             var button = DesktopButton(_shortcuts, "Icon_" + id, label, () => LaunchShortcut(app));
@@ -139,7 +140,7 @@ public partial class OldPcUi
         var placeList = new VBoxContainer { Name = "PlaceList" };
         places.AddChild(placeList);
         foreach (var (id, label) in new[] {
-            ("mosaic", "Фотомозаика"), ("mail", "Почта Мансура"), ("neighbors", "Ялкын"), ("player", "Аудиоплеер"),
+            ("lines", "Связист"), ("mosaic", "Фотомозаика"), ("mail", "Почта Мансура"), ("neighbors", "Ялкын"), ("player", "Аудиоплеер"),
             ("files", "Мои документы"), ("pictures", "Мои рисунки"), ("vocabulary", "Татарский словарь · Сүзлек"),
             ("trash", "Корзина · Чүплек") })
         {
@@ -159,8 +160,9 @@ public partial class OldPcUi
         BuildTapeDeck(CreateDesktopWindow("player", "Мансур FM  •  Сборник № 3", out _));
         BuildMosaic(CreateDesktopWindow("mosaic", "Фотомозаика  •  Август у Мансура", out _));
         var favorites = _windows["browser"].Panel.GetNode<Control>("Layout/Content/Favorites");
-        foreach (var (id, label) in new[] { ("portal","Тат.Вики"), ("news","Округ"), ("neighbors","Лента"), ("mail","Входящие") })
+        foreach (var (id, label) in new[] { ("news","Округ"), ("lines","Связист") })
             DesktopButton(favorites,"Local_"+id,label,()=>LaunchShortcut(id));
+        BuildLines(CreateDesktopWindow("lines", "Связист  •  Телефонная станция", out _));
         BuildRace(CreateDesktopWindow("avyl", "Авыл  •  Нива 4×4", out _));
         _screen.VisibilityChanged += () => { if (!_screen.Visible) _tape.Stop(); };
         _screen.Resized += LayoutDesktop;
@@ -322,6 +324,7 @@ public partial class OldPcUi
         OpenNeighbors(true);
         OpenPortal(false);
         RefreshPortal();
+        _lines.Restore(_desktop);
         _mosaic.Restore(_desktop);
         ((OldPcWallpaper)_desktopBackground).SetPhoto(_desktop.CatWallpaper ? _mosaic.Photo : null);
         _race.ResetSession(_desktop.AvylRecords);
@@ -357,6 +360,7 @@ public partial class OldPcUi
         // non-focusable frame. GUI dispatch can still focus the clicked control.
         Control target = window.Id switch
         {
+            "lines" => _lines,
             "mosaic" => _mosaic,
             "avyl" => _race,
             "neighbors" or "portal" or "player" => window.Panel.FindChildren("*", "Button", true, false)
@@ -644,7 +648,7 @@ public partial class OldPcUi
             window.Title.AddThemeFontSizeOverride("font_size", (int)(24 * settings.TextScale));
             window.Header.Active = window.Id == _focusedWindow && window.Panel.Visible;
         }
-        _shortcuts.Columns = settings.TextScale > 1.15 ? 3 : 2;
+        _shortcuts.Columns = settings.TextScale > 1.4 ? 4 : settings.TextScale > 1.02 ? 3 : 2;
         foreach (var shortcut in _shortcuts.GetChildren().OfType<Button>())
         {
             var sizeScale = Math.Max(1f, (float)settings.TextScale);
