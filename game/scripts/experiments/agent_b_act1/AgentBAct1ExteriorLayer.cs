@@ -362,6 +362,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     private readonly List<(GroundCoverStreamCell Cell, float DistanceSquared)> _groundCoverReleaseQueue = new();
     private Node3D? _groundCoverContainer;
     private double _groundCoverStreamElapsed;
+    private double _groundCoverFocusAge;
     private bool _groundCoverStreamingEnabled;
     private bool _groundCoverHasProcessedFocus;
     private bool _groundCoverFullLoadQueuePrepared;
@@ -1714,6 +1715,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         Array.Clear(_treeNearResidentInstancesByLod, 0, _treeNearResidentInstancesByLod.Length);
         Array.Clear(_treeNearResidentShadowCastersByLod, 0, _treeNearResidentShadowCastersByLod.Length);
         _groundCoverStreamElapsed = 0d;
+        _groundCoverFocusAge = 0d;
         var layerToWorld = GlobalTransform;
 
         var focus = GlobalPosition;
@@ -2011,14 +2013,23 @@ public partial class AgentBAct1ExteriorLayer : Node3D
 
     private void SetGroundCoverStreamingReadback(Node3D plants)
     {
+        // Each pending entry belongs to exactly one family. Count both
+        // in one indexed pass per queue without allocating LINQ iterators.
+        static int CoverCount(List<(GroundCoverStreamCell Cell, float DistanceSquared)> queue, int first)
+        {
+            var count = 0;
+            for (var i = first; i < queue.Count; i++)
+                if (queue[i].Cell.Key is not null) count++;
+            return count;
+        }
+        var coverLoads = CoverCount(_groundCoverLoadQueue, _groundCoverLoadQueueIndex);
+        var coverReleases = CoverCount(_groundCoverReleaseQueue, _groundCoverReleaseQueueIndex);
         plants.SetMeta("groundCoverPlannedCells", _groundCoverPlannedCellCount);
         plants.SetMeta("groundCoverPlannedInstances", _groundCoverPlannedInstanceCount);
         plants.SetMeta("groundCoverResidentCells", _groundCoverResidentCellCount);
         plants.SetMeta("groundCoverResidentInstances", _groundCoverResidentInstanceCount);
-        plants.SetMeta("groundCoverQueuedLoads", _groundCoverLoadQueue
-            .Skip(_groundCoverLoadQueueIndex).Count(candidate => candidate.Cell.Key is not null));
-        plants.SetMeta("groundCoverQueuedReleases", _groundCoverReleaseQueue
-            .Skip(_groundCoverReleaseQueueIndex).Count(candidate => candidate.Cell.Key is not null));
+        plants.SetMeta("groundCoverQueuedLoads", coverLoads);
+        plants.SetMeta("groundCoverQueuedReleases", coverReleases);
         plants.SetMeta("groundCoverStreamLoadRadiusMeters", GroundCoverLoadRadius);
         plants.SetMeta("groundCoverStreamReleaseRadiusMeters", GroundCoverReleaseRadius);
         plants.SetMeta("groundCoverStreamBatchCells", GroundCoverLoadsPerTick);
@@ -2029,10 +2040,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         plants.SetMeta("treeNearResidentCells", _treeNearResidentCellCount);
         plants.SetMeta("treeNearResidentInstances", _treeNearResidentInstanceCount);
         plants.SetMeta("treeNearResidentShadowCasters", _treeNearResidentShadowCasterCount);
-        plants.SetMeta("treeNearQueuedLoads", _groundCoverLoadQueue
-            .Skip(_groundCoverLoadQueueIndex).Count(candidate => candidate.Cell.Key is null));
-        plants.SetMeta("treeNearQueuedReleases", _groundCoverReleaseQueue
-            .Skip(_groundCoverReleaseQueueIndex).Count(candidate => candidate.Cell.Key is null));
+        plants.SetMeta("treeNearQueuedLoads", _groundCoverLoadQueue.Count - _groundCoverLoadQueueIndex - coverLoads);
+        plants.SetMeta("treeNearQueuedReleases", _groundCoverReleaseQueue.Count - _groundCoverReleaseQueueIndex - coverReleases);
         plants.SetMeta("treeNearLod0StreamLoadRadiusMeters", TreeNearTierLoadRadius(0));
         plants.SetMeta("treeNearLod0StreamReleaseRadiusMeters", TreeNearTierReleaseRadius(0));
         plants.SetMeta("treeNearLod1StreamLoadRadiusMeters", TreeNearTierLoadRadius(1));
@@ -2048,12 +2057,13 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         }
         plants.SetMeta("groundCoverStreamIntervalMilliseconds", GroundCoverStreamIntervalSeconds * 1000d);
         plants.SetMeta("groundCoverStreamingEnabled", _groundCoverStreamingEnabled);
-        var plannedNodeCount = plants.GetChildCount()
+        var residentNodes = plants.GetChildCount();
+        var plannedNodeCount = residentNodes
             + _groundCoverPlannedCellCount - _groundCoverResidentCellCount
             + _treeNearPlannedInstanceCount - _treeNearResidentInstanceCount;
-        plants.SetMeta("foliageSceneNodeCount", plants.GetChildCount());
+        plants.SetMeta("foliageSceneNodeCount", residentNodes);
         plants.SetMeta("foliagePlannedSceneNodeCount", plannedNodeCount);
-        SetMeta("plantedFoliageNodeCount", plants.GetChildCount());
+        SetMeta("plantedFoliageNodeCount", residentNodes);
         SetMeta("plannedFoliageNodeCount", plannedNodeCount);
         if (plants.HasMeta("foliageResidentShadowCasterBaseCount"))
         {
@@ -2069,6 +2079,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         if (_groundCoverStreamCells.Count == 0 || _groundCoverContainer is not { } plants
             || !GodotObject.IsInstanceValid(plants) || plants.IsQueuedForDeletion()) return;
 
+        _groundCoverFocusAge += delta;
         _groundCoverStreamElapsed += delta;
         if (_groundCoverStreamElapsed < GroundCoverStreamIntervalSeconds) return;
         _groundCoverStreamElapsed %= GroundCoverStreamIntervalSeconds;
@@ -2124,14 +2135,36 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         _groundCoverReleaseQueue.Clear();
         _groundCoverLoadQueueIndex = 0;
         _groundCoverReleaseQueueIndex = 0;
+        // Only reorder work inside the existing prefetch ring. Never
+        // move the actual load/unload boundaries or delay visible cells.
+        var predicted = focus;
+        if (_groundCoverHasProcessedFocus && _groundCoverFocusAge is > 0 and <= .5
+            && StringComparer.Ordinal.Equals(zoneId, _groundCoverLastProcessedZoneId))
+        {
+            var motion = focus - _groundCoverLastProcessedFocus;
+            motion.Y = 0f;
+            var speed = motion.Length() / (float)_groundCoverFocusAge;
+            // Ignore walking, camera cuts and teleportation.
+            if (speed is > 6f and <= 45f)
+                predicted += motion.Normalized() * Mathf.Min((speed - 6f) * .45f, GroundCoverPrefetchReserve * .75f);
+        }
+        _groundCoverFocusAge = 0d;
+        var outer = Mathf.Max(GroundCoverLoadRadius, TreeNearTierLoadRadius(1));
         var layerToWorld = GlobalTransform;
         foreach (var cell in _groundCoverStreamCells)
         {
-            var distanceSquared = GroundCoverDistanceSquared(layerToWorld * cell.Origin, focus);
+            var world = layerToWorld * cell.Origin;
+            var distanceSquared = GroundCoverDistanceSquared(world, focus);
             var loadRadius = StreamCellLoadRadius(cell);
             var releaseRadius = StreamCellReleaseRadius(cell);
             if (!cell.IsResident && distanceSquared <= loadRadius * loadRadius)
-                _groundCoverLoadQueue.Add((cell, distanceSquared));
+            {
+                var inner = loadRadius - GroundCoverPrefetchReserve;
+                var priority = distanceSquared;
+                if (predicted != focus && distanceSquared > inner * inner)
+                    priority = outer * outer + Mathf.Min(distanceSquared, GroundCoverDistanceSquared(world, predicted));
+                _groundCoverLoadQueue.Add((cell, priority));
+            }
             else if (cell.IsResident && distanceSquared > releaseRadius * releaseRadius)
                 _groundCoverReleaseQueue.Add((cell, distanceSquared));
         }
