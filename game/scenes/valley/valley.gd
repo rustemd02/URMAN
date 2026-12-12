@@ -207,13 +207,13 @@ func _grade():
 
 # Collapse each GLB by material once. The transforms used by the old world are
 # never loaded. Only the local geometry inside a named building is retained.
-func _catalog(file:String,groups:Dictionary):
+func _catalog(file:String,groups:Dictionary,winter=false):
 	var source = load(MODELS+file+".glb").instantiate()
 	var nodes = source.find_children("*","MeshInstance3D",true,false)
 	for key in groups:
 		var tools = {}
 		for node in nodes:
-			if not String(node.name).begins_with(groups[key]) or "Snow" in node.name or "LOD1" in node.name: continue
+			if not String(node.name).begins_with(groups[key]) or (not winter and "Snow" in node.name) or "LOD1" in node.name: continue
 			var xf = node.transform
 			var parent = node.get_parent()
 			while parent != source:
@@ -221,7 +221,7 @@ func _catalog(file:String,groups:Dictionary):
 				parent = parent.get_parent()
 			for i in node.mesh.get_surface_count():
 				var mat = node.mesh.surface_get_material(i)
-				if mat and "Snow" in mat.resource_name: continue
+				if not winter and mat and "Snow" in mat.resource_name: continue
 				if not tools.has(mat):
 					var tool = SurfaceTool.new()
 					tool.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -231,7 +231,7 @@ func _catalog(file:String,groups:Dictionary):
 		var merged = ArrayMesh.new()
 		for t in tools.values(): t.commit(merged)
 		var aabb = merged.get_aabb()
-		if key in ["birch","pine","spruce","bush"]:
+		if not winter and key in ["birch","pine","spruce","bush"]:
 			for index in merged.get_surface_count():
 				var slot = merged.surface_get_material(index).resource_name
 				var summer = StandardMaterial3D.new()
