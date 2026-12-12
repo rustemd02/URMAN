@@ -2093,6 +2093,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
 
     private int _coverLoadsLeft, _coverReleasesLeft;
     private bool _coverReadbackDirty;
+    private bool _coverRecheck;
 
     private void UpdateGroundCoverStreaming(double delta)
     {
@@ -2152,7 +2153,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         var wasStreamingEnabled = _groundCoverStreamingEnabled;
         _groundCoverStreamingEnabled = true;
         var zoneId = CurrentGroundCoverZoneId();
-        if (!_groundCoverHasProcessedFocus
+        if (!_groundCoverHasProcessedFocus || _coverRecheck
             || GroundCoverDistanceSquared(focus, _groundCoverLastProcessedFocus) >= 1.5f * 1.5f
             || !StringComparer.Ordinal.Equals(zoneId, _groundCoverLastProcessedZoneId)
             || _groundCoverFullLoadQueuePrepared)
@@ -2167,6 +2168,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
 
     private void RebuildGroundCoverStreamingQueues(Vector3 focus, string zoneId)
     {
+        _coverRecheck = false;
         _groundCoverLoadQueue.Clear();
         _groundCoverReleaseQueue.Clear();
         _groundCoverLoadQueueIndex = 0;
@@ -2245,6 +2247,10 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         var releaseLimit = Math.Min(slice * GroundCoverReleasesPerTick / GroundCoverLoadsPerTick, _coverReleasesLeft);
         var pendingBefore = _groundCoverLoadQueue.Count - _groundCoverLoadQueueIndex
             + _groundCoverReleaseQueue.Count - _groundCoverReleaseQueueIndex;
+        // A cell can own many tree meshes. Stop between cells, never partway
+        // through a tier. Give eviction its own slice so it cannot starve.
+        var timed = !loadEverything && pendingBefore > 0;
+        var started = timed ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
         var loaded = 0;
         while (_groundCoverLoadQueueIndex < _groundCoverLoadQueue.Count
             && loaded < loadLimit)
@@ -2253,9 +2259,17 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             var stillNear = loadEverything
                 || GroundCoverDistanceSquared(layerToWorld * candidate.Cell.Origin, focus)
                     <= StreamCellLoadRadius(candidate.Cell) * StreamCellLoadRadius(candidate.Cell);
-            if (!stillNear || candidate.Cell.IsResident) continue;
+            if (candidate.Cell.IsResident) continue;
+            if (!stillNear)
+            {
+                // A short reversal may return within the 1.5 m scan threshold
+                // after this entry has been consumed. Reconcile next scan.
+                _coverRecheck = true;
+                continue;
+            }
             LoadGroundCoverCell(candidate.Cell);
             if (candidate.Cell.IsResident) loaded++;
+            if (timed && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= 1.65) break;
         }
         if (_groundCoverLoadQueueIndex >= _groundCoverLoadQueue.Count)
         {
@@ -2264,15 +2278,19 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         }
 
         var released = 0;
+        if (timed && _groundCoverReleaseQueueIndex < _groundCoverReleaseQueue.Count)
+            started = System.Diagnostics.Stopwatch.GetTimestamp();
         while (_groundCoverReleaseQueueIndex < _groundCoverReleaseQueue.Count
             && released < releaseLimit)
         {
             var candidate = _groundCoverReleaseQueue[_groundCoverReleaseQueueIndex++];
             var stillFar = GroundCoverDistanceSquared(layerToWorld * candidate.Cell.Origin, focus)
                 > StreamCellReleaseRadius(candidate.Cell) * StreamCellReleaseRadius(candidate.Cell);
-            if (!stillFar || !candidate.Cell.IsResident) continue;
+            if (!candidate.Cell.IsResident) continue;
+            if (!stillFar) { _coverRecheck = true; continue; }
             ReleaseGroundCoverCell(candidate.Cell);
             released++;
+            if (timed && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= .65) break;
         }
         if (_groundCoverReleaseQueueIndex >= _groundCoverReleaseQueue.Count)
         {
