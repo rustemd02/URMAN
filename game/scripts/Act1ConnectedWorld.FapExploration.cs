@@ -40,6 +40,9 @@ public partial class Act1ConnectedWorld
     {
         var facade = GetNode<Node3D>("Act1CoreWorldGreybox/FapExterior/FapClinicAuthoredKitPresentation/FapAuthoredFacade");
         var porch = GetNode<Node3D>("Act1CoreWorldGreybox/FapExterior/FapClinicAuthoredKitPresentation/FapAuthoredEntryPorch");
+        // The old kit includes its own raised dirt plane, stones and oval
+        // puddles. The live lane and walkable plank path occupy this site.
+        porch.GetParent().GetNode<Node3D>("FapAuthoredPathPuddles").Visible = false;
         var door = FindDescendants<MeshInstance3D>(facade).Single(mesh => mesh.Name == "FapFacade_DoorPanel_LOD0");
         var doorCentre = door.GlobalTransform * door.Mesh.GetAabb().GetCenter();
         // Level the complete building against its entrance, then scribe the
@@ -387,7 +390,7 @@ public partial class Act1ConnectedWorld
                 for (var corner = 0; corner < polygon.Length; corner++)
                 {
                     var ground = GroundedFapPoint(new(polygon[corner].X, 0, polygon[corner].Y));
-                    points[corner] = parent.ToLocal(ground + Vector3.Up * .030f);
+                    points[corner] = parent.ToLocal(ground + Vector3.Up * .057f);
                     points[corner + polygon.Length] = parent.ToLocal(ground - Vector3.Up * .025f);
                 }
                 using var surface = new SurfaceTool();
@@ -405,7 +408,7 @@ public partial class Act1ConnectedWorld
                 var plank = new MeshInstance3D
                 {
                     Name = $"{name}Plank{index}Part{part}", Mesh = surface.Commit(),
-                    MaterialOverride = PainterlyMaterialLibrary.ForColor("685b49", "wood_furniture")
+                    MaterialOverride = PainterlyMaterialLibrary.ForColor(index % 3 == 0 ? "98816a" : "88735e", "wood_furniture")
                 };
                 plank.SetMeta("routeRole", "FAP service-yard reconnecting timber path with matching contact");
                 plank.SetMeta("groundContactPolicy", "cut joints with no overlapping boards; edges seated 25mm into physical terrain");

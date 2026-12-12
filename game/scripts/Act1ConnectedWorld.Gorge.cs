@@ -270,8 +270,31 @@ public partial class Act1ConnectedWorld
         var x = SuspensionBridgeX;
         var nearZ = GorgeNearRim(x) + .8f;
         var farZ = GorgeFarRim(x) - .8f;
-        var nearY = (float)AgentBAct1HeightField.CollisionGround(x, nearZ) + .12f;
-        var farY = (float)AgentBAct1HeightField.CollisionGround(x, farZ) + .12f;
+        // The bank is crowned and twisted across the width of the boards.
+        // Set the ramp from its full footprint, including the sleeper, so
+        // that neither the road nor the bank can slice through its corners.
+        const float apronLength = 1.5f;
+        (float Rim, float Outer) Landing(float z, float sign)
+        {
+            float Ground(float dx, float t) =>
+                AgentBAct1HeightField.CollisionGround(x + dx, z + sign * apronLength * t);
+            float rim = Ground(0, 0) + .12f;
+            float outer = Ground(0, 1) + .04f;
+            for (int c = -4; c <= 4; c++)
+                outer = Mathf.Max(outer, Ground(c * .175f, 1) + .025f);
+            for (int i = 0; i < 10; i++)
+            for (int c = -4; c <= 4; c++)
+            {
+                float t = i / 10f;
+                // Boards extend 30 mm above their centreline. Clear the
+                // 12 mm road skin without lifting the whole abutment.
+                float above = Ground(c * .175f, t) - .004f - Mathf.Lerp(rim, outer, t);
+                if (above > 0) rim += above / (1 - t);
+            }
+            return (rim, outer);
+        }
+        var (nearY, nearOuter) = Landing(nearZ, 1);
+        var (farY, farOuter) = Landing(farZ, -1);
         var wood = PainterlyMaterialLibrary.ForColor("5c4a38", "wood");
         var old = PainterlyMaterialLibrary.ForColor("4a3d30", "wood");
 
@@ -377,12 +400,11 @@ public partial class Act1ConnectedWorld
         // ground, a sleeper on the ground under the outermost board and a collision
         // ramp that reaches 0.35 m under the first/last moving deck box. The old code
         // stopped the boards 3 cm inside each rim and the first slat holes showed there.
-        const float apronLength = 1.5f;
         const int apronBoards = 5;
         foreach (var (rimZ, endY, end, sign) in new[] { (nearZ, nearY, "near", 1f), (farZ, farY, "far", -1f) })
         {
             var outerZ = rimZ + sign * apronLength;
-            var outerY = (float)AgentBAct1HeightField.CollisionGround(x, outerZ) + .03f;
+            var outerY = sign > 0 ? nearOuter : farOuter;
             var rimPoint = new Vector3(x, endY, rimZ);
             var outerPoint = new Vector3(x, outerY, outerZ);
             var a = rimPoint.Z > outerPoint.Z ? rimPoint : outerPoint;
@@ -390,10 +412,10 @@ public partial class Act1ConnectedWorld
             var rampTilt = Mathf.Atan2(b.Y - a.Y, a.Z - b.Z);
             for (var k = 1; k <= apronBoards; k++)
             {
-                var f = Mathf.Lerp(.07f, .95f, (k - 1) / (float)(apronBoards - 1));
+                var f = (k - .5f) / apronBoards;
                 AddTiltedBoard(_suspensionIntact, $"SuspensionApronBoard_{end}_{k}",
-                    new Vector3(1.4f, .06f, .38f), new Vector3(x, Mathf.Lerp(endY, outerY, f), Mathf.Lerp(rimZ, outerZ, f)),
-                    new Vector3(rampTilt, 0, 0), k % 2 == 0 ? "5c4a38" : "4a3d30", "wood");
+                    new Vector3(1.4f, .06f, apronLength / apronBoards / Mathf.Cos(rampTilt) - .008f), new Vector3(x, Mathf.Lerp(endY, outerY, f), Mathf.Lerp(rimZ, outerZ, f)),
+                    new Vector3(rampTilt, 0, 0), k % 2 == 0 ? "99836c" : "806b55", "wood");
             }
             AddVisualBox(_suspensionIntact, $"SuspensionApronSleeper_{end}", new(1.62f, .16f, .26f),
                 new(x, outerY - .09f, outerZ + sign * .10f), "4a3d30", "wood", yawDegrees: sign * 3f);
@@ -407,8 +429,8 @@ public partial class Act1ConnectedWorld
             // dynamics never collects it (its prefixes are planks, ropes and deck shapes).
             AddDeckLandBearing(root, $"SuspensionRimBearing_{end}",
                 new Vector2(x, rimZ), new Vector2(x, outerZ), Vector2.Right, endY, outerY, .95f);
-            var from = rimPoint + new Vector3(0, 0, -sign * .35f);   // under the first moving box
-            var to = outerPoint + new Vector3(0, 0, sign * .15f);    // over the rim
+            var from = rimPoint + (rimPoint - outerPoint) * (.35f / apronLength);   // under the first moving box
+            var to = outerPoint + (outerPoint - rimPoint) * (.15f / apronLength);    // over the rim
             var rampA = from.Z > to.Z ? from : to;
             var rampB = from.Z > to.Z ? to : from;
             var rampMid = (rampA + rampB) * .5f;
@@ -457,8 +479,9 @@ public partial class Act1ConnectedWorld
         {
             var t = (i + .5f) / planks;
             var section = Mathf.Min(segments - 1, (int)(t * segments));
-            var chord = (SuspensionDeckHeight(section / (float)segments, nearY, farY)
-                + SuspensionDeckHeight((section + 1) / (float)segments, nearY, farY)) * .5f;
+            // Compare at the plank centre along the chord, not its midpoint.
+            var chord = Mathf.Lerp(SuspensionDeckHeight(section / (float)segments, nearY, farY),
+                SuspensionDeckHeight((section + 1) / (float)segments, nearY, farY), t * segments - section);
             deckSurfaceError = Mathf.Max(deckSurfaceError, Mathf.Abs(chord - SuspensionDeckHeight(t, nearY, farY)));
         }
         GD.Print($"act1-gorge-joint: deckCollisionTopError={deckSurfaceError:0.####} planks={planks} " +

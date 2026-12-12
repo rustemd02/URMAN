@@ -30,14 +30,15 @@ public partial class Act1ConnectedWorld
             // Keep the address graph connected at the centreline. Only the
             // drawn gravel and its NPC support stop at the paved shoulder.
             if (i == 0 && !road.FootOnly && road.Points.Length > 1 && Mathf.Abs(point.X) < 1f
-                && Mathf.Abs(road.Points[1].X) > 3 && point.Y >= -53 && point.Y <= 150)
+                && Mathf.Abs(road.Points[1].X) > 3 && point.Y >= StreetAxis[^1].Y && point.Y <= StreetAxis[0].Y)
             {
-                var axis = AgentBAct1Layout.MainRoadAxis;
+                var axis = StreetAxis;
                 for (int k = 1; k < axis.Length; k++)
                 {
                     if (point.Y > axis[k-1].Y || point.Y < axis[k].Y) continue;
                     float t = Mathf.InverseLerp(axis[k-1].Y, axis[k].Y, point.Y);
-                    float edge = Mathf.Lerp(axis[k-1].X, axis[k].X, t) + Mathf.Sign(road.Points[1].X)*2.12f;
+                    float width = Mathf.Lerp(StreetWidthAt(axis[k-1]), StreetWidthAt(axis[k]), t);
+                    float edge = Mathf.Lerp(axis[k-1].X, axis[k].X, t) + Mathf.Sign(road.Points[1].X)*(width - .13f);
                     point = point.Lerp(road.Points[1], Mathf.InverseLerp(point.X, road.Points[1].X, edge));
                     break;
                 }

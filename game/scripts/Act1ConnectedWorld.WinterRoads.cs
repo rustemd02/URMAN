@@ -51,8 +51,8 @@ public partial class Act1ConnectedWorld
             // with no vertical face anywhere. The shoulder width wanders a little along the
             // route (stable per id) so the edge is never a ruled line.
             var hash = TimberHomeStyle.StableHash(id);
-            var crest = .035f + .02f * (hash % 100) / 100f;
-            var shoulder = .30f + .15f * (hash / 100 % 100) / 100f;
+            var crest = VillageSeason.Winter ? .035f + .02f * (hash % 100) / 100f : .012f;
+            var shoulder = VillageSeason.Winter ? .30f + .15f * (hash / 100 % 100) / 100f : .14f;
             var phase = (hash % 628) / 100f;
             const float floorY = .010f, outerY = -.004f;
             // Column |k|: 0 centre, 1 floor edge, 2..4 shoulder at 35/70/100 % of its width.
@@ -92,19 +92,27 @@ public partial class Act1ConnectedWorld
                     var metres = k == 0 ? 0f : k == 1 ? half : half + width * (k - 1) / 3f;
                     var lateral = side * metres;
                     var p = a.Lerp(b, t) + across * lateral;
-                    return (new(p.X, AgentBAct1HeightField.CollisionGround(p.X, p.Z) + Height(lateral, half, width), p.Z), lateral / half);
+                    // Blend the lip into the verge before the path reaches the lane.
+                    // Keep the verified route and its snow exclusion corridor intact.
+                    var clearance = StreetClearance(p);
+                    var rise = Mathf.Lerp(-.018f, Height(lateral, half, width),
+                        Mathf.SmoothStep(-.30f, .22f, clearance));
+                    return (new(p.X, AgentBAct1HeightField.CollisionGround(p.X, p.Z) + rise, p.Z), lateral / half);
                 }
                 void Vertex(float t, int column)
                 {
                     // UV.x beyond 0..1 is the material's fresh-snow side (soft_path_edges).
                     var (position, lateral) = Point(t, column);
                     surface.SetUV(new((lateral + 1) * .5f, walked + flat.Length() * t));
+                    if (!VillageSeason.Winter)
+                        surface.SetUV2(new(StreetClearance(position), routeLength - segmentStart - segmentLength*t));
                     surface.SetColor(Colors.White); surface.AddVertex(ToLocal(position));
                 }
                 for (var i = 0; i < count; i++)
                 {
                     var t0 = i / (float)count; var t1 = (i + 1) / (float)count;
                     var centre = a.Lerp(b, (t0 + t1) * .5f);
+                    if (StreetClearance(centre) < -1.32f) continue;
                     var ground = AgentBAct1HeightField.CollisionGround(centre.X, centre.Z);
                     // Do not paint a terrain strip over a raised porch, tread,
                     // interior floor or bridge which owns its own surface.
@@ -122,7 +130,8 @@ public partial class Act1ConnectedWorld
             surface.GenerateNormals();
             surface.Index();
             var mesh = new MeshInstance3D { Name = "WinterPath_" + id, Mesh = surface.Commit(),
-                MaterialOverride = PainterlyMaterialLibrary.ForPath("c9cdcd"),
+                MaterialOverride = VillageSeason.Winter ? PainterlyMaterialLibrary.ForPath("c9cdcd")
+                    : (_warmFootpath ??= CompactedSoil(true)),
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
             mesh.SetMeta("accessId", id); mesh.SetMeta("routeRevision", revision);
             mesh.SetMeta("snowScale", "medium"); // VIS-077 tier: trodden channel with soft lips
@@ -207,9 +216,9 @@ public partial class Act1ConnectedWorld
         core.AddChild(root);
         root.SetMeta("supportOwner", nameof(AgentBAct1HeightField));
         root.SetMeta("surfacePolicy", "continuous metre UV road ribbons, sampled against actual collision ground; no independent collision slab");
-        var lane = new MeshInstance3D { Name = "Main", Mesh = StreetSurface(Transform3D.Identity, true),
+        var lane = new MeshInstance3D { Name = "Main", Mesh = StreetSurface(Transform3D.Identity, true, AgentBAct1HeightField.TerrainFaces),
             MaterialOverride = PainterlyMaterialLibrary.ForColor("c2c8c9", "snow_road") };
         root.AddChild(lane);
-        NpcWalkSurface.For(root)?.Add(lane);
+        NpcWalkSurface.For(root)?.Add(lane, NorthLaneSupport);
     }
 }
