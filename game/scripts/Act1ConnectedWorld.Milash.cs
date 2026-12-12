@@ -40,6 +40,8 @@ public partial class Act1ConnectedWorld
         float ground = MosqueTerrainHeight(faces, 0, outside);
         market.Position += Vector3.Up * level;
         market.Build();
+        market.VillageBench(MosqueTerrainHeight(faces,-1.96f,5.08f)-level);
+        market.VillagePlanter(MosqueTerrainHeight(faces,2.28f,5.38f)-level);
         market.Outside = market.ToGlobal(new(0, ground - level + .035f, outside));
         market.SetMeta("entryApproach", market.Outside);
         BuildMilashRamp(market, frontage, width, run, level - edge.Minimum + .012f);

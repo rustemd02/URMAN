@@ -177,6 +177,7 @@ public partial class MilashMarket
         ShellEntry(trim, glass, green, zinc);
         ShellRoof(green, ivory, zinc);
         ShellFinishes(trim, green, ivory);
+        VillageDetails(trim,green,ivory,zinc);
         trim.Mount(this, "MarketTrim");
         ShellSign();
     }
