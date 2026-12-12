@@ -79,7 +79,8 @@ public partial class Act1ConnectedWorld
         yield return () => ConfigureInvestigationRevisits();
         yield return () => BuildOpeningSleep();
         yield return () => BuildMosqueInterior();
-        yield return () => RestyleVillageMosque();
+        foreach (var job in ProfileAuthoredBuildJobs("mosque-exterior", MosqueExteriorJobs()))
+            yield return job;
         yield return () => BuildBathhouse();
         yield return () => BuildPublicBuildings();
         yield return () => BuildPolicePost();
@@ -213,12 +214,10 @@ public partial class Act1ConnectedWorld
         yield return () => FinalizePublicBuildingContacts();
         yield return () => FinalizeArrivalBusStop();
         yield return () => BuildZiratFamily();
-        yield return () =>
-        {
-            // Keep addressed Variant A source dwellings through every authored
-            // contact and collision pass, then graft their opaque PBR presentation.
-            GraftPrivateVariantAPbrFamily();
-        };
+        // Preserve source geometry through contacts, then let the frame budget
+        // interrupt the presentation pass between dwellings.
+        foreach (var job in ProfileAuthoredBuildJobs("variant-a-presentation", GraftPrivateVariantAPbrJobs()))
+            yield return job;
         yield return () => GraftH049OutbuildingPbr();
         yield return () => GraftPrivateVariantBOutbuildingPbrFamily();
         yield return () => GraftPrivateVariantCOutbuildingPbrFamily();

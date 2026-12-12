@@ -14,9 +14,11 @@ public partial class Act1ConnectedWorld
         var path = "res://assets/materials/mosque/" + folder + "/" + file + ".png";
         // Only crops are rendered. Don't retain a full atlas in the finish cache
         // or upload a loose PNG just to read it back.
-        using var source = ResourceLoader.Exists(path)
-            ? ResourceLoader.Load<Texture2D>(path).GetImage()
-            : Image.LoadFromFile(path);
+        // A checkout can contain both the PNG and an imported GPU texture.
+        // Decode the original directly, reserving readback for packed builds.
+        using var source = System.IO.File.Exists(ProjectSettings.GlobalizePath(path))
+            ? Image.LoadFromFile(path)
+            : ResourceLoader.Load<Texture2D>(path)?.GetImage();
         if (source is null || source.IsEmpty() || (source.IsCompressed() && source.Decompress() != Error.Ok))
             throw new InvalidOperationException("Cannot decode mosque print: " + path);
         // Cut the cells used together by the hall and office in one decode.

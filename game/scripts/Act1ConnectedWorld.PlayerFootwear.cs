@@ -99,18 +99,15 @@ public partial class Act1ConnectedWorld
                 for (var foot = 0; foot < player.FootwearPresentation.Count; foot++)
                 {
                     var original = player.FootwearPresentation[foot];
-                    var bounds = original.Boots.GetAabb();
-                    var anchor = new Vector3(bounds.GetCenter().X, bounds.Position.Y, bounds.GetCenter().Z);
-                    var mesh = BuildStoredPlayerBoot(original.Boots, anchor);
                     // The west-entry rack and this pair share the same shelf plane;
                     // the pair rests on the lower board top (Y.155) so the
                     // existing shelf ray proof resolves MosqueShoeShelf0Body.
                     pair.Add(new MeshInstance3D { Name = foot == 0 ? "AidarBootLeftOnShelf" : "AidarBootRightOnShelf",
-                        Mesh = mesh, MaterialOverride = original.BootMaterial, Position = new(-6.34f, .155f, -3.66f + foot * .22f),
+                        Mesh = original.Stored, MaterialOverride = original.BootMaterial, Position = new(-6.34f, .155f, -3.66f + foot * .22f),
                         RotationDegrees = new(0, 90, 0) });
                 }
             }
-            catch { foreach (var item in pair) { item.Mesh.Dispose(); item.Free(); } throw; }
+            catch { foreach (var item in pair) item.Free(); throw; }
             foreach (var item in pair)
             {
                 item.SetMeta("worldPropId", PlayerFootwearKey);
@@ -129,30 +126,5 @@ public partial class Act1ConnectedWorld
         // projection. Walking between zones never toggles the saved choice.
         if (_playerStoredBoots.Count == 0) ApplyPlayerFootwearState();
         _playerFootwearTarget?.SetPresentationEnabled(FacilityExteriorActive);
-    }
-
-    private static ArrayMesh BuildStoredPlayerBoot(ArrayMesh source, Vector3 anchor, bool shadow = false)
-    {
-        var result = new ArrayMesh { ResourceName = source.ResourceName + "_StoredOnMosqueShelf" };
-        try
-        {
-            for (var surface = 0; surface < source.GetSurfaceCount(); surface++)
-            {
-                using var arrays = source.SurfaceGetArrays(surface);
-                arrays[(int)Mesh.ArrayType.Vertex] = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Select(point => point - anchor).ToArray();
-                // Static resting geometry keeps the original silhouette, UVs,
-                // normals, tangents and indices; only its unused skin is removed.
-                arrays[(int)Mesh.ArrayType.Bones] = default;
-                arrays[(int)Mesh.ArrayType.Weights] = default;
-                using var lods = MosqueSockSurfaceLods(source, surface);
-                result.AddSurfaceFromArrays(source.SurfaceGetPrimitiveType(surface), arrays, lods: lods);
-                result.SurfaceSetMaterial(surface, source.SurfaceGetMaterial(surface));
-                result.SurfaceSetName(surface, source.SurfaceGetName(surface));
-            }
-            if (!shadow && source.ShadowMesh is { } originalShadow)
-                result.ShadowMesh = BuildStoredPlayerBoot(originalShadow, anchor, shadow: true);
-            return result;
-        }
-        catch { result.Dispose(); throw; }
     }
 }
