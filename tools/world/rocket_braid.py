@@ -57,6 +57,9 @@ class _Hair:
             lift = brow*np.clip((z+4)/39, 0., 1.)
             p[:,1] += (.014 + .003*np.exp(-(x/12.)**2))*lift
             p[:,2] -= .006*lift
+            # Sweep the near-side curl over the helix. The two sides of
+            # the part are asymmetrical and the left ear sat in shadow.
+            p[:,1] += .004*np.exp(-((x+80)/16)**2-((y-1617)/16)**2-((z+44)/24)**2)
         return geometry + (np.array(self.uv, dtype='f'),) if with_uv else geometry
 
 
@@ -247,7 +250,7 @@ def _crown(hair, side, rng):
         s = np.linspace(0, 1, 11)
         v = rng.uniform(.0, .35) + s*rng.uniform(.3, .64)
         u = rng.uniform(.028, .972) + .017*np.sin(5*s+2*i)
-        curve = sample(u, v, rng.uniform(5.5, 11.6)*np.sin(np.pi*s)-2.4)
+        curve = sample(u, v, rng.uniform(4.5, 8.6)*np.sin(np.pi*s)-2.4)
         across = _unit(sample(u+.007, v)-sample(u-.007, v))
         tint = tone*rng.uniform(.7, 2.67)
         hair.wisp(curve, rng.uniform(.2, .54), tint, across*side)
@@ -266,8 +269,7 @@ def _crown(hair, side, rng):
 
 
 def _face_locks(hair, side, rng):
-    # Two distinct sweeps grow out of the parting. A strand above the ear
-    # follows the silhouette back, another drapes along the cheek.
+    # Two sweeps fan back from the parting at different depths above the ear.
     front = _path([[2,1680,43],[13,1683,49],[28,1681,47],[46,1673,38],
                    [60,1662,29],[69,1651,16],[75,1644,3],[79,1638,-13],
                    [78,1628,-26],[73,1616,-36]])

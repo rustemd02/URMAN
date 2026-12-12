@@ -1,56 +1,108 @@
 """Small silverwork fitted to the F07 earlobes, Y up, in millimetres."""
 import numpy as np
+from scipy.spatial.transform import Rotation
+
+
+def swing(points, normals):
+    """Four small rotations around the bail. Leave the ear wire fixed."""
+    pivot = np.column_stack((.073*np.sign(points[:,0]), np.full(len(points),1.5632),
+                             np.full(len(points),-.037)))
+    # Each side starts with the 20 six-sided rings of the wire. Selecting
+    # whole parts keeps the connector bead rigid as it turns in the loop.
+    free = np.ones(len(points), dtype=bool)
+    free.reshape(2,-1)[:,:20*6] = False
+    for name, axis in (("Right",[0,0,1]), ("Left",[0,0,-1]),
+                       ("Front",[-1,0,0]), ("Back",[1,0,0])):
+        turn = Rotation.from_rotvec(.24*np.array(axis))
+        arm = points - pivot
+        yield name, (turn.apply(arm)-arm)*free[:,None], (turn.apply(normals)-normals)*free[:,None]
 
 
 def pieces():
     pos, tri, color = [], [], []
 
-    def tube(line, radius, metal, closed=True):
-        base = len(pos)
-        for i, point in enumerate(line):
-            tangent = line[(i+1) % len(line)] - line[i-1]
-            tangent /= np.linalg.norm(tangent)
-            u = np.cross(tangent, [0,0,1.])
-            u /= np.linalg.norm(u)
-            v = np.cross(tangent, u)
-            for k in range(6):
-                a = np.pi*k/3
-                pos.append(point+radius*(u*np.cos(a)+v*np.sin(a)))
-                color.append(metal*(.76+.18*np.sin(a)))
-                if i or closed:
-                    a = base+i*6+k
-                    b = base+i*6+(k+1)%6
-                    c = base+(i-1)%len(line)*6+k
-                    d = base+(i-1)%len(line)*6+(k+1)%6
-                    tri.extend(((a,c,d),(a,d,b)))
+    def connect(first, second):
+        for a, b, c, d in zip(first, np.roll(first,-1), second, np.roll(second,-1)):
+            tri.extend(((a, b, d), (a, d, c)))
 
-    def bead(center, radius, metal):
-        base = len(pos)
-        for i in range(7):
-            a = (i-3)*np.pi/6
-            for j in range(12):
-                az = j*np.pi/6
-                pos.append(center+radius*np.array([np.sin(az)*np.cos(a),np.sin(a),np.cos(az)*np.cos(a)]))
-                color.append(metal)
-                if i:
-                    f = base+i*12+j
-                    g = base+i*12+(j+1)%12
-                    if i!=1: tri.append((f-12,g,f))
-                    if i!=6: tri.append((f-12,g-12,g))
+    def ring(points, metal, previous=None):
+        indices = np.arange(len(points)) + len(pos)
+        pos.extend(points)
+        color.extend(np.broadcast_to(metal, points.shape))
+        if previous is not None:
+            connect(previous, indices)
+        return indices
 
-    silver = np.array([.78,.76,.70])
-    for side in (-1,1):
-        origin = np.array([side*75.,1571.,-37.])
-        bead(origin, 2.2, silver)
-        t = np.linspace(0, 2*np.pi, 40, endpoint=False)
-        def filigree(y, width, length, thickness, tilt=0):
-            x = np.sin(t)*width*(1-.38*np.cos(t))
-            path = np.column_stack([x, y+length*np.cos(t), 1.2+x*side*.31+tilt*np.sin(2*t)])
-            tube(origin+path, thickness, silver)
-        filigree(-4, 2.05, 4, .58)
-        filigree(-19.5, 6.35, 12.6, .77)
-        filigree(-20, 4.1, 9.2, .53, 1)
-        filigree(-21, 2.2, 4.4, .55)
-        bead(origin+[0,-22.,2.1], 2.3, np.array([.20,.46,.39]))
-        bead(origin+[0,-33.,1.4], 1.64, silver)
+    def wire(path, axis, radius, metal):
+        # The second section direction stays perpendicular to the hoop.
+        # This also handles the near-vertical plane through the lobe.
+        angles = np.arange(6)*np.pi/3
+        start = last = None
+        for i, point in enumerate(path):
+            tangent = path[(i+1) % len(path)] - path[i-1]
+            outward = np.cross(tangent, axis)
+            outward /= np.linalg.norm(outward)
+            section = np.outer(np.cos(angles), outward) - np.outer(np.sin(angles), axis)
+            last = ring(point + radius*section, metal, last)
+            if i == 0:
+                start = last
+        connect(last, start)
+
+    def bead(center, scale, metal, n=8):
+        az = np.arange(n)*2*np.pi/n
+        circle = np.column_stack((np.sin(az), np.zeros(n), np.cos(az)))
+        last = None
+        for y in (-.72, 0., .72):
+            last = ring(center + scale*(circle*np.sqrt(1-y*y) + [0,y,0]), metal, last)
+            if y < 0:
+                first = last
+        for poles, sign in ((first[::-1], -1), (last, 1)):
+            k = len(pos)
+            pos.append(center + scale*np.array([0.,sign,0.]))
+            color.append(metal)
+            tri.extend((a, b, k) for a, b in zip(poles, np.roll(poles,-1)))
+
+    bright = np.array([.92,.86,.75])
+    silver = np.array([.52,.48,.43])
+    oxide = np.array([.078,.064,.055])
+    up = np.array([0.,1.,0.])
+    for side in (-1, 1):
+        # The wire enters the F07 lobe above its lowest edge, emerges
+        # on its outer face and passes through the small suspended bail.
+        origin = np.array([side*73.,1570.,-37.])
+        axis = np.array([side*.8,0.,.6])
+        t = np.arange(20)*np.pi/10
+        wire(origin + np.outer(4.2*np.sin(t),axis) + np.outer(6.3*np.cos(t),up),
+             np.cross(axis,up), .42, bright)
+        bead(origin + [0,-6.8,0], 1.45, silver)
+        bead(origin + [0,-7.95,0], np.array([1.54,.48,1.54]), bright)
+        bead(origin + [0,-9.02,0], 1.10, silver)
+
+        # A shallow blackened drop under a single burnished edge. The
+        # two pendants sit at slightly different angles to the cheeks.
+        a = side*.37 + .065
+        across = np.array([np.cos(a),0.,-np.sin(a)])
+        out = np.cross(across,up)
+        center = origin + [0,-16.3,0]
+        t = np.arange(28)*np.pi/14
+        rim = np.outer(3.12*np.sin(t)*(1-.56*np.cos(t)),across) + np.outer(6.54*np.cos(t),up)
+        wire(center + rim, -out, .46, bright)
+        front = ring(center + rim + .22*out, oxide)
+        back = ring(center + rim - .22*out, silver, front)
+        for edge, sign in ((front[::-1], 1), (back, -1)):
+            k = len(pos)
+            pos.append(center + .46*sign*out)
+            color.append(oxide if sign > 0 else silver)
+            tri.extend((b,c,k) for b,c in zip(edge,np.roll(edge,-1)))
+
+        # Raised grainwork around the stone catches moving highlights.
+        setting = center - 2.98*up + .58*out
+        for angle in np.arange(8)*np.pi/4:
+            radial = np.sin(angle)*across + np.cos(angle)*up
+            bead(setting + 1.97*radial, .70, bright, 6)
+        for y in (.22, 1.86, 3.38):
+            bead(center + y*up + .44*out, .62, silver, 6)
+        bead(setting, 1.45, silver)
+        bead(setting + .88*out, 1.07, np.array([.16,.41,.38]))
+        bead(center - 7.47*up, 1.06, bright)
     return "Silver", np.array(pos)*.001, np.array(tri), np.array(color)

@@ -19,10 +19,14 @@ internal partial class VillageExpression : Node
     private AlsuSpeech? _speech;
     private bool _gesture;
     private float _nextBlink, _blinkAge = 1, _beat, _glanceAge;
-    private float _listening, _brow, _greeting, _lidResponse;
+    private float _listening, _brow, _greeting, _lidResponse, _cheek;
     private bool _lastSpoken;
     private int _blinkCount, _glanceCount;
     private Vector2 _fixation;
+    private MeshInstance3D? _silver;
+    private Vector2 _swing, _swingSpeed;
+    private Vector3 _pin, _pinSpeed;
+    private bool _pinTracked;
     private const string Speakers = "village_speaking_face";
 
     public VillageExpression() { }
@@ -67,6 +71,19 @@ internal partial class VillageExpression : Node
     {
         if (_speech == null) return;
         AddToGroup(Speakers);
+        if (GetParent().FindChild("Alsu_Silver_LOD0", true, false) is MeshInstance3D silver
+            && silver.GetBlendShapeCount() == 4) _silver = silver;
+        if (_eyes != _face)
+        {
+            var lashes = new ShaderMaterial {
+                Shader = ResourceLoader.Load<Shader>("res://assets/third_party/rocketbox/alsu_lashes.gdshader")
+            };
+            foreach (MeshInstance3D fan in GetParent().FindChildren("Alsu_Hair_LOD*", "MeshInstance3D", true, false))
+            {
+                fan.SetSurfaceOverrideMaterial(0, lashes);
+                fan.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            }
+        }
         // The hairline and the skin share one registered portrait. Bind it
         // once after the seasonal mesh selection, including both distances.
         if (_face.GetSurfaceOverrideMaterial(0) is ShaderMaterial face)
@@ -131,6 +148,40 @@ internal partial class VillageExpression : Node
         return Mathf.SmoothStep(0f, .075f, _blinkAge) * (1 - Mathf.SmoothStep(.102f, .245f, _blinkAge));
     }
 
+    private void SwingDrops(Transform3D head, float dt)
+    {
+        if (_silver == null || dt < .0001f) return;
+        // Midpoint of the two earring loops in the F07 head frame. A
+        // short damped pendulum follows gravity and the wearer's motion.
+        Vector3 pin = head * new Vector3(0,.041f,.019f);
+        Vector3 speed = (pin-_pin)/dt;
+        Vector3 acceleration = Vector3.Zero;
+        if (!_pinTracked || speed.LengthSquared() > 25f)
+        {
+            _swing = _swingSpeed = Vector2.Zero;
+            speed = Vector3.Zero;
+            _pinTracked = true;
+        }
+        else acceleration = ((speed-_pinSpeed)/dt).LimitLength(4f);
+        _pin = pin;
+        _pinSpeed = speed;
+        Vector3 down = head.Basis.Orthonormalized().Transposed() * (Vector3.Down - acceleration/9.81f);
+        var target = new Vector2(down.X,down.Z).LimitLength(.215f);
+        int steps = Mathf.CeilToInt(dt*120);
+        float h = dt/steps;
+        for (int i=0; i<steps; i++)
+        {
+            _swingSpeed += ((target-_swing)*490 - _swingSpeed*24)*h;
+            _swing += _swingSpeed*h;
+        }
+        // Combined weights must fit the normalised morph budget.
+        var tilt = _swing / Mathf.Max(.24f, Mathf.Abs(_swing.X)+Mathf.Abs(_swing.Y));
+        _silver.SetBlendShapeValue(0, Mathf.Max(0,tilt.X));
+        _silver.SetBlendShapeValue(1, Mathf.Max(0,-tilt.X));
+        _silver.SetBlendShapeValue(2, Mathf.Max(0,tilt.Y));
+        _silver.SetBlendShapeValue(3, Mathf.Max(0,-tilt.Y));
+    }
+
     public override void _Process(double delta)
     {
         _elapsed += delta;
@@ -157,7 +208,9 @@ internal partial class VillageExpression : Node
                 if (_eyes != _face)
                     for (int i = 0; i < _eyes.GetBlendShapeCount(); i++) _eyes.SetBlendShapeValue(i, 0);
                 _active = false;
-                _talk = _worry = _lidResponse = 0;
+                _talk = _worry = _lidResponse = _cheek = _brow = _listening = 0;
+                _lastSpoken = false;
+                _pinTracked = false;
                 _gaze = Vector2.Zero;
             }
             _elapsed = -.33;
@@ -166,12 +219,12 @@ internal partial class VillageExpression : Node
 
         if (_speech != null)
         {
-            if (_lastSpoken && !speaking) _listening = .78f;
+            if (_lastSpoken && !speaking) _listening = 1.12f;
             _lastSpoken = speaking;
             _listening = Mathf.Max(0, _listening-dt);
             _greeting = speaking ? Mathf.Max(0, _greeting-dt) : 0;
             _brow = Mathf.Lerp(_brow, _speech.Question, 1-Mathf.Exp(-16*dt));
-            _lidResponse = Mathf.Lerp(_lidResponse, .10f*_brow + .055f*_listening, 1-Mathf.Exp(-9*dt));
+            _lidResponse = Mathf.Lerp(_lidResponse, .065f*_brow + .11f*_cheek, 1-Mathf.Exp(-9*dt));
         }
         _active = true;
         _time += dt;
@@ -189,10 +242,14 @@ internal partial class VillageExpression : Node
         {
             // Reserve a visible smile for a greeting or a response. The
             // resting lip line should not oscillate while she listens.
-            float smile = .078f + .021f*Mathf.Sin(1.11f*_time);
+            float smile = .09f + .012f*Mathf.Sin(1.11f*_time);
             var greeting = Mathf.SmoothStep(0,.57f,_greeting) * (1-Mathf.SmoothStep(.71f,1.58f,_greeting));
-            warmth = (1-_worry) * Mathf.Clamp(smile + .12f*_beat - .05f*_talk
-                + .33f*greeting - .07f*_brow + .11f*_listening, 0, .54f);
+            // Let the cheeks carry the expression across consonants. After
+            // the last syllable the corners settle into a listening pose.
+            var answer = Mathf.SmoothStep(0,.63f,_listening)*(1-Mathf.SmoothStep(.87f,1.12f,_listening));
+            var target = smile + .105f*_beat + .36f*greeting + .05f*_brow + .145f*answer;
+            _cheek = Mathf.Lerp(_cheek, target, 1-Mathf.Exp(-(target>_cheek ? 12 : 7)*dt));
+            warmth = (1-_worry)*Mathf.Min(.55f,_cheek);
         }
         // Keep walkers looking along their route. During a conversation
         // follow a nearby listener within the natural range of eye travel.
@@ -212,13 +269,14 @@ internal partial class VillageExpression : Node
             aim = _fixation * (1-.73f*Mathf.SmoothStep(0,.30f,_listening));
         }
         bool listening = _alsu && _combined && clip.EndsWith("_Idle", StringComparison.Ordinal);
-        if (_head >= 0 && (_talk > 0 || listening))
+        if (_head >= 0 && (_talk > 0 || listening || _silver != null))
         {
             var head = _rig.GlobalTransform * _rig.GetBoneGlobalPose(_head);
             // The imported head bone uses the FBX local axes. Remove its
             // bind rotation so the aim is measured in the actor's +Z frame.
             if (_combined)
                 head.Basis *= _rig.GetBoneGlobalRest(_head).Basis.Inverse();
+            SwingDrops(head, dt);
             var pivot = _alsu && _combined ? new Vector3(0,.090f,.086f) : new Vector3(0,.105f,.045f);
             var view = head.AffineInverse() * camera.GlobalPosition - pivot;
             if (view.Z > .2f)
@@ -256,7 +314,7 @@ internal partial class VillageExpression : Node
             bool line = _speech != null && !talkClip;
             _face.SetBlendShapeValue(0, Mathf.Lerp(_alsu ? .028f : .155f, 1f, blink));
             _face.SetBlendShapeValue(1, line ? mouth.Open : voice * (1-round-spread) * (_alsu ? .52f : .68f));
-            _face.SetBlendShapeValue(2, line ? warmth * Mathf.Max(0, 1-mouth.Round-1.6f*mouth.Open) : warmth * .46f * (_alsu ? 1 - .65f * voice * round : 1));
+            _face.SetBlendShapeValue(2, line ? warmth * Mathf.Max(0, 1-1.15f*mouth.Round-.62f*mouth.Open) : warmth * .46f * (_alsu ? 1 - .65f * voice * round : 1));
             _face.SetBlendShapeValue(3, _worry * .52f + .075f * _beat + .37f*_brow);
             _face.SetBlendShapeValue(4, line ? mouth.Round : voice * round);
             _face.SetBlendShapeValue(5, line ? mouth.Closed : _alsu ? .16f * Mathf.Max(0, _talk - 3 * voice) : (_talk-voice) * .26f);
@@ -295,7 +353,7 @@ internal partial class VillageExpression : Node
 internal sealed class AlsuSpeech
 {
     private readonly record struct Cue(float At, float Open = 0, float Round = 0,
-        float Wide = 0, float Closed = 0, float Accent = 0);
+        float Wide = 0, float Closed = 0, float Accent = 0, bool Link = false);
 
     private Cue[] _keys = new Cue[96];
     private int _count, _index;
@@ -368,7 +426,35 @@ internal sealed class AlsuSpeech
         if (_count == 1) return;
         float end = _keys[_count - 1].At + .115f;
         Add(new Cue(end));
+        CarryVowels();
         _rate = double.IsFinite(voicedSeconds) && voicedSeconds > 0 ? (float)(end / voicedSeconds) : 1;
+    }
+
+    // On a short consonant the tongue changes position while the lips
+    // retain some of the previous vowel and anticipate the next one.
+    // A held bilabial, a pause and the release of a skipped line are
+    // explicit boundaries. Do this once, independently of frame rate.
+    private void CarryVowels()
+    {
+        var prev = _keys[0];
+        for (int i = 1; i < _count-1; i++)
+        {
+            var cue = _keys[i];
+            var next = _keys[i+1];
+            if (cue.Link)
+            {
+                static bool Vowel(Cue c) => !c.Link && c.Closed == 0 && c.Open+c.Round+c.Wide > 0;
+                float a = i > 1 && Vowel(prev) ? .24f : 0;
+                float b = Vowel(next) ? .32f : 0;
+                float f = 1-a-b;
+                _keys[i] = cue with {
+                    Open = f*cue.Open + a*prev.Open + b*next.Open,
+                    Round = f*cue.Round + a*prev.Round + b*next.Round,
+                    Wide = f*cue.Wide + a*prev.Wide + b*next.Wide
+                };
+            }
+            prev = cue;
+        }
     }
 
     private void Add(Cue key)
@@ -407,7 +493,7 @@ internal sealed class AlsuSpeech
             float length = vowel ? (stress ? .145f : .103f) : seal ? .09f : .059f;
             float at = _cursor + length * .5f;
             if (at - _keys[_count - 1].At > .175f) Add(new Cue(at - .098f));
-            if (_phrase && vowel)
+            if ((_phrase || stress) && vowel)
             {
                 _beat = at;
                 _phrase = false;
@@ -429,7 +515,8 @@ internal sealed class AlsuSpeech
             };
             // Hold the lip seal long enough to read at 30 Hz.
             if (seal) Add(pose with { At = at - .024f, Accent = accent });
-            Add(pose with { At = seal ? at + .018f : at, Accent = accent });
+            Add(pose with { At = seal ? at + .018f : at, Accent = accent,
+                Link = !vowel && !seal && pose.Closed == 0 });
             _cursor += length;
         }
     }
@@ -452,13 +539,34 @@ internal sealed class AlsuSpeech
             _last = default;
             return default;
         }
-        var a = _keys[_index];
-        var b = _keys[_index + 1];
-        float t = (_time - a.At) / (b.At - a.At);
+        var mid = Pose(_time);
+        // A small symmetric window removes abrupt jaw reversals without
+        // lagging behind the line. Preserve the centre of each lip seal.
+        float width = MathF.Min(.031f, .031f*_rate);
+        var before = Pose(_time-width);
+        var after = Pose(_time+width);
+        float edge = .25f*(1-Mathf.SmoothStep(.13f,.23f,mid.Closed));
+        float center = 1-2*edge;
+        _last = new Cue(0, center*mid.Open + edge*(before.Open+after.Open),
+            center*mid.Round + edge*(before.Round+after.Round),
+            center*mid.Wide + edge*(before.Wide+after.Wide),
+            center*mid.Closed + edge*(before.Closed+after.Closed), mid.Accent);
+        return (_last.Open, _last.Round, _last.Wide, _last.Closed, _last.Accent);
+    }
+
+    private Cue Pose(float at)
+    {
+        if (at <= 0) return _keys[0];
+        if (at >= _keys[_count-1].At) return default;
+        int i = _index;
+        while (i > 0 && at < _keys[i].At) i--;
+        while (i+1 < _count-1 && at >= _keys[i+1].At) i++;
+        var a = _keys[i];
+        var b = _keys[i+1];
+        float t = (at - a.At) / (b.At - a.At);
         t *= t * (3 - 2 * t);
-        _last = new Cue(0, a.Open + (b.Open - a.Open) * t, a.Round + (b.Round - a.Round) * t,
+        return new Cue(0, a.Open + (b.Open - a.Open) * t, a.Round + (b.Round - a.Round) * t,
             a.Wide + (b.Wide - a.Wide) * t, a.Closed + (b.Closed - a.Closed) * t,
             a.Accent + (b.Accent - a.Accent) * t);
-        return (_last.Open, _last.Round, _last.Wide, _last.Closed, _last.Accent);
     }
 }

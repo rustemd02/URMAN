@@ -57,8 +57,8 @@ void fragment() {
         ALBEDO = mix(ALBEDO, mix(vec3(.29,.144,.123),vec3(.09,.039,.049),wing),.61*lid);
         float kohl = exp(-pow(abs(point.y-5.3+.012*(x-31.)*(x-31.))/1.85,2.));
         ALBEDO *= 1.-.56*span*kohl;
-        float tail = smoothstep(45.,49.,x)*(1.-smoothstep(55.,60.,x));
-        ALBEDO = mix(ALBEDO,vec3(.31,.15,.13),.83*tail*exp(-pow(abs(point.y)/4.5,2.)));
+        float tail = smoothstep(43.,49.,x)*(1.-smoothstep(54.,65.,x));
+        ALBEDO = mix(ALBEDO,vec3(.31,.15,.13),.68*tail*exp(-pow(abs(point.y)/6.7,2.)));
         float below = point.y + 7.0 - .008*(x-31.)*(x-31.) - .045*(x-31.);
         float water = exp(-pow(abs(below-.14)/.49,2.))*span;
         float lash = exp(-pow(abs(below+.74)/1.04,2.))*span;
@@ -81,8 +81,14 @@ void fragment() {
         vec2 slope = clamp(gradient*1.6,vec2(-.085),vec2(.085));
         NORMAL = normalize(NORMAL+vec3(-slope.x,slope.y,0.)*texture_weight*.67);
         ROUGHNESS = clamp(ROUGHNESS-fine*texture_weight,.29,.8);
-        // Compensate for the broad frontal fill of the portrait.
-        ALBEDO *= mix(vec3(1.),vec3(.66,.65,.685),COLOR.r);
+        // The reference fill falls off before the cheek turns away.
+        // Follow the narrowing jaw in the registered portrait to avoid
+        // baking a second shadow on the side lit by the village sky.
+        float contour = 55.-28.*smoothstep(42.,100.,-point.y);
+        float side = smoothstep(contour-17.,contour,x)
+                   * (1.-smoothstep(-25.,-7.,point.y))*smoothstep(-106.,-86.,point.y);
+        vec3 exposure = mix(vec3(.66,.65,.685),vec3(.99,.97,.96),side);
+        ALBEDO *= mix(vec3(1.),exposure,COLOR.r);
     }
     // The F07 teeth and oral cavity share a chart inside the lip loops.
     // Attenuate direct light here even with scene shadows disabled.
@@ -120,7 +126,7 @@ void fragment() {
         float amber = 1.-smoothstep(2.15,3.8,radius);
         pigment *= mix(vec3(.83,.96,1.06),vec3(.90,.86,.81),amber);
         float rim = smoothstep(4.5,5.86,radius);
-        pigment = mix(pigment,vec3(.014,.011,.014),.58*rim);
+        pigment = mix(pigment,vec3(.014,.011,.014),.46*rim);
         float aperture = smoothstep(1.16-.49*pixel,1.62+.49*pixel,radius);
         vec3 disc = mix(vec3(.0015,.001,.002),pigment,aperture);
         // The narrow exposed strip either side of the iris supplies
