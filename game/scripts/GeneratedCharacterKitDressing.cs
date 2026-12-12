@@ -54,6 +54,7 @@ public static class GeneratedCharacterKitDressing
         _humanKit = null;
         HumanMaterials.Clear();
         VillageFabric.ClearCache();
+        VillageGarmentMotion.ClearCache();
     }
 
     public static Node3D Attach(
@@ -230,6 +231,7 @@ public static class GeneratedCharacterKitDressing
         // person built from it stands on the ground, not only those whose
         // staging grounds them explicitly.
         if (human) GroundSolesOnAnchor(instance);
+        if (human) VillageGarmentMotion.Attach(instance, selected, characterId, prefix, sheltered);
         instance.SetMeta("visibleMeshCount", lod0 + lod1);
         instance.SetMeta("lod0Count", lod0);
         instance.SetMeta("lod1Count", lod1);

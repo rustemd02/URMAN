@@ -68,10 +68,11 @@ public partial class Act1ConnectedWorld
 
         var leafWidth = width - frame * 2 - .024f;
         var leafHeight = height - frame * 2 - .024f;
-        // The hinge lies behind the inner jamb face. The full swept 65 mm
-        // contact stays clear of the frame even at the hinge corner; the sash
-        // opens into the room, never through the external casing or wall.
-        var hinge = new Node3D { Name = "SashHinge", Position = new(-leafWidth * .5f, -leafHeight * .5f, -.10f),
+        // A full-height sash behind the radio must open toward the yard.
+        // Mirroring the 100 mm hinge offset also clears the 60 mm jamb face
+        // with the 65 mm swept contact. The other leaves open into the room.
+        var overChest = name == "Front0";
+        var hinge = new Node3D { Name = "SashHinge", Position = new(-leafWidth * .5f, -leafHeight * .5f, overChest ? .10f : -.10f),
             RotationDegrees = new(0, 90, 0) };
         root.AddChild(hinge);
         const float rail = .045f;
@@ -132,8 +133,13 @@ public partial class Act1ConnectedWorld
             Shape = new BoxShape3D { Size = new(.115f, leafHeight, leafWidth + .035f) } });
         var window = new FacilityDoor { Key = key, Hinge = hinge, Body = body, Target = target,
             Width = leafWidth, Height = leafHeight, RestYaw = Mathf.Pi * .5f,
-            OpenYaw = Mathf.DegToRad(168), IsWindow = true,
+            OpenYaw = Mathf.DegToRad(overChest ? 12 : 168), IsWindow = true,
             Active = () => BabaiWindowsActive && IsInstanceValid(root) && root.IsVisibleInTree() };
+        if (overChest)
+        {
+            window.GeometryVersion = 1;
+            window.LegacyAngleProjection = angle => Mathf.Pi - angle;
+        }
         target.PresentationRepeatAvailable = () => FacilityDoorActive(window);
         target.PresentationGate = () => FacilityDoorActive(window);
         target.PresentationRepeat = () => _ = ToggleFacilityDoor(window);

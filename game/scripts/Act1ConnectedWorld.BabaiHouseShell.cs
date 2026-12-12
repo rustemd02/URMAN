@@ -229,8 +229,7 @@ public partial class Act1ConnectedWorld
         var front=new List<BabaiShellOpening>
         {
             new("FrontWest",-4.67f,.74f,.82f,1.4f),
-            // Let the radio and the open sewing-tin lid fit below the sash.
-            new("Front0",-.85f,1.49f,1.06f,.80f),
+            new("Front0",-.85f,.74f,1.06f,1.4f),
             new("Front1",1f,.74f,1.06f,1.4f),new("Front2",2.85f,.74f,1.06f,1.4f),
             new("FrontEast",5.05f,.74f,1.06f,1.4f),new("Entry",StyleBenchmarkInteriorFactory.DoorX,0,StyleBenchmarkInteriorFactory.DoorWidth,StyleBenchmarkInteriorFactory.DoorHeight,true),
             new("AtticFrontWest",-2.4f,6.4f,.9f,1.2f),new("AtticFrontEast",2.4f,6.4f,.9f,1.2f)
