@@ -734,8 +734,14 @@ public static class PainterlyMaterialLibrary
             if (road_glaze) {
                 vec2 p = world_position.xz + snow_bend;
                 float frost_patch = painter_value_noise(p * vec2(0.87, 0.44));
-                float fleck = painter_value_noise(p * 8.53);
-                float field = 0.53 * frost_patch + 0.31 * painter_value_noise(p * 2.71) + 0.16 * fleck;
+                // Trade the two fine noise octaves for readable road edges on Low.
+                // Preserve the full ice pattern on ponds and wet asphalt.
+                float fleck = frost_patch;
+                float field = 0.5 + 0.68 * (frost_patch - 0.5);
+                if (!low_quality || !(street_metres || packed_lane)) {
+                    fleck = painter_value_noise(p * 8.53);
+                    field = 0.53 * frost_patch + 0.31 * painter_value_noise(p * 2.71) + 0.16 * fleck;
+                }
                 float glaze = (snow_material ? smoothstep(.48, .71, field) : smoothstep(.49, .60, field)) * smoothstep(0.86, 0.99, world_normal.y)
                     * (1.0 - clamp(trail.a, 0.0, 1.0));
                 ALBEDO *= mix(vec3(1.0), vec3(0.50, 0.61, 0.72), glaze);
@@ -751,7 +757,7 @@ public static class PainterlyMaterialLibrary
                 // StreetSurface has UV.x = 2.25 - Across and UV.y = 150 - Z.
                 // The joined lane meshes instead have UV.x in 0..1. Both use
                 // metres along the road, including the triangles at junctions.
-                if ((street_metres || packed_lane) && !low_quality) {
+                if (street_metres || packed_lane) {
                     vec2 px = dFdx(world_position.xz);
                     vec2 py = dFdy(world_position.xz);
                     vec2 du = vec2(dFdx(UV.x),dFdy(UV.x));
@@ -772,19 +778,22 @@ public static class PainterlyMaterialLibrary
                     float dx = abs(road_x+wander)-0.76;
                     float filter_span = min(0.19,(abs(du.x)+abs(du.y))*(street_metres ? 1.0 : width));
                     float rut = 1.0-smoothstep(0.056,0.182+filter_span,abs(dx)+ragged);
-                    float ridge = 1.0-smoothstep(0.0,0.132+filter_span,abs(abs(dx)-0.25+ragged));
                     float worn = valid*fade*(1.0-clamp(trail.a,0.0,1.0));
-                    float mud = smoothstep(0.29,0.76,field*0.64+fleck*0.36)*rut*worn;
                     float ice = worn*rut*(0.39+0.57*field);
-                    ALBEDO *= mix(vec3(1.0),vec3(0.51,0.44,0.36),mud);
-                    ALBEDO *= 1.0 + worn*(ridge*0.19-rut*0.19);
                     ROUGHNESS = mix(ROUGHNESS,0.19,ice);
                     SPECULAR = mix(SPECULAR,0.56,ice);
-                    // Opposing banks of the same cut reflect the headlamps
-                    // independently. Use the actual UV gradient around bends.
-                    vec2 slope = across*inv_len;
-                    slope *= sign(det)*sign(road_x+wander)*dx*0.86*rut*worn;
-                    NORMAL = normalize(NORMAL - mat3(VIEW_MATRIX)*vec3(slope.x,0.0,slope.y));
+                    if (low_quality) {
+                        ALBEDO *= vec3(1.0) - vec3(0.29,0.31,0.34)*rut*worn;
+                    } else {
+                        float ridge = 1.0-smoothstep(0.0,0.132+filter_span,abs(abs(dx)-0.25+ragged));
+                        float mud = smoothstep(0.29,0.76,field*0.64+fleck*0.36)*rut*worn;
+                        ALBEDO *= mix(vec3(1.0),vec3(0.51,0.44,0.36),mud);
+                        ALBEDO *= 1.0 + worn*(ridge*0.19-rut*0.19);
+                        // Opposing banks reflect the headlamps independently.
+                        vec2 slope = across*inv_len;
+                        slope *= sign(det)*sign(road_x+wander)*dx*0.86*rut*worn;
+                        NORMAL = normalize(NORMAL - mat3(VIEW_MATRIX)*vec3(slope.x,0.0,slope.y));
+                    }
                     // Ice stops where the plough left fresh powder at the verge.
                     float verge = width*0.5-abs(road_x);
                     float drift = 1.0-smoothstep(0.035,0.30+0.54*field,verge+ragged);
