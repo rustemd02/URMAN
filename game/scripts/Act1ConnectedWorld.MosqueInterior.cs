@@ -382,7 +382,19 @@ public partial class Act1ConnectedWorld
             || _facilityProjectionLightCount != _facilityLights.Count)
         {
             foreach (var body in _facilityBodies) body.CollisionLayer = exterior ? 2u : 0u;
-            foreach (var light in _facilityLights) light.Visible = exterior;
+            foreach (var light in _facilityLights)
+            {
+                light.Visible = exterior;
+                if (light.DistanceFadeEnabled) continue;
+                // Keep the full pool across the room and through the doorway.
+                // Fade shadows with the light so a distant lamp cannot start
+                // shining through walls when its shadow map disappears.
+                var begin = Mathf.Max(14f, light.OmniRange * 3f);
+                light.DistanceFadeBegin = begin;
+                light.DistanceFadeShadow = begin;
+                light.DistanceFadeLength = 9f;
+                light.DistanceFadeEnabled = true;
+            }
             var warmth = VillageSeason.IsNight(ActiveZoneId == "kara_urman_night") ? .96f : .07f;
             foreach (var pane in _mosqueExteriorGlass) pane.SetShaderParameter("warmth", warmth);
             ProjectBabaiWindowContacts();
