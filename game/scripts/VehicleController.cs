@@ -15,6 +15,7 @@ public partial class VehicleController : CharacterBody3D
     private VehicleVisualFactory.Visual _visual = null!;
     internal IReadOnlyList<SpotLight3D> SnowHeadlamps => _visual.Lamps;
     internal Transform3D SnowCabinFrame => _visual.Root.GlobalTransform;
+    internal bool SeparateHatchGlass { get; private set; }
     private Camera3D _camera = null!;
     private Node3D _look = null!;
     private InteractionTarget _entry = null!;
@@ -109,6 +110,7 @@ public partial class VehicleController : CharacterBody3D
         FloorStopOnSlope = true; FloorConstantSpeed = true; MaxSlides = 4;
         _exitShape = new CapsuleShape3D { Radius = .35f, Height = 1.8f };
         _visual = VehicleVisualFactory.Build(definition); AddChild(_visual.Root);
+        SeparateHatchGlass = definition.Kind == VehicleKind.Niva && _visual.Root.HasNode("NivaHatch");
         _visualWheels = new Node3D[_visual.Wheels.Count];
         _visualFrontWheel = new bool[_visualWheels.Length];
         for (var index = 0; index < _visualWheels.Length; index++)

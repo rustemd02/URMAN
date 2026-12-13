@@ -105,6 +105,7 @@ public static class WinterParticleSurfaces
                 uniform vec3 snow_velocity = vec3(0.0);
                 uniform vec3 snow_viewer_velocity = vec3(0.0);
                 uniform bool cabin_enabled = false;
+                uniform bool separate_hatch = false;
                 uniform mat4 cabin_from_world;
                 uniform bool beams_on = false;
                 uniform vec4 lamp_left;
@@ -139,11 +140,21 @@ public static class WinterParticleSurfaces
                     float visibility = smoothstep(0.6, 1.8, distance(MODEL_MATRIX[3].xyz, INV_VIEW_MATRIX[3].xyz));
                     if (cabin_enabled) {
                         vec3 p = (cabin_from_world * MODEL_MATRIX[3]).xyz;
-                        // VehicleNivaCabin windscreen endpoints in body space.
-                        float h = clamp((p.y - 1.194) / 0.389, 0.0, 1.0);
-                        float front = mix(-0.595, -0.277, h);
-                        float side = mix(0.815, 0.695, h);
-                        float outside_glass = max(abs(p.x) - side, max(front - p.z, p.z - 1.68));
+                        // Outer glass planes in body metres. The newer rear pane
+                        // includes the closed NivaHatch pivot (0, 1.59, 1.46).
+                        float front;
+                        float side;
+                        float rear;
+                        if (separate_hatch) {
+                            front = mix(-0.595, -0.258, clamp((p.y - 1.194) / 0.412, 0.0, 1.0));
+                            side = mix(0.766, 0.683, clamp((p.y - 1.145) / 0.436, 0.0, 1.0));
+                            rear = mix(1.724, 1.534, clamp((p.y - 1.255) / 0.252, 0.0, 1.0));
+                        } else {
+                            front = mix(-0.692, -0.312, clamp((p.y - 1.122) / 0.510, 0.0, 1.0));
+                            side = mix(0.791, 0.746, clamp((p.y - 1.125) / 0.500, 0.0, 1.0));
+                            rear = mix(1.809, 1.555, clamp((p.y - 1.141) / 0.475, 0.0, 1.0));
+                        }
+                        float outside_glass = max(abs(p.x) - side, max(front - p.z, p.z - rear));
                         float outside_body = max(outside_glass, max(0.32 - p.y, p.y - 1.66));
                         visibility *= smoothstep(0.0, 0.08, outside_body);
                     }

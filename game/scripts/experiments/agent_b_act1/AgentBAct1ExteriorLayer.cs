@@ -4200,6 +4200,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     private VehicleFleet? _snowFleet;
     private bool _snowBeamsOn;
     private Transform3D? _snowCabinFrame;
+    private bool? _snowSeparateHatch;
     private static readonly StringName SnowCabinInverse = new("cabin_from_world");
     private Vector3 _snowViewerVelocity;
     private static readonly StringName SnowViewerVelocity = new("snow_viewer_velocity");
@@ -4220,6 +4221,11 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         if (moving is { Definition.Kind: VehicleKind.Niva })
         {
             var frame = moving.SnowCabinFrame;
+            if (_snowSeparateHatch != moving.SeparateHatchGlass)
+            {
+                material.SetShaderParameter("separate_hatch", moving.SeparateHatchGlass);
+                _snowSeparateHatch = moving.SeparateHatchGlass;
+            }
             if (_snowCabinFrame != frame)
                 material.SetShaderParameter(SnowCabinInverse, frame.AffineInverse());
             if (_snowCabinFrame is null) material.SetShaderParameter("cabin_enabled", true);
@@ -4229,6 +4235,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         {
             material.SetShaderParameter("cabin_enabled", false);
             _snowCabinFrame = null;
+            _snowSeparateHatch = null;
         }
         var viewer = moving is not null && moving.VehicleCamera.Current
             ? moving.Velocity : Vector3.Zero;
