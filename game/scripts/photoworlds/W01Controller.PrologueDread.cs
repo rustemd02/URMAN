@@ -1054,7 +1054,9 @@ public partial class W01Controller
         }
         if (DreadFire(12, left < 27f))
             PlayPrologueForestVoice(new Vector2(PrologueF03.X, PrologueF03.Z), "forest-come-here", -3f, 48f);
-        if (DreadFire(13, left < 11f))
+        // The trail projection stops at F03 even deep in the trees to either
+        // side. Drop the chase audio only when the car is actually close.
+        if (DreadFire(13, new Vector2(local.X, local.Z).DistanceSquaredTo(RoadSignalXZ) < 15.8f * 15.8f))
         {
             _nightmareSilence = true;
             HideDreadActors();
@@ -1099,11 +1101,19 @@ public partial class W01Controller
 
     private static Vector3 RoadDirection => (PrologueF03 - PrologueF02).Slide(Vector3.Up).Normalized();
 
+    private static Vector2 RoadSignalXZ
+    {
+        get
+        {
+            var at = PrologueF03 + RoadDirection * 4.8f;
+            return new Vector2(at.X, at.Z);
+        }
+    }
+
     private Vector3 RoadSignalPoint()
     {
-        var at = PrologueF03 + RoadDirection * 4.8f;
-        at.Y = ForestGroundHeight(at.X, at.Z);
-        return at;
+        var at = RoadSignalXZ;
+        return new Vector3(at.X, ForestGroundHeight(at.X, at.Y), at.Y);
     }
 
     private void SignalFromRoad()

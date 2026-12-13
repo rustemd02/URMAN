@@ -33,7 +33,6 @@ public partial class W01Controller
         ShowArrivalSteps(_shelterSteps==9 ? -1 : _shelterSteps);
     }
     private object? _prologueExitSession;
-    private bool _prologueEndNoticed;
     private bool _prologueExitDispatching;
 
     // Start in the rider's line of sight. A single set of boots crosses the ruts,
@@ -303,7 +302,6 @@ public partial class W01Controller
         if (_prologueExitSession is not null) PrologueVoice.StopSpatial(this);
         if (!ReferenceEquals(_nightmareSession, session)) ResetNightmare(session);
         _prologueExitSession = session;
-        _prologueEndNoticed = false;
         _prologueExitDispatching = false;
         TickEscapeTracks(false);
     }
@@ -355,13 +353,10 @@ public partial class W01Controller
 
         var direction = new Vector2(PrologueF03.X - PrologueF02.X, PrologueF03.Z - PrologueF02.Z).Normalized();
         var offset = feet - new Vector2(PrologueF03.X, PrologueF03.Z);
-        if (!_prologueEndNoticed && Mathf.Abs(offset.Cross(direction)) < 4f && offset.Dot(direction) is > -10f and < 3f)
-        {
-            _prologueEndNoticed = true;
-        }
-        // Reaching the end of the prints is enough: what waits there does not
-        // need to be asked.
-        if (Mathf.Abs(offset.Cross(direction)) < 5f && offset.Dot(direction) is > -4.5f and < 4f)
+        // Keep the attack at the last prints. Someone circling the headlights
+        // can miss the prints entirely and reach the driver's side from behind.
+        var atPrints = Mathf.Abs(offset.Cross(direction)) < 5f && offset.Dot(direction) is > -4.5f and < 4f;
+        if (atPrints || feet.DistanceSquaredTo(RoadSignalXZ) < 7f * 7f)
             RunNightmareClimaxAsync(bridge, session, player);
     }
 
