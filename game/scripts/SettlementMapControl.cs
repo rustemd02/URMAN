@@ -19,6 +19,7 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
     private readonly HashSet<Vector2I> _pendingExplorationCells = [];
     private Vector2? _photoForestEntryMapPosition;
     private Vector2? _navigationPlayerPosition;
+    private Vector2? _parkedNiva;
     private Vector2? _navigationPlayerForward;
     private Vector2? _navigationObjectivePosition;
     private string? _navigationObjectiveLabel;
@@ -142,16 +143,24 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
             ? objectiveLabel.Trim() : null;
         if (objectiveLabel is null) objectivePosition = null;
 
+        Vector2? parked = null;
+        if (playerPosition.HasValue && IsInsideTree()
+            && GetTree().GetFirstNodeInGroup("vehicle_fleet") is VehicleFleet fleet
+            && fleet.ParkedNivaForNotebook(_sessionIdentity) is { } car && car.IsFinite()
+            && _exploredCells.Contains(RuntimeBridge.MapExplorationCell(car)))
+            parked = new Vector2(car.X, car.Z);
+        var parkingChanged = parked != _parkedNiva;
         var objectiveLocationChanged = _navigationObjectivePosition != objectivePosition;
         var targetChanged = objectiveLocationChanged
             || !StringComparer.Ordinal.Equals(_navigationObjectiveLabel, objectiveLabel);
         var changed = _navigationPlayerPosition != playerPosition || _navigationPlayerForward != playerForward
-            || targetChanged;
+            || targetChanged || parkingChanged;
         if (!changed) return;
         var navigationPointRemoved = (_navigationPlayerPosition is not null && playerPosition is null)
             || (_navigationObjectivePosition is not null && objectivePosition is null);
 
         _navigationPlayerPosition = playerPosition;
+        _parkedNiva = parked;
         _navigationPlayerForward = playerForward;
         _navigationObjectivePosition = objectivePosition;
         _navigationObjectiveLabel = objectiveLabel;
@@ -160,7 +169,7 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         var fitNewObjective = objectivePosition is not null && objectiveLocationChanged;
         var pointsOutsideFit = (playerPosition is { } player && !_fitBounds.HasPoint(player))
             || (objectivePosition is { } objective && !_fitBounds.HasPoint(objective));
-        if (initialFit || fitNewObjective || navigationPointRemoved || pointsOutsideFit)
+        if (initialFit || fitNewObjective || navigationPointRemoved || pointsOutsideFit || parkingChanged)
         {
             _fitBounds = FitKnownArea();
             if (initialFit || fitNewObjective)
@@ -177,6 +186,7 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
     private void ClearNavigation()
     {
         _navigationPlayerPosition = null;
+        _parkedNiva = null;
         _navigationPlayerForward = null;
         _navigationObjectivePosition = null;
         _navigationObjectiveLabel = null;
@@ -347,6 +357,7 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         points.AddRange(_registry.AccessPoints.Values.Where(access => IsExplored(access.Position)).Select(access => Xz(access.Position)));
         if (_photoForestEntryMapPosition is { } forestEntry) points.Add(forestEntry);
         if (_navigationPlayerPosition is { } playerPosition) points.Add(playerPosition);
+        if (_parkedNiva is { } parked) points.Add(parked);
         if (_navigationObjectivePosition is { } objectivePosition) points.Add(objectivePosition);
         if (points.Count == 0) return new(-10, -10, 20, 20);
         var min = new Vector2(points.Min(p => p.X), points.Min(p => p.Y));
@@ -516,6 +527,30 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
             if (markerPosition is { } point && viewport.Grow(-navigationMarkerRadius).HasPoint(point))
                 occupied.Add(new Rect2(point - Vector2.One * navigationMarkerRadius,
                     Vector2.One * navigationMarkerRadius * 2).Grow(2));
+        }
+        if (_parkedNiva is { } parked)
+        {
+            var p = Screen(parked);
+            var r = navigationMarkerRadius;
+            var box = new Rect2(p - Vector2.One * r, Vector2.One * (2f * r));
+            if (viewport.Encloses(box) && !occupied.Any(other => other.Intersects(box)))
+            {
+                var paint = _highContrast ? ink : Color.FromHtml("355841");
+                _canvas.DrawCircle(p, r, paper);
+                _canvas.DrawCircle(p, .85f * r, paint);
+                // A light car silhouette remains legible when no label fits.
+                _canvas.DrawRect(new Rect2(p.X - .61f*r, p.Y - .1f*r, 1.22f*r, .4f*r), paper);
+                _canvas.DrawRect(new Rect2(p.X - .37f*r, p.Y - .43f*r, .74f*r, .38f*r), paper);
+                foreach (var side in new[] { -1f, 1f })
+                    _canvas.DrawCircle(p + new Vector2(side * .39f, .32f) * r, .13f * r, paper);
+                occupied.Add(box.Grow(2));
+                var lines = new[] { "Нива бабая" };
+                if (PlaceLabel(p, lines, occupied, text) is { } label)
+                {
+                    DrawLabel(lines, label, text, ink, paper);
+                    occupied.Add(label.Grow(3));
+                }
+            }
         }
         foreach (var building in map.Buildings.Where(IsPrimary))
         {

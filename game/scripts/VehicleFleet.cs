@@ -73,6 +73,17 @@ public partial class VehicleFleet : Node3D
         _streetSketch.QueueRedraw();
     }
     public IReadOnlyList<VehicleController> Vehicles=>_vehicles;
+    internal Vector3? ParkedNivaForNotebook(object? session)
+    {
+        if (session is null || !ReferenceEquals(session, _session) || !ReferenceEquals(session, _bridge?.SessionIdentity)
+            || !IsExterior || !_exteriorGeometryEnabled || _sessionProjectionPending || _placementValidationDeferred
+            || _projectionFailure is not null || Occupied is not null) return null;
+        foreach (var car in _vehicles)
+            if (car.Definition.Id == "babay-niva" && car.PlacementAvailable && car.ParkingBrake
+                && car.TotalTravelMetres > 0f && car.IsInsideTree())
+                return car.GlobalPosition;
+        return null;
+    }
     // Same first-match order as _vehicles.FirstOrDefault(vehicle=>vehicle.Driver is not null),
     // without the LINQ enumerator allocation on every HUD read.
     public VehicleController? Occupied
