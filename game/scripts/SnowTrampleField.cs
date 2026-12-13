@@ -244,10 +244,14 @@ public partial class SnowTrampleField : Node3D
         // ponytail: at most 512 recent impressions in the 24 m presentation window.
         // VIS-016 measures that limit instead of raising it: the peak is what the window
         // really holds while the player walks, and the budget never grows silently.
+        Vector2? expired = null;
         if (_stamps.Count > WindowStampLimit)
         {
+            if (!rebuild && _stamps.Count == WindowStampLimit + 1)
+                expired = _stamps[0].Position;
+            else
+                rebuild = true;
             _stamps.RemoveRange(0, _stamps.Count - WindowStampLimit);
-            rebuild = true;
         }
         if (_stamps.Count > _windowStampPeak)
         {
@@ -255,12 +259,12 @@ public partial class SnowTrampleField : Node3D
             SetMeta("snowTrampleWindowStampPeak", _windowStampPeak);
         }
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        Redraw(rebuild);
+        Redraw(rebuild, expired);
         var redrawn = System.Diagnostics.Stopwatch.GetTimestamp();
         _pendingRefineStamps++;
-        if (rebuild || _pendingRefineStamps >= RefineEveryStamps)
+        if (rebuild || expired.HasValue || _pendingRefineStamps >= RefineEveryStamps)
         {
-            RefineGround(rebuild);
+            RefineGround(rebuild || expired.HasValue);
             _pendingRefineStamps = 0;
         }
         SetMeta("snowTrampleRedrawMs", System.Diagnostics.Stopwatch.GetElapsedTime(started, redrawn).TotalMilliseconds);
@@ -340,7 +344,7 @@ public partial class SnowTrampleField : Node3D
         return Mathf.Lerp(1f, .18f, Mathf.Clamp(old.A, 0f, 1f));
     }
 
-    private void Redraw(bool rebuild)
+    private void Redraw(bool rebuild, Vector2? expired = null)
     {
         if (rebuild) _mask.Fill(new Color(0f, 0f, 0f, 0f));
         var size = _mask.GetWidth();
@@ -348,17 +352,31 @@ public partial class SnowTrampleField : Node3D
         var origin = _windowCentre - Vector2.One * (WindowExtent * .5f);
         var minimum = rebuild ? 0f : GetMeta("snowTrampleMinHeight", 0f).AsSingle();
         var maximum = rebuild ? 0f : GetMeta("snowTrampleMaxHeight", 0f).AsSingle();
-        // With the same origin and retained stamps, the old mask already
-        // contains the exact prefix of the ordered raster operation.
-        for (var index = rebuild ? 0 : _stamps.Count - 1; index < _stamps.Count; index++)
+        var radius = Mathf.CeilToInt(PrintReach / pixel);
+        var window = new Rect2I(0, 0, size, size);
+        Rect2I Bounds(Vector2 point) => new((int)point.X - radius, (int)point.Y - radius,
+            radius * 2 + 1, radius * 2 + 1);
+        // Compaction depends on earlier prints at the same pixel only. Replay
+        // survivors in order inside the expired footprint, then add the new
+        // print once across its entire area. Keep conservative height bounds
+        // until the window moves, as for other incremental updates.
+        var replay = window;
+        if (!rebuild && expired is { } position)
+        {
+            replay = Bounds((position - origin) / pixel).Intersection(window);
+            _mask.FillRect(replay, new Color(0f, 0f, 0f, 0f));
+        }
+        var last = _stamps.Count - 1;
+        for (var index = rebuild || expired.HasValue ? 0 : last; index <= last; index++)
         {
             var stamp = _stamps[index];
             var centre = (stamp.Position - origin) / pixel;
-            var radius = Mathf.CeilToInt(PrintReach / pixel);
+            var area = Bounds(centre).Intersection(index == last ? window : replay);
+            if (!area.HasArea()) continue;
             var cosine = Mathf.Cos(stamp.Rotation);
             var sine = Mathf.Sin(stamp.Rotation);
-            for (var y = Mathf.Max(0, (int)centre.Y - radius); y <= Mathf.Min(size - 1, (int)centre.Y + radius); y++)
-            for (var x = Mathf.Max(0, (int)centre.X - radius); x <= Mathf.Min(size - 1, (int)centre.X + radius); x++)
+            for (var y = area.Position.Y; y < area.End.Y; y++)
+            for (var x = area.Position.X; x < area.End.X; x++)
             {
                 var offset = (new Vector2(x + .5f, y + .5f) - centre) * pixel;
                 var along = (offset.X * cosine + offset.Y * sine) / PrintHalfLength;
