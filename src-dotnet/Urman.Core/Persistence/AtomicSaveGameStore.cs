@@ -20,6 +20,8 @@ public sealed partial class AtomicSaveGameStore
         _fingerprintCompatibility = fingerprintCompatibility?.ToArray() ?? Array.Empty<SaveGameFingerprintCompatibility>();
     }
 
+    /// <summary>Pass a detached snapshot. Keep its collections and JSON data
+    /// unchanged until the returned task completes.</summary>
     public async Task SaveAsync(
         string slot,
         SaveGameV3 save,
@@ -34,14 +36,17 @@ public sealed partial class AtomicSaveGameStore
         await _writeGate.WaitAsync(cancellationToken);
         try
         {
-            var bytes = _codec.Encode(save);
-            // WriteThrough and the final durable flush can block even when
-            // WriteAsync completes synchronously. Only send the encoded buffer
-            // and paths to the worker. Keep the write gate until it has closed
-            // the file and resume on the caller's context for prepareForLoad.
+            // Capture has already copied the session into data-only records.
+            // Keep validation, JSON encoding and the durable flush together
+            // under the gate. Resume on the caller's context for prepareForLoad.
             var directory = _directory;
-            await Task.Run(() => WriteTemporaryAsync(directory, temporary, bytes, cancellationToken),
-                cancellationToken);
+            var codec = _codec;
+            await Task.Run(() =>
+            {
+                var bytes = codec.Encode(save);
+                cancellationToken.ThrowIfCancellationRequested();
+                return WriteTemporaryAsync(directory, temporary, bytes, cancellationToken);
+            }, cancellationToken);
 
             if (!File.Exists(target))
             {
