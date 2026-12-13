@@ -126,7 +126,7 @@ public partial class FootstepAudioController : Node
             _sliding = true;
             var origin = _actor.GlobalPosition;
             if (GetTree().GetFirstNodeInGroup("act1_connected_world") is Act1ConnectedWorld village
-                && village.FacilityInteriorAt(origin) == "mosque") { FadeOutdoorStep(); return; }
+                && village.IsInsideMosque(origin)) { FadeOutdoorStep(); return; }
             var zone = (GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge)?.CurrentZoneId;
             var surface = SurfaceUnderfoot(zone ?? "village_day", new(origin.X, origin.Z));
             if (surface is "snow_soft" or "snow_packed") PlayContact(surface, true);
@@ -151,7 +151,7 @@ public partial class FootstepAudioController : Node
         // The prayer hall and study are carpeted. Do not layer the outdoor
         // shoe samples or parquet creak over a socked foot contact.
         if (GetTree().GetFirstNodeInGroup("act1_connected_world") is Act1ConnectedWorld world
-            && world.FacilityInteriorAt(feet) == "mosque")
+            && world.IsInsideMosque(feet))
         {
             LastSurface = "carpet";
             FadeOutdoorStep();
