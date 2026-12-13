@@ -104,6 +104,8 @@ public static class WinterParticleSurfaces
                 uniform vec4 snow_tint : source_color;
                 uniform vec3 snow_velocity = vec3(0.0);
                 uniform vec3 snow_viewer_velocity = vec3(0.0);
+                uniform bool cabin_enabled = false;
+                uniform mat4 cabin_from_world;
                 uniform bool beams_on = false;
                 uniform vec4 lamp_left;
                 uniform vec4 lamp_right;
@@ -135,6 +137,16 @@ public static class WinterParticleSurfaces
                 varying float near_fade;
                 void vertex() {
                     float visibility = smoothstep(0.6, 1.8, distance(MODEL_MATRIX[3].xyz, INV_VIEW_MATRIX[3].xyz));
+                    if (cabin_enabled) {
+                        vec3 p = (cabin_from_world * MODEL_MATRIX[3]).xyz;
+                        // VehicleNivaCabin windscreen endpoints in body space.
+                        float h = clamp((p.y - 1.194) / 0.389, 0.0, 1.0);
+                        float front = mix(-0.595, -0.277, h);
+                        float side = mix(0.815, 0.695, h);
+                        float outside_glass = max(abs(p.x) - side, max(front - p.z, p.z - 1.68));
+                        float outside_body = max(outside_glass, max(0.32 - p.y, p.y - 1.66));
+                        visibility *= smoothstep(0.0, 0.08, outside_body);
+                    }
                     if (shelter_enabled) {
                         vec3 local = (shelter_from_world * MODEL_MATRIX[3]).xyz - shelter_centre;
                         // Feather outwards only. The padded room stays completely dry.

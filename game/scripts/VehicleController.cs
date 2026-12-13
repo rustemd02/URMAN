@@ -14,6 +14,7 @@ public partial class VehicleController : CharacterBody3D
     private VehicleFleet _fleet = null!;
     private VehicleVisualFactory.Visual _visual = null!;
     internal IReadOnlyList<SpotLight3D> SnowHeadlamps => _visual.Lamps;
+    internal Transform3D SnowCabinFrame => _visual.Root.GlobalTransform;
     private Camera3D _camera = null!;
     private Node3D _look = null!;
     private InteractionTarget _entry = null!;

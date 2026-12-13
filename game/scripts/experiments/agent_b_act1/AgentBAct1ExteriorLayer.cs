@@ -4199,6 +4199,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     private bool? _snowShelterEnabled;
     private VehicleFleet? _snowFleet;
     private bool _snowBeamsOn;
+    private Transform3D? _snowCabinFrame;
+    private static readonly StringName SnowCabinInverse = new("cabin_from_world");
     private Vector3 _snowViewerVelocity;
     private static readonly StringName SnowViewerVelocity = new("snow_viewer_velocity");
     private Vector4 _snowLampLeft, _snowLampRight, _snowBeamAxis;
@@ -4213,6 +4215,21 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         // Only the streak exposure follows the moving camera. Keep the emitter,
         // chimney smoke and wind ribbons in the same world-space wind field.
         var moving = enabled ? _snowFleet?.Occupied : null;
+        // Use the sprung body, not the driver's view: turning to look through
+        // either side window must not rotate the dry volume with the camera.
+        if (moving is { Definition.Kind: VehicleKind.Niva })
+        {
+            var frame = moving.SnowCabinFrame;
+            if (_snowCabinFrame != frame)
+                material.SetShaderParameter(SnowCabinInverse, frame.AffineInverse());
+            if (_snowCabinFrame is null) material.SetShaderParameter("cabin_enabled", true);
+            _snowCabinFrame = frame;
+        }
+        else if (_snowCabinFrame.HasValue)
+        {
+            material.SetShaderParameter("cabin_enabled", false);
+            _snowCabinFrame = null;
+        }
         var viewer = moving is not null && moving.VehicleCamera.Current
             ? moving.Velocity : Vector3.Zero;
         if (viewer != _snowViewerVelocity)
