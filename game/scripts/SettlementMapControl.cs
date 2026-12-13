@@ -9,6 +9,9 @@ namespace Urman.Godot;
 public partial class SettlementMapControl : Control, IAccessibilitySettingsTarget
 {
     private SettlementRegistry? _registry;
+    private readonly List<(Vector2 A, Vector2 B, bool Closed)> _knownLanes = [];
+    private readonly List<Vector2> _knownHomes = [];
+    private readonly Vector2[] _carArrow = new Vector2[4];
     private SettlementMap? _map;
     private object? _sessionIdentity;
     private string[] _located = [];
@@ -51,6 +54,7 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
 
     public override void _Ready()
     {
+        AddToGroup("notebook_street_sketch");
         AddToGroup(AccessibilityPresentation.TargetGroup);
         ClipContents = true;
         MouseFilter = MouseFilterEnum.Pass;
@@ -320,15 +324,24 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
 
     private Rect2 FitKnownArea()
     {
+        _knownLanes.Clear();
+        _knownHomes.Clear();
         var points = new List<Vector2>();
         if (_registry is null) return new(-10, -10, 20, 20);
         foreach (var edge in _registry.Graph.Edges.Values.Where(IsDrawableRoad))
         {
             if (!_registry.Graph.Nodes.TryGetValue(edge.A, out var a)
                 || !_registry.Graph.Nodes.TryGetValue(edge.B, out var b)) continue;
-            points.AddRange(ExploredSegments(a.Position, b.Position)
-                .SelectMany(segment => new[] { segment.Start, segment.End }));
+            foreach (var segment in ExploredSegments(a.Position, b.Position))
+            {
+                points.Add(segment.Start);
+                points.Add(segment.End);
+                if ((edge.Modes & SettlementTravelMode.Car) != 0)
+                    _knownLanes.Add((segment.Start, segment.End, edge.WinterBlocked));
+            }
         }
+        foreach (var building in _registry.Buildings.Values)
+            if (IsPrimary(building) && IsExplored(building)) _knownHomes.Add(Xz(building.Position));
         points.AddRange(_registry.Buildings.Values.Where(IsExplored).SelectMany(building =>
             building.Footprint.Count > 0 ? building.Footprint.Select(Xz) : new[] { Xz(building.Position) }));
         points.AddRange(_registry.AccessPoints.Values.Where(access => IsExplored(access.Position)).Select(access => Xz(access.Position)));
@@ -339,6 +352,46 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         var min = new Vector2(points.Min(p => p.X), points.Min(p => p.Y));
         var max = new Vector2(points.Max(p => p.X), points.Max(p => p.Y));
         return new Rect2(min, max - min).Grow(12);
+    }
+
+    internal bool HasDrivingSketch(object? session) => session is not null
+        && ReferenceEquals(session, _sessionIdentity) && _knownLanes.Count > 0;
+
+    // North stays fixed like the notebook. Only the marker turns with the car.
+    internal void DrawDrivingSketch(Control canvas, object? session, Vector3 position, Vector3 forward)
+    {
+        if (!HasDrivingSketch(session)) return;
+        var rect = new Rect2(Vector2.Zero, canvas.Size);
+        var centre = rect.GetCenter();
+        var origin = new Vector2(position.X, position.Z);
+        var scale = canvas.Size.X / 72f;
+        var ink = new Color(.035f,.078f,.095f,.90f);
+        var gold = new Color(1f,.77f,.39f);
+        var paper = _highContrast ? Colors.White : new Color(.89f,.86f,.72f);
+        canvas.DrawRect(rect, ink);
+        var bounds = rect.Grow(-7f);
+        foreach (var home in _knownHomes)
+        {
+            var dot = centre + (home - origin) * scale;
+            if (bounds.HasPoint(dot)) canvas.DrawCircle(dot, 2.4f, gold);
+        }
+        foreach (var lane in _knownLanes)
+        {
+            var a = centre + (lane.A - origin) * scale;
+            var b = centre + (lane.B - origin) * scale;
+            if (!ClipSegment(bounds, ref a, ref b)) continue;
+            var closed = lane.Closed && VillageSeason.Winter;
+            canvas.DrawLine(a, b, closed ? new Color(.91f,.48f,.33f) : paper, closed ? 2f : 4f, true);
+        }
+        canvas.DrawRect(rect.Grow(-1), paper, false, 1f);
+        var dir = new Vector2(forward.X, forward.Z).Normalized();
+        var side = dir.Orthogonal();
+        canvas.DrawCircle(centre, 10f, ink);
+        _carArrow[0] = centre + dir * 9f;
+        _carArrow[1] = centre - dir * 6f + side * 6f;
+        _carArrow[2] = centre - dir * 3f;
+        _carArrow[3] = centre - dir * 6f - side * 6f;
+        canvas.DrawColoredPolygon(_carArrow, gold);
     }
 
     private static bool IsDrawableRoad(SettlementGraphEdge edge) =>
@@ -633,8 +686,9 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
     private static bool ClipSegment(Rect2 rect, ref Vector2 a, ref Vector2 b)
     {
         var start = a; var d = b - a; var lo = 0f; var hi = 1f;
-        foreach (var (p, q) in new[] { (-d.X, start.X - rect.Position.X), (d.X, rect.End.X - start.X),
-            (-d.Y, start.Y - rect.Position.Y), (d.Y, rect.End.Y - start.Y) })
+        ReadOnlySpan<(float, float)> planes = [(-d.X, start.X - rect.Position.X), (d.X, rect.End.X - start.X),
+            (-d.Y, start.Y - rect.Position.Y), (d.Y, rect.End.Y - start.Y)];
+        foreach (var (p, q) in planes)
         {
             if (Math.Abs(p) < .000001f) { if (q < 0) return false; continue; }
             var r = q / p;

@@ -40,6 +40,38 @@ public partial class VehicleFleet : Node3D
     private string? _lastHint;
     private Label _hint=null!;
     private CanvasLayer _hud=null!;
+    private Control _streetSketch = null!;
+    private SettlementMapControl? _notebookMap;
+    private double _sketchDelay;
+
+    private void DrawStreetSketch()
+    {
+        if (Occupied is not { } car || !IsInstanceValid(_notebookMap)) return;
+        _notebookMap!.DrawDrivingSketch(_streetSketch, _session, car.GlobalPosition, -car.GlobalBasis.Z);
+    }
+
+    private void UpdateStreetSketch(double delta, bool compact)
+    {
+        if (!compact)
+        {
+            if (_streetSketch.Visible) _streetSketch.Hide();
+            _sketchDelay = 0;
+            return;
+        }
+        _sketchDelay -= delta;
+        if (_sketchDelay > 0) return;
+        _sketchDelay = .08;
+        if (!IsInstanceValid(_notebookMap) || !_notebookMap!.IsInsideTree())
+            _notebookMap = GetTree().GetFirstNodeInGroup("notebook_street_sketch") as SettlementMapControl;
+        var viewport = GetViewport().GetVisibleRect().Size;
+        var side = Mathf.Clamp(viewport.Y * .205f, 104f, 188f);
+        _streetSketch.Visible = viewport.X >= 720 && viewport.Y >= 480
+            && _notebookMap?.HasDrivingSketch(_session) == true;
+        if (!_streetSketch.Visible) return;
+        _streetSketch.Size = Vector2.One * side;
+        _streetSketch.Position = new(22, viewport.Y - side - 26);
+        _streetSketch.QueueRedraw();
+    }
     public IReadOnlyList<VehicleController> Vehicles=>_vehicles;
     // Same first-match order as _vehicles.FirstOrDefault(vehicle=>vehicle.Driver is not null),
     // without the LINQ enumerator allocation on every HUD read.
@@ -80,6 +112,9 @@ public partial class VehicleFleet : Node3D
     {
         AddToGroup("vehicle_fleet");
         _hud=new CanvasLayer{Name="VehicleHud",Layer=14};AddChild(_hud);
+        _streetSketch = new Control { Name="DrivingSketch", Visible=false, MouseFilter=Control.MouseFilterEnum.Ignore };
+        _streetSketch.Draw += DrawStreetSketch;
+        _hud.AddChild(_streetSketch);
         _hint=new Label{Name="VehicleControls",HorizontalAlignment=HorizontalAlignment.Center,
             VerticalAlignment=VerticalAlignment.Bottom,MouseFilter=Control.MouseFilterEnum.Ignore,
             AutowrapMode=TextServer.AutowrapMode.WordSmart};
@@ -157,6 +192,9 @@ public partial class VehicleFleet : Node3D
             else _movingHintSeconds=Math.Max(0,_movingHintSeconds-delta);
             var compact=vehicle.Definition.Kind==VehicleKind.Niva&&_movingHintSeconds>0
                 &&!Input.IsPhysicalKeyPressed(Key.F1);
+            UpdateStreetSketch(delta, compact);
+            var inset = _streetSketch.Visible ? _streetSketch.Size.X + 32f : 24f;
+            if (_hint.OffsetLeft != inset) _hint.OffsetLeft = inset;
             _hintRefresh-=delta;
             if(_hintRefresh<=0||compact!=_shortHint)
             {
@@ -176,7 +214,11 @@ public partial class VehicleFleet : Node3D
                 if(text!=_lastHint) _hint.Text=_lastHint=text;
             }
         }
-        else _movingHintSeconds=_hintRefresh=0;
+        else
+        {
+            _movingHintSeconds=_hintRefresh=0;
+            UpdateStreetSketch(delta, false);
+        }
         if(Suspended)return;
         _commitDelay+=delta;
         if(_dirty&&_pending.IsCompleted&&_commitDelay>=2)
