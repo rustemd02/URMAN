@@ -16,6 +16,9 @@ public partial class RiverRush : AudioStreamPlayer3D
     private float _sourceAlong = float.NaN;
     private bool _continuousReach;
     private float _reachStart, _reachEnd, _waterLift, _leadGainDb;
+    private Vector2[] _channel = Array.Empty<Vector2>();
+    private float _segmentsPerMetre;
+    private Rect2 _audibleBounds;
 
     public override void _Ready()
     {
@@ -41,13 +44,27 @@ public partial class RiverRush : AudioStreamPlayer3D
                 _reachEnd = Field.MaxZ - inset;
             }
         }
-        if (MainChannel is not null)
+        if (tributary)
         {
             UnitSize = 5;
             MaxDistance = 21;
             PitchScale = 1.13f;
-            return;
         }
+        // Match the row spacing and centre line used by AddChannelReach.
+        // Store the longitudinal coordinate first for either branch.
+        var count = Mathf.CeilToInt((_reachEnd - _reachStart) / .70f);
+        _segmentsPerMetre = count / (_reachEnd - _reachStart);
+        _channel = new Vector2[count + 1];
+        for (var i = 0; i <= count; i++)
+        {
+            var d = Mathf.Lerp(_reachStart, _reachEnd, i / (float)count);
+            var cross = tributary ? (float)Field.RavineCentre(d) : Act1ConnectedWorld.GorgeCentreZ(d);
+            if (!tributary && UnderIce) cross += .8f * Mathf.Sin(d / 7f);
+            _channel[i] = new Vector2(d, cross);
+            _audibleBounds = i == 0 ? new Rect2(_channel[i], Vector2.Zero) : _audibleBounds.Expand(_channel[i]);
+        }
+        _audibleBounds = _audibleBounds.Grow(MaxDistance);
+        if (tributary) return;
         var winter = UnderIce;
         _samples = System.Threading.Tasks.Task.Run(() => MakeRush(winter));
     }
@@ -69,25 +86,48 @@ public partial class RiverRush : AudioStreamPlayer3D
             return;
         }
         var listener = ((Node3D)GetParent()).ToLocal(camera.GlobalPosition);
-        float x, z;
-        if (tributary)
+        var ear = tributary ? new Vector2(listener.Z, listener.X) : new Vector2(listener.X, listener.Z);
+        if (!_audibleBounds.HasPoint(ear))
         {
-            z = Mathf.Clamp(listener.Z, _reachStart, _reachEnd);
-            x = (float)Field.RavineCentre(z);
+            if (Playing) Stop();
+            return;
         }
-        else
+        // Start at the listener's station. Once the along-axis separation
+        // exceeds the best distance, no further segment on that side can win.
+        var pivot = Math.Clamp((int)((ear.X - _reachStart) * _segmentsPerMetre), 0, _channel.Length - 2);
+        var nearest = _channel[pivot];
+        var best = ear.DistanceSquaredTo(nearest);
+        void Project(int i)
         {
-            x = Mathf.Clamp(listener.X, _reachStart, _reachEnd);
-            z = Act1ConnectedWorld.GorgeCentreZ(x);
-            if (UnderIce) z += .8f * Mathf.Sin(x / 7f);
+            var a = _channel[i];
+            var span = _channel[i + 1] - a;
+            var t = Mathf.Clamp((ear - a).Dot(span) / span.LengthSquared(), 0f, 1f);
+            var point = a + span * t;
+            var distance = ear.DistanceSquaredTo(point);
+            if (distance < best) { nearest = point; best = distance; }
         }
-        var lateral = new Vector2(listener.X - x, listener.Z - z).Length();
+        Project(pivot);
+        for (var i = pivot - 1; i >= 0; i--)
+        {
+            var gap = ear.X - _channel[i + 1].X;
+            if (gap * gap >= best) break;
+            Project(i);
+        }
+        for (var i = pivot + 1; i < _channel.Length - 1; i++)
+        {
+            var gap = _channel[i].X - ear.X;
+            if (gap * gap >= best) break;
+            Project(i);
+        }
+        var lateral = Mathf.Sqrt(best);
         if (lateral >= MaxDistance)
         {
             if (Playing) Stop();
             return;
         }
-        var along = tributary ? z : x;
+        var along = nearest.X;
+        var x = tributary ? nearest.Y : along;
+        var z = tributary ? along : nearest.Y;
         if (!float.IsFinite(_sourceAlong) || Mathf.Abs(along - _sourceAlong) >= .25f)
         {
             Position = new(x, Field.CollisionGround(x, z) + _waterLift, z);
