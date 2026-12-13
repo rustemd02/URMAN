@@ -73,6 +73,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
     private float _cameraRoll;
     private float _fovKick;
     private float _baseFov = 75f;
+    internal float ConfiguredFieldOfView => _baseFov;
     private float _landingDip;
     private float _landingDipTarget;
     private bool _headWasGrounded = true;

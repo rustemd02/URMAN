@@ -23,6 +23,7 @@ public partial class VehicleController : CharacterBody3D
     private float _wheelPhase;
     private float _pitch;
     private float _lookYaw;
+    private float _appliedDriverFov = float.NaN;
     private float _engineWarmup;
     private bool _controlsNeedRelease;
     private bool _configured;
@@ -187,8 +188,10 @@ public partial class VehicleController : CharacterBody3D
         // releases that parking hold; loading keeps the saved brake state.
         if (!restore && Definition.Kind == VehicleKind.Motorcycle) ParkingBrake = false;
         _pitch = _lookYaw = 0;
-        player.GlobalPosition = ToGlobal(Definition.Seat);
-        _camera.Fov = (float)player.CaptureSettings().FieldOfView;
+        // Project the fresh view before switching cameras, including when
+        // the load screen still holds the first driver physics tick.
+        _appliedDriverFov = float.NaN;
+        AttachDriver();
         _camera.MakeCurrent(); _entry.CollisionLayer = 0;
         _fleet.MarkDirty(); return true;
     }
@@ -583,8 +586,12 @@ public partial class VehicleController : CharacterBody3D
 
     private void AttachDriver()
     {
-        if (Driver is not null) Driver.GlobalPosition = ToGlobal(Definition.Seat);
-        _look.RotationDegrees = new(_pitch + DriverViewLean.Y,_lookYaw,DriverViewLean.X);
+        if (Driver is not { } player) return;
+        player.GlobalPosition = ToGlobal(Definition.Seat);
+        if (_appliedDriverFov != player.ConfiguredFieldOfView)
+            _camera.Fov = _appliedDriverFov = player.ConfiguredFieldOfView;
+        var lean = DriverViewLean;
+        _look.RotationDegrees = new(_pitch + lean.Y,_lookYaw,lean.X);
     }
 
     private bool CanRotate(float yaw)
@@ -759,7 +766,14 @@ public partial class VehicleController : CharacterBody3D
     /// </summary>
     private void SwingCharm(Node3D charm,float delta)
     {
-        if(delta<=0)return;
+        if (delta <= 0)
+        {
+            _charmAngle = _charmRate = Vector2.Zero;
+            _charmLastSpeed = Speed;
+            _charmPhase = 0f;
+            charm.Rotation = Vector3.Zero;
+            return;
+        }
         const float gravity=9.8f, omegaSquared=38f, damping=1.6f;
         var forwardAccel=Mathf.Clamp((Speed-_charmLastSpeed)/delta,-12f,12f);
         _charmLastSpeed=Speed;
