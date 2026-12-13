@@ -878,7 +878,8 @@ public partial class VehicleController : CharacterBody3D
             ||version.ValueKind!=JsonValueKind.Number||!version.TryGetInt32(out var number)||number!=1)return false;
         Vector3 position;
         try{position=VehicleDefinition.ReadVector(record.GetProperty("position"));}catch{return false;}
-        if(!record.TryGetProperty("yawDegrees",out var yawValue)||!yawValue.TryGetSingle(out var yaw)||!float.IsFinite(yaw))return false;
+        if (!record.TryGetProperty("yawDegrees", out var yawValue) || yawValue.ValueKind != JsonValueKind.Number
+            || !yawValue.TryGetSingle(out var yaw) || !float.IsFinite(yaw)) return false;
         if(!_fleet.IsWithinTerrain(position))return false;
         var steering=0f;
         if(record.TryGetProperty("steeringRadians",out var steeringValue)
@@ -903,7 +904,9 @@ public partial class VehicleController : CharacterBody3D
         // both off; the optional reads keep every existing save loadable.
         HighBeams=record.TryGetProperty("highBeams",out var high)&&high.ValueKind==JsonValueKind.True;
         Wipers=record.TryGetProperty("wipers",out var wipers)&&wipers.ValueKind==JsonValueKind.True;
-        TotalTravelMetres=record.TryGetProperty("travelMetres",out var metres)&&metres.TryGetSingle(out var value)&&float.IsFinite(value)?Math.Max(0,value):0;
+        TotalTravelMetres = record.TryGetProperty("travelMetres", out var metres)
+            && metres.ValueKind == JsonValueKind.Number && metres.TryGetSingle(out var value)
+            && float.IsFinite(value) ? Math.Max(0, value) : 0;
         Radio?.Restore(record.TryGetProperty("radio",out var radio)&&radio.ValueKind==JsonValueKind.Object?radio:null);
         _controlsNeedRelease=true;UpdateVisuals(0);return true;
     }

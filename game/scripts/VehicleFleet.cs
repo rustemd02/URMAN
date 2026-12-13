@@ -239,7 +239,7 @@ public partial class VehicleFleet : Node3D
             if(props.TryGetProperty(vehicle.Definition.StateId,out var record)&&!vehicle.Restore(record))
                 GD.PushWarning("Invalid saved vehicle pose ignored for "+vehicle.Definition.Id+"; authored parking retained.");
         _occupiedIdToRestore=null;
-        if(props.TryGetProperty(FleetStateId,out var fleet)
+        if(props.TryGetProperty(FleetStateId,out var fleet) && fleet.ValueKind == System.Text.Json.JsonValueKind.Object
             &&fleet.TryGetProperty("occupiedId",out var occupied)&&occupied.ValueKind==System.Text.Json.JsonValueKind.String)
             _occupiedIdToRestore=occupied.GetString();
         if(_exteriorGeometryEnabled&&_occupiedIdToRestore is not null&&_player is not null)
