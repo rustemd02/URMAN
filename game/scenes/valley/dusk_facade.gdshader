@@ -9,6 +9,7 @@ uniform sampler2D stone:source_color,repeat_enable,filter_linear_mipmap;
 uniform sampler2D bark:source_color,repeat_enable,filter_linear_mipmap;
 uniform sampler2D leaf:source_color,repeat_enable,filter_linear_mipmap;
 uniform bool plant;
+uniform float dread=0.;
 varying vec3 local_p;
 varying vec3 facing;
 varying float seed;
@@ -45,6 +46,14 @@ void fragment(){
 	ALBEDO=raw*tint*clamp(.36+.77*grain,.42,1.75);
 	ROUGHNESS=clamp(wet.g*.83+.12-(grain-.75)*.14,.29,.97);
 	METALLIC=min(.44,wet.b);
+	if(!plant && dread>0.){
+		// Dark rain marks climb from the sill, following each rough plank.
+		float run=texture(oak,vertical*vec2(1.78,.089)+seed).r;
+		float line=dread*5.7-.98+seed*.57-run*1.38;
+		float stain=smoothstep(-.13,.14,line-local_p.y);
+		ALBEDO=mix(ALBEDO,ALBEDO*vec3(.18,.29,.26),stain);
+		ROUGHNESS=mix(ROUGHNESS,.16+.19*run,stain);
+	}
 	NORMAL_MAP=normal;
 	NORMAL_MAP_DEPTH=1.13;
 }

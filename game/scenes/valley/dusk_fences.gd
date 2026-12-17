@@ -3,6 +3,18 @@ extends RefCounted
 const UP := Vector3.UP
 
 static func build(w, i: int, edge: Vector2, side: Vector2, f: Vector2, paint: String) -> Vector2:
+	if not w.pieces.has("nail_head"):
+		var iron := StandardMaterial3D.new()
+		iron.albedo_color = Color("66594a")
+		iron.metallic = 0.72
+		iron.roughness = 0.44
+		var head := SphereMesh.new()
+		head.radius = 0.0058
+		head.height = 0.0116
+		head.radial_segments = 8
+		head.rings = 2
+		head.material = iron
+		w.pieces["nail_head"] = head
 	w.lots[i]["fence_edge"] = edge
 	var style := i%4
 	var stain := Color(paint).lerp(Color("877560"),0.21).to_html(false)
@@ -66,10 +78,13 @@ static func _line(w, a: Vector2, b: Vector2, out: Vector2, paint: String, style:
 			var foot := 0.25 if stone else 0.069
 			var color := Color(paint).lerp(Color(dark),rng.randf_range(0.0,0.63)).to_html(false)
 			var board_rot := rot*Basis(Vector3.BACK,rng.randf_range(-0.008,0.008))
-			w._box(base+UP*((foot+crown)*0.5),Vector3(width,crown-foot,0.044),color,board_rot)
+			var centre := base+UP*((foot+crown)*0.5)
+			w._box(centre,Vector3(width,crown-foot,0.044),color,board_rot)
 			if style==0:
-				w._box(base+UP*(crown-0.001),Vector3(width*0.707,width*0.707,0.043),color,rot*Basis(Vector3.BACK,PI/4))
+				w._box(centre+board_rot.y*((crown-foot)*0.5-0.001),Vector3(width*0.707,width*0.707,0.043),color,board_rot*Basis(Vector3.BACK,PI/4))
 			for y in [0.34,top-0.24]:
-				w._box(base+UP*float(y)+outward*0.024,Vector3(0.015,0.015,0.007),"463d33",rot)
+				var pos := centre+board_rot.y*(float(y)-(foot+crown)*0.5+rng.randf_range(-0.006,0.006))
+				pos += board_rot.x*rng.randf_range(-0.011,0.011)+outward*0.022
+				w._batch("nail_head",Transform3D(rot.scaled_local(Vector3(1,1,0.46)),pos))
 		if style==2:
 			w._box(mid+UP*(top+0.011),Vector3(length-post,0.048,0.098),trim,pitch)

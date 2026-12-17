@@ -49,6 +49,7 @@ void fragment(){
 	ROUGHNESS=mix(.96,.76+.14*grit-.094*tyre,road);
 	SPECULAR=.26;
 	float relief=(agg+grit*.45)*.006*road+(grass_tex.g+dirt_tex.r*.4)*.026*(1.-road);
+	float still_water=0.;
 	if(dusk){
 		// Blend two differently oriented footprints, so repeated leaves and
 		// long seams do not form a grid along the lane.
@@ -66,19 +67,41 @@ void fragment(){
 		float earth=1.-smoothstep(-.19,.16,edge);
 		float tread=(1.-smoothstep(.03,.17,abs(d+.435+.057*(fine-.5))))*earth;
 		float hollows=.57*clump+.29*noise(p*3.2)+.14*speck;
-		float damp=smoothstep(.68,.77,hollows+.028*tread)*(1.-smoothstep(-.23,-.04,edge));
-		float gravel_mask=smoothstep(.62,.85,.58*fine+.42*speck)*.74;
-		float fallen=smoothstep(.57,.84,.69*clump+.31*speck)*smoothstep(-.21,.1,edge);
-		vec3 clay=mix(sand,chips,gravel_mask)*(.94+.26*patch);
-		clay*=1.-.085*tread-.36*damp;
-		vec3 turf=mix(lawn*1.32,debris,fallen);
-		ALBEDO=mix(turf,clay,earth);
-		ROUGHNESS=mix(.96-.12*earth-.07*tread-.14*gravel_mask,.15,damp);
-		SPECULAR=mix(.24,.56,damp);
-		relief=mix(turf.g*.021,mix(sand.r*.008,chips.g*.017,gravel_mask)-.003*tread,earth);
-		relief*=mix(1.,.07,damp);
+		// dusk_audio.gd samples these same hollows at footfall. A broad
+		// capillary fringe stays dark outside the smaller reflective pool.
+		float basin=1.-smoothstep(-.25,-.035,edge);
+		float moisture=smoothstep(.43,.73,hollows+.024*tread)*basin;
+		float grain=mix(sand.g,chips.g,.18);
+		float ridge=clamp((grain-.15)*.096,-.016,.043);
+		float level=hollows-ridge;
+		float aa=clamp(fwidth(level)*.42,.012,.09);
+		still_water=smoothstep(.688-aa,.718+aa,level)*basin;
+		float damp=smoothstep(.575,.714,level)*basin;
+		float gravel_mask=smoothstep(.54,.82,.58*fine+.42*speck)*.69;
+		float forest_floor=smoothstep(.08,1.94,edge);
+		float fallen=smoothstep(.51-.23*forest_floor,.82-.22*forest_floor,
+			.58*clump+.23*speck+.19*patch)*smoothstep(-.24,.14,edge);
+		vec3 clay=mix(sand,chips,gravel_mask)*(.91+.3*patch);
+		clay*=1.-.078*tread-.24*moisture-.2*damp;
+		vec3 turf=mix(lawn*1.29,debris,fallen);
+		turf*=.83+.26*patch+.15*clump;
+		ALBEDO=mix(turf,clay,earth)*mix(vec3(1.),vec3(.52,.61,.68),still_water);
+		float dry=mix(.96,.83-.095*tread-.12*gravel_mask,earth);
+		float slick=mix(dry-.18*moisture,.31,damp);
+		ROUGHNESS=mix(slick,.083+.045*fine,still_water);
+		SPECULAR=mix(.25,.42,damp);
+		// Derive small slopes from the same material samples as the colour.
+		// Damp soil compacts gradually. The surface of the water itself stays flat.
+		float humus=mix(lawn.g*.032,dot(debris,vec3(.013,.023,.005)),fallen);
+		float stones=mix(sand.r*.014,chips.g*.025,gravel_mask);
+		relief=mix(humus+.009*clump,stones-.003*tread-.006*moisture,earth);
+		relief*=1.-.32*damp;
 	}
 	vec3 r1=cross(dFdy(VERTEX),NORMAL),r2=cross(NORMAL,dFdx(VERTEX));
 	float det=dot(dFdx(VERTEX),r1);
+	vec3 original_normal=NORMAL;
 	NORMAL=normalize(max(abs(det),.000001)*NORMAL-sign(det)*(dFdx(relief)*r1+dFdy(relief)*r2));
+	if(dusk){
+		NORMAL=normalize(mix(NORMAL,original_normal,.986*still_water));
+	}
 }

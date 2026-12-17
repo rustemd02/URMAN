@@ -14,6 +14,11 @@ var echo_count = 0
 var next_echo = 0.
 var steps = []
 var buses: Array[StringName] = []
+var tv:AudioStreamPlayer3D
+var hiss:AudioStreamPlayer3D
+var broken=AudioEffectDistortion.new()
+var film_bus:StringName
+var detuned=false
 var street: StringName
 var indoor: StringName
 var reflection = AudioEffectDelay.new()
@@ -116,7 +121,21 @@ func _ready():
 	dread.volume_db = -65
 	add_child(dread)
 	dread.play()
-	var tv = _source(w.tv_pos,4,22,-11,true)
+	# The lane centre is 4.1 m from the pane. Stay silent at the next gate.
+	tv = _source(w.tv_pos,3.2,5.5,-17,true)
+	# Damage only the film soundtrack. Footsteps and voices stay legible.
+	broken.mode=AudioEffectDistortion.MODE_LOFI
+	broken.drive=.66
+	broken.pre_gain=3.
+	broken.post_gain=-3.
+	broken.keep_hf_hz=7500.
+	film_bus=_bus("Film",indoor,[broken])
+	tv.bus=film_bus
+	AudioServer.set_bus_effect_enabled(AudioServer.get_bus_index(tv.bus),0,false)
+	hiss=_source(w.tv_pos,3.2,5.5,-66,true)
+	hiss.max_db=-24.
+	hiss.stream=_loop(load(AUDIO+MOOD+"tv_static.wav"))
+	hiss.play()
 	tv.stream = _loop(load(AUDIO+MOOD+"tv_movie.wav"))
 	tv.play()
 	var stove = _source(w.tv_pos+Vector3(-2,-.4,1),2,12,-10,true)
@@ -191,9 +210,19 @@ func _process(dt):
 	var distance = p.distance_to(previous)
 	previous = p
 	_acoustics(p,dt)
+	var fear:float=w.dread
+	var damaged= fear>.06
+	if damaged!=detuned:
+		detuned=damaged
+		AudioServer.set_bus_effect_enabled(AudioServer.get_bus_index(film_bus),0,damaged)
+	var clock:float=w.clock_time
+	var snag=pow(maxf(0.,sin(clock*1.72+.57*sin(clock*2.15))),8.)
+	tv.pitch_scale=1.-fear*(.22+.065*sin(clock*2.37)+.19*snag+.018*sin(clock*21.))
+	broken.drive=clampf(.23+fear*(.43+.16*snag),0.,.9)
+	hiss.volume_db=-66.+fear*(33.+7.*snag)
 	var depth = smoothstep(0.,8.,maxf(maxf(18.-p.y,p.y-74.),-23.-p.x))
 	if p.distance_to(w.POND)<55.: depth *= .15
-	dread.volume_db = move_toward(dread.volume_db,lerpf(-62.,-14.,depth),dt*10.)
+	dread.volume_db = move_toward(dread.volume_db,maxf(lerpf(-62.,-14.,depth),lerpf(-62.,-18.,smoothstep(.06,.91,fear))),dt*10.)
 	if distance>2. or not w.driver.is_on_floor() or Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
 		stride = 0.
 		trail = 0.

@@ -8,6 +8,11 @@ var atlas_tiles={}
 
 var tv_pos=Vector3.ZERO
 var flames=[]
+var shift=preload("dusk_shift.gd").new()
+var dread=0.
+var comb_taken=false
+var comb_origin:Vector2
+const Lamp=preload("dusk_lantern.gd")
 
 var clock_time=0.
 var trails=[]
@@ -28,6 +33,7 @@ func _ready():
 	_settle()
 	preload("dusk_frontage.gd").build(self)
 	_pond_walk()
+	preload("dusk_brush.gd").new().build(self)
 	_woods()
 	_far_shore()
 	preload("dusk_windows.gd").apply(self)
@@ -42,6 +48,7 @@ func _ready():
 	# Keep the distant forest out of the near lantern shadow passes.
 	_partition()
 	_publish()
+	shift.bind(self)
 	var garden_meshes=[]
 	for j in 5: garden_meshes.append(pieces["flower_"+str(j)])
 	for node in get_children():
@@ -50,6 +57,13 @@ func _ready():
 		if mesh==pieces.needles or mesh==pieces.willow:
 			if node.multimesh.get_aabb().get_center().distance_to(_point(HEART))>51.:
 				node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif mesh==pieces.bush or mesh==pieces.rush:
+			node.visibility_range_end=38.
+			node.visibility_range_end_margin=4.
+			node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif mesh==pieces.nail_head:
+			node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.visibility_range_end=9.
 		elif mesh==pieces.grass or mesh==pieces.pebble or mesh in garden_meshes:
 			node.visibility_range_end=26.
 			node.visibility_range_end_margin=3.
@@ -68,34 +82,40 @@ func _daylight(install=true):
 	sun.rotation_degrees=Vector3(-13,126,0)
 	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance=37.
-	sun.light_energy=.24
-	sun.light_color=Color("9cb9de")
+	sun.light_energy=.33
+	sun.light_color=Color("93b6ef")
+	sun.shadow_normal_bias=.63
 	sun.light_angular_distance=.0
 	var sky=env.sky.sky_material
 	sky.set_shader_parameter("key_direction",sun.basis.z)
-	sky.set_shader_parameter("sky_top",Color("132542"))
-	sky.set_shader_parameter("sky_horizon",Color("875855"))
-	sky.set_shader_parameter("cloud_tint",Color("665779"))
+	sky.set_shader_parameter("sky_top",Color("11274d"))
+	sky.set_shader_parameter("ground_horizon",Color("425579"))
+	sky.set_shader_parameter("ground_bottom",Color("171c23"))
+	sky.set_shader_parameter("sky_horizon",Color("ab6861"))
+	sky.set_shader_parameter("cloud_tint",Color("514967"))
 	sky.set_shader_parameter("sun_angle",.19)
 	sky.set_shader_parameter("key_color",Color("96afca"))
 	sky.set_shader_parameter("key_energy",.42)
-	env.ambient_light_color=Color("b1c2db")
-	env.ambient_light_energy=.135
-	env.adjustment_saturation=.85
+	env.ambient_light_color=Color("a7c2ef")
+	env.ambient_light_energy=.134
+	env.ssao_radius=.73
+	env.ssao_intensity=2.64
+	env.ssao_light_affect=.26
+	env.adjustment_saturation=.91
 	env.adjustment_contrast=1.03
-	env.fog_light_color=Color("505e76")
-	env.fog_density=.0028
+	env.fog_light_color=Color("465d7c")
+	env.fog_density=.0042
 	env.fog_sky_affect=.08
 	env.glow_enabled=true
-	env.glow_intensity=.85
-	env.glow_bloom=.018
-	env.glow_hdr_threshold=.98
+	env.glow_intensity=.92
+	env.glow_bloom=.009
+	env.glow_hdr_threshold=1.16
 	env.tonemap_exposure=.86
 	env.ssr_enabled=true
 	env.ssr_max_steps=42
 	env.ssr_depth_tolerance=.19
-	env.volumetric_fog_enabled=false
-	env.volumetric_fog_density=.005
+	env.volumetric_fog_enabled=true
+	env.volumetric_fog_density=.002
 	env.volumetric_fog_length=76.
 	env.volumetric_fog_albedo=Color("9197b2")
 	env.volumetric_fog_sky_affect=.08
@@ -124,7 +144,10 @@ func _grade():
 			var p=Vector2(x-HALF,z-HALF)
 			var terrace=3.45-.022*p.x+.27*sin(p.y*.095)+.11*sin(p.x*.31)
 			var blend=max(smoothstep(29,48,p.x),smoothstep(34,63,absf(p.y-46)),smoothstep(25,60,-p.x))
-			heights[z*SIDE+x]=lerpf(terrace,_natural(p),blend)
+			var distance=p.length()
+			var ridge=smoothstep(156.,242.,distance)
+			var rough=1.6*sin(.21*x+.32*z)+1.2*cos(.94*z-.35*x)+.67*sin(.53*x-1.6*z)
+			heights[z*SIDE+x]=lerpf(terrace,_natural(p),blend)*(1.-ridge*.56)+ridge*rough
 	for x in LANES:
 		for z in [26.,38.,54.,66.]:
 			for side_sign in [-1,1]:
@@ -152,6 +175,7 @@ func _settle():
 		var size=8.5 if key=="hero" else 7.72+.35*sin(i*1.52)
 		var centre=p-side*1.46+f*(.28*sin(i*1.8))
 		_place(key,centre,angle,size/bounds[key].size.x,true)
+		shift.register_house(batches[key].xf[-1],_point(centre,-.04))
 		var shed="barn" if i%3 else "shed"
 		var utility=p+side*4.44-f*4.26
 		_place(shed,utility,angle,2.88/maxf(bounds[shed].size.x,bounds[shed].size.z),true)
@@ -191,6 +215,9 @@ func _settle():
 func _verge():
 	preload("dusk_verge.gd").build(self)
 
+func _window_light(pane, i, shade):
+	shift.add_spill(self,pane,i,shade)
+
 func _light(p,r,e):
 	var light=OmniLight3D.new()
 	light.position=p
@@ -206,19 +233,18 @@ func _light(p,r,e):
 
 func _lantern(base,i):
 	_box(base-UP*.09,Vector3(.25,.22,.25),"594023")
-	var lantern=LANTERN.instantiate()
-	lantern.position=base
-	add_child(lantern)
-	var lamp=_light(base+UP*.18+Vector3(.17,0,.14),5.8,1.8)
+	Lamp.mount(self,LANTERN,base)
+	var f:Vector2=lots[i].front
+	var lamp=_light(base+UP*.126+Vector3(f.x,0,f.y)*.083,5.35,1.8)
 	lamp.light_color=Color("ff8e36") if i%2 else Color("ffc46e")
 	lamp.shadow_enabled=true
-	lamp.shadow_opacity=.85
+	lamp.shadow_opacity=.58
 	lamp.distance_fade_shadow=8.
 	lamp.distance_fade_begin=12.
 	lamp.distance_fade_length=6.
 	lamp.shadow_bias=.046
 	lamp.shadow_normal_bias=.34
-	lamp.light_size=0.
+	lamp.shadow_blur=1.64
 	flames.append(lamp)
 
 func _woods():
@@ -274,16 +300,18 @@ func _safe(p:Vector2):
 
 func _physics_process(dt):
 	clock_time+=dt
-	var distance=driver.position.x
-	if not dusk_env.volumetric_fog_enabled and distance>23.:
-		dusk_env.volumetric_fog_enabled=true
-	elif dusk_env.volumetric_fog_enabled and distance<20.:
-		dusk_env.volumetric_fog_enabled=false
+	var p=Vector2(driver.position.x,driver.position.z)
+	var target=smoothstep(2.,48.,p.distance_to(comb_origin)) if comb_taken else 0.
+	dread=lerpf(dread,target,1.-exp(-dt*1.32))
+	if absf(dread-target)<.00025: dread=target
+	shift.update(self,dt)
 	for item in moving_lamps:
 		var gust=sin(clock_time*1.1+item.position.x)*.012
 		item.apply_torque(Vector3(0,0,gust))
 	for i in flames.size():
-		flames[i].light_energy=2.17+.12*sin(clock_time*9+i)+.09*sin(clock_time*17.3+i*8)
+		var dim=smoothstep(.17+.14*cos(i*4.3),.82,dread)
+		var flicker=.12*sin(clock_time*9+i)+.09*sin(clock_time*17.3+i*8)
+		flames[i].light_energy=(1.88+flicker)*(1.-dim*.88)
 
 func _material_tiles():
 	# One image per family. Crop the joins before mipmap generation, so even
@@ -338,9 +366,7 @@ func _pendant(p):
 	body.position=hook-UP*.166
 	body.mass=.72
 	body.angular_damp=.7
-	var mesh=LANTERN.instantiate()
-	mesh.position.y=-.166
-	body.add_child(mesh)
+	Lamp.mount(body,LANTERN,-UP*.166)
 	var shape=CollisionShape3D.new()
 	shape.shape=CapsuleShape3D.new()
 	shape.shape.radius=.092
@@ -353,7 +379,7 @@ func _pendant(p):
 	joint.node_a=joint.get_path_to(body)
 	body.apply_impulse(Vector3(.045,0,.03))
 	moving_lamps.append(body)
-	var glow=_light(body.position,4.,1.62)
+	var glow=_light(body.position-UP*.051,4.6,1.58)
 	glow.reparent(body)
 
 func _far_shore():
@@ -366,19 +392,10 @@ func _far_shore():
 		if _at(p)<WATER+.4: continue
 		var h=local.randf_range(9.,19.)+sin(theta*8.)*2.
 		_place("needles",p,local.randf_range(0,TAU),h/bounds["needles"].size.y)
-	for sign_z in [-1,1]:
-		for i in 190:
-			var p=pier_start+Vector2(local.randf_range(-1.,3.),sign_z*local.randf_range(1.7,7.))
-			if _at(p)<WATER-.9: continue
-			var foot=_point(p,-.04)
-			var tip=foot+Vector3(local.randf_range(-.23,.23),local.randf_range(.57,1.34),.09)
-			_beam(foot,tip,.017,"737338")
-			if i%6==0: _box(tip+UP*.095,Vector3(.053,.19,.053),"563523")
-	var warm=_light(Vector3(pier_start.x+.21,WATER+1.23,pier_start.y+1.03),4.,1.4)
+	var foot=Vector3(pier_start.x,_at(pier_start)+.315,pier_start.y+1.06)
+	var warm=_light(foot+UP*.118,4.,1.4)
 	warm.light_color=Color("ff993b")
-	var lantern=LANTERN.instantiate()
-	lantern.position=Vector3(pier_start.x,_at(pier_start)+.315,pier_start.y+1.06)
-	add_child(lantern)
+	Lamp.mount(self,LANTERN,foot)
 
 func _partition():
 	var cells={}

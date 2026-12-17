@@ -3,12 +3,14 @@ const UP=Vector3.UP
 
 # The player always owns the camera. Once the dive starts the encounter
 # continues even when the player turns around or runs back up the bank.
-enum Phase { WAITING, SEATED, TURN, DIVE, SUBMERGED, GONE }
+enum Phase { WAITING, SEATED, DIVE, SUBMERGED, GONE }
 var phase=Phase.WAITING
 var elapsed=0.
 var seen=0.
 var lake=ShaderMaterial.new()
 var wait=0.
+var silhouette:Array[GeometryInstance3D]=[]
+var opacity=-1.
 var age=8.
 var voice=AudioStreamPlayer3D.new()
 var laugh=AudioStreamPlayer3D.new()
@@ -28,10 +30,10 @@ var halo=OmniLight3D.new()
 func _ready():
 	w=get_parent()
 	tip=Vector3(w.pier_end.x,w.WATER,w.pier_end.y)
-	seat=Vector3(tip.x-2.95,w._at(w.pier_start),tip.z+.94)
+	seat=tip+Vector3(-2.95,0.,2.85)
 	var fog=FogVolume.new()
-	fog.size=Vector3(140,12,126)
-	fog.position=Vector3(105,w.WATER+2,43)
+	fog.size=Vector3(154,12,126)
+	fog.position=Vector3(98,w.WATER+2,43)
 	fog.material=ShaderMaterial.new()
 	fog.material.shader=preload("dusk_mist.gdshader")
 	add_child(fog)
@@ -67,6 +69,7 @@ func _silhouette():
 	figure.add_child(actor)
 	for m in actor.find_children("*","MeshInstance3D",true,false):
 		m.visible="LOD1" not in m.name
+		if m.visible: silhouette.append(m)
 		m.material_override=ink
 		m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	player=actor.find_child("*AnimationPlayer*",true,false)
@@ -75,10 +78,10 @@ func _silhouette():
 	player.play("Naila_Bench")
 	player.advance(0.)
 	player.speed_scale=.45
-	figure.position=seat-UP*.46
+	figure.position=seat-UP*.49
 	figure.rotation.y=.07
 	figure.add_child(veil)
-	# Tapered locks hang from the nape, trailing the arc at takeoff.
+	# Tapered locks hang from the nape, dipping below the surface.
 	for i in 11:
 		var lock=MeshInstance3D.new()
 		var shape=CylinderMesh.new()
@@ -93,13 +96,21 @@ func _silhouette():
 		lock.position=Vector3(k*.118,-shape.height*.5,-.092)
 		lock.rotation=Vector3(.158+.062*sin(i),0,k*.135)
 		veil.add_child(lock)
+		silhouette.append(lock)
 	halo.position=seat+Vector3(1.42,.84,.12)
 	halo.omni_range=4.8
 	halo.light_color=Color("8da5ac")
 	halo.light_energy=0.
-	halo.light_volumetric_fog_energy=2.
+	halo.light_volumetric_fog_energy=1.35
 	add_child(halo)
 	figure.hide()
+
+func _reveal(amount:float):
+	if amount==opacity: return
+	opacity=amount
+	for mesh in silhouette:
+		mesh.transparency=1.-amount
+	halo.light_energy=.78*amount
 
 func _phase(next):
 	phase=next
@@ -114,56 +125,51 @@ func _process(dt):
 	age+=dt
 	lake.set_shader_parameter("age",age)
 	var eye:Vector3=w.camera.global_position
-	var to_seat=seat+UP*.75-eye
+	var to_seat=seat+UP*.56-eye
 	var dist=to_seat.length()
 	if phase==Phase.WAITING:
-		if dist>23.: return
+		if dist>47.: return
 		figure.show()
 		_phase(Phase.SEATED)
 	if phase<=Phase.DIVE:
 		veil.position=figure.to_local(head.to_global(head.get_bone_global_pose(head_index).origin))+UP*.095
 	match phase:
 		Phase.SEATED:
-			halo.light_energy=.94*smoothstep(0.,2.,elapsed)
+			_reveal((1.-smoothstep(31.,47.,dist))*smoothstep(0.,.86,elapsed))
+			figure.position.y=seat.y-.49+.012*sin(elapsed*1.72)
 			wait-=dt
 			if wait<=0. and dist<22.:
-				voice.position=seat+Vector3(0,-.3,.57)
-				voice.stream=preload("res://assets/audio/act1/bath_spirit/spirit_wet_step.wav")
-				voice.pitch_scale=.76
-				voice.play()
-				_waves(voice.position)
-				wait=4.6+.84*sin(elapsed)
-			if dist<10. and -w.camera.basis.z.dot(to_seat.normalized())>.85: seen+=dt
-			if dist<3.6 or (seen>.67 and dist<6.7):
 				voice.position=seat
-				voice.stream=preload("res://assets/audio/act1/foley/parquet/creak_01.wav")
-				voice.pitch_scale=.68
+				voice.stream=preload("res://assets/audio/act1/bath_spirit/spirit_wet_step.wav")
+				voice.pitch_scale=.72
+				voice.volume_db=-15.
 				voice.play()
-				player.play("Naila_Tension",.59)
-				_phase(Phase.TURN)
-		Phase.TURN:
-			figure.rotation.y=lerpf(.07,-.82,smoothstep(.04,.73,elapsed))
-			figure.position.y=seat.y-.46*(1.-smoothstep(.0,.63,elapsed))-.13*smoothstep(.69,.94,elapsed)
-			if elapsed>.96: _phase(Phase.DIVE)
+				_waves(seat)
+				wait=5.1+.84*sin(elapsed)
+			# Allow a long glimpse from shore. A sprint past the watcher
+			# still triggers the descent, even with the camera turned away.
+			var facing=-w.camera.basis.z.dot(to_seat.normalized())
+			if dist<21. and facing>.85:
+				seen+=dt
+			else:
+				seen=maxf(0.,seen-dt*.5)
+			if dist<10.9 or (seen>=1.35 and dist<14.):
+				player.pause()
+				voice.stop()
+				_phase(Phase.DIVE)
 		Phase.DIVE:
-			var t=elapsed
-			var spin=1.96*smoothstep(0.,.78,t)
-			figure.rotation=Vector3(spin,lerpf(-.82,.12,smoothstep(0.,.43,t)),0)
-			# Ballistic trajectory of the hips; rotate about them, not the feet.
-			var hips=seat+Vector3(.38*t,.77+2.35*t-4.905*t*t,3.55*t)
-			figure.position=hips-figure.basis.y*.90
-			veil.rotation.x=-spin*.67
-			if hips.y<w.WATER+.26 and t>.46:
-				var entry=Vector3(hips.x,w.WATER,hips.z+.47)
-				splash.impact(entry)
-				_waves(entry)
-				rear=eye+w.camera.basis.z*2.6-w.camera.basis.x*1.35
+			var u=clampf(elapsed/.29,0.,1.)
+			figure.position.y=seat.y-.49-1.42*u*(.48+.52*u)
+			veil.rotation.x=.14*u
+			if elapsed>=.29:
+				figure.hide()
+				splash.impact(seat)
+				_waves(seat)
 				_phase(Phase.SUBMERGED)
 		Phase.SUBMERGED:
-			figure.position+=Vector3(.3,-5.7,1.6)*dt
-			if elapsed>.21: figure.hide()
-			halo.light_energy=.94*(1.-smoothstep(.15,1.4,elapsed))
+			halo.light_energy=.78*(1.-smoothstep(.0,1.08,elapsed))
 			if elapsed>2.42:
+				rear=eye+w.camera.basis.z*2.6-w.camera.basis.x*1.35
 				laugh.position=rear
 				laugh.play()
 				_phase(Phase.GONE)
