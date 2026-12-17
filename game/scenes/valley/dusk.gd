@@ -26,6 +26,7 @@ func _ready():
 	_material_tiles()
 	_models()
 	_settle()
+	preload("dusk_frontage.gd").build(self)
 	_pond_walk()
 	_woods()
 	_far_shore()
@@ -64,30 +65,35 @@ func _daylight(install=true):
 	var sun=get_child(1)
 	var env=get_child(2).environment
 	dusk_env=env
-	sun.rotation_degrees=Vector3(-8,144,0)
+	sun.rotation_degrees=Vector3(-13,126,0)
 	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance=37.
-	sun.light_energy=.42
-	sun.light_color=Color("ff9856")
+	sun.light_energy=.24
+	sun.light_color=Color("9cb9de")
 	sun.light_angular_distance=.0
 	var sky=env.sky.sky_material
 	sky.set_shader_parameter("key_direction",sun.basis.z)
-	sky.set_shader_parameter("sky_top",Color("273866"))
-	sky.set_shader_parameter("sky_horizon",Color("db7551"))
-	sky.set_shader_parameter("cloud_tint",Color("ac6277"))
-	sky.set_shader_parameter("sun_angle",1.3)
+	sky.set_shader_parameter("sky_top",Color("132542"))
+	sky.set_shader_parameter("sky_horizon",Color("875855"))
+	sky.set_shader_parameter("cloud_tint",Color("665779"))
+	sky.set_shader_parameter("sun_angle",.19)
+	sky.set_shader_parameter("key_color",Color("96afca"))
+	sky.set_shader_parameter("key_energy",.42)
 	env.ambient_light_color=Color("b1c2db")
-	env.ambient_light_energy=.23
+	env.ambient_light_energy=.135
 	env.adjustment_saturation=.85
 	env.adjustment_contrast=1.03
-	env.fog_light_color=Color("79849e")
+	env.fog_light_color=Color("505e76")
 	env.fog_density=.0028
 	env.fog_sky_affect=.08
 	env.glow_enabled=true
-	env.glow_intensity=.75
+	env.glow_intensity=.85
 	env.glow_bloom=.018
 	env.glow_hdr_threshold=.98
-	env.tonemap_exposure=.92
+	env.tonemap_exposure=.86
+	env.ssr_enabled=true
+	env.ssr_max_steps=42
+	env.ssr_depth_tolerance=.19
 	env.volumetric_fog_enabled=false
 	env.volumetric_fog_density=.005
 	env.volumetric_fog_length=76.
@@ -206,6 +212,7 @@ func _lantern(base,i):
 	var lamp=_light(base+UP*.18+Vector3(.17,0,.14),5.8,1.8)
 	lamp.light_color=Color("ff8e36") if i%2 else Color("ffc46e")
 	lamp.shadow_enabled=true
+	lamp.shadow_opacity=.85
 	lamp.distance_fade_shadow=8.
 	lamp.distance_fade_begin=12.
 	lamp.distance_fade_length=6.
@@ -276,7 +283,7 @@ func _physics_process(dt):
 		var gust=sin(clock_time*1.1+item.position.x)*.012
 		item.apply_torque(Vector3(0,0,gust))
 	for i in flames.size():
-		flames[i].light_energy=1.45+.12*sin(clock_time*9+i)+.09*sin(clock_time*17.3+i*8)
+		flames[i].light_energy=2.17+.12*sin(clock_time*9+i)+.09*sin(clock_time*17.3+i*8)
 
 func _material_tiles():
 	# One image per family. Crop the joins before mipmap generation, so even

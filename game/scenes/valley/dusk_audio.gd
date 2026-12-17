@@ -25,6 +25,15 @@ var tick = 0.
 var previous: Vector2
 var stride = 0.0
 var step_index = 0
+var variants = {}
+var effort = 0.
+var shadow_foot:AudioStreamPlayer3D
+var pacing = false
+var passed = false
+var pace_delay = .27
+var final_step = false
+var shadow_z = 0.
+var shadow_index = 0
 var sounds = {}
 var random = RandomNumberGenerator.new()
 
@@ -116,6 +125,7 @@ func _ready():
 	branch = _source(Vector3.ZERO,7,30,-5)
 	branch.stream = load(AUDIO+"act1/foley/forest/branch_crack.wav")
 	follower = _source(Vector3.ZERO,5,20,-7)
+	shadow_foot = _source(Vector3.ZERO,3.8,14,-10)
 	var shore = _source(Vector3(w.pier_end.x,w.WATER+.3,w.pier_end.y),14,68,-7)
 	shore.stream = _loop(load(AUDIO+"water_edge_ambience.wav"))
 	shore.play()
@@ -193,6 +203,9 @@ func _process(dt):
 	if depth < .28:
 		trail = 0.
 		echo_count = 0
+	var speed = Vector2(w.driver.get_real_velocity().x,w.driver.get_real_velocity().z).length()
+	effort = lerpf(effort,smoothstep(1.75,4.65,speed),1.-exp(-dt*9.))
+	_pacing(dt,p,speed)
 	if distance < dt*.12:
 		quiet += dt
 		if quiet>.42 and trail>1.3 and wait<=0.:
@@ -219,26 +232,72 @@ func _process(dt):
 		branch.play()
 		trail = 0.
 		wait = random.randf_range(1.2,2.1)
-	stride += distance
-	var running = w.driver.get_real_velocity().length()>3.
-	var length_m = 1.43 if running else .82
-	if stride < length_m: return
-	stride -= length_m
-	var surface = "grass"
-	if w._on_pier(p):
-		surface = "wood"
-	elif _on_walkway(p):
-		surface = "wood"
-	else:
-		var mask:Color = w._field(p)
-		if mask.r<=0.: surface = "mud"
-		elif mask.g<=0.: surface = "mud"
+	# Match the camera's half-cycle in dusk_motion, including acceleration.
+	stride += distance/lerpf(.81,1.31,smoothstep(1.75,4.65,speed))
+	if stride < 1.: return
+	stride = fmod(stride,1.)
+	var side = -1. if step_index%2==0 else 1.
+	var right:Vector3 = w.camera.basis.x
+	var at_foot = p+Vector2(right.x,right.z)*(.105*side)
+	var surface = _surface(at_foot)
 	var foot:AudioStreamPlayer = steps[step_index%2]
-	foot.stream = sounds[surface][step_index%3]
+	var index = (int(variants.get(surface,0))+random.randi_range(1,2))%3
+	variants[surface] = index
+	foot.stream = sounds[surface][index]
 	step_index += 1
-	foot.pitch_scale = random.randf_range(.92,1.08)
-	foot.volume_db = -6. if running else -9.
+	foot.pitch_scale = .983+.053*effort+.014*side+random.randf_range(-.044,.044)
+	foot.volume_db = -9.+3.*effort+random.randf_range(-1.,.75)-2.*(1.-smoothstep(.2,1.4,speed))
 	foot.play()
+
+# Parallel tracks behind the east fence. Never rotate the source with the head.
+func _pacing(dt:float,p:Vector2,speed:float):
+	if passed: return
+	if not pacing:
+		if absf(p.x-17.)>1.3 or p.y>65. or p.y<55. or w.driver.get_real_velocity().z>-.5:
+			return
+		pacing = true
+		shadow_z = p.y+2.2
+	var back:Vector3 = w.camera.basis.z
+	if not final_step and (speed<.16 or back.z<.12 or p.y<50. or absf(p.x-17.)>1.55):
+		final_step = true
+		pace_delay = maxf(.24,pace_delay)
+	pace_delay -= dt
+	if pace_delay>0.: return
+	shadow_z = move_toward(shadow_z,p.y+.85,lerpf(.83,1.38,effort))
+	var point = Vector2(17.+w.FENCE+1.12+random.randf_range(-.12,.12),shadow_z)
+	shadow_foot.position = w._point(point,.18)
+	shadow_index = (shadow_index+random.randi_range(1,2))%3
+	shadow_foot.stream = sounds["wood" if _on_walkway(point) else "grass"][shadow_index]
+	shadow_foot.pitch_scale = random.randf_range(.73,.84)
+	shadow_foot.volume_db = -9. if final_step else random.randf_range(-13.,-10.)
+	shadow_foot.play()
+	pace_delay = lerpf(.475,.291,effort)+random.randf_range(-.028,.028)
+	if final_step: passed = true
+
+# Sample the same hollows as ground.gdshader only at footfall.
+func _grain(p:Vector2) -> float:
+	var a = Vector3(p.x,p.y,p.x)*Vector3(.1031,.1030,.0973)
+	a -= a.floor()
+	a += Vector3.ONE*a.dot(Vector3(a.y,a.z,a.x)+Vector3.ONE*33.33)
+	return fposmod((a.x+a.y)*a.z,1.)
+
+func _noise(p:Vector2) -> float:
+	var i = p.floor()
+	var f = p-i
+	f = f*f*(Vector2.ONE*3.-f*2.)
+	return lerpf(lerpf(_grain(i),_grain(i+Vector2.RIGHT),f.x),
+		lerpf(_grain(i+Vector2.DOWN),_grain(i+Vector2.ONE),f.x),f.y)
+
+func _surface(p:Vector2) -> String:
+	if w._on_pier(p) or _on_walkway(p): return "wood"
+	var mask:Color = w._field(p)
+	var fine = _noise(p*3.)
+	var clump = _noise(p*1.23)
+	var speck = _noise(p*19.)
+	var edge = minf(mask.r,mask.g)+.21*(fine-.5)+.18*(clump-.5)+.11*(speck-.5)
+	if edge>0.: return "grass"
+	var hollows = .57*clump+.29*_noise(p*3.2)+.14*speck
+	return "wet_road" if edge<-.14 and hollows>.68 else "mud"
 
 func _on_walkway(p:Vector2):
 	for lot in w.lots:

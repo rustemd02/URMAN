@@ -26,12 +26,16 @@ shader_type spatial;
 uniform vec3 tint : source_color;
 uniform float energy;
 uniform bool television;
+uniform sampler2D shadows_atlas : filter_linear, repeat_disable;
+uniform int resident = 0;
+varying vec2 pane_metres;
 uniform sampler2D droplets : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D linen : source_color, filter_linear_mipmap, repeat_disable;
 varying vec3 pane_right;
 varying vec3 pane_up;
 varying float seed_value;
 void vertex() {
+	pane_metres = vec2(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[1].xyz));
 	pane_right = normalize(MODELVIEW_MATRIX[0].xyz);
 	pane_up = normalize(MODELVIEW_MATRIX[1].xyz);
 	seed_value = fract(dot(MODEL_MATRIX[3].xz, vec2(0.319,0.637)));
@@ -61,6 +65,16 @@ void fragment() {
 	float hem = 0.21+0.18*k+0.085*cos(fabric_uv.y*4.8)+0.014*sin(fabric_uv.y*9.0+k);
 	float cloth = 1.0-smoothstep(hem-0.014,hem+0.014,min(fabric_uv.x,1.0-fabric_uv.x));
 	float through = mix(0.81+0.19*textile, 0.19+0.61*textile, cloth);
+	if (resident != 0) {
+		float phase = TIME*(resident==1 ? 0.48 : 0.39)+k*6.28;
+		float shift = television ? 0.21+0.06*sin(phase) : 0.68*sin(phase);
+		vec2 local = (p-0.5)*pane_metres + sight*0.068;
+		// Window centre 1.32 m above the room floor.
+		vec2 uv = vec2(resident==1 ? 0.25 : 0.75,0.34) + (local-vec2(shift,0.0))*vec2(0.25,0.5);
+		float mask = texture(shadows_atlas,uv).a;
+		mask *= 1.0-smoothstep(0.55,0.75,abs(local.x-shift));
+		through *= 1.0-mask*mix(0.94,0.77,cloth);
+	}
 	through *= clamp(0.93+relief*1.35,0.52,1.22);
 	through *= mix(0.68,1.06,k);
 	float rim = min(edge,min(p.y,1.0-p.y));
@@ -78,6 +92,8 @@ void fragment() {
 """
 
 static func apply(w) -> void:
+	var people := preload("dusk_residents.gd").new()
+	w.add_child(people)
 	var palette := ["ffbe73", "ffda9d", "ffa05f", "84bfff"]
 	var shader := Shader.new()
 	shader.code = WINDOW_SHADER
@@ -88,6 +104,7 @@ static func apply(w) -> void:
 		mat.set_shader_parameter("tint", Color(palette[i]))
 		mat.set_shader_parameter("energy", [1.32, 0.96, 0.68, 1.26][i])
 		mat.set_shader_parameter("television", i == 3)
+		mat.set_shader_parameter("shadows_atlas",people.view.get_texture())
 		mat.set_shader_parameter("droplets", w.atlas_tiles["glass"])
 		mat.set_shader_parameter("linen", w.atlas_tiles["linen"])
 		glass.material = mat
@@ -123,7 +140,18 @@ static func apply(w) -> void:
 	lights.sort_custom(func(a, b): return a.dist < b.dist)
 	for i in lights.size():
 		var pane: Transform3D = lights[i].pane
-		w._batch("pane"+str(3 if i == 0 else lights[i].shade), pane)
+		var key := "pane"+str(3 if i == 0 else lights[i].shade)
+		if i==0 or i%3==2:
+			var resident := 1 if i==0 or i%2==1 else 2
+			var occupied := key+"_room"+str(resident)
+			if not w.pieces.has(occupied):
+				var copy: QuadMesh = w.pieces[key].duplicate()
+				var material: ShaderMaterial = copy.material.duplicate()
+				material.set_shader_parameter("resident",resident)
+				copy.material = material
+				w.pieces[occupied] = copy
+			key = occupied
+		w._batch(key, pane)
 		if i == 0:
 			w.tv_pos = pane.origin
 		if i >= 3:
