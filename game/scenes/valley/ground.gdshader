@@ -5,6 +5,7 @@ uniform sampler2D grass : source_color, repeat_enable, filter_linear_mipmap_anis
 uniform sampler2D soil : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float span;
+uniform bool dusk=false;
 varying vec3 world;
 float hash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
@@ -47,6 +48,18 @@ void fragment(){
 	ROUGHNESS=mix(.96,.76+.14*grit-.094*tyre,road);
 	SPECULAR=.26;
 	float relief=(agg+grit*.45)*.006*road+(grass_tex.g+dirt_tex.r*.4)*.026*(1.-road);
+	if(dusk){
+		float chips=texture(stone,p*4.3).g;
+		float sand=texture(soil,p*2.7).r;
+		float rough_patch=noise(p*.84)+.34*noise(p*3.2)+.18*noise(p*13.);
+		float damp=smoothstep(.86,1.04,rough_patch+.14*tyre)*road;
+		vec3 aggregate=mix(vec3(.069,.058,.052),vec3(.243,.196,.146),sand+.56*chips);
+		ALBEDO=mix(ALBEDO,aggregate,road*.72)*(.76+.98*chips+.61*sand);
+		ALBEDO*=1.-.45*damp;
+		ROUGHNESS=mix(.88-.3*chips,.19,damp);
+		SPECULAR=.48;
+		relief=(relief+.004*chips+.005*sand)*mix(1.,.12,damp);
+	}
 	vec3 r1=cross(dFdy(VERTEX),NORMAL),r2=cross(NORMAL,dFdx(VERTEX));
 	float det=dot(dFdx(VERTEX),r1);
 	NORMAL=normalize(max(abs(det),.000001)*NORMAL-sign(det)*(dFdx(relief)*r1+dFdy(relief)*r2));

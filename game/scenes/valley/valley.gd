@@ -280,7 +280,7 @@ func _models():
 
 func _batch(key:String,xf:Transform3D,color=Color.WHITE):
 	var tile = Vector2i(floori(xf.origin.x/96),floori(xf.origin.z/96))
-	var id = key+str(tile) if key in ["barn","shed","board","grass","bush","birch","spruce","pine"] else key
+	var id = key+str(tile) if key in ["needles","willow","barn","shed","board","grass","bush","birch","spruce","pine"] else key
 	if not batches.has(id): batches[id]={"kind":key,"xf":[],"colors":[]}
 	batches[id].xf.append(xf)
 	batches[id].colors.append(color)
@@ -297,8 +297,8 @@ func _publish():
 			if mm.use_colors: mm.set_instance_color(i,b.colors[i])
 		var node = MultiMeshInstance3D.new()
 		node.multimesh = mm
-		if b.kind in ["grass","bush"]:
-			node.visibility_range_end = 88 if b.kind=="grass" else 164
+		if b.kind in ["grass","bush"] or b.kind.begins_with("flower_"):
+			node.visibility_range_end = 164 if b.kind=="bush" else 88
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 	print("Batches ",batches.size())
