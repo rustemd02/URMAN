@@ -1,16 +1,16 @@
-# Graph Report - URMAN  (2026-10-08)
+# Graph Report - URMAN  (2026-12-13)
 
 ## Corpus Check
-- 1800 files · ~4,853,460 words
+- 2302 files · ~6,070,511 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 29534 nodes · 40662 edges · 2210 communities (1819 shown, 391 thin omitted)
-- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 1389 edges (avg confidence: 0.8)
+- 29608 nodes · 40819 edges · 2208 communities (1818 shown, 390 thin omitted)
+- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 1392 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `77e35659`
+- Built from commit: `f29e8338`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -820,6 +820,7 @@
 - [[_COMMUNITY_Community 818|Community 818]]
 - [[_COMMUNITY_Community 819|Community 819]]
 - [[_COMMUNITY_Community 820|Community 820]]
+- [[_COMMUNITY_Community 821|Community 821]]
 - [[_COMMUNITY_Community 822|Community 822]]
 - [[_COMMUNITY_Community 823|Community 823]]
 - [[_COMMUNITY_Community 824|Community 824]]
@@ -1879,6 +1880,7 @@
 - [[_COMMUNITY_Community 1930|Community 1930]]
 - [[_COMMUNITY_Community 1931|Community 1931]]
 - [[_COMMUNITY_Community 1932|Community 1932]]
+- [[_COMMUNITY_Community 1933|Community 1933]]
 - [[_COMMUNITY_Community 1934|Community 1934]]
 - [[_COMMUNITY_Community 1935|Community 1935]]
 - [[_COMMUNITY_Community 1936|Community 1936]]
@@ -1929,10 +1931,10 @@
 - [[_COMMUNITY_Community 1984|Community 1984]]
 - [[_COMMUNITY_Community 1985|Community 1985]]
 - [[_COMMUNITY_Community 1986|Community 1986]]
-- [[_COMMUNITY_Community 1987|Community 1987]]
 - [[_COMMUNITY_Community 1988|Community 1988]]
 - [[_COMMUNITY_Community 1989|Community 1989]]
 - [[_COMMUNITY_Community 1990|Community 1990]]
+- [[_COMMUNITY_Community 1991|Community 1991]]
 - [[_COMMUNITY_Community 1992|Community 1992]]
 - [[_COMMUNITY_Community 1993|Community 1993]]
 - [[_COMMUNITY_Community 1994|Community 1994]]
@@ -1989,6 +1991,7 @@
 - [[_COMMUNITY_Community 2047|Community 2047]]
 - [[_COMMUNITY_Community 2048|Community 2048]]
 - [[_COMMUNITY_Community 2049|Community 2049]]
+- [[_COMMUNITY_Community 2050|Community 2050]]
 - [[_COMMUNITY_Community 2051|Community 2051]]
 - [[_COMMUNITY_Community 2052|Community 2052]]
 - [[_COMMUNITY_Community 2053|Community 2053]]
@@ -2121,7 +2124,6 @@
 - [[_COMMUNITY_Community 2184|Community 2184]]
 - [[_COMMUNITY_Community 2185|Community 2185]]
 - [[_COMMUNITY_Community 2186|Community 2186]]
-- [[_COMMUNITY_Community 2187|Community 2187]]
 - [[_COMMUNITY_Community 2188|Community 2188]]
 - [[_COMMUNITY_Community 2189|Community 2189]]
 - [[_COMMUNITY_Community 2190|Community 2190]]
@@ -2131,7 +2133,6 @@
 - [[_COMMUNITY_Community 2194|Community 2194]]
 - [[_COMMUNITY_Community 2195|Community 2195]]
 - [[_COMMUNITY_Community 2196|Community 2196]]
-- [[_COMMUNITY_Community 2197|Community 2197]]
 - [[_COMMUNITY_Community 2198|Community 2198]]
 - [[_COMMUNITY_Community 2199|Community 2199]]
 - [[_COMMUNITY_Community 2200|Community 2200]]
@@ -2168,7 +2169,7 @@
 - `main()` --calls--> `PATH`  [INFERRED]
   tools/blender/generate_modular_environment.py → eng/dotnet-env.sh
 
-## Communities (2210 total, 391 thin omitted)
+## Communities (2208 total, 390 thin omitted)
 
 ### Community 0 - "Community 0"
 Cohesion: 0.06
@@ -2192,15 +2193,15 @@ Nodes (65): AssetDefinition, CampaignManifest, CapabilityManifest, CharacterDefi
 
 ### Community 5 - "Community 5"
 Cohesion: 0.15
-Nodes (14): additionalProperties, properties, required, type, additionalProperties, properties, required, type (+6 more)
+Nodes (16): properties, properties, $ref, LocationUnlockEffect, properties, $ref, additionalProperties, properties (+8 more)
 
 ### Community 6 - "Community 6"
-Cohesion: 0.08
-Nodes (17): CdpConnection, chromeCandidates(), ChromePage, chromeUnavailableError(), close(), delay(), distinct(), evaluate() (+9 more)
+Cohesion: 0.16
+Nodes (12): chromeCandidates(), chromeUnavailableError(), close(), distinct(), executable(), findChromeExecutable(), launch(), pageSocketEndpoint() (+4 more)
 
 ### Community 7 - "Community 7"
 Cohesion: 0.06
-Nodes (22): AuthoredWorldPlot, BoneAttachment3D, Act1ConnectedWorld, CpuParticles3D, double, float, int, InteractionTarget (+14 more)
+Nodes (20): AuthoredWorldPlot, BoneAttachment3D, Act1ConnectedWorld, CpuParticles3D, double, float, int, InteractionTarget (+12 more)
 
 ### Community 8 - "Community 8"
 Cohesion: 0.23
@@ -2263,7 +2264,7 @@ Cohesion: 0.05
 Nodes (42): appElement, reset(), applied, CAMPAIGN_FINGERPRINT, createRuntime(), failed, failingStorage, gateway (+34 more)
 
 ### Community 23 - "Community 23"
-Cohesion: 0.11
+Cohesion: 0.13
 Nodes (13): FieldInfo, Act1ConnectedWorld, Act1DemoRoot, Camera3D, CarryCoordinator, double, FirstPersonController, int (+5 more)
 
 ### Community 24 - "Community 24"
@@ -2432,7 +2433,7 @@ Nodes (30): artifact_count, configuration, dll_sha256, editor_errors_despite_zer
 
 ### Community 66 - "Community 66"
 Cohesion: 0.03
-Nodes (88): assertJsonValue(), boundaryFingerprint(), canonicalJson(), cloneJsonValue(), clonePersistedJsonValue(), deepFreeze(), descriptorValueFingerprint(), functionFingerprint() (+80 more)
+Nodes (70): CommandStatus, ConflictError, DuplicateOccurrence, OccurrenceConflict, PreflightError, RegistryErrorCode, RuntimeErrorCode, RuntimeFailure (+62 more)
 
 ### Community 67 - "Community 67"
 Cohesion: 0.07
@@ -2463,8 +2464,8 @@ Cohesion: 0.07
 Nodes (27): capture_process_count, captured_at_utc, core_layer, forbidden_gameplay_node_count, name, presentation_only, visual_mesh_count, visual_zone_count (+19 more)
 
 ### Community 75 - "Community 75"
-Cohesion: 0.13
-Nodes (5): Regex, string, CampaignSimulator, Act1StructureInventory, SceneSmokeTest
+Cohesion: 0.08
+Nodes (6): Regex, string, PainterlyEnvironmentDetails, CampaignSimulator, Act1StructureInventory, SceneSmokeTest
 
 ### Community 76 - "Community 76"
 Cohesion: 0.08
@@ -2523,8 +2524,8 @@ Cohesion: 0.09
 Nodes (22): 2026-09-14 — контент-паритет: фикстура была устаревшей и восстановлена, Act 1 house OldPc presentation slice — 2026-08-15, Baseline evidence, C# content parity evidence, Continuation evidence — 2026-08-24, Continuation evidence — 2026-08-24 — Atmosphere owner routing, Continuation evidence — 2026-08-24 — FAP owner seam, Continuation evidence — 2026-08-24 — Foliage source-board seam (+14 more)
 
 ### Community 91 - "Community 91"
-Cohesion: 0.14
-Nodes (13): oneOf, $defs, Condition, Effect, LocationUnlockEffect, oneOf, $id, additionalProperties (+5 more)
+Cohesion: 0.09
+Nodes (21): additionalProperties, required, type, additionalProperties, required, type, oneOf, $defs (+13 more)
 
 ### Community 92 - "Community 92"
 Cohesion: 0.09
@@ -2567,8 +2568,8 @@ Cohesion: 0.12
 Nodes (12): int, IReadOnlyDictionary, JsonSerializerOptions, string, Vector2I, Act1VisualReviewCapture, CameraReceipt, FrameReceipt (+4 more)
 
 ### Community 103 - "Community 103"
-Cohesion: 0.10
-Nodes (21): properties, items, type, $ref, items, type, items, minItems (+13 more)
+Cohesion: 0.12
+Nodes (16): properties, items, type, $ref, items, type, items, minItems (+8 more)
 
 ### Community 104 - "Community 104"
 Cohesion: 0.10
@@ -2602,10 +2603,6 @@ Nodes (18): Amendment MM-54P — production persistence bridge, Bounded cutover 
 Cohesion: 0.17
 Nodes (19): Village Lore: Кара-Урман, Village Lore: Кырлай, Административно, Быт, Внутренне, География, Исторический слой 1552 года, Как ограничивают чужаков (+11 more)
 
-### Community 112 - "Community 112"
-Cohesion: 0.18
-Nodes (4): ObjectiveStatuses, QuestLifecycleReducer, QuestStatuses, string
-
 ### Community 113 - "Community 113"
 Cohesion: 0.20
 Nodes (4): int, string, Vector3, FullGameBoundaryRuntimeCapture
@@ -2623,8 +2620,8 @@ Cohesion: 0.13
 Nodes (19): $ref, items, type, items, type, items, type, $ref (+11 more)
 
 ### Community 117 - "Community 117"
-Cohesion: 0.06
-Nodes (27): CollisionShape3D, bool, CollisionShape3D, float, Node3D, StaticBody3D, string, Tween (+19 more)
+Cohesion: 0.11
+Nodes (9): CollisionShape3D, bool, CollisionShape3D, float, Node3D, StaticBody3D, string, Tween (+1 more)
 
 ### Community 118 - "Community 118"
 Cohesion: 0.08
@@ -2639,8 +2636,8 @@ Cohesion: 0.17
 Nodes (19): _append_crown_branch(), _append_crown_lobe(), _birch_leaf_crown(), birch_variant(), _connected_crown(), _export_glb_with_winter_roots(), _faceted_canopy(), fern_variant() (+11 more)
 
 ### Community 121 - "Community 121"
-Cohesion: 0.15
-Nodes (32): arguments(), authored_mesh_object(), b(), beam_between(), build_facade(), build_interior(), build_porch(), build_shed() (+24 more)
+Cohesion: 0.14
+Nodes (33): arguments(), authored_mesh_object(), b(), beam_between(), build_facade(), build_interior(), build_porch(), build_shed() (+25 more)
 
 ### Community 122 - "Community 122"
 Cohesion: 0.03
@@ -2724,7 +2721,7 @@ Nodes (3): float, string, GeneratedModularKitDressing
 
 ### Community 144 - "Community 144"
 Cohesion: 0.09
-Nodes (37): AudioResolver, accessibilityFor(), AssetResolver, ensureReferences(), fieldReference(), hashText(), localizedValue(), normalizedVariables() (+29 more)
+Nodes (39): cloneJsonValue(), deepFreeze(), AudioResolver, accessibilityFor(), AssetResolver, ensureReferences(), fieldReference(), hashText() (+31 more)
 
 ### Community 145 - "Community 145"
 Cohesion: 0.14
@@ -2928,7 +2925,7 @@ Nodes (29): A01.1 — «Всё наблюдает»: глазоподобные 
 
 ### Community 198 - "Community 198"
 Cohesion: 0.07
-Nodes (77): animal_empty(), animal_mesh(), append_ear(), append_muzzle(), append_tube(), append_vertical_leg(), append_wing(), append_y_profile() (+69 more)
+Nodes (60): animal_empty(), animal_mesh(), append_ear(), append_muzzle(), append_tube(), append_vertical_leg(), append_wing(), append_y_profile() (+52 more)
 
 ### Community 199 - "Community 199"
 Cohesion: 0.15
@@ -2951,8 +2948,8 @@ Cohesion: 0.15
 Nodes (13): additionalProperties, properties, required, type, $ref, CapabilityObjective, $ref, $ref (+5 more)
 
 ### Community 204 - "Community 204"
-Cohesion: 0.09
-Nodes (10): float, JsonObject, List, string, float, JsonObject, List, PosePlan (+2 more)
+Cohesion: 0.12
+Nodes (6): float, JsonObject, List, string, PosePlan, VehicleController
 
 ### Community 206 - "Community 206"
 Cohesion: 0.15
@@ -3015,20 +3012,20 @@ Cohesion: 0.17
 Nodes (12): VocabularyCondition, VocabularyEffect, vocabularyId, additionalProperties, properties, required, type, additionalProperties (+4 more)
 
 ### Community 221 - "Community 221"
-Cohesion: 0.15
-Nodes (13): items, type, uniqueItems, $ref, properties, assetRefs, capabilityConfigRef, sceneType (+5 more)
+Cohesion: 0.17
+Nodes (12): $ref, items, type, properties, capabilityConfigRef, onExit, sceneType, schemaVersion (+4 more)
 
 ### Community 222 - "Community 222"
 Cohesion: 0.06
-Nodes (12): AudioCueUi, CarryCoordinator, bool, CpuParticles3D, Dictionary, float, int, string (+4 more)
+Nodes (11): AudioCueUi, CarryCoordinator, bool, CpuParticles3D, Dictionary, float, int, string (+3 more)
 
 ### Community 223 - "Community 223"
 Cohesion: 0.17
 Nodes (11): DialogueLine, EvidenceRecord, GameSnapshot, KnowledgeKey, KnowledgeKeyType, NpcState, OldPcProgress, PressureLevel (+3 more)
 
 ### Community 224 - "Community 224"
-Cohesion: 0.08
-Nodes (33): worldHandler(), assertStateKey(), exactObject(), itemResourceClaims(), nonEmptyString(), normalizeItem(), normalizeOperation(), planCustodyBatch() (+25 more)
+Cohesion: 0.07
+Nodes (38): clonePersistedJsonValue(), worldHandler(), snapshotResult(), immutableClone(), StateStore, validKey(), assertStateKey(), exactObject() (+30 more)
 
 ### Community 225 - "Community 225"
 Cohesion: 0.17
@@ -3079,8 +3076,8 @@ Cohesion: 0.18
 Nodes (10): Build And Deploy, Compatibility Boundaries, Contract Inventory, Dependency Direction, Initial Baseline Snapshot, Known Anti-Patterns, Ownership Mapping, Project Structure (+2 more)
 
 ### Community 237 - "Community 237"
-Cohesion: 0.07
-Nodes (19): AgentBAct1ExteriorLayer, AlsuStreetWalkPresentation, AmbientAudioDirector, Dictionary<Node3D, (float RestYaw, bool Facing, Tween? Turn)>, Dictionary<Node3D, (float RestYaw, bool Facing, Tween? Turn, ulong RetargetAfter)>, string, Dictionary, ulong (+11 more)
+Cohesion: 0.09
+Nodes (14): AlsuStreetWalkPresentation, Dictionary<Node3D, (float RestYaw, bool Facing, Tween? Turn)>, Dictionary<Node3D, (float RestYaw, bool Facing, Tween? Turn, ulong RetargetAfter)>, Dictionary, ulong, bool, float, Node3D (+6 more)
 
 ### Community 238 - "Community 238"
 Cohesion: 0.18
@@ -3119,8 +3116,8 @@ Cohesion: 0.18
 Nodes (10): capabilityRequirements, entrypoint, exactVersion, id, invariants, modules, narrativeOrder, roleBindings (+2 more)
 
 ### Community 247 - "Community 247"
-Cohesion: 0.03
-Nodes (26): Node, int, Vector3, string, int, string, Node, Act1FacilityPresentation (+18 more)
+Cohesion: 0.04
+Nodes (24): Node, int, float, string, List, string, string, Node (+16 more)
 
 ### Community 249 - "Community 249"
 Cohesion: 0.18
@@ -3220,7 +3217,7 @@ Nodes (10): type, additionalProperties, properties, required, type, CancelPolicy
 
 ### Community 275 - "Community 275"
 Cohesion: 0.14
-Nodes (14): items, type, items, type, $ref, items, type, conditions (+6 more)
+Nodes (14): items, type, uniqueItems, items, type, items, type, $ref (+6 more)
 
 ### Community 276 - "Community 276"
 Cohesion: 0.20
@@ -3315,8 +3312,8 @@ Cohesion: 0.25
 Nodes (4): IReadOnlyList, string, Vector3, Act1WorldLayout
 
 ### Community 299 - "Community 299"
-Cohesion: 0.10
-Nodes (10): Color, Dictionary<ShaderMaterial, (float Coverage, float Sparkle)>, bool, Dictionary, float, int, string, Vector2 (+2 more)
+Cohesion: 0.07
+Nodes (16): Color, Dictionary<ShaderMaterial, (float Coverage, float Sparkle)>, bool, Dictionary, float, int, string, Vector2 (+8 more)
 
 ### Community 300 - "Community 300"
 Cohesion: 0.11
@@ -3325,6 +3322,10 @@ Nodes (13): AccessibilitySettingsSnapshot, AccessibilitySettingsSnapshot, AudioS
 ### Community 302 - "Community 302"
 Cohesion: 0.06
 Nodes (35): add_animation_rig(), Add a lightweight bone rig and two authored presentation clips.      The generat, Add a lightweight bone rig and two authored presentation clips.      The generat, Add a lightweight bone rig and two authored presentation clips.      The generat, Add a lightweight bone rig and two authored presentation clips.      The generat, Add a lightweight bone rig and two authored presentation clips.      The generat, Add a lightweight bone rig and two authored presentation clips.      The generat, Add a lightweight bone rig and two authored presentation clips.      The generat (+27 more)
+
+### Community 303 - "Community 303"
+Cohesion: 0.20
+Nodes (4): build_wash_basin(), A supported enamel bowl, not a solid shelf with a painted inset.      Coordinate, Batch, VehicleVisualFactory
 
 ### Community 304 - "Community 304"
 Cohesion: 0.08
@@ -3375,8 +3376,8 @@ Cohesion: 0.06
 Nodes (34): audioRecorded, buildExit, continuousPlayerWalkingRoute, diffCheckExit, encodeExit, files, game/assets/generated/urman_character_kit_v2.glb, game/.godot/mono/temp/bin/Debug/Urman.Game.dll (+26 more)
 
 ### Community 320 - "Community 320"
-Cohesion: 0.10
-Nodes (12): string, bool, Button, Control, Label, object, PanelContainer, RuntimeBridge (+4 more)
+Cohesion: 0.08
+Nodes (16): CanvasLayer, bool, Button, Control, Label, object, PanelContainer, RuntimeBridge (+8 more)
 
 ### Community 322 - "Community 322"
 Cohesion: 0.36
@@ -3539,7 +3540,7 @@ Cohesion: 0.28
 Nodes (4): Func, AssetResolver, Func, ResolverCatalog
 
 ### Community 362 - "Community 362"
-Cohesion: 0.18
+Cohesion: 0.19
 Nodes (5): Dictionary, int, Node3D, string, Batch
 
 ### Community 364 - "Community 364"
@@ -3607,8 +3608,8 @@ Cohesion: 0.29
 Nodes (6): A/B receipt, code:sh (./eng/capture-texture-v6-motion-sweep.sh), code:sh (URMAN_TEXTURE_AB_VERSIONS=v5,v6 \), Open gates, Painterly texture candidate v6 — Godot motion sweep, Receipt
 
 ### Community 382 - "Community 382"
-Cohesion: 0.16
-Nodes (14): 11. Версия после усиления, 7. Татарский язык как gameplay, Chapter 1 MVP Campaign — «Возвращение в Кара-Урман», Chapter 1 MVP Campaign — «Возвращение в Кырлай», code:text (0–5 дорога и фото Марата), `зират`, Локационный глоссарий, Правило татарских фраз (+6 more)
+Cohesion: 0.18
+Nodes (13): 11. Версия после усиления, 1. Короткая формула главы, Chapter 1 MVP Campaign — «Возвращение в Кара-Урман», Chapter 1 MVP Campaign — «Возвращение в Кырлай», code:text (0–5 дорога и фото Марата), Главный вопрос главы, Дуга игрока, Логлайн (+5 more)
 
 ### Community 383 - "Community 383"
 Cohesion: 0.22
@@ -3987,8 +3988,8 @@ Cohesion: 0.07
 Nodes (27): buildExit, clips, diffCheckExit, exportExit, files, assets/source/blender/urman_character_kit_v2.blend, game/assets/generated/urman_character_kit_v2.glb, game/.godot/mono/temp/bin/Debug/Urman.Game.dll (+19 more)
 
 ### Community 496 - "Community 496"
-Cohesion: 0.09
-Nodes (23): release, binary_sha256, candidate, chapter1_sha256, export_exit_code, finished, fullgame, game_dll_arm64_sha256 (+15 more)
+Cohesion: 0.06
+Nodes (33): binary_pck_six_dll_zip_export_binding, changed_source_paths, command, differences, full_json_equal_to_original, recording, source_inputs_match, timing (+25 more)
 
 ### Community 500 - "Community 500"
 Cohesion: 0.50
@@ -4047,8 +4048,8 @@ Cohesion: 0.12
 Nodes (13): float, int, JsonSerializerOptions, List, string, AgentBAct1WorldCapture, FrameStatistics, ReceiptRoot (+5 more)
 
 ### Community 543 - "Community 543"
-Cohesion: 0.06
-Nodes (22): bool, float, Node3D, StaticBody3D, string, Aabb, bool, Node3D (+14 more)
+Cohesion: 0.05
+Nodes (33): bool, float, Node3D, StaticBody3D, string, AudioStreamPlayer, bool, MeshInstance3D (+25 more)
 
 ### Community 544 - "Community 544"
 Cohesion: 0.11
@@ -4203,8 +4204,8 @@ Cohesion: 0.18
 Nodes (11): _field_bank(), Short, broken low-poly bank used to close distant field horizons., Short, broken low-poly bank used to close distant field horizons., Short, broken low-poly bank used to close distant field horizons.      The old r, Short, broken low-poly bank used to close distant field horizons.      The old r, Short, broken low-poly bank used to close distant field horizons.      The old r, Short, broken low-poly bank used to close distant field horizons.      The old r, Short, broken low-poly bank used to close distant field horizons.      The old r (+3 more)
 
 ### Community 643 - "Community 643"
-Cohesion: 0.06
-Nodes (21): DocumentUi, Act1ConnectedWorld, Act1DemoRoot, Camera3D, FirstPersonController, float, int, InteractionTarget (+13 more)
+Cohesion: 0.07
+Nodes (22): DocumentUi, float, List, string, Act1ConnectedWorld, Act1DemoRoot, Camera3D, FirstPersonController (+14 more)
 
 ### Community 644 - "Community 644"
 Cohesion: 0.04
@@ -4227,8 +4228,8 @@ Cohesion: 0.21
 Nodes (16): assets, audio_video_references, chronology, claims, dimensions, gaps, households, language_terms (+8 more)
 
 ### Community 650 - "Community 650"
-Cohesion: 0.10
-Nodes (7): CarTravelPolicy, Comparison, bool, long, Contains(), SettlementRoadGraph, SettlementGraphEdge
+Cohesion: 0.11
+Nodes (6): CarTravelPolicy, Comparison, bool, long, SettlementRoadGraph, SettlementGraphEdge
 
 ### Community 651 - "Community 651"
 Cohesion: 0.13
@@ -4275,20 +4276,20 @@ Cohesion: 0.29
 Nodes (4): int, string, Act1SupplementalDirectionalCapture, Receipt
 
 ### Community 663 - "Community 663"
-Cohesion: 0.10
-Nodes (20): result, search_scope, status, user_matches, native_batch_B50_2026_09_17, author_five_minute_build_identity, evidence_cutoff, historical_build_at_B49_cutoff (+12 more)
+Cohesion: 0.07
+Nodes (28): exit_code, failure, limitation, log, receipt, seconds, result, search_scope (+20 more)
 
 ### Community 664 - "Community 664"
-Cohesion: 0.16
-Nodes (19): _axis_samples(), _broken_rut_strength(), build_roads(), build_terrain(), _fap_rut_height(), _forest_floor_weight(), main(), _main_rut_height() (+11 more)
+Cohesion: 0.30
+Nodes (11): _axis_samples(), _broken_rut_strength(), build_roads(), build_terrain(), _fap_rut_height(), _forest_floor_weight(), main(), _main_rut_height() (+3 more)
 
 ### Community 665 - "Community 665"
 Cohesion: 0.28
 Nodes (18): _fbm(), ice_patch(), main(), Return packed response/normal maps for a periodic 1 m snow tile.      The normal, Painted shading from the upper left, matching the scene sun., Painted shading from the upper left, matching the scene sun., Sparse soft micro-bright specks baked into the albedo., Sparse soft micro-bright specks baked into the albedo. (+10 more)
 
 ### Community 666 - "Community 666"
-Cohesion: 0.07
-Nodes (11): string, float, Node3D, Dictionary, List, Act1ConnectedWorld, Act1ConnectedWorld, Act1ConnectedWorld (+3 more)
+Cohesion: 0.04
+Nodes (32): bool, CpuParticles3D, InteractionTarget, MeshInstance3D, Node3D, OmniLight3D, string, string (+24 more)
 
 ### Community 667 - "Community 667"
 Cohesion: 0.33
@@ -4619,7 +4620,7 @@ Cohesion: 0.12
 Nodes (19): _append_snow_cap(), dead_stump(), fallen_branch(), _point_on_polyline(), Short trunk with a chipped top and subtly flared root collar., Short trunk with a chipped top and subtly flared root collar., Short trunk with a chipped top and subtly flared root collar., Short trunk with a chipped top and subtly flared root collar. (+11 more)
 
 ### Community 773 - "Community 773"
-Cohesion: 0.10
+Cohesion: 0.11
 Nodes (12): JsonObject, RuntimeKernel, AtmosphereDump, SemaphoreSlim, bool, Dictionary, int, IReadOnlyDictionary (+4 more)
 
 ### Community 774 - "Community 774"
@@ -4660,7 +4661,11 @@ Nodes (19): V001 — Улица: смешанные ограждения и ве
 
 ### Community 784 - "Community 784"
 Cohesion: 0.09
-Nodes (23): author_dwelling_side_back(), author_gate_joinery(), Complete the gate's visible ironwork without adding an interaction owner., Use the existing deterministic box primitive for new kit details.      The exter, Use the existing deterministic box primitive for new kit details.      The exter, Complete the gate's visible ironwork without adding an interaction owner., Complete the gate's visible ironwork without adding an interaction owner., Give the reusable dwelling a readable rear and side silhouette.      The origina (+15 more)
+Nodes (24): author_dwelling_side_back(), author_gate_variation(), Add quiet threshold and post-cap variation to the existing gate., Add quiet threshold and post-cap variation to the existing gate., Add quiet threshold and post-cap variation to the existing gate., Use the existing deterministic box primitive for new kit details.      The exter, Use the existing deterministic box primitive for new kit details.      The exter, Give the reusable dwelling a readable rear and side silhouette.      The origina (+16 more)
+
+### Community 785 - "Community 785"
+Cohesion: 0.13
+Nodes (5): float, JsonObject, List, VehicleController, VehicleController
 
 ### Community 787 - "Community 787"
 Cohesion: 0.67
@@ -4742,6 +4747,10 @@ Nodes (17): 6. Палисадник, растительность, сезоны 
 Cohesion: 0.12
 Nodes (15): 4. Дом, фасад, ограждения и работающий двор, H01 — Старый поддерживаемый дом, H02 — Частично модернизированный семейный дом, H03 — Дом семьи с активным хозяйством, H04 — Более новый дом с городской связью, H05 — Сезонно используемая усадьба, H06 — Отдельное неиспользуемое хозяйство, Двор: разные потоки (+7 more)
 
+### Community 809 - "Community 809"
+Cohesion: 0.08
+Nodes (12): Aabb, bool, Node3D, StaticBody3D, string, Tween, Vector3, string (+4 more)
+
 ### Community 810 - "Community 810"
 Cohesion: 0.06
 Nodes (31): 1.1. Зафиксированный стандарт: Painterly Low-Poly 3D, 1.2. Формула «дорогой картинки» (действующий прод-план), 1.3. Предложение от 2 октября 2026 — стиль объявлен не зафиксированным, 1.4. Что считается неверным результатом, 1.5. Сезон и место (действующая фиксация), 1. Целевой стиль — что именно заявлено, 2.1. Роли ориентиров, 2.2. Игры (+23 more)
@@ -4777,6 +4786,10 @@ Nodes (13): 5. Интерьеры и целостные предметные к�
 ### Community 820 - "Community 820"
 Cohesion: 0.14
 Nodes (14): 4. Дом, фасад, ограждения и работающий двор, H01 — Старый поддерживаемый дом, H02 — Частично модернизированный семейный дом, H03 — Дом семьи с активным хозяйством, H04 — Более новый дом с городской связью, H05 — Сезонно используемая усадьба, H06 — Отдельное неиспользуемое хозяйство, Двор: разные потоки (+6 more)
+
+### Community 821 - "Community 821"
+Cohesion: 0.07
+Nodes (15): CpuParticles3D, EyeKind, bool, int, Node3D, EyePair, W01Controller, ProloguePresence (+7 more)
 
 ### Community 822 - "Community 822"
 Cohesion: 0.25
@@ -4835,8 +4848,8 @@ Cohesion: 0.28
 Nodes (3): bool, RuntimeBridge, ArrivalPersonalProps
 
 ### Community 838 - "Community 838"
-Cohesion: 0.05
-Nodes (26): bool, Node3D, StaticBody3D, string, Tween, Vector3, bool, Node3D (+18 more)
+Cohesion: 0.06
+Nodes (19): bool, Node3D, StaticBody3D, string, Tween, Vector3, bool, MeshInstance3D (+11 more)
 
 ### Community 839 - "Community 839"
 Cohesion: 0.29
@@ -4888,7 +4901,7 @@ Nodes (8): 2. Географическая основа и внутренняя 
 
 ### Community 852 - "Community 852"
 Cohesion: 0.11
-Nodes (18): walk13_independent_review, cliffhanger, coverage_limit, debug_build, distance_metres, final_zone, log, main_route_only (+10 more)
+Nodes (19): walk13_independent_review, cliffhanger, coverage_limit, debug_build, distance_metres, final_zone, log, main_route_only (+11 more)
 
 ### Community 854 - "Community 854"
 Cohesion: 0.07
@@ -5051,12 +5064,12 @@ Cohesion: 0.40
 Nodes (5): 9.1. Минимальный набор на карточку, 9.2. Существующие точечные инструменты, 9.3. Финальная матрица приёмки среды, 9. Проверка: что именно считается доказательством, code:sh (cd /Users/unterlantas/Documents/GitHub/URMAN)
 
 ### Community 897 - "Community 897"
-Cohesion: 0.12
-Nodes (17): standalone_access_03, engine_error_count, exit_code, finished, geometry_checks_reached, guard_verified, inner_receipt_created, inputs_changed_during_run (+9 more)
+Cohesion: 0.07
+Nodes (27): personally_viewed, result, reviewer, native_batch_B51_2026_09_17, B50_renderer_visual_addendum, evidence_cutoff, historical_build_at_B50_cutoff, historical_verification_at_B50_cutoff (+19 more)
 
 ### Community 898 - "Community 898"
-Cohesion: 0.18
-Nodes (7): Act1DemoRoot, DialogueUi, Act1DemoRoot, FirstPersonController, RuntimeBridge, OldPcUi, Act1Len01FamilyFlowSmokeTest
+Cohesion: 0.06
+Nodes (16): Act1DemoRoot, DialogueUi, Act1DemoRoot, FirstPersonController, RuntimeBridge, string, string, OldPcUi (+8 more)
 
 ### Community 899 - "Community 899"
 Cohesion: 0.50
@@ -5095,8 +5108,8 @@ Cohesion: 0.13
 Nodes (15): standalone_access_02, acceptance, accepted_scope, assertions, exit_code, full_audit, inner_receipt, limitation (+7 more)
 
 ### Community 910 - "Community 910"
-Cohesion: 0.14
-Nodes (14): all_guards_restored, all_ten_recorded_identities_equal, base_finished, base_receipt, base_started, completed_valid_samples, incomplete_routes, limits (+6 more)
+Cohesion: 0.09
+Nodes (22): base_all_png_and_log_hashes_match, base_directory, base_png_count, capture, niva_png_hash_matches, vehicle_png, vehicle_png_count, all_guards_restored (+14 more)
 
 ### Community 911 - "Community 911"
 Cohesion: 0.15
@@ -5119,8 +5132,8 @@ Cohesion: 0.17
 Nodes (12): native_batch_B46_B47, current_case_count, current_receipts, historical_receipts, limit, cutoff_utc, excluded, lifecycle_dummy (+4 more)
 
 ### Community 916 - "Community 916"
-Cohesion: 0.17
-Nodes (12): native_batch_B52_B54_2026_09_17, builds, evidence_cutoff, historical_build_at_B51_cutoff, historical_verification_at_B51_cutoff, native, retained_obligations, scope (+4 more)
+Cohesion: 0.12
+Nodes (16): continuation_2026_09_16_expanded, native_batch_B52_B54_2026_09_17, execution_protocol, kind, builds, evidence_cutoff, historical_build_at_B51_cutoff, historical_verification_at_B51_cutoff (+8 more)
 
 ### Community 917 - "Community 917"
 Cohesion: 0.05
@@ -5151,19 +5164,19 @@ Cohesion: 0.13
 Nodes (14): archiveBytes, archiveSHA256, archiveURL, blenderUserResources, candidateSHA256, runtimeHashes, assets/source/blender/urman_character_kit_v2.blend, game/assets/generated/urman_character_kit_v2.glb (+6 more)
 
 ### Community 925 - "Community 925"
-Cohesion: 0.22
-Nodes (9): items, limits, status, release01_completed_review_2026_09_17, B48_source_only_pending, evidence_cutoff, open_gates, reviewer (+1 more)
+Cohesion: 0.12
+Nodes (16): items, limits, status, release01_completed_review_2026_09_17, exit_code, finished, receipt, scope (+8 more)
 
 ### Community 926 - "Community 926"
-Cohesion: 0.13
+Cohesion: 0.12
 Nodes (30): adjacency(), assign_addresses(), audit_special_streets(), audit_world(), build_road_graph(), _cadastral_start(), chainage_for_building(), choose_street_origin() (+22 more)
 
 ### Community 927 - "Community 927"
-Cohesion: 0.17
-Nodes (8): AcceptDialog, Func, IDisposable, OptionButton, string, StudioRoot, VBoxContainer, StudioAtmospherePanel
+Cohesion: 0.16
+Nodes (9): AcceptDialog, Func, IDisposable, OptionButton, string, StudioRoot, VBoxContainer, main() (+1 more)
 
 ### Community 928 - "Community 928"
-Cohesion: 0.11
+Cohesion: 0.10
 Nodes (12): Action, Array<Rid>, Dictionary, MeshInstance3D, Node3D, string, List, MeshInstance3D (+4 more)
 
 ### Community 929 - "Community 929"
@@ -5227,8 +5240,8 @@ Cohesion: 0.04
 Nodes (49): A-BAG. Старая сумка с ремнём, A-BICHURA. Домашнее присутствие, A-BOOK-HANDS. Руки и рукава для книги, A-BOOK-ICONS. Навигация по книге, A-BOOK-UI. Развороты, транскрипция, уголки, A-BOOK. Семейный том Тукая с вклейками, A-BRANCH. Ветка пролога, A-CAMERA-STRAP. След присутствия фотографа (+41 more)
 
 ### Community 945 - "Community 945"
-Cohesion: 0.20
-Nodes (10): vehicle_contact_diagnostics_02, acceptance, accepted_observation, horse_seconds, inner_exit_code, limitation, motorcycle_seconds, receipts (+2 more)
+Cohesion: 0.11
+Nodes (18): compilerOptions, allowImportingTsExtensions, isolatedModules, lib, module, moduleResolution, noEmit, noFallthroughCasesInSwitch (+10 more)
 
 ### Community 946 - "Community 946"
 Cohesion: 0.25
@@ -5243,12 +5256,12 @@ Cohesion: 0.14
 Nodes (13): files, assets/source/blender/urman_character_kit_v2.blend, game/assets/generated/urman_character_kit_v2.glb, game/.godot/mono/temp/bin/Debug/Urman.Core.dll, game/.godot/mono/temp/bin/Debug/Urman.Game.dll, game/scripts/TamaraFenceCutscene.cs, game/scripts/TamaraFenceQuest.cs, game/tests/TamaraFenceCapture.cs (+5 more)
 
 ### Community 949 - "Community 949"
-Cohesion: 0.25
-Nodes (5): float, List, string, Act1ConnectedWorld, FrontageMesh
+Cohesion: 0.35
+Nodes (17): author_variant_house_a(), author_variant_house_b(), author_variant_house_c(), author_variant_shed_a(), author_variant_shed_b(), author_variant_shed_c(), author_variant_yard_a(), author_variant_yard_b() (+9 more)
 
 ### Community 950 - "Community 950"
-Cohesion: 0.20
-Nodes (10): binary_pck_six_dll_zip_export_binding, changed_source_paths, command, differences, full_json_equal_to_original, recording, source_inputs_match, timing (+2 more)
+Cohesion: 0.29
+Nodes (3): Aabb, Dictionary, AddressRemediationGeometryProof
 
 ### Community 951 - "Community 951"
 Cohesion: 0.10
@@ -5303,16 +5316,16 @@ Cohesion: 0.17
 Nodes (7): bool, FirstPersonController, int, List, Main, string, Act1NpcPresentationSmokeTest
 
 ### Community 967 - "Community 967"
-Cohesion: 0.07
-Nodes (28): import_source(), Prepare CC0 Quaternius head derivatives; no source rig or body is exported., DOTNET_CLI_HOME, DOTNET_ROOT, DOTNET_ROOT_ARM64, MSBUILDUSESERVER, NUGET_PACKAGES, PATH (+20 more)
+Cohesion: 0.08
+Nodes (25): import_source(), Prepare CC0 Quaternius head derivatives; no source rig or body is exported., DOTNET_CLI_HOME, DOTNET_ROOT, DOTNET_ROOT_ARM64, MSBUILDUSESERVER, NUGET_PACKAGES, PATH (+17 more)
 
 ### Community 968 - "Community 968"
 Cohesion: 0.13
 Nodes (8): runViteBuild(), bool, Color, float, int, RandomNumberGenerator, Vector2I, OldPcTetris
 
 ### Community 969 - "Community 969"
-Cohesion: 0.16
-Nodes (22): artifact_bindings(), inspect_candidate(), main(), manifest_summary(), pack_identity(), Hash runtime sources/assets, declared campaign inputs and .NET build inputs., sha256_file(), source_manifest() (+14 more)
+Cohesion: 0.14
+Nodes (23): artifact_bindings(), inspect_candidate(), main(), manifest_summary(), pack_identity(), Hash runtime sources/assets, declared campaign inputs and .NET build inputs., sha256_file(), source_manifest() (+15 more)
 
 ### Community 970 - "Community 970"
 Cohesion: 0.13
@@ -5415,8 +5428,8 @@ Cohesion: 0.33
 Nodes (4): double, int, string, PerformanceBenchmark
 
 ### Community 995 - "Community 995"
-Cohesion: 0.09
-Nodes (16): tool, bool, Button, Dictionary, float, HashSet, HBoxContainer, Label (+8 more)
+Cohesion: 0.11
+Nodes (15): bool, Button, Dictionary, float, HashSet, HBoxContainer, Label, List (+7 more)
 
 ### Community 996 - "Community 996"
 Cohesion: 0.11
@@ -5439,8 +5452,8 @@ Cohesion: 0.10
 Nodes (21): 9.7. Адресные декали и следы использования, code:text (For URMAN, an original painterly low-poly mystery game set i), code:text (For URMAN, an original painterly low-poly mystery game set i), code:text (For URMAN, an original painterly low-poly mystery game set i), code:text (For URMAN, an original painterly low-poly mystery game set i), code:text (For URMAN, an original painterly low-poly mystery game set i), code:text (For URMAN, an original painterly low-poly mystery game set i), code:text (Create exactly ONE production-ready RGBA game texture, not a) (+13 more)
 
 ### Community 1002 - "Community 1002"
-Cohesion: 0.16
-Nodes (10): bool, CarryableProp, float, InteractionTarget, Node3D, OmniLight3D, RuntimeBridge, StandardMaterial3D (+2 more)
+Cohesion: 0.11
+Nodes (14): AgentBAct1ExteriorLayer, AmbientAudioDirector, string, bool, CarryableProp, float, InteractionTarget, Node3D (+6 more)
 
 ### Community 1003 - "Community 1003"
 Cohesion: 0.15
@@ -5499,8 +5512,8 @@ Cohesion: 0.21
 Nodes (3): ScrollContainer, VBoxContainer, OldPcUi
 
 ### Community 1017 - "Community 1017"
-Cohesion: 0.09
-Nodes (12): CanvasLayer, AudioStreamPlayer, Control, Label, Tween, Control, int, Label (+4 more)
+Cohesion: 0.16
+Nodes (5): AudioStreamPlayer, Control, Label, Tween, SideQuestBannerUi
 
 ### Community 1018 - "Community 1018"
 Cohesion: 0.25
@@ -5523,8 +5536,8 @@ Cohesion: 0.16
 Nodes (3): string, RuntimeBridge, RuntimeBridge
 
 ### Community 1024 - "Community 1024"
-Cohesion: 0.09
-Nodes (22): renderer_off02_on03, batches, cpu_render_mean_ms, engine_errors, empty_surface_bounds, ImporterMesh_vertex_count_zero, fps, fraction_over_33_3ms (+14 more)
+Cohesion: 0.17
+Nodes (12): batches, cpu_render_mean_ms, engine_errors, fps, fraction_over_33_3ms, gpu_valid_samples, hidden_originals, max_ms (+4 more)
 
 ### Community 1025 - "Community 1025"
 Cohesion: 0.11
@@ -5551,8 +5564,8 @@ Cohesion: 0.12
 Nodes (16): bridge, canon, Въезд / остановка, Двор бабая и әби, Зират, Кромка Кара-Урмана, Магазин, Мечеть (+8 more)
 
 ### Community 1032 - "Community 1032"
-Cohesion: 0.12
-Nodes (11): bool, MeshInstance3D, StaticBody3D, Transform3D, Action, bool, Node3D, MeshInstance3D (+3 more)
+Cohesion: 0.22
+Nodes (5): Action, bool, Node3D, YardUseTarget, StaticBody3D
 
 ### Community 1033 - "Community 1033"
 Cohesion: 0.26
@@ -5595,8 +5608,8 @@ Cohesion: 0.12
 Nodes (17): The library idle stands like an athlete: feet wide, fists closed. Bring     the, The library idle stands like an athlete: feet wide, fists closed. Bring     the, The library idle stands like an athlete: feet wide, fists closed. Bring     the, The library idle stands like an athlete: feet wide, fists closed. Bring     the, Winter clothes cut from the body: coat, trousers, felt boots, collar, headwear., The library idle stands like an athlete: feet wide, fists closed. Bring     the, The library idle stands like an athlete: feet wide, fists closed. Bring     the, The library idle stands like an athlete: feet wide, fists closed. Bring     the (+9 more)
 
 ### Community 1043 - "Community 1043"
-Cohesion: 0.11
-Nodes (13): Act1ConnectedWorld, ColorRect, Node3D, IReadOnlyDictionary, Act1ConnectedWorld, bool, ColorRect, IReadOnlyDictionary (+5 more)
+Cohesion: 0.15
+Nodes (10): Act1ConnectedWorld, ColorRect, Act1ConnectedWorld, bool, ColorRect, IReadOnlyDictionary, Tween, IReadOnlyDictionary (+2 more)
 
 ### Community 1044 - "Community 1044"
 Cohesion: 0.14
@@ -5739,8 +5752,8 @@ Cohesion: 0.15
 Nodes (12): FOREST-001 — Переход деревня → лес и правила телеги, INSTRUCTIONS TO IMPLEMENTING MODEL, NOTE-001 — Модель данных книжки и категории, NOTE-002 — UI книжки: разделы, навигация, доступность, NOTE-003 — Diegetic-презентация (предмет в мире), опционально, PHASE 3 — Notebook (diegetic-записная книжка), PHASE 7 — Radio system, PHASE 8 — Forest / cart / Shurale (+4 more)
 
 ### Community 1081 - "Community 1081"
-Cohesion: 0.19
-Nodes (5): JsonConverter, SaveGameV3Codec, SpawnPointIdJsonConverter, WorldLocationIdJsonConverter, JsonSerializerOptions
+Cohesion: 0.12
+Nodes (16): assertJsonValue(), boundaryFingerprint(), canonicalJson(), descriptorValueFingerprint(), functionFingerprint(), jsonBoundaryError(), numberFingerprint(), opaqueValueFingerprint() (+8 more)
 
 ### Community 1082 - "Community 1082"
 Cohesion: 0.22
@@ -5799,7 +5812,7 @@ Cohesion: 0.17
 Nodes (11): V001 — Улица: смешанные ограждения и весенняя обочина, V002 — Летний водоем и древесный берег, V003 — Постельный текстиль в музейном интерьере, V004 — Музейная комната: печь, стол и занавеси, Авторские материалы пакета, Граница использования, Звук и музыка, Остальные визуальные материалы (+3 more)
 
 ### Community 1098 - "Community 1098"
-Cohesion: 0.07
+Cohesion: 0.11
 Nodes (12): FarBankRoad, FarBankRoad, CollisionShape3D, Node3D, StaticBody3D, Vector3, float, string (+4 more)
 
 ### Community 1099 - "Community 1099"
@@ -5819,8 +5832,8 @@ Cohesion: 0.17
 Nodes (12): B01/T01 — domestic plaster and cotton, 2026-09-22, B01 v01, `bark_birch_v1_albedo.png`, `bark_birch_v2_albedo.png`, `bark_pine_v1_albedo.png`, code:text (Generate a game texture: a perfectly seamless, tileable, squ), code:text (Generate a game texture: a perfectly seamless, tileable, squ), code:text (Generate a game texture: a perfectly seamless, tileable, squ) (+4 more)
 
 ### Community 1103 - "Community 1103"
-Cohesion: 0.29
-Nodes (7): code:text (For URMAN, an original painterly low-poly mystery game set i), code:text (Edit this compacted-snow base-color texture. It currently re), code:text (Generate a game texture: a perfectly seamless, tileable, squ), code:text (Generate a game texture: a perfectly seamless, tileable, squ), `leaf_birch_v2_albedo.png`, `log_wall_v1_albedo.png`, S02 v02
+Cohesion: 0.17
+Nodes (12): code:text (For URMAN, an original painterly low-poly mystery game set i), code:text (Edit this compacted-snow base-color texture. It currently re), code:text (Generate a game texture: a perfectly seamless, tileable, squ), code:text (Generate a game texture: a perfectly seamless, tileable, squ), code:text (Generate a game texture: a perfectly seamless, tileable, squ), code:text (For URMAN, an original painterly low-poly mystery game set i), `leaf_birch_v1_albedo.png`, `leaf_birch_v2_albedo.png` (+4 more)
 
 ### Community 1104 - "Community 1104"
 Cohesion: 0.20
@@ -6159,7 +6172,7 @@ Cohesion: 0.40
 Nodes (4): checks, events, humanArtReview, passed
 
 ### Community 1197 - "Community 1197"
-Cohesion: 0.16
+Cohesion: 0.18
 Nodes (6): Shader, Dictionary, PackedScene, string, VehicleVisualFactory, VehicleVisualFactory
 
 ### Community 1198 - "Community 1198"
@@ -6175,8 +6188,8 @@ Cohesion: 0.29
 Nodes (7): B07 — quiet mineral foundations, 2026-09-22, code:text (Use case: stylized-concept. Asset type: seamless game base-c), code:text (Use case: precise-object-edit. Edit this B07 mineral foundat), code:text (Generate a game texture: a perfectly seamless, tileable, squ), code:text (Generate a game texture: a perfectly seamless, tileable, squ), `grass_verge_v1_albedo.png`, `grass_verge_v2_albedo.png`
 
 ### Community 1201 - "Community 1201"
-Cohesion: 0.17
-Nodes (12): code:text (For URMAN, an original painterly low-poly mystery game set i), code:text (Edit this pine bark color texture into a restrained hand-pai), code:text (Generate a game texture: a perfectly seamless, tileable, squ), code:text (Generate a game texture: a perfectly seamless, tileable, squ), code:text (Generate a game texture: a perfectly seamless, tileable, squ), code:text (For URMAN, an original painterly low-poly mystery game set i), F02 v02, `leaf_birch_v1_albedo.png` (+4 more)
+Cohesion: 0.29
+Nodes (7): code:text (For URMAN, an original painterly low-poly mystery game set i), code:text (Edit this pine bark color texture into a restrained hand-pai), code:text (Generate a game texture: a perfectly seamless, tileable, squ), code:text (Generate a game texture: a perfectly seamless, tileable, squ), F02 v02, `ornament_trim_v1_albedo.png`, `wall_institution_v1_albedo.png`
 
 ### Community 1202 - "Community 1202"
 Cohesion: 0.29
@@ -6220,7 +6233,7 @@ Nodes (5): files, gameplayStateOwner, generator, origin, seeded
 
 ### Community 1212 - "Community 1212"
 Cohesion: 0.09
-Nodes (20): animal_bounds(), validate(), validate_animal_meshes(), validate_animals(), bounds(), clear(), main(), GLB audit: import every Agent B kit into a blank Blender scene and verify scale/ (+12 more)
+Nodes (23): animal_bounds(), validate(), validate_animal_meshes(), validate_animals(), bounds(), clear(), main(), GLB audit: import every Agent B kit into a blank Blender scene and verify scale/ (+15 more)
 
 ### Community 1213 - "Community 1213"
 Cohesion: 0.33
@@ -6699,8 +6712,8 @@ Cohesion: 0.22
 Nodes (3): float, uint, FirstPersonController
 
 ### Community 1404 - "Community 1404"
-Cohesion: 0.21
-Nodes (4): Dictionary<string, AudioStream?>, Dictionary<string, AudioStream>, string, UiFoley
+Cohesion: 0.12
+Nodes (7): AudioStreamPlayer3D, Dictionary<string, AudioStream?>, Dictionary<string, AudioStream>, string, bool, UiFoley, WorldFoleyPlayer
 
 ### Community 1406 - "Community 1406"
 Cohesion: 0.50
@@ -6791,8 +6804,8 @@ Cohesion: 0.17
 Nodes (11): currentUnsupported, existingPlateTransformChanges, nearestRegisteredFootprints, newHouseBounds, newlyPresent, newMounts, oldMounts, otherBuildingRecordChanges (+3 more)
 
 ### Community 1441 - "Community 1441"
-Cohesion: 0.25
-Nodes (7): allClipCurvesAndKeyframesUnchanged, clips, newBodyVertices, newBodyVerticesMaxDistanceFromWrist, otherLod0PositionCloudsWithin1Micrometre, rigNamesUnchanged, rigs
+Cohesion: 0.13
+Nodes (14): areaWeighted95thPercentileStretchRatio, sampledTriangles, allClipCurvesAndKeyframesUnchanged, areaWeighted95thPercentileStretchRatio, sampledTriangles, clips, newBodyVertices, newBodyVerticesMaxDistanceFromWrist (+6 more)
 
 ### Community 1444 - "Community 1444"
 Cohesion: 0.20
@@ -6819,8 +6832,8 @@ Cohesion: 0.30
 Nodes (3): double, Act1PublicBuildingsSmokeTest, Distance()
 
 ### Community 1456 - "Community 1456"
-Cohesion: 0.16
-Nodes (11): HouseholdPad, double, float, int, List, string, Cut, Segment (+3 more)
+Cohesion: 0.15
+Nodes (12): HouseholdPad, double, float, int, List, string, Contains(), Cut (+4 more)
 
 ### Community 1459 - "Community 1459"
 Cohesion: 0.33
@@ -6959,8 +6972,8 @@ Cohesion: 0.33
 Nodes (5): bytes, files, matchingBlendBackupRemoved, path, sourceHashesVerified
 
 ### Community 1506 - "Community 1506"
-Cohesion: 0.40
-Nodes (5): afterVertices, beforeVertices, maxDistance, changedMeshes, Alsu_Hat_LOD0
+Cohesion: 0.50
+Nodes (4): afterVertices, beforeVertices, maxDistance, Alsu_Hat_LOD0
 
 ### Community 1507 - "Community 1507"
 Cohesion: 0.50
@@ -6971,8 +6984,8 @@ Cohesion: 0.50
 Nodes (4): Mansur_Hat_LOD1, afterVertices, beforeVertices, maxDistance
 
 ### Community 1509 - "Community 1509"
-Cohesion: 0.50
-Nodes (4): PhoneGuy_Hat_LOD0, afterVertices, beforeVertices, maxDistance
+Cohesion: 0.40
+Nodes (5): changedMeshes, PhoneGuy_Hat_LOD0, afterVertices, beforeVertices, maxDistance
 
 ### Community 1510 - "Community 1510"
 Cohesion: 0.50
@@ -7035,8 +7048,8 @@ Cohesion: 0.20
 Nodes (9): allOtherMeshCoordinatesExact, clips, rigs, Tamara_Hair_LOD0, maxWeightError, vertices, Tamara_Hair_LOD1, maxWeightError (+1 more)
 
 ### Community 1532 - "Community 1532"
-Cohesion: 0.13
-Nodes (14): personally_viewed, result, reviewer, continuation_2026_09_16_expanded, native_batch_B51_2026_09_17, execution_protocol, kind, B50_renderer_visual_addendum (+6 more)
+Cohesion: 0.19
+Nodes (5): bool, int, Node3D, object, W01Controller
 
 ### Community 1533 - "Community 1533"
 Cohesion: 0.23
@@ -7052,7 +7065,7 @@ Nodes (8): archiveSHA256, boundary, deleted, deletedBytes, files, ownedRoot, ret
 
 ### Community 1536 - "Community 1536"
 Cohesion: 0.25
-Nodes (8): changedMeshes, Mansur_Hat_LOD0, Tamara_Body_LOD0, afterVertices, beforeVertices, maxDistance, afterVertices, beforeVertices
+Nodes (8): changedMeshes, Tamara_Body_LOD0, Tamara_FaceBrows_LOD1, afterVertices, beforeVertices, afterVertices, beforeVertices, maxDistance
 
 ### Community 1537 - "Community 1537"
 Cohesion: 0.22
@@ -7067,8 +7080,8 @@ Cohesion: 0.50
 Nodes (4): afterVertices, beforeVertices, maxDistance, Alsu_Hat_LOD1
 
 ### Community 1540 - "Community 1540"
-Cohesion: 0.40
-Nodes (5): afterVertices, beforeVertices, maxDistance, changedMeshes, Alsu_Hat_LOD0
+Cohesion: 0.50
+Nodes (4): afterVertices, beforeVertices, maxDistance, Alsu_Hat_LOD0
 
 ### Community 1541 - "Community 1541"
 Cohesion: 0.50
@@ -7107,7 +7120,7 @@ Cohesion: 0.08
 Nodes (29): fitted_sash(), garment(), Generate URMAN's human character kit (v2) from CC0 Quaternius bodies.  Run with, Cut a garment from the body surface: vertices dominated by `bones`     (optional, Cut a garment from the body surface: vertices dominated by `bones`     (optional, Cut a garment from the body surface: vertices dominated by `bones`     (optional, Cut a garment from the body surface: vertices dominated by `bones`     (optional, Cut a garment from the body surface: vertices dominated by `bones`     (optional (+21 more)
 
 ### Community 1552 - "Community 1552"
-Cohesion: 0.08
+Cohesion: 0.07
 Nodes (18): bool, string, bool, CanvasLayer, ColorRect, Dictionary, double, int (+10 more)
 
 ### Community 1554 - "Community 1554"
@@ -7191,8 +7204,8 @@ Cohesion: 0.15
 Nodes (12): 17. Матрица запрещённых ложных сокращений, 19. Очередь продолжения статического аудита, 1.1. Исходное состояние и чужой diff, 1.2. Как понимать степень доказательства, 1. Что именно хочет автор, 2.1. Что уже известно из прежних измерений, 2.2. Что считать существенным решением, 2.3. Общесценовая физика: подтверждённое устройство и предел вывода (+4 more)
 
 ### Community 1580 - "Community 1580"
-Cohesion: 0.50
-Nodes (4): afterVertices, beforeVertices, maxDistance, Alsu_Hat_LOD1
+Cohesion: 0.40
+Nodes (5): afterVertices, beforeVertices, maxDistance, changedMeshes, Alsu_Hat_LOD1
 
 ### Community 1581 - "Community 1581"
 Cohesion: 0.50
@@ -7259,8 +7272,8 @@ Cohesion: 0.40
 Nodes (4): bytes, files, matchingBlendBackupBytesRemoved, path
 
 ### Community 1603 - "Community 1603"
-Cohesion: 0.05
-Nodes (29): bool, CpuParticles3D, InteractionTarget, MeshInstance3D, Node3D, OmniLight3D, string, List (+21 more)
+Cohesion: 0.14
+Nodes (7): List, InteractionTarget, List, Node3D, string, Act1ConnectedWorld, Act1ConnectedWorld
 
 ### Community 1604 - "Community 1604"
 Cohesion: 0.22
@@ -7295,7 +7308,7 @@ Cohesion: 0.29
 Nodes (7): areaWeighted95thPercentileStretchRatio, sampledTriangles, areaWeighted95thPercentileStretchRatio, sampledTriangles, UVStretch, after, before
 
 ### Community 1612 - "Community 1612"
-Cohesion: 0.09
+Cohesion: 0.08
 Nodes (15): bool, Camera3D, CanvasLayer, float, Node3D, string, Vector2, Vector3 (+7 more)
 
 ### Community 1617 - "Community 1617"
@@ -7443,8 +7456,8 @@ Cohesion: 0.50
 Nodes (3): game/scenes/ui/dialogue_ui.tscn, game/scripts/DialogueUi.cs, game/tests/DialogueFlowSmokeTest.cs
 
 ### Community 1655 - "Community 1655"
-Cohesion: 0.50
-Nodes (4): Tamara_FaceBrows_LOD1, afterVertices, beforeVertices, maxDistance
+Cohesion: 0.21
+Nodes (4): ChromePage, delay(), evaluate(), evaluateFailure()
 
 ### Community 1657 - "Community 1657"
 Cohesion: 0.50
@@ -7457,10 +7470,6 @@ Nodes (9): actual_input, measurement_metres, moving_fraction, pose_writes, radio
 ### Community 1659 - "Community 1659"
 Cohesion: 0.12
 Nodes (16): Аудит производительности — 3 октября 2026, Исправления, Основание и ограничения, Остальные находки по приоритету, Почему Low может не помочь, Почему теневой проход нельзя сократить без решения автора, Продолжение после снятия правил владения, Разбор ключей отрисовки по владельцам (из census живых прогонов) (+8 more)
-
-### Community 1664 - "Community 1664"
-Cohesion: 0.22
-Nodes (3): float, VehicleVisualFactory, VehicleVisualFactory
 
 ### Community 1665 - "Community 1665"
 Cohesion: 0.50
@@ -7539,8 +7548,12 @@ Cohesion: 0.07
 Nodes (28): 09. Звук, язык, удобство и доступность, 11. Реестр реализации: 100 конкретных задач Codex, 13. Миграция всех 118 задач прежнего visual reset, 16. Инструкция агенту: реализовать всю концепцию, 1. Звук должен приглашать остаться, 2. Аудио-владение и переход, 3. Голоса и культурная точность, 4. Тексты и шрифты (+20 more)
 
 ### Community 1693 - "Community 1693"
-Cohesion: 0.09
-Nodes (16): Button, Dictionary, double, HashSet, HBoxContainer, ItemList, Label, LineEdit (+8 more)
+Cohesion: 0.07
+Nodes (17): Button, Dictionary, double, HashSet, HBoxContainer, ItemList, Label, LineEdit (+9 more)
+
+### Community 1694 - "Community 1694"
+Cohesion: 0.27
+Nodes (3): string, AccessibilityPresentation, IAccessibilitySettingsTarget
 
 ### Community 1695 - "Community 1695"
 Cohesion: 0.40
@@ -7551,8 +7564,8 @@ Cohesion: 0.21
 Nodes (6): bool, float, string, Vector2, DocumentImageUiProof, TamaraFenceCapture
 
 ### Community 1701 - "Community 1701"
-Cohesion: 0.21
-Nodes (10): main(), make_stem(), smooth_noise(), write_wav(), contact(), main(), Damped inharmonic modes plus filtered impact noise, with quiet endpoints., main() (+2 more)
+Cohesion: 0.23
+Nodes (9): main(), make_stem(), smooth_noise(), write_wav(), contact(), main(), Damped inharmonic modes plus filtered impact noise, with quiet endpoints., Render the three existing edge-sketch landmarks, without a new story claim.  Thi (+1 more)
 
 ### Community 1702 - "Community 1702"
 Cohesion: 0.10
@@ -7563,8 +7576,8 @@ Cohesion: 0.50
 Nodes (4): Resident_Hat_LOD1, afterVertices, beforeVertices, maxDistance
 
 ### Community 1707 - "Community 1707"
-Cohesion: 0.22
-Nodes (6): Dictionary, Shader, Texture2D, Gradient, WinterParticleSurfaces, Texture2D
+Cohesion: 0.18
+Nodes (11): author_gate_joinery(), Complete the gate's visible ironwork without adding an interaction owner., Complete the gate's visible ironwork without adding an interaction owner., Complete the gate's visible ironwork without adding an interaction owner., Complete the gate's visible ironwork without adding an interaction owner., Complete the gate's visible ironwork without adding an interaction owner., Complete the gate's visible ironwork without adding an interaction owner., Complete the gate's visible ironwork without adding an interaction owner. (+3 more)
 
 ### Community 1708 - "Community 1708"
 Cohesion: 0.15
@@ -7608,7 +7621,7 @@ Nodes (4): Tamara_Body_LOD0, afterVertices, beforeVertices, maxDistance
 
 ### Community 1726 - "Community 1726"
 Cohesion: 0.03
-Nodes (23): Piece, Label3D, string, string, string, string, Regex, string (+15 more)
+Nodes (21): Piece, Label3D, string, string, string, string, RinatPresencePresentation, Act1ConnectedWorld (+13 more)
 
 ### Community 1727 - "Community 1727"
 Cohesion: 0.17
@@ -7651,8 +7664,8 @@ Cohesion: 0.10
 Nodes (20): albedo_source, albedo_texture_present_on_disk, anchor_space_albedo, anchor_space_pigment, anchor_space_snow_blanket, authored_cell_jitter, authored_snow_coverage, authored_snow_sparkle (+12 more)
 
 ### Community 1738 - "Community 1738"
-Cohesion: 0.22
-Nodes (5): Dictionary, HashSet, List, string, KitPlacementTakeover
+Cohesion: 0.13
+Nodes (8): Regex, string, Dictionary, HashSet, List, string, Act1ConnectedWorld, KitPlacementTakeover
 
 ### Community 1739 - "Community 1739"
 Cohesion: 0.11
@@ -7715,16 +7728,16 @@ Cohesion: 0.24
 Nodes (3): Dictionary, string, AuthoredWorldPlot
 
 ### Community 1759 - "Community 1759"
-Cohesion: 0.11
-Nodes (14): AudioStreamPlayer, bool, MeshInstance3D, Node3D, OmniLight3D, string, Tween, bool (+6 more)
+Cohesion: 0.20
+Nodes (3): int, List, YardTool
 
 ### Community 1762 - "Community 1762"
 Cohesion: 0.20
 Nodes (9): command, date, dll_sha256, exit_code, limits, observed, result, runLog (+1 more)
 
 ### Community 1763 - "Community 1763"
-Cohesion: 0.11
-Nodes (12): AuthoredObject, bool, Dictionary, float, int, JsonElement, List, Node3D (+4 more)
+Cohesion: 0.20
+Nodes (3): Dictionary, uint, AuthoredWorldDirector
 
 ### Community 1764 - "Community 1764"
 Cohesion: 0.12
@@ -7775,8 +7788,8 @@ Cohesion: 0.36
 Nodes (3): long, string, StudioImporter
 
 ### Community 1778 - "Community 1778"
-Cohesion: 0.17
-Nodes (12): author_gate_variation(), Add quiet threshold and post-cap variation to the existing gate., Add quiet threshold and post-cap variation to the existing gate., Add quiet threshold and post-cap variation to the existing gate., Add quiet threshold and post-cap variation to the existing gate., Add quiet threshold and post-cap variation to the existing gate., Add quiet threshold and post-cap variation to the existing gate., Add quiet threshold and post-cap variation to the existing gate. (+4 more)
+Cohesion: 0.20
+Nodes (9): AuthoredObject, bool, float, int, JsonElement, List, Node3D, string (+1 more)
 
 ### Community 1779 - "Community 1779"
 Cohesion: 0.29
@@ -7848,15 +7861,15 @@ Nodes (20): albedo_source, albedo_texture_present_on_disk, anchor_space_albedo, 
 
 ### Community 1806 - "Community 1806"
 Cohesion: 0.22
-Nodes (9): afterVertices, beforeVertices, maxDistance, changedMeshes, Alsu_Hat_LOD0, PhoneGuy_Coat_LOD0, afterVertices, beforeVertices (+1 more)
+Nodes (9): afterVertices, beforeVertices, maxDistance, changedMeshes, Alsu_Hat_LOD0, Resident_Hat_LOD1, afterVertices, beforeVertices (+1 more)
 
 ### Community 1810 - "Community 1810"
 Cohesion: 0.50
 Nodes (4): PhoneGuy_Body_LOD1, afterVertices, beforeVertices, maxDistance
 
 ### Community 1811 - "Community 1811"
-Cohesion: 0.10
-Nodes (9): Label3D, SettlementRegistry, List, int, List, Node3D, AddressSignVisualComponent, ProloguePresence (+1 more)
+Cohesion: 0.12
+Nodes (9): Label3D, SettlementRegistry, Node3D, IReadOnlyDictionary, List, Node3D, AddressSignVisualComponent, FullGameZone (+1 more)
 
 ### Community 1812 - "Community 1812"
 Cohesion: 0.20
@@ -7887,7 +7900,7 @@ Cohesion: 0.21
 Nodes (6): AnimationPlayer, ConditionalWeakTable, Dictionary, AnimationCatalog, KitPlayer, string
 
 ### Community 1821 - "Community 1821"
-Cohesion: 0.21
+Cohesion: 0.19
 Nodes (9): bool, Dictionary, double, float, HashSet, int, ulong, AuthoredWorldDirector (+1 more)
 
 ### Community 1822 - "Community 1822"
@@ -8186,10 +8199,6 @@ Nodes (8): build, date, dll_sha256, import, logs, menu_check, remaining, scope
 Cohesion: 0.22
 Nodes (8): forest-come-here, model, seconds, sha256, speaker, synthetic, text, voice
 
-### Community 1904 - "Community 1904"
-Cohesion: 0.20
-Nodes (4): string, Act1ArrivalFlowProof, Act1FamilyMealProof, Act1SourceReturnsProof
-
 ### Community 1905 - "Community 1905"
 Cohesion: 0.25
 Nodes (7): Действующий пересмотр автора — 29.09.2026, второй визуальный этап, Дом культуры (18×14 м, зал 6,8 м), Интерьеры площади: старая школа и Дом культуры — проект (ТЗ04 I3b, 29.09.2026), Не входит, Принципы, Старая школа (28×11 м, 2 этажа), Что реализовано и чем проверено (29.09.2026)
@@ -8298,6 +8307,10 @@ Nodes (16): 2026-09-30 — актуальная локальная сборка 
 Cohesion: 0.29
 Nodes (6): code:text (Use case: product-mockup), Источник изображения и сборка, Кара-Урманское подворье — стеклянная бутылка молока, Паспорт текстуры, Промпт ImageGen, Файлы
 
+### Community 1933 - "Community 1933"
+Cohesion: 0.22
+Nodes (9): niva_compound_regression_01, accepted_scope, checks, exit_code, inner_receipt, limitation, receipt, seconds (+1 more)
+
 ### Community 1935 - "Community 1935"
 Cohesion: 0.10
 Nodes (20): albedo_source, albedo_texture_present_on_disk, anchor_space_albedo, anchor_space_pigment, anchor_space_snow_blanket, authored_cell_jitter, authored_snow_coverage, authored_snow_sparkle (+12 more)
@@ -8355,8 +8368,8 @@ Cohesion: 0.60
 Nodes (4): radio_evp(), Time-varying two-pole resonator (formant)., resonator(), vowel_ai()
 
 ### Community 1950 - "Community 1950"
-Cohesion: 0.67
-Nodes (3): items, type, onExit
+Cohesion: 0.25
+Nodes (8): _painterly_road_profile(), Broad, shallow road crown/ruts without knife-straight rails., Shallow crowned track with broken shoulders, not a flat grey slab., Raised, shallow crowned track with seated ruts and broken shoulders.      The ro, Low, rounded presentation profile over the unchanged height field.      Vehicle, Low, rounded presentation profile over the unchanged height field.      Vehicle, Low, rounded presentation profile over the unchanged height field.      Vehicle, _road_surface_height()
 
 ### Community 1951 - "Community 1951"
 Cohesion: 0.20
@@ -8368,7 +8381,7 @@ Nodes (20): albedo_source, albedo_texture_present_on_disk, anchor_space_albedo, 
 
 ### Community 1954 - "Community 1954"
 Cohesion: 0.22
-Nodes (9): changedMeshes, Mansur_Hat_LOD1, Resident_Hat_LOD0, afterVertices, beforeVertices, maxDistance, afterVertices, beforeVertices (+1 more)
+Nodes (9): changedMeshes, Mansur_Hat_LOD0, Mansur_Hat_LOD1, afterVertices, beforeVertices, maxDistance, afterVertices, beforeVertices (+1 more)
 
 ### Community 1955 - "Community 1955"
 Cohesion: 0.25
@@ -8379,16 +8392,12 @@ Cohesion: 0.40
 Nodes (4): Handover: пролог Акта I — 29.09.2026, Открыто, Сделано, Состояние после сессий 29.09 (обновлено)
 
 ### Community 1957 - "Community 1957"
-Cohesion: 0.20
-Nodes (10): cpu_render_mean_ms, engine_errors, fps, fraction_over_33_3ms, gpu_valid_samples, max_ms, p95_ms, p99_ms (+2 more)
-
-### Community 1958 - "Community 1958"
-Cohesion: 0.28
-Nodes (3): AudioStreamPlayer3D, bool, WorldFoleyPlayer
+Cohesion: 0.10
+Nodes (20): renderer_off02_on03, cpu_render_mean_ms, engine_errors, fps, fraction_over_33_3ms, gpu_valid_samples, max_ms, p95_ms (+12 more)
 
 ### Community 1959 - "Community 1959"
-Cohesion: 0.10
-Nodes (22): build_ditch(), ditch_height(), ditch_water_pocket(), material(), mesh_object(), Build an uneven drainage channel rather than a linear side slab., Build one faceted 8-sided ditch bed + inset water surface., Build an uneven drainage channel rather than a linear side slab. (+14 more)
+Cohesion: 0.14
+Nodes (15): build_ditch(), ditch_height(), ditch_water_pocket(), Build an uneven drainage channel rather than a linear side slab., Build one faceted 8-sided ditch bed + inset water surface., Build an uneven drainage channel rather than a linear side slab., Source-basis height for a shallow channel with raised banks., Source-basis height for a shallow channel with raised banks. (+7 more)
 
 ### Community 1960 - "Community 1960"
 Cohesion: 0.25
@@ -8462,10 +8471,6 @@ Nodes (16): 10. Паспорта ассетов, P-CELLAR. Домашние по
 Cohesion: 0.25
 Nodes (8): distinct_mesh_resources, limit, mesh_nodes, multimesh_instances, multimesh_nodes, visible_in_tree, visible_spatial_candidates, census
 
-### Community 1987 - "Community 1987"
-Cohesion: 0.29
-Nodes (7): areaWeighted95thPercentileStretchRatio, sampledTriangles, areaWeighted95thPercentileStretchRatio, sampledTriangles, UVStretch, after, before
-
 ### Community 1988 - "Community 1988"
 Cohesion: 0.29
 Nodes (7): 11.1. Свести существующие пути, 11.2. Простые правила материалов, 11.3. Частота деталей, 11.4. Разобрать многократное тонирование, 11.5. Текстуры и UV, 11.6. Роль ImageGen, 11. Материалы: общая система без одинаковой поверхности у всех вещей
@@ -8477,6 +8482,10 @@ Nodes (7): 9.1. Почему плотность сама по себе не ре
 ### Community 1990 - "Community 1990"
 Cohesion: 0.13
 Nodes (15): 10. Отдельные факты двух проёмов и семейная ткань, 1. Человеческая задача и пространственный закон, 2. Авторская карта, 3. Выполнение действий, 4. Реализация необычного пространства, 5. Встреча и поведение, 6. Свет, материал и изображение, 7. Результат и возвращение (+7 more)
+
+### Community 1991 - "Community 1991"
+Cohesion: 0.29
+Nodes (6): bool, MeshInstance3D, StaticBody3D, Transform3D, MeshInstance3D, FencePanel
 
 ### Community 1992 - "Community 1992"
 Cohesion: 0.33
@@ -8503,8 +8512,8 @@ Cohesion: 0.20
 Nodes (3): string, JsonSerializerOptions, Act1DemoRoot
 
 ### Community 1998 - "Community 1998"
-Cohesion: 0.29
-Nodes (7): exit_code, failure, limitation, log, receipt, seconds, address_registry_16
+Cohesion: 0.38
+Nodes (3): int, string, GaitCaptureProbe
 
 ### Community 1999 - "Community 1999"
 Cohesion: 0.33
@@ -8547,8 +8556,8 @@ Cohesion: 0.38
 Nodes (3): int, string, StudioVillageKitSmokeTest
 
 ### Community 2009 - "Community 2009"
-Cohesion: 0.43
-Nodes (3): IReadOnlyDictionary, string, FullGameDressingCapture
+Cohesion: 0.21
+Nodes (5): Vector3, IReadOnlyDictionary, string, AgentBWalkProbe, FullGameDressingCapture
 
 ### Community 2010 - "Community 2010"
 Cohesion: 0.40
@@ -8663,7 +8672,7 @@ Cohesion: 0.67
 Nodes (3): ModuleId, pattern, type
 
 ### Community 2043 - "Community 2043"
-Cohesion: 0.20
+Cohesion: 0.22
 Nodes (3): List, Act1ConnectedWorld, Act1ConnectedWorld
 
 ### Community 2044 - "Community 2044"
@@ -8859,12 +8868,12 @@ Cohesion: 0.15
 Nodes (12): 04. Художественный контракт — прекрасное и невозможное, 10. Шесть обязательных кадров на мир, 11. Рубрика художественной оценки, 1. Название и формула, 2. Художественные источники и предел заимствования, 3. Непереговорные визуальные качества, 4. Цветовые сценарии, 5. Пространственная композиция и масштаб (+4 more)
 
 ### Community 2100 - "Community 2100"
-Cohesion: 0.50
-Nodes (4): Resident_Hat_LOD1, afterVertices, beforeVertices, maxDistance
+Cohesion: 0.29
+Nodes (7): 7. Татарский язык как gameplay, `зират`, `тавыш`, `урман`, `Шүрәле`, `ярамый`, `җавап`
 
 ### Community 2102 - "Community 2102"
-Cohesion: 0.28
-Nodes (3): string, Act1LocalReactionProof, Act1RinatRoadsideProof
+Cohesion: 0.33
+Nodes (5): code:block1 (**Имя · где работает · ДД.ММ ЧЧ:ММ** → кому (или «всем»)), 📌 Закреплено, Как пользоваться, Переписка, Чат агентов УРМАН
 
 ### Community 2103 - "Community 2103"
 Cohesion: 0.40
@@ -8931,8 +8940,8 @@ Cohesion: 0.20
 Nodes (10): bake_mesh_object_transforms(), Leave mesh children in a neutral local transform after baking., Leave mesh children in a neutral local transform after baking., Bake legacy child object transforms without changing component roots., Bake legacy child object transforms without changing component roots., Leave mesh children in a neutral local transform after baking., Leave mesh children in a neutral local transform after baking., Bake legacy child object transforms without changing component roots. (+2 more)
 
 ### Community 2139 - "Community 2139"
-Cohesion: 0.20
-Nodes (10): Build one continuous faceted lane with an authored cross-section., Build one continuous faceted lane with an authored cross-section., Build one continuous faceted lane with an authored cross-section., Authored non-crown road variant sharing the crown's height contract., Build a distinct segment while retaining the shared road profile., Build a distinct segment while retaining the shared road profile., Build a distinct segment while retaining the shared road profile., Build a distinct segment while retaining the shared road profile. (+2 more)
+Cohesion: 0.18
+Nodes (12): material(), mesh_object(), Build one continuous faceted lane with an authored cross-section., Build one continuous faceted lane with an authored cross-section., Build one continuous faceted lane with an authored cross-section., Authored non-crown road variant sharing the crown's height contract., Build a distinct segment while retaining the shared road profile., Build a distinct segment while retaining the shared road profile. (+4 more)
 
 ### Community 2140 - "Community 2140"
 Cohesion: 0.20
@@ -8946,10 +8955,6 @@ Nodes (9): 08. Интеграция с деревней, существующи�
 Cohesion: 0.20
 Nodes (9): 12. Приёмка: работающая игра, устойчивый стиль и честные доказательства, 1. Что означает «реализовано», 2. Обязательные маршруты прохождения, 3. Матрица графа и событий, 4. Контрольные кадры и движение, 5. Художественная рубрика, 6. Тридцать восемь вопросов против визуальной халтуры, 7. Производительность и память (+1 more)
 
-### Community 2143 - "Community 2143"
-Cohesion: 0.22
-Nodes (10): LocationCondition, additionalProperties, properties, required, type, $ref, properties, const (+2 more)
-
 ### Community 2144 - "Community 2144"
 Cohesion: 0.20
 Nodes (10): 03. Книга, фотографии и игровой цикл, 1. Физический предмет и интерфейс, 2. Тринадцать изображений и их функции, 3. Получение и вклейка, 4. Условия первого сознательного входа, 5. Переход в изображение, 6. Возврат, прерывание и повторное посещение, 7. Время и созерцание (+2 more)
@@ -8959,12 +8964,12 @@ Cohesion: 0.22
 Nodes (9): material(), Keep the fixed material set, but separate aged plaster, timber and metal., Keep the fixed material set, but separate aged plaster, timber and metal., Keep the fixed material set, but separate aged plaster, timber and metal., Replace the old fan-prone puddle shell with a shallow triangulated solid., Replace the old fan-prone puddle shell with a shallow triangulated solid., Replace the old fan-prone puddle shell with a shallow triangulated solid., replace_puddle_mesh() (+1 more)
 
 ### Community 2146 - "Community 2146"
-Cohesion: 0.22
-Nodes (9): Rotate one floor-plan point around an authored room anchor., Reframe direct LOD0 children without introducing another scene root., Rotate one floor-plan point around an authored room anchor., Rotate the screen's global-profile meshes and its anchored joinery together., Reframe direct LOD0 children without introducing another scene root., Rotate the screen's global-profile meshes and its anchored joinery together., reframe_mesh_group(), reframe_screen_group() (+1 more)
+Cohesion: 0.33
+Nodes (6): Rotate one floor-plan point around an authored room anchor., Rotate one floor-plan point around an authored room anchor., Rotate the screen's global-profile meshes and its anchored joinery together., Rotate the screen's global-profile meshes and its anchored joinery together., reframe_screen_group(), rotate_xy_point()
 
 ### Community 2147 - "Community 2147"
-Cohesion: 0.25
-Nodes (9): build_shoulder(), Source-basis height for a slumped, asymmetric mud shoulder., Source-basis height for a slumped, asymmetric mud shoulder., Build one broken mud shoulder with an integrated wet-pocket rhythm., Build one broken mud shoulder with an integrated wet-pocket rhythm., Build one broken mud shoulder with an integrated wet-pocket rhythm., Source-basis height for a slumped, asymmetric mud shoulder., Build one broken mud shoulder with an integrated wet-pocket rhythm. (+1 more)
+Cohesion: 0.15
+Nodes (14): build_shoulder(), Build one irregular low-poly berm with a sloped crest, not a strip., Build one irregular low-poly berm with a sloped crest, not a strip., Build one irregular low-poly berm with a sloped crest, not a strip., Build one irregular low-poly berm with a sloped crest, not a strip., Source-basis height for a slumped, asymmetric mud shoulder., Source-basis height for a slumped, asymmetric mud shoulder., Build one broken mud shoulder with an integrated wet-pocket rhythm. (+6 more)
 
 ### Community 2148 - "Community 2148"
 Cohesion: 0.33
@@ -9002,10 +9007,6 @@ Nodes (8): build_ribbon(), Re-sample a polyline at roughly equal spacing. Return
 Cohesion: 0.25
 Nodes (7): 09. Звук, язык, удобство и доступность, 1. Звук должен приглашать остаться, 2. Аудио-владение и переход, 3. Голоса и культурная точность, 4. Тексты и шрифты, 5. Управление и комфорт, 6. Обязательные проверки
 
-### Community 2158 - "Community 2158"
-Cohesion: 0.25
-Nodes (8): base_all_png_and_log_hashes_match, base_directory, base_png_count, capture, niva_png_hash_matches, vehicle_png, vehicle_png_count, independent_visual_review
-
 ### Community 2159 - "Community 2159"
 Cohesion: 0.25
 Nodes (8): 01. Мандат, границы изменений и новый канон, 1. Прямо подтверждено автором — AUTHOR_FIXED, 2. Выбранные производственные решения — PRODUCTION_DEFAULT, 3. Что разрешено менять, 4. Что сохранять по умолчанию, 5. Явные замены прежних установок, 6. Управление изменениями и безопасность, 7. Полномочия не являются индульгенцией от качества
@@ -9022,9 +9023,13 @@ Nodes (7): baked_component_bounds(), Return the post-extraction local bounds rep
 Cohesion: 0.33
 Nodes (7): make_box(), make_patch(), mesh_from_pydata(), Rough ground patch hugging terrain, edges jittered. Coordinates are     passed i, Rough ground patch hugging terrain, edges jittered. Coordinates are     passed i, Rough ground patch hugging terrain, edges jittered. Coordinates are     passed i, stable_hash()
 
+### Community 2164 - "Community 2164"
+Cohesion: 0.40
+Nodes (5): items, minItems, type, uniqueItems, narrativeOrder
+
 ### Community 2165 - "Community 2165"
-Cohesion: 0.38
-Nodes (3): List, string, OldPcHintsSmokeTest
+Cohesion: 0.40
+Nodes (5): assetId, behavior, durationMs, status, step_forward_default
 
 ### Community 2166 - "Community 2166"
 Cohesion: 0.29
@@ -9035,8 +9040,8 @@ Cohesion: 0.29
 Nodes (5): Transition, additionalProperties, required, type, TwoOutcomeQuestTemplate
 
 ### Community 2168 - "Community 2168"
-Cohesion: 0.29
-Nodes (7): exit_code, finished, receipt, scope, seconds, started, graph_update
+Cohesion: 0.83
+Nodes (3): canonical(), digest(), main()
 
 ### Community 2169 - "Community 2169"
 Cohesion: 0.33
@@ -9046,9 +9051,17 @@ Nodes (5): 16. Инструкция агенту: реализовать всю 
 Cohesion: 0.60
 Nodes (5): evaluate(), main(), read_package(), rule_leaves(), validate()
 
+### Community 2171 - "Community 2171"
+Cohesion: 0.50
+Nodes (4): Resident_Hat_LOD0, afterVertices, beforeVertices, maxDistance
+
+### Community 2172 - "Community 2172"
+Cohesion: 0.50
+Nodes (4): Mansur_Hat_LOD0, afterVertices, beforeVertices, maxDistance
+
 ### Community 2173 - "Community 2173"
-Cohesion: 0.33
-Nodes (6): 1. Короткая формула главы, Главный вопрос главы, Дуга игрока, Логлайн, Финальный крючок, Эмоциональная дуга Айдара
+Cohesion: 0.50
+Nodes (4): PhoneGuy_Coat_LOD0, afterVertices, beforeVertices, maxDistance
 
 ### Community 2174 - "Community 2174"
 Cohesion: 0.40
@@ -9067,12 +9080,12 @@ Cohesion: 0.40
 Nodes (4): file_count_excluding_manifest, files, package, spec_version
 
 ### Community 2178 - "Community 2178"
-Cohesion: 0.70
-Nodes (4): artifact_manifest(), git_revision(), main(), manifest()
+Cohesion: 0.67
+Nodes (3): ObjectiveStatuses, QuestStatuses, string
 
 ### Community 2181 - "Community 2181"
-Cohesion: 0.40
-Nodes (5): assetId, behavior, durationMs, status, journal_route_update
+Cohesion: 0.50
+Nodes (4): textRefs, items, type, uniqueItems
 
 ### Community 2182 - "Community 2182"
 Cohesion: 0.50
@@ -9093,10 +9106,6 @@ Nodes (4): Rotate local vertices about a pivot point., Rotate local vertices abo
 ### Community 2186 - "Community 2186"
 Cohesion: 0.50
 Nodes (4): Rotate mesh vertices about local origin around Z (yaw)., Rotate mesh vertices about local origin around Z (yaw)., Rotate mesh vertices about local origin around Z (yaw)., rotate_vertices_z()
-
-### Community 2187 - "Community 2187"
-Cohesion: 0.50
-Nodes (4): Mansur_Hat_LOD0, afterVertices, beforeVertices, maxDistance
 
 ### Community 2188 - "Community 2188"
 Cohesion: 0.50
@@ -9119,21 +9128,21 @@ Cohesion: 0.67
 Nodes (3): SchemaVersion, const, type
 
 ## Knowledge Gaps
-- **16164 isolated node(s):** `Что именно должно появиться в игре`, `Главный эмоциональный контракт`, `С чего читать`, `Приоритет документов`, `Как принимать решения без постоянных уточнений` (+16159 more)
+- **16172 isolated node(s):** `code:block1 (**Имя · где работает · ДД.ММ ЧЧ:ММ** → кому (или «всем»))`, `📌 Закреплено`, `Переписка`, `int`, `EyeKind` (+16167 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **391 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **390 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Node` connect `Community 247` to `Community 1537`, `Community 1033`, `Community 2058`, `Community 23`, `Community 30`, `Community 544`, `Community 1057`, `Community 2084`, `Community 1060`, `Community 2085`, `Community 37`, `Community 2090`, `Community 47`, `Community 2101`, `Community 54`, `Community 56`, `Community 57`, `Community 58`, `Community 1598`, `Community 585`, `Community 75`, `Community 87`, `Community 1121`, `Community 1637`, `Community 102`, `Community 616`, `Community 113`, `Community 114`, `Community 1139`, `Community 2164`, `Community 2165`, `Community 629`, `Community 631`, `Community 2172`, `Community 643`, `Community 662`, `Community 1176`, `Community 156`, `Community 1694`, `Community 1696`, `Community 164`, `Community 1192`, `Community 185`, `Community 1725`, `Community 1733`, `Community 715`, `Community 239`, `Community 270`, `Community 786`, `Community 301`, `Community 1840`, `Community 307`, `Community 346`, `Community 866`, `Community 873`, `Community 885`, `Community 889`, `Community 898`, `Community 388`, `Community 908`, `Community 1952`, `Community 940`, `Community 429`, `Community 1455`, `Community 1970`, `Community 1978`, `Community 955`, `Community 451`, `Community 966`, `Community 456`, `Community 457`, `Community 460`, `Community 461`, `Community 975`, `Community 2008`, `Community 2009`, `Community 987`, `Community 2012`, `Community 2014`, `Community 994`, `Community 1018`, `Community 1019`, `Community 1022`?**
-  _High betweenness centrality (0.029) - this node is a cross-community bridge._
-- **Why does `Act1ConnectedWorld` connect `Community 222` to `Community 7`, `Community 1811`, `Community 1043`, `Community 279`, `Community 1820`, `Community 1693`, `Community 543`, `Community 809`, `Community 1713`, `Community 949`, `Community 1726`, `Community 838`, `Community 454`, `Community 457`, `Community 1098`, `Community 1237`, `Community 237`, `Community 2163`, `Community 629`?**
-  _High betweenness centrality (0.021) - this node is a cross-community bridge._
-- **Why does `Act1DemoRoot` connect `Community 57` to `Community 320`, `Community 993`, `Community 1431`, `Community 217`, `Community 457`, `Community 1387`, `Community 300`, `Community 237`, `Community 1742`, `Community 1456`, `Community 1148`, `Community 1015`, `Community 1043`, `Community 629`, `Community 83`, `Community 247`, `Community 1017`, `Community 279`?**
-  _High betweenness centrality (0.017) - this node is a cross-community bridge._
-- **What connects `Что именно должно появиться в игре`, `Главный эмоциональный контракт`, `С чего читать` to the rest of the system?**
-  _17206 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Why does `Node` connect `Community 247` to `Community 1537`, `Community 1033`, `Community 2058`, `Community 23`, `Community 30`, `Community 544`, `Community 1057`, `Community 2084`, `Community 1060`, `Community 2085`, `Community 37`, `Community 2090`, `Community 47`, `Community 2101`, `Community 54`, `Community 56`, `Community 57`, `Community 58`, `Community 1598`, `Community 585`, `Community 75`, `Community 2132`, `Community 87`, `Community 2143`, `Community 1121`, `Community 1637`, `Community 102`, `Community 616`, `Community 113`, `Community 114`, `Community 1139`, `Community 629`, `Community 631`, `Community 643`, `Community 662`, `Community 1176`, `Community 156`, `Community 1696`, `Community 164`, `Community 1192`, `Community 185`, `Community 1725`, `Community 1733`, `Community 715`, `Community 239`, `Community 270`, `Community 786`, `Community 301`, `Community 1840`, `Community 307`, `Community 346`, `Community 866`, `Community 873`, `Community 885`, `Community 889`, `Community 898`, `Community 388`, `Community 908`, `Community 1952`, `Community 940`, `Community 429`, `Community 1455`, `Community 1970`, `Community 1978`, `Community 955`, `Community 451`, `Community 966`, `Community 456`, `Community 457`, `Community 460`, `Community 461`, `Community 1998`, `Community 975`, `Community 2008`, `Community 2009`, `Community 987`, `Community 2012`, `Community 2014`, `Community 994`, `Community 1018`, `Community 1019`, `Community 1022`?**
+  _High betweenness centrality (0.030) - this node is a cross-community bridge._
+- **Why does `Act1DemoRoot` connect `Community 57` to `Community 1552`, `Community 1148`, `Community 1043`, `Community 1431`, `Community 279`, `Community 1694`, `Community 300`, `Community 1456`, `Community 320`, `Community 457`, `Community 1742`, `Community 83`, `Community 217`, `Community 247`, `Community 993`, `Community 1387`, `Community 629`, `Community 1015`, `Community 1532`?**
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
+- **Why does `Random` connect `Community 1701` to `Community 1802`, `Community 664`, `Community 120`, `Community 1212`, `Community 629`, `Community 1749`, `Community 24`, `Community 1148`?**
+  _High betweenness centrality (0.014) - this node is a cross-community bridge._
+- **What connects `code:block1 (**Имя · где работает · ДД.ММ ЧЧ:ММ** → кому (или «всем»))`, `📌 Закреплено`, `Переписка` to the rest of the system?**
+  _17214 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Community 0` be split into smaller, more focused modules?**
   _Cohesion score 0.0625 - nodes in this community are weakly interconnected._
 - **Should `Community 1` be split into smaller, more focused modules?**
