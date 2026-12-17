@@ -3,7 +3,7 @@ extends Node
 const AUDIO = "res://assets/audio/"
 const MOOD = "act1/sound_mood/"
 var w
-const CENTER = Vector2(-25,38)
+const CENTER = Vector2(3.5,46)
 var dread = AudioStreamPlayer.new()
 var branch:AudioStreamPlayer3D
 var follower:AudioStreamPlayer3D
@@ -12,28 +12,105 @@ var trail = 0.
 var wait = 5.
 var echo_count = 0
 var next_echo = 0.
-var steps = AudioStreamPlayer.new()
+var steps = []
+var buses: Array[StringName] = []
+var street: StringName
+var indoor: StringName
+var reflection = AudioEffectDelay.new()
+var tail = AudioEffectReverb.new()
+var wall = AudioEffectLowPassFilter.new()
+var enclosure = 0.
+var tick = 0.
+
 var previous: Vector2
 var stride = 0.0
 var step_index = 0
 var sounds = {}
 var random = RandomNumberGenerator.new()
 
+func _bus(label:String, destination:StringName, effects:Array) -> StringName:
+	var id = AudioServer.bus_count
+	AudioServer.add_bus()
+	var bus_name = StringName("Dusk%s%d" % [label,get_instance_id()])
+	AudioServer.set_bus_name(id,bus_name)
+	AudioServer.set_bus_send(id,destination)
+	for fx in effects:
+		AudioServer.add_bus_effect(id,fx)
+	buses.append(bus_name)
+	return bus_name
+
+func _exit_tree():
+	while not buses.is_empty():
+		var id = AudioServer.get_bus_index(buses.pop_back())
+		if id>0:
+			AudioServer.remove_bus(id)
+
+func _mix():
+	# Two short first reflections. Keep times fixed while walking to avoid pitch sweeps.
+	reflection.set("tap1_delay_ms",23.)
+	reflection.set("tap2_delay_ms",39.)
+	reflection.set("tap1_pan",-.48)
+	reflection.set("tap2_pan",.48)
+	reflection.set("tap1_level_db",-60.)
+	reflection.set("tap2_level_db",-60.)
+	tail.room_size = .32
+	tail.damping = .79
+	tail.dry = 1.
+	tail.wet = 0.
+	street = _bus("Lane",&"Master",[reflection,tail])
+	wall.cutoff_hz = 1300.
+	indoor = _bus("Window",street,[wall])
+	for side in [-.105,.105]:
+		var pan = AudioEffectPanner.new()
+		pan.pan = side
+		var foot = AudioStreamPlayer.new()
+		foot.bus = _bus("Foot"+str(steps.size()),street,[pan])
+		add_child(foot)
+		steps.append(foot)
+
+func _acoustics(p:Vector2,dt:float):
+	tick += dt
+	if tick < .06: return
+	var left = 0.
+	var right = 0.
+	var axis:Vector2 = Vector2(w.camera.basis.x.x,w.camera.basis.x.z).normalized()
+	for lot in w.lots:
+		var normal:Vector2 = lot.front
+		var delta:Vector2 = lot.p+normal*2.7-p
+		if delta.dot(normal)>0.: continue
+		var side = delta.normalized().dot(axis)
+		var strength = 1.-smoothstep(2.,11.,delta.length())
+		left = maxf(left,strength*(.55-.45*side))
+		right = maxf(right,strength*(.55+.45*side))
+	var open_air = smoothstep(25.,39.,p.x)
+	var factor = 1.-exp(-5.*tick)
+	tick = 0.
+	for i in 2:
+		var key = "tap%d_level_db" % (i+1)
+		var level = (left if i==0 else right)*(1.-open_air)
+		var db = linear_to_db(.0005+.16*level)
+		reflection.set(key,lerpf(reflection.get(key),db,factor))
+	enclosure = lerpf(enclosure,minf(1.,left+right)*(1.-open_air),factor)
+	tail.wet = .006+.098*enclosure
+	var distance = p.distance_to(Vector2(w.tv_pos.x,w.tv_pos.z))
+	wall.cutoff_hz = lerpf(wall.cutoff_hz,lerpf(2400.,690.,smoothstep(2.,13.,distance)),factor)
+
 func _ready():
 	w = get_parent()
 	if DisplayServer.get_name() == "headless":
 		set_process(false)
 		return
+	_mix()
 	random.seed = 7135
 	previous = Vector2(w.driver.position.x,w.driver.position.z)
 	dread.stream = _loop(load(AUDIO+MOOD+"village_dread_layer.wav"))
 	dread.volume_db = -65
 	add_child(dread)
 	dread.play()
-	var tv = _source(w.tv_pos,4,22,-9)
+	var tv = _source(w.tv_pos,4,22,-11,true)
 	tv.stream = _loop(load(AUDIO+MOOD+"tv_movie.wav"))
 	tv.play()
-	var stove = _source(w.tv_pos+Vector3(-2,-.4,1),2,12,-9)
+	var stove = _source(w.tv_pos+Vector3(-2,-.4,1),2,12,-10,true)
 	stove.stream = _loop(load(AUDIO+MOOD+"stove.wav"))
 	stove.play()
 	branch = _source(Vector3.ZERO,7,30,-5)
@@ -44,21 +121,25 @@ func _ready():
 	shore.play()
 	var woods = _loop(load(AUDIO+"kara_urman_edge_ambience.wav"))
 	for i in 9:
-		var p = CENTER+Vector2.from_angle(i*TAU/9)*89
+		var p = CENTER+Vector2.from_angle(i*TAU/9)*45
 		var leaves = _source(w._point(p,4),29,94,-13)
 		leaves.stream = woods
 		leaves.play(woods.get_length()*i/9.)
-	_intervals(CENTER+Vector2(12,9),"garmon",51,93,26)
-	_intervals(CENTER+Vector2(-30,20),"dog_distant",38,89,44)
+	_intervals(CENTER+Vector2(-7,9),"garmon",51,93,26)
+	_intervals(CENTER+Vector2(-22,12),"dog_distant",38,89,44)
 	for surface in ["wood","grass","wet_road","mud"]:
 		sounds[surface] = []
 		for i in 3:
 			sounds[surface].append(load(AUDIO+"act1/footsteps/step_%s_%02d.wav"%[surface,i]))
-	steps.max_polyphony = 3
-	add_child(steps)
+	_intervals(Vector2(-16,38),"chatter",36,70,19,-19)
+	_intervals(Vector2(22,54),"gate_squeak",48,112,23,-22)
+	var hum = _source(w._point(Vector2(11,26),1.6),3,14,-23,true)
+	hum.stream = _loop(load(AUDIO+MOOD+"house_hum.wav"))
+	hum.play()
 
-func _source(p:Vector3, near_m:float, far_m:float, db:float):
+func _source(p:Vector3, near_m:float, far_m:float, db:float, behind_wall=false):
 	var player = AudioStreamPlayer3D.new()
+	player.bus = indoor if behind_wall else street
 	player.position = p
 	player.unit_size = near_m
 	player.max_distance = far_m
@@ -74,8 +155,8 @@ func _loop(original:AudioStreamWAV) -> AudioStreamWAV:
 	clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	return clip
 
-func _intervals(p:Vector2, clip:String, low:float, high:float, radius:float):
-	var player = _source(w._point(p,1.8),8,radius,-10)
+func _intervals(p:Vector2, clip:String, low:float, high:float, radius:float, db=-15.):
+	var player = _source(w._point(p,1.8),8,radius,db)
 	player.stream = load(AUDIO+MOOD+clip+".wav")
 	var timer = Timer.new()
 	timer.one_shot = true
@@ -99,7 +180,8 @@ func _process(dt):
 	var p = Vector2(pos.x,pos.z)
 	var distance = p.distance_to(previous)
 	previous = p
-	var depth = smoothstep(58.,88.,p.distance_to(CENTER))
+	_acoustics(p,dt)
+	var depth = smoothstep(0.,8.,maxf(maxf(18.-p.y,p.y-74.),-23.-p.x))
 	if p.distance_to(w.POND)<55.: depth *= .15
 	dread.volume_db = move_toward(dread.volume_db,lerpf(-62.,-14.,depth),dt*10.)
 	if distance>2. or not w.driver.is_on_floor() or Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
@@ -113,7 +195,7 @@ func _process(dt):
 		echo_count = 0
 	if distance < dt*.12:
 		quiet += dt
-		if quiet>.42 and trail>4. and wait<=0.:
+		if quiet>.42 and trail>1.3 and wait<=0.:
 			follower.position = _behind(6.)
 			echo_count = 2
 			next_echo = 0.
@@ -131,12 +213,12 @@ func _process(dt):
 	quiet = 0.
 	echo_count = 0
 	trail += distance
-	if trail>12. and wait<=0.:
-		branch.position = _behind(9.)
+	if trail>2.8 and wait<=0.:
+		branch.position = _behind(5.2)
 		branch.pitch_scale = random.randf_range(.77,.98)
 		branch.play()
 		trail = 0.
-		wait = random.randf_range(3.,7.)
+		wait = random.randf_range(1.2,2.1)
 	stride += distance
 	var running = w.driver.get_real_velocity().length()>3.
 	var length_m = 1.43 if running else .82
@@ -145,14 +227,24 @@ func _process(dt):
 	var surface = "grass"
 	if w._on_pier(p):
 		surface = "wood"
-	elif pos.distance_to(w.tv_pos)<4.:
+	elif _on_walkway(p):
 		surface = "wood"
 	else:
 		var mask:Color = w._field(p)
-		if mask.r<=0.: surface = "wet_road"
+		if mask.r<=0.: surface = "mud"
 		elif mask.g<=0.: surface = "mud"
-	steps.stream = sounds[surface][step_index%3]
+	var foot:AudioStreamPlayer = steps[step_index%2]
+	foot.stream = sounds[surface][step_index%3]
 	step_index += 1
-	steps.pitch_scale = random.randf_range(.92,1.08)
-	steps.volume_db = -6. if running else -9.
-	steps.play()
+	foot.pitch_scale = random.randf_range(.92,1.08)
+	foot.volume_db = -6. if running else -9.
+	foot.play()
+
+func _on_walkway(p:Vector2):
+	for lot in w.lots:
+		var offset=p-lot.fence_edge
+		var forward:Vector2=lot.front
+		var depth=-offset.dot(forward)
+		if depth>.14 and depth<2.71 and absf(offset.dot(forward.orthogonal())-4.15)<.44:
+			return true
+	return false

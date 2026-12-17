@@ -1,22 +1,29 @@
 extends "res://scenes/valley/valley.gd"
 
-const HEART=Vector2(-25,38)
+const HEART=Vector2(3.5,46)
+const START=Vector2(17,72.8)
+const LANES=[-10.,17.]
+const FENCE=1.32
+var atlas_tiles={}
+
 var tv_pos=Vector3.ZERO
 var flames=[]
-var flame_mesh=SphereMesh.new()
+
 var clock_time=0.
 var trails=[]
 var moving_lamps=[]
+var dusk_env:Environment
 const LANTERN=preload("res://assets/generated/summer_lantern.glb")
 
 func _ready():
-	_resolution(true)
+	_resolution(false)
 	for unused in [atlas,hint,trip,car]: unused.free()
 	rng.seed=18071994
 	add_child(terrain_body)
 	_daylight()
 	_network()
 	_grade()
+	_material_tiles()
 	_models()
 	_settle()
 	_pond_walk()
@@ -26,118 +33,153 @@ func _ready():
 	_landscape()
 	for node in get_children():
 		if node is MeshInstance3D and node.material_override is ShaderMaterial and node.material_override.shader.resource_path.ends_with("ground.gdshader"):
-			node.material_override.set_shader_parameter("dusk",true)
+			var ground=node.material_override
+			ground.set_shader_parameter("dusk",true)
+			var name_map={"soil":"soil","grass":"turf","stone":"gravel","litter":"litter"}
+			for k in name_map:
+				ground.set_shader_parameter(k,atlas_tiles[name_map[k]])
+	# Keep the distant forest out of the near lantern shadow passes.
+	_partition()
 	_publish()
+	var garden_meshes=[]
+	for j in 5: garden_meshes.append(pieces["flower_"+str(j)])
+	for node in get_children():
+		if not node is MultiMeshInstance3D: continue
+		var mesh=node.multimesh.mesh
+		if mesh==pieces.needles or mesh==pieces.willow:
+			if node.multimesh.get_aabb().get_center().distance_to(_point(HEART))>51.:
+				node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif mesh==pieces.grass or mesh==pieces.pebble or mesh in garden_meshes:
+			node.visibility_range_end=26.
+			node.visibility_range_end_margin=3.
 	_controls()
 	add_child(preload("dusk_pond.gd").new())
 	add_child(preload("dusk_motion.gd").new())
 	add_child(preload("dusk_audio.gd").new())
+	add_child(preload("dusk_listening.gd").new())
 	print("Dusk | homes=",lots.size()," tv=",tv_pos," pier=",pier_start)
 
 func _daylight(install=true):
 	super._daylight(install)
 	var sun=get_child(1)
 	var env=get_child(2).environment
-	sun.rotation_degrees=Vector3(-6,165,0)
+	dusk_env=env
+	sun.rotation_degrees=Vector3(-8,144,0)
+	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance=37.
 	sun.light_energy=.42
 	sun.light_color=Color("ff9856")
-	sun.light_angular_distance=1.6
+	sun.light_angular_distance=.0
 	var sky=env.sky.sky_material
 	sky.set_shader_parameter("key_direction",sun.basis.z)
 	sky.set_shader_parameter("sky_top",Color("273866"))
 	sky.set_shader_parameter("sky_horizon",Color("db7551"))
 	sky.set_shader_parameter("cloud_tint",Color("ac6277"))
 	sky.set_shader_parameter("sun_angle",1.3)
-	env.ambient_light_color=Color("94b6ed")
-	env.ambient_light_energy=.19
+	env.ambient_light_color=Color("b1c2db")
+	env.ambient_light_energy=.23
+	env.adjustment_saturation=.85
+	env.adjustment_contrast=1.03
 	env.fog_light_color=Color("79849e")
 	env.fog_density=.0028
 	env.fog_sky_affect=.08
 	env.glow_enabled=true
 	env.glow_intensity=.75
-	env.glow_bloom=.045
+	env.glow_bloom=.018
 	env.glow_hdr_threshold=.98
 	env.tonemap_exposure=.92
-	env.volumetric_fog_enabled=true
+	env.volumetric_fog_enabled=false
 	env.volumetric_fog_density=.005
 	env.volumetric_fog_length=76.
 	env.volumetric_fog_albedo=Color("9197b2")
 	env.volumetric_fog_sky_affect=.08
-	env.ssil_enabled=true
+	env.ssil_enabled=false
 	get_viewport().use_taa=true
 	get_viewport().screen_space_aa=Viewport.SCREEN_SPACE_AA_DISABLED
 
 func _network():
 	mask.fill(Color(10,10,0))
-	_road(3.1,[Vector2(-20,94),Vector2(-24,69),Vector2(-19,41),Vector2(-23,12),Vector2(-15,-18)])
-	_road(2.9,[Vector2(-15,-18),Vector2(-51,-14),Vector2(-73,9),Vector2(-77,48),Vector2(-61,80),Vector2(-20,94)])
-	trails=[[Vector2(-15,-18),Vector2(-7,-41)],[Vector2(-73,9),Vector2(-99,-1)],[Vector2(-77,48),Vector2(-103,57)],[Vector2(-20,94),Vector2(-18,121)],[Vector2(-19,41),Vector2(26,46)]]
-	for trail in trails: _stroke(trail[0],trail[1],1.3,false)
+	# Four pairs of facing gardens per lane, with one continuous gap to the water.
+	for x in LANES:
+		_road(1.26,[Vector2(x,74),Vector2(x,18)])
+	for z in [18.,74.]:
+		_road(1.12,[Vector2(-10,z),Vector2(3,z+(.45 if z>46 else -.45)),Vector2(17,z)])
+	_road(1.22,[Vector2(-10,46),Vector2(17,46),Vector2(35,46)])
+	for x in LANES:
+		for z in [18.,74.]:
+			var end=Vector2(x,z+(-8 if z<46 else 8))
+			trails.append([Vector2(x,z),end])
+			_stroke(Vector2(x,z),end,.51,false)
 
 func _grade():
 	heights.resize(SIDE*SIDE)
 	for z in SIDE:
 		for x in SIDE:
-			heights[z*SIDE+x]=_natural(Vector2(x-HALF,z-HALF))
-	for i in 2:
-		var road=roads[i]
-		for s in range(12,int(road.get_baked_length())-8,21):
-			var q=road.sample_baked(s)
-			for side in [-1,1]:
-				var f=(road.sample_baked(s+1)-road.sample_baked(s-1)).normalized().orthogonal()*side
-				var p=q-f*9.95
-				if _field(p).r<7.4 or _field(p).g<9.5 or _at(p)<.1: continue
-				var clear=true
-				for l in lots:
-					if l.p.distance_to(p)<20.5: clear=false
-				if not clear: continue
-				lots.append({"p":p,"front":f})
-				_pad(p,8.3)
-				var drive=p+f.orthogonal()*5.6
-				_stroke(drive,drive+f*13,1.42,false)
-				_stroke(p+f*4,drive+f*4,.76,false)
+			var p=Vector2(x-HALF,z-HALF)
+			var terrace=3.45-.022*p.x+.27*sin(p.y*.095)+.11*sin(p.x*.31)
+			var blend=max(smoothstep(29,48,p.x),smoothstep(34,63,absf(p.y-46)),smoothstep(25,60,-p.x))
+			heights[z*SIDE+x]=lerpf(terrace,_natural(p),blend)
+	for x in LANES:
+		for z in [26.,38.,54.,66.]:
+			for side_sign in [-1,1]:
+				var f=Vector2(side_sign,0)
+				var edge=Vector2(x,z)-f*FENCE
+				var p=edge-f*5.45
+				lots.append({"p":p,"front":f,"fence_edge":edge})
+				_pad(p,4.7)
+				var gate=edge+f.orthogonal()*4.15
+				_stroke(gate+f*FENCE,gate-f*9.55,.47,false)
+	# Keep the downhill walk to the jetty gradual, including its shoulders.
+	for x in range(30,49):
+		var grade=lerpf(_at(Vector2(29,46)),_at(Vector2(49,46)),(x-29)/20.)
+		for z in range(41,52):
+			var idx=(z+HALF)*SIDE+x+HALF
+			heights[idx]=lerpf(grade,heights[idx],smoothstep(1.25,5.,absf(z-46)))
 
 func _settle():
-	var mat=StandardMaterial3D.new()
-	mat.emission_enabled=true
-	mat.emission=Color("ffac4f")
-	mat.emission_energy_multiplier=7.
-	flame_mesh.material=mat
-	pieces["ember"]=flame_mesh
 	for i in lots.size():
 		var p=lots[i].p
 		var f=lots[i].front
 		var side=f.orthogonal()
 		var angle=atan2(f.x,f.y)
-		var key="hero" if i%3==0 else "house"
-		_place(key,p-side*1.1,angle,9.3/maxf(bounds[key].size.x,bounds[key].size.z),true)
-		var shed="barn" if i%2 else "shed"
-		_place(shed,p+side*5.7-f*5.6,angle,4.7/maxf(bounds[shed].size.x,bounds[shed].size.z),true)
-		var edge=p+f*7.5
-		var paint=COLORS[i%COLORS.size()]
-		edge=preload("dusk_fences.gd").build(self,i,edge,side,f,paint)
-		_tree(p-side*7.-f*4,11.)
-		_place("logs",p-side*7+f*1,angle,.82)
-		for j in 9:
-			_place("bush",edge+side*(j*1.32-7.9)-f*.8,j,rng.randf_range(.62,1.16))
-		_lantern(_point(edge+side*3.6,1.285),i)
-		var walk=p+side*5.6
-		for j in 8:
-			var step=walk+f*(3.7+j*.44)
-			_box(_point(step,.02),Vector3(1.11,.075,.405),"988474" if j%2 else "856f59",Basis(UP,angle))
-		for k in [-1,1]:
-			var stile=edge+side*(5.6+2*k)
-			_box(_point(stile,1.05),Vector3(.09,.058,.17),"3c3128",Basis(UP,angle))
-		if i%3==0:
-			var post=edge+side*7.6
-			_box(_point(post,1.21),Vector3(.13,2.42,.13),"654638")
-			_box(_point(post-side*.25,2.32),Vector3(.74,.11,.13),"473128",Basis(UP,angle))
-			_pendant(post-side*.5)
-	for i in 4:
-		var end=trails[i][1]
-		var side=(end-trails[i][0]).normalized().orthogonal()
-		_fence(end-side*3.5,end+side*3.5,"675345",1.36,false)
-		for j in 8: _tree(end+side*(j-4)*1.5+(end-trails[i][0]).normalized()*3,13.+j*.7)
+		var key="hero" if i in [1,2,5,8,11,14] else "house"
+		var size=8.5 if key=="hero" else 7.72+.35*sin(i*1.52)
+		var centre=p-side*1.46+f*(.28*sin(i*1.8))
+		_place(key,centre,angle,size/bounds[key].size.x,true)
+		var shed="barn" if i%3 else "shed"
+		var utility=p+side*4.44-f*4.26
+		_place(shed,utility,angle,2.88/maxf(bounds[shed].size.x,bounds[shed].size.z),true)
+		var edge=lots[i].fence_edge
+		var paint=COLORS[(i*3+floori(i/4.))%COLORS.size()]
+		preload("dusk_fences.gd").build(self,i,edge,side,f,paint)
+		var gate=edge+side*4.15
+		for j in 7:
+			var step=gate-f*(.32+j*.37)
+			_box(_point(step,.012),Vector3(.88,.055,.34),"806956" if j%2 else "745d4d",Basis(UP,angle))
+		if i%3!=1:
+			_lantern(_point(edge+side*3.45,1.275),i)
+		else:
+			var post=edge+side*4.85
+			_box(_point(post,1.15),Vector3(.122,2.32,.122),"68513a")
+			_box(_point(post-side*.24,2.29),Vector3(.68,.1,.11),"4c392a",Basis(UP,angle))
+			_pendant(post-side*.47)
+		# Crowns lean over the path, leaving the full pedestrian opening clear.
+		var trunk=edge-side*(5.48 if key=="hero" else 5.12)-f*(.86+.25*sin(i))
+		if i not in [2,7,9,12]:
+			_tree(trunk,7.3+1.6*cos(i*2.7))
+			_solid(_point(trunk,1.6),Vector3(.27,3.4,.27))
+		if i%2==0:
+			_place("logs",gate-f*6.7+side*.96,angle,.51)
+		# Backyard partitions and hedges at the ends of each terrace.
+		var back=edge-f*11.6
+		_fence(back-side*6,back+side*6,paint,1.31,false)
+		if absf(edge.y-46+6*side.y)>23.9 or is_equal_approx(absf(edge.y-46+6*side.y),2.):
+			_fence(edge+side*6,back+side*6,paint,1.13,true)
+	for trail in trails:
+		var end=trail[1]
+		_fence(end-Vector2(2.4,0),end+Vector2(2.4,0),"675345",1.3,false)
+		for j in 6:
+			_tree(end+Vector2((j-2.5)*1.76,signf(end.y-46)*3),10.+j*.87,true)
 	preload("dusk_gardens.gd").build(self)
 
 func _verge():
@@ -163,19 +205,22 @@ func _lantern(base,i):
 	add_child(lantern)
 	var lamp=_light(base+UP*.18+Vector3(.17,0,.14),5.8,1.8)
 	lamp.light_color=Color("ff8e36") if i%2 else Color("ffc46e")
-	lamp.shadow_enabled=base.distance_to(_point(Vector2(-20,84)))<32.
+	lamp.shadow_enabled=true
+	lamp.distance_fade_shadow=8.
+	lamp.distance_fade_begin=12.
+	lamp.distance_fade_length=6.
 	lamp.shadow_bias=.046
 	lamp.shadow_normal_bias=.34
-	lamp.light_size=.07
+	lamp.light_size=0.
 	flames.append(lamp)
 
 func _woods():
-	for i in 1020:
-		var p=HEART+Vector2.from_angle(rng.randf_range(0,TAU))*rng.randf_range(27,139)
-		if _field(p).r<8 or _field(p).g<2 or _at(p)<WATER+.4 or p.distance_to(POND)<64: continue
+	for i in 440:
+		var p=HEART+Vector2.from_angle(rng.randf_range(0,TAU))*rng.randf_range(24,70)
+		if _field(p).r<3. or _field(p).g<1.4 or _at(p)<WATER+.4 or p.distance_to(POND)<64: continue
 		var clear=true
 		for lot in lots:
-			if p.distance_to(lot.p)<12: clear=false
+			if p.distance_to(lot.p)<8.6: clear=false
 		if not clear: continue
 		_tree(p,rng.randf_range(8,21),i%4!=0)
 		if p.distance_to(HEART)<95: _solid(_point(p,2),Vector3(.38,4.6,.38))
@@ -191,11 +236,11 @@ func _controls():
 	col.position.y=.89
 	driver.add_child(col)
 	driver.floor_snap_length=.38
-	driver.position=_point(Vector2(-23,86),.06)
+	driver.position=_point(START,.06)
 	add_child(camera)
 	camera.current=true
-	yaw=-.42
-	camera.fov=61
+	yaw=.065
+	camera.fov=64
 	camera.far=350
 	camera.position=driver.position+UP*1.63
 	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
@@ -216,15 +261,37 @@ func _input(ev):
 		pitch=clampf(pitch-ev.relative.y*.002,-1.45,1.45)
 
 func _safe(p:Vector2):
-	return p.distance_to(HEART)<111 and (_on_pier(p) or _at(p)>WATER+.21)
+	var village=Rect2(-31,5,69,82).has_point(p)
+	var bank=p.x>30 and p.x<63 and absf(p.y-46)<13
+	return (village or bank) and (_on_pier(p) or _at(p)>WATER+.21)
 
 func _physics_process(dt):
 	clock_time+=dt
+	var distance=driver.position.x
+	if not dusk_env.volumetric_fog_enabled and distance>23.:
+		dusk_env.volumetric_fog_enabled=true
+	elif dusk_env.volumetric_fog_enabled and distance<20.:
+		dusk_env.volumetric_fog_enabled=false
 	for item in moving_lamps:
 		var gust=sin(clock_time*1.1+item.position.x)*.012
 		item.apply_torque(Vector3(0,0,gust))
 	for i in flames.size():
-		flames[i].light_energy=2.3+.16*sin(clock_time*9+i)+.09*sin(clock_time*17.3+i*8)
+		flames[i].light_energy=1.45+.12*sin(clock_time*9+i)+.09*sin(clock_time*17.3+i*8)
+
+func _material_tiles():
+	# One image per family. Crop the joins before mipmap generation, so even
+	# distant objects never pick up neighbouring atlas colours.
+	var family={"wood":["pine","paint","zinc","stone"],"earth":["soil","turf","litter","gravel"],"living":["leaf","bark","glass","linen"]}
+	for key in family:
+		var path=LOCAL+"dusk_"+key+".png"
+		var image=load(path).get_image() if ResourceLoader.exists(path) else Image.load_from_file(path)
+		if image.is_compressed(): image.decompress()
+		var half_size=image.get_size()/2
+		for i in 4:
+			var origin=Vector2i(i%2,i/2)*half_size+Vector2i(5,5)
+			var tile=image.get_region(Rect2i(origin,half_size-Vector2i(10,10)))
+			tile.generate_mipmaps()
+			atlas_tiles[family[key][i]]=ImageTexture.create_from_image(tile)
 
 func _models():
 	super._models()
@@ -232,6 +299,8 @@ func _models():
 	var mesh=pine.find_child("WinterPine_LOD1",true,false).mesh.duplicate()
 	var foliage=ShaderMaterial.new()
 	foliage.shader=preload("dusk_pine.gdshader")
+	foliage.set_shader_parameter("bark_tile",atlas_tiles.bark)
+	foliage.set_shader_parameter("shoot",atlas_tiles.leaf)
 	foliage.set_shader_parameter("needles",preload("res://assets/models/act1/urman_winter_pine_meshy_v1_texture_0.png"))
 	foliage.set_shader_parameter("detail",preload("res://assets/models/act1/urman_winter_pine_meshy_v1_normal.png"))
 	mesh.surface_set_material(0,foliage)
@@ -241,13 +310,16 @@ func _models():
 	_catalog("../photoworlds/W02/summer-willow-near-2k-v1",{"willow":"SummerWillow_LOD0"},true)
 	var grain=ShaderMaterial.new()
 	grain.shader=preload("dusk_wood.gdshader")
-	grain.set_shader_parameter("planks",load(PAINT+"weathered_wood_boards_albedo.png"))
-	grain.set_shader_parameter("old",load(PAINT+"weathered_wood_boards_v4_albedo.png"))
+	grain.set_shader_parameter("planks",atlas_tiles.pine)
+	grain.set_shader_parameter("old",atlas_tiles.paint)
 	grain.set_shader_parameter("grain_normal",preload("res://assets/materials/act1/painted_palisadnik_pbr_v1/normal.png"))
 	unit.material=grain
+	preload("dusk_surfaces.gd").apply(self)
 
 func _tree(p:Vector2,h:float,wood=false):
-	if p.distance_to(HEART)>146: return
+	if p.distance_to(HEART)>106: return
+	for lot in lots:
+		if p.distance_to(lot.p)<4.9: return
 	if _field(p).r<1.6 or _field(p).g<.8: return
 	var key="needles" if wood or p.distance_to(HEART)>80 else "willow"
 	_place(key,p,rng.randf_range(0,TAU),h/bounds[key].size.y)
@@ -281,9 +353,9 @@ func _far_shore():
 	# Dark crowns break the distant ridge above the low fog bank.
 	var local=RandomNumberGenerator.new()
 	local.seed=1338
-	for j in 470:
+	for j in 146:
 		var theta=local.randf_range(-1.48,1.48)
-		var p=POND+Vector2.from_angle(theta)*local.randf_range(68,119)
+		var p=POND+Vector2.from_angle(theta)*local.randf_range(69,102)
 		if _at(p)<WATER+.4: continue
 		var h=local.randf_range(9.,19.)+sin(theta*8.)*2.
 		_place("needles",p,local.randf_range(0,TAU),h/bounds["needles"].size.y)
@@ -300,3 +372,16 @@ func _far_shore():
 	var lantern=LANTERN.instantiate()
 	lantern.position=Vector3(pier_start.x,_at(pier_start)+.315,pier_start.y+1.06)
 	add_child(lantern)
+
+func _partition():
+	var cells={}
+	for batch in batches.values():
+		var key=batch.kind
+		var step=10. if key in ["board","hero","house","shed","barn"] else 18.
+		for i in batch.xf.size():
+			var xf:Transform3D=batch.xf[i]
+			var id=key+str(Vector2i(floori(xf.origin.x/step),floori(xf.origin.z/step)))
+			if not cells.has(id): cells[id]={"kind":key,"xf":[],"colors":[]}
+			cells[id].xf.append(xf)
+			cells[id].colors.append(batch.colors[i])
+	batches=cells

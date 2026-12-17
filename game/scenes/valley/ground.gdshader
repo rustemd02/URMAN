@@ -4,6 +4,7 @@ uniform sampler2D distance_map : filter_linear, repeat_disable;
 uniform sampler2D grass : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D soil : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D litter : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float span;
 uniform bool dusk=false;
 varying vec3 world;
@@ -49,16 +50,33 @@ void fragment(){
 	SPECULAR=.26;
 	float relief=(agg+grit*.45)*.006*road+(grass_tex.g+dirt_tex.r*.4)*.026*(1.-road);
 	if(dusk){
-		float chips=texture(stone,p*4.3).g;
-		float sand=texture(soil,p*2.7).r;
-		float rough_patch=noise(p*.84)+.34*noise(p*3.2)+.18*noise(p*13.);
-		float damp=smoothstep(.86,1.04,rough_patch+.14*tyre)*road;
-		vec3 aggregate=mix(vec3(.069,.058,.052),vec3(.243,.196,.146),sand+.56*chips);
-		ALBEDO=mix(ALBEDO,aggregate,road*.72)*(.76+.98*chips+.61*sand);
-		ALBEDO*=1.-.45*damp;
-		ROUGHNESS=mix(.88-.3*chips,.19,damp);
-		SPECULAR=.48;
-		relief=(relief+.004*chips+.005*sand)*mix(1.,.12,damp);
+		// Blend two differently oriented footprints, so repeated leaves and
+		// long seams do not form a grid along the lane.
+		vec2 q=vec2(.8*p.x-.6*p.y,.6*p.x+.8*p.y)+vec2(.39,.21);
+		float phase=smoothstep(.22,.78,noise(p*1.41));
+		vec3 sand=mix(texture(soil,p*1.16).rgb,texture(soil,q*.92).rgb,phase);
+		vec3 lawn=mix(texture(grass,p*1.48).rgb,texture(grass,q*1.23).rgb,phase);
+		vec3 chips=texture(stone,q*1.68).rgb;
+		vec3 debris=texture(litter,p*1.84).rgb;
+		// Narrow footpath. The distance texture is shared with the wider
+		// village roads, but neither tyre marks nor tar enter this material.
+		float speck=noise(p*19.);
+		float clump=noise(p*1.23);
+		float edge=min(d,field.y)+.21*(fine-.5)+.18*(clump-.5)+.11*(speck-.5);
+		float earth=1.-smoothstep(-.19,.16,edge);
+		float tread=(1.-smoothstep(.03,.17,abs(d+.435+.057*(fine-.5))))*earth;
+		float hollows=.57*clump+.29*noise(p*3.2)+.14*speck;
+		float damp=smoothstep(.68,.77,hollows+.028*tread)*(1.-smoothstep(-.23,-.04,edge));
+		float gravel_mask=smoothstep(.62,.85,.58*fine+.42*speck)*.74;
+		float fallen=smoothstep(.57,.84,.69*clump+.31*speck)*smoothstep(-.21,.1,edge);
+		vec3 clay=mix(sand,chips,gravel_mask)*(.94+.26*patch);
+		clay*=1.-.085*tread-.36*damp;
+		vec3 turf=mix(lawn*1.32,debris,fallen);
+		ALBEDO=mix(turf,clay,earth);
+		ROUGHNESS=mix(.96-.12*earth-.07*tread-.14*gravel_mask,.15,damp);
+		SPECULAR=mix(.24,.56,damp);
+		relief=mix(turf.g*.021,mix(sand.r*.008,chips.g*.017,gravel_mask)-.003*tread,earth);
+		relief*=mix(1.,.07,damp);
 	}
 	vec3 r1=cross(dFdy(VERTEX),NORMAL),r2=cross(NORMAL,dFdx(VERTEX));
 	float det=dot(dFdx(VERTEX),r1);

@@ -20,7 +20,9 @@ void fragment(){
 	vec3 grain=mix(texture(planks,uv_wood).rgb,texture(old,uv_wood).rgb,seed);
 	float split=texture(planks,uv_wood*vec2(3.1,1.8)).r;
 	float wear=smoothstep(.40,.5,abs(edge)+.095*(split-.37));
-	vec3 pigment=COLOR.rgb*(.43+grain*1.72+split*.67)*(.87+seed*.31);
+	float flake=smoothstep(.03,.25,abs(grain.g-.36)+.12*abs(split-.35));
+	vec3 pigment=COLOR.rgb*(.26+grain*1.94+split*.74)*(.76+seed*.43);
+	pigment=mix(pigment,grain*vec3(.69,.49,.33),.33*flake);
 	ALBEDO=mix(pigment,grain*vec3(.83,.64,.44),wear*.56)*(.69+.31*smoothstep(-.5,-.31,bottom));
 	ROUGHNESS=.84-split*.25;
 	NORMAL_MAP=texture(grain_normal,uv_wood).rgb;
