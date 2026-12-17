@@ -10,6 +10,12 @@ const POND = Vector2(102, 43)
 const WATER = -2.05
 const COLORS = ["708b83","7c4238","9b8763","3d6c6d","71818c","56714c","806245"]
 var rng = RandomNumberGenerator.new()
+const District = preload("district.gd")
+const Houses = preload("summer_houses.gd")
+var ring:Curve3D
+var foundation = 0.0
+var atlas=Control.new()
+var trip = Label.new()
 var roads = []
 var lots = []
 var heights = PackedFloat32Array()
@@ -44,7 +50,10 @@ func _ready():
 	_models()
 	_settle()
 	_pond_walk()
+	_summer()
 	_landscape()
+	ring = District.build(self)
+	_countryside()
 	_publish()
 	_controls()
 	print("Valley | lots=",lots.size()," roads=",roads.size()," loaded_ms=",Time.get_ticks_msec())
@@ -133,7 +142,7 @@ func _road(width:float,coords:Array):
 func _network():
 	mask.fill(Color(10,10,0))
 	# North road, west ridge loop, mill pond loop and short connectors.
-	_road(7.2,[Vector2(-94,338),Vector2(-55,233),Vector2(-50,157),Vector2(-20,94),Vector2(-26,46),Vector2(-14,0),Vector2(-26,-65),Vector2(7,-143),Vector2(66,-205),Vector2(125,-340)])
+	_road(7.2,[Vector2(-94,336),Vector2(-55,233),Vector2(-50,157),Vector2(-20,94),Vector2(-26,46),Vector2(-14,0),Vector2(-26,-65),Vector2(7,-143),Vector2(66,-205),Vector2(125,-340)])
 	_road(5.8,[Vector2(-50,157),Vector2(-108,136),Vector2(-161,83),Vector2(-152,18),Vector2(-180,-43),Vector2(-166,-99),Vector2(-107,-140),Vector2(-38,-128),Vector2(7,-143)])
 	_road(5.5,[Vector2(-20,94),Vector2(45,126),Vector2(121,134),Vector2(195,84),Vector2(190,13),Vector2(162,-48),Vector2(97,-72),Vector2(45,-51),Vector2(-26,-65)])
 	_road(5.7,[Vector2(-152,18),Vector2(-95,3),Vector2(-57,6),Vector2(-14,0),Vector2(24,7),Vector2(45,-51)])
@@ -141,7 +150,7 @@ func _network():
 	_road(4.7,[Vector2(-180,-43),Vector2(-118,-62),Vector2(-73,-73),Vector2(-26,-65)])
 	_road(4.9,[Vector2(24,7),Vector2(26,51),Vector2(45,126)])
 	_road(5.0,[Vector2(97,-72),Vector2(105,-122),Vector2(66,-205)])
-	_road(4.4,[Vector2(-161,83),Vector2(-227,82),Vector2(-269,58),Vector2(-340,70)])
+	_road(4.4,[Vector2(-161,83),Vector2(-227,82),Vector2(-269,58),Vector2(-336,70)])
 	_stroke(Vector2(-18,-5),Vector2(5,-5),7.2)
 	_stroke(Vector2(-13,6),Vector2(7,6),5.5)
 	var total = 0.0
@@ -157,7 +166,11 @@ func _natural(p:Vector2):
 	var rise = 3.6-.024*x + hills*.51 + 9.5*exp(-((p-Vector2(-140,-75))/85).length_squared())
 	var q = (p-POND)/Vector2(57,61)
 	var shore = q.length()+.045*sin(.15*x+.05*z)+.045*cos(.18*z)
-	return lerpf(-5.4,rise,smoothstep(.55,1.48,shore))+rim
+	var y=lerpf(-5.4,rise,smoothstep(.55,1.48,shore))+rim
+	# Level the two approaches so the wheelbase can straddle the terrain seam.
+	var west=smoothstep(275,326,-x)*(1.-smoothstep(6,23,absf(z-70)))
+	var south=smoothstep(274,325,z)*(1.-smoothstep(7,24,absf(x+94)))
+	return lerpf(y,27.,maxf(west,south))
 
 func _at(p:Vector2):
 	var q = (p+Vector2.ONE*HALF).clamp(Vector2.ZERO,Vector2.ONE*(SIDE-1.001))
@@ -181,7 +194,7 @@ func _grade():
 	for z in SIDE:
 		for x in SIDE:
 			heights[z*SIDE+x] = _natural(Vector2(x-HALF,z-HALF))
-	for p in [Vector2(1,-23),Vector2(2,23),Vector2(-43,21)]:
+	for p in [Vector2(1,-23),Vector2(2,23),Vector2(-43,21),Vector2(-42,-18),Vector2(45,28)]:
 		_pad(p,11)
 	# Reject a whole frontage when the far corner crosses a junction or shore.
 	for path in roads:
@@ -193,6 +206,7 @@ func _grade():
 				s += rng.randf_range(22,29)
 				var p = origin-front*rng.randf_range(13.6,15.2)
 				if absf(p.x)>218 or absf(p.y)>193 or (absf(p.x+9)<47 and absf(p.y)<38): continue
+				if p.distance_to(Vector2(45,28))<23 or (p.x>25 and p.x<70 and p.y>27 and p.y<78): continue
 				if _at(p)<.1 or _field(p).r < 6: continue
 				var valid = true
 				for l in lots:
@@ -266,7 +280,7 @@ func _models():
 
 func _batch(key:String,xf:Transform3D,color=Color.WHITE):
 	var tile = Vector2i(floori(xf.origin.x/96),floori(xf.origin.z/96))
-	var id = key+str(tile) if key in ["board","grass","bush","birch","spruce","pine"] else key
+	var id = key+str(tile) if key in ["barn","shed","board","grass","bush","birch","spruce","pine"] else key
 	if not batches.has(id): batches[id]={"kind":key,"xf":[],"colors":[]}
 	batches[id].xf.append(xf)
 	batches[id].colors.append(color)
@@ -341,6 +355,12 @@ func _settle():
 		var f = lots[i].front
 		var side = f.orthogonal()
 		var angle = atan2(f.x,f.y)
+		if p.x < -130 and p.y < 30 and p.y > -105:
+			_building(p,angle,"villa",i)
+			_stroke(p+f*5,p+f*15,1.6,false)
+			for k in [-1,1]:
+				_tree(p+side*8.6*k,9)
+			continue
 		var key = ["house","hero","long","house","gable","house","hero"][rng.randi_range(0,6)]
 		_place(key,p-side*1.35,angle,rng.randf_range(7.5,8.5)/maxf(bounds[key].size.x,bounds[key].size.z),true)
 		var shed = ["bath","shed","barn"][i%3]
@@ -365,7 +385,9 @@ func _settle():
 		for j in 6:
 			_place("bush",edge-side*rng.randf_range(-3,8.6)-f*.56,rng.randf_range(0,TAU),rng.randf_range(.62,1.26))
 	_place("clinic",Vector2(-43,21),PI,.96,true)
-	_centre(Vector2(1,-23),false)
+	_building(Vector2(1,-23),0,"museum",0)
+	_building(Vector2(-42,-18),0,"hotel",0)
+	_building(Vector2(45,28),0,"cafe",0)
 	_centre(Vector2(2,23),true)
 	_stroke(Vector2(1,-15),Vector2(-2,-9),2.1,false)
 	_stroke(Vector2(2,16),Vector2(2,10),2.5,false)
@@ -565,26 +587,6 @@ func _landscape():
 	pond.material_override=surface
 	add_child(pond)
 	_verge()
-	# Low rolling horizon hides the square edge from the road and the overview.
-	var horizon = SurfaceTool.new()
-	horizon.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var horizon_mat=StandardMaterial3D.new()
-	horizon_mat.cull_mode=BaseMaterial3D.CULL_DISABLED
-	horizon_mat.vertex_color_use_as_albedo=true
-	horizon.set_material(horizon_mat)
-	for ring in 6:
-		for k in 180:
-			for corner in [Vector2(0,0),Vector2(1,0),Vector2(0,1),Vector2(1,0),Vector2(1,1),Vector2(0,1)]:
-				var angle=(k+corner.x)*TAU/180.
-				var r=ring+corner.y
-				var y=7+sin(angle*13+r)*5 if r==0 else 21+r*6+sin(angle*12+r*4)*10+cos(angle*7-r)*11
-				horizon.set_color(Color("4a6141").srgb_to_linear().lerp(Color("87928c").srgb_to_linear(),r/6.))
-				horizon.set_normal(UP)
-				horizon.add_vertex(Vector3(cos(angle)*(332+r*81),y,sin(angle)*(332+r*81)))
-	var distant=MeshInstance3D.new()
-	distant.mesh=horizon.commit()
-	distant.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(distant)
 	for i in 5600:
 		var p = Vector2(rng.randf_range(-331,331),rng.randf_range(-331,331))
 		var forest = p.length()>194+16*sin(.053*p.x)+21*cos(.047*p.y)
@@ -597,7 +599,7 @@ func _landscape():
 	for i in 630:
 		var theta = rng.randf_range(0,TAU)
 		var p = POND+Vector2(cos(theta)*57,sin(theta)*61)*rng.randf_range(.68,1.31)
-		if absf(p.y-pier_start.y)<2.1 or _field(p).r < 3 or _at(p)<WATER-.17 or _at(p)>WATER+2.25: continue
+		if _field(p).g<1 or absf(p.y-pier_start.y)<2.1 or _field(p).r < 3 or _at(p)<WATER-.17 or _at(p)>WATER+2.25: continue
 		if _at(p)>WATER+.42 and i%7==0:
 			_tree(p,rng.randf_range(4.,9.))
 		else:
@@ -683,11 +685,20 @@ func _controls():
 	var layer = CanvasLayer.new()
 	add_child(layer)
 	layer.add_child(hint)
-	hint.position=Vector2(42,1010)
-	hint.add_theme_font_size_override("font_size",24)
+	layer.add_child(atlas)
+	atlas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	atlas.draw.connect(_draw_map)
+	atlas.hide()
+	layer.add_child(trip)
+	trip.position=Vector2(24,18)
+	trip.add_theme_font_size_override("font_size",22)
+	trip.add_theme_constant_override("outline_size",6)
+	hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	hint.position=Vector2(24,get_viewport().get_visible_rect().size.y-46)
+	hint.add_theme_font_size_override("font_size",17)
 	hint.add_theme_constant_override("outline_size",6)
 	hint.add_theme_color_override("font_outline_color",Color(0,0,0,.68))
-	hint.text="WASD   движение      1   за рулём      2   пешком      3   облёт · Q/E      R   на въезд      H   скрыть      Esc   курсор"
+	hint.text="M   карта     WASD   движение      1   за рулём      2   пешком      3   облёт · Q/E      R   на въезд      H   скрыть      Esc   курсор"
 	_select(0)
 	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 
@@ -695,6 +706,7 @@ func _select(next:int,reset=false):
 	var p=Vector2(driver.position.x,driver.position.z)
 	if reset or driver.position==Vector3.ZERO: p=Vector2(-20.25,84)
 	if next==2:
+		if _outside(p): return
 		camera.position=Vector3(127,186,211)
 		camera.look_at(Vector3(-15,2,-4))
 		yaw=camera.rotation.y
@@ -703,7 +715,7 @@ func _select(next:int,reset=false):
 		if mode==2 and not reset:
 			var q=Vector2(camera.position.x,camera.position.z)
 			if _safe(q) and _field(q).r < -1.3: p=q
-		if next==0 and (_field(p).r>-.9 or _at(p)<WATER+.25):
+		if not _outside(p) and next==0 and (_field(p).r>-.9 or _at(p)<WATER+.25):
 			var best_distance=INF
 			for road in roads:
 				var closest=road.get_closest_point(p)
@@ -715,7 +727,9 @@ func _select(next:int,reset=false):
 					driver.position=_point(closest)
 			p=Vector2(driver.position.x,driver.position.z)
 		if reset: heading=.16
-		driver.position=_point(p,.09)
+		if not _outside(p): driver.position=_point(p,.09)
+		elif next==0:
+			driver.position=ring.get_closest_point(driver.position)+UP*.12
 		if next==1 and p.x>=pier_start.x and p.x<=pier_end.x and absf(p.y-pier_start.y)<1.12: driver.position.y=WATER+.55
 		driver.velocity=Vector3.ZERO
 		car.visible=next==0
@@ -734,13 +748,23 @@ func _notification(what):
 
 func _input(ev):
 	if ev is InputEventKey and ev.pressed and not ev.echo:
+		if ev.physical_keycode==KEY_M:
+			atlas.visible=not atlas.visible
+			atlas.queue_redraw()
+			return
+		if atlas.visible:
+			if ev.physical_keycode==KEY_ESCAPE: atlas.hide()
+			return
 		match ev.physical_keycode:
 			KEY_1: _select(0)
 			KEY_2: _select(1)
 			KEY_3: _select(2)
 			KEY_R: _select(0,true)
-			KEY_H: hint.visible=not hint.visible
+			KEY_H:
+				hint.visible=not hint.visible
+				trip.visible=hint.visible
 			KEY_ESCAPE: Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	if atlas.visible: return
 	if ev is InputEventMouseButton and ev.pressed: Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 	if ev is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
 		yaw-=ev.relative.x*.0025
@@ -750,10 +774,15 @@ func _on_pier(p:Vector2):
 	return mode==1 and p.x>=pier_start.x and p.x<pier_end.x-.18 and absf(p.y-pier_start.y)<1.07
 
 func _safe(p:Vector2):
-	return _on_pier(p) or absf(p.x)<HALF-6 and absf(p.y)<HALF-6 and _at(p)>WATER+.21
+	if _outside(p):
+		var near = ring.get_closest_point(Vector3(p.x,driver.position.y,p.y))
+		return p.distance_to(Vector2(near.x,near.z)) < (4.5 if maxf(absf(p.x),absf(p.y))<350 else 44.)
+	return _on_pier(p) or _at(p)>WATER+.21
 
 func _physics_process(dt):
-	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED: return
+	if atlas.visible or Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED: return
+	if Engine.get_physics_frames()%12==0:
+		_update_trip()
 	var axes=Input.get_vector("move_left","move_right","move_forward","move_backward")
 	var fast=Input.is_physical_key_pressed(KEY_SHIFT)
 	if mode==2:
@@ -765,7 +794,7 @@ func _physics_process(dt):
 	else:
 		var velocity=Vector3.ZERO
 		if mode==0:
-			var target=-axes.y*(18 if axes.y<0 else 6)
+			var target=-axes.y*(10 if axes.y<0 else 6)
 			if Input.is_physical_key_pressed(KEY_SPACE): target=0
 			speed=move_toward(speed,target,dt*(12. if target*speed<=0 else 5.))
 			var turn=-axes.x*clampf(speed*.28,-1,1)*1.02*dt
@@ -800,3 +829,128 @@ func _view():
 		var query=PhysicsRayQueryParameters3D.create(origin,dest,1,[driver.get_rid()])
 		var hit=get_world_3d().direct_space_state.intersect_ray(query)
 		camera.position=dest if hit.is_empty() else hit.position+hit.normal*.2
+
+func _outside(p:Vector2):
+	return maxf(absf(p.x),absf(p.y))>HALF
+
+func box(x,y,z,sx,sy,sz,paint,angle=0.,roll=0.):
+	_box(Vector3(x,foundation+y,z),Vector3(sx,sy,sz),paint,Basis(UP,angle)*Basis(Vector3.BACK,roll))
+
+func _building(p,angle,kind,index):
+	foundation=_at(p)
+	Houses.build(self,p.x,p.y,angle,kind,index)
+	_solid(_point(p,2.4),Vector3(14,5,10),Basis(UP,angle))
+
+func _summer():
+	_stroke(Vector2(-42,-12),Vector2(-42,6),2.,false)
+	var walk=[Vector2(7,6),Vector2(19,11),Vector2(30,34),Vector2(45,38),Vector2(45,46),Vector2(42,60),Vector2(32,77)]
+	for i in range(1,walk.size()):
+		_stroke(walk[i-1],walk[i],1.45,false)
+	# Dancing lawn between the cafe and the landing.
+	_stroke(Vector2(41,40),Vector2(49,40),4.1,false)
+	for z in [36,44]:
+		for x in [39,51]:
+			_box(_point(Vector2(x,z),1.85),Vector3(.1,3.8,.1),"674535")
+		var last=_point(Vector2(39,z),3.7)
+		for j in range(1,17):
+			var t=j/16.
+			var bulb=_point(Vector2(39,z),3.7).lerp(_point(Vector2(51,z),3.7),t)-UP*.65*sin(PI*t)
+			_beam(last,bulb,.026,"413b35")
+			_box(bulb-UP*.09,Vector3(.13,.19,.13),["fff0bf","ef8565","8bcac9"][j%3])
+			last=bulb
+	for k in 6:
+		_tree(Vector2(35+k*.6,50+k*3.1),8.5+sin(k))
+	# Moored skiff, transverse seats and oars.
+	var boat=Vector3(pier_end.x-2.7,WATER+.09,48.5)
+	for j in range(-9,10):
+		var width=.73-.53*pow(absf(j/9.),2)
+		var c=boat+Vector3(j*.21,.13*pow(j/9.,2),0)
+		_box(c,Vector3(.22,.19,width*2),"856043")
+		for side in [-1,1]:
+			_box(c+Vector3(0,.15,width*side),Vector3(.23,.36,.085),"397576")
+			_box(c+Vector3(0,.34,width*side),Vector3(.23,.05,.1),"f5d9a1")
+		if j in [-5,0,5]: _box(c+UP*.25,Vector3(.29,.065,width*2),"bc9061")
+	_beam(boat+Vector3(-1,.48,-.5),boat+Vector3(1,.48,.5),.055,"ddac78")
+
+const AREAS = ["Берёзовая аллея","Сенокос","Сосновый бор","Ферма","Дальний луг","Еловый перевал","Сады","Южный въезд"]
+
+func _countryside():
+	var length=ring.get_baked_length()
+	for s in range(60,int(length)-60,10):
+		var area=floori(8*s/length)
+		var center=ring.sample_baked(s)
+		var along=(ring.sample_baked(s+1)-ring.sample_baked(s-1)).normalized()
+		var lateral=along.cross(UP).normalized()
+		for sign_x in [-1,1]:
+			var forest=area in [2,5] or (area==7 and sign_x<0)
+			var orchard=area==6 or area==0
+			var farm=area==3 and sign_x>0 and s%510<120
+			if farm:
+				if s%30==0:
+					var key="barn" if s%60==0 else "shed"
+					var b=bounds[key]
+					var scale_by=13./maxf(b.size.x,b.size.z)
+					var rot=Basis(UP,atan2(-lateral.x,-lateral.z))
+					var pos=center+lateral*14+UP*(District.rise(s,14)+b.size.y*.5*scale_by-.25)
+					_batch(key,Transform3D(rot.scaled(Vector3.ONE*scale_by),pos-rot*b.get_center()*scale_by))
+					_solid(pos,b.size*scale_by,rot)
+				continue
+			if area==1 and s%70==0:
+				for k in 4:
+					var d=sign_x*(12+k*5.)
+					var pos=center+lateral*d+UP*(District.rise(s,d)+.64)
+					for j in 6:
+						_box(pos,Vector3(1.55,1.52,.46),"cca45a",Basis(UP,atan2(lateral.x,lateral.z))*Basis(Vector3.RIGHT,j*PI/6))
+			for j in (6 if forest else (3 if orchard else 2)):
+				var offset=sign_x*(8.+j*11. if orchard else rng.randf_range(8 if forest else 37,72))
+				if not forest and not orchard and sin(s*.016+sign_x)<-.4: continue
+				var key=("pine" if area==2 else "spruce") if forest else "birch"
+				var h=rng.randf_range(10,21) if forest else rng.randf_range(6,12)
+				var scale_by=h/bounds[key].size.y
+				var rot=Basis(UP,rng.randf_range(0,TAU))
+				var pos=center+lateral*offset+UP*(District.rise(s,offset)+h*.5-.48)
+				_batch(key,Transform3D(rot.scaled(Vector3.ONE*scale_by),pos-rot*bounds[key].get_center()*scale_by))
+
+func _update_trip():
+	var p=Vector2(driver.position.x,driver.position.z)
+	var area="Купеческая площадь"
+	if _outside(p):
+		var s=ring.get_closest_offset(driver.position)
+		area="%s   ·   %.1f / %.1f км" % [AREAS[mini(7,floori(8*s/ring.get_baked_length()))],s/1000.,ring.get_baked_length()/1000.]
+	elif p.x < -140: area="Верхняя улица   ·   на запад к большому кругу"
+	elif p.x > 25: area="Мельничный пруд   ·   кафе и причал"
+	elif p.y > 55: area="К площади прямо   ·   у мечети налево к большому кругу"
+	elif p.y < -40: area="Северная улица"
+	trip.text=area+("     %d км/ч" % roundi(absf(speed)*3.6) if mode==0 else "")
+
+func _draw_map():
+	var size=atlas.size
+	var center=size*.5
+	var local=not _outside(Vector2(driver.position.x,driver.position.z))
+	var scale_by=minf(size.x,size.y)/(760. if local else 7100.)
+	var offset=center if local else center+Vector2(2760,-2040)*scale_by
+	atlas.draw_rect(Rect2(Vector2.ZERO,size),Color("142f2bfa"))
+	if local:
+		atlas.draw_circle(offset+POND*scale_by,53*scale_by,Color("4e989e"))
+		for l in lots:
+			atlas.draw_rect(Rect2(offset+(l.p-Vector2(4,4))*scale_by,Vector2(8,8)*scale_by),Color("987954"))
+		for road in roads:
+			var line=PackedVector2Array()
+			for p in road.get_baked_points(): line.append(offset+p*scale_by)
+			atlas.draw_polyline(line,Color("f1e2bb"),3.,true)
+		for p in [Vector2(-42,-18),Vector2(1,-23),Vector2(45,28)]:
+			atlas.draw_circle(offset+p*scale_by,5,Color("ff946d"))
+		for item in [[-320,54,"← Большой круг"],[-116,-36,"Отель   Музей"],[48,23,"Кафе"],[53,57,"Причал"],[-78,309,"Большой круг ↓"],[-219,-108,"Верхняя улица"]]:
+			atlas.draw_string(ThemeDB.fallback_font,offset+Vector2(item[0],item[1])*scale_by,item[2])
+	else:
+		var line=PackedVector2Array()
+		for p in ring.get_baked_points(): line.append(offset+Vector2(p.x,p.z)*scale_by)
+		atlas.draw_polyline(line,Color("f1e2bb"),3.,true)
+		for j in 8:
+			var p=ring.sample_baked((j+.5)*ring.get_baked_length()/8.)
+			atlas.draw_string(ThemeDB.fallback_font,offset+Vector2(p.x,p.z)*scale_by+Vector2(6,-8),AREAS[j])
+		atlas.draw_string(ThemeDB.fallback_font,offset,"Деревня")
+	var here=offset+Vector2(driver.position.x,driver.position.z)*scale_by
+	atlas.draw_circle(here,8,Color("fa653b"))
+	atlas.draw_line(here,here-Vector2(sin(heading),cos(heading))*19,Color.WHITE,3)
+	atlas.draw_string(ThemeDB.fallback_font,Vector2(24,36),"УРМАН     /     M   вернуться",HORIZONTAL_ALIGNMENT_LEFT,-1,20)

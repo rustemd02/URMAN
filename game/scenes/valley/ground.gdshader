@@ -21,6 +21,7 @@ void fragment(){
 	vec2 p=world.xz;
 	vec2 uv=(p+span*.5+.25)/(span+.5);
 	vec2 field=texture(distance_map,uv).rg;
+	if (span < 0.) field = UV;
 	float d=field.x;
 	float patch=noise(p*.24);
 	float fine=noise(p*3.);
