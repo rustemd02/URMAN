@@ -1,0 +1,8 @@
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Staging/
+Content/Dusk/
+*.xcworkspace/
+__pycache__/

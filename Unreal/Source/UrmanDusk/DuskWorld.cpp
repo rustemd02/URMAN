@@ -1,0 +1,215 @@
+#include "DuskWorld.h"
+#include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Engine/Canvas.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerStart.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Modules/ModuleManager.h"
+
+IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, UrmanDusk, "UrmanDusk");
+
+ADuskMode::ADuskMode()
+{
+    DefaultPawnClass=ADuskWalker::StaticClass();
+    HUDClass=ADuskHUD::StaticClass();
+}
+void ADuskMode::InitGame(const FString& Map,const FString& Options,FString& Error)
+{
+    Super::InitGame(Map,Options,Error);
+    GetWorld()->SpawnActor<APlayerStart>(FVector(0,2490,105),FRotator(0,-90,0));
+    GetWorld()->SpawnActor<ADuskWorld>();
+}
+ADuskWalker::ADuskWalker()
+{
+    PrimaryActorTick.bCanEverTick=true;
+    auto* Camera=CreateDefaultSubobject<UCameraComponent>(TEXT("Eyes"));
+    Camera->SetupAttachment(GetRootComponent());
+    Camera->SetRelativeLocation(FVector(0,0,75));
+    Camera->bUsePawnControlRotation=true;
+    Camera->FieldOfView=84;
+    auto& Post=Camera->PostProcessSettings;
+    Post.bOverride_AutoExposureMethod=true;
+    Post.AutoExposureMethod=AEM_Manual;
+    Post.bOverride_AutoExposureApplyPhysicalCameraExposure=true;
+    Post.AutoExposureApplyPhysicalCameraExposure=false;
+    GetCharacterMovement()->MaxAcceleration=940;
+    GetCharacterMovement()->BrakingDecelerationWalking=1150;
+}
+void ADuskWalker::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    auto* P=Cast<APlayerController>(Controller);
+    if(!P) return;
+    float X,Y;
+    P->GetInputMouseDelta(X,Y);
+    auto R=P->GetControlRotation();
+    R.Yaw+=X*.124;
+    R.Pitch=FMath::Clamp(FRotator::NormalizeAxis(R.Pitch-Y*.124),-84.,84.);
+    P->SetControlRotation(R);
+    GetCharacterMovement()->MaxWalkSpeed=P->IsInputKeyDown(EKeys::LeftShift)?420:173;
+    const FVector F=FRotator(0,R.Yaw,0).Vector();
+    AddMovementInput(F,int(P->IsInputKeyDown(EKeys::W))-int(P->IsInputKeyDown(EKeys::S)));
+    AddMovementInput(FVector::CrossProduct(FVector::UpVector,F),int(P->IsInputKeyDown(EKeys::D))-int(P->IsInputKeyDown(EKeys::A)));
+}
+ADuskWorld::ADuskWorld()
+{
+    PrimaryActorTick.bCanEverTick=true;
+    SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Village")));
+}
+static void Paint(UStaticMeshComponent* Part,const TCHAR* Asset,FColor Color,float Power)
+{
+    if(auto* Mat=LoadObject<UMaterialInterface>(nullptr,Asset))
+    {
+        auto* MID=Part->CreateDynamicMaterialInstance(0,Mat);
+        if(!MID) return;
+        MID->SetVectorParameterValue(TEXT("Tint"),FLinearColor::FromSRGBColor(Color));
+        if(Power>0) MID->SetScalarParameterValue(TEXT("Power"),Power);
+    }
+}
+UStaticMeshComponent* ADuskWorld::Box(FVector At,FVector Size,FColor Color,FRotator Rot,bool Solid)
+{
+    auto* Part=NewObject<UStaticMeshComponent>(this);
+    Part->SetupAttachment(RootComponent);
+    Part->SetMobility(EComponentMobility::Movable);
+    Part->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
+    Part->SetRelativeTransform(FTransform(Rot,At,Size*.01));
+    Part->SetCollisionProfileName(Solid?TEXT("BlockAll"):TEXT("NoCollision"));
+    Paint(Part,TEXT("/Game/Dusk/M_Surface.M_Surface"),Color,0);
+    Part->RegisterComponent();
+    return Part;
+}
+UStaticMeshComponent* ADuskWorld::Glow(FVector At,FVector Size,FColor Color,float Intensity)
+{
+    auto* Part=Box(At,Size,Color,FRotator::ZeroRotator,false);
+    Paint(Part,TEXT("/Game/Dusk/M_Glow.M_Glow"),Color,Intensity);
+    Part->SetCastShadow(false);
+    return Part;
+}
+UStaticMeshComponent* ADuskWorld::Model(FString Name,FVector Bottom,float Width,float Yaw,bool Solid)
+{
+    auto* Mesh=LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/Dusk/%s.%s"),*Name,*Name));
+    if(!Mesh) return nullptr;
+    auto* Part=Box(Bottom,FVector(100),FColor::White,FRotator::ZeroRotator,false);
+    Part->SetStaticMesh(Mesh);
+    Part->EmptyOverrideMaterials();
+    auto Bounds=Mesh->GetBoundingBox();
+    FVector Pivot=Bounds.GetCenter();
+    Pivot.Z=Bounds.Min.Z;
+    const double Scale=Width/FMath::Max(.001,Bounds.GetSize().Y);
+    FRotator R(0,Yaw,0);
+    Part->SetWorldTransform(FTransform(R,Bottom-R.RotateVector(Pivot*Scale),FVector(Scale)));
+    if(Solid) Box(Bottom+FVector(0,0,170),FVector(530,Width*.72,340),FColor::Black)->SetVisibility(false);
+    return Part;
+}
+UPointLightComponent* ADuskWorld::Lamp(FVector At,FColor Tint,float Power,float Radius)
+{
+    auto* Light=NewObject<UPointLightComponent>(this);
+    Light->SetupAttachment(RootComponent);
+    Light->SetRelativeLocation(At);
+    Light->SetIntensityUnits(ELightUnits::Lumens);
+    Light->SetIntensity(Power);
+    Light->SetLightColor(FLinearColor::FromSRGBColor(Tint));
+    Light->SetAttenuationRadius(Radius);
+    Light->SetSourceRadius(5);
+    Light->RegisterComponent();
+    return Light;
+}
+void ADuskWorld::Forest()
+{
+    FRandomStream R(950);
+    auto Edge=[&](FVector A,FVector B,FVector Outside)
+    {
+        FVector Axis=(B-A).GetSafeNormal();
+        double Length=(B-A).Size();
+        Box((A+B)*.5+FVector(0,0,200),FVector(Length+16,36,480),FColor::Black,Axis.Rotation())->SetVisibility(false);
+        for(int Row=0;Row<3;Row++)
+        for(double D=0;D<Length;D+=R.FRandRange(143,240))
+        {
+            FVector P=A+Axis*D+Outside*(Row*240+R.FRandRange(50,150));
+            Model(TEXT("Pine"),P-FVector(0,0,35),R.FRandRange(370,650),R.FRandRange(0,360),false);
+        }
+    };
+    Edge({-1100,-2750,0},{-1100,2750,0},{-1,0,0});
+    for(int S:{-1,1})
+    {
+        Edge(FVector(-1100,S*2750,0),FVector(1100,S*2750,0),FVector(0,S,0));
+        Edge(FVector(1100,S*2750,0),FVector(1100,S*275,0),FVector(1,0,0));
+        Edge(FVector(1100,S*275,0),FVector(3200,S*275,0),FVector(0,S,0));
+    }
+    Edge({7400,-4100,0},{7400,4100,0},{1,0,0});
+}
+void ADuskWorld::BeginPlay()
+{
+    Super::BeginPlay();
+    Box({-400,0,-55},{7200,9000,110},FColor(65,68,42));
+    auto* Lane=Box({0,0,-2},{178,5500,5},FColor(98,72,48));
+    auto* Path=Box({1600,0,-1.9},{3200,158,5},FColor(98,72,48));
+    if(auto* Earth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Earth.M_Earth")))
+    {
+        Lane->SetMaterial(0,Earth);
+        Path->SetMaterial(0,Earth);
+    }
+    auto* Water=Box({5300,0,-40},{4200,9000,10},FColor(26,42,55),FRotator::ZeroRotator,false);
+    Paint(Water,TEXT("/Game/Dusk/M_Water.M_Water"),FColor(30,48,59),0);
+    Box({9100,0,-180},{3400,9600,360},FColor(38,51,40));
+    // Keep the banks and the deck walkable, including the return trip.
+    for(int S:{-1,1})
+    {
+        Box(FVector(3820,127*S,105),{1280,24,280},FColor::Black)->SetVisibility(false);
+        Box(FVector(3210,216*S,105),{24,202,280},FColor::Black)->SetVisibility(false);
+    }
+    Box({4400,0,105},{20,240,280},FColor::Black)->SetVisibility(false);
+    auto* Moon=NewObject<UDirectionalLightComponent>(this);
+    Moon->SetupAttachment(RootComponent);
+    Moon->SetRelativeRotation(FRotator(-19,132,0));
+    Moon->SetLightColor(FLinearColor(.42f,.57f,1));
+    Moon->SetIntensity(1.25f);
+    Moon->RegisterComponent();
+    auto* Fog=NewObject<UExponentialHeightFogComponent>(this);
+    Fog->SetupAttachment(RootComponent);
+    Fog->SetFogDensity(.034f);
+    Fog->SetFogHeightFalloff(.67f);
+    Fog->SetVolumetricFog(true);
+    Fog->RegisterComponent();
+    Forest();
+    BuildHouses();
+    BuildPond();
+}
+void ADuskWorld::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    auto* PC=GetWorld()->GetFirstPlayerController();
+    if(!PC || !PC->GetPawn()) return;
+    FVector Eye; FRotator R;
+    PC->GetPlayerViewPoint(Eye,R);
+    Time+=Dt;
+    const double Dist=FVector::Dist2D(Eye,CombAt);
+    bPrompt=!bHeld && Dist<180.;
+    if(Dist<180. && PC->WasInputKeyJustPressed(EKeys::E))
+    {
+        bHeld=!bHeld;
+        bPrompt=false;
+        for(auto* Part:CombParts) Part->SetVisibility(!bHeld);
+        Sound(TEXT("Metal"),CombAt,.26f,bHeld?1.06f:.84f);
+    }
+    Dread=FMath::FInterpTo(Dread,bHeld?float(FMath::SmoothStep(200.,4600.,Dist)):0.f,Dt,1.35f);
+    TickPond(Dt,Eye,R.Vector());
+    TickHouses(Dt,Eye,Dread);
+    TickSound(Dt,Eye,R.Vector(),Dread);
+}
+void ADuskHUD::DrawHUD()
+{
+    Super::DrawHUD();
+    for(TActorIterator<ADuskWorld> It(GetWorld());It;++It)
+        if(It->bPrompt && Canvas)
+            DrawText(TEXT("E   Взять гребень"),FLinearColor::White,Canvas->SizeX*.5f-72,Canvas->SizeY*.87f,nullptr,1.4f);
+}
