@@ -2,14 +2,25 @@ extends Node
 
 const Garden = preload("garden.gd")
 const Lantern = preload("dusk_lantern.gd")
+var compact_render := OS.get_environment("URMAN_COMPACT_RENDER") == "1"
 var current: Node
 var night: Node3D
+var winter := false
 var wick: OmniLight3D
 var crt: OmniLight3D
 var song: AudioStreamPlayer3D
 var clock := 0.0
 var check := 0.0
 var wood: ShaderMaterial
+var glow: ShaderMaterial
+var hinge: Node3D
+var passage := 0.0
+
+func _ready() -> void:
+	if OS.get_environment("URMAN_QUIET_START") == "1" and not get_window().has_meta("quiet_started"):
+		get_window().set_meta("quiet_started",true)
+		get_window().mode = Window.MODE_MINIMIZED
+		print("Quiet start: ",AudioServer.get_driver_name()," mode ",get_window().mode)
 
 func _process(delta: float) -> void:
 	check -= delta
@@ -19,6 +30,9 @@ func _process(delta: float) -> void:
 		if world and world != current and world.has_node("InhabitedVillage"):
 			current = world
 			night = world.get_node_or_null("Act1CoreWorldGreybox/SeasonGardens/SummerNight") as Node3D
+			winter = not world.has_node("Act1CoreWorldGreybox/SeasonGardens")
+			if winter:
+				night = world.get_node_or_null("WinterHouseLights") as Node3D
 			if night:
 				_dress(world)
 		if is_instance_valid(song):
@@ -29,10 +43,17 @@ func _process(delta: float) -> void:
 					song.play()
 			elif song.playing:
 				song.stop()
+	if compact_render:
+		_budget()
 	if not is_instance_valid(night):
 		return
 	clock += delta
 	var lit := night.is_visible_in_tree()
+	if is_instance_valid(hinge):
+		var target := 1.0 if hinge.rotation.y > .84 else 0.0
+		if passage != target:
+			passage = move_toward(passage,target,delta*.22)
+			glow.set_shader_parameter("passage",passage)
 	if is_instance_valid(wick):
 		wick.get_parent().visible = lit
 		wick.light_energy = .66 + .034*sin(clock*8.7) + .019*sin(clock*14.1)
@@ -53,8 +74,14 @@ func _dress(world: Node) -> void:
 	var gate := world.get_node_or_null("Act1CoreWorldGreybox/BabaiYardSideGateExploration/BabaiYardLooseSideGate") as Node3D
 	if not gate:
 		return
+	hinge = gate.get_node("LooseBoardHinge")
+	if winter:
+		_dim_frontage(gate)
 	_wicket(gate)
-	_flowers(gate)
+	_lane(gate)
+	if not winter:
+		_yard_path(gate)
+		_flowers(gate)
 	var closest: Node3D
 	var linen := StandardMaterial3D.new()
 	linen.albedo_texture = preload("dusk_living.png")
@@ -106,6 +133,9 @@ func _wicket(gate: Node3D) -> void:
 	fixed.material_override = wood
 	fixed.name = "WicketCanopy"
 	gate.add_child(fixed)
+	if winter:
+		for side in [-1.,1.]:
+			_snow_cap(fixed,Vector3(-.14+.205*side,2.351,.68),Vector3(.456,.062,2.115),-.39*side)
 	var flame := Node3D.new()
 	gate.add_child(flame)
 	Lantern.mount(flame, preload("res://assets/generated/summer_lantern.glb"), Vector3(.084,1.484,1.51))
@@ -139,7 +169,7 @@ func _flowers(gate: Node3D) -> void:
 		batch.instance_count = 3
 		for j in 3:
 			var z := -2.37-i*.35 if j == 0 else (1.72+i*.133 if j == 1 else -2.58-i*.35)
-			var pos := Vector3(rng.randf_range(.15,.34),0,z)
+			var pos := Vector3(rng.randf_range(.15,.34) if j==1 else -.21,0,z)
 			batch.set_instance_transform(j, Transform3D(Basis(Vector3.UP,rng.randf()*TAU),pos))
 		patch.multimesh = batch
 		patch.visibility_range_end = 29
@@ -169,3 +199,150 @@ func _curtain(window: Node3D, linen: Material) -> void:
 	fabric.visibility_range_end = 24
 	fabric.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	pane.add_child(fabric)
+
+func _yard_path(gate: Node3D) -> void:
+	var swarm := MultiMeshInstance3D.new()
+	swarm.name = "PorchFireflies"
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	var quad := QuadMesh.new()
+	quad.size = Vector2(.137,.137)
+	glow = ShaderMaterial.new()
+	glow.shader = preload("fireflies.gdshader")
+	quad.material = glow
+	batch.mesh = quad
+	batch.instance_count = 17
+	for i in batch.instance_count:
+		batch.set_instance_transform(i, Transform3D.IDENTITY)
+	batch.custom_aabb = AABB(Vector3(-3.4,0,-.8),Vector3(4.6,2.,5.6))
+	swarm.multimesh = batch
+	swarm.visibility_range_end = 17
+	swarm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gate.add_child(swarm)
+	swarm.visible = night.visible
+	night.visibility_changed.connect(func(): swarm.visible = night.visible)
+	passage = 1. if hinge.rotation.y > 1. else 0.
+	glow.set_shader_parameter("passage",passage)
+
+func _ground(gate: Node3D, p: Vector3) -> Vector3:
+	var at := gate.to_global(p)
+	var probe := PhysicsRayQueryParameters3D.create(at+Vector3.UP*.21, at-Vector3.UP*.55, 1)
+	var hit := gate.get_world_3d().direct_space_state.intersect_ray(probe)
+	if not hit.is_empty() and hit.normal.y > .84:
+		return gate.to_local(hit.position)
+	return p
+
+func _lane(gate: Node3D) -> void:
+	await get_tree().physics_frame
+	if not is_instance_valid(gate):
+		return
+	var curve := Curve3D.new()
+	for point in [Vector3(1.34,0,3.78),Vector3(1.13,0,2.4),Vector3(.66,0,1.08),Vector3(0,0,.68),Vector3(-.75,0,.8),Vector3(-1.22,0,1.54),Vector3(-1.26,0,2.8),Vector3(-1.65,0,3.67),Vector3(-2.44,0,4.14)]:
+		curve.add_point(point)
+	var length := curve.get_baked_length()
+	var trail := SurfaceTool.new()
+	trail.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("path.gdshader")
+	mat.set_shader_parameter("winter",winter)
+	mat.set_shader_parameter("earth",preload("res://assets/textures/painterly/snow_trampled_v2_albedo.png") if winter else preload("dusk_earth.png"))
+	trail.set_material(mat)
+	for i in 45:
+		var t := float(i)/44.
+		var at := curve.sample_baked(t*length,true)
+		var lateral := Vector3.UP.cross(curve.sample_baked(minf(length,t*length+.18),true)-curve.sample_baked(maxf(0,t*length-.18),true)).normalized()
+		for j in 3:
+			var p := at+lateral*(j-1)*(.46+.046*sin(i*1.35+j))
+			trail.set_normal(Vector3.UP)
+			trail.set_uv(Vector2(.5*j,t*3.8))
+			trail.add_vertex(_ground(gate,p)+Vector3.UP*.017)
+		if i>0:
+			for j in 2:
+				for k in [0,1,3,3,1,4]:
+					trail.add_index((i-1)*3+j+k)
+	var path := MeshInstance3D.new()
+	path.name = "WornGardenPath"
+	path.mesh = trail.commit()
+	path.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	path.visibility_range_end = 24
+	gate.add_child(path)
+	var seat := _ground(gate,Vector3(.40,0,-3.22))
+	var body := StaticBody3D.new()
+	body.name = "LaneBench"
+	body.position = seat
+	body.rotation.y = PI*.5
+	gate.add_child(body)
+	var bench := preload("res://assets/generated/village_bench.glb").instantiate()
+	bench.scale.x = .86
+	body.add_child(bench)
+	if winter:
+		_snow_cap(body,Vector3(0,.481,.05),Vector3(1.64,.047,.49),0.)
+	for back in [false,true]:
+		var contact := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(1.63,.43,.09 if back else .48)
+		contact.position = Vector3(0,.66 if back else .235,-.215 if back else .05)
+		contact.shape = box
+		body.add_child(contact)
+
+var limited_camera: Camera3D
+var previous_far := 0.
+var previous_scale := 1.
+var previous_lod := 1.
+var previous_aa := Viewport.MSAA_DISABLED
+
+func _budget() -> void:
+	var viewport := get_viewport()
+	var camera := viewport.get_camera_3d()
+	var active := is_instance_valid(hinge) and hinge.is_visible_in_tree() and camera and camera.global_position.distance_squared_to(hinge.global_position)<324.
+	if is_instance_valid(limited_camera) and (not active or limited_camera != camera):
+		limited_camera.far = previous_far
+		viewport.scaling_3d_scale = previous_scale
+		viewport.mesh_lod_threshold = previous_lod
+		viewport.msaa_3d = previous_aa
+		limited_camera = null
+	if not active:
+		return
+	if not is_instance_valid(limited_camera):
+		limited_camera = camera
+		previous_far = camera.far
+		previous_scale = viewport.scaling_3d_scale
+		previous_lod = viewport.mesh_lod_threshold
+		previous_aa = viewport.msaa_3d
+	var pixels := viewport.get_visible_rect().size
+	camera.far = minf(previous_far,37.)
+	viewport.scaling_3d_scale = minf(previous_scale,sqrt(780000./maxf(1.,pixels.x*pixels.y)))
+	viewport.msaa_3d = Viewport.MSAA_DISABLED
+	viewport.mesh_lod_threshold = maxf(4.,previous_lod)
+
+func _snow_cap(parent: Node3D, at: Vector3, size: Vector3, pitch: float) -> void:
+	var snow := MeshInstance3D.new()
+	var slab := BoxMesh.new()
+	slab.size = size
+	var surface := StandardMaterial3D.new()
+	surface.albedo_texture = preload("res://assets/textures/painterly/snow_fresh_v1_albedo.png")
+	surface.roughness = .93
+	slab.material = surface
+	snow.mesh = slab
+	snow.position = at
+	snow.rotation.z = pitch
+	snow.visibility_range_end = 31
+	parent.add_child(snow)
+
+func _dim_frontage(gate: Node3D) -> void:
+	# Leave the porch lantern and neighbouring parcels in their existing cells.
+	for row in night.get_children():
+		if not row is MultiMeshInstance3D:
+			continue
+		var batch: MultiMesh = row.multimesh
+		var count := 0
+		for i in batch.instance_count:
+			var pose := batch.get_instance_transform(i)
+			var local := gate.to_local(row.to_global(pose.origin))
+			if local.x < -3.4 and local.x > -5.7 and absf(local.z-4.29)<8. and local.y>2.32:
+				continue
+			if i != count:
+				batch.set_instance_transform(count,pose)
+				batch.set_instance_color(count,batch.get_instance_color(i))
+			count += 1
+		batch.visible_instance_count = count
