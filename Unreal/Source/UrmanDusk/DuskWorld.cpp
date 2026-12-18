@@ -103,9 +103,11 @@ UStaticMeshComponent* ADuskWorld::Model(FString Name,FVector Bottom,float Width,
     Part->EmptyOverrideMaterials();
     auto Bounds=Mesh->GetBoundingBox();
     FVector Pivot=Bounds.GetCenter();
-    Pivot.Z=Bounds.Min.Z;
-    const double Scale=Width/FMath::Max(.001,Bounds.GetSize().Y);
-    FRotator R(0,Yaw,0);
+    // Interchange imports these Y-up OBJ files as (X, -Y, Z).
+    // Roll into (depth, frontage, height) before positioning the foundation.
+    Pivot.Y=Bounds.Max.Y;
+    const double Scale=Width/FMath::Max(.001,Bounds.GetSize().Z);
+    FRotator R(0,Yaw,90);
     Part->SetWorldTransform(FTransform(R,Bottom-R.RotateVector(Pivot*Scale),FVector(Scale)));
     if(Solid) Box(Bottom+FVector(0,0,170),FVector(530,Width*.72,340),FColor::Black)->SetVisibility(false);
     return Part;
@@ -118,9 +120,9 @@ UPointLightComponent* ADuskWorld::Lamp(FVector At,FColor Tint,float Power,float 
     Light->SetIntensityUnits(ELightUnits::Lumens);
     Light->SetIntensity(Power);
     Light->SetLightColor(FLinearColor::FromSRGBColor(Tint));
-    Light->SetAttenuationRadius(Radius);
+    Light->SetAttenuationRadius(Radius*1.35f);
     Light->SetSourceRadius(9);
-    Light->SetCastShadows(true);
+    Light->SetCastShadows(Radius>310);
     Light->RegisterComponent();
     return Light;
 }
@@ -175,11 +177,25 @@ void ADuskWorld::BeginPlay()
     Moon->SetupAttachment(RootComponent);
     Moon->SetRelativeRotation(FRotator(-19,132,0));
     Moon->SetLightColor(FLinearColor(.42f,.57f,1));
-    Moon->SetIntensity(1.25f);
+    Moon->SetIntensity(2.4f);
     Moon->RegisterComponent();
+    // Cool diffuse bounce from the open strip of sky between the eaves.
+    for (float Azimuth : {22.f,202.f})
+    {
+        auto* Bounce=NewObject<UDirectionalLightComponent>(this);
+        Bounce->SetupAttachment(RootComponent);
+        Bounce->SetMobility(EComponentMobility::Movable);
+        Bounce->SetRelativeRotation(FRotator(-38,Azimuth,0));
+        Bounce->SetCastShadows(false);
+        Bounce->SetLightColor(FLinearColor(.54f,.69f,1.f));
+        Bounce->SetIntensity(1.65f);
+        Bounce->SetSpecularScale(0.f);
+        Bounce->SetVolumetricScatteringIntensity(0.f);
+        Bounce->RegisterComponent();
+    }
     auto* Fog=NewObject<UExponentialHeightFogComponent>(this);
     Fog->SetupAttachment(RootComponent);
-    Fog->SetFogDensity(.034f);
+    Fog->SetFogDensity(.072f);
     Fog->SetFogHeightFalloff(.67f);
     Fog->SetVolumetricFog(true);
     Fog->RegisterComponent();

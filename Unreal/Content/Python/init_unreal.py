@@ -215,4 +215,5 @@ def surface(kind, atlas):
     save(mat)
 
 
-bootstrap()
+if "-game" not in ue.SystemLibrary.get_command_line().lower().split():
+    bootstrap()

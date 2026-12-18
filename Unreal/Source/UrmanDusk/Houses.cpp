@@ -163,10 +163,11 @@ void ADuskWorld::TickHouses(float Dt,FVector Eye,float Fear)
         if (House)
         {
             FTransform Pose = HouseRest[I];
-            const FVector Pivot = Pose.GetLocation() + FVector(0,0,House->GetStaticMesh() ?
-                House->GetStaticMesh()->GetBoundingBox().Min.Z*Pose.GetScale3D().Z : 0.);
-            const FVector Foot = Pose.InverseTransformPosition(Pivot);
-            Pose.SetScale3D(Pose.GetScale3D()*FVector(1,1+Distortion*.04*Wave,1+Distortion*(.13+.075*Wave)));
+            const auto Bounds=House->GetStaticMesh()->GetBoundingBox();
+            FVector Foot=Bounds.GetCenter();
+            Foot.Y=Bounds.Max.Y;
+            const FVector Pivot=Pose.TransformPosition(Foot);
+            Pose.SetScale3D(Pose.GetScale3D()*FVector(1,1+Distortion*(.13+.075*Wave),1+Distortion*.04*Wave));
             Pose.SetRotation(Pose.GetRotation()*FRotator(-Distortion*(4+2*Wave),0,Distortion*(3*Wave+3*Lurch)).Quaternion());
             Pose.AddToTranslation(Pivot-Pose.TransformPosition(Foot));
             House->SetWorldTransform(Pose);
