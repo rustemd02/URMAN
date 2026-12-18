@@ -14,6 +14,11 @@ var lid=Node3D.new()
 var pies=[]
 var target=""
 var vents=[]
+var windows=[]
+var wiping
+var last_mark=Vector2.ZERO
+var drying=[]
+
 var focused_vent
 var breeze_clock=0.
 const OUTSIDE=[
@@ -422,6 +427,7 @@ func _physics_process(dt):
 		picked=false
 		return
 	_air(dt)
+	_dry(dt)
 	_touch(cam,minf(dt,1./30.))
 	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED or hand or grip: return
 	focused_vent=_aim_vent(cam)
@@ -661,6 +667,7 @@ func _window_setting(side,z):
 	var ice=ShaderMaterial.new()
 	ice.shader=preload("winter_pane.gdshader")
 	ice.set_shader_parameter("pane",LINEN)
+	ice.set_shader_parameter("beads",preload("condensation.png"))
 	var oak=mat(LINEN,3)
 	for bay in [Vector2(-.905,.67),Vector2(0,1.14),Vector2(.905,.67)]:
 		for span in [Vector2(1.605,1.47),Vector2(2.585,.49)]:
@@ -670,6 +677,11 @@ func _window_setting(side,z):
 				continue
 			var pane_node=obj(center,Vector3(bay.y-.066,span.y-.066,1),ice,3)
 			pane_node.rotation.y=-side*PI/2
+			if span.x<2.:
+				var coat=ice.duplicate()
+				pane_node.material_override=coat
+				coat.set_shader_parameter("size_m",Vector2(bay.y-.066,span.y-.066))
+				windows.append(pane_node)
 			pane_node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for k in [-1,1]:
 				obj(center+Vector3(-side*.076,k*(span.y*.5-.045),0),Vector3(.033,.023,bay.y-.068),oak)
@@ -855,6 +867,7 @@ func _touch(cam,dt):
 		pressing=false
 		picked=false
 	if not pressing or picked:
+		wiping=null
 		hand=null
 		grip=null
 	var moved=eye.distance_to(previous_eye)
@@ -893,6 +906,17 @@ func _touch(cam,dt):
 				h.push(q,body.linear_velocity.dot(h.node.global_basis.z)*.36)
 		_advance_edge(h,dt)
 	if not settling.is_empty(): _settle_dishes(dt)
+	if not hand and not grip and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+		var glass_hit=_glass_at(eye,ray,closest)
+		if glass_hit:
+			prompt.text="LMB · Сөртү"
+			if picked:
+				wiping=glass_hit[0]
+				last_mark=glass_hit[1]
+				contact=null
+			if pressing and wiping==glass_hit[0]:
+				_wipe(wiping,glass_hit[1],picked)
+		else: wiping=null
 	if contact:
 		grip_point=contact.node.to_local(eye+ray*closest)
 		if contact.overlay:
@@ -1089,3 +1113,51 @@ func _air(dt):
 			var distance=Vector2(offset.x*.42,offset.z).length()
 			wind.x-=vent.side*vent.flow*(1.-smoothstep(.3,1.74,distance))
 		brew.steam.material_override.set_shader_parameter("draft",global_basis*wind)
+
+func _glass_at(eye,ray,limit):
+	if abs(to_local(eye).x)<3.3: return []
+	for glass in windows:
+		var origin=glass.to_local(eye)
+		var direction=glass.global_basis.inverse()*ray
+		if origin.z<=0. or direction.z>=-.001: continue
+		var distance=-origin.z/direction.z
+		if distance>=limit: continue
+		var q=origin+direction*distance
+		if abs(q.x)>.47 or abs(q.y)>.48: continue
+		for h in hems:
+			if h.tie>0. and h.hit(eye,ray)<distance: return []
+		return [glass,Vector2(q.x*glass.scale.x,-q.y*glass.scale.y)]
+	return []
+
+func _wipe(glass,point,first):
+	if not first and point.distance_to(last_mark)<.014: return
+	var paint=glass.material_override
+	if not glass.has_meta("marks"):
+		glass.set_meta("marks",[])
+		drying.append(glass)
+	var marks=glass.get_meta("marks")
+	if marks.size()>=32: marks.pop_front()
+	if point.distance_to(last_mark)>.22: last_mark=point
+	marks.append([Vector4(last_mark.x,last_mark.y,point.x,point.y),breeze_clock])
+	last_mark=point
+	var strokes=PackedVector4Array()
+	var times=PackedFloat32Array()
+	strokes.resize(32)
+	times.resize(32)
+	for i in marks.size():
+		strokes[i]=marks[i][0]
+		times[i]=marks[i][1]
+	paint.set_shader_parameter("strokes",strokes)
+	paint.set_shader_parameter("times",times)
+	paint.set_shader_parameter("now",breeze_clock)
+	paint.set_shader_parameter("count",marks.size())
+
+func _dry(_dt):
+	for i in range(drying.size()-1,-1,-1):
+		var glass=drying[i]
+		var paint=glass.material_override
+		if breeze_clock-glass.get_meta("marks").back()[1]>18.:
+			paint.set_shader_parameter("count",0)
+			glass.remove_meta("marks")
+			drying.remove_at(i)
+		else: paint.set_shader_parameter("now",breeze_clock)
