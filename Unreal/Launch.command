@@ -19,20 +19,22 @@ project="$PWD/UrmanDusk.uproject"
 "$engine/Engine/Build/BatchFiles/Mac/Build.sh" UrmanDuskEditor Mac Development -Project="$project" -WaitMutex -NoPCH -MaxParallelActions=3
 has_assets() {
   local asset
-  for asset in House Pine M_House M_Pine M_Surface M_Glow M_Water M_Lace M_Lane M_Timber M_Sky; do
+  for asset in House Pine Grass Phlox Shrub M_Summer M_Garden M_House M_Pine M_Surface M_Glow M_Water M_Lace M_RainLane M_Timber M_Sky; do
     [[ -s "Content/Dusk/$asset.uasset" ]] || return 1
   done
   [[ $(find Content/Dusk/Sounds -name '*.uasset' | wc -l) -ge 24 ]]
 }
+cache="-DDC=(ZenLocal(ReadOnly=true),Local(Path=$PWD/DerivedDataCache/Local))"
 if ! has_assets; then
   python3 prepare_mesh.py
+  python3 prepare_garden.py
   python3 prepare_sound.py
   cp ../game/scenes/valley/dusk_{earth,living,wood}.png Staging/
-  "$editor" "$project" -run=pythonscript -script="import unreal; unreal.log('Urman import finished')" -AllowCommandletRendering -unattended -nosound
+  "$editor" "$project" "$cache" -run=pythonscript -script="import unreal; unreal.log('Urman import finished')" -AllowCommandletRendering -unattended -nosound
   has_assets || { echo "Не все ассеты импортированы. Проверь LogPython в журнале Unreal."; exit 1; }
 fi
 if [[ "${1:-}" == --editor ]]; then
   shift
   exec "$editor" "$project" "$@"
 fi
-exec "$editor" "$project" -game -windowed -ResX=1440 -ResY=900 "$@"
+exec "$editor" "$project" "$cache" -game -windowed -ResX=1440 -ResY=900 "$@"

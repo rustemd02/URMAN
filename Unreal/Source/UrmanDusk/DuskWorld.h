@@ -24,7 +24,9 @@ public:
     UPointLightComponent* Lamp(FVector At,FColor Tint,float Power,float Radius);
     void Sound(FString Name,FVector At,float Volume,float Pitch);
     void TickSound(float Dt,FVector Eye,FVector Aim,float Fear);
+    static float GateOffset(int32 Lot) { return Lot==1 || Lot==6 || Lot==3 ? -397.f : 409.f; }
     void BuildHouses();
+    void PlantGardens();
     void TickHouses(float Dt,FVector Eye,float Fear);
     void BuildPond();
     void TickPond(float Dt,FVector Eye,FVector Aim);

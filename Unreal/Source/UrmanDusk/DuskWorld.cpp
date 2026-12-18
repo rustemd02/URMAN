@@ -5,6 +5,8 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/Canvas.h"
+#include "UnrealClient.h"
+#include "Misc/CommandLine.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -37,6 +39,8 @@ ADuskWalker::ADuskWalker()
     Camera->bUsePawnControlRotation=true;
     Camera->FieldOfView=84;
     auto& Post=Camera->PostProcessSettings;
+    Post.bOverride_MotionBlurAmount=true;
+    Post.MotionBlurAmount=.08f;
     Post.bOverride_AutoExposureMethod=true;
     Post.AutoExposureMethod=AEM_Manual;
     Post.bOverride_AutoExposureApplyPhysicalCameraExposure=true;
@@ -101,6 +105,9 @@ UStaticMeshComponent* ADuskWorld::Model(FString Name,FVector Bottom,float Width,
     auto* Part=Box(Bottom,FVector(100),FColor::White,FRotator::ZeroRotator,false);
     Part->SetStaticMesh(Mesh);
     Part->EmptyOverrideMaterials();
+    if (Name==TEXT("Pine"))
+        if(auto* Needles=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Summer.M_Summer")))
+            Part->SetMaterial(0,Needles);
     auto Bounds=Mesh->GetBoundingBox();
     FVector Pivot=Bounds.GetCenter();
     // Interchange imports these Y-up OBJ files as (X, -Y, Z).
@@ -154,7 +161,7 @@ void ADuskWorld::BeginPlay()
 {
     Super::BeginPlay();
     auto* Lane=Box({-400,0,-55},{7200,9000,110},FColor(65,68,42));
-    if(auto* Earth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Lane.M_Lane")))
+    if(auto* Earth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_RainLane.M_RainLane")))
         Lane->SetMaterial(0,Earth);
     if(auto* SkyMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Sky.M_Sky")))
     {
@@ -177,7 +184,7 @@ void ADuskWorld::BeginPlay()
     Moon->SetupAttachment(RootComponent);
     Moon->SetRelativeRotation(FRotator(-19,132,0));
     Moon->SetLightColor(FLinearColor(.42f,.57f,1));
-    Moon->SetIntensity(2.4f);
+    Moon->SetIntensity(1.45f);
     Moon->RegisterComponent();
     // Cool diffuse bounce from the open strip of sky between the eaves.
     for (float Azimuth : {22.f,202.f})
@@ -188,19 +195,20 @@ void ADuskWorld::BeginPlay()
         Bounce->SetRelativeRotation(FRotator(-38,Azimuth,0));
         Bounce->SetCastShadows(false);
         Bounce->SetLightColor(FLinearColor(.54f,.69f,1.f));
-        Bounce->SetIntensity(1.65f);
+        Bounce->SetIntensity(.62f);
         Bounce->SetSpecularScale(0.f);
         Bounce->SetVolumetricScatteringIntensity(0.f);
         Bounce->RegisterComponent();
     }
     auto* Fog=NewObject<UExponentialHeightFogComponent>(this);
     Fog->SetupAttachment(RootComponent);
-    Fog->SetFogDensity(.072f);
-    Fog->SetFogHeightFalloff(.67f);
+    Fog->SetFogDensity(.19f);
+    Fog->SetFogHeightFalloff(.37f);
     Fog->SetVolumetricFog(true);
     Fog->RegisterComponent();
     Forest();
     BuildHouses();
+    PlantGardens();
     BuildPond();
 }
 void ADuskWorld::Tick(float Dt)
@@ -211,6 +219,10 @@ void ADuskWorld::Tick(float Dt)
     FVector Eye; FRotator R;
     PC->GetPlayerViewPoint(Eye,R);
     Time+=Dt;
+#if !UE_BUILD_SHIPPING
+    if(Time>=4.f && Time-Dt<4.f && FParse::Param(FCommandLine::Get(),TEXT("DuskStill")))
+        FScreenshotRequest::RequestScreenshot(false);
+#endif
     const double Dist=FVector::Dist2D(Eye,CombAt);
     bPrompt=!bHeld && Dist<180.;
     if(Dist<180. && PC->WasInputKeyJustPressed(EKeys::E))
