@@ -160,7 +160,7 @@ def bootstrap():
             assets.make_directory(folder)
     for name in ("M_Surface", "M_Glow", "M_Water"):
         run(name, lambda: material(name))
-    for kind, atlas in (("RainLane","earth"), ("Timber","wood"), ("Lace","living"), ("Sky","living")):
+    for kind, atlas in (("Bend","earth"), ("Timber","wood"), ("Lace","living"), ("Sky","living")):
         run(kind, lambda: surface(kind, atlas))
     run("Summer", lambda: surface("Summer", "Pine"))
     run("Garden", lambda: surface("Garden", "living"))
@@ -203,7 +203,7 @@ def surface(kind, atlas):
         "Tint": node(ue.MaterialExpressionVectorParameter, -1000, 400,
                      parameter_name="Tint", default_value=ue.LinearColor(1,1,1,1)),
     }
-    if kind == "RainLane":
+    if kind == "Bend":
         sources["ViewDir"] = node(ue.MaterialExpressionCameraVectorWS, -1000, 620)
     for i, key in enumerate(("Power","Seed","Shift","Fear","Presence","Span")):
         sources[key] = node(ue.MaterialExpressionScalarParameter, -700, i*145,
@@ -226,7 +226,7 @@ def surface(kind, atlas):
                     r=rgb, g=rgb, b=rgb, a=not rgb)
         if not graph.connect_material_expressions(expr,"",mask,"") or not graph.connect_material_property(mask,"",prop):
             raise RuntimeError("Material output " + kind)
-    if kind == "RainLane":
+    if kind == "Bend":
         # Distant sky fallback for reflections that leave screen space.
         sky = node(ue.MaterialExpressionCustom, -340, 540, inputs=pins,
                    output_type=ue.CustomMaterialOutputType.CMOT_FLOAT3,

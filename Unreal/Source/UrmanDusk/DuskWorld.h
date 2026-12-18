@@ -26,12 +26,25 @@ public:
     void TickSound(float Dt,FVector Eye,FVector Aim,float Fear);
     static float GateOffset(int32 Lot) { return Lot==1 || Lot==6 || Lot==3 ? -397.f : 409.f; }
     void BuildHouses();
+    static double LaneX(double Y) { return 142.*FMath::Sin(.00213*Y)+24.*FMath::Sin(.0042*Y); }
+    static double FenceX(double Y,int Side)
+    {
+        return LaneX(Y)+Side*(133.+12.*FMath::Sin(Y*.005+Side)+7.*FMath::Cos(.008*Y));
+    }
+    struct FGate
+    {
+        USceneComponent* Pivot;
+        double Rest,Angle,Speed;
+        float Delay;
+    };
+    TArray<FGate> Gates;
+    void TickGates(float Dt,FVector Feet);
     void PlantGardens();
     void TickHouses(float Dt,FVector Eye,float Fear);
     void BuildPond();
     void TickPond(float Dt,FVector Eye,FVector Aim);
     void Forest();
-    FVector TVAt,PrevEye,CombAt,GazeAt=FVector::ZeroVector;
+    FVector PrevFeet=FVector::ZeroVector,TVAt,PrevEye,CombAt,GazeAt=FVector::ZeroVector;
     float Time=0, Dread=0, PondTime=0,VoiceDelay=3,StepDelay=0,TrailDelay=0;
     float FootPhase=0,LastFear=0,VoiceAge=10,VoiceFear=0;
     int32 PondPhase=0, VoiceIndex=0,FootIndex=0;
@@ -51,6 +64,9 @@ class ADuskWalker : public ACharacter
     GENERATED_BODY()
 public:
     ADuskWalker();
+    UPROPERTY() TObjectPtr<class UCameraComponent> Eyes;
+    double Stride=0, Sway=0, Lean=0, Heave=0;
+    FVector LastPosition=FVector::ZeroVector;
     virtual void Tick(float Dt) override;
 };
 

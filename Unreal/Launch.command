@@ -19,7 +19,7 @@ project="$PWD/UrmanDusk.uproject"
 "$engine/Engine/Build/BatchFiles/Mac/Build.sh" UrmanDuskEditor Mac Development -Project="$project" -WaitMutex -NoPCH -MaxParallelActions=3
 has_assets() {
   local asset
-  for asset in House Pine Grass Phlox Shrub M_Summer M_Garden M_House M_Pine M_Surface M_Glow M_Water M_Lace M_RainLane M_Timber M_Sky; do
+  for asset in House Pine Grass Phlox Shrub M_Summer M_Garden M_House M_Pine M_Surface M_Glow M_Water M_Lace M_Bend M_Timber M_Sky; do
     [[ -s "Content/Dusk/$asset.uasset" ]] || return 1
   done
   [[ $(find Content/Dusk/Sounds -name '*.uasset' | wc -l) -ge 24 ]]

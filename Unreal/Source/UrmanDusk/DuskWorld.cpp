@@ -27,13 +27,14 @@ ADuskMode::ADuskMode()
 void ADuskMode::InitGame(const FString& Map,const FString& Options,FString& Error)
 {
     Super::InitGame(Map,Options,Error);
-    GetWorld()->SpawnActor<APlayerStart>(FVector(0,2490,105),FRotator(0,-90,0));
+    GetWorld()->SpawnActor<APlayerStart>(FVector(ADuskWorld::LaneX(2490),2490,105),FRotator(0,-78,0));
     GetWorld()->SpawnActor<ADuskWorld>();
 }
 ADuskWalker::ADuskWalker()
 {
     PrimaryActorTick.bCanEverTick=true;
     auto* Camera=CreateDefaultSubobject<UCameraComponent>(TEXT("Eyes"));
+    Eyes=Camera;
     Camera->SetupAttachment(GetRootComponent());
     Camera->SetRelativeLocation(FVector(0,0,75));
     Camera->bUsePawnControlRotation=true;
@@ -45,8 +46,14 @@ ADuskWalker::ADuskWalker()
     Post.AutoExposureMethod=AEM_Manual;
     Post.bOverride_AutoExposureApplyPhysicalCameraExposure=true;
     Post.AutoExposureApplyPhysicalCameraExposure=false;
-    GetCharacterMovement()->MaxAcceleration=940;
-    GetCharacterMovement()->BrakingDecelerationWalking=1150;
+    auto* Move=GetCharacterMovement();
+    Move->MaxWalkSpeed=165;
+    Move->MaxStepHeight=27;
+    Move->MaxAcceleration=680;
+    Move->BrakingDecelerationWalking=720;
+    Move->bUseSeparateBrakingFriction=true;
+    Move->BrakingFrictionFactor=1.f;
+    Move->BrakingFriction=2.3f;
 }
 void ADuskWalker::Tick(float Dt)
 {
@@ -57,12 +64,39 @@ void ADuskWalker::Tick(float Dt)
     P->GetInputMouseDelta(X,Y);
     auto R=P->GetControlRotation();
     R.Yaw+=X*.124;
-    R.Pitch=FMath::Clamp(FRotator::NormalizeAxis(R.Pitch-Y*.124),-84.,84.);
+    R.Pitch=FMath::Clamp(FRotator::NormalizeAxis(R.Pitch+Y*.124),-84.,84.);
     P->SetControlRotation(R);
-    GetCharacterMovement()->MaxWalkSpeed=P->IsInputKeyDown(EKeys::LeftShift)?420:173;
+    const FVector Pos=GetActorLocation();
     const FVector F=FRotator(0,R.Yaw,0).Vector();
-    AddMovementInput(F,int(P->IsInputKeyDown(EKeys::W))-int(P->IsInputKeyDown(EKeys::S)));
-    AddMovementInput(FVector::CrossProduct(FVector::UpVector,F),int(P->IsInputKeyDown(EKeys::D))-int(P->IsInputKeyDown(EKeys::A)));
+    const FVector Right=FVector::CrossProduct(FVector::UpVector,F);
+    const int Ahead=int(P->IsInputKeyDown(EKeys::W))-int(P->IsInputKeyDown(EKeys::S));
+    const int Strafe=int(P->IsInputKeyDown(EKeys::D))-int(P->IsInputKeyDown(EKeys::A));
+    const bool Run=P->IsInputKeyDown(EKeys::LeftShift) && Ahead>0;
+    const bool Deck=Pos.X>=3200;
+    const bool Lawn=!Deck && FMath::Abs(Pos.X-ADuskWorld::LaneX(Pos.Y))>95 &&
+                    (Pos.X<0 || FMath::Abs(Pos.Y)>100);
+    auto* Move=GetCharacterMovement();
+    Move->GroundFriction=Deck?6.5f:(Lawn?7.2f:4.5f);
+    Move->BrakingDecelerationWalking=Deck?820.f:(Lawn?925.f:635.f);
+    Move->MaxAcceleration=Run?910.f:680.f;
+    const float Target=(Run?379.f:(Ahead<0?122.f:(Ahead==0?142.f:168.f)))*(Lawn?.83f:1.f);
+    Move->MaxWalkSpeed=FMath::FInterpTo(Move->MaxWalkSpeed,Target,Dt,5.5f);
+    AddMovementInput((F*Ahead+Right*Strafe).GetSafeNormal());
+
+    // Advance only by travelled ground distance. A blocked capsule stands still.
+    const double Distance=FVector::Dist2D(Pos,LastPosition);
+    const bool Ground=Move->IsMovingOnGround() && Distance<100.;
+    const double Speed=Ground ? Move->Velocity.Size2D():0.;
+    const double Sprint=FMath::Clamp((Speed-175.)/290.,0.,1.);
+    if(Ground) Stride=FMath::Fmod(Stride+PI*Distance/(80.+54.*Sprint),2.*PI);
+    Sway=FMath::FInterpTo(Sway,FMath::Clamp(Speed/165.,0.,1.),double(Dt),10.);
+    Lean=FMath::FInterpTo(Lean,FVector::DotProduct(Right,Move->Velocity)*.003,double(Dt),6.);
+    // Dampen the vertical impulse when stepping onto a board or off a sill.
+    if(Ground) Heave+=FMath::Clamp(LastPosition.Z-Pos.Z,-12.,12.);
+    Heave=FMath::FInterpTo(Heave,0.,double(Dt),13.);
+    Eyes->SetRelativeLocation(FVector(0,1.18*Sway*FMath::Sin(Stride)+Lean,
+        75.+Heave-(.85+.9*Sprint)*Sway*FMath::Cos(2.*Stride)));
+    LastPosition=Pos;
 }
 ADuskWorld::ADuskWorld()
 {
@@ -161,7 +195,7 @@ void ADuskWorld::BeginPlay()
 {
     Super::BeginPlay();
     auto* Lane=Box({-400,0,-55},{7200,9000,110},FColor(65,68,42));
-    if(auto* Earth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_RainLane.M_RainLane")))
+    if(auto* Earth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Bend.M_Bend")))
         Lane->SetMaterial(0,Earth);
     if(auto* SkyMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Sky.M_Sky")))
     {
@@ -233,6 +267,7 @@ void ADuskWorld::Tick(float Dt)
         Sound(TEXT("Metal"),CombAt,.26f,bHeld?1.06f:.84f);
     }
     Dread=FMath::FInterpTo(Dread,bHeld?float(FMath::SmoothStep(200.,4600.,Dist)):0.f,Dt,1.35f);
+    TickGates(Dt,PC->GetPawn()->GetActorLocation());
     TickPond(Dt,Eye,R.Vector());
     TickHouses(Dt,Eye,Dread);
     TickSound(Dt,Eye,R.Vector(),Dread);

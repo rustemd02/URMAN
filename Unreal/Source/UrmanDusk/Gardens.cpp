@@ -38,11 +38,11 @@ void ADuskWorld::PlantGardens()
         {
             if(FMath::Abs(D-Gate)<128.) continue;
             const double Y=Rows[I%4]+Side*D;
-            Plant(Grass,Side*Stream.FRandRange(104,124),Y,Stream.FRandRange(.38f,.85f));
+            Plant(Grass,FenceX(Y,Side)-Side*Stream.FRandRange(9,29),Y,Stream.FRandRange(.38f,.85f));
             if(Stream.FRand()>.47f)
-                Plant(Shrubs,Side*Stream.FRandRange(179,233),Y,Stream.FRandRange(.74f,1.54f));
+                Plant(Shrubs,FenceX(Y,Side)+Side*Stream.FRandRange(47,101),Y,Stream.FRandRange(.74f,1.54f));
             if(FMath::Sin(.018*D+I*3.)>.24)
-                Plant(Flowers,Side*Stream.FRandRange(150,161),Y,Stream.FRandRange(.79f,1.19f));
+                Plant(Flowers,FenceX(Y,Side)+Side*Stream.FRandRange(18,30),Y,Stream.FRandRange(.79f,1.19f));
         }
     }
     for(int Side : {-1,1})

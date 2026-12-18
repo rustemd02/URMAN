@@ -1,4 +1,6 @@
 #include "DuskWorld.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundAttenuation.h"
@@ -97,15 +99,17 @@ void ADuskWorld::TickSound(float Dt, FVector Eye, FVector Aim, float Fear)
 
     const FVector Delta = Eye - PrevEye;
     PrevEye = Eye;
-    const float Moved = Delta.Size2D();
+    const FVector FootOrigin=GetWorld()->GetFirstPlayerController()->GetPawn()->GetActorLocation();
+    const float Moved = FVector::Dist2D(FootOrigin,PrevFeet);
+    PrevFeet=FootOrigin;
     const float Run = Ease(175, 465, Moved / Dt);
     const FVector Forward = Aim.GetSafeNormal2D();
     const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
     auto Surface = [](const FVector& P) -> FString
     {
         if (P.X >= 3200 && P.X <= 4410 && FMath::Abs(P.Y) < 112) return TEXT("wood");
-        const bool bStreet = FMath::Abs(P.X) < 119 && FMath::Abs(P.Y) < 2600;
-        const bool bPath = P.X > 0 && P.X < 3200 && FMath::Abs(P.Y) < 110;
+        const bool bStreet = FMath::Abs(P.X-ADuskWorld::LaneX(P.Y)) < 95 && FMath::Abs(P.Y) < 2600;
+        const bool bPath = P.X > 0 && P.X < 3200 && FMath::Abs(P.Y) < 100;
         if (!bStreet && !bPath) return TEXT("grass");
         return FMath::PerlinNoise2D(FVector2D(P.X, P.Y) * .007) > .27f ? TEXT("wet_road") : TEXT("mud");
     };
