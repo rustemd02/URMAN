@@ -19,6 +19,33 @@ var amount=0
 const Fabric=preload("cloth_motion.gd")
 const DISH_LAYER=1<<18
 var dishes=[]
+var covers={}
+var last_pressure=PackedVector3Array()
+
+func _press_film():
+	var loads=PackedVector3Array()
+	for dish in dishes:
+		var shape=dish.get_child(-1).shape
+		var bottom=dish.position.y-shape.height*.5
+		var contact=1.-smoothstep(.004,.027,abs(bottom-.798))
+		loads.append(Vector3(dish.position.x,dish.position.z,shape.radius*contact))
+	if loads==last_pressure: return
+	last_pressure=loads
+	for film in covers:
+		var center=covers[film]
+		var local=PackedVector3Array()
+		local.resize(12)
+		var count=0
+		for load_point in loads:
+			if load_point.z<=0: continue
+			var offset=load_point-Vector3(center.x,center.z,0.)
+			if abs(offset.x)>.9 or abs(offset.y)>.58: continue
+			local[count]=offset
+			count+=1
+			if count==local.size(): break
+		film.set_shader_parameter("contacts",local)
+		film.set_shader_parameter("contact_count",count)
+
 var hand:RigidBody3D
 var reach=0.
 var pressing=false
@@ -75,15 +102,19 @@ func _ready():
 	var red=mat(B,2,Vector2.ONE,.33)
 	var cushion=mat(LINEN,1,Vector2.ONE,.36)
 	var china=mat(M,0)
-	var glass=pane()
 	for side in [-1,1]:
 		var x=-3.70 if side<0 else 3.04
 		for z in [2.25,5.34]:
 			var p=Vector3(x,.79,z)
 			_window_setting(side,z)
 			if side<0: _tea_service(p+Vector3(.195,.011,.31))
-			obj(p,Vector3(1.55,.012,.89),mat(LINEN,2,Vector2(1.6,.92),.39))
-			var cover=obj(p+Vector3.UP*.008,Vector3(1.553,.003,.893),glass)
+			obj(p,Vector3(1.55,.012,.89),mat(LINEN,2,Vector2(1.6,.92),.78))
+			var film=ShaderMaterial.new()
+			film.shader=preload("pvc.gdshader")
+			film.set_shader_parameter("relief",preload("pvc_height.png"))
+			film.set_shader_parameter("window_x",side*5.055-x)
+			covers[film]=p
+			var cover=obj(p+Vector3.UP*.007,Vector3(1.553,.001,.893),film)
 			cover.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for k in [-1,1]:
 				for axis in [0,1]:
@@ -111,6 +142,7 @@ func _ready():
 			var slip=StandardMaterial3D.new()
 			slip.albedo_texture=preload("breakfast.png")
 			slip.roughness=.96
+			slip.albedo_color=Color("c7b497")
 			var sign=p+Vector3(-.216 if side<0 else -.327,.15,-.312)
 			obj(sign-Vector3.UP*.136,Vector3(.08,.03,.225),wood)
 			for k in [-1,1]:
@@ -291,6 +323,7 @@ func _pastry(p,a):
 	root.add_child(shell)
 
 func _physics_process(dt):
+	if not covers.is_empty(): _press_film()
 	var cam=get_viewport().get_camera_3d()
 	if not cam or not is_visible_in_tree(): return
 	var eye=to_local(cam.global_position)
