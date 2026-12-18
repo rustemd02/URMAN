@@ -1,5 +1,7 @@
 #include "DuskWorld.h"
 #include "Camera/CameraComponent.h"
+#include "Engine/GameViewportClient.h"
+#include "UnrealClient.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -59,7 +61,18 @@ void ADuskWalker::Tick(float Dt)
 {
     Super::Tick(Dt);
     auto* P=Cast<APlayerController>(Controller);
-    if(!P) return;
+    auto* Move=GetCharacterMovement();
+    auto* Client=GetWorld()->GetGameViewport();
+    const bool Focused=P && Client && Client->Viewport && Client->Viewport->HasFocus();
+    if(!Focused || !WasFocused)
+    {
+        if(P && (Focused || WasFocused)) P->FlushPressedKeys();
+        ConsumeMovementInputVector();
+        if(Move->IsMovingOnGround()) Move->StopMovementImmediately();
+        LastPosition=GetActorLocation();
+        WasFocused=Focused;
+        return;
+    }
     float X,Y;
     P->GetInputMouseDelta(X,Y);
     auto R=P->GetControlRotation();
@@ -80,13 +93,18 @@ void ADuskWalker::Tick(float Dt)
     const bool Deck=Pos.X>=3200;
     const bool Lawn=!Deck && FMath::Abs(Pos.X-ADuskWorld::LaneX(Pos.Y))>95 &&
                     (Pos.X<0 || FMath::Abs(Pos.Y)>100);
-    auto* Move=GetCharacterMovement();
     Move->GroundFriction=Deck?6.5f:(Lawn?7.2f:4.5f);
     Move->BrakingDecelerationWalking=Deck?820.f:(Lawn?925.f:635.f);
     Move->MaxAcceleration=Run?910.f:680.f;
     const float Target=(Run?379.f:(Ahead<0?122.f:(Ahead==0?142.f:168.f)))*(Lawn?.83f:1.f);
     Move->MaxWalkSpeed=FMath::FInterpTo(Move->MaxWalkSpeed,Target,Dt,5.5f);
-    AddMovementInput((F*Ahead+Right*Strafe).GetSafeNormal());
+    if(Ahead || Strafe)
+        AddMovementInput((F*Ahead+Right*Strafe).GetSafeNormal());
+    else
+    {
+        ConsumeMovementInputVector();
+        if(Move->IsMovingOnGround()) Move->StopMovementImmediately();
+    }
 
     // Advance only by travelled ground distance. A blocked capsule stands still.
     const double Distance=FVector::Dist2D(Pos,LastPosition);
@@ -257,6 +275,7 @@ void ADuskWorld::Tick(float Dt)
     if(!PC || !PC->GetPawn()) return;
     FVector Eye; FRotator R;
     PC->GetPlayerViewPoint(Eye,R);
+    if(Time==0) SpawnFeet=PC->GetPawn()->GetActorLocation();
     Time+=Dt;
 #if !UE_BUILD_SHIPPING
     if(((Time>=4.f && Time-Dt<4.f)||(Time>=5.65f && Time-Dt<5.65f)) && FParse::Param(FCommandLine::Get(),TEXT("DuskStill")))
@@ -273,6 +292,25 @@ void ADuskWorld::Tick(float Dt)
     }
     Dread=FMath::FInterpTo(Dread,bHeld?float(FMath::SmoothStep(200.,4600.,Dist)):0.f,Dt,1.35f);
     TickGates(Dt,PC->GetPawn()->GetActorLocation());
+    // Limit expensive shadow cubemaps to nearby lights with hysteresis.
+    for(auto* Light:HouseLamps)
+    {
+        const double Radius=Light->CastShadows?1020.:860.;
+        Light->SetCastShadows(FVector::DistSquared(Eye,Light->GetComponentLocation())<Radius*Radius);
+    }
+#if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("DuskPerf")))
+    {
+        ++Frames;
+        Elapsed+=Dt;
+        if(Elapsed>=5.f)
+        {
+            UE_LOG(LogTemp,Display,TEXT("DuskPerf %.1f fps, speed %.1f cm/s, displacement %.1f cm"),Frames/Elapsed,PC->GetPawn()->GetVelocity().Size2D(),FVector::Dist2D(SpawnFeet,PC->GetPawn()->GetActorLocation()));
+            Frames=0;
+            Elapsed=0;
+        }
+    }
+#endif
     TickPond(Dt,Eye,R.Vector());
     TickHouses(Dt,Eye,Dread);
     TickSound(Dt,Eye,R.Vector(),Dread);

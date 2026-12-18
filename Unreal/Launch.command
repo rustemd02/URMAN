@@ -37,4 +37,4 @@ if [[ "${1:-}" == --editor ]]; then
   shift
   exec "$editor" "$project" "$@"
 fi
-exec "$editor" "$project" "$cache" -game -windowed -ResX=1440 -ResY=900 "$@"
+exec "$editor" "$project" "$cache" -game -fullscreen -ResX=1280 -ResY=800 "-ExecCmds=r.DynamicGlobalIlluminationMethod 0,r.ReflectionMethod 2,r.Shadow.Virtual.Enable 0,r.Shadow.MaxResolution 512,r.Shadow.MaxCSMResolution 1024,r.Shadow.CSM.MaxCascades 2,r.VolumetricFog.GridPixelSize 16,r.VolumetricFog.GridSizeZ 48,r.ScreenPercentage 72,r.AntiAliasingMethod 2,r.MotionBlurQuality 0,t.MaxFPS 45" "$@"

@@ -17,6 +17,9 @@ public:
     ADuskWorld();
     virtual void BeginPlay() override;
     virtual void Tick(float Dt) override;
+    int32 Frames=0;
+    float Elapsed=0;
+    FVector SpawnFeet=FVector::ZeroVector;
     bool bPrompt=false;
     UStaticMeshComponent* Box(FVector Center,FVector Size,FColor Color,FRotator Rot=FRotator::ZeroRotator,bool Solid=true);
     UStaticMeshComponent* Glow(FVector At,FVector Size,FColor Color,float Intensity);
@@ -68,6 +71,7 @@ class ADuskWalker : public ACharacter
 public:
     ADuskWalker();
     UPROPERTY() TObjectPtr<class UCameraComponent> Eyes;
+    bool WasFocused=false;
     float LookGain=.38f;
     double Stride=0, Sway=0, Lean=0, Heave=0;
     FVector LastPosition=FVector::ZeroVector;
