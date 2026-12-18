@@ -17,6 +17,8 @@ var wood: ShaderMaterial
 var glow: ShaderMaterial
 var hinge: Node3D
 var passage := 0.0
+var trunks: Array[MeshInstance3D] = []
+var bark_materials: Array[ShaderMaterial] = []
 
 func _ready() -> void:
 	if OS.get_environment("URMAN_QUIET_START") == "1" and not get_window().has_meta("quiet_started"):
@@ -30,13 +32,32 @@ func _process(delta: float) -> void:
 		check = .35
 		var world := get_node_or_null("../ZoneHost/Act1ConnectedWorld")
 		if world and world != current and world.has_node("InhabitedVillage"):
+			trunks.clear()
+			bark_materials.clear()
 			current = world
+			var club := world.get_node_or_null("Act1CoreWorldGreybox/SovkhozSquare/HouseOfCulture")
+			if club and not club.has_node("ConcertNight"):
+				var dress := preload("club.gd").new()
+				dress.name = "ConcertNight"
+				club.add_child(dress)
 			night = world.get_node_or_null("Act1CoreWorldGreybox/SeasonGardens/SummerNight") as Node3D
 			winter = not world.has_node("Act1CoreWorldGreybox/SeasonGardens")
 			if winter:
 				night = world.get_node_or_null("WinterHouseLights") as Node3D
 			if night:
 				_dress(world)
+		if not trunks.is_empty() and is_instance_valid(current):
+			var view := get_viewport().get_camera_3d()
+			if view:
+				for i in trunks.size():
+					var tree := trunks[i]
+					if not is_instance_valid(tree):
+						continue
+					var near_tree := tree.global_position.distance_squared_to(view.global_position) < 625.
+					if near_tree and not tree.material_overlay:
+						tree.material_overlay = bark_materials[i]
+					elif not near_tree and tree.material_overlay == bark_materials[i]:
+						tree.material_overlay = null
 		if is_instance_valid(song):
 			var camera := get_viewport().get_camera_3d()
 			var near := camera and song.global_position.distance_squared_to(camera.global_position) < 121.
@@ -87,6 +108,8 @@ func _dress(world: Node) -> void:
 			bark.set_shader_parameter("living",JOINERY)
 			rowan.material_override = bark
 		_snowbanks(world)
+		if not compact_render:
+			_orchard(world)
 		var timber := ShaderMaterial.new()
 		timber.shader = preload("winter_timber.gdshader")
 		timber.set_shader_parameter("boards",WINTER_ATLAS)
@@ -266,6 +289,7 @@ func _lane(gate: Node3D) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("path.gdshader")
 	mat.set_shader_parameter("winter",winter)
+	mat.set_shader_parameter("packed_ice",preload("snow_fields.png"))
 	mat.set_shader_parameter("earth",WINTER_ATLAS if winter else preload("dusk_earth.png"))
 	trail.set_material(mat)
 	for i in 45:
@@ -412,8 +436,31 @@ func _snowbanks(world: Node) -> void:
 		return
 	var surface := ShaderMaterial.new()
 	surface.shader = preload("winter_bank.gdshader")
-	surface.set_shader_parameter("atlas",WINTER_ATLAS)
+	surface.set_shader_parameter("atlas",preload("snow_fields.png"))
 	surface.set_shader_parameter("crystals",preload("res://assets/textures/painterly/snow_micro_normal.png"))
 	for bank in banks.find_children("StreetBank*","MeshInstance3D",true,false):
 		if bank.has_meta("snowBankRoute"):
 			bank.material_override = surface
+
+func _orchard(world: Node) -> void:
+	var variants := {}
+	var count := 0
+	var core := world.get_node("Act1CoreWorldGreybox")
+	for pattern in ["BranchSkeletonLOD0","Winter*_LOD0"]:
+		for part in core.find_children(pattern,"MeshInstance3D",true,false):
+			if not part.mesh:
+				continue
+			var kind := str(part.get_parent().get_meta("winterVariant",part.get_parent().get_meta("plantVariant","")))
+			if part.material_overlay or not ("Birch" in kind or "Pine" in kind or "Spruce" in kind or "Oak" in kind or "Willow" in kind or "Aspen" in kind):
+				continue
+			var tile := 0 if "Birch" in kind else (1 if "Pine" in kind or "Spruce" in kind else (2 if "Willow" in kind or "Oak" in kind else 3))
+			if not variants.has(tile):
+				var bark := ShaderMaterial.new()
+				bark.shader = preload("orchard.gdshader")
+				bark.set_shader_parameter("bark",load("res://assets/babai_evening/bark.png"))
+				bark.set_shader_parameter("origin",Vector2(tile%2,tile>>1)*.5)
+				variants[tile] = bark
+			trunks.append(part)
+			bark_materials.append(variants[tile])
+			count += 1
+	set_meta("bark_surfaces",count)
