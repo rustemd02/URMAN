@@ -13,6 +13,16 @@ var radio=AudioStreamPlayer3D.new()
 var lid=Node3D.new()
 var pies=[]
 var target=""
+var vents=[]
+var focused_vent
+var breeze_clock=0.
+const OUTSIDE=[
+	preload("res://assets/audio/act1/foley/forest/wind_gust.wav"),
+	preload("res://assets/audio/act1/sound_mood/dog_distant.wav"),
+	preload("res://assets/audio/act1/village_life/shovel.wav")
+]
+var street_delay=7.
+
 var prompt=Label.new()
 var opened=false
 var amount=0
@@ -411,8 +421,14 @@ func _physics_process(dt):
 		pressing=false
 		picked=false
 		return
+	_air(dt)
 	_touch(cam,minf(dt,1./30.))
 	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED or hand or grip: return
+	focused_vent=_aim_vent(cam)
+	if focused_vent:
+		target="vent"
+		prompt.text="E · Ябу" if focused_vent.open else "E · Ачу"
+		return
 	for key in ["lid","radio"]:
 		var pos=lid.position+Vector3(0,0,.4) if key=="lid" else radio.position
 		var d=to_global(pos)-cam.global_position
@@ -431,7 +447,9 @@ func _input(e):
 		return
 	if target=="" or not e is InputEventKey or not e.pressed or e.echo or Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED: return
 	if e.physical_keycode==KEY_E:
-		if target=="radio":
+		if target=="vent" and focused_vent:
+			focused_vent.open=not focused_vent.open
+		elif target=="radio":
 			if radio.playing: radio.stop()
 			else: radio.play()
 		elif not opened:
@@ -535,6 +553,7 @@ func _drape(rod,k,side):
 	var motion=Fabric.new(fabric,cut[1],Tailor.WIDTH,height,.78)
 	motion.outline=cut[2]
 	hems.append(motion)
+	vents.back().curtains.append(motion)
 	for pin in cut[3]:
 		var ring=MeshInstance3D.new()
 		ring.mesh=TorusMesh.new()
@@ -646,6 +665,9 @@ func _window_setting(side,z):
 	for bay in [Vector2(-.905,.67),Vector2(0,1.14),Vector2(.905,.67)]:
 		for span in [Vector2(1.605,1.47),Vector2(2.585,.49)]:
 			var center=Vector3(side*5.055,span.x,z+bay.x)
+			if bay.x==0 and span.x>2.:
+				_transom(center,side,oak,ice)
+				continue
 			var pane_node=obj(center,Vector3(bay.y-.066,span.y-.066,1),ice,3)
 			pane_node.rotation.y=-side*PI/2
 			pane_node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -992,3 +1014,78 @@ func _wake_dish(body):
 	if not body.freeze: return
 	body.freeze=false
 	body.sleeping=false
+
+func _transom(center,side,oak,ice):
+	var sash=AnimatableBody3D.new()
+	sash.sync_to_physics=false
+	add_child(sash)
+	sash.position=center+Vector3(-side*.044,.199,0)
+	var shape=CollisionShape3D.new()
+	shape.shape=BoxShape3D.new()
+	shape.shape.size=Vector3(.056,.402,1.052)
+	shape.position.y=-.201
+	sash.add_child(shape)
+	var pane_node=obj(Vector3(0,-.201,0),Vector3(1.002,.354,1),ice,3,sash)
+	pane_node.rotation.y=-side*PI/2
+	pane_node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var metal=mat(W,3,Vector2.ONE,.28)
+	for k in [-1,1]:
+		obj(Vector3(0,-.201+k*.18,0),Vector3(.06,.046,1.054),oak,0,sash)
+		obj(Vector3(0,-.201,.504*k),Vector3(.06,.323,.044),oak,0,sash)
+		obj(Vector3(side*.032,0,k*.361),Vector3(.021,.098,.021),metal,2,sash).rotation.x=PI/2
+		obj(Vector3(-side*.048,-.38,k*.055),Vector3(.045,.012,.014),metal,0,sash)
+	obj(Vector3(-side*.07,-.38,0),Vector3(.016,.131,.016),metal,2,sash).rotation.x=PI/2
+	var outside=AudioStreamPlayer3D.new()
+	add_child(outside)
+	outside.position=center
+	outside.unit_size=2.
+	outside.max_distance=9.
+	vents.append({"audio":outside,"delay":.22,"body":sash,"side":side,"open":false,"flow":0.,"curtains":[]})
+
+func _aim_vent(cam):
+	var eye=to_local(cam.global_position)
+	for vent in vents:
+		var delta=vent.body.position-Vector3.UP*.28-eye
+		if eye.x*vent.side>4.99 or delta.length()>3.38: continue
+		var axis=global_basis.inverse()*(-cam.global_basis.z)
+		if abs(axis.x)<.001 or delta.x*axis.x<=0: continue
+		var hit=axis*(delta.x/axis.x)-delta
+		if abs(hit.z)<.55 and abs(hit.y)<.275: return vent
+	return null
+
+func _air(dt):
+	breeze_clock+=dt
+	street_delay-=dt
+	for vent in vents:
+		var sash=vent.body
+		var angle=vent.side*.87 if vent.open else 0.
+		sash.rotation.z=move_toward(sash.rotation.z,angle,dt*1.52)
+		vent.flow=lerpf(vent.flow,absf(sin(sash.rotation.z)),1.-exp(-dt*3.))
+		var source=vent.audio
+		if vent.flow<.001:
+			if source.playing: source.stop()
+			vent.flow=0.
+			continue
+		source.volume_db=linear_to_db(.23*vent.flow)
+		vent.delay-=dt
+		if vent.open and vent.delay<=0. and not source.playing:
+			var cue=0
+			if street_delay<=0.:
+				cue=randi_range(1,2)
+				street_delay=randf_range(24.,47.)
+			source.stream=OUTSIDE[cue]
+			source.pitch_scale=randf_range(.92,1.05)
+			source.play()
+			vent.delay=randf_range(6.6,10.4)
+		var gust=vent.flow*(1.+.29*sin(breeze_clock*3.4+sash.position.z))
+		for curtain in vent.curtains:
+			var bound=curtain.bounds(-.87)
+			var u=.78 if curtain.node.position.z<sash.position.z else .22
+			curtain.push(Vector3(lerpf(bound.x,bound.y,u),-.87,0),dt*gust*8.)
+	for brew in brews:
+		var wind=Vector3.ZERO
+		for vent in vents:
+			var offset=brew.cup.position-vent.body.position
+			var distance=Vector2(offset.x*.42,offset.z).length()
+			wind.x-=vent.side*vent.flow*(1.-smoothstep(.3,1.74,distance))
+		brew.steam.material_override.set_shader_parameter("draft",global_basis*wind)

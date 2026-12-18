@@ -187,7 +187,9 @@ func _window(side,z):
 	var x=5.1*side
 	_box(x,.42,z,.2,.84,2.56,BLUE,true)
 	_box(x,3.15,z,.2,.6,2.56,WALL,true)
-	_box(x,1.845,z,.045,2.01,2.56,WINDOW,true)
+	_box(x,1.59,z,.045,1.5,2.56,WINDOW,true)
+	for k in [-1,1]:
+		_box(x,2.585,z+k*.925,.045,.49,.71,WINDOW,true)
 	for k in [-1.24,-.57,.57,1.24]:
 		_box(x,1.845,z+k,.17,2.02,.08,CREAM)
 	for y in [.85,2.34,2.83]:
