@@ -1,19 +1,13 @@
 shader_type spatial;
 render_mode cull_disabled;
 uniform sampler2D textile : source_color,filter_linear_mipmap_anisotropic;
-uniform float displacement[63];
+#include "weave.gdshaderinc"
 uniform bool drape;
-uniform float width;
 uniform vec2 repeats;
-float field(vec2 q){
- vec2 a=clamp(q,vec2(0.),vec2(.9999))*vec2(8.,6.);
- int i=int(a.x)+9*int(a.y);
- vec2 f=fract(a);
- return mix(mix(displacement[i],displacement[i+1],f.x),mix(displacement[i+9],displacement[i+10],f.x),f.y);
-}
 void vertex(){
  vec2 q=UV2;
  float d=field(q);
+	if(!drape) d*=smoothstep(0.,.11,min(q.x,1.-q.x));
  if(drape) d*=smoothstep(.0,.065,abs(q.y-.78));
  VERTEX.z+=d;
  VERTEX.y+=d*d*(drape?.61:2.55);

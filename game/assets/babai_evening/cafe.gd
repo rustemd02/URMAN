@@ -48,6 +48,8 @@ func _press_film():
 
 var hand:RigidBody3D
 var reach=0.
+var grip
+var grip_point=Vector3.ZERO
 var pressing=false
 var picked=false
 var previous_eye=Vector3.ZERO
@@ -334,12 +336,13 @@ func _physics_process(dt):
 		if indoor: snow_source.layers=0
 		elif snow_source.layers==0: snow_source.layers=snow_mask
 	if eye.length()>13:
+		grip=null
 		hand=null
 		pressing=false
 		picked=false
 		return
 	_touch(cam,minf(dt,1./30.))
-	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED or hand: return
+	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED or hand or grip: return
 	for key in ["lid","radio"]:
 		var pos=lid.position+Vector3(0,0,.4) if key=="lid" else radio.position
 		var d=to_global(pos)-cam.global_position
@@ -354,7 +357,7 @@ func _input(e):
 	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
 		pressing=e.pressed and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED
 		picked=pressing
-		if hand: get_viewport().set_input_as_handled()
+		if hand or grip: get_viewport().set_input_as_handled()
 		return
 	if target=="" or not e is InputEventKey or not e.pressed or e.echo or Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED: return
 	if e.physical_keycode==KEY_E:
@@ -636,10 +639,22 @@ func _hanging_edge(anchor,w):
 				var v=(j+(h>>1))/8.
 				t.set_uv(Vector2(u,v))
 				t.set_uv2(Vector2(u,v))
-				t.add_vertex(Vector3((u-.5)*w,-.212*v,.006+v*.004*sin(26.*u)))
+				t.add_vertex(Vector3((u-.5)*(w+.014),-.212*v,.006+v*.004*sin(26.*u)*sin(PI*u)))
 	var panel=_surface(t,null,Vector3.ZERO)
 	panel.reparent(anchor,false)
-	hems.append(Fabric.new(panel,LINEN,w,.212))
+	var cloth=Fabric.new(panel,LINEN,w,.212)
+	var vinyl=MeshInstance3D.new()
+	vinyl.mesh=panel.mesh
+	vinyl.extra_cull_margin=.14
+	vinyl.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	anchor.add_child(vinyl)
+	cloth.overlay=ShaderMaterial.new()
+	cloth.overlay.shader=preload("hanging_pvc.gdshader")
+	cloth.overlay.set_shader_parameter("width",w)
+	cloth.overlay.set_shader_parameter("relief",preload("pvc_height.png"))
+	cloth.overlay.set_shader_parameter("displacement",cloth.film)
+	vinyl.material_override=cloth.overlay
+	hems.append(cloth)
 
 func _dish(start,center,r,h,mass_kg,title):
 	var body=RigidBody3D.new()
@@ -676,7 +691,9 @@ func _touch(cam,dt):
 	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
 		pressing=false
 		picked=false
-	if not pressing: hand=null
+	if not pressing or picked:
+		hand=null
+		grip=null
 	var moved=eye.distance_to(previous_eye)
 	previous_eye=eye
 	var closest=1.72
@@ -712,7 +729,19 @@ func _touch(cam,dt):
 			if abs(q.z)<.066 and abs(q.x)<h.width*.5 and q.y<0 and q.y> -h.height:
 				h.push(q,body.linear_velocity.dot(h.node.global_basis.z)*.36)
 		h.step(dt)
-	if contact: contact.push(contact.node.to_local(eye+ray*closest),-1.6)
+	if contact:
+		grip_point=contact.node.to_local(eye+ray*closest)
+		if contact.overlay:
+			grip=contact
+		else:
+			contact.push(grip_point,-1.6)
+	if grip:
+		var pull=grip.node.to_local(eye+ray*.45)
+		if pull.distance_to(grip_point)>1.52:
+			grip=null
+		else:
+			grip.tug(grip_point,clampf(pull.z*.3+.028,.012,.108))
+			prompt.text="LMB · Җибәрү"
 	picked=false
 	if hand:
 		prompt.text="LMB · Җибәрү"
