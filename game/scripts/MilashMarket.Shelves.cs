@@ -40,6 +40,13 @@ public partial class MilashMarket
         var mesh = obj?.Mesh;
         instance?.Free();
         if (mesh == null) throw new InvalidOperationException("Milash product mesh unavailable: " + path);
+        if (MilashStock.Get(id).Sku == "03-bakery-4" && mesh.SurfaceGetMaterial(0) is StandardMaterial3D original)
+        {
+            mesh = (Mesh)mesh.Duplicate();
+            var wrap = (StandardMaterial3D)original.Duplicate();
+            wrap.AlbedoTexture = GD.Load<Texture2D>("res://assets/babai_evening/pack.png");
+            mesh.SurfaceSetMaterial(0, wrap);
+        }
         return _models[id] = mesh;
     }
 

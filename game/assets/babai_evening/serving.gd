@@ -4,7 +4,7 @@ const STEEL="9ca6a4"
 const INK="18373a"
 const IVORY="fff0c9"
 const RED="913529"
-const MENU=[["Токмач","300 г",95],["Азу по-татарски","250 г",185],["Эчпочмак","100 г",65],["Чак-чак","70 г",55],["Чай с молоком","200 мл",30]]
+const MENU=[["Токмачлы аш","300 г",95],["Татарча азу","250 г",185],["Өчпочмак","100 г",65],["Чәк-чәк","70 г",55],["Сөтле чәй","200 мл",30]]
 const ATLAS=preload("food.png")
 var mats={}
 var portions=[]
@@ -21,7 +21,7 @@ func _ready():
 		portions.append(m)
 	_board()
 	for i in 3:
-		_pot(Vector3(-2.04+.72*i,.92,-.10),[.245,.221,.191][i],[.35,.29,.26][i],["e1e9ce","a1d6ce","e7bc6d"][i],["047","052","061"][i],i)
+		_pot(Vector3(-2.04+.72*i,.92,-.10),[.245,.221,.191][i],[.35,.29,.26][i],["e1e9ce","a1d6ce","e7bc6d"][i],i)
 	_trays()
 	_tea()
 	_flush()
@@ -34,6 +34,16 @@ func _mat(c):
 		m.metallic_specular=0. if c==INK else .36
 		m.metallic=.63 if c==STEEL else .06
 		m.cull_mode=BaseMaterial3D.CULL_DISABLED
+		var tile=["e1e9ce","a1d6ce","e7bc6d",STEEL,IVORY].find(c)
+		if tile>=0:
+			tile=tile%4
+			m.albedo_color=Color.WHITE
+			m.albedo_texture=preload("enamel.png")
+			m.uv1_scale=Vector3(.442,.442,1)
+			m.uv1_offset=Vector3(.029+.5*(tile%2),.029+.5*(tile>>1),0)
+			m.roughness=.34 if tile==3 else .25
+			m.clearcoat_enabled=tile!=3
+			m.clearcoat=.32
 		mats[c]=m
 	return mats[c]
 
@@ -69,38 +79,36 @@ func _rod(a,b,d,c):
 	var delta=b-a
 	_piece((a+b)*.5,Vector3(d,delta.length()+d*.16,d),c,Basis(Quaternion(Vector3.UP,delta.normalized())),"rod")
 
-func _label(words,pos,height,c,yaw=0.):
-	var l=Label3D.new()
-	l.text=words
-	l.modulate=Color(c)
-	l.font_size=84
-	l.pixel_size=height/64.
-	l.outline_size=0
-	l.position=pos
-	l.rotation.y=yaw
-	l.double_sided=false
-	l.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	add_child(l)
-	return l
+func _print_face(tex,pos,size,offset,span,lit=false):
+	var face=MeshInstance3D.new()
+	face.mesh=QuadMesh.new()
+	face.mesh.size=size
+	face.position=pos
+	var m=StandardMaterial3D.new()
+	m.albedo_texture=tex
+	m.uv1_offset=Vector3(offset.x,offset.y,0)
+	m.uv1_scale=Vector3(span.x,span.y,1)
+	m.roughness=.92
+	m.metallic_specular=0
+	if lit:
+		m.emission_enabled=true
+		m.emission_texture=tex
+		m.emission_energy_multiplier=.85
+	face.material_override=m
+	add_child(face)
+	return face
 
 func _board():
-	var stores=["Рис","Гречка","Пшено","Мука","Соль","Чай","Сахар","Какао","Корица","Кофе"]
 	for j in 10:
 		var x=(-1.99 if j<5 else 1.99)-.5+(j%5)*.25
 		var point=Vector3(x,1.846,-2.14)
 		_turn(point,[[.093,-.104],[.093,-.09]],RED if j>=5 else INK)
-		_label(stores[j],point+Vector3(0,0,.097),.023,INK)
-
+		_print_face(preload("stores.png"),point+Vector3(0,0,.094),Vector2(.14,.059),Vector2(.005+.5*(j%2),.006+.2*(j>>1)),Vector2(.49,.188))
 	var p=Vector3(0,1.98,-2.262)
 	_piece(p,Vector3(2.26,1.49,.07),"75432d")
-	_piece(p+Vector3(0,0,.041),Vector3(2.165,1.40,.018),INK)
-	_label("М Е Н Ю",p+Vector3(0,.52,.056),.127,"ffc784")
-	for i in MENU.size():
-		var y=.272-.206*i
-		_label(MENU[i][0],p+Vector3(-.96,y,.057),.078,IVORY).horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
-		_label(MENU[i][1],p+Vector3(.375,y,.057),.067,"e8e1c4")
-		_label(str(MENU[i][2])+" ₽",p+Vector3(.93,y,.057),.079,"ffd197").horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-		_piece(p+Vector3(0,y+.112,.053),Vector3(1.95,.004,.003),"739381")
+	_print_face(preload("lunch.png"),p+Vector3(0,0,.037),Vector2(2.165,1.4),Vector2.ZERO,Vector2.ONE)
+	_piece(Vector3(0,3.25,9.067),Vector3(4.2,.72,.125),INK)
+	_print_face(preload("fascia.png"),Vector3(0,3.25,9.132),Vector2(4.19,.714),Vector2(0,.247),Vector2(1,.506),true)
 	_piece(p+Vector3(0,-.725,.055),Vector3(2.26,.033,.145),"744636")
 	_rod(p+Vector3(-.8,-.701,.097),p+Vector3(-.67,-.701,.097),.014,IVORY)
 	_piece(p+Vector3(.79,-.684,.084),Vector3(.17,.048,.077),"867768")
@@ -113,16 +121,33 @@ func _mesh(t,mat):
 	mi.material_override=mat
 	add_child(mi)
 
-func _turn(center,profile,c):
+func _turn(center,profile,c,number=-1):
 	var t=SurfaceTool.new()
 	t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var low=profile[0][1]
+	var high=low
+	for pt in profile:
+		low=min(low,pt[1])
+		high=max(high,pt[1])
 	for i in 48:
 		for j in profile.size()-1:
 			for k in [0,2,1,1,2,3]:
 				var angle=TAU*(i+k%2)/48.
 				var a=profile[j+(k>>1)]
+				t.set_uv(Vector2(((i%12)+k%2)/12.,(high-a[1])/max(.001,high-low)))
+				if number>=0:
+					t.set_uv2(Vector2(.5+cos(angle)*a[0]/.24,.5+(high*.48-a[1])/.084) if j==3 and sin(angle)>.6 else Vector2.ZERO)
 				t.add_vertex(center+Vector3(cos(angle)*a[0],a[1],sin(angle)*a[0]))
-	_mesh(t,_mat(c))
+	if number<0:
+		_mesh(t,_mat(c))
+	else:
+		var paint=ShaderMaterial.new()
+		paint.shader=preload("enamel.gdshader")
+		paint.set_shader_parameter("finish_map",preload("enamel.png"))
+		paint.set_shader_parameter("brush",preload("painted.png"))
+		paint.set_shader_parameter("tile",Vector2(number%2,number>>1)*.5)
+		paint.set_shader_parameter("row",float(number))
+		_mesh(t,paint)
 
 func _soup(center,r,i):
 	var t=SurfaceTool.new()
@@ -133,8 +158,8 @@ func _soup(center,r,i):
 			t.add_vertex(center+Vector3(v.x,0,v.y)*r)
 	_mesh(t,portions[i])
 
-func _pot(p,r,h,c,serial,idx):
-	_turn(p,[[0,0],[r-.025,0],[r-.006,.011],[r,.03],[r,h-.014],[r+.008,h],[r-.006,h],[r-.009,.025],[0,.021]],c)
+func _pot(p,r,h,c,idx):
+	_turn(p,[[0,0],[r-.025,0],[r-.006,.011],[r,.03],[r,h-.014],[r+.008,h],[r-.006,h],[r-.009,.025],[0,.021]],c,idx)
 	_turn(p,[[r-.008,h-.007],[r+.009,h-.008],[r+.012,h-.002],[r+.007,h+.004],[r-.009,h+.004],[r-.008,h-.007]],INK)
 	_turn(p,[[r+.001,.036],[r+.001,.042]],RED)
 	for s in [-1,1]:
@@ -146,11 +171,6 @@ func _pot(p,r,h,c,serial,idx):
 			last=tip
 		for z in [-.064,.064]:
 			_piece(p+Vector3(s*(r-.01),h-.058,z),Vector3(.018,.049,.043),c,Basis.IDENTITY,"ball")
-	# Individual strokes follow the curvature, with small vertical offsets.
-	var digits="№"+serial
-	for j in digits.length():
-		var a=(j-1.5)*.035/r
-		_label(digits[j],p+Vector3(sin(a)*(r+.003),h*.49+.002*sin(j*4.),cos(a)*(r+.003)),.047,INK,a).rotation.z=.04*sin(j+idx)
 	if idx==2:
 		_turn(p,[[r+.006,h+.006],[r+.002,h+.015],[r*.7,h+.035],[0,h+.04]],c)
 		_piece(p+Vector3(0,h+.059,0),Vector3(.072,.048,.072),INK,Basis.IDENTITY,"ball")
@@ -171,29 +191,8 @@ func _tray(x,z,w,d):
 		_piece(p+Vector3(s*w*.5,.014,0),Vector3(.008,.028,d),STEEL)
 		_piece(p+Vector3(0,.014,s*d*.5),Vector3(w,.028,.008),STEEL)
 
-func _pie(p,a):
-	var t=SurfaceTool.new()
-	t.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var layers=[[.097,0],[.108,.019],[.081,.043],[.018,.063],[.014,.042]]
-	for side in 3:
-		var u=Vector3.BACK.rotated(Vector3.UP,a+TAU*side/3.)
-		var v=u.rotated(Vector3.UP,TAU/3.)
-		for j in layers.size()-1:
-			for k in [0,1,2,2,1,3]:
-				var ring=layers[j+(k>>1)]
-				var d=(u if k%2==0 else v)*ring[0]
-				t.set_uv(Vector2(.5,.5)+Vector2(d.x,d.z)*4.45)
-				t.add_vertex(p+d+Vector3.UP*ring[1])
-		for j in 7:
-			_piece(p+u*(.018+.012*j)+Vector3.UP*(.063-.0047*j),Vector3(.013,.012,.014),"d58a36",Basis.IDENTITY,"ball")
-	_piece(p+Vector3.UP*.046,Vector3(.027,.016,.027),"643518",Basis.IDENTITY,"ball")
-	_mesh(t,portions[2])
-
 func _trays():
 	_tray(.105,-.05,.72,.56)
-	for i in 3:
-		for j in 2:
-			_pie(Vector3(-.12+.223*i,.933,-.185+.231*j),.34*i+.93*j)
 	_tray(.855,-.05,.61,.56)
 	var rng=RandomNumberGenerator.new()
 	rng.seed=401
@@ -206,10 +205,10 @@ func _trays():
 	for i in MENU.size():
 		var x=[-2.04,-1.32,.1,.86,1.65][i]
 		var at=Vector3(x,.991,.473)
-		_piece(at,Vector3(.38,.115,.008),IVORY)
+		_piece(at,Vector3(.38,.115,.008),"fff2d6")
 		_piece(at-Vector3.UP*.061,Vector3(.39,.019,.05),"6d432e")
-		_label(MENU[i][0],at+Vector3(0,.021,.005),.025,INK)
-		_label(str(MENU[i][2])+" ₽",at+Vector3(0,-.026,.005),.029,RED)
+		var edges=[4.,210.,418.,621.,821.,1018.]
+		_print_face(preload("cards.png"),at+Vector3(0,0,.005),Vector2(.38,.115),Vector2(.003,edges[i]/1254.),Vector2(.994,(edges[i+1]-edges[i]-5.)/1254.)).name=MENU[i][0]
 
 func _tea():
 	_tray(1.657,-.04,.802,.57)
@@ -234,3 +233,22 @@ func _tea():
 		var top=b+Vector3(.045*cos(a),.2+j*.006,.045*sin(a))
 		_rod(b,top,.009,STEEL)
 		_piece(top,Vector3(.034,.06,.008),STEEL,Basis(Vector3.UP,a),"ball")
+
+	# Tea for the staff at the back of the counter.
+	var base=Vector3(.42,.97,-1.98)
+	_turn(base,[[0,0],[.09,0],[.127,.074],[.12,.136],[.085,.18],[.073,.18]],IVORY)
+	_turn(base,[[.09,.18],[.067,.201],[.018,.212],[0,.212]],"a1d6ce")
+	_piece(base+Vector3.UP*.224,Vector3(.035,.035,.035),INK,Basis.IDENTITY,"ball")
+	var last=base+Vector3(.103,.15,0)
+	for j in range(1,17):
+		var a=j*PI/16.
+		var q=base+Vector3(.103+.082*sin(a),.099+.051*cos(a),0)
+		_rod(last,q,.02,IVORY)
+		last=q
+	_rod(base+Vector3(-.092,.075,0),base+Vector3(-.206,.18,0),.044,IVORY)
+	var bowl=base+Vector3(.35,0,0)
+	_turn(bowl,[[0,0],[.054,0],[.095,.079],[.089,.079],[.05,.012],[0,.012]],"a1d6ce")
+	for j in 35:
+		var a=j*2.4
+		var r=.013*sqrt(j)
+		_piece(bowl+Vector3(r*cos(a),.098-.48*r,r*sin(a)),Vector3(.022,.02,.023),"fffaf1",Basis(Vector3.UP,a),"box")

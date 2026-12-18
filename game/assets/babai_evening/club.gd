@@ -31,6 +31,7 @@ func _ready() -> void:
 			mat.rim_tint = 0.86
 		surfaces.append(mat)
 	add_child(lit)
+	_stage_dressing()
 	_portal()
 	_music()
 	_lobby()
@@ -220,3 +221,82 @@ func _lobby() -> void:
 	for i in 6:
 		_part(Vector3(7.11,1.133+.008*i,4.317),Vector3(.157,.007,.084),PAPER,2)
 	_part(Vector3(7.15,1.179,4.317),Vector3(.009,.004,.081),RED,2)
+
+func _stage_surface(i:int, tint:String) -> StandardMaterial3D:
+	var m=StandardMaterial3D.new()
+	m.albedo_texture=preload("stage.png")
+	m.uv1_scale=Vector3(.489,.489,1)
+	m.uv1_offset=Vector3(.005+.5*(i%2),.005+.5*(i>>1),0)
+	m.albedo_color=Color(tint)
+	m.cull_mode=BaseMaterial3D.CULL_DISABLED
+	m.roughness=.91 if i<2 else .65
+	return m
+
+func _stage_dressing():
+	var hall=get_parent()
+	var portrait=hall.find_child("StageTukay",true,false)
+	if portrait:
+		portrait.visible=false
+	var titles={"КАССА":"Касса","ГАРДЕРОБ · ЧИК":"Киенү бүлмәсе","КОСТЮМЕРНАЯ":"Костюмнар","ИНСТРУМЕНТЫ":"Уен кораллары","ЗАЛ · 96 УРЫН":"Зал · 48 урын","Сцену собрал Габдулла Сабиров":"Сәхнәне Габдулла Сабиров корган","Наҗия апа — не трогать, ещё дошью":"Наҗия апа — тимәгез, тегеп бетерәм","САБАНТУЙ":"Сабантуй"}
+	for sign_node in hall.find_children("*","Node3D",true,false):
+		if not sign_node.has_meta("readableText"): continue
+		var title=sign_node.get_meta("readableText")
+		if not titles.has(title): continue
+		var paper=sign_node.find_child("HandmadeFace",true,false)
+		if not paper: continue
+		var words=titles[title]
+		var line=["Тоз","Борыч","Киенү бүлмәсе","Костюмнар","Уен кораллары","Зал · 48 урын","Сабантуй","Касса"].find(words)
+		if line>=0:
+			var sheet=StandardMaterial3D.new()
+			sheet.cull_mode=BaseMaterial3D.CULL_DISABLED
+			sheet.albedo_texture=preload("labels.png")
+			sheet.uv1_scale=Vector3(.9,.107,1)
+			sheet.uv1_offset=Vector3(.05,line*.124+.008,0)
+			paper.material_override=sheet
+			sign_node.set_meta("readableText",words)
+	for band in hall.find_children("*FlagBand*","MeshInstance3D",true,false):
+		band.visible=false
+	# Both imported flags include the pole. Godot renames the second sibling.
+	for pole in hall.get_children():
+		if pole is MeshInstance3D and abs(abs(pole.position.x)-4.2)<.01 and abs(pole.position.z+5.3)<.01 and abs(pole.position.y-2.)<.01:
+			pole.visible=false
+	for side in [-1,1]:
+		_rod(Vector3(side*4.2,.6,-5.3),Vector3(side*4.2,3.36,-5.3),.038)
+		_part(Vector3(side*4.2,.625,-5.3),Vector3(.32,.05,.32),BRASS,3,Basis.IDENTITY,true)
+		var cuts=[0.,.46875,.53125,1.] if side<0 else [0.,1./3.,2./3.,1.]
+		var hues=["218054","ffffff","ffffff"] if side<0 else ["ffffff","2354ac","ffffff"]
+		for stripe in 3:
+			var t=SurfaceTool.new()
+			t.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for i in 48:
+				for j in 8:
+					for k in [0,1,2,2,1,3]:
+						var u=(i+k%2)/48.
+						var v=lerpf(cuts[stripe],cuts[stripe+1],(j+(k>>1))/8.)
+						var wave=sin(17.*u+v*1.6)+.4*sin(u*32.-v)
+						t.set_uv(Vector2(u,v))
+						t.add_vertex(Vector3(side*(4.2-u*(.52-.085*v)),3.26-.6*v-.66*pow(u,1.52)+.021*u*wave,-5.27+u*(.155+.095*wave)))
+			t.generate_normals()
+			var panel=MeshInstance3D.new()
+			panel.mesh=t.commit()
+			panel.material_override=_stage_surface(0 if stripe==2 else 1,hues[stripe])
+			add_child(panel)
+	for cabinet in hall.find_children("*Speaker*","MeshInstance3D",true,false):
+		var pos=to_local(cabinet.global_position)
+		if abs(abs(pos.x)-2.78)>.12: continue
+		cabinet.visible=false
+		var shell=MeshInstance3D.new()
+		shell.mesh=BoxMesh.new()
+		shell.mesh.size=Vector3(.6,1.,.5)
+		shell.position=pos
+		shell.material_override=_stage_surface(3,"ffffff")
+		add_child(shell)
+		var grille=MeshInstance3D.new()
+		grille.mesh=QuadMesh.new()
+		grille.mesh.size=Vector2(.555,.57)
+		grille.position=pos+Vector3(0,-.153,.254)
+		grille.material_override=_stage_surface(2,"ffffff")
+		add_child(grille)
+		_part(pos+Vector3(0,.285,.253),Vector3(.42,.16,.022),"151516",3)
+		for j in 6:
+			_part(pos+Vector3(0,.23+.022*j,.269),Vector3(.385,.006,.014),"55504b",3)

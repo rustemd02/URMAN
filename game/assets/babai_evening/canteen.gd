@@ -14,6 +14,7 @@ const ROOF="485b59"
 const TEX="res://assets/textures/painterly/"
 const SURFACES={WALL:"aged_plaster_v3", OAK:"wood_bath_light_v1", ROOF:"roof_metal_v2", CLOTH:"fabric_chit_v1"}
 var batches={}
+var bulb
 var shell=StaticBody3D.new()
 
 func _ready():
@@ -27,6 +28,9 @@ func _ready():
 			_window(side,z)
 			_pendant(side*2.9,z)
 	_publish()
+	var interior=preload("cafe.gd").new()
+	interior.name="CafeInterior"
+	add_child(interior)
 	add_child(load("res://assets/babai_evening/serving.gd").new())
 
 	if get_tree().current_scene==self:
@@ -47,10 +51,10 @@ class Visitor extends CharacterBody3D:
 		eye.fov=65
 		var env=Environment.new()
 		env.background_mode=Environment.BG_COLOR
-		env.background_color=Color("426995")
+		env.background_color=Color("1a273c")
 		env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 		env.ambient_light_color=Color("d9e3f3")
-		env.ambient_light_energy=.42
+		env.ambient_light_energy=.23
 		env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
 		eye.environment=env
 		add_child(eye)
@@ -95,7 +99,13 @@ func _publish():
 		var mat=StandardMaterial3D.new()
 		mat.albedo_color=Color(finish)
 		mat.roughness=.37 if finish in [STEEL,BLUE,WINDOW] else .78
-		if finish in SURFACES:
+		if finish in [WALL,CREAM,BLUE,STEEL,"696459","b8ad96","cfc3a9",DARK,LEG]:
+			var metal=finish==STEEL
+			mat.albedo_texture=preload("enamel.png") if metal else preload("civic.png")
+			mat.uv1_scale=Vector3(.44,.44,1)
+			mat.uv1_offset=Vector3(.53 if metal else .03,.53,0)
+			mat.metallic=.55 if metal else 0
+		elif finish in SURFACES:
 			mat.albedo_texture=load(TEX+SURFACES[finish]+"_albedo.png")
 			mat.uv1_triplanar=true
 			mat.uv1_scale=Vector3.ONE*.62
@@ -103,6 +113,7 @@ func _publish():
 			mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
 			mat.albedo_color.a=.24
 		if finish==MILK:
+			bulb=mat
 			mat.emission_enabled=true
 			mat.emission=Color("ffdb93")
 			mat.emission_energy_multiplier=2.3
@@ -144,17 +155,23 @@ func _building():
 		_panel(5.1*side,-.715,.2,3.37)
 		_panel(5.1*side,3.795,.2,.53)
 		_panel(5.1*side,7.01,.2,.78)
-		_panel(2.94*side,7.5,4.52,.2)
+		for a in [-1,1]:
+			_panel(2.94*side+a*1.71,7.5,1.1,.2)
+		for y in [.47,2.98]:
+			_box(2.94*side,y,7.5,2.32,.94,.2,WALL,true)
+		_box(2.94*side,1.88,7.5,2.32,1.94,.04,WINDOW,true)
 		_box(.68*side,1.2,7.5,.105,2.4,.24,OAK,true)
 		_box(1.71*side,1.52,8.85,.092,3.04,.092,DARK,true)
 		_box(1.71*side,.22,8.85,.22,.44,.22,STEEL,true)
 		_box(4.85*side,1.77,7.71,.105,3.54,.105,ROOF,false,0,true)
-		_box(2.89*side,1.91,7.66,.35,.47,.12,MILK)
+		_box(1.33*side,1.91,7.66,.35,.47,.12,MILK)
 	_box(0,2.92,7.5,1.36,1.06,.2,WALL,true)
 	_box(0,2.38,7.5,1.45,.12,.26,OAK)
 	_box(0,3.02,8.27,3.86,.14,1.58,ROOF)
 	_box(0,2.95,9.04,3.9,.13,.09,CREAM)
 	_box(0,-.08,8.34,3.95,.15,1.56,"928571",true)
+	if get_parent()!=get_tree().root:
+		_approach()
 	_box(0,.01,7.04,1.46,.025,.62,LEG)
 	# Fully open glazed entrance, hinge on the west jamb.
 	_box(-.67,1.16,8.17,.06,2.29,1.21,WINDOW,true)
@@ -177,9 +194,6 @@ func _window(side,z):
 		_box(x,y,z,.17,.075,2.56,CREAM)
 	_box(4.99*side,.865,z,.49,.063,2.65,CREAM)
 	_box(4.86*side,2.98,z,.043,.043,2.89,OAK)
-	for k in [-1,1]:
-		for i in 7:
-			_box((4.86-.042*(i%2))*side,1.99,z+k*(1.31-i*.073),.033,1.96,.104,CLOTH,false,k*.42)
 	for i in 15:
 		_box(4.82*side,.43,z-.72+i*.102,.15,.61,.077,CREAM)
 	_box(4.82*side,.58,z,.1,.087,1.66,STEEL)
@@ -187,15 +201,18 @@ func _window(side,z):
 	_box(4.88*side,1.,z,.21,.21,.21,"a35334",false,0,true)
 	for i in 8:
 		var a=i*TAU/8.
-		_box(4.88*side+.09*sin(a),1.16+.066*sin(3*a),z+.09*cos(a),.084,.18,.15,"537543",false,a)
+		_box(4.88*side+.09*sin(a),1.15+.066*sin(3*a),z+.09*cos(a),.054,.151,.078,"537543",false,a,true)
 
 func _table(x,z):
 	_box(x,.736,z,1.53,.063,.87,OAK,true)
 	_box(x,.776,z,1.49,.018,.83,CREAM)
-	_box(x,.789,z,.39,.01,.84,CLOTH)
+
 	for i in [-1,1]:
 		for j in [-1,1]:
 			_box(x+i*.65,.35,z+j*.33,.064,.7,.064,LEG,true)
+			if x<0:
+				if i==1: _box(x,.21,z+.83*j,1.6,.41,.41,LEG,true)
+				continue
 			var cx=x+i*.41
 			var cz=z+j*.72
 			_box(cx,.44,cz,.43,.06,.42,OAK,true)
@@ -237,15 +254,60 @@ func _kitchen():
 	_light(Vector3(0,2.91,-.6),2.1,5.)
 
 func _pendant(x,z):
-	_box(x,3.07,z,.019,.76,.019,LEG)
-	_box(x,2.69,z,.52,.123,.52,BLUE,false,0,true)
-	_box(x,2.58,z,.398,.14,.398,MILK,false,0,true)
-	_light(Vector3(x,2.41,z),1.62,4.4)
+	_light(Vector3(x,2.12,z),.56,3.45)
 
 func _light(at,energy,radius):
 	var lamp=OmniLight3D.new()
 	lamp.position=at
 	lamp.light_color=Color("ffdfa9")
 	lamp.light_energy=energy
+	if at.y==2.12 and at.x<0:
+		lamp.shadow_enabled=true
+		lamp.shadow_bias=.046
+		lamp.distance_fade_enabled=true
+		lamp.distance_fade_begin=8
+		lamp.distance_fade_length=3
 	lamp.omni_range=radius
 	add_child(lamp)
+
+# Meet the survey height of the arrival road without a step in the walkable surface.
+func _approach():
+	var slope=atan2(.77,3.34)
+	var ramp=CollisionShape3D.new()
+	ramp.shape=BoxShape3D.new()
+	ramp.shape.size=Vector3(3.84,.12,3.46)
+	ramp.rotation.x=slope
+	ramp.position=Vector3(0,-.45,10.746)
+	shell.add_child(ramp)
+	for j in 17:
+		var z=9.11+(j+.5)*3.34/17
+		var y=-.005-(z-9.11)*.77/3.34
+		for i in 4:
+			var slab=MeshInstance3D.new()
+			slab.mesh=BoxMesh.new()
+			slab.mesh.size=Vector3(.955,.123,.199)
+			slab.position=Vector3((i-1.5)*.96,y-.06,z)
+			slab.rotation.x=slope
+			var stone=StandardMaterial3D.new()
+			stone.albedo_texture=preload("civic.png")
+			stone.albedo_color=Color("908f8a")
+			stone.uv1_scale=Vector3(.45,.11,1)
+			stone.uv1_offset=Vector3(.02,.52+(j%4)*.11,0)
+			slab.material_override=stone
+			add_child(slab)
+		for side in [-1,1]:
+			_box(side*1.93,y-.14,z,.079,.38,.201,LEG,true)
+			if j in [0,5,10,15]:
+				_box(side*1.93,y+.416,z,.044,.86,.044,STEEL,true,0,true)
+	for side in [-1,1]:
+		var rail=MeshInstance3D.new()
+		rail.mesh=BoxMesh.new()
+		rail.mesh.size=Vector3(.069,.065,3.43)
+		rail.position=Vector3(side*1.93,.474,10.78)
+		rail.rotation.x=slope
+		var wood=StandardMaterial3D.new()
+		wood.albedo_texture=preload("brick.png")
+		wood.uv1_scale=Vector3(.46,.46,1)
+		wood.uv1_offset=Vector3(.52,.02,0)
+		rail.material_override=wood
+		add_child(rail)

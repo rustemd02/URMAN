@@ -35,6 +35,15 @@ func _process(delta: float) -> void:
 			trunks.clear()
 			bark_materials.clear()
 			current = world
+			var core=world.get_node_or_null("Act1CoreWorldGreybox")
+			if core and not core.has_node("Ashkhana"):
+				var diner=preload("canteen.tscn").instantiate()
+				diner.name="Ashkhana"
+				diner.rotation.y=PI
+				diner.position=Vector3(0,.08,32)
+				for prop in world.find_children("*ArrivalRoadEndHouse*","Node3D",true,false):
+					prop.visible=false
+				core.add_child(diner)
 			var club := world.get_node_or_null("Act1CoreWorldGreybox/SovkhozSquare/HouseOfCulture")
 			if club and not club.has_node("ConcertNight"):
 				var dress := preload("club.gd").new()
