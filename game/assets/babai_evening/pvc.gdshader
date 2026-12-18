@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_never;
 uniform sampler2D relief : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float window_x;
+uniform vec3 drops[8];
+uniform sampler2D tea : source_color;
 uniform vec3 contacts[12];
 uniform int contact_count=0;
 varying vec3 local_eye;
@@ -35,8 +37,17 @@ void fragment(){
 	NORMAL=view_n;
 	ALBEDO=vec3(.11,.06,.035);
 	ROUGHNESS=.21;
+	float wet=0.;
+	for(int j=0;j<8;j++){
+		if(drops[j].z<=0.) break;
+		vec2 d=point.xz-drops[j].xy;
+		float dist=length(d*vec2(.88,1.12))+.025*(texture(relief,uv).r-.56);
+		wet=max(wet,1.-smoothstep(drops[j].z-.001,drops[j].z+.001,dist));
+	}
+	ALBEDO=mix(ALBEDO,texture(tea,vec2(.75,.25)+point.xz*.28).rgb*.44,wet);
+	ROUGHNESS-=.105*wet;
 	SPECULAR=.48;
-	ALPHA=.075+.68*fresnel+.55*(1.-free_sheet);
+	ALPHA=min(1.,.075+.68*fresnel+.55*(1.-free_sheet)+.62*wet);
 	// Reflected angular footprint of the frosted globe and enamel lip.
 	vec3 to_lamp=normalize(vec3(0.,window_x<0.?.953:1.154,0.)-point);
 	float alignment=max(0.,dot(ray,to_lamp));

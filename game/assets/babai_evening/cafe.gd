@@ -20,6 +20,58 @@ const Fabric=preload("cloth_motion.gd")
 const DISH_LAYER=1<<18
 var dishes=[]
 var covers={}
+var brews=[]
+var spills={}
+
+func _pour(lip,lost,stream):
+	var point=to_local(lip)
+	var floor_y=0.
+	var caught=false
+	for dish in dishes:
+		if not dish.has_meta("reservoir") or dish.global_basis.y.y<.97: continue
+		var local=dish.to_local(lip)
+		if local.y<.018 or Vector2(local.x,local.z).length()>.082: continue
+		var pool=dish.get_meta("reservoir")
+		var amount=float(dish.get_meta("volume"))
+		var accepted=minf(.25-amount,lost)
+		amount+=accepted
+		dish.set_meta("volume",amount)
+		pool.visible=true
+		var fraction=amount/.25
+		var diameter=.087+.071*sqrt(fraction)
+		pool.scale=Vector3(diameter,.001,diameter)
+		pool.position.y=.0035+.012*fraction
+		floor_y=to_local(pool.global_position).y
+		caught=true
+		lost-=accepted
+		point=dish.position+Vector3(local.x,0,local.z).normalized()*.087
+		point.y=floor_y+.01
+		break
+	for film in covers:
+		if lost<=.00001: break
+		var delta=point-covers[film]
+		if delta.y<.008 or abs(delta.x)>.775 or abs(delta.z)>.445: continue
+		if not caught: floor_y=.798
+		var drops=spills[film]
+		var at=Vector2(delta.x,delta.z)
+		var index=0
+		for i in drops.size():
+			var d=drops[i]
+			index=i
+			if d.z==0. or Vector2(d.x,d.y).distance_to(at)<maxf(.022,d.z): break
+		var old=drops[index]
+		if old.z>0.: at=Vector2(old.x,old.y).lerp(at,lost/(old.z*old.z/.017+lost))
+		drops[index]=Vector3(at.x,at.y,minf(.18,sqrt(old.z*old.z+.017*lost)))
+		spills[film]=drops
+		film.set_shader_parameter("drops",drops)
+		break
+	point=to_local(lip)
+	if point.y<=floor_y: return
+	stream.position=point
+	stream.position.y=(point.y+floor_y)*.5
+	stream.scale=Vector3(.004,point.y-floor_y,.004)
+	stream.show()
+
 var last_pressure=PackedVector3Array()
 
 func _press_film():
@@ -118,6 +170,11 @@ func _ready():
 			film.set_shader_parameter("relief",preload("pvc_height.png"))
 			film.set_shader_parameter("window_x",side*5.055-x)
 			covers[film]=p
+			var drops=PackedVector3Array()
+			drops.resize(8)
+			spills[film]=drops
+			film.set_shader_parameter("tea",TEA)
+			film.set_shader_parameter("drops",drops)
 			var cover=obj(p+Vector3.UP*.007,Vector3(1.553,.001,.893),film)
 			cover.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for k in [-1,1]:
@@ -527,12 +584,26 @@ func _tea_service(p):
 	_lathe(p,[[0,0],[.045,0],[.052,.004],[.081,.012],[.086,.018],[.085,.021],[.079,.018],[.045,.007],[0,.007]],ivory)
 	_lathe(p,[[.085,.019],[.085,.021]],gilt)
 	var saucer=_dish(start,p+Vector3.UP*.004,.082,.008,.23,"Saucer")
+	var pool=obj(Vector3.ZERO,Vector3.ONE,mat(TEA,1,Vector2.ONE,.13),2,saucer)
+	pool.hide()
+	saucer.move_child(pool,0)
+	saucer.set_meta("reservoir",pool)
+	saucer.set_meta("volume",0.)
 	start=get_child_count()
 	var porcelain=mat(TEA,0,Vector2(2,1),.23)
 	_lathe(p,[[0,.007],[.03,.007],[.031,.012],[.034,.015],[.043,.025],[.049,.039],[.053,.057],[.054,.077],[.053,.086],[.051,.086],[.05,.076],[.049,.052],[.043,.031],[.032,.02],[0,.018]],porcelain)
 	_lathe(p,[[.053,.084],[.0533,.0857],[.052,.0864]],gilt)
-	_lathe(p,[[0,.073],[.049,.073],[.05,.074]],mat(TEA,1,Vector2(.82,.83),.105))
-	var liquid=get_child(-1)
+	var fluid=ShaderMaterial.new()
+	fluid.shader=preload("tea_surface.gdshader")
+	fluid.set_shader_parameter("porcelain",TEA)
+	var liquid=MeshInstance3D.new()
+	liquid.mesh=PlaneMesh.new()
+	liquid.mesh.size=Vector2(.14,.14)
+	liquid.material_override=fluid
+	liquid.extra_cull_margin=.1
+	liquid.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(liquid)
+	liquid.position=p+Vector3.UP*.0465
 	var t=SurfaceTool.new()
 	t.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in 32:
@@ -552,8 +623,10 @@ func _tea_service(p):
 	var cup=_dish(start,p+Vector3.UP*.0465,.044,.079,.32,"Tea")
 	saucer.set_meta("supported",cup)
 	cup.set_meta("saucer",saucer)
-	cup.set_meta("liquid",liquid)
-	cup.set_meta("steam",plume)
+	var stream=obj(p,Vector3.ONE,mat(TEA,1,Vector2.ONE,.14),2)
+	stream.hide()
+	cup.set_meta("pourable",true)
+	brews.append(preload("brew.gd").new(cup,liquid,plume,stream))
 
 func _window_setting(side,z):
 	var ice=ShaderMaterial.new()
@@ -758,12 +831,19 @@ func _touch(cam,dt):
 		else:
 			hand.sleeping=false
 			hand.apply_central_force(hand.mass*((delta*126.-hand.linear_velocity*20.).limit_length(32.)+Vector3.UP*9.8))
-			hand.angular_velocity=hand.global_basis.y.cross(Vector3.UP)*9.
-	for body in dishes:
-		if body.has_meta("liquid") and body.global_basis.y.y<.65:
-			body.get_meta("liquid").hide()
-			body.get_meta("steam").hide()
-			body.remove_meta("liquid")
+			var upright=Vector3.UP
+			if hand.has_meta("pourable"):
+				prompt.text="LMB · Җибәрү     RMB · Аудару"
+				if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+					upright=(Vector3.UP*.43+cam.global_basis.x).normalized()
+			hand.angular_velocity=hand.global_basis.y.cross(upright)*9.
+	for brew in brews:
+		brew.step(dt,self)
+		var dish=brew.cup.get_meta("saucer")
+		if dish.global_basis.y.y<.92 and dish.get_meta("volume")>0.:
+			_pour(dish.to_global(Vector3(0,.01,0)),dish.get_meta("volume"),brew.stream)
+			dish.set_meta("volume",0.)
+			dish.get_meta("reservoir").hide()
 
 func _settle_dishes(dt):
 	for body in settling.keys():
