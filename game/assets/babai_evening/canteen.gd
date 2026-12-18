@@ -24,9 +24,9 @@ func _ready():
 	_kitchen()
 	for side in [-1,1]:
 		for z in [2.25,5.34]:
-			_table(side*3.04,z)
+			_table(-3.70 if side<0 else 3.04,z)
 			_window(side,z)
-			_pendant(side*2.9,z)
+			_pendant(-3.70 if side<0 else 3.04,z)
 	_publish()
 	var interior=preload("cafe.gd").new()
 	interior.name="CafeInterior"
@@ -188,8 +188,8 @@ func _window(side,z):
 	_box(x,.42,z,.2,.84,2.56,BLUE,true)
 	_box(x,3.15,z,.2,.6,2.56,WALL,true)
 	_box(x,1.845,z,.045,2.01,2.56,WINDOW,true)
-	for k in [-1,0,1]:
-		_box(x,1.845,z+k*1.24,.17,2.02,.08,CREAM)
+	for k in [-1.24,-.57,.57,1.24]:
+		_box(x,1.845,z+k,.17,2.02,.08,CREAM)
 	for y in [.85,2.34,2.83]:
 		_box(x,y,z,.17,.075,2.56,CREAM)
 	_box(4.99*side,.865,z,.49,.063,2.65,CREAM)
@@ -253,13 +253,13 @@ func _kitchen():
 
 func _pendant(x,z):
 	var pool=SpotLight3D.new()
-	pool.position=Vector3(x/2.9*3.04,1.893,z)
+	pool.position=Vector3(x,1.692 if x<0 else 1.893,z)
 	pool.rotation.x=-PI/2
-	pool.spot_angle=59.
+	pool.spot_angle=68.
 	pool.spot_angle_attenuation=1.28
 	pool.spot_range=3.35
 	pool.light_color=Color("ffcc93")
-	pool.light_energy=1.94
+	pool.light_energy=2.35
 	pool.light_size=.094
 	pool.shadow_enabled=x<0
 	pool.shadow_bias=.021
@@ -271,9 +271,9 @@ func _pendant(x,z):
 	var bounce=OmniLight3D.new()
 	bounce.position=Vector3(x,1.32,z+.025)
 	bounce.light_color=Color("ffb36b")
-	bounce.light_energy=.34
+	bounce.light_energy=.56
 	bounce.omni_range=2.28
-	bounce.light_specular=.13
+	bounce.light_specular=.31
 	add_child(bounce)
 
 func _light(at,energy,radius):

@@ -73,15 +73,15 @@ func _ready():
 	var wood=mat(LINEN,3)
 	var green=mat(A,1)
 	var red=mat(B,2,Vector2.ONE,.33)
-	var cushion=mat(LINEN,1,Vector2.ONE,.61)
+	var cushion=mat(LINEN,1,Vector2.ONE,.36)
 	var china=mat(M,0)
 	var glass=pane()
 	for side in [-1,1]:
-		var x=side*3.04
+		var x=-3.70 if side<0 else 3.04
 		for z in [2.25,5.34]:
 			var p=Vector3(x,.79,z)
 			_window_setting(side,z)
-			if side<0: _tea_service(p+Vector3(.258,.011,.244))
+			if side<0: _tea_service(p+Vector3(.195,.011,.31))
 			obj(p,Vector3(1.55,.012,.89),mat(LINEN,2,Vector2(1.6,.92),.39))
 			var cover=obj(p+Vector3.UP*.008,Vector3(1.553,.003,.893),glass)
 			cover.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -96,7 +96,6 @@ func _ready():
 					obj(p+Vector3(0,-.56,k*.76),Vector3(1.62,.39,.51),wood)
 					_pad(p+Vector3(0,-.346,k*.75),Vector3(1.64,.144,.55),cushion,0)
 					_pad(p+Vector3(0,.019,k*.96),Vector3(1.64,.694,.165),cushion,k)
-					obj(p+Vector3(0,.362,k*.98),Vector3(.013,1.51,.013),china,2).rotation.z=PI/2
 				var jar=p+Vector3(k*.066,.012,0)
 				var first=get_child_count()
 				_lathe(jar,[[0,0],[.032,0],[.037,.005],[.041,.014],[.04,.054],[.031,.091],[.03,.099],[0,.099]],china)
@@ -112,7 +111,7 @@ func _ready():
 			var slip=StandardMaterial3D.new()
 			slip.albedo_texture=preload("breakfast.png")
 			slip.roughness=.96
-			var sign=p+Vector3(-side*.327,.15,-.231)
+			var sign=p+Vector3(-.216 if side<0 else -.327,.15,-.312)
 			obj(sign-Vector3.UP*.136,Vector3(.08,.03,.225),wood)
 			for k in [-1,1]:
 				var card=obj(sign+Vector3(.013*k,0,0),Vector3(.171,.256,1),slip,3)
@@ -120,8 +119,8 @@ func _ready():
 				card.rotate_object_local(Vector3.RIGHT,-.087)
 			for j in 8:
 				obj(p+Vector3(0,.107,.146+j*.004),Vector3(.125,.109,.002),mat(W,2)).rotation.z=.035*(j-4)
-			var lamp=p+Vector3.UP*1.245
-			obj(lamp+Vector3.UP*.714,Vector3(.009,1.44,.009),wood,2)
+			var lamp=p+Vector3.UP*(1.044 if side<0 else 1.245)
+			obj(lamp+Vector3.UP*.79,Vector3(.009,1.58,.009),wood,2)
 			_lathe(lamp,[[.012,.186],[.046,.186],[.048,.13],[.12,.114],[.195,.078],[.247,.026],[.267,-.052],[.267,-.067],[.262,-.067],[.261,-.05],[.239,.023],[.179,.073],[.114,.105],[.02,.12]],red)
 			obj(lamp+Vector3.UP*.151,Vector3(.099,.018,.099),mat(W,3),2)
 			obj(lamp-Vector3.UP*.063,Vector3(.534,.012,.534),mat(W,3),2)
@@ -365,8 +364,8 @@ func _pad(pos,size,finish,k):
 		var b=(axis+1)%3
 		var c=(axis+2)%3
 		var edge=size*.5-Vector3.ONE*.048
-		var nx=144 if b==0 else 12
-		var ny=144 if c==0 else 12
+		var nx=176 if b==0 else 12
+		var ny=176 if c==0 else 12
 		for i in nx:
 			for j in ny:
 				for h in [0,2,1,1,2,3]:
@@ -378,11 +377,44 @@ func _pad(pos,size,finish,k):
 					q*=size
 					var near=q.clamp(-edge,edge)
 					q=near+.048*(q-near).normalized()
+					var shade=1.
+					var normal=(q-near).normalized()
+					var st=Vector2(q.x,q.y if k else q.z)
 					if k:
+						var front=smoothstep(-.012,.063,-k*q.z)
+						var crown=smoothstep(.285,.345,q.y)
 						var seam=abs(sin((q.x+.82)*PI*11./1.64))
-						q.z+=k*(.075*q.y+.021*pow(1.-seam,2.)*smoothstep(.0,.04,-k*q.z))
-					t.set_uv(Vector2(q.x,q.y if k else q.z)*1.25)
+						var groove=pow(1.-seam,3.)
+						var loft=.022*seam+.013*(1.-groove)
+						var pressure=smoothstep(-.337,-.21,q.y)
+						q+=normal*(loft-.012)*maxf(front,crown*.49)*pressure
+						q.z+=k*(.105*q.y+.007*groove*front)
+						shade=(1.-.59*groove*maxf(front,crown))*(.56+.44*pressure)
+						st.y+=normal.y*.057
+					else:
+						var border=smoothstep(.21,.272,abs(q.z))
+						q.y+=maxf(normal.y,0.)*(.012-.011*border)
+						st.y+=normal.z*.047
+						shade=1.-.53*smoothstep(.14,.26,abs(q.z))
+					st.x+=normal.x*.058
+					t.set_color(Color(shade,shade*.82,shade*.71))
+					t.set_uv(Vector2(.5+st.x*.558,.5+st.y*1.19))
 					t.add_vertex(q)
+	# Rolled welt along the crown, following each upholstered channel.
+	if k:
+		for i in 176:
+			for j in 8:
+				for h in [0,2,1,1,2,3]:
+					var u=(i+h%2)/176.
+					var angle=TAU*(j+(h>>1))/8.
+					var x=(u-.5)*1.544
+					var seam=abs(sin((x+.82)*PI*11./1.64))
+					var loft=.022*seam+.013*(1.-pow(1.-seam,3.))
+					var y=.347+.49*(loft-.012)
+					var point=Vector3(x,y,k*(.105*y-.019))
+					t.set_color(Color(.62,.49,.42))
+					t.set_uv(Vector2(.5+point.x*.558,.92+angle*.001))
+					t.add_vertex(point+Vector3(0,cos(angle),sin(angle))*.005)
 	_surface(t,finish,pos)
 
 const Tailor=preload("tailored.gd")
@@ -488,15 +520,29 @@ func _window_setting(side,z):
 	ice.shader=preload("winter_pane.gdshader")
 	ice.set_shader_parameter("pane",LINEN)
 	var oak=mat(LINEN,3)
+	for bay in [Vector2(-.905,.67),Vector2(0,1.14),Vector2(.905,.67)]:
+		for span in [Vector2(1.605,1.47),Vector2(2.585,.49)]:
+			var center=Vector3(side*5.055,span.x,z+bay.x)
+			var pane_node=obj(center,Vector3(bay.y-.066,span.y-.066,1),ice,3)
+			pane_node.rotation.y=-side*PI/2
+			pane_node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			for k in [-1,1]:
+				obj(center+Vector3(-side*.076,k*(span.y*.5-.045),0),Vector3(.033,.023,bay.y-.068),oak)
+				obj(center+Vector3(-side*.076,0,k*(bay.y*.5-.045)),Vector3(.033,span.y-.1,.023),oak)
+	for dz in [-1.24,-.57,.57,1.24]:
+		obj(Vector3(side*4.991,1.85,z+dz),Vector3(.066,2.02,.08),oak)
+	for y in [.87,2.34,2.83]:
+		obj(Vector3(side*4.99,y,z),Vector3(.073,.082,2.56),oak)
+	var brass=mat(W,3,Vector2.ONE,.26)
 	for k in [-1,1]:
-		var pane_node=obj(Vector3(side*5.055,1.61,z+k*.62),Vector3(1.19,1.45,1),ice,3)
-		pane_node.rotation.y=-side*PI/2
-		pane_node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for k in [-1,0,1]:
-		obj(Vector3(side*5.004,1.85,z+k*1.24),Vector3(.048,2.02,.067),oak)
-	for y in [.87,2.343,2.83]:
-		obj(Vector3(side*5.,y,z),Vector3(.064,.061,2.55),oak)
-	var p=Vector3(4.877*side,.898,z+.29)
+		var catch=Vector3(side*4.943,1.51,z+k*.578)
+		obj(catch,Vector3(.024,.112,.032),brass)
+		obj(catch-Vector3.RIGHT*side*.043,Vector3(.019,.126,.019),brass,2)
+		for dy in [-.043,.043]:
+			obj(catch+Vector3(-side*.024,dy,0),Vector3(.057,.014,.014),brass)
+		for y in [1.13,2.09]:
+			obj(Vector3(side*4.939,y,z+k*1.22),Vector3(.026,.12,.026),brass,2)
+	var p=Vector3(4.877*side,.898,z-side*.687)
 	_lathe(p,[[0,0],[.105,0],[.114,.013],[.111,.02],[.071,.024],[.096,.178],[.105,.18],[.105,.205],[.09,.205],[.088,.18],[0,.18]],oak)
 	for i in 15:
 		var a=i*2.4
