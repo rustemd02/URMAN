@@ -1,5 +1,6 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
+[ext_resource path="res://assets/babai_evening/street.gd" type="Script" id="13_evening"]
 [ext_resource path="res://scripts/Main.cs" type="Script" id="1_main"]
 [ext_resource path="res://scripts/RuntimeBridge.cs" type="Script" id="2_runtime"]
 [ext_resource path="res://scenes/player/first_person_player.tscn" type="PackedScene" id="4_player"]
@@ -47,3 +48,6 @@ script = ExtResource("12_footstep")
 [node name="SettingsUi" parent="." instance=ExtResource("9_settings")]
 
 [node name="DocumentUi" parent="." instance=ExtResource("10_document")]
+
+[node name="BabaiEvening" type="Node" parent="."]
+script = ExtResource("13_evening")

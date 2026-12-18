@@ -100,6 +100,10 @@ public static class GeneratedModularKitDressing
             // treating every non-LOD descendant as hidden keeps that imported
             // helper out of both the visible and material-owning contracts.
             .Where(IsPublishedLodMesh)
+            // This room already has the document stack with a readable page.
+            // The kit folio intersects it and occupies the printer footprint.
+            .Where(mesh => variant != "style-house-interior-eight-by-seven"
+                || !NodeName(mesh).StartsWith("HouseInterior_OldPcDocumentFolio_", StringComparison.Ordinal))
             .ToArray();
         if (selected.Length == 0)
         {
