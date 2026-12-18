@@ -1,4 +1,5 @@
 #include "DuskWorld.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "UnrealClient.h"
@@ -81,7 +82,7 @@ void ADuskWalker::Tick(float Dt)
     R.Yaw+=X*LookGain;
     R.Pitch=FMath::Clamp(FRotator::NormalizeAxis(R.Pitch+Y*LookGain),-84.,84.);
 #if !UE_BUILD_SHIPPING
-    if(FParse::Param(FCommandLine::Get(),TEXT("DuskStill"))) R=FRotator(-3,-55,0);
+    if(FParse::Param(FCommandLine::Get(),TEXT("DuskStill")) && !FParse::Param(FCommandLine::Get(),TEXT("YardViews"))) R=FRotator(-3,-55,0);
 #endif
     P->SetControlRotation(R);
     const FVector Pos=GetActorLocation();
@@ -193,6 +194,18 @@ UPointLightComponent* ADuskWorld::Lamp(FVector At,FColor Tint,float Power,float 
 void ADuskWorld::Forest()
 {
     FRandomStream R(950);
+    auto* Pines=NewObject<UInstancedStaticMeshComponent>(this);
+    Pines->SetupAttachment(RootComponent);
+    auto* PineMesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Dusk/Pine.Pine"));
+    if(!PineMesh) return;
+    Pines->SetStaticMesh(PineMesh);
+    Pines->SetMaterial(0,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Summer.M_Summer")));
+    Pines->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Pines->SetCanEverAffectNavigation(false);
+    Pines->RegisterComponent();
+    const auto Bounds=PineMesh->GetBoundingBox();
+    FVector Foot=Bounds.GetCenter();
+    Foot.Y=Bounds.Max.Y;
     auto Edge=[&](FVector A,FVector B,FVector Outside)
     {
         FVector Axis=(B-A).GetSafeNormal();
@@ -202,7 +215,9 @@ void ADuskWorld::Forest()
         for(double D=0;D<Length;D+=R.FRandRange(143,240))
         {
             FVector P=A+Axis*D+Outside*(Row*240+R.FRandRange(50,150));
-            Model(TEXT("Pine"),P-FVector(0,0,35),R.FRandRange(370,650),R.FRandRange(0,360),false);
+            const double Scale=R.FRandRange(370,650)/FMath::Max(.001,Bounds.GetSize().Z);
+            const FRotator Turn(0,R.FRandRange(0,360),90);
+            Pines->AddInstance(FTransform(Turn,P-FVector(0,0,35)-Turn.RotateVector(Foot*Scale),FVector(Scale)));
         }
     };
     Edge({-1100,-2750,0},{-1100,2750,0},{-1,0,0});
@@ -252,7 +267,7 @@ void ADuskWorld::BeginPlay()
         Bounce->SetRelativeRotation(FRotator(-38,Azimuth,0));
         Bounce->SetCastShadows(false);
         Bounce->SetLightColor(FLinearColor(.54f,.69f,1.f));
-        Bounce->SetIntensity(.62f);
+        Bounce->SetIntensity(.83f);
         Bounce->SetSpecularScale(0.f);
         Bounce->SetVolumetricScatteringIntensity(0.f);
         Bounce->RegisterComponent();
@@ -273,12 +288,20 @@ void ADuskWorld::Tick(float Dt)
     Super::Tick(Dt);
     auto* PC=GetWorld()->GetFirstPlayerController();
     if(!PC || !PC->GetPawn()) return;
+#if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("YardViews")))
+    {
+        const double Y=Time<4.7?2220.:Time<7.?1280.:2500.;
+        PC->GetPawn()->SetActorLocation(FVector(LaneX(Y),Y,90));
+        PC->SetControlRotation(FRotator(5,Time<4.7?-145:Time<7.?-46:-81,0));
+    }
+#endif
     FVector Eye; FRotator R;
     PC->GetPlayerViewPoint(Eye,R);
     if(Time==0) SpawnFeet=PC->GetPawn()->GetActorLocation();
     Time+=Dt;
 #if !UE_BUILD_SHIPPING
-    if(((Time>=4.f && Time-Dt<4.f)||(Time>=5.65f && Time-Dt<5.65f)) && FParse::Param(FCommandLine::Get(),TEXT("DuskStill")))
+    if(((Time>=4.f && Time-Dt<4.f)||(Time>=5.65f && Time-Dt<5.65f)||(Time>=8.5f && Time-Dt<8.5f && FParse::Param(FCommandLine::Get(),TEXT("YardViews")))) && FParse::Param(FCommandLine::Get(),TEXT("DuskStill")))
         FScreenshotRequest::RequestScreenshot(false);
 #endif
     const double Dist=FVector::Dist2D(Eye,CombAt);

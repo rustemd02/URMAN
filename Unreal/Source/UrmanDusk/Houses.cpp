@@ -1,4 +1,5 @@
 #include "DuskWorld.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -7,7 +8,7 @@
 namespace DuskHomes
 {
     constexpr int32 TVHouse = 7;
-    constexpr int32 Windows = 3;
+    constexpr int32 Windows = 4;
 
 
     const FColor FencePaint[] = {
@@ -38,6 +39,25 @@ void ADuskWorld::BuildHouses()
                 Mat->SetVectorParameterValue(TEXT("Tint"),FLinearColor::FromSRGBColor(Color));
         return Piece;
     };
+    // One instance buffer per paint and rigid parent. Only rails and posts block movement.
+    auto* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+    TMap<FColor,UInstancedStaticMeshComponent*> Groups;
+    auto Lumber=[&](USceneComponent* Parent,FVector At,FVector Size,FColor Color,FRotator R=FRotator::ZeroRotator)
+    {
+        auto*& Group=Groups.FindOrAdd(Color);
+        if(!Group)
+        {
+            Group=NewObject<UInstancedStaticMeshComponent>(this);
+            Group->SetupAttachment(Parent);
+            Group->SetStaticMesh(Cube);
+            Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Group->SetCanEverAffectNavigation(false);
+            if(auto* Mat=Group->CreateDynamicMaterialInstance(0,Timber))
+                Mat->SetVectorParameterValue(TEXT("Tint"),FLinearColor::FromSRGBColor(Color));
+            Group->RegisterComponent();
+        }
+        Group->AddInstance(FTransform(R,At,Size*.01),true);
+    };
     for (int32 Index=0; Index<8; ++Index)
     {
         const int32 Side = Index<4 ? -1 : 1;
@@ -62,6 +82,16 @@ void ADuskWorld::BuildHouses()
                                                 {1.24f,1.15f,.89f},{.83f,.52f,.38f},{.49f,.65f,.4f},{.68f,.9f,1.18f}};
                     Skin->SetVectorParameterValue(TEXT("Tint"),Stains[Index]);
                 }
+        const bool Hip=Index==2 || Index==4 || Index==6;
+        const bool Cottage=Index==1 || Index==3;
+        const int CountWindows=Hip?4:(Cottage?2:3);
+        if((Hip || Cottage) && House)
+        {
+            // Keep the original bottom-centred pivot so the curse moves the entire building.
+            House->SetVisibility(false);
+            House->SetCastShadow(false);
+        }
+        Groups.Reset();
         HouseParts.Add(House);
         HouseRest.Add(House ? House->GetComponentTransform() : FTransform::Identity);
         auto Child = [House](USceneComponent* Part)
@@ -76,9 +106,123 @@ void ADuskWorld::BuildHouses()
         const FVector Out(-Side,0,0);
         const FVector Across(0,-Side,0);
         const FVector Up = FVector::UpVector;
+        const FColor Cream(234,221,183), Teal(36,103,103);
+        const FColor Casing=Cottage?Teal:(Index==5?FColor(180,198,174):Cream);
+        auto Mill=[&](FVector At,FVector Size,FColor C,FRotator Rot=FRotator::ZeroRotator)
+        {
+            Lumber(House,At,Size,C,Rot);
+        };
+        auto Bay=[&](int N){return Hip?(N-1.5)*1.71:(Cottage?(N-.5)*1.93-.88:(N-1)*1.74-.7875);};
+        if(Hip || Cottage)
+        {
+            const FColor Wall=Hip?(Index==4?FColor(79,117,99):FColor(41,104,113)):FColor(194,137,69);
+            const FColor Zinc(127,140,142), Plinth(96,91,83);
+            const double W=Hip?3.72:3.26;
+            auto Cut=[&](double X,double Y,double Z,double D,double B,double H,FColor C,FRotator R=FRotator::ZeroRotator)
+            {
+                Mill(Centre+Unit*(Out*X+Across*Y+Up*Z),FVector(D,B,H)*Unit,C,R);
+            };
+            Cut(0,0,.165,5.48,2*W,.33,Plinth);
+            // Horizontal siding terminates at the jambs. Leave a door at the right of the two-bay house.
+            for(int K=0;K<17;++K)
+            {
+                const double Z=.405+.15*K;
+                const FColor Coat=K%4?Wall:FColor(Wall.R+5,Wall.G+4,Wall.B+3);
+                double Left=-W;
+                auto Course=[&](double End)
+                {
+                    if(End>Left) Cut(2.69,(Left+End)*.5,Z,.105,End-Left,.151,Coat,FRotator(-Side*5,0,0));
+                };
+                if(K>=4 && K<14)
+                    for(int N=0;N<CountWindows;++N)
+                    {
+                        Course(Bay(N)-.48);
+                        Left=Bay(N)+.48;
+                    }
+                if(Cottage && K<14){ Course(1.59); Left=2.57; }
+                Course(W);
+                for(int S:{-1,1}) Cut(0,S*(W-.05),Z,5.28,.1,.149,Coat);
+                Cut(-2.69,0,Z,.105,2*W,.149,Coat);
+            }
+            // Side window facing the garden, with its own deep sill and closed shutters.
+            for(int S:{-1,1})
+            {
+                Cut(-.55,S*(W+.04),1.59,1.22,.09,1.59,Casing);
+                for(int J=0;J<10;++J)
+                    Cut(-1.04+J*.109,S*(W+.107),1.6,.105,.06,1.42,Wall);
+                for(int T:{-1,1})
+                    Cut(-.55,S*(W+.149),1.6+T*.46,1.09,.042,.065,Plinth);
+                Cut(-.55,S*(W+.12),.78,1.34,.26,.08,Casing);
+            }
+            for(int S:{-1,1}) Cut(2.75,S*(W-.05),1.6,.12,.13,2.58,Casing);
+            Cut(0,0,2.91,5.79,2*W+.32,.14,Wall);
+            if(Hip)
+            {
+                // Four slopes cut from standing seam sheets, with a continuous ridge.
+                for(int S:{-1,1})
+                {
+                    for(int J=0;J<100;++J)
+                    {
+                        const double Y=(J+.5)*.08-4.;
+                        const double L=FMath::Min(3.06,4.-FMath::Abs(Y));
+                        Cut(S*(3.06-L*.5),Y,2.97+L*.25,L*1.118,.081,.068,Zinc,FRotator(S*Side*26.565,0,0));
+                        if(J%5==0) Cut(S*(3.06-L*.5),Y,3.027+L*.25,L*1.118,.022,.055,Zinc,FRotator(S*Side*26.565,0,0));
+                    }
+                    for(int J=0;J<76;++J)
+                    {
+                        const double X=(J+.5)*6.12/76.-3.06;
+                        const double L=3.06-FMath::Abs(X);
+                        Cut(X,S*(4.-L*.5),2.97+L*.25,L*1.118,.083,.068,Zinc,FRotator(S*Side*26.565,90,0));
+                    }
+                    Cut(S*2.99,0,2.93,.105,8,.17,Cream);
+                }
+                Cut(0,0,4.52,.17,1.96,.1,Zinc);
+                Cut(-1.6,1.2,4.01,.44,.49,1.69,Plinth);
+                Cut(-1.6,1.2,4.87,.55,.62,.09,Plinth);
+            }
+            else
+            {
+                for(int S:{-1,1})
+                {
+                    Cut(0,S*1.78,4.08,4.22,6.14,.095,Plinth,FRotator(S*Side*32,90,0));
+                    Cut(3.08,S*1.78,4.04,4.22,.1,.14,Cream,FRotator(S*Side*32,90,0));
+                    for(int J=0;J<15;++J)
+                        Cut(S*2.69,0,3.05+.14*J,.1,6.68-.45*J,.14,Wall);
+                }
+                // Small framed attic vent above the two lower casements.
+                Cut(2.755,0,3.83,.08,.56,.73,Cream);
+                Cut(2.806,0,3.83,.05,.45,.61,Plinth);
+                for(int J=0;J<6;++J) Cut(2.847,0,3.58+J*.1,.065,.46,.045,Teal,FRotator(-Side*21,0,0));
+                Cut(2.83,0,3.44,.19,.68,.06,Cream);
+                Cut(2.66,2.08,1.37,.13,1.01,2.12,Teal);
+                for(int J=0;J<2;++J) Cut(2.74,2.08,.94+.95*J,.05,.76,.76,Wall);
+                Cut(2.78,1.72,1.28,.085,.05,.17,Plinth);
+                Cut(2.78,2.08,2.44,.15,1.15,.1,Cream);
+                for(int S:{-1,1}) Cut(2.78,2.08+S*.53,1.4,.15,.1,2.2,Cream);
+                for(int J=0;J<3;++J) Cut(2.89+.26*J,2.08,.055*(3-J),.27,1.39,.11*(3-J),Plinth);
+                Cut(3.16,2.08,2.59,1.21,1.66,.08,Zinc,FRotator(Side*12,0,0));
+                for(int S:{-1,1}) Cut(3.64,2.08+S*.72,1.22,.09,.09,2.44,Teal);
+            }
+        }
         for (int32 N=0; N<Windows; ++N)
         {
-            const FVector Pane = Centre + Unit*(Out*2.744 + Across*((N-1)*1.74-.7875) + Up*1.655);
+            if(N>=CountWindows){ HouseParts.Add(nullptr); continue; }
+            const FVector Pane=Centre+Unit*(Out*2.754+Across*Bay(N)+Up*1.655);
+            if(Hip || Cottage)
+            {
+                Mill(Pane-Out*12,FVector(3,Unit*1.04,Unit*1.56),FColor(38,33,27));
+                Mill(Pane+Out*3,FVector(4,4,Unit*1.5),Casing);
+            }
+            // Paired mouldings and a shallow pitched crown.
+            for(int S:{-1,1})
+            {
+                Mill(Pane+Unit*(Out*.102+Across*(S*.54)),FVector(7,.114*Unit,1.59*Unit),Casing);
+                Mill(Pane+Unit*(Out*.14+Across*(S*.59)),FVector(3,.026*Unit,1.65*Unit),Casing);
+                if(!Hip)
+                    Mill(Pane+Unit*(Out*.116+Across*(S*.31)+Up*.926),FVector(.646*Unit,8,5),Casing,FRotator(S*Side*11,90,0));
+            }
+            for(int K=-4;K<=4;++K)
+                Mill(Pane+Unit*(Out*.11+Across*(K*.12)+Up*.806),FVector(7,6,6),Casing,FRotator(0,0,45));
             const FColor Tone = PaneColor(Index,N);
             const bool TV = Index==TVHouse && N==1;
             auto* Glass = Glow(Pane,FVector(.6,Unit*.957,Unit*1.439),Tone,1.15f);
@@ -103,10 +247,9 @@ void ADuskWorld::BuildHouses()
                     FencePaint[Index],FRotator::ZeroRotator,false));
 
             // Painted sill, head casing and drip cap follow the log wall.
-            const FColor Trim = FencePaint[Index];
+            const FColor Trim=Casing;
             const FVector Reveal = Pane+Out*(.07*Unit);
             Child(Board(Reveal-Up*(.749*Unit),FVector(13,1.19*Unit,5),Trim,FRotator::ZeroRotator,false));
-            if (Index%3!=0)
             {
                 Child(Board(Reveal+Up*(.782*Unit),FVector(6,1.21*Unit,10),Trim,FRotator::ZeroRotator,false));
                 Child(Board(Reveal+Up*(.851*Unit),FVector(16,1.29*Unit,3),FColor(69,72,65),
@@ -124,7 +267,7 @@ void ADuskWorld::BuildHouses()
                 }
         }
         // Folded shutters, with two narrow planks and battens per leaf.
-        if(Index==1 || Index==3 || Index==6)
+        if(Index==5)
         {
             for(int N=0;N<3;++N)
             for(int S : {-1,1})
@@ -139,7 +282,7 @@ void ADuskWorld::BuildHouses()
             }
         }
         // An open lean-to over the windows, supported at the ends of the wall.
-        if(Index==0 || Index==2 || Index==5)
+        if(Index==0)
         {
             const FVector Eaves=Centre+Unit*(Out*3.2-Across*.7875+Up*2.69);
             Child(Board(Eaves,FVector(Unit*1.23,Unit*6.16,7),FColor(76,84,83),
@@ -167,6 +310,7 @@ void ADuskWorld::BuildHouses()
         Box(Centre+Up*170,FVector(Unit*5.45,Width*.82,340),FColor::Black,FRotator(0,Skew,0))->SetVisibility(false);
         // The narrow lane runs between two continuous fences. Gates fold back
         // inside the garden; their threshold and the walkway stay unobstructed.
+        Groups.Reset();
         const float GateY = GateOffset(Index);
         const FColor Paint = FencePaint[Index % UE_ARRAY_COUNT(FencePaint)];
         const FColor Frame = FColor(74, 62, 46);
@@ -199,22 +343,66 @@ void ADuskWorld::BuildHouses()
                 {
                     const float U=(K+.5f)/Count;
                     const float H=94+5*(Index%4)+11*FMath::Sin(U*PI)*(Index%3-1)+Rng.FRandRange(-1.6f,1.6f);
-                    Board(StartPost+Segment*((7+Step*(K+.5f))/Span)+Align.RotateVector(FVector(-3,0,H*.5f+6)),
-                        FVector(4,Step*(.63f+.08f*(Index%4)),H), Paint, FRotator(0,Turn,Rng.FRandRange(-1.1f,1.1f)), false);
+                    Lumber(RootComponent,StartPost+Segment*((7+Step*(K+.5f))/Span)+Align.RotateVector(FVector(-3,0,H*.5f+6)),
+                        FVector(4,Step*(.63f+.08f*(Index%4)),H), Paint, FRotator(0,Turn,Rng.FRandRange(-1.1f,1.1f)));
                 }
             }
         };
-        FenceRun(-600, GateY-76);
-        FenceRun(GateY+76, 600);
+        const int Styles[]={0,1,2,1,3,0,2,0};
+        const int Style=Styles[Index];
+        const FColor Finishes[]={FColor(43,93,61),FColor(156,100,51),FColor(103,147,168),FColor(71,81,83)};
+        const FColor Finish=Finishes[Style], Iron(45,43,39);
+        auto FenceWood=[&](FVector At,FVector Size,FColor Color,FRotator Angle)
+        {
+            Lumber(RootComponent,At,Size,Color,Angle);
+        };
+        // Closed vehicle entrance alongside the swinging pedestrian leaf.
+        const int Dir=GateY>0?-1:1;
+        const double Near=GateY+Dir*76, Far=Near+Dir*288;
+        FenceRun(-600,Dir<0?Far:GateY-76);
+        FenceRun(Dir>0?Far:GateY+76,600);
+        const FVector A=FencePoint(0,Near,0), B=FencePoint(0,Far,0);
+        const FVector Run=B-A;
+        const double Length=Run.Size();
+        const FRotator Plane(0,Run.Rotation().Yaw-90,0);
+        const FVector Face=Plane.RotateVector(FVector(-Dir,0,0));
+        const float Height=Style==2?112.f:Style==3?164.f:183.f;
+        auto Panel=[&](double U,double Z,double Depth,FVector Size,FColor C)
+        {
+            FenceWood(A+Run*U+Up*Z+Face*Depth,Size,C,Plane);
+        };
+        Box(A+Run*.5+Up*(Height*.5),FVector(6,Length,Height),Iron,Plane)->SetVisibility(false);
+        for(int J=0;J<24;++J)
+        {
+            const double U=(J+.5)/24.;
+            const double Top=Height+(Style==1?23*FMath::Square(FMath::Sin(U*PI)):Style==2?6*FMath::Sin(U*2*PI):0);
+            Panel(U,(Top+6)*.5,0,FVector(5,Length/24.-.56,Top-6),Finish);
+            if(Style==3) Panel(U,Top*.5+3,3,FVector(2,2,Top-6),Frame);
+        }
+        for(double U:{0.,1.})
+        {
+            Panel(U,Height*.5,0,FVector(16,16,Height+22),Frame);
+            Panel(U,Height+12,0,FVector(19,19,4),Cap);
+            const double Mid=.25+.5*U;
+            for(double Z:{24.,Height-22.})
+                Panel(Mid,Z,4,FVector(3,Length*.46,Style==1?5.:9.),Style==1?Iron:Frame);
+            Panel(.475+.05*U,Height*.46,6,FVector(7,3,14),Iron);
+            if(Style==2)
+                FenceWood(A+Run*Mid+Up*55+Face*6,FVector(Length*.497,5,7),Finish,
+                    FRotator(U>0?-24:24,Plane.Yaw+90,0));
+        }
+        if(Style==0) Panel(.5,Height+14,0,FVector(51,Length+30,6),Cap);
         const FVector Hinge=FencePoint(19,GateY+76,0);
         const FVector Catch=FencePoint(19,GateY-76,0);
         const FVector Beam=Hinge-Catch;
         const double Heading=Beam.Rotation().Yaw-90.;
         const FRotator FrameAngle(0,Heading,0);
+        const bool Covered=Style==0;
+        const float Post=Covered?218.f:Height+16.f;
         for (auto Base : {Hinge,Catch})
-            Board(Base+Up*109, FVector(14,14,218), Frame,FrameAngle);
-        Board((Hinge+Catch)*.5+Up*220, FVector(17,Beam.Size()+28,14), Paint,FrameAngle,false);
-        if(Index%3!=1)
+            Board(Base+Up*(Post*.5), FVector(14,14,Post), Frame,FrameAngle);
+        if(Covered) Board((Hinge+Catch)*.5+Up*220, FVector(17,Beam.Size()+28,14), Paint,FrameAngle,false);
+        if(Covered)
             for (int32 S : {-1,1})
                 Board((Hinge+Catch)*.5+FrameAngle.RotateVector(FVector(S*19,0,234)),
                     FVector(45,Beam.Size()+39,5),Cap,FRotator(-S*23,Heading,0),false);
@@ -223,20 +411,21 @@ void ADuskWorld::BuildHouses()
         Pivot->SetupAttachment(RootComponent);
         Pivot->SetRelativeLocation(Hinge);
         Pivot->RegisterComponent();
-        auto Leaf=[&](FVector Local,FVector Size,FColor Color,FRotator Angle)
-        {
-            auto* Slat=Board(Hinge+Local,Size,Color,Angle,false);
-            Slat->AttachToComponent(Pivot,FAttachmentTransformRules::KeepWorldTransform);
-        };
+        Groups.Reset();
         for(int K=0;K<10;++K)
-            Leaf(FVector(12+K*13,0,81),FVector(12.4,4,144),Paint,FRotator::ZeroRotator);
-        for(float Z : {30.f,128.f})
-            Leaf(FVector(70,4,Z),FVector(129,6,9),Frame,FRotator::ZeroRotator);
-        Leaf(FVector(70,4,79),FVector(151,5,7),Frame,FRotator(36,0,0));
+            Lumber(Pivot,Hinge+FVector(12+K*13,0,Height*.5+2),FVector(12.4,4,Height-9),Finish);
+        for(float Z : {25.f,Height-21.f})
+            Lumber(Pivot,Hinge+FVector(70,4,Z),FVector(129,6,8),Style==1?Iron:Frame);
+        if(Style!=3)
+            Lumber(Pivot,Hinge+FVector(70,4,Height*.5),FVector(Style==2?144.:173.,5,7),Frame,FRotator(Style==2?26:44,0,0));
+        Lumber(Pivot,Hinge+FVector(120,-5,Height*.54),FVector(4,8,15),Iron);
         const double Rest=Heading-24.-(Index%3)*7.;
         Pivot->SetRelativeRotation(FRotator(0,Rest,0));
         Gates.Add(FGate{Pivot,Rest,Rest,0.,0.f});
-        const FVector Foot=FencePoint(-1,GateY-76,127);
+        // The tall vehicle doors would bury the lantern inside the gatepost.
+        const FVector Foot=FencePoint(-19,GateY-76,134);
+        Board(Foot-Up*3+FVector(Side*9.,0,0),FVector(38,23,6),Frame,FrameAngle,false);
+        Board(Foot-Up*14+FVector(Side*8.,0,0),FVector(29,6,6),Frame,FRotator(-Side*45,0,0),false);
         const FVector Flame=Foot+Up*10.8;
         if(auto* Housing=Model(TEXT("Lantern"),Foot,16.5f,Side*19.f,false))
         {
@@ -275,7 +464,7 @@ void ADuskWorld::TickHouses(float Dt,FVector Eye,float Fear)
         auto* House = HouseParts[Offset];
         const float Wave = FMath::Sin(Time*.95f+I*2.35f);
         const float Lurch = FMath::Pow(FMath::Max(Wave,0.f),8.f);
-        if (House)
+        if (House && (Distortion>0 || !House->GetComponentTransform().Equals(HouseRest[I])))
         {
             FTransform Pose = HouseRest[I];
             const auto Bounds=House->GetStaticMesh()->GetBoundingBox();
@@ -296,6 +485,7 @@ void ADuskWorld::TickHouses(float Dt,FVector Eye,float Fear)
         for (int32 N=0; N<Windows; ++N)
         {
             auto* Pane = HouseParts[Offset+1+N];
+            if(!Pane) continue;
             const bool TV = I==TVHouse && N==1;
             const float Phase = Time*.52f + 2.69f*I + N*1.72f;
             const FVector ToEye = GazeAt-Pane->GetComponentLocation();

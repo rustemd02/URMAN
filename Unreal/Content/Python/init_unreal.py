@@ -177,7 +177,7 @@ def surface(kind, atlas):
     name = "M_" + kind
     target = ROOT + "/" + name
     if assets.does_asset_exist(target):
-        if kind == "Garden":
+        if kind in ("Garden", "Summer", "Timber"):
             mat = assets.load_asset(target)
             if not mat.get_editor_property("used_with_instanced_static_meshes"):
                 mat.set_editor_property("used_with_instanced_static_meshes", True)
@@ -187,7 +187,7 @@ def surface(kind, atlas):
     tex = imported(STAGE / ("House.jpg" if atlas=="House" else "Pine.png" if atlas == "Pine" else "dusk_" + atlas + ".png"), ROOT + "/Textures", ue.Texture2D)
     mat = tools.create_asset(name, ROOT, ue.Material, ue.MaterialFactoryNew())
     mat.set_editor_property("two_sided", True)
-    if kind == "Garden":
+    if kind in ("Garden", "Summer", "Timber"):
         mat.set_editor_property("used_with_instanced_static_meshes", True)
     def node(cls, x, y, **kwargs):
         n = graph.create_material_expression(mat, cls, x, y)

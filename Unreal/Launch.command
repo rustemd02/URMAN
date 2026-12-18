@@ -30,8 +30,11 @@ if ! has_assets; then
   python3 prepare_garden.py
   python3 prepare_sound.py
   cp ../game/scenes/valley/dusk_{earth,living,wood}.png Staging/
+fi
+if ! has_assets || [[ Content/Python/init_unreal.py -nt Content/Dusk/M_Timber.uasset && Content/Python/init_unreal.py -nt Saved/InstancedMaterials.ok ]]; then
   "$editor" "$project" "$cache" -run=pythonscript -script="import unreal; unreal.log('Urman import finished')" -AllowCommandletRendering -unattended -nosound
   has_assets || { echo "Не все ассеты импортированы. Проверь LogPython в журнале Unreal."; exit 1; }
+  touch Saved/InstancedMaterials.ok
 fi
 if [[ "${1:-}" == --editor ]]; then
   shift

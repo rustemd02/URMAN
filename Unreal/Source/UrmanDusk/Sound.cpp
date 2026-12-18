@@ -71,6 +71,13 @@ void ADuskWorld::TickSound(float Dt, FVector Eye, FVector Aim, float Fear)
     Fear = FMath::Clamp(Fear, 0.f, 1.f);
     if (Beds.IsEmpty())
     {
+        // Avoid synchronous asset loads at the first contact with each surface.
+        for(const TCHAR* Ground:{TEXT("grass"),TEXT("mud"),TEXT("wet_road"),TEXT("wood")})
+            for(int Variant=0;Variant<3;++Variant)
+                DuskWave(SoundBank,FString::Printf(TEXT("step_%s_%02d"),Ground,Variant));
+        for(const TCHAR* Effect:{TEXT("gate_squeak"),TEXT("branch_crack"),TEXT("brush_rustle"),TEXT("dog_distant"),
+            TEXT("knuckles"),TEXT("owl_tawny"),TEXT("ripple"),TEXT("shutter"),TEXT("Splash"),TEXT("LakeLaugh"),TEXT("Metal")})
+            DuskWave(SoundBank,Effect);
         PrevEye = Eye;
         auto AddLayer = [&](const TCHAR* Key, FVector Pos, float Radius, float Reach)
         {
