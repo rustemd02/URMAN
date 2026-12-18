@@ -21,6 +21,7 @@ const DISH_LAYER=1<<18
 var dishes=[]
 var covers={}
 var brews=[]
+var arrangements=[]
 var spills={}
 
 func _pour(lip,lost,stream):
@@ -77,7 +78,7 @@ var last_pressure=PackedVector3Array()
 func _press_film():
 	var loads=PackedVector3Array()
 	for dish in dishes:
-		var shape=dish.get_child(-1).shape
+		var shape=dish.get_node("DishShape").shape
 		var bottom=dish.position.y-shape.height*.5
 		var contact=1.-smoothstep(.004,.027,abs(bottom-.798))
 		loads.append(Vector3(dish.position.x,dish.position.z,shape.radius*contact))
@@ -86,7 +87,7 @@ func _press_film():
 	for film in covers:
 		var center=covers[film]
 		var local=PackedVector3Array()
-		local.resize(12)
+		local.resize(16)
 		var count=0
 		for load_point in loads:
 			if load_point.z<=0: continue
@@ -197,9 +198,18 @@ func _ready():
 					obj(jar+Vector3(0,.046,.041*f),Vector3(.059,.021,1),decal,3).rotation.y=PI if f<0 else 0
 				_dish(first,jar+Vector3.UP*.056,.038,.112,.12,"Salt" if k<0 else "Pepper")
 			var vase=p+Vector3(side*.415,.011,0)
-			_lathe(vase,[[0,0],[.074,0],[.084,.008],[.085,.024],[.072,.09],[.055,.15],[.055,.165],[.065,.176],[.058,.177],[.049,.155],[.065,.034],[0,.02]],mat(TEA,0,Vector2(2,1),.24))
-			_lathe(vase,[[.064,.174],[.066,.179]],wood)
-			_bouquet(vase)
+			var first_part=get_child_count()
+			_pitcher(vase,side)
+			var pitcher=_dish(first_part,vase+Vector3.UP*.105,.071,.21,.76,"Pitcher")
+			if side>0 or z<3.:
+				var joint=Node3D.new()
+				pitcher.add_child(joint)
+				joint.position.y=.075
+				var first_stem=get_child_count()
+				_bouquet(vase)
+				while get_child_count()>first_stem:
+					get_child(first_stem).reparent(joint,true)
+				arrangements.append([pitcher,joint,Vector3.ZERO,Vector3.ZERO])
 			var slip=StandardMaterial3D.new()
 			slip.albedo_texture=preload("breakfast.png")
 			slip.roughness=.96
@@ -675,19 +685,67 @@ func _window_setting(side,z):
 				leaf.add_vertex(b+Vector3(u,.25*span+.006*sin(7.*phi)*span/.06,v).rotated(Vector3.RIGHT,.52+.28*sin(a)).rotated(Vector3.UP,a))
 		_surface(leaf,mat(TEA,3),p)
 
+const FLOWERS=preload("tulips.png")
+
+func _pitcher(base,side):
+	var glaze=_crop(FLOWERS,Vector2(.009,.009),Vector2(.48,.48))
+	glaze.cull_mode=BaseMaterial3D.CULL_DISABLED
+	glaze.roughness=.24
+	glaze.albedo_color=Color("d4cfc3")
+	var line=_crop(FLOWERS,Vector2(.516,.52),Vector2(.46,.45))
+	line.metallic=.76
+	line.roughness=.27
+	var shape=[[0,0],[.053,0],[.06,.004],[.061,.012],[.07,.024],[.072,.048],[.068,.078],[.059,.126],[.053,.168],[.054,.191],[.06,.204],[.061,.209],[.056,.209],[.053,.204],[.048,.183],[.048,.155],[.061,.08],[.063,.03],[0,.016]]
+	var t=SurfaceTool.new()
+	t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 80:
+		for j in shape.size()-1:
+			for h in [0,1,2,2,1,3]:
+				var angle=(i+h%2)*TAU/80.
+				var a=shape[j+(h>>1)]
+				var u=.5+.324*atan2(sin(angle),abs(cos(angle)))
+				t.set_uv(Vector2(clampf(u,.005,.995),clampf(1.-a[1]/.201,.005,.995) if j<12 else .01))
+				t.add_vertex(Vector3(cos(angle)*a[0],a[1],sin(angle)*a[0]))
+	for i in 32:
+		for j in 12:
+			for h in [0,1,2,2,1,3]:
+				var a=lerpf(-1.88,1.88,(i+h%2)/32.)
+				var b=(j+(h>>1))*TAU/12.
+				t.set_uv(Vector2(.024+.02*sin(b),.48+.38*sin(a)))
+				t.add_vertex(Vector3(.009*sin(b),.125+(.064+.008*cos(b))*sin(a),side*(.064+(.043+.008*cos(b))*cos(a))))
+	_surface(t,glaze,base)
+	_lathe(base,[[.061,.206],[.0615,.2095],[.0555,.2095]],line)
+	_lathe(base,[[.0613,.009],[.0613,.012]],line)
+
 func _bouquet(vase):
 	var petals=SurfaceTool.new()
 	petals.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var foliage=mat(TEA,3,Vector2.ONE,.67)
+	var foliage=_crop(FLOWERS,Vector2(.014,.514),Vector2(.47,.47))
+	foliage.cull_mode=BaseMaterial3D.CULL_DISABLED
+	foliage.backlight_enabled=true
+	foliage.backlight=Color(.12,.18,.035)
+	var blades=SurfaceTool.new()
+	blades.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in [-1,0,1]:
-		var root=vase+Vector3(0,.141,.025*i)
-		var end=vase+Vector3(.042*sin(4*i),.43-.063*abs(i)+i*.018,i*.127)
+		var root=vase+Vector3(0,.18,.012*i)
+		var end=vase+Vector3(.042*sin(4*i),.411-.046*abs(i)-i*.016,i*.113)
 		var axis=(end-root).normalized()
-		var stalk=obj((root+end)*.5,Vector3(.005,root.distance_to(end),.005),foliage,2)
+		var stalk=obj((root+end)*.5,Vector3(.007,root.distance_to(end),.007),foliage,2)
 		stalk.quaternion=Quaternion(Vector3.UP,axis)
 		for j in [-1,1]:
-			var leaf=obj(root.lerp(end,.39)+Vector3(j*.021,0,.024*i),Vector3(.015,.178,.038),foliage,1)
-			leaf.rotation=Vector3(i*.54,i*.93,-j*.33)
+			var azimuth=i*1.76+j*1.47
+			var out=Vector3(cos(azimuth),0,sin(azimuth))
+			var lateral=out.cross(Vector3.UP)
+			for row in 14:
+				for col in 6:
+					for h in [0,1,2,2,1,3]:
+						var u=(col+h%2)/6.
+						var v=(row+(h>>1))/14.
+						var mid=root.lerp(end,.29+.57*v)
+						var breadth=.021*pow(sin(v*PI),.69)
+						var curl=.077*v*v+.006*abs(u*2.-1.)
+						blades.set_uv(Vector2(u,1.-v))
+						blades.add_vertex(mid+out*curl+lateral*(u*2.-1.)*breadth-Vector3.UP*.045*v*v*v)
 		for leaf in 6:
 			var heading=leaf*TAU/6.+i
 			for r in 9:
@@ -698,10 +756,13 @@ func _bouquet(vase):
 						var angle=heading+(u-.5)*1.95
 						var radius=.005+.022*sin(PI*v*.77)+.004*(leaf%2)+.007*v*v
 						var point=Vector3(sin(angle)*radius,v*(.084-.023*pow(abs(u-.5)*2.,2.)+.006*sin(leaf)),cos(angle)*radius)
-						petals.set_uv(Vector2(.08+u*.72,.12+v*.74))
+						petals.set_uv(Vector2(.04+u*.89,.96-v*.91))
 						petals.add_vertex(end+Quaternion(Vector3.UP,axis)*point)
-	var bloom=_crop(B,Vector2(.065,.565),Vector2(.36,.34))
-	bloom.albedo_color=Color("b94c43")
+	_surface(blades,foliage,Vector3.ZERO)
+	var bloom=_crop(FLOWERS,Vector2(.513,.009),Vector2(.474,.478))
+	bloom.backlight_enabled=true
+	bloom.backlight=Color(.19,.012,.004)
+	bloom.albedo_color=Color("cfad94")
 	bloom.roughness=.86
 	bloom.cull_mode=BaseMaterial3D.CULL_DISABLED
 	_surface(petals,bloom,Vector3.ZERO)
@@ -760,6 +821,7 @@ func _dish(start,center,r,h,mass_kg,title):
 	body.freeze=true
 	# Compensate for resting contact penetration on the tabletop.
 	col.position.y=-.011
+	col.name="DishShape"
 	body.add_child(col)
 	dishes.append(body)
 	return body
@@ -837,6 +899,16 @@ func _touch(cam,dt):
 				if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 					upright=(Vector3.UP*.43+cam.global_basis.x).normalized()
 			hand.angular_velocity=hand.global_basis.y.cross(upright)*9.
+	for arrangement in arrangements:
+		var pitcher=arrangement[0]
+		var joint=arrangement[1]
+		var inertia=pitcher.global_basis.inverse()*(pitcher.linear_velocity-arrangement[2])
+		arrangement[2]=pitcher.linear_velocity
+		var impulse=Vector3(-inertia.z,0,inertia.x).limit_length(.8)
+		var rate=arrangement[3]+impulse*2.7
+		rate-=(joint.rotation*92.+rate*6.)*dt
+		joint.rotation=(joint.rotation+rate*dt).limit_length(.115)
+		arrangement[3]=rate
 	for brew in brews:
 		brew.step(dt,self)
 		var dish=brew.cup.get_meta("saucer")
@@ -892,7 +964,7 @@ func _advance_edge(h,dt):
 			if relative.y>.025 and Vector2(relative.x,relative.z).length()<.076: continue
 		var q=h.node.to_local(body.global_position)
 		if q.z>0 or q.z<-.83 or abs(q.x)>h.width*.5: continue
-		var collider=body.get_child(-1)
+		var collider=body.get_node("DishShape")
 		var bottom=q.y+collider.position.y-collider.shape.height*.5
 		if abs(bottom)>.014: continue
 		var distance=Vector2(q.x-grip_point.x,q.z).length()
