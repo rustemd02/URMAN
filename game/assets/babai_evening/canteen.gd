@@ -174,15 +174,100 @@ func _building():
 	if get_parent()!=get_tree().root:
 		_approach()
 	_box(0,.01,7.04,1.46,.025,.62,LEG)
-	# Fully open glazed entrance, hinge on the west jamb.
-	_box(-.67,1.16,8.17,.06,2.29,1.21,WINDOW,true)
-	for z in [7.6,8.73]:
-		_box(-.67,1.16,z,.093,2.29,.109,OAK)
-	_box(-.67,.41,8.17,.082,.8,1.16,OAK)
-	for y in [.87,1.69,2.26]:
-		_box(-.67,y,8.17,.084,.085,1.19,OAK)
-	_box(-.58,1.08,8.63,.042,.32,.042,STEEL)
+	_entry()
 	_light(Vector3(0,2.65,8.3),1.2,4.)
+
+var entrance=AnimatableBody3D.new()
+var door_speed=0.
+var door_open=false
+
+func _entry():
+	for k in [-1,1]:
+		var x=1.69*k
+		_box(x,1.48,8.21,.055,2.9,1.29,WINDOW,true)
+		_box(x,.39,8.21,.11,.78,1.29,DARK)
+		for z in [7.62,8.21,8.81]:
+			_box(x,1.47,z,.127,2.94,.085,DARK,true)
+		for y in [.8,2.28,2.91]:
+			_box(x,y,8.21,.132,.096,1.34,DARK)
+		_box(k*1.178,1.47,8.85,.953,2.92,.062,WINDOW,true)
+		_box(k*1.178,.385,8.85,.953,.77,.13,DARK)
+		for y in [.79,2.28,2.91]:
+			_box(k*1.178,y,8.85,1.02,.105,.15,DARK)
+		for u in [.703,1.18,1.66]:
+			_box(k*u,1.47,8.85,.089,2.93,.137,DARK,true)
+		_box(k*.722,1.18,7.344,.116,2.36,.134,DARK)
+		_box(k*.774,1.24,7.276,.028,2.48,.026,OAK)
+		for n in 3:
+			_box(k*(.87+.31*n),.408,8.919,.251,.51,.024,BLUE)
+	_box(0,2.59,8.85,1.36,.58,.056,WINDOW,true)
+	for y in [2.28,2.91]:
+		_box(0,y,8.85,1.38,.111,.145,DARK)
+	_box(0,2.394,7.334,1.57,.156,.142,DARK)
+	_box(0,2.49,7.31,1.69,.062,.21,OAK)
+	_box(0,2.652,8.22,.264,.217,.264,MILK,false,0,true)
+	_box(0,2.838,8.22,.075,.183,.075,STEEL,false,0,true)
+	entrance.name="GlazedEntrance"
+	entrance.position=Vector3(-.65,.018,7.57)
+	entrance.sync_to_physics=false
+	add_child(entrance)
+	var hit=CollisionShape3D.new()
+	hit.shape=BoxShape3D.new()
+	hit.shape.size=Vector3(1.295,2.26,.072)
+	hit.position=Vector3(.648,1.13,0)
+	entrance.add_child(hit)
+	var wood=StandardMaterial3D.new()
+	wood.albedo_texture=preload("dusk_wood.png")
+	wood.uv1_scale=Vector3(.46,.46,1)
+	wood.uv1_offset=Vector3(.52,.02,0)
+	wood.albedo_color=Color("49806e")
+	wood.roughness=.41
+	var glazing=StandardMaterial3D.new()
+	glazing.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	glazing.albedo_color=Color(.48,.65,.77,.18)
+	glazing.roughness=.12
+	var metal=StandardMaterial3D.new()
+	metal.albedo_texture=preload("civic.png")
+	metal.uv1_offset=Vector3(.52,.52,0)
+	metal.uv1_scale=Vector3(.46,.46,1)
+	metal.metallic=.63
+	metal.roughness=.25
+	_leaf(Vector3(.65,1.48,0),Vector3(1.18,1.45,.017),glazing)
+	_leaf(Vector3(.65,.39,0),Vector3(1.26,.74,.056),wood)
+	for x in [.054,.65,1.246]:
+		_leaf(Vector3(x,1.132,0),Vector3(.092,2.26,.098),wood)
+	for y in [.08,.769,1.844,2.2]:
+		_leaf(Vector3(.65,y,0),Vector3(1.29,.109,.094),wood)
+	for x in [.35,.95]:
+		_leaf(Vector3(x,.41,0),Vector3(.405,.448,.081),wood)
+	for k in [-1,1]:
+		_leaf(Vector3(1.176,1.13,k*.121),Vector3(.027,.326,.032),metal)
+		for y in [.982,1.278]:
+			_leaf(Vector3(1.176,y,k*.066),Vector3(.033,.035,.126),metal)
+
+func _leaf(p,size,finish):
+	var piece=MeshInstance3D.new()
+	piece.mesh=BoxMesh.new()
+	piece.mesh.size=size
+	piece.material_override=finish
+	entrance.add_child(piece)
+	piece.position=p
+
+func _physics_process(dt):
+	var camera=get_viewport().get_camera_3d()
+	if not camera: return
+	var eye=to_local(camera.global_position)
+	var dz=eye.z-7.57
+	door_open=absf(eye.x)<(1.56 if door_open else 1.12) and dz> (-2.15 if door_open else -1.65) and dz<(3.27 if door_open else 2.85) and absf(eye.y-1.6)<1.9
+	var target=-PI/2 if door_open else 0.
+	if entrance.rotation.y==target and door_speed==0.: return
+	var h=minf(dt,.032)
+	door_speed+=((target-entrance.rotation.y)*87.-door_speed*17.)*h
+	var angle=clampf(entrance.rotation.y+door_speed*h,-PI/2,0.)
+	if absf(angle-target)<.001:
+		angle=target
+		door_speed=0.
+	entrance.rotation.y=angle
 
 func _window(side,z):
 	var x=5.1*side
