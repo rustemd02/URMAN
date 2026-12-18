@@ -9,6 +9,9 @@ const M=preload("enamel.png")
 const W=preload("civic.png")
 var materials={}
 var hems=[]
+var soup_pot
+var pots=[]
+var aimed_pot
 var radio=AudioStreamPlayer3D.new()
 var lid=Node3D.new()
 var pies=[]
@@ -302,6 +305,14 @@ func _front(side):
 		obj(Vector3(x+k*.976,1.87,7.34),Vector3(.065,1.94,.39),mat(LINEN,2,Vector2(.39,2))).rotation.y=PI/2
 
 func _counter():
+	soup_pot=preload("stockpot.gd").new()
+	soup_pot.build(self,0,Vector3(-2.01,.921,-.114))
+	pots.append(soup_pot)
+	for i in 2:
+		var kitchen_pot=preload("stockpot.gd").new()
+		kitchen_pot.build(self,i+1,Vector3(-1.32+.67*i,.921,-.114))
+		pots.append(kitchen_pot)
+		kitchen_pot.scale=Vector3.ONE*(1.09 if i==0 else .92)
 	var metal=mat(M,3,Vector2.ONE,.26)
 	var oak=mat(W,1)
 	var china=mat(M,0)
@@ -435,6 +446,19 @@ func _physics_process(dt):
 		target="vent"
 		prompt.text="E · Ябу" if focused_vent.open else "E · Ачу"
 		return
+	aimed_pot=null
+	var closest_cap=.19
+	for pot in pots:
+		var aim=pot.to_global(pot.cap.position)-cam.global_position
+		var depth=aim.dot(-cam.global_basis.z)
+		var miss=(aim+cam.global_basis.z*depth).length()
+		if depth>0. and depth<1.85 and miss<closest_cap and not pot.busy:
+			aimed_pot=pot
+			closest_cap=miss
+	if aimed_pot:
+		target="stockpot"
+		prompt.text="E · Ябу" if aimed_pot.lifted else "E · Ачу"
+		return
 	for key in ["lid","radio"]:
 		var pos=lid.position+Vector3(0,0,.4) if key=="lid" else radio.position
 		var d=to_global(pos)-cam.global_position
@@ -453,7 +477,9 @@ func _input(e):
 		return
 	if target=="" or not e is InputEventKey or not e.pressed or e.echo or Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED: return
 	if e.physical_keycode==KEY_E:
-		if target=="vent" and focused_vent:
+		if target=="stockpot":
+			aimed_pot.toggle()
+		elif target=="vent" and focused_vent:
 			focused_vent.open=not focused_vent.open
 		elif target=="radio":
 			if radio.playing: radio.stop()

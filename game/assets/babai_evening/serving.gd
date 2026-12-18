@@ -20,8 +20,12 @@ func _ready():
 		m.cull_mode=BaseMaterial3D.CULL_DISABLED
 		portions.append(m)
 	_board()
-	for i in 3:
-		_pot(Vector3(-2.04+.72*i,.92,-.10),[.245,.221,.191][i],[.35,.29,.26][i],["e1e9ce","a1d6ce","e7bc6d"][i],i)
+	for idx in 2:
+		var q=Vector3(-1.67+.69*idx,.921,.229)
+		_turn(q,[[0,0],[.073,0],[.103,.052],[.11,.062],[.103,.064],[.09,.05],[0,.018]],IVORY)
+		_soup(q+Vector3.UP*.053,.092,idx)
+		_turn(q,[[.104,.053],[.109,.06]],"377579")
+
 	_trays()
 	_tea()
 	_flush()
@@ -157,32 +161,6 @@ func _soup(center,r,i):
 			t.set_uv(Vector2(.5,.5)+v*.5)
 			t.add_vertex(center+Vector3(v.x,0,v.y)*r)
 	_mesh(t,portions[i])
-
-func _pot(p,r,h,c,idx):
-	_turn(p,[[0,0],[r-.025,0],[r-.006,.011],[r,.03],[r,h-.014],[r+.008,h],[r-.006,h],[r-.009,.025],[0,.021]],c,idx)
-	_turn(p,[[r-.008,h-.007],[r+.009,h-.008],[r+.012,h-.002],[r+.007,h+.004],[r-.009,h+.004],[r-.008,h-.007]],INK)
-	_turn(p,[[r+.001,.036],[r+.001,.042]],RED)
-	for s in [-1,1]:
-		var last=p+Vector3(s*(r-.006),h-.058,-.064)
-		for j in range(1,13):
-			var a=j*PI/12.
-			var tip=p+Vector3(s*(r-.006+.076*sin(a)),h-.058+.022*sin(a),-.064*cos(a))
-			_rod(last,tip,.019,c)
-			last=tip
-		for z in [-.064,.064]:
-			_piece(p+Vector3(s*(r-.01),h-.058,z),Vector3(.018,.049,.043),c,Basis.IDENTITY,"ball")
-	if idx==2:
-		_turn(p,[[r+.006,h+.006],[r+.002,h+.015],[r*.7,h+.035],[0,h+.04]],c)
-		_piece(p+Vector3(0,h+.059,0),Vector3(.072,.048,.072),INK,Basis.IDENTITY,"ball")
-	else:
-		_soup(p+Vector3.UP*(h-.034),r-.008,idx)
-		var end=p+Vector3(-r*.64,h+.207,-.05)
-		_rod(p+Vector3(0,h-.057,0),end,.014,STEEL)
-		_rod(end-Vector3(.005,-.009,0),end+Vector3(.045,-.06,0),.023,"57382e")
-		var q=p+Vector3(0,.001,.426)
-		_turn(q,[[0,0],[.073,0],[.103,.052],[.11,.062],[.103,.064],[.09,.05],[0,.018]],IVORY)
-		_soup(q+Vector3.UP*.053,.092,idx)
-		_turn(q,[[.104,.053],[.109,.06]],"377579")
 
 func _tray(x,z,w,d):
 	var p=Vector3(x,.926,z)
