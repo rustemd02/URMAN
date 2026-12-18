@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 engine="${UE_ROOT:-}"
 if [[ -z "$engine" ]]; then
-  for candidate in /Users/Shared/Epic*/UE_5.6 /Users/Shared/Epic*/UE_5.*; do
+  for candidate in /Users/Shared/Epic*/UE_5.9 /Users/Shared/Epic*/UE_5.*; do
     if [[ -x "$candidate/Engine/Build/BatchFiles/Mac/Build.sh" ]]; then
       engine="$candidate"
       break
@@ -11,11 +11,28 @@ if [[ -z "$engine" ]]; then
   done
 fi
 if [[ ! -x "$engine/Engine/Build/BatchFiles/Mac/Build.sh" ]]; then
-  echo 'Установи Unreal Engine 5.6 через Epic Games Launcher или задай UE_ROOT.'
+  echo 'Установи Unreal Engine 5.9 через Epic Games Launcher или задай UE_ROOT.'
   exit 1
 fi
-python3 prepare_mesh.py
-python3 prepare_sound.py
-cp ../game/assets/textures/painterly/damp_earth_v2_albedo.png Staging/Earth.png
-"$engine/Engine/Build/BatchFiles/Mac/Build.sh" UrmanDuskEditor Mac Development -Project="$PWD/UrmanDusk.uproject" -WaitMutex
-exec "$engine/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$PWD/UrmanDusk.uproject"
+editor="$engine/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
+project="$PWD/UrmanDusk.uproject"
+"$engine/Engine/Build/BatchFiles/Mac/Build.sh" UrmanDuskEditor Mac Development -Project="$project" -WaitMutex -NoPCH -MaxParallelActions=3
+has_assets() {
+  local asset
+  for asset in House Pine M_House M_Pine M_Surface M_Glow M_Water M_Lace M_Lane M_Timber M_Sky; do
+    [[ -s "Content/Dusk/$asset.uasset" ]] || return 1
+  done
+  [[ $(find Content/Dusk/Sounds -name '*.uasset' | wc -l) -ge 24 ]]
+}
+if ! has_assets; then
+  python3 prepare_mesh.py
+  python3 prepare_sound.py
+  cp ../game/scenes/valley/dusk_{earth,living,wood}.png Staging/
+  "$editor" "$project" -run=pythonscript -script="import unreal; unreal.log('Urman import finished')" -AllowCommandletRendering -unattended -nosound
+  has_assets || { echo "Не все ассеты импортированы. Проверь LogPython в журнале Unreal."; exit 1; }
+fi
+if [[ "${1:-}" == --editor ]]; then
+  shift
+  exec "$editor" "$project" "$@"
+fi
+exec "$editor" "$project" -game -windowed -ResX=1440 -ResY=900 "$@"

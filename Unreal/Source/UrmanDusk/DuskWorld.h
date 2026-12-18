@@ -34,9 +34,9 @@ public:
     float FootPhase=0,LastFear=0,VoiceAge=10,VoiceFear=0;
     int32 PondPhase=0, VoiceIndex=0,FootIndex=0;
     bool bHeld=false,bWasHeld=false;
-    TArray<UStaticMeshComponent*> CombParts,PondShadow,PondSpray,PondRipples,HouseParts,Figures;
+    TArray<UStaticMeshComponent*> CombParts,PondShadow,PondSpray,PondRipples,HouseParts;
     TArray<UPointLightComponent*> HouseLamps;
-    TArray<FTransform> FigureRest,HouseRest;
+    TArray<FTransform> HouseRest;
     UPointLightComponent* PondHalo=nullptr;
     UPROPERTY() TObjectPtr<UAudioComponent> Television;
     UPROPERTY() TMap<FString,TObjectPtr<USoundWave>> SoundBank;

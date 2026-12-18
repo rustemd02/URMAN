@@ -99,12 +99,6 @@ def material(name, texture=None):
     if texture:
         mat.set_editor_property("two_sided", True)
         sample = node(ue.MaterialExpressionTextureSample, -530, -130, texture=texture)
-        if name == "M_Earth":
-            xy = node(ue.MaterialExpressionComponentMask, -1030, -180, r=True, g=True, b=False, a=False)
-            wire(node(ue.MaterialExpressionWorldPosition, -1290, -180), xy, "")
-            uv = node(ue.MaterialExpressionMultiply, -800, -180, const_b=.004)
-            wire(xy, uv, "A")
-            wire(uv, sample, "UVs")
         link(sample, mp.MP_BASE_COLOR)
         link(scalar("Roughness", .84, 210), mp.MP_ROUGHNESS)
     else:
@@ -166,11 +160,59 @@ def bootstrap():
             assets.make_directory(folder)
     for name in ("M_Surface", "M_Glow", "M_Water"):
         run(name, lambda: material(name))
-    run("Earth", lambda: material("M_Earth", imported(STAGE / "Earth.png", ROOT + "/Textures", ue.Texture2D)))
+    for kind, atlas in (("Lane","earth"), ("Timber","wood"), ("Lace","living"), ("Sky","living")):
+        run(kind, lambda: surface(kind, atlas))
     for file in sorted((STAGE / "Sounds").glob("*.wav")):
         run(file.name, lambda: sound(file))
     for name, image in (("House", "House.jpg"), ("Pine", "Pine.png")):
         run(name, lambda: model(name, image))
+
+
+def surface(kind, atlas):
+    name = "M_" + kind
+    target = ROOT + "/" + name
+    if assets.does_asset_exist(target):
+        return
+    tex = imported(STAGE / ("dusk_" + atlas + ".png"), ROOT + "/Textures", ue.Texture2D)
+    mat = tools.create_asset(name, ROOT, ue.Material, ue.MaterialFactoryNew())
+    mat.set_editor_property("two_sided", True)
+    def node(cls, x, y, **kwargs):
+        n = graph.create_material_expression(mat, cls, x, y)
+        for k, v in kwargs.items():
+            n.set_editor_property(k, v)
+        return n
+
+    sources = {
+        "Atlas": node(ue.MaterialExpressionTextureObject, -1000, -400, texture=tex),
+        "Pos": node(ue.MaterialExpressionWorldPosition, -1000, -200),
+        "Origin": node(ue.MaterialExpressionObjectPositionWS, -1000, 0),
+        "Clock": node(ue.MaterialExpressionTime, -1000, 200),
+        "Tint": node(ue.MaterialExpressionVectorParameter, -1000, 400,
+                     parameter_name="Tint", default_value=ue.LinearColor(1,1,1,1)),
+    }
+    for i, key in enumerate(("Power","Seed","Shift","Fear","Presence","Span")):
+        sources[key] = node(ue.MaterialExpressionScalarParameter, -700, i*145,
+                            parameter_name=key, default_value=1.)
+    pins = []
+    for key in sources:
+        pin = ue.CustomInput()
+        pin.set_editor_property("input_name", key)
+        pins.append(pin)
+    code = (Path(__file__).parent / (kind + ".hlsl")).read_text()
+    expr = node(ue.MaterialExpressionCustom, -340, -240, inputs=pins,
+                output_type=ue.CustomMaterialOutputType.CMOT_FLOAT4, code=code)
+    for pin, src in sources.items():
+        if not graph.connect_material_expressions(src, "", expr, pin):
+            raise RuntimeError(pin)
+    mp = ue.MaterialProperty
+    for rgb, prop in ((True, mp.MP_EMISSIVE_COLOR if kind in ("Lace","Sky") else mp.MP_BASE_COLOR),
+                      (False, mp.MP_ROUGHNESS)):
+        mask = node(ue.MaterialExpressionComponentMask, -120, 0 if rgb else 200,
+                    r=rgb, g=rgb, b=rgb, a=not rgb)
+        if not graph.connect_material_expressions(expr,"",mask,"") or not graph.connect_material_property(mask,"",prop):
+            raise RuntimeError("Material output " + kind)
+    graph.recompile_material(mat)
+    save(mat)
 
 
 bootstrap()

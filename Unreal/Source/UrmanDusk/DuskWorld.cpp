@@ -119,7 +119,8 @@ UPointLightComponent* ADuskWorld::Lamp(FVector At,FColor Tint,float Power,float 
     Light->SetIntensity(Power);
     Light->SetLightColor(FLinearColor::FromSRGBColor(Tint));
     Light->SetAttenuationRadius(Radius);
-    Light->SetSourceRadius(5);
+    Light->SetSourceRadius(9);
+    Light->SetCastShadows(true);
     Light->RegisterComponent();
     return Light;
 }
@@ -150,13 +151,15 @@ void ADuskWorld::Forest()
 void ADuskWorld::BeginPlay()
 {
     Super::BeginPlay();
-    Box({-400,0,-55},{7200,9000,110},FColor(65,68,42));
-    auto* Lane=Box({0,0,-2},{178,5500,5},FColor(98,72,48));
-    auto* Path=Box({1600,0,-1.9},{3200,158,5},FColor(98,72,48));
-    if(auto* Earth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Earth.M_Earth")))
-    {
+    auto* Lane=Box({-400,0,-55},{7200,9000,110},FColor(65,68,42));
+    if(auto* Earth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Lane.M_Lane")))
         Lane->SetMaterial(0,Earth);
-        Path->SetMaterial(0,Earth);
+    if(auto* SkyMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Sky.M_Sky")))
+    {
+        auto* Sky=Box(FVector::ZeroVector,FVector(65000),FColor::White,FRotator::ZeroRotator,false);
+        Sky->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+        Sky->SetCastShadow(false);
+        Sky->SetMaterial(0,SkyMat);
     }
     auto* Water=Box({5300,0,-40},{4200,9000,10},FColor(26,42,55),FRotator::ZeroRotator,false);
     Paint(Water,TEXT("/Game/Dusk/M_Water.M_Water"),FColor(30,48,59),0);

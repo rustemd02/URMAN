@@ -1,0 +1,14 @@
+float2 p = Pos.xy*.01;
+float2 uv = frac(p*.37)*.493+.003;
+float3 clay = Texture2DSample(Atlas,AtlasSampler,uv).rgb;
+float3 grass = Texture2DSample(Atlas,AtlasSampler,uv+float2(.5,0)).rgb;
+float3 litter = Texture2DSample(Atlas,AtlasSampler,uv+float2(0,.5)).rgb;
+float along = p.x>1 ? p.x : p.y;
+float d = min(abs(p.x),length(float2(min(p.x,0),p.y)));
+float noise = (litter.r+clay.r)*1.6+.12*sin(5*along+sin(p.y*8))+.09*sin(p.x*11-p.y*4);
+float verge = smoothstep(.47,1.21,d+noise*.49);
+float track = smoothstep(.04,.43,abs(d-.38));
+float pool = 1-smoothstep(.15,.24,noise*.42+track*.3+.12*sin(along*2.7));
+float3 mud = lerp(clay,litter,saturate(.31*noise+.38*track));
+float3 surface = lerp(mud,grass*.7,verge);
+return float4(surface*(.57-.29*pool),lerp(.54+verge*.3,.065,pool*(1-verge)));
