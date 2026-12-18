@@ -22,6 +22,12 @@ var samples=[]
 var prompt=Label.new()
 var raw_voice:AudioStreamWAV
 var strained_voice:AudioStreamWAV
+var whisper_voice:AudioStreamWAV
+var whispering=false
+var surge=false
+var side=1.
+var stop_at=1.
+var release_age=0.
 var undertone=AudioStreamPlayer3D.new()
 var cry_layer=AudioStreamPlayer3D.new()
 var attack=0.
@@ -50,6 +56,7 @@ func _ready():
 	var path="res://scenes/valley/dusk_return.wav"
 	raw_voice=load(path) if ResourceLoader.exists(path) else AudioStreamWAV.load_from_file(path)
 	strained_voice=preload("dusk_voice.gd").strain(raw_voice)
+	whisper_voice=preload("dusk_voice.gd").whisper(raw_voice)
 	call.stream=raw_voice
 	undertone.stream=strained_voice
 	# Let the last vowel open into a shriek. Use only one call from the
@@ -130,7 +137,9 @@ func _toggle():
 	pace=0.
 	distance=0.
 	quiet=0.
-	delay=3.2
+	delay=2.3
+	surge=false
+	side=1.
 	timer=0.
 	count=0
 	second=false
@@ -141,7 +150,7 @@ func _toggle():
 func _behind(metres):
 	var back:Vector3=w.camera.global_basis.z
 	back.y=0
-	return w.camera.global_position+back.normalized()*metres+w.camera.global_basis.x*(.79 if count%2 else -.68)
+	return w.camera.global_position+back.normalized()*metres+w.camera.global_basis.x*side*(.29 if whispering else .72)
 
 func _process(dt):
 	if not held:
@@ -174,44 +183,68 @@ func _process(dt):
 		steps.volume_db=lerpf(-14.,-9.,fear)+randf_range(-.7,.7)
 		steps.play()
 		pace=lerpf(.58,.33,fear)+randf_range(-.043,.043)
-	# Count down faster as the distance grows, even during a long silence.
-	delay-=dt*(1. if second else 1.+1.45*fear)
-	if delay>0 or (distance<1.6 and timer<5.): return
-	if call.playing or undertone.playing: return
+	# Crossing the outer gardens breaks the silence even after a quiet call.
+	if fear>.62 and not surge:
+		surge=true
+		if count>0 and not second: delay=minf(delay,.42)
+	delay-=dt*(1. if second else 1.+1.28*fear)
+	if delay>0 or (distance<1.6 and timer<4.): return
+	if call.playing or undertone.playing or cry_layer.playing: return
 	count+=1
 	answering=second
 	attack=fear
 	age=0.
-	var reach=lerpf(2.35,.86,fear)
-	call.position=_behind(reach*(.79 if answering else 1.))
-	undertone.position=call.position+Vector3.DOWN*.22
+	whispering=fear<.24 or (answering and fear<.76) or (count%5==4 and not answering)
+	side=-side if answering or randf()<.64 else side
+	var reach=.38 if whispering else lerpf(2.2,.82,fear)
+	call.position=_behind(reach)
+	undertone.position=call.position+Vector3.DOWN*.17
 	cry_layer.position=call.position+Vector3.UP*.13
-	# Keep the bright, intelligible voice in front of a delayed lower register.
-	call.stream=strained_voice if answering or fear>.53 else raw_voice
-	rasp_delay=lerpf(.061,.026,fear)
+	call.stream=whisper_voice if whispering else (strained_voice if fear>.51 else raw_voice)
+	undertone.stream=raw_voice if whispering else strained_voice
+	rasp_delay=randf_range(.017,.041) if whispering else randf_range(.052,.098)
+	stop_at=randf_range(1.05,1.26) if whispering else (randf_range(.85,.96) if answering else randf_range(1.17,1.46))
+	release_age=randf_range(.33,.49)
 	_voice_motion(0.,fear)
 	call.play()
-	second=not answering and fear>.42
-	delay=call.stream.get_length()/call.pitch_scale+.06 if second else randf_range(11.,14.)
+	second=not answering and not whispering and fear>.42 and (count==1 or randf()<.54)
+	if second:
+		delay=stop_at+(randf_range(.12,.32) if randf()<.56 else randf_range(.9,1.71))
+	else:
+		delay=randf_range(8.7,16.3) if not whispering else randf_range(5.1,10.)
 
 func _voice_motion(dt:float,fear:float):
 	var last=age
 	age+=dt
-	if attack>.45 and last<.385 and age>=.385 and call.playing:
+	if age>=stop_at:
+		if call.playing: call.stop()
+		if undertone.playing: undertone.stop()
+		if cry_layer.playing: cry_layer.stop()
+		rasp_delay=0.
+		return
+	var release=1.-smoothstep(stop_at-.113,stop_at,age)
+	var fade=linear_to_db(maxf(.0001,release))
+	var strength=smoothstep(.34,.95,attack)
+	var lift=smoothstep(.19,.52,age)
+	var crack=smoothstep(.49,.79,age)
+	if not whispering and strength>.01 and last<release_age and age>=release_age:
+		cry_layer.volume_db=-80.
 		cry_layer.play()
 	if cry_layer.playing:
-		var strength=smoothstep(.45,1.,attack)
-		var swell=smoothstep(.385,.57,age)*(1.-smoothstep(1.02,1.61,age))
-		cry_layer.pitch_scale=.61+.22*strength+.094*sin((age-.39)*4.5)+(.056 if answering else 0.)
-		cry_layer.volume_db=linear_to_db(maxf(.0001,strength*swell)) - (13.5 if answering else 17.)
-		if age>=1.61: cry_layer.stop()
-	var rise=smoothstep(.15,.48,age)
-	var break_off=smoothstep(.54,.81,age)
-	var cry=attack*(.071*rise-.12*break_off+.012*sin(38.*age)*rise)
-	call.pitch_scale=lerpf(.88,1.005,attack)+cry+(.068 if answering else 0.)
-	call.volume_db=lerpf(-14.,-7.5,fear)+(.65 if answering else 0.)
-	undertone.pitch_scale=lerpf(.747,.829,attack)-.035*break_off
-	undertone.volume_db=lerpf(-25.,-18.,fear)
+		var swell=smoothstep(release_age,release_age+.21,age)
+		cry_layer.pitch_scale=.68+.16*strength+.14*lift-.31*crack+(.086 if answering else 0.)
+		cry_layer.volume_db=linear_to_db(maxf(.0001,strength*swell*release))-16.
+	if whispering:
+		call.pitch_scale=.89-.19*crack+.023*sin(14.*age)
+		call.volume_db=-13.5+fade
+		undertone.pitch_scale=.78-.075*crack
+		undertone.volume_db=-28.+fade
+	else:
+		var bend=.16*lift-.29*crack+.021*sin(41.*age)*lift
+		call.pitch_scale=.86+.11*attack+strength*bend+(.087 if answering else 0.)
+		call.volume_db=lerpf(-14.,-9.,fear)+strength*lift*1.35+fade
+		undertone.pitch_scale=.74+.033*lift-.115*crack
+		undertone.volume_db=lerpf(-24.,-16.5,fear)+fade
 	if rasp_delay>0.:
 		rasp_delay-=dt
 		if rasp_delay<=0.: undertone.play()

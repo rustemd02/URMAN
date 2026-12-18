@@ -215,9 +215,6 @@ func _settle():
 func _verge():
 	preload("dusk_verge.gd").build(self)
 
-func _window_light(pane, i, shade):
-	shift.add_spill(self,pane,i,shade)
-
 func _light(p,r,e):
 	var light=OmniLight3D.new()
 	light.position=p

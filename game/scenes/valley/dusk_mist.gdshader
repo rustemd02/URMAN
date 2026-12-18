@@ -10,8 +10,8 @@ void fog(){
 	float pools=smoothstep(-1.6,1.35,roll+.44*wisps);
 	float low=1.-smoothstep(.05,1.34,height-wisps*.42);
 	// Keep the near veil thin along the line of sight to the pier.
-	float far_bank=smoothstep(52.,70.,p.x+roll*2.);
-	float haze=bank*(depth*(.016+.022*pools)+low*.027);
+	float far_bank=smoothstep(56.,69.,p.x+roll*2.);
+	float haze=bank*(depth*(.013+.018*pools)+low*.022);
 	haze+=far_bank*(depth*(.027+.069*pools)+low*.035);
 	DENSITY=haze;
 	ALBEDO=mix(vec3(.43,.51,.63),vec3(.61,.70,.81),pools);

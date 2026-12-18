@@ -9,6 +9,11 @@ var env:Environment
 var sun:DirectionalLight3D
 var target:Vector3
 var screen_light:SpotLight3D
+var window_material:ShaderMaterial
+var tv_level=1.
+var film_time=0.
+# Irregular cuts, with a bright scene interrupted by brief dark shots.
+const FILM = [.48,.48,.53,.93,.97,.86,.27,.39,.61,.57,1.,.51,.7,.3,.3,.82,.59,.65]
 var active=false
 var time=0.
 
@@ -37,7 +42,7 @@ func bind(w):
 			if mat is ShaderMaterial: surfaces.append(mat)
 	owners.clear()
 
-func add_spill(w,pane:Transform3D,idx:int,shade:int):
+func add_spill(w,pane:Transform3D,idx:int,hue:Color,energy:float):
 	var f=pane.basis.z.normalized()
 	var cone=SpotLight3D.new()
 	w.add_child(cone)
@@ -47,8 +52,8 @@ func add_spill(w,pane:Transform3D,idx:int,shade:int):
 	cone.spot_angle=39.
 	cone.spot_angle_attenuation=1.5
 	cone.spot_attenuation=1.25
-	cone.light_color=Color("82bcff") if idx==0 else Color(["ffc079","ffda99","ff9e59"][shade])
-	cone.light_energy=1.23 if idx==0 else [2.4,1.98,1.58][shade]
+	cone.light_color=hue
+	cone.light_energy=1.23 if idx==0 else energy*1.93
 	cone.light_volumetric_fog_energy=.19
 	cone.shadow_enabled=true
 	cone.shadow_blur=1.62
@@ -66,9 +71,16 @@ func add_spill(w,pane:Transform3D,idx:int,shade:int):
 func update(w,dt:float):
 	var amount:float=w.dread
 	time+=dt
+	film_time+=dt
+	var frame=film_time*2.39+.32*sin(film_time*1.72)
+	var scene=FILM[floori(frame)%FILM.size()]
+	var flutter=.059*sin(film_time*17.2)+.039*sin(film_time*31.7)
+	var level=.25+.99*scene+flutter-.23*amount*maxf(0.,sin(film_time*5.7))
+	tv_level=lerpf(tv_level,level,1.-exp(-dt*21.))
+	window_material.set_shader_parameter("film",Vector2(tv_level,floorf(frame)))
 	# Keep the normal street static, apart from the television.
 	if amount==0. and not active:
-		if screen_light: screen_light.light_energy=1.23*_flicker()
+		if screen_light: screen_light.light_energy=1.65*tv_level
 		return
 	if not active:
 		target=w.camera.position
@@ -106,7 +118,4 @@ func update(w,dt:float):
 			var lamp:SpotLight3D=item[0]
 			lamp.position=delta*item[1]
 			lamp.light_color=item[2].lerp(Color("a7d7c2"),dark)
-			lamp.light_energy=item[3]*(_flicker() if item[4] else 1.)*(1.+dark*.6)
-
-func _flicker():
-	return 1.+.17*sin(time*8.7)+.09*sin(time*17.2)
+			lamp.light_energy=item[3]*(1.34*tv_level if item[4] else 1.)*(1.+dark*.6)

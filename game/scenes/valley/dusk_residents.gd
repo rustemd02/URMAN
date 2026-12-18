@@ -10,9 +10,10 @@ var following := Vector3.ZERO
 var engaged := false
 var clock := 0.0
 var elapsed := 0.0
+var sleeping_body: MeshInstance3D
 
 func _ready() -> void:
-	view.size = Vector2i(384,192)
+	view.size = Vector2i(768,384)
 	view.own_world_3d = true
 	view.transparent_bg = true
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -60,6 +61,37 @@ func _ready() -> void:
 			anim.play("shadow/cycle")
 			players.append(anim)
 
+	_sleeping_cat(mask)
+
+func _sleeping_cat(mask:Material) -> void:
+	# The centre of the residents' offscreen viewport has 1 m of unused
+	# space between the two figures. Pose the yard cat there, paws tucked.
+	var cat:Node3D=preload("res://assets/generated/babai_cat.glb").instantiate()
+	view.add_child(cat)
+	cat.position=Vector3(0,.39,0)
+	cat.rotation.y=PI*.5
+	for part in cat.find_children("*","MeshInstance3D",true,false):
+		part.material_override=mask
+		part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		match part.name:
+			"CatBody":
+				sleeping_body=part
+				part.position.y=-.126
+				part.rotation.x=.25
+			"CatHead":
+				part.position=Vector3(.013,.084,.144)
+				part.rotation=Vector3(.17,-.87,-.11)
+			"CatEyes":
+				part.hide()
+			"CatTail":
+				part.position=Vector3(-.07,.04,-.211)
+				part.rotation=Vector3(1.86,.05,.13)
+			_:
+				var front=part.position.z>0.
+				part.position.y=.055
+				part.rotation.x=-1.41 if front else -1.03
+				part.scale.y=.74
+
 func _process(dt: float) -> void:
 	elapsed += dt
 	if elapsed < 0.05:
@@ -71,8 +103,6 @@ func _process(dt: float) -> void:
 		if not engaged:
 			delayed = w.camera.global_position
 			following = delayed
-		if engaged_now != engaged:
-			view.size = Vector2i(768,384) if engaged_now else Vector2i(384,192)
 		engaged = engaged_now
 		# Two cascaded lags keep the residents staring at where you were.
 		var alpha := 1.0-exp(-elapsed*5.2)
@@ -83,6 +113,7 @@ func _process(dt: float) -> void:
 			mat.set_shader_parameter("watcher_target",following)
 	var turn := smoothstep(0.0,0.64,dread)
 	clock += elapsed
+	sleeping_body.scale.y=1.+.015*sin(clock*2.71)
 	elapsed = 0.0
 	for player in players:
 		player.speed_scale = 1.0-0.987*turn

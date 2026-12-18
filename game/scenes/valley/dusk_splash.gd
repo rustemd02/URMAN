@@ -1,6 +1,6 @@
 extends Node3D
 
-const COUNT = 48
+const COUNT = 74
 var spray = MultiMesh.new()
 var jets = PackedVector3Array()
 var sheet = ShaderMaterial.new()
@@ -33,11 +33,12 @@ func _ready():
 	strike.stream = _bubble()
 	wash.stream = load("res://assets/audio/act1/banya/water_scoop.wav")
 	for sound in [strike,wash]:
-		sound.unit_size = 8.
+		sound.unit_size = 21.
+		sound.max_db = -3.
 		sound.max_distance = 55.
 		add_child(sound)
 	strike.volume_db = -3.
-	wash.volume_db = -10.
+	wash.volume_db = -5.
 	var drop = SphereMesh.new()
 	drop.radial_segments = 6
 	drop.rings = 3
@@ -89,7 +90,7 @@ void fragment(){
 	mist.emitting = false
 	mist.one_shot = true
 	mist.explosiveness = .94
-	mist.amount = 5
+	mist.amount = 8
 	mist.lifetime = .55
 	mist.direction = Vector3.UP
 	mist.spread = 66.
@@ -127,7 +128,7 @@ func impact(pos:Vector3):
 		var theta = randf()*TAU
 		var strength = .78+.18*sin(9.*theta)+.12*sin(15.*theta)
 		var horizontal = randf_range(.22,1.12)
-		var up = (2.73-horizontal*.48)*strength*randf_range(.63,1.18)
+		var up = (3.29-horizontal*.51)*strength*randf_range(.63,1.18)
 		jets.append(Vector3(cos(theta)*horizontal,up,sin(theta)*horizontal))
 	strike.pitch_scale = randf_range(.93,1.03)
 	wash.pitch_scale = randf_range(1.34,1.52)

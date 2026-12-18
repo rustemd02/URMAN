@@ -1,36 +1,24 @@
 extends Node3D
 const UP=Vector3.UP
 
-# The player always owns the camera. Once the dive starts the encounter
-# continues even when the player turns around or runs back up the bank.
-enum Phase { WAITING, SEATED, DIVE, SUBMERGED, GONE }
+# No forced camera turn. A glance past the pier arms the one-shot;
+# the fall only advances when the far end of the pier is in view.
+enum Phase { WAITING, FALL, SUBMERGED, GONE }
 var phase=Phase.WAITING
 var elapsed=0.
 var seen=0.
 var lake=ShaderMaterial.new()
-var wait=0.
-var silhouette:Array[GeometryInstance3D]=[]
-var opacity=-1.
 var age=8.
-var voice=AudioStreamPlayer3D.new()
 var laugh=AudioStreamPlayer3D.new()
 var splash=preload("dusk_splash.gd").new()
-var tip:Vector3
-var seat:Vector3
+var entry:Vector3
 var w
-var figure=Node3D.new()
-var actor=preload("res://assets/third_party/rocketbox/Naila.glb").instantiate()
-var player:AnimationPlayer
-var head:Skeleton3D
-var veil=Node3D.new()
-var head_index:int
-var rear:Vector3
+var shadow=MeshInstance3D.new()
 var halo=OmniLight3D.new()
 
 func _ready():
 	w=get_parent()
-	tip=Vector3(w.pier_end.x,w.WATER,w.pier_end.y)
-	seat=tip+Vector3(-2.95,0.,2.85)
+	entry=Vector3(w.pier_end.x-.52,w.WATER,w.pier_end.y+3.06)
 	var fog=FogVolume.new()
 	fog.size=Vector3(154,12,126)
 	fog.position=Vector3(98,w.WATER+2,43)
@@ -42,10 +30,6 @@ func _ready():
 	for node in w.get_children():
 		if node is MeshInstance3D and node.mesh is PlaneMesh:
 			node.material_override=lake
-	voice.max_distance=38
-	voice.unit_size=8
-	voice.volume_db=-8
-	add_child(voice)
 	# ZyryTSounds, witch (laughing).wav, CC0
 	# https://freesound.org/people/ZyryTSounds/sounds/237984/
 	var path="res://scenes/valley/dusk_lake_voice.mp3"
@@ -61,117 +45,92 @@ func _ready():
 	add_child(preload("dusk_pursuit.gd").new())
 
 func _silhouette():
-	var ink=StandardMaterial3D.new()
-	ink.albedo_color=Color("090e12")
-	ink.roughness=.82
-	ink.cull_mode=BaseMaterial3D.CULL_DISABLED
-	add_child(figure)
-	figure.add_child(actor)
-	for m in actor.find_children("*","MeshInstance3D",true,false):
-		m.visible="LOD1" not in m.name
-		if m.visible: silhouette.append(m)
-		m.material_override=ink
-		m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	player=actor.find_child("*AnimationPlayer*",true,false)
-	head=actor.find_children("*","Skeleton3D",true,false)[0]
-	head_index=head.find_bone("Head")
-	player.play("Naila_Bench")
-	player.advance(0.)
-	player.speed_scale=.45
-	figure.position=seat-UP*.49
-	figure.rotation.y=.07
-	figure.add_child(veil)
-	# Tapered locks hang from the nape, dipping below the surface.
-	for i in 11:
-		var lock=MeshInstance3D.new()
-		var shape=CylinderMesh.new()
-		var k=(i-5.)/5.
-		shape.top_radius=.051
-		shape.bottom_radius=.009
-		shape.height=.84-.22*absf(k)+.09*sin(i*2.7)
-		shape.radial_segments=7
-		shape.rings=2
-		lock.mesh=shape
-		lock.material_override=ink
-		lock.position=Vector3(k*.118,-shape.height*.5,-.092)
-		lock.rotation=Vector3(.158+.062*sin(i),0,k*.135)
-		veil.add_child(lock)
-		silhouette.append(lock)
-	halo.position=seat+Vector3(1.42,.84,.12)
-	halo.omni_range=4.8
+	# A bent, soft-edged volume rather than an identifiable person. No
+	# head, limbs, takeoff animation, or idle pose above the water.
+	var shape=SphereMesh.new()
+	shape.radial_segments=24
+	shape.rings=14
+	shape.radius=.47
+	shape.height=1.56
+	shadow.mesh=shape
+	var shader=Shader.new()
+	shader.code="""
+shader_type spatial;
+render_mode unshaded,depth_draw_never;
+void vertex(){
+	float h=VERTEX.y;
+	VERTEX.z+=.24*h*h+.046*sin(8.*h);
+	VERTEX.x*=.81-.18*h;
+	VERTEX.z*=.86-.31*h+.13*cos(13.*h);
+}
+void fragment(){
+	float edge=smoothstep(.0,.54,dot(NORMAL,VIEW));
+	ALBEDO=vec3(.003,.007,.011);
+	ALPHA=.92*edge;
+}
+"""
+	var ink=ShaderMaterial.new()
+	ink.shader=shader
+	shadow.material_override=ink
+	shadow.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shadow.hide()
+	add_child(shadow)
+	# Faint backscatter behind the falling shape, present before it moves.
+	halo.position=entry+Vector3(1.95,.87,.15)
+	halo.omni_range=5.1
 	halo.light_color=Color("8da5ac")
-	halo.light_energy=0.
-	halo.light_volumetric_fog_energy=1.35
+	halo.light_energy=.72
+	halo.light_volumetric_fog_energy=1.45
 	add_child(halo)
-	figure.hide()
 
-func _reveal(amount:float):
-	if amount==opacity: return
-	opacity=amount
-	for mesh in silhouette:
-		mesh.transparency=1.-amount
-	halo.light_energy=.78*amount
-
-func _phase(next):
-	phase=next
-	elapsed=0.
-
-func _waves(at:Vector3):
-	age=0.
-	lake.set_shader_parameter("source",Vector2(at.x,at.z))
+func _watching() -> bool:
+	var target=entry+UP*.68
+	if w.camera.is_position_behind(target): return false
+	var rect=w.camera.get_viewport().get_visible_rect()
+	var screen:Vector2=w.camera.unproject_position(target)
+	var margin=rect.size*.10
+	return Rect2(rect.position+margin,rect.size-2.*margin).has_point(screen)
 
 func _process(dt):
-	elapsed+=dt
 	age+=dt
 	lake.set_shader_parameter("age",age)
 	var eye:Vector3=w.camera.global_position
-	var to_seat=seat+UP*.56-eye
-	var dist=to_seat.length()
-	if phase==Phase.WAITING:
-		if dist>47.: return
-		figure.show()
-		_phase(Phase.SEATED)
-	if phase<=Phase.DIVE:
-		veil.position=figure.to_local(head.to_global(head.get_bone_global_pose(head_index).origin))+UP*.095
 	match phase:
-		Phase.SEATED:
-			_reveal((1.-smoothstep(31.,47.,dist))*smoothstep(0.,.86,elapsed))
-			figure.position.y=seat.y-.49+.012*sin(elapsed*1.72)
-			wait-=dt
-			if wait<=0. and dist<22.:
-				voice.position=seat
-				voice.stream=preload("res://assets/audio/act1/bath_spirit/spirit_wet_step.wav")
-				voice.pitch_scale=.72
-				voice.volume_db=-15.
-				voice.play()
-				_waves(seat)
-				wait=5.1+.84*sin(elapsed)
-			# Allow a long glimpse from shore. A sprint past the watcher
-			# still triggers the descent, even with the camera turned away.
-			var facing=-w.camera.basis.z.dot(to_seat.normalized())
-			if dist<21. and facing>.85:
-				seen+=dt
-			else:
-				seen=maxf(0.,seen-dt*.5)
-			if dist<10.9 or (seen>=1.35 and dist<14.):
-				player.pause()
-				voice.stop()
-				_phase(Phase.DIVE)
-		Phase.DIVE:
-			var u=clampf(elapsed/.29,0.,1.)
-			figure.position.y=seat.y-.49-1.42*u*(.48+.52*u)
-			veil.rotation.x=.14*u
-			if elapsed>=.29:
-				figure.hide()
-				splash.impact(seat)
-				_waves(seat)
-				_phase(Phase.SUBMERGED)
+		Phase.WAITING:
+			if eye.x<31. or absf(eye.z-entry.z)>13. or not _watching():
+				seen=0.
+				return
+			seen+=minf(dt,.06)
+			if seen>=.46:
+				phase=Phase.FALL
+				elapsed=0.
+		Phase.FALL:
+			if not _watching():
+				shadow.hide()
+				return
+			elapsed+=minf(dt,.05)
+			var u=clampf(elapsed/.68,0.,1.)
+			shadow.position=entry+Vector3(-.25*(1.-u),1.27-.44*u-1.89*u*u,-.81*(1.-u))
+			shadow.rotation.x=.29+.88*u
+			shadow.transparency=1.-smoothstep(.0,.23,u)
+			shadow.show()
+			if elapsed>=.54:
+				splash.impact(entry)
+				age=0.
+				lake.set_shader_parameter("source",Vector2(entry.x,entry.z))
+				lake.set_shader_parameter("age",age)
+				phase=Phase.SUBMERGED
+				elapsed=0.
 		Phase.SUBMERGED:
-			halo.light_energy=.78*(1.-smoothstep(.0,1.08,elapsed))
+			elapsed+=dt
+			shadow.position.y-=dt*5.7
+			if elapsed>.13: shadow.hide()
+			halo.light_energy=.72*(1.-smoothstep(.0,1.08,elapsed))
 			if elapsed>2.42:
-				rear=eye+w.camera.basis.z*2.6-w.camera.basis.x*1.35
-				laugh.position=rear
+				laugh.position=eye+w.camera.basis.z*2.6-w.camera.basis.x*1.35
 				laugh.play()
-				_phase(Phase.GONE)
+				phase=Phase.GONE
+				elapsed=0.
 		Phase.GONE:
+			elapsed+=dt
 			if elapsed>3.: laugh.volume_db=move_toward(laugh.volume_db,-60.,dt*19.)
