@@ -6,7 +6,7 @@ import unreal as ue
 
 ROOT = "/Game/Dusk"
 STAGE = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir())) / "Staging"
-LOOPS = {"tv_movie", "water_edge_ambience", "kara_urman_edge_ambience", "village_dread_layer"}
+LOOPS = {"tv_movie", "water_edge_ambience", "kara_urman_edge_ambience", "village_dread_layer", "KitchenTV", "tv_static"}
 assets = ue.EditorAssetLibrary
 tools = ue.AssetToolsHelpers.get_asset_tools()
 graph = ue.MaterialEditingLibrary
@@ -160,11 +160,12 @@ def bootstrap():
             assets.make_directory(folder)
     for name in ("M_Surface", "M_Glow", "M_Water"):
         run(name, lambda: material(name))
-    for kind, atlas in (("Bend","earth"), ("Timber","wood"), ("Lace","living"), ("Sky","living")):
+    for kind, atlas in (("Bend","earth"), ("Timber","wood"), ("Veil","living"), ("Sky","living")):
         run(kind, lambda: surface(kind, atlas))
     run("Summer", lambda: surface("Summer", "Pine"))
     run("Garden", lambda: surface("Garden", "living"))
-    for plant in ("Phlox","Shrub","Grass"):
+    run("Siding", lambda: surface("Siding", "House"))
+    for plant in ("Phlox","Shrub","Grass","Steep","Low","Lantern"):
         run(plant, lambda: imported(STAGE / (plant + ".obj"), ROOT, ue.StaticMesh))
     for file in sorted((STAGE / "Sounds").glob("*.wav")):
         run(file.name, lambda: sound(file))
@@ -183,7 +184,7 @@ def surface(kind, atlas):
                 graph.recompile_material(mat)
                 save(mat)
         return
-    tex = imported(STAGE / ("Pine.png" if atlas == "Pine" else "dusk_" + atlas + ".png"), ROOT + "/Textures", ue.Texture2D)
+    tex = imported(STAGE / ("House.jpg" if atlas=="House" else "Pine.png" if atlas == "Pine" else "dusk_" + atlas + ".png"), ROOT + "/Textures", ue.Texture2D)
     mat = tools.create_asset(name, ROOT, ue.Material, ue.MaterialFactoryNew())
     mat.set_editor_property("two_sided", True)
     if kind == "Garden":
@@ -205,7 +206,7 @@ def surface(kind, atlas):
     }
     if kind == "Bend":
         sources["ViewDir"] = node(ue.MaterialExpressionCameraVectorWS, -1000, 620)
-    for i, key in enumerate(("Power","Seed","Shift","Fear","Presence","Span")):
+    for i, key in enumerate(("Power","Seed","Shift","Fear","Presence","Span","TV")):
         sources[key] = node(ue.MaterialExpressionScalarParameter, -700, i*145,
                             parameter_name=key, default_value=1.)
     pins = []
@@ -220,7 +221,7 @@ def surface(kind, atlas):
         if not graph.connect_material_expressions(src, "", expr, pin):
             raise RuntimeError(pin)
     mp = ue.MaterialProperty
-    for rgb, prop in ((True, mp.MP_EMISSIVE_COLOR if kind in ("Lace","Sky") else mp.MP_BASE_COLOR),
+    for rgb, prop in ((True, mp.MP_EMISSIVE_COLOR if kind in ("Veil","Sky") else mp.MP_BASE_COLOR),
                       (False, mp.MP_ROUGHNESS)):
         mask = node(ue.MaterialExpressionComponentMask, -120, 0 if rgb else 200,
                     r=rgb, g=rgb, b=rgb, a=not rgb)

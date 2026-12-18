@@ -7,7 +7,7 @@
 
 namespace
 {
-enum ELayer : int32 { Trees, Bank, Undertow, Word, Throat, Scream, LayerCount };
+enum ELayer : int32 { Trees, Bank, Undertow, Word, Throat, Scream, Reply, Hiss, LayerCount };
 
 USoundWave* DuskWave(TMap<FString, TObjectPtr<USoundWave>>& Cache, const FString& Key)
 {
@@ -82,7 +82,9 @@ void ADuskWorld::TickSound(float Dt, FVector Eye, FVector Aim, float Fear)
         AddLayer(TEXT("dusk_return"), Eye, 390, 1600);
         AddLayer(TEXT("dusk_return"), Eye, 390, 1600);
         AddLayer(TEXT("fox_scream"), Eye, 390, 1600);
-        Television = DuskSource(this, DuskWave(SoundBank, TEXT("tv_movie")), TVAt, 180, 1930);
+        AddLayer(TEXT("KireBir"),Eye,100,1500);
+        AddLayer(TEXT("tv_static"),TVAt,120,810);
+        Television = DuskSource(this,DuskWave(SoundBank,TEXT("KitchenTV")),TVAt,115,890);
         if (Television) Television->SetLowPassFilterEnabled(true);
     }
 
@@ -93,10 +95,32 @@ void ADuskWorld::TickSound(float Dt, FVector Eye, FVector Aim, float Fear)
     if (Television)
     {
         const float Far = Ease(200, 1250, FVector::Dist(Eye, TVAt));
-        Television->SetLowPassFilterFrequency(2300.f - 1600.f * Far);
-        DuskBed(Television, .24f * (1.f - .85f * Fear));
+        Television->SetLowPassFilterFrequency(2750.f-1710.f*Far-490.f*Fear);
+        Television->SetPitchMultiplier(1.f-Fear*(.16f+.042f*FMath::Sin(3.2f*Time)));
+        DuskBed(Television,.17f*(1.f-.54f*Fear)*(.79f+.21f*TVSignal));
+        const float Drop=FMath::Fmod(Time,9.71f)<.15f?1.f:0.f;
+        DuskBed(Beds[Hiss],.006f+.052f*Drop+.049f*Fear*Fear);
     }
 
+    AmbientDelay-=Dt;
+    if(AmbientDelay<=0.f)
+    {
+        ++AmbientIndex;
+        AmbientDelay=FMath::FRandRange(5.2f,11.3f)*(1.f-.35f*Fear);
+        const double Side=AmbientIndex%2==0?1.:-1.;
+        const double Y=FMath::Clamp(Eye.Y+FMath::FRandRange(-610.f,610.f),-2480.,2480.);
+        const FVector Hedge(ADuskWorld::LaneX(Y)+Side*215,Y,81);
+        if(Eye.X>2470.)
+            Sound(TEXT("ripple"),FVector(4120,Side*238,-31),.13f,.87f);
+        else if(Fear>.42f && AmbientIndex%2)
+            Sound(TEXT("knuckles"),Hedge+FVector(Side*167,0,85),.18f,.76f);
+        else if(AmbientIndex%4==1)
+            Sound(TEXT("owl_tawny"),FVector(Side*1330,Y,655),.12f,.96f);
+        else if(AmbientIndex%4==2)
+            Sound(TEXT("shutter"),Hedge+FVector(Side*162,0,91),.084f,.89f);
+        else
+            Sound(TEXT("brush_rustle"),Hedge,.095f,.93f);
+    }
     const FVector Delta = Eye - PrevEye;
     PrevEye = Eye;
     const FVector FootOrigin=GetWorld()->GetFirstPlayerController()->GetPawn()->GetActorLocation();
@@ -135,16 +159,30 @@ void ADuskWorld::TickSound(float Dt, FVector Eye, FVector Aim, float Fear)
     if (bHeld != bWasHeld)
     {
         bWasHeld = bHeld;
+        ReplyDelay=-1.f;
         VoiceDelay = 2.45f;
         TrailDelay = 1.55f;
         VoiceIndex = 0;
         VoiceAge = 10.f;
         LastFear = 0.f;
-        for (int32 I = Word; I <= Scream; ++I)
+        for (int32 I = Word; I <= Reply; ++I)
             if (Beds[I] && Beds[I]->IsPlaying()) Beds[I]->FadeOut(.12f, 0.f);
     }
     if (!bHeld) return;
 
+    // A reply from the other side stays fixed when the listener turns.
+    if(ReplyDelay>=0.f)
+    {
+        ReplyDelay-=Dt;
+        if(ReplyDelay<0.f && Beds[Reply])
+        {
+            auto* Answer=Beds[Reply].Get();
+            Answer->SetWorldLocation(ReplyAt);
+            Answer->SetVolumeMultiplier(.21f+.15f*VoiceFear);
+            Answer->SetPitchMultiplier(.92f+.092f*VoiceFear);
+            Answer->Play();
+        }
+    }
     TrailDelay -= Dt;
     if (TrailDelay <= 0 && Moved > Dt * 12.f && Moved < 130)
     {
@@ -168,20 +206,27 @@ void ADuskWorld::TickSound(float Dt, FVector Eye, FVector Aim, float Fear)
         const bool bNear = Fear < .25f || VoiceIndex % 5 == 4;
         const double Side = VoiceIndex % 2 ? -.33 : .33;
         const FVector Origin = Eye - Forward * (bNear ? 43. : 195. - 102. * Fear) + Right * (Side * 100.);
+        const bool TatarFirst=VoiceIndex%2==1;
+        const TCHAR* First=TatarFirst?TEXT("KireBir"):TEXT("dusk_return");
+        const TCHAR* Second=TatarFirst?TEXT("dusk_return"):TEXT("KireBir");
+        for(int Layer : {int(Word),int(Throat),int(Reply)})
+            if(Beds[Layer]) Beds[Layer]->SetSound(DuskWave(SoundBank,Layer==Reply?Second:First));
+        ReplyDelay=TatarFirst?1.31f:1.75f;
+        ReplyAt=Eye-Forward*75.-Right*(Side*380.);
         if (Beds[Word]) Beds[Word]->SetWorldLocation(Origin);
         if (Beds[Throat]) Beds[Throat]->SetWorldLocation(Origin - FVector(0, 0, 18));
         if (Beds[Scream]) Beds[Scream]->SetWorldLocation(Origin + FVector(0, 0, 23));
         VoiceDelay = FMath::FRandRange(7.5f, 12.f) * (1.f - .53f * Fear);
-        if (Fear > .55f && VoiceIndex % 3 == 2) VoiceDelay = FMath::FRandRange(1.69f, 2.36f);
+        if (Fear > .55f && VoiceIndex % 3 == 2) VoiceDelay = FMath::FRandRange(3.7f,4.2f);
     }
     const float Old = VoiceAge;
     VoiceAge += Dt;
-    if (Old >= 1.47f) return;
+    if (Old >= 1.7f) return;
     const bool bWhisper = VoiceFear < .25f || VoiceIndex % 5 == 4;
     const float Growth = bWhisper ? 0.f : Ease(.25f, .94f, VoiceFear);
     const float Lift = Ease(.18f, .51f, VoiceAge);
     const float Fall = Ease(.53f, .84f, VoiceAge);
-    const float End = VoiceIndex % 3 == 0 ? 1.02f : 1.44f;
+    const float End = VoiceIndex % 2 ? 1.27f : 1.65f;
     const float Tail = 1.f - Ease(End - .14f, End, VoiceAge);
     auto Speak = [&](int32 I, float StartAt, float Gain, float Pitch)
     {

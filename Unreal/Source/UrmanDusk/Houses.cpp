@@ -28,7 +28,7 @@ void ADuskWorld::BuildHouses()
 {
     using namespace DuskHomes;
     FRandomStream Rng(23243);
-    auto* Lace = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Lace.M_Lace"));
+    auto* Lace = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Veil.M_Veil"));
     auto* Timber = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Timber.M_Timber"));
     auto Board = [this,Timber](FVector At,FVector Size,FColor Color,FRotator R=FRotator::ZeroRotator,bool Solid=true)
     {
@@ -51,7 +51,17 @@ void ADuskWorld::BuildHouses()
         const float Skew=FMath::Clamp(float(-.013*(LaneX(LotY+340)-LaneX(LotY-340))),-4.f,4.f)
                          + (Index%2==0?2.8f:-3.2f);
         const float Width = Rng.FRandRange(793,923);
-        auto* House = Model(TEXT("House"),Centre,Width,Yaw,false);
+        const TCHAR* Roofs[]={TEXT("Low"),TEXT("Steep"),TEXT("House"),TEXT("Low"),
+                             TEXT("Steep"),TEXT("House"),TEXT("Low"),TEXT("Steep")};
+        auto* House = Model(Roofs[Index],Centre,Width,Yaw,false);
+        if(House)
+            if(auto* Siding=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dusk/M_Siding.M_Siding")))
+                if(auto* Skin=House->CreateDynamicMaterialInstance(0,Siding))
+                {
+                    const FLinearColor Stains[]={{.64f,.82f,.7f},{1.25f,.83f,.52f},{.4f,.64f,.72f},{.54f,.52f,.42f},
+                                                {1.24f,1.15f,.89f},{.83f,.52f,.38f},{.49f,.65f,.4f},{.68f,.9f,1.18f}};
+                    Skin->SetVectorParameterValue(TEXT("Tint"),Stains[Index]);
+                }
         HouseParts.Add(House);
         HouseRest.Add(House ? House->GetComponentTransform() : FTransform::Identity);
         auto Child = [House](USceneComponent* Part)
@@ -78,6 +88,8 @@ void ADuskWorld::BuildHouses()
             {
                 if (TV) TVAt = Pane;
                 auto* Warm = Lamp(Pane+Out*49,Tone,62.f,330.f);
+                Warm->SetSpecularScale(0.f);
+                Warm->SetSourceRadius(23.f);
                 Child(Warm);
                 HouseLamps.Add(Warm);
             }
@@ -110,6 +122,36 @@ void ADuskWorld::BuildHouses()
                     Mat->SetScalarParameterValue(TEXT("Span"),Unit*.957f);
                     Mat->SetScalarParameterValue(TEXT("Seed"),Index*7.31f+N*2.39f);
                 }
+        }
+        // Folded shutters, with two narrow planks and battens per leaf.
+        if(Index==1 || Index==3 || Index==6)
+        {
+            for(int N=0;N<3;++N)
+            for(int S : {-1,1})
+            {
+                const FVector Base=Centre+Unit*(Out*2.83+Across*((N-1)*1.74-.7875+S*.715)+Up*1.655);
+                for(int LeafSide : {-1,1})
+                    Child(Board(Base+Across*(LeafSide*.071*Unit),FVector(3,Unit*.136,Unit*1.48),
+                                FencePaint[Index],FRotator::ZeroRotator,false));
+                for(int Strap : {-1,1})
+                    Child(Board(Base+Out*2.8+Up*(Strap*.47*Unit),FVector(2,Unit*.28,6),
+                                FColor(62,59,48),FRotator::ZeroRotator,false));
+            }
+        }
+        // An open lean-to over the windows, supported at the ends of the wall.
+        if(Index==0 || Index==2 || Index==5)
+        {
+            const FVector Eaves=Centre+Unit*(Out*3.2-Across*.7875+Up*2.69);
+            Child(Board(Eaves,FVector(Unit*1.23,Unit*6.16,7),FColor(76,84,83),
+                        FRotator(Side*14,0,0),false));
+            Child(Board(Eaves+Out*(.49*Unit)-Up*(.21*Unit),FVector(13,Unit*6.1,13),
+                        FencePaint[Index],FRotator::ZeroRotator,false));
+            for(int S : {-1,1})
+            {
+                const FVector Pole=Eaves+Out*(.49*Unit)+Across*(S*2.81*Unit)-Up*(1.48*Unit);
+                Child(Board(Pole,FVector(12,12,2.44*Unit),FencePaint[Index],FRotator::ZeroRotator,false));
+                Box(Pole,FVector(12,12,2.44*Unit),FColor::Black)->SetVisibility(false);
+            }
         }
         // Rotate the complete dressed house around its footprint, including the panes.
         if(House)
@@ -194,14 +236,21 @@ void ADuskWorld::BuildHouses()
         const double Rest=Heading-24.-(Index%3)*7.;
         Pivot->SetRelativeRotation(FRotator(0,Rest,0));
         Gates.Add(FGate{Pivot,Rest,Rest,0.,0.f});
-        const FVector Flame=FencePoint(-1,GateY-76,144);
-        for (int32 S : {-1,1})
+        const FVector Foot=FencePoint(-1,GateY-76,127);
+        const FVector Flame=Foot+Up*10.8;
+        if(auto* Housing=Model(TEXT("Lantern"),Foot,16.5f,Side*19.f,false))
         {
-            Box(Flame+FVector(0,0,S*13), FVector(18,18,4), Frame, FRotator::ZeroRotator, false);
-            for (int32 T : {-1,1})
-                Box(Flame+FVector(S*6,T*6,0), FVector(1.2,1.2,24), Frame, FRotator::ZeroRotator, false);
+            if(Timber)
+                if(auto* Blackened=Housing->CreateDynamicMaterialInstance(0,Timber))
+                    Blackened->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.033f,.025f,.017f));
         }
-        Glow(Flame,FVector(3,3,9),FColor(255,155,64),.91f);
+        if(auto* Sphere=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere")))
+        {
+            auto* Globe=Glow(Flame,FVector(8.7,8.7,11.8),FColor(242,125,38),.73f);
+            Globe->SetStaticMesh(Sphere);
+            auto* Wick=Glow(Flame+FVector(-Side*4.,0,0),FVector(1.7,2.3,5.1),FColor(255,215,132),4.3f);
+            Wick->SetStaticMesh(Sphere);
+        }
         HouseLamps.Add(Lamp(Flame+FVector(-Side*31.,0,1),FColor(255,169,85),28.f,342.f));
     }
 }
@@ -212,7 +261,14 @@ void ADuskWorld::TickHouses(float Dt,FVector Eye,float Fear)
     if (GazeAt.IsNearlyZero()) GazeAt=Eye;
     GazeAt = FMath::VInterpTo(GazeAt,Eye,Dt,2.4f);
     const float Distortion = FMath::Clamp(Fear,0.f,1.f);
-    const float Signal = .82f + .12f*FMath::Sin(7.5f*Time) + .06f*FMath::Sin(17.67f*Time);
+    // Uneven programme cuts, CRT field ripple and a short tracking dropout.
+    const float Cuts[]={.46f,1.16f,.92f,.38f,.76f,1.21f,.54f,.84f};
+    const int Shot=FMath::FloorToInt(Time*.92f+.21f*FMath::Sin(Time*2.4f))%8;
+    const float Field=.95f+.064f*FMath::Sin(34.f*Time)+.035f*FMath::Sin(54.f*Time);
+    const float Drop=FMath::Fmod(Time,9.71f)<.15f?.32f:1.f;
+    TVSignal=FMath::FInterpTo(TVSignal,Cuts[Shot]*Field*Drop,Dt,13.f);
+    const float Signal=TVSignal;
+    const FLinearColor Cathode=FMath::Lerp(FLinearColor(.12f,.33f,1.f),FLinearColor(.55f,.81f,1.f),.5f+.43f*FMath::Sin(Time*1.74f));
     for (int32 I=0; I<HouseRest.Num(); ++I)
     {
         const int32 Offset = I*(Windows+1);
@@ -233,8 +289,8 @@ void ADuskWorld::TickHouses(float Dt,FVector Eye,float Fear)
         }
         const float Pulse = I==TVHouse ? Signal : 1.f;
         auto* Warm = HouseLamps[2*I];
-        Warm->SetIntensity(Pulse*(62.f-36.f*Distortion));
-        Warm->SetLightColor(FMath::Lerp(FLinearColor::FromSRGBColor(PaneColor(I,1)),FLinearColor(.35f,.48f,.44f),Distortion));
+        Warm->SetIntensity(Pulse*(I==TVHouse?68.f:44.f)*(1.f-.61f*Distortion));
+        Warm->SetLightColor(FMath::Lerp(I==TVHouse?Cathode:FLinearColor::FromSRGBColor(PaneColor(I,1)),FLinearColor(.35f,.48f,.44f),Distortion));
         HouseLamps[2*I+1]->SetIntensity((I%3==0?9.f:28.f)*(1+.04f*Wave-Distortion*(.58f+.4f*Lurch)));
 
         for (int32 N=0; N<Windows; ++N)
@@ -246,9 +302,11 @@ void ADuskWorld::TickHouses(float Dt,FVector Eye,float Fear)
             const float Look = float(ToEye.Y / FMath::Max(1.,ToEye.Size()));
             if (auto* Mat = Cast<UMaterialInstanceDynamic>(Pane->GetMaterial(0)))
             {
-                const FLinearColor Day = FLinearColor::FromSRGBColor(PaneColor(I,N));
+                const float Spill=I==TVHouse ? (TV?1.f:(N==2?.48f:.19f)):0.f;
+                const FLinearColor Day = FMath::Lerp(FLinearColor::FromSRGBColor(PaneColor(I,N)),Cathode,Spill);
+                Mat->SetScalarParameterValue(TEXT("TV"),Spill);
                 Mat->SetVectorParameterValue(TEXT("Tint"),FMath::Lerp(Day,FLinearColor(.53f,.68f,.61f),Distortion));
-                Mat->SetScalarParameterValue(TEXT("Power"),(TV ? Signal : .37f+.13f*((I*5+N)%4))*(.91f+.19f*Distortion));
+                Mat->SetScalarParameterValue(TEXT("Power"),FMath::Lerp(.37f+.13f*((I*5+N)%4),Signal*.92f,Spill)*(.91f+.19f*Distortion));
             }
             if (auto* Material=Cast<UMaterialInstanceDynamic>(Pane->GetMaterial(0)))
             {

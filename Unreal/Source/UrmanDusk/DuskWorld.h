@@ -46,6 +46,9 @@ public:
     void Forest();
     FVector PrevFeet=FVector::ZeroVector,TVAt,PrevEye,CombAt,GazeAt=FVector::ZeroVector;
     float Time=0, Dread=0, PondTime=0,VoiceDelay=3,StepDelay=0,TrailDelay=0;
+    float TVSignal=1.f, AmbientDelay=4.f, ReplyDelay=-1.f;
+    FVector ReplyAt=FVector::ZeroVector;
+    int32 AmbientIndex=0;
     float FootPhase=0,LastFear=0,VoiceAge=10,VoiceFear=0;
     int32 PondPhase=0, VoiceIndex=0,FootIndex=0;
     bool bHeld=false,bWasHeld=false;
@@ -65,6 +68,7 @@ class ADuskWalker : public ACharacter
 public:
     ADuskWalker();
     UPROPERTY() TObjectPtr<class UCameraComponent> Eyes;
+    float LookGain=.38f;
     double Stride=0, Sway=0, Lean=0, Heave=0;
     FVector LastPosition=FVector::ZeroVector;
     virtual void Tick(float Dt) override;

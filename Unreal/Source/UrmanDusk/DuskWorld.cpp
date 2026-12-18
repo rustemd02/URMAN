@@ -63,8 +63,13 @@ void ADuskWalker::Tick(float Dt)
     float X,Y;
     P->GetInputMouseDelta(X,Y);
     auto R=P->GetControlRotation();
-    R.Yaw+=X*.124;
-    R.Pitch=FMath::Clamp(FRotator::NormalizeAxis(R.Pitch+Y*.124),-84.,84.);
+    const int GainStep=int(P->WasInputKeyJustPressed(EKeys::Equals))-int(P->WasInputKeyJustPressed(EKeys::Hyphen));
+    if(GainStep) LookGain=FMath::Clamp(LookGain+.06f*GainStep,.08f,1.22f);
+    R.Yaw+=X*LookGain;
+    R.Pitch=FMath::Clamp(FRotator::NormalizeAxis(R.Pitch+Y*LookGain),-84.,84.);
+#if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("DuskStill"))) R=FRotator(-3,-55,0);
+#endif
     P->SetControlRotation(R);
     const FVector Pos=GetActorLocation();
     const FVector F=FRotator(0,R.Yaw,0).Vector();
@@ -254,7 +259,7 @@ void ADuskWorld::Tick(float Dt)
     PC->GetPlayerViewPoint(Eye,R);
     Time+=Dt;
 #if !UE_BUILD_SHIPPING
-    if(Time>=4.f && Time-Dt<4.f && FParse::Param(FCommandLine::Get(),TEXT("DuskStill")))
+    if(((Time>=4.f && Time-Dt<4.f)||(Time>=5.65f && Time-Dt<5.65f)) && FParse::Param(FCommandLine::Get(),TEXT("DuskStill")))
         FScreenshotRequest::RequestScreenshot(false);
 #endif
     const double Dist=FVector::Dist2D(Eye,CombAt);
