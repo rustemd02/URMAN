@@ -49,6 +49,8 @@ func _press_film():
 var hand:RigidBody3D
 var reach=0.
 var grip
+var sliding={}
+var settling={}
 var grip_point=Vector3.ZERO
 var pressing=false
 var picked=false
@@ -336,6 +338,7 @@ func _physics_process(dt):
 		if indoor: snow_source.layers=0
 		elif snow_source.layers==0: snow_source.layers=snow_mask
 	if eye.length()>13:
+		_restore_friction()
 		grip=null
 		hand=null
 		pressing=false
@@ -523,7 +526,7 @@ func _tea_service(p):
 	var gilt=mat(W,3,Vector2.ONE,.24)
 	_lathe(p,[[0,0],[.045,0],[.052,.004],[.081,.012],[.086,.018],[.085,.021],[.079,.018],[.045,.007],[0,.007]],ivory)
 	_lathe(p,[[.085,.019],[.085,.021]],gilt)
-	var saucer=_dish(start,p+Vector3.UP*.01,.082,.021,.23,"Saucer")
+	var saucer=_dish(start,p+Vector3.UP*.004,.082,.008,.23,"Saucer")
 	start=get_child_count()
 	var porcelain=mat(TEA,0,Vector2(2,1),.23)
 	_lathe(p,[[0,.007],[.03,.007],[.031,.012],[.034,.015],[.043,.025],[.049,.039],[.053,.057],[.054,.077],[.053,.086],[.051,.086],[.05,.076],[.049,.052],[.043,.031],[.032,.02],[0,.018]],porcelain)
@@ -546,8 +549,9 @@ func _tea_service(p):
 	vapor.set_shader_parameter("steam",TEA)
 	var plume=obj(p+Vector3.UP*.223,Vector3.ONE,vapor,3)
 	plume.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var cup=_dish(start,p+Vector3.UP*.053,.044,.067,.32,"Tea")
+	var cup=_dish(start,p+Vector3.UP*.0465,.044,.079,.32,"Tea")
 	saucer.set_meta("supported",cup)
+	cup.set_meta("saucer",saucer)
 	cup.set_meta("liquid",liquid)
 	cup.set_meta("steam",plume)
 
@@ -664,7 +668,8 @@ func _dish(start,center,r,h,mass_kg,title):
 	body.collision_mask=1|DISH_LAYER
 	body.continuous_cd=true
 	body.position=center
-	body.angular_damp=.8
+	body.angular_damp=2.2
+	body.linear_damp=1.6
 	body.physics_material_override=PhysicsMaterial.new()
 	body.physics_material_override.friction=.58
 	var end=get_child_count()
@@ -675,12 +680,13 @@ func _dish(start,center,r,h,mass_kg,title):
 	var col=CollisionShape3D.new()
 	col.shape=CylinderShape3D.new()
 	col.shape.radius=r
-	col.shape.height=h+.032
+	col.shape.height=h
 	col.shape.margin=.001
 	# Keep the initial place setting exact until picked up. Thin stacked bodies
 	# otherwise resolve their contact margins while the world is loading.
 	body.freeze=true
-	col.position.y=.016 if title!="Tea" else .021
+	# Compensate for resting contact penetration on the tabletop.
+	col.position.y=-.011
 	body.add_child(col)
 	dishes.append(body)
 	return body
@@ -728,7 +734,8 @@ func _touch(cam,dt):
 			var q=h.node.to_local(body.global_position)
 			if abs(q.z)<.066 and abs(q.x)<h.width*.5 and q.y<0 and q.y> -h.height:
 				h.push(q,body.linear_velocity.dot(h.node.global_basis.z)*.36)
-		h.step(dt)
+		_advance_edge(h,dt)
+	if not settling.is_empty(): _settle_dishes(dt)
 	if contact:
 		grip_point=contact.node.to_local(eye+ray*closest)
 		if contact.overlay:
@@ -758,10 +765,78 @@ func _touch(cam,dt):
 			body.get_meta("steam").hide()
 			body.remove_meta("liquid")
 
+func _settle_dishes(dt):
+	for body in settling.keys():
+		if body==hand or body.freeze:
+			settling.erase(body)
+			continue
+		if body in sliding or Vector2(body.linear_velocity.x,body.linear_velocity.z).length()>.085 or abs(body.linear_velocity.y)>.25 or body.global_basis.y.y<.98:
+			settling[body]=0.
+			continue
+		settling[body]+=dt
+		if settling[body]>.32:
+			body.linear_velocity=Vector3.ZERO
+			body.angular_velocity=Vector3.ZERO
+			body.freeze=true
+			if body.has_meta("supported"):
+				var cup=body.get_meta("supported")
+				if cup!=hand and cup in settling and cup.position.distance_to(body.position)<.075 and cup.global_basis.y.y>.98:
+					cup.linear_velocity=Vector3.ZERO
+					cup.angular_velocity=Vector3.ZERO
+					cup.freeze=true
+					settling.erase(cup)
+			settling.erase(body)
+
+func _restore_friction():
+	for body in sliding:
+		body.physics_material_override.friction=sliding[body]
+	sliding.clear()
+
+func _advance_edge(h,dt):
+	if not sliding.is_empty() and (h==grip or grip==null): _restore_friction()
+	if not h.overlay or h!=grip:
+		h.step(dt)
+		return
+	var col=clampi(roundi((grip_point.x/h.width+.5)*8.),1,7)
+	var row=clampi(roundi(-grip_point.y/h.height*6.),1,6)
+	var index=row*9+col
+	var before=h.film[index]
+	h.step(dt)
+	var speed=(h.film[index]-before)/dt
+	if speed<.035: return
+	var outward=h.node.global_basis.z.normalized()
+	for body in dishes:
+		if body==hand: continue
+		if body.has_meta("saucer"):
+			var relative=body.position-body.get_meta("saucer").position
+			if relative.y>.025 and Vector2(relative.x,relative.z).length()<.076: continue
+		var q=h.node.to_local(body.global_position)
+		if q.z>0 or q.z<-.83 or abs(q.x)>h.width*.5: continue
+		var collider=body.get_child(-1)
+		var bottom=q.y+collider.position.y-collider.shape.height*.5
+		if abs(bottom)>.014: continue
+		var distance=Vector2(q.x-grip_point.x,q.z).length()
+		var coupling=1.-smoothstep(.085,.72,distance)
+		var slip=speed*coupling-body.linear_velocity.dot(outward)
+		if coupling<.04 or slip<.025: continue
+		var mass_on_sheet=body.mass
+		if body.has_meta("supported"):
+			var cup=body.get_meta("supported")
+			if cup.freeze:
+				mass_on_sheet+=cup.mass
+				_wake_dish(cup)
+				settling[cup]=0.
+		_wake_dish(body)
+		body.sleeping=false
+		var traction=body.physics_material_override.friction*9.81*mass_on_sheet
+		# The static tabletop would otherwise cancel the moving sheet's friction.
+		settling[body]=0.
+		sliding[body]=body.physics_material_override.friction
+		body.physics_material_override.friction=.08
+		var impulse=minf(slip*body.mass,minf(traction,3.8*coupling)*dt)
+		body.apply_central_impulse(outward*impulse)
+
 func _wake_dish(body):
 	if not body.freeze: return
-	var shape=body.get_child(-1)
-	body.position.y+=shape.position.y+.003
-	shape.position.y=0.
 	body.freeze=false
 	body.sleeping=false
