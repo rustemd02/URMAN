@@ -198,13 +198,13 @@ func _window(side,z):
 		_box(4.82*side,.43,z-.72+i*.102,.15,.61,.077,CREAM)
 	_box(4.82*side,.58,z,.1,.087,1.66,STEEL)
 	_box(4.82*side,.37,z,.1,.087,1.66,STEEL)
-	_box(4.88*side,1.,z,.21,.21,.21,"a35334",false,0,true)
-	for i in 8:
-		var a=i*TAU/8.
-		_box(4.88*side+.09*sin(a),1.15+.066*sin(3*a),z+.09*cos(a),.054,.151,.078,"537543",false,a,true)
-
 func _table(x,z):
-	_box(x,.736,z,1.53,.063,.87,OAK,true)
+	_box(x,.736,z,1.53,.063,.87,OAK)
+	var top=CollisionShape3D.new()
+	top.shape=BoxShape3D.new()
+	top.shape.size=Vector3(1.54,.12,.88)
+	top.position=Vector3(x,.741,z)
+	shell.add_child(top)
 	_box(x,.776,z,1.49,.018,.83,CREAM)
 
 	for i in [-1,1]:
@@ -220,8 +220,6 @@ func _table(x,z):
 			for k in [-1,1]:
 				_box(cx+k*.172,.396,cz+j*.187,.027,.79,.027,LEG)
 				_box(cx+k*.172,.21,cz-j*.155,.027,.42,.027,LEG)
-		_box(x+i*.063,.85,z,.081,.11,.081,CREAM,false,0,true)
-		_box(x+i*.063,.915,z,.074,.026,.074,STEEL,false,0,true)
 	_box(x,.824,z+.16,.17,.063,.065,DARK)
 	_box(x,.891,z+.16,.145,.081,.029,"fffae7")
 
@@ -254,19 +252,35 @@ func _kitchen():
 	_light(Vector3(0,2.91,-.6),2.1,5.)
 
 func _pendant(x,z):
-	_light(Vector3(x,2.12,z),.56,3.45)
+	var pool=SpotLight3D.new()
+	pool.position=Vector3(x/2.9*3.04,1.893,z)
+	pool.rotation.x=-PI/2
+	pool.spot_angle=59.
+	pool.spot_angle_attenuation=1.28
+	pool.spot_range=3.35
+	pool.light_color=Color("ffcc93")
+	pool.light_energy=1.94
+	pool.light_size=.094
+	pool.shadow_enabled=x<0
+	pool.shadow_bias=.021
+	pool.shadow_normal_bias=.34
+	pool.distance_fade_enabled=true
+	pool.distance_fade_begin=7.
+	pool.distance_fade_length=4.
+	add_child(pool)
+	var bounce=OmniLight3D.new()
+	bounce.position=Vector3(x,1.32,z+.025)
+	bounce.light_color=Color("ffb36b")
+	bounce.light_energy=.34
+	bounce.omni_range=2.28
+	bounce.light_specular=.13
+	add_child(bounce)
 
 func _light(at,energy,radius):
 	var lamp=OmniLight3D.new()
 	lamp.position=at
 	lamp.light_color=Color("ffdfa9")
 	lamp.light_energy=energy
-	if at.y==2.12 and at.x<0:
-		lamp.shadow_enabled=true
-		lamp.shadow_bias=.046
-		lamp.distance_fade_enabled=true
-		lamp.distance_fade_begin=8
-		lamp.distance_fade_length=3
 	lamp.omni_range=radius
 	add_child(lamp)
 

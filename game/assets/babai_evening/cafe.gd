@@ -1,4 +1,6 @@
 extends Node3D
+const LINEN=preload("tea_house.png")
+const TEA=preload("tea_set.png")
 const B=preload("booth.png")
 const F=preload("family.png")
 const T=preload("trays.png")
@@ -14,7 +16,14 @@ var target=""
 var prompt=Label.new()
 var opened=false
 var amount=0
-var speeds=[]
+const Fabric=preload("cloth_motion.gd")
+const DISH_LAYER=1<<18
+var dishes=[]
+var hand:RigidBody3D
+var reach=0.
+var pressing=false
+var picked=false
+var previous_eye=Vector3.ZERO
 var tray_places=[]
 var snow_source
 var snow_mask=0
@@ -61,68 +70,75 @@ func pane():
 	return m
 
 func _ready():
-	var steel=mat(M,3,Vector2.ONE,.26)
-	var wood=mat(W,1)
+	var wood=mat(LINEN,3)
 	var green=mat(A,1)
-	var red=mat(B,2,Vector2.ONE,.28)
-	var cushion=mat(B,1,Vector2.ONE,.53)
+	var red=mat(B,2,Vector2.ONE,.33)
+	var cushion=mat(LINEN,1,Vector2.ONE,.61)
 	var china=mat(M,0)
 	var glass=pane()
 	for side in [-1,1]:
 		var x=side*3.04
 		for z in [2.25,5.34]:
 			var p=Vector3(x,.79,z)
-			obj(p,Vector3(1.55,.012,.89),mat(B,0,Vector2(1.6,.92)))
-			obj(p+Vector3.UP*.008,Vector3(1.553,.003,.893),glass)
+			_window_setting(side,z)
+			if side<0: _tea_service(p+Vector3(.258,.011,.244))
+			obj(p,Vector3(1.55,.012,.89),mat(LINEN,2,Vector2(1.6,.92),.39))
+			var cover=obj(p+Vector3.UP*.008,Vector3(1.553,.003,.893),glass)
+			cover.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for k in [-1,1]:
 				for axis in [0,1]:
 					var anchor=Node3D.new()
 					add_child(anchor)
 					anchor.position=p+Vector3(.774*k,0,0) if axis==0 else p+Vector3(0,0,.444*k)
 					anchor.rotation.y=k*PI/2 if axis==0 else (0 if k>0 else PI)
-					var flap=Node3D.new()
-					anchor.add_child(flap)
-					obj(Vector3(0,-.106,0),Vector3(.89 if axis==0 else 1.55,.212,.008),mat(B,0,Vector2(.92 if axis==0 else 1.6,.22)))
-					var hem=get_child(-1)
-					hem.reparent(flap,false)
-					hems.append(flap)
-					speeds.append(0.)
+					_hanging_edge(anchor,.89 if axis==0 else 1.55)
 				if side<0:
 					obj(p+Vector3(0,-.56,k*.76),Vector3(1.62,.39,.51),wood)
 					_pad(p+Vector3(0,-.346,k*.75),Vector3(1.64,.144,.55),cushion,0)
 					_pad(p+Vector3(0,.019,k*.96),Vector3(1.64,.694,.165),cushion,k)
 					obj(p+Vector3(0,.362,k*.98),Vector3(.013,1.51,.013),china,2).rotation.z=PI/2
+				var jar=p+Vector3(k*.066,.012,0)
+				var first=get_child_count()
+				_lathe(jar,[[0,0],[.032,0],[.037,.005],[.041,.014],[.04,.054],[.031,.091],[.03,.099],[0,.099]],china)
+				_lathe(jar,[[.031,.092],[.033,.095],[.033,.102],[.027,.108],[.018,.112],[0,.113]],mat(M,3,Vector2.ONE,.27))
 				for f in [-1,1]:
 					var decal=_crop(preload("labels.png"),Vector2(.32 if k<0 else .265,.018 if k<0 else .143),Vector2(.36 if k<0 else .47,.091))
-					obj(p+Vector3(.063*k,.07,.041*f),Vector3(.07,.026,1),decal,3).rotation.y=PI if f<0 else 0
-			var vase=p+Vector3(side*.48,.008,0)
-			obj(vase+Vector3.UP*.077,Vector3(.129,.156,.129),china,1)
-			obj(vase+Vector3.UP*.143,Vector3(.089,.065,.089),china,2)
-			for i in [-1,0,1]:
-				obj(vase+Vector3(i*.047,.221,0),Vector3(.008,.26,.008),green,2).rotation.z=-i*.42
-				obj(vase+Vector3(i*.059,.235,.015),Vector3(.038,.138,.016),green,1).rotation.z=.56-i*.44
-				for j in 4:
-					obj(vase+Vector3(i*.099+.014*cos(j*PI/2),.36-.04*abs(i),.014*sin(j*PI/2)),Vector3(.041,.084,.042),red,1).rotation.z=-i*.35
+					obj(jar+Vector3(0,.046,.041*f),Vector3(.059,.021,1),decal,3).rotation.y=PI if f<0 else 0
+				_dish(first,jar+Vector3.UP*.056,.038,.112,.12,"Salt" if k<0 else "Pepper")
+			var vase=p+Vector3(side*.415,.011,0)
+			_lathe(vase,[[0,0],[.074,0],[.084,.008],[.085,.024],[.072,.09],[.055,.15],[.055,.165],[.065,.176],[.058,.177],[.049,.155],[.065,.034],[0,.02]],mat(TEA,0,Vector2(2,1),.24))
+			_lathe(vase,[[.064,.174],[.066,.179]],wood)
+			_bouquet(vase)
 			var slip=StandardMaterial3D.new()
 			slip.albedo_texture=preload("breakfast.png")
 			slip.roughness=.96
-			var sign=p+Vector3(-side*.48,.16,0)
+			var sign=p+Vector3(-side*.327,.15,-.231)
 			obj(sign-Vector3.UP*.136,Vector3(.08,.03,.225),wood)
 			for k in [-1,1]:
-				var card=obj(sign+Vector3(.013*k,0,0),Vector3(.194,.291,1),slip,3)
+				var card=obj(sign+Vector3(.013*k,0,0),Vector3(.171,.256,1),slip,3)
 				card.rotation.y=k*PI/2
 				card.rotate_object_local(Vector3.RIGHT,-.087)
 			for j in 8:
-				obj(p+Vector3(0,.127,.146+j*.004),Vector3(.147,.126,.002),mat(W,2)).rotation.z=.035*(j-4)
-			var lamp=p+Vector3.UP*1.53
-			obj(lamp+Vector3.UP*.57,Vector3(.012,1.14,.012),wood,2)
-			obj(lamp,Vector3(.54,.257,.54),red,1)
-			obj(lamp-Vector3.UP*.063,Vector3(.524,.062,.524),china,2)
-			obj(lamp-Vector3.UP*.084,Vector3(.249,.149,.249),get_parent().bulb,1)
+				obj(p+Vector3(0,.107,.146+j*.004),Vector3(.125,.109,.002),mat(W,2)).rotation.z=.035*(j-4)
+			var lamp=p+Vector3.UP*1.245
+			obj(lamp+Vector3.UP*.714,Vector3(.009,1.44,.009),wood,2)
+			_lathe(lamp,[[.012,.186],[.046,.186],[.048,.13],[.12,.114],[.195,.078],[.247,.026],[.267,-.052],[.267,-.067],[.262,-.067],[.261,-.05],[.239,.023],[.179,.073],[.114,.105],[.02,.12]],red)
+			obj(lamp+Vector3.UP*.151,Vector3(.099,.018,.099),mat(W,3),2)
+			obj(lamp-Vector3.UP*.063,Vector3(.534,.012,.534),mat(W,3),2)
+			var diffuser=get_parent().bulb.duplicate()
+			diffuser.emission=Color("ffb563")
+			diffuser.emission_energy_multiplier=.72
+			diffuser.albedo_color=Color("ffd19c")
+			var globe=obj(lamp-Vector3.UP*.084,Vector3(.329,.153,.329),diffuser,1)
+			globe.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for k in [-1,1]:
 				var rod=Vector3(side*4.77,2.95,z+1.01*k)
 				_drape(rod,k,side)
-			obj(Vector3(4.76*side,2.92,z),Vector3(2.58,.21,.073),mat(B,0,Vector2(2.6,.22))).rotation.y=PI/2
+			obj(Vector3(4.81*side,2.95,z),Vector3(.026,2.828,.026),wood,2).rotation.x=PI/2
+		for j in 34:
+			obj(Vector3(side*4.974,.41,-2.208+j*.282),Vector3(.05,.817,.28),mat(LINEN,3,Vector2(.44,.9)))
+		obj(Vector3(side*4.93,1.013,3.795),Vector3(.105,.058,.54),wood)
+		obj(Vector3(side*4.93,1.013,7.01),Vector3(.105,.058,.78),wood)
 		_front(side)
 	for i in 2:
 		var photo=Vector3(-1.41-i*.65,1.83,7.36)
@@ -166,7 +182,7 @@ func _front(side):
 	obj(Vector3(x,.512,7.66),Vector3(2.32,.398,.042),mat(A,2,Vector2(3,.51)))
 	obj(Vector3(x,1.88,7.51),Vector3(2.32,1.94,.035),pane())
 	for k in [-1,1]:
-		obj(Vector3(x+k*.976,1.87,7.34),Vector3(.065,1.94,.39),mat(B,0,Vector2(.39,2))).rotation.y=PI/2
+		obj(Vector3(x+k*.976,1.87,7.34),Vector3(.065,1.94,.39),mat(LINEN,2,Vector2(.39,2))).rotation.y=PI/2
 
 func _counter():
 	var metal=mat(M,3,Vector2.ONE,.26)
@@ -285,15 +301,13 @@ func _physics_process(dt):
 		var indoor=abs(eye.x)<5 and eye.z> -2.4 and eye.z<7.45 and eye.y>0 and eye.y<3.45
 		if indoor: snow_source.layers=0
 		elif snow_source.layers==0: snow_source.layers=snow_mask
-	if eye.length()>13: return
-	for i in hems.size():
-		var h=hems[i]
-		var pt=h.get_parent().to_local(cam.global_position)
-		var contact=abs(pt.x)<(.48 if i%2==0 else .8) and abs(pt.z)<.34 and pt.y>0 and pt.y<1.38
-		var goal=clampf((.34-pt.z)*-3.,-.75,0.) if contact else 0.
-		speeds[i]+=(80.*(goal-h.rotation.x)-9.*speeds[i])*dt
-		h.rotation.x+=speeds[i]*dt
-	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED: return
+	if eye.length()>13:
+		hand=null
+		pressing=false
+		picked=false
+		return
+	_touch(cam,minf(dt,1./30.))
+	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED or hand: return
 	for key in ["lid","radio"]:
 		var pos=lid.position+Vector3(0,0,.4) if key=="lid" else radio.position
 		var d=to_global(pos)-cam.global_position
@@ -305,6 +319,11 @@ func _physics_process(dt):
 				prompt.text="E · Ачу" if not opened else ("E · Өчпочмак алу   F · Ябу" if pies.size() else "F · Ябу")
 
 func _input(e):
+	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+		pressing=e.pressed and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED
+		picked=pressing
+		if hand: get_viewport().set_input_as_handled()
+		return
 	if target=="" or not e is InputEventKey or not e.pressed or e.echo or Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED: return
 	if e.physical_keycode==KEY_E:
 		if target=="radio":
@@ -336,6 +355,7 @@ func _surface(t,m,p):
 	node.material_override=m
 	add_child(node)
 	node.position=p
+	return node
 
 func _pad(pos,size,finish,k):
 	var t=SurfaceTool.new()
@@ -368,17 +388,68 @@ func _pad(pos,size,finish,k):
 func _drape(rod,k,side):
 	var t=SurfaceTool.new()
 	t.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 52:
-		for j in 18:
+	var phase=rod.z*2.7
+	var gather=.735+.031*sin(phase)
+	var height=2.014+.019*cos(phase)
+	var cotton=StandardMaterial3D.new()
+	cotton.albedo_texture=preload("gingham.png")
+	cotton.roughness=.92
+	cotton.cull_mode=BaseMaterial3D.CULL_DISABLED
+	cotton.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	cotton.rim_enabled=true
+	cotton.rim=.24
+	var uv=PackedVector2Array()
+	var points=PackedVector3Array()
+	const N=96
+	const H=42
+	for j in H+1:
+		var v=j/float(H)
+		var below=maxf(0.,v-gather)/(1.-gather)
+		var draw=smoothstep(.03,gather,v)-(.43+.12*cos(phase))*smoothstep(0.,1.24,below)
+		var width=.69-.304*draw+.021*sin(v*9.+phase)
+		var xlen=0.
+		for i in N+1:
+			var u=i/float(N)
+			var theta=TAU*6*u
+			var wave=theta+.38*sin(u*13.+v*3.+phase)+.25*sin(v*6.+phase)
+			var depth=(.038+.011*v)*sin(wave)+.011*sin(2.*wave+.38)+.009*cos(12.*u+phase)
+			var sag=.024*pow(sin(theta*.5),2.)*exp(-v*6.)
+			var hem=v*v*(.013*cos(theta)+.02*sin(u*6.+phase))
+			var point=Vector3(depth,-height*v-sag+hem,k*((u-.5)*width+.146*draw-.035))
+			if i: xlen+=point.distance_to(points[-1])
+			points.append(point)
+			uv.append(Vector2(xlen,-point.y))
+	for j in H:
+		for i in N:
 			for h in [0,1,2,2,1,3]:
-				var u=(i+h%2)/52.
-				var v=(j+(h>>1))/18.
-				var tie=exp(-19.*pow(v-.645,2.))
-				var fold=sin(u*32.+v*.84)*.035+sin(u*16.-v)*.011
-				t.set_uv(Vector2(u,v))
-				t.add_vertex(Vector3(fold*(1.-tie*.55),-v*(2.+fold*.45),k*((u-.5)*(.76-.54*tie)+.14*tie-.08)))
-	_surface(t,mat(B,0,Vector2(.73,1.92)),rod)
-	obj(rod+Vector3(0,-1.29,.06*k),Vector3(.13,.05,.255),mat(A,1))
+				var idx=(j+(h>>1))*(N+1)+i+h%2
+				t.set_uv2(Vector2((i+h%2)/float(N),(j+(h>>1))/float(H)))
+				t.set_uv(uv[idx]*.735)
+				t.add_vertex(points[idx].rotated(Vector3.UP,side*PI/2))
+	var fabric=_surface(t,cotton,rod)
+	fabric.rotation.y=-side*PI/2
+	# Convert vertices to local XY so collision and shading share an axis.
+	hems.append(Fabric.new(fabric,cotton.albedo_texture,.684,height,gather))
+	for i in 7:
+		var pin=rod+Vector3(side*.039,0,k*((i/6.-.5)*.684-.035))
+		var ring=MeshInstance3D.new()
+		ring.mesh=TorusMesh.new()
+		ring.mesh.inner_radius=.051
+		ring.mesh.outer_radius=.063
+		ring.mesh.rings=14
+		ring.mesh.ring_segments=6
+		ring.material_override=mat(W,3)
+		add_child(ring)
+		ring.position=pin
+		ring.rotation.x=PI/2
+	var strap=SurfaceTool.new()
+	strap.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 48:
+		for h in [0,1,2,2,1,3]:
+			var a=TAU*(i+h%2)/48.
+			strap.set_uv(Vector2(.286*sin(a),.047*(h>>1)))
+			strap.add_vertex(Vector3(.082*cos(a),.062*(h>>1)-.031+.021*k*sin(a),.191*sin(a)))
+	_surface(strap,cotton,rod+Vector3(0,-height*gather,.111*k))
 
 # Only direct stationary primitive children. Moving assemblies stay independent.
 func _batch_fixed_props():
@@ -400,3 +471,228 @@ func _batch_fixed_props():
 			batch.multimesh.set_instance_transform(i,nodes[i].transform)
 			nodes[i].queue_free()
 		add_child(batch)
+
+func _lathe(p,profile,finish):
+	var t=SurfaceTool.new()
+	t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 64:
+		for j in profile.size()-1:
+			for h in [0,1,2,2,1,3]:
+				var u=(i+h%2)/64.
+				var a=profile[j+(h>>1)]
+				var row=1.-(j+(h>>1))/float(profile.size()-1)
+				if profile.size()==15: row=1.-a[1]*9.35 if j<8 else .06
+				t.set_uv(Vector2(u,row))
+				t.add_vertex(Vector3(cos(u*TAU)*a[0],a[1],sin(u*TAU)*a[0]))
+	_surface(t,finish,p)
+
+func _tea_service(p):
+	var start=get_child_count()
+	var ivory=_crop(TEA,Vector2(.025,.055),Vector2(.43,.095))
+	ivory.roughness=.21
+	ivory.cull_mode=BaseMaterial3D.CULL_DISABLED
+	var gilt=mat(W,3,Vector2.ONE,.24)
+	_lathe(p,[[0,0],[.045,0],[.052,.004],[.081,.012],[.086,.018],[.085,.021],[.079,.018],[.045,.007],[0,.007]],ivory)
+	_lathe(p,[[.085,.019],[.085,.021]],gilt)
+	var saucer=_dish(start,p+Vector3.UP*.01,.082,.021,.23,"Saucer")
+	start=get_child_count()
+	var porcelain=mat(TEA,0,Vector2(2,1),.23)
+	_lathe(p,[[0,.007],[.03,.007],[.031,.012],[.034,.015],[.043,.025],[.049,.039],[.053,.057],[.054,.077],[.053,.086],[.051,.086],[.05,.076],[.049,.052],[.043,.031],[.032,.02],[0,.018]],porcelain)
+	_lathe(p,[[.053,.084],[.0533,.0857],[.052,.0864]],gilt)
+	_lathe(p,[[0,.073],[.049,.073],[.05,.074]],mat(TEA,1,Vector2(.82,.83),.105))
+	var liquid=get_child(-1)
+	var t=SurfaceTool.new()
+	t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 32:
+		for j in 10:
+			for h in [0,1,2,2,1,3]:
+				var a=lerpf(-1.78,1.77,(i+h%2)/32.)
+				var b=(j+(h>>1))*TAU/10.
+				var q=Vector3(.051+cos(a)*(.025+.005*cos(b)),.052+sin(a)*(.021+.005*cos(b)),.005*sin(b))
+				t.set_uv(Vector2(.5,.5))
+				t.add_vertex(q.rotated(Vector3.UP,-1.34))
+	_surface(t,ivory,p)
+	var vapor=ShaderMaterial.new()
+	vapor.shader=preload("tea_steam.gdshader")
+	vapor.set_shader_parameter("steam",TEA)
+	var plume=obj(p+Vector3.UP*.223,Vector3.ONE,vapor,3)
+	plume.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var cup=_dish(start,p+Vector3.UP*.053,.044,.067,.32,"Tea")
+	saucer.set_meta("supported",cup)
+	cup.set_meta("liquid",liquid)
+	cup.set_meta("steam",plume)
+
+func _window_setting(side,z):
+	var ice=ShaderMaterial.new()
+	ice.shader=preload("winter_pane.gdshader")
+	ice.set_shader_parameter("pane",LINEN)
+	var oak=mat(LINEN,3)
+	for k in [-1,1]:
+		var pane_node=obj(Vector3(side*5.055,1.61,z+k*.62),Vector3(1.19,1.45,1),ice,3)
+		pane_node.rotation.y=-side*PI/2
+		pane_node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for k in [-1,0,1]:
+		obj(Vector3(side*5.004,1.85,z+k*1.24),Vector3(.048,2.02,.067),oak)
+	for y in [.87,2.343,2.83]:
+		obj(Vector3(side*5.,y,z),Vector3(.064,.061,2.55),oak)
+	var p=Vector3(4.877*side,.898,z+.29)
+	_lathe(p,[[0,0],[.105,0],[.114,.013],[.111,.02],[.071,.024],[.096,.178],[.105,.18],[.105,.205],[.09,.205],[.088,.18],[0,.18]],oak)
+	for i in 15:
+		var a=i*2.4
+		var b=Vector3(.116*cos(a),.218+.018*(i%7),.135*sin(a))
+		var stem=b-Vector3.UP*.142
+		var st=obj(p+b-stem*.5,Vector3(.003,stem.length(),.003),mat(A,1),2)
+		st.quaternion=Quaternion(Vector3.UP,stem.normalized())
+		var leaf=SurfaceTool.new()
+		leaf.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for j in 35:
+			for n in [0,1,2]:
+				var phi=TAU*(j+n-1)/35.
+				var span=0. if n==0 else .058+.006*cos(7.*phi)+.002*cos(14.*phi)
+				var u=cos(phi)*span
+				var v=sin(phi)*span
+				leaf.set_uv(Vector2(.5+u*7.,.5+v*7.))
+				leaf.add_vertex(b+Vector3(u,.25*span+.006*sin(7.*phi)*span/.06,v).rotated(Vector3.RIGHT,.52+.28*sin(a)).rotated(Vector3.UP,a))
+		_surface(leaf,mat(TEA,3),p)
+
+func _bouquet(vase):
+	var petals=SurfaceTool.new()
+	petals.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var foliage=mat(TEA,3,Vector2.ONE,.67)
+	for i in [-1,0,1]:
+		var root=vase+Vector3(0,.141,.025*i)
+		var end=vase+Vector3(.042*sin(4*i),.43-.063*abs(i)+i*.018,i*.127)
+		var axis=(end-root).normalized()
+		var stalk=obj((root+end)*.5,Vector3(.005,root.distance_to(end),.005),foliage,2)
+		stalk.quaternion=Quaternion(Vector3.UP,axis)
+		for j in [-1,1]:
+			var leaf=obj(root.lerp(end,.39)+Vector3(j*.021,0,.024*i),Vector3(.015,.178,.038),foliage,1)
+			leaf.rotation=Vector3(i*.54,i*.93,-j*.33)
+		for leaf in 6:
+			var heading=leaf*TAU/6.+i
+			for r in 9:
+				for col in 6:
+					for idx in [0,1,2,2,1,3]:
+						var u=(col+idx%2)/6.
+						var v=(r+(idx>>1))/9.
+						var angle=heading+(u-.5)*1.95
+						var radius=.005+.022*sin(PI*v*.77)+.004*(leaf%2)+.007*v*v
+						var point=Vector3(sin(angle)*radius,v*(.084-.023*pow(abs(u-.5)*2.,2.)+.006*sin(leaf)),cos(angle)*radius)
+						petals.set_uv(Vector2(.08+u*.72,.12+v*.74))
+						petals.add_vertex(end+Quaternion(Vector3.UP,axis)*point)
+	var bloom=_crop(B,Vector2(.065,.565),Vector2(.36,.34))
+	bloom.albedo_color=Color("b94c43")
+	bloom.roughness=.86
+	bloom.cull_mode=BaseMaterial3D.CULL_DISABLED
+	_surface(petals,bloom,Vector3.ZERO)
+
+func _hanging_edge(anchor,w):
+	var t=SurfaceTool.new()
+	t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 24:
+		for j in 8:
+			for h in [0,1,2,2,1,3]:
+				var u=(i+h%2)/24.
+				var v=(j+(h>>1))/8.
+				t.set_uv(Vector2(u,v))
+				t.set_uv2(Vector2(u,v))
+				t.add_vertex(Vector3((u-.5)*w,-.212*v,.006+v*.004*sin(26.*u)))
+	var panel=_surface(t,null,Vector3.ZERO)
+	panel.reparent(anchor,false)
+	hems.append(Fabric.new(panel,LINEN,w,.212))
+
+func _dish(start,center,r,h,mass_kg,title):
+	var body=RigidBody3D.new()
+	body.name=title
+	body.mass=mass_kg
+	body.collision_layer=DISH_LAYER
+	body.collision_mask=1|DISH_LAYER
+	body.continuous_cd=true
+	body.position=center
+	body.angular_damp=.8
+	body.physics_material_override=PhysicsMaterial.new()
+	body.physics_material_override.friction=.58
+	var end=get_child_count()
+	add_child(body)
+	var parts=[]
+	for i in range(start,end): parts.append(get_child(i))
+	for part in parts: part.reparent(body,true)
+	var col=CollisionShape3D.new()
+	col.shape=CylinderShape3D.new()
+	col.shape.radius=r
+	col.shape.height=h+.032
+	col.shape.margin=.001
+	# Keep the initial place setting exact until picked up. Thin stacked bodies
+	# otherwise resolve their contact margins while the world is loading.
+	body.freeze=true
+	col.position.y=.016 if title!="Tea" else .021
+	body.add_child(col)
+	dishes.append(body)
+	return body
+
+func _touch(cam,dt):
+	var eye=cam.global_position
+	var ray=-cam.global_basis.z
+	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
+		pressing=false
+		picked=false
+	if not pressing: hand=null
+	var moved=eye.distance_to(previous_eye)
+	previous_eye=eye
+	var closest=1.72
+	var contact
+	if picked:
+		var query=PhysicsRayQueryParameters3D.create(eye,eye+ray*closest,1|DISH_LAYER)
+		var hit=get_world_3d().direct_space_state.intersect_ray(query)
+		if hit:
+			closest=eye.distance_to(hit.position)
+			if hit.collider in dishes:
+				hand=hit.collider
+				_wake_dish(hand)
+				if hand.has_meta("supported"):
+					var supported=hand.get_meta("supported")
+					if supported.freeze: _wake_dish(supported)
+				reach=clampf(closest*.74,.39,.79)
+	var moving=[]
+	for body in dishes:
+		if not body.freeze and not body.sleeping: moving.append(body)
+	for h in hems:
+		if picked and not hand:
+			var dist=h.hit(eye,ray)
+			if dist<closest:
+				contact=h
+				closest=dist
+		if moved>.0003 and moved<.25:
+			var q=h.node.to_local(eye)
+			if abs(q.x)<h.width*.5+.12 and abs(q.z)<.31 and q.y> -h.height and q.y<1.37:
+				q.y=clampf(q.y,-h.height,-.15)
+				h.push(q,clampf(moved*12.,0.,.42)*(-1 if q.z>0 else 1))
+		for body in moving:
+			var q=h.node.to_local(body.global_position)
+			if abs(q.z)<.066 and abs(q.x)<h.width*.5 and q.y<0 and q.y> -h.height:
+				h.push(q,body.linear_velocity.dot(h.node.global_basis.z)*.36)
+		h.step(dt)
+	if contact: contact.push(contact.node.to_local(eye+ray*closest),-1.6)
+	picked=false
+	if hand:
+		prompt.text="LMB · Җибәрү"
+		var delta=eye+ray*reach+Vector3.UP*.085-hand.global_position
+		if delta.length()>1.4:
+			hand=null
+		else:
+			hand.sleeping=false
+			hand.apply_central_force(hand.mass*((delta*126.-hand.linear_velocity*20.).limit_length(32.)+Vector3.UP*9.8))
+			hand.angular_velocity=hand.global_basis.y.cross(Vector3.UP)*9.
+	for body in dishes:
+		if body.has_meta("liquid") and body.global_basis.y.y<.65:
+			body.get_meta("liquid").hide()
+			body.get_meta("steam").hide()
+			body.remove_meta("liquid")
+
+func _wake_dish(body):
+	if not body.freeze: return
+	var shape=body.get_child(-1)
+	body.position.y+=shape.position.y+.003
+	shape.position.y=0.
+	body.freeze=false
+	body.sleeping=false
