@@ -27,6 +27,7 @@ func _ready():
 			_table(-3.70 if side<0 else 3.04,z)
 			_window(side,z)
 			_pendant(-3.70 if side<0 else 3.04,z)
+	_table(.57,3.68)
 	_publish()
 	var interior=preload("cafe.gd").new()
 	interior.name="CafeInterior"
@@ -217,11 +218,17 @@ func _table(x,z):
 				continue
 			var cx=x+i*.41
 			var cz=z+j*.72
-			_box(cx,.44,cz,.43,.06,.42,OAK,true)
-			_box(cx,.772,cz+j*.185,.43,.185,.045,OAK,true)
-			for k in [-1,1]:
-				_box(cx+k*.172,.396,cz+j*.187,.027,.79,.027,LEG)
-				_box(cx+k*.172,.21,cz-j*.155,.027,.42,.027,LEG)
+			var seat=CollisionShape3D.new()
+			seat.shape=CylinderShape3D.new()
+			seat.shape.radius=.215
+			seat.shape.height=.45
+			seat.position=Vector3(cx,.225,cz)
+			shell.add_child(seat)
+			var back=CollisionShape3D.new()
+			back.shape=BoxShape3D.new()
+			back.shape.size=Vector3(.4,.45,.065)
+			back.position=Vector3(cx,.675,cz+j*.185)
+			shell.add_child(back)
 	_box(x,.824,z+.16,.17,.063,.065,DARK)
 	_box(x,.891,z+.16,.145,.081,.029,"fffae7")
 

@@ -4,7 +4,7 @@ uniform sampler2D relief : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float window_x;
 uniform vec3 drops[8];
 uniform sampler2D tea : source_color;
-uniform vec3 contacts[16];
+uniform vec3 contacts[20];
 uniform int contact_count=0;
 varying vec3 local_eye;
 varying vec3 point;

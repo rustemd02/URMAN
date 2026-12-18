@@ -32,6 +32,7 @@ const OUTSIDE=[
 var street_delay=7.
 
 var prompt=Label.new()
+var service=preload("booth_service.gd").new()
 var opened=false
 var lid_speed=0.
 var lid_drag=false
@@ -110,7 +111,7 @@ func _press_film():
 	for film in covers:
 		var center=covers[film]
 		var local=PackedVector3Array()
-		local.resize(16)
+		local.resize(20)
 		var count=0
 		for load_point in loads:
 			if load_point.z<=0: continue
@@ -184,9 +185,11 @@ func _ready():
 	var china=mat(M,0)
 	for side in [-1,1]:
 		var x=-3.70 if side<0 else 3.04
-		for z in [2.25,5.34]:
+		for z in ([2.25,5.34,3.68] if side>0 else [2.25,5.34]):
+			var middle=z==3.68
+			if middle: x=.57
 			var p=Vector3(x,.79,z)
-			_window_setting(side,z)
+			if not middle: _window_setting(side,z)
 			if side<0: _tea_service(p+Vector3(.195,.011,.31))
 			obj(p,Vector3(1.55,.012,.89),mat(LINEN,2,Vector2(1.6,.92),.78))
 			var film=ShaderMaterial.new()
@@ -237,7 +240,7 @@ func _ready():
 			slip.albedo_texture=preload("breakfast.png")
 			slip.roughness=.96
 			slip.albedo_color=Color("c7b497")
-			var sign=p+Vector3(-.216 if side<0 else -.327,.15,-.312)
+			var sign=p+Vector3(-.326 if side<0 else 0.,.15,-.312)
 			obj(sign-Vector3.UP*.136,Vector3(.08,.03,.225),wood)
 			for k in [-1,1]:
 				var card=obj(sign+Vector3(.013*k,0,0),Vector3(.171,.256,1),slip,3)
@@ -245,6 +248,7 @@ func _ready():
 				card.rotate_object_local(Vector3.RIGHT,-.087)
 			for j in 8:
 				obj(p+Vector3(0,.107,.146+j*.004),Vector3(.125,.109,.002),mat(W,2)).rotation.z=.035*(j-4)
+			if middle: continue
 			var lamp=p+Vector3.UP*(1.044 if side<0 else 1.245)
 			obj(lamp+Vector3.UP*.79,Vector3(.009,1.58,.009),wood,2)
 			_lathe(lamp,[[.012,.186],[.046,.186],[.048,.13],[.12,.114],[.195,.078],[.247,.026],[.267,-.052],[.267,-.067],[.262,-.067],[.261,-.05],[.239,.023],[.179,.073],[.114,.105],[.02,.12]],red)
@@ -260,16 +264,16 @@ func _ready():
 				var rod=Vector3(side*4.77,2.95,z+1.01*k)
 				_drape(rod,k,side)
 			obj(Vector3(4.81*side,2.95,z),Vector3(.026,2.828,.026),wood,2).rotation.x=PI/2
-		for j in 34:
-			obj(Vector3(side*4.974,.41,-2.208+j*.282),Vector3(.05,.817,.28),mat(LINEN,3,Vector2(.44,.9)))
-		obj(Vector3(side*4.93,1.013,3.795),Vector3(.105,.058,.54),wood)
-		obj(Vector3(side*4.93,1.013,7.01),Vector3(.105,.058,.78),wood)
 		_front(side)
 	for i in 2:
 		var photo=Vector3(-1.41-i*.65,1.83,7.36)
 		obj(photo,Vector3(.6,.6,.049),wood)
 		obj(photo-Vector3.BACK*.029,Vector3(.535,.535,1),mat(F,i),3).rotation.y=PI
 	_counter()
+	add_child(service)
+	service.configure(self)
+	preload("hall.gd").build(self)
+	preload("bentwood.gd").build(self)
 	_batch_fixed_props()
 	if get_parent().get_parent()!=get_tree().root:
 		snow_source=get_parent().get_parent().get_parent().find_child("AgentBSnow",true,false)
@@ -336,9 +340,9 @@ func _counter():
 		for side in [-1,1]:
 			obj(p+Vector3(side*.26,.012,0),Vector3(.012,.022,.35),china)
 			obj(p+Vector3(0,.012,side*.174),Vector3(.53,.022,.012),china)
-		var sample=Vector3(3.47,.814,2.25 if k<2 else 5.34)
+		var sample=Vector3(3.45,.807,2.25 if k<2 else 5.34)
 		sample.z+=.205 if k%2 else -.205
-		sample.x-=.4 if k%2 else .32
+		sample.x=3.45
 		obj(sample,Vector3(.45,.012,.3),china)
 		obj(sample+Vector3.UP*.007,Vector3(.446,.298,1),mat(T,k,Vector2.ONE,.29),3).rotation.x=-PI/2
 	var r=Vector3(1.23,1.267,7.127)
@@ -379,7 +383,10 @@ func _counter():
 	add_child(canvas)
 	canvas.add_child(prompt)
 	prompt.set_anchors_preset(Control.PRESET_CENTER)
-	prompt.position+=Vector2(-115,65)
+	prompt.offset_left=-160
+	prompt.offset_right=160
+	prompt.offset_top=65
+	prompt.offset_bottom=106
 	prompt.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	prompt.custom_minimum_size.x=230
 	prompt.add_theme_constant_override("outline_size",6)
@@ -447,6 +454,11 @@ func _physics_process(dt):
 	_dry(dt)
 	_touch(cam,minf(dt,1./30.))
 	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED or hand or grip: return
+	if service.occupied: return
+	if service.offer(cam):
+		target="seat"
+		prompt.text="E · Утыру"
+		return
 	focused_vent=_aim_vent(cam)
 	if focused_vent:
 		target="vent"
@@ -537,6 +549,9 @@ func _take_selected():
 	amount+=1
 
 func _input(e):
+	if service.occupied:
+		if service.handle(e): get_viewport().set_input_as_handled()
+		return
 	if lid_drag and e is InputEventMouseMotion:
 		lid_goal=clampf(lid_goal-e.relative.y*.008,0.,1.42)
 		get_viewport().set_input_as_handled()
@@ -555,7 +570,9 @@ func _input(e):
 		return
 	if target=="" or not e is InputEventKey or not e.pressed or e.echo or Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED: return
 	if e.physical_keycode==KEY_E:
-		if target=="stockpot":
+		if target=="seat":
+			service.sit(get_viewport().get_camera_3d())
+		elif target=="stockpot":
 			aimed_pot.toggle()
 		elif target=="vent" and focused_vent:
 			focused_vent.open=not focused_vent.open
