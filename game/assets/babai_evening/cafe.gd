@@ -311,7 +311,12 @@ func _front(side):
 	obj(Vector3(x,.512,7.66),Vector3(2.32,.398,.042),mat(A,2,Vector2(3,.51)))
 	obj(Vector3(x,1.88,7.51),Vector3(2.32,1.94,.035),pane())
 	for k in [-1,1]:
-		obj(Vector3(x+k*.976,1.87,7.34),Vector3(.065,1.94,.39),mat(LINEN,2,Vector2(.39,2))).rotation.y=PI/2
+		_drape(Vector3(x+k*.91,2.966,7.25),k,1,true)
+	obj(Vector3(x,2.966,7.25),Vector3(.026,2.69,.026),mat(LINEN,3),2).rotation.z=PI/2
+	for y in [.91,2.43,2.86]:
+		obj(Vector3(x,y,7.37),Vector3(2.42,.075,.093),mat(LINEN,3))
+	obj(Vector3(x,1.88,7.37),Vector3(.071,1.95,.093),mat(LINEN,3))
+	obj(Vector3(x,.872,7.266),Vector3(2.52,.059,.322),mat(LINEN,3))
 
 func _counter():
 	soup_pot=preload("stockpot.gd").new()
@@ -659,18 +664,18 @@ func _pad(pos,size,finish,k):
 	_surface(t,finish,pos)
 
 const Tailor=preload("tailored.gd")
-func _drape(rod,k,side):
+func _drape(rod,k,side,front=false):
 	var height=2.018+.016*sin(rod.z)
 	var cut=Tailor.build(k*side<0,height,rod.z)
 	var fabric=MeshInstance3D.new()
 	fabric.mesh=cut[0]
 	add_child(fabric)
 	fabric.position=rod-Vector3.UP*.039
-	fabric.rotation.y=-side*PI/2
+	fabric.rotation.y=PI if front else -side*PI/2
 	var motion=Fabric.new(fabric,cut[1],Tailor.WIDTH,height,.78)
 	motion.outline=cut[2]
 	hems.append(motion)
-	vents.back().curtains.append(motion)
+	if not front: vents.back().curtains.append(motion)
 	for pin in cut[3]:
 		var ring=MeshInstance3D.new()
 		ring.mesh=TorusMesh.new()
@@ -680,8 +685,9 @@ func _drape(rod,k,side):
 		ring.mesh.ring_segments=7
 		ring.material_override=mat(W,3)
 		add_child(ring)
-		ring.position=rod+Vector3(side*.039,0,side*pin.x)
-		ring.rotation.x=PI/2
+		ring.position=rod+(Vector3(-pin.x,0,.039) if front else Vector3(side*.039,0,side*pin.x))
+		if front: ring.rotation.z=PI/2
+		else: ring.rotation.x=PI/2
 		var delta=fabric.position+fabric.basis*pin-ring.position
 		var hook=obj(ring.position+delta*.5,Vector3(.007,delta.length(),.007),mat(W,3),2)
 		hook.quaternion=Quaternion(Vector3.UP,delta.normalized())
