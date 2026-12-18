@@ -1,5 +1,7 @@
 extends Node
 
+const JOINERY = preload("winter_joinery.png")
+const WINTER_ATLAS = preload("winter_surface.png")
 const Garden = preload("garden.gd")
 const Lantern = preload("dusk_lantern.gd")
 var compact_render := OS.get_environment("URMAN_COMPACT_RENDER") == "1"
@@ -49,7 +51,7 @@ func _process(delta: float) -> void:
 		return
 	clock += delta
 	var lit := night.is_visible_in_tree()
-	if is_instance_valid(hinge):
+	if not winter and is_instance_valid(hinge) and is_instance_valid(glow):
 		var target := 1.0 if hinge.rotation.y > .84 else 0.0
 		if passage != target:
 			passage = move_toward(passage,target,delta*.22)
@@ -77,6 +79,21 @@ func _dress(world: Node) -> void:
 	hinge = gate.get_node("LooseBoardHinge")
 	if winter:
 		_dim_frontage(gate)
+		_frost_house(world)
+		var rowan := world.get_node_or_null("Act1CoreWorldGreybox/BabaiWinterRowan") as MeshInstance3D
+		if rowan:
+			var bark := ShaderMaterial.new()
+			bark.shader = preload("winter_rowan.gdshader")
+			bark.set_shader_parameter("living",JOINERY)
+			rowan.material_override = bark
+		_snowbanks(world)
+		var timber := ShaderMaterial.new()
+		timber.shader = preload("winter_timber.gdshader")
+		timber.set_shader_parameter("boards",WINTER_ATLAS)
+		for slats in gate.get_parent().find_children("*Pickets","MeshInstance3D",true,false):
+			slats.material_override = timber
+		wood = timber.duplicate()
+		wood.set_shader_parameter("painted",true)
 	_wicket(gate)
 	_lane(gate)
 	if not winter:
@@ -85,10 +102,14 @@ func _dress(world: Node) -> void:
 	var closest: Node3D
 	var linen := StandardMaterial3D.new()
 	linen.albedo_texture = preload("dusk_living.png")
+
 	linen.cull_mode = BaseMaterial3D.CULL_DISABLED
 	linen.roughness = .92
+	var lace := ShaderMaterial.new()
+	lace.shader = preload("winter_lace.gdshader")
+	lace.set_shader_parameter("fabric",JOINERY)
 	for window in world.find_children("BabaiActiveWindow*", "Node3D", true, false):
-		_curtain(window, linen)
+		_curtain(window, lace if winter else linen)
 		if not closest or gate.global_position.distance_squared_to(window.global_position) < gate.global_position.distance_squared_to(closest.global_position):
 			closest = window
 	if closest:
@@ -190,7 +211,7 @@ func _curtain(window: Node3D, linen: Material) -> void:
 			var u := (i+float(corner%2))/48.
 			var v := float(corner>>1)
 			var fold := sin(TAU*8.*u)
-			strip.set_uv(Vector2(.508+.484*u,.51+.16*v))
+			strip.set_uv(Vector2(u,v) if winter else Vector2(.508+.484*u,.51+.16*v))
 			strip.add_vertex(Vector3((u-.5)*size.x,size.y*.5+.019-v*(drop+.013*fold+.041*sin(PI*u)),.044+.011*fold))
 	strip.generate_normals()
 	var fabric := MeshInstance3D.new()
@@ -245,7 +266,7 @@ func _lane(gate: Node3D) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("path.gdshader")
 	mat.set_shader_parameter("winter",winter)
-	mat.set_shader_parameter("earth",preload("res://assets/textures/painterly/snow_trampled_v2_albedo.png") if winter else preload("dusk_earth.png"))
+	mat.set_shader_parameter("earth",WINTER_ATLAS if winter else preload("dusk_earth.png"))
 	trail.set_material(mat)
 	for i in 45:
 		var t := float(i)/44.
@@ -295,8 +316,10 @@ func _budget() -> void:
 	var viewport := get_viewport()
 	var camera := viewport.get_camera_3d()
 	var active := is_instance_valid(hinge) and hinge.is_visible_in_tree() and camera and camera.global_position.distance_squared_to(hinge.global_position)<324.
-	if is_instance_valid(limited_camera) and (not active or limited_camera != camera):
-		limited_camera.far = previous_far
+	if previous_far > 0. and (not active or limited_camera != camera):
+		if is_instance_valid(limited_camera):
+			limited_camera.far = previous_far
+		previous_far = 0.
 		viewport.scaling_3d_scale = previous_scale
 		viewport.mesh_lod_threshold = previous_lod
 		viewport.msaa_3d = previous_aa
@@ -309,22 +332,27 @@ func _budget() -> void:
 		previous_scale = viewport.scaling_3d_scale
 		previous_lod = viewport.mesh_lod_threshold
 		previous_aa = viewport.msaa_3d
-	var pixels := viewport.get_visible_rect().size
+	var pixels := Vector2(get_window().size)
 	camera.far = minf(previous_far,37.)
-	viewport.scaling_3d_scale = minf(previous_scale,sqrt(780000./maxf(1.,pixels.x*pixels.y)))
+	var scale := clampf(sqrt(1500000./maxf(1.,pixels.x*pixels.y)),.5,1.)
+	if not is_equal_approx(viewport.scaling_3d_scale,scale):
+		viewport.scaling_3d_scale = scale
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
-	viewport.mesh_lod_threshold = maxf(4.,previous_lod)
+	viewport.mesh_lod_threshold = maxf(2.65,previous_lod)
 
 func _snow_cap(parent: Node3D, at: Vector3, size: Vector3, pitch: float) -> void:
 	var snow := MeshInstance3D.new()
-	var slab := BoxMesh.new()
-	slab.size = size
-	var surface := StandardMaterial3D.new()
-	surface.albedo_texture = preload("res://assets/textures/painterly/snow_fresh_v1_albedo.png")
-	surface.roughness = .93
+	var slab := PlaneMesh.new()
+	slab.size = Vector2(size.x,size.z)
+	slab.subdivide_width = ceili(size.x*32)
+	slab.subdivide_depth = ceili(size.z*32)
+	var surface := ShaderMaterial.new()
+	surface.shader = preload("winter_cap.gdshader")
+	surface.set_shader_parameter("snow",WINTER_ATLAS)
+	surface.set_shader_parameter("crystals",preload("res://assets/textures/painterly/snow_micro_normal.png"))
 	slab.material = surface
 	snow.mesh = slab
-	snow.position = at
+	snow.position = at + Vector3.UP*.009
 	snow.rotation.z = pitch
 	snow.visibility_range_end = 31
 	parent.add_child(snow)
@@ -339,10 +367,53 @@ func _dim_frontage(gate: Node3D) -> void:
 		for i in batch.instance_count:
 			var pose := batch.get_instance_transform(i)
 			var local := gate.to_local(row.to_global(pose.origin))
-			if local.x < -3.4 and local.x > -5.7 and absf(local.z-4.29)<8. and local.y>2.32:
+			if local.x < -2.95 and local.x > -6. and absf(local.z-4.29)<10.3 and local.y>2.32:
 				continue
 			if i != count:
 				batch.set_instance_transform(count,pose)
 				batch.set_instance_color(count,batch.get_instance_color(i))
 			count += 1
 		batch.visible_instance_count = count
+
+func _frost_house(world: Node) -> void:
+	var shell := world.find_child("BabaiWide_Dwelling",true,false)
+	if not shell:
+		return
+	for wall in ["Front","Back","West","East"]:
+		var logs := shell.get_node_or_null("Babai_Wall_"+wall) as MeshInstance3D
+		if not logs:
+			continue
+		var stain := ShaderMaterial.new()
+		stain.shader = preload("winter_logs.gdshader")
+		var side: bool = wall in ["West","East"]
+		var center := logs.get_aabb().get_center()
+		stain.set_shader_parameter("side_wall",side)
+		stain.set_shader_parameter("axis",center.x if side else center.z)
+		stain.set_shader_parameter("atlas",WINTER_ATLAS)
+		logs.material_override = stain
+	var glass := ShaderMaterial.new()
+	glass.shader = preload("winter_glass.gdshader")
+	glass.set_shader_parameter("frost",JOINERY)
+	var paint := ShaderMaterial.new()
+	paint.shader = preload("winter_paint.gdshader")
+	paint.set_shader_parameter("grain",JOINERY)
+	for frame in shell.find_children("Babai_Window*_StructuralFrame","MeshInstance3D",true,false):
+		frame.material_override = paint
+		var leaf := frame.get_parent().get_node_or_null("SashHinge/SashJoinery") as MeshInstance3D
+		if leaf:
+			leaf.material_override = paint
+	for pane in shell.find_children("Babai_Window*_Glass","MeshInstance3D",true,false):
+		if pane.has_meta("babaiOperableGlass"):
+			pane.material_override = glass
+
+func _snowbanks(world: Node) -> void:
+	var banks := world.get_node_or_null("Act1CoreWorldGreybox/MainStreetSnowBanks")
+	if not banks:
+		return
+	var surface := ShaderMaterial.new()
+	surface.shader = preload("winter_bank.gdshader")
+	surface.set_shader_parameter("atlas",WINTER_ATLAS)
+	surface.set_shader_parameter("crystals",preload("res://assets/textures/painterly/snow_micro_normal.png"))
+	for bank in banks.find_children("StreetBank*","MeshInstance3D",true,false):
+		if bank.has_meta("snowBankRoute"):
+			bank.material_override = surface

@@ -67,7 +67,7 @@ public partial class Act1ConnectedWorld
             var high = Mathf.Abs(axis.Y) > .997f ? Vector3.Right : Vector3.Up;
             var u = high.Slide(axis).Normalized();
             var v = axis.Cross(u);
-            int sides = baseRadius > .065f ? 9 : baseRadius > .016f ? 6 : 4;
+            int sides = baseRadius > .065f ? 14 : baseRadius > .016f ? 8 : 4;
             int first = _points.Count;
             var wood = Bark.Lerp(Twig, baseRadius < .025f ? Rand(.25f,.94f) : Rand(0,.23f));
             var cover = snowy ? Mathf.Clamp((1f - Mathf.Abs(axis.Y)) * 2.7f, 0, 1) : 0f;
@@ -94,12 +94,12 @@ public partial class Act1ConnectedWorld
             var centre = knot - Vector3.Up * .056f;
             for (int i = 0; i < 17; i++)
             {
-                float angle = i * 2.39996f, spread = .021f * Mathf.Sqrt(i);
+                float angle = i * 2.39996f, spread = .0105f * Mathf.Sqrt(i);
                 var at = centre + new Vector3(Mathf.Cos(angle) * spread, spread * .49f + Rand(-.012f,.012f),
                     Mathf.Sin(angle) * spread);
-                if (i % 4 == 0) Limb(knot, at, .003f, .002f, false);
+                Limb(knot, at, .0018f, .0009f, false);
                 var colour = Crimson.Lerp(Scarlet, Rand(.18f,1f));
-                float r = Rand(.017f,.024f);
+                float r = Rand(.005f,.0075f);
                 int top = Point(at + Vector3.Up * r, Vector3.Up, i > 9 && i % 3 != 0 ? Frost : colour);
                 int bottom = Point(at - Vector3.Up * r, Vector3.Down, Crimson);
                 for (int j = 0; j < 5; j++)
@@ -139,7 +139,10 @@ public partial class Act1ConnectedWorld
                 var across = radial.Cross(Vector3.Up);
                 var elbow = start.Lerp(end, .47f) + Vector3.Up * .18f + across * Rand(-.21f,.21f);
                 var wrist = elbow.Lerp(end, .63f) - Vector3.Up * .13f;
-                Limb(start, elbow, i < 3 ? .062f : .042f, .034f);
+                var bend = start.Lerp(elbow,.43f) + across*(i%2 == 0 ? .065f : -.046f) - Vector3.Up*.047f;
+                var collar = i < 3 ? .062f : .042f;
+                Limb(start, bend, collar, collar*.86f);
+                Limb(bend, elbow, collar*.89f, .034f);
                 Limb(elbow, wrist, .037f, .021f);
                 Limb(wrist, end, .022f, .009f);
                 for (int j = 0; j < 5; j++)
@@ -154,6 +157,17 @@ public partial class Act1ConnectedWorld
                     var fruit = joint + outward * .56f + Vector3.Up * Rand(-.08f,.13f);
                     Limb(joint, fruit, .008f, .004f);
                     if (j != i % 5) Bunch(fruit);
+                    // Short fruiting spurs alternate along the new growth.
+                    for (int k = 0; k < 4; k++)
+                    {
+                        var basePoint = joint.Lerp(bud,.18f+k*.197f);
+                        var reach = .65f+.35f*Mathf.Sin(3.1f*i+1.24f*j+2.17f*k);
+                        var spur = basePoint + reach*(Vector3.Up*.154f + radial*.065f
+                            + across*(k%2==0 ? .106f : -.132f));
+                        Limb(basePoint,spur,.0042f,.0016f,false);
+                        Limb(spur,spur+Vector3.Up*.068f+radial*.036f,.0019f,.0009f,false);
+                        Limb(basePoint.Lerp(spur,.64f),spur-radial*.058f,.002f,.0008f,false);
+                    }
                 }
             }
             using var data = new global::Godot.Collections.Array();
