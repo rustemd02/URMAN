@@ -33,6 +33,11 @@ var street_delay=7.
 
 var prompt=Label.new()
 var opened=false
+var lid_speed=0.
+var lid_drag=false
+var lid_goal=0.
+var chosen_pie
+var transferring=false
 var amount=0
 const Fabric=preload("cloth_motion.gd")
 const DISH_LAYER=1<<18
@@ -420,6 +425,7 @@ func _pastry(p,a):
 	root.add_child(shell)
 
 func _physics_process(dt):
+	_hinge(minf(dt,.1))
 	if not covers.is_empty(): _press_film()
 	var cam=get_viewport().get_camera_3d()
 	if not cam or not is_visible_in_tree(): return
@@ -459,17 +465,89 @@ func _physics_process(dt):
 		target="stockpot"
 		prompt.text="E · Ябу" if aimed_pot.lifted else "E · Ачу"
 		return
-	for key in ["lid","radio"]:
-		var pos=lid.position+Vector3(0,0,.4) if key=="lid" else radio.position
-		var d=to_global(pos)-cam.global_position
-		if d.length()<1.95 and d.normalized().dot(-cam.global_basis.z)>.89:
-			target=key
-			if key=="radio":
-				prompt.text="E · Радионы сүндерү" if radio.playing else "E · Радионы кабызу"
-			else:
-				prompt.text="E · Ачу" if not opened else ("E · Өчпочмак алу   F · Ябу" if pies.size() else "F · Ябу")
+	if _aim_case(cam):
+		target="lid"
+		if transferring: return
+		if not opened:
+			prompt.text="E · Ачу"
+		elif chosen_pie:
+			prompt.text="E · Өчпочмак алу   F · Ябу"
+		else:
+			prompt.text="F · Ябу"
+		return
+	var d=radio.global_position-cam.global_position
+	if d.length()<1.95 and d.normalized().dot(-cam.global_basis.z)>.89:
+		target="radio"
+		prompt.text="E · Радионы сүндерү" if radio.playing else "E · Радионы кабызу"
+
+func _aim_case(cam):
+	chosen_pie=null
+	var eye=to_local(cam.global_position)
+	var ray=global_basis.inverse()*(-cam.global_basis.z)
+	var center=lid.position+Vector3(0,-.116,.28)
+	if eye.distance_to(center)>1.95: return false
+	var local=eye-center
+	var box=AABB(Vector3(-.39,-.15,-.31),Vector3(.78,.32,.62))
+	var hit=box.intersects_ray(local,ray)!=null
+	if opened and lid.rotation.x< -1.12 and not transferring:
+		var best=1.96
+		for pie in pies:
+			var diff=pie.position+Vector3.UP*.032-eye
+			var depth=diff.dot(ray)
+			if depth<=0. or depth>=best: continue
+			var miss=diff-ray*depth
+			if Vector3(miss.x,miss.y*1.6,miss.z).length()<.09:
+				chosen_pie=pie
+				best=depth
+	var handle=lid.to_global(Vector3(0,.049,.54))-cam.global_position
+	return hit or handle.normalized().dot(-cam.global_basis.z)>.993
+
+func _hinge(dt):
+	if lid_drag and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED: lid_drag=false
+	var goal=lid_goal if lid_drag else (1.42 if opened else 0.)
+	var angle=-lid.rotation.x
+	if angle==goal and lid_speed==0.: return
+	var n=maxi(1,ceili(dt*120.))
+	for i in n:
+		var h=dt/n
+		var drive=165. if lid_drag else 99.
+		lid_speed+=h*((goal-angle)*drive-lid_speed*(20. if lid_drag else 14.))
+		angle+=h*lid_speed
+		if angle<0. or angle>1.45:
+			angle=clampf(angle,0.,1.45)
+			lid_speed*=-.12
+		if abs(angle-goal)<.001 and abs(lid_speed)<.03:
+			angle=goal
+			lid_speed=0.
+	lid.rotation.x=-angle
+
+func _take_selected():
+	if transferring or not opened or lid.rotation.x> -1.12 or not pies.has(chosen_pie): return
+	var pie=chosen_pie
+	chosen_pie=null
+	pies.erase(pie)
+	transferring=true
+	var dest=tray_places.back()+Vector3((amount%3-1)*.153,.014,.077-.154*(amount>>1))
+	var tween=create_tween().set_trans(Tween.TRANS_SINE)
+	tween.tween_property(pie,"position",pie.position+Vector3(0,.385,.14),.3)
+	tween.parallel().tween_property(pie,"scale",pie.scale*.79,.3)
+	tween.tween_property(pie,"position",dest+Vector3.UP*.27,.64)
+	tween.tween_property(pie,"position",dest,.23)
+	tween.tween_callback(func(): transferring=false)
+	amount+=1
 
 func _input(e):
+	if lid_drag and e is InputEventMouseMotion:
+		lid_goal=clampf(lid_goal-e.relative.y*.008,0.,1.42)
+		get_viewport().set_input_as_handled()
+		return
+	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and (lid_drag or (target=="lid" and not opened and not transferring and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED)):
+		lid_drag=e.pressed
+		lid_goal=-lid.rotation.x
+		pressing=false
+		picked=false
+		get_viewport().set_input_as_handled()
+		return
 	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
 		pressing=e.pressed and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED
 		picked=pressing
@@ -484,21 +562,11 @@ func _input(e):
 		elif target=="radio":
 			if radio.playing: radio.stop()
 			else: radio.play()
-		elif not opened:
-			opened=true
-			create_tween().tween_property(lid,"rotation:x",-1.19,.42).set_trans(Tween.TRANS_SINE)
-		elif pies.size() and lid.rotation.x<-.95:
-			var pie=pies.pop_back()
-			var dest=tray_places.back()+Vector3((amount%3-1)*.153,.014,.077-.154*(amount>>1))
-			pie.scale*=.79
-			var tween=create_tween()
-			tween.tween_property(pie,"position",pie.position+Vector3.UP*.38,.21)
-			tween.tween_property(pie,"position",dest+Vector3.UP*.27,.42)
-			tween.tween_property(pie,"position",dest,.2)
-			amount+=1
-	elif e.physical_keycode==KEY_F and target=="lid" and opened:
+		elif target=="lid" and not lid_drag:
+			if not opened: opened=true
+			else: _take_selected()
+	elif e.physical_keycode==KEY_F and target=="lid" and opened and not transferring:
 		opened=false
-		create_tween().tween_property(lid,"rotation:x",0.,.39)
 	else: return
 	get_viewport().set_input_as_handled()
 
