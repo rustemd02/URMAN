@@ -7,6 +7,7 @@ var height:float
 var tie:float
 var offset=PackedFloat32Array()
 var velocity=PackedFloat32Array()
+var outline=PackedVector2Array()
 var active=false
 var material=ShaderMaterial.new()
 
@@ -26,17 +27,26 @@ func _init(panel:MeshInstance3D,tex:Texture2D,w:float,h:float,band:float=-1.):
 	node.material_override=material
 	node.extra_cull_margin=.26
 
+func bounds(y:float)->Vector2:
+	if outline.is_empty(): return Vector2(-width*.5,width*.5)
+	var index=clampf(-y/height,0.,1.)*(outline.size()-1)
+	var lo=mini(floori(index),outline.size()-2)
+	return outline[lo].lerp(outline[lo+1],index-lo)
+
 func hit(eye:Vector3,ray:Vector3):
 	var origin=node.to_local(eye)
 	var dir=node.global_basis.inverse()*ray
 	if abs(dir.z)<.001: return INF
 	var distance=-origin.z/dir.z
 	var point=origin+dir*distance
-	if distance<=0 or abs(point.x)>width*.5 or point.y>0 or point.y< -height: return INF
+	var edges=bounds(point.y)
+	if distance<=0 or point.x<edges.x or point.x>edges.y or point.y>0 or point.y< -height: return INF
 	return distance
 
 func push(point:Vector3,force:float):
-	var uv=Vector2(point.x/width+.5,-point.y/height)
+	var edges=bounds(point.y)
+	if tie>0 and (point.x<edges.x or point.x>edges.y): return
+	var uv=Vector2(inverse_lerp(edges.x,edges.y,point.x),-point.y/height)
 	for i in range(9,63):
 		var pos=Vector2((i%9)/8.,floorf(i/9.)/6.)
 		var d=(pos-uv)*Vector2(width,height)

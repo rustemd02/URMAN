@@ -385,71 +385,32 @@ func _pad(pos,size,finish,k):
 					t.add_vertex(q)
 	_surface(t,finish,pos)
 
+const Tailor=preload("tailored.gd")
 func _drape(rod,k,side):
-	var t=SurfaceTool.new()
-	t.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var phase=rod.z*2.7
-	var gather=.735+.031*sin(phase)
-	var height=2.014+.019*cos(phase)
-	var cotton=StandardMaterial3D.new()
-	cotton.albedo_texture=preload("gingham.png")
-	cotton.roughness=.92
-	cotton.cull_mode=BaseMaterial3D.CULL_DISABLED
-	cotton.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	cotton.rim_enabled=true
-	cotton.rim=.24
-	var uv=PackedVector2Array()
-	var points=PackedVector3Array()
-	const N=96
-	const H=42
-	for j in H+1:
-		var v=j/float(H)
-		var below=maxf(0.,v-gather)/(1.-gather)
-		var draw=smoothstep(.03,gather,v)-(.43+.12*cos(phase))*smoothstep(0.,1.24,below)
-		var width=.69-.304*draw+.021*sin(v*9.+phase)
-		var xlen=0.
-		for i in N+1:
-			var u=i/float(N)
-			var theta=TAU*6*u
-			var wave=theta+.38*sin(u*13.+v*3.+phase)+.25*sin(v*6.+phase)
-			var depth=(.038+.011*v)*sin(wave)+.011*sin(2.*wave+.38)+.009*cos(12.*u+phase)
-			var sag=.024*pow(sin(theta*.5),2.)*exp(-v*6.)
-			var hem=v*v*(.013*cos(theta)+.02*sin(u*6.+phase))
-			var point=Vector3(depth,-height*v-sag+hem,k*((u-.5)*width+.146*draw-.035))
-			if i: xlen+=point.distance_to(points[-1])
-			points.append(point)
-			uv.append(Vector2(xlen,-point.y))
-	for j in H:
-		for i in N:
-			for h in [0,1,2,2,1,3]:
-				var idx=(j+(h>>1))*(N+1)+i+h%2
-				t.set_uv2(Vector2((i+h%2)/float(N),(j+(h>>1))/float(H)))
-				t.set_uv(uv[idx]*.735)
-				t.add_vertex(points[idx].rotated(Vector3.UP,side*PI/2))
-	var fabric=_surface(t,cotton,rod)
+	var height=2.018+.016*sin(rod.z)
+	var cut=Tailor.build(k*side<0,height,rod.z)
+	var fabric=MeshInstance3D.new()
+	fabric.mesh=cut[0]
+	add_child(fabric)
+	fabric.position=rod-Vector3.UP*.039
 	fabric.rotation.y=-side*PI/2
-	# Convert vertices to local XY so collision and shading share an axis.
-	hems.append(Fabric.new(fabric,cotton.albedo_texture,.684,height,gather))
-	for i in 7:
-		var pin=rod+Vector3(side*.039,0,k*((i/6.-.5)*.684-.035))
+	var motion=Fabric.new(fabric,cut[1],Tailor.WIDTH,height,.78)
+	motion.outline=cut[2]
+	hems.append(motion)
+	for pin in cut[3]:
 		var ring=MeshInstance3D.new()
 		ring.mesh=TorusMesh.new()
-		ring.mesh.inner_radius=.051
-		ring.mesh.outer_radius=.063
-		ring.mesh.rings=14
-		ring.mesh.ring_segments=6
+		ring.mesh.inner_radius=.045
+		ring.mesh.outer_radius=.055
+		ring.mesh.rings=18
+		ring.mesh.ring_segments=7
 		ring.material_override=mat(W,3)
 		add_child(ring)
-		ring.position=pin
+		ring.position=rod+Vector3(side*.039,0,side*pin.x)
 		ring.rotation.x=PI/2
-	var strap=SurfaceTool.new()
-	strap.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 48:
-		for h in [0,1,2,2,1,3]:
-			var a=TAU*(i+h%2)/48.
-			strap.set_uv(Vector2(.286*sin(a),.047*(h>>1)))
-			strap.add_vertex(Vector3(.082*cos(a),.062*(h>>1)-.031+.021*k*sin(a),.191*sin(a)))
-	_surface(strap,cotton,rod+Vector3(0,-height*gather,.111*k))
+		var delta=fabric.position+fabric.basis*pin-ring.position
+		var hook=obj(ring.position+delta*.5,Vector3(.007,delta.length(),.007),mat(W,3),2)
+		hook.quaternion=Quaternion(Vector3.UP,delta.normalized())
 
 # Only direct stationary primitive children. Moving assemblies stay independent.
 func _batch_fixed_props():
