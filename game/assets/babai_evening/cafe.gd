@@ -324,7 +324,8 @@ func _build_table(side:int,z:float,defer_pads:bool):
 
 func _build_photos():
 	for i in 2:
-		var photo=Vector3(-1.41-i*.65,1.83,7.36)
+		# One frame on each pier. The next bay is a window with a curtain.
+		var photo=Vector3(-1.41 if i==0 else 1.41,1.83,7.36)
 		obj(photo,Vector3(.6,.6,.049),_build_wood)
 		obj(photo-Vector3.BACK*.029,Vector3(.535,.535,1),mat(F,i),3).rotation.y=PI
 

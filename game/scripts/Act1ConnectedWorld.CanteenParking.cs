@@ -8,6 +8,8 @@ public partial class Act1ConnectedWorld
 {
     private Node3D? _canteenRoom;
     private Vector2[]? _canteenLane;
+    private Vector2[]? _bakchaEast;
+    private Vector2[]? _eastGardenWalk;
 
     private void BuildCanteenParking(Node3D room)
     {
@@ -34,6 +36,8 @@ public partial class Act1ConnectedWorld
         var cuts = new List<LaneFootprint> { Rect(27.19f, 53f, 30.19f, 55.4f) };
         foreach (var road in OpenPartPlot().Roads)
         {
+            if (road.Id == "cross84-east") _bakchaEast = road.Points;
+            if (road.Id == "walk-east-gardens") _eastGardenWalk = road.Points;
             if (road.Id is not ("east-lane" or "walk-lookout")) continue;
             if (road.Id == "east-lane") _canteenLane = road.Points;
             var sides = LaneMiterOffsets(road.Points);
@@ -148,7 +152,8 @@ public partial class Act1ConnectedWorld
         waypoint = default;
         label = "Выход из столовой";
         if (_canteenRoom is not { } room || !IsInstanceValid(room) || !room.IsInsideTree()
-            || _canteenLane is not { Length: >= 9 } lane || feet.X < 1.5f || feet.Z is < 29f or > 57f)
+            || _canteenLane is not { Length: >= 9 } lane || feet.X < 1.5f || feet.Z < 29f
+            || feet.Z > (_eastGardenWalk is { Length: >= 2 } path ? path[^1].Y + 1f : 87f))
             return false;
         var local = room.ToLocal(feet);
         if (Mathf.Abs(local.X) < 5f && local.Z is > -2.4f and < 7.5f && local.Y is > -.25f and < 3.45f)
@@ -157,15 +162,17 @@ public partial class Act1ConnectedWorld
             // the counter. Stay in the nearer aisle until past their backs.
             var aisle = local.X > .9f ? 1.8f : -1.35f;
             Vector3 next;
-            // Once the player has cleared the nearest chair backs, the
-            // doorway is straight ahead even at the edge of the last row.
-            if (local.Z < 5f && !(local.Z > 4.55f && Mathf.Abs(local.X) <= .25f))
+            if (local.Z < 4.62f)
             {
                 label = "Проход между столами";
                 next = Mathf.Abs(local.X - aisle) > .3f
                     ? new(aisle, .05f, Mathf.Max(1f, local.Z))
                     : new(aisle, .05f, 5.65f);
             }
+            // Clear the last chair back at 3.68 + .72 + .185 + .0325
+            // before turning in. Don't send the player back into the aisle.
+            else if (local.Z < 5f && Mathf.Abs(local.X) > .62f)
+                next = new(local.X, .05f, 5.65f);
             else next = Mathf.Abs(local.X) > .22f
                 ? new(0, .05f, Mathf.Clamp(local.Z, 5.65f, 6.85f))
                 : new(0, .05f, 8.45f);
@@ -193,22 +200,36 @@ public partial class Act1ConnectedWorld
         }
         else
         {
-            // The east lane passes the shop on its way around the mosque
-            // wall. Use the same bends as the road, in reverse to Tukay.
+            // Both the east lane by the shop and Bakcha start at Tukay.
+            // On the cross street stay on the road instead of cutting through yards.
+            var road = _bakchaEast is { Length: >= 2 } cross && position.Y >= cross[0].Y - 2f
+                ? cross : lane;
+            // North of Bakcha the same path narrows between two garden fences.
+            if (_eastGardenWalk is { Length: >= 2 } walk && position.Y > walk[0].Y + 1.5f)
+                road = walk;
             var closest = float.PositiveInfinity;
             var segment = 0;
-            for (var i = 0; i < 8; ++i)
+            for (var i = 0; i + 1 < road.Length; ++i)
             {
-                var onLane = Geometry2D.GetClosestPointToSegment(position, lane[i], lane[i + 1]);
+                var onLane = Geometry2D.GetClosestPointToSegment(position, road[i], road[i + 1]);
                 var distance = position.DistanceSquaredTo(onLane);
                 if (distance >= closest) continue;
                 closest = distance;
                 segment = i;
             }
-            if (closest > 2.45f * 2.45f) return false;
-            if (segment > 0 && position.DistanceSquaredTo(lane[segment]) < 1f) segment--;
-            label = segment <= 3 ? "К улице Тукая" : "По дороге мимо магазина";
-            point = segment == 0 ? lane[0] + Vector2.Right * .6f : lane[segment];
+            // The open snow apron between the shop and the car park cuts
+            // across the inside of the bend. Its nearest point can be > 3 m away.
+            if (closest > 2.45f * 2.45f)
+            {
+                if (position.X is < 15.8f or > 28.7f || position.Y is < 32f or > 40f) return false;
+                segment = 3;
+            }
+            if (segment > 0 && position.DistanceSquaredTo(road[segment]) < 1f) segment--;
+            label = road == _eastGardenWalk ? "К перекрёстку с Бакча"
+                : road == _bakchaEast ? "По Бакча к улице Тукая"
+                : segment <= 3 ? "К улице Тукая" : "По дороге мимо магазина";
+            point = road[segment];
+            if (segment == 0 && road != _eastGardenWalk) point += Vector2.Right * .6f;
         }
         waypoint = new(point.X, AgentBAct1HeightField.CollisionGround(point.X, point.Y) + .05f, point.Y);
         return true;

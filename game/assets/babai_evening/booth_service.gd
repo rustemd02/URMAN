@@ -107,7 +107,7 @@ func refresh():
 	var titles=TITLES if cafe.tatar_dishes else TITLES_RU
 	var stand_hint=cafe.back_hint+" "+cafe.ui("Встать","Тору")
 	if active:
-		overlay.text=titles[active.index]+"    ·    "+cafe.interact_hint+" "+cafe.ui("Доесть","Ашап бетерү")+"     "+stand_hint
+		overlay.text=titles[active.index]+"    ·    "+cafe.interact_hint+" "+cafe.ui("Съесть","Ашап бетерү")+"     "+stand_hint
 	elif menu:
 		var keys=["[←]","[↑]","[→]"] if cafe.gamepad else ["[1]","[2]","[3]"]
 		var dishes=PackedStringArray()
@@ -166,7 +166,13 @@ func handle(e):
 func order(index):
 	if not ready_to_order or courses.has(occupied.pos): return
 	var x=occupied.pos.x
-	var place=Vector3(-3.75 if x<0 else x,.821 if x>3 else .801,occupied.z+occupied.side*.244)
+	# The window booth has a napkin holder and tea on its entrance side.
+	# Leave room for the full 117 mm dish radius, also opposite the menu.
+	var plate_x=x
+	if x<0:
+		plate_x=-3.92 if occupied.side>0 else -3.75
+	var on_tray=x>3
+	var place=Vector3(plate_x,.815 if on_tray else .801,occupied.z+occupied.side*(.205 if on_tray else .244))
 	var meal=Node3D.new()
 	cafe.add_child(meal)
 	meal.position=place
