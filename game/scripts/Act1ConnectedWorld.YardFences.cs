@@ -239,21 +239,23 @@ public partial class Act1ConnectedWorld
         return result;
     }
 
-    private void RebuildYardFences()
+    private IEnumerable<Action> RebuildYardFenceJobs(YardLot[] lots, Node3D? studioRoot = null)
     {
-        var lots = VillagePlan.Current.Lots;
-        RebuildYardFences(lots, new Node3D { Name = "YardFences" }, studioPreview: false);
-        _builtYardLots = lots;
-    }
-
-    private void RebuildYardFences(IReadOnlyList<YardLot> lots, Node3D root, bool studioPreview)
-    {
+        var studioPreview = studioRoot is not null;
         var core = GetNode<Node3D>("Act1CoreWorldGreybox");
         var keep = lots.Where(lot => lot.Kind == "keep").ToArray();
         // Retire only old kit rails in the area the survey now owns.
         var retired = 0;
         if (!studioPreview)
         {
+            // Same pre-order traversal as the recursive walk, including pruning
+            // protected and retired subtrees. HidePresentationNode keeps children in place.
+            var pending = new Stack<Node>();
+            void PushChildren(Node node)
+            {
+                for (var index = node.GetChildCount() - 1; index >= 0; index--)
+                    pending.Push(node.GetChild(index));
+            }
             void Retire(Node node)
             {
                 var name = node.Name.ToString();
@@ -272,14 +274,25 @@ public partial class Act1ConnectedWorld
                         return;
                     }
                 }
-                foreach (var child in node.GetChildren().ToArray()) Retire(child);
+                PushChildren(node);
             }
-            foreach (var child in core.GetChildren().ToArray()) Retire(child);
+            IEnumerable<Action> RetireChildren(Node parent)
+            {
+                PushChildren(parent);
+                while (pending.Count > 0)
+                    yield return () =>
+                    {
+                        for (var work = 0; work < 256 && pending.Count > 0; work++)
+                            Retire(pending.Pop());
+                    };
+            }
+            foreach (var job in RetireChildren(core)) yield return job;
             if (_zoneInstances.TryGetValue("village_day", out var street))
-                foreach (var child in street.GetChildren().ToArray()) Retire(child);
+                foreach (var job in RetireChildren(street)) yield return job;
         }
 
         // 2. Edges, front edges first so a shared corner keeps its street face.
+        var root = studioRoot ?? new Node3D { Name = "YardFences" };
         root.Visible = !studioPreview;
         root.SetMeta("presentationRole", "village yard fences along the real lot lines; five timber designs, open street gates and permeable yard boundaries");
         core.AddChild(root);
@@ -328,8 +341,15 @@ public partial class Act1ConnectedWorld
             }
         }
         foreach (var name in new[] { "VillageRavine", "TamaraFenceQuest", "ZiratMemoryField", "FapExterior", "VillageMosqueComplex", "SovkhozSquare" })
-            if (core.GetNodeOrNull(name) is { } fixedRoot) Standing(fixedRoot, true);
-        foreach (var moved in FindDescendants<Node3D>(core).Where(n => n.HasMeta("babaiRelocated")).ToArray()) Standing(moved, true);
+            if (core.GetNodeOrNull(name) is { } fixedRoot) yield return () => Standing(fixedRoot, true);
+        var movedRoots = new List<Node3D>();
+        foreach (var chunk in FindDescendants<Node3D>(core).Chunk(256))
+            yield return () =>
+            {
+                foreach (var node in chunk)
+                    if (node.HasMeta("babaiRelocated")) movedRoots.Add(node);
+            };
+        foreach (var moved in movedRoots) yield return () => Standing(moved, true);
         // The registry stores a world-aligned box, which overhangs its own
         // plot at bends. The plot generator fits the main catalog houses to
         // these edges. Keep their conservative boxes for internal access only.
@@ -449,8 +469,12 @@ public partial class Act1ConnectedWorld
         var builtRunIds = new HashSet<string>(StringComparer.Ordinal);
         var builtRunIdsByLot = new Dictionary<(string SourcePath, string LotId), HashSet<string>>();
         int runs = 0, gates = 0, wickets = 0, openings = 0;
+        // Frontages claim shared posts before any garden or side boundary.
+        // Keep the ownership sets and timber lists alive across both passes.
         foreach (var front in new[] { true, false })
         foreach (var lot in lots.Where(lot => lot.Kind != "keep"))
+            yield return () => BuildLot(lot, front);
+        void BuildLot(YardLot lot, bool front)
         {
             currentLot = lot.Id; currentKind = lot.Kind;
             var corners = lot.Corners;
@@ -539,17 +563,22 @@ public partial class Act1ConnectedWorld
         var totalPieces = pickets.Values.Sum(items => items.Count);
         var batchCount = 0;
         var materialCount = 0;
-        void Publish(string name, Material material, List<FenceTimber> pieces)
+        IEnumerable<Action> Publish(string name, Material material, List<FenceTimber> pieces)
         {
             var extra = 32 * pieces.Count / Math.Max(1, totalPieces);
-            batchCount += PublishFenceBatches(root, name, material, pieces, extra);
+            foreach (var section in FenceSectionJobs(root, name, material, pieces, extra))
+            {
+                yield return section;
+                batchCount++;
+            }
             materialCount++;
         }
         foreach (var (key, transforms) in pickets.Where(part => !part.Key.StartsWith(PaintedPalisadnikBatchPrefix, StringComparison.Ordinal)))
         {
             var parts = key[4..].Split('|');
-            Publish("FenceParts_" + parts[0] + "_" + parts[1], PainterlyMaterialLibrary.ForColor(parts[0], parts[1]),
-                transforms.ConvertAll(t => new FenceTimber(t, null, Colors.White)));
+            foreach (var job in Publish("FenceParts_" + parts[0] + "_" + parts[1], PainterlyMaterialLibrary.ForColor(parts[0], parts[1]),
+                         transforms.ConvertAll(t => new FenceTimber(t, null, Colors.White))))
+                yield return job;
         }
         var palisadnikParts = pickets.Where(part => part.Key.StartsWith(PaintedPalisadnikBatchPrefix, StringComparison.Ordinal)).ToArray();
         if (palisadnikParts.Length > 0)
@@ -577,26 +606,27 @@ public partial class Act1ConnectedWorld
                 }
                 foreach (var transform in transforms) painted.Add(new FenceTimber(transform, uv, pigment));
             }
-            Publish("FenceParts_PaintedPalisadnikPbr", material, painted);
+            foreach (var job in Publish("FenceParts_PaintedPalisadnikPbr", material, painted)) yield return job;
         }
         GD.Print($"act1-fence-render: pieces={totalPieces} materials={materialCount} batches={batchCount}");
         if (!studioPreview)
         {
-            PublishYardLeaves(root, hinged);
-            PlantHouseholdGardens(root, lots);
-            MountTimberGateAddressPlates(root);
+            yield return () => PublishYardLeaves(root, hinged);
+            yield return () => PlantHouseholdGardens(root, lots);
+            yield return () => MountTimberGateAddressPlates(root);
             // The deck seating and the yard biography run here because this is the first
             // structural pass after the tool barn was built (and before the kit blockers
             // are baked), so both see their final world poses.
-            SeatYardPropsOnSupportDecks(core);
-            ComposeEastHoldingWorkYard(core);
+            yield return () => SeatYardPropsOnSupportDecks(core);
+            yield return () => ComposeEastHoldingWorkYard(core);
         }
         root.SetMeta("entranceOpenings", openings);
         root.SetMeta("entranceBuilt", gates + wickets);
         root.SetMeta("entranceUnbuiltHoles", Mathf.Max(0, openings - gates - wickets));
-        GD.Print($"act1-yard-fences: lots={lots.Count} runs={runs} gates={gates} wickets={wickets} "
+        GD.Print($"act1-yard-fences: lots={lots.Length} runs={runs} gates={gates} wickets={wickets} "
             + $"openings={openings} holes={Mathf.Max(0, openings - gates - wickets)} retired={retired} "
             + $"designs={StreetDesigns.Length} sharedEdges={sharedLengths} reusedPosts={sharedPosts}");
+        if (!studioPreview) _builtYardLots = lots;
     }
 
     public void RefreshYardFencesForStudio(IReadOnlyDictionary<string, string> sourceTexts)
@@ -633,7 +663,7 @@ public partial class Act1ConnectedWorld
         };
         try
         {
-            RebuildYardFences(lots, candidate, studioPreview: true);
+            foreach (var job in RebuildYardFenceJobs(acceptedLots, candidate)) job();
             var candidateRuns = FenceRunBayCounts(candidate);
             if (previousRuns.Count != candidateRuns.Count
                 || previousRuns.Any(pair => !candidateRuns.TryGetValue(pair.Key, out var count) || count != pair.Value))
@@ -825,7 +855,7 @@ public partial class Act1ConnectedWorld
 
     private readonly record struct FenceTimber(Transform3D Pose, Vector2[]? Atlas, Color Pigment);
 
-    private static int PublishFenceBatches(Node3D root, string name, Material material,
+    private static IEnumerable<Action> FenceSectionJobs(Node3D root, string name, Material material,
         List<FenceTimber> pieces, int extra)
     {
         // One stable child per material keeps the Studio replacement contract
@@ -834,7 +864,7 @@ public partial class Act1ConnectedWorld
         root.AddChild(group);
         var painted = pieces[0].Atlas is not null;
         var batches = 0;
-        void Emit(int first, int count, int budget)
+        IEnumerable<Action> Emit(int first, int count, int budget)
         {
             if (budget > 1 && count >= 800)
             {
@@ -855,11 +885,15 @@ public partial class Act1ConnectedWorld
                     pieces.Sort(first, count, Comparer<FenceTimber>.Create((a, b) =>
                         a.Pose.Origin[axis].CompareTo(b.Pose.Origin[axis])));
                     var left = count / 2;
-                    Emit(first, left, budget / 2);
-                    Emit(first + left, count - left, budget - budget / 2);
-                    return;
+                    foreach (var job in Emit(first, left, budget / 2)) yield return job;
+                    foreach (var job in Emit(first + left, count - left, budget - budget / 2)) yield return job;
+                    yield break;
                 }
             }
+            yield return () => BuildSection(first, count);
+        }
+        void BuildSection(int first, int count)
+        {
             using var tool = new SurfaceTool();
             tool.Begin(Mesh.PrimitiveType.Triangles);
             // RGBFloat preserves the original lot tint ratios above one.
@@ -874,8 +908,7 @@ public partial class Act1ConnectedWorld
                 Name = "FenceSection" + batches++, Mesh = tool.Commit(), MaterialOverride = material
             });
         }
-        Emit(0, pieces.Count, 1 + extra);
-        return batches;
+        return Emit(0, pieces.Count, 1 + extra);
     }
 
     // Both finishes share AppendMetricBox's winding. Compute each normal

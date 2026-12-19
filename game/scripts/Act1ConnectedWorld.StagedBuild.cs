@@ -126,11 +126,9 @@ public partial class Act1ConnectedWorld
         foreach (var job in ProfileAuthoredBuildJobs("addresses", BuildAddressRegistryJobs())) yield return job;
         yield return () => DressClinicAndCouncil();
         yield return () => FinishServiceDetails();
-        yield return () =>
-        {
-            // One fence system along the real lot lines replaces every older yard fence.
-            ProfileWorldBuildStep("timber-fences", RebuildYardFences);
-        };
+        // One fence system along the real lot lines replaces every older yard fence.
+        foreach (var job in ProfileAuthoredBuildJobs("timber-fences", RebuildYardFenceJobs(VillagePlan.Current.Lots)))
+            yield return job;
         yield return () => ComposeCleanVillageYards();
         yield return () =>
         {
