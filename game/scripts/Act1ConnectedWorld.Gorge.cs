@@ -76,6 +76,11 @@ public partial class Act1ConnectedWorld
         // Stop the near guard at the two banks of the tributary, without
         // continuing the rails down the channel at the confluence.
         const float gap = .8f;
+        // The sloped panels lean past their upright posts. With the usual
+        // overlap the four inside corners reach |X| .658–.703, narrowing
+        // the .7125 m half-opening between the returns. Terminate those
+        // ends inside the return posts, retaining the overlap on the bank.
+        const float gateInset = .065f;
         var fence = new StaticBody3D { Name = "GorgeRimFenceBody", CollisionLayer = 2, CollisionMask = 0 };
         fence.SetMeta("collisionOwner", "gorge-rim-fence");
         gorge.AddChild(fence);
@@ -88,8 +93,8 @@ public partial class Act1ConnectedWorld
             Vector2 Point(float x) => new(x, (near ? GorgeNearRim(x) : GorgeFarRim(x)) + sign * 1.6f);
             var min = AgentBAct1HeightField.MinX + .16f;
             var max = AgentBAct1HeightField.MaxX - .16f;
-            AddBankGuard(gorge, fence, $"GorgeRimFence_{end}_W", min, SuspensionBridgeX - gap, Point);
-            AddBankGuard(gorge, fence, $"GorgeRimFence_{end}_E", SuspensionBridgeX + gap, near ? west.X : max, Point);
+            AddBankGuard(gorge, fence, $"GorgeRimFence_{end}_W", min, SuspensionBridgeX - gap, Point, endInset: gateInset);
+            AddBankGuard(gorge, fence, $"GorgeRimFence_{end}_E", SuspensionBridgeX + gap, near ? west.X : max, Point, startInset: gateInset);
             if (near) AddBankGuard(gorge, fence, "GorgeRimFence_Dairy", east.X, max, Point);
 
             // Turn both guards into the hand-rope walls, overlapping the first
@@ -111,7 +116,7 @@ public partial class Act1ConnectedWorld
     // Small local batches preserve culling. A post at a panel joint is emitted
     // once, including at the junction between the ravine and the gorge.
     private static void AddBankGuard(Node3D owner, StaticBody3D body, string name, float from, float to,
-        Func<float, Vector2> station, bool firstPost = true)
+        Func<float, Vector2> station, bool firstPost = true, float startInset = 0f, float endInset = 0f)
     {
         // Plot fences query the bounds of each ravine panel. Keep those
         // bounds tight around bends by the gardens.
@@ -168,11 +173,13 @@ public partial class Act1ConnectedWorld
                     TimberHomeStyle.AppendMetricBox(tool, new Transform3D(basis * Basis.FromScale(new(.042f, .105f, brace.Length())),
                         mid - origin + Vector3.Up * .69f + across * .061f));
                 }
+                var trimA = bay == 0 ? startInset : 0f;
+                var trimB = bay == bays - 1 ? endInset : 0f;
                 body.AddChild(new CollisionShape3D
                 {
                     Name = $"{name}Contact{bay}",
-                    Transform = new Transform3D(frame, mid + Vector3.Up * .54f),
-                    Shape = new BoxShape3D { Size = new(.175f, 1.31f, length + .105f) }
+                    Transform = new Transform3D(frame, mid + Vector3.Up * .54f + axis * ((trimA - trimB) * .5f)),
+                    Shape = new BoxShape3D { Size = new(.175f, 1.31f, length + .105f - trimA - trimB) }
                 });
                 a = b;
             }

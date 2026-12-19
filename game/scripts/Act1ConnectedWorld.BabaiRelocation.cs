@@ -52,7 +52,7 @@ public partial class Act1ConnectedWorld
                 || node is MultiMeshInstance3D || node.HasMeta("babaiRelocated")
                 || node is CollisionShape3D { Shape: ConcavePolygonShape3D or HeightMapShape3D } && !node.HasMeta("authoredSourceMesh");
         }
-        static bool OwnInside(Node3D node)
+        static bool OwnInside(Node3D node, Dictionary<Shape3D, Aabb> shapeBounds)
         {
             static bool AllCornersInside(Aabb box)
             {
@@ -66,7 +66,20 @@ public partial class Act1ConnectedWorld
             }
 
             if (node is CollisionShape3D { Shape: { } shape } collision && shape is not HeightMapShape3D)
-                return AllCornersInside(collision.GlobalTransform * shape.GetDebugMesh().GetAabb());
+            {
+                // Shared shapes have one local envelope, but every placement has its own transform.
+                if (!shapeBounds.TryGetValue(shape, out var local))
+                {
+                    if (shape is BoxShape3D boxShape)
+                    {
+                        var size = boxShape.Size;
+                        local = new Aabb(-size * .5f, size);
+                    }
+                    else local = shape.GetDebugMesh().GetAabb();
+                    shapeBounds.Add(shape, local);
+                }
+                return AllCornersInside(collision.GlobalTransform * local);
+            }
             if (node is VisualInstance3D visual && node is not Light3D)
                 return AllCornersInside(visual.GlobalTransform * visual.GetAabb());
             var origin = node.GlobalPosition;
@@ -126,17 +139,18 @@ public partial class Act1ConnectedWorld
         }
 
         // A resumable depth-first equivalent of the original recursive Inside.
-        // Each eligible node reads GetChildren once. Retain only the active
-        // traversal stack, dispose its native arrays on completion or cancellation.
+        // Each eligible node reads GetChildren once. Drop the old-plot shape
+        // cache and dispose native arrays on completion or cancellation.
         IEnumerable<Action> CacheBounds(Node[] roots, Dictionary<Node, bool> cache, bool newPlot)
         {
             var frames = new Stack<(Node Node, global::Godot.Collections.Array<Node> Children, int Next, bool Result)>();
+            var shapeBounds = newPlot ? null : new Dictionary<Shape3D, Aabb>();
             void Push(Node node)
             {
                 if (cache.ContainsKey(node)) return;
                 if (Skipped(node) || newPlot && node is (InteractionTarget or RuntimeBridge))
                 { cache[node] = false; return; }
-                var own = node is Node3D spatial && (newPlot ? OwnOnNewPlot(spatial) : OwnInside(spatial));
+                var own = node is Node3D spatial && (newPlot ? OwnOnNewPlot(spatial) : OwnInside(spatial, shapeBounds!));
                 if (node.GetChildCount() == 0) { cache[node] = own; return; }
                 frames.Push((node, node.GetChildren(), 0, own));
             }
@@ -173,6 +187,7 @@ public partial class Act1ConnectedWorld
             }
             finally
             {
+                shapeBounds?.Clear();
                 foreach (var frame in frames) ((global::Godot.Collections.Array)frame.Children).Dispose();
             }
         }
