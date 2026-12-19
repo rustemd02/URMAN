@@ -2,13 +2,15 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace Urman.Godot;
 
 public partial class MilashMarket
 {
     private readonly Dictionary<int, Mesh> _models = new();
-    private sealed record Facing(int Product, MultiMesh Display, InteractionTarget Ray);
+    private sealed record Facing(int Product, Transform3D[] Copies, InteractionTarget Ray,
+        MultiMeshInstance3D Visual, float ShelfY, float Front, bool Cold);
     private readonly List<Facing> _facings = [];
     private readonly List<Facing> _taken = [];
     private readonly Dictionary<string, int> _inspectable = new();
@@ -21,12 +23,17 @@ public partial class MilashMarket
     private readonly StandardMaterial3D _basketWood = TillFinish("be8653", .87f);
     private readonly StandardMaterial3D _wood = TillFinish("ad713e", .79f);
 
-    private Mesh ProductMesh(int id)
+    private static string ProductPath(int id) =>
+        "res://assets/generated/milash/" + MilashStock.Get(id).Model + ".glb";
+
+    private Mesh ProductMesh(int id, PackedScene? prepared = null)
     {
         if (_models.TryGetValue(id, out var cached)) return cached;
-        var path = "res://assets/generated/milash/" + MilashStock.Get(id).Model + ".glb";
+        var path = ProductPath(id);
         Node? instance = null;
-        if (ResourceLoader.Exists(path))
+        if (prepared is not null)
+            instance = prepared.Instantiate();
+        else if (ResourceLoader.Exists(path))
             instance = ResourceLoader.Load<PackedScene>(path)?.Instantiate();
         else
         {
@@ -125,9 +132,122 @@ public partial class MilashMarket
         }
         bins.Mount(end,"RedCrate",true);
         BuildTeaEnd();
-        MountPrint(false);
-        MountPrint(true);
-        _printQueue.Clear();
+        // Only the artwork travels. The rack, every transform, ray, cold
+        // door and stock count exist before a save can restore the cart.
+        foreach (var header in new[] { true, false })
+            _shelfArt.Add((PrintPath(header), resource => _shelfSigns.Add(MountPrint(header, resource as Texture2D))));
+        foreach (var group in _facings.GroupBy(slot => slot.Product))
+            _shelfArt.Add((ProductPath(group.Key), resource =>
+            {
+                var mesh = ProductMesh(group.Key, resource as PackedScene);
+                foreach (var slot in group)
+                {
+                    // Godot recalculates bounds as soon as the instance buffer
+                    // changes, including while detached. Never allocate an
+                    // unbacked MultiMesh or clear its mesh on a live buffer.
+                    var display = new MultiMesh
+                    {
+                        TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                        Mesh = mesh, InstanceCount = slot.Copies.Length,
+                        VisibleInstanceCount = RemainingStock(slot)
+                    };
+                    for (int i = 0; i < slot.Copies.Length; i++)
+                        display.SetInstanceTransform(i, slot.Copies[i]);
+                    slot.Visual.MaterialOverride = StockFinish(slot.Visual.GetParent<Node3D>(), mesh,
+                        slot.ShelfY, slot.Front, slot.Cold);
+                    slot.Visual.Multimesh = display;
+                    slot.Ray.SetPresentationEnabled(display.VisibleInstanceCount > 0);
+                }
+            }));
+    }
+
+    private readonly List<(string Path, Action<Resource?> Bind)> _shelfArt = [];
+    private readonly List<MeshInstance3D> _shelfSigns = [];
+    private readonly Queue<Task<Resource?>> _shelfRequests = new();
+    private int _shelfGeneration, _boundArt;
+    private ulong _shelfFrame;
+
+    private void CancelShelfRequests()
+    {
+        _shelfGeneration++;
+        _shelfRequests.Clear();
+    }
+
+    // Continue can start looking straight at a shelf. Complete the same
+    // bounded queue under the load screen before returning control.
+    internal async Task PrepareSavedShelvesAsync(Vector3 feet, Func<bool> current)
+    {
+        var distance = feet.DistanceSquaredTo(GlobalPosition);
+        if (distance > 25f * 25f) return;
+        var tree = GetTree();
+        while (_boundArt < _shelfArt.Count)
+        {
+            if (!current() || !IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion())
+            {
+                CancelShelfRequests();
+                throw new InvalidOperationException("The saved shop is no longer active.");
+            }
+            UpdateShelfArt(distance);
+            if (_boundArt < _shelfArt.Count) await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private void UpdateShelfArt(float distanceSquared)
+    {
+        // Signs draw out to 24 m, packages to 14 m. Warm outside that
+        // range and keep a wider exit radius to avoid churn on Tukaya.
+        if (distanceSquared > 36f * 36f)
+        {
+            if (_boundArt == 0 && _shelfRequests.Count == 0) return;
+            CancelShelfRequests();
+            foreach (var slot in _facings)
+            {
+                slot.Ray.SetPresentationEnabled(false);
+                var display = slot.Visual.Multimesh;
+                slot.Visual.Multimesh = null;
+                display?.Dispose();
+                var finish = slot.Visual.MaterialOverride;
+                slot.Visual.MaterialOverride = null;
+                finish?.Dispose();
+            }
+            foreach (var sign in _shelfSigns) sign.QueueFree();
+            _shelfSigns.Clear();
+            if (IsInstanceValid(_sample))
+            {
+                _loose?.Remove();
+                _loose = null;
+                _sample!.MaterialOverride = null;
+                _sample.Mesh = null;
+            }
+            _models.Clear();
+            _boundArt = 0;
+            return;
+        }
+        if (_boundArt == _shelfArt.Count || (distanceSquared > 29f * 29f
+            && _boundArt == 0 && _shelfRequests.Count == 0)) return;
+
+        // Cap work per rendered frame, even on physics catch-up.
+        var frame = Engine.GetProcessFrames();
+        if (_shelfFrame == frame) return;
+        _shelfFrame = frame;
+
+        var start = Time.GetTicksUsec();
+        while (_shelfRequests.TryPeek(out var task) && task.IsCompleted)
+        {
+            _shelfRequests.Dequeue();
+            _shelfArt[_boundArt].Bind(task.GetAwaiter().GetResult());
+            _boundArt++;
+            if (Time.GetTicksUsec() - start >= 2500) break;
+        }
+        var generation = _shelfGeneration;
+        bool Current() => generation == _shelfGeneration && IsInstanceValid(this) && IsInsideTree() && !IsQueuedForDeletion();
+        while (_shelfRequests.Count < 6 && _boundArt + _shelfRequests.Count < _shelfArt.Count)
+        {
+            var path = _shelfArt[_boundArt + _shelfRequests.Count].Path;
+            _shelfRequests.Enqueue(ResourceLoader.Exists(path)
+                ? Main.PreloadVillageResourceAsync(path, GetTree(), Current)
+                : Task.FromResult<Resource?>(null));
+        }
     }
 
     private void BuildTeaEnd()
@@ -269,8 +389,7 @@ public partial class MilashMarket
         float width, int rows, bool crate=false, bool cold=false)
     {
         var item = MilashStock.Get(id);
-        var mesh = ProductMesh(id);
-        var bounds = mesh.GetAabb();
+        var bounds = MilashStock.Bounds(id);
         var size = bounds.Size;
         bool hook = id is 40 or 41 or 42 or 44 or 45 or 47 or 51 or 52 or 54;
         bool tilted = id is 22 or 26 or 28 or 29 or 30 or 31 or 32 or 33 or 48 or 49 or 50 or 55 or 98 or 99 or 101 or 103;
@@ -363,24 +482,23 @@ public partial class MilashMarket
         }
         // Rear stock first. At equal depth remove from the top of a stack.
         copies.Sort((a,b) => (a.Origin.Z+a.Origin.Y).CompareTo(b.Origin.Z+b.Origin.Y));
-        var display = new MultiMesh { TransformFormat=MultiMesh.TransformFormatEnum.Transform3D,
-            Mesh=mesh, InstanceCount=copies.Count, VisibleInstanceCount=copies.Count };
-        for (int i=0;i<copies.Count;i++) display.SetInstanceTransform(i,copies[i]);
-        rack.AddChild(new MultiMeshInstance3D { Name=item.Model, Multimesh=display,
-            MaterialOverride=StockFinish(rack,mesh,y,front,cold),
-            CastShadow=GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd=14 });
+        var visual = new MultiMeshInstance3D { Name=item.Model,
+            CastShadow=GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd=14 };
+        rack.AddChild(visual);
         PrintCard(rack,batch,new(x,y+(crate ? .04f : -.029f),front+.017f),id);
         int index = _facings.Count;
         var target = Target(rack,"slot-"+index,$"{item.Name} · {item.Unit} · {item.Price} сум  —  в тележку",
             new(x,y+(cold ? .143f : .107f),front+.036f),new(width,cold ? .417f : .347f,.056f),() => TakeFacing(index));
         _inspectable[target.InteractionId] = id;
-        _facings.Add(new(id,display,target));
+        target.SetPresentationEnabled(false);
+        _facings.Add(new(id,copies.ToArray(),target,visual,y,front,cold));
     }
 
     private void TakeFacing(int index)
     {
         var slot = _facings[index];
-        int last = slot.Display.VisibleInstanceCount - 1;
+        if (slot.Visual.Multimesh is not { } display) return;
+        int last = display.VisibleInstanceCount - 1;
         if (last < 0 || !slot.Ray.PresentationEnabled) return;
         var rack = slot.Ray.GetParent<Node3D>();
         float x = slot.Ray.Position.X;
@@ -394,16 +512,16 @@ public partial class MilashMarket
         // top/front item with the hidden tail so returning it restores its pose.
         int selected = last;
         float best = float.MaxValue;
-        var pivot = slot.Display.Mesh.GetAabb().GetCenter();
+        var pivot = MilashStock.Bounds(slot.Product).GetCenter();
         for (int i=0;i<=last;i++)
         {
-            var at = slot.Display.GetInstanceTransform(i)*pivot;
+            var at = slot.Copies[i]*pivot;
             float score = Mathf.Abs(x-at.X) - (at.Z+at.Y)*.0005f;
             if (score >= best) continue;
             best = score;
             selected = i;
         }
-        var from = slot.Display.GetInstanceTransform(selected);
+        var from = slot.Copies[selected];
         _taken.Add(slot);
         if (!Pick(slot.Product))
         {
@@ -412,8 +530,10 @@ public partial class MilashMarket
         }
         if (selected != last)
         {
-            slot.Display.SetInstanceTransform(selected,slot.Display.GetInstanceTransform(last));
-            slot.Display.SetInstanceTransform(last,from);
+            slot.Copies[selected] = slot.Copies[last];
+            slot.Copies[last] = from;
+            display.SetInstanceTransform(selected, slot.Copies[selected]);
+            display.SetInstanceTransform(last, from);
         }
         if (_player?.ReducedMotion == true) return;
         var purchase = _basket[^1];
@@ -428,18 +548,21 @@ public partial class MilashMarket
         UiFoley.PlayWorld(this, purchase.Pack.GlobalPosition, cargo.Sound, -28, 4f, .97f);
     }
 
+    private int RemainingStock(Facing slot) => slot.Copies.Length - _taken.Count(t => t == slot);
+
     private void RefreshStock(int[] ids)
     {
         while (_taken.Count>ids.Length) _taken.RemoveAt(_taken.Count-1);
         for (int k=_taken.Count;k<ids.Length;k++)
         {
-            var facing=_facings.FirstOrDefault(f=>f.Product==ids[k] && _taken.Count(x=>x==f) < f.Display.InstanceCount);
+            var facing=_facings.FirstOrDefault(f=>f.Product==ids[k] && RemainingStock(f) > 0);
             if(facing!=null) _taken.Add(facing);
         }
         foreach (var f in _facings)
         {
-            f.Display.VisibleInstanceCount = f.Display.InstanceCount - _taken.Count(t=>t==f);
-            f.Ray.SetPresentationEnabled(f.Display.VisibleInstanceCount>0);
+            var remaining = RemainingStock(f);
+            if (f.Visual.Multimesh is { } display) display.VisibleInstanceCount = remaining;
+            f.Ray.SetPresentationEnabled(remaining > 0 && f.Visual.Multimesh is not null);
         }
     }
 

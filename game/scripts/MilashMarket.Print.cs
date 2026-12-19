@@ -31,12 +31,16 @@ public partial class MilashMarket
         _printQueue.Add(new(header,cell,new(width,height),pose));
     }
 
-    private void MountPrint(bool header)
+    private static string PrintPath(bool header) =>
+        "res://assets/generated/milash/" + (header ? "departments.png" : "prices.png");
+
+    private MeshInstance3D MountPrint(bool header, Texture2D? prepared)
     {
         string name = header ? "departments" : "prices";
-        string path = "res://assets/generated/milash/" + name + ".png";
+        string path = PrintPath(header);
         Texture2D texture;
-        if (ResourceLoader.Exists(path)) texture = ResourceLoader.Load<Texture2D>(path);
+        if (prepared is not null) texture = prepared;
+        else if (ResourceLoader.Exists(path)) texture = ResourceLoader.Load<Texture2D>(path);
         else
         {
             using var pixels = Image.LoadFromFile(ProjectSettings.GlobalizePath(path));
@@ -69,7 +73,9 @@ public partial class MilashMarket
             EmissionOperator=BaseMaterial3D.EmissionOperatorEnum.Multiply,
             TextureFilter=BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
         };
-        AddChild(new MeshInstance3D { Name=name, Mesh=graphics.Commit(), MaterialOverride=paint,
-            CastShadow=GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd=header ? 24 : 14 });
+        var ink = new MeshInstance3D { Name=name, Mesh=graphics.Commit(), MaterialOverride=paint,
+            CastShadow=GeometryInstance3D.ShadowCastingSetting.Off, VisibilityRangeEnd=header ? 24 : 14 };
+        AddChild(ink);
+        return ink;
     }
 }

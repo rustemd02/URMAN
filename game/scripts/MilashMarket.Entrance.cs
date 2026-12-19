@@ -26,6 +26,7 @@ public partial class MilashMarket
 
     public override void _ExitTree()
     {
+        CancelShelfRequests();
         StopShopMusic();
         if (_shopFilter is null) return;
         var bus = AudioServer.GetBusIndex(AudioSettingsService.MarketBus);

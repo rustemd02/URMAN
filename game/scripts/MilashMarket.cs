@@ -53,6 +53,28 @@ public partial class MilashMarket : Node3D
         return Mathf.Abs(p.X) < 4.24f && Mathf.Abs(p.Z) < 4.55f && p.Y is > -.21f and < 3.25f;
     }
 
+    internal bool TryGetExitWaypoint(Vector3 feet, out Vector3 waypoint, out string label)
+    {
+        var p = ToLocal(feet);
+        waypoint = Outside;
+        label = "Выход из магазина";
+        if (p.Z >= ShellDoorTrack)
+        {
+            label = "Спуститесь на улицу";
+            return p.Z < 7.3f && Mathf.Abs(p.X) < 1.15f && p.Y is > -1.45f and < 1f;
+        }
+        if (!ContainsPoint(feet)) return false;
+        if (Mathf.Abs(p.X) <= .68f) return true;
+
+        // The middle aisle points at the sliding doors. Connect the side
+        // aisles across the clear strips behind the racks or before the till.
+        var cross = p.Z < -2.22f ? -2.55f : p.Z > 3.78f ? 4.02f : 2.15f;
+        var alongRack = p.Z is > -2.22f and < 2.02f;
+        label = alongRack ? "Пройдите вдоль полки к кассе" : "Центральный проход";
+        waypoint = ToGlobal(new Vector3(alongRack ? p.X : 0f, .05f, cross));
+        return true;
+    }
+
     private InteractionTarget Target(Node3D parent, string key, string prompt, Vector3 at, Vector3 size, Action press)
     {
         var target = new InteractionTarget
@@ -144,6 +166,9 @@ public partial class MilashMarket : Node3D
                 && pane.TryGetProperty("broken", out var broken) && broken.ValueKind == System.Text.Json.JsonValueKind.True);
         }
         if (!IsInstanceValid(_player)) _player = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
+        if (_player is not { SessionTransitionActive: true })
+            UpdateShelfArt(_player is not null && Active
+                ? _player.GlobalPosition.DistanceSquaredTo(GlobalPosition) : float.PositiveInfinity);
         TickSurveillance(delta);
         if (_player == null || !Active || _player.GlobalPosition.DistanceSquaredTo(GlobalPosition) > 225)
         {

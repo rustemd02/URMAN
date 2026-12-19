@@ -322,7 +322,11 @@ public partial class Main
         foreach (var path in dynamicPaths) yield return path;
     }
 
-    private async Task<Resource?> PreloadPhotoResourceAsync(string path, string typeHint, int generation,
+    internal static Task<Resource?> PreloadVillageResourceAsync(string path, SceneTree tree, Func<bool> current) =>
+        PreloadPhotoResourceAsync(path, "", Interlocked.Increment(ref _photoSceneRequestSequence),
+            tree, current, _ => { });
+
+    private static async Task<Resource?> PreloadPhotoResourceAsync(string path, string typeHint, int generation,
         SceneTree tree, Func<bool> current, Action<float> progress)
     {
         if (!current()) return null;
@@ -397,15 +401,15 @@ public partial class Main
         }
     }
 
-    private bool OwnsPhotoSceneRequest(string path, int generation) =>
+    private static bool OwnsPhotoSceneRequest(string path, int generation) =>
         _photoSceneRequests.TryGetValue(path, out var owner) && owner == generation;
 
-    private void ForgetPhotoSceneRequest(string path, int generation)
+    private static void ForgetPhotoSceneRequest(string path, int generation)
     {
         if (OwnsPhotoSceneRequest(path, generation)) _photoSceneRequests.Remove(path);
     }
 
-    private async Task ReleaseAbandonedPhotoRequestAsync(string path, int generation, SceneTree tree)
+    private static async Task ReleaseAbandonedPhotoRequestAsync(string path, int generation, SceneTree tree)
     {
         try
         {

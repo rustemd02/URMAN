@@ -726,6 +726,13 @@ public partial class RuntimeBridge : Node
         if (!projectedPhoto)
         {
             if (!placedAtNivaArrival) player.ApplyPortableTransform(save.PlayerTransform);
+            if (!placedAtNivaArrival && save.CurrentZone.Value == "village_day"
+                && GetTree().GetFirstNodeInGroup("act1_connected_world") is Act1ConnectedWorld { Market: { } market })
+            {
+                var session = _kernel;
+                await market.PrepareSavedShelvesAsync(player.GlobalPosition,
+                    () => _loadingSlot && ReferenceEquals(session, _kernel));
+            }
             await ProjectPhysicalWorldAsync();
             if (!placedAtNivaArrival && save.CurrentZone.Value == "village_day"
                 && GetTree().GetFirstNodeInGroup("act1_connected_world") is Act1ConnectedWorld village
