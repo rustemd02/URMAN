@@ -38,9 +38,9 @@ public partial class Act1DemoRoot
     private int _manualPhotoWorldMovementFrames;
     private bool _manualPhotoWorldStartOnWalk;
     private bool _manualViewportTimers;
-    private double _manualGpuSum, _manualCpuSum;
+    private double _manualGpuSum, _manualCpuSum, _manualProcessSum, _manualPhysicsSum;
     private long _manualVisibleDraws, _manualShadowDraws;
-    private int _manualRendererSamples;
+    private int _manualRendererSamples, _manualGpuSamples, _manualCpuSamples;
     private bool _manualVillageCensusPending, _manualVillageCensusCaptured;
     private object? _manualVillageCensusSession;
     private string _manualVillageCensusSceneId = string.Empty;
@@ -174,14 +174,15 @@ public partial class Act1DemoRoot
             var rid = GetViewport().GetViewportRid();
             var gpu = RenderingServer.ViewportGetMeasuredRenderTimeGpu(rid);
             var cpu = RenderingServer.ViewportGetMeasuredRenderTimeCpu(rid);
-            if (double.IsFinite(gpu) && gpu > 0 && double.IsFinite(cpu))
-            {
-                _manualGpuSum += gpu;
-                _manualCpuSum += cpu;
-                _manualVisibleDraws += RenderingServer.ViewportGetRenderInfo(rid, RenderingServer.ViewportRenderInfoType.Visible, RenderingServer.ViewportRenderInfo.DrawCallsInFrame);
-                _manualShadowDraws += RenderingServer.ViewportGetRenderInfo(rid, RenderingServer.ViewportRenderInfoType.Shadow, RenderingServer.ViewportRenderInfo.DrawCallsInFrame);
-                _manualRendererSamples++;
-            }
+            // Some backends return zero for one or both viewport timers.
+            // Draw counts and process timings are independent measurements.
+            if (double.IsFinite(gpu) && gpu > 0) { _manualGpuSum += gpu; _manualGpuSamples++; }
+            if (double.IsFinite(cpu) && cpu > 0) { _manualCpuSum += cpu; _manualCpuSamples++; }
+            _manualProcessSum += Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0;
+            _manualPhysicsSum += Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0;
+            _manualVisibleDraws += RenderingServer.ViewportGetRenderInfo(rid, RenderingServer.ViewportRenderInfoType.Visible, RenderingServer.ViewportRenderInfo.DrawCallsInFrame);
+            _manualShadowDraws += RenderingServer.ViewportGetRenderInfo(rid, RenderingServer.ViewportRenderInfoType.Shadow, RenderingServer.ViewportRenderInfo.DrawCallsInFrame);
+            _manualRendererSamples++;
         }
         if (_manualPhotoWorldFrameMilliseconds.Count == ManualPhotoWorldSampleFrames)
             CompleteManualPhotoWorldFrameSample();
@@ -201,6 +202,12 @@ public partial class Act1DemoRoot
 
     private void CompleteManualPhotoWorldFrameSample()
     {
+        static long MemoryBytes(RenderingServer.RenderingInfo field)
+        {
+            var bytes = RenderingServer.GetRenderingInfo(field);
+            // A wrapped device counter is unavailable, not an allocation.
+            return bytes > long.MaxValue ? -1 : (long)bytes;
+        }
         var sorted = _manualPhotoWorldFrameMilliseconds.Order().ToArray();
         var average = sorted.Average();
         var movementPercent = _manualPhotoWorldMovementFrames * 100.0 / sorted.Length;
@@ -213,17 +220,19 @@ public partial class Act1DemoRoot
             + $"zone={ProbeToken(_manualPhotoWorldZone)} preset={ProbeToken(_player?.GraphicsPreset ?? "unknown")} "
             + $"effective_scale={viewport.Scaling3DScale:F3} window={window.X}x{window.Y} "
             + $"viewport={Mathf.RoundToInt(viewportSize.X)}x{Mathf.RoundToInt(viewportSize.Y)} "
-            + $"avg_ms={average:F3} p95_ms={Percentile(sorted, 0.95):F3} max_ms={sorted[^1]:F3} fps={1000.0 / average:F2} "
+            + $"avg_ms={average:F3} p95_ms={Percentile(sorted, 0.95):F3} p99_ms={Percentile(sorted, 0.99):F3} "
+            + $"max_ms={sorted[^1]:F3} fps={1000.0 / average:F2} working_set_bytes={System.Environment.WorkingSet} "
             + $"movement_frames={_manualPhotoWorldMovementFrames}/{sorted.Length} movement_pct={movementPercent:F1} "
             + $"gpu={ProbeToken(RenderingServer.GetVideoAdapterName())} "
-            + $"renderer_samples={_manualRendererSamples} "
-            + $"viewport_gpu_ms={(_manualRendererSamples > 0 ? _manualGpuSum / _manualRendererSamples : double.NaN):F2} "
-            + $"viewport_render_cpu_ms={(_manualRendererSamples > 0 ? _manualCpuSum / _manualRendererSamples : double.NaN):F2} "
+            + $"renderer_samples={_manualRendererSamples} gpu_samples={_manualGpuSamples} cpu_samples={_manualCpuSamples} "
+            + $"process_ms={_manualProcessSum / _manualRendererSamples:F2} physics_ms={_manualPhysicsSum / _manualRendererSamples:F2} "
+            + $"viewport_gpu_ms={(_manualGpuSamples > 0 ? _manualGpuSum / _manualGpuSamples : double.NaN):F2} "
+            + $"viewport_render_cpu_ms={(_manualCpuSamples > 0 ? _manualCpuSum / _manualCpuSamples : double.NaN):F2} "
             + $"visible_draws={(_manualRendererSamples > 0 ? _manualVisibleDraws / _manualRendererSamples : -1)} "
             + $"shadow_draws={(_manualRendererSamples > 0 ? _manualShadowDraws / _manualRendererSamples : -1)} "
-            + $"texture_bytes={RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TextureMemUsed)} "
-            + $"buffer_bytes={RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.BufferMemUsed)} "
-            + $"video_bytes={RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.VideoMemUsed)}"));
+            + $"texture_bytes={MemoryBytes(RenderingServer.RenderingInfo.TextureMemUsed)} "
+            + $"buffer_bytes={MemoryBytes(RenderingServer.RenderingInfo.BufferMemUsed)} "
+            + $"video_bytes={MemoryBytes(RenderingServer.RenderingInfo.VideoMemUsed)}"));
         ScheduleManualVillageCensus();
         ResetManualPhotoWorldFrameSample();
     }
@@ -294,9 +303,9 @@ public partial class Act1DemoRoot
         if (_manualViewportTimers && !_rendererTimersOwned)
             RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), false);
         _manualViewportTimers = false;
-        _manualGpuSum = _manualCpuSum = 0;
+        _manualGpuSum = _manualCpuSum = _manualProcessSum = _manualPhysicsSum = 0;
         _manualVisibleDraws = _manualShadowDraws = 0;
-        _manualRendererSamples = 0;
+        _manualRendererSamples = _manualGpuSamples = _manualCpuSamples = 0;
         _manualPhotoWorldSamplePhase = ManualPhotoWorldSamplePhase.Idle;
         _manualPhotoWorldSampleSession = null;
         _manualPhotoWorldSceneId = _manualPhotoWorldScenePath = _manualPhotoWorldZone = string.Empty;

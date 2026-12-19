@@ -18,7 +18,7 @@ public partial class Act1DemoRoot
     private const string BankCopySourceInteractionId = "urman.fullgame:interaction/pw-bank-copy-source";
     private const string BankCopyPermissionInteractionId = "urman.fullgame:interaction/pw-bank-copy-permission";
     private const string CouncilOfficeDoorInteractionId = "urman.chapter1:local/council/office";
-    private static readonly Vector2[] ObjectiveArrow = [new(0, -16), new(13, 13), new(0, 6), new(-13, 13)];
+    private static readonly Vector2[] ObjectiveArrow = [new(0, -20), new(12, 14), new(0, 7), new(-12, 14)];
     private sealed record HomeApproach(Act1ConnectedWorld World, Vector2[] Walk, Vector2 RearPin,
         Vector2 ShedDoor, Aabb OpenLeaf);
     private HomeApproach? _homeApproach;
@@ -26,6 +26,7 @@ public partial class Act1DemoRoot
     private Polygon2D? _objectiveMarkerGlyph;
     private Polygon2D? _objectiveMarkerOutline;
     private PanelContainer? _objectiveMarkerLabelPlate;
+    private MarginContainer? _objectiveMarkerInset;
     private Label? _objectiveMarkerLabel;
     private Node3D? _objectiveMarkerTarget;
     private Node3D? _objectiveMarkerSchool;
@@ -173,8 +174,9 @@ public partial class Act1DemoRoot
         var inspection = _objectiveMarkerLastInspectionTarget;
         // Observation markers point at what to look at from here, not where to walk.
         var distance = _objectiveMarkerDistance;
-        if (_objectiveMarkerDisplayedName != destinationName || _objectiveMarkerDisplayedInspectionTarget != inspection
-            || _objectiveMarkerDisplayedDistance != distance)
+        var textChanged = _objectiveMarkerDisplayedName != destinationName || _objectiveMarkerDisplayedInspectionTarget != inspection
+            || _objectiveMarkerDisplayedDistance != distance;
+        if (textChanged)
         {
             label.Text = inspection ? destinationName : $"{destinationName} · {distance} м";
             _objectiveMarkerDisplayedName = destinationName;
@@ -198,18 +200,27 @@ public partial class Act1DemoRoot
             ? Vector2.Up
             : new Vector2(right.Dot(toDestination), -forward.Dot(toDestination));
         if (bearing.LengthSquared() < .001f) bearing = Vector2.Up;
-        SetObjectiveBearingGlyph(bearing.Angle() + Mathf.Pi / 2f, .7f * scale);
-        if (_objectiveMarkerViewportSize != viewportSize || !Mathf.IsEqualApprox(_objectiveMarkerScale, scale))
+        SetObjectiveBearingGlyph(bearing.Angle() + Mathf.Pi / 2f, .92f * scale);
+        if (textChanged || _objectiveMarkerViewportSize != viewportSize || !Mathf.IsEqualApprox(_objectiveMarkerScale, scale))
         {
-            var plateWidth = Mathf.Min(408f * scale, viewportSize.X - 32f);
-            var textWidth = Mathf.Max(1f, plateWidth - UrmanUiTheme.Space.L * 2);
-            var labelHeight = 28f * scale;
+            var lineWidth = label.GetThemeFont("font").GetStringSize(label.Text, fontSize: label.GetThemeFontSize("font_size")).X;
+            // Keep the entire rotating arrow on the subtitle backing. Against
+            // bare branches its outline alone was easily lost at the top edge.
+            var inset = Mathf.CeilToInt(50f * scale);
+            _objectiveMarkerInset!.AddThemeConstantOverride("margin_left", inset);
+            var desiredWidth = Mathf.Ceil(lineWidth) + UrmanUiTheme.Space.L * 2 + inset + 4f;
+            var plateWidth = Mathf.Min(Mathf.Max(408f * scale, desiredWidth), viewportSize.X - 32f);
+            var textWidth = Mathf.Max(1f, plateWidth - UrmanUiTheme.Space.L * 2 - inset);
+            var labelHeight = Mathf.Max(28f * scale, 54f * scale - UrmanUiTheme.Space.M * 2);
             label.CustomMinimumSize = new Vector2(textWidth, labelHeight);
             label.CustomMaximumSize = new Vector2(textWidth, labelHeight);
             label.AutowrapMode = TextServer.AutowrapMode.Off;
-            _objectiveMarkerLabelPlate!.Size = new Vector2(plateWidth, labelHeight + UrmanUiTheme.Space.M * 2);
-            _objectiveMarkerLabelPlate.Position = new Vector2(-plateWidth / 2f, 20f * scale);
-            _objectiveMarker!.Position = new Vector2(viewportSize.X / 2f, 16f * scale);
+            var height = labelHeight + UrmanUiTheme.Space.M * 2;
+            _objectiveMarkerLabelPlate!.Size = new Vector2(plateWidth, height);
+            _objectiveMarkerLabelPlate.Position = new Vector2(-plateWidth / 2f, 0f);
+            _objectiveMarkerGlyph!.Position = _objectiveMarkerOutline!.Position =
+                new Vector2(-plateWidth / 2f + UrmanUiTheme.Space.L + inset * .38f, height * .5f);
+            _objectiveMarker!.Position = new Vector2(viewportSize.X / 2f, 22f * scale);
             _objectiveMarkerViewportSize = viewportSize;
             _objectiveMarkerScale = scale;
         }
@@ -1157,8 +1168,6 @@ public partial class Act1DemoRoot
         _objectiveMarkerGlyph = new Polygon2D { Name = "Destination" };
         _objectiveMarkerOutline.Polygon = ObjectiveArrow;
         _objectiveMarkerGlyph.Polygon = ObjectiveArrow;
-        _objectiveMarker.AddChild(_objectiveMarkerOutline);
-        _objectiveMarker.AddChild(_objectiveMarkerGlyph);
         _objectiveMarkerLabelPlate = new PanelContainer
         {
             Name = "DestinationPlate",
@@ -1166,15 +1175,19 @@ public partial class Act1DemoRoot
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
         _objectiveMarker.AddChild(_objectiveMarkerLabelPlate);
+        _objectiveMarker.AddChild(_objectiveMarkerOutline);
+        _objectiveMarker.AddChild(_objectiveMarkerGlyph);
+        _objectiveMarkerInset = new MarginContainer { Name = "BearingInset", MouseFilter = Control.MouseFilterEnum.Ignore };
+        _objectiveMarkerLabelPlate.AddChild(_objectiveMarkerInset);
         _objectiveMarkerLabel = new Label
         {
             Name = "DestinationLabel", HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Top, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            VerticalAlignment = VerticalAlignment.Center, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             ThemeTypeVariation = UrmanUiTheme.Subtitle,
             AutowrapMode = TextServer.AutowrapMode.Off,
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
-        _objectiveMarkerLabelPlate.AddChild(_objectiveMarkerLabel);
+        _objectiveMarkerInset.AddChild(_objectiveMarkerLabel);
         _objectiveMarkerSettings = null;
         _objectiveMarkerDisplayedName = null;
         _objectiveMarkerDisplayedDistance = -1;

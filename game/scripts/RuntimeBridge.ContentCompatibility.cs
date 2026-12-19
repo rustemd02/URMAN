@@ -116,6 +116,13 @@ public partial class RuntimeBridge
     private const string FullGameFamilyDialogueFingerprint = "8b9fd0fe9110d3536fbd1abadc0fe5d8a35d296227c5870a0b706fd3192c3322";
     private const string FullGameHouseNoteComparisonFingerprint = "c88a18253a58bcacdde87faa8995b4e66fa958397a624c0581590ad4e179b538";
     private const string FullGameForestRiverLeadFingerprint = "533ee8b556136d549cdcb59effb83abf79416797be3636e9fb68cd2f34070af0";
+    // Both sides of the December merge and its common base changed display
+    // text only. AtomicSaveGameStore accepts direct, one-way pairs.
+    private const string FullGameMilyashFingerprint = "52048c84589ae622ecdbd6da04b8abeb20f7ac46ea8dcf325e159012b711d1f4";
+    private const string FullGameSchoolAlbumFingerprint = "04a4bddb70b2e176e58b584d226f0379450b4b230c5205ab31adef78d04f4fda";
+    private const string FullGameZiratFingerprint = "c8cecb6b23e207b7247591051942e0281a9babadd8325e2bf15719c8dfb05ea3";
+    private const string FullGameHandoffFingerprint = "70c3b6c0339b5d64e3212a55d545fa3a00f3de0581c92fab1785e27048b45515";
+    private const string FullGameFamilyForestFingerprint = "a0ba9cc39d4c6375b6f6788e8fa5ce08251e929cad757b7edce1fc7e5a7257a5";
 
     private static readonly IReadOnlyCollection<SaveGameFingerprintCompatibility> FullGameTextRevisionCompatibility =
     [
@@ -466,7 +473,7 @@ public partial class RuntimeBridge
     private JsonElement PrepareCompatiblePhotoBookCatalog(JsonElement state)
     {
         if (_content.CampaignId != FullGameCampaignId
-            || _content.CampaignFingerprint != FullGameForestRiverLeadFingerprint)
+            || _content.CampaignFingerprint is not (FullGameForestRiverLeadFingerprint or FullGameFamilyForestFingerprint))
             return state;
 
         // The accepted packs differ only in these two fact declarations. Keep every
@@ -510,7 +517,8 @@ public partial class RuntimeBridge
     private AtomicSaveGameStore CreateCampaignSaveStore(string directory)
     {
         var isFullGame = StringComparer.Ordinal.Equals(_content.CampaignId, FullGameCampaignId);
-        if (isFullGame && _content.CampaignFingerprint is FullGameSchoolRouteTextFingerprint or FullGameHomePrintFingerprint or FullGameWinterHutFingerprint or FullGameForestRiverLeadFingerprint)
+        var riverCatalog = _content.CampaignFingerprint is FullGameForestRiverLeadFingerprint or FullGameFamilyForestFingerprint;
+        if (isFullGame && (riverCatalog || _content.CampaignFingerprint is FullGameSchoolRouteTextFingerprint or FullGameHomePrintFingerprint or FullGameWinterHutFingerprint))
         {
             var current = _content.CampaignFingerprint;
             var compatible = FullGameTextRevisionCompatibility
@@ -520,17 +528,24 @@ public partial class RuntimeBridge
                 .Append(new(FullGameSchoolPhotoCueFingerprint, current))
                 .Append(new(FullGamePrologueNightmareHintFingerprint, current))
                 .Append(new(FullGamePrologueSearchHintFingerprint, current));
-            if (current is FullGameHomePrintFingerprint or FullGameWinterHutFingerprint or FullGameForestRiverLeadFingerprint)
+            if (riverCatalog || current is FullGameHomePrintFingerprint or FullGameWinterHutFingerprint)
                 compatible = compatible.Append(new(FullGameSchoolRouteTextFingerprint, current));
-            if (current is FullGameWinterHutFingerprint or FullGameForestRiverLeadFingerprint)
+            if (riverCatalog || current == FullGameWinterHutFingerprint)
                 compatible = compatible.Append(new(FullGameHomePrintFingerprint, current));
-            if (current == FullGameForestRiverLeadFingerprint)
+            if (riverCatalog)
                 compatible = compatible
                     .Append(new(FullGameWinterHutFingerprint, current))
                     .Append(new(FullGameHomeEntryFingerprint, current))
                     .Append(new(FullGameFamilyRequestFingerprint, current))
                     .Append(new(FullGameFamilyDialogueFingerprint, current))
                     .Append(new(FullGameHouseNoteComparisonFingerprint, current));
+            if (current == FullGameFamilyForestFingerprint)
+                compatible = compatible
+                    .Append(new(FullGameForestRiverLeadFingerprint, current))
+                    .Append(new(FullGameMilyashFingerprint, current))
+                    .Append(new(FullGameSchoolAlbumFingerprint, current))
+                    .Append(new(FullGameZiratFingerprint, current))
+                    .Append(new(FullGameHandoffFingerprint, current));
             return new AtomicSaveGameStore(directory, fingerprintCompatibility: compatible.ToArray());
         }
 
