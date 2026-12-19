@@ -36,12 +36,13 @@ public partial class Act1ConnectedWorld
     private readonly Dictionary<string,Vector3[]> _addressApproachPaths=new(StringComparer.Ordinal);
     private readonly List<AddressSignVisualComponent> _addressSigns=[];
     private Node3D? _addressRoot;
+    private bool _addressRegistryBuildStarted;
 
     /// <summary>Register an existing building before BuildAddressRegistry. Geometry,
     /// collision, narrative and saving remain with their current owners.</summary>
     public void RegisterAddressedBuilding(AddressBuildingRegistration registration)
     {
-        if(AddressRegistry is not null)throw new InvalidOperationException("Register buildings before importing the address registry.");
+        if(AddressRegistry is not null||_addressRegistryBuildStarted)throw new InvalidOperationException("Register buildings before importing the address registry.");
         if(_addressExtraBuildings.Any(r=>r.SourceKey==registration.SourceKey||r.AddressId==registration.AddressId))
             throw new InvalidOperationException("Duplicate public-building registration.");
         _addressExtraBuildings.Add(registration);
@@ -52,7 +53,7 @@ public partial class Act1ConnectedWorld
         =>_addressApproachPaths.TryGetValue(accessId,out var path)?Array.AsReadOnly(path):Array.Empty<Vector3>();
     public void RegisterAddressInheritedBuilding(Node3D building,string sourceKey,string primaryAddressId,string role)
     {
-        if(AddressRegistry is not null)throw new InvalidOperationException("Register inherited buildings before importing addresses.");
+        if(AddressRegistry is not null||_addressRegistryBuildStarted)throw new InvalidOperationException("Register inherited buildings before importing addresses.");
         if(string.IsNullOrWhiteSpace(sourceKey)||_addressInheritedBuildings.Any(r=>r.SourceKey==sourceKey||r.Building==building))
             throw new InvalidOperationException("Inherited building requires a unique committed source key.");
         _addressInheritedBuildings.Add((building,sourceKey,primaryAddressId,role));
@@ -60,136 +61,337 @@ public partial class Act1ConnectedWorld
 
     public void BuildAddressRegistry()
     {
-        if(AddressRegistry is not null)return;
-        var worldNodes=FindDescendants<Node3D>(this).ToArray();
-        var nodesByName=worldNodes.GroupBy(node=>node.Name.ToString(),StringComparer.Ordinal)
-            .ToDictionary(group=>group.Key,group=>group.ToArray(),StringComparer.Ordinal);
+        foreach(var job in BuildAddressRegistryJobs())job();
+    }
+
+    internal IEnumerable<Action> BuildAddressRegistryJobs()
+    {
+        if(AddressRegistry is not null)yield break;
+        if(_addressRegistryBuildStarted)throw new InvalidOperationException("The settlement address registry build has already started.");
+
+        const int nodeBatchSize=256;
+        var worldNodes=new List<Node3D>();
+        var worldMeshes=new List<MeshInstance3D>();
+        var interactionTargets=new List<InteractionTarget>();
+        var nodesByName=new Dictionary<string,List<Node3D>>(StringComparer.Ordinal);
+        var traversal=new Stack<(Node Parent,int NextChild)>();
+        var traversalStarted=false;
+        var traversalComplete=false;
+        while(!traversalComplete)
+        {
+            yield return () =>
+            {
+                if(!traversalStarted)
+                {
+                    traversal.Push((this,0));
+                    traversalStarted=true;
+                }
+                var visited=0;
+                while(visited<nodeBatchSize&&traversal.Count>0)
+                {
+                    var frame=traversal.Pop();
+                    visited++;
+                    if(!IsLiveAddressNode(frame.Parent))continue;
+                    var childCount=frame.Parent.GetChildCount();
+                    if(frame.NextChild>=childCount)continue;
+                    var candidate=frame.Parent.GetChild(frame.NextChild);
+                    if(frame.NextChild+1<childCount)traversal.Push((frame.Parent,frame.NextChild+1));
+                    if(!IsLiveAddressNode(candidate))continue;
+                    if(candidate.GetChildCount()>0)traversal.Push((candidate,0));
+                    if(candidate is not Node3D node)continue;
+                    worldNodes.Add(node);
+                    var name=node.Name.ToString();
+                    if(!nodesByName.TryGetValue(name,out var matches))nodesByName.Add(name,matches=[]);
+                    matches.Add(node);
+                    if(node is MeshInstance3D mesh)worldMeshes.Add(mesh);
+                    if(node is InteractionTarget target)interactionTargets.Add(target);
+                }
+                traversalComplete=traversal.Count==0;
+            };
+        }
         IEnumerable<Node3D> VisibleNodesNamed(string name)
-            =>nodesByName.TryGetValue(name,out var matches)?matches.Where(node=>node.IsVisibleInTree()):Array.Empty<Node3D>();
-        var worldMeshes=worldNodes.OfType<MeshInstance3D>().ToArray();
-        var interactionTargets=worldNodes.OfType<InteractionTarget>().ToArray();
+            =>nodesByName.TryGetValue(name,out var matches)?matches.Where(node=>IsLiveAddressNode(node)&&node.IsVisibleInTree()):Array.Empty<Node3D>();
         RegisterAuthoredAddressAuxiliaries(VisibleNodesNamed);
+
+        _addressRegistryBuildStarted=true;
         var registry=new SettlementRegistry();
         using var manifest=JsonDocument.Parse(global::Godot.FileAccess.GetFileAsString("res://content/urman.settlement.addresses.v1.json"));
         foreach(var row in manifest.RootElement.GetProperty("streets").EnumerateArray())
         {
-            var origin=row.GetProperty("origin").EnumerateArray().Select(x=>x.GetDouble()).ToArray();
-            registry.AddStreet(new(row.GetProperty("id").GetString()!,row.GetProperty("tatar").GetString()!,row.GetProperty("russian").GetString()!,
-                new(origin[0],origin[1],origin[2]),row.GetProperty("oddSide").GetString()!,row.GetProperty("protected").GetBoolean()));
+            var street=row;
+            yield return () => AddAddressStreetFromManifest(registry,street);
         }
-        // A hidden/replaced authored building still owns its number. Reserve the
-        // complete source manifest before visibility filtering and extra buildings.
+
+        // Reserve every source address before visibility filtering and extras.
         foreach(var row in manifest.RootElement.GetProperty("buildings").EnumerateArray())
-            registry.ReserveAuthoredAddress(row.GetProperty("addressId").GetString()!,row.GetProperty("streetId").GetString()!,row.GetProperty("number").GetString()!);
-        AddressRegistry=registry;
-        _addressRoot=new Node3D{Name="SettlementAddressPresentation"};
-        _addressRoot.SetMeta("dataSource","res://content/urman.settlement.addresses.v1.json");
-        _addressRoot.SetMeta("stateOwner","RuntimeBridge");
-        AddChild(_addressRoot);
-        ImportAddressRoads(registry,worldMeshes,worldNodes);
-        var preparedWorldFaces=AddressFacadeMount.PrepareWorldFaces(this);
+        {
+            var address=row;
+            yield return () => registry.ReserveAuthoredAddress(
+                address.GetProperty("addressId").GetString()!,
+                address.GetProperty("streetId").GetString()!,
+                address.GetProperty("number").GetString()!);
+        }
+
+        yield return () =>
+        {
+            _addressRoot=new Node3D{Name="SettlementAddressPresentation"};
+            _addressRoot.SetMeta("dataSource","res://content/urman.settlement.addresses.v1.json");
+            _addressRoot.SetMeta("stateOwner","RuntimeBridge");
+            AddChild(_addressRoot);
+        };
+        yield return () => ImportAddressRoads(registry,worldMeshes,worldNodes);
+
+        AddressFacadeMount.PreparedWorldFaces? preparedWorldFaces=null;
+        yield return () => preparedWorldFaces=AddressFacadeMount.PrepareWorldFaces(this);
+
         var imported=new HashSet<Node3D>();
         foreach(var row in manifest.RootElement.GetProperty("buildings").EnumerateArray())
         {
-            var name=row.GetProperty("sourceName").GetString()!;
-            var replacement=_addressExtraBuildings.SingleOrDefault(e=>e.Building.Name==name);
-            if(replacement is not null)
-            {
-                // A rebuilt room keeps its authored manifest position as well
-                // as its registered IDs. Do not put it behind every background
-                // house merely because its geometry has an explicit owner.
-                if(imported.Add(replacement.Building))ImportAddressBuilding(replacement,interactionTargets);
-                continue;
-            }
-            var node=VisibleNodesNamed(name).FirstOrDefault();
-            if(node is null)continue; // Retired/hidden source bindings stay reserved in data.
-            // HidePresentationNode hides the meshes, not necessarily their root.
-            // The old greybox root must not become a second inhabited house.
-            if(node.HasMeta("authoredExteriorKitSuppressionReason") && !FindDescendants<MeshInstance3D>(node).Any(m=>m.Mesh is not null&&m.IsVisibleInTree()))
-            {
-                _addressInactiveBindings.Add(new("RESERVED_REPLACED_SOURCE",row.GetProperty("addressId").GetString()!,name+": "+node.GetMeta("authoredExteriorKitSuppressionReason").AsString()));
-                node.SetMeta("addressBindingInactive",true);
-                imported.Add(node);
-                continue;
-            }
-            if(!TryAddressDoor(node,row.TryGetProperty("primaryDoor",out var doorName)?doorName.GetString():null,out var door,out var outward))
-            {
-                _addressImportIssues.Add(new("DOOR_NOT_IMPORTED",row.GetProperty("addressId").GetString()!,node.GetPath().ToString()));
-                continue;
-            }
-            var access=AddressGround(door+outward*1.05f);
-            if(row.TryGetProperty("accessXZ",out var accessRow))
-            {
-                var a=accessRow.EnumerateArray().Select(x=>x.GetSingle()).ToArray();access=AddressGround(new(a[0],0,a[1]));
-            }
-            // The authored door offset can land inside the house's own wall or
-            // a porch volume: the audit then correctly reports that no human
-            // can stand there. Explicit accessXZ overrides (see
-            // URMAN_ADDRESS_PROPOSE_XZ diagnostics in AddressWorldSmokeTest)
-            // carry the corrected, audited points as checked-in data; import
-            // itself never drags points along stale transforms.
-            var addressId=row.GetProperty("addressId").GetString()!;
-            if(addressId=="ADR-BABAI")
-            {
-                var target=interactionTargets.FirstOrDefault(t=>t.Name=="HouseDoor");
-                if(target is not null)access=AddressGround(target.GlobalPosition+outward*.85f);
-            }
-            else if(addressId=="ADR-FAP")
-            {
-                var target=interactionTargets.FirstOrDefault(t=>t.TargetZoneId=="fap_clinic");
-                if(target is not null)access=AddressGround(target.GlobalPosition+outward*.85f);
-            }
-            string? signSurface=row.TryGetProperty("signSurface",out var surfaceRow)?surfaceRow.GetString():null;
-            var signOutward=outward;
-            if(signSurface is not null)
-            {
-                var surface=FindDescendants<MeshInstance3D>(node).Single(n=>n.Name==signSurface&&n.Mesh is not null&&n.IsVisibleInTree());
-                // Explicit facade policy accepts only the two source-confirmed
-                // exterior right-hand walls. It is separate from the door axis.
-                signOutward=surface.GlobalBasis*Vector3.Right;signOutward.Y=0;signOutward=signOutward.Normalized();
-            }
-            node.SetMeta("addressSignDoor",door);
-            node.SetMeta("addressSignPreferredOutward",signOutward);
-            var mounted=AddressFacadeMount.TryFind(node,door,signOutward,this,out var sign,out var mountedOutward,out var mountOwner,out var mountFailure,signSurface,
-                preparedWorldFaces:preparedWorldFaces);
-            if(mounted)signOutward=mountedOutward;
-            else
-                _addressImportIssues.Add(new("SIGN_MOUNT_NOT_FOUND",addressId,node.GetPath()+": "+mountFailure));
-            node.SetMeta("addressSignMountAvailable",mounted);
-            node.SetMeta("addressSignMountOwner",mountOwner);
-            var registration=new AddressBuildingRegistration(node,row.GetProperty("sourceKey").GetString()!,row.GetProperty("buildingId").GetString()!,
-                row.GetProperty("parcelId").GetString()!,addressId,row.GetProperty("streetId").GetString()!,row.GetProperty("number").GetString()!,
-                row.GetProperty("cadastral").GetString()!,access,sign,outward,row.GetProperty("role").GetString()!,SignOutward:signOutward,SignSurfaceName:signSurface);
-            ImportAddressBuilding(registration,interactionTargets);
-            imported.Add(node);
+            var building=row;
+            yield return () => ImportManifestAddressBuilding(
+                building,VisibleNodesNamed,interactionTargets,imported,preparedWorldFaces!,registry);
         }
-        // Only genuinely new source bindings remain after the manifest pass.
+
         foreach(var registration in _addressExtraBuildings)
-            if(imported.Add(registration.Building))ImportAddressBuilding(registration,interactionTargets);
+        {
+            var building=registration;
+            yield return () =>
+            {
+                if(IsLiveAddressNode(building.Building)&&imported.Add(building.Building))ImportAddressBuilding(building,interactionTargets,registry);
+            };
+        }
+
         if(manifest.RootElement.TryGetProperty("addressAliases",out var aliases))
+        {
             foreach(var alias in aliases.EnumerateObject())
             {
-                var canonical=alias.Value.GetString()!;
-                if(registry.Addresses.ContainsKey(canonical))registry.AddAddressAlias(alias.Name,canonical);
-                else _addressImportIssues.Add(new("ALIAS_TARGET_NOT_IMPORTED",alias.Name,canonical));
+                var item=alias;
+                yield return () =>
+                {
+                    var canonical=item.Value.GetString()!;
+                    if(registry.Addresses.ContainsKey(canonical))registry.AddAddressAlias(item.Name,canonical);
+                    else _addressImportIssues.Add(new("ALIAS_TARGET_NOT_IMPORTED",item.Name,canonical));
+                };
             }
+        }
+
         foreach(var inherited in _addressInheritedBuildings)
         {
-            if(!registry.TryResolve(inherited.PrimaryAddressId,out var address))throw new InvalidOperationException("Inherited building has no imported primary address: "+inherited.PrimaryAddressId);
-            ImportAddressAuxiliary(inherited.Building,inherited.SourceKey,registry.Buildings[address.BuildingId],inherited.Role);
-            imported.Add(inherited.Building);
+            var item=inherited;
+            yield return () =>
+            {
+                if(!IsLiveAddressNode(item.Building))return;
+                if(!registry.TryResolve(item.PrimaryAddressId,out var address))
+                    throw new InvalidOperationException("Inherited building has no imported primary address: "+item.PrimaryAddressId);
+                ImportAddressAuxiliary(item.Building,item.SourceKey,registry.Buildings[address.BuildingId],item.Role,registry);
+                imported.Add(item.Building);
+            };
         }
-        ImportStandaloneAddressParcels(imported);
-        // Every visible dwelling source must have an explicit persistent binding.
-        foreach(var node in worldNodes.Where(n=>n.IsVisibleInTree() && n.HasMeta("logicalAnchor") && !n.HasMeta("presentationOnlyInstance")))
+
+        foreach(var job in ImportStandaloneAddressParcelJobs(imported,VisibleNodesNamed,registry))yield return job;
+
+        foreach(var job in AuditUnboundDwellingsJobs(worldNodes,imported,nodeBatchSize))yield return job;
+
+        foreach(var job in ImportAddressAuxiliaryJobs(imported,worldNodes,registry,nodeBatchSize))yield return job;
+        yield return () => ImportAddressConstraints(registry);
+        yield return () => FinalizeAddressRegistry(registry);
+    }
+
+    private static bool IsLiveAddressNode(Node node)=>GodotObject.IsInstanceValid(node)&&node.IsInsideTree();
+
+    private IEnumerable<Action> AuditUnboundDwellingsJobs(IReadOnlyList<Node3D> worldNodes,HashSet<Node3D> imported,int batchSize)
+    {
+        for(var start=0;start<worldNodes.Count;start+=batchSize)
         {
-            if(imported.Contains(node))continue;
-            var dwelling=node.GetChildren().OfType<Node3D>().Any(child=>child.Name.ToString().Contains("_Dwelling",StringComparison.Ordinal)
-                || child.Name=="DwellingFacade_TimberPlaster");
-            if(dwelling)_addressImportIssues.Add(new("UNBOUND_DWELLING",node.Name.ToString(),node.GetMeta("logicalAnchor").AsString()));
+            var batchStart=start;
+            yield return () =>
+            {
+                var end=Math.Min(batchStart+batchSize,worldNodes.Count);
+                for(var index=batchStart;index<end;index++)
+                {
+                    var dwelling=worldNodes[index];
+                    if(!IsLiveAddressNode(dwelling)||!dwelling.IsVisibleInTree()||!dwelling.HasMeta("logicalAnchor")
+                        ||dwelling.HasMeta("presentationOnlyInstance")||imported.Contains(dwelling))continue;
+                    var hasDwelling=false;
+                    var childCount=dwelling.GetChildCount();
+                    for(var childIndex=0;childIndex<childCount;childIndex++)
+                    {
+                        if(dwelling.GetChild(childIndex) is not Node3D child)continue;
+                        var childName=child.Name.ToString();
+                        if(childName.Contains("_Dwelling",StringComparison.Ordinal)||child.Name=="DwellingFacade_TimberPlaster")
+                        {
+                            hasDwelling=true;
+                            break;
+                        }
+                    }
+                    if(hasDwelling)_addressImportIssues.Add(new("UNBOUND_DWELLING",dwelling.Name.ToString(),dwelling.GetMeta("logicalAnchor").AsString()));
+                }
+            };
         }
-        ImportAddressAuxiliaries(imported,worldNodes);
-        ImportAddressConstraints(registry);
+    }
+
+    private static void AddAddressStreetFromManifest(SettlementRegistry registry,JsonElement row)
+    {
+        var origin=row.GetProperty("origin");
+        registry.AddStreet(new(row.GetProperty("id").GetString()!,row.GetProperty("tatar").GetString()!,row.GetProperty("russian").GetString()!,
+            new(origin[0].GetDouble(),origin[1].GetDouble(),origin[2].GetDouble()),row.GetProperty("oddSide").GetString()!,row.GetProperty("protected").GetBoolean()));
+    }
+
+    private void ImportManifestAddressBuilding(JsonElement row,Func<string,IEnumerable<Node3D>> visibleNodesNamed,
+        IReadOnlyList<InteractionTarget> interactionTargets,HashSet<Node3D> imported,
+        AddressFacadeMount.PreparedWorldFaces preparedWorldFaces,SettlementRegistry registry)
+    {
+        var name=row.GetProperty("sourceName").GetString()!;
+        var replacement=_addressExtraBuildings.SingleOrDefault(e=>IsLiveAddressNode(e.Building)&&e.Building.Name==name);
+        if(replacement is not null)
+        {
+            // A rebuilt room keeps its authored manifest position as well as its
+            // registered IDs. Do not put it behind background houses.
+            if(IsLiveAddressNode(replacement.Building)&&imported.Add(replacement.Building))ImportAddressBuilding(replacement,interactionTargets,registry);
+            return;
+        }
+        var node=visibleNodesNamed(name).FirstOrDefault();
+        if(node is null)return; // Retired/hidden source bindings stay reserved in data.
+        // HidePresentationNode hides meshes, not necessarily the root. The old
+        // greybox root must not become a second inhabited house.
+        if(node.HasMeta("authoredExteriorKitSuppressionReason")
+            &&!FindDescendants<MeshInstance3D>(node).Any(m=>m.Mesh is not null&&m.IsVisibleInTree()))
+        {
+            _addressInactiveBindings.Add(new("RESERVED_REPLACED_SOURCE",row.GetProperty("addressId").GetString()!,
+                name+": "+node.GetMeta("authoredExteriorKitSuppressionReason").AsString()));
+            node.SetMeta("addressBindingInactive",true);
+            imported.Add(node);
+            return;
+        }
+        if(!TryAddressDoor(node,row.TryGetProperty("primaryDoor",out var doorName)?doorName.GetString():null,out var door,out var outward))
+        {
+            _addressImportIssues.Add(new("DOOR_NOT_IMPORTED",row.GetProperty("addressId").GetString()!,node.GetPath().ToString()));
+            return;
+        }
+        var access=AddressGround(door+outward*1.05f);
+        if(row.TryGetProperty("accessXZ",out var accessRow))
+        {
+            access=AddressGround(new(accessRow[0].GetSingle(),0,accessRow[1].GetSingle()));
+        }
+        // Explicit accessXZ values are audited data. Import never drags an
+        // entrance point along a stale transform.
+        var addressId=row.GetProperty("addressId").GetString()!;
+        if(addressId=="ADR-BABAI")
+        {
+            var target=interactionTargets.FirstOrDefault(t=>IsLiveAddressNode(t)&&t.Name=="HouseDoor");
+            if(target is not null)access=AddressGround(target.GlobalPosition+outward*.85f);
+        }
+        else if(addressId=="ADR-FAP")
+        {
+            var target=interactionTargets.FirstOrDefault(t=>IsLiveAddressNode(t)&&t.TargetZoneId=="fap_clinic");
+            if(target is not null)access=AddressGround(target.GlobalPosition+outward*.85f);
+        }
+        string? signSurface=row.TryGetProperty("signSurface",out var surfaceRow)?surfaceRow.GetString():null;
+        var signOutward=outward;
+        if(signSurface is not null)
+        {
+            var surface=FindDescendants<MeshInstance3D>(node).Single(n=>IsLiveAddressNode(n)&&n.Name==signSurface&&n.Mesh is not null&&n.IsVisibleInTree());
+            signOutward=surface.GlobalBasis*Vector3.Right;signOutward.Y=0;signOutward=signOutward.Normalized();
+        }
+        node.SetMeta("addressSignDoor",door);
+        node.SetMeta("addressSignPreferredOutward",signOutward);
+        var mounted=AddressFacadeMount.TryFind(node,door,signOutward,this,out var sign,out var mountedOutward,out var mountOwner,out var mountFailure,
+            signSurface,preparedWorldFaces);
+        if(mounted)signOutward=mountedOutward;
+        else _addressImportIssues.Add(new("SIGN_MOUNT_NOT_FOUND",addressId,node.GetPath()+": "+mountFailure));
+        node.SetMeta("addressSignMountAvailable",mounted);
+        node.SetMeta("addressSignMountOwner",mountOwner);
+        var registration=new AddressBuildingRegistration(node,row.GetProperty("sourceKey").GetString()!,row.GetProperty("buildingId").GetString()!,
+            row.GetProperty("parcelId").GetString()!,addressId,row.GetProperty("streetId").GetString()!,row.GetProperty("number").GetString()!,
+            row.GetProperty("cadastral").GetString()!,access,sign,outward,row.GetProperty("role").GetString()!,
+            SignOutward:signOutward,SignSurfaceName:signSurface);
+        ImportAddressBuilding(registration,interactionTargets,registry);
+        imported.Add(node);
+    }
+
+    private IEnumerable<Action> ImportAddressAuxiliaryJobs(HashSet<Node3D> primary,IReadOnlyList<Node3D> worldNodes,
+        SettlementRegistry registry,int batchSize)
+    {
+        var ownersByParent=new Dictionary<Node,List<Node3D>>();
+        foreach(var owner in primary)
+        {
+            if(!IsLiveAddressNode(owner)||!owner.HasMeta("building_id")||owner.HasMeta("addressInherited"))continue;
+            var parent=owner.GetParent();
+            if(parent is null)continue;
+            if(!ownersByParent.TryGetValue(parent,out var siblings))ownersByParent.Add(parent,siblings=[]);
+            siblings.Add(owner);
+        }
+
+        for(var start=0;start<worldNodes.Count;start+=batchSize)
+        {
+            var batchStart=start;
+            var candidates=new List<Node3D>();
+            yield return () =>
+            {
+                candidates.Clear();
+                var end=Math.Min(batchStart+batchSize,worldNodes.Count);
+                for(var index=batchStart;index<end;index++)
+                {
+                    var node=worldNodes[index];
+                    if(!IsLiveAddressNode(node)||!node.IsVisibleInTree()||!node.HasMeta("logicalAnchor")
+                        ||node.HasMeta("presentationOnlyInstance")||primary.Contains(node))continue;
+                    var hasShed=false;
+                    var childCount=node.GetChildCount();
+                    for(var childIndex=0;childIndex<childCount;childIndex++)
+                    {
+                        if(node.GetChild(childIndex) is Node3D child
+                            &&child.Name.ToString().StartsWith("OutbuildingShed_",StringComparison.Ordinal))
+                        {
+                            hasShed=true;
+                            break;
+                        }
+                    }
+                    if(hasShed)candidates.Add(node);
+                }
+            };
+
+            foreach(var candidate in candidates)
+            {
+                var node=candidate;
+                yield return () =>
+                {
+                    if(!IsLiveAddressNode(node)||!node.IsVisibleInTree()||!node.HasMeta("logicalAnchor")
+                        ||node.HasMeta("presentationOnlyInstance")||primary.Contains(node))return;
+                    var parent=node.GetParent();
+                    if(parent is null||!ownersByParent.TryGetValue(parent,out var owners))
+                    {
+                        _addressImportIssues.Add(new("AUXILIARY_OWNER_UNBOUND",node.Name.ToString(),"Explicit authored parcel ownership is required."));
+                        return;
+                    }
+                    Node3D? owner=null;
+                    foreach(var possibleOwner in owners)
+                    {
+                        if(!IsLiveAddressNode(possibleOwner)||possibleOwner.GetParent()!=parent
+                            ||!possibleOwner.HasMeta("building_id")||possibleOwner.HasMeta("addressInherited"))continue;
+                        if(owner is not null)
+                        {
+                            owner=null;
+                            break;
+                        }
+                        owner=possibleOwner;
+                    }
+                    if(owner is null)
+                    {
+                        _addressImportIssues.Add(new("AUXILIARY_OWNER_UNBOUND",node.Name.ToString(),"Explicit authored parcel ownership is required."));
+                        return;
+                    }
+                    var ownerId=owner.GetMeta("building_id").AsString();
+                    if(!registry.Buildings.TryGetValue(ownerId,out var main))
+                        throw new InvalidOperationException("Explicit auxiliary owner was not imported: "+node.Name);
+                    var source="act1/outbuilding/"+node.Name;
+                    ImportAddressAuxiliary(node,source,main,"shed",registry);
+                };
+            }
+        }
+    }
+
+    private void FinalizeAddressRegistry(SettlementRegistry registry)
+    {
         // ImportAddressRoads already built the final road graph. Registrations
         // above add addresses and constraints, not road vertices or streets.
         SetMeta("addressAccessCommitFrames",_addressAccessCommitFrames);
@@ -203,6 +405,7 @@ public partial class Act1ConnectedWorld
         SetMeta("addressRegistryCount",registry.Addresses.Count);
         SetMeta("addressImportIssues",_addressImportIssues.Count);
         SetMeta("addressInactiveBindings",_addressInactiveBindings.Count);
+        AddressRegistry=registry;
     }
 
     private void RegisterAuthoredAddressAuxiliaries(Func<string,IEnumerable<Node3D>> visibleNodesNamed)
@@ -285,9 +488,9 @@ public partial class Act1ConnectedWorld
         SetMeta("addressImportIssues",_addressImportIssues.Count);
     }
 
-    private void ImportAddressBuilding(AddressBuildingRegistration r,IReadOnlyList<InteractionTarget> interactionTargets)
+    private void ImportAddressBuilding(AddressBuildingRegistration r,IReadOnlyList<InteractionTarget> interactionTargets,SettlementRegistry registry)
     {
-        var registry=AddressRegistry!;
+        if(!IsLiveAddressNode(r.Building))return;
         var accessId="ACC-"+r.AddressId;
         var footprint=AddressFootprint(r.Building);
         IReadOnlyList<SettlementPoint> parcelPolygon;
@@ -356,7 +559,7 @@ public partial class Act1ConnectedWorld
         // Existing hero/public interactions continue to own their real doors.
         // Later imports add Read_/Knock_ targets with empty zone/dialogue IDs, so
         // the pre-address action snapshot preserves the old action predicate.
-        var hasDoorAction=interactionTargets.Any(t=>t.GlobalPosition.DistanceTo(r.AccessPoint+Vector3.Up)<2.6f
+        var hasDoorAction=interactionTargets.Any(t=>IsLiveAddressNode(t)&&t.GlobalPosition.DistanceTo(r.AccessPoint+Vector3.Up)<2.6f
             && (t.TargetZoneId.Length>0 || t.DialogueId.Length>0));
         if(r.Role=="residential" && r.AddressId!="ADR-BABAI" && !hasDoorAction)
         {
@@ -378,29 +581,11 @@ public partial class Act1ConnectedWorld
             };
         }
     }
-    private void ImportAddressAuxiliaries(HashSet<Node3D> primary,IReadOnlyList<Node3D> worldNodes)
+    private void ImportAddressAuxiliary(Node3D node,string source,SettlementBuilding main,string role,SettlementRegistry registry)
     {
-        var registry=AddressRegistry!;
-        foreach(var node in worldNodes.Where(n=>n.IsVisibleInTree() && n.HasMeta("logicalAnchor") && !n.HasMeta("presentationOnlyInstance")))
-        {
-            if(primary.Contains(node))continue;
-            var name=node.Name.ToString();
-            if(!node.GetChildren().OfType<Node3D>().Any(n=>n.Name.ToString().StartsWith("OutbuildingShed_",StringComparison.Ordinal)))continue;
-            // Shared authored parcel parent is ownership. Distance is not identity:
-            // inserting or moving a neighbour must never transfer a shed to it.
-            var owners=primary.Where(p=>p.GetParent()==node.GetParent() && p.HasMeta("building_id") && !p.HasMeta("addressInherited")).ToArray();
-            if(owners.Length!=1){_addressImportIssues.Add(new("AUXILIARY_OWNER_UNBOUND",name,"Explicit authored parcel ownership is required."));continue;}
-            var owner=owners[0];
-            var ownerId=owner.GetMeta("building_id").AsString();
-            var main=registry.Buildings[ownerId];
-            var source="act1/outbuilding/"+name;
-            ImportAddressAuxiliary(node,source,main,"shed");
-        }
-    }
-    private void ImportAddressAuxiliary(Node3D node,string source,SettlementBuilding main,string role)
-    {
+        if(!IsLiveAddressNode(node))return;
         var id=SettlementRegistry.StableId("BLD",source);
-        AddressRegistry!.RegisterAuxiliary(new(id,source,main.ParcelId,main.AddressId,role,AddressPoint(node.GlobalPosition),AddressFootprint(node)));
+        registry.RegisterAuxiliary(new(id,source,main.ParcelId,main.AddressId,role,AddressPoint(node.GlobalPosition),AddressFootprint(node)));
         node.SetMeta("building_id",id);node.SetMeta("parcel_id",main.ParcelId);node.SetMeta("address_id",main.AddressId!);
         node.SetMeta("addressInherited",true);node.SetMeta("settlement_source_key",source);
     }
@@ -482,7 +667,7 @@ public partial class Act1ConnectedWorld
         registry.Graph.Rebuild(registry.Streets);
         foreach(var (name,street) in new[]{("ZiratWestHoldingAccess","usal"),("EastStreetPlotAccessPath","urman"),("ConnectiveWestHouseDrive","tukay"),("ReturnEastFarmDrive","tukay"),("FapClinicEntryPath","urman")})
         {
-            var mesh=worldMeshes.FirstOrDefault(m=>m.Name==name && m.Mesh is ArrayMesh && m.IsVisibleInTree());
+            var mesh=worldMeshes.FirstOrDefault(m=>IsLiveAddressNode(m)&&m.Name==name && m.Mesh is ArrayMesh && m.IsVisibleInTree());
             if(mesh?.Mesh is not ArrayMesh array)continue;
             using var plateArrays=array.SurfaceGetArrays(0);
             var vertices=plateArrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
@@ -498,7 +683,7 @@ public partial class Act1ConnectedWorld
                 registry.Graph.AddRoad(new("surface-link/"+name,street,[link.Point,points[0]],1.1,"snow_trampled",SettlementTravelMode.Foot));
             registry.Graph.AddRoad(new("surface/"+name,street,points,1.1,"snow_trampled",SettlementTravelMode.Foot));
         }
-        foreach(var node in worldNodes.Where(n=>n.HasMeta("routePolyline")))
+        foreach(var node in worldNodes.Where(n=>IsLiveAddressNode(n)&&n.HasMeta("routePolyline")))
         {
             var points=node.GetMeta("routePolyline").AsString().Split('|').Select(x=>x.Split(','))
                 .Where(x=>x.Length==2).Select(x=>AddressPoint(AddressGround(new(float.Parse(x[0],CultureInfo.InvariantCulture),0,float.Parse(x[1],CultureInfo.InvariantCulture))))).ToArray();

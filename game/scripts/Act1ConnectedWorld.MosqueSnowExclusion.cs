@@ -27,13 +27,13 @@ public partial class Act1ConnectedWorld
             new(-1.29f, 1.35f, 0), new(1.40f, 1.50f, 1.70f));
     }
 
-    private void ExcludeMosqueInteriorSnow()
+    private void ExcludeMosqueInteriorSnow(IEnumerable<MeshInstance3D>? candidates = null)
     {
         if (_mosqueRoom is null) return;
         var kit = GetNode<Node3D>("Act1CoreWorldGreybox/AgentBExteriorWorld/AgentB_TerrainRoadKit");
-        foreach (var mesh in FindDescendants<MeshInstance3D>(this).ToArray())
+        foreach (var mesh in candidates ?? FindDescendants<MeshInstance3D>(this).ToArray())
         {
-            if (!mesh.IsVisibleInTree() || mesh.Mesh is not ArrayMesh) continue;
+            if (!IsInstanceValid(mesh) || !mesh.IsVisibleInTree() || mesh.Mesh is not ArrayMesh) continue;
             var name = mesh.Name.ToString();
             var importedGround = kit.IsAncestorOf(mesh) && name != "Terrain_Main"
                 && (name.StartsWith("Grade_", StringComparison.Ordinal)

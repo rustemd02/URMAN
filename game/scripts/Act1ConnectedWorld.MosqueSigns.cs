@@ -12,13 +12,12 @@ public partial class Act1ConnectedWorld
         var key = Key(cell);
         if (_mosquePrints.TryGetValue(key, out var material)) return material;
         var path = "res://assets/materials/mosque/" + folder + "/" + file + ".png";
-        // Only crops are rendered. Don't retain a full atlas in the finish cache
-        // or upload a loose PNG just to read it back.
-        // A checkout can contain both the PNG and an imported GPU texture.
-        // Decode the original directly, reserving readback for packed builds.
-        using var source = System.IO.File.Exists(ProjectSettings.GlobalizePath(path))
-            ? Image.LoadFromFile(path)
-            : ResourceLoader.Load<Texture2D>(path)?.GetImage();
+        // Use the same imported atlas in the editor and packaged builds.
+        // Only a checkout before its first import needs the loose PNG.
+        var texture = ResourceLoader.Exists(path) ? ResourceLoader.Load<Texture2D>(path) : null;
+        var loosePath = ProjectSettings.GlobalizePath(path);
+        using var source = texture?.GetImage() ??
+            (System.IO.File.Exists(loosePath) ? Image.LoadFromFile(loosePath) : null);
         if (source is null || source.IsEmpty() || (source.IsCompressed() && source.Decompress() != Error.Ok))
             throw new InvalidOperationException("Cannot decode mosque print: " + path);
         // Cut the cells used together by the hall and office in one decode.

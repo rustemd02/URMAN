@@ -117,7 +117,7 @@ public partial class Act1ConnectedWorld
         foreach (var job in ProfileAuthoredBuildJobs("market", BuildMilashMarketJobs())) yield return job;
         yield return () => BuildShopUses();
         yield return () => ProfileWorldBuildStep("clear-gorge", ClearGorgeOfLegacyPresentation);
-        yield return () => ProfileWorldBuildStep("addresses", BuildAddressRegistry);
+        foreach (var job in ProfileAuthoredBuildJobs("addresses", BuildAddressRegistryJobs())) yield return job;
         yield return () => DressClinicAndCouncil();
         yield return () => FinishServiceDetails();
         yield return () =>
@@ -232,6 +232,8 @@ public partial class Act1ConnectedWorld
         yield return () => RegisterFacilityPrecipitationShelters();
         if (VillageSeason.Winter) yield return () => ProfileWorldBuildStep("snow-trample-bind", () =>
             GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld").PrepareSnowTrampleSurfaces(this));
+        if (DeferBuildOnReady && !_studioPreview)
+            foreach (var job in ProfileAuthoredBuildJobs("snow-relief", ClipSnowReliefJobs())) yield return job;
         yield return () => IsBuilt = true;
     }
 

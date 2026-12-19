@@ -77,14 +77,17 @@ public partial class Act1ConnectedWorld
             };
         }
         if (_studioPreview) yield break;
+        // Occluders read the original wall meshes before any house is batched.
+        var attachedOccluders = 0;
         yield return () =>
         {
             using var naming = InvariantNameScope();
-            var attachedOccluders = AttachPrivateVariantAOuterWallOccluders(authoredWorld);
-            BatchPrivateVariantAStaticMeshes(authoredWorld, houseIds);
-            if (attachedOccluders > 0 && !DeferBuildOnReady)
-                EnableConnectedWorldOcclusionCulling();
+            attachedOccluders = AttachPrivateVariantAOuterWallOccluders(authoredWorld);
         };
+        foreach (var job in BatchPrivateVariantAStaticMeshJobs(authoredWorld, houseIds))
+            yield return job;
+        if (attachedOccluders > 0 && !DeferBuildOnReady)
+            yield return EnableConnectedWorldOcclusionCulling;
     }
 
     private static void GraftVariantAPbr(Node3D houseRoot, PackedScene packed)

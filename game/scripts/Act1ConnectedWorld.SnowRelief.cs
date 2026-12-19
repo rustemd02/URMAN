@@ -31,36 +31,82 @@ public partial class Act1ConnectedWorld
 
     private void ClipSnowReliefUnderStructures()
     {
-        if (_snowReliefClipped) return;
+        foreach (var job in ClipSnowReliefJobs()) job();
+    }
+
+    private IEnumerable<Action> ClipSnowReliefJobs()
+    {
+        if (_snowReliefClipped) yield break;
         _snowReliefClipped = true;
-        if (!VillageSeason.Winter) return;
+        if (!VillageSeason.Winter) yield break;
         // VIS-077/079, in this order and only once: publish the one exclusion set
         // (RoadInfo + access lines + solids + footprints), lay the large-mass tier while the
         // clipper can still trim it against the buildings, then break and reprofile the
         // street banks so no required approach is buried. Only after that does the relief
         // clip run, so every new mesh obeys the same rule as the authored ones.
-        PublishSnowExclusions();
-        BuildWinterSnowMass();
-        ReworkStreetSnowBanks();
-        var boxes = new List<(Transform3D Inverse, Vector3 Half, Aabb Bounds)>();
-        foreach (var shape in FindDescendants<CollisionShape3D>(this))
+        yield return PublishSnowExclusions;
+        yield return BuildWinterSnowMass;
+
+        // The drifts are the last nodes added. Later passes only swap mesh
+        // resources or hide a surface. Keep their tree order and recheck the
+        // live material and visibility after each pass.
+        MeshInstance3D[] surfaces = [];
+        yield return () => surfaces = FindDescendants<MeshInstance3D>(this).ToArray();
+        var banks = new List<MeshInstance3D>();
+        var candidates = new List<MeshInstance3D>();
+        var terrain = _mosqueRoom is null ? null
+            : GetNode<Node3D>("Act1CoreWorldGreybox/AgentBExteriorWorld/AgentB_TerrainRoadKit");
+        foreach (var batch in surfaces.Chunk(256))
+            yield return () =>
+            {
+                foreach (var mesh in batch)
+                {
+                    if (!IsInstanceValid(mesh)) continue;
+                    if (mesh.Name.ToString().StartsWith("StreetBank", StringComparison.Ordinal)) banks.Add(mesh);
+                    if (mesh.Mesh is ArrayMesh && mesh.IsVisibleInTree()
+                        && (IsSnowRelief(mesh) || (terrain is not null && terrain.IsAncestorOf(mesh))))
+                        candidates.Add(mesh);
+                }
+            };
+        yield return () =>
         {
-            if (shape.Disabled || shape.Shape is not BoxShape3D box || !shape.IsInsideTree()) continue;
-            if (shape.GetParent() is not StaticBody3D body || body.CollisionLayer == 0) continue;
-            // Solid architecture only: at least a metre across both ways (walls, plinths,
-            // porches, decks); rails, posts and fence boards may stand in a drift.
-            if (Mathf.Min(box.Size.X, box.Size.Z) < 1f) continue;
-            var transform = shape.GlobalTransform;
-            boxes.Add((transform.AffineInverse(), box.Size * .5f, transform * new Aabb(-box.Size * .5f, box.Size)));
-        }
+            _streetSnowBanks ??= banks.ToArray();
+            ReworkStreetSnowBanks();
+        };
+
+        var boxes = new List<(Transform3D Inverse, Vector3 Half, Aabb Bounds)>();
+        CollisionShape3D[] shapes = [];
+        yield return () => shapes = FindDescendants<CollisionShape3D>(this).ToArray();
+        foreach (var batch in shapes.Chunk(256))
+            yield return () => AddBoxes(batch);
         boxes.AddRange(_interiorSnowClippers);
         int meshes = 0, dropped = 0;
-        foreach (var mesh in FindDescendants<MeshInstance3D>(this).ToArray())
+        foreach (var mesh in candidates)
+            yield return () => ClipMesh(mesh);
+        yield return () => GD.Print($"act1-snow-relief: clipped meshes={meshes} triangles={dropped} solids={boxes.Count} addedVertices={SnowSurfaceSplitter.AddedVertices}");
+        yield return () => ExcludeMosqueInteriorSnow(candidates);
+        yield return () => SummarizeSnowElevation(candidates);
+
+        void AddBoxes(CollisionShape3D[] batch)
         {
-            if (mesh.Mesh is not ArrayMesh source || !IsSnowRelief(mesh)) continue;
+            foreach (var shape in batch)
+            {
+                if (!IsInstanceValid(shape) || shape.Disabled || shape.Shape is not BoxShape3D box || !shape.IsInsideTree()) continue;
+                if (shape.GetParent() is not StaticBody3D body || body.CollisionLayer == 0) continue;
+                // Solid architecture only: at least a metre across both ways (walls, plinths,
+                // porches, decks); rails, posts and fence boards may stand in a drift.
+                if (Mathf.Min(box.Size.X, box.Size.Z) < 1f) continue;
+                var transform = shape.GlobalTransform;
+                boxes.Add((transform.AffineInverse(), box.Size * .5f, transform * new Aabb(-box.Size * .5f, box.Size)));
+            }
+        }
+
+        void ClipMesh(MeshInstance3D mesh)
+        {
+            if (!IsInstanceValid(mesh) || mesh.Mesh is not ArrayMesh source || !IsSnowRelief(mesh)) return;
             var bounds = mesh.GlobalTransform * source.GetAabb();
             var near = boxes.Where(box => box.Bounds.Grow(.6f).Intersects(bounds)).ToArray();
-            if (near.Length == 0) continue;
+            if (near.Length == 0) return;
             // Up to 60 cm below a deck or slab still counts: snow does not lie under a
             // footbridge or porch, it would only show through the gaps.
             bool InWindow((Transform3D Inverse, Vector3 Half, Aabb Bounds) box, Vector3 point)
@@ -128,16 +174,11 @@ public partial class Act1ConnectedWorld
                 result.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
                 result.SurfaceSetMaterial(result.GetSurfaceCount() - 1, source.SurfaceGetMaterial(s));
             }
-            if (!changed) continue;
+            if (!changed) { result.Dispose(); return; }
             mesh.Mesh = result;
             mesh.SetMeta("snowClippedUnderStructures", true);
             meshes++;
         }
-        GD.Print($"act1-snow-relief: clipped meshes={meshes} triangles={dropped} solids={boxes.Count} addedVertices={SnowSurfaceSplitter.AddedVertices}");
-        // VIS-077: the static half of the acceptance — the relief that stands in the world
-        // right now, counted in authored elevation bands, without a texture in sight.
-        ExcludeMosqueInteriorSnow();
-        SummarizeSnowElevation();
     }
 
     /// <summary>
@@ -145,15 +186,15 @@ public partial class Act1ConnectedWorld
     /// reports how many 12 cm elevation levels actually exist. The card asks for at least
     /// two levels besides the shader's micro displacement; a flat white world scores one.
     /// </summary>
-    private void SummarizeSnowElevation()
+    private void SummarizeSnowElevation(IEnumerable<MeshInstance3D> candidates)
     {
         var rises = new List<float>();
         var meshes = 0;
         const int stride = 8;
         const int sampleBudget = 40_000;
-        foreach (var mesh in FindDescendants<MeshInstance3D>(this).ToArray())
+        foreach (var mesh in candidates)
         {
-            if (mesh.Mesh is not ArrayMesh source || !IsSnowRelief(mesh)) continue;
+            if (!IsInstanceValid(mesh) || mesh.Mesh is not ArrayMesh source || !IsSnowRelief(mesh)) continue;
             meshes++;
             for (var s = 0; s < source.GetSurfaceCount(); s++)
             {

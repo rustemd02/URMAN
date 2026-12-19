@@ -97,7 +97,7 @@ internal static class AddressFacadeMount
                 var prepared=_meshes[index];
                 if(!prepared.WorldBounds.Intersects(bounds))continue;
                 var mesh=prepared.Instance;
-                if(mesh.Mesh is null||!mesh.IsVisibleInTree())continue;
+                if(!GodotObject.IsInstanceValid(mesh)||!mesh.IsInsideTree()||mesh.Mesh is null||!mesh.IsVisibleInTree())continue;
                 if(mesh.GetParent() is AddressSignVisualComponent)continue;
                 var faces = prepared.Faces;
                 if(faces is null)

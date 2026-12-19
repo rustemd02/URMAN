@@ -19,7 +19,7 @@ public partial class Act1ConnectedWorld
         public readonly Dictionary<string, VariantAPbrBatchGeometry> Geometry = new(StringComparer.Ordinal);
     }
 
-    private static void BatchPrivateVariantAStaticMeshes(AuthoredWorldDirector world,
+    private static IEnumerable<Action> BatchPrivateVariantAStaticMeshJobs(AuthoredWorldDirector world,
         IReadOnlyList<string> houseIds)
     {
         // Both the imported ArrayMesh and the derived exact batches stay local to
@@ -30,14 +30,18 @@ public partial class Act1ConnectedWorld
         var batchCount = 0;
         foreach (var houseId in houseIds)
         {
-            var house = world.ObjectRoot(houseId);
-            var candidate = house?.GetNodeOrNull<Node3D>(VariantAPbrDwellingPath + "/" + VariantAPbrMountedRootName);
-            if (candidate is null || !candidate.IsVisibleInTree()) continue;
-            var published = BatchParcelMeshes(candidate, VariantAPbrMeshPrefix, cache);
-            sourceCount += published.Sources;
-            batchCount += published.Batches;
+            yield return () =>
+            {
+                using var naming = InvariantNameScope();
+                var house = world.ObjectRoot(houseId);
+                var candidate = house?.GetNodeOrNull<Node3D>(VariantAPbrDwellingPath + "/" + VariantAPbrMountedRootName);
+                if (candidate is null || !candidate.IsVisibleInTree()) return;
+                var published = BatchParcelMeshes(candidate, VariantAPbrMeshPrefix, cache);
+                sourceCount += published.Sources;
+                batchCount += published.Batches;
+            };
         }
-        GD.Print($"world-build-profile|private-house-render|sources={sourceCount} batches={batchCount} shared_meshes={cache.Geometry.Count}");
+        yield return () => GD.Print($"world-build-profile|private-house-render|sources={sourceCount} batches={batchCount} shared_meshes={cache.Geometry.Count}");
     }
 
     private static (int Sources, int Batches) BatchParcelMeshes(Node3D candidate, string prefix, ParcelBatchCache cache)
