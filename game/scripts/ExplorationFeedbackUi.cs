@@ -195,7 +195,7 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
         var gamepad = IsPlayerAvailable(_player) && _player!.CurrentInputDevice == "gamepad";
         var journalHint = InputBindingService.ActionHint("journal", gamepad);
         Present(new("photo-acquired:" + photo.PhotoId, photo.Title,
-            $"Снимок добавлен · {journalHint} открыть книгу", null));
+            $"Снимок добавлен · {journalHint} → Фотоальбом", null));
     }
 
     private void OnBoundary(string boundary)

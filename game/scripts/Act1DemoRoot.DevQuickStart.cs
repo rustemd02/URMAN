@@ -51,7 +51,9 @@ public partial class Act1DemoRoot
     {
         if (inputEvent is not InputEventKey { Pressed: true, Echo: false } key
             || key.AltPressed || key.CtrlPressed || key.MetaPressed || key.ShiftPressed
-            || key.Keycode is not (Key.F5 or Key.F6) || !_playerSessionSelected || MainMenuVisible)
+            || key.Keycode is not (Key.F5 or Key.F6) || !_playerSessionSelected || MainMenuVisible
+            || GetTree().GetFirstNodeInGroup("settings_ui") is SettingsUi { IsOpen: true }
+            || InputBindingService.FindKeyboardConflicts(key.Keycode, "").Count != 0)
             return false;
         GetViewport().SetInputAsHandled();
         if (_pauseMenu?.IsOpen == true) _pauseMenu.Resume();

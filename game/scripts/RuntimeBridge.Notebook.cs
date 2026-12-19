@@ -10,11 +10,24 @@ public partial class RuntimeBridge
 {
     public const float MapExplorationCellSize = 18f;
     private const string MapExplorationPrefix = "notebook/map/explored/";
+    private const string SchoolCopyRoute = "notebook/route/school-copy";
     private const int MaximumMapCell = 4096;
     private int _mapCheckpointRevision;
 
     public SettlementRegistry? NotebookSettlement =>
         (GetTree().GetFirstNodeInGroup("act1_connected_world") as Act1ConnectedWorld)?.AddressRegistry;
+
+    internal bool SchoolCopyRouteTracked => _kernel is not null && !IsPhotoBookProjectionDeferred
+        && SelectWorldProps().TryGetProperty(SchoolCopyRoute, out var route) && route.ValueKind == JsonValueKind.Object
+        && route.TryGetProperty("tracked", out var tracked) && tracked.ValueKind == JsonValueKind.True;
+
+    internal async Task<bool> SetSchoolCopyRouteAsync(bool tracked)
+    {
+        if (_kernel is not { } session || IsPhotoBookProjectionDeferred || NeedsPhysicalRecovery) return false;
+        return await DispatchWorldPropsAsync(new JsonArray(new JsonObject
+            { ["propId"] = SchoolCopyRoute, ["tracked"] = tracked }))
+            && ReferenceEquals(session, _kernel) && await SaveCheckpointAsync(force: true);
+    }
 
     public static Vector2I MapExplorationCell(Vector3 position) => new(
         Mathf.FloorToInt(position.X / MapExplorationCellSize),

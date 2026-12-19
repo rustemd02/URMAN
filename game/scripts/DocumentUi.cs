@@ -213,6 +213,7 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
         _screen.Visible = true;
         SetPlayerModal(true);
         _images.ShowPicture(true);
+        (confirm is null ? _close : _save).GrabFocus();
         return true;
     }
 

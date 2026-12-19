@@ -359,7 +359,11 @@ public partial class SettingsUi : CanvasLayer, IAccessibilitySettingsTarget
         if (keepModal)
         {
             Input.MouseMode = Input.MouseModeEnum.Visible;
-            if (pauseMenu is { IsOpen: true }) pauseMenu.SettingsButton?.GrabFocus();
+            if (pauseMenu is { IsOpen: true })
+            {
+                pauseMenu.RefreshShortcutHints();
+                pauseMenu.SettingsButton?.GrabFocus();
+            }
             else if (mainMenu is { IsDismissed: false }) mainMenu.SettingsButton?.GrabFocus();
         }
         _player = null;

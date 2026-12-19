@@ -67,6 +67,9 @@ public partial class Act1ConnectedWorld
         // Painted red-brown floor boards: the same textured planking, tinted.
         var floorPaint = (StandardMaterial3D)CivicSurfaceLibrary.Parquet().Duplicate();
         floorPaint.AlbedoColor = new Color(1f, .66f, .52f);
+        floorPaint.ClearcoatEnabled = false;
+        floorPaint.Roughness = .62f;
+        floorPaint.MetallicSpecular = .25f;
         CivicSurfaceLibrary.Floor(school, "GroundFloor", new(ix*2, iz*2), new(0,.002f,0)).MaterialOverride = floorPaint;
         SBox(school, null, "SchoolCeiling", new(ix*2,.08f,iz*2), new(0,h-.04f,0), cream, shadow:false);
         var corridorWall = SWall(school, "CorridorWall0", new(0,0,corridorZ), 0, ix*2, h, partition, mint, wallDado, trim,
@@ -155,7 +158,7 @@ public partial class Act1ConnectedWorld
             {
                 Name = "Downlight", RotationDegrees = new(-90,0,0),
                 LightEnergy = spread > 2f ? 3.8f : 2.45f,
-                LightColor = milkGlass.Emission, LightSize = .14f,
+                LightColor = milkGlass.Emission, LightSize = .14f, LightSpecular = .35f,
                 SpotRange = 4.65f, SpotAngle = Mathf.RadToDeg(Mathf.Atan(spread/y)),
                 SpotAngleAttenuation = .62f, ShadowEnabled = shadow && GraphicsQuality.Preset == "high",
                 DistanceFadeEnabled = true, DistanceFadeBegin = 32f, DistanceFadeLength = 8f
@@ -165,6 +168,17 @@ public partial class Act1ConnectedWorld
             switched.Add(cone);
         }
         Batten("StaffReadingLamp", -7.98f, -3.4f, 1.58f, shadow:true);
+        // The narrow cone lights the album. A small diffuse reflection off
+        // the desk reaches the reader without crossing the partition.
+        var deskBounce = new OmniLight3D
+        {
+            Name = "StaffDeskBounce", Position = new(-7.74f, 1.42f, -2.94f),
+            LightColor = milkGlass.Emission, LightEnergy = .34f, LightSpecular = 0f,
+            OmniRange = 1.42f, ShadowEnabled = false,
+            DistanceFadeEnabled = true, DistanceFadeBegin = 10f, DistanceFadeLength = 3f
+        };
+        school.AddChild(deskBounce);
+        switched.Add(deskBounce);
         Batten("JuniorLamp", -3.35f, -1.26f, 2.66f);
         Batten("SeniorLamp", 2.35f, -1.26f, 2.66f);
         Batten("MuseumLamp", 7.46f, -2.96f, 2.06f, shadow:true);
@@ -263,7 +277,7 @@ public partial class Act1ConnectedWorld
             CivicSurfaceLibrary.Face("craft_details_v1_atlas.png",2,4,2),.001f);
         journal.RotationDegrees = new(-90,0,0);
         PublicDocument(school, "school-staff-note", table + new Vector3(.438f,.013f,0), Vector3.Zero, new(.39f,.28f), flat:true);
-        SquareLook(school, "SchoolRegister", "Осмотреть журнал", register + Vector3.Up*.052f, new(.335f,.094f,.25f),
+        SquareLook(school, "SchoolRegister", "Осмотреть классный журнал", register + Vector3.Up*.052f, new(.335f,.094f,.25f),
             "Классный журнал. На последней странице подряд одиннадцать фамилий. Раньше страницы кончались раньше, чем классы.");
         BuildSchoolPhotoCopyRequest(school);
         PublicShelf(school, "StaffBooks", new(-9.45f,0,.35f), 1.9f, 1.63f, .33f, yaw:-90);
@@ -297,27 +311,50 @@ public partial class Act1ConnectedWorld
 
     private void BuildSchoolPhotoCopyRequest(Node3D school)
     {
-        var sourceFolder = new Node3D { Name = "SchoolPhotoCopySourceFolder", Position = SchoolPlan.StaffDesk + new Vector3(-.48f,0,-.08f) };
+        const float width = .315f, depth = .208f, halfDepth = depth * .5f, stackHeight = .029f, lidHeight = .010f;
+        const string requestCopy = "Попросить копию школьного снимка";
+        var sourceFolder = new Node3D { Name = "SchoolPhotoCopySourceFolder", Position = SchoolPlan.StaffDesk + new Vector3(-.48f,0,-.037f) };
         school.AddChild(sourceFolder);
         sourceFolder.SetMeta("presentationRole", "school album opens on the table before its photograph can be identified");
         sourceFolder.SetMeta("originalPolicy", "copy/request presentation; existing school originals remain in place");
         SetSchoolPhotoCopyMetadata(sourceFolder, SchoolPhotoCopySourceInteraction);
-        RuralPropGeometry.Block(sourceFolder, "FolderPageStack", new(.202f, .012f, .145f), new(0, .012f, 0),
-            Mat("e8dfc8", "paper"), .002f);
-        var coverHinge = new Node3D { Name = "FolderCoverHinge", Position = new(0, .026f, -.078f) };
+        var binding = RuralPropMaterials.Surface("cloth", "a65335");
+        var pages = Mat("eddbb6", "paper");
+        var brass = RuralPropMaterials.Surface("brass", "ffda94");
+        RuralPropGeometry.Block(sourceFolder, "FolderBack", new(width, .005f, depth), new(0, .0025f, 0), binding, .0015f);
+        RuralPropGeometry.Block(sourceFolder, "FolderPageStack", new(.305f, .022f, .194f), new(0, .016f, .003f), pages, .0015f);
+        RuralPropGeometry.Block(sourceFolder, "FolderMount", new(.303f, .001f, .192f), new(0, .0275f, .003f),
+            Mat("594634", "paper"), .0004f);
+        RuralPropGeometry.Block(sourceFolder, "FolderSpine", new(width, .025f, .010f), new(0, .0175f, -.099f),
+            RuralPropMaterials.Surface("cloth", "643123"), .002f);
+        var coverHinge = new Node3D { Name = "FolderCoverHinge" };
         sourceFolder.AddChild(coverHinge);
-        RuralPropGeometry.Block(coverHinge, "FolderCover", new(.222f, .012f, .156f), new(0, 0, .078f),
-            RuralPropMaterials.Surface("cloth", "495449"), .004f);
-        RuralPropGeometry.Block(sourceFolder, "FolderSpine", new(.222f, .021f, .012f), new(0, .015f, -.078f),
-            RuralPropMaterials.Surface("upholstery", "5b6254"), .002f);
+        RuralPropGeometry.Block(coverHinge, "FolderCover", new(width, .008f, depth), new(0, 0, halfDepth), binding, .002f);
+        RuralPropGeometry.Block(coverHinge, "Endpaper", new(.302f, .001f, .194f), new(0, -.0045f, halfDepth), pages, .0004f);
+        // A stamped frame and folded corner guards distinguish the album from the
+        // green class register. The closed cover never carries the hidden print.
+        void Foil(float x, float z, float w, float d) =>
+            RuralPropGeometry.Part(coverHinge, "BrassTrim", RuralPropGeometry.ChamferBox(new(w, .001f, d), .00025f),
+                new(x, .0045f, halfDepth + z), brass);
+        foreach (var side in new[] { -1f, 1f })
+        {
+            Foil(0, side * .054f, .164f, .003f);
+            Foil(side * .0805f, 0, .003f, .105f);
+            foreach (var end in new[] { -1f, 1f })
+            {
+                Foil(side * .136f, end * .097f, .038f, .009f);
+                Foil(side * .1505f, end * .080f, .009f, .025f);
+            }
+        }
+        BatchSquareFurniture(coverHinge, "school-photo-album-cover");
         var texture = ResourceLoader.Load<Texture2D>(SchoolPhotoCopyFront)
             ?? throw new InvalidOperationException("The school album photograph is missing: " + SchoolPhotoCopyFront);
         var front = new MeshInstance3D
         {
             Name = "SchoolOriginalPhotoFront",
-            Position = new(0, .0185f, 0),
+            Position = new(0, .0285f, .003f),
             RotationDegrees = new(-90, 0, 0),
-            Mesh = new QuadMesh { Size = new(.18f, .12f) },
+            Mesh = new QuadMesh { Size = new(.258f, .172f) },
             MaterialOverride = new StandardMaterial3D
             {
                 AlbedoTexture = texture, AlbedoColor = Colors.White, Roughness = 1, MetallicSpecular = 0,
@@ -328,12 +365,22 @@ public partial class Act1ConnectedWorld
         sourceFolder.AddChild(front);
         front.SetMeta("assetSource", SchoolPhotoCopyFront);
         front.SetMeta("photoId", "S-SCHOOL");
-        AddSchoolCopyContact(sourceFolder, "FolderContact", new(.222f, .04f, .156f));
+        var stackSize = new Vector3(width, stackHeight, depth);
+        var stackCenter = Vector3.Up * (stackHeight * .5f);
+        var contact = AddSchoolCopyContact(sourceFolder, "FolderContact", stackSize);
+        // The camera ray sees both solid and interaction layers. Keep the two
+        // footprints identical but let it reach the usable face 4 mm first.
         var sourceTarget = FacilityTarget("SchoolPhotoCopySource", SchoolPhotoCopySourceInteraction,
-            "Открыть школьный альбом", school,
-            sourceFolder.Position + Vector3.Up*.02f, new(.20f, .09f, .14f));
+            "Открыть школьный альбом", school, sourceFolder.Position + stackCenter + Vector3.Up * .004f, stackSize);
+        var lidShape = new BoxShape3D { Size = new(width, lidHeight, depth) };
+        var lidContact = new CollisionShape3D { Name = "CoverContact", Shape = lidShape };
+        var lidRay = new CollisionShape3D { Name = "CoverRay", Shape = lidShape };
+        contact.AddChild(lidContact);
+        sourceTarget.AddChild(lidRay);
         SetSchoolPhotoCopyMetadata(sourceTarget, SchoolPhotoCopySourceInteraction);
         RegisterPublicUse("school", sourceTarget, sourceFolder);
+        var permissionTarget = FacilityTarget("SchoolPhotoCopyPermission", SchoolPhotoCopyPermissionInteraction,
+            requestCopy, school, SchoolPlan.Staff + Vector3.Up*1.32f, new(.62f, .62f, .62f));
 
         // Opening the actual source grants no knowledge. The existing image
         // reader makes it legible and owns an explicit inspection confirmation;
@@ -344,10 +391,16 @@ public partial class Act1ConnectedWorld
         Func<bool>? sourceInspection = null;
         void ApplySourcePose()
         {
+            // The cloth hinge flattens when opened. The far edge then rests
+            // 31 mm inside the back of the desk, with the endpaper facing up.
+            coverHinge.Position = new(0, (folderOpen ? 0f : stackHeight) + lidHeight * .5f, -halfDepth);
             coverHinge.Rotation = new(folderOpen ? -Mathf.Pi : 0, 0, 0);
+            lidContact.Transform = coverHinge.Transform.TranslatedLocal(new(0, 0, halfDepth));
+            lidRay.Transform = lidContact.Transform.Translated(-stackCenter);
             front.Visible = folderOpen;
             sourceTarget.Prompt = folderOpen ? "Рассмотреть снимок" : "Открыть школьный альбом";
         }
+        ApplySourcePose();
         void RefreshSourcePose()
         {
             if (sourceBridge is null || !IsInstanceValid(sourceBridge)) return;
@@ -358,6 +411,8 @@ public partial class Act1ConnectedWorld
                 folderOpen = false;
             }
             if (sourceBridge.PhotoWorldFactObserved("school_copy_identified")) folderOpen = true;
+            permissionTarget.Prompt = sourceBridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-SCHOOL")
+                ? "Снова поговорить о снимке" : requestCopy;
             ApplySourcePose();
         }
         sourceTarget.PresentationBeforeDispatch = () =>
@@ -436,15 +491,12 @@ public partial class Act1ConnectedWorld
         });
         school.AddChild(staffContact);
         _facilityBodies.Add(staffContact);
-        var permissionTarget = FacilityTarget("SchoolPhotoCopyPermission", SchoolPhotoCopyPermissionInteraction,
-            "Попросить копию школьного снимка", school,
-            SchoolPlan.Staff + Vector3.Up*1.32f, new(.62f, .62f, .62f));
         permissionTarget.DialogueId = "urman.fullgame:dialogue/pw-school-copy";
         SetSchoolPhotoCopyMetadata(permissionTarget, SchoolPhotoCopyPermissionInteraction);
         RegisterPublicUse("school", permissionTarget, staffContact);
     }
 
-    private static void AddSchoolCopyContact(Node3D parent, string name, Vector3 size)
+    private static StaticBody3D AddSchoolCopyContact(Node3D parent, string name, Vector3 size)
     {
         var contact = new StaticBody3D
         {
@@ -459,6 +511,7 @@ public partial class Act1ConnectedWorld
             Shape = new BoxShape3D { Size = size },
         });
         parent.AddChild(contact);
+        return contact;
     }
 
     private static void SetSchoolPhotoCopyMetadata(Node node, string interactionId)

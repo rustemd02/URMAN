@@ -152,8 +152,8 @@ public partial class Act1DemoRoot
                     || TryGetHomeYardExitObjectiveWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel)
                     || TryGetPhotoBankObjectiveWaypoint(mission, player.GlobalPosition, destination, out routePoint, out routeLabel)
                     || TryGetSchoolObjectiveWaypoint(mission, player.GlobalPosition, player.BodyRadius, out routePoint, out routeLabel)
-                    || TryGetSchoolToForestStreetWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel)
                     || TryGetForestBridgeObjectiveWaypoint(mission, player.GlobalPosition, player.BodyRadius, out routePoint, out routeLabel)
+                    || TryGetSchoolToForestStreetWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel)
                     || TryGetHomeObjectiveWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel);
             }
             if (waypoint)
@@ -499,13 +499,20 @@ public partial class Act1DemoRoot
         }
         if (!schoolCopyGoal && !inside && !clearingEntrance) return false;
         if (!schoolCopyGoal) label = clearingEntrance ? "Выход из школы" : "Коридор к выходу";
-        if (!schoolCopyGoal && (clearingEntrance || local.Z >= corridorZ)
+        // Between the two central classroom doors there is no bench to
+        // clear. Leave the corridor line as soon as the front opening is safe.
+        if (!schoolCopyGoal && (clearingEntrance || local.Z >= corridorZ
+                || (Mathf.Abs(local.X) <= .85f && local.Z >= 3.4f))
             && connectedWorld?.TryGetSchoolEntranceObjectivePoint(school, 4.65f, exitPorchZ,
                 out var exitPoint, out var exitOpen) == true
             && (exitOpen || local.Z < schoolFront + playerRadius))
         {
             var gapX = school.ToLocal(exitPoint).X;
-            if (clearingEntrance || Mathf.Abs(local.X - gapX) <= .05f)
+            // A single leaf leaves only centimetres of lateral play. With
+            // both open, the full 1.7 m opening is available.
+            var singleLeaf = exitOpen && Mathf.Abs(gapX) > .1f;
+            var tolerance = singleLeaf ? .035f : Mathf.Max(.05f, .85f - playerRadius - .12f);
+            if (clearingEntrance || Mathf.Abs(local.X - gapX) <= tolerance)
             {
                 waypoint = exitPoint;
                 label = exitOpen ? "Выход из школы" : "Откройте входную дверь";
@@ -515,6 +522,7 @@ public partial class Act1DemoRoot
                 // Line up with the open half before moving toward the door.
                 // Recover to the corridor first if close to the window piers.
                 var align = local.Z <= safeLateralZ;
+                label = align ? "Входная дверь" : "Отойдите от окна";
                 waypoint = school.ToGlobal(align ? new Vector3(gapX, .05f, local.Z)
                     : new Vector3(local.X, .05f, corridorZ));
             }
@@ -549,10 +557,11 @@ public partial class Act1DemoRoot
                     var singleLeaf = open && Mathf.Abs(gap) > .1f;
                     // In front of the sweep, offer the other leaf as well.
                     // A single leaf leaves less than 4 cm beyond the capsule.
-                    if (!open || (singleLeaf && local.Z >= 6.75f))
+                    var enteringGap = singleLeaf && local.Z < 6.75f && Mathf.Abs(local.X - gap) < .15f;
+                    if (!open || (singleLeaf && !enteringGap && local.Z > schoolFront + playerRadius))
                     {
                         var closed = singleLeaf && gap < 0f ? "SquareSchoolEntranceRUse" : "SquareSchoolEntranceLUse";
-                        if (Mathf.Abs(local.X) < .8f && Mathf.Abs(local.Z - closedDoorStandoffZ) < .35f
+                        if (Mathf.Abs(local.X) < 1.15f && local.Z <= closedDoorStandoffZ + .35f
                             && connectedWorld.GetZoneInstance("village_day")?.GetNodeOrNull<InteractionTarget>(closed) is { } door)
                         {
                             label = open ? "Откройте вторую створку" : "Откройте дверь школы";
@@ -593,8 +602,11 @@ public partial class Act1DemoRoot
             {
                 // Leave the current class/museum through its own opening, never through a partition.
                 var doorX = local.X < -6.28f ? staffX : local.X < -.5f ? -2.5f : local.X < 5.2f ? 2.5f : 6.4f;
+                label = doorX == staffX ? "Дверь учительской" : "Выход в коридор";
+                // Aim down the aisle while approaching the door instead of
+                // requesting a sideways step by the desk several metres away.
                 destination = Mathf.Abs(local.X - doorX) > .1f
-                    ? new(doorX, .05f, Mathf.Min(local.Z, roomSideZ))
+                    ? new(doorX, .05f, local.X < -6.28f ? roomSideZ : Mathf.Min(local.Z, roomSideZ))
                     : new(doorX, .05f, corridorZ);
             }
         }
@@ -674,17 +686,34 @@ public partial class Act1DemoRoot
         var east = AgentBAct1Layout.PlazaWalkAxis[6];
         var street = AgentBAct1Layout.MainRoadAxis[4];
         var position = new Vector2(playerPosition.X, playerPosition.Z);
-        if (position.X < west.X - .5f || position.X >= street.X - .9f
-            || position.Y < east.Y - 1f || position.Y > east.Y + 6f)
-            return false;
-
-        var point = street;
-        if (position.X < east.X - .35f)
+        Vector2 point;
+        if (position.X >= west.X - .5f && position.X < street.X - .9f
+            && position.Y >= east.Y - 1f && position.Y <= east.Y + 6f)
         {
-            point = position.Y > east.Y + .45f
-                ? new Vector2(Mathf.Clamp(position.X, west.X, east.X), east.Y)
-                : east;
-            label = "Дорожка вдоль площади";
+            point = street;
+            if (position.X < east.X - .35f)
+            {
+                point = position.Y > east.Y + .45f
+                    ? new Vector2(Mathf.Clamp(position.X, west.X, east.X), east.Y)
+                    : east;
+                label = "Дорожка вдоль площади";
+            }
+        }
+        else
+        {
+            // Use the road bends. The bridge owns both approaches and the
+            // final stretch should point at the actual three-trunk stance.
+            if (Mathf.Abs(position.X) > 8f) return false;
+            var road = AgentBAct1Layout.MainRoadAxis;
+            var path = AgentBAct1Layout.ZiratRoadAxis;
+            if (position.Y > road[5].Y + 1f) point = road[5];
+            else if (position.Y > road[6].Y + 1f) point = road[6];
+            else if (position.Y > road[8].Y + 1f) point = road[8];
+            else if (position.Y > road[10].Y + 1f) point = road[10];
+            else if (position.Y > road[^1].Y + 1f) point = road[^1];
+            else if (position.Y > path[2].Y + 1f) point = path[2];
+            else return false;
+            label = position.Y > road[^1].Y + 1f ? "По улице Тукая" : "Мимо кладбища к мосту";
         }
         waypoint = new Vector3(point.X, AgentBAct1HeightField.CollisionGround(point.X, point.Y) + .05f, point.Y);
         return true;
@@ -923,6 +952,18 @@ public partial class Act1DemoRoot
             && Mathf.Abs(position.Y - BabaiRelocation.DoorZ) < .6f) return null;
 
         var road = AgentBAct1Layout.MainRoadAxis;
+        if (!inside && !inOpening && position.Y < route[0].Y - 1f && Mathf.Abs(position.X) <= 8f)
+        {
+            // A forest return can start beyond the gorge. Bridge alignment
+            // takes precedence, then keep the route between the roadside fences.
+            label = "К дому по улице Тукая";
+            var path = AgentBAct1Layout.ZiratRoadAxis;
+            if (position.Y < path[2].Y - 1f) return path[2];
+            if (position.Y < road[^1].Y - 1f) return road[^1];
+            if (position.Y < road[10].Y - 1f) return road[10];
+            if (position.Y < road[8].Y - 1f) return road[8];
+            return route[0];
+        }
         if (!inside && !inOpening && position.Y > road[6].Y + .35f)
         {
             var east = AgentBAct1Layout.PlazaWalkAxis[6];
@@ -1059,12 +1100,13 @@ public partial class Act1DemoRoot
     private Node3D? ResolveObjectiveMarkerTarget(PlayerMission mission, out bool usingAnchor)
     {
         if (mission.InteractionId == RuntimeBridge.PhotoBookForestEntryInteractionId
-            && mission.TargetZoneId == "house_old_pc")
+            && mission.TargetZoneId is "house_old_pc" or "village_day")
         {
-            // The main forest visit starts at the family album. Never resolve
-            // an older outdoor target with the same interaction as a fallback.
+            // Both origins use the same interaction. Resolve only the stance
+            // earned by the mission, never a similarly named target elsewhere.
+            var origin = mission.TargetZoneId == "house_old_pc" ? "PW_HOME_TABLE" : "PW_FOREST_ENTRY";
             usingAnchor = true;
-            return _main.TryGetPhotoVisitOriginAnchor("house_old_pc", "PW_HOME_TABLE", out var book)
+            return _main.TryGetPhotoVisitOriginAnchor(mission.TargetZoneId, origin, out var book)
                 && ObjectiveMarkerTargetAvailable(book, mission, endpoint: true) ? book : null;
         }
         if (mission.InteractionId is HousePhotoEntryInteractionId or RuntimeBridge.PhotoBookCellarEntryInteractionId)

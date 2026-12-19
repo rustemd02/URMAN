@@ -1143,7 +1143,7 @@ public partial class JournalUi
         if (_photoBookTrackSchoolButton.Visible)
         {
             _photoBookTrackSchoolButton.Disabled = _photoBookActionBusy;
-            _photoBookTrackSchoolButton.Text = IsTrackingSchoolCopy()
+            _photoBookTrackSchoolButton.Text = _bridge?.SchoolCopyRouteTracked == true
                 ? "Снять маршрут к школе" : "Показать путь к школьному альбому";
         }
         var showReturn = currentProjection && _bridge?.IsPhotoBookReturnScene == true;
@@ -1180,6 +1180,9 @@ public partial class JournalUi
                         ? "Сделанное сохранено. Продолжите с последней доступной точки."
                         : reason
                 : reason;
+            if (!canEnter && _photoBookTrackSchoolButton.Visible && entryBridge.SchoolCopyRouteTracked
+                && SchoolCopyMission(entryBridge) is { } school)
+                _photoBookEntryHint.Text = school.Action;
             _photoBookEntryHint.Visible = _photoBookEntryHint.Text.Length > 0;
         }
         RefreshFocusedPhotoInspection();

@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Text.Json;
+using Godot;
 using Urman.Core.Narrative;
 
 namespace Urman.Godot;
@@ -15,39 +16,48 @@ public partial class JournalUi
     private const string MissionBookAnchor = "ZoneHost/Act1ConnectedWorld/babay-abi-house/PhotoWorldForestEntryTarget";
     private static readonly JsonElement FamilyBookBeatCompleted = JsonSerializer.SerializeToElement(new
         { op = "beat.state", beatId = "urman.fullgame:beat/pw-b02-family-book", state = "completed" });
-    private object? _schoolCopyTrackingSession;
 
     private bool CanTrackSchoolCopy() => !_notesLoadInProgress && _bridge is { } bridge
         && SchoolCopyMission(bridge) is not null;
 
-    private bool IsTrackingSchoolCopy() => _schoolCopyTrackingSession is { } session
-        && ReferenceEquals(session, (_bridge ?? _notesBoundaryBridge)?.SessionIdentity);
-
-    private void ToggleSchoolCopyTracking()
+    private async void ToggleSchoolCopyTracking()
     {
-        if (_notesLoadInProgress || !_screen.Visible || _bridge?.SessionIdentity is not { } session
-            || !ReferenceEquals(session, _photoBookSession)) return;
-        if (IsTrackingSchoolCopy()) _schoolCopyTrackingSession = null;
-        else if (CanTrackSchoolCopy()) _schoolCopyTrackingSession = session;
-        else return;
+        if (_photoBookActionBusy || _bridge is not { } bridge || bridge.SessionIdentity is not { } session
+            || !IsCurrentPhotoBookOperation(bridge, session) || !_photoBookTrackSchoolButton.IsVisibleInTree()
+            || _photoBookSelectedId != "P-FOREST" || !CanTrackSchoolCopy()) return;
 
-        Refresh();
+        var generation = _photoBookVisibilityGeneration;
+        var saved = false;
+        _photoBookActionBusy = true;
+        RefreshPhotoBookActionButtons();
+        try
+        {
+            saved = await bridge.SetSchoolCopyRouteAsync(!bridge.SchoolCopyRouteTracked);
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"School route save failed: {exception.GetType().Name}");
+        }
+        finally
+        {
+            _photoBookActionBusy = false;
+            if (GodotObject.IsInstanceValid(this) && IsInsideTree()) RefreshPhotoBookActionButtons();
+        }
+        if (!IsCurrentPhotoBookOperation(bridge, session)) return;
         if (GetTree().GetFirstNodeInGroup("act1_demo_root") is Act1DemoRoot campaign)
             campaign.RefreshTrackedMission();
+        if (generation != _photoBookVisibilityGeneration || !_screen.Visible
+            || _tabs.CurrentTab != PhotoBookTabIndex || _photoBookSelectedId != "P-FOREST") return;
+        Refresh();
+        _photoBookActionStatus.Text = saved ? string.Empty : "Не удалось сохранить выбор маршрута.";
+        if (_photoBookTrackSchoolButton.IsVisibleInTree()) _photoBookTrackSchoolButton.GrabFocus();
     }
 
-    private static PlayerMission? TrackedSchoolCopyMission(RuntimeBridge bridge)
-    {
-        // The journal remains in the tree when closed. Its transient selection
-        // belongs only to the same live session that opened the family book.
-        if (bridge.ActiveSceneId != "urman.fullgame:scene/pw-home" || !bridge.IsInsideTree()
-            || bridge.GetTree().GetFirstNodeInGroup("journal_ui") is not JournalUi journal
-            || journal._schoolCopyTrackingSession is not { } session
-            || !ReferenceEquals(session, bridge.SessionIdentity)) return null;
-        return journal.SchoolCopyMission(bridge);
-    }
+    private static PlayerMission? TrackedSchoolCopyMission(RuntimeBridge bridge) =>
+        bridge.ActiveSceneId == "urman.fullgame:scene/pw-home" && bridge.SchoolCopyRouteTracked
+            ? SchoolCopyMission(bridge) : null;
 
-    private PlayerMission? SchoolCopyMission(RuntimeBridge bridge)
+    private static PlayerMission? SchoolCopyMission(RuntimeBridge bridge)
     {
         if (!bridge.IsPhotoWorldsCampaign || bridge.IsPhotoWorldPresentationDeferred
             || !bridge.CanInspectReceivedPhotoBook || bridge.ActiveSceneId != "urman.fullgame:scene/pw-home"
@@ -56,11 +66,7 @@ public partial class JournalUi
         if (!ContentRuleEngine.Evaluate(FamilyBookBeatCompleted, state)
             || PhotoWorldQuestStatus(state, "urman.fullgame:quest/pw-w04") == "completed") return null;
         var photos = bridge.PhotoBookPhotos();
-        if (photos.Any(photo => photo.PhotoId == "S-SCHOOL"))
-        {
-            _schoolCopyTrackingSession = null;
-            return null;
-        }
+        if (photos.Any(photo => photo.PhotoId == "S-SCHOOL")) return null;
         // Older handoffs could finish B02 before the caption was read.
         if (!photos.Any(photo => photo.PhotoId == "P-FOREST" && photo.BackRead)
             || ForestHomeResultPending(bridge) || WaterHomeResultPending(bridge)) return null;
@@ -297,8 +303,24 @@ public partial class JournalUi
         if (!forestPhoto.Mounted)
             return forestPhoto.CanMount ? ForestBookMission(bridge, "forest-mount", "Лесной снимок",
                 "Вклейте прочитанный снимок в семейный альбом.", PlayerBookAction.Mount) : null;
+        if (CanNavigateToForestEdge(bridge, photos))
+        {
+            var action = forestPhoto.HasResumePoint ? "Продолжить снимок" : "Войти в снимок";
+            return StreetMission(bridge, "forest-enter", "Три ствола на опушке",
+                $"Идите по Тукая мимо кладбища. У трёх стволов откройте «Люди у леса» и выберите «{action}».",
+                "pw-enter-forest", "Три ствола на опушке", bookPhotoId: "P-FOREST");
+        }
         return ForestEntryMission(bridge, forestPhoto.HasResumePoint);
     }
+
+    private static bool CanNavigateToForestEdge(RuntimeBridge bridge,
+        IReadOnlyList<RuntimeBridge.PhotoBookPhoto> photos) =>
+        bridge.CurrentZoneId == MissionStreetZone
+        && photos.Any(photo => photo.PhotoId == "S-SCHOOL")
+        && photos.Any(photo => photo.PhotoId == "P-FOREST" && photo.Mounted && !photo.WorldCompleted)
+        && bridge.TryGetPhotoVisitEntryOrigin("W01", out var forestZone, out var forestOrigin, out _)
+        && forestZone == MissionStreetZone && forestOrigin == "PW_FOREST_ENTRY"
+        && bridge.IsInteractionAvailable(RuntimeBridge.PhotoBookForestEntryInteractionId);
 
     private static PlayerMission ForestBookMission(RuntimeBridge bridge, string id, string title,
         string action, PlayerBookAction bookAction)

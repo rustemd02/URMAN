@@ -208,7 +208,7 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         PauseChanged?.Invoke(true);
         FindPlayer()?.SetModalOpen(true);
         Input.MouseMode = Input.MouseModeEnum.Visible;
-        SetStatus(string.Empty);
+        RefreshShortcutHints();
         if (_panel is not null) UrmanUiTheme.PlayOpen(_panel, _reducedMotion);
         RefreshNotebookPage();
         _resumeButton?.GrabFocus();
@@ -339,7 +339,6 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         foreach (var label in new[] { "Зима", "Лето · Тишина", "Лето · Чаепитие", "Осенняя ярмарка" })
             season.AddItem(label);
         season.Selected = (int)VillageSeason.Scene;
-        season.TooltipText = "F6 — следующий сезон";
         season.ItemSelected += index => SelectLook((VillageSeason.Setting)index);
         look.AddChild(season);
         PauseChanged += open => { if (open) season.Selected = (int)VillageSeason.Scene; };
@@ -383,6 +382,7 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
             CustomMinimumSize = new Vector2(360, 28),
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
+        _status.AddThemeFontSizeOverride("font_size", UrmanUiTheme.Size.WorldPrompt);
         layout.AddChild(_status);
 
         _resumeButton.GrabFocus();
@@ -561,6 +561,25 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         {
             _quitButton.Text = "Выход";
         }
+    }
+
+    internal void RefreshShortcutHints()
+    {
+        if (!_open) return;
+        // The pause load button chooses the newest valid save. Quick load
+        // always restores the manual slot, including an older one.
+        var gamepad = FindPlayer()?.CurrentInputDevice == "gamepad";
+        var save = InputBindingService.ActionHint("quick_save", gamepad);
+        var load = InputBindingService.ActionHint("quick_load", gamepad);
+        SetStatus(save is "[Gamepad]" or "[Key]" or "[—]" || load is "[Gamepad]" or "[Key]" or "[—]"
+            || FindPlayer() is not { SessionTransitionActive: false, InIntro: false }
+            ? string.Empty : $"Быстрый слот    {save} сохранить    {load} загрузить");
+        if (_panel?.GetNodeOrNull<Button>("Margin/Layout/VillageLook/ToggleDay") is { } light)
+            light.Text = !gamepad && InputBindingService.FindKeyboardConflicts(Key.F5, "").Count == 0
+                ? "F5 · День / ночь" : "День / ночь";
+        if (_panel?.GetNodeOrNull<OptionButton>("Margin/Layout/VillageLook/Season") is { } season)
+            season.TooltipText = !gamepad && InputBindingService.FindKeyboardConflicts(Key.F6, "").Count == 0
+                ? "F6 — следующий сезон" : string.Empty;
     }
 
     private void SetStatus(string text)
