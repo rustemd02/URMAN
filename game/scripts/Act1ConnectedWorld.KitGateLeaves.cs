@@ -26,7 +26,9 @@ public partial class Act1ConnectedWorld
         {
             var name = leaf.Name.ToString();
             if (!name.Contains("Gate", StringComparison.Ordinal) || !name.EndsWith("_Leaf", StringComparison.Ordinal)) continue;
-            // Suppressed duplicates (e.g. Agent B's hidden Babai family) stay hidden.
+            // FitBabaiStreetGate installs a separate hinged leaf later. Its cleanup
+            // retires the kit mesh, but would leave sibling Board0…9 across the gate.
+            if (name == "GateBabai_Leaf") continue;
             if (!leaf.Visible || leaf.HasMeta("leafReboarded") || leaf.Mesh is not ArrayMesh mesh || mesh.GetSurfaceCount() == 0) continue;
             if (leaf.GetParent() is not Node3D parent) continue;
 

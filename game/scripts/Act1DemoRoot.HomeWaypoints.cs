@@ -174,7 +174,10 @@ public partial class Act1DemoRoot
                 waypoint = home.ToGlobal(walk[1]);
                 return true;
             }
-            var atLobby = offset < .30f || inLobby;
+            // Once aligned with the opening, aim through it at the visible
+            // door. The last approach point is beside the player at this turn.
+            var atLobby = offset < .30f || inLobby
+                || (exit && feet.Z >= walk[0].Z - .3f && offset <= LobbyPassage * .5f - .35f);
             if (!bedroom && (feet.Z < 1.5f || feet.X < .55f)
                 && (!exit || atLobby || (feet.Z < 0f && feet.X < walk[1].X))) return false;
             if (bedroom && feet.Z < 1.55f && HomeStairAisle(feet) is { } aisle)
