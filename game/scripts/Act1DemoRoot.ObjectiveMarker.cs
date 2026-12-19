@@ -459,13 +459,13 @@ public partial class Act1DemoRoot
             || (towardsForest ? z <= farApproach : z >= nearApproach)) return false;
 
         var beforeFence = towardsForest ? z >= nearRim + 1.6f : z <= farRim - 1.6f;
-        // The rope walls leave a .8 m half-gap. Align with the approach
-        // before pointing through it, so the player capsule clears the rails.
-        var align = beforeFence && across > .8f - playerRadius - .1f;
+        // Follow the same opening as the physical returns. A player already
+        // between them must never be pointed back to the approach.
+        var align = beforeFence && across > Act1ConnectedWorld.BridgeClearHalfWidth - playerRadius;
         var entry = towardsForest ? nearApproach : farApproach;
         var exit = towardsForest ? farApproach : nearApproach;
         var approaching = (towardsForest ? z - entry : entry - z) > .35f;
-        var destination = approaching || align ? entry : exit;
+        var destination = approaching ? entry : align ? z : exit;
         waypoint = new Vector3(x, AgentBAct1HeightField.CollisionGround(x, destination) + .05f, destination);
         if (!approaching && !align) label = "Пройдите по мосту";
         return true;

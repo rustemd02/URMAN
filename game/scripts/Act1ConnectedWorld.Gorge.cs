@@ -18,6 +18,10 @@ public partial class Act1ConnectedWorld
 {
     internal const string SuspensionBridgeStateId = "act1/suspension-bridge";
     internal const float SuspensionBridgeX = 0f;
+    private const float RopeWallOffset = .8f;
+    private const float RopeWallWidth = .08f;
+    private const float BankGuardWidth = .175f;
+    internal const float BridgeClearHalfWidth = RopeWallOffset - RopeWallWidth * .5f;
     /// <summary>VIS-015: the vertical gap a bank-to-deck joint is closed to, in metres.
     /// The card's own target; measured per bearing and printed as
     /// <c>act1-bridge-joint … gapAfter</c>, never assumed.</summary>
@@ -75,11 +79,11 @@ public partial class Act1ConnectedWorld
         AddChannelReach(gorge, gorge: true);
         // Stop the near guard at the two banks of the tributary, without
         // continuing the rails down the channel at the confluence.
-        const float gap = .8f;
-        // The sloped panels lean past their upright posts. With the usual
-        // overlap the four inside corners reach |X| .658–.703, narrowing
-        // the .7125 m half-opening between the returns. Terminate those
-        // ends inside the return posts, retaining the overlap on the bank.
+        // Keep the inside edge at the same X on the rope walk and both
+        // landings. A tapered return can lean back into the opening past
+        // the upright and trap the capsule at its joint with the rim fence.
+        const float gap = BridgeClearHalfWidth + BankGuardWidth * .5f;
+        // Terminate the sloping bank panels inside the return posts.
         const float gateInset = .065f;
         var fence = new StaticBody3D { Name = "GorgeRimFenceBody", CollisionLayer = 2, CollisionMask = 0 };
         fence.SetMeta("collisionOwner", "gorge-rim-fence");
@@ -179,7 +183,7 @@ public partial class Act1ConnectedWorld
                 {
                     Name = $"{name}Contact{bay}",
                     Transform = new Transform3D(frame, mid + Vector3.Up * .54f + axis * ((trimA - trimB) * .5f)),
-                    Shape = new BoxShape3D { Size = new(.175f, 1.31f, length + .105f - trimA - trimB) }
+                    Shape = new BoxShape3D { Size = new(BankGuardWidth, 1.31f, length + .105f - trimA - trimB) }
                 });
                 a = b;
             }
@@ -384,7 +388,7 @@ public partial class Act1ConnectedWorld
                     rollDegrees: side * 3f);
         // Anchor furniture: a sill beam sits under the deck end (its top at the board
         // underside), rope ties run from the post heads to the hand-rope eyes and knee
-        // braces reach into the first boards. They close the notch between the towers
+        // braces reach under the edge of the first crossbeam. They close the notch between the towers
         // and the deck and stay on the rims if the span falls.
         foreach (var (z, y, end, inward) in new[] { (nearZ, nearY, "near", -1f), (farZ, farY, "far", 1f) })
         {
@@ -393,8 +397,12 @@ public partial class Act1ConnectedWorld
             {
                 AddRavineLog(root, $"SuspensionAnchorTie_{end}_{(side < 0 ? "w" : "e")}",
                     new Vector3(x + side * .82f, y + 1.76f, z), new Vector3(x + side * .82f, y + .95f, z), .045f, "9c8a6a");
+                var step = .5f / SuspensionDeckSections;
+                var t = inward < 0 ? step : 1f - step;
+                var beam = new Vector3(x + side * .82f, SuspensionDeckHeight(t, nearY, farY) - .17f,
+                    Mathf.Lerp(nearZ, farZ, t));
                 AddRavineLog(root, $"SuspensionAnchorBrace_{end}_{(side < 0 ? "w" : "e")}",
-                    new Vector3(x + side * .95f, y + .60f, z), new Vector3(x + side * .55f, y + .01f, z + inward * .55f), .07f, "574d3d");
+                    new Vector3(x + side * .95f, y + .60f, z), beam, .07f, "574d3d");
             }
         }
 
@@ -464,8 +472,8 @@ public partial class Act1ConnectedWorld
                 // Hand ropes double as the walls of the walk: nobody steps off the side.
                 _suspensionDeckBody.AddChild(new CollisionShape3D
                 {
-                    Name = $"SuspensionRopeWall_{(side < 0 ? "w" : "e")}_{i:00}", Position = mid + new Vector3(side * .8f, .5f, 0),
-                    Rotation = new Vector3(tilt, 0, 0), Shape = new BoxShape3D { Size = new Vector3(.08f, 1.0f, span) }
+                    Name = $"SuspensionRopeWall_{(side < 0 ? "w" : "e")}_{i:00}", Position = mid + new Vector3(side * RopeWallOffset, .5f, 0),
+                    Rotation = new Vector3(tilt, 0, 0), Shape = new BoxShape3D { Size = new Vector3(RopeWallWidth, 1.0f, span) }
                 });
             }
         }

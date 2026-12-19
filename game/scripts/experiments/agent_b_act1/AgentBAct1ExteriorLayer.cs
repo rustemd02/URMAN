@@ -759,6 +759,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                 }
                 else
                 {
+                    var forestPath = name == "Road_KaraPath";
+                    var landing = forestPath ? Act1ConnectedWorld.GorgeFarRim(Act1ConnectedWorld.SuspensionBridgeX) - 2.6f : 0f;
                     for (var index = 0; index < original.GetSurfaceCount(); index++)
                     {
                         // Both the caller-owned source array and its duplicate must be
@@ -780,6 +782,14 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                                 point.Y = Mathf.Lerp(ground + .005f, point.Y, Mathf.SmoothStep(0, 1, endDistance / 3f));
                             }
                             else if (!gorgeOnly) point.Y += ground - (float)AgentBAct1HeightField.Ground(point.X, point.Z);
+                            // The old snow ribbon stands 16 cm above the new
+                            // bank. Ease it down to the road skin before the
+                            // five apron boards, leaving the forest trail intact.
+                            if (forestPath && point.Z > landing - 1.7f)
+                            {
+                                var blend = Mathf.SmoothStep(0f, 1f, (point.Z - landing + 1.7f) / 1.7f);
+                                point.Y = Mathf.Lerp(point.Y, Mathf.Min(point.Y, ground + .012f), blend);
+                            }
                             vertices[i] = mesh.ToLocal(ToGlobal(point));
                         }
                         arrays[(int)Mesh.ArrayType.Vertex] = vertices;
