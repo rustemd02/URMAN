@@ -49,21 +49,22 @@ public partial class JournalUi
         }
         """;
 
-    private void BuildBookInspection()
+    private void BuildBookInspection(HFlowContainer photoActions)
     {
-        _bookInspectionToggle = new Button { Text = "Осмотреть книгу в руках", Visible = false };
-        _photoBookSpread.AddChild(_bookInspectionToggle);
+        _bookInspectionToggle = new Button { Text = "Осмотреть книгу", Visible = false };
+        photoActions.AddChild(_bookInspectionToggle);
         _bookInspectionGripToggle = new Button { Text = "Нести книгу", Visible = false };
-        _photoBookSpread.AddChild(_bookInspectionGripToggle);
+        photoActions.AddChild(_bookInspectionGripToggle);
         _photoSceneReferenceButton = new Button
         {
-            Text = "Сверять снимок на месте", Visible = false,
-            TooltipText = "Оставить снимок рядом с видом на лес. Можно идти и осматриваться."
+            Text = "Сверить с местом", Visible = false,
+            TooltipText = "Держать снимок перед глазами. Можно идти и осматриваться."
         };
-        _photoBookSpread.AddChild(_photoSceneReferenceButton);
+        photoActions.AddChild(_photoSceneReferenceButton);
         _photoSceneReferenceButton.Pressed += OpenPhotoSceneReference;
         _bookInspectionPanel = new VBoxContainer { Name = "PhysicalBookInspection", Visible = false };
         _photoBookSpread.AddChild(_bookInspectionPanel);
+        _photoBookSpread.MoveChild(_bookInspectionPanel, 0);
         _bookInspectionToggle.Pressed += () =>
         {
             if (_bookInspectionView is not null) CloseBookInspection();
@@ -179,7 +180,6 @@ public partial class JournalUi
         Action("Разворот", () => SetBookInspectionPose(open: true));
         Action("↶", () => RotateBookInspection(-15));
         Action("↷", () => RotateBookInspection(15));
-        Action("Закончить осмотр", CloseBookInspection);
         _bookInspectionPanel.AddChild(controls);
         _bookInspectionView = new SubViewportContainer
         {
@@ -216,7 +216,6 @@ public partial class JournalUi
             Transform = new Transform3D(Basis.LookingAt(target - from, Vector3.Up), from)
         });
         _bookInspectionPivot = new Node3D { Name = "BookAndHandsPivot" };
-        world.AddChild(_bookInspectionPivot);
         _bookInspectionModel = bookScene.Instantiate<Node3D>();
         _bookInspectionHands = PhotoBookHands.Create();
         _bookInspectionPivot.AddChild(_bookInspectionModel);
@@ -225,9 +224,14 @@ public partial class JournalUi
         // skeleton, and never add progress, interaction, collision or carry owners.
         foreach (var animation in _bookInspectionPivot.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>())
         { animation.Autoplay = ""; animation.Stop(); }
+        world.AddChild(_bookInspectionPivot);
         _bookInspectionPanel.Visible = true;
-        _bookInspectionToggle.Text = "Скрыть осмотр книги";
+        _bookInspectionToggle.Text = "Закончить осмотр";
         RefreshBookInspectionPhoto();
+        // Keep the entire book just below its controls even if the reverse
+        // of the photo was in view or the spread is still being measured.
+        _photoBookScroll.ScrollVertical = 0;
+        controls.GetChild<Button>(0).GrabFocus();
     }
 
     private void RefreshBookInspectionPhoto()
@@ -367,6 +371,6 @@ public partial class JournalUi
         _bookInspectionPivot = _bookInspectionModel = _bookInspectionHands = null;
         _bookInspectionSession = null;
         _bookInspectionOpenPose = false;
-        if (GodotObject.IsInstanceValid(_bookInspectionToggle)) _bookInspectionToggle.Text = "Осмотреть книгу в руках";
+        if (GodotObject.IsInstanceValid(_bookInspectionToggle)) _bookInspectionToggle.Text = "Осмотреть книгу";
     }
 }

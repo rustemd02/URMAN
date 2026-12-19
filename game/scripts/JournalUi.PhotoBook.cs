@@ -513,7 +513,7 @@ public partial class JournalUi
         photoBookFooter.AddChild(_photoBookReturnConfirmation);
         photoBookFooter.AddChild(_photoBookActionStatus);
 
-        BuildBookInspection();
+        BuildBookInspection(photoActions);
         BuildPhotoBookImageReader();
 
         _tabs.TabChanged += index =>
@@ -1149,6 +1149,8 @@ public partial class JournalUi
         var selected = currentProjection
             ? _photoBookProjection.FirstOrDefault(photo => photo.PhotoId == _photoBookSelectedId)
             : null;
+        _photoBookReadBackButton.Visible = selected is { BackRead: false };
+        _photoBookMountButton.Visible = selected is { Mounted: false };
         _photoBookReadBackButton.Disabled = _photoBookActionBusy || selected?.CanReadBack != true;
         _photoBookMountButton.Disabled = _photoBookActionBusy || selected?.CanMount != true;
         _photoBookCompareSchoolButton.Disabled = _photoBookActionBusy || !currentProjection;
@@ -1183,7 +1185,7 @@ public partial class JournalUi
             _photoBookEnterButton.Disabled = _photoBookActionBusy || (!showReturn && !canEnter);
             _photoBookEntryHint.Text = canEnter && !showReturn
                 ? selected?.WorldCompleted == true
-                    ? "Знакомый мир. Сделанное сохранится; вернётесь к этому столу."
+                    ? "Вы уже были здесь. После выхода вернётесь к этому столу."
                     : selected?.PhotoId == "P-CELLAR"
                         ? selected.HasResumePoint
                             ? "У двери сухих сеней семейного дома выберите «Продолжить снимок». Сделанное сохранено."
@@ -1197,6 +1199,8 @@ public partial class JournalUi
                 _photoBookEntryHint.Text = school.Action;
             _photoBookEntryHint.Visible = _photoBookEntryHint.Text.Length > 0;
         }
+        foreach (var action in new[] { _photoBookReadBackButton, _photoBookMountButton, _photoBookEnterButton })
+            action.FocusMode = action.Disabled ? Control.FocusModeEnum.None : Control.FocusModeEnum.All;
         RefreshFocusedPhotoInspection();
     }
 
