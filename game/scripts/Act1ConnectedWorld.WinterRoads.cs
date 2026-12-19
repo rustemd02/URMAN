@@ -241,10 +241,10 @@ public partial class Act1ConnectedWorld
         public readonly Rect2 Bounds = new Rect2(a, Vector2.Zero).Expand(b).Expand(c).Expand(d);
     }
 
-    private readonly record struct LaneVertex(Vector2 Point, Vector2 UV)
+    private readonly record struct LaneVertex(Vector2 Point, Vector2 UV, float? Ground = null)
     {
         public LaneVertex Lerp(LaneVertex b, float weight)
-            => new(Point.Lerp(b.Point, weight), UV.Lerp(b.UV, weight));
+            => new(Point.Lerp(b.Point, weight), UV.Lerp(b.UV, weight), Ground + (b.Ground - Ground) * weight);
     }
 
     private readonly record struct LaneFace(LaneVertex A, LaneVertex B, LaneVertex C)
@@ -253,9 +253,34 @@ public partial class Act1ConnectedWorld
         public float Area2 => (B.Point - A.Point).Cross(C.Point - A.Point);
     }
 
-    // Only the triangles at a junction have to be split. For each edge of
-    // the convex cutting polygon, publish the outside piece and carry just
-    // the inside to the next edge. The final inside piece is already paved.
+    // Both junctions and the terrain use the positive side in XZ. A terrain
+    // cut only needs the inside, since the next ground face owns the outside.
+    private static int ClipLaneEdge(ReadOnlySpan<LaneVertex> input, Vector2 start, Vector2 direction,
+        Span<LaneVertex> inside, Span<LaneVertex> outside, out int discarded)
+    {
+        var previous = input[^1];
+        var dp = direction.Cross(previous.Point - start);
+        var kept = 0;
+        discarded = 0;
+        foreach (var vertex in input)
+        {
+            var dv = direction.Cross(vertex.Point - start);
+            if ((dp < 0 && dv > 0) || (dp > 0 && dv < 0))
+            {
+                var joint = previous.Lerp(vertex, dp / (dp - dv));
+                inside[kept++] = joint;
+                if (!outside.IsEmpty) outside[discarded++] = joint;
+            }
+            if (dv >= 0f) inside[kept++] = vertex;
+            if (dv <= 0f && !outside.IsEmpty) outside[discarded++] = vertex;
+            previous = vertex;
+            dp = dv;
+        }
+        return kept;
+    }
+
+    // At a junction publish the outside piece and carry just the inside
+    // to the next edge. The final inside piece is already paved.
     private static void SubtractLane(LaneFace face, LaneFootprint cut, List<LaneFace> visible)
     {
         if (!face.Bounds.Intersects(cut.Bounds)) { visible.Add(face); return; }
@@ -284,24 +309,7 @@ public partial class Act1ConnectedWorld
         {
             var start = corners[edge];
             var direction = corners[(edge + 1) % 4] - start;
-            var previous = input[n - 1];
-            var dp = direction.Cross(previous.Point - start);
-            var kept = 0;
-            var discarded = 0;
-            foreach (var vertex in input[..n])
-            {
-                var dv = direction.Cross(vertex.Point - start);
-                if ((dp < 0 && dv > 0) || (dp > 0 && dv < 0))
-                {
-                    var joint = previous.Lerp(vertex, dp / (dp - dv));
-                    inside[kept++] = joint;
-                    outside[discarded++] = joint;
-                }
-                if (dv >= 0f) inside[kept++] = vertex;
-                if (dv <= 0f) outside[discarded++] = vertex;
-                previous = vertex;
-                dp = dv;
-            }
+            var kept = ClipLaneEdge(input[..n], start, direction, inside, outside, out var discarded);
             for (var i = 2; i < discarded; i++)
             {
                 var piece = new LaneFace(outside[0], outside[i - 1], outside[i]);
@@ -312,11 +320,37 @@ public partial class Act1ConnectedWorld
         }
     }
 
-    // Batch the grid in managed memory. Each shared position is sampled and
-    // transformed once, with one upload per surface type on each bank.
-    private sealed class LaneBatch(Transform3D toLocal, bool foot)
+    // The mosque entrance is graded twice, with a terrain reset in between.
+    // Hold the clipped street faces at that frontage until the second pass.
+    private static readonly Rect2 MosqueStreetGrade = new(-3.5f, 37f, 7f, 27f);
+    private readonly List<Action<Vector3[]>> _pendingMosqueStreets = [];
+
+    private void FinishMosqueStreets(Vector3[] contact, Transform3D toWorld)
     {
-        private readonly Dictionary<LaneVertex, int> _index = new();
+        if (_pendingMosqueStreets.Count == 0) return;
+        // Include the complete road triangles straddling the perimeter.
+        // Room cuts have changed the order of the contact faces, so they
+        // can no longer be addressed by the original height-field indices.
+        var bounds = MosqueStreetGrade.Grow(AgentBAct1HeightField.Step);
+        var frontage = new List<Vector3>();
+        for (var i = 0; i < contact.Length; i += 3)
+        {
+            var a = toWorld * contact[i];
+            var b = toWorld * contact[i + 1];
+            var c = toWorld * contact[i + 2];
+            var face = new Rect2(new(a.X, a.Z), Vector2.Zero).Expand(new(b.X, b.Z)).Expand(new(c.X, c.Z));
+            if (!bounds.Intersects(face)) continue;
+            frontage.Add(a); frontage.Add(b); frontage.Add(c);
+        }
+        var street = frontage.ToArray();
+        foreach (var finish in _pendingMosqueStreets) finish(street);
+        _pendingMosqueStreets.Clear();
+    }
+
+    // Batch the grid in managed memory, with one upload per surface type on each bank.
+    private sealed class LaneBatch(Transform3D toLocal, bool foot, Act1ConnectedWorld? gradingWorld = null)
+    {
+        private readonly Dictionary<(Vector2 Point, Vector2 UV), int> _index = new();
         private readonly List<Vector3> _positions = [];
         private readonly List<Vector3> _normals = [];
         private readonly List<Vector2> _uv = [];
@@ -324,6 +358,13 @@ public partial class Act1ConnectedWorld
         private readonly List<int> _indices = [];
         private readonly List<LaneFace> _first = new(8);
         private readonly List<LaneFace> _second = new(8);
+        private readonly List<LaneFace> _graded = new(8);
+        private readonly Dictionary<Vector2, float> _gradeHeights = new();
+        private readonly List<(LaneFace Face, float Width)> _frontage = [];
+
+        // The level parking apron meets the relocated yard on the walk from
+        // the Niva to the family turn. Keep the extra work on this frontage.
+        private static readonly Rect2 ArrivalGrade = new(-5.5f, -1.5f, 11f, 24f);
 
         public void Add(LaneFace face, float width, List<LaneFootprint> cuts)
         {
@@ -341,24 +382,125 @@ public partial class Act1ConnectedWorld
                 if (output.Count == 0) return;
                 (input, output) = (output, input);
             }
+            var arrival = ArrivalGrade.Intersects(bounds);
+            var mosque = gradingWorld is not null && MosqueStreetGrade.Intersects(bounds);
             foreach (var piece in input)
             {
-                var a = Vertex(piece.A, width);
-                var b = Vertex(piece.B, width);
-                var c = Vertex(piece.C, width);
-                var normal = (_positions[c] - _positions[a]).Cross(_positions[b] - _positions[a]);
-                _normals[a] += normal; _normals[b] += normal; _normals[c] += normal;
-                _indices.Add(a); _indices.Add(b); _indices.Add(c);
+                if (mosque) _frontage.Add((piece, width));
+                else if (arrival) FitGrade(piece, width, ArrivalGrade, null);
+                else Emit(piece, width);
+            }
+        }
+
+        private void Emit(LaneFace piece, float width)
+        {
+            var a = Vertex(piece.A, width);
+            var b = Vertex(piece.B, width);
+            var c = Vertex(piece.C, width);
+            var normal = (_positions[c] - _positions[a]).Cross(_positions[b] - _positions[a]);
+            _normals[a] += normal; _normals[b] += normal; _normals[c] += normal;
+            _indices.Add(a); _indices.Add(b); _indices.Add(c);
+        }
+
+        private float GradeHeight(Vector2 point, Vector3[]? contact)
+        {
+            if (!_gradeHeights.TryGetValue(point, out var y))
+                _gradeHeights[point] = y = contact is null
+                    ? AgentBAct1HeightField.CollisionGround(point.X, point.Y)
+                    : MosqueTerrainHeight(contact, point.X, point.Y);
+            return y;
+        }
+
+        // A lane triangle can bridge a dip or cut through a ridge even when
+        // all three corners match CollisionGround. Intersect the visible part
+        // with each actual terrain triangle, carrying its original UV and
+        // linear height to the crossings. Both planes are linear within each
+        // resulting polygon, so their largest difference is at a corner.
+        private void FitGrade(LaneFace face, float width, Rect2 grade, Vector3[]? contact)
+        {
+            static Vector2 Flat(Vector3 p) => new(p.X, p.Z);
+            var bounds = face.Bounds;
+            var a = face.A with { Ground = GradeHeight(face.A.Point, contact) };
+            var b = face.B with { Ground = GradeHeight(face.B.Point, contact) };
+            var c = face.C with { Ground = GradeHeight(face.C.Point, contact) };
+            _graded.Clear();
+            var changed = false;
+            var area = 0f;
+            if (contact is not null) ClipFaces(contact);
+            else
+            {
+                const int step = AgentBAct1HeightField.Step;
+                const int columns = AgentBAct1HeightField.GridColumns;
+                const int rows = AgentBAct1HeightField.GridRows;
+                // Same one-cell margin as CollisionGround for the jittered grid.
+                static int Column(float x) => Mathf.FloorToInt((x - AgentBAct1HeightField.MinX) / step);
+                static int Row(float z) => Mathf.FloorToInt((z - AgentBAct1HeightField.MinZ) / step);
+                var x0 = Math.Max(0, Column(bounds.Position.X) - 1);
+                var x1 = Math.Min(columns - 1, Column(bounds.End.X) + 1);
+                var z0 = Math.Max(0, Row(bounds.Position.Y) - 1);
+                var z1 = Math.Min(rows - 1, Row(bounds.End.Y) + 1);
+                var terrain = AgentBAct1HeightField.TerrainFaces;
+                for (var z = z0; z <= z1; z++)
+                    ClipFaces(terrain.Slice((z * columns + x0) * 6, (x1 - x0 + 1) * 6));
+            }
+            // Keep the entire original on gentle grades or incomplete grid coverage.
+            if (!changed || _graded.Count == 0 || Mathf.Abs(area - face.Area2) > Mathf.Max(.000001f, face.Area2 * .001f))
+            {
+                Emit(new(a, b, c), width);
+                return;
+            }
+            foreach (var piece in _graded) Emit(piece, width);
+
+            void ClipFaces(ReadOnlySpan<Vector3> terrain)
+            {
+                Span<LaneVertex> polygon = stackalloc LaneVertex[8];
+                Span<LaneVertex> scratch = stackalloc LaneVertex[8];
+                for (var index = 0; index < terrain.Length; index += 3)
+                {
+                    var u = Flat(terrain[index]);
+                    var v = Flat(terrain[index + 1]);
+                    var w = Flat(terrain[index + 2]);
+                    if (!bounds.Intersects(new Rect2(u, Vector2.Zero).Expand(v).Expand(w))) continue;
+                    polygon[0] = a; polygon[1] = b; polygon[2] = c;
+                    var n = ClipLaneEdge(polygon[..3], u, v - u, scratch, default, out _);
+                    if (n < 3) continue;
+                    n = ClipLaneEdge(scratch[..n], v, w - v, polygon, default, out _);
+                    if (n < 3) continue;
+                    n = ClipLaneEdge(polygon[..n], w, u - w, scratch, default, out _);
+                    if (n < 3) continue;
+                    for (var i = 0; i < n; i++)
+                    {
+                        var corner = scratch[i];
+                        var p = corner.Point;
+                        if (p == a.Point || p == b.Point || p == c.Point) continue;
+                        // Fade the correction over the outer metre. The same edge
+                        // must meet its neighbour even if only one face is split.
+                        var inset = (p - grade.Position).Min(grade.End - p);
+                        var delta = (GradeHeight(p, contact) - corner.Ground!.Value)
+                            * Mathf.SmoothStep(0f, 1f, Mathf.Min(inset.X, inset.Y));
+                        if (Mathf.Abs(delta) <= .002f) continue;
+                        scratch[i] = corner with { Ground = corner.Ground + delta };
+                        changed = true;
+                    }
+                    for (var i = 2; i < n; i++)
+                    {
+                        var piece = new LaneFace(scratch[0], scratch[i - 1], scratch[i]);
+                        if (piece.Area2 <= .0000001f) continue;
+                        area += piece.Area2;
+                        _graded.Add(piece);
+                    }
+                }
             }
         }
 
         private int Vertex(LaneVertex vertex, float width)
         {
-            if (_index.TryGetValue(vertex, out var saved)) return saved;
+            var key = (vertex.Point, vertex.UV);
+            if (_index.TryGetValue(key, out var saved)) return saved;
             var index = _positions.Count;
-            _index.Add(vertex, index);
+            _index.Add(key, index);
             var p = vertex.Point;
-            var y = AgentBAct1HeightField.CollisionGround(p.X, p.Y);
+            var y = vertex.Ground ?? AgentBAct1HeightField.CollisionGround(p.X, p.Y);
             _positions.Add(toLocal * new Vector3(p.X, y + .019f, p.Y));
             _normals.Add(Vector3.Zero);
             _uv.Add(vertex.UV);
@@ -378,6 +520,20 @@ public partial class Act1ConnectedWorld
         }
 
         public void Publish(Node3D owner, string name, Material material, IEnumerable<string> ids)
+        {
+            if (_frontage.Count == 0 || gradingWorld is null)
+            {
+                Upload(owner, name, material, ids);
+                return;
+            }
+            gradingWorld._pendingMosqueStreets.Add(contact =>
+            {
+                foreach (var (face, width) in _frontage) FitGrade(face, width, MosqueStreetGrade, contact);
+                Upload(owner, name, material, ids);
+            });
+        }
+
+        private void Upload(Node3D owner, string name, Material material, IEnumerable<string> ids)
         {
             if (_indices.Count == 0) return;
             for (var i = 0; i < _normals.Count; i++) _normals[i] = _normals[i].Normalized();
@@ -405,11 +561,14 @@ public partial class Act1ConnectedWorld
     private static void DrawVillageLanes(Node3D owner, string prefix, IEnumerable<FarBankRoad> source)
     {
         var toLocal = owner.GlobalTransform.AffineInverse();
-        var walks = new LaneBatch(toLocal, foot: true);
-        var street = new LaneBatch(toLocal, foot: false);
+        // Only the open district builds its lanes before the mosque. The
+        // canteen and later yards already have their own surveyed elevations.
+        var gradingWorld = prefix == "OpenPartStreet_" ? owner.GetParent()?.GetParent() as Act1ConnectedWorld : null;
+        var walks = new LaneBatch(toLocal, foot: true, gradingWorld);
+        var street = new LaneBatch(toLocal, foot: false, gradingWorld);
         static bool Asphalt(FarBankRoad road) => !VillageSeason.Winter && road.Id == "main-axis";
-        var main = new LaneBatch(toLocal, foot: false);
-        var lanes = new LaneBatch(toLocal, foot: false);
+        var main = new LaneBatch(toLocal, foot: false, gradingWorld);
+        var lanes = new LaneBatch(toLocal, foot: false, gradingWorld);
         var roads = source.OrderBy(road => road.FootOnly).ThenByDescending(road => road.Width)
             .ThenBy(road => road.Id, StringComparer.Ordinal).ToArray();
         var r = AgentBAct1Layout.PlazaRect;

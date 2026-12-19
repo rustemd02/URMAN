@@ -101,6 +101,9 @@ public partial class Act1ConnectedWorld
         // A short direct walk joins Tukay to the west-facing porch. The hall
         // keeps its original true-qibla orientation; only the entrance moved.
         var terrain = CentralMosqueTerrainFaces();
+        // This is the final graded contact, after the household terrain reset.
+        // Use the same triangles for Tukay and the last steps to the gate.
+        FinishMosqueStreets(terrain, _mosqueRoom!.GlobalTransform);
         using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
         Vector3 P(Vector2 p) => new(p.X, MosqueTerrainHeight(terrain, p.X, p.Y) + .018f, p.Y);
