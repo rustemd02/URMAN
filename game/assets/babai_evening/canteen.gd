@@ -11,6 +11,7 @@ const WINDOW="70969d"
 const CLOTH="c88259"
 const WALL="dcd1b3"
 const ROOF="485b59"
+const PAVER="908f8a"
 const TEX="res://assets/textures/painterly/"
 const SURFACES={WALL:"aged_plaster_v3", OAK:"wood_bath_light_v1", ROOF:"roof_metal_v2", CLOTH:"fabric_chit_v1"}
 var batches={}
@@ -18,7 +19,6 @@ var bulb
 var shell=StaticBody3D.new()
 # Distances from the finished floor to the surveyed verge, set before _ready.
 var ramp_drop := .09
-var apron_drop := .15
 var plinth_depth := .42
 
 func _ready():
@@ -36,7 +36,7 @@ func _ready():
 	var interior=preload("cafe.gd").new()
 	interior.name="CafeInterior"
 	add_child(interior)
-	add_child(load("res://assets/babai_evening/serving.gd").new())
+	add_child(preload("serving.gd").new())
 
 	if get_tree().current_scene==self:
 		var visitor=Visitor.new()
@@ -110,6 +110,10 @@ func _publish():
 			mat.uv1_scale=Vector3(.44,.44,1)
 			mat.uv1_offset=Vector3(.53 if metal else .03,.53,0)
 			mat.metallic=.55 if metal else 0
+		elif finish==PAVER:
+			mat.albedo_texture=preload("civic.png")
+			mat.uv1_scale=Vector3(.45,.11,1)
+			mat.uv1_offset=Vector3(.02,.52+int(key.right(1))*.11,0)
 		elif finish in SURFACES:
 			mat.albedo_texture=load(TEX+SURFACES[finish]+"_albedo.png")
 			mat.uv1_triplanar=true
@@ -389,42 +393,30 @@ func _light(at,energy,radius):
 	lamp.omni_range=radius
 	add_child(lamp)
 
-# One grade owns both the walking surface and the paving. The short unrailed
-# apron meets the lower side of the uneven verge beyond the last post.
+# The world continues the grade beyond the last post on its terrain triangles.
 func _approach():
-	_pave(9.11, 2.20, .005, ramp_drop, 11, true)
-	_pave(11.31, .80, ramp_drop, apron_drop, 4, false)
-
-func _pave(start: float, run: float, top: float, bottom: float, rows: int, rails: bool):
-	var axis := Basis(Vector3.RIGHT, atan2(bottom-top, run))
-	var length := Vector2(run,bottom-top).length()
-	var center := Vector3(0, -(top+bottom)*.5, start+run*.5)
+	const RUN := 2.20
+	const ROWS := 11
+	var axis := Basis(Vector3.RIGHT, atan2(ramp_drop-.005, RUN))
+	var length := Vector2(RUN,ramp_drop-.005).length()
+	var center := Vector3(0, -(.005+ramp_drop)*.5, 9.11+RUN*.5)
 	var ramp := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size=Vector3(2.40,.12,length)
 	ramp.shape=shape
 	ramp.transform=Transform3D(axis,center-axis.y*.06)
 	shell.add_child(ramp)
-	for j in rows:
-		var point := center+axis.z*length*((j+.5)/rows-.5)
+	var slab := axis.scaled_local(Vector3(.595,.12,length/ROWS-.002))
+	for j in ROWS:
+		var point := center+axis.z*length*((j+.5)/ROWS-.5)
+		var key := PAVER+str(j%4)
+		if not batches.has(key): batches[key]=[]
 		for i in 4:
-			var slab=MeshInstance3D.new()
-			slab.mesh=BoxMesh.new()
-			slab.mesh.size=Vector3(.595,.12,length/rows-.002)
-			slab.transform=Transform3D(axis,point+Vector3.RIGHT*(i-1.5)*.60-axis.y*.06)
-			var stone=StandardMaterial3D.new()
-			stone.albedo_texture=preload("civic.png")
-			stone.albedo_color=Color("908f8a")
-			stone.uv1_scale=Vector3(.45,.11,1)
-			stone.uv1_offset=Vector3(.02,.52+(j%4)*.11,0)
-			slab.material_override=stone
-			add_child(slab)
-		if not rails: continue
+			batches[key].append(Transform3D(slab,point+Vector3.RIGHT*(i-1.5)*.60-axis.y*.06))
 		for side in [-1,1]:
-			_box(side*1.23,point.y-.14,point.z,.079,.38,run/rows,LEG,true)
+			_box(side*1.23,point.y-.14,point.z,.079,.38,RUN/ROWS,LEG,true)
 			if j in [0,5,10]:
 				_box(side*1.23,point.y+.416,point.z,.044,.86,.044,STEEL,true,0,true)
-	if not rails: return
 	for side in [-1,1]:
 		var rail=MeshInstance3D.new()
 		rail.mesh=BoxMesh.new()

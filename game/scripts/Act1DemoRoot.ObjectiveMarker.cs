@@ -151,7 +151,8 @@ public partial class Act1DemoRoot
                 waypoint = waypoint
                     || (bridge.CurrentZoneId == "village_day" && mission.TargetZoneId == "village_day"
                         && destination.X < 4f && _main.ConnectedWorld is { } village
-                        && village.Market?.TryGetExitWaypoint(player.GlobalPosition, out routePoint, out routeLabel) == true)
+                        && (village.Market?.TryGetExitWaypoint(player.GlobalPosition, out routePoint, out routeLabel) == true
+                            || village.TryGetCanteenExitWaypoint(player.GlobalPosition, out routePoint, out routeLabel)))
                     || TryGetHomeYardExitObjectiveWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel)
                     || TryGetPhotoBankObjectiveWaypoint(mission, player.GlobalPosition, destination, out routePoint, out routeLabel)
                     || TryGetSchoolObjectiveWaypoint(mission, player.GlobalPosition, player.BodyRadius, out routePoint, out routeLabel)
