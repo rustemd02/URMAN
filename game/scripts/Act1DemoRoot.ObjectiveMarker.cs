@@ -107,6 +107,17 @@ public partial class Act1DemoRoot
             HideObjectiveMarker();
             return;
         }
+        // A usable door already has its own action prompt. Its target can
+        // sit several metres behind the threshold, on the other floor.
+        if (player.FocusedInteractionId == mission.InteractionId
+            && (mission.InteractionId is "urman.fullgame:interaction/pw-home-enter-house"
+                    or "urman.chapter1:interaction/arrival-enter-house"
+                || (bridge.CurrentZoneId == "house_old_pc" && target.Name == "HouseExit"))
+            && target is InteractionTarget door && door.IsAvailable())
+        {
+            HideObjectiveMarker(targetResolved: true);
+            return;
+        }
         _objectiveMarkerTargetResolved = true;
 
         EnsureObjectiveMarker();
@@ -896,12 +907,6 @@ public partial class Act1DemoRoot
             ("urman.fullgame:interaction/pw-home-enter-house" or "urman.chapter1:interaction/arrival-enter-house"))
             return false;
 
-        // If the player can already aim at the actual door, do not send them
-        // back to an intermediate gate waypoint on the other side of the yard.
-        if (_player is { } player && player.FocusedInteractionId == mission.InteractionId
-            && _objectiveMarkerTarget is InteractionTarget doorTarget && doorTarget.IsAvailable())
-            return false;
-
         return TryGetHomeWalkWaypoint(playerPosition, leaving: false, out waypoint, out label);
     }
 
@@ -1055,7 +1060,8 @@ public partial class Act1DemoRoot
             // Recover on the street side with room to clear the fence post.
             return closest.X < gate.X + .85f ? route[1].Lerp(route[0], .15f) : closest;
         }
-        label = inOpening ? "Калитка" : !inside ? "Подход к дому"
+        label = inOpening && inside && !leaving ? "Проход во дворе"
+            : inOpening ? "Калитка" : !inside ? "Подход к дому"
             : leaving ? "Дорожка к калитке" : "Вход в дом";
         var ahead = .85f;
         for (; next >= 0 && next < route.Length; next += leaving ? -1 : 1)
@@ -1260,9 +1266,9 @@ public partial class Act1DemoRoot
         }
     }
 
-    private void HideObjectiveMarker()
+    private void HideObjectiveMarker(bool targetResolved = false)
     {
-        _objectiveMarkerTargetResolved = false;
+        _objectiveMarkerTargetResolved = targetResolved;
         _objectiveMarkerWaypointResolved = false;
         _objectiveMarkerWaypointRefresh = 0;
         if (_objectiveMarker is not null && GodotObject.IsInstanceValid(_objectiveMarker)) _objectiveMarker.Visible = false;
