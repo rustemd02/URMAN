@@ -23,6 +23,7 @@ public partial class W01Controller
     private Node3D? _bagRoot;
     private Node3D? _bagSnagContact;
     private Node3D? _bagPlacementGround;
+    private MeshInstance3D? _bagContactShade;
     private Node3D? _bagAssetSnagContact;
     private AnimationPlayer? _bagAnimation;
     private InteractionTarget? _bagTarget;
@@ -116,6 +117,8 @@ public partial class W01Controller
         _bagAnimation = null;
         _bagAssetSnagContact = null;
         _bagSnagContact = null;
+        UpdateBagContactShade(0f);
+        _bagContactShade = null;
         _bagPlacementGround = null;
         _bagRoot = null;
     }
@@ -152,6 +155,14 @@ public partial class W01Controller
         _bagRoot = root;
         _bagSnagContact = snagContact;
         _bagPlacementGround = placementGround;
+        _bagContactShade = new MeshInstance3D
+        {
+            Name = "BagContactShade", Visible = false,
+            Mesh = new PlaneMesh { Size = new Vector2(.40f, .29f) },
+            MaterialOverride = F14ContactMaterial(),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
+        root.AddChild(_bagContactShade);
         _bagAssetSnagContact = assetSnagContact;
         _bagAnimation = animation;
         animation.AnimationFinished += OnBagAnimationFinished;
@@ -250,6 +261,7 @@ public partial class W01Controller
         if (_accessibility.ReducedMotion)
         {
             root.GlobalTransform = _bagPlacementEnd;
+            UpdateBagContactShade(1f);
             animation.Play(BagPlacedAnimation, fromEnd: true);
             animation.Advance(0.0);
             BeginBagCommit();
@@ -281,6 +293,7 @@ public partial class W01Controller
         var sideStartTransform = new Transform3D(_bagPlacementStart.Basis, liftEnd);
         var sideEndTransform = new Transform3D(_bagPlacementEnd.Basis, sideStart);
         Transform3D pose;
+        var contact = 0f;
 
         if (progress < 0.24f)
         {
@@ -296,11 +309,13 @@ public partial class W01Controller
         else
         {
             var eased = Mathf.SmoothStep(0f, 1f, (progress - 0.76f) / 0.24f);
+            contact = eased;
             pose = new Transform3D(_bagPlacementEnd.Basis,
                 sideStart + (_bagPlacementEnd.Origin - sideStart) * eased);
         }
 
         root.GlobalTransform = progress >= 1f ? _bagPlacementEnd : pose;
+        UpdateBagContactShade(contact);
         if (progress < 1f) return;
 
         // End the authored strap motion on the same frame as the root reaches
@@ -469,6 +484,23 @@ public partial class W01Controller
         return new Transform3D(basis, ground.GlobalPosition + Vector3.Up * 0.060f);
     }
 
+    private void UpdateBagContactShade(float strength)
+    {
+        if (_bagContactShade is not { } shade || !GodotObject.IsInstanceValid(shade)) return;
+        if (strength <= 0f || _bagPlacementGround is not { } ground || !GodotObject.IsInstanceValid(ground))
+        {
+            shade.Hide();
+            return;
+        }
+
+        // Inherit visibility and lifetime from the bag, but keep the imprint
+        // on the snow during descent. The marker is at the bag's bottom seam.
+        shade.GlobalTransform = new Transform3D(ground.GlobalBasis, ground.ToGlobal(new Vector3(0, .004f, -.105f)));
+        if (shade.MaterialOverride is StandardMaterial3D material)
+            material.AlbedoColor = F14ContactColor(strength);
+        shade.Show();
+    }
+
     private void SetBagRestPose(bool placed)
     {
         if (_bagRoot is not { } root || !GodotObject.IsInstanceValid(root)
@@ -491,6 +523,7 @@ public partial class W01Controller
             root.GlobalPosition = snagContact.GlobalPosition - localContact;
         }
 
+        UpdateBagContactShade(placed ? 1f : 0f);
         animation.Play(placed ? BagPlacedAnimation : BagSnaggedAnimation, fromEnd: true);
         animation.Advance(0.0);
     }
@@ -498,6 +531,7 @@ public partial class W01Controller
     private void CancelBagAction()
     {
         if (_bagAnimation is { } animation && GodotObject.IsInstanceValid(animation)) animation.Stop();
+        if (_bagActionPhase != BagActionPhase.Idle) UpdateBagContactShade(0f);
         _bagActionPhase = BagActionPhase.Idle;
         _bagActionSession = null;
         _bagActionSceneId = null;

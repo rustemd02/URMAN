@@ -42,6 +42,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         yield return ForestLeavesTexturePath;
         foreach (var path in AgentBAct1ExteriorLayer.WinterPineResourcePaths) yield return path;
         foreach (var path in AgentBKitMaterials.DynamicResourcePaths()) yield return path;
+        foreach (var path in PainterlyMaterialLibrary.DynamicResourcePaths(new[] { "bark_birch_winter" })) yield return path;
     }
 
     private const string PrologueSceneId = "urman.fullgame:scene/pw-prologue";
@@ -58,7 +59,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     private const string ProloguePhotoSourceLabelTextId = "urman.fullgame:text/pw-label-prologue-photo-source";
     private const string PrologueEndLabelTextId = "urman.fullgame:text/pw-label-prologue-f03-end";
     private const string PrologueSkipLabelTextId = "urman.fullgame:text/pw-label-prologue-skip";
-    private const string ForestCameraBackTextId = "urman.fullgame:text/pw-observation-forest-camera-back";
+    internal const string ForestCameraBackTextId = "urman.fullgame:text/pw-observation-forest-camera-back";
     private const string BranchMoveAnimationName = "lift_and_place";
     private const string BranchBlockingRestAnimationName = "rest_blocking";
     private const string BranchMovedRestAnimationName = "rest_moved";
@@ -312,6 +313,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     {
         if (ForestEpisodeReady) return;
         EnsureForestBackground();
+        BuildForestExitTrail();
         BuildRootPassage();
         BuildF14OldRootSupport();
         BuildBagPresentation();
@@ -1394,7 +1396,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
 
         void AddClusteredPineTier(
             ArrayMesh mesh, int lod, string variant, Vector3 origin, float treeHeight,
-            IReadOnlyList<Transform3D> transforms, Vector2I cell, int heightBand)
+            IReadOnlyList<Transform3D> transforms, Vector2I cell, int heightBand, Aabb localBounds, float nearCut)
         {
             var multi = new MultiMesh
             {
@@ -1420,6 +1422,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
                 Name = $"PrologueForest_{variant}Cell_{cell.X}_{cell.Y}_H{heightBand}",
                 Position = origin,
                 Multimesh = multi,
+                CustomAabb = localBounds,
                 CastShadow = lod == 2
                     ? GeometryInstance3D.ShadowCastingSetting.Off
                     : GeometryInstance3D.ShadowCastingSetting.On,
@@ -1427,28 +1430,45 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             };
             forestCell.SetMeta("presentationOnly", true);
             forestCell.SetMeta("sourceVariant", variant);
-            forestCell.SetMeta("forestLayer", lod == 1 ? "clustered-mid" : "far");
+            forestCell.SetMeta("forestLayer", lod switch { 0 => "clustered-near", 1 => "clustered-mid", _ => "far" });
             forestCell.SetMeta("windCullMargin", forestCell.ExtraCullMargin);
             AgentBAct1ExteriorLayer.ConfigureFoliageRange(forestCell, lod, false, treeHeight);
-            if (lod == 1)
+            // A translucent handoff shows the light mesh's open trunk seams through the full one.
+            if (lod == 0)
             {
-                // Cluster cells have no LOD0 twin; keep their light mesh visible up close and hand it to LOD2 at the normal 60 m crossover.
-                forestCell.VisibilityRangeBegin = 0f;
+                forestCell.VisibilityRangeEnd = nearCut;
+                forestCell.VisibilityRangeEndMargin = 0f;
+                forestCell.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled;
+            }
+            else if (lod == 1)
+            {
+                forestCell.VisibilityRangeBegin = nearCut;
                 forestCell.VisibilityRangeBeginMargin = 0f;
             }
             _forestVisual.AddChild(forestCell);
         }
 
+        var clusterBounds = pineSourceBounds.Merge(lightPineSourceBounds).Merge(farPineSourceBounds);
         foreach (var (groupKey, transforms) in clusteredPineCells)
         {
             var (cell, heightBand) = groupKey;
             var origin = new Vector3(cell.X * forestCellSize + forestCellSize * 0.5f, 0f,
                 cell.Y * forestCellSize + forestCellSize * 0.5f);
             var representativeHeight = ClusterRepresentativeHeight(heightBand);
+            // Godot measures range from the batch AABB centre. Share it across tiers and
+            // keep LOD0 within 8 m of even the most distant root in this 24 m cell.
+            var bounds = transforms[0] * clusterBounds;
+            for (var index = 1; index < transforms.Count; index++)
+                bounds = bounds.Merge(transforms[index] * clusterBounds);
+            var center = bounds.GetCenter();
+            var nearCut = 8f + transforms.Max(transform => center.DistanceTo(transform.Origin));
+            bounds.Position -= origin;
+            AddClusteredPineTier(pineMesh, 0, "WinterPine",
+                origin, representativeHeight, transforms, cell, heightBand, bounds, nearCut);
             AddClusteredPineTier(lightPineMesh, 1, "WinterLightPine",
-                origin, representativeHeight, transforms, cell, heightBand);
+                origin, representativeHeight, transforms, cell, heightBand, bounds, nearCut);
             AddClusteredPineTier(farPineMesh, 2, "WinterFarPine",
-                origin, representativeHeight, transforms, cell, heightBand);
+                origin, representativeHeight, transforms, cell, heightBand, bounds, nearCut);
         }
 
         if (!VillageSeason.Winter)
@@ -1475,6 +1495,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         _photoTableauVisual.Name = "PForestPhotographedLandmarks";
         _photoTableauVisual.Visible = false;
         AddChild(_photoTableauVisual);
+        DressPhotoLandmarks(_photoTableauVisual);
         _photoTableauBody = new StaticBody3D
         {
             Name = "PForestLandmarkContact", CollisionLayer = 0u, CollisionMask = 3u
@@ -1490,7 +1511,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
                 mesh.Visible = false;
                 continue;
             }
-            if (mesh.Mesh is null) continue;
+            if (mesh.Mesh is null || mesh.HasMeta("photoLandmarkDetail")) continue;
             var contact = Act1ConnectedWorld.AuthoredSurfaceContact(_photoTableauBody, mesh);
             _photoTableauBody.AddChild(contact);
             switch (mesh.Name.ToString())
@@ -1717,7 +1738,8 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
 
         // The existing F11 fact belongs to an explicit comparison with the
         // acquired physical print. Looking at the tableau alone cannot record it.
-        if (!ForestPhotoReferenceRaised(player, bridge, session))
+        if (player.GetNodeOrNull<PhotoSceneReference>("PhotoSceneReference") is not { } photo
+            || !photo.IsRaisedFor(player, bridge, session, "P-FOREST"))
         {
             ClearForestComparisonCue();
             _forestObservationFailedSession = null;
@@ -1768,19 +1790,22 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
 
         var space = GetWorld3D().DirectSpaceState;
         var eye = camera.GlobalPosition;
-        if (!ForestLandmarkFramedAndVisible(camera, eye, _forestSplitBirchObservationPoint,
+        if (photo.CoversWorldPoint(camera, _forestSplitBirchObservationPoint)
+            || !ForestLandmarkFramedAndVisible(camera, eye, _forestSplitBirchObservationPoint,
                 splitBirchContact, tableauBody, space))
         {
             SetForestComparisonCue(session, 1);
             return;
         }
-        if (!ForestLandmarkFramedAndVisible(camera, eye, _forestCrossbarObservationPoint,
+        if (photo.CoversWorldPoint(camera, _forestCrossbarObservationPoint)
+            || !ForestLandmarkFramedAndVisible(camera, eye, _forestCrossbarObservationPoint,
                 crossbarContact, tableauBody, space))
         {
             SetForestComparisonCue(session, 2);
             return;
         }
-        if (!ForestLandmarkFramedAndVisible(camera, eye, _forestRootArchObservationPoint,
+        if (photo.CoversWorldPoint(camera, _forestRootArchObservationPoint)
+            || !ForestLandmarkFramedAndVisible(camera, eye, _forestRootArchObservationPoint,
                 rootArchContact, tableauBody, space))
         {
             SetForestComparisonCue(session, 3);
@@ -1856,7 +1881,8 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             _forestObservationFailedSession = null;
             SetPhysicsProcess(_rootPassageEnabled);
             if (GodotObject.IsInstanceValid(player)
-                && ReferenceEquals(GetTree().GetFirstNodeInGroup("player_controller"), player))
+                && ReferenceEquals(GetTree().GetFirstNodeInGroup("player_controller"), player)
+                && !ForestPhotoReferenceRaised(player, bridge, session))
                 player.NotifyTraversal(bridge.ResolveText(ForestCameraBackTextId));
             return;
         }

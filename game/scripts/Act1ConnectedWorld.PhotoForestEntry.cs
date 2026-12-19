@@ -101,6 +101,14 @@ public partial class Act1ConnectedWorld
             mesh.GlobalPosition += Vector3.Up * (ground - basePoint.Y);
         }
 
+        float LocalGround(float x, float z)
+        {
+            var point = landmark.ToGlobal(new(x, 0, z));
+            point.Y = AgentBAct1HeightField.CollisionGround(point.X, point.Z);
+            return landmark.ToLocal(point).Y;
+        }
+        W01Controller.DressPhotoLandmarks(landmark, LocalGround);
+
         var landmarkContact = new StaticBody3D
         {
             Name = "ForestPhotoEntryContact",
@@ -112,7 +120,7 @@ public partial class Act1ConnectedWorld
         forest.AddChild(landmarkContact);
         foreach (var mesh in FindDescendants<MeshInstance3D>(landmark))
         {
-            if (mesh.Visible && mesh.Mesh is not null)
+            if (mesh.Visible && mesh.Mesh is not null && !mesh.HasMeta("photoLandmarkDetail"))
                 landmarkContact.AddChild(AuthoredSurfaceContact(landmarkContact, mesh));
         }
 

@@ -62,6 +62,15 @@ public partial class W01Controller
     private int _shuraleWorkCyclesUntilAudio;
     private double _shuraleNoticeHoldRemaining;
 
+    private static Color F14ContactColor(float strength) => new(.010f, .016f, .027f, .74f * strength);
+
+    private static StandardMaterial3D F14ContactMaterial() => new()
+    {
+        AlbedoTexture = SoftDot(), AlbedoColor = F14ContactColor(1f),
+        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+    };
+
     private void BuildShuralePresentation()
     {
         if (_shuraleRoot is { } existing && GodotObject.IsInstanceValid(existing)) return;
@@ -73,6 +82,17 @@ public partial class W01Controller
         root.Visible = false;
         AddChild(root);
         root.GlobalTransform = _shuraleAnchor.GlobalTransform;
+
+        // The F14 terrain is flat. Both soles stay planted throughout the
+        // encounter clips, so the two LODs can share the same contact patches.
+        var imprint = new PlaneMesh { Size = new Vector2(.39f, .63f), Material = F14ContactMaterial() };
+        foreach (var x in new[] { -.29f, .29f })
+            root.AddChild(new MeshInstance3D
+            {
+                Name = x < 0f ? "LeftFootShade" : "RightFootShade",
+                Mesh = imprint, Position = new Vector3(x, .004f, -.035f),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
 
         // The shoot mesh is authored in F14 space; it joins the fixed root
         // to the left-supported work branch without adding an interaction collider.
@@ -140,13 +160,17 @@ public partial class W01Controller
             Position = new Vector3(0f, 1.95f, 0f)
         };
         target.ConfigureRayOnly();
-        target.PresentationGate = IsShuraleInteractionGateOpen;
+        target.PresentationGate = () => !_forestFieldPrintDispatching && IsShuraleInteractionGateOpen()
+            && (!IsForestFieldPrintActionPending() || CanCaptureForestFieldPrint(target));
         target.AfterDispatch = () => Task.FromResult(IsShuraleInteractionGateOpen());
         target.PresentationRepeatAvailable = CanRepeatShuraleResponse;
         target.PresentationRepeat = () =>
         {
-            if (CanRepeatShuraleResponse() && IsShuraleInteractionGateOpen())
-                _bridge!.OpenDialogueUi(BagDialogueId);
+            if (_forestFieldPrintDispatching || !CanRepeatShuraleResponse() || !IsShuraleInteractionGateOpen()) return;
+            // Once the bag is free, the same face is the subject of the print.
+            // A failed exposure leaves it available for a deliberate retry.
+            if (_bridge is { HasForestFieldPrint: true } bridge) bridge.OpenDialogueUi(BagDialogueId);
+            else BeginForestFieldPrintCapture(target);
         };
         target.AddChild(new CollisionShape3D
         {
@@ -386,8 +410,7 @@ public partial class W01Controller
 
         root.Visible = true;
         SetShuraleWorkBranchVisible(true);
-        _shuraleTarget!.Prompt = bridge.ResolveText(ShuraleLabelTextId);
-        _shuraleTarget.SetPresentationEnabled(true);
+        _shuraleTarget!.SetPresentationEnabled(true);
         SetCollisionLayer(_shuraleContact, 2u);
         _shuraleWasVisible = true;
     }

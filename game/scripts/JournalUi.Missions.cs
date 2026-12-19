@@ -629,9 +629,10 @@ public partial class JournalUi
         if (bridge.CurrentPhotoWorldHint() is not { } hint) return null;
         if (bridge.ActiveSceneId == "urman.fullgame:scene/pw-forest" && hint.Key == "exit")
             return new("forest-take-result-home", "Рассказать Гөлсинә", bridge.HasForestFieldPrint
-                ? "Ваш снимок уже в книге. Откройте её и выберите «Вернуться к Гөлсинә»."
-                : "Можно снять Шурале у корня или сразу открыть книгу и выбрать «Вернуться к Гөлсинә».",
-                BookPhotoId: "P-FOREST", BookAction: PlayerBookAction.Return);
+                ? "Снимок в книге. Идите по тропе через ложбину к просвету между деревьями."
+                : "Можно сфотографировать Шурале у корня. Чтобы выйти, идите через ложбину к просвету или откройте книгу.",
+                "urman.fullgame:interaction/pw-forest-return", "ZoneHost/W01/Anchors/F16",
+                TargetLabel: "Просвет между деревьями", BookPhotoId: "P-FOREST", BookAction: PlayerBookAction.Return);
         // Keys come from the bridge's current earned hint. This table contains
         // presentation and authored spatial references, never progress rules.
         (string Title, string Action, string? Interaction, string? Anchor, string Label)? target =
@@ -654,9 +655,9 @@ public partial class JournalUi
                 ("urman.fullgame:scene/pw-prologue", "prologue-exit") =>
                     ("За поворотом", "Идите по следам до конца поляны.", "pw-prologue-f03-end", "ZoneHost/W01/Anchors/F03", "Поляна"),
                 ("urman.fullgame:scene/pw-forest", "camera") =>
-                    ("Три ориентира на опушке", "У трёх стволов повернитесь так, чтобы видеть берёзу, перекладину и дугу корня сразу.", "pw-forest-group", "ZoneHost/W01/Anchors/F11", "За тремя стволами"),
+                    ("Три ориентира на опушке", "Зайдите за три ствола. Повернитесь к берёзе и поднимите снимок. В поле зрения должны быть берёза, перекладина и дуга корня.", "pw-forest-group", "ZoneHost/W01/Anchors/F11", "За тремя стволами"),
                 ("urman.fullgame:scene/pw-forest", "path") =>
-                    ("По другую сторону снимка", "Пройдите под корнями и оглянитесь. Как выглядит это место со стороны леса?", "pw-forest-photographer", "ZoneHost/W01/Anchors/F13", "Поворот у корней"),
+                    ("По другую сторону снимка", "Обойдите поваленную сосну по тропе. За поворотом оглянитесь на три ствола.", "pw-forest-photographer", "ZoneHost/W01/Anchors/F13", "Поворот у сосны"),
                 ("urman.fullgame:scene/pw-forest", "talk") =>
                     ("Поговорить у корней", "Поговорите с незнакомцем у корня.", "pw-forest-shurale", "ZoneHost/W01/Anchors/F14/ShuraleRoot", "Незнакомец у корней"),
                 ("urman.fullgame:scene/pw-forest", "bag") =>

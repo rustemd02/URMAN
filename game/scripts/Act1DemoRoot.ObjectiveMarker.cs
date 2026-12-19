@@ -322,7 +322,7 @@ public partial class Act1DemoRoot
         {
             waypoint = witness.GlobalPosition;
             label = RuntimeBridge.IsFacingPhotoBookEntry(player, waypoint)
-                ? "Откройте книгу"
+                ? $"{InputBindingService.ActionHint("journal", player.CurrentInputDevice == "gamepad")} Открыть книгу"
                 : entry.TurnCue;
             inspectionTarget = true;
             return true;
@@ -1128,6 +1128,7 @@ public partial class Act1DemoRoot
         // The PC actions run in OldPcUi. Their physical destination is
         // the computer itself, with no second interaction out in the scene.
         if ((mission.BookAction == PlayerBookAction.Enter
+                || mission.InteractionId == ForestReturnInteractionId
                 || mission.InteractionId == PhotoWorldEpiloguePresence.TakeNowInteractionId
                 || (mission.TargetZoneId == "house_old_pc" && anchor is not null && anchor.Name == "OldPc"))
             && ObjectiveMarkerTargetAvailable(anchor, mission, endpoint: true))

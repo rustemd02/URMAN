@@ -4,7 +4,7 @@ public partial class RuntimeBridge
 {
     internal const string HouseCameraActionCue = "С места фотографа осмотрите ремешок на заборе и окно дома.";
     internal const string WaterEncounterActionCue = "Поднимите дощечку у конца дальних мостков, верните её на место и посмотрите на воду рядом.";
-    internal const string ForestBackInspectionCue = "Отойдите от поворота и оглянитесь. Осмотрите три ствола, обходя корни.";
+    internal const string ForestBackInspectionCue = "Пройдите ещё пару шагов и оглянитесь на три ствола у поворота.";
     internal sealed record PhotoWorldHintProjection(string Key, string Question, string Area, string Action);
 
     internal PhotoWorldHintProjection? CurrentPhotoWorldHint()

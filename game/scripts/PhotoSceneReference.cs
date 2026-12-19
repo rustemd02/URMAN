@@ -19,10 +19,15 @@ public partial class PhotoSceneReference : CanvasLayer
     private Label _hint = null!;
     private AccessibilitySettingsSnapshot? _presentation;
     private bool _dismissed;
+    private string? _forestObservation;
 
     internal bool IsRaisedFor(FirstPersonController player, RuntimeBridge bridge, object session, string photoId) =>
         !_dismissed && Visible && ReferenceEquals(_player, player) && ReferenceEquals(_bridge, bridge)
         && ReferenceEquals(_session, session) && _photoId == photoId;
+
+    internal bool CoversWorldPoint(Camera3D camera, Vector3 point) =>
+        Visible && _panel.IsVisibleInTree() && !camera.IsPositionBehind(point)
+        && _panel.GetGlobalRect().HasPoint(camera.UnprojectPosition(point));
 
     internal static bool CanShow(FirstPersonController player, RuntimeBridge bridge, string photoId, bool allowJournalModal) =>
         GodotObject.IsInstanceValid(player) && player.IsInsideTree() && !player.IsQueuedForDeletion()
@@ -92,6 +97,7 @@ public partial class PhotoSceneReference : CanvasLayer
         };
         contents.AddChild(_hint);
         _bridge.RuntimeStateChanged += RefreshAcquiredPhoto;
+        RefreshAcquiredPhoto();
         RefreshPresentation();
     }
 
@@ -140,6 +146,8 @@ public partial class PhotoSceneReference : CanvasLayer
     private void RefreshAcquiredPhoto()
     {
         if (!_bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == _photoId)) Dismiss();
+        _forestObservation = _photoId == "P-FOREST" && _bridge.PhotoWorldFactObserved("forest_camera_back_seen")
+            ? _bridge.ResolveText(W01Controller.ForestCameraBackTextId) : null;
     }
 
     private void RefreshPresentation()
@@ -152,7 +160,8 @@ public partial class PhotoSceneReference : CanvasLayer
         var close = InputBindingService.ActionHint("pause", _player.CurrentInputDevice == "gamepad");
         _hint.Text = _photoId switch
         {
-            "P-FOREST" => $"Совместите раздвоенную берёзу, низкую перекладину и дугу корня. Сверяйте их форму и соседство. {close} — опустить снимок",
+            "P-FOREST" when _forestObservation is not null => $"{_forestObservation} {close} — опустить снимок",
+            "P-FOREST" => $"Найдите в лесу сразу три ориентира — раздвоенную берёзу, перекладину и дугу корня. {close} — опустить снимок",
             "P-WATER" => $"Сверьте три опоры и диагональный край настила на снимке с отражением. {close} — опустить снимок",
             "P-HOUSE" => $"Посмотрите на ремешок фотоаппарата, затем на окно дома. Что осталось за краем семейного снимка? {close} — опустить снимок",
             _ => $"Можно идти и осматриваться. {close} — убрать снимок"
