@@ -1425,28 +1425,6 @@
       }
     },
     {
-      "id": "urman.world:act1/kit/zirat-road-culvert-edge",
-      "kind": "kit-placement",
-      "name": "Труба камни группа · ZiratCulvertStoneCluster",
-      "params": {
-        "logicalAnchor": "zirat_road@culvert-edge",
-        "component": "CulvertStoneCluster",
-        "assetSource": "res://assets/models/act1/urman_zirat_roadside_kit.glb",
-        "position": [
-          3.55,
-          -0.0369,
-          -72
-        ],
-        "yawDegrees": 0,
-        "scale": [
-          1,
-          1,
-          1
-        ],
-        "hidden": false
-      }
-    },
-    {
       "id": "urman.world:act1/kit/zirat-road-lateral-boundary-fence",
       "kind": "kit-placement",
       "name": "Зират граница забор · ZiratAuthoredBoundaryFence",
@@ -1477,77 +1455,11 @@
         "component": "ZiratOpenGate",
         "assetSource": "res://assets/models/act1/urman_zirat_roadside_kit.glb",
         "position": [
-          6.7,
+          -9.06,
           0,
-          -78
+          -81
         ],
         "yawDegrees": 90,
-        "scale": [
-          0.96,
-          0.96,
-          0.96
-        ],
-        "hidden": false
-      }
-    },
-    {
-      "id": "urman.world:act1/kit/zirat-road-quiet-marker-group-near",
-      "kind": "kit-placement",
-      "name": "Зират знак группа низкая · ZiratAuthoredMarkerGroupLow",
-      "params": {
-        "logicalAnchor": "zirat_road@quiet-marker-group-near",
-        "component": "ZiratMarkerGroup_Low",
-        "assetSource": "res://assets/models/act1/urman_zirat_roadside_kit.glb",
-        "position": [
-          6.2,
-          0,
-          -75.2
-        ],
-        "yawDegrees": 0,
-        "scale": [
-          0.92,
-          0.92,
-          0.92
-        ],
-        "hidden": false
-      }
-    },
-    {
-      "id": "urman.world:act1/kit/zirat-road-quiet-marker-group-far",
-      "kind": "kit-placement",
-      "name": "Зират знак группа дальняя · ZiratAuthoredMarkerGroupFar",
-      "params": {
-        "logicalAnchor": "zirat_road@quiet-marker-group-far",
-        "component": "ZiratMarkerGroup_Far",
-        "assetSource": "res://assets/models/act1/urman_zirat_roadside_kit.glb",
-        "position": [
-          6.8,
-          0,
-          -79.2
-        ],
-        "yawDegrees": 0,
-        "scale": [
-          0.92,
-          0.92,
-          0.92
-        ],
-        "hidden": false
-      }
-    },
-    {
-      "id": "urman.world:act1/kit/zirat-road-side-path-edge",
-      "kind": "kit-placement",
-      "name": "Зират тропа край · ZiratAuthoredPathEdge",
-      "params": {
-        "logicalAnchor": "zirat_road@side-path-edge",
-        "component": "ZiratPathEdge",
-        "assetSource": "res://assets/models/act1/urman_zirat_roadside_kit.glb",
-        "position": [
-          4.2,
-          0,
-          -74.2
-        ],
-        "yawDegrees": 0,
         "scale": [
           0.96,
           0.96,
@@ -1565,11 +1477,11 @@
         "component": "ZiratBirchShrubMass",
         "assetSource": "res://assets/models/act1/urman_zirat_roadside_kit.glb",
         "position": [
-          7.8,
+          -31.5,
           0,
-          -92
+          -81
         ],
-        "yawDegrees": 0,
+        "yawDegrees": 270,
         "scale": [
           0.94,
           0.94,

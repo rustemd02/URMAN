@@ -21,6 +21,62 @@ public partial class Act1ConnectedWorld
     private bool? _fapCareFound;
     private Tween? _fapCareReveal;
 
+    // Outside the old school, beside the wall rather than in the door sweep.
+    // A winter play object only. Its pose lasts for the visit.
+    private void BuildSchoolYardHare()
+    {
+        if (_squareSchool is not { } school || _studioPreview) return;
+        var spot = school.ToGlobal(new Vector3(3.55f, 0, 6.42f));
+        spot.Y = AgentBAct1HeightField.CollisionGround(spot.X, spot.Z);
+        var hare = new Node3D { Name = "SchoolYardHare", Position = school.ToLocal(spot),
+            RotationDegrees = new(0, -31, 0) };
+        school.AddChild(hare);
+        var powder = Mat("e8edf0", "snow_ground");
+        var coal = Mat("322c2b", "stone");
+        var berry = Mat("9c3926", "wood_painted_trim");
+        var lump = RuralPropGeometry.Lathe("SchoolPackedSnow",
+            [new(0,-1),new(.58f,-.89f),new(.90f,-.52f),new(1,-.11f),
+             new(.97f,.28f),new(.76f,.72f),new(.42f,.94f),new(0,1)], 16);
+        MeshInstance3D Piece(Node3D owner, string name, Vector3 at, Vector3 radii, Material finish, float tilt = 0)
+        {
+            var part = RuralPropGeometry.Part(owner, name, lump, at, finish, new Vector3(0,0,tilt));
+            part.Scale = radii;
+            part.VisibilityRangeEnd = 29;
+            part.VisibilityRangeEndMargin = 2;
+            return part;
+        }
+        Piece(hare, "Bank", new(0,.01f,0), new(.54f,.18f,.43f), powder);
+        Piece(hare, "Belly", new(0,.36f,0), new(.29f,.36f,.25f), powder, -4);
+        Piece(hare, "Head", new(.025f,.76f,.045f), new(.235f,.216f,.203f), powder, 7);
+        foreach (var side in new[] { -1, 1 })
+        {
+            Piece(hare, "Paw"+side, new(.17f*side,.18f,.19f), new(.115f,.09f,.145f), powder);
+            Piece(hare, "Eye"+side, new(.025f+.094f*side,.793f,.231f), new(.022f,.024f,.018f), coal);
+            Piece(hare, "Cheek"+side, new(.025f+.052f*side,.705f,.237f), new(.069f,.058f,.044f), powder);
+        }
+        Piece(hare, "Rowan", new(.025f,.744f,.279f), new(.026f,.022f,.019f), berry);
+        Piece(hare, "LeftEar", new(-.106f,1.072f,.009f), new(.071f,.213f,.059f), powder, 15);
+        var ear = new Node3D { Name = "RightEar", Position = new(.117f,.91f,.016f),
+            RotationDegrees = new(0,0,-103) };
+        hare.AddChild(ear);
+        Piece(ear, "Snow", new(0,.151f,0), new(.074f,.207f,.062f), powder);
+        var target = FacilityTarget("SchoolHareEar", "urman.chapter1:local/square/school-hare",
+            "Поправить зайцу ухо", hare, new(.068f,.78f,.04f), new(.74f,1.08f,.52f));
+        var upright = false;
+        var moving = false;
+        target.PresentationRepeatAvailable = () => FacilityExteriorActive && !moving;
+        target.PresentationRepeat = () =>
+        {
+            if (moving || !FacilityExteriorActive) return;
+            moving = true;
+            upright = !upright;
+            var move = ear.CreateTween().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+            move.TweenProperty(ear, "rotation:z", Mathf.DegToRad(upright ? -9 : -103), .38);
+            move.Finished += () => moving = false;
+            target.Prompt = upright ? "Загнуть ухо набок" : "Поправить зайцу ухо";
+        };
+    }
+
     private void BuildAct1QuietCareDiscoveries()
     {
         var village = _zoneInstances["village_day"] as StyleBenchmarkZone
@@ -302,9 +358,13 @@ public partial class Act1ConnectedWorld
         careTarget.SetMeta("physicalAction", "lift and turn the enamel cup");
     }
 
+    private object? _quietCareDiscoverySession;
+
     private void UpdateAct1QuietCareDiscoveries()
     {
         if (_runtimeBridge?.ActiveSceneId is null) return;
+        if (DiscoverySessionChanged(ref _quietCareDiscoverySession))
+            _connectiveBenchFound = _fapCareFound = null;
         var knowledge = _runtimeBridge.SelectRuntimeState().GetProperty("knowledge");
         bool Found(string slug) => knowledge.TryGetProperty(DiscoveryPrefix + slug, out var entry)
             && entry.GetProperty("status").GetString() is "confirmed" or "hypothesis";
@@ -316,7 +376,7 @@ public partial class Act1ConnectedWorld
         if (_connectiveBenchShelf is not null && _connectiveBenchFound != benchFound)
         {
             _connectiveBenchShelfMove?.Kill();
-            if (_connectiveBenchFound == false && benchFound && exterior)
+            if (_connectiveBenchFound == false && benchFound && exterior && CanAnimateDiscovery())
             {
                 _connectiveBenchShelf.Rotation = new Vector3(0f, 0f, Mathf.Pi / 2f);
                 _connectiveBenchShelfMove = CreateTween();
@@ -337,7 +397,7 @@ public partial class Act1ConnectedWorld
             _fapCareReveal?.Kill();
             if (_fapCareNapkin is not null)
                 _fapCareNapkin.Visible = careFound;
-            if (_fapCareFound == false && careFound && exterior)
+            if (_fapCareFound == false && careFound && exterior && CanAnimateDiscovery())
             {
                 var cup = _fapCareCup;
                 cup.Position = _fapCareCupAtRest;

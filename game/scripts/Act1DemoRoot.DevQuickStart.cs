@@ -42,7 +42,7 @@ public partial class Act1DemoRoot
             if (OS.GetName() == "macOS") RenderingServer.ForceDraw(false);
             GetViewport().GetTexture().GetImage().SavePng($"{dir}/s{index++:000}.png");
         }
-        GetTree().Quit();
+        RequestOrderlyShutdown();
     }
 
     private bool _changingVillage;

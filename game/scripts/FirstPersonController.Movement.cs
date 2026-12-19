@@ -75,6 +75,8 @@ public partial class FirstPersonController
 
     private void AdvanceStride(float distance, float delta)
     {
+        // Sliding covers ground without alternating left/right contacts.
+        if (IsSliding) { _strideTravel = 0f; return; }
         var pace = delta > 0f ? distance / delta : 0f;
         var target = IsCrouching ? CrouchStepMeters
             : Mathf.Lerp(WalkStepMeters, RunStepMeters, Mathf.Clamp((pace - WalkSpeed) / Mathf.Max(WalkSpeed * (SprintMultiplier - 1f), .1f), 0f, 1f));
@@ -236,6 +238,8 @@ public partial class FirstPersonController
 
     private void ClearLocomotionMomentum()
     {
+        _strideTravel = 0f;
+        _strideStep = IsCrouching ? CrouchStepMeters : WalkStepMeters;
         _slideLeft = _jumpBuffer = _coyote = 0f;
         _jumpRising = false;
         _landingDip = _landingDipTarget = _headSwayOffset = _headBobOffset = 0f;

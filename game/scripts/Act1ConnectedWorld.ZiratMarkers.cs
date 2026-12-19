@@ -1,125 +1,244 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Godot;
 using Urman.Experiments.AgentBAct1;
 
 namespace Urman.Godot;
 
-/// <summary>
-/// Zīrat markers, 10.10.2026. The roadside kit's markers are six-sided tapered
-/// prisms with a flat top, and after the stones were relocated their pale
-/// octagonal earth mounds stayed behind at the old kit positions as loose
-/// slabs. Each marker is rebuilt here in its own node and local frame as a
-/// plain upright village headstone in the manner of Tatar rural cemeteries:
-/// a thin slab with a rounded, pointed or shouldered top, chamfered edges, a
-/// low plinth sunk into the snow, a darker damp base and a slight lean; a few
-/// quiet stones are weathered wooden posts with a small gabled cap. Snow
-/// collars replace the orphaned mounds and two quiet graves get a low painted
-/// fence. The family pair keeps its node names, transforms and a flat front
-/// face at +Z, so the compiled inscriptions, the reading point and the
-/// ReadZiratFamilyInscriptions target are rebuilt from the same contracts.
-/// No text or script is added; a small raised crescent on three quiet stones
-/// and the headstone/fence orientation await the cultural consultant
-/// (open_questions.md, 10.10.2026). Presentation only: no collision, no
-/// interaction, node positions and the VIS-022 axis audit are untouched.
-/// </summary>
 public partial class Act1ConnectedWorld
 {
-    private enum ZiratTop { Arch, Keel, Shoulder, WoodPost }
-
-    private static readonly string[] ZiratStoneTones = ["9c998d", "8f8e84", "a39f92", "86857b"];
-
-    private static void ReshapeZiratMarkers(Node3D lowMarkerPlacement, Node3D farMarkerPlacement)
+    // Limestone and crown profiles follow Tatarica, "Надгробия резные татарские".
+    // The grove is a fictional composition. Only the family pair carries gameplay text.
+    private static (Node3D Low, Node3D Far) BuildZiratGrove(Node3D root)
     {
-        var markers = new[] { lowMarkerPlacement, farMarkerPlacement }
-            .SelectMany(group => FindDescendants<MeshInstance3D>(group))
-            .Where(mesh => mesh.Mesh is not null && (mesh.Name.ToString().Contains("_Marker_", StringComparison.Ordinal)
-                || mesh.Name.ToString().Contains("_Companion_", StringComparison.Ordinal)))
-            .OrderBy(mesh => mesh.Name.ToString(), StringComparer.Ordinal)
-            .ToArray();
-        var hiddenContacts = 0;
-        foreach (var contact in new[] { lowMarkerPlacement, farMarkerPlacement }
-                     .SelectMany(group => FindDescendants<MeshInstance3D>(group))
-                     .Where(mesh => mesh.Name.ToString().Contains("_Mound_", StringComparison.Ordinal)
-                         || mesh.Name.ToString().Contains("_LeafLitter_", StringComparison.Ordinal)))
+        Node3D Row(string side)
         {
-            // The kit mounds were left at the old roadside positions when the
-            // stones moved; the snow collars below are their replacement.
-            contact.Visible = false;
-            contact.SetMeta("suppressionReason", "orphaned kit mound/litter; replaced by per-marker snow collar");
-            hiddenContacts++;
+            var row = new Node3D { Name = "ZiratAuthoredMarkerGroup" + side };
+            root.AddChild(row);
+            var stones = new Node3D { Name = "ZiratMarkerGroup_" + side };
+            row.AddChild(stones);
+            return stones;
         }
 
-        var quietIndex = 0;
-        var family = 0;
-        var crescents = 0;
-        var fences = 0;
-        foreach (var marker in markers)
+        var low = Row("Low");
+        var far = Row("Far");
+        var limestone = new StandardMaterial3D
         {
-            var name = marker.Name.ToString();
-            var isFamily = name is "ZiratMarkerGroup_Low_Marker_00_LOD0" or "ZiratMarkerGroup_Low_Marker_01_LOD0";
-            var companion = name.Contains("_Companion_", StringComparison.Ordinal);
-            var old = marker.Mesh!.GetAabb();
+            AlbedoTexture = GD.Load<Texture2D>("res://assets/textures/act1/zirat_limestone.png"),
+            VertexColorUseAsAlbedo = true, Roughness = .94f
+        };
+        var arabic = new SystemFont
+        {
+            FontNames = ["Noto Naskh Arabic", "Geeza Pro", "Traditional Arabic", "Arial", "DejaVu Sans"]
+        };
+        foreach (var site in ZiratPlotLayout.RelocatedStones)
+        {
+            var seed = ZiratSeed(site.NodeName);
+            var family = site.NodeName is "ZiratMarkerGroup_Low_Marker_00_LOD0" or "ZiratMarkerGroup_Low_Marker_01_LOD0";
+            var height = family ? 1.08f : .91f + .36f * ZiratJitter(seed, 1);
+            var width = family ? .52f : .38f + .07f * ZiratJitter(seed, 2);
+            var stone = new MeshInstance3D
+            {
+                Name = site.NodeName,
+                Mesh = CutKabertash(width, height, family, seed, limestone)
+            };
+            (site.NodeName.StartsWith("ZiratMarkerGroup_Low", StringComparison.Ordinal) ? low : far).AddChild(stone);
+            stone.GlobalPosition = new(site.X, AgentBAct1HeightField.CollisionGround(site.X, site.Z), site.Z);
+            // The inscriptions face the aisle. Ordinary stones face along the
+            // grave. Local -Z of their enclosures points towards the west.
+            stone.RotationDegrees = new(0, (family ? 180f : 270f) - MosqueQiblaBearingDegrees, 0);
+            MountZiratNames(stone, width, height, arabic);
+            if (VillageSeason.Winter) stone.AddChild(BuildZiratSnowCollar(new(width, .15f), seed));
+            if (site.Enclosed) stone.AddChild(BuildZiratGraveFence(stone, seed));
+        }
+
+        // Leave the gate sightline and the outside investigation route open.
+        // Seen from the gate, the two close trunks split the dark gap in the spruces.
+        var trees = new Node3D { Name = "ZiratWoodline" };
+        root.AddChild(trees);
+        trees.GlobalTransform = Transform3D.Identity;
+        AddVisualTree(trees, "GateBirch", new(-10.2f, 0, -85.8f), 9.5f, VegetationStyle.Birch);
+        AddVisualTree(trees, "WestBirch", new(-21.7f, 0, -81.8f), 11f, VegetationStyle.Birch);
+        AddVisualTree(trees, "OldBirch", new(-17.4f, 0, -76.7f), 8.6f, VegetationStyle.Birch);
+        AddVisualTree(trees, "ForkWest", new(-15.3f, 0, -88.9f), 10.2f, VegetationStyle.Birch);
+        AddVisualTree(trees, "ForkEast", new(-14.8f, 0, -89.4f), 8.4f, VegetationStyle.Birch);
+        foreach (var (x, z, h) in new[] { (-12f, -90.3f, 11f), (-16.8f, -91.2f, 14f),
+                     (-20f, -89.8f, 10.7f), (-23.8f, -87.1f, 12.5f), (-25f, -91f, 9.6f) })
+            AddVisualTree(trees, $"DarkSpruce{trees.GetChildCount()}", new(x, 0, z), h, VegetationStyle.Conifer, "213932");
+        BuildZiratPalisade(root);
+        var approach = ZiratPlotLayout.ApproachAxis;
+        using var path = new Curve3D();
+        foreach (var point in approach) path.AddPoint(new(point.X, 0, point.Y));
+        path.AddPoint(ZiratPlotLayout.ReadingStand);
+        path.AddPoint(new(-14.6f, 0, -80.91f));
+        path.AddPoint(new(-17.7f, 0, -80.63f));
+        path.AddPoint(new(-20.3f, 0, -80.97f));
+        AddVisualLandformSurface(trees, "ZiratGardenPathRibbon", 1.02f, .015f, path.GetBakedLength(),
+            new(0, .012f, 0), "c4cbd0", "snow_trampled", 0f, true, path);
+        return (low, far);
+    }
+
+    // Surviving name fragments, not complete epitaphs. Chistopol stone 299
+    // documents the Latin name on an edge beside an Arabic-script front.
+    private static void MountZiratNames(MeshInstance3D stone, float width, float height, Font arabic)
+    {
+        void Line(string text, bool rtl, bool side = false)
+        {
+            var font = rtl ? arabic : ThemeDB.FallbackFont;
+            const int size = 68;
+            var depth = stone.Mesh!.GetAabb().End.Z;
+            var available = side ? (depth - .02f) * 1.8f : width * .73f;
+            var scale = Mathf.Min(rtl ? .00195f : .00128f,
+                available / Mathf.Max(1f, font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X));
+            stone.AddChild(new Label3D
+            {
+                Name = rtl ? "ArabicName" : "LatinName",
+                Text = text, Font = font, FontSize = size, PixelSize = scale,
+                Language = rtl ? "tt-Arab" : "tt-Latn",
+                Position = side ? new(width * .5f + .0015f, height * .54f, 0)
+                    : new(0, height * .54f, depth + .0015f),
+                RotationDegrees = new(0, side ? 90 : 0, 0),
+                Modulate = new Color("342f27"), OutlineSize = 0, DoubleSided = false,
+                Shaded = true, VisibilityRangeEnd = 15f
+            });
+        }
+        switch (stone.Name.ToString())
+        {
+            case "ZiratMarkerGroup_Low_Marker_05_LOD0":
+                Line("موسى", true);
+                Line("Musa", false, side: true);
+                break;
+            case "ZiratMarkerGroup_Low_Marker_04_LOD0":
+                Line("Sattar", false);
+                break;
+            case "ZiratMarkerGroup_Far_Marker_03_LOD0":
+                Line("مريم", true);
+                break;
+            case "ZiratMarkerGroup_Far_Marker_04_LOD0":
+                Line("ستار", true);
+                break;
+        }
+    }
+
+    private static void BuildZiratPalisade(Node3D root)
+    {
+        var perimeter = new Node3D { Name = "ZiratGardenFence" };
+        root.AddChild(perimeter);
+        perimeter.GlobalTransform = Transform3D.Identity;
+        // Batch each run. Each plank has its own ground sample, with a narrow
+        // gabled cut at the tip and paired continuous rails behind the boards.
+        void Run(string name, Vector3 start, Vector3 end)
+        {
+            using var tool = new SurfaceTool();
+            tool.Begin(Mesh.PrimitiveType.Triangles);
+            var along = (end - start).Normalized();
+            var across = along.Cross(Vector3.Up);
+            var basis = new Basis(along, Vector3.Up, across);
+            var count = Mathf.RoundToInt(start.DistanceTo(end) / .155f);
             var seed = ZiratSeed(name);
-            ZiratTop top;
-            float height;
-            var crescent = false;
-            var fence = false;
-            if (isFamily)
+            Vector3 Foot(float t)
             {
-                // Same height and footprint centre as the authored pair: the
-                // inscription rows are fractions of this height.
-                top = ZiratTop.Arch;
-                height = old.Size.Y;
-                family++;
+                var p = start.Lerp(end, t);
+                return new(p.X, AgentBAct1HeightField.CollisionGround(p.X, p.Z), p.Z);
             }
-            else
+            for (int i = 0; i < count; i++)
             {
-                top = (quietIndex % 5) switch { 0 => ZiratTop.Keel, 1 => ZiratTop.Arch, 2 => ZiratTop.Shoulder, 3 => ZiratTop.WoodPost, _ => ZiratTop.Arch };
-                // Far kit stones were 0.25-0.36 m stubs; in the relocated rows they
-                // stand next to the near ones, so every quiet marker gets a village
-                // headstone height.
-                height = Mathf.Max(old.Size.Y, (companion ? .52f : .62f) + ZiratJitter(seed, 1) * .12f);
-                crescent = (top is ZiratTop.Arch or ZiratTop.Keel) && quietIndex % 3 == 0;
-                // One stone and one wooden post, both in the relocated rows clear
-                // of the path and the bench.
-                fence = name is "ZiratMarkerGroup_Low_Marker_03_LOD0" or "ZiratMarkerGroup_Far_Marker_01_LOD0";
-                quietIndex++;
+                var p = Foot((i + .5f) / count);
+                var h = .79f + .047f * ZiratJitter(seed, i);
+                ZiratBox(tool, basis, p + Vector3.Up * ((h - .10f) * .5f), new(.109f, h + .10f, .036f), true);
+                var tip = p + Vector3.Up * h;
+                var roof = basis * new Basis(Vector3.Back, Mathf.Pi * .25f);
+                ZiratBox(tool, roof, tip, new(.077f, .077f, .036f), true);
             }
-
-            var width = Mathf.Clamp(old.Size.X * .86f, .36f, .54f);
-            var thickness = Mathf.Clamp(old.Size.Z * .36f, .11f, .15f);
-            var tone = ZiratStoneTones[(int)(seed % (uint)ZiratStoneTones.Length)];
-            var lean = isFamily
-                ? new Vector3(-.8f, 0f, ZiratJitter(seed, 2) * .5f)
-                : new Vector3(-1.2f + ZiratJitter(seed, 3) * 2.4f, ZiratJitter(seed, 4) * 4f, ZiratJitter(seed, 5) * 2.2f);
-            marker.Mesh = top == ZiratTop.WoodPost
-                ? BuildZiratWoodPost(height * 1.08f, seed, lean)
-                : BuildZiratHeadstone(top, width, thickness, height, tone, seed, lean, crescent);
-            marker.MaterialOverride = null;
-            for (var surface = 0; surface < marker.GetSurfaceOverrideMaterialCount(); surface++)
-                marker.SetSurfaceOverrideMaterial(surface, null);
-            marker.SetMeta("culturalPlaceholder", isFamily
-                ? "plain upright headstone; authored inscription only; no symbol"
-                : crescent ? "plain upright headstone with small raised crescent; no text; consultant review"
-                : "plain upright village marker; no text; no symbol");
-            marker.SetMeta("ziratMarkerShape", top.ToString());
-            if (crescent) crescents++;
-
-            var footprint = top == ZiratTop.WoodPost ? new Vector2(.16f, .16f) : new Vector2(width + .09f, thickness + .10f);
-            marker.AddChild(BuildZiratSnowCollar(footprint, seed));
-            if (fence)
+            var spans = Mathf.CeilToInt(start.DistanceTo(end) / 1.7f);
+            for (int i = 0; i <= spans; i++)
             {
-                marker.AddChild(BuildZiratGraveFence(marker, seed));
-                fences++;
+                var a = Foot((float)i / spans) + across * .065f;
+                ZiratBox(tool, basis, a + Vector3.Up * .39f, new(.105f, 1.04f, .095f), true);
+                if (i == spans) break;
+                var b = Foot((i + 1f) / spans) + across * .065f;
+                var rail = (b - a).Normalized();
+                foreach (var y in new[] { .22f, .64f })
+                    ZiratBox(tool, new Basis(rail, across.Cross(rail), across), (a + b) * .5f + Vector3.Up * y,
+                        new(a.DistanceTo(b), .065f, .064f), true);
+            }
+            tool.SetMaterial(PainterlyMaterialLibrary.ForColor("594e44", "wood"));
+            perimeter.AddChild(new MeshInstance3D { Name = name, Mesh = tool.Commit() });
+        }
+        var ne = ZiratPlotLayout.NorthEastCorner;
+        var nw = ZiratPlotLayout.NorthWestCorner;
+        var se = ZiratPlotLayout.SouthEastCorner;
+        var sw = ZiratPlotLayout.SouthWestCorner;
+        Run("North", ne, nw);
+        Run("West", nw, sw);
+        Run("South", sw, se);
+        Run("GateSouth", se, new(se.X, 0, -82.15f));
+        Run("GateNorth", new(ne.X, 0, -79.85f), ne);
+    }
+
+    private static ArrayMesh CutKabertash(float width, float height, bool family, uint seed, Material material)
+    {
+        // Sweep a closed, bevelled outline. The flat face remains continuous under all three lines.
+        var radius = width * .5f;
+        var depth = family ? .078f : .065f + .012f * ZiratJitter(seed, 3);
+        var arch = family || seed % 3 == 0;
+        var rise = arch ? radius : radius * 1.55f;
+        var spring = height - rise;
+        var profile = new List<Vector2> { new(-radius, -.09f), new(radius, -.09f) };
+        for (var i = 0; i <= 20; i++)
+        {
+            var t = i / 20f;
+            var x = Mathf.Cos(t * Mathf.Pi);
+            var u = 1f - Mathf.Abs(x);
+            var y = arch ? Mathf.Sin(t * Mathf.Pi) : seed % 3 == 1 ? u : .43f * Mathf.Sqrt(u) + .57f * u * u * u;
+            profile.Add(new(x * radius, spring + rise * y));
+        }
+        using var tool = new SurfaceTool();
+        tool.Begin(Mesh.PrimitiveType.Triangles);
+        tool.SetMaterial(material);
+        var tint = family ? 1f : .77f + ZiratJitter(seed, 4) * .19f;
+        void Vertex(Vector3 p, Vector3 normal)
+        {
+            var shade = tint * Mathf.Lerp(.48f, 1f, Mathf.SmoothStep(0f, .34f, p.Y));
+            tool.SetColor(new Color(shade, shade, shade));
+            tool.SetNormal(normal);
+            var uv = Mathf.Abs(normal.Z) > .5f ? new Vector2(p.X, -p.Y)
+                : Mathf.Abs(normal.X) > .7f ? new Vector2(p.Z, -p.Y) : new Vector2(p.X, p.Z);
+            tool.SetUV(new Vector2(.5f + ZiratJitter(seed, 5) * .23f, .94f) + uv * .68f);
+            tool.AddVertex(p);
+        }
+        void Face(Vector3 a, Vector3 b, Vector3 c, Vector3 normal)
+        {
+            if ((b - a).Cross(c - a).Dot(normal) > 0) (b, c) = (c, b);
+            Vertex(a, normal); Vertex(b, normal); Vertex(c, normal);
+        }
+        Vector3 Point(Vector2 p, float z, bool inset) =>
+            new(p.X * (inset ? .92f : 1f), p.Y - (inset ? .015f : 0f), z);
+        var triangles = Geometry2D.TriangulatePolygon(profile.ToArray());
+        foreach (var sign in new[] { -1, 1 })
+        {
+            var normal = Vector3.Back * sign;
+            Vector3 Front(int index) => Point(profile[index], sign * depth, true);
+            for (var i = 0; i < triangles.Length; i += 3)
+                Face(Front(triangles[i]), Front(triangles[i + 1]), Front(triangles[i + 2]), normal);
+            for (var i = 0; i < profile.Count; i++)
+            {
+                var j = (i + 1) % profile.Count;
+                var edge = profile[j] - profile[i];
+                var side = new Vector3(edge.Y, -edge.X, 0).Normalized();
+                var a = Point(profile[i], sign * (depth - .016f), false);
+                var b = Point(profile[j], sign * (depth - .016f), false);
+                var bevel = (b - a).Cross(Front(i) - a).Normalized() * sign;
+                Face(a, b, Front(i), bevel);
+                Face(b, Front(j), Front(i), bevel);
+                if (sign < 0) continue;
+                var c = new Vector3(b.X, b.Y, -b.Z);
+                var d = new Vector3(a.X, a.Y, -a.Z);
+                Face(a, b, c, side);
+                Face(a, c, d, side);
             }
         }
-
-        lowMarkerPlacement.SetMeta("ziratMarkerReshape",
-            $"markers={markers.Length} family={family} crescents={crescents} fences={fences} hiddenMounds={hiddenContacts}");
-        GD.Print($"zirat-markers: reshaped={markers.Length} family={family} crescents={crescents} "
-            + $"fences={fences} hiddenMounds={hiddenContacts}");
+        return tool.Commit();
     }
 
     private static uint ZiratSeed(string name)
@@ -134,263 +253,6 @@ public partial class Act1ConnectedWorld
         var value = seed ^ (uint)(channel * 0x9E3779B9);
         value ^= value >> 15; value *= 0x2C1B3C6D; value ^= value >> 12; value *= 0x297A2D39; value ^= value >> 15;
         return value / (float)uint.MaxValue * 2f - 1f;
-    }
-
-    /// <summary>Half outline of a slab front, left to right over the top, in slab XY.</summary>
-    private static List<(Vector2 Point, bool Smooth)> ZiratOutline(ZiratTop top, float halfWidth, float height, float bottom, uint seed)
-    {
-        var points = new List<(Vector2, bool)> { (new(halfWidth, bottom), false) };
-        switch (top)
-        {
-            case ZiratTop.Arch:
-            {
-                // Segmental arch springing at 80 % of the height.
-                var spring = height * .80f;
-                var centre = (height * height - halfWidth * halfWidth - spring * spring) / (2f * (height - spring));
-                var radius = height - centre;
-                var start = Mathf.Atan2(spring - centre, halfWidth);
-                points.Add((new(halfWidth, spring), false));
-                const int steps = 12;
-                for (var step = 1; step < steps; step++)
-                {
-                    var angle = Mathf.Lerp(start, Mathf.Pi - start, step / (float)steps);
-                    points.Add((new(Mathf.Cos(angle) * radius, centre + Mathf.Sin(angle) * radius), true));
-                }
-                points.Add((new(-halfWidth, spring), false));
-                break;
-            }
-            case ZiratTop.Keel:
-            {
-                // Pointed top of two arcs; the rise stays above the half width so
-                // each arc meets the apex without a dimple.
-                var rise = Mathf.Max(height * .26f, halfWidth * 1.08f);
-                var spring = height - rise;
-                var radius = (halfWidth * halfWidth + rise * rise) / (2f * halfWidth);
-                var centreX = halfWidth - radius;
-                var end = Mathf.Atan2(rise, -centreX);
-                points.Add((new(halfWidth, spring), false));
-                const int steps = 7;
-                var right = new List<Vector2>();
-                for (var step = 1; step < steps; step++)
-                {
-                    var angle = end * step / steps;
-                    right.Add(new(centreX + Mathf.Cos(angle) * radius, spring + Mathf.Sin(angle) * radius));
-                }
-                points.AddRange(right.Select(point => (point, true)));
-                points.Add((new(0f, height), false));
-                points.AddRange(Enumerable.Reverse(right).Select(point => (new Vector2(-point.X, point.Y), true)));
-                points.Add((new(-halfWidth, spring), false));
-                break;
-            }
-            default:
-            {
-                // Shouldered top: chamfered upper corners, a slightly uneven crest.
-                var shoulder = halfWidth * .30f;
-                var tilt = ZiratJitter(seed, 6) * .012f;
-                points.Add((new(halfWidth, height - shoulder * .85f), false));
-                points.Add((new(halfWidth - shoulder, height + tilt), false));
-                points.Add((new(-halfWidth + shoulder, height - tilt), false));
-                points.Add((new(-halfWidth, height - shoulder * .85f), false));
-                break;
-            }
-        }
-        points.Add((new(-halfWidth, bottom), false));
-        return points;
-    }
-
-    private static ArrayMesh BuildZiratHeadstone(ZiratTop top, float width, float thickness, float height,
-        string tone, uint seed, Vector3 leanDegrees, bool crescent)
-    {
-        const float chamfer = .014f;
-        const float plinthHeight = .07f;
-        var bottom = plinthHeight - .025f;
-        var outer = ZiratOutline(top, width * .5f, height, bottom, seed);
-        var inner = ZiratOutline(top, width * .5f - chamfer, height - chamfer, bottom, seed);
-        // A few weathered chips: tiny in-plane nudges on outer outline points
-        // keep the front face planar for the inscriptions.
-        for (var index = 1; index < outer.Count - 1; index++)
-        {
-            var nudge = ZiratJitter(seed, 20 + index) * .0035f;
-            var (point, smooth) = outer[index];
-            outer[index] = (point + point.Normalized() * nudge, smooth);
-            var (innerPoint, innerSmooth) = inner[index];
-            inner[index] = (innerPoint + innerPoint.Normalized() * nudge, innerSmooth);
-        }
-
-        var pivot = new Vector3(0f, bottom, 0f);
-        var lean = Basis.FromEuler(new Vector3(Mathf.DegToRad(leanDegrees.X), Mathf.DegToRad(leanDegrees.Y),
-            Mathf.DegToRad(leanDegrees.Z)));
-        Vector3 Slab(Vector3 local) => pivot + lean * (local - pivot);
-
-        var stone = new SurfaceTool();
-        stone.Begin(Mesh.PrimitiveType.Triangles);
-        var half = thickness * .5f;
-
-        // Front and back faces (convex outlines, fan from the centroid).
-        foreach (var side in new[] { 1f, -1f })
-        {
-            var centroid = inner.Aggregate(Vector2.Zero, (sum, point) => sum + point.Point) / inner.Count;
-            var normal = lean * new Vector3(0f, 0f, side);
-            for (var index = 0; index < inner.Count; index++)
-            {
-                var a = inner[index].Point;
-                var b = inner[(index + 1) % inner.Count].Point;
-                var tri = new[] { new Vector3(centroid.X, centroid.Y, side * half), new Vector3(a.X, a.Y, side * half), new Vector3(b.X, b.Y, side * half) };
-                ZiratTriangle(stone, Slab(tri[0]), Slab(tri[side > 0 ? 1 : 2]), Slab(tri[side > 0 ? 2 : 1]), normal, normal, normal);
-            }
-        }
-
-        // Edge band (outer outline) and the two chamfer bands, open at the
-        // bottom where the slab sits in its plinth.
-        var edgeNormals = new Vector2[outer.Count - 1];
-        for (var index = 0; index < outer.Count - 1; index++)
-        {
-            var direction = outer[index + 1].Point - outer[index].Point;
-            edgeNormals[index] = new Vector2(direction.Y, -direction.X).Normalized();
-        }
-        Vector2 PointNormal(int point, int edge)
-        {
-            if (!outer[point].Smooth) return edgeNormals[edge];
-            var before = edgeNormals[Math.Max(point - 1, 0)];
-            var after = edgeNormals[Math.Min(point, edgeNormals.Length - 1)];
-            return (before + after).Normalized();
-        }
-        for (var edge = 0; edge < outer.Count - 1; edge++)
-        {
-            var a = outer[edge].Point;
-            var b = outer[edge + 1].Point;
-            var ia = inner[edge].Point;
-            var ib = inner[edge + 1].Point;
-            var na = PointNormal(edge, edge);
-            var nb = PointNormal(edge + 1, edge);
-            var flatA = new Vector3(na.X, na.Y, 0f);
-            var flatB = new Vector3(nb.X, nb.Y, 0f);
-            var band = half - chamfer;
-            ZiratQuad(stone, Slab(new(a.X, a.Y, band)), Slab(new(b.X, b.Y, band)),
-                Slab(new(b.X, b.Y, -band)), Slab(new(a.X, a.Y, -band)),
-                lean * flatA, lean * flatB, lean * flatB, lean * flatA);
-            foreach (var side in new[] { 1f, -1f })
-            {
-                var ca = lean * (flatA + new Vector3(0, 0, side)).Normalized();
-                var cb = lean * (flatB + new Vector3(0, 0, side)).Normalized();
-                var outerA = Slab(new(a.X, a.Y, side * band));
-                var outerB = Slab(new(b.X, b.Y, side * band));
-                var innerA = Slab(new(ia.X, ia.Y, side * half));
-                var innerB = Slab(new(ib.X, ib.Y, side * half));
-                if (side > 0) ZiratQuad(stone, innerA, innerB, outerB, outerA, ca, cb, cb, ca);
-                else ZiratQuad(stone, outerA, outerB, innerB, innerA, ca, cb, cb, ca);
-            }
-        }
-
-        if (crescent) AddZiratCrescent(stone, top, width, height, half, lean, Slab);
-        stone.SetMaterial(PainterlyMaterialLibrary.ForColor(tone, "stone"));
-        var mesh = stone.Commit();
-
-        // Plinth: a low chamfered block in a darker, damp stone.
-        var plinth = new SurfaceTool();
-        plinth.Begin(Mesh.PrimitiveType.Triangles);
-        var px = width * .5f + .045f;
-        var pz = half + .05f;
-        const float inset = .016f;
-        var lower = new[] { new Vector3(px, -.04f, pz), new Vector3(-px, -.04f, pz), new Vector3(-px, -.04f, -pz), new Vector3(px, -.04f, -pz) };
-        var upper = new[] { new Vector3(px - inset, plinthHeight, pz - inset), new Vector3(-px + inset, plinthHeight, pz - inset),
-            new Vector3(-px + inset, plinthHeight, -pz + inset), new Vector3(px - inset, plinthHeight, -pz + inset) };
-        for (var index = 0; index < 4; index++)
-        {
-            var next = (index + 1) % 4;
-            var mid = (lower[index] + lower[next]) * .5f;
-            var normal = new Vector3(mid.X, 0f, mid.Z).Normalized();
-            ZiratQuad(plinth, lower[index], lower[next], upper[next], upper[index], normal, normal, normal, normal);
-        }
-        ZiratQuad(plinth, upper[0], upper[1], upper[2], upper[3], Vector3.Up, Vector3.Up, Vector3.Up, Vector3.Up);
-        plinth.SetMaterial(PainterlyMaterialLibrary.ForColor("67665d", "stone"));
-        return plinth.Commit(mesh);
-    }
-
-    /// <summary>A small raised crescent, horns up, in the upper part of the front.</summary>
-    private static void AddZiratCrescent(SurfaceTool stone, ZiratTop top, float width, float height, float half,
-        Basis lean, Func<Vector3, Vector3> slab)
-    {
-        var outerRadius = Mathf.Min(width * .13f, height * .075f);
-        var innerRadius = outerRadius * .80f;
-        var offset = outerRadius * .40f;
-        var centre = new Vector2(0f, height * (top == ZiratTop.Keel ? .62f : .70f));
-        var yCut = (outerRadius * outerRadius - innerRadius * innerRadius + offset * offset) / (2f * offset);
-        var xCut = Mathf.Sqrt(Mathf.Max(outerRadius * outerRadius - yCut * yCut, 0f));
-        var right = Mathf.Atan2(yCut, xCut);
-        var polygon = new List<Vector2>();
-        const int outerSteps = 18;
-        for (var step = 0; step <= outerSteps; step++)
-        {
-            var angle = Mathf.Lerp(right, Mathf.Pi - right - Mathf.Tau, step / (float)outerSteps);
-            polygon.Add(centre + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * outerRadius);
-        }
-        var innerLeft = Mathf.Atan2(yCut - offset, -xCut);
-        var innerRight = Mathf.Atan2(yCut - offset, xCut);
-        // The inner arc runs back through the bottom of the inner circle.
-        while (innerRight < innerLeft) innerRight += Mathf.Tau;
-        const int innerSteps = 12;
-        for (var step = 1; step < innerSteps; step++)
-        {
-            var angle = Mathf.Lerp(innerLeft, innerRight, step / (float)innerSteps);
-            polygon.Add(centre + new Vector2(0f, offset) + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * innerRadius);
-        }
-        var indices = Geometry2D.TriangulatePolygon(polygon.ToArray());
-        if (indices.Length == 0) return;
-        const float relief = .006f;
-        var front = half + relief;
-        var normal = lean * Vector3.Back;
-        for (var index = 0; index + 2 < indices.Length; index += 3)
-        {
-            var a = polygon[indices[index]];
-            var b = polygon[indices[index + 1]];
-            var c = polygon[indices[index + 2]];
-            var va = slab(new(a.X, a.Y, front));
-            var vb = slab(new(b.X, b.Y, front));
-            var vc = slab(new(c.X, c.Y, front));
-            if ((vb - va).Cross(vc - va).Dot(normal) < 0) (vb, vc) = (vc, vb);
-            ZiratTriangle(stone, va, vb, vc, normal, normal, normal);
-        }
-        var area = 0f;
-        for (var index = 0; index < polygon.Count; index++)
-            area += polygon[index].Cross(polygon[(index + 1) % polygon.Count]);
-        for (var index = 0; index < polygon.Count; index++)
-        {
-            var a = polygon[index];
-            var b = polygon[(index + 1) % polygon.Count];
-            var direction = b - a;
-            var outward = area > 0 ? new Vector2(direction.Y, -direction.X) : new Vector2(-direction.Y, direction.X);
-            var wall = lean * new Vector3(outward.X, outward.Y, 0f).Normalized();
-            var a0 = slab(new(a.X, a.Y, half - .002f));
-            var b0 = slab(new(b.X, b.Y, half - .002f));
-            var a1 = slab(new(a.X, a.Y, front));
-            var b1 = slab(new(b.X, b.Y, front));
-            if ((b0 - a0).Cross(a1 - a0).Dot(wall) < 0) ZiratQuad(stone, a0, a1, b1, b0, wall, wall, wall, wall);
-            else ZiratQuad(stone, a0, b0, b1, a1, wall, wall, wall, wall);
-        }
-    }
-
-    /// <summary>A weathered square wooden post with a small two-pitch cap.</summary>
-    private static ArrayMesh BuildZiratWoodPost(float height, uint seed, Vector3 leanDegrees)
-    {
-        var lean = Basis.FromEuler(new Vector3(Mathf.DegToRad(leanDegrees.X), Mathf.DegToRad(leanDegrees.Y),
-            Mathf.DegToRad(leanDegrees.Z)));
-        var wood = new SurfaceTool();
-        wood.Begin(Mesh.PrimitiveType.Triangles);
-        const float post = .055f;
-        var shaft = height - .07f;
-        ZiratBox(wood, lean, new Vector3(0f, (shaft - .04f) * .5f, 0f), new Vector3(post, shaft + .04f, post));
-        // A plain board below the cap.
-        ZiratBox(wood, lean, new Vector3(0f, shaft - .16f, post + .012f), new Vector3(.10f, .14f, .024f));
-        // Two-pitch cap boards.
-        foreach (var side in new[] { 1f, -1f })
-        {
-            var pitch = Basis.FromEuler(new Vector3(0f, 0f, side * Mathf.DegToRad(-38f)));
-            var centre = new Vector3(side * .045f, shaft + .03f, 0f);
-            ZiratBox(wood, lean * pitch, pitch.Inverse() * centre, new Vector3(.12f, .016f, .15f));
-        }
-        wood.SetMaterial(PainterlyMaterialLibrary.ForColor(ZiratJitter(seed, 7) > 0 ? "6d655a" : "625b51", "wood"));
-        return wood.Commit();
     }
 
     /// <summary>Soft low snow drift banked round the base of a marker.</summary>
@@ -456,7 +318,7 @@ public partial class Act1ConnectedWorld
             var groundA = Ground(a.X, a.Y);
             var groundB = Ground(b.X, b.Y);
             ZiratBox(fence, identity, new Vector3(a.X, groundA + .30f, a.Y), new Vector3(.05f, .76f, .05f));
-            var pickets = Mathf.Max(2, (int)(length / .12f));
+            var pickets = Mathf.Max(2, (int)(length / .18f));
             for (var picket = 1; picket < pickets; picket++)
             {
                 var t = picket / (float)pickets;
@@ -477,7 +339,7 @@ public partial class Act1ConnectedWorld
                 ZiratBox(fence, railBasis, (start + end) * .5f, new Vector3(start.DistanceTo(end), .04f, .022f), worldCentre: true);
             }
         }
-        fence.SetMaterial(PainterlyMaterialLibrary.ForColor(ZiratJitter(seed, 8) > 0 ? "8fa5b2" : "93a99a",
+        fence.SetMaterial(PainterlyMaterialLibrary.ForColor(ZiratJitter(seed, 8) > 0 ? "415c61" : "406459",
             ZiratJitter(seed, 8) > 0 ? "wood_painted_blue" : "wood_painted_green"));
         var instance = new MeshInstance3D { Name = "ZiratGraveFence", Mesh = fence.Commit() };
         instance.SetMeta("visualOnly", true);
@@ -493,7 +355,7 @@ public partial class Act1ConnectedWorld
         var faces = new (Vector3 Normal, Vector3 U, Vector3 V)[]
         {
             (Vector3.Right, Vector3.Back, Vector3.Up), (Vector3.Left, Vector3.Forward, Vector3.Up),
-            (Vector3.Up, Vector3.Right, Vector3.Forward), (Vector3.Back, Vector3.Left, Vector3.Up),
+            (Vector3.Up, Vector3.Right, Vector3.Forward), (Vector3.Down, Vector3.Right, Vector3.Back), (Vector3.Back, Vector3.Left, Vector3.Up),
             (Vector3.Forward, Vector3.Right, Vector3.Up)
         };
         foreach (var (normal, u, v) in faces)

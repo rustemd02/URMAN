@@ -230,6 +230,11 @@ public partial class Act1ConnectedWorld
     // builder so the rework reads the same nine samples it was built with: the negative side
     // is the cut face toward the carriageway, the positive side faces the field.
     private static readonly float[] BankProfileColumns = [-.5f, -.38f, -.26f, -.12f, 0f, .12f, .26f, .38f, .5f];
+    private static readonly (float Weather, float Lip, float Crest)[] BankSection =
+        Array.ConvertAll(BankProfileColumns, p => (
+            1f - .26f * Mathf.SmoothStep(.10f, .50f, p),
+            .05f * Mathf.Exp(-Mathf.Pow((p + .30f) / .11f, 2f)),
+            Mathf.Exp(-Mathf.Pow(p / .22f, 2f))));
     /// <summary>How close a required corridor must come to a bank's centre before the bank
     /// gives way. Half the authored bank footprint, so the relief body itself is what clears.</summary>
     private const float BankApertureClearance = .55f;
@@ -292,7 +297,16 @@ public partial class Act1ConnectedWorld
             }
             var aperture = new bool[stations];
             for (var s = 0; s < stations; s++)
-                aperture[s] = SnowReliefStandard.CorridorClearance(centres[s]) < BankApertureClearance;
+            {
+                // A skewed approach can clip the outer shoulder of the 1.9 m
+                // bank without passing within 55 cm of its centreline.
+                var row = s * columns;
+                aperture[s] = SnowReliefStandard.InsideCorridor(centres[s], BankApertureClearance)
+                    || ShoulderInWalk(mesh.ToGlobal(vertices[row + 1]))
+                    || ShoulderInWalk(mesh.ToGlobal(vertices[row + columns - 2]));
+            }
+            static bool ShoulderInWalk(Vector3 v) =>
+                SnowReliefStandard.InsideCorridor(new Vector2(v.X, v.Z), .12f);
 
             // Arc distance to the nearest aperture station, from both directions.
             var reach = BankApertureTaper + arc[^1] + 1f;
@@ -334,10 +348,10 @@ public partial class Act1ConnectedWorld
                     var world = mesh.ToGlobal(vertices[index]);
                     var ground = AgentBAct1HeightField.CollisionGround(world.X, world.Z);
                     var rise = world.Y - ground;
-                    var profile = BankProfileColumns[c];
-                    var weather = 1f - .26f * Mathf.SmoothStep(.10f, .50f, profile);
-                    var lip = .05f * Mathf.Exp(-Mathf.Pow((profile + .30f) / .11f, 2f));
-                    var crest = Mathf.Exp(-Mathf.Pow(profile / .22f, 2f));
+                    var (weather, lip, crest) = BankSection[c];
+                    // Let the plough lip break up and disappear where the
+                    // underlying bank has already feathered into the ground.
+                    lip *= Mathf.SmoothStep(.01f, .14f, rise) * Mathf.Clamp(3f * clump - 2.25f, .28f, 1f);
                     var next = Mathf.Max(rise * taper * weather * clump + (lip + thrown[s] * crest) * taper, -.02f);
                     maxRise = Mathf.Max(maxRise, next);
                     vertices[index] = mesh.ToLocal(new Vector3(world.X, ground + next, world.Z));
@@ -395,6 +409,9 @@ public partial class Act1ConnectedWorld
             if (aperture[0] || aperture[^1]) mesh.SetMeta("snowBankEndsInCorridor", true);
             reworked++;
         }
+        // Late paths commonly find only already-shaped banks. Preserve
+        // the initial audit instead of replacing its measurements with zeros.
+        if (reworked == 0 && unparsed == 0 && HasMeta("streetBanksReworked")) return;
         SetMeta("streetBanksReworked", reworked);
         SetMeta("streetBankApertures", apertures);
         SetMeta("streetBankCorridorCrossings", residualCrossings);

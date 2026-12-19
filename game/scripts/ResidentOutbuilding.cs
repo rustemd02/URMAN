@@ -269,12 +269,32 @@ internal sealed class ResidentOutbuilding
         }
         // Chimney courses stop below the original cap. Flashing follows
         // the steep, short slope on the right of the offset ridge.
-        for (var row=0; row<6; row++)
+        const string render = "b5a090|plaster", clay = "9b5942|brick";
+        // Recessed mortar shows through the six-millimetre joints. Alternate
+        // the long faces by a quarter turn so the corners interlock.
+        if (_style == 0) Part(render, new(.476f,.48f,.476f), new(.72f,3.479f,-.62f));
+        for (var row=0; row<5; row++)
         {
-            var width = row==5 ? .555f : .486f;
-            Part(row==5 ? Beam : _style == 0 ? "9b5942|brick" : "b5a090|plaster",
-                new(width,.09f,width),new(.72f,3.284f+row*.096f,-.62f),.005f);
+            var centre = new Vector3(.72f,3.284f+row*.096f,-.62f);
+            if (_style != 0)
+            {
+                Part(render, new(.486f,.096f,.486f), centre, .005f);
+                continue;
+            }
+            var turn = row % 2 == 0 ? Basis.Identity : new Basis(Vector3.Up, Mathf.Pi * .5f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int half = -1; half <= 1; half += 2)
+                    Part(clay, new(.24f,.09f,.117f),
+                        centre + turn * new Vector3(.123f * half,0,.1845f * side), .002f, turn);
+                Part(clay, new(.117f,.09f,.24f),
+                    centre + turn * new Vector3(.1845f * side,0,0), .002f, turn);
+            }
         }
+        Part(_style == 0 ? clay : render, new(.555f,.09f,.555f),new(.72f,3.764f,-.62f),.005f);
+        for (int x = -1; x <= 1; x += 2)
+        for (int z = -1; z <= 1; z += 2)
+            Part(Iron, new(.024f,.127f,.024f), new(.72f+x*.225f,3.8705f,-.62f+z*.225f));
         Part(_sheet,new(.678f,.048f,.598f),new(.72f,3.084f,-.62f),.004f,new Basis(Vector3.Back,-.66f));
         Part(Iron,new(.624f,.048f,.604f),new(.72f,3.956f,-.62f),.006f);
     }

@@ -26,6 +26,11 @@ public partial class Act1ConnectedWorld
     private double _gulsinaTalkUntil;
     private AlsuStreetWalkPresentation? _alsuWalk;
 
+    // Both street presentations share this shoulder and the same talk ray.
+    private static Vector3 RinatVillageFeet =>
+        new(-3.85f, AgentBAct1HeightField.CollisionGround(-3.85f, -3.8f), -3.8f);
+    private const float RinatVillageYaw = 33f;
+
     private Node3D StageStreetPeople()
     {
         var exterior = GetNode<Node3D>("Act1CoreWorldGreybox");
@@ -33,12 +38,14 @@ public partial class Act1ConnectedWorld
         host.SetMeta("presentationOnly", true);
         exterior.AddChild(host);
 
-        // Only the legacy street rendering is suppressed. Its people belong
-        // to the visible exterior, while their existing ray targets stay put.
+        // Keep the dialogue in its logical zone, aligned to the visible actor.
+        var talk = _zoneInstances["village_day"].GetNode<InteractionTarget>("RinatNpc");
+        talk.GlobalPosition = host.ToGlobal(RinatVillageFeet + Vector3.Up * .88f);
         var villagePeople = _zoneInstances["village_day"].GetNode<Node3D>("Act1NpcPresentation");
         villagePeople.Reparent(host, keepGlobalTransform: true);
         var alsu = villagePeople.GetNode<Node3D>("Npc_alsu");
-        alsu.Position = new(.85f, AgentBAct1HeightField.CollisionGround(.85f, 2.05f), 2.05f);
+        var start = AlsuStreetWalkPresentation.Waypoints[0];
+        alsu.Position = new(start.X, AgentBAct1HeightField.CollisionGround(start.X, start.Y), start.Y);
         alsu.RotationDegrees = new(0, -15f, 0);
         GeneratedCharacterKitDressing.GroundSolesOnAnchor(alsu);
         _alsuWalk = AlsuStreetWalkPresentation.Attach(alsu,
@@ -165,9 +172,9 @@ public partial class Act1ConnectedWorld
                 "house" => StyleBenchmarkInteriorFactory.RinatAnchor,
                 "forest" => RinatForestAnchor,
                 "roadside" => RinatRoadsideAnchor,
-                _ => new Vector3(-1.5f, 0f, -3.8f)
+                _ => RinatVillageFeet
             };
-            if (desiredStage != "house")
+            if (desiredStage is "forest" or "roadside")
             {
                 at.Y = AgentBAct1HeightField.CollisionGround(at.X, at.Z);
             }
@@ -179,7 +186,7 @@ public partial class Act1ConnectedWorld
             _rinatNpc.Position = at;
             // At home, face the room entrance until the first conversation
             // turns the actor toward the player. Exterior directions stay authored.
-            _rinatNpc.RotationDegrees = new(0, desiredStage is "forest" or "roadside" ? -30f : desiredStage == "house" ? 0f : 12f, 0);
+            _rinatNpc.RotationDegrees = new(0, desiredStage is "forest" or "roadside" ? -30f : desiredStage == "house" ? 0f : RinatVillageYaw, 0);
             _rinatNpc.SetMeta("anchor", at);
             _rinatNpc.SetMeta("rinatStage", desiredStage);
             _rinatStage = desiredStage;

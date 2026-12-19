@@ -102,11 +102,7 @@ public partial class Act1ConnectedWorld
     }
 
     /// <summary>
-    /// The zirat kit was authored on a flat preview board. Its remaining small
-    /// shoulder clods and grass retained that height; the culvert received only
-    /// its root's ground height, leaving the offset stones above the ditch.
-    /// Seat those independent solids without deforming the source geometry or
-    /// changing the separate usable footbridge and its approaches.
+    /// Seat the verge and ditch on the same continuous terrain as the player.
     /// </summary>
     private void GroundZiratRoadsideContacts()
     {
@@ -117,7 +113,7 @@ public partial class Act1ConnectedWorld
         var captureGroundingResiduals = System.Environment.GetEnvironmentVariable("URMAN_PROTECTED_RUN") == "1";
         foreach (var name in new[]
         {
-            "ZiratCulvertStoneCluster", "ZiratWetRoadShoulderLeft",
+            "ZiratWetRoadShoulderLeft",
             "ZiratWetRoadShoulderRight", "ZiratRoadsideDitch"
         })
         {
@@ -167,6 +163,6 @@ public partial class Act1ConnectedWorld
             }
         }
         SetMeta("roadsideGroundedContactMeshCount", count);
-        GD.Print($"act1-roadside-grounding: independent contact meshes={count}; source meshes and usable footbridge preserved");
+        GD.Print($"act1-roadside-grounding: independent contact meshes={count}; continuous verge and ditch");
     }
 }

@@ -120,12 +120,8 @@ public partial class Act1ConnectedWorld : Node3D
         "WetRoadShoulder_Left",
         "WetRoadShoulder_Right",
         "RoadsideDitch",
-        "CulvertStoneCluster",
         "ZiratBoundaryFence",
         "ZiratOpenGate",
-        "ZiratMarkerGroup_Low",
-        "ZiratMarkerGroup_Far",
-        "ZiratPathEdge",
         "ZiratBirchShrubMass",
         "ZiratDistantVillageMass"
     ];
@@ -1646,34 +1642,6 @@ public partial class Act1ConnectedWorld : Node3D
             compositionSuppressionCount++;
         }
 
-        // Zirat is intentionally quiet: the roadside kit owns one readable
-        // boundary/path/marker grouping. Retire the older scattered core
-        // memorial props so the cemetery does not become a field of boxes and
-        // stones, while retaining the authored route-side kit and distant edge.
-        foreach (var (relativePath, reason) in new (string RelativePath, string Reason)[]
-                 {
-                     ("ZiratMemoryField/ZiratAuthoredMemorialForms", "the authored roadside kit owns the restrained marker grouping"),
-                     ("ZiratMemoryField/ZiratBoundaryClosureGrouping", "the authored roadside kit owns the restrained zirat boundary and path read"),
-                     ("ZiratMemoryField/ZiratMemoryStoneWest", "remove an isolated core stone from the zirat road sightline"),
-                     ("ZiratMemoryField/ZiratMemoryStoneEast", "remove an isolated core stone from the zirat road sightline"),
-                     ("ZiratMemoryField/ZiratMemoryStoneFar", "remove an isolated core stone from the zirat road sightline"),
-                     ("ZiratMemoryField/ZiratLateralOpenThresholdGate", "remove the duplicate box-like zirat gate; retain the authored open boundary gate"),
-                     ("ZiratMemoryField/ZiratNearWestGraveMound", "remove a duplicate low zirat mound from the road window"),
-                     ("ZiratMemoryField/ZiratNearEastFieldStone", "remove an isolated zirat field stone from the road window"),
-                     ("ZiratMemoryField/ZiratMidEastGraveMound", "remove a duplicate low zirat mound from the road window"),
-                     ("ZiratMemoryField/ZiratMidEastFieldStone", "remove an isolated zirat field stone from the road window"),
-                     ("ZiratMemoryField/ZiratFarWestFieldMound", "remove a duplicate low zirat mound from the road window")
-                 })
-        {
-            if (core.GetNodeOrNull<Node>(relativePath) is null)
-            {
-                continue;
-            }
-
-            HideCorePresentationNode(core, relativePath, reason, required: false);
-            compositionSuppressionCount++;
-        }
-
         core.SetMeta("captureGroundedCompositionSuppressionCount", compositionSuppressionCount);
         var materialReboundCount = RegradeAct1DaylightKitMaterials(core);
         core.SetMeta(
@@ -1721,10 +1689,6 @@ public partial class Act1ConnectedWorld : Node3D
                      ("ZiratMemoryField", "ZiratOuterEastBoundary", "duplicate core zirat outer fence crowds the central route"),
                      ("ZiratMemoryField", "ZiratEntryWestBoundary", "duplicate core zirat entry fence crowds the central route"),
                      ("ZiratMemoryField", "ZiratEntryEastBoundary", "duplicate core zirat entry fence crowds the central route"),
-                     ("ZiratMemoryField/ZiratBoundaryClosureGrouping", "ZiratClosureVillageFenceWest", "duplicate core zirat closure fence crowds the central route"),
-                     ("ZiratMemoryField/ZiratBoundaryClosureGrouping", "ZiratClosureVillageFenceEast", "duplicate core zirat closure fence crowds the central route"),
-                     ("ZiratMemoryField/ZiratBoundaryClosureGrouping", "ZiratClosureForestFenceWest", "duplicate core zirat closure fence crowds the central route"),
-                     ("ZiratMemoryField/ZiratBoundaryClosureGrouping", "ZiratClosureForestFenceEast", "duplicate core zirat closure fence crowds the central route")
                  })
         {
             hiddenCount += HideCorePresentationPrefix(core, parentPath, namePrefix, reason);
@@ -1732,10 +1696,7 @@ public partial class Act1ConnectedWorld : Node3D
 
         foreach (var (relativePath, reason) in new (string RelativePath, string Reason)[]
                  {
-                     ("ZiratMemoryField/ZiratAuthoredMemorialForms/ZiratAuthoredMemorialPathShoulder", "duplicate core memorial path shoulder narrows the quiet central route"),
                      ("ZiratMemoryField/ZiratMemoryConiferWest", "oversized core zirat conifer blocks the central route read"),
-                     ("ZiratMemoryField/ZiratBoundaryClosureGrouping/ZiratClosureMidConiferWest", "oversized core zirat conifer blocks the central route read"),
-                     ("ZiratMemoryField/ZiratBoundaryClosureGrouping/ZiratClosureForestConiferEast", "oversized core zirat conifer blocks the central route read")
                  })
         {
             HideCorePresentationNode(core, relativePath, reason);
@@ -2836,10 +2797,10 @@ public partial class Act1ConnectedWorld : Node3D
             "relocated continuous threshold (2026-10-05): road contact/path edge stays on the zīrat road; the low fence, open gate, marker rows and grade path stand in the vacant field behind the last western kitchen gardens, entered from the road; distant village masses keep the return depth");
         presentation.SetMeta(
             "relocation",
-            "family zīrat moved from the road-east strip (x≈6.6, z −70…−88) to the garden-edge plot at x −22.4…−9.1, z −74…−88 (Act1WorldLayout.ZiratPlotLayout); road, ditch, culvert and route trace tag unchanged");
+            "family zīrat moved from the road-east strip (x≈6.6, z −70…−88) to the garden-edge plot at x −22.4…−9.1, z −74…−88 (Act1WorldLayout.ZiratPlotLayout); road, ditch and route trace tag unchanged");
         presentation.SetMeta(
             "thresholdLayout",
-            "roadAnchor=(0,0,-1.5) unchanged; gateFence=(-9.06,0,-81) yaw90; path=(-9.45,0,-81) yaw90; marker rows recomposed in the plot; birch windbreak=(-31.5,0,-81) yaw270");
+            "roadAnchor=(0,0,-1.5) unchanged; gateFence=(-9.06,0,-81) yaw90; single graded path via ReadingStand; marker rows recomposed in the plot; birch windbreak=(-31.5,0,-81) yaw270");
         ziratZone.AddChild(presentation);
 
         var packed = ResourceLoader.Load<PackedScene>(ZiratRoadsideKitScenePath)
@@ -2942,40 +2903,24 @@ public partial class Act1ConnectedWorld : Node3D
             roadBand.SetMeta("suppressionReason", "continuous terrain-road kit owns road surface");
         }
 
-        // The kit's 3.55 m roadside offset is removed with its preview origin
-        // during extraction. Restore that placement, not a barrier on the axis.
-        var culvertAnchor = origin + new Vector3(3.55f, 0f, -2.0f);
-        culvertAnchor.Y = (float)AgentBAct1HeightField.Ground(culvertAnchor.X, culvertAnchor.Z);
-        AttachAct1ExteriorKitComponent(
-            presentation,
-            components[3].Root!,
-            "ZiratCulvertStoneCluster",
-            culvertAnchor,
-            0f,
-            Vector3.One,
-            "zirat_road@culvert-edge",
-            ZiratRoadsideKitScenePath);
-
-        // Relocated family zīrat (author, 2026-10-05): the picket fence with the
-        // open gate is now the road-facing east side of the garden-edge plot.
-        // The kit fence axis is rotated 90 degrees, so it spans roughly
-        // z -74..-88 at x -9.06 with the gate centred on the approach path.
-        // VIS-022: preserve the authored footprint and anchor while fitting the
-        // boundary fence to its measured ~1 m contract; the gate keeps its form.
+        // The eastern roadside fence remains the landmark on the sketch. The
+        // separate western garden plot owns the open gate and path.
+        var sketchFence = new Vector3(6.7f, 0, -78f);
+        sketchFence.Y = AgentBAct1HeightField.CollisionGround(sketchFence.X, sketchFence.Z) - .02f;
         var boundaryAnchor = ZiratPlotLayout.GateFenceAnchor;
         boundaryAnchor.Y = (float)AgentBAct1HeightField.CollisionGround(boundaryAnchor.X, boundaryAnchor.Z) - .02f;
         AttachAct1ExteriorKitComponent(
             presentation,
-            components[4].Root!,
+            components[3].Root!,
             "ZiratAuthoredBoundaryFence",
-            boundaryAnchor,
+            sketchFence,
             90f,
             new Vector3(0.96f, 0.88f, 0.96f),
             "zirat_road@lateral-boundary-fence",
             ZiratRoadsideKitScenePath);
         AttachAct1ExteriorKitComponent(
             presentation,
-            components[5].Root!,
+            components[4].Root!,
             "ZiratAuthoredOpenGate",
             boundaryAnchor,
             90f,
@@ -2983,69 +2928,7 @@ public partial class Act1ConnectedWorld : Node3D
             "zirat_road@lateral-open-gate",
             ZiratRoadsideKitScenePath);
 
-        // The marker rows are recomposed inside the plot from the authored kit
-        // stones: the family pair keeps the exact path-relative reading offsets,
-        // the remaining stones move to two quiet rows. See ComposeRelocatedZiratStones.
-        var markerAnchor = ZiratPlotLayout.LowMarkerAnchor;
-        var lowMarkerPlacement = AttachAct1ExteriorKitComponent(
-            presentation,
-            components[6].Root!,
-            "ZiratAuthoredMarkerGroupLow",
-            markerAnchor,
-            0f,
-            Vector3.One * 0.92f,
-            "zirat_road@quiet-marker-group-near",
-            ZiratRoadsideKitScenePath);
-        var farMarkerPlacement = AttachAct1ExteriorKitComponent(
-            presentation,
-            components[7].Root!,
-            "ZiratAuthoredMarkerGroupFar",
-            ZiratPlotLayout.FarMarkerAnchor,
-            0f,
-            Vector3.One * 0.92f,
-            "zirat_road@quiet-marker-group-far",
-            ZiratRoadsideKitScenePath);
-        ComposeRelocatedZiratStones(lowMarkerPlacement, farMarkerPlacement);
-        ReshapeZiratMarkers(lowMarkerPlacement, farMarkerPlacement);
-        var pathPlacement = AttachAct1ExteriorKitComponent(
-            presentation,
-            components[8].Root!,
-            "ZiratAuthoredPathEdge",
-            ZiratPlotLayout.PathAnchor,
-            90f,
-            Vector3.One * 0.96f,
-            "zirat_road@side-path-edge",
-            ZiratRoadsideKitScenePath);
-
-        // Preserve the authored path outline, but seat its entire length on
-        // the same terrain as the player instead of a single flat anchor.
-        var pathRibbon = pathPlacement.GetNode<MeshInstance3D>(
-            "ZiratPathEdge/ZiratPathEdge_PathRibbon_00_LOD0");
-        var sourcePath = pathRibbon.Mesh
-            ?? throw new InvalidOperationException("Zirat path ribbon has no mesh.");
-        var groundedPath = new ArrayMesh();
-        for (var surface = 0; surface < sourcePath.GetSurfaceCount(); surface++)
-        {
-            using var arrays = sourcePath.SurfaceGetArrays(surface);
-            var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-            for (var vertex = 0; vertex < vertices.Length; vertex++)
-            {
-                var world = pathRibbon.ToGlobal(vertices[vertex]);
-                var relief = world.Y - pathPlacement.GlobalPosition.Y;
-                world.Y = (float)AgentBAct1HeightField.Ground(world.X, world.Z) + 0.015f + relief;
-                vertices[vertex] = pathRibbon.ToLocal(world);
-            }
-            arrays[(int)Mesh.ArrayType.Vertex] = vertices;
-            using var normals = new SurfaceTool();
-            using var warpedSurface = new ArrayMesh();
-            warpedSurface.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-            normals.CreateFrom(warpedSurface, 0);
-            normals.GenerateNormals();
-            normals.SetMaterial(sourcePath.SurfaceGetMaterial(surface));
-            normals.Commit(groundedPath);
-        }
-        pathRibbon.Mesh = groundedPath;
-
+        var (lowMarkerPlacement, farMarkerPlacement) = BuildZiratGrove(presentation);
         // The birch/shrub transition becomes the cemetery's west windbreak
         // belt, standing just outside the low west fence (yaw 270 keeps its
         // long axis north-south along the plot's back).
@@ -3053,21 +2936,21 @@ public partial class Act1ConnectedWorld : Node3D
         birchAnchor.Y = (float)AgentBAct1HeightField.CollisionGround(birchAnchor.X, birchAnchor.Z) - .04f;
         AttachAct1ExteriorKitComponent(
             presentation,
-            components[9].Root!,
+            components[5].Root!,
             "ZiratAuthoredBirchShrubTransition",
             birchAnchor,
             270f,
             Vector3.One * 0.94f,
             "zirat_road@birch-forest-transition",
             ZiratRoadsideKitScenePath);
-        var eastDistantVillageTransition = components[10].Root!.Duplicate() as Node3D
+        var eastDistantVillageTransition = components[6].Root!.Duplicate() as Node3D
             ?? throw new InvalidOperationException(
                 "Act I zirat roadside kit distant village component could not be duplicated.");
         eastDistantVillageTransition.Name = "ZiratDistantVillageMassEastSource";
         kitRoot.AddChild(eastDistantVillageTransition);
         AttachAct1ExteriorKitComponent(
             presentation,
-            components[10].Root!,
+            components[6].Root!,
             "ZiratAuthoredDistantVillageTransition",
             origin + new Vector3(-22.0f, 0f, 10.0f),
             0f,
@@ -3088,15 +2971,6 @@ public partial class Act1ConnectedWorld : Node3D
             HideCorePresentationNode(core,
                 "ZiratMemoryField/ZiratRoadsideAuthoredKitPresentation/ZiratAuthoredDistantVillageTransition" + suffix,
                 "full-depth lateral village houses replace the kit's near-camera backdrop blocks and canopy lumps");
-
-        // Only the old core marker grouping is an exact presentation overlap:
-        // the authored low/far groups become the zirat's quiet marker read.
-        // Route envelopes, traversal surfaces, zone nodes and gameplay owners
-        // remain visible and authoritative.
-        HideCorePresentationNode(
-            core,
-            "ZiratMemoryField/ZiratCoreMarkerGrouping",
-            "authored low/far marker groups replace the overlapping core marker presentation");
 
         AuditZiratCulturalContract(presentation, lowMarkerPlacement, farMarkerPlacement);
 
@@ -3164,15 +3038,18 @@ public partial class Act1ConnectedWorld : Node3D
             foreach (var mesh in FindDescendants<MeshInstance3D>(owner))
             {
                 if (!Shown(mesh) || mesh.Mesh is null) continue;
-                var bounds = mesh.GlobalTransform * mesh.Mesh.GetAabb();
-                var foot = bounds.GetCenter();
-                var ground = (float)AgentBAct1HeightField.CollisionGround(foot.X, foot.Z);
-                top = MathF.Max(top, bounds.End.Y - ground);
-                seen++;
+                // A batched run spans several metres of slope. The highest
+                // vertex is not necessarily over the centre of its AABB.
+                foreach (var local in mesh.Mesh.GetFaces().Distinct())
+                {
+                    var point = mesh.ToGlobal(local);
+                    top = MathF.Max(top, point.Y - AgentBAct1HeightField.CollisionGround(point.X, point.Z));
+                    seen++;
+                }
             }
             return seen == 0 ? float.NaN : top;
         }
-        var fenceTop = TopAboveGround(presentation.GetNodeOrNull<Node3D>("ZiratAuthoredBoundaryFence"));
+        var fenceTop = TopAboveGround(presentation.GetNodeOrNull<Node3D>("ZiratGardenFence"));
         var gateTop = TopAboveGround(presentation.GetNodeOrNull<Node3D>("ZiratAuthoredOpenGate"));
         const float ContractBoundaryTopMetres = 1.0f;
         const float ContractToleranceMetres = 0.05f;
@@ -3188,8 +3065,9 @@ public partial class Act1ConnectedWorld : Node3D
         var pathRibbons = FindDescendants<MeshInstance3D>(presentation).Count(mesh =>
             Shown(mesh) && mesh.Name.ToString().Contains("PathRibbon", StringComparison.Ordinal));
 
-        // Grave axis: the principal direction of the stones that are actually
-        // mounted, folded to a 0..180 compass bearing (world -Z is north, +X east).
+        // A broad plot can have a very different principal axis from the
+        // graves. Measure the actual long sides of the built enclosures.
+        var graveAxes = new List<Vector2>();
         var stones = new List<Vector2>();
         foreach (var group in new[] { lowMarkerPlacement, farMarkerPlacement })
         {
@@ -3197,6 +3075,11 @@ public partial class Act1ConnectedWorld : Node3D
             {
                 if (!Shown(mesh)) continue;
                 var name = mesh.Name.ToString();
+                if (name == "ZiratGraveFence")
+                {
+                    var axis = mesh.GlobalBasis.Z;
+                    graveAxes.Add(new Vector2(axis.X, axis.Z).Normalized());
+                }
                 if (!name.Contains("Marker_", StringComparison.Ordinal)
                     && !name.Contains("Companion_", StringComparison.Ordinal)) continue;
                 var at = mesh.GlobalPosition;
@@ -3204,27 +3087,11 @@ public partial class Act1ConnectedWorld : Node3D
             }
         }
         var stoneCount = stones.Count;
-        var axisBearing = float.NaN;
-        var rowSpacing = float.NaN;
-        if (stoneCount >= 3)
-        {
-            var meanX = stones.Sum(p => p.X) / stoneCount;
-            var meanZ = stones.Sum(p => p.Y) / stoneCount;
-            var cxx = 0f; var czz = 0f; var cxz = 0f;
-            foreach (var p in stones)
-            {
-                var dx = p.X - meanX;
-                var dz = p.Y - meanZ;
-                cxx += dx * dx; czz += dz * dz; cxz += dx * dz;
-            }
-            var theta = 0.5f * MathF.Atan2(2f * cxz, cxx - czz);
-            var axis = new Vector2(MathF.Cos(theta), MathF.Sin(theta));
-            axisBearing = ((Mathf.RadToDeg(Mathf.Atan2(axis.X, -axis.Y)) % 180f) + 180f) % 180f;
-            rowSpacing = MathF.Sqrt(MathF.Max(cxx, czz) / stoneCount);
-        }
-        // The project's own qibla parameter says graves should sit across that
-        // line; the deviation is reported, not silently corrected (VIS-022 asks a
-        // person to confirm the axis first).
+        var meanAxis = graveAxes.Aggregate(Vector2.Zero, (sum, direction) => sum + direction);
+        var axisBearing = meanAxis.IsZeroApprox() ? float.NaN
+            : (Mathf.RadToDeg(Mathf.Atan2(meanAxis.X, -meanAxis.Y)) + 180f) % 180f;
+        var centre = stones.Aggregate(Vector2.Zero, (sum, point) => sum + point) / Math.Max(1, stoneCount);
+        var rowSpacing = stoneCount == 0 ? float.NaN : Mathf.Sqrt(stones.Average(point => point.DistanceSquaredTo(centre)));
         var expectedAxis = (MosqueQiblaBearingDegrees + 90f) % 180f;
         var rawDelta = float.IsNaN(axisBearing) ? float.NaN : MathF.Abs(axisBearing - expectedAxis) % 180f;
         var axisDeviation = float.IsNaN(rawDelta) ? rawDelta : MathF.Min(rawDelta, 180f - rawDelta);
@@ -5885,35 +5752,6 @@ public partial class Act1ConnectedWorld : Node3D
         AddVisualFenceRun(parent, "ZiratOuterEastBoundary", new(11.5f, 0f, -55.0f), new(11.5f, 0f, -84.0f));
         AddVisualFenceRun(parent, "ZiratEntryWestBoundary", new(-11.5f, 0f, -55.0f), new(-4.0f, 0f, -55.0f));
         AddVisualFenceRun(parent, "ZiratEntryEastBoundary", new(4.0f, 0f, -55.0f), new(11.5f, 0f, -55.0f));
-        var ziratMarkerGroup = new Node3D { Name = "ZiratCoreMarkerGrouping", Position = origin };
-        ziratMarkerGroup.SetMeta("presentationOnly", true);
-        ziratMarkerGroup.SetMeta("culturalPlaceholder", "quiet low marker grouping; no crosses or inscriptions");
-        parent.AddChild(ziratMarkerGroup);
-        AddGraveMarker(ziratMarkerGroup, new(-2.2f, 0f, 4.8f), new(0.74f, 1.0f, 0.34f), -5f);
-        AddGraveMarker(ziratMarkerGroup, new(2.3f, 0f, -2.8f), new(0.62f, 0.82f, 0.30f), 9f);
-        AddGraveMarker(ziratMarkerGroup, new(-1.7f, 0f, -10.5f), new(0.56f, 0.70f, 0.28f), -12f);
-        var ziratEntryHeader = AddVisualBox(parent, "ZiratMemoryEntryHeader", new(7.0f, 0.16f, 0.16f), new(0f, 2.05f, -55.0f), "5c5241", "wood");
-        // This placeholder header is too close to the standard staging point
-        // and reads as an accidental overhead beam. Keep the route, banks and
-        // respectful field markers; remove only this core presentation prop.
-        ziratEntryHeader.Visible = false;
-        ziratEntryHeader.SetMeta("suppressedForConnectedRouteOverlap", true);
-        // A few asymmetric, low memorial forms make the cemetery edge read as
-        // a lived-in village boundary from the side views. Keep them outside
-        // the route envelope and separate from the legacy marker grouping,
-        // which the authored roadside kit intentionally suppresses.
-        var ziratAuthoredMemorialForms = new Node3D { Name = "ZiratAuthoredMemorialForms" };
-        ziratAuthoredMemorialForms.SetMeta("presentationOnly", true);
-        ziratAuthoredMemorialForms.SetMeta("visualOnly", true);
-        ziratAuthoredMemorialForms.SetMeta("culturalPlaceholder", "quiet low marker forms; no crosses or inscriptions");
-        parent.AddChild(ziratAuthoredMemorialForms);
-        AddGraveMarker(ziratAuthoredMemorialForms, new(-6.3f, 0f, -72.5f), new(0.70f, 0.94f, 0.32f), -8f);
-        AddGraveMarker(ziratAuthoredMemorialForms, new(7.2f, 0f, -84.5f), new(0.58f, 0.78f, 0.28f), 13f);
-        AddVisualStoneCluster(ziratAuthoredMemorialForms, "ZiratAuthoredMemorialStoneWest", new(-8.0f, 0f, -80.0f), 0.68f, "777669");
-        AddVisualLandformSegment(ziratAuthoredMemorialForms, "ZiratAuthoredMemorialPathShoulder", new(-4.8f, 0.025f, -63.0f), new(-6.2f, 0.025f, -83.5f), 0.95f, 0.045f, "4f574e", "earth");
-        AddVisualStoneCluster(parent, "ZiratMemoryStoneWest", new(-3.0f, 0f, -62.0f), 0.76f, "777669");
-        AddVisualStoneCluster(parent, "ZiratMemoryStoneEast", new(3.4f, 0f, -68.5f), 0.64f, "6d6c62");
-        AddVisualStoneCluster(parent, "ZiratMemoryStoneFar", new(-4.5f, 0f, -79.5f), 0.58f, "6d6c62");
         AddVisualTree(parent, "ZiratMemoryBirchWest", new(-14.2f, 0f, -62.0f), 7.2f, VegetationStyle.Birch, "68705a");
         AddVisualTree(parent, "ZiratMemoryBroadleafEast", new(14.0f, 0f, -68.0f), 6.3f, VegetationStyle.Broadleaf, "53634e");
         AddVisualTree(parent, "ZiratMemoryConiferWest", new(-16.5f, 0f, -84.0f), 8.5f, VegetationStyle.Conifer, "30483f");
@@ -5979,50 +5817,8 @@ public partial class Act1ConnectedWorld : Node3D
         AddCoreFacetedMass(parent, "ZiratForestTransitionEast", origin + new Vector3(8.0f, 1.6f, -27.0f), new(5.0f, 1.6f, 2.2f), "3b5042");
         AddCoreFacetedMass(parent, "ZiratForestMemoryMass", origin + new Vector3(0f, 2.0f, -36.0f), new(11.0f, 1.7f, 2.2f), "43524b");
 
-        // A small authored grouping gives the zirat a visible village boundary
-        // instead of a flat field, while keeping the quiet central path clear.
-        var ziratClosure = new Node3D { Name = "ZiratBoundaryClosureGrouping", Position = origin };
-        ziratClosure.SetMeta("presentationOnly", true);
-        ziratClosure.SetMeta("visualOnly", true);
-        ziratClosure.SetMeta("culturalPlaceholder", "quiet boundary berms, low markers and vegetation; no crosses or inscriptions");
-        ziratClosure.SetMeta("compositionRole", "authored zirat edge between village parcels and forest transition");
-        parent.AddChild(ziratClosure);
-        AddVisualLandformSegment(ziratClosure, "ZiratClosureBermWest", new(-5.2f, 0f, 11.5f), new(-6.4f, 0f, -15.0f), 1.45f, 0.24f, "4e5a4c", "earth", 0.02f);
-        AddVisualLandformSegment(ziratClosure, "ZiratClosureBermEast", new(5.3f, 0f, 11.0f), new(6.8f, 0f, -16.0f), 1.35f, 0.22f, "48564a", "earth", 0.02f);
-        AddVisualLandformSegment(ziratClosure, "ZiratClosureForestBermWest", new(-9.0f, 0f, -17.0f), new(-15.0f, 0f, -28.0f), 2.05f, 0.34f, "425044", "earth", 0.02f);
-        AddVisualLandformSegment(ziratClosure, "ZiratClosureForestBermEast", new(9.0f, 0f, -18.0f), new(15.5f, 0f, -29.5f), 1.90f, 0.30f, "3f4b40", "earth", 0.02f);
-        AddVisualFenceRun(ziratClosure, "ZiratClosureVillageFenceWest", new(-11.5f, 0f, 15.0f), new(-16.8f, 0f, 24.5f));
-        AddVisualFenceRun(ziratClosure, "ZiratClosureVillageFenceEast", new(11.5f, 0f, 14.5f), new(17.0f, 0f, 23.5f));
-        AddVisualFenceRun(ziratClosure, "ZiratClosureForestFenceWest", new(-11.5f, 0f, -15.0f), new(-16.0f, 0f, -23.5f));
-        AddVisualFenceRun(ziratClosure, "ZiratClosureForestFenceEast", new(11.5f, 0f, -15.5f), new(16.4f, 0f, -24.5f));
-        AddGraveMarker(ziratClosure, new(-4.4f, 0f, 8.4f), new(0.64f, 0.86f, 0.30f), -7f);
-        AddGraveMarker(ziratClosure, new(4.7f, 0f, 6.8f), new(0.56f, 0.76f, 0.28f), 11f);
-        AddGraveMarker(ziratClosure, new(-5.2f, 0f, -7.4f), new(0.52f, 0.70f, 0.26f), 9f);
-        AddGraveMarker(ziratClosure, new(5.5f, 0f, -13.6f), new(0.60f, 0.80f, 0.28f), -13f);
-        AddVisualStoneCluster(ziratClosure, "ZiratClosureStoneWest", new(-7.4f, 0f, 4.8f), 0.64f, "777669");
-        AddVisualStoneCluster(ziratClosure, "ZiratClosureStoneEast", new(7.8f, 0f, -10.2f), 0.56f, "6d6c62");
-        AddVisualShrub(ziratClosure, "ZiratClosureShrubVillageWest", new(-7.2f, 0f, 12.4f), 0.76f, "596047");
-        AddVisualShrub(ziratClosure, "ZiratClosureShrubVillageEast", new(7.4f, 0f, 10.2f), 0.68f, "48553f");
-        AddVisualShrub(ziratClosure, "ZiratClosureShrubForestWest", new(-9.2f, 0f, -17.0f), 0.82f, "53634e");
-        AddVisualShrub(ziratClosure, "ZiratClosureShrubForestEast", new(9.4f, 0f, -19.0f), 0.74f, "48553f");
-        AddVisualTree(ziratClosure, "ZiratClosureVillageBirchWest", new(-18.0f, 0f, 17.0f), 7.4f, VegetationStyle.Birch, "596047");
-        AddVisualTree(ziratClosure, "ZiratClosureVillageBroadleafEast", new(18.0f, 0f, 15.5f), 6.8f, VegetationStyle.Broadleaf, "48553f");
-        AddVisualTree(ziratClosure, "ZiratClosureMidConiferWest", new(-17.0f, 0f, -1.0f), 8.8f, VegetationStyle.Conifer, "30483f");
-        AddVisualTree(ziratClosure, "ZiratClosureMidBirchEast", new(17.5f, 0f, -5.0f), 8.2f, VegetationStyle.Birch, "596047");
-        AddVisualTree(ziratClosure, "ZiratClosureForestBroadleafWest", new(-17.0f, 0f, -20.0f), 8.6f, VegetationStyle.Broadleaf, "48553f");
-        AddVisualTree(ziratClosure, "ZiratClosureForestConiferEast", new(18.5f, 0f, -24.0f), 9.1f, VegetationStyle.Conifer, "30483f");
-
-        // Composition pass: keep the road window open while giving the field
-        // a lateral threshold, broken depth rhythm and a darker far edge.
-        // Every cue stays outside x +/- 2.5 m, including the zirat transition.
-        AddVisualGate(parent, "ZiratLateralOpenThresholdGate", new(-7.2f, 0f, -60.0f), 2.4f, 1.18f, 90f);
-        AddVisualLandformSegment(parent, "ZiratNearWestGraveMound", new(-8.0f, 0f, -62.5f), new(-8.8f, 0f, -66.0f), 1.55f, 0.16f, "4a5648", "earth", 0.02f);
-        AddVisualStoneCluster(parent, "ZiratNearEastFieldStone", new(8.4f, 0f, -64.8f), 0.72f, "66665d");
         AddVisualFenceRun(parent, "ZiratMidWestAgedBoundary", new(-8.6f, 0f, -68.2f), new(-10.1f, 0f, -73.6f));
-        AddVisualLandformSegment(parent, "ZiratMidEastGraveMound", new(8.4f, 0f, -70.4f), new(9.5f, 0f, -75.5f), 1.50f, 0.15f, "465247", "earth", 0.02f);
         AddVisualShrub(parent, "ZiratMidWestAgedShrub", new(-8.7f, 0f, -76.8f), 0.88f, "435344");
-        AddVisualStoneCluster(parent, "ZiratMidEastFieldStone", new(9.2f, 0f, -78.8f), 0.68f, "5f6358");
-        AddVisualLandformSegment(parent, "ZiratFarWestFieldMound", new(-8.8f, 0f, -83.0f), new(-10.0f, 0f, -89.0f), 1.70f, 0.18f, "3f4e41", "earth", 0.02f);
         AddVisualTree(parent, "ZiratFarBackstopConiferWest", new(-8.5f, 0f, -92.0f), 10.4f, VegetationStyle.Conifer, "263c32");
         AddVisualTree(parent, "ZiratFarBackstopConiferEast", new(8.8f, 0f, -95.0f), 10.0f, VegetationStyle.Conifer, "243b31");
         AddVisualTree(parent, "ZiratFarBackstopBirchEast", new(13.8f, 0f, -91.0f), 9.2f, VegetationStyle.Birch, "354a3c");

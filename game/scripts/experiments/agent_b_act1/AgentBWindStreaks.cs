@@ -110,7 +110,8 @@ public partial class AgentBWindStreaks : Node3D
         float Width,
         float Roll,
         float SpeedFactor,
-        bool Alive);
+        bool Alive,
+        bool Skimming = false);
 
     private readonly MeshInstance3D[] _lines = new MeshInstance3D[PoolSize];
     private readonly Slot[] _slots = new Slot[PoolSize];
@@ -249,6 +250,7 @@ public partial class AgentBWindStreaks : Node3D
                 Name = $"WindStreak{index}",
                 Mesh = quad,
                 MaterialOverride = material,
+                ExtraCullMargin = .4f,
                 Visible = false,
                 // Air casts no shadow: the streak must not add a shadow caster to the
                 // budget VIS-029 is trying to lower.
@@ -309,7 +311,7 @@ public partial class AgentBWindStreaks : Node3D
             SetMeta("currentWindSpeed", speed);
         }
 
-        if (!allowed)
+        if (!allowed || speed < .001f)
         {
             ClearAll();
             return;
@@ -340,8 +342,16 @@ public partial class AgentBWindStreaks : Node3D
             {
                 var age = slot.Age + delta;
                 var moved = slot.Position + direction * speed * slot.SpeedFactor * delta;
-                var floor = (float)AgentBAct1HeightField.Ground(moved.X, moved.Z) + .35f;
-                if (moved.Y < floor) moved = moved with { Y = floor };
+                if (slot.Skimming)
+                {
+                    moved.Y = (float)AgentBAct1HeightField.CollisionGround(moved.X, moved.Z)
+                        + .16f + .055f * Mathf.Sin(age * 5f + slot.Roll);
+                }
+                else
+                {
+                    var floor = (float)AgentBAct1HeightField.Ground(moved.X, moved.Z) + .35f;
+                    if (moved.Y < floor) moved = moved with { Y = floor };
+                }
                 if (age >= slot.Lifetime || focus.DistanceSquaredTo(moved) > ShellKillDistance * ShellKillDistance)
                 {
                     // Rest, do not immediately replace: the gap is what makes the set
@@ -365,6 +375,8 @@ public partial class AgentBWindStreaks : Node3D
             else
             {
                 slot = Spawn(focus, direction);
+                if (index == 0 && !_forestRim && VillageSeason.Winter && speed > 8.15f)
+                    slot = TryRoadSpindrift(slot, focus, direction, speed);
                 _slots[index] = slot;
                 live++;
             }
@@ -376,7 +388,8 @@ public partial class AgentBWindStreaks : Node3D
             var alpha = Mathf.Max(0f, envelope);
             line.SetInstanceShaderParameter("streak_alpha", alpha);
             line.Visible = alpha > .004f;
-            ApplyPose(line, slot, direction);
+            ApplyPose(line, slot, slot.Skimming
+                ? new Vector3(direction.X, 0f, direction.Z).Normalized() : direction);
         }
 
         if (_liveCount != live)
@@ -425,6 +438,21 @@ public partial class AgentBWindStreaks : Node3D
             Mathf.Tau * _rng.Randf(), _forestRim ? .55f : .38f, true);
     }
 
+    private static Slot TryRoadSpindrift(Slot slot, Vector3 focus, Vector3 direction, float speed)
+    {
+        // Aim across a nearby stretch, never at the camera. Use the existing
+        // roll for alternation without disturbing the other ribbons' RNG.
+        var lateral = direction.Cross(Vector3.Up);
+        if (lateral.LengthSquared() < .25f) return slot;
+        var centre = focus + lateral.Normalized() * (slot.Roll < Mathf.Pi ? -6f : 6f);
+        var road = AgentBAct1HeightField.RoadInfo(centre.X, centre.Z);
+        if (road.Distance > road.HalfWidth * .6f) return slot;
+        var start = centre - direction * 2.1f;
+        start.Y = (float)AgentBAct1HeightField.CollisionGround(start.X, start.Z) + .16f;
+        return slot with { Position = start, SpeedFactor = 4.2f / (speed * slot.Lifetime),
+            Width = .15f, Roll = 1.15f, Skimming = true };
+    }
+
     private static void ApplyPose(MeshInstance3D line, Slot slot, Vector3 direction)
     {
         // The long axis is the wind itself; the ribbon lies in the plane spanned by
@@ -434,12 +462,10 @@ public partial class AgentBWindStreaks : Node3D
         if (side.LengthSquared() < .0001f) side = direction.Cross(Vector3.Right);
         side = side.Normalized().Rotated(direction, slot.Roll);
         var normal = direction.Cross(side).Normalized();
-        var basis = new Basis(side, direction, normal)
-            .Scaled(new Vector3(slot.Width / BaseWidth, slot.Length, 1f));
+        var basis = new Basis(side * (slot.Width / BaseWidth), direction * slot.Length, normal);
         line.GlobalTransform = new Transform3D(basis, slot.Position);
         // The ribbon is posed by transform, so the CPU AABB tracks it; the small
         // margin only covers the width the scale cannot reach at grazing angles.
-        line.ExtraCullMargin = .4f;
     }
 
     private void ClearAll()

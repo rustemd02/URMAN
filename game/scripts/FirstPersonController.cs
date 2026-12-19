@@ -74,6 +74,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
     private float _cameraRoll;
     private float _fovKick;
     private float _baseFov = 75f;
+    internal float ConfiguredFieldOfView => _baseFov;
     private float _landingDip;
     private float _landingDipTarget;
     private bool _headWasGrounded = true;
@@ -712,8 +713,28 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         SetMeta("graphicsSessionOverride", _sessionGraphicsOverride ?? string.Empty);
     }
 
+    // A press on the first frame of a focus change belongs only to that
+    // candidate. Never replay it on a different action, even on the same node.
+    private readonly record struct FocusPress(InteractionTarget Node, string Id, string Prompt,
+        string Document, string Dialogue, string Journal, string Zone, string Spawn, bool Repeat, ulong Frame)
+    {
+        public static FocusPress Capture(InteractionTarget node) => new(node, node.InteractionId,
+            node.Prompt, node.DocumentId, node.DialogueId, node.JournalEntryId, node.TargetZoneId, node.TargetSpawnPointId,
+            node.IsRepeatOnly, Engine.GetPhysicsFrames());
+
+        public bool Matches(InteractionTarget node) => ReferenceEquals(Node, node)
+            && Engine.GetPhysicsFrames() == Frame + 1 && Id == node.InteractionId
+            && Prompt == node.Prompt && Document == node.DocumentId && Dialogue == node.DialogueId
+            && Journal == node.JournalEntryId && Zone == node.TargetZoneId
+            && Spawn == node.TargetSpawnPointId && Repeat == node.IsRepeatOnly;
+    }
+
+    private FocusPress? _focusPress;
+
     private void UpdateInteraction()
     {
+        var previousPress = _focusPress;
+        _focusPress = null;
         if (InIntro)
         {
             _worldInteractionNeedsRelease = true;
@@ -742,8 +763,8 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
             _promptTarget = null;
             // A new deliberate object action may dismiss the notice immediately;
             // a failed jump must not make the player wait before setting a box down.
-            if (new[] { InteractionAction, "carry_use", "carry_place", "carry_rotate" }
-                .Any(action => Input.IsActionJustPressed(action)))
+            if (Input.IsActionJustPressed(InteractionAction) || Input.IsActionJustPressed("carry_use")
+                || Input.IsActionJustPressed("carry_place") || Input.IsActionJustPressed("carry_rotate"))
                 _traversalNoticeUntil = 0;
             else
             {
@@ -776,6 +797,10 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
             return;
         }
 
+        if (candidate is not null && candidate != target && candidate == _focusCandidate
+            && Input.IsActionJustPressed(InteractionAction) && candidate.IsAvailable())
+            _focusPress = FocusPress.Capture(candidate);
+
         var available = target.IsAvailable();
         var hint = InteractionHint;
         var completed = !available && target.GetMeta("discoveryCompleted", false).AsBool();
@@ -807,7 +832,8 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
             SetInteractionPrompt(completed ? label : $"{hint} {label}");
         }
 
-        if (candidate == target && available && Input.IsActionJustPressed(InteractionAction))
+        if (candidate == target && available
+            && (Input.IsActionJustPressed(InteractionAction) || previousPress?.Matches(target) == true))
         {
             target.Interact();
         }

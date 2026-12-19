@@ -12,7 +12,7 @@ public partial class Act1ConnectedWorld
     private void BuildWinterLights()
     {
         if (_studioPreview || AddressRegistry is not { } registry) return;
-        var root = new Node3D { Name = "WinterHouseLights" };
+        var root = new LanternRow { Name = "WinterHouseLights" };
         AddChild(root);
         root.GlobalTransform = Transform3D.Identity;
         if (VillageSeason.Summer)
@@ -114,12 +114,176 @@ public partial class Act1ConnectedWorld
             cell.Lantern(root, shell.ToGlobal(new(door - 1.04f, 2.13f, 4.88f)), outward);
         }
 
+        root.PrepareLights();
         var hardware = new BoxMesh { Material = new ShaderMaterial { Shader = new Shader { Code = WinterFixtureShader } } };
         var glow = new QuadMesh { Material = new ShaderMaterial { Shader = new Shader { Code = WinterHaloShader } } };
         foreach (var (key, cell) in cells)
         {
             cell.Publish(root, hardware, cell.Parts, $"Fixtures_{key.X}_{key.Y}");
             cell.Publish(root, glow, cell.Halos, $"Halos_{key.X}_{key.Y}");
+        }
+    }
+
+    private static OmniLight3D CreateLanternLight(Vector3 position, float energy) => new()
+    {
+        Position = position, LightColor = new("ffb564"), Visible = energy > 0f,
+        LightEnergy = energy, OmniRange = 4.9f, OmniAttenuation = 1.22f,
+        ShadowEnabled = false, DistanceFadeEnabled = true, DistanceFadeBegin = 18f, DistanceFadeLength = 9f
+    };
+
+    // The bulbs and their halos remain in the static batches at every distance.
+    // Only the pools of light on the ground follow the camera budget.
+    internal partial class LanternRow : Node3D
+    {
+        internal const string CacheKey = "winterLanternPositions";
+        private const int Capacity = 16;
+        private readonly List<Vector3> _points = new();
+        private readonly List<OmniLight3D> _lights = new(Capacity);
+        private readonly int[] _nearest = new int[Capacity];
+        private readonly float[] _scores = new float[Capacity];
+        private readonly int[] _bound = new int[Capacity];
+        private readonly int[] _target = new int[Capacity];
+        private readonly float[] _levels = new float[Capacity];
+        private double _elapsed = 1;
+        private float _energy;
+        private Vector3 _previousEye, _lastEye, _lastLead;
+        private ulong _cameraId;
+        private int _lastLimit;
+        private bool _fading;
+
+        public void AddLamp(Vector3 position) => _points.Add(position);
+
+        internal Vector3[] WorldPositions()
+        {
+            var points = new Vector3[_points.Count];
+            var transform = GlobalTransform;
+            for (var i = 0; i < points.Length; i++) points[i] = transform * _points[i];
+            return points;
+        }
+
+        public void PrepareLights()
+        {
+            _energy = VillageSeason.Summer ? 1.45f : 2.3f;
+            var count = Math.Min(Capacity, _points.Count);
+            Array.Fill(_bound, -1);
+            Array.Fill(_target, -1);
+            for (var i = 0; i < count; i++)
+            {
+                var lamp = CreateLanternLight(_points[i], 0f);
+                AddChild(lamp);
+                _lights.Add(lamp);
+            }
+            SetProcess(_lights.Count > 0);
+        }
+
+        private void SelectLights(Camera3D camera)
+        {
+            var eye = ToLocal(camera.GlobalPosition);
+            var id = camera.GetInstanceId();
+            var motion = eye - _previousEye;
+            motion.Y = 0;
+            _previousEye = eye;
+            // Cover the fade and the next sample. Ignore walking bob, cuts and stalls.
+            var lead = Vector3.Zero;
+            if (id == _cameraId && _elapsed <= .3)
+            {
+                var velocity = motion / (float)_elapsed;
+                var speed = velocity.Length();
+                if (speed > 5f && speed < 50f)
+                    lead = velocity * (Mathf.Min(7f, (speed - 5f) * .28f) / speed);
+            }
+            var limit = Math.Min(_lights.Count, GraphicsQuality.Preset switch { "low" => 6, "high" => Capacity, _ => 10 });
+            if (id == _cameraId && limit == _lastLimit && eye.DistanceSquaredTo(_lastEye) < .04f
+                && lead.DistanceSquaredTo(_lastLead) < .04f) return;
+            _cameraId = id;
+            _lastEye = eye;
+            _lastLead = lead;
+            _lastLimit = limit;
+            _fading = true;
+            var ahead = eye + lead;
+            Array.Fill(_nearest, -1);
+            Array.Fill(_scores, float.PositiveInfinity);
+            for (var i = 0; i < _points.Count; i++)
+            {
+                var score = _points[i].DistanceSquaredTo(eye);
+                // Keep nearby pools stable and prepare the next posts before their
+                // distance fade starts. Never move a lit source to another post.
+                if (score > 9f * 9f && lead != Vector3.Zero)
+                    score = Mathf.Min(score, Mathf.Max(9f * 9f, _points[i].DistanceSquaredTo(ahead)));
+                if (score > 27f * 27f) continue;
+                if (Array.IndexOf(_bound, i) >= 0) score *= .80f;
+                if (score >= _scores[limit - 1]) continue;
+                var slot = limit - 1;
+                while (slot > 0 && score < _scores[slot - 1])
+                {
+                    _scores[slot] = _scores[slot - 1];
+                    _nearest[slot] = _nearest[slot - 1];
+                    slot--;
+                }
+                _scores[slot] = score;
+                _nearest[slot] = i;
+            }
+
+            Array.Fill(_target, -1);
+            // A preset change reduces the number of winners, not their slot IDs.
+            // Retain every winning binding so two slots never light the same post.
+            for (var slot = 0; slot < _lights.Count; slot++)
+                if (_bound[slot] >= 0 && Array.IndexOf(_nearest, _bound[slot]) >= 0)
+                    _target[slot] = _bound[slot];
+            for (var i = 0; i < limit && _nearest[i] >= 0; i++)
+            {
+                if (Array.IndexOf(_target, _nearest[i]) >= 0) continue;
+                var free = Array.IndexOf(_target, -1);
+                // Reuse a retiring lamp before switching on another idle one.
+                for (var slot = free; slot < _lights.Count; slot++)
+                    if (_target[slot] < 0 && _bound[slot] >= 0) { free = slot; break; }
+                _target[free] = _nearest[i];
+            }
+        }
+
+        public override void _Process(double delta)
+        {
+            if (_lights.Count == 0) return;
+            if (!IsVisibleInTree()) { _cameraId = 0; _elapsed = 1; return; }
+            _elapsed += delta;
+            if (_elapsed >= .1)
+            {
+                if (GetViewport().GetCamera3D() is not { } camera) return;
+                SelectLights(camera);
+                _elapsed = 0;
+            }
+            if (!_fading) return;
+            _fading = false;
+            var step = _energy * Mathf.Min((float)delta, .05f) / .16f;
+            for (var i = 0; i < _lights.Count; i++)
+            {
+                var lamp = _lights[i];
+                if (_bound[i] != _target[i])
+                {
+                    if (_levels[i] > step)
+                    {
+                        _levels[i] -= step;
+                        lamp.LightEnergy = _levels[i];
+                        _fading = true;
+                        continue;
+                    }
+                    _levels[i] = 0;
+                    lamp.LightEnergy = 0;
+                    lamp.Visible = false;
+                    _bound[i] = _target[i];
+                    if (_bound[i] >= 0)
+                    {
+                        lamp.Position = _points[_bound[i]];
+                        lamp.Visible = true;
+                    }
+                }
+                if (_bound[i] >= 0 && _levels[i] < _energy)
+                {
+                    _levels[i] = Mathf.Min(_energy, _levels[i] + step);
+                    lamp.LightEnergy = _levels[i];
+                    _fading |= _levels[i] < _energy;
+                }
+            }
         }
     }
 
@@ -187,12 +351,9 @@ public partial class Act1ConnectedWorld
                 Box(p + (along * x + normal * z) * .094f - Vector3.Up * .16f, along, new(.019f,.30f,.019f), Iron);
             var centre = p - Vector3.Up * .16f;
             Bulb(centre, along, new(.174f,.277f,.174f), Glass[2], VillageSeason.Summer ? .94f : 1.65f);
-            root.AddChild(new OmniLight3D
-            {
-                Position = centre + normal * .12f, LightColor = new("ffb564"), LightEnergy = VillageSeason.Summer ? 1.45f : 2.3f,
-                OmniRange = 4.9f, OmniAttenuation = 1.22f, ShadowEnabled = false,
-                DistanceFadeEnabled = true, DistanceFadeBegin = 18f, DistanceFadeLength = 9f
-            });
+            var position = centre + normal * .12f;
+            if (root is LanternRow row) row.AddLamp(position);
+            else root.AddChild(CreateLanternLight(position, VillageSeason.Summer ? 1.45f : 2.3f));
         }
 
         public void Publish(Node3D root, Mesh mesh, List<(Transform3D Pose, Color Tint)> pieces, string name,

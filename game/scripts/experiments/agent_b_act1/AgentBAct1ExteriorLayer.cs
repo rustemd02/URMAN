@@ -311,6 +311,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         public Vector3 Origin { get; }
         public MultiMeshInstance3D? Instance { get; set; }
         public bool IsResident { get; set; }
+        public int NearShadowCount { get; }
+        public float? WindMargin { get; set; }
         public float CullingSwayReserve { get; set; }
         public float CullingAabbDiagonal { get; set; }
         public float CullingAabbVolume { get; set; }
@@ -333,6 +335,9 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             NearTreeLod = nearTreeLod;
             Transforms = [];
             NearTreeTiers = nearTreeTiers;
+            foreach (var tier in nearTreeTiers)
+                if (tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off)
+                    NearShadowCount++;
             Origin = origin;
         }
     }
@@ -362,6 +367,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     private readonly List<(GroundCoverStreamCell Cell, float DistanceSquared)> _groundCoverReleaseQueue = new();
     private Node3D? _groundCoverContainer;
     private double _groundCoverStreamElapsed;
+    private double _groundCoverFocusAge;
     private bool _groundCoverStreamingEnabled;
     private bool _groundCoverHasProcessedFocus;
     private bool _groundCoverFullLoadQueuePrepared;
@@ -1457,7 +1463,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     private static void SuppressZiratRouteFenceRails(Node3D ziratKit)
     {
         // Keep the route-facing rails, west fence, gate/path and duplicate
-        // markers/bench hidden. The eastern fence remains lateral and
+        // bench hidden. The eastern fence remains lateral and
         // route-safe; the authored roadside kit owns all respectful markers,
         // path and gate presentation. Terrain remains the traversal surface.
         var routeFenceFamilies = new[]
@@ -1467,7 +1473,6 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             (Prefix: "Zirat_FenceW_", MetaName: "suppressedZiratFenceWestMeshCount"),
             (Prefix: "Zirat_Gate", MetaName: "suppressedZiratGateMeshCount"),
             (Prefix: "Zirat_Path", MetaName: "suppressedZiratPathMeshCount"),
-            (Prefix: "Zirat_Marker", MetaName: "suppressedZiratMarkerMeshCount"),
             (Prefix: "Zirat_Bench", MetaName: "suppressedZiratBenchMeshCount")
         };
         var routeFenceTotal = 0;
@@ -1497,7 +1502,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
 
         ziratKit.SetMeta(
             "suppressedZiratRouteFenceFamilies",
-            "Zirat_FenceS_*|Zirat_FenceN_*|Zirat_FenceW_*|Zirat_Gate*|Zirat_Path*|Zirat_Marker*|Zirat_Bench*");
+            "Zirat_FenceS_*|Zirat_FenceN_*|Zirat_FenceW_*|Zirat_Gate*|Zirat_Path*|Zirat_Bench*");
         ziratKit.SetMeta("suppressedZiratRouteFenceMeshCount", routeFenceTotal);
 
         var restoredDepthFamilies = new[]
@@ -1547,7 +1552,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         ziratKit.SetMeta("restoredZiratDepthMaterialReboundCount", restoredDepthMaterialRebound);
         ziratKit.SetMeta(
             "suppressedZiratDuplicateFamilies",
-            "Zirat_FenceS_*|Zirat_FenceN_*|Zirat_FenceW_*|Zirat_Gate*|Zirat_Path*|Zirat_Marker*|Zirat_Bench*");
+            "Zirat_FenceS_*|Zirat_FenceN_*|Zirat_FenceW_*|Zirat_Gate*|Zirat_Path*|Zirat_Bench*");
         ziratKit.SetMeta("suppressedZiratDuplicateMeshCount", routeFenceTotal);
         ziratKit.SetMeta(
             "ziratPresentationOwner",
@@ -1673,6 +1678,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     {
         _groundCoverContainer = plants;
         _groundCoverStreamCells.Clear();
+        _coverWindDisplacements.Clear();
         _groundCoverLoadQueue.Clear();
         _groundCoverReleaseQueue.Clear();
         _groundCoverLoadQueueIndex = 0;
@@ -1699,6 +1705,9 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         Array.Clear(_treeNearResidentInstancesByLod, 0, _treeNearResidentInstancesByLod.Length);
         Array.Clear(_treeNearResidentShadowCastersByLod, 0, _treeNearResidentShadowCastersByLod.Length);
         _groundCoverStreamElapsed = 0d;
+        _coverLoadsLeft = _coverReleasesLeft = 0;
+        _coverReadbackDirty = false;
+        _groundCoverFocusAge = 0d;
         var layerToWorld = GlobalTransform;
 
         var focus = GlobalPosition;
@@ -1735,12 +1744,10 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             _groundCoverStreamCells.Add(cell);
             _treeNearPlannedCellCount++;
             _treeNearPlannedInstanceCount += cell.NearTreeTiers.Length;
-            _treeNearPlannedShadowCasterCount += cell.NearTreeTiers.Count(tier =>
-                tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off);
+            _treeNearPlannedShadowCasterCount += cell.NearShadowCount;
             _treeNearPlannedCellsByLod[lod]++;
             _treeNearPlannedInstancesByLod[lod] += cell.NearTreeTiers.Length;
-            _treeNearPlannedShadowCastersByLod[lod] += cell.NearTreeTiers.Count(tier =>
-                tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off);
+            _treeNearPlannedShadowCastersByLod[lod] += cell.NearShadowCount;
         }
 
         _groundCoverInitialCells.Clear();
@@ -1844,6 +1851,22 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         return !lowCover && key.Lod < 1;
     }
 
+    // Each plan owns immutable transforms and shared foliage meshes. Wind sway
+    // is a material amplitude, independent of the current gust or camera.
+    private readonly Dictionary<ArrayMesh, Vector3> _coverWindDisplacements = new();
+
+    private Vector3 CoverWindDisplacement(ArrayMesh mesh)
+    {
+        if (_coverWindDisplacements.TryGetValue(mesh, out var cached)) return cached;
+        var height = Mathf.Max(0f, mesh.GetAabb().End.Y);
+        var sway = 0f;
+        var count = mesh.GetSurfaceCount();
+        for (var i = 0; i < count; i++)
+            if (mesh.SurfaceGetMaterial(i) is ShaderMaterial material)
+                sway = Mathf.Max(sway, material.GetShaderParameter("wind_sway").AsSingle());
+        return _coverWindDisplacements[mesh] = new Vector3(height * sway, 0f, height * sway * .6f);
+    }
+
     private void LoadGroundCoverCell(GroundCoverStreamCell cell)
     {
         if (cell.IsResident || _groundCoverContainer is not { } plants
@@ -1880,12 +1903,10 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             cell.IsResident = true;
             _treeNearResidentCellCount++;
             _treeNearResidentInstanceCount += cell.NearTreeTiers.Length;
-            _treeNearResidentShadowCasterCount += cell.NearTreeTiers.Count(tier =>
-                tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off);
+            _treeNearResidentShadowCasterCount += cell.NearShadowCount;
             _treeNearResidentCellsByLod[cell.NearTreeLod]++;
             _treeNearResidentInstancesByLod[cell.NearTreeLod] += cell.NearTreeTiers.Length;
-            _treeNearResidentShadowCastersByLod[cell.NearTreeLod] += cell.NearTreeTiers.Count(tier =>
-                tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off);
+            _treeNearResidentShadowCastersByLod[cell.NearTreeLod] += cell.NearShadowCount;
             return;
         }
 
@@ -1899,12 +1920,17 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             Mesh = mesh,
             InstanceCount = cell.Transforms.Length
         };
+        var measure = !cell.WindMargin.HasValue;
+        var displacement = measure ? CoverWindDisplacement(mesh) : Vector3.Zero;
+        var margin = cell.WindMargin.GetValueOrDefault();
         for (var index = 0; index < cell.Transforms.Length; index++)
         {
             var transform = cell.Transforms[index];
             transform.Origin -= cell.Origin;
             multi.SetInstanceTransform(index, transform);
+            if (measure) margin = Mathf.Max(margin, (transform.Basis * displacement).Length());
         }
+        if (measure) cell.WindMargin = margin;
 
         var group = new MultiMeshInstance3D
         {
@@ -1912,13 +1938,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             Position = cell.Origin,
             Multimesh = multi
         };
-        var meshTop = Mathf.Max(0f, multi.Mesh.GetAabb().End.Y);
-        var sway = 0f;
-        for (var surfaceIndex = 0; surfaceIndex < multi.Mesh.GetSurfaceCount(); surfaceIndex++)
-            if (multi.Mesh.SurfaceGetMaterial(surfaceIndex) is ShaderMaterial material)
-                sway = Mathf.Max(sway, material.GetShaderParameter("wind_sway").AsSingle());
-        var displacement = new Vector3(meshTop * sway, 0f, meshTop * sway * .6f);
-        group.ExtraCullMargin = cell.Transforms.Max(transform => (transform.Basis * displacement).Length());
+        group.ExtraCullMargin = margin;
         group.SetMeta("windCullMargin", group.ExtraCullMargin);
 
         var lowCover = key.Variant.Contains("Grass", StringComparison.Ordinal)
@@ -1971,12 +1991,10 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             cell.IsResident = false;
             _treeNearResidentCellCount--;
             _treeNearResidentInstanceCount -= cell.NearTreeTiers.Length;
-            _treeNearResidentShadowCasterCount -= cell.NearTreeTiers.Count(tier =>
-                tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off);
+            _treeNearResidentShadowCasterCount -= cell.NearShadowCount;
             _treeNearResidentCellsByLod[cell.NearTreeLod]--;
             _treeNearResidentInstancesByLod[cell.NearTreeLod] -= cell.NearTreeTiers.Length;
-            _treeNearResidentShadowCastersByLod[cell.NearTreeLod] -= cell.NearTreeTiers.Count(tier =>
-                tier.ShadowCasting != GeometryInstance3D.ShadowCastingSetting.Off);
+            _treeNearResidentShadowCastersByLod[cell.NearTreeLod] -= cell.NearShadowCount;
             return;
         }
 
@@ -1996,14 +2014,23 @@ public partial class AgentBAct1ExteriorLayer : Node3D
 
     private void SetGroundCoverStreamingReadback(Node3D plants)
     {
+        // Each pending entry belongs to exactly one family. Count both
+        // in one indexed pass per queue without allocating LINQ iterators.
+        static int CoverCount(List<(GroundCoverStreamCell Cell, float DistanceSquared)> queue, int first)
+        {
+            var count = 0;
+            for (var i = first; i < queue.Count; i++)
+                if (queue[i].Cell.Key is not null) count++;
+            return count;
+        }
+        var coverLoads = CoverCount(_groundCoverLoadQueue, _groundCoverLoadQueueIndex);
+        var coverReleases = CoverCount(_groundCoverReleaseQueue, _groundCoverReleaseQueueIndex);
         plants.SetMeta("groundCoverPlannedCells", _groundCoverPlannedCellCount);
         plants.SetMeta("groundCoverPlannedInstances", _groundCoverPlannedInstanceCount);
         plants.SetMeta("groundCoverResidentCells", _groundCoverResidentCellCount);
         plants.SetMeta("groundCoverResidentInstances", _groundCoverResidentInstanceCount);
-        plants.SetMeta("groundCoverQueuedLoads", _groundCoverLoadQueue
-            .Skip(_groundCoverLoadQueueIndex).Count(candidate => candidate.Cell.Key is not null));
-        plants.SetMeta("groundCoverQueuedReleases", _groundCoverReleaseQueue
-            .Skip(_groundCoverReleaseQueueIndex).Count(candidate => candidate.Cell.Key is not null));
+        plants.SetMeta("groundCoverQueuedLoads", coverLoads);
+        plants.SetMeta("groundCoverQueuedReleases", coverReleases);
         plants.SetMeta("groundCoverStreamLoadRadiusMeters", GroundCoverLoadRadius);
         plants.SetMeta("groundCoverStreamReleaseRadiusMeters", GroundCoverReleaseRadius);
         plants.SetMeta("groundCoverStreamBatchCells", GroundCoverLoadsPerTick);
@@ -2014,10 +2041,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         plants.SetMeta("treeNearResidentCells", _treeNearResidentCellCount);
         plants.SetMeta("treeNearResidentInstances", _treeNearResidentInstanceCount);
         plants.SetMeta("treeNearResidentShadowCasters", _treeNearResidentShadowCasterCount);
-        plants.SetMeta("treeNearQueuedLoads", _groundCoverLoadQueue
-            .Skip(_groundCoverLoadQueueIndex).Count(candidate => candidate.Cell.Key is null));
-        plants.SetMeta("treeNearQueuedReleases", _groundCoverReleaseQueue
-            .Skip(_groundCoverReleaseQueueIndex).Count(candidate => candidate.Cell.Key is null));
+        plants.SetMeta("treeNearQueuedLoads", _groundCoverLoadQueue.Count - _groundCoverLoadQueueIndex - coverLoads);
+        plants.SetMeta("treeNearQueuedReleases", _groundCoverReleaseQueue.Count - _groundCoverReleaseQueueIndex - coverReleases);
         plants.SetMeta("treeNearLod0StreamLoadRadiusMeters", TreeNearTierLoadRadius(0));
         plants.SetMeta("treeNearLod0StreamReleaseRadiusMeters", TreeNearTierReleaseRadius(0));
         plants.SetMeta("treeNearLod1StreamLoadRadiusMeters", TreeNearTierLoadRadius(1));
@@ -2033,12 +2058,13 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         }
         plants.SetMeta("groundCoverStreamIntervalMilliseconds", GroundCoverStreamIntervalSeconds * 1000d);
         plants.SetMeta("groundCoverStreamingEnabled", _groundCoverStreamingEnabled);
-        var plannedNodeCount = plants.GetChildCount()
+        var residentNodes = plants.GetChildCount();
+        var plannedNodeCount = residentNodes
             + _groundCoverPlannedCellCount - _groundCoverResidentCellCount
             + _treeNearPlannedInstanceCount - _treeNearResidentInstanceCount;
-        plants.SetMeta("foliageSceneNodeCount", plants.GetChildCount());
+        plants.SetMeta("foliageSceneNodeCount", residentNodes);
         plants.SetMeta("foliagePlannedSceneNodeCount", plannedNodeCount);
-        SetMeta("plantedFoliageNodeCount", plants.GetChildCount());
+        SetMeta("plantedFoliageNodeCount", residentNodes);
         SetMeta("plannedFoliageNodeCount", plannedNodeCount);
         if (plants.HasMeta("foliageResidentShadowCasterBaseCount"))
         {
@@ -2049,14 +2075,34 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         }
     }
 
+    private int _coverLoadsLeft, _coverReleasesLeft;
+    private bool _coverReadbackDirty;
+    private bool _coverRecheck;
+
     private void UpdateGroundCoverStreaming(double delta)
     {
         if (_groundCoverStreamCells.Count == 0 || _groundCoverContainer is not { } plants
             || !GodotObject.IsInstanceValid(plants) || plants.IsQueuedForDeletion()) return;
 
+        _groundCoverFocusAge += delta;
         _groundCoverStreamElapsed += delta;
-        if (_groundCoverStreamElapsed < GroundCoverStreamIntervalSeconds) return;
+        // Keep the 100 ms scan cadence and total limits. Between scans, drain
+        // only existing candidates, rechecking their distance against the camera.
+        var slice = Math.Clamp((int)Math.Ceiling(delta * GroundCoverLoadsPerTick
+            / GroundCoverStreamIntervalSeconds), 4, 16);
+        if (_groundCoverStreamElapsed < GroundCoverStreamIntervalSeconds)
+        {
+            if (!_groundCoverStreamingEnabled || _groundCoverFullLoadQueuePrepared
+                || Act1ConnectedWorld.StudioPreviewMode) return;
+            if ((_coverLoadsLeft <= 0 || _groundCoverLoadQueueIndex >= _groundCoverLoadQueue.Count)
+                && (_coverReleasesLeft <= 0 || _groundCoverReleaseQueueIndex >= _groundCoverReleaseQueue.Count)) return;
+            if (TryGetGroundCoverFocus(out var liveFocus))
+                ProcessGroundCoverStreamingQueues(plants, GlobalTransform, liveFocus, slice: slice, betweenScans: true);
+            return;
+        }
         _groundCoverStreamElapsed %= GroundCoverStreamIntervalSeconds;
+        _coverLoadsLeft = GroundCoverLoadsPerTick;
+        _coverReleasesLeft = GroundCoverReleasesPerTick;
 
         if (Act1ConnectedWorld.StudioPreviewMode)
         {
@@ -2083,14 +2129,15 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         if (!TryGetGroundCoverFocus(out var focus))
         {
             ProcessGroundCoverStreamingQueues(plants, GlobalTransform, _groundCoverLastProcessedFocus,
-                loadEverything: _groundCoverFullLoadQueuePrepared);
+                loadEverything: _groundCoverFullLoadQueuePrepared,
+                slice: _groundCoverFullLoadQueuePrepared ? GroundCoverLoadsPerTick : slice);
             return;
         }
 
         var wasStreamingEnabled = _groundCoverStreamingEnabled;
         _groundCoverStreamingEnabled = true;
         var zoneId = CurrentGroundCoverZoneId();
-        if (!_groundCoverHasProcessedFocus
+        if (!_groundCoverHasProcessedFocus || _coverRecheck
             || GroundCoverDistanceSquared(focus, _groundCoverLastProcessedFocus) >= 1.5f * 1.5f
             || !StringComparer.Ordinal.Equals(zoneId, _groundCoverLastProcessedZoneId)
             || _groundCoverFullLoadQueuePrepared)
@@ -2100,23 +2147,46 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         }
 
         ProcessGroundCoverStreamingQueues(plants, GlobalTransform, focus,
-            forceReadback: wasStreamingEnabled != _groundCoverStreamingEnabled);
+            forceReadback: wasStreamingEnabled != _groundCoverStreamingEnabled, slice: slice);
     }
 
     private void RebuildGroundCoverStreamingQueues(Vector3 focus, string zoneId)
     {
+        _coverRecheck = false;
         _groundCoverLoadQueue.Clear();
         _groundCoverReleaseQueue.Clear();
         _groundCoverLoadQueueIndex = 0;
         _groundCoverReleaseQueueIndex = 0;
+        // Only reorder work inside the existing prefetch ring. Never
+        // move the actual load/unload boundaries or delay visible cells.
+        var predicted = focus;
+        if (_groundCoverHasProcessedFocus && _groundCoverFocusAge is > 0 and <= .5
+            && StringComparer.Ordinal.Equals(zoneId, _groundCoverLastProcessedZoneId))
+        {
+            var motion = focus - _groundCoverLastProcessedFocus;
+            motion.Y = 0f;
+            var speed = motion.Length() / (float)_groundCoverFocusAge;
+            // Ignore walking, camera cuts and teleportation.
+            if (speed is > 6f and <= 45f)
+                predicted += motion.Normalized() * Mathf.Min((speed - 6f) * .45f, GroundCoverPrefetchReserve * .75f);
+        }
+        _groundCoverFocusAge = 0d;
+        var outer = Mathf.Max(GroundCoverLoadRadius, TreeNearTierLoadRadius(1));
         var layerToWorld = GlobalTransform;
         foreach (var cell in _groundCoverStreamCells)
         {
-            var distanceSquared = GroundCoverDistanceSquared(layerToWorld * cell.Origin, focus);
+            var world = layerToWorld * cell.Origin;
+            var distanceSquared = GroundCoverDistanceSquared(world, focus);
             var loadRadius = StreamCellLoadRadius(cell);
             var releaseRadius = StreamCellReleaseRadius(cell);
             if (!cell.IsResident && distanceSquared <= loadRadius * loadRadius)
-                _groundCoverLoadQueue.Add((cell, distanceSquared));
+            {
+                var inner = loadRadius - GroundCoverPrefetchReserve;
+                var priority = distanceSquared;
+                if (predicted != focus && distanceSquared > inner * inner)
+                    priority = outer * outer + Mathf.Min(distanceSquared, GroundCoverDistanceSquared(world, predicted));
+                _groundCoverLoadQueue.Add((cell, priority));
+            }
             else if (cell.IsResident && distanceSquared > releaseRadius * releaseRadius)
                 _groundCoverReleaseQueue.Add((cell, distanceSquared));
         }
@@ -2153,21 +2223,37 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         Transform3D layerToWorld,
         Vector3 focus,
         bool forceReadback = false,
-        bool loadEverything = false)
+        bool loadEverything = false,
+        int slice = GroundCoverLoadsPerTick,
+        bool betweenScans = false)
     {
+        var loadLimit = Math.Min(slice, _coverLoadsLeft);
+        var releaseLimit = Math.Min(slice * GroundCoverReleasesPerTick / GroundCoverLoadsPerTick, _coverReleasesLeft);
         var pendingBefore = _groundCoverLoadQueue.Count - _groundCoverLoadQueueIndex
             + _groundCoverReleaseQueue.Count - _groundCoverReleaseQueueIndex;
+        // A cell can own many tree meshes. Stop between cells, never partway
+        // through a tier. Give eviction its own slice so it cannot starve.
+        var timed = !loadEverything && pendingBefore > 0;
+        var started = timed ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
         var loaded = 0;
         while (_groundCoverLoadQueueIndex < _groundCoverLoadQueue.Count
-            && loaded < GroundCoverLoadsPerTick)
+            && loaded < loadLimit)
         {
             var candidate = _groundCoverLoadQueue[_groundCoverLoadQueueIndex++];
             var stillNear = loadEverything
                 || GroundCoverDistanceSquared(layerToWorld * candidate.Cell.Origin, focus)
                     <= StreamCellLoadRadius(candidate.Cell) * StreamCellLoadRadius(candidate.Cell);
-            if (!stillNear || candidate.Cell.IsResident) continue;
+            if (candidate.Cell.IsResident) continue;
+            if (!stillNear)
+            {
+                // A short reversal may return within the 1.5 m scan threshold
+                // after this entry has been consumed. Reconcile next scan.
+                _coverRecheck = true;
+                continue;
+            }
             LoadGroundCoverCell(candidate.Cell);
             if (candidate.Cell.IsResident) loaded++;
+            if (timed && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= 1.65) break;
         }
         if (_groundCoverLoadQueueIndex >= _groundCoverLoadQueue.Count)
         {
@@ -2176,15 +2262,19 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         }
 
         var released = 0;
+        if (timed && _groundCoverReleaseQueueIndex < _groundCoverReleaseQueue.Count)
+            started = System.Diagnostics.Stopwatch.GetTimestamp();
         while (_groundCoverReleaseQueueIndex < _groundCoverReleaseQueue.Count
-            && released < GroundCoverReleasesPerTick)
+            && released < releaseLimit)
         {
             var candidate = _groundCoverReleaseQueue[_groundCoverReleaseQueueIndex++];
             var stillFar = GroundCoverDistanceSquared(layerToWorld * candidate.Cell.Origin, focus)
                 > StreamCellReleaseRadius(candidate.Cell) * StreamCellReleaseRadius(candidate.Cell);
-            if (!stillFar || !candidate.Cell.IsResident) continue;
+            if (!candidate.Cell.IsResident) continue;
+            if (!stillFar) { _coverRecheck = true; continue; }
             ReleaseGroundCoverCell(candidate.Cell);
             released++;
+            if (timed && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= .65) break;
         }
         if (_groundCoverReleaseQueueIndex >= _groundCoverReleaseQueue.Count)
         {
@@ -2194,8 +2284,15 @@ public partial class AgentBAct1ExteriorLayer : Node3D
 
         var pendingAfter = _groundCoverLoadQueue.Count - _groundCoverLoadQueueIndex
             + _groundCoverReleaseQueue.Count - _groundCoverReleaseQueueIndex;
-        if (forceReadback || loaded > 0 || released > 0 || pendingBefore != pendingAfter)
+        _coverLoadsLeft -= loaded;
+        _coverReleasesLeft -= released;
+        _coverReadbackDirty |= forceReadback || loaded > 0 || released > 0 || pendingBefore != pendingAfter;
+        // Avoid rebuilding diagnostic metadata on every intermediate slice.
+        if (_coverReadbackDirty && (!betweenScans || pendingAfter == 0))
+        {
             SetGroundCoverStreamingReadback(plants);
+            _coverReadbackDirty = false;
+        }
     }
 
     private IEnumerable<Action> PlantFoliageJobs()
@@ -3852,12 +3949,40 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     /// Persistent wind-driven snow; the opening night escalates the storm. Same
     /// single weather owner, same toggle path (ART-010 unchanged).
     /// </summary>
+    private bool _openingBlizzard;
+    private const float SnowSpeedMin = 6f, SnowSpeedMax = 10f;
+    private double _gustTime;
+    private float _gustScale = 1f;
+
+    // Keep the snowfall, wind ribbons and chimney pool on one time base.
+    // Vary newly emitted flakes without restarting particles already in flight.
+    internal float AdvanceVillageWind(double delta, bool moving)
+    {
+        if (_rain is null || _openingBlizzard || !VillageSeason.Winter) return 1f;
+        if (!moving && _gustScale == 1f) return 1f;
+        if (moving) _gustTime += Math.Min(delta, .1);
+        var t = (float)_gustTime;
+        var surge = Mathf.SmoothStep(.25f, .96f,
+            .64f * Mathf.Sin(.51f * t) + .36f * Mathf.Sin(1.13f * t));
+        var scale = moving ? 1f + .16f * surge - .055f * Mathf.Sin(.32f * t) : 1f;
+        if (scale == _gustScale || (moving && Mathf.Abs(scale - _gustScale) < .008f))
+            return _gustScale;
+        _gustScale = scale;
+        _rain.InitialVelocityMin = SnowSpeedMin * scale;
+        _rain.InitialVelocityMax = SnowSpeedMax * scale;
+        ((ShaderMaterial)((QuadMesh)_rain.Mesh).Material).SetShaderParameter("snow_velocity",
+            _rain.Direction.Normalized() * ((SnowSpeedMin + SnowSpeedMax) * .5f * scale));
+        return scale;
+    }
+
     internal void SetOpeningBlizzard(bool active)
     {
         if (_rain is null) return;
+        _openingBlizzard = active;
+        _gustScale = 1f;
         _rain.Direction = new Vector3(-1f, active ? -.18f : -.28f, .22f);
-        _rain.InitialVelocityMin = active ? 11f : 6f;
-        _rain.InitialVelocityMax = active ? 16f : 10f;
+        _rain.InitialVelocityMin = active ? 11f : SnowSpeedMin;
+        _rain.InitialVelocityMax = active ? 16f : SnowSpeedMax;
         _rain.Spread = active ? 12f : 18f;
         _rain.EmissionBoxExtents = new Vector3(12f, 3f, 12f);
         _rain.Amount = active ? 5200 : 4000;
@@ -4026,6 +4151,10 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         windowView = false;
         var nearest = -1;
         var best = float.PositiveInfinity;
+        // Keep the adjacent room dry when the entrance becomes the nearest
+        // volume. Reuse this scan, and skip the second clip on open streets.
+        _adjacentShelter = -1;
+        var second = 12f * 12f;
         for (var i = 0; i < _weatherShelters.Count; i++)
         {
             var shelter = _weatherShelters[i];
@@ -4037,8 +4166,12 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             if (_windowSnowView && i == _windowWeatherShelter) windowView = Inside(local, shelter.Half);
             var p = local.Abs() - shelter.Half;
             var distance = new Vector3(Mathf.Max(p.X, 0), Mathf.Max(p.Y, 0), Mathf.Max(p.Z, 0)).LengthSquared();
-            if (distance >= best) continue;
-            best = distance; nearest = i;
+            if (distance < best)
+            {
+                if (best < second) { second = best; _adjacentShelter = nearest; }
+                best = distance; nearest = i;
+            }
+            else if (distance < second) { second = distance; _adjacentShelter = i; }
         }
         return nearest;
     }
@@ -4050,9 +4183,106 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     // (re)created or the atmosphere owner switches zone or shelter. No Material
     // reference is kept, so this cache adds nothing to the shutdown resource count.
     private bool? _snowShelterEnabled;
+    private VehicleFleet? _snowFleet;
+    private bool _snowBeamsOn;
+    private Transform3D? _snowCabinFrame;
+    private bool? _snowSeparateHatch;
+    private static readonly StringName SnowCabinInverse = new("cabin_from_world");
+    private Vector3 _snowViewerVelocity;
+    private static readonly StringName SnowViewerVelocity = new("snow_viewer_velocity");
+    private Vector4 _snowLampLeft, _snowLampRight, _snowBeamAxis;
+    private Vector3 _snowBeamColor;
+
+    // Sample the occupied vehicle's lamps only. No extra light, shadow
+    // map, per-flake physics or material instances are needed.
+    private void UpdateSnowBeams(ShaderMaterial material, bool enabled)
+    {
+        if (enabled && (!IsInstanceValid(_snowFleet) || !_snowFleet!.IsInsideTree()))
+            _snowFleet = GetTree().GetFirstNodeInGroup("vehicle_fleet") as VehicleFleet;
+        // Only the streak exposure follows the moving camera. Keep the emitter,
+        // chimney smoke and wind ribbons in the same world-space wind field.
+        var moving = enabled ? _snowFleet?.Occupied : null;
+        // Use the sprung body, not the driver's view: turning to look through
+        // either side window must not rotate the dry volume with the camera.
+        if (moving is { Definition.Kind: VehicleKind.Niva })
+        {
+            var frame = moving.SnowCabinFrame;
+            if (_snowSeparateHatch != moving.SeparateHatchGlass)
+            {
+                material.SetShaderParameter("separate_hatch", moving.SeparateHatchGlass);
+                _snowSeparateHatch = moving.SeparateHatchGlass;
+            }
+            if (_snowCabinFrame != frame)
+                material.SetShaderParameter(SnowCabinInverse, frame.AffineInverse());
+            if (_snowCabinFrame is null) material.SetShaderParameter("cabin_enabled", true);
+            _snowCabinFrame = frame;
+        }
+        else if (_snowCabinFrame.HasValue)
+        {
+            material.SetShaderParameter("cabin_enabled", false);
+            _snowCabinFrame = null;
+            _snowSeparateHatch = null;
+        }
+        var viewer = moving is not null && moving.VehicleCamera.Current
+            ? moving.Velocity : Vector3.Zero;
+        if (viewer != _snowViewerVelocity)
+        {
+            material.SetShaderParameter(SnowViewerVelocity, viewer);
+            _snowViewerVelocity = viewer;
+        }
+        if (moving is not { Headlights: true } car
+            || car.SnowHeadlamps.Count == 0 || !car.SnowHeadlamps[0].IsVisibleInTree())
+        {
+            if (_snowBeamsOn) material.SetShaderParameter("beams_on", false);
+            _snowBeamsOn = false;
+            return;
+        }
+
+        var lamps = car.SnowHeadlamps;
+        var first = lamps[0];
+        var second = lamps.Count > 1 && lamps[1].IsVisibleInTree() ? lamps[1] : first;
+        static Vector4 Cone(Vector3 v, float w) => new(v.X, v.Y, v.Z, w);
+        var left = Cone(first.GlobalPosition, first.SpotRange);
+        var right = Cone(second.GlobalPosition, second.SpotRange);
+        var axis = Cone(-first.GlobalBasis.Z.Normalized(), Mathf.Tan(Mathf.DegToRad(first.SpotAngle)));
+        var tint = first.LightColor.SrgbToLinear();
+        var color = new Vector3(tint.R, tint.G, tint.B) * Mathf.Clamp(first.LightEnergy * .22f, 0f, .72f);
+        if (!_snowBeamsOn || left != _snowLampLeft) material.SetShaderParameter("lamp_left", left);
+        if (!_snowBeamsOn || right != _snowLampRight) material.SetShaderParameter("lamp_right", right);
+        if (!_snowBeamsOn || axis != _snowBeamAxis) material.SetShaderParameter("beam_axis", axis);
+        if (!_snowBeamsOn || color != _snowBeamColor) material.SetShaderParameter("beam_color", color);
+        if (!_snowBeamsOn) material.SetShaderParameter("beams_on", true);
+        _snowBeamsOn = true;
+        _snowLampLeft = left;
+        _snowLampRight = right;
+        _snowBeamAxis = axis;
+        _snowBeamColor = color;
+    }
     private Transform3D? _snowShelterOwner;
     private Vector3? _snowShelterCentre;
     private Vector3? _snowShelterHalf;
+    private int _adjacentShelter = -1;
+    private bool? _adjacentEnabled;
+    private (Transform3D Frame, Vector3 Centre, Vector3 Half)? _adjacentClip;
+
+    private void UpdateAdjacentClip(ShaderMaterial material)
+    {
+        var active = _adjacentShelter >= 0;
+        if (_adjacentEnabled != active)
+        {
+            material.SetShaderParameter("adjacent_enabled", active);
+            _adjacentEnabled = active;
+        }
+        if (!active) return;
+        var room = _weatherShelters[_adjacentShelter];
+        var frame = room.Owner.GlobalTransform;
+        if (_adjacentClip is { } old && old.Frame == frame
+            && old.Centre == room.Centre && old.Half == room.Half) return;
+        material.SetShaderParameter("adjacent_from_world", frame.AffineInverse());
+        material.SetShaderParameter("adjacent_centre", room.Centre);
+        material.SetShaderParameter("adjacent_half", room.Half + PrecipitationThresholdMargin);
+        _adjacentClip = (frame, room.Centre, room.Half);
+    }
 
     /// <summary>Forget the pushed snow uniforms so the next pass rewrites all of them.</summary>
     private void InvalidateSnowPresentationParameters()
@@ -4061,6 +4291,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         _snowShelterOwner = null;
         _snowShelterCentre = null;
         _snowShelterHalf = null;
+        _adjacentEnabled = null;
+        _adjacentClip = null;
     }
 
     private void UpdateSnowPresentation(Vector3 focus)
@@ -4072,6 +4304,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         // The special house-window mode remains a separate presentation choice.
         var shelterIndex = NearestPrecipitationShelter(focus, out var underCover, out var windowView);
         var validShelter = shelterIndex >= 0;
+        UpdateAdjacentClip(material);
         if (_snowShelterEnabled != validShelter)
         {
             material.SetShaderParameter("shelter_enabled", validShelter);
@@ -4104,6 +4337,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         var enabled = windowView || (_exteriorPresentationEnabled && !_sheltered && !underCover);
         // Compared against the live properties and meta, so an external change is
         // still re-asserted exactly as the previous unconditional writes did.
+        UpdateSnowBeams(material, enabled && !windowView);
         if (_rain.Emitting != enabled) _rain.Emitting = enabled;
         if (_rain.Visible != enabled) _rain.Visible = enabled;
         if (_rain.GetMeta("windowSnowView", false).AsBool() != windowView)

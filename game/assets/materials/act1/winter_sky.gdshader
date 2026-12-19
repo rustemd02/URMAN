@@ -98,6 +98,29 @@ void sky() {
         float core = 1.0 - smoothstep(0.055, 0.12, distance_sq);
         float halo = exp(-distance_sq * (1.0 + sun_curve));
         sky_light += key * (core * 2.6 + halo * 0.72) * (1.0 - veil * 0.92) * step(0.01, sun_angle);
+        // Large winter disc. Work in a local tangent frame to keep the
+        // lunar seas round across the panorama seam and at every latitude.
+        if (season_clouds == 0 && sun_angle > 5.0) {
+            vec3 east = normalize(cross(vec3(0.,1.,0.), key_direction));
+            vec3 north = cross(key_direction,east);
+            float r = sqrt(max(0.,distance_sq))*1.64;
+            vec3 gold = mix(vec3(1.,.84,.61),vec3(1.,.60,.31),daylight);
+            float bloom = exp(-3.1*max(r-1.,0.))*.29+exp(-.51*r)*.24;
+            sky_light += gold*bloom*(1.-veil*.72);
+            if (r<1.04) {
+                vec2 q=vec2(dot(EYEDIR,east),dot(EYEDIR,north))*1.64/radius;
+                float maria=cloud_mass(q*3.7+vec2(4.,12.));
+                float dust=vapour(q*48.);
+                float relief=.81+.18*dust-.39*smoothstep(.42,.73,maria);
+                vec3 disc=gold*(1.44+relief*1.65-r*r*.41);
+                sky_light=mix(sky_light,disc,(1.-smoothstep(.974,1.016,r))*(1.-.81*veil));
+            }
+            vec2 star=EYEDIR.xz/(height+.19)*157.;
+            vec2 cell=floor(star);
+            float hash=fract(sin(dot(cell,vec2(97.1,38.17)))*41231.41);
+            float point=1.-smoothstep(.0,.14,length(fract(star)-.5));
+            sky_light+=vec3(.8,.87,1.)*point*step(.986,hash)*(1.-veil)*smoothstep(.15,.55,height);
+        }
         COLOR = sky_light;
     }
 }

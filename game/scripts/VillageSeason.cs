@@ -1,3 +1,4 @@
+using System.Linq;
 using Godot;
 
 namespace Urman.Godot;
@@ -95,10 +96,36 @@ internal static class VillageSeason
 
     internal static AtmosphereProfile Dress(AtmosphereProfile zone, bool storyNight)
     {
-        if (Winter && Automatic) return zone;
         bool night = IsNight(storyNight);
         if (Winter)
-            return AtmosphereProfiles.Get(AtmosphereProfiles.ResolveZoneProfileId("village_day", night)!);
+        {
+            var winter = Automatic ? zone :
+                AtmosphereProfiles.Get(AtmosphereProfiles.ResolveZoneProfileId("village_day", night)!);
+            if (!winter.Zones.Contains("village_day") && !winter.Zones.Contains("village_day@night"))
+                return winter;
+            // Last light on the river. Keep the story clock, weather and all
+            // indoor overrides intact. The broad sky disc is the rising moon.
+            return winter with
+            {
+                SkyTop = new Color(night ? "091533" : "0e1e46"),
+                SkyHorizon = new Color(night ? "828eb9" : "ffbc88"),
+                GroundHorizon = new Color(night ? "29304e" : "786589"),
+                GroundBottom = new Color("29334f"),
+                Cover = night ? new Color(.42f,.51f,.79f,.66f) : new Color(.81f,.56f,.62f,.72f),
+                AmbientColor = new Color(night ? "7796d6" : "93afe6"),
+                AmbientEnergy = night ? .34f : .43f,
+                AmbientSky = 0f, Exposure = night ? 1.21f : 1.16f,
+                SunColor = new Color(night ? "abcaff" : "ffe2bc"),
+                SunEnergy = night ? .32f : .73f, ShadowOpacity = .74f,
+                SunRotation = new Vector3(night ? -29 : -18, -173, 0),
+                SunAngleMax = 5.2f,
+                FogColor = new Color(night ? "34466a" : "5b688e"),
+                FogDensity = night ? .006f : .0039f,
+                FogAerial = .28f, FogSkyAffect = .08f, FogSunScatter = .16f,
+                FogHeight = 1.1f, FogHeightDensity = .008f,
+                SmokeColor = new Color(night ? "9faecf" : "dbc5c3"), SmokeOpacity = .44f
+            };
+        }
 
         // A low layer catches the light along the road. Keep the sky and the
         // first few metres clear without adding a volumetric fog pass.

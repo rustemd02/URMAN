@@ -36,9 +36,8 @@ public partial class Act1ConnectedWorld
                     throw new InvalidOperationException("Timur's source boot profile changed; the indoor derivative needs review.");
                 // The top 15 mm remain exactly authored underneath the trouser.
                 var cuffY = bounds.End.Y - .015f;
-                var snapshots = Enumerable.Range(0, source.GetSurfaceCount())
-                    .Select(surface => SurfaceBytes(source, surface)).ToArray();
-                var shaped = CreateIndoorFootwearMesh(source);
+                var snapshots = new byte[source.GetSurfaceCount()][];
+                var shaped = DeriveMosqueSock(source, bounds, cuffY, snapshots: snapshots);
                 staged.Add(new(mesh, source, shaped, skin, mesh.Skeleton, mesh.Transform, bounds, cuffY,
                     snapshots, mesh.VisibilityRangeBegin, mesh.VisibilityRangeEnd, mesh.VisibilityRangeBeginMargin,
                     mesh.VisibilityRangeEndMargin, mesh.VisibilityRangeFadeMode));
@@ -61,22 +60,16 @@ public partial class Act1ConnectedWorld
 
     // Shared geometry only: state remains with world.props, while each actor
     // keeps its own mesh instances and final skin bindings.
-    internal static ArrayMesh CreateIndoorFootwearMesh(ArrayMesh source)
+    internal static ArrayMesh CreateIndoorFootwearMesh(ArrayMesh source, ArrayMesh? stored = null)
     {
         var bounds = source.GetAabb();
         if (source.GetBlendShapeCount() != 0 || bounds.Size.Y is < .13f or > .16f || bounds.Size.X is < .14f or > .17f)
             throw new InvalidOperationException("The indoor footwear derivative needs the reviewed authored boot profile.");
-        return DeriveMosqueSock(source, bounds, bounds.End.Y - .015f);
+        return DeriveMosqueSock(source, bounds, bounds.End.Y - .015f, stored: stored);
     }
 
-    // GD.VarToBytes copies the data; the caller-owned surface array is released here.
-    private static byte[] SurfaceBytes(Mesh mesh, int surface)
-    {
-        using var arrays = mesh.SurfaceGetArrays(surface);
-        return GD.VarToBytes(arrays);
-    }
-
-    private static ArrayMesh DeriveMosqueSock(ArrayMesh source, Aabb bounds, float cuffY, bool shadow = false)
+    private static ArrayMesh DeriveMosqueSock(ArrayMesh source, Aabb bounds, float cuffY, bool shadow = false,
+        ArrayMesh? stored = null, byte[][]? snapshots = null)
     {
         var result = new ArrayMesh { ResourceName = source.ResourceName + "_MosqueSock", CustomAabb = source.CustomAabb };
         try
@@ -84,7 +77,27 @@ public partial class Act1ConnectedWorld
             for (var surface = 0; surface < source.GetSurfaceCount(); surface++)
             {
                 using var arrays = source.SurfaceGetArrays(surface);
+                // Preserve the visible source before modifying any attribute.
+                // The separate shadow mesh has its own surface count and no snapshot.
+                if (snapshots is not null) snapshots[surface] = GD.VarToBytes(arrays);
                 var before = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                using var lods = MosqueSockSurfaceLods(source, surface);
+                if (stored is not null)
+                {
+                    // Capture the unshaped boot while the source arrays are already
+                    // on the CPU. The shelf must not read them back during play.
+                    using var resting = arrays.Duplicate(false);
+                    var anchor = bounds.GetCenter();
+                    anchor.Y = bounds.Position.Y;
+                    var points = new Vector3[before.Length];
+                    for (int i = 0; i < points.Length; i++) points[i] = before[i] - anchor;
+                    resting[(int)Mesh.ArrayType.Vertex] = points;
+                    resting[(int)Mesh.ArrayType.Bones] = default;
+                    resting[(int)Mesh.ArrayType.Weights] = default;
+                    stored.AddSurfaceFromArrays(source.SurfaceGetPrimitiveType(surface), resting, lods: lods);
+                    stored.SurfaceSetMaterial(surface, source.SurfaceGetMaterial(surface));
+                    stored.SurfaceSetName(surface, source.SurfaceGetName(surface));
+                }
                 var hasNormals = arrays[(int)Mesh.ArrayType.Normal].VariantType != Variant.Type.Nil;
                 var oldNormals = hasNormals ? arrays[(int)Mesh.ArrayType.Normal].AsVector3Array() : Array.Empty<Vector3>();
                 var indices = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
@@ -138,7 +151,6 @@ public partial class Act1ConnectedWorld
                 }
                 // Preserve every other attribute, including the actual bind indices
                 // and weights. Godot's additional surface LOD indices also survive.
-                using var lods = MosqueSockSurfaceLods(source, surface);
                 var flags = source.SurfaceGetFormat(surface) &
                     (Mesh.ArrayFormat.FlagUse8BoneWeights | Mesh.ArrayFormat.FlagUseDynamicUpdate);
                 result.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, lods: lods, flags: flags);
@@ -146,7 +158,15 @@ public partial class Act1ConnectedWorld
                 result.SurfaceSetName(surface, source.SurfaceGetName(surface));
             }
             if (!shadow && source.ShadowMesh is { } originalShadow)
-                result.ShadowMesh = DeriveMosqueSock(originalShadow, bounds, cuffY, shadow: true);
+            {
+                var restingShadow = stored is null ? null : new ArrayMesh();
+                try
+                {
+                    result.ShadowMesh = DeriveMosqueSock(originalShadow, bounds, cuffY, shadow: true, stored: restingShadow);
+                    if (stored is not null && restingShadow is not null) stored.ShadowMesh = restingShadow;
+                }
+                catch { restingShadow?.Dispose(); throw; }
+            }
             return result;
         }
         catch { result.Dispose(); throw; }

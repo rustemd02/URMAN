@@ -15,9 +15,9 @@ namespace Urman.Godot;
 /// <c>Act1ConnectedWorld.FacilityInteriorAt(player.GlobalPosition) == "mosque"</c>
 /// (public method, node path
 /// <c>Act1CoreWorldGreybox/VillageMosqueComplex/MosqueInterior</c>). That test
-/// is a room-local box X in (-6.60, 5.20), |Z| &lt; 4.57, Y in (-0.25, 3.74),
+/// uses the room-local hall (including its lower floor) and office volumes,
 /// evaluated only while the active zone is village_day, zirat_road or
-/// kara_urman_night. The box covers the prayer hall, the east vestibule and
+/// kara_urman_night. The main box covers the prayer hall, the east vestibule and
 /// the west library; the entrance stair/landing (room X &gt; 5.25) is outside.
 /// This node never guesses from a distance sphere; <see cref="IsInsideMosqueVolume"/>
 /// delegates to the same world volume (with an identical locally-kept fallback
@@ -47,14 +47,18 @@ public partial class MosqueSanctuary : Node3D
 {
     public const string MosqueRoomNodePath = "Act1CoreWorldGreybox/VillageMosqueComplex/MosqueInterior";
 
-    // The mosque-room local box Act1ConnectedWorld.FacilityInteriorAt tests.
-    // The live world call is preferred; these constants exist only for the
-    // fallback when no connected world was handed to Initialize.
+    // Both the live world and the fallback use the same local geometry.
     public const float MosqueMinX = -6.60f;
     public const float MosqueMaxX = 5.20f;
     public const float MosqueHalfDepth = 4.57f;
-    public const float MosqueMinY = -.25f;
+    public const float MosqueMinY = -3.02f;
     public const float MosqueMaxY = 3.74f;
+
+    internal static bool ContainsLocal(Vector3 p) =>
+        (p.X > MosqueMinX && p.X < MosqueMaxX && Math.Abs(p.Z) < MosqueHalfDepth
+            && p.Y > MosqueMinY && p.Y < MosqueMaxY)
+        || (p.X > -9.40f && p.X <= MosqueMinX && p.Z > .31f && p.Z < 4.13f
+            && p.Y > -.25f && p.Y < 3.20f);
 
     /// <summary>VillageSoundMoodDirector.LayerFloorDb (private const there).</summary>
     public const float DreadFloorDb = -60f;
@@ -126,7 +130,7 @@ public partial class MosqueSanctuary : Node3D
         ResolveLamps(world);
         SetMeta("presentationOnly", true);
         SetMeta("detectionRule",
-            "Act1ConnectedWorld.FacilityInteriorAt(player) == \"mosque\"; mosque-room local box X -6.60..5.20, |Z| < 4.57, Y -0.25..3.74");
+            "Act1ConnectedWorld.FacilityInteriorAt(player) == \"mosque\"; room-local hall, lower floor and office");
         SetMeta("suppressionApis", "VillageSoundMoodDirector.SetAdhanFocus; authored mosque lamp energy; interior audible gate owned by Act1ConnectedWorld");
         SetMeta("mosqueRoomResolved", MosqueRoomResolved);
         SetMeta("calmLampEnergyScale", CalmLampEnergyScale);
@@ -191,14 +195,14 @@ public partial class MosqueSanctuary : Node3D
             return string.Empty;
         }
 
-        var local = _mosqueRoom.ToLocal(worldPoint);
-        return local.X > MosqueMinX && local.X < MosqueMaxX && Math.Abs(local.Z) < MosqueHalfDepth
-            && local.Y > MosqueMinY && local.Y < MosqueMaxY ? "mosque" : string.Empty;
+        return ContainsLocal(_mosqueRoom.ToLocal(worldPoint)) ? "mosque" : string.Empty;
     }
 
     private void EnterSanctuary(Vector3 playerPosition)
     {
         _enters++;
+        if (IsInsideTree() && GetTree().GetFirstNodeInGroup("footstep_audio") is FootstepAudioController footsteps)
+            footsteps.FadeOutdoorStep();
         _lastForestCues = _forestEdge is not null && IsInstanceValid(_forestEdge) ? _forestEdge.CuesStarted : 0;
         _lastBathManifestations = _bathSpirit is not null && IsInstanceValid(_bathSpirit) ? _bathSpirit.Manifestations : 0;
 

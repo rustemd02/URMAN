@@ -17,6 +17,8 @@ public partial class MilashMarket : Node3D
     private float _stageTime;
     private TillState _tillState;
     private InteractionTarget _beltButton = null!, _paymentRay = null!, _receiptRay = null!;
+    private InteractionTarget _reviseButton = null!;
+    private StandardMaterial3D _reviseLight = null!;
     private Node3D _greenKey = null!, _divider = null!, _receipt = null!;
     private MeshInstance3D _scanFlash = null!;
     private Label3D _bill = null!, _receiptText = null!;
@@ -60,6 +62,14 @@ public partial class MilashMarket : Node3D
         _beltButton = Target(counter, "counter", "Выложить покупки на ленту", new(1.51f, .945f, 3.03f), new(.32f, .23f, .25f), PressBelt);
         BuildTillScanner(counter, metal, black, glass);
         BuildTillPayment(counter, metal, black, glass);
+        // A separate key on the near lip, clear of the card reader's hit box.
+        TillPart(counter, "CancelBezel", new(2.65f,.895f,2.994f), new(.15f,.03f,.094f), black, .008f);
+        _reviseLight = ShellGlow("ffb122", .76f);
+        var key = TillPart(counter, "CancelKey", new(2.65f,.92f,2.994f), new(.122f,.026f,.078f), _reviseLight, .008f);
+        TillText(key, new(0,.014f,0), "×", .0021f, new Color("342311"), true);
+        _reviseButton = Target(counter, "revise", "Изменить покупки без оплаты",
+            new(2.65f,.944f,2.994f), new(.24f,.16f,.16f), ReviseBasket);
+        EnableRevision(false);
         BuildThermalPrinter(counter, metal, black, ivory, glass);
         HideSlip();
         _beep = new AudioStreamPlayer3D { Name = "BarcodeTone", Position = new(ScanX, .91f, 3.25f), Stream = BarcodeSound(),
@@ -81,15 +91,64 @@ public partial class MilashMarket : Node3D
         return new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = rate, Data = bytes };
     }
 
+    private bool _retrySaveOnReceipt;
+    private bool _receiptSavePending;
+
     private void HideSlip()
     {
+        _retrySaveOnReceipt = false;
+        _receiptSavePending = false;
         _feedMotor.Stop();
         _receipt.Visible = false;
         _receiptRay.SetPresentationEnabled(false);
     }
 
+    private async Task RetryReceiptSaveAsync()
+    {
+        var session = _session;
+        var generation = _tillGeneration;
+        if (_receiptSavePending || !_retrySaveOnReceipt || _bridge is null || session is null
+            || !ReferenceEquals(session, _bridge.SessionIdentity)) return;
+        _receiptSavePending = true;
+        _receiptRay.Prompt = "Сохраняем покупку…";
+        bool saved = false;
+        try { saved = await _bridge.SaveCheckpointAsync(force: true); }
+        catch (Exception error) { GD.PushError($"Milash receipt checkpoint: {error.Message}"); }
+        if (!IsInstanceValid(this) || !IsInsideTree() || generation != _tillGeneration
+            || !ReferenceEquals(session, _session) || !_receiptSavePending) return;
+        _receiptSavePending = false;
+        _receiptRay.Prompt = "Повторить сохранение покупки";
+        if (!ReferenceEquals(session, _bridge.SessionIdentity)) return;
+        if (saved) CollectPrintedSlip();
+        if (IsInstanceValid(_player))
+            Hint(saved ? "Чек у вас. Игра сохранена."
+                : "Покупка оплачена. Сохранить не удалось. Нажмите на чек ещё раз или сохранитесь через меню.");
+    }
+
+    private void EnableRevision(bool enabled)
+    {
+        _reviseButton.SetPresentationEnabled(enabled);
+        _reviseLight.EmissionEnabled = enabled;
+    }
+
+    private void ReviseBasket()
+    {
+        // Total is reached only once every pack is back in its trolley.
+        // Keep those bodies and the saved basket intact until an actual edit.
+        if (_tillState != TillState.Total) return;
+        UiFoley.PlayWorld(this, _reviseButton.GlobalPosition, "ui_click");
+        RestoreShopping();
+        ShowTillIdle();
+        _cardTime = 0;
+        _card.Visible = false;
+        Hint(_heldTrolley == null
+            ? "Покупки в тележке. Возьмите её за ручку, чтобы изменить заказ."
+            : "Добавьте товар с полки или верните последний из тележки.");
+    }
+
     private void PressBelt()
     {
+        if (_receiptSavePending) { Hint("Сохраняем предыдущую покупку…"); return; }
         if (_tillState is TillState.Paying or TillState.Running) return;
         _pressedTime = .14f;
         UiFoley.PlayWorld(this, _greenKey.GlobalPosition, "ui_click");
@@ -111,7 +170,9 @@ public partial class MilashMarket : Node3D
             Hint("Подкатите тележку к зелёной кнопке.");
             return;
         }
-        HideSlip();
+        // A new basket is not a checkpoint. Only a committed sale can replace
+        // the previous paid receipt when its save still needs a retry.
+        if (!_retrySaveOnReceipt) HideSlip();
         _returnItem.SetPresentationEnabled(false);
         // Lift the topmost pack first. Freeze only the simulation, keeping
         // every visible mesh exactly where the customer last saw it.
@@ -273,36 +334,49 @@ public partial class MilashMarket : Node3D
         _paymentStatus.Text = "КАРТАНЫ КУЕГЫЗ";
         _tillState = TillState.Total;
         _beltButton.Prompt = _paymentRay.Prompt = $"Оплатить {BasketTotal()} сум";
-        Hint("Сумма на терминале. Подтвердите оплату.");
+        EnableRevision(true);
+        Hint("Оплатите на терминале. Жёлтая кнопка рядом — изменить покупки.");
     }
 
     private async Task PayAtTill()
     {
-        var generation = _tillGeneration;
+        var generation = ++_tillGeneration;
+        var session = _session;
         var ids = CartItems();
         var total = BasketTotal();
         _tillState = TillState.Paying;
+        if (_retrySaveOnReceipt) _receiptRay.SetPresentationEnabled(false);
+        EnableRevision(false);
         _cardTime = .71f;
         _paymentStatus.Text = "ТҮЛӘҮ";
         _beltButton.Prompt = _paymentRay.Prompt = "Проверка оплаты";
-        bool paid = false;
-        try { paid = await BuyAsync(ids); }
+        RuntimeBridge.TillResult sale = default;
+        try { sale = await BuyAsync(ids); }
         catch (Exception error) { GD.PushError($"Milash checkout: {error.Message}"); }
-        if (!IsInstanceValid(this) || !IsInsideTree() || _tillGeneration != generation) return;
-        if (!paid)
+        if (!IsInstanceValid(this) || !IsInsideTree() || _tillGeneration != generation
+            || !ReferenceEquals(session, _session)) return;
+        if (!sale.Committed)
         {
             _tillState = TillState.Total;
+            if (_retrySaveOnReceipt && _paperFeed >= 1f) _receiptRay.SetPresentationEnabled(true);
             _paymentStatus.Text = "КАБАТЛАГЫЗ";
             _beltButton.Prompt = _paymentRay.Prompt = $"Оплатить {total} сум";
-            Hint("Оплата не прошла. Попробуйте ещё раз.");
+            EnableRevision(true);
+            Hint(sale.Reason ?? "Оплата не прошла. Повторите или измените покупки жёлтой кнопкой.");
             return;
         }
+        ClearPurchases();
+        RefreshStock([]);
         _customerItem.Text = "РӘХМӘТ!";
         _paymentStatus.Text = "ТҮЛӘНДЕ";
         _cardLeds.Visible = true;
+        HideSlip();
+        _retrySaveOnReceipt = !sale.Saved;
+        _receiptRay.Prompt = sale.Saved ? "Забрать чек" : "Забрать чек и повторить сохранение";
         PrintSlip(ids, total);
-        ClearPurchases();
-        Hint($"Оплачено {total} сум. Заберите чек у принтера.");
+        Hint(sale.Saved
+            ? $"Оплачено {total} сум. Заберите чек у принтера."
+            : $"Оплачено {total} сум. Автосохранение не удалось. Заберите чек, чтобы повторить сохранение.");
     }
 
     private void ClearPurchases()
@@ -313,6 +387,12 @@ public partial class MilashMarket : Node3D
         if (_loadedTrolley is not null && _loadedTrolley != _heldTrolley) _loadedTrolley.Handle.Prompt = "Взять тележку";
         _loadedTrolley = null;
         _returnItem.SetPresentationEnabled(false);
+        RestoreShopping();
+    }
+
+    private void RestoreShopping()
+    {
+        EnableRevision(false);
         _tillState = TillState.Shopping;
         _beltButton.Prompt = _paymentRay.Prompt = "Выложить покупки на ленту";
         _divider.Position = new(1.445f, .913f, 3.25f);

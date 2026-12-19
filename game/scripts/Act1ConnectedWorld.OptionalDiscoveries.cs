@@ -370,9 +370,13 @@ public partial class Act1ConnectedWorld
         target.SetMeta("anchorSource", openBay.GetPath().ToString());
     }
 
+    private object? _optionalDiscoverySession;
+
     private void UpdateAct1OptionalDiscoveries()
     {
         if (_runtimeBridge?.ActiveSceneId is null) return;
+        if (DiscoverySessionChanged(ref _optionalDiscoverySession))
+            _mainStreetSideWindowFound = _connectiveStreetRepairBenchFound = null;
         var knowledge = _runtimeBridge.SelectRuntimeState().GetProperty("knowledge");
         bool Found(string slug) => knowledge.TryGetProperty(DiscoveryPrefix + slug, out var entry)
             && entry.GetProperty("status").GetString() is "confirmed" or "hypothesis";
@@ -394,7 +398,7 @@ public partial class Act1ConnectedWorld
                 _mainStreetSideWindowFog.Visible = windowFound;
             _mainStreetSideWindowTurn?.Kill();
             var targetYaw = windowFound ? Mathf.DegToRad(-160f) : Mathf.DegToRad(-42f);
-            if (_mainStreetSideWindowFound == false && windowFound && exterior)
+            if (_mainStreetSideWindowFound == false && windowFound && exterior && CanAnimateDiscovery())
             {
                 _mainStreetSideWindowTurn = CreateTween();
                 _mainStreetSideWindowTurn.TweenProperty(
@@ -418,7 +422,7 @@ public partial class Act1ConnectedWorld
             _connectiveRepairWrapReveal?.Kill();
             _connectiveRepairLooseWrap.Visible = !repairFound;
             _connectiveRepairFinishedWrap.Visible = repairFound;
-            if (_connectiveStreetRepairBenchFound == false && repairFound && exterior)
+            if (_connectiveStreetRepairBenchFound == false && repairFound && exterior && CanAnimateDiscovery())
             {
                 _connectiveRepairFinishedWrap.Scale = Vector3.One * .82f;
                 _connectiveRepairWrapReveal = CreateTween();

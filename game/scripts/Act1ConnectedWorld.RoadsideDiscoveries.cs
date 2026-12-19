@@ -47,14 +47,18 @@ public partial class Act1ConnectedWorld
         });
     }
 
+    private object? _roadsideDiscoverySession;
+
     private void UpdateRoadsideDiscoveries(bool found)
     {
+        if (DiscoverySessionChanged(ref _roadsideDiscoverySession))
+            _restBenchFound = null;
         var outside = ActiveZoneId is "village_day" or "zirat_road" or "kara_urman_night";
         if (_restBenchCollision is not null) _restBenchCollision.CollisionLayer = outside ? 1u : 0u;
         if (_restBenchSnow is null || _restBenchFound == found) return;
         _restBenchBrush?.Kill();
         _restBenchSnow.Visible = !found || _restBenchFound == false;
-        if (_restBenchFound == false && found && outside)
+        if (_restBenchFound == false && found && outside && CanAnimateDiscovery())
         {
             _restBenchBrush = CreateTween();
             _restBenchBrush.TweenProperty(_restBenchSnow, "scale:x", .001f, .5);

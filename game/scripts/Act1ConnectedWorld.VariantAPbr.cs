@@ -46,39 +46,45 @@ public partial class Act1ConnectedWorld
     /// households after their source geometry has supplied contacts and collision.
     /// AuthoredWorld keeps placement and explicit Studio model overrides.
     /// </summary>
-    private void GraftPrivateVariantAPbrFamily()
+    private IEnumerable<Action> GraftPrivateVariantAPbrJobs()
     {
-        using var naming = InvariantNameScope();
         var authoredWorld = AuthoredWorld
             ?? throw new InvalidOperationException("The authored world is missing before the Variant A PBR graft.");
         var houseIds = authoredWorld.ObjectIds
             .Where(id => UsesVariantAPbr(authoredWorld, id))
             .ToArray();
-        if (houseIds.Length == 0) return;
+        if (houseIds.Length == 0) yield break;
 
         // One packed scene shares imported meshes/materials across all instances.
-        var packed = ResourceLoader.Load<PackedScene>(VariantAPbrModelPath)
+        PackedScene packed = null!;
+        yield return () => packed = ResourceLoader.Load<PackedScene>(VariantAPbrModelPath)
             ?? throw new InvalidOperationException($"The Variant A PBR candidate is missing: {VariantAPbrModelPath}.");
         foreach (var houseId in houseIds)
         {
-            var houseRoot = authoredWorld.ObjectRoot(houseId)
-                ?? throw new InvalidOperationException($"The addressed Variant A house is missing: {houseId}.");
-            if (!houseRoot.IsVisibleInTree())
-                throw new InvalidOperationException($"The addressed Variant A house is not visible: {houseId}.");
-            GraftVariantAPbr(houseRoot, packed);
-            // The one bespoke Meshy shed has a different measured entrance.
-            // Other storage sheds retain their exact authored panel and frame.
-            if (houseId != H049ObjectId && houseRoot.GetNodeOrNull<Node3D>(H049ComponentPath) is { } shed
-                && shed.IsVisibleInTree())
-                TimberHomeStyle.FitOutbuilding(shed, houseId);
+            yield return () =>
+            {
+                using var naming = InvariantNameScope();
+                var houseRoot = authoredWorld.ObjectRoot(houseId)
+                    ?? throw new InvalidOperationException($"The addressed Variant A house is missing: {houseId}.");
+                if (!houseRoot.IsVisibleInTree())
+                    throw new InvalidOperationException($"The addressed Variant A house is not visible: {houseId}.");
+                GraftVariantAPbr(houseRoot, packed);
+                // The one bespoke Meshy shed has a different measured entrance.
+                // Other storage sheds retain their exact authored panel and frame.
+                if (houseId != H049ObjectId && houseRoot.GetNodeOrNull<Node3D>(H049ComponentPath) is { } shed
+                    && shed.IsVisibleInTree())
+                    TimberHomeStyle.FitOutbuilding(shed, houseId);
+            };
         }
-        if (!_studioPreview)
+        if (_studioPreview) yield break;
+        yield return () =>
         {
+            using var naming = InvariantNameScope();
             var attachedOccluders = AttachPrivateVariantAOuterWallOccluders(authoredWorld);
             BatchPrivateVariantAStaticMeshes(authoredWorld, houseIds);
             if (attachedOccluders > 0 && !DeferBuildOnReady)
                 EnableConnectedWorldOcclusionCulling();
-        }
+        };
     }
 
     private static void GraftVariantAPbr(Node3D houseRoot, PackedScene packed)

@@ -110,6 +110,7 @@ public static partial class StyleBenchmarkInteriorFactory
             yield return () => GuardBabaiStairLanding(interior, level);
         yield return () =>
         {
+            FitBabaiSoftRooms(interior);
             FirstPersonController.SealedInteriorVolume = point =>
             {
                 if (!GodotObject.IsInstanceValid(room) || !room.IsInsideTree()) return false;

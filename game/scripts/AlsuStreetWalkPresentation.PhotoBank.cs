@@ -136,10 +136,10 @@ public partial class AlsuStreetWalkPresentation
         var checkpoint = 0;
         if (person.ValueKind == JsonValueKind.Object && person.TryGetProperty("walk_checkpoint", out var savedCheckpoint)
             && (savedCheckpoint.ValueKind != JsonValueKind.Number || !savedCheckpoint.TryGetInt32(out checkpoint)
-                || checkpoint < 0 || checkpoint >= Waypoints.Length))
+                || checkpoint < 0 || checkpoint >= _route.Length))
             throw new InvalidDataException("Alsu's saved checkpoint is invalid.");
         var arrived = ReadBool(person, "walk_arrived");
-        if (arrived && checkpoint != Waypoints.Length - 1)
+        if (arrived && checkpoint != _route.Length - 1)
             throw new InvalidDataException("Alsu's saved arrival disagrees with its checkpoint.");
 
         if (!record.TryGetProperty("schemaVersion", out var schema)
@@ -161,16 +161,16 @@ public partial class AlsuStreetWalkPresentation
             || Math.Abs(Mathf.AngleDifference(savedYaw, expectedYaw)) > .02f)
             throw new InvalidDataException("Alsu's saved bank pose no longer matches its authored meeting point.");
 
-        if (checkpoint == Waypoints.Length - 1)
+        if (checkpoint == _route.Length - 1)
         {
             if (pending != checkpoint || travel < 0 || travel > .04f)
                 throw new InvalidDataException("Alsu's saved bank pose disagrees with her reached street checkpoint.");
         }
         else
         {
-            var maxTravel = checkpoint < Waypoints.Length - 1
-                ? (Waypoints[checkpoint + 1] - Waypoints[checkpoint]).Length() : 0f;
-            if (pending < checkpoint || pending > Math.Min(checkpoint + 1, Waypoints.Length - 1)
+            var maxTravel = checkpoint < _route.Length - 1
+                ? (_route[checkpoint + 1] - _route[checkpoint]).Length() : 0f;
+            if (pending < checkpoint || pending > Math.Min(checkpoint + 1, _route.Length - 1)
                 || travel < 0 || travel > maxTravel + .06f
                 || pending == checkpoint + 1 && travel < maxTravel - .06f)
                 throw new InvalidDataException("Alsu's saved bank pose disagrees with her street-walk progress.");

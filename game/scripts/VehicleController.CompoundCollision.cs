@@ -300,6 +300,13 @@ public partial class VehicleController
     private IEnumerable<(SupportGroup Group, Vector3 Point)> AppliedSupportGroups(float? steering = null, float? lean = null,
         Transform3D? atPose = null, bool restBindings = false)
     {
+        // BuildSupportTopology binds all four Niva supports directly to the hull.
+        // No articulated shape or horse pose contributes to their local points.
+        if (Definition.Kind == VehicleKind.Niva)
+        {
+            foreach (var group in _supportGroups) yield return (group, group.Point);
+            yield break;
+        }
         var transforms = CollisionVolumes(Transform3D.Identity, steering ?? _steering, leanRadians: lean)
             .ToDictionary(volume => volume.Name, volume => volume.Transform, StringComparer.Ordinal);
         var pose = atPose ?? (IsInsideTree() ? GlobalTransform : Transform3D.Identity);
@@ -311,14 +318,31 @@ public partial class VehicleController
                 && legIndex < horse.Legs.Count)
             { yield return (group, pose.AffineInverse() * horse.Legs[legIndex].Sole); continue; }
             if (group.Wheel?.Shape is not ConvexPolygonShape3D convex) { yield return (group, group.Point); continue; }
-            var transform = transforms[group.Name];
-            var points = convex.Points.Select(point => transform * point).ToArray();
-            var bottom = points.Min(point => point.Y);
-            // These are the actual current convex points, after steering/bank.
-            // Average the coplanar bottom edge instead of a nominal tyre radius.
-            var lowest = points.Where(point => point.Y <= bottom + .000001f).ToArray();
-            yield return (group, lowest.Aggregate(Vector3.Zero, (sum, point) => sum + point) / lowest.Length);
+            yield return (group, WheelContactCentre(convex, transforms[group.Name]));
         }
+    }
+
+    private static Vector3 WheelContactCentre(ConvexPolygonShape3D convex, Transform3D transform)
+    {
+        // Godot returns a managed copy. Reuse it for the steered/banked points.
+        var points = convex.Points;
+        if (points.Length == 0) throw new InvalidOperationException("Wheel collision hull has no points.");
+        var bottom = float.PositiveInfinity;
+        for (var i = 0; i < points.Length; i++)
+        {
+            points[i] = transform * points[i];
+            bottom = MathF.Min(bottom, points[i].Y);
+        }
+        // Compare against the final minimum so near-coplanar edges are order independent.
+        var sum = Vector3.Zero;
+        var count = 0;
+        foreach (var point in points)
+        {
+            if (point.Y > bottom + .000001f) continue;
+            sum += point;
+            count++;
+        }
+        return sum / count;
     }
 
     internal void GroundAuthoredSpawn(Func<Vector3, float> ground)

@@ -239,16 +239,15 @@ public partial class Act1ConnectedWorld
         RefreshFacilityState();
     }
 
+    internal bool IsInsideMosque(Vector3 point) => FacilityExteriorActive && InMosqueRoom(point);
+
+    private bool InMosqueRoom(Vector3 point) =>
+        _mosqueRoom is not null && MosqueSanctuary.ContainsLocal(_mosqueRoom.ToLocal(point));
+
     public string FacilityInteriorAt(Vector3 point)
     {
         if (!FacilityExteriorActive) return string.Empty;
-        if (_mosqueRoom is not null)
-        {
-            var p = _mosqueRoom.ToLocal(point);
-            if ((p.X > -6.60f && p.X < 5.20f && Math.Abs(p.Z) < 4.57f && p.Y > -3.02f && p.Y < 3.74f)
-                || (p.X > -9.40f && p.X <= -6.60f && p.Z > .31f && p.Z < 4.13f && p.Y > -.25f && p.Y < 3.20f))
-                return "mosque";
-        }
+        if (InMosqueRoom(point)) return "mosque";
         if (_bathhouse is not null)
         {
             var p = _bathhouse.ToLocal(point);
@@ -384,7 +383,19 @@ public partial class Act1ConnectedWorld
             || _facilityProjectionLightCount != _facilityLights.Count)
         {
             foreach (var body in _facilityBodies) body.CollisionLayer = exterior ? 2u : 0u;
-            foreach (var light in _facilityLights) light.Visible = exterior;
+            foreach (var light in _facilityLights)
+            {
+                light.Visible = exterior;
+                if (light.DistanceFadeEnabled) continue;
+                // Keep the full pool across the room and through the doorway.
+                // Fade shadows with the light so a distant lamp cannot start
+                // shining through walls when its shadow map disappears.
+                var begin = Mathf.Max(14f, light.OmniRange * 3f);
+                light.DistanceFadeBegin = begin;
+                light.DistanceFadeShadow = begin;
+                light.DistanceFadeLength = 9f;
+                light.DistanceFadeEnabled = true;
+            }
             var warmth = VillageSeason.IsNight(ActiveZoneId == "kara_urman_night") ? .96f : .07f;
             foreach (var pane in _mosqueExteriorGlass) pane.SetShaderParameter("warmth", warmth);
             ProjectBabaiWindowContacts();

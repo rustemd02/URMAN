@@ -84,10 +84,39 @@ public partial class OldPcUi
             if (!MatchesGlobalQuery(label, string.Empty, GlobalQuery)) continue;
             matches.Add(($"Интернет: {label}", "site:" + address));
         }
+        // Keep unseen titles out of the desktop archive. A single link lets
+        // the reader explicitly run the query in the public newspaper.
+        var folded = FoldPortalQuery(GlobalQuery);
+        string? paperLink = null;
+        if (folded.Length >= 3 && GlobalQuery.Length <= 100 && !GlobalQuery.Any(char.IsControl))
+        {
+            var offerPaper = false;
+            foreach (var story in PortalArchive)
+            {
+                if (story.Section == WikiDesk || !story.Matches(folded)) continue;
+                var address = PortalAddress(story.Id);
+                if (!_desktop.BrowserHistory.Contains(address))
+                {
+                    offerPaper = true;
+                    continue;
+                }
+                var meta = "site:" + address;
+                if (!matches.Any(hit => hit.Meta == meta))
+                    matches.Add(($"Вакыт Online · {story.Title}", meta));
+            }
+            if (offerPaper)
+            {
+                var meta = "site:" + PortalAddress("find:" + GlobalQuery);
+                if (!matches.Any(hit => hit.Meta == meta))
+                    paperLink = meta;
+            }
+        }
         foreach (var (label, meta) in matches)
         {
             _results.SetItemMetadata(_results.AddItem(label), meta);
         }
+        if (paperLink is not null)
+            _results.SetItemMetadata(_results.AddItem("Искать в газете «Вакыт Online»"), paperLink);
         if (hidden)
         {
             _results.SetItemSelectable(_results.AddItem("🔒 Закрытые записи"), false);

@@ -19,7 +19,7 @@ public partial class Act1ConnectedWorld
         // surface carries writing. Never wrap the document around a box.
         sheet.Basis = pinned
             ? new Basis(Vector3.Forward, Vector3.Right, Vector3.Down)
-            : new Basis(Vector3.Up, Mathf.DegToRad(yaw));
+            : new Basis(Vector3.Up, Mathf.DegToRad(yaw + 180f));
         sheet.AddChild(new MeshInstance3D {
             Name = "ImageGenDocument", Position = new(0, .0007f, 0), RotationDegrees = new(-90, 0, 0),
             Mesh = new QuadMesh { Size = new(width, length) }, MaterialOverride = material,

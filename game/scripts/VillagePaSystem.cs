@@ -18,7 +18,7 @@ namespace Urman.Godot;
 /// Budget: four AudioStreamPlayer3D nodes, created once and never freed
 /// (two square horns, one club music voice, one club crackle voice). At most
 /// one song resource (about 1.4 MB decoded) plus the 0.6 MB crackle loop stay
-/// loaded; each song is loaded on demand through ResourceLoader.CacheMode.Ignore
+/// loaded; borrow the gramophone's matching WAV or load one uncached record
 /// so the global resource cache never accumulates all five records, and every
 /// stream is released when playback stops. Tick performs no allocations and
 /// only distance/timer arithmetic, and playback is distance-culled.
@@ -70,6 +70,9 @@ public partial class VillagePaSystem : Node3D
     private AudioStreamPlayer3D? _clubMusic;
     private AudioStreamPlayer3D? _clubCrackle;
     private AudioStream? _songStream;
+    private int _pendingSong = -1;
+    private AudioStreamWav? _borrowedRecord;
+    private bool _discardSong;
     private AudioStreamWav? _crackleStream;
     private Node3D? _world;
     private Vector3? _squareSpeakerPoint;
@@ -167,6 +170,11 @@ public partial class VillagePaSystem : Node3D
 
         EnsureFixtures();
         _now += Math.Min(delta, .5);
+        if (_discardSong && _pendingSong >= 0)
+        {
+            var path = ClubGramophone.Songs[_pendingSong];
+            if (ReleaseFinishedRecord(path)) _pendingSong = -1;
+        }
         KeepGramophoneSilent();
 
         if (Mode == PaMode.Off)
@@ -216,18 +224,22 @@ public partial class VillagePaSystem : Node3D
 
         if (_wasPlaying)
         {
-            // The record ended: the 2-4 s pause between songs is part of the
-            // presentation, so publish the "not listening" state once.
+            // Release only the finished recording. The small club vinyl
+            // loop continues across the pause, as on the original turntable.
+            foreach (var voice in _squareVoices) voice.Stream = null;
+            if (_clubMusic is not null) _clubMusic.Stream = null;
+            _songStream = null;
+            _currentSong = string.Empty;
             _wasPlaying = false;
             PublishState();
         }
 
-        if (_now < _nextSongAt)
-        {
-            return;
-        }
-
-        StartNextSong();
+        // The silent interval is also the loading window. No previous
+        // recording remains attached to a horn while the next one loads.
+        if (_pendingSong < 0 && _now >= _nextSongAt - ModeChangeDelaySeconds)
+            RequestNextSong();
+        if (_pendingSong >= 0 && !_discardSong && _now >= _nextSongAt)
+            StartNextSong();
     }
 
     /// <summary>
@@ -317,6 +329,11 @@ public partial class VillagePaSystem : Node3D
     public override void _ExitTree()
     {
         StopPlayback();
+        if (_pendingSong >= 0)
+        {
+            _ = ReleaseRecordAfterExit(ClubGramophone.Songs[_pendingSong], GetTree());
+            _pendingSong = -1;
+        }
         if (_gramophoneMuted)
         {
             Mode = PaMode.Off;
@@ -356,7 +373,7 @@ public partial class VillagePaSystem : Node3D
     // five records never accumulate), disables its loop and starts every horn
     // of the current mode from the same offset. The crackle layer exists only
     // under the club speakers: indoors vinyl, not the street.
-    private void StartNextSong()
+    private void RequestNextSong()
     {
         if (SongCount == 0)
         {
@@ -371,7 +388,57 @@ public partial class VillagePaSystem : Node3D
         }
 
         var path = ClubGramophone.Songs[index];
-        var stream = ResourceLoader.Load<AudioStream>(path, string.Empty, ResourceLoader.CacheMode.Ignore);
+        // Share sample data, never the playback cursor. Only borrow a record
+        // already configured for single play; the pickup owns its loop mode.
+        foreach (var (voice, _) in _gramophoneVoices)
+        {
+            if (!IsInstanceValid(voice) || voice.Stream is not AudioStreamWav record
+                || record.ResourcePath != path || record.LoopMode != AudioStreamWav.LoopModeEnum.Disabled) continue;
+            _borrowedRecord = record;
+            _pendingSong = index;
+            _discardSong = false;
+            return;
+        }
+        var error = ResourceLoader.LoadThreadedRequest(path, string.Empty, false, ResourceLoader.CacheMode.Ignore);
+        if (error != Error.Ok)
+        {
+            GD.PushWarning($"village-pa: cannot request {path} ({error})");
+            _nextSongAt = _now + MaxSongPauseSeconds;
+            return;
+        }
+        _pendingSong = index;
+        _discardSong = false;
+    }
+
+    private static bool ReleaseFinishedRecord(string path)
+    {
+        var status = ResourceLoader.LoadThreadedGetStatus(path);
+        if (status == ResourceLoader.ThreadLoadStatus.InProgress) return false;
+        if (status is ResourceLoader.ThreadLoadStatus.Loaded or ResourceLoader.ThreadLoadStatus.Failed)
+            ResourceLoader.LoadThreadedGet(path);
+        return true;
+    }
+
+    private static async System.Threading.Tasks.Task ReleaseRecordAfterExit(string path, SceneTree tree)
+    {
+        while (GodotObject.IsInstanceValid(tree) && !ReleaseFinishedRecord(path))
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+    }
+
+    private void StartNextSong()
+    {
+        var index = _pendingSong;
+        var path = ClubGramophone.Songs[index];
+        AudioStream? stream = _borrowedRecord;
+        if (stream is null)
+        {
+            var status = ResourceLoader.LoadThreadedGetStatus(path);
+            if (status == ResourceLoader.ThreadLoadStatus.InProgress) return;
+            if (status is ResourceLoader.ThreadLoadStatus.Loaded or ResourceLoader.ThreadLoadStatus.Failed)
+                stream = ResourceLoader.LoadThreadedGet(path) as AudioStream;
+        }
+        _borrowedRecord = null;
+        _pendingSong = -1;
         if (stream is null || stream.GetLength() <= FirstPlaybackOffsetMinSeconds)
         {
             GD.PushWarning($"village-pa: record cannot be played: {path}");
@@ -379,7 +446,7 @@ public partial class VillagePaSystem : Node3D
             return;
         }
 
-        if (stream is AudioStreamWav wav)
+        if (stream is AudioStreamWav wav && wav.LoopMode != AudioStreamWav.LoopModeEnum.Disabled)
         {
             wav.LoopMode = AudioStreamWav.LoopModeEnum.Disabled;
         }
@@ -439,15 +506,22 @@ public partial class VillagePaSystem : Node3D
             return _crackleStream;
         }
 
+        // The club initializes first and holds this loop even with the needle
+        // raised. Reuse its cached WAV without retuning another player's asset.
         if (!ResourceLoader.Exists(CracklePath)
-            || ResourceLoader.Load<AudioStreamWav>(CracklePath, string.Empty, ResourceLoader.CacheMode.Ignore) is not { } crackle)
+            || ResourceLoader.Load<AudioStreamWav>(CracklePath) is not { } crackle)
         {
             return null;
         }
 
-        crackle.LoopBegin = 0;
-        crackle.LoopEnd = checked((int)Math.Round(crackle.GetLength() * crackle.MixRate));
-        crackle.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+        var end = checked((int)Math.Round(crackle.GetLength() * crackle.MixRate));
+        if (crackle.LoopBegin != 0 || crackle.LoopEnd != end || crackle.LoopMode != AudioStreamWav.LoopModeEnum.Forward)
+        {
+            crackle = (AudioStreamWav)crackle.Duplicate();
+            crackle.LoopBegin = 0;
+            crackle.LoopEnd = end;
+            crackle.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+        }
         _crackleStream = crackle;
         return crackle;
     }
@@ -457,9 +531,17 @@ public partial class VillagePaSystem : Node3D
     // without publishing state every frame.
     private bool StopPlayback()
     {
+        var cancelled = _pendingSong >= 0 && !_discardSong;
+        if (_borrowedRecord is not null)
+        {
+            // There is no threaded request to drain for a borrowed record.
+            _borrowedRecord = null;
+            _pendingSong = -1;
+        }
+        else if (cancelled) _discardSong = true;
         if (!AnyPlaying() && _songStream is null && _crackleStream is null)
         {
-            return false;
+            return cancelled;
         }
 
         foreach (var voice in _squareVoices)

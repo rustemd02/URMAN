@@ -9,6 +9,7 @@ public partial class MilashMarket
     // The shop is on layer 1. The tube is visible to ordinary cameras only.
     // Bit 21 is outside their default 20-bit mask, including photo captures.
     private const uint TubeLayer = 1u << 17, PortraitLayer = 1u << 20;
+    private static readonly Vector2 TubeSize = new(.665f, .499f);
     private SubViewport? _surveillanceView;
     private MeshInstance3D _tube = null!;
     private ShaderMaterial _phosphor = null!;
@@ -18,8 +19,9 @@ public partial class MilashMarket
     private Skeleton3D? _trackedRig;
     private int _portraitSpine, _trackedSpine, _leftArm, _rightArm, _head;
     private object? _feedSession;
-    private double _feedDelay;
+    private double _feedElapsed;
     private bool _feeding;
+    private bool _feedHeld;
 
     private void BuildSurveillance()
     {
@@ -104,7 +106,7 @@ public partial class MilashMarket
         _tube = new MeshInstance3D
         {
             Name = "PhosphorScreen", Position = new(0, .024f, .229f), Layers = TubeLayer,
-            Mesh = new QuadMesh { Size = new(.665f, .499f) }, MaterialOverride = _phosphor,
+            Mesh = new QuadMesh { Size = TubeSize }, MaterialOverride = _phosphor,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         monitor.AddChild(_tube);
@@ -187,29 +189,87 @@ public partial class MilashMarket
     {
         if (!_feeding) return;
         _feeding = false;
+        _feedHeld = false;
         _feedSession = null;
-        _feedDelay = 0;
+        _feedElapsed = 0;
         _portrait.Visible = false;
         _phosphor.SetShaderParameter("online", false);
         _surveillanceView!.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+    }
+
+    private bool TubeInView(Camera3D viewer, out float distanceSquared)
+    {
+        distanceSquared = 0f;
+        if ((viewer.CullMask & TubeLayer) == 0) return false;
+        var face = _tube.GlobalTransform;
+        var view = viewer.GetCameraTransform();
+        var offset = view.Origin - face.Origin;
+        distanceSquared = offset.LengthSquared();
+        if (face.Basis.Z.Dot(offset) <= 0f) return false;
+        if (viewer.IsPositionInFrustum(face.Origin)) return true;
+
+        // A visible sliver must keep playing even with the centre off screen.
+        // Reject only if all four corners lie outside the same clip plane.
+        // This also covers a close-up where no corner is itself on screen.
+        var local = view.AffineInverse() * face;
+        var projection = viewer.GetCameraProjection();
+        int outside = 63;
+        for (int i = 0; i < 4; i++)
+        {
+            var p = local * new Vector3((i & 1) == 0 ? -TubeSize.X * .5f : TubeSize.X * .5f,
+                (i & 2) == 0 ? -TubeSize.Y * .5f : TubeSize.Y * .5f, 0);
+            var c = projection * new Vector4(p.X, p.Y, p.Z, 1f);
+            outside &= (c.X < -c.W ? 1 : 0) | (c.X > c.W ? 2 : 0)
+                | (c.Y < -c.W ? 4 : 0) | (c.Y > c.W ? 8 : 0)
+                | (c.Z < -c.W ? 16 : 0) | (c.Z > c.W ? 32 : 0);
+            if (outside == 0) return true;
+        }
+        return false;
     }
 
     private void TickSurveillance(double delta)
     {
         if (_surveillanceView == null) return;
         if (!ReferenceEquals(_feedSession, _session)) StopSurveillance();
-        if (_session == null || !Active || _player is not { VehicleControlled: false } player
-            || !ContainsPoint(player.GlobalPosition)
-            || GetViewport().GetCamera3D() is not { } viewer
-            || viewer.GlobalPosition.DistanceSquaredTo(_tube.GlobalPosition) > 46f
-            || !viewer.IsPositionInFrustum(_tube.GlobalPosition)
-            || _tube.GlobalBasis.Z.Dot(viewer.GlobalPosition - _tube.GlobalPosition) <= 0f)
+        if (_session == null || !Active || _player is not { VehicleControlled: false, SessionTransitionActive: false } player
+            || !ContainsPoint(player.GlobalPosition) || !_tube.IsVisibleInTree())
         {
             StopSurveillance();
             return;
         }
-        if ((_feedDelay -= delta) > 0) return;
-        _feedDelay = Math.Max(0, _feedDelay + .125);
+        // A modal can temporarily replace the player's camera. Keep the CRT
+        // texture, but cancel any pending capture and hide the camera-only rig.
+        if (player.UiModalOpen)
+        {
+            if (_feeding && !_feedHeld)
+            {
+                _feedHeld = true;
+                _portrait.Visible = false;
+                _surveillanceView.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+            }
+            return;
+        }
+        if (GetViewport().GetCamera3D() is not { } viewer
+            || !TubeInView(viewer, out var distanceSquared))
+        {
+            StopSurveillance();
+            return;
+        }
+        // The rear aisle is still inside the shop. Reduce capture frequency
+        // instead of blanking the CRT while it remains in sight.
+        var interval = distanceSquared <= 25f ? .125 : distanceSquared <= 46f ? .25 : .5;
+        if (_feedHeld)
+        {
+            _feedHeld = false;
+            _feedElapsed = 0;
+        }
+        else if (_feeding)
+        {
+            _feedElapsed += delta;
+            if (_feedElapsed < interval) return;
+            // A close approach or a stalled frame must not queue catch-up renders.
+            _feedElapsed %= interval;
+        }
         UpdatePortrait(player, viewer);
         _surveillanceView.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         if (_feeding) return;

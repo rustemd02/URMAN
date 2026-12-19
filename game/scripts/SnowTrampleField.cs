@@ -10,7 +10,6 @@ namespace Urman.Godot;
 public partial class SnowTrampleField : Node3D
 {
     private const float WindowExtent = 24f;
-    private const float StampSpacing = .55f;
     private const float FootLateralOffset = .09f;
     // VIS-016: the impression is scaled from the shoe, not from a raster constant. Aidar is
     // a 19–20-year-old town dweller in an EU 43 last: 0.28 m sole, 0.11 m wide. The snow
@@ -45,7 +44,8 @@ public partial class SnowTrampleField : Node3D
     private readonly List<GroundSurface> _ground = new();
     private Vector2 _windowCentre;
     private Vector2? _lastPosition;
-    private float _stepDistance;
+    private ulong _lastStrideContact;
+    private float _fallbackTravel;
     private int _footSide = 1;
     private int _transformRevision = -1;
     private int _totalStamps;
@@ -105,6 +105,13 @@ public partial class SnowTrampleField : Node3D
         if (_mask is null || _texture is null) { _stamps.Clear(); ResetStep(); return; }
         _stamps.Clear();
         _pendingRefineStamps = 0;
+        _refinedStampTotal = _totalStamps;
+        foreach (var ground in _ground)
+        {
+            if (ground.Refined.Count == 0 || !IsInstanceValid(ground.Node)
+                || ground.Node.Mesh != ground.Published) continue;
+            ground.RestoreOriginal();
+        }
         _hasSupportReference = false;
         ResetStep();
         Redraw(true);
@@ -112,11 +119,18 @@ public partial class SnowTrampleField : Node3D
         SetMeta("snowTrampleWindowStamps", 0);
     }
 
-    private void ResetStep() { _lastPosition = null; _stepDistance = 0f; }
+    private bool _sliding;
+
+    private void ResetStep()
+    {
+        _sliding = false;
+        _lastPosition = null;
+        _fallbackTravel = 0f;
+    }
 
     public override void _ExitTree()
     {
-        PainterlyMaterialLibrary.SetSnowTrample(null, Vector2.Zero, 0f);
+        if (_texture is not null) PainterlyMaterialLibrary.ReleaseSnowTrample(_texture);
         _texture?.Dispose();
         _mask?.Dispose();
     }
@@ -124,29 +138,63 @@ public partial class SnowTrampleField : Node3D
     public override void _PhysicsProcess(double delta)
     {
         if (!_enabled) return;
-        _player ??= GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
-        if (_player is null || !IsInstanceValid(_player)) return;
+        if (_player is null || !IsInstanceValid(_player))
+        {
+            ResetStep();
+            _hasSupportReference = false;
+            _player = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
+            if (_player is null) return;
+        }
         if (_transformRevision != _player.PresentationTransformRevision)
         {
             _transformRevision = _player.PresentationTransformRevision;
+            _hasSupportReference = false;
             ResetStep();
         }
         var position = new Vector2(_player.GlobalPosition.X, _player.GlobalPosition.Z);
-        if (!_player.IsOnFloor() || _player.ModalOpen || _player.VehicleControlled) { ResetStep(); return; }
+        if (!_player.IsOnFloor() || _player.ModalOpen || _player.VehicleControlled
+            || _player.SessionTransitionActive || _player.IsClimbingLadder) { ResetStep(); return; }
         // VIS-016: a scene swap is a scene reset. The prints belong to the yard the player
         // walked, not to whatever is presented after a cutscene or a zone rebuild.
         var sceneIdentity = GetTree().CurrentScene?.GetInstanceId() ?? 0UL;
         if (sceneIdentity != _sceneIdentity) { _sceneIdentity = sceneIdentity; ClearImpressions(); }
+        // Consume contacts even on rejected terrain. A step on a wooden porch
+        // must never appear later on the first patch of snow.
+        var contacts = _player.StrideContactCount;
+        var landed = contacts > _lastStrideContact;
+        _lastStrideContact = contacts;
         if (_lastPosition is not Vector2 previous) { _lastPosition = position; return; }
         _lastPosition = position;
         var movement = position - previous;
         var distance = movement.Length();
+        var slideStart = _player.IsSliding && !_sliding;
+        _sliding = _player.IsSliding;
         // Also reject direct debug teleports that bypass the shared spawn/load method.
         if (distance > Mathf.Max(.5f, _player.Velocity.Length() * (float)delta * 2f + .1f)) { ResetStep(); return; }
         if (distance < .0001f) return;
-        _stepDistance += distance;
-        if (_stepDistance < StampSpacing) return;
-        _stepDistance %= StampSpacing;
+        if (_sliding)
+        {
+            _fallbackTravel = 0f;
+            _hasSupportReference = false;
+            if (slideStart && _puffs is not null && !_player.ReducedMotion
+                && TrySnowSupport(position, out var snowY))
+            {
+                var lane = AgentBAct1HeightField.RoadInfo(position.X, position.Y);
+                var powder = lane.Distance < lane.HalfWidth || SnowReliefStandard.InsideCorridor(position, PackedCorridorMargin)
+                    ? .18f : LooseSnowAt(position, snowY);
+                EmitPowder(position, snowY, -movement / distance, powder);
+            }
+            return;
+        }
+        // Body-less scenes don't advance the gait clock. Only those scenes
+        // need a distance fallback; normal play shares the audio cadence.
+        if (_player.BodyGroundTravelMeters == 0 && contacts == 0)
+        {
+            _fallbackTravel += distance;
+            if (_fallbackTravel < _player.StrideStepMeters) return;
+            _fallbackTravel %= _player.StrideStepMeters;
+        }
+        else if (!landed) return;
         var direction = movement / distance;
         var foot = position + new Vector2(-direction.Y, direction.X) * (_footSide * FootLateralOffset);
         if (!TrySnowSupport(foot, out var support)) { ResetStep(); return; }
@@ -175,13 +223,16 @@ public partial class SnowTrampleField : Node3D
         _footSide = -_footSide;
         if (!_surfacesBound) BindSurfaces();
         var road = AgentBAct1HeightField.RoadInfo(foot.X, foot.Y);
-        var corridor = SnowReliefStandard.CorridorClearance(foot);
-        var packed = road.Distance < road.HalfWidth || corridor < PackedCorridorMargin;
+        var packed = road.Distance < road.HalfWidth
+            || SnowReliefStandard.InsideCorridor(foot, PackedCorridorMargin);
         if (packed) _packedCorridorStamps++;
+        // Read the old CPU mask before stamping or moving its window. The same
+        // heel strike lifts less powder on the return trip through a yard.
+        var loose = packed ? .18f : LooseSnowAt(foot, support);
         var strength = .85f + .08f * Mathf.Sin(_totalStamps * 1.71f);
         _stamps.Add((foot, Mathf.Atan2(direction.Y, direction.X), strength, support, packed ? .010f : .035f));
         _totalStamps++;
-        var rebuild = _totalStamps == 1 || position.DistanceTo(_windowCentre) > WindowExtent * .2f;
+        var rebuild = _stamps.Count == 1 || position.DistanceTo(_windowCentre) > WindowExtent * .2f;
         if (rebuild)
         {
             var pixel = WindowExtent / _mask.GetWidth();
@@ -193,10 +244,14 @@ public partial class SnowTrampleField : Node3D
         // ponytail: at most 512 recent impressions in the 24 m presentation window.
         // VIS-016 measures that limit instead of raising it: the peak is what the window
         // really holds while the player walks, and the budget never grows silently.
+        Vector2? expired = null;
         if (_stamps.Count > WindowStampLimit)
         {
+            if (!rebuild && _stamps.Count == WindowStampLimit + 1)
+                expired = _stamps[0].Position;
+            else
+                rebuild = true;
             _stamps.RemoveRange(0, _stamps.Count - WindowStampLimit);
-            rebuild = true;
         }
         if (_stamps.Count > _windowStampPeak)
         {
@@ -204,12 +259,12 @@ public partial class SnowTrampleField : Node3D
             SetMeta("snowTrampleWindowStampPeak", _windowStampPeak);
         }
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        Redraw(rebuild);
+        Redraw(rebuild, expired);
         var redrawn = System.Diagnostics.Stopwatch.GetTimestamp();
         _pendingRefineStamps++;
-        if (rebuild || _pendingRefineStamps >= RefineEveryStamps)
+        if (rebuild || expired.HasValue || _pendingRefineStamps >= RefineEveryStamps)
         {
-            RefineGround(rebuild);
+            RefineGround(rebuild || expired.HasValue);
             _pendingRefineStamps = 0;
         }
         SetMeta("snowTrampleRedrawMs", System.Diagnostics.Stopwatch.GetElapsedTime(started, redrawn).TotalMilliseconds);
@@ -224,6 +279,27 @@ public partial class SnowTrampleField : Node3D
         SetMeta("snowTrampleLastRotation", Mathf.Atan2(direction.Y, direction.X));
         if (_puffs is not null && !_player.ReducedMotion)
         {
+            var pace = distance / Mathf.Max(.0001f, (float)delta * _player.WalkSpeed);
+            var kick = Mathf.SmoothStep(.15f, 1.65f, pace);
+            var lift = loose * (.45f + .55f * kick);
+            // Eject behind the moving boot and a little outwards. The side
+            // was advanced above, so the planted foot is the opposite one.
+            var trail = -direction * (.25f + kick * .58f)
+                - new Vector2(-direction.Y, direction.X) * (_footSide * .28f);
+            EmitPowder(foot, support, trail, lift);
+        }
+    }
+
+    private void EmitPowder(Vector2 foot, float support, Vector2 trail, float lift)
+    {
+        if (_puffs is not null)
+        {
+            _puffs.Direction = new Vector3(trail.X, 1f, trail.Y).Normalized();
+            _puffs.InitialVelocityMin = .09f + lift * .26f;
+            _puffs.InitialVelocityMax = .24f + lift * .66f;
+            _puffs.ScaleAmountMin = .12f + lift * .38f;
+            _puffs.ScaleAmountMax = .29f + lift * .91f;
+            _puffs.Lifetime = .17 + lift * .38;
             _puffs.GlobalPosition = new Vector3(foot.X, support + .025f, foot.Y);
             _puffs.Restart();
             _puffs.Emitting = true;
@@ -257,7 +333,18 @@ public partial class SnowTrampleField : Node3D
         return true;
     }
 
-    private void Redraw(bool rebuild)
+    private float LooseSnowAt(Vector2 foot, float support)
+    {
+        if (_stamps.Count == 0) return 1f;
+        var size = _mask.GetWidth();
+        var uv = (foot - _windowCentre) / WindowExtent + Vector2.One * .5f;
+        if (uv.X < 0 || uv.Y < 0 || uv.X >= 1 || uv.Y >= 1) return 1f;
+        var old = _mask.GetPixel((int)(uv.X * size), (int)(uv.Y * size));
+        if (old.A < .01f || !SnowTrackObstruction.SupportMatches(support, old.B / old.A)) return 1f;
+        return Mathf.Lerp(1f, .18f, Mathf.Clamp(old.A, 0f, 1f));
+    }
+
+    private void Redraw(bool rebuild, Vector2? expired = null)
     {
         if (rebuild) _mask.Fill(new Color(0f, 0f, 0f, 0f));
         var size = _mask.GetWidth();
@@ -265,17 +352,31 @@ public partial class SnowTrampleField : Node3D
         var origin = _windowCentre - Vector2.One * (WindowExtent * .5f);
         var minimum = rebuild ? 0f : GetMeta("snowTrampleMinHeight", 0f).AsSingle();
         var maximum = rebuild ? 0f : GetMeta("snowTrampleMaxHeight", 0f).AsSingle();
-        // With the same origin and retained stamps, the old mask already
-        // contains the exact prefix of the ordered raster operation.
-        for (var index = rebuild ? 0 : _stamps.Count - 1; index < _stamps.Count; index++)
+        var radius = Mathf.CeilToInt(PrintReach / pixel);
+        var window = new Rect2I(0, 0, size, size);
+        Rect2I Bounds(Vector2 point) => new((int)point.X - radius, (int)point.Y - radius,
+            radius * 2 + 1, radius * 2 + 1);
+        // Compaction depends on earlier prints at the same pixel only. Replay
+        // survivors in order inside the expired footprint, then add the new
+        // print once across its entire area. Keep conservative height bounds
+        // until the window moves, as for other incremental updates.
+        var replay = window;
+        if (!rebuild && expired is { } position)
+        {
+            replay = Bounds((position - origin) / pixel).Intersection(window);
+            _mask.FillRect(replay, new Color(0f, 0f, 0f, 0f));
+        }
+        var last = _stamps.Count - 1;
+        for (var index = rebuild || expired.HasValue ? 0 : last; index <= last; index++)
         {
             var stamp = _stamps[index];
             var centre = (stamp.Position - origin) / pixel;
-            var radius = Mathf.CeilToInt(PrintReach / pixel);
+            var area = Bounds(centre).Intersection(index == last ? window : replay);
+            if (!area.HasArea()) continue;
             var cosine = Mathf.Cos(stamp.Rotation);
             var sine = Mathf.Sin(stamp.Rotation);
-            for (var y = Mathf.Max(0, (int)centre.Y - radius); y <= Mathf.Min(size - 1, (int)centre.Y + radius); y++)
-            for (var x = Mathf.Max(0, (int)centre.X - radius); x <= Mathf.Min(size - 1, (int)centre.X + radius); x++)
+            for (var y = area.Position.Y; y < area.End.Y; y++)
+            for (var x = area.Position.X; x < area.End.X; x++)
             {
                 var offset = (new Vector2(x + .5f, y + .5f) - centre) * pixel;
                 var along = (offset.X * cosine + offset.Y * sine) / PrintHalfLength;
@@ -339,6 +440,11 @@ public partial class SnowTrampleField : Node3D
 
     // Subdivide the existing mesh only where the field needs vertices. The
     // collider is never touched; untouched triangles retain their original data.
+    // Reused serially across surfaces. Neither scratch collection is published.
+    private readonly HashSet<(int Surface, int Triangle)> _selectionScratch = new();
+    private readonly List<(int Start, int Divisions)> _splitScratch = new();
+    private const int BoundsBlockSize = 64;
+
     private sealed class GroundSurface
     {
         public readonly MeshInstance3D Node;
@@ -346,6 +452,7 @@ public partial class SnowTrampleField : Node3D
         public ArrayMesh Published;
         public readonly List<(Vector3[] Vertices, Vector3[] Normals, Vector2[] Uv, Color[] Colors, int[] Indices)> Surfaces = new();
         public readonly List<(Vector3 Min, Vector3 Max)[]> Bounds = new();
+        public readonly List<(Vector3 Min, Vector3 Max)[]> Blocks = new();
         public readonly List<(int Surface, int Triangle)> InWindow = new();
         public Vector2? Window;
         public readonly HashSet<(int Surface, int Triangle)> Refined = new();
@@ -368,6 +475,14 @@ public partial class SnowTrampleField : Node3D
             RefreshBounds();
         }
 
+        public void RestoreOriginal()
+        {
+            var previous = Published;
+            Node.Mesh = Published = Original;
+            Refined.Clear();
+            if (previous != Original) previous.Dispose();
+        }
+
         public bool RefreshBounds()
         {
             var transform = Node.GlobalTransform;
@@ -375,6 +490,7 @@ public partial class SnowTrampleField : Node3D
             _boundsTransform = transform;
             Window = null;
             Bounds.Clear();
+            Blocks.Clear();
             foreach (var data in Surfaces)
             {
                 var bounds = new (Vector3 Min, Vector3 Max)[data.Indices.Length / 3];
@@ -386,6 +502,22 @@ public partial class SnowTrampleField : Node3D
                     bounds[t / 3] = (a.Min(b).Min(c), a.Max(b).Max(c));
                 }
                 Bounds.Add(bounds);
+                // Preserve index order and include the whole triangle, even if
+                // its vertices span a road or several terrain tiles.
+                var blocks = new (Vector3 Min, Vector3 Max)[(bounds.Length + BoundsBlockSize - 1) / BoundsBlockSize];
+                for (var block = 0; block < blocks.Length; block++)
+                {
+                    var first = block * BoundsBlockSize;
+                    var end = Math.Min(first + BoundsBlockSize, bounds.Length);
+                    var (lo, hi) = bounds[first];
+                    for (var i = first + 1; i < end; i++)
+                    {
+                        lo = lo.Min(bounds[i].Min);
+                        hi = hi.Max(bounds[i].Max);
+                    }
+                    blocks[block] = (lo, hi);
+                }
+                Blocks.Add(blocks);
             }
             return true;
         }
@@ -422,19 +554,31 @@ public partial class SnowTrampleField : Node3D
                 ground.Window = _windowCentre;
                 ground.InWindow.Clear();
                 var half = WindowExtent * .5f;
+                var minX = _windowCentre.X - half;
+                var maxX = _windowCentre.X + half;
+                var minZ = _windowCentre.Y - half;
+                var maxZ = _windowCentre.Y + half;
                 for (var s = 0; s < ground.Bounds.Count; s++)
                 {
                     var bounds = ground.Bounds[s];
-                    for (var i = 0; i < bounds.Length; i++)
+                    var blocks = ground.Blocks[s];
+                    for (var block = 0; block < blocks.Length; block++)
                     {
-                        var (lo, hi) = bounds[i];
-                        if (lo.X > _windowCentre.X + half || hi.X < _windowCentre.X - half
-                            || lo.Z > _windowCentre.Y + half || hi.Z < _windowCentre.Y - half) continue;
-                        ground.InWindow.Add((s, i * 3));
+                        var (lo, hi) = blocks[block];
+                        if (lo.X > maxX || hi.X < minX || lo.Z > maxZ || hi.Z < minZ) continue;
+                        var first = block * BoundsBlockSize;
+                        var end = Math.Min(first + BoundsBlockSize, bounds.Length);
+                        for (var i = first; i < end; i++)
+                        {
+                            var (a, b) = bounds[i];
+                            if (a.X > maxX || b.X < minX || a.Z > maxZ || b.Z < minZ) continue;
+                            ground.InWindow.Add((s, i * 3));
+                        }
                     }
                 }
             }
-            var selected = reselect ? new HashSet<(int Surface, int Triangle)>() : ground.Refined;
+            var selected = reselect ? _selectionScratch : ground.Refined;
+            if (reselect) selected.Clear();
             var priorCount = ground.Refined.Count;
             var pending = Math.Min(_stamps.Count, _totalStamps - _refinedStampTotal);
             var stampStart = reselect ? 0 : _stamps.Count - pending;
@@ -459,6 +603,13 @@ public partial class SnowTrampleField : Node3D
                 ground.Refined.UnionWith(selected);
             }
             else if (priorCount == selected.Count) continue;
+            if (selected.Count == 0)
+            {
+                // The last imprint left this surface. Restore the authoritative
+                // mesh (including any later terrain cut) without copying it.
+                ground.RestoreOriginal();
+                continue;
+            }
             var previousCount = triangleCount;
             var rebuilt = new ArrayMesh();
             for (var s = 0; s < ground.Surfaces.Count; s++)
@@ -467,7 +618,8 @@ public partial class SnowTrampleField : Node3D
                 // Count just the touched faces before allocating. A full terrain
                 // copy followed by List growth and ToArray used to triple the
                 // largest buffers on the same physics tick as the footprint.
-                var splits = new List<(int Start, int Divisions)>();
+                var splits = _splitScratch;
+                splits.Clear();
                 var vertexCount = data.Vertices.Length;
                 var indexCount = data.Indices.Length;
                 foreach (var (surface, t) in selected)
@@ -576,7 +728,7 @@ public partial class SnowTrampleField : Node3D
             LocalCoords = false,
             Mesh = quad,
             EmissionShape = CpuParticles3D.EmissionShapeEnum.Sphere,
-            EmissionSphereRadius = 0.16f,
+            EmissionSphereRadius = .023f,
             Direction = new Vector3(0f, 1f, 0f),
             Spread = 55f,
             Gravity = new Vector3(0f, -1.6f, 0f),

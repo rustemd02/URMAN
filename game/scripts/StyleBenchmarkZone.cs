@@ -31,12 +31,8 @@ public partial class StyleBenchmarkZone : Node3D
         "WetRoadShoulder_Left",
         "WetRoadShoulder_Right",
         "RoadsideDitch",
-        "CulvertStoneCluster",
         "ZiratBoundaryFence",
         "ZiratOpenGate",
-        "ZiratMarkerGroup_Low",
-        "ZiratMarkerGroup_Far",
-        "ZiratPathEdge",
         "ZiratBirchShrubMass",
         "ZiratDistantVillageMass"
     ];
@@ -1770,14 +1766,10 @@ public partial class StyleBenchmarkZone : Node3D
             ("WetRoadShoulder_Left", "ZiratWetRoadShoulderLeft", new(0f, 0f, -1.5f), 0f, Vector3.One * 1.05f, "zirat-benchmark@wet-shoulder-left"),
             ("WetRoadShoulder_Right", "ZiratWetRoadShoulderRight", new(0f, 0f, -1.5f), 0f, Vector3.One * 1.05f, "zirat-benchmark@wet-shoulder-right"),
             ("RoadsideDitch", "ZiratRoadsideDitch", new(0f, 0f, -1.1f), 0f, Vector3.One, "zirat-benchmark@roadside-drainage"),
-            ("CulvertStoneCluster", "ZiratCulvertStoneCluster", new(0f, 0f, -3.5f), 0f, Vector3.One, "zirat-benchmark@culvert-edge"),
             // VIS-022: a cemetery boundary reads at about one metre; the kit fence measured 1.13 m at
             // scale 0.96, so only its height is brought down (0.85 / 0.96 ≈ 0.885 -> ~1.0 m).
             ("ZiratBoundaryFence", "ZiratAuthoredBoundaryFence", new(6.7f, 0f, -15.0f), 90f, new Vector3(0.96f, 0.85f, 0.96f), "zirat-benchmark@lateral-boundary-fence"),
             ("ZiratOpenGate", "ZiratAuthoredOpenGate", new(6.7f, 0f, -15.0f), 90f, Vector3.One * 0.96f, "zirat-benchmark@lateral-open-gate"),
-            ("ZiratMarkerGroup_Low", "ZiratAuthoredMarkerGroupLow", new(6.2f, 0f, -9.0f), 0f, Vector3.One * 0.92f, "zirat-benchmark@quiet-marker-group-near"),
-            ("ZiratMarkerGroup_Far", "ZiratAuthoredMarkerGroupFar", new(6.5f, 0f, -10.0f), 0f, Vector3.One * 0.92f, "zirat-benchmark@quiet-marker-group-far"),
-            ("ZiratPathEdge", "ZiratAuthoredPathEdge", new(-4.0f, 0f, -10.0f), 0f, Vector3.One * 0.96f, "zirat-benchmark@side-path-edge"),
             ("ZiratBirchShrubMass", "ZiratAuthoredBirchShrubTransition", new(7.8f, 0f, -22.0f), 0f, Vector3.One * 0.94f, "zirat-benchmark@birch-forest-transition"),
             ("ZiratDistantVillageMass", "ZiratAuthoredDistantVillageTransition", new(-22.0f, 0f, 10.0f), 0f, Vector3.One, "zirat-benchmark@distant-village-transition"));
         RegradeAuthoredKitMaterials(ziratAuthoredKit, ZiratRoadsideKitScenePath);

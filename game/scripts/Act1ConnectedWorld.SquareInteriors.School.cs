@@ -634,6 +634,89 @@ public partial class Act1ConnectedWorld
             SquareInteriorDoor(corridorWall, door.Name, door.Id, door.X, SchoolPlan.DoorWidth,
                 SchoolPlan.DoorHeight, SchoolPlan.Partition, -1, -1, .90f);
         SquareLightSwitch(school, "SquareSchoolLightSwitch", "school-light", new(1.3f, 1.42f, 5.1375f), lamps);
+        InstallMuseumBells(school);
         EnsureFacilityTick();
+    }
+
+    // The table was moved to the east wall in the new furniture layout.
+    // Work in its own frame, keeping the old and new visitor aisles clear.
+    private void InstallMuseumBells(Node3D school)
+    {
+        var table = school.GetNode<Node3D>("MuseumTable");
+        // A reversible pattern reads the same from either long side of the desk.
+        // Local play only: no inventory, quest flag or world-prop write.
+        int[] tune = [0,1,2,1,0];
+        string[] sizes = ["большой","средний","маленький"];
+        Material[] paints = [RuralPropMaterials.Surface("enamel","a33628"),
+            RuralPropMaterials.Surface("enamel","246886"), RuralPropMaterials.Surface("enamel","da9228")];
+        var board = RuralPropGeometry.Block(table,"BellPatternBoard",new(.40f,.012f,.135f),
+            new(0,.746f,-.218f),RuralPropMaterials.Surface("plywood"),.003f);
+        var counters = new Node3D[tune.Length];
+        var token = RuralPropGeometry.Lathe("bell-counter",
+            [new(0,0),new(.026f,0),new(.027f,.005f),new(.024f,.009f),new(0,.009f)],20);
+        for(var n=0;n<tune.Length;n++)
+        {
+            var counter=RuralPropGeometry.Part(board,$"Counter{n}",token,
+                new((n-2)*.074f,.006f,.031f),paints[tune[n]]);
+            counter.Scale=Vector3.One*(1f-.21f*tune[n]);
+            counter.CastShadow=GeometryInstance3D.ShadowCastingSetting.Off;
+            counters[n]=counter;
+        }
+        SquareLook(table,"SchoolBellPattern","Как сыграть мелодию?",new(0,.761f,-.218f),new(.4f,.038f,.134f),
+            "От большого к маленькому и обратно. Пять звонков.");
+        int played=0;
+        void Strike(int note)
+        {
+            played=played<tune.Length && note==tune[played] ? played+1 : note==tune[0] ? 1 : 0;
+            for(var n=0;n<counters.Length;n++)
+            {
+                var p=counters[n].Position;
+                p.Z=n<played ? -.031f : .031f;
+                counters[n].Position=p;
+            }
+            if(GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
+                player.NotifyTraversal(played==tune.Length ? "Перемена. Сейчас бы весь коридор загудел."
+                    : played==0 ? "Начни с большого колокольчика." : $"{played} из {tune.Length}   ·   Дальше {sizes[tune[played]]}");
+        }
+        var brass = RuralPropMaterials.Surface("brass");
+        var walnut = RuralPropMaterials.Surface("wood", "643a20");
+        var bowl = RuralPropGeometry.Lathe("museum-handbell",
+            [new(0,.122f),new(.033f,.117f),new(.042f,.08f),new(.051f,.042f),
+             new(.072f,.014f),new(.078f,.002f),new(.083f,0),new(.084f,.007f),
+             new(.081f,.012f),new(.067f,.026f),new(.057f,.044f),new(.05f,.08f),
+             new(.047f,.112f),new(.037f,.129f),new(.019f,.135f),new(0,.135f)], 32);
+        var handle = RuralPropGeometry.Lathe("museum-handbell-grip",
+            [new(0,0),new(.017f,0),new(.018f,.012f),new(.012f,.026f),
+             new(.016f,.085f),new(.022f,.1f),new(.018f,.112f),new(0,.118f)], 20);
+        for (int i=0; i<3; ++i)
+        {
+            float scale = 1.08f - .12f*i;
+            var rest = new Vector3((i-1)*.36f,.74f,0);
+            var bell = new Node3D { Name = $"SchoolHandbell{i}", Position = rest, Scale = Vector3.One*scale };
+            table.AddChild(bell);
+            RuralPropGeometry.Part(bell,"Bell",bowl,Vector3.Zero,brass);
+            RuralPropGeometry.Part(bell,"Handle",handle,Vector3.Up*.134f,walnut);
+            var note=i;
+            RuralPropGeometry.Tube(bell,"ColourBand",new(0,.175f,0),new(0,.203f,0),.017f,paints[note],16);
+            RuralPropGeometry.Tube(bell,"Clapper",new(0,.017f,0),new(0,.122f,0),.009f,brass,12);
+            var target = FacilityTarget($"SchoolBell{i}", $"urman.chapter1:local/square/school-bell-{i}",
+                $"Позвонить в {sizes[note]} колокольчик", table, rest + Vector3.Up*(.128f*scale),new(.25f,.28f*scale,.24f));
+            var sound = SquareInstrumentVoice(bell, Vector3.Up*.08f, i, true);
+            bool lifted = false;
+            target.PresentationRepeatAvailable = () => FacilityExteriorActive;
+            target.PresentationRepeat = () =>
+            {
+                if (lifted) return;
+                lifted = true;
+                var motion = bell.CreateTween().SetTrans(Tween.TransitionType.Sine);
+                motion.TweenProperty(bell,"position",rest+Vector3.Up*.126f,.14);
+                motion.TweenCallback(Callable.From(() => { sound.Play(); Strike(note); }));
+                motion.TweenProperty(bell,"rotation:z",-.38f,.085);
+                motion.TweenProperty(bell,"rotation:z",.31f,.14);
+                motion.TweenProperty(bell,"rotation:z",0f,.105);
+                motion.TweenProperty(bell,"position",rest,.15);
+                motion.TweenCallback(Callable.From(() => { lifted = false; }));
+            };
+        }
     }
 }

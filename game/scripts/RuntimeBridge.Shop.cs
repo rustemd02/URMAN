@@ -38,15 +38,21 @@ public partial class RuntimeBridge
 
     internal int[] SavedMilashCart() => _kernel is null ? [] : ReadMilashCart(SelectWorldProps());
 
-    internal async Task SaveMilashCartAsync(int[] ids)
+    internal async Task<bool> SaveMilashCartAsync(int[] ids)
     {
-        if (SessionIdentity is null || !ValidMilashCart(ids) || SavedMilashCart().SequenceEqual(ids)) return;
+        if (SessionIdentity is null || !ValidMilashCart(ids)) return false;
+        if (SavedMilashCart().SequenceEqual(ids)) return true;
         var skus = ids.Select(id => MilashStock.Get(id).Sku).ToArray();
-        await DispatchWorldPropsAsync(new JsonArray(new JsonObject
+        return await DispatchWorldPropsAsync(new JsonArray(new JsonObject
             { ["propId"] = MilashCartKey, ["skus"] = JsonSerializer.SerializeToNode(skus) }));
     }
 
+    internal readonly record struct TillResult(bool Committed, bool Saved, string? Reason = null);
+
     internal async Task<bool> PurchaseMilashCartAsync(int[] ids)
+        => (await CheckoutMilashAsync(ids)).Committed;
+
+    internal async Task<TillResult> CheckoutMilashAsync(int[] ids)
     {
         var session = SessionIdentity;
         if (session is null || ids.Length == 0 || !ValidMilashCart(ids)
@@ -54,23 +60,30 @@ public partial class RuntimeBridge
             || GetTree().GetFirstNodeInGroup("act1_connected_world") is not Act1ConnectedWorld world
             || world.FacilityInteriorAt(player.GlobalPosition) != "shop"
             || world.Market is not { } market
-            || !(CanPay(market.Counter) || CanPay(market.Payment))) return false;
+            || !(CanPay(market.Counter) || CanPay(market.Payment)))
+            return new(false, false, "Подойдите к кассе и повторите оплату.");
         bool CanPay(InteractionTarget target) => player.GlobalPosition.DistanceTo(target.GlobalPosition) <= 3.4f
             && world.CanUsePublicBuildingInteraction(target.InteractionId);
         var result = await session.DispatchAsync(new GameCommand(
             $"shop.checkout:{Interlocked.Increment(ref _interactionSequence):D8}", "shop.checkout",
             JsonSerializer.SerializeToElement(new { ids })));
-        if (!ReferenceEquals(session, SessionIdentity)) return false;
+        if (!ReferenceEquals(session, SessionIdentity)) return default;
         if (result.Status != CommandStatus.Committed)
+            return new(false, false, result.Error?.Message ?? "Не удалось записать покупку.");
+
+        // The kernel has consumed the cart. Never turn a later checkpoint
+        // failure into a retry that would resubmit those same products.
+        var saved = false;
+        try
         {
-            player.NotifyTraversal(result.Error?.Message ?? "Не удалось записать покупку.");
-            return false;
+            QueueRuntimeStateChanged();
+            saved = await SaveCheckpointAsync(force: true);
         }
-        QueueRuntimeStateChanged();
-        // A failed disk write must never offer a second charge for a committed sale.
-        if (!await SaveCheckpointAsync(force: true) && ReferenceEquals(session, SessionIdentity))
-            player.NotifyTraversal("Покупка записана. Автосохранение не удалось, сохраните игру вручную.");
-        return ReferenceEquals(session, SessionIdentity);
+        catch (Exception error)
+        {
+            GD.PushError($"Milash checkpoint after committed purchase: {error.Message}");
+        }
+        return ReferenceEquals(session, SessionIdentity) ? new TillResult(true, saved) : default;
     }
 
     public IReadOnlyList<ShopLedgerEntry> ShopLedger()

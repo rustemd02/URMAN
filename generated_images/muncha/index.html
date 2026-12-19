@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>УРМАН — Мунча</title>
+<link rel="preload" as="image" href="yard.png">
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:#030708;color:#f8ecd5;font:16px/1.45 system-ui,sans-serif}
+body{display:grid;place-items:center;overflow:hidden}button{font:inherit;background:none;color:inherit;border:0;cursor:pointer;padding:0;touch-action:manipulation}
+button:hover,button:focus-visible{color:#ffd492}button:focus-visible{outline:2px solid #ffc471;outline-offset:3px}
+#view{width:min(100vw,177.68vh);aspect-ratio:1672/941;position:relative;isolation:isolate;overflow:hidden;container-type:inline-size;user-select:none;background:black}
+.layer,#art,#zones,#veil{position:absolute;inset:0;pointer-events:none}
+#art{background-position:center;background-size:cover;background-image:url(yard.png);transition:filter .55s}
+#view[data-room=seni] #art{background-image:url(seni.png)}
+#view[data-room=par] #art{background-image:url(par.png)}
+#view[data-room=glass] #art{background-image:url(glass.png)}
+#outsidePane{position:absolute;pointer-events:none;left:31.3%;top:38.2%;width:3.17%;height:6.25%;background:#030e1b;clip-path:polygon(0 10%,100% 0,100% 94%,0 100%);opacity:0;transition:opacity 1s}
+#view[data-room=yard].unlit #outsidePane{opacity:.94}
+#view.dark #art{filter:brightness(.28) saturate(.35) hue-rotate(155deg)}
+#view.dark #cold{background:radial-gradient(ellipse at 68% 28%,#4986b532,transparent 58%),linear-gradient(0deg,#02091363,#02122733)}
+#view.fired #fire{background:radial-gradient(ellipse at 29% 78%,#ff7c274d,transparent 22%);mix-blend-mode:screen;animation:breathe 2.5s ease-in-out alternate infinite}
+#view.washed #wet{background:radial-gradient(ellipse at 75% 73%,#7ba3b42b,transparent 23%);mix-blend-mode:screen}
+#view.steamed #mist{background:radial-gradient(ellipse at 35% 36%,#b4cedfa3,transparent 55%),radial-gradient(ellipse at 59% 24%,#f4dab952,transparent 47%);animation:fog 5s ease-out both}
+@keyframes fog{0%{opacity:0;transform:translateY(25%)}25%{opacity:.94}100%{opacity:0;transform:translateY(-13%)}}
+@keyframes breathe{from{opacity:.53}to{opacity:.99}}
+#edges{background:linear-gradient(to bottom,#010405bc,transparent 16%,transparent 73%,#020507d4),radial-gradient(ellipse,#0000 50%,#01020640)}
+#spirit{position:absolute;opacity:0;pointer-events:none;overflow:hidden;transition:opacity .55s;mix-blend-mode:multiply}
+#spirit img{position:absolute;display:block;width:100%;left:0;top:0;filter:brightness(.63) blur(.13cqw)}
+#spirit.gap{left:31%;top:15.5%;width:21%;height:57%;mask-image:linear-gradient(black 54%, transparent);clip-path:polygon(0 0,100% 0,100% 100%,21% 100%,21% 61%,0 48%)}
+#spirit.mirror{left:63.6%;top:22.6%;width:8.95%;height:26.15%}
+#spirit.mirror img{width:181%;left:-27%;top:13%}
+#spirit.pane{left:26.5%;top:11%;width:46%;height:73%}
+#spirit.pane img{width:122%;top:3%;left:-12%;filter:brightness(.22) blur(.93cqw)}
+#spirit.window{left:63.3%;top:19.8%;width:9.55%;height:12.4%}
+#spirit.window img{width:160%;left:-32%;filter:brightness(.3) blur(.35cqw)}
+#spirit.path{left:10%;top:33%;width:10%;height:30%;mask-image:linear-gradient(black 46%, transparent)}
+#print{position:absolute;pointer-events:none;opacity:0;transition:opacity 1.15s;mix-blend-mode:screen;filter:sepia(.75)}
+#view[data-room=glass] #print{width:13%;top:37%;left:53%;transform:rotate(12deg)}
+#view[data-room=par] #print{width:3.4%;top:22%;left:66%;transform:scaleX(-1) rotate(12deg)}
+#glow{position:absolute;pointer-events:none;inset:0;background:#000;opacity:0}
+#veil{background:#010405;z-index:10;opacity:0;transition:opacity .27s}
+#veil.on{opacity:1;pointer-events:auto}
+#zones button{position:absolute;pointer-events:auto;display:grid;place-items:center;cursor:pointer;outline:none}
+#zones i{display:block;width:clamp(7px,.73cqw,14px);aspect-ratio:1;border:1px solid #fff9e2;border-radius:100%;box-shadow:0 0 0 .33cqw #10121088,0 0 12px #fbcb72;opacity:0;transition:.18s}
+#zones button:hover i,#zones button:focus-visible i,.marked #zones i{opacity:.98}
+#zones button:hover i,#zones button:focus-visible i{background:#ffe5af;transform:scale(1.3)}
+#zones i.next{opacity:.86;background:#f8eaca;animation:breathe 1.2s ease-in-out alternate infinite}
+#zones button span{position:absolute;top:calc(50% + 1.35cqw);z-index:1;font-size:clamp(11px,1.05cqw,22px);white-space:nowrap;opacity:0;pointer-events:none;background:#070c0dd9;padding:.35em .72em;border-radius:4px}
+#zones button:hover span,#zones button:focus-visible span{opacity:1}
+#zones button.left span{left:0}#zones button.right span{right:0}
+#top,#bottom{position:absolute;display:flex;align-items:center;justify-content:space-between;left:3.4%;right:3.4%;pointer-events:none;text-shadow:0 1px 5px #000;gap:2%;font-size:clamp(11px,1.1cqw,22px)}
+#top{top:4.7%}#bottom{bottom:4.7%}#top button,#bottom button{pointer-events:auto;padding:.45em 0;white-space:nowrap}
+#top button{margin-left:1.55cqw}#status{flex:1}
+#where,.brand{letter-spacing:.26em;font-size:clamp(10px,.88cqw,20px);font-weight:550;text-transform:uppercase;color:#ffdb9c}
+#where{margin-bottom:.38em}
+#text{position:absolute;pointer-events:none;left:17%;width:66%;bottom:9.7%;text-align:center;opacity:0;transition:.24s;font:clamp(16px,1.75cqw,42px)/1.32 Georgia,serif;text-shadow:0 1px 5px black,0 0 12px black}
+#text span{padding:.18em .65em;box-decoration-break:clone;-webkit-box-decoration-break:clone;background:#040808ab;border-radius:4px}
+#intro{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:start;padding-left:7%;background:linear-gradient(90deg,#03090bf5 0%,#051012b9 28%,#02060712 64%),linear-gradient(transparent 65%,#030607c7)}
+#intro h1{font:normal 9.2cqw/.96 Georgia,serif;letter-spacing:-.05em;margin:2.4cqw 0 1.8cqw}
+.brand{font-size:clamp(10px,1.03cqw,25px);display:flex;align-items:center;gap:1.15em}
+.brand:before{content:'';width:3.5cqw;height:1px;background:#ffdb9c}
+#intro p{font:normal clamp(13px,1.68cqw,38px)/1.45 Georgia,serif;max-width:45cqw;margin:0 0 3.2cqw}
+#start{font-size:clamp(12px,1.17cqw,24px);letter-spacing:.025em;display:flex;align-items:center;gap:1em;border:1px solid #e8c9969c;background:#060d1196;padding:.79em 1.5em;border-radius:3px;transition:.22s}
+#start:hover{background:#ffe0ac;color:#181616}#note{position:absolute;left:7%;bottom:6%;color:#e4decdd9;font-size:clamp(10px,1cqw,24px)}
+[hidden]{display:none!important}
+#held{display:flex;gap:.8em;align-items:center;justify-content:center;flex:1;color:#ffdb9c}
+#held img{height:3.7cqw;filter:drop-shadow(0 1px 4px #000)}
+#sound[aria-pressed=false],#hints[aria-pressed=true]{color:#ffce85}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}#view.steamed #mist{opacity:.38}}
+@media(max-width:650px){#top{top:2%}#bottom{bottom:1.2%}#text{bottom:14%;width:84%;left:8%}#where{display:none}#intro p{max-width:64cqw}}
+</style></head>
+<body><main id="view" data-room="yard" aria-label="Интерактивный эскиз бани">
+<div id="art"></div><div id="outsidePane"></div><div class="layer" id="cold"></div><div class="layer" id="wet"></div><div id="fire" class="layer"></div>
+<div id="spirit" aria-hidden="true"><img src="iyase.png" alt=""></div>
+<img id="print" src="trace.png" alt=""><div id="mist" class="layer"></div><div id="edges" class="layer"></div><div id="glow"></div>
+<div id="zones"></div>
+<div id="top" hidden><div id="status"><div id="where"></div><div id="goal"></div></div><button id="hints" aria-pressed="false">Показать предметы</button><button id="sound" aria-pressed="true">Звук включён</button></div>
+<div id="bottom" hidden><button id="back"></button><div id="held"></div><button id="again">Сначала ↺</button></div>
+<div id="text" role="status" aria-live="polite"><span></span></div>
+<div id="intro"><div class="brand">Урман &nbsp; / &nbsp; Июль</div><h1>Мунча</h1>
+<p>«Ополосни полок да погаси свет.<br>Я уже дома».<br>— Бабай</p>
+<button id="start"><span>Выйти во двор</span> <b aria-hidden="true">→</b></button>
+<div id="note">Интерактивный эскиз &nbsp; · &nbsp; Лучше в наушниках</div></div>
+<div id="veil"></div>
+</main>
+<script src="sounds.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const view=$('view'), spirit=$('spirit'), zones=$('zones');
+let ctx,master,enabled=true,voices=new Set(),beds=[],audioBuffers={},room,state,pending=[],toast,busy=false,hints=false,shadowTimer;
+let night=-1;
+try{night=Number(localStorage.getItem('muncha-night')??-1)}catch{}
+const rand=(a,b)=>a+Math.random()*(b-a);
+function play(key,volume=.25,pan=0,rate=1,loop=false){
+ if(!ctx||(!enabled&&!loop))return;
+ let source,stopped=false;
+ const stop=()=>{if(stopped)return;stopped=true;if(source)source.stop();voices.delete(stop)};
+ voices.add(stop);
+ if(loop)beds.push(stop);
+ audioBuffers[key]??=ctx.decodeAudioData(Uint8Array.from(atob(samples[key]),c=>c.charCodeAt(0)).buffer);
+ audioBuffers[key].then(buffer=>{
+  if(stopped)return;
+  source=ctx.createBufferSource();source.buffer=buffer;source.loop=loop;source.playbackRate.value=rate;
+  const gain=ctx.createGain(),panner=ctx.createStereoPanner();
+  gain.gain.value=volume;panner.pan.value=pan;
+  source.connect(gain).connect(panner).connect(master);
+  source.onended=()=>{stopped=true;voices.delete(stop)};source.start();
+ }).catch(e=>{voices.delete(stop);console.warn('Missing audio',key,e.message)});
+ return stop
+}
+function knell(hz,pan,volume,length){
+ if(!enabled||!ctx)return;
+ const t=ctx.currentTime,osc=ctx.createOscillator(),gain=ctx.createGain(),p=ctx.createStereoPanner();
+ osc.type='sine';p.pan.value=pan;osc.frequency.setValueAtTime(hz,t);osc.frequency.exponentialRampToValueAtTime(hz*.56,t+length);
+ gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(volume,t+.018);gain.gain.exponentialRampToValueAtTime(.0001,t+length);
+ osc.connect(gain).connect(p).connect(master);osc.start();osc.stop(t+length+.02)
+}
+function later(ms,fn){pending.push(setTimeout(fn,ms))}
+function resetTimers(){pending.forEach(clearTimeout);pending=[];clearTimeout(toast);clearTimeout(shadowTimer);
+ $('text').style.opacity=0;spirit.style.opacity=0;spirit.className='';$('glow').getAnimations().forEach(x=>x.cancel());
+ view.classList.remove('steamed');beds.forEach(f=>f());beds=[]}
+function say(line,ms=2800){clearTimeout(toast);$('text').firstElementChild.textContent=line;$('text').style.opacity=1;
+ toast=setTimeout(()=>$('text').style.opacity=0,ms)}
+function dim(strength=.65,ms=820){
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ $('glow').animate([{opacity:0},{opacity:strength,offset:.21},{opacity:strength*.85,offset:.55},{opacity:0}],{duration:ms})
+}
+function knock(times,side=-.8){
+ times.forEach(t=>later(t,()=>{play('wood',.36,side,.82);knell(122,side,.09,.36)}))
+}
+function footsteps(){[0,650,1380].forEach((t,i)=>later(t,()=>play('step',.13+i*.08,.8-i*.66,.89+i*.03)))}
+function vanish(){spirit.style.transitionDuration='.26s';spirit.style.opacity=0}
+function sees(place,alpha=.72,duration=1100){
+ if(state.done)return;
+ // Cut the apparition short when the player starts investigating it.
+ const now=performance.now();
+ if(now-state.appeared<2200&&state.lastPlace===place)return;
+ state.appeared=now;state.lastPlace=place;
+ clearTimeout(shadowTimer);spirit.style.opacity=0;spirit.className=place;void spirit.offsetWidth;
+ spirit.style.transitionDuration='.42s';spirit.style.opacity=alpha;
+ shadowTimer=setTimeout(vanish,duration);
+}
+view.addEventListener('pointermove',ev=>{
+ if(!state||!state.appeared||performance.now()-state.appeared<570)return;
+ if(spirit.style.opacity==='0')return;
+ const r=spirit.getBoundingClientRect();
+ if(Math.abs(ev.clientX-(r.left+r.width*.5))<r.width*.23&&ev.clientY>r.top&&ev.clientY<r.bottom)vanish();
+});
+function wetPrint(){state.print=true;$('print').style.opacity=.49;play('wood',.17,.35,.7)}
+function move(to){
+ if(busy||state.done)return;
+ busy=true;resetTimers();$('veil').classList.add('on');
+ play(to==='glass'||room==='glass'?'boot':'door',.28,0,rand(.84,1.03));
+ later(290,()=>{enter(to);$('veil').classList.remove('on');busy=false})
+}
+const names={yard:'Двор',glass:'Окно бани',seni:'Предбанник',par:'Парная и моечная'};
+const backTo={glass:'yard',seni:'yard',par:'seni'};
+function goal(){
+ if(room==='glass')return 'Рассмотреть стекло и отойти';
+ if(state.washed&&!state.light)return room==='yard'?'Вернуться к дому':'Выйти во двор';
+ if(state.washed)return room==='par'?'Погасить свет':'Погасить свет в парной';
+ if(room==='yard')return 'Зайти в баню';
+
+ if(room==='seni')return 'Ополоснуть полок в парной';
+ return state.water?'Ополоснуть нижний полок':'Зачерпнуть воды ковшом';
+}
+function sync(){
+ const dark=(!state.light&&room==='par')||(!state.light&&room==='glass')||(!state.dryLight&&room==='seni');
+ view.classList.toggle('unlit',!state.light);view.classList.toggle('dark',dark);view.classList.toggle('fired',room==='par'&&state.fire);
+ view.classList.toggle('washed',room==='par'&&state.washed);
+ $('print').style.opacity=state.print&&(room==='glass'||room==='par') ? .48 : 0;
+ $('where').textContent=names[room];$('goal').textContent=goal();
+ $('back').textContent=room==='par'?'← В предбанник':room==='yard'?'← К дому':'← Во двор';
+ let items=[state.log?'Полено':'',state.matches?'Спички':'',state.water?'Ковш с водой':'',state.whisk?'Веник':''].filter(Boolean);
+ $('held').textContent=items.join(' · ');
+ if(state.whisk){const img=new Image();img.src='venik.png';img.alt='';$('held').prepend(img)}
+ for(let el of zones.children)el.refresh()
+}
+function zone(x,y,w,h,title,fn,active=()=>false){
+ const b=document.createElement('button');b.style.cssText='left:'+(x-w/2)+'%;top:'+(y-h/2)+'%;width:'+w+'%;height:'+h+'%;';
+ b.className=x<13?'left':x>86?'right':'';b.innerHTML='<i></i><span></span>';
+ b.refresh=()=>{const t=typeof title==='function'?title():title;b.setAttribute('aria-label',t);b.lastChild.textContent=t;b.firstChild.classList.toggle('next',!!active())};
+ b.onclick=()=>{if(!busy&&!state.done){fn();sync()}};
+ b.refresh();zones.append(b);return b
+}
+function enter(next){
+ resetTimers();room=next;view.dataset.room=room;zones.replaceChildren();state.visits[room]++;
+ const first=state.visits[room]===1,done=()=>state.washed&&!state.light;
+ if(room==='yard'){
+  zone(64,49,10,37,'Открыть дверь',()=>move('seni'),()=>!done());
+  zone(32.7,41,7,10,'Заглянуть в окно',()=>move('glass'));
+  zone(12.5,42,10,14,'К дому',leave,done);
+  zone(85.5,44,11,15,()=>state.log?'Вернуть полено':'Взять сухое полено',()=>{state.log=!state.log;play('wood',.38);say(state.log?'Сухое. Для растопки сойдёт.':'Положил обратно.')});
+  zone(81,66,8,21,'Постучать по бочке',()=>{play('clank',.29);later(1350,()=>knock([0,340]))});
+  zone(55,41,7,13,()=>state.whisk?'Повесить веник':'Снять веник',()=>{state.whisk=!state.whisk;play('branch',.13);say(state.whisk?'От листьев ещё пахнет дождём.':'Петля снова на гвозде.')});
+  zone(52.5,57,6,6,'Заглянуть в ведро',()=>{play('water',.16);say('Вода ещё ходит кругами.')});
+  zone(67,25,5,7,'Посмотреть на лампу',()=>{dim();play('creak',.18);later(610,()=>sees('path',.83,1550))});
+  zone(64,78,11,7,'Ступить на крыльцо',()=>{play('board',.24,.15);later(920,()=>play('board',.22,-.72,.84))});
+  if(first)later(1300,()=>play('dog',.12,-.7));
+  if(!first&&state.washed){
+   later(960,()=>{play('water',.23,.7);knock([780,1040],.72)});
+   later(2160,()=>{if(night===1){play('click');view.classList.remove('unlit');later(1260,()=>view.classList.add('unlit'))}
+                   else sees('path',.95,1420)})
+  }
+ }
+ if(room==='glass'){
+  play('drip',.1,0,1,true);
+  zone(50,62,45,43,'Коснуться стекла',()=>{play('wood',.32);wetPrint();later(820,()=>knock([0,190,780]));later(1800,()=>sees('pane',.86,950))});
+  if(first){
+   if(night===0){later(1030,()=>sees('pane',.66,1650));later(2900,()=>{wetPrint();knock([100,680])})}
+   if(night===1){knock([850,1230]);later(2400,footsteps);later(4200,wetPrint)}
+   if(night===2){later(2100,()=>{play('creak',.23,.75);sees('pane',.91,1330)});later(3540,()=>play('clank',.17))}
+  }
+  else {later(700,()=>play('breath',.33));later(1630,()=>{sees('pane',.89,1480);dim(.34)})}
+ }
+ if(room==='seni'){
+  play('drip',.095,0,1,true);
+  zone(47,54,20,60,'В парную',()=>move('par'),()=>!done());
+  zone(68,35,10,27,'Вглядеться в зеркало',()=>{play('creak',.15);later(1000,()=>{sees('mirror',.86,1340);play('breath',.22,.75)})});
+  zone(23,60,10,15,()=>state.radio?'Выключить радио':'Включить радио',()=>{state.radio=!state.radio;radio();if(state.radio){const current=state.stopRadio;knock([750,1040,1650]);later(2700,()=>{if(state.radio&&current===state.stopRadio){state.radio=false;radio();play('water',.26,-.72);sync()}})}});
+  zone(20.8,71.5,6,6,()=>state.matches?'Положить спички':'Взять спички',()=>{state.matches=!state.matches;play('click',.38);say(state.matches?'В коробке звенят три спички.':'Вернул на стол.')});
+  zone(11,63,12,23,'Отпить чаю',()=>{play('tea',.27);say('Горячий.');later(2100,()=>play('breath',.2,-.8))});
+  zone(82,43,9,36,'Проверить карманы',()=>{play('branch',.12);say('В кармане ключ от бани. Ещё тёплый.');later(1600,()=>knock([0,200,510]))});
+  zone(89,40,5,29,'Потрогать полотенце',()=>{say(state.washed?'Совсем мокрое.':'Сухое.');play('creak',.13)});
+  zone(50,10,10,13,()=>state.dryLight?'Выключить лампу':'Включить лампу',()=>{state.dryLight=!state.dryLight;play('click');if(!state.dryLight){footsteps();later(950,()=>sees('mirror',.95,1750))}});
+  zone(80,85,11,7,'Посмотреть под лавку',()=>{say('Под тапками натекла лужа.');footsteps()});
+  zone(9,24,10,16,'Прислушаться к двору',()=>{play('dog',.14);later(1250,()=>knock([0,410],-.85))});
+  if(state.radio){state.radio=false;play('click',.15)}
+  if(first){later(rand(1700,2900),()=>{play('water',.23,-.5);if(state.visits.glass&&night!==1)sees('mirror',.77,1260)})}
+  else if(done()){later(570,()=>{footsteps();if(night!==2)sees('mirror',.81,1590);else {dim(.85,1450);knock([400,650,1600],.9)}});later(2090,()=>play('creak',.27,.65))}
+  else later(1700,()=>knock([0,630,870]));
+ }
+ if(room==='par'){
+  play('room',.23,0,1,true);play('drip',.14,0,.92,true);
+  zone(79,45,12,19,()=>state.water?'Вылить воду обратно':'Зачерпнуть воды',()=>{state.water=!state.water;play('water',.38,.6);if(!state.water)later(950,()=>play('water',.19,-.66))},()=>!state.washed&&!state.water);
+  zone(70,80,24,13,'Ополоснуть полок',()=>{if(!state.water)return say('Нужен ковш воды.');state.water=false;state.washed=true;play('water',.44,.58,.87);later(920,()=>{
+    play('step',.35,-.67);
+    if(night===0)sees('gap',rand(.62,.85),rand(1250,1800));
+    if(night===1){knock([470,1040],.7);later(1430,wetPrint)}
+    if(night===2){sees('window',.93,1530);later(850,()=>play('water',.24,.72))}
+   });later(2810,()=>play('creak',.39,-.67))},()=>!state.washed&&state.water);
+  zone(89.3,17,7,18,()=>state.light?'Погасить свет':'Включить свет',()=>{state.light=!state.light;play('click',.3);if(!state.light){later(420,()=>{play('breath',.4,-.78);if(night===0&&performance.now()-state.appeared<2600)knock([0,710],-.86);
+    else sees(night===1?'window':'gap',.95,1570)});later(2500,footsteps)}},()=>state.washed&&state.light);
+  zone(27,44,16,14,'Поддать пару',()=>{if(!state.water)return say('Сначала зачерпну воды.');state.water=false;view.classList.remove('steamed');void view.offsetWidth;view.classList.add('steamed');play('steam',.33,-.45);later(1400,()=>{sees('gap',.93,2200);play('breath',.24,-.58)});later(3580,wetPrint)});
+  zone(31,71,10,26,'Подложить полено',()=>{if(state.fire)return say('Теперь хорошо горит.');if(!state.log)return say('Дрова под навесом, с улицы.');if(!state.matches)return say('Спички на столе в предбаннике.');state.log=false;state.fire=true;play('fire',.43);later(1250,()=>knock([0,230,1100]))});
+  zone(68,26,10,13,'Рассмотреть окно',()=>{if(state.print){state.print=false;say('С моей стороны стекло сухое.')}else later(390,wetPrint);later(1240,()=>sees('window',.93,1700))});
+  zone(42.4,39,14,45,'Заглянуть за печь',()=>{vanish();say('Там только мокрые доски.');later(1780,()=>{sees('window',.95,1240);play('step',.32,.82)})});
+  zone(90,55,12,12,'Сполоснуть таз',()=>{play('clank',.29,.87);later(1350,()=>play('clank',.19,-.67,.82))});
+  zone(80,69,14,8,()=>state.whisk?'Запарить веник':'Взять веник',()=>{if(!state.whisk){state.whisk=true;say('Сухие листья колются.');play('branch',.12)}else{play('water',.34);say('Запахло берёзой.');later(1280,()=>play('breath',.34))}});
+  if(first){later(rand(1550,2700),()=>{if(!state.washed&&!view.classList.contains('steamed')){
+   play('creak',.22,-.65);if(night===1)sees('gap',.78,1480);else if(night===2)footsteps()
+  }})}
+  else later(rand(900,2000),()=>{if(Math.random()<.5)sees('window',.87,1300);else footsteps()});
+ }
+ sync();
+}
+function radio(){
+ if(state.stopRadio)state.stopRadio();
+ play('click',.33);state.stopRadio=state.radio?play('tune',.13,0,1,true):null
+}
+function leave(){
+ if(busy||state.done)return;
+ if(!state.washed||state.light){say('Бабай просил ополоснуть полок и погасить свет.');return}
+ state.done=true;resetTimers();zones.replaceChildren();$('top').hidden=$('bottom').hidden=true;
+ play('boot',.27);later(760,()=>play('boot',.25));later(1690,()=>{if(night===2)play('door',.28,-.85,.78);else play('steam',.32,.77);dim(.5,1200)});
+ later(3200,()=>{const i=$('intro');i.querySelector('h1').textContent='Мунча';i.querySelector('p').textContent=night===2?'За спиной скрипнула дверь. До самого дома мы шли в ногу.':state.print?'На кухне бабай молча вытер ладонь о полотенце.':'Из бани снова донеслось шипение воды на камнях.';$('start').firstChild.textContent='Ещё одна ночь';i.hidden=false;$('note').textContent='Урман  ·  Конец эскиза';$('start').focus()})
+}
+function start(){
+ resetTimers();for(const f of [...voices])f();
+ if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=enabled?1:0;master.connect(ctx.destination)}
+ ctx.resume();night=(night+1)%3;
+ try{localStorage.setItem('muncha-night',String(night))}catch{}
+ state={visits:{yard:0,seni:0,glass:0,par:0},light:true,dryLight:true};
+ $('intro').hidden=true;$('top').hidden=$('bottom').hidden=false;busy=false;$('veil').classList.remove('on');enter('yard')
+}
+$('start').onclick=start;$('again').onclick=start;
+$('back').onclick=()=>room==='yard'?leave():move(backTo[room]);
+$('sound').onclick=()=>{enabled=!enabled;master.gain.value=enabled?1:0;
+ $('sound').setAttribute('aria-pressed',String(enabled));$('sound').textContent=enabled?'Звук включён':'Звук выключен'};
+$('hints').onclick=()=>{hints=!hints;view.classList.toggle('marked',hints);$('hints').setAttribute('aria-pressed',String(hints));$('hints').textContent=hints?'Скрыть метки':'Показать предметы'};
+document.addEventListener('keydown',e=>{if(e.repeat)return;if(!$('intro').hidden){if(e.key==='Enter'){e.preventDefault();start()}return}
+ if(busy||state.done)return;if(e.key==='Escape')$('back').click();
+ if(e.code==='KeyH')$('hints').click();if(e.code==='KeyM')$('sound').click()});
+document.addEventListener('visibilitychange',()=>{if(ctx){if(document.hidden)ctx.suspend();else ctx.resume()}});
+for(const name of ['seni','par','glass','venik']){const pre=new Image();pre.src=name+'.png'}
+</script></body></html>

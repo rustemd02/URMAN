@@ -11,6 +11,10 @@ public partial class Act1ConnectedWorld
     private Node3D? _mainStreetSignBoard;
     private Node3D? _mainStreetSignReverseSide;
     private bool? _arrivalBenchFound;
+    private InteractionTarget? _benchStart;
+    private Tween? _benchRun;
+    private Label3D? _benchFinish;
+    private float _benchBest = float.PositiveInfinity;
     private bool? _arrivalWellFound;
     private bool? _mainStreetSignFound;
     private Tween? _arrivalWellMittenTurn;
@@ -30,31 +34,105 @@ public partial class Act1ConnectedWorld
 
         var benchGround = (float)AgentBAct1HeightField.CollisionGround(4.9f, 6.1f);
         var wellGround = (float)AgentBAct1HeightField.CollisionGround(-4.9f, 4.6f);
-        var signGround = (float)AgentBAct1HeightField.CollisionGround(-2.05f, 5.8f);
+        // West of the 1.36 m footpath, beyond the crossing and clear of the well.
+        // Both the arrival cache and the full street use this world-space anchor.
+        const float signX = -4.46f, signZ = 6.95f;
+        var signFoot = new Vector3(signX, AgentBAct1HeightField.CollisionGround(signX, signZ), signZ);
         BuildArrivalBenchDiscovery(arrival, benchGround);
         BuildArrivalWellDiscovery(mainStreet, authoredWell, wellGround);
-        BuildMainStreetSignDiscovery(mainStreet, signGround);
+        BuildMainStreetSignDiscovery(mainStreet, signFoot);
         _arrivalDiscoveryCollision = new StaticBody3D { Name = "ArrivalDiscoveryCollision" };
         village.AddChild(_arrivalDiscoveryCollision);
         foreach (var (name, size, at) in new (string, Vector3, Vector3)[]
         {
             ("BenchSeat", new(1.8f, .53f, .42f), new(4.9f, benchGround + .265f, 6.1f)),
             ("BenchBack", new(1.8f, .50f, .12f), new(4.9f, benchGround + .75f, 6.27f)),
-            ("SignPost", new(.11f, 1.80f, .11f), new(-2.05f, signGround + .90f, 5.8f))
+            ("SignPost", new(.11f, 1.80f, .11f), signFoot + Vector3.Up * .90f)
         })
             _arrivalDiscoveryCollision.AddChild(new CollisionShape3D
-            { Name = name, Position = village.ToLocal(at), Shape = new BoxShape3D { Size = size } });
+            {
+                Name = name, Position = village.ToLocal(at), Shape = new BoxShape3D { Size = size },
+                RotationDegrees = name == "SignPost" ? new Vector3(0, SignVergeYaw, 0) : Vector3.Zero
+            });
 
         // The targets remain owned by the existing logical village zone. The
         // visible counterparts live in Act1CoreWorldGreybox because the legacy
         // StyleBenchmarkZone presentation is intentionally suppressed.
-        DiscoveryTarget(village, "arrival-bench-race-notches", new(1.55f, .23f, .20f),
+        _benchStart = DiscoveryTarget(village, "arrival-bench-race-notches", new(1.55f, .23f, .20f),
             new(4.9f, benchGround + .78f, 6.285f), true);
+        _benchStart.PresentationRepeatAvailable = () => _arrivalBenchFound == true
+            && ActiveZoneId == "village_day" && IsInstanceValid(_babaiYardSideGatePivot);
+        _benchStart.PresentationRepeat = StartBenchRun;
         DiscoveryTarget(village, "arrival-insulated-well", new(1.6f, 1.7f, 1.2f),
             new(-4.2f, wellGround + 1.35f, 4.6f), true);
         DiscoveryTarget(village, "main-street-sign-reverse", new(1.35f, .95f, .80f),
-            new(-2.05f, signGround + 1.68f, 5.8f), true);
+            _mainStreetSignBoard!.GlobalPosition, true);
 
+    }
+
+    private void EndBenchRun()
+    {
+        _benchRun?.Kill();
+        _benchRun = null;
+        if (IsInstanceValid(_benchFinish)) _benchFinish!.QueueFree();
+        _benchFinish = null;
+    }
+
+    // The four notches are already a memory of racing Marat to the gate.
+    // A repeat is local play, never a second journal dispatch or a quest.
+    private void StartBenchRun()
+    {
+        if (_runtimeBridge?.SessionIdentity is not { } session
+            || _babaiYardSideGatePivot is not { } gate
+            || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
+            || player.VehicleControlled || player.InIntro || player.ModalOpen) return;
+        EndBenchRun();
+        var start = player.GlobalPosition;
+        var finish = gate.GlobalPosition + Vector3.Back * .75f;
+        var marker = new Label3D
+        {
+            Name = "BenchRunFinish", Text = "Калитка бабая", FontSize = 34,
+            PixelSize = .005f, OutlineSize = 7, Modulate = new Color("ffe6af"),
+            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Shaded = false
+        };
+        AddChild(marker);
+        marker.GlobalPosition = finish + Vector3.Up * 2.45f;
+        _benchFinish = marker;
+        player.NotifyTraversal("До калитки бабая! Время пойдёт с первого шага.");
+        float began = -1f;
+        int lastTenth = -1;
+        _benchRun = CreateTween().SetProcessMode(Tween.TweenProcessMode.Physics);
+        _benchRun.TweenMethod(Callable.From<float>(elapsed =>
+        {
+            if (!ReferenceEquals(session, _runtimeBridge?.SessionIdentity) || ActiveZoneId != "village_day"
+                || !IsInstanceValid(player) || player.VehicleControlled || player.ModalOpen || player.InIntro)
+            { EndBenchRun(); return; }
+            var feet = player.GlobalPosition;
+            if (began < 0f)
+            {
+                var step = feet - start;
+                if (step.X * step.X + step.Z * step.Z < .04f) return;
+                began = elapsed;
+            }
+            var seconds = elapsed - began;
+            var gap = feet - finish;
+            if (gap.X * gap.X + gap.Z * gap.Z <= 1.65f * 1.65f && Mathf.Abs(gap.Y) < 2f)
+            {
+                var first = !float.IsFinite(_benchBest);
+                var faster = seconds < _benchBest;
+                _benchBest = Mathf.Min(seconds, _benchBest);
+                player.NotifyTraversal(first ? $"{seconds:F2} с. Марат бы сказал, что я раньше начал."
+                    : faster ? $"Новый рекорд прогулки — {seconds:F2} с!"
+                    : $"{seconds:F2} с   ·   Лучшее время за прогулку — {_benchBest:F2} с");
+                EndBenchRun();
+                return;
+            }
+            var tenth = (int)(seconds * 10);
+            if (tenth == lastTenth) return;
+            lastTenth = tenth;
+            marker.Text = $"Калитка бабая  ·  {seconds:F1} с";
+        }), 0f, 60f, 60d);
+        _benchRun.TweenCallback(Callable.From(EndBenchRun));
     }
 
     private void BuildArrivalBenchDiscovery(Node3D parent, float groundY)
@@ -72,10 +150,14 @@ public partial class Act1ConnectedWorld
 
         _arrivalBenchSnow = new Node3D { Name = "SnowCap" };
         bench.AddChild(_arrivalBenchSnow);
-        AddVisualBox(_arrivalBenchSnow, "SeatSnow", new(1.82f, .07f, .42f),
-            new(0f, .565f, 0f), "eef2f6", "snow_ground");
-        AddVisualBox(_arrivalBenchSnow, "BackSnow", new(1.82f, .06f, .08f),
-            new(0f, 1.061f, .285f), "eef2f6", "snow_ground");
+        if (VillageSeason.Winter)
+        {
+            AddSettledPowder(_arrivalBenchSnow, "SeatSnow", new(0, .53f, 0), new(1.81f, .081f, .424f), .3f);
+            // Top edge of the third back plank after SlattedBench fitting.
+            var top = new Vector3(0, .46f, -.224f)
+                + new Basis(Vector3.Right, Mathf.DegToRad(-12f)) * new Vector3(0, .438f, .036f);
+            AddSettledPowder(_arrivalBenchSnow, "BackSnow", seat.Transform * top, new(1.81f, .059f, .067f), 2.7f);
+        }
 
         // Rear face of the middle slat in build_village_bench.py, before
         // width/depth fitting. Keep the four marks inside the bevels.
@@ -138,12 +220,15 @@ public partial class Act1ConnectedWorld
         _arrivalWellMitten.AddChild(thumb);
     }
 
-    private void BuildMainStreetSignDiscovery(Node3D parent, float groundY)
+    private const float SignVergeYaw = 29f;
+
+    private void BuildMainStreetSignDiscovery(Node3D parent, Vector3 signFoot)
     {
         var sign = new Node3D
         {
             Name = "DiscoveryMainStreetSign",
-            Position = new(-2.05f, groundY, 5.8f)
+            Position = parent.ToLocal(signFoot),
+            RotationDegrees = new(0, SignVergeYaw, 0)
         };
         sign.SetMeta("visualOnly", true);
         sign.SetMeta("presentationRole", "reused wayfinding board with readable reverse word");
@@ -181,9 +266,31 @@ public partial class Act1ConnectedWorld
         reverseText.Modulate = new Color("e2d5b8");
     }
 
+    // The arrival sector and full world can project different subsets. Each
+    // group resets its own nullable flags before applying a newly loaded slot,
+    // even if the new save has the same flag as a still-running animation.
+    private bool DiscoverySessionChanged(ref object? previous)
+    {
+        var current = _runtimeBridge?.ProjectionSessionIdentity;
+        if (ReferenceEquals(previous, current)) return false;
+        previous = current;
+        return true;
+    }
+
+    private bool CanAnimateDiscovery() => _runtimeBridge?.SessionIdentity is not null
+        && GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController { ReducedMotion: true };
+
+    private object? _exteriorDiscoverySession;
+
     private void UpdateAct1ExteriorDiscoveries()
     {
         if (_runtimeBridge?.ActiveSceneId is null) return;
+        if (DiscoverySessionChanged(ref _exteriorDiscoverySession))
+        {
+            EndBenchRun();
+            _benchBest = float.PositiveInfinity;
+            _arrivalBenchFound = _arrivalWellFound = _mainStreetSignFound = null;
+        }
         if (_arrivalDiscoveryCollision is not null)
             _arrivalDiscoveryCollision.CollisionLayer = ActiveZoneId is "village_day" or "zirat_road" or "kara_urman_night" ? 1u : 0u;
         var state = _runtimeBridge.SelectRuntimeState();
@@ -192,6 +299,8 @@ public partial class Act1ConnectedWorld
             && entry.GetProperty("status").GetString() is "confirmed" or "hypothesis";
 
         var benchFound = Found("arrival-bench-race-notches");
+        if (benchFound && _benchStart is not null && IsInstanceValid(_babaiYardSideGatePivot))
+            _benchStart.Prompt = "Пробежать до калитки бабая на время";
         if (_arrivalBenchSnow is not null && _arrivalBenchNotches is not null && _arrivalBenchFound != benchFound)
         {
             _arrivalBenchSnow.Visible = !benchFound;
@@ -204,7 +313,7 @@ public partial class Act1ConnectedWorld
         {
             _arrivalWellMittenTurn?.Kill();
             var targetYaw = wellFound ? Mathf.Pi : 0f;
-            if (_arrivalWellFound == false && wellFound && ActiveZoneId == "village_day")
+            if (_arrivalWellFound == false && wellFound && ActiveZoneId == "village_day" && CanAnimateDiscovery())
             {
                 _arrivalWellMittenTurn = CreateTween();
                 _arrivalWellMittenTurn.TweenProperty(_arrivalWellMitten, "rotation:y", targetYaw, .55f);
@@ -223,7 +332,7 @@ public partial class Act1ConnectedWorld
             _mainStreetSignTurn?.Kill();
             var targetYaw = Mathf.DegToRad(signFound ? 176f : -4f);
             _mainStreetSignReverseSide.Visible = signFound;
-            if (_mainStreetSignFound == false && signFound && ActiveZoneId == "village_day")
+            if (_mainStreetSignFound == false && signFound && ActiveZoneId == "village_day" && CanAnimateDiscovery())
             {
                 _mainStreetSignTurn = CreateTween();
                 _mainStreetSignTurn.TweenProperty(_mainStreetSignBoard, "rotation:y", targetYaw, .60f);

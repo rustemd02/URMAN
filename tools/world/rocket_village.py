@@ -601,6 +601,7 @@ def build(path, output, role):
         import rocket_braid
         import rocket_alsu_comb
         clasp, *gold = rocket_alsu_comb.piece(heads[0])
+        rocket_braid.fit_crown(gold[0])
         actor.cloth(clasp, "Bip01 Head", *gold)
         jewelry, *silver = rocket_silver.pieces()
         # Oxidised silver behind the lit rim and stone.

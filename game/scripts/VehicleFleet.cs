@@ -34,9 +34,56 @@ public partial class VehicleFleet : Node3D
     private Task<bool> _pending=Task.FromResult(true);
     private Task<bool>? _flushTask;
     private float _textScale=-1;
+    private double _movingHintSeconds;
+    private double _hintRefresh;
+    private bool _shortHint;
+    private string? _lastHint;
     private Label _hint=null!;
     private CanvasLayer _hud=null!;
+    private Control _streetSketch = null!;
+    private SettlementMapControl? _notebookMap;
+    private double _sketchDelay;
+
+    private void DrawStreetSketch()
+    {
+        if (Occupied is not { } car || !IsInstanceValid(_notebookMap)) return;
+        _notebookMap!.DrawDrivingSketch(_streetSketch, _session, car.GlobalPosition, -car.GlobalBasis.Z);
+    }
+
+    private void UpdateStreetSketch(double delta, bool compact)
+    {
+        if (!compact)
+        {
+            if (_streetSketch.Visible) _streetSketch.Hide();
+            _sketchDelay = 0;
+            return;
+        }
+        _sketchDelay -= delta;
+        if (_sketchDelay > 0) return;
+        _sketchDelay = .08;
+        if (!IsInstanceValid(_notebookMap) || !_notebookMap!.IsInsideTree())
+            _notebookMap = GetTree().GetFirstNodeInGroup("notebook_street_sketch") as SettlementMapControl;
+        var viewport = GetViewport().GetVisibleRect().Size;
+        var side = Mathf.Clamp(viewport.Y * .205f, 104f, 188f);
+        _streetSketch.Visible = viewport.X >= 720 && viewport.Y >= 480
+            && _notebookMap?.HasDrivingSketch(_session) == true;
+        if (!_streetSketch.Visible) return;
+        _streetSketch.Size = Vector2.One * side;
+        _streetSketch.Position = new(22, viewport.Y - side - 26);
+        _streetSketch.QueueRedraw();
+    }
     public IReadOnlyList<VehicleController> Vehicles=>_vehicles;
+    internal Vector3? ParkedNivaForNotebook(object? session)
+    {
+        if (session is null || !ReferenceEquals(session, _session) || !ReferenceEquals(session, _bridge?.SessionIdentity)
+            || !IsExterior || !_exteriorGeometryEnabled || _sessionProjectionPending || _placementValidationDeferred
+            || _projectionFailure is not null || Occupied is not null) return null;
+        foreach (var car in _vehicles)
+            if (car.Definition.Id == "babay-niva" && car.PlacementAvailable && car.ParkingBrake
+                && car.TotalTravelMetres > 0f && car.IsInsideTree())
+                return car.GlobalPosition;
+        return null;
+    }
     // Same first-match order as _vehicles.FirstOrDefault(vehicle=>vehicle.Driver is not null),
     // without the LINQ enumerator allocation on every HUD read.
     public VehicleController? Occupied
@@ -48,6 +95,7 @@ public partial class VehicleFleet : Node3D
         }
     }
     public bool Suspended { get; private set; }
+    internal bool HoldingSavePose { get; private set; }
     public string? ProjectionFailure=>_projectionFailure;
     public bool PlacementValidationDeferred=>_placementValidationDeferred;
 
@@ -75,6 +123,9 @@ public partial class VehicleFleet : Node3D
     {
         AddToGroup("vehicle_fleet");
         _hud=new CanvasLayer{Name="VehicleHud",Layer=14};AddChild(_hud);
+        _streetSketch = new Control { Name="DrivingSketch", Visible=false, MouseFilter=Control.MouseFilterEnum.Ignore };
+        _streetSketch.Draw += DrawStreetSketch;
+        _hud.AddChild(_streetSketch);
         _hint=new Label{Name="VehicleControls",HorizontalAlignment=HorizontalAlignment.Center,
             VerticalAlignment=VerticalAlignment.Bottom,MouseFilter=Control.MouseFilterEnum.Ignore,
             AutowrapMode=TextServer.AutowrapMode.WordSmart};
@@ -130,10 +181,13 @@ public partial class VehicleFleet : Node3D
         // group, preserving "at least one un-dismissed MainMenuUi".
         var menu=MainMenuUi.AnyUndismissed(GetTree());
         var demo=_bridge?.GetParent()?.GetParent() as Act1DemoRoot;
-        Suspended=_saving||_loading||_projectionFrames>0||_projectionFailure is not null||menu||demo?.DemoEnded==true
+        var paused=_loading||_projectionFrames>0||_projectionFailure is not null||menu||demo?.DemoEnded==true
             ||_pauseMenu is {IsOpen:true}
             ||_settingsUi is {IsOpen:true};
-        var hudVisible=!Suspended&&Occupied is not null&&_player?.ModalOpen==false;
+        HoldingSavePose=_saving&&!paused;
+        Suspended=_saving||paused;
+        var vehicle=Occupied;
+        var hudVisible=!paused&&vehicle is not null&&_player?.ModalOpen==false;
         if(_hud.Visible!=hudVisible)_hud.Visible=hudVisible;
         if(_hud.Visible)
         {
@@ -143,7 +197,38 @@ public partial class VehicleFleet : Node3D
                 _textScale=scale;_hint.AddThemeFontSizeOverride("font_size",Mathf.RoundToInt(20*scale));
                 _hint.OffsetTop=-165*scale;
             }
-            _hint.Text=Occupied!.ControlHint();
+            // Debounce slow manoeuvres so easing off the accelerator does not
+            // fill the windscreen with several rows of controls at every turn.
+            if(Math.Abs(vehicle!.Speed)>.8f)_movingHintSeconds=1.2;
+            else _movingHintSeconds=Math.Max(0,_movingHintSeconds-delta);
+            var compact=vehicle.Definition.Kind==VehicleKind.Niva&&_movingHintSeconds>0
+                &&!Input.IsPhysicalKeyPressed(Key.F1);
+            UpdateStreetSketch(delta, compact);
+            var inset = _streetSketch.Visible ? _streetSketch.Size.X + 32f : 24f;
+            if (_hint.OffsetLeft != inset) _hint.OffsetLeft = inset;
+            _hintRefresh-=delta;
+            if(_hintRefresh<=0||compact!=_shortHint)
+            {
+                _shortHint=compact;
+                _hintRefresh=.10;
+                var text=compact?vehicle.MovingHint():vehicle.ControlHint();
+                if(compact && vehicle.Velocity.Z < -.5f)
+                {
+                    // Use actual closing speed so driving along the boundary stays quiet.
+                    var inForest=_bridge?.CurrentZoneId=="kara_urman_night";
+                    var remaining=vehicle.GlobalPosition.Z-(inForest?ForestTrailZ:ForestApproachZ);
+                    var approach=-vehicle.Velocity.Z;
+                    var preview=Math.Clamp(approach*1.5f+approach*approach/8f,10f,65f);
+                    if(remaining>0 && remaining<=preview)
+                        text=(inForest?"Впереди тропа. Дальше пешком.":"Лесная дорога. Остановитесь у указателя.")+"\n"+text;
+                }
+                if(text!=_lastHint) _hint.Text=_lastHint=text;
+            }
+        }
+        else
+        {
+            _movingHintSeconds=_hintRefresh=0;
+            UpdateStreetSketch(delta, false);
         }
         if(Suspended)return;
         _commitDelay+=delta;
@@ -159,13 +244,13 @@ public partial class VehicleFleet : Node3D
         foreach(var vehicle in _vehicles)
         { vehicle.Radio?.SetPaused(true);vehicle.ResetAuthored(); }
         _session=session;_dirty=false;_commitDelay=0;_pending=Task.FromResult(true);
-        _lowFrictionBound=false;_lowFrictionOwners.Clear();_lowFrictionBounds.Clear();
+        IceSurfaces.Clear();
         var props=_bridge!.SelectWorldProps();
         foreach(var vehicle in _vehicles)
             if(props.TryGetProperty(vehicle.Definition.StateId,out var record)&&!vehicle.Restore(record))
                 GD.PushWarning("Invalid saved vehicle pose ignored for "+vehicle.Definition.Id+"; authored parking retained.");
         _occupiedIdToRestore=null;
-        if(props.TryGetProperty(FleetStateId,out var fleet)
+        if(props.TryGetProperty(FleetStateId,out var fleet) && fleet.ValueKind == System.Text.Json.JsonValueKind.Object
             &&fleet.TryGetProperty("occupiedId",out var occupied)&&occupied.ValueKind==System.Text.Json.JsonValueKind.String)
             _occupiedIdToRestore=occupied.GetString();
         if(_exteriorGeometryEnabled&&_occupiedIdToRestore is not null&&_player is not null)
@@ -287,7 +372,7 @@ public partial class VehicleFleet : Node3D
             // The shared Foot graph answers geometry, not story permission.
             // Recovery must stay on the already available side of the forest
             // approach, and must not advance beyond the vehicle stopping point.
-            if(candidate.Z < -118.5f||(candidate.Z < -91.5f&&zone!="kara_urman_night"))continue;
+            if(candidate.Z < ForestTrailZ||(candidate.Z < ForestApproachZ&&zone!="kara_urman_night"))continue;
             candidate.Y=AgentBAct1HeightField.CollisionGround(candidate.X,candidate.Z);
             if(!IsWithinTerrain(candidate))continue;
             if(!candidates.Any(existing=>existing.DistanceSquaredTo(candidate)<.0001f))candidates.Add(candidate);
@@ -331,14 +416,16 @@ public partial class VehicleFleet : Node3D
         return vehicle.Enter(_player);
     }
 
+    private const float ForestApproachZ=-91.5f, ForestTrailZ=-118.5f;
+
     public VehicleTravelDecision EvaluateTravel(VehicleController vehicle,Vector3 from,Vector3 to)
     {
         if(!IsWithinTerrain(to))return new(false,"Здесь нет проезда.");
         // Existing scene transitions stay explicit. Driving never dispatches a quest,
         // unlocks a gate, discovers a clue, or silently switches the active chapter.
-        if(to.Z < -91.5f && to.Z < from.Z && _bridge?.CurrentZoneId!="kara_urman_night")
+        if(to.Z < ForestApproachZ && to.Z < from.Z && _bridge?.CurrentZoneId!="kara_urman_night")
             return new(false,"Дальше лесная дорога. Остановитесь у указателя и осмотрите путь.");
-        if(to.Z < -118.5f && to.Z < from.Z)
+        if(to.Z < ForestTrailZ && to.Z < from.Z)
             return new(false,vehicle.Definition.Kind==VehicleKind.HorseCart
                 ?"Лошадь дальше не идёт. Здесь можно развернуться или сойти."
                 :"Дальше узкая тропа. Здесь можно оставить транспорт.");
@@ -364,12 +451,24 @@ public partial class VehicleFleet : Node3D
     /// </summary>
     public VehicleSurfaceKind SurfaceAt(Vector3 position, Vector3 forward)
     {
-        if (OnLowFrictionSurface(position)) return VehicleSurfaceKind.Ice;
+        if (IceSurfaces.Contains(this, position)) return VehicleSurfaceKind.Ice;
         if (_world is null) return VehicleSurfaceKind.Road;
         var direction = new Vector3(forward.X, 0f, forward.Z);
         if (direction.LengthSquared() < .0001f) direction = new Vector3(0, 0, -1);
         var probe = position + direction.Normalized() * .75f;
         return _world.OnVehicleCarriageway(position, probe, SettlementTravelMode.Car)
+            ? VehicleSurfaceKind.Road : VehicleSurfaceKind.Snow;
+    }
+
+    internal VehicleSurfaceKind TyreSurfaceAt(Vector3 hub)
+    {
+        if (IceSurfaces.Contains(this, hub)) return VehicleSurfaceKind.Ice;
+        if (_world is null) return VehicleSurfaceKind.Road;
+        // The hub already includes the lateral offset. Applying the whole car's
+        // .92 m traversal radius here would count its half-width a second time.
+        var road = _world.AddressRegistry?.Graph.Nearest(Act1ConnectedWorld.AddressPoint(hub),
+            mode: SettlementTravelMode.Car);
+        return road is { } hit && hit.Distance <= hit.Edge.Width * .5 + .10
             ? VehicleSurfaceKind.Road : VehicleSurfaceKind.Snow;
     }
 
@@ -379,54 +478,64 @@ public partial class VehicleFleet : Node3D
     // session; visibility is rechecked per candidate to respect zone
     // presentation. Frozen puddles are the one low-friction surface a vehicle
     // can actually reach, since the gorge/ravine water graph rejects driving.
-    private readonly List<MeshInstance3D> _lowFrictionOwners = new();
-    private readonly List<Aabb> _lowFrictionBounds = new();
-    private bool _lowFrictionBound;
+    internal IceSurfaceIndex IceSurfaces { get; } = new();
 
-    private bool OnLowFrictionSurface(Vector3 position)
+    internal sealed class IceSurfaceIndex
     {
-        if (!_lowFrictionBound) BindLowFrictionSurfaces();
-        if (_lowFrictionOwners.Count == 0) return false;
-        var support = float.NaN;
-        for (var index = 0; index < _lowFrictionOwners.Count; index++)
+        private readonly List<(MeshInstance3D Owner, Aabb Bounds, bool ArraySurface)> _entries = new();
+        private static readonly StringName Blocked = new("snowTrampleBlocked");
+        private bool _bound;
+
+        internal void Clear()
         {
-            var mesh = _lowFrictionOwners[index];
-            if (!GodotObject.IsInstanceValid(mesh)) { _lowFrictionBound = false; return false; }
-            var box = _lowFrictionBounds[index];
-            if (position.X < box.Position.X || position.X > box.End.X
-                || position.Z < box.Position.Z || position.Z > box.End.Z) continue;
-            if (!mesh.IsVisibleInTree()) continue;
-            if (float.IsNaN(support)) support = AgentBAct1HeightField.CollisionGround(position.X, position.Z);
-            if (box.End.Y >= support - .03f && box.Position.Y < support + .4f) return true;
+            _bound = false;
+            _entries.Clear();
         }
-        return false;
-    }
 
-    private void BindLowFrictionSurfaces()
-    {
-        _lowFrictionBound = true;
-        _lowFrictionOwners.Clear(); _lowFrictionBounds.Clear();
-        foreach (var mesh in Meshes(GetTree().Root))
+        internal bool Contains(Node owner, Vector3 position, bool rut = false)
         {
-            if (mesh.Mesh is null || !mesh.IsVisibleInTree()) continue;
-            for (var surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
+            if (!_bound)
             {
-                if (mesh.GetActiveMaterial(surface)?.GetMeta("snowTrampleBlocked", false).AsBool() != true) continue;
-                _lowFrictionOwners.Add(mesh); _lowFrictionBounds.Add(mesh.GlobalTransform * mesh.GetAabb());
-                break;
+                _entries.Clear();
+                Collect(owner.GetTree().Root);
+                _bound = true;
             }
-            if (_lowFrictionOwners.Count >= 96) break;
+            // Only grip has a 96-surface cap. Ruts exclude every marked ArrayMesh.
+            var count = rut ? _entries.Count : Math.Min(96, _entries.Count);
+            for (var i = 0; i < count; i++)
+            {
+                var (mesh, box, arraySurface) = _entries[i];
+                if (rut && !arraySurface) continue;
+                if (position.X < box.Position.X || position.X > box.End.X
+                    || position.Z < box.Position.Z || position.Z > box.End.Z) continue;
+                if (!GodotObject.IsInstanceValid(mesh)) { _bound = false; continue; }
+                if (!mesh.IsVisibleInTree()) continue;
+                // The wheel stamp already sampled terrain at both endpoints.
+                var support = rut ? position.Y : AgentBAct1HeightField.CollisionGround(position.X, position.Z);
+                if (box.End.Y >= support - .03f && box.Position.Y < support + .4f) return true;
+            }
+            return false;
         }
-    }
 
-    private static IEnumerable<MeshInstance3D> Meshes(Node node)
-    {
-        var count = node.GetChildCount();
-        for (var index = 0; index < count; index++)
+        // Preserve depth-first order without allocating an iterator for every node.
+        private void Collect(Node node)
         {
-            var child = node.GetChild(index);
-            if (child is MeshInstance3D mesh) yield return mesh;
-            foreach (var nested in Meshes(child)) yield return nested;
+            var count = node.GetChildCount();
+            for (var i = 0; i < count; i++)
+            {
+                var child = node.GetChild(i);
+                if (child is MeshInstance3D mesh && mesh.IsVisibleInTree() && mesh.Mesh is { } geometry)
+                {
+                    var surfaces = geometry.GetSurfaceCount();
+                    for (var j = 0; j < surfaces; j++)
+                    {
+                        if (mesh.GetActiveMaterial(j)?.GetMeta(Blocked, false).AsBool() != true) continue;
+                        _entries.Add((mesh, mesh.GlobalTransform * mesh.GetAabb(), geometry is ArrayMesh));
+                        break;
+                    }
+                }
+                Collect(child);
+            }
         }
     }
 
@@ -480,10 +589,20 @@ public partial class VehicleFleet : Node3D
             }
             while(_projectionFrames>0&&ReferenceEquals(session,_bridge.SessionIdentity))
                 await ToSignal(GetTree(),SceneTree.SignalName.PhysicsFrame);
-            if(!await _pending||!ReferenceEquals(session,_bridge.SessionIdentity)||_projectionFailure is not null)return false;
-            var result=await CommitAsync();
-            if(result)_dirty=false;
-            return result;
+            // Serialize with the periodic write, but don't let a failed write
+            // veto every future save while parked. Capture() replaces the full
+            // fleet, so only a successful fresh dispatch can authorize this save.
+            await _pending;
+            if(!ReferenceEquals(session,_bridge.SessionIdentity)||!ReferenceEquals(session,_session)
+                ||_projectionFailure is not null||_projectionFrames>0)return false;
+            // Clear before capture so a later MarkDirty survives the await.
+            _dirty=false;
+            var fresh=CommitAsync();
+            _pending=fresh;
+            var committed=await fresh;
+            if(!ReferenceEquals(session,_bridge.SessionIdentity)||!ReferenceEquals(session,_session))return false;
+            if(!committed)_dirty=true;
+            return committed&&_projectionFailure is null;
         }
         finally{_saving=false;}
     }

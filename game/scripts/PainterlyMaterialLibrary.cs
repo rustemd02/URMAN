@@ -141,6 +141,7 @@ public static class PainterlyMaterialLibrary
         uniform bool snow_material = false;
         uniform bool road_glaze = false;
         uniform bool packed_lane = false;
+        uniform bool street_metres = false;
         uniform bool summer_verge = false;
         uniform float snow_texture_contrast = 0.12;
         uniform bool has_snow_micro = false;
@@ -404,7 +405,10 @@ public static class PainterlyMaterialLibrary
                 vec3 drift = painter_value_gradient(field * frequency + bend * vec2(0.09, 0.24));
                 macro_value = drift.x;
                 vec2 tilt = frequency * drift.yz;
-                snow_slope = -(wind_axis * tilt.x + cross_axis * tilt.y) * 0.075;
+                // A wind lip has a short steep lee face and two quiet flats.
+                // Shape the existing gradient rather than sampling extra noise.
+                float lip = 1.0 - smoothstep(0.0, 0.29, abs(macro_value - 0.56));
+                snow_slope = -(wind_axis * tilt.x + cross_axis * tilt.y) * (0.067 + 0.079 * lip);
             } else {
                 macro_value = painter_value_noise(pigment_position.xz * macro_scale.x + pigment_position.y * macro_scale.y);
             }
@@ -654,7 +658,7 @@ public static class PainterlyMaterialLibrary
                     float pixel_metres = max(length(dFdx(world_position.xz)), length(dFdy(world_position.xz)));
                     float detail = 1.0 - smoothstep(0.006, 0.03, pixel_metres);
                     vec3 micro = texture(snow_micro_normal, micro_uv).rgb * 2.0 - 1.0;
-                    vec2 slope = micro.xy * detail / max(micro.z, 0.2);
+                    vec2 slope = micro.xy * detail * 1.55 / max(micro.z, 0.2);
                     if (trample_ground_surface) {
                         // Wind-shaped powder still catches light after individual
                         // crystals vanish. Compression softens the folds on paths.
@@ -664,7 +668,9 @@ public static class PainterlyMaterialLibrary
                     vec3 surface_normal = normalize(world_normal + vec3(slope.x, 0.0, slope.y) * snow_relief_scale
                         * smoothstep(0.45, 0.85, world_normal.y));
                     NORMAL = normalize((VIEW_MATRIX * vec4(surface_normal, 0.0)).xyz);
-                    float grain = response.b * detail * snow_sparkle;
+                    // The blue mask contains isolated texels. Reject its mean
+                    // once mip-filtered and soften the remaining pixel flashes.
+                    float grain = smoothstep(0.018, 0.28, response.b) * detail * snow_sparkle;
                     if (sparkle_grazing_only) {
                         // A crystal flashes where the light reflects off its facet.
                         // A flat specular lift over the whole sheet is what read as
@@ -673,8 +679,8 @@ public static class PainterlyMaterialLibrary
                         grain *= smoothstep(0.12, 0.70, grazing);
                     }
                     ROUGHNESS = clamp(mix(snow_roughness_range.x, snow_roughness_range.y, response.g)
-                        - grain * 0.04, snow_roughness_range.x, snow_roughness_range.y);
-                    SPECULAR = specular_value + grain * 0.08;
+                        - grain * 0.19, snow_roughness_range.x, snow_roughness_range.y);
+                    SPECULAR = min(0.78, specular_value + grain * 0.52);
                 }
             }
             if (soft_path_edges) {
@@ -708,10 +714,13 @@ public static class PainterlyMaterialLibrary
                 float up = smoothstep(0.55, 0.85, world_normal.y);
                 NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(-dx, 0.0, -dz, 0.0)).xyz * up);
                 float packed = clamp(-trail.r / 0.035, 0.0, 1.0) * up;
-                // VIS-034: packed snow is denser and cooler, not a cut-out hole. The
-                // old uniform 0.91 greyed the print down; the same luminance now shifts
-                // toward blue so a footprint stays inside the snow family.
-                ALBEDO *= mix(vec3(1.0), vec3(0.905, 0.930, 0.985), packed);
+                // Shade the inside of a pressed print and catch light on the
+                // displaced powder, using the same two channels as the geometry.
+                float rim = clamp(trail.g / 0.012, 0.0, 1.0) * up;
+                float hollow = max(0.0, left.r + right.r + back.r + front.r - 4.0 * trail.r);
+                float contact = smoothstep(0.0, 0.043, hollow) * packed;
+                ALBEDO *= mix(vec3(1.0), vec3(0.84, 0.89, 0.97), packed);
+                ALBEDO *= 1.0 + 0.13 * rim - 0.17 * contact;
                 ROUGHNESS = mix(ROUGHNESS, clamp(0.79, snow_roughness_range.x, snow_roughness_range.y), packed);
             }
             if (summer_verge) {
@@ -724,11 +733,20 @@ public static class PainterlyMaterialLibrary
             // Keep the banks powdery and the player's fresh prints readable.
             if (road_glaze) {
                 vec2 p = world_position.xz + snow_bend;
-                float field = 0.53 * painter_value_noise(p * vec2(0.87, 0.44))
-                    + 0.31 * painter_value_noise(p * 2.71)
-                    + 0.16 * painter_value_noise(p * 8.53);
+                float frost_patch = painter_value_noise(p * vec2(0.87, 0.44));
+                // Trade the two fine noise octaves for readable road edges on Low.
+                // Preserve the full ice pattern on ponds and wet asphalt.
+                float fleck = frost_patch;
+                float field = 0.5 + 0.68 * (frost_patch - 0.5);
+                if (!low_quality || !(street_metres || packed_lane)) {
+                    fleck = painter_value_noise(p * 8.53);
+                    field = 0.53 * frost_patch + 0.31 * painter_value_noise(p * 2.71) + 0.16 * fleck;
+                }
                 float glaze = (snow_material ? smoothstep(.48, .71, field) : smoothstep(.49, .60, field)) * smoothstep(0.86, 0.99, world_normal.y)
                     * (1.0 - clamp(trail.a, 0.0, 1.0));
+                // Between wheel channels the grader leaves granular snow. Keep
+                // the sharp reflection for compressed tracks and patches of ice.
+                if (street_metres || packed_lane) glaze *= 0.43 + 0.36 * fleck;
                 ALBEDO *= mix(vec3(1.0), vec3(0.50, 0.61, 0.72), glaze);
                 if (!snow_material) {
                     float grazing = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
@@ -739,42 +757,70 @@ public static class PainterlyMaterialLibrary
                 }
                 ROUGHNESS = mix(ROUGHNESS, snow_material ? .21 : .09, glaze);
                 SPECULAR = mix(SPECULAR, 0.64, glaze);
-                // The winter carriageway has a normalised cross-section and
-                // longitudinal UVs in metres. Recover its width from the UV
-                // gradients so the old wheel channels follow bends and narrow
-                // roads, independent of world orientation or road segment length.
-                if (packed_lane && !low_quality) {
+                // StreetSurface has UV.x = 2.25 - Across and UV.y = 150 - Z.
+                // The joined lane meshes instead have UV.x in 0..1. Both use
+                // metres along the road, including the triangles at junctions.
+                if (street_metres || packed_lane) {
                     vec2 px = dFdx(world_position.xz);
                     vec2 py = dFdy(world_position.xz);
                     vec2 du = vec2(dFdx(UV.x),dFdy(UV.x));
                     vec2 across = vec2(du.x*py.y-du.y*px.y,du.y*px.x-du.x*py.x);
-                    float width = abs(px.x*py.y-px.y*py.x)/max(length(across),0.0000001);
+                    float det = px.x*py.y-px.y*py.x;
+                    float inv_len = 1.0/max(length(across),0.0000001);
+                    float width = street_metres
+                        ? mix(4.5, 3.8, clamp((UV.y - 203.5) / 10.5, 0.0, 1.0))
+                        : abs(det)*inv_len;
+                    float road_x = street_metres ? UV.x - 2.25 : (UV.x - 0.5)*width;
                     float valid = smoothstep(2.0,2.4,width)*(1.0-smoothstep(5.5,6.0,width));
                     float fade = 1.0-smoothstep(0.055,0.31,max(length(px),length(py)));
-                    float road_x = (UV.x-0.5)*width;
-                    float offset = (painter_value_noise(world_position.xz*0.39)-0.5)*0.19;
-                    float grit = painter_value_noise(world_position.xz*31.0);
-                    float ragged = 0.074*(grit-0.5)+0.13*(field-0.5);
-                    float dx = abs(road_x+offset)-0.76;
-                    float rut = 1.0-smoothstep(0.06,0.197,abs(dx)+ragged);
-                    float ridge = 1.0-smoothstep(0.0,0.119,abs(abs(dx)-0.25+ragged));
+                    // Reuse the ice mask's two scales instead of two extra
+                    // four-corner noise evaluations per pixel. The long drift
+                    // follows wheel travel, leaving the two tracks coherent.
+                    float wander = (frost_patch-0.5)*0.20;
+                    float ragged = 0.10*(fleck-0.5)+0.085*(field-0.5);
+                    float dx = abs(road_x+wander)-0.76;
+                    float filter_span = min(0.19,(abs(du.x)+abs(du.y))*(street_metres ? 1.0 : width));
+                    float rut = 1.0-smoothstep(0.056,0.182+filter_span,abs(dx)+ragged);
                     float worn = valid*fade*(1.0-clamp(trail.a,0.0,1.0));
-                    float mud = smoothstep(0.29,0.76,field*0.64+grit*0.36)*rut*worn;
-                    float ice = worn*rut*(0.39+0.57*field);
-                    ALBEDO *= mix(vec3(1.0),vec3(0.51,0.44,0.36),mud);
-                    ALBEDO *= 1.0 + worn*(ridge*0.19-rut*0.16);
-                    ROUGHNESS = mix(ROUGHNESS,0.19,ice);
-                    SPECULAR = mix(SPECULAR,0.52,ice);
-                    vec2 slope = across/max(length(across),0.0000001);
-                    slope *= sign(px.x*py.y-px.y*py.x)*sign(road_x+offset)*dx*0.31*rut*worn;
-                    NORMAL = normalize(NORMAL - mat3(VIEW_MATRIX)*vec3(slope.x,0.0,slope.y));
-                    // Blow powder back over the road edge. Stay in the
-                    // original footprint and leave fresh prints visible.
+                    // A long scallop follows the wind field, with a much smaller
+                    // broken crest. On narrow lanes keep it outside the ruts.
                     float verge = width*0.5-abs(road_x);
-                    float drift = 1.0-smoothstep(0.01,0.23+0.43*field,verge+ragged);
-                    drift *= valid*(1.0-clamp(trail.a,0.0,1.0));
-                    ALBEDO = mix(ALBEDO,snow_color.rgb*(0.78+0.15*field),drift);
-                    ROUGHNESS = mix(ROUGHNESS,0.84,drift);
+                    float reach = min(0.19+0.67*frost_patch, max(0.08,width*0.5-1.04));
+                    float bank = verge + ragged - reach;
+                    float drift = (1.0-smoothstep(-0.19,0.09,bank))
+                        *valid*(1.0-clamp(trail.a,0.0,1.0));
+                    float ice = worn*rut*(0.39+0.57*field);
+                    ROUGHNESS = mix(ROUGHNESS,0.19,ice);
+                    SPECULAR = mix(SPECULAR,0.56,ice);
+                    if (low_quality) {
+                        ALBEDO *= vec3(1.0) - vec3(0.29,0.31,0.34)*rut*worn;
+                        // Reuse the filtered tyre boundary for a fine crushed rim.
+                        ALBEDO *= 1.0 + 0.44 * worn * rut * (1.0-rut);
+                    } else {
+                        // Vary the amount of displaced powder along the road.
+                        // Differentiate the same cubic profile used for colour
+                        // so the two faces catch the headlights in succession.
+                        float ridge_offset = abs(dx)-0.25+ragged;
+                        float ridge_scale = 1.0/(0.132+filter_span);
+                        float ridge_t = min(1.0,abs(ridge_offset)*ridge_scale);
+                        float powder = (0.36+0.64*field)*(1.0-drift);
+                        float ridge = (1.0-ridge_t*ridge_t*(3.0-2.0*ridge_t))*powder;
+                        float ridge_slope = -0.084*ridge_scale*ridge_t*(1.0-ridge_t)
+                            *sign(ridge_offset)*sign(dx)*powder;
+                        float mud = smoothstep(0.29,0.76,field*0.64+fleck*0.36)*rut*worn;
+                        ALBEDO *= mix(vec3(1.0),vec3(0.51,0.44,0.36),mud);
+                        ALBEDO *= 1.0 + worn*(ridge*0.19-rut*0.19);
+                        ROUGHNESS = mix(ROUGHNESS,0.86,worn*ridge);
+                        SPECULAR = mix(SPECULAR,0.23,worn*ridge);
+                        // Opposing banks reflect the headlamps independently.
+                        float bank_tilt = 0.11*drift*(1.0-drift)*4.0*fade;
+                        vec2 slope = across*inv_len*sign(det);
+                        slope *= sign(road_x+wander)*(dx*0.86*rut+ridge_slope)*worn + sign(road_x)*bank_tilt;
+                        NORMAL = normalize(NORMAL - mat3(VIEW_MATRIX)*vec3(slope.x,0.0,slope.y));
+                    }
+                    ALBEDO = mix(ALBEDO,snow_color.rgb*(0.91+0.09*field),drift);
+                    ROUGHNESS = mix(ROUGHNESS,0.89,drift);
+                    SPECULAR = mix(SPECULAR,0.20,drift);
                 }
             }
             // A faint ordered grain in the existing 3D pass. Quarter-tones
@@ -1060,6 +1106,8 @@ public static class PainterlyMaterialLibrary
             WearBottom = .22f, WearBottomHeight = .45f },
         ["stone"] = new() { Relief = .45f, ReliefFreq = new(4.5f, 4.5f), ReliefRoughness = .12f,
             WearBottom = .20f, WearBottomHeight = .22f },
+        ["brick"] = new() { Relief = .32f, ReliefFreq = new(9f, 12f), ReliefRoughness = .13f,
+            TilesPerMetre = 2.4f },
         ["stone_foundation"] = new() { Relief = .48f, ReliefFreq = new(4.5f, 4.5f), ReliefRoughness = .12f,
             WearBottom = .30f, WearBottomHeight = .26f },
         // Metal is split by physical finish, not by specular (VIS-095).
@@ -1250,8 +1298,6 @@ public static class PainterlyMaterialLibrary
         PrepareTrampleMaterials();
         foreach (var material in TrampleMaterials)
         {
-            if (mask is null && !material.GetShaderParameter("has_trample_map").AsBool()) continue;
-
             material.SetShaderParameter("has_trample_map", mask is not null);
             if (mask is not null)
             {
@@ -1259,11 +1305,48 @@ public static class PainterlyMaterialLibrary
                 material.SetShaderParameter("trample_origin", origin);
                 material.SetShaderParameter("trample_extent", extent);
             }
+            else
+            {
+                // Disabling sampling alone leaves the GPU texture referenced by
+                // each cached ShaderMaterial after the field has been disposed.
+                material.SetShaderParameter("trample_map", default(Variant));
+                material.SetShaderParameter("trample_origin", Vector2.Zero);
+                material.SetShaderParameter("trample_extent", 0f);
+            }
         }
         _boundTrampleMask = mask;
         _boundTrampleOrigin = origin;
         _boundTrampleExtent = extent;
         _boundTrampleMaterialCount = Materials.Count;
+    }
+
+    internal static void ReleaseSnowTrample(Texture2D owner)
+    {
+        // A replacement field may already be bound when the old scene exits.
+        if (ReferenceEquals(owner, _boundTrampleMask))
+            SetSnowTrample(null, Vector2.Zero, 0f);
+    }
+
+    internal static void WithoutSnowTrampleForExport(Action write)
+    {
+        // Capture shares live materials. Keep this entirely synchronous so no
+        // frame renders between detaching the session mask and restoring it.
+        if (_boundTrampleMask is not { } mask)
+        {
+            write();
+            return;
+        }
+        var origin = _boundTrampleOrigin;
+        var extent = _boundTrampleExtent;
+        try
+        {
+            SetSnowTrample(null, Vector2.Zero, 0f);
+            write();
+        }
+        finally
+        {
+            SetSnowTrample(mask, origin, extent);
+        }
     }
 
     /// <summary>Snow-only NextPass for imported roofs; the base material keeps its PBR finish.</summary>
@@ -1846,7 +1929,10 @@ public static class PainterlyMaterialLibrary
         // has a tuned response without an albedo map (the map stays an M01 request).
         // `zinc_sheet` is the new explicit exposed-galvanised mode; `paper` and
         // `leather` gained their own roughness/fibre response for the same reason.
-        "metal", "zinc_sheet", "paper", "leather"
+        "metal", "zinc_sheet", "paper", "leather",
+        // Chimney courses already have physical joints. A second grid in
+        // world-space albedo would run through the faces of the bricks.
+        "brick"
     };
     private static readonly HashSet<string> FlatByDesign = new(StringComparer.Ordinal)
     {
@@ -2193,6 +2279,7 @@ public static class PainterlyMaterialLibrary
             "wood_prop" => (Roughness: 0.86f, Specular: 0.12f, WetGrade: 0.28f),
             "wood_bark" => (Roughness: 0.90f, Specular: 0.08f, WetGrade: 0.24f),
             "stone" => (Roughness: 0.91f, Specular: 0.12f, WetGrade: 0.22f),
+            "brick" => (Roughness: 0.93f, Specular: 0.10f, WetGrade: 0.18f),
             "foliage" => (Roughness: 0.95f, Specular: 0.07f, WetGrade: 0.12f),
             "plaster" => (Roughness: 0.96f, Specular: 0.06f, WetGrade: 0.04f),
             "fabric" or "fabric_upholstery" or "cloth" or "cloth_clinic" or "cloth_towel" => (Roughness: 0.98f, Specular: 0.04f, WetGrade: 0.01f),
@@ -2324,6 +2411,7 @@ public static class PainterlyMaterialLibrary
         material.SetShaderParameter("snow_material", snowMaterial);
         material.SetShaderParameter("road_glaze", surface is "snow_road" or "ice" or "wet_road");
         material.SetShaderParameter("packed_lane", surface == "snow_road" && htmlColor is "cdd6dd" or "bec8cf");
+        material.SetShaderParameter("street_metres", surface == "snow_road" && htmlColor == "c2c8c9");
         material.SetShaderParameter("summer_verge", !VillageSeason.Winter && surface == "grass");
         material.SetShaderParameter("snow_texture_contrast", surface switch
         {

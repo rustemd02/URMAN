@@ -26,6 +26,23 @@ public partial class MilashMarket
             shader_type spatial;
             render_mode cull_disabled, depth_draw_never, specular_schlick_ggx;
             uniform sampler2D scene_color : hint_screen_texture, filter_linear, repeat_disable;
+            uniform vec2 winter_pane_m = vec2(0.0);
+            // Feathered hoarfrost grows inward from the cold glazing bead.
+            // Work in metres so the branches keep their proportions.
+            float frost_frond(vec2 p, float aa) {
+                float strand = floor(p.x * 9.0);
+                float seed = fract((strand + 4.37) * (strand + 2.59) * 0.731);
+                float height = 0.036 + seed * 0.124;
+                float stem = abs(fract(p.x * 9.0) - 0.5) / 9.0;
+                float side = abs(fract((p.y - stem * 0.82) * 82.0) - 0.5);
+                float needle = (1.0 - smoothstep(0.04, 0.10 + aa * 65.0, side))
+                    * (1.0 - smoothstep(0.002, 0.009, aa));
+                float width = 0.032 * (1.0 - smoothstep(0.0, height, p.y));
+                float fringe = 1.0 - smoothstep(width, width + aa, stem);
+                float spine = 1.0 - smoothstep(0.0, 0.0015 + aa, stem);
+                return (1.0 - smoothstep(height * 0.65, height, p.y)) *
+                    (0.32 * spine + 0.68 * fringe * needle);
+            }
             void fragment() {
                 vec3 n = normalize(NORMAL);
                 float grazing = pow(1.0 - clamp(abs(dot(n, VIEW)), 0.0, 1.0), 3.0);
@@ -38,9 +55,31 @@ public partial class MilashMarket
                 SPECULAR = 0.72;
                 ROUGHNESS = 0.075;
                 ALPHA = min(0.99, 0.48 + 0.42 * grazing + 0.42 * edge);
+                if (winter_pane_m.x > 0.0) {
+                    vec2 metres = UV * winter_pane_m;
+                    vec2 rim = min(metres, winter_pane_m - metres);
+                    float d = min(rim.x, rim.y);
+                    float aa = max(0.0005, length(fwidth(metres)));
+                    float feather = 0.0;
+                    if (aa < 0.023 && d < 0.16) {
+                        if (rim.y < 0.16) feather = frost_frond(vec2(metres.x + 0.16 * rim.y, rim.y), aa);
+                        if (rim.x < 0.16) feather = max(feather, frost_frond(vec2(metres.y - 0.12 * rim.x, rim.x), aa));
+                    }
+                    float ice = 0.44 * (1.0 - smoothstep(0.0, 0.065, d))
+                              + 0.52 * feather * (1.0 - smoothstep(0.006, 0.023, aa));
+                    vec3 crystal = mix(vec3(0.42, 0.57, 0.73), vec3(1.0, 0.69, 0.39),
+                                       1.0 - smoothstep(0.0, 0.30, metres.y));
+                    EMISSION = mix(EMISSION, crystal, ice);
+                    ROUGHNESS += ice * 0.68;
+                    ALPHA = min(0.99, ALPHA + ice * 0.42);
+                }
             }
             """ } };
-        PaneMesh(_paneBody, new QuadMesh { Size = size }, _paneFinish);
+        // Fracture pieces reuse _paneFinish with their own UVs. Keep the
+        // frost confined to the intact sheet, without a second draw pass.
+        var intact = Winter ? new ShaderMaterial { Shader = _paneFinish.Shader } : _paneFinish;
+        if (Winter) intact.SetShaderParameter("winter_pane_m", size);
+        PaneMesh(_paneBody, new QuadMesh { Size = size }, intact);
         _paneUse = Target(_pane, "window-punch", "Ударить кулаком по витрине", Vector3.Zero,
             new(size.X - .024f, size.Y - .024f, .076f), PunchDisplay);
 

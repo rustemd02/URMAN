@@ -17,6 +17,20 @@ def _path(points):
     return CubicSpline(t, points, bc_type='natural')
 
 
+def fit_crown(points):
+    """Keep the comb and its supporting locks on the same curved surface."""
+    x, y, z = (points*1000.).T
+    def fade(v):
+        u = np.clip(v, 0., 1.)
+        return u*u*(3.-2.*u)
+    # F07 is 154 mm across above the ears. Retain the padding over the
+    # helix while easing the bulk away from the crown and hairline.
+    flank = fade((abs(x)-57.)/42.)*fade((y-1569.)/78.)*fade((z+154.)/60.)
+    points[:,0] -= .0115*np.sign(x)*flank
+    dome = fade((y-1686.)/52.)
+    points[:,1] += .001*dome*(10.*np.exp(-((x-1.)/16.)**2)-3.-15.*fade((abs(x)-18.)/55.))
+
+
 class _Hair:
     def __init__(self):
         self.v, self.f, self.c, self.uv = [], [], [], []
@@ -60,6 +74,7 @@ class _Hair:
             # Sweep the near-side curl over the helix. The two sides of
             # the part are asymmetrical and the left ear sat in shadow.
             p[:,1] += .004*np.exp(-((x+80)/16)**2-((y-1617)/16)**2-((z+44)/24)**2)
+            fit_crown(p)
         return geometry + (np.array(self.uv, dtype='f'),) if with_uv else geometry
 
 
@@ -72,7 +87,7 @@ def _plait(collar):
     # Orient the flat side out over the back of the head, upwards at the
     # shoulder and forward on the chest. The three locks alternately pass
     # over and under each other on a figure-eight cross section.
-    t = np.linspace(0, 1, 113)
+    t = np.linspace(0, 1, 145)
     p = guide(t)
     if collar:
         # Allow for the rolled wool on the clavicle. Below the collar the
@@ -86,48 +101,69 @@ def _plait(collar):
                        [0, .2, 1], [.12, 0, 1]])(t)
     width = _unit(np.cross(out, tangent))
     front = _unit(np.cross(tangent, width))
-    # Gather the three locks into the same tie without shrinking the
-    # shoulder portion. Roll the last few centimetres of the braid slightly.
-    spread = np.interp(t, [0, .05, .26, .62, .83, .96, 1], [.14, .92, 1., 1., .91, .71, .12])
-    mass = np.interp(t, [0, .055, .38, .68, .9, 1], [.78, 1., 1.13, 1., .91, .53])
-    # Dye follows the existing chestnut crown, with a gentler sunlit fade
-    # towards the tie. Keep shadow inside the crossing of the three locks.
-    dye = np.column_stack([.044+.117*t, .023+.076*t, .012+.044*t])
+    # The locks share one beat. Vary their spacing along the plait without
+    # pulling the crossing strands apart. The knot tightens near the tie.
+    def gather(x):
+        u = np.clip(x, 0., 1.)
+        return u*u*(3.-2.*u)
+
+    spread = (.19+.81*gather(t/.068))*(1.-.26*gather((t-.69)/.29)-.62*gather((t-.947)/.053))
+    mass = (.78+.22*gather(t/.072)+.087*np.sin(np.pi*t)
+            -.105*gather((t-.69)/.23)-.36*gather((t-.941)/.059))
+    phase = (3.14*t+.16)*2*np.pi + .19*np.sin(10*t) + .073*np.cos(17*t)
+    dye = np.column_stack([.054+.102*t, .032+.067*t, .019+.039*t])
     rng = np.random.default_rng(872)
     for k in range(3):
-        q = (t*3.16+k/3.+.16)*2*np.pi + .44*np.sin(10*t)+.18*np.cos(18*t+k)
-        a = (14.4 + 2.2*np.sin(16*t+k))*np.sin(q)*spread
-        b = 7.9*np.sin(2*q)*spread
+        q = phase+2*np.pi*k/3
+        a = (14.2+1.15*np.sin(15*t+k))*np.sin(q)*spread
+        b = (8.2+.65*np.cos(15*t-k))*np.sin(2*q)*spread
         centre = p + a[:, None]*width + b[:, None]*front
-        # Finer spacing on the visible outer half. Carry the grooves along
-        # each twist rather than painting bands across a smooth tube.
+        # A lock fans out over the exposed turn and narrows as it dives
+        # beneath its neighbour. Offset the grooves around the outer arc.
         angle = np.r_[np.linspace(0, np.pi, 12), [3.74, 4.39, 5.03, 5.67]]
-        theta = angle + (.32*np.sin(q)+.15*np.cos(31*t+k))[:, None]
-        radial = np.cos(theta)[..., None]*width[:, None] + np.sin(theta)[..., None]*front[:, None]
+        theta = angle + (.29*np.sin(q)+.12*np.cos(24*t+k))[:, None]
         ridge = rng.uniform(-.72, .68, len(angle)) + .3*np.sin(3*theta+q[:, None]*2)
-        radius = mass[:, None]*(1. + .068*np.sin(23*t[:, None]+2*k)) + ridge*.086
-        cross = 13.5*np.cos(theta)[..., None]*width[:, None] + 9.2*np.sin(theta)[..., None]*front[:, None]
+        x, y = np.cos(theta), np.sin(theta)
+        radial = x[..., None]*width[:, None] + y[..., None]*front[:, None]
+        radius = mass[:, None]*(1. + .05*np.sin(23*t[:, None]+2*k)) + ridge*.068
+        reveal = np.sin(2*q[:, None])
+        side = (13.55+.81*reveal)*x + .88*np.sin(q[:, None])*y
+        deep = (8.69-.64*reveal)*y
+        cross = side[..., None]*width[:, None] + deep[..., None]*front[:, None]
         points = centre[:, None] + cross*radius[..., None]
-        shade = (.79+.22*np.sin(theta)+.15*np.cos(2*q[:, None]+theta))
-        shade *= np.clip(.98+.37*ridge+.19*np.cos(11*angle), .46, 1.6)
-        shade *= [.91, .73, 1.48][k] * (.87 + .21*np.sin(2*q[:, None]))
+        # Smooth the inside of tight bends where the guide rounds the neck.
+        for _ in range(2):
+            points[1:-1] = .25*(points[:-2]+2*points[1:-1]+points[2:])
+        shade = (.88+.12*y+.10*np.cos(2*q[:, None]+theta))
+        shade *= np.clip(1.+.26*ridge+.09*np.cos(11*angle), .64, 1.36)
+        shade *= [.99, .9, 1.12][k] * (.92 + .26*reveal)
         hair.grid(points, dye[:, None]*shade[..., None], closed=True, band=2)
 
-        # Fine locks always follow the local surface tangent, so they read
-        # as hair both across the shoulder and from a three-quarter view.
-        for j in range(30):
-            first = rng.integers(1, len(t)-16)
-            sl = slice(first, first+16)
-            col = rng.integers(0, 12)
-            u = np.linspace(0, np.pi, 16)
-            arc = np.sin(u)**.65
-            normal = radial[sl, col]
-            along = _unit(np.gradient(points[sl, col], axis=0))
+        # Sample between neighbouring surface grooves. Some fibres cross
+        # one another and rise clear of the silhouette before tucking back.
+        u = np.linspace(0, 1, 12)
+        arc = np.sin(np.pi*u)
+        for j in range(50):
+            first = rng.integers(2, len(t)-16)
+            sl = slice(first, first+len(u))
+            col = rng.integers(0, 11)
+            f = rng.uniform(.14,.86)+rng.uniform(-.37,.37)*np.sin(5*u+j)
+            surface = points[sl,col]*(1-f[:,None])+points[sl,col+1]*f[:,None]
+            normal = _unit(radial[sl,col]*(1-f[:,None])+radial[sl,col+1]*f[:,None])
+            along = _unit(np.gradient(surface, axis=0))
             across = _unit(np.cross(normal, along))
-            pos = points[sl, col]+(arc[:, None]*rng.uniform(1.38, 2.73)-1.12)*normal
-            pos += across*(arc*np.sin(u*1.6+j))[:, None]*rng.uniform(.24, 1.53)
-            light = rng.uniform(1.59, 2.4) if j%3 else rng.uniform(.26, .53)
-            hair.wisp(pos, rng.uniform(.15, .41), dye[first]*light, across)
+            rise = rng.uniform(2.4,5.1) if j%5 == 0 else rng.uniform(1.7,2.7)
+            pos = surface+(rise*arc-1.08)[:,None]*normal
+            pos += across*(arc*np.sin(u*5+j))[:,None]*rng.uniform(.4,2.65)
+            if j < 6:
+                # Shallow, cambered bundles interrupt regular gloss bands.
+                delta = (.3+arc)[:,None]*across*1.65
+                ribbon = np.stack([pos-delta,pos+.51*normal,pos+delta],axis=1)
+                tint = dye[sl,None]*np.array([.64,1.56,1.05])[None,:,None]
+                hair.grid(ribbon, tint, band=6)
+            else:
+                light = rng.uniform(1.45,2.38) if j%3 else rng.uniform(.34,.72)
+                hair.wisp(pos, rng.uniform(.10,.31), dye[first]*light, across)
 
     # The velvet elastic covers the bases of the free ends.
     phi = np.arange(14)*2*np.pi/14
@@ -136,13 +172,20 @@ def _plait(collar):
                      [2, 11.5, 1], [6, 10.1, .83], [7, 7, .53]])
     tie = p[-1] + ends[:, 0, None, None]*tangent[-1]+ends[:, 1, None, None]*ring
     hair.grid(tie, np.ones_like(tie)*[.026, .019, .015]*ends[:, 2, None, None], closed=True)
-    for j in range(24):
-        u = np.linspace(0., 1., 6)[:, None]
-        bend = np.sin(2.7*u)*rng.uniform(-7., 8.)
-        direction = rng.uniform(-5., 5.) + rng.uniform(-14., 7.)*u + bend
-        pos = p[-1] + u*rng.uniform(40., 72.)*tangent[-1] + direction*width[-1]
-        pos += (rng.uniform(-5., 5.) - 6*u**2)*front[-1]
-        hair.wisp(pos, rng.uniform(1.1, 2.4), dye[-1]*rng.uniform(.48, 1.48), width[-1])
+    # Asymmetric tips leave the band in small groups. Individual hairs
+    # share the same curl but end at slightly different lengths.
+    u = np.linspace(0.,1.,9)[:,None]
+    for j in range(8):
+        splay = rng.uniform(-5.,5.)
+        depth = rng.uniform(-4.,4.)
+        bend = rng.uniform(-8.,4.)*u + rng.uniform(-4.,4.)*np.sin(np.pi*u)
+        fall = rng.uniform(44.,69.)
+        for m in range(5):
+            offset = splay + bend + rng.uniform(-1.7,1.7) + u*rng.uniform(-4.,4.)
+            pos = p[-1]+u*(fall+rng.uniform(-7.,6.))*tangent[-1]+offset*width[-1]
+            pos += (depth+rng.uniform(-1.4,1.4)-6*u**2)*front[-1]
+            radius = rng.uniform(1.4,2.1) if not m else rng.uniform(.23,.89)
+            hair.wisp(pos, radius, dye[-1]*rng.uniform(.51,1.43), width[-1])
     return hair
 
 
@@ -335,6 +378,29 @@ def _roots(hair, side):
         hair.wisp(p, rng.uniform(.06,.18), np.array([.093,.052,.044])*rng.uniform(.8,2.), across*side)
 
 
+def _temple(hair, side):
+    # The short hairs below the comb sweep back over the front of the
+    # helix. The tapered ends rest against the side of the cheek.
+    rng = np.random.default_rng(739+side)
+    path = _path([[59.,1659.,22.], [64.,1643.,12.], [68.,1630.,3.],
+                  [72.,1621.,-11.], [73.,1611.,-21.], [70.,1599.,-21.],
+                  [67.,1587.,-17.]])
+    s = np.linspace(0.,1.,14)
+    root = np.array([.066,.037,.026])
+    for i in range(58):
+        t = rng.uniform(.0,.32) + rng.uniform(.44,.67)*s
+        p = path(t)
+        front = _unit(np.stack((np.ones_like(t),.1*t,.74-.64*t),1))
+        across = _unit(np.cross(path(t,1),front))
+        offset = rng.uniform(-5.,6.) + rng.uniform(-3.,3.)*np.sin(5*s+i)
+        p += offset[:,None]*across
+        p += front*(rng.uniform(1.,4.)*np.sin(np.pi*s)**.7 - 1.4)[:,None]
+        p[:,0] *= side
+        across[:,0] *= side
+        tint = root*rng.uniform(.7,1.94)
+        hair.wisp(p, rng.uniform(.09,.28), tint, across)
+
+
 def _fringe():
     hair = _Hair()
     rng = np.random.default_rng(708)
@@ -369,6 +435,7 @@ def _fringe():
         _crown(hair, side, rng)
         _face_locks(hair, side, rng)
         _roots(hair, side)
+        _temple(hair, side)
     return hair
 
 

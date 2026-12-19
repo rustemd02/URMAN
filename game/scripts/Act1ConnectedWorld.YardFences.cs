@@ -864,8 +864,10 @@ public partial class Act1ConnectedWorld
             tool.Begin(Mesh.PrimitiveType.Triangles);
             // RGBFloat preserves the original lot tint ratios above one.
             if (painted) tool.SetCustomFormat(0, SurfaceTool.CustomFormat.RgbFloat);
-            for (var i = first; i < first + count; i++) AppendFenceBox(tool, pieces[i]);
-            tool.Index();
+            // Each leaf owns an independent vertex buffer, including median splits.
+            var nextVertex = 0;
+            for (var i = first; i < first + count; i++)
+                nextVertex = AppendFenceBox(tool, pieces[i], nextVertex);
             if (painted) tool.GenerateTangents();
             group.AddChild(new MeshInstance3D
             {
@@ -878,30 +880,41 @@ public partial class Act1ConnectedWorld
 
     // Both finishes share AppendMetricBox's winding. Compute each normal
     // once per face, and keep the atlas islands independent of metric UVs.
-    private static void AppendFenceBox(SurfaceTool tool, FenceTimber piece)
+    private static readonly (Vector3 Normal, Vector3 U, Vector3 V)[] FenceBoxFaces = {
+        (Vector3.Right, Vector3.Back, Vector3.Up), (Vector3.Left, Vector3.Forward, Vector3.Up),
+        (Vector3.Up, Vector3.Right, Vector3.Back), (Vector3.Down, Vector3.Right, Vector3.Forward),
+        (Vector3.Back, Vector3.Left, Vector3.Up), (Vector3.Forward, Vector3.Right, Vector3.Up)
+    };
+
+    private static int AppendFenceBox(SurfaceTool tool, FenceTimber piece, int firstVertex)
     {
         var transform = piece.Pose;
         var normalMatrix = transform.Basis.Inverse().Transposed();
         var uv = piece.Atlas;
         if (uv is not null) tool.SetCustom(0, piece.Pigment);
         var face = 0;
-        foreach (var (normal, u, v) in new[] {
-            (Vector3.Right, Vector3.Back, Vector3.Up), (Vector3.Left, Vector3.Forward, Vector3.Up),
-            (Vector3.Up, Vector3.Right, Vector3.Back), (Vector3.Down, Vector3.Right, Vector3.Forward),
-            (Vector3.Back, Vector3.Left, Vector3.Up), (Vector3.Forward, Vector3.Right, Vector3.Up) })
+        foreach (var (normal, u, v) in FenceBoxFaces)
         {
             tool.SetNormal((normalMatrix * normal).Normalized());
-            var width = (transform.Basis * u).Length();
-            var height = (transform.Basis * v).Length();
+            var width = uv is null ? (transform.Basis * u).Length() : 0f;
+            var height = uv is null ? (transform.Basis * v).Length() : 0f;
             void Vertex(float x, float y, int corner)
             {
                 tool.SetUV(uv is null ? new Vector2(x * width, y * height) : uv[face * 4 + corner]);
                 tool.AddVertex(transform * (normal * .5f + u * x + v * y));
             }
             Vertex(-.5f, -.5f, 0); Vertex(.5f, -.5f, 1); Vertex(.5f, .5f, 2);
-            Vertex(-.5f, -.5f, 0); Vertex(.5f, .5f, 2); Vertex(-.5f, .5f, 3);
+            Vertex(-.5f, .5f, 3);
+            tool.AddIndex(firstVertex);
+            tool.AddIndex(firstVertex + 1);
+            tool.AddIndex(firstVertex + 2);
+            tool.AddIndex(firstVertex);
+            tool.AddIndex(firstVertex + 2);
+            tool.AddIndex(firstVertex + 3);
+            firstVertex += 4;
             face++;
         }
+        return firstVertex;
     }
 
     /// <summary>A point on a leaning post at height <paramref name="y"/> above its

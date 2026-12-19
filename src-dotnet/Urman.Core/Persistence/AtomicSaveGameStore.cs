@@ -20,6 +20,8 @@ public sealed partial class AtomicSaveGameStore
         _fingerprintCompatibility = fingerprintCompatibility?.ToArray() ?? Array.Empty<SaveGameFingerprintCompatibility>();
     }
 
+    /// <summary>Pass a detached snapshot. Keep its collections and JSON data
+    /// unchanged until the returned task completes.</summary>
     public async Task SaveAsync(
         string slot,
         SaveGameV3 save,
@@ -34,20 +36,17 @@ public sealed partial class AtomicSaveGameStore
         await _writeGate.WaitAsync(cancellationToken);
         try
         {
-            Directory.CreateDirectory(_directory);
-            var bytes = _codec.Encode(save);
-            await using (var stream = new FileStream(
-                             temporary,
-                             FileMode.CreateNew,
-                             FileAccess.Write,
-                             FileShare.None,
-                             64 * 1024,
-                             FileOptions.Asynchronous | FileOptions.WriteThrough))
+            // Capture has already copied the session into data-only records.
+            // Keep validation, JSON encoding and the durable flush together
+            // under the gate. Resume on the caller's context for prepareForLoad.
+            var directory = _directory;
+            var codec = _codec;
+            await Task.Run(() =>
             {
-                await stream.WriteAsync(bytes, cancellationToken);
-                await stream.FlushAsync(cancellationToken);
-                stream.Flush(flushToDisk: true);
-            }
+                var bytes = codec.Encode(save);
+                cancellationToken.ThrowIfCancellationRequested();
+                return WriteTemporaryAsync(directory, temporary, bytes, cancellationToken);
+            }, cancellationToken);
 
             if (!File.Exists(target))
             {
@@ -77,6 +76,18 @@ public sealed partial class AtomicSaveGameStore
                 File.Delete(temporary);
             }
         }
+    }
+
+    private static async Task WriteTemporaryAsync(
+        string directory, string temporary, byte[] bytes, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(directory);
+        await using var stream = new FileStream(
+            temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            64 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough);
+        await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        stream.Flush(flushToDisk: true);
     }
 
     public async Task<SaveLoadResult> LoadAsync(
@@ -109,8 +120,18 @@ public sealed partial class AtomicSaveGameStore
     private async Task<SaveGameV3> ReadCandidateAsync(string path, string expectedCampaignFingerprint,
         Func<SaveGameV3, SaveGameV3>? prepareForLoad, CancellationToken cancellationToken)
     {
-        var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
-        var save = _codec.Decode(bytes, expectedCampaignFingerprint, _fingerprintCompatibility);
+        // Even a warm file can complete synchronously. Keep both opening it
+        // and parsing the previous snapshot off the game thread. The codec
+        // reads only the file bytes and the store's fixed compatibility list.
+        var save = await Task.Run(async () =>
+        {
+            var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return _codec.Decode(bytes, expectedCampaignFingerprint, _fingerprintCompatibility);
+        }, cancellationToken);
+        // RuntimeBridge's preparation callback needs the caller's context.
+        // Cancellation during decoding must not trigger a fallback or commit.
+        cancellationToken.ThrowIfCancellationRequested();
         return prepareForLoad is null ? save : prepareForLoad(save);
     }
 

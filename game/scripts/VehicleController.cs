@@ -13,6 +13,9 @@ public partial class VehicleController : CharacterBody3D
 {
     private VehicleFleet _fleet = null!;
     private VehicleVisualFactory.Visual _visual = null!;
+    internal IReadOnlyList<SpotLight3D> SnowHeadlamps => _visual.Lamps;
+    internal Transform3D SnowCabinFrame => _visual.Root.GlobalTransform;
+    internal bool SeparateHatchGlass { get; private set; }
     private Camera3D _camera = null!;
     private Node3D _look = null!;
     private InteractionTarget _entry = null!;
@@ -22,6 +25,7 @@ public partial class VehicleController : CharacterBody3D
     private float _wheelPhase;
     private float _pitch;
     private float _lookYaw;
+    private float _appliedDriverFov = float.NaN;
     private float _engineWarmup;
     private bool _controlsNeedRelease;
     private bool _configured;
@@ -156,6 +160,7 @@ public partial class VehicleController : CharacterBody3D
         _exitShape = new CapsuleShape3D { Radius = .35f, Height = 1.8f };
         _visual = VehicleVisualFactory.Build(definition); AddChild(_visual.Root);
         _babayFinish = _visual.Root.GetNodeOrNull<Node3D>("BabayFinish");
+        SeparateHatchGlass = definition.Kind == VehicleKind.Niva && _visual.Root.HasNode("NivaHatch");
         _visualWheels = new Node3D[_visual.Wheels.Count];
         _visualFrontWheel = new bool[_visualWheels.Length];
         for (var index = 0; index < _visualWheels.Length; index++)
@@ -239,8 +244,10 @@ public partial class VehicleController : CharacterBody3D
         // releases that parking hold; loading keeps the saved brake state.
         if (!restore && Definition.Kind == VehicleKind.Motorcycle) ParkingBrake = false;
         _pitch = _lookYaw = 0;
-        player.GlobalPosition = ToGlobal(Definition.Seat);
-        _camera.Fov = (float)player.CaptureSettings().FieldOfView;
+        // Project the fresh view before switching cameras, including when
+        // the load screen still holds the first driver physics tick.
+        _appliedDriverFov = float.NaN;
+        AttachDriver();
         _camera.MakeCurrent(); _entry.CollisionLayer = 0;
         _fleet.MarkDirty(); return true;
     }
@@ -296,6 +303,10 @@ public partial class VehicleController : CharacterBody3D
     public override void _PhysicsProcess(double delta)
     {
         if (!_configured) return;
+        // A world-props flush can span several physics ticks. Freeze the
+        // snapshot pose without idling the drivetrain or latching the release
+        // gate. A real pause, a load and a blocked placement still win.
+        if (_fleet.HoldingSavePose && PlacementAvailable && Driver is { ModalOpen:false }) return;
         var dt = Math.Min((float)delta, .05f);
         if (_fleet.Suspended || !PlacementAvailable || Driver is null || Driver.ModalOpen || _controlsNeedRelease)
             UpdatePedalVisuals(0, false);
@@ -400,6 +411,21 @@ public partial class VehicleController : CharacterBody3D
         return Mathf.MoveToward(_steering, target, dt * rate);
     }
 
+    private TyreContacts ReadTyreContacts()
+    {
+        // Match the visible hubs used for snow ruts, regardless of mesh order.
+        Span<VehicleSurfaceKind> samples = stackalloc VehicleSurfaceKind[4];
+        int front = 0, rear = 2;
+        for (int i = 0; i < _visualWheels.Length; i++)
+        {
+            if (_visualFrontWheel[i] ? front >= 2 : rear >= 4) break;
+            samples[_visualFrontWheel[i] ? front++ : rear++] = _fleet.TyreSurfaceAt(_visualWheels[i].GlobalPosition);
+        }
+        if (front != 2 || rear != 4)
+            return TyreContacts.Uniform(_fleet.SurfaceAt(GlobalPosition, -GlobalBasis.Z));
+        return new(samples[0], samples[1], samples[2], samples[3]);
+    }
+
     private void Advance(float dt, float throttle, float steeringInput, bool footBrake)
     {
         var previous = GlobalPosition;
@@ -438,8 +464,8 @@ public partial class VehicleController : CharacterBody3D
             // yaw; parking, zone gates and collision stops stay unchanged.
             _steering = ConstrainSteering(SteerToward(steeringInput, dt, corneringLimit));
             ApplySteeringCollision();
-            _mechanics.Step(dt, throttle, _steering, footBrake, ParkingBrake, running,
-                factor, surface);
+            _mechanics.StepWithContacts(dt, throttle, _steering, footBrake, ParkingBrake, running,
+                factor, ReadTyreContacts());
             UpdatePedalVisuals(_mechanics.Accelerator, _mechanics.ServiceBraking);
             Speed = _mechanics.ForwardSpeed;
             lateral = _mechanics.LateralSpeed;
@@ -466,6 +492,7 @@ public partial class VehicleController : CharacterBody3D
         }
         if (!decision.Allowed)
         {
+            ReportPoweredStop(throttle, braking, "approach", decision.Reason);
             Speed = 0; lateral = 0; yaw = 0; _mechanics?.BlockMotion(); LastRefusal = decision.Reason;
             if (Math.Abs(throttle) > .05f) Notice(decision.Reason);
         }
@@ -482,7 +509,10 @@ public partial class VehicleController : CharacterBody3D
         var finalDecision = _fleet.EvaluateTravel(this, previous,
             previous + new Vector3(travel.X, 0, travel.Z) * dt);
         if(!finalDecision.Allowed && (Math.Abs(Speed)>.001f||Math.Abs(lateral)>.001f))
-        { Speed=0;lateral=0;_mechanics?.BlockMotion();Notice(finalDecision.Reason); }
+        {
+            ReportPoweredStop(throttle, braking, "turn", finalDecision.Reason);
+            Speed=0;lateral=0;_mechanics?.BlockMotion();Notice(finalDecision.Reason);
+        }
         var vertical = IsOnFloor() ? -.15f : Velocity.Y - 21.6f * dt;
         var planar = _mechanics is not null
             ? GlobalBasis.X * lateral - GlobalBasis.Z * Speed
@@ -507,12 +537,8 @@ public partial class VehicleController : CharacterBody3D
                     footBrake, braking, desired, actual, decision, finalDecision);
             if (Math.Abs(Speed) >= 2.0f && GetSlideCollisionCount() > 0)
             {
-                var contact = GetSlideCollision(0);
-                Node? collider = null;
-                for (var index = 0; index < contact.GetCollisionCount(); index++)
-                {
-                    if (contact.GetCollider(index) is Node node) { collider = node; break; }
-                }
+                var collider = BlockingContact(planar);
+                ReportPoweredStop(throttle, braking, "wall", "", collider);
                 HardStop?.Invoke(this, Math.Abs(Speed), collider);
             }
             Speed = 0; lateral = 0; _mechanics?.BlockMotion(); CollisionStops++;
@@ -524,6 +550,40 @@ public partial class VehicleController : CharacterBody3D
         if(Math.Abs(_steering-previousSteering)>.00001f||_motorcycleLean!=previousLean)_fleet.MarkDirty();
         if (actual > .001f && _driveTime-_lastDirtyTime >= .8)
         { _lastDirtyTime = _driveTime; _fleet.MarkDirty(); }
+    }
+
+    // The first slide can be the tyre support. Match the impact to the wall
+    // opposing the requested motion, including reverse and lateral drift.
+    private Node? BlockingContact(Vector3 motion)
+    {
+        var up = UpDirection;
+        var wallLimit = Mathf.Cos(FloorMaxAngle);
+        var strongest = 0f;
+        Node? obstacle = null;
+        for (var slide = 0; slide < GetSlideCollisionCount(); slide++)
+        {
+            var contact = GetSlideCollision(slide);
+            for (var i = 0; i < contact.GetCollisionCount(); i++)
+            {
+                var normal = contact.GetNormal(i);
+                if (Mathf.Abs(normal.Dot(up)) >= wallLimit) continue;
+                var closing = -motion.Dot(normal);
+                if (closing <= strongest || contact.GetCollider(i) is not Node node) continue;
+                strongest = closing;
+                obstacle = node;
+            }
+        }
+        return obstacle;
+    }
+
+    private double _nextPoweredStopLog;
+    private void ReportPoweredStop(float throttle, bool braking, string cause, string reason, Node? obstacle = null)
+    {
+        if (_mechanics is null || braking || !EngineRunning || throttle < .1f || Speed < 2f
+            || _driveTime < _nextPoweredStopLog) return;
+        _nextPoweredStopLog = _driveTime + 1;
+        var path = obstacle is { } hit && hit.IsInsideTree() ? hit.GetPath().ToString() : "-";
+        GD.Print(FormattableString.Invariant($"niva-powered-stop|cause={cause}|speed={Speed:F2}|gas={throttle:F2}|x={GlobalPosition.X:F2}|z={GlobalPosition.Z:F2}|obstacle={path}|reason={reason}"));
     }
 
     private void CaptureCollisionStop(Transform3D beforePose, float beforeSpeed, Vector3 beforeVelocity,
@@ -611,8 +671,12 @@ public partial class VehicleController : CharacterBody3D
 
     private void AttachDriver()
     {
-        if (Driver is not null) Driver.GlobalPosition = ToGlobal(Definition.Seat);
-        _look.RotationDegrees = new(_pitch + DriverViewLean.Y,_lookYaw,DriverViewLean.X);
+        if (Driver is not { } player) return;
+        player.GlobalPosition = ToGlobal(Definition.Seat);
+        if (_appliedDriverFov != player.ConfiguredFieldOfView)
+            _camera.Fov = _appliedDriverFov = player.ConfiguredFieldOfView;
+        var lean = DriverViewLean;
+        _look.RotationDegrees = new(_pitch + lean.Y,_lookYaw,lean.X);
     }
 
     private bool CanRotate(float yaw)
@@ -657,47 +721,58 @@ public partial class VehicleController : CharacterBody3D
         var side = Definition.HullSize.X*.5f + player.BodyRadius + .19f;
         var seatZ = Definition.Kind == VehicleKind.HorseCart ? .39f : .15f;
         // Prefer the sides; a motorcycle can also be left behind its rear wheel.
-        var offsets = passengerOnly
-            ? new List<Vector3>{new(side,0,seatZ),new(side,0,seatZ+.7f)}
-            : new List<Vector3>{new(-side,0,seatZ),new(side,0,seatZ),
-                new(-side,0,seatZ+.7f),new(side,0,seatZ+.7f)};
+        Span<Vector3> offsets = stackalloc Vector3[5];
+        var count = 0;
+        if (!passengerOnly) offsets[count++] = new(-side,0,seatZ);
+        offsets[count++] = new(side,0,seatZ);
+        if (!passengerOnly) offsets[count++] = new(-side,0,seatZ+.7f);
+        offsets[count++] = new(side,0,seatZ+.7f);
         if (Definition.Kind == VehicleKind.Motorcycle)
-            offsets.Add(new(0,0,Definition.HullSize.Z*.5f+player.BodyRadius+.19f));
-        foreach (var offset in offsets)
+            offsets[count++] = new(0,0,Definition.HullSize.Z*.5f+player.BodyRadius+.19f);
+        var bestStep = float.PositiveInfinity;
+        var exclude = Excluded();
+        if (!ReferenceEquals(Driver, player)) exclude.Add(player.GetRid());
+        using var excludeOwner = (global::Godot.Collections.Array)exclude;
+        var space = GetWorld3D().DirectSpaceState;
+        using var ray = PhysicsRayQueryParameters3D.Create(Vector3.Zero, Vector3.Down, 3);
+        ray.Exclude = exclude;
+        _exitShape.Height = player.StandingBodyHeight;
+        _exitShape.Radius = player.BodyRadius;
+        using var sweep = new PhysicsShapeQueryParameters3D {
+            Shape = _exitShape, CollisionMask = 3, Exclude = exclude, Margin = .01f };
+        foreach (var offset in offsets[..count])
         {
             var candidate = ToGlobal(offset);
-            // Owned per call, released here: the parameters, the exclusion array and
-            // the returned dictionary otherwise all end up in the finalizer queue.
-            using var ray = PhysicsRayQueryParameters3D.Create(candidate+Vector3.Up*2.0f,candidate-Vector3.Up*2.1f,3);
-            var exclude = Excluded();
-            if (!ReferenceEquals(Driver, player)) exclude.Add(player.GetRid());
-            using var excludeOwner = (global::Godot.Collections.Array)exclude;
-            ray.Exclude = exclude;
-            using var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
+            ray.From = candidate + Vector3.Up * 2f;
+            ray.To = candidate - Vector3.Up * 2.1f;
+            using var hit = space.IntersectRay(ray);
             if (hit.Count == 0 || hit["normal"].AsVector3().Y < .82f) continue;
-            candidate = hit["position"].AsVector3()+Vector3.Up*.035f;
+            var ground = hit["position"].AsVector3();
+            var step = Math.Abs(ground.Y - GlobalPosition.Y);
+            if (step >= bestStep) continue;
+            candidate = ground + Vector3.Up * .035f;
             if (Math.Abs(candidate.Y-GlobalPosition.Y) > .65f || !player.CanStandAt(candidate)) continue;
-            _exitShape.Height = player.StandingBodyHeight; _exitShape.Radius = player.BodyRadius;
             var start = offset.X == 0
                 ? ToGlobal(new(0,0,Definition.HullSize.Z*.5f+.02f))
                 : ToGlobal(new(Math.Sign(offset.X)*(Definition.HullSize.X*.5f+.02f),0,offset.Z));
             start.Y = candidate.Y;
-            var sweepExclude = Excluded();
-            if (!ReferenceEquals(Driver, player)) sweepExclude.Add(player.GetRid());
-            using var sweepExcludeOwner = (global::Godot.Collections.Array)sweepExclude;
-            using var sweep = new PhysicsShapeQueryParameters3D { Shape = _exitShape,
-                Transform = new(Basis.Identity,start+Vector3.Up*(player.StandingBodyHeight*.5f+.025f)),
-                Motion = candidate-start, CollisionMask = 3, Exclude = sweepExclude, Margin = .01f };
+            sweep.Transform = new(Basis.Identity,start+Vector3.Up*(player.StandingBodyHeight*.5f+.025f));
+            sweep.Motion = candidate-start;
             // CastMotion explicitly ignores shapes already overlapped at its
             // origin. A thin fence beside the door must not be crossed on exit.
-            var overlap = GetWorld3D().DirectSpaceState.IntersectShape(sweep,1);
+            var overlap = space.IntersectShape(sweep,1);
             using var overlapOwner = (global::Godot.Collections.Array)overlap;
             if(overlap.Count>0)continue;
-            var travel = GetWorld3D().DirectSpaceState.CastMotion(sweep);
+            var travel = space.CastMotion(sweep);
             if (travel.Length >= 1 && travel[0] < .995f) continue;
-            feet = candidate; return true;
+            feet = candidate;
+            // Keep the first comfortable exit in door order. On a bank, keep
+            // the shallowest valid fallback while looking for level ground.
+            if (passengerOnly || Definition.Kind != VehicleKind.Niva ||
+                step <= FirstPersonController.MaximumStepHeight) return true;
+            bestStep = step;
         }
-        return false;
+        return float.IsFinite(bestStep);
     }
 
     private global::Godot.Collections.Array<Rid> Excluded()
@@ -716,12 +791,20 @@ public partial class VehicleController : CharacterBody3D
             brake.RotationDegrees = new(footBrake ? 8f : 0f, 0f, 0f);
     }
 
+    private float _shownWheelPhase = float.NaN, _shownSteering = float.NaN;
+
     private void UpdateVisuals(float delta)
     {
         if (delta == 0) UpdatePedalVisuals(0, false);
         ApplySteeringCollision();
-        for (var index = 0; index < _visualWheels.Length; index++)
-            _visualWheels[index].Rotation = new(_wheelPhase,_visualFrontWheel[index]?RoadWheelYaw(_steering):0,0);
+        if (delta <= 0 || _shownWheelPhase != _wheelPhase || _shownSteering != _steering)
+        {
+            _shownWheelPhase = _wheelPhase;
+            _shownSteering = _steering;
+            var yaw = RoadWheelYaw(_steering);
+            for (var index = 0; index < _visualWheels.Length; index++)
+                _visualWheels[index].Rotation = new(_wheelPhase, _visualFrontWheel[index] ? yaw : 0, 0);
+        }
         // Visually switching the lamps is a pure presentation write of the same
         // boolean; the native set only happens when Headlights actually changes.
         if(_lampsVisible!=Headlights)
@@ -768,7 +851,14 @@ public partial class VehicleController : CharacterBody3D
     /// </summary>
     private void SwingCharm(Node3D charm,float delta)
     {
-        if(delta<=0)return;
+        if (delta <= 0)
+        {
+            _charmAngle = _charmRate = Vector2.Zero;
+            _charmLastSpeed = Speed;
+            _charmPhase = 0f;
+            charm.Rotation = Vector3.Zero;
+            return;
+        }
         const float gravity=9.8f, omegaSquared=38f, damping=1.6f;
         var forwardAccel=Mathf.Clamp((Speed-_charmLastSpeed)/delta,-12f,12f);
         _charmLastSpeed=Speed;
@@ -797,6 +887,18 @@ public partial class VehicleController : CharacterBody3D
 
     private void Notice(string message){_notice=message;_noticeSeconds=2.5f;LastRefusal=message;}
 
+    internal string MovingHint()
+    {
+        if(_noticeSeconds>0)return _notice;
+        var pad=Driver?.CurrentInputDevice=="gamepad";
+        var state=ParkingBrake?InputBindingService.ActionHint("crouch",pad)+" снять с ручника"
+            : !EngineRunning?InputBindingService.ActionHint("carry_use",pad)+" завести"
+            : _mechanics?.GearLabel??Definition.DisplayName;
+        var station=Radio is {Enabled:true} radio?"   ·   "+radio.Display:string.Empty;
+        return $"{Mathf.RoundToInt(Math.Abs(Speed)*3.6f)} км/ч   ·   {state}"+station
+            +(pad?string.Empty:"   ·   F1 помощь");
+    }
+
     public string ControlHint()
     {
         if(_noticeSeconds>0)return _notice;
@@ -806,7 +908,7 @@ public partial class VehicleController : CharacterBody3D
         var state=Definition.Kind==VehicleKind.HorseCart
             ? HorseState switch {HorseDisposition.Wary=>"Лошадь насторожилась",HorseDisposition.Slowing=>"Лошадь сбавляет шаг",
                 HorseDisposition.Refusing=>"Лошадь отказывается идти вперёд",_=>"Лошадь спокойна"}
-            : $"{Math.Abs(Speed)*3.6f:0} км/ч · {(EngineRunning?"двигатель работает":"двигатель выключен")}"
+            : $"{Mathf.RoundToInt(Math.Abs(Speed)*3.6f)} км/ч   ·   {(EngineRunning?"двигатель работает":"двигатель выключен")}"
                 +(EngineRunning&&_mechanics is not null?" · "+_mechanics.GearLabel:string.Empty);
         var horse=Definition.Kind==VehicleKind.HorseCart;
         var parking=horse?"тормоз телеги":"стояночный тормоз";
@@ -870,7 +972,8 @@ public partial class VehicleController : CharacterBody3D
             ||version.ValueKind!=JsonValueKind.Number||!version.TryGetInt32(out var number)||number!=1)return false;
         Vector3 position;
         try{position=VehicleDefinition.ReadVector(record.GetProperty("position"));}catch{return false;}
-        if(!record.TryGetProperty("yawDegrees",out var yawValue)||!yawValue.TryGetSingle(out var yaw)||!float.IsFinite(yaw))return false;
+        if (!record.TryGetProperty("yawDegrees", out var yawValue) || yawValue.ValueKind != JsonValueKind.Number
+            || !yawValue.TryGetSingle(out var yaw) || !float.IsFinite(yaw)) return false;
         if(!_fleet.IsWithinTerrain(position))return false;
         var steering=0f;
         if(record.TryGetProperty("steeringRadians",out var steeringValue)
@@ -895,7 +998,9 @@ public partial class VehicleController : CharacterBody3D
         // both off; the optional reads keep every existing save loadable.
         HighBeams=record.TryGetProperty("highBeams",out var high)&&high.ValueKind==JsonValueKind.True;
         Wipers=record.TryGetProperty("wipers",out var wipers)&&wipers.ValueKind==JsonValueKind.True;
-        TotalTravelMetres=record.TryGetProperty("travelMetres",out var metres)&&metres.TryGetSingle(out var value)&&float.IsFinite(value)?Math.Max(0,value):0;
+        TotalTravelMetres = record.TryGetProperty("travelMetres", out var metres)
+            && metres.ValueKind == JsonValueKind.Number && metres.TryGetSingle(out var value)
+            && float.IsFinite(value) ? Math.Max(0, value) : 0;
         Radio?.Restore(record.TryGetProperty("radio",out var radio)&&radio.ValueKind==JsonValueKind.Object?radio:null);
         _babayFinish?.Call("restore_wear",
             record.TryGetProperty("paintWearV1", out var wear) && wear.ValueKind == JsonValueKind.String

@@ -63,7 +63,7 @@ public partial class Act1ConnectedWorld
         }
         _bathWetSwitch=Switch(true);
         _bathDrySwitch=Switch(false);
-        Action("tap","Долить воды из бачка",new(-.4f,.842f,1.975f),new(.215f,.182f,.174f),RefillBathWater);
+        _bathTapTarget=Action("tap","Долить воды из бачка",new(-.4f,.842f,1.975f),new(.215f,.182f,.174f),RefillBathWater);
         Action("rinse","Ополоснуть полок",new(1.13f,.486f,-1.69f),new(.37f,.09f,.64f),
             ()=>WashInMuncha(false));
         Action("basin","Умыться",new(1.59f,1.025f,-.98f),new(.456f,.18f,.45f),
@@ -110,11 +110,17 @@ public partial class Act1ConnectedWorld
         },true);
     }
 
+    private InteractionTarget? _bathTapTarget;
+    private bool BathTankHasWater => FacilityNumber(_facilityProps,"bathhouse/water","tankLadles",40)>=1;
+    private string BathWaterHint => BathTankHasWater
+        ? "Кадка пуста. Долей воды из бачка в предбаннике."
+        : "Воды не осталось ни в кадке, ни в бачке.";
+
     private async Task WashInMuncha(bool face)
     {
-        if(!BathFlag("ladle")){BathHint("Набери воды ковшом из кадки.");return;}
         var amount=FacilityNumber(_facilityProps,"bathhouse/water","ladles",8);
-        if(amount<1){BathHint("Вода кончилась. В предбаннике есть бачок.");return;}
+        if(amount<1){BathHint(BathWaterHint);return;}
+        if(!BathFlag("ladle")){BathHint("Набери воды ковшом из кадки.");return;}
         var change=BathChange("ladle",false);
         if(face) {change["wet"]=true;change["soap"]=false;}
         else change["rinsed"]=true;
@@ -159,7 +165,9 @@ public partial class Act1ConnectedWorld
             _bathWater.Scale=new(.85f+.15f*level,1,.85f+.15f*level);
         }
         bool full=BathFlag("ladle")&&level>0;
-        _bathLadleTarget!.Prompt=full?"Вылить воду обратно":"Зачерпнуть воды";
+        if (_bathTapTarget is not null)
+            _bathTapTarget.Prompt=level>=1?"Кадка полна":BathTankHasWater?"Долить воды из бачка":"Бачок пуст";
+        _bathLadleTarget!.Prompt=full?"Вылить воду обратно":level>0?"Зачерпнуть воды":"Проверить запас воды";
         if(!fresh&&_ladleSurface!.Visible==full)return;
         _ladleSurface!.Visible=full;
         var angles=full?new Vector3(0,-12,0):new Vector3(-13,-12,9);

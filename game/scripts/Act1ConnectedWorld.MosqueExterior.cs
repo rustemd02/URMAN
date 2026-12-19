@@ -11,18 +11,21 @@ namespace Urman.Godot;
 /// It is a typology reference, not a copy of a specific real building.</summary>
 public partial class Act1ConnectedWorld
 {
-    private void RestyleVillageMosque()
+    private IEnumerable<System.Action> MosqueExteriorJobs()
     {
         var core = GetNode<Node3D>("Act1CoreWorldGreybox");
         var complex = core.GetNode<Node3D>("VillageMosqueComplex");
         var room = _mosqueRoom ?? throw new InvalidOperationException("The mosque room is built before its exterior.");
-        BuildMosqueWeatherboards(room);
-        BuildMosqueCasings(room);
-        BuildMosqueAccessibleMinaret();
-        BuildMosqueAdhanControl(room.GetNode<Node3D>("MosqueMinaretGallery/AzanMicrophone"));
-        BuildMosqueRoofWithStairOpening();
-        complex.SetMeta("exteriorStyle", "Restored painted weatherboards, paired sash, carved cornice, folded iron and lantern");
-        complex.SetMeta("presentationOnly", false);
+        yield return () => BuildMosqueWeatherboards(room);
+        yield return () => BuildMosqueCasings(room);
+        yield return BuildMosqueAccessibleMinaret;
+        yield return () => BuildMosqueAdhanControl(room.GetNode<Node3D>("MosqueMinaretGallery/AzanMicrophone"));
+        yield return () =>
+        {
+            BuildMosqueRoofWithStairOpening();
+            complex.SetMeta("exteriorStyle", "Restored painted weatherboards, paired sash, carved cornice, folded iron and lantern");
+            complex.SetMeta("presentationOnly", false);
+        };
     }
 
     private const string MosqueTimberColour = "518982";

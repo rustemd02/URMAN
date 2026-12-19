@@ -5,6 +5,12 @@ namespace Urman.Godot;
 /// <summary>Surface family the tyre model uses for its friction coefficient.</summary>
 public enum VehicleSurfaceKind { Road, Snow, Ice }
 
+internal readonly record struct TyreContacts(VehicleSurfaceKind FrontA, VehicleSurfaceKind FrontB,
+    VehicleSurfaceKind RearA, VehicleSurfaceKind RearB)
+{
+    internal static TyreContacts Uniform(VehicleSurfaceKind surface) => new(surface, surface, surface, surface);
+}
+
 /// <summary>
 /// Vehicle mechanics data for one authored vehicle, loaded from
 /// <c>content/vehicles/*.json</c>. The field set mirrors the tunables of the
@@ -101,6 +107,12 @@ public sealed class VehicleMechanics
     // Speed-limit overflow damper, softened from .8: the drivetrain is already
     // cut above the limit, so this is only a settle, not a fake wall.
     private const float OverLimitDragFactor = .45f;
+
+    private static float LimitBlend(float distance, float width)
+    {
+        var t = Math.Clamp(distance / width, 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
 
     private readonly VehicleMechanicsProfile _profile;
     private readonly float _wheelBase;
@@ -206,16 +218,26 @@ public sealed class VehicleMechanics
     /// </summary>
     public void Step(float dt, float throttleInput, float steerRadians, bool serviceBrake,
         bool parkingBrake, bool engineRunning, float speedFactor, VehicleSurfaceKind surface)
+        => StepWithContacts(dt, throttleInput, steerRadians, serviceBrake, parkingBrake, engineRunning,
+            speedFactor, TyreContacts.Uniform(surface));
+
+    internal void StepWithContacts(float dt, float throttleInput, float steerRadians, bool serviceBrake,
+        bool parkingBrake, bool engineRunning, float speedFactor, TyreContacts contacts)
     {
         dt = Math.Clamp(dt, .0005f, .05f);
         var forwardLimit = Math.Max(.25f, _maxForwardSpeed * Math.Clamp(speedFactor, .1f, 1f));
         var reverseLimit = Math.Max(.15f, _maxReverseSpeed * Math.Clamp(speedFactor, .1f, 1f));
-        var surfaceGrip = surface switch
+        float Grip(VehicleSurfaceKind surface) => surface switch
         {
             VehicleSurfaceKind.Snow => _profile.SnowGrip,
             VehicleSurfaceKind.Ice => _profile.IceGrip,
             _ => _profile.PeakGrip,
         };
+        // The two-axle model splits each axle load equally across its tyres.
+        // Keep longitudinal load transfer and use the same limits for spin and force.
+        var frontGrip = .5f * (Grip(contacts.FrontA) + Grip(contacts.FrontB));
+        var rearGrip = .5f * (Grip(contacts.RearA) + Grip(contacts.RearB));
+        var surfaceGrip = .5f * (frontGrip + rearGrip);
         var throttle = Math.Clamp(throttleInput, -1f, 1f);
 
         // A direction change is a brake command until the car comes to rest.
@@ -318,8 +340,13 @@ public sealed class VehicleMechanics
         if (trip <= .02f && !clutchIn && speedAbs > .5f)
             engineTorque = -_profile.EngineBrakingTorque;
         var wheelDrive = clutchIn || _serviceBraking ? 0f : engineTorque * totalRatio * DriveEfficiency;
-        if (_forwardSpeed > forwardLimit && wheelDrive > 0) wheelDrive = 0;
-        if (_forwardSpeed < -reverseLimit && wheelDrive < 0) wheelDrive = 0;
+        // Ease drive out before the cap and resistance in after it. Leave
+        // opposing torque (engine braking) and the brake circuits untouched.
+        var limit = _forwardSpeed < 0f ? reverseLimit : forwardLimit;
+        var headroom = limit - speedAbs;
+        var band = Math.Clamp(limit * .04f, .08f, .65f);
+        if (headroom < band && wheelDrive * _forwardSpeed > 0f)
+            wheelDrive *= LimitBlend(headroom, band);
 
         // ---- Brakes (GEVP Brake.max_torque / max_handbrake_torque) --------
         var brakeTorqueFront = 0f;
@@ -365,13 +392,13 @@ public sealed class VehicleMechanics
         var slipRatioFront = (_frontSpin * _wheelRadius - _forwardSpeed) / Math.Max(speedAbs, 1f);
         var slipRatioRear = (_rearSpin * _wheelRadius - _forwardSpeed) / Math.Max(speedAbs, 1f);
 
-        AxleForces(slipRatioFront, slipAngleFront, frontLoad, surfaceGrip,
+        AxleForces(slipRatioFront, slipAngleFront, frontLoad, frontGrip,
             out var frontLongitudinal, out var frontLateral);
-        AxleForces(slipRatioRear, slipAngleRear, rearLoad, surfaceGrip,
+        AxleForces(slipRatioRear, slipAngleRear, rearLoad, rearGrip,
             out var rearLongitudinal, out var rearLateral);
 
-        var frontFriction = surfaceGrip * frontLoad;
-        var rearFriction = surfaceGrip * rearLoad;
+        var frontFriction = frontGrip * frontLoad;
+        var rearFriction = rearGrip * rearLoad;
         UpdateAxleSpin(ref _frontSpin, wheelDrive * _profile.FrontTorqueSplit, brakeTorqueFront,
             frontLongitudinal, totalRatio, SpinDamping(frontLongitudinal, frontFriction, speedReference), dt);
         UpdateAxleSpin(ref _rearSpin, wheelDrive * (1 - _profile.FrontTorqueSplit), brakeTorqueRear,
@@ -380,8 +407,8 @@ public sealed class VehicleMechanics
         // wheels that will actually push the chassis this tick.
         slipRatioFront = (_frontSpin * _wheelRadius - _forwardSpeed) / Math.Max(speedAbs, 1f);
         slipRatioRear = (_rearSpin * _wheelRadius - _forwardSpeed) / Math.Max(speedAbs, 1f);
-        AxleForces(slipRatioFront, slipAngleFront, frontLoad, surfaceGrip, out frontLongitudinal, out frontLateral);
-        AxleForces(slipRatioRear, slipAngleRear, rearLoad, surfaceGrip, out rearLongitudinal, out rearLateral);
+        AxleForces(slipRatioFront, slipAngleFront, frontLoad, frontGrip, out frontLongitudinal, out frontLateral);
+        AxleForces(slipRatioRear, slipAngleRear, rearLoad, rearGrip, out rearLongitudinal, out rearLateral);
 
         _slipRatio = Math.Max(Math.Abs(slipRatioFront), Math.Abs(slipRatioRear));
         _slipAngle = Math.Max(Math.Abs(slipAngleFront), Math.Abs(slipAngleRear));
@@ -397,8 +424,9 @@ public sealed class VehicleMechanics
             * (CreepResistanceShare + (1f - CreepResistanceShare)
                 * Math.Clamp(speedAbs / ResistanceFullSpeed, 0, 1));
         var rolling = Math.Min(rollingMagnitude, mass * speedAbs / dt) * Math.Sign(_forwardSpeed);
-        if (_forwardSpeed > forwardLimit) drag += surfaceGrip * mass * OverLimitDragFactor;
-        if (_forwardSpeed < -reverseLimit) drag -= surfaceGrip * mass * OverLimitDragFactor;
+        if (headroom < 0f)
+            drag += Math.Sign(_forwardSpeed) * surfaceGrip * mass * OverLimitDragFactor
+                * LimitBlend(-headroom, band);
         var longitudinalForce = frontLongitudinal + rearLongitudinal - drag - rolling;
         var lateralForce = frontLateral + rearLateral;
         var yawMoment = -frontArm * frontLateral + rearArm * rearLateral;

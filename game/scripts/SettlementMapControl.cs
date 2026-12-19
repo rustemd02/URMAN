@@ -9,6 +9,9 @@ namespace Urman.Godot;
 public partial class SettlementMapControl : Control, IAccessibilitySettingsTarget
 {
     private SettlementRegistry? _registry;
+    private readonly List<(Vector2 A, Vector2 B, bool Closed)> _knownLanes = [];
+    private readonly List<Vector2> _knownHomes = [];
+    private readonly Vector2[] _carArrow = new Vector2[4];
     private SettlementMap? _map;
     private object? _sessionIdentity;
     private string[] _located = [];
@@ -16,6 +19,7 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
     private readonly HashSet<Vector2I> _pendingExplorationCells = [];
     private Vector2? _photoForestEntryMapPosition;
     private Vector2? _navigationPlayerPosition;
+    private Vector2? _parkedNiva;
     private Vector2? _navigationPlayerForward;
     private Vector2? _navigationObjectivePosition;
     private string? _navigationObjectiveLabel;
@@ -51,6 +55,7 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
 
     public override void _Ready()
     {
+        AddToGroup("notebook_street_sketch");
         AddToGroup(AccessibilityPresentation.TargetGroup);
         ClipContents = true;
         MouseFilter = MouseFilterEnum.Pass;
@@ -138,16 +143,24 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
             ? objectiveLabel.Trim() : null;
         if (objectiveLabel is null) objectivePosition = null;
 
+        Vector2? parked = null;
+        if (playerPosition.HasValue && IsInsideTree()
+            && GetTree().GetFirstNodeInGroup("vehicle_fleet") is VehicleFleet fleet
+            && fleet.ParkedNivaForNotebook(_sessionIdentity) is { } car && car.IsFinite()
+            && _exploredCells.Contains(RuntimeBridge.MapExplorationCell(car)))
+            parked = new Vector2(car.X, car.Z);
+        var parkingChanged = parked != _parkedNiva;
         var objectiveLocationChanged = _navigationObjectivePosition != objectivePosition;
         var targetChanged = objectiveLocationChanged
             || !StringComparer.Ordinal.Equals(_navigationObjectiveLabel, objectiveLabel);
         var changed = _navigationPlayerPosition != playerPosition || _navigationPlayerForward != playerForward
-            || targetChanged;
+            || targetChanged || parkingChanged;
         if (!changed) return;
         var navigationPointRemoved = (_navigationPlayerPosition is not null && playerPosition is null)
             || (_navigationObjectivePosition is not null && objectivePosition is null);
 
         _navigationPlayerPosition = playerPosition;
+        _parkedNiva = parked;
         _navigationPlayerForward = playerForward;
         _navigationObjectivePosition = objectivePosition;
         _navigationObjectiveLabel = objectiveLabel;
@@ -156,7 +169,7 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         var fitNewObjective = objectivePosition is not null && objectiveLocationChanged;
         var pointsOutsideFit = (playerPosition is { } player && !_fitBounds.HasPoint(player))
             || (objectivePosition is { } objective && !_fitBounds.HasPoint(objective));
-        if (initialFit || fitNewObjective || navigationPointRemoved || pointsOutsideFit)
+        if (initialFit || fitNewObjective || navigationPointRemoved || pointsOutsideFit || parkingChanged)
         {
             _fitBounds = FitKnownArea();
             if (initialFit || fitNewObjective)
@@ -173,6 +186,7 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
     private void ClearNavigation()
     {
         _navigationPlayerPosition = null;
+        _parkedNiva = null;
         _navigationPlayerForward = null;
         _navigationObjectivePosition = null;
         _navigationObjectiveLabel = null;
@@ -320,25 +334,75 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
 
     private Rect2 FitKnownArea()
     {
+        _knownLanes.Clear();
+        _knownHomes.Clear();
         var points = new List<Vector2>();
         if (_registry is null) return new(-10, -10, 20, 20);
         foreach (var edge in _registry.Graph.Edges.Values.Where(IsDrawableRoad))
         {
             if (!_registry.Graph.Nodes.TryGetValue(edge.A, out var a)
                 || !_registry.Graph.Nodes.TryGetValue(edge.B, out var b)) continue;
-            points.AddRange(ExploredSegments(a.Position, b.Position)
-                .SelectMany(segment => new[] { segment.Start, segment.End }));
+            foreach (var segment in ExploredSegments(a.Position, b.Position))
+            {
+                points.Add(segment.Start);
+                points.Add(segment.End);
+                if ((edge.Modes & SettlementTravelMode.Car) != 0)
+                    _knownLanes.Add((segment.Start, segment.End, edge.WinterBlocked));
+            }
         }
+        foreach (var building in _registry.Buildings.Values)
+            if (IsPrimary(building) && IsExplored(building)) _knownHomes.Add(Xz(building.Position));
         points.AddRange(_registry.Buildings.Values.Where(IsExplored).SelectMany(building =>
             building.Footprint.Count > 0 ? building.Footprint.Select(Xz) : new[] { Xz(building.Position) }));
         points.AddRange(_registry.AccessPoints.Values.Where(access => IsExplored(access.Position)).Select(access => Xz(access.Position)));
         if (_photoForestEntryMapPosition is { } forestEntry) points.Add(forestEntry);
         if (_navigationPlayerPosition is { } playerPosition) points.Add(playerPosition);
+        if (_parkedNiva is { } parked) points.Add(parked);
         if (_navigationObjectivePosition is { } objectivePosition) points.Add(objectivePosition);
         if (points.Count == 0) return new(-10, -10, 20, 20);
         var min = new Vector2(points.Min(p => p.X), points.Min(p => p.Y));
         var max = new Vector2(points.Max(p => p.X), points.Max(p => p.Y));
         return new Rect2(min, max - min).Grow(12);
+    }
+
+    internal bool HasDrivingSketch(object? session) => session is not null
+        && ReferenceEquals(session, _sessionIdentity) && _knownLanes.Count > 0;
+
+    // North stays fixed like the notebook. Only the marker turns with the car.
+    internal void DrawDrivingSketch(Control canvas, object? session, Vector3 position, Vector3 forward)
+    {
+        if (!HasDrivingSketch(session)) return;
+        var rect = new Rect2(Vector2.Zero, canvas.Size);
+        var centre = rect.GetCenter();
+        var origin = new Vector2(position.X, position.Z);
+        var scale = canvas.Size.X / 72f;
+        var ink = new Color(.035f,.078f,.095f,.90f);
+        var gold = new Color(1f,.77f,.39f);
+        var paper = _highContrast ? Colors.White : new Color(.89f,.86f,.72f);
+        canvas.DrawRect(rect, ink);
+        var bounds = rect.Grow(-7f);
+        foreach (var home in _knownHomes)
+        {
+            var dot = centre + (home - origin) * scale;
+            if (bounds.HasPoint(dot)) canvas.DrawCircle(dot, 2.4f, gold);
+        }
+        foreach (var lane in _knownLanes)
+        {
+            var a = centre + (lane.A - origin) * scale;
+            var b = centre + (lane.B - origin) * scale;
+            if (!ClipSegment(bounds, ref a, ref b)) continue;
+            var closed = lane.Closed && VillageSeason.Winter;
+            canvas.DrawLine(a, b, closed ? new Color(.91f,.48f,.33f) : paper, closed ? 2f : 4f, true);
+        }
+        canvas.DrawRect(rect.Grow(-1), paper, false, 1f);
+        var dir = new Vector2(forward.X, forward.Z).Normalized();
+        var side = dir.Orthogonal();
+        canvas.DrawCircle(centre, 10f, ink);
+        _carArrow[0] = centre + dir * 9f;
+        _carArrow[1] = centre - dir * 6f + side * 6f;
+        _carArrow[2] = centre - dir * 3f;
+        _carArrow[3] = centre - dir * 6f - side * 6f;
+        canvas.DrawColoredPolygon(_carArrow, gold);
     }
 
     private static bool IsDrawableRoad(SettlementGraphEdge edge) =>
@@ -463,6 +527,30 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
             if (markerPosition is { } point && viewport.Grow(-navigationMarkerRadius).HasPoint(point))
                 occupied.Add(new Rect2(point - Vector2.One * navigationMarkerRadius,
                     Vector2.One * navigationMarkerRadius * 2).Grow(2));
+        }
+        if (_parkedNiva is { } parked)
+        {
+            var p = Screen(parked);
+            var r = navigationMarkerRadius;
+            var box = new Rect2(p - Vector2.One * r, Vector2.One * (2f * r));
+            if (viewport.Encloses(box) && !occupied.Any(other => other.Intersects(box)))
+            {
+                var paint = _highContrast ? ink : Color.FromHtml("355841");
+                _canvas.DrawCircle(p, r, paper);
+                _canvas.DrawCircle(p, .85f * r, paint);
+                // A light car silhouette remains legible when no label fits.
+                _canvas.DrawRect(new Rect2(p.X - .61f*r, p.Y - .1f*r, 1.22f*r, .4f*r), paper);
+                _canvas.DrawRect(new Rect2(p.X - .37f*r, p.Y - .43f*r, .74f*r, .38f*r), paper);
+                foreach (var side in new[] { -1f, 1f })
+                    _canvas.DrawCircle(p + new Vector2(side * .39f, .32f) * r, .13f * r, paper);
+                occupied.Add(box.Grow(2));
+                var lines = new[] { "Нива бабая" };
+                if (PlaceLabel(p, lines, occupied, text) is { } label)
+                {
+                    DrawLabel(lines, label, text, ink, paper);
+                    occupied.Add(label.Grow(3));
+                }
+            }
         }
         foreach (var building in map.Buildings.Where(IsPrimary))
         {
@@ -633,8 +721,9 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
     private static bool ClipSegment(Rect2 rect, ref Vector2 a, ref Vector2 b)
     {
         var start = a; var d = b - a; var lo = 0f; var hi = 1f;
-        foreach (var (p, q) in new[] { (-d.X, start.X - rect.Position.X), (d.X, rect.End.X - start.X),
-            (-d.Y, start.Y - rect.Position.Y), (d.Y, rect.End.Y - start.Y) })
+        ReadOnlySpan<(float, float)> planes = [(-d.X, start.X - rect.Position.X), (d.X, rect.End.X - start.X),
+            (-d.Y, start.Y - rect.Position.Y), (d.Y, rect.End.Y - start.Y)];
+        foreach (var (p, q) in planes)
         {
             if (Math.Abs(p) < .000001f) { if (q < 0) return false; continue; }
             var r = q / p;

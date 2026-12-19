@@ -8,7 +8,7 @@ namespace Urman.Godot;
 public partial class FirstPersonController
 {
     internal sealed record BodyFootwear(MeshInstance3D Node, ArrayMesh Boots, ArrayMesh Indoor,
-        Material? BootMaterial, Skin Skin, NodePath Skeleton, Transform3D LocalPose);
+        Material? BootMaterial, Skin Skin, NodePath Skeleton, Transform3D LocalPose, ArrayMesh Stored);
     private readonly List<BodyFootwear> _bodyFootwear = new();
     private bool _indoorFootwear;
     internal IReadOnlyList<BodyFootwear> FootwearPresentation => _bodyFootwear;
@@ -26,11 +26,16 @@ public partial class FirstPersonController
                 var node = selected.Single(mesh => mesh.Name == $"{BodyPrefix}_Boot{side}_LOD0");
                 if (node.Mesh is not ArrayMesh original || node.Skin is not { } skin)
                     throw new InvalidOperationException("The final player ankle must have its existing mesh and skin.");
-                staged.Add(new(node, original, Act1ConnectedWorld.CreateIndoorFootwearMesh(original),
-                    node.MaterialOverride, skin, node.Skeleton, node.Transform));
+                var stored = new ArrayMesh { ResourceName = original.ResourceName + "_StoredOnMosqueShelf" };
+                try
+                {
+                    var indoor = Act1ConnectedWorld.CreateIndoorFootwearMesh(original, stored);
+                    staged.Add(new(node, original, indoor, node.MaterialOverride, skin, node.Skeleton, node.Transform, stored));
+                }
+                catch { stored.Dispose(); throw; }
             }
         }
-        catch { foreach (var item in staged) item.Indoor.Dispose(); throw; }
+        catch { foreach (var item in staged) { item.Indoor.Dispose(); item.Stored.Dispose(); } throw; }
         _bodyFootwear.AddRange(staged);
         ProjectIndoorFootwear(_indoorFootwear);
     }

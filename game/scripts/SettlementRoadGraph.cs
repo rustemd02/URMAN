@@ -55,7 +55,14 @@ public sealed class SettlementRoadGraph
     // not reconstruct its own dictionary of neighbor lists.
     private SettlementGraphEdge[]? _reachabilityEdges;
     private Dictionary<string,int[]>? _reachabilityAdjacency;
-    private SettlementGraphEdge[]? _vehicleNearestEdges;
+    // Outside map-scale coordinates use the unpruned calculation.
+    private static bool WithinProjectionBounds(SettlementPoint p) =>
+        Math.Abs(p.X) < 1e6 && Math.Abs(p.Z) < 1e6;
+    private readonly record struct VehicleSegment(SettlementGraphEdge Edge, SettlementPoint A, SettlementPoint B)
+    {
+        public bool Cullable { get; } = WithinProjectionBounds(A) && WithinProjectionBounds(B);
+    }
+    private VehicleSegment[]? _vehicleNearestEdges;
     private readonly HashSet<string> _blockedRoads = new(StringComparer.Ordinal);
     // Authored vehicle drive envelope (see CarTravelPolicy). Written only by
     // SetCarTravelPolicy; the yard cell index and blocked boxes are built there
@@ -635,20 +642,40 @@ public sealed class SettlementRoadGraph
         (SettlementGraphEdge Edge, SettlementPoint Point, double Distance)? nearest=null;
         if(mode is SettlementTravelMode.Car or SettlementTravelMode.Motorcycle or SettlementTravelMode.HorseCart)
         {
-            // Only immutable mode membership is cached. Rebuild invalidates it;
-            // blocked roads, winter and gates still run through Allowed below.
-            // Combined/unknown modes retain the original exhaustive path.
+            // Endpoints and membership are immutable until the next rebuild.
+            // Gates, blocked roads and user filters remain live on every query.
             _vehicleNearestEdges??=_edges.Values.Where(static edge=>
-                (edge.Modes&(SettlementTravelMode.Car|SettlementTravelMode.Motorcycle|SettlementTravelMode.HorseCart))!=0).ToArray();
-            foreach(var edge in _vehicleNearestEdges) Consider(edge);
+                (edge.Modes&(SettlementTravelMode.Car|SettlementTravelMode.Motorcycle|SettlementTravelMode.HorseCart))!=0)
+                .Select(edge=>new VehicleSegment(edge,_nodes[edge.A].Position,_nodes[edge.B].Position)).ToArray();
+            var bounded = WithinProjectionBounds(point);
+            foreach(ref readonly var segment in _vehicleNearestEdges.AsSpan())
+            {
+                if (!Eligible(segment.Edge)) continue;
+                if (bounded && segment.Cullable && nearest is { } current)
+                {
+                    // The segment must intersect the square enclosing the best
+                    // distance circle. Leave ties and sub-micron roundoff to
+                    // the original projection and ordinal comparison.
+                    var r = current.Distance + 1e-6;
+                    if (segment.A.X < point.X-r && segment.B.X < point.X-r
+                        || segment.A.X > point.X+r && segment.B.X > point.X+r
+                        || segment.A.Z < point.Z-r && segment.B.Z < point.Z-r
+                        || segment.A.Z > point.Z+r && segment.B.Z > point.Z+r) continue;
+                }
+                Consider(segment.Edge, segment.A, segment.B);
+            }
         }
-        else foreach(var edge in _edges.Values) Consider(edge);
+        else foreach(var edge in _edges.Values)
+            if (Eligible(edge)) Consider(edge, _nodes[edge.A].Position, _nodes[edge.B].Position);
         return nearest;
 
-        void Consider(SettlementGraphEdge edge)
+        bool Eligible(SettlementGraphEdge edge) =>
+            (streetId is null || edge.StreetId == streetId) && Allowed(edge,mode,winter)
+            && (filter is null || filter(edge));
+
+        void Consider(SettlementGraphEdge edge, SettlementPoint a, SettlementPoint b)
         {
-            if((streetId is not null && edge.StreetId!=streetId) || !Allowed(edge,mode,winter) || (filter is not null && !filter(edge)))return;
-            var projection=Project(point,_nodes[edge.A].Position,_nodes[edge.B].Position).Point;
+            var projection=Project(point,a,b).Point;
             var distance=projection.DistanceXZ(point);
             // Match the existing distance/ordinal ordering, including NaN and
             // exact ties, without materializing a sorted sequence per query.

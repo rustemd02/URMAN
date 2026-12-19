@@ -216,7 +216,7 @@ public static class Act1WorldLayout
 /// the grade path move from the roadside strip east of the zīrat road (x≈6.6,
 /// z −70…−88) to a vacant field behind the last western holding's kitchen gardens:
 /// plot x −22.4…−9.1, z −74…−88, entered from the road by a short snow-trodden path
-/// and a small open gate. The road, its drainage, the culvert and the route trace tag
+/// and a small open gate. The road, its drainage, and the route trace tag
 /// stay on the axis where the Act I clues live; the two family inscriptions keep their
 /// authored offsets relative to the path reading point, so the reading geometry is the
 /// same, only translated.
@@ -226,12 +226,7 @@ public static class ZiratPlotLayout
     /// <summary>East picket fence with the open gate, facing the road (kit fence yaw 90°).</summary>
     public static readonly Vector3 GateFenceAnchor = new(-9.06f, 0f, -81f);
 
-    /// <summary>Authored grade path: it enters through the gate and runs west into the plot.</summary>
-    public static readonly Vector3 PathAnchor = new(-9.45f, 0f, -81f);
-
-    /// <summary>Marker group reference anchors; the individual stones are recomposed below.</summary>
-    public static readonly Vector3 LowMarkerAnchor = new(-11.3f, 0f, -81f);
-    public static readonly Vector3 FarMarkerAnchor = new(-20.0f, 0f, -81f);
+    public static readonly Vector3 ReadingStand = new(-11.0532f, 0f, -80.6448f);
 
     /// <summary>Birch windbreak belt, a column outside the west fence (yaw 270°).</summary>
     public static readonly Vector3 BirchWindbreakAnchor = new(-31.5f, 0f, -81f);
@@ -251,33 +246,37 @@ public static class ZiratPlotLayout
         new(-2.5f, -79.9f), new(-5.6f, -80.3f), new(-9.1f, -80.55f)
     ];
 
-    /// <summary>
-    /// The thirteen kit stones recomposed as two quiet rows that face north (yaw 0,
-    /// the authored front): the family pair keeps its exact path-relative offsets so
-    /// the compiled inscriptions are read from the same place as before; the other
-    /// stones take the north and south rows. Names are the authored kit nodes.
-    /// </summary>
-    public readonly record struct StonePlacement(string NodeName, float X, float Z, float YawDegrees);
+    // Three groups with a clear central aisle. Each grave extends west of its headstone.
+    public readonly record struct StonePlacement(string NodeName, float X, float Z, bool Enclosed = false);
 
     public static readonly StonePlacement[] RelocatedStones =
     [
-        // The family pair — exact translation of the old reading geometry (yaw 0).
-        new("ZiratMarkerGroup_Low_Marker_00_LOD0", -11.57f, -81.58f, 0f),
-        new("ZiratMarkerGroup_Low_Marker_01_LOD0", -10.87f, -82.66f, 0f),
-        // Near row flanking the entrance path.
-        new("ZiratMarkerGroup_Low_Marker_02_LOD0", -13.60f, -79.70f, -6f),
-        new("ZiratMarkerGroup_Low_Marker_03_LOD0", -15.20f, -82.80f, 6f),
-        new("ZiratMarkerGroup_Low_Marker_04_LOD0", -14.10f, -84.30f, -9f),
-        new("ZiratMarkerGroup_Low_Companion_00_LOD0", -12.40f, -83.60f, 8f),
-        new("ZiratMarkerGroup_Low_Companion_01_LOD0", -16.30f, -85.60f, -4f),
-        // Back row along the west fence.
-        new("ZiratMarkerGroup_Far_Marker_00_LOD0", -19.70f, -79.60f, 7f),
-        new("ZiratMarkerGroup_Far_Marker_01_LOD0", -20.70f, -80.80f, -5f),
-        new("ZiratMarkerGroup_Far_Marker_02_LOD0", -19.00f, -84.30f, 9f),
-        new("ZiratMarkerGroup_Far_Marker_03_LOD0", -19.90f, -85.50f, -8f),
-        new("ZiratMarkerGroup_Far_Companion_00_LOD0", -20.90f, -78.70f, 3f),
-        new("ZiratMarkerGroup_Far_Companion_01_LOD0", -21.10f, -86.80f, -6f),
+        new("ZiratMarkerGroup_Low_Marker_00_LOD0", -11.54f, -81.86f),
+        new("ZiratMarkerGroup_Low_Marker_01_LOD0", -10.78f, -82.85f),
+        new("ZiratMarkerGroup_Low_Marker_02_LOD0", -10.59f, -75.00f),
+        new("ZiratMarkerGroup_Low_Marker_03_LOD0", -10.98f, -76.55f, true),
+        new("ZiratMarkerGroup_Low_Marker_04_LOD0", -10.72f, -78.15f),
+        new("ZiratMarkerGroup_Low_Marker_05_LOD0", -11.11f, -79.55f),
+        new("ZiratMarkerGroup_Low_Marker_06_LOD0", -10.85f, -85.15f),
+        new("ZiratMarkerGroup_Low_Marker_07_LOD0", -10.59f, -86.65f),
+        new("ZiratMarkerGroup_Far_Marker_00_LOD0", -14.71f, -75.00f),
+        new("ZiratMarkerGroup_Far_Marker_01_LOD0", -14.45f, -76.55f),
+        new("ZiratMarkerGroup_Far_Marker_02_LOD0", -14.19f, -78.15f, true),
+        new("ZiratMarkerGroup_Far_Marker_03_LOD0", -14.58f, -79.55f),
+        new("ZiratMarkerGroup_Far_Marker_04_LOD0", -14.32f, -82.25f),
+        new("ZiratMarkerGroup_Far_Marker_05_LOD0", -14.71f, -83.70f),
+        new("ZiratMarkerGroup_Far_Marker_06_LOD0", -14.45f, -85.15f, true),
+        new("ZiratMarkerGroup_Far_Marker_07_LOD0", -14.19f, -86.65f),
+        new("ZiratMarkerGroup_Far_Marker_08_LOD0", -19.08f, -75.00f),
+        new("ZiratMarkerGroup_Far_Marker_09_LOD0", -18.82f, -76.55f),
+        new("ZiratMarkerGroup_Far_Marker_10_LOD0", -19.21f, -78.15f),
+        new("ZiratMarkerGroup_Far_Marker_11_LOD0", -18.95f, -79.55f),
+        new("ZiratMarkerGroup_Far_Marker_12_LOD0", -18.69f, -82.25f, true),
+        new("ZiratMarkerGroup_Far_Marker_13_LOD0", -19.08f, -83.70f),
+        new("ZiratMarkerGroup_Far_Marker_14_LOD0", -18.82f, -85.15f),
+        new("ZiratMarkerGroup_Far_Marker_15_LOD0", -19.21f, -86.65f),
     ];
+
     // PhotoWorlds semantic anchors. Each anchor maps to the authored safe node
     // name used as `Anchors/{name}` in the village/world scenes. An unknown or
     // missing anchor resolves to the named fallback (PW_HOME_TABLE's safe node)
