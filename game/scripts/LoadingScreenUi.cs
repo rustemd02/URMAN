@@ -9,7 +9,6 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
     private PanelContainer _panel = null!;
     private Label _title = null!;
     private Label _detail = null!;
-    private LoadingSpinner _spinner = null!;
     private Label _resourceProgress = null!;
     private Button? _cancelButton;
     private Action? _cancel;
@@ -145,7 +144,6 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
         _detail.AddThemeColorOverride("font_color", palette.TextMuted);
         _resourceProgress.AddThemeColorOverride("font_color", palette.TextMuted);
         _loadingWord.AddThemeColorOverride("font_color", palette.Text);
-        _spinner.SetPresentation(palette.Accent, palette.Line, settings.ReducedMotion);
         if (_polaroids is not null) _polaroids.ReducedMotion = settings.ReducedMotion;
     }
 
@@ -224,8 +222,6 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
         content.AddThemeConstantOverride("separation", 4);
         row.AddChild(content);
 
-        _spinner = new LoadingSpinner { Visible = false };
-
         _title = new Label
         {
             Text = _titleText,
@@ -274,38 +270,4 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
         ApplyAccessibilitySettings(_accessibility);
     }
 
-}
-
-internal partial class LoadingSpinner : Control
-{
-    private float _angle;
-    private Color _accent = Colors.White;
-    private Color _track = Colors.Gray;
-    private bool _reducedMotion;
-
-    public override void _Process(double delta)
-    {
-        if (_reducedMotion) return;
-        _angle = Mathf.Wrap(_angle + (float)delta * 2.2f, 0f, Mathf.Tau);
-        QueueRedraw();
-    }
-
-    public void SetPresentation(Color accent, Color track, bool reducedMotion)
-    {
-        _accent = accent;
-        _track = track;
-        _reducedMotion = reducedMotion;
-        SetProcess(!reducedMotion);
-        QueueRedraw();
-    }
-
-    public override void _Draw()
-    {
-        var center = Size * 0.5f;
-        DrawArc(center, 22, 0, Mathf.Tau, 48, _track, 2, true);
-        var start = _reducedMotion ? -Mathf.Pi * 0.5f : _angle;
-        DrawArc(center, 22, start, start + Mathf.Pi * 1.2f, 40, _accent, 3, true);
-        var marker = center + new Vector2(Mathf.Cos(start), Mathf.Sin(start)) * 22;
-        DrawCircle(marker, 3, _accent);
-    }
 }

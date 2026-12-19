@@ -16,15 +16,17 @@ public partial class FirstPersonController
     private Label? _remarkLabel;
     private Tween? _remarkTween;
     private int _pausedRemarkRevision;
+    private bool _approachGreeting;
 
     /// <summary>The remark currently on screen, or empty.</summary>
     public string CurrentRemark => _remarkLabel is { Visible: true } label && label.Modulate.A > 0 ? label.Text : string.Empty;
 
     internal double RemarkDuration => RemarkSeconds + (_accessibility.ReducedMotion ? 0 : RemarkFadeInSeconds + RemarkFadeOutSeconds);
 
-    public void ShowRemark(string speaker, string line)
+    public void ShowRemark(string speaker, string line, bool greeting = false)
     {
         if (ModalOpen || string.IsNullOrWhiteSpace(line)) return;
+        _approachGreeting = greeting;
         var label = EnsureRemarkLabel();
         label.Text = $"{speaker}: {line}";
         label.Visible = true;
@@ -50,6 +52,15 @@ public partial class FirstPersonController
             || _remarkTween is not { } tween || !tween.IsValid()) return;
         if (paused)
         {
+            // A conversation supersedes an ambient greeting. A book or a
+            // pause menu should still give the player time to read the line.
+            if (_approachGreeting && GetTree().GetFirstNodeInGroup("dialogue_ui") is DialogueUi { IsOpen: true })
+            {
+                tween.Kill();
+                _remarkTween = null;
+                label.Visible = false;
+                return;
+            }
             _pausedRemarkRevision = PresentationTransformRevision;
             tween.Pause();
             label.Visible = false;

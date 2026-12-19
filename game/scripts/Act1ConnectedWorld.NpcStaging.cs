@@ -293,7 +293,8 @@ public partial class Act1ConnectedWorld
                 }
                 UpdateGulsinaSpeech(npc, together && !_lifePlayer.ReducedMotion);
                 if (!together) distance = float.PositiveInfinity;
-                else if (_showBookPlace && !_lifePlayer.ReducedMotion && _homeAlbum is { } album && IsInstanceValid(album))
+                else if (_showBookPlace && !_lifePlayer.ModalOpen && !_lifePlayer.ReducedMotion
+                    && _homeAlbum is { } album && IsInstanceValid(album))
                     focus = album.GlobalPosition;
             }
             else if (!npc.IsVisibleInTree()) continue;

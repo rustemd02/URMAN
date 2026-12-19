@@ -26,8 +26,17 @@ public partial class Act1ConnectedWorld
         var state = _greetings.GetValueOrDefault(characterId);
         if (now < state.Until) return;
         var textId = lines[state.Next % lines.Count];
+        // The house can be rebuilt after a photo visit. The invitation to
+        // come in belongs to the arrival, even on the first approach since load.
+        if (textId == "urman.chapter1:text/greeting-mansur-1" && bridge.IsPhotoWorldsCampaign
+            && bridge.ActiveSceneId == "urman.fullgame:scene/pw-home"
+            && !bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-arrival-tea-talk"))
+        {
+            if (lines.Count == 1) return;
+            textId = lines[++state.Next % lines.Count];
+        }
         var line = bridge.ResolveText(textId);
-        _lifePlayer.ShowRemark(DialogueUi.SpeakerName(characterId.Replace('_', '-')), line);
+        _lifePlayer.ShowRemark(DialogueUi.SpeakerName(characterId.Replace('_', '-')), line, greeting: true);
         VillageExpression.BeginLine(GetTree(), characterId, textId, line, 0);
         _ = bridge.ObserveVocabularyTextAsync(line, textId);
         _greetings[characterId] = (state.Next + 1, now + GreetingCooldownMsec);

@@ -61,7 +61,9 @@ public partial class JournalUi
                 _focusedPhotoBack = true;
                 RefreshFocusedPhotoInspection();
             }
-            if (_focusedPhotoEntry is { Disabled: false, Visible: true } entry) entry.GrabFocus();
+            if (CanAskAboutFirstPrint() && _photoBookImageReaderReturnButton is { Disabled: false, Visible: true } close)
+                close.GrabFocus();
+            else if (_focusedPhotoEntry is { Disabled: false, Visible: true } entry) entry.GrabFocus();
             else _focusedPhotoFlip?.GrabFocus();
         };
         _focusedPhotoEntry = new Button
@@ -95,8 +97,16 @@ public partial class JournalUi
         _photoBookImageReader.ShowCanvasTooltip(false);
         RefreshFocusedPhotoInspection();
         RefitToViewport();
-        _focusedPhotoFlip?.GrabFocus();
+        if (_photoBookSelectedId == "P-FOREST" && !CanAskAboutFirstPrint()
+            && _focusedPhotoEntry is { Disabled: false, Visible: true } entry)
+            entry.GrabFocus();
+        else _focusedPhotoFlip?.GrabFocus();
     }
+
+    private bool CanAskAboutFirstPrint() =>
+        _photoBookSelectedId == "P-FOREST"
+        && _bridge is { ActiveSceneId: "urman.fullgame:scene/pw-home", IsPhotoBookProjectionDeferred: false } bridge
+        && bridge.IsInteractionAvailable(InitialPhotoTalkId) && InitialHomePhotoTaskPending(bridge);
 
     private void RefreshFocusedPhotoInspection()
     {
@@ -142,8 +152,7 @@ public partial class JournalUi
             status.Text = !_photoBookActionBusy && _focusedPhotoEntry is { Visible: true, Disabled: true }
                 ? _photoBookEntryHint.Text : _photoBookActionStatus.Text;
             if (!_photoBookActionBusy && _focusedPhotoBack && selected is { PhotoId: "P-FOREST", BackRead: true }
-                && _bridge is { ActiveSceneId: "urman.fullgame:scene/pw-home", IsPhotoBookProjectionDeferred: false } bridge
-                && bridge.IsInteractionAvailable(InitialPhotoTalkId) && InitialHomePhotoTaskPending(bridge))
+                && CanAskAboutFirstPrint())
                 status.Text = "Әби рядом. Можно вернуться к столу и спросить, кто это написал.";
             status.Visible = !string.IsNullOrWhiteSpace(status.Text);
         }

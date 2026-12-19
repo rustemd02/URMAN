@@ -133,12 +133,13 @@ public partial class JournalUi
         if (!bridge.IsPhotoWorldsCampaign || !bridge.CanInspectReceivedPhotoBook
             || bridge.SessionIdentity is not { } session) return false;
         var state = session.SelectState();
-        // Shipped saves completed this beat at handoff. A visit or another
-        // discovered photo route must not reintroduce the initial table scene.
+        // Entering at F10 only records a return point. Keep the question for
+        // Gulsina until the player actually matches the trees in the picture.
+        // Shipped saves could already have completed this beat at handoff.
         // Older saves could have opened the envelope before anyone could name
         // the place. That observation alone does not unlock the river route.
         return !ContentRuleEngine.Evaluate(FamilyBookBeatCompleted, state)
-            && !MissionWorldVisited(state, "W01")
+            && !bridge.PhotoWorldFactObserved("forest_camera_back_seen")
             && PhotoWorldQuestStatus(state, "urman.fullgame:quest/pw-w01") != "completed"
             && !bridge.PhotoWorldFactObserved("school_copy_identified")
             && !bridge.PhotoWorldFactObserved("home_water_place_told")
@@ -179,9 +180,9 @@ public partial class JournalUi
         }
         if (bridge.ActiveSceneId != "urman.fullgame:scene/pw-home") return null;
         if (bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-book-handoff"))
-            return HomeMission(bridge, "arrival-book", "Книга к свету", "Положите книгу на стол и откройте лесной снимок.", "pw-book-handoff", "Место для книги");
+            return HomeMission(bridge, "arrival-book", "Снимок у леса", "Положите книгу на стол у подноса и откройте снимок.", "pw-book-handoff", "Стол у чайника");
         if (bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-arrival-tea-talk"))
-            return HomeMission(bridge, "arrival-tea", "Дом после дороги", "Подойдите к Гөлсинә за столом в зале.", "pw-arrival-tea-talk", "Гөлсинә");
+            return HomeMission(bridge, "arrival-tea", "Дом после дороги", "Поздоровайтесь с Гөлсинә у печки в зале.", "pw-arrival-tea-talk", "Гөлсинә");
         return null;
     }
 
@@ -354,7 +355,7 @@ public partial class JournalUi
             && bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-house-photo-permission");
         PlayerMission HousePermission() => HomeMission(bridge, "house-permission", "Семейная копия", "Попросите у Гөлсинә копию снимка двора.", "pw-house-photo-permission", "Гөлсинә");
         PlayerMission WaterSource() => HomeMission(bridge, "water-source", "Снимок у мостков", "Найдите снимок у мостков в семейном конверте на столе.", "pw-water-photo-source", "Семейный конверт");
-        PlayerMission PlaceTalk() => HomeMission(bridge, "water-place", "Где были мостки", "Спросите Гөлсинә, где находились старые мостки.", "pw-water-place-talk", "Гөлсинә");
+        PlayerMission PlaceTalk() => HomeMission(bridge, "water-place", "Старые мостки", "Спросите Гөлсинә, как спускались к мосткам.", "pw-water-place-talk", "Гөлсинә");
         PlayerMission WaterPermission() => HomeMission(bridge, "water-permission", "Копия снимка у мостков", "Попросите у Гөлсинә разрешение на копию снимка у мостков.", "pw-water-photo-permission", "Гөлсинә");
         PlayerMission Mount() => new("water-mount", "Снимок у мостков", "Вклейте снимок в книгу.", BookPhotoId: waterPhoto!.PhotoId, BookAction: PlayerBookAction.Mount);
         PlayerMission Back() => new("water-back", "Оборот снимка у мостков", "Прочитайте оборот снимка.", BookPhotoId: waterPhoto!.PhotoId, BookAction: PlayerBookAction.ReadBack);
