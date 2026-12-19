@@ -485,7 +485,7 @@ public sealed class CompiledCampaignRepository
     /// <summary>Test-only: a smoke test compiles its own pack (URMAN Studio template runs) and points the game at it.</summary>
     internal static string? PackOverrideForTest { get; set; }
 
-    public static CompiledCampaignRepository Load(string resourcePath = ResourcePath)
+    public static CompiledCampaignRepository Load(string resourcePath = ResourcePath, bool requireFullGame = false)
     {
         if (resourcePath == ResourcePath && PackOverrideForTest is { } overridePath)
         {
@@ -501,6 +501,10 @@ public sealed class CompiledCampaignRepository
         var source = file.GetAsText();
         using var pack = JsonDocument.Parse(source);
         var root = pack.RootElement;
+        if (requireFullGame && (root.GetProperty("schemaVersion").GetInt32() != 1
+            || root.GetProperty("campaign").GetProperty("id").GetString() != Urman.Core.Narrative.PhotoWorldCatalog.FullGameCampaignId
+            || root.GetProperty("campaign").GetProperty("entrypoint").GetString() != Main.PrologueSceneId))
+            throw new InvalidDataException("Expected a v1 PhotoWorlds campaign starting at the forest prologue.");
         var packNode = JsonNode.Parse(source)!.AsObject();
         var texts = new TextResolver(packNode);
         var assets = new AssetResolver(packNode, resolveFileUrl: (assetFile, _) =>

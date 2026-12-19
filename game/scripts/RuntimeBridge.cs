@@ -76,10 +76,19 @@ public partial class RuntimeBridge : Node
     public event Action? RuntimeStateChanged;
     internal event Action<bool?>? SaveFeedback;
 
+    // Called while the campaign scene is still detached. A failure propagates
+    // to the startup screen before any child can open a store or start a session.
+    internal void PrepareFullGameCampaign()
+    {
+        var content = CompiledCampaignRepository.Load(CampaignResourcePath, requireFullGame: true);
+        content.RequireScene(content.Entrypoint);
+        _content = content;
+    }
+
     public override void _Ready()
     {
+        _content ??= CompiledCampaignRepository.Load(CampaignResourcePath);
         AddToGroup("runtime_bridge");
-        _content = CompiledCampaignRepository.Load(CampaignResourcePath);
         _questCoordinator = new QuestRuntimeCoordinator(_content);
         var playerSaveRoot = ProjectSettings.GlobalizePath("user://savegames");
         var debugSaveRoot = ProjectSettings.GlobalizePath("user://debug-savegames");

@@ -351,6 +351,21 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             ?? throw new InvalidOperationException($"Configured campaign main scene could not load: {MainScenePath}.");
         _main = packed.Instantiate<Main>()
             ?? throw new InvalidOperationException("Configured campaign scene did not instantiate Main.");
+        var bridge = _main.GetNodeOrNull<RuntimeBridge>("RuntimeBridge");
+        if (UsesPhotoWorldsCampaign && !StudioPreviewMode)
+        {
+            try
+            {
+                if (bridge is null) throw new InvalidDataException("The selected campaign has no runtime bridge.");
+                bridge.PrepareFullGameCampaign();
+            }
+            catch
+            {
+                _main.Free();
+                _main = null!;
+                throw;
+            }
+        }
         _main.DeferInitialPhotoWorldForMenu = UsesPhotoWorldsCampaign && !StudioPreviewMode
             && DisplayServer.GetName() != "headless";
         if (!UsesPhotoWorldsCampaign)
@@ -370,7 +385,6 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         // A child _Ready exception is logged by Godot instead of propagating
         // through AddChild. The current campaign projects PhotoWorld routes;
         // ActiveZoneScenePath is assigned only after Main mounts that world.
-        var bridge = _main.GetNodeOrNull<RuntimeBridge>("RuntimeBridge");
         if (UsesPhotoWorldsCampaign && bridge is not null && !bridge.InitialMenuAwaitingWorld)
         {
             var bootstrapReady = await bridge.PhotoWorldBootstrapCompletion;
