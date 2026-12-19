@@ -257,12 +257,22 @@ func _leaf(p,size,finish):
 	entrance.add_child(piece)
 	piece.position=p
 
+func _entrance_in_range(eye:Vector3, held:bool) -> bool:
+	var dz=eye.z-7.57
+	return absf(eye.x)<(1.56 if held else 1.12) and dz> (-2.15 if held else -1.65) and dz<(3.27 if held else 2.85) and absf(eye.y-1.6)<1.9
+
+func restore_entrance(feet:Vector3):
+	# The load camera can still be looking at the old session. Use the
+	# saved visitor and clear the swing immediately, without advancing time.
+	if not _entrance_in_range(to_local(feet) + Vector3.UP*1.6, false): return
+	door_open=true
+	door_speed=0.
+	entrance.rotation.y=-PI/2
+
 func _physics_process(dt):
 	var camera=get_viewport().get_camera_3d()
 	if not camera: return
-	var eye=to_local(camera.global_position)
-	var dz=eye.z-7.57
-	door_open=absf(eye.x)<(1.56 if door_open else 1.12) and dz> (-2.15 if door_open else -1.65) and dz<(3.27 if door_open else 2.85) and absf(eye.y-1.6)<1.9
+	door_open=_entrance_in_range(to_local(camera.global_position), door_open)
 	var target=-PI/2 if door_open else 0.
 	if entrance.rotation.y==target and door_speed==0.: return
 	var h=minf(dt,.032)

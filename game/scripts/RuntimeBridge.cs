@@ -771,7 +771,7 @@ public partial class RuntimeBridge : Node
         }
         // A valid small-space save may require crouching. Reject the placement
         // only when even that real capsule cannot fit after the world is restored.
-        if (!player.VehicleControlled && !player.CanCrouchAt(player.GlobalPosition))
+        if (!player.VehicleControlled && !player.FitsRestoredPose())
             throw new InvalidDataException("The loaded player's physical position is blocked.");
     }
 

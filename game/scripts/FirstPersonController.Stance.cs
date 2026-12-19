@@ -38,7 +38,7 @@ public partial class FirstPersonController
     {
         if (!_restoreStancePending) return;
         _restoreStancePending = false;
-        var crouched = !CanStandAt(GlobalPosition);
+        var crouched = !CanFitAt(GlobalPosition, _standingHeight, margin: 0f);
         if (!crouched)
         {
             RefreshCarryCoordinator();
@@ -79,7 +79,12 @@ public partial class FirstPersonController
     public bool CanStandAt(Vector3 feet) => CanFitAt(feet, _standingHeight);
     internal bool CanCrouchAt(Vector3 feet) => CanFitAt(feet, CrouchedHeight);
 
-    private bool CanFitAt(Vector3 feet, float height)
+    // A resting body can be closer than the 2 mm movement clearance to a
+    // door jamb. Validate the saved pose with the actual capsule radius. Keep
+    // the extra margin for all prospective moves and relocation candidates.
+    internal bool FitsRestoredPose() => CanFitAt(GlobalPosition, CrouchedHeight, margin: 0f);
+
+    private bool CanFitAt(Vector3 feet, float height, float margin = .002f)
     {
         if (_stanceCapsule is null || !IsInsideTree()) return false;
         var key = (height, _stanceCapsule.Radius);
@@ -87,7 +92,8 @@ public partial class FirstPersonController
             _stanceProbeShapes[key] = shape = new CapsuleShape3D
                 { Radius = _stanceCapsule.Radius, Height = height - .015f };
         _stanceProbeExclude ??= new global::Godot.Collections.Array<Rid> { GetRid() };
-        _stanceProbeQuery ??= new PhysicsShapeQueryParameters3D { Margin = .002f };
+        _stanceProbeQuery ??= new PhysicsShapeQueryParameters3D();
+        _stanceProbeQuery.Margin = margin;
         _stanceProbeQuery.Shape = shape;
         _stanceProbeQuery.Transform = new(Basis.Identity, feet + Vector3.Up * (height * .5f + .01f));
         _stanceProbeQuery.CollisionMask = VehicleControlled ? _walkingCollisionMask : CollisionMask;

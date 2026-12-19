@@ -6,6 +6,15 @@ public partial class Act1ConnectedWorld
 {
     internal void ProjectLoadedPhysicalState()
     {
+        // Automatic entrances have no persisted angle. Publish the occupied
+        // doorway before the same physics barrier that validates saved feet.
+        if (ActiveZoneId == "village_day" && LifePlayer() is { } player)
+        {
+            var feet = player.GlobalPosition;
+            if (GetNodeOrNull<Node3D>("Act1CoreWorldGreybox/Ashkhana") is { } room)
+                room.Call("restore_entrance", feet);
+            Market?.RestoreAutomaticEntrance(feet);
+        }
         _carryCoordinator?.ProjectLoadedState();
         ProjectLoadedFacilities();
         UpdateAct1Discoveries();

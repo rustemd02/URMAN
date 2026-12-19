@@ -380,14 +380,27 @@ public partial class MilashMarket
         ShellContact(_shellBeam, "Presence", new(0, 1.14f, ShellDoorTrack), new(2.02f, 2.12f, .86f));
     }
 
-    private void TickShell(double delta, Vector3 localPlayer)
+    private static bool AtShellEntrance(Vector3 localPlayer)
     {
-        TickEntranceBell(localPlayer, (float)delta);
         // Detect a diagonal arrival at the apron, and keep the opening clear
         // for the basket ahead of a customer leaving the shop.
         var dz = localPlayer.Z - ShellDoorTrack;
-        bool approach = localPlayer.Y is > -1.45f and < 2.35f && dz is > -2.45f and < 2.96f
+        return localPlayer.Y is > -1.45f and < 2.35f && dz is > -2.45f and < 2.96f
             && Mathf.Abs(localPlayer.X) < (Mathf.Abs(dz) < 1.1f ? 2.29f : 1.85f);
+    }
+
+    internal void RestoreAutomaticEntrance(Vector3 feet)
+    {
+        if (!AtShellEntrance(ToLocal(feet))) return;
+        _shellHold = 1.65f;
+        _shellTravel = 1f;
+        ApplyShellTravel();
+    }
+
+    private void TickShell(double delta, Vector3 localPlayer)
+    {
+        TickEntranceBell(localPlayer, (float)delta);
+        bool approach = AtShellEntrance(localPlayer);
         if (_heldTrolley is { } cart)
         {
             var p = cart.Body.Position;
@@ -406,6 +419,11 @@ public partial class MilashMarket
         var previous = _shellTravel;
         _shellTravel = Mathf.MoveToward(_shellTravel, _shellHold > 0 ? 1f : 0f, (float)delta * (_shellHold > 0 ? 2.85f : .91f));
         if (_shellTravel == previous) return;
+        ApplyShellTravel();
+    }
+
+    private void ApplyShellTravel()
+    {
         float offset = ShellDoorHalf * .5f + 1.105f * _shellTravel * _shellTravel * (3 - 2 * _shellTravel);
         _shellLeaves[0].Position = new(-offset, 0, ShellDoorTrack);
         _shellLeaves[1].Position = new(offset, 0, ShellDoorTrack);
