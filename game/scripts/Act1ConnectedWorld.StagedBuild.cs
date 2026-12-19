@@ -141,7 +141,7 @@ public partial class Act1ConnectedWorld
             BuildTamaraFenceQuest();
         };
         yield return () => AddressRead += RememberReadAddress;
-        yield return () => BuildAct1Vehicles();
+        foreach (var job in BuildAct1VehicleJobs()) yield return job;
         yield return () => BuildResidentParking();
         yield return () =>
         {

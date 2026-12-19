@@ -119,6 +119,20 @@ public partial class VehicleFleet : Node3D
         SetMeta("placementPresentationZone",zoneId);
     }
 
+    internal IEnumerable<Action> PrepareVehicleJobs()
+    {
+        foreach (var definition in VehicleDefinition.Load(DefinitionPath))
+            yield return () => Act1ConnectedWorld.ProfileWorldBuildStep("vehicle-" + definition.Id, () =>
+            {
+                // Configure and ground each controller before its first tree
+                // entry. The same wheels and hooves drive restore validation.
+                var vehicle = new VehicleController();
+                _vehicles.Add(vehicle);
+                vehicle.Configure(this, definition);
+                vehicle.GroundAuthoredSpawn(point => AgentBAct1HeightField.CollisionGround(point.X, point.Z));
+            });
+    }
+
     public override void _Ready()
     {
         AddToGroup("vehicle_fleet");
@@ -135,14 +149,9 @@ public partial class VehicleFleet : Node3D
         _hint.AddThemeColorOverride("font_color",new Color(.96f,.92f,.78f));
         _hint.AddThemeColorOverride("font_outline_color",Colors.Black);
         _hint.AddThemeConstantOverride("outline_size",4);_hud.AddChild(_hint);_hud.Visible=false;
-        foreach(var definition in VehicleDefinition.Load(DefinitionPath))
-        {
-            // Geometry is prepared before its first tree entry. Parking uses its
-            // actual wheel/hoof bindings, also consumed by restore validation.
-            var vehicle=new VehicleController();vehicle.Configure(this,definition);
-            vehicle.GroundAuthoredSpawn(point=>AgentBAct1HeightField.CollisionGround(point.X,point.Z));
-            _vehicles.Add(vehicle);AddChild(vehicle);
-        }
+        if (_vehicles.Count == 0)
+            foreach (var job in PrepareVehicleJobs()) job();
+        foreach (var vehicle in _vehicles) AddChild(vehicle);
         AttachBridge();
     }
 
