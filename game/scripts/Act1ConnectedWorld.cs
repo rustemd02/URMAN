@@ -1142,6 +1142,10 @@ public partial class Act1ConnectedWorld : Node3D
             source.Free();
         }
         var actual = placedCat.GlobalPosition;
+        // The painted coat, eyes and markings are stored in the GLB's COLOR_0.
+        var coat = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = false, Roughness = .92f };
+        foreach (var mesh in FindDescendants<MeshInstance3D>(placedCat))
+            mesh.MaterialOverride = coat;
         placedCat.GlobalPosition = LifeGround(actual.X, actual.Z);
         placedCat.SetMeta("babaiRelocated", true);
         var crow = ActiveVillageKit.GetNode<Node3D>("AmbientCrow");

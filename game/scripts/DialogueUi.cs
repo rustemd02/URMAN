@@ -115,11 +115,17 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         _panel.OffsetBottom = -48f;
         if (_familyEvidence is { Texture: not null } print)
         {
-            var room = Mathf.Max(0f, viewport.Y - height - 84f);
-            var w = Mathf.Min(Mathf.Min(viewport.X * .29f, 425f), room * 16 / 9);
+            // Leave the speaker's face clear, even when the choices wrap.
+            var sideRoom = (viewport.X - width) * .5f - 48f;
+            var beside = sideRoom >= 220f;
+            var room = Mathf.Max(0f, viewport.Y - (beside ? 72f : height + 84f));
+            var aspect = print.Texture.GetSize().Aspect();
+            var w = Mathf.Min(Mathf.Min(beside ? sideRoom : viewport.X * .29f, 425f), room * aspect);
             print.Visible = w >= 112f;
-            print.Size = new(w, w * 9 / 16);
-            print.Position = new(Mathf.Max(16f, (viewport.X - width) * .5f), viewport.Y - height - 62f - print.Size.Y);
+            print.Size = new(w, w / aspect);
+            print.Position = beside
+                ? new((viewport.X - width) * .5f - w - 24f, viewport.Y - 48f - print.Size.Y)
+                : new(24f, viewport.Y - height - 62f - print.Size.Y);
         }
     }
 
