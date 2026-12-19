@@ -27,7 +27,7 @@ public partial class W01Controller
     {
         if (_coach is not null)
             return new("prologue-coach", "Кто встретит меня в деревне?",
-                "Бабай ответит на сообщение в дороге.",
+                "В телефоне осталась переписка с бабаем.",
                 "Дождитесь остановки. Айдар сам выйдет из автобуса.");
         if (branchMoved)
             return new("prologue-exit", "Куда ведут эти следы?",
@@ -35,6 +35,9 @@ public partial class W01Controller
                 "Дойдите до поляны и пройдите до места, где следы обрываются.");
         return _loop switch
         {
+            Loop.Crossing when _phoneReachedAt >= 0 => new("prologue-call", "Как он дозвонился?",
+                "Сети нет, а на экране имя бабая.",
+                "Можно ответить или дать звонку стихнуть. Прислушайтесь, откуда донесётся голос."),
             Loop.Crossing => new("prologue-phone", "Почему звонок теперь слышен снаружи?",
                 "От порога тянется новая цепочка следов. В снегу что-то светится.",
                 "Повернитесь от двери к остановке. Идите по свежим следам и посмотрите на экран в снегу."),
@@ -322,7 +325,7 @@ public partial class W01Controller
             }
         }
 
-        TickStopPhone(t);
+        TickStopPhone(t, player.CurrentInputDevice == "gamepad");
         if (!_stopLeft)
         {
             _torchOverride = 0f; // under the lamp the torch stays in his pocket

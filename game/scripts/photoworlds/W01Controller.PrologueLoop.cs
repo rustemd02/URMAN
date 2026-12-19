@@ -18,7 +18,7 @@ public partial class W01Controller
     private double _paneRiseAt = -1;
     private double _nextForestCue;
     private double _nextBranchTry;
-    private double _phoneReachedAt, _phoneSeenAt;
+    private double _phoneReachedAt = -1;
     private float _nearestCue;
     private int _revealedBootCount = -1;
 
@@ -78,7 +78,7 @@ public partial class W01Controller
         _nextForestCue = phase == Loop.Door ? 7.6 : 6.5;
         _nearestCue = float.MaxValue;
         _nextBranchTry = 0;
-        _phoneReachedAt = _phoneSeenAt = -1;
+        _phoneReachedAt = -1;
         _revealedBootCount = -1;
         _loop = phase;
         _loopSince = _nightmareElapsed;
@@ -107,7 +107,8 @@ public partial class W01Controller
         try
         {
             if (!await bridge.DispatchWorldPropsAsync(new JsonArray(new JsonObject
-                { ["propId"] = "prologue/coach", ["arrived"] = true, ["trail"] = (int)phase })))
+                { ["propId"] = "prologue/coach", ["arrived"] = true, ["trail"] = (int)phase,
+                    ["answered"] = _forestCallAnswered })))
                 GD.PushWarning("Could not save prologue trail position.");
         }
         catch (Exception e) { GD.PushWarning($"Prologue trail: {e.Message}"); }
@@ -117,6 +118,7 @@ public partial class W01Controller
     {
         if (_bridge is not { } bridge) return;
         var props = bridge.SelectWorldProps();
+        _forestCallAnswered = YardMechanism.Flag(props, "prologue/coach", "answered");
         var arrived = YardMechanism.Flag(props, "prologue/coach", "arrived");
         var knocked = YardMechanism.Flag(props, PrologueHutKey, "knocked");
         var phase = moved ? Loop.Escape : knocked ? Loop.Crossing : Loop.Door;
@@ -258,10 +260,10 @@ public partial class W01Controller
                 if (_phoneReachedAt < 0 && (looking || gap < 2.65f || feet.DistanceTo(new(lamp.X,lamp.Z)) < 2.1f))
                     _phoneReachedAt = age;
                 if (_phoneReachedAt < 0) break;
-                if (looking && _phoneSeenAt < 0) _phoneSeenAt = age;
-                // Give the listener time to look down. A passing or low-vision
-                // player still gets the answering voice without precise aiming.
-                if ((_phoneSeenAt < 0 || age-_phoneSeenAt < 1.15) && age-_phoneReachedAt < 4.75) break;
+                // A missed call still lets the listener hear the radio and
+                // return to the hut. Neither aiming nor a timed press is required.
+                if (!_forestCallAnswered && age - _phoneReachedAt < 7 && gap < 7f) break;
+                _forestCallEndedAt = _nightmareElapsed;
                 // Do not make the player guess that they must look away.
                 // A watched door swings inward. Only the roof waits for a blind spot.
                 RevealHutRuin(openInView: HutInView(camera));

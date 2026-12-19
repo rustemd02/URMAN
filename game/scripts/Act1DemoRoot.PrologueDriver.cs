@@ -4,11 +4,8 @@ using Godot;
 
 namespace Urman.Godot;
 
-// Babai at the wheel of the ride Niva. Author feedback 2026-09-29: no hand-built
-// pose. The body is the ready-made Quaternius "Driving_Loop" clip (CC0, catalogue
-// motion urman.anim:drive, same 65-bone skeleton as the character kit), the head
-// turns to the passenger with Godot's built-in LookAtModifier3D, and the road feel
-// is a few millimetres of FastNoiseLite. We only place him on the seat.
+// The catalogue maps urman.anim:drive to Mansur_Bench on the Rocketbox rig.
+// Keep that seated mocap and fit its contact points to the moving Niva.
 public partial class Act1DemoRoot
 {
     // Where the hip joint of a man sitting on the (soft) driver's cushion is, Niva-local.
@@ -25,6 +22,7 @@ public partial class Act1DemoRoot
 
     private void BuildPrologueDriver()
     {
+        _driverSeatOffset = Vector3.Zero;
         _driver = GeneratedCharacterKitDressing.Attach(_rideNiva!, "prologue-mansur", "Mansur", Vector3.Zero, sheltered: true);
         _driver.RotationDegrees = new(0, 180, 0);
         // The source body's crown is 1.82 m; Mansur is 1.72 m. He takes off his
@@ -45,18 +43,18 @@ public partial class Act1DemoRoot
         AddDriverLookAt();
         AddDriverLegIk();
         AddDriverArmIk();
-        _ = SeatDriverAsync();
+        _ = SeatDriverAsync(_driver);
     }
 
     // The clip decides where the pelvis is; once it has posed a frame, move the whole
     // body so the hip lands on the cushion.
-    private async System.Threading.Tasks.Task SeatDriverAsync()
+    private async System.Threading.Tasks.Task SeatDriverAsync(Node3D driver)
     {
         for (var frame = 0; frame < 3; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (_driver is null || !IsInstanceValid(_driver) || _driverSkeleton is null || _rideNiva is null) return;
+        if (!ReferenceEquals(driver, _driver) || !IsInstanceValid(driver) || _driverSkeleton is null || _rideNiva is null) return;
         var pelvis = _rideNiva.ToLocal(_driverSkeleton.ToGlobal(_driverSkeleton.GetBoneGlobalPose(_driverSkeleton.FindBone("pelvis")).Origin));
-        _driverSeatOffset = DriverHip - pelvis;
-        _driver.Position += _driverSeatOffset;
+        _driverSeatOffset = driver.Position + DriverHip - pelvis;
+        driver.Position = _driverSeatOffset;
     }
 
     // Built-in look-at on the head bone, limited to an ordinary glance over the shoulder.
@@ -116,10 +114,8 @@ public partial class Act1DemoRoot
         }
     }
 
-    // The clip's hands hold a smaller wheel close to the chest. The built-in
-    // TwoBoneIK3D carries each wrist to the Niva's rim at ten and two; the clip keeps the
-    // fingers' grip and the hand's attitude. Targets live on the steering-wheel node, so
-    // the hands follow the wheel if it turns.
+    // Both wrist targets travel with the steering column. The original Driving_Loop
+    // has its own grip; Mansur_Bench needs the palms and fingers fitted after arm IK.
     private void AddDriverArmIk()
     {
         if (_driverSkeleton is not { } skeleton || _rideNiva?.GetNodeOrNull<Node3D>("SteeringWheel") is not { } wheel) return;
@@ -130,9 +126,6 @@ public partial class Act1DemoRoot
         var index = 0;
         foreach (var (side, sign) in new[] { ("l", -1f), ("r", 1f) })
         {
-            // Rim is the wheel's local XY circle (radius 0.205), its face toward the driver (+Z).
-            // IK ends at the wrist. Allow for the different palm rotations
-            // in Driving_Loop so the middle knuckles wrap the outside of the rim.
             var wrist = side == "l" ? new Vector3(-.19f, .065f, .069f) : new Vector3(.171f, .064f, .059f);
             targets[index] = new Node3D { Name = $"DriverGrip_{side}", Position = wrist };
             wheel.AddChild(targets[index]);
@@ -149,6 +142,8 @@ public partial class Act1DemoRoot
             ik.SetTargetNode(i, ik.GetPathTo(targets[i]));
             ik.SetPoleNode(i, ik.GetPathTo(poles[i]));
         }
+        if (_driver is { } actor && actor.HasMeta("rocketbox") && actor.GetMeta("rocketbox").AsString() == "Mansur")
+            MansurSteeringGrip.Attach(skeleton, targets, poles);
     }
 
     private readonly Node3D?[] _driverPedals = new Node3D?[2];
@@ -201,5 +196,77 @@ public partial class Act1DemoRoot
         }
         _rideShake = Vector2.Zero;
         if (IsInsideTree() && _rideCamera is not null && IsInstanceValid(_rideCamera)) ApplyPrologueRideLook();
+    }
+}
+
+// Only the driver's own skeleton gets this modifier. AnimationPlayer still owns
+// the shared seated clip, including its relaxed hands on the village benches.
+internal partial class MansurSteeringGrip : SkeletonModifier3D
+{
+    private (int Wrist, int Forearm, Node3D Target)[] _hands = [];
+    private (int Bone, Quaternion Pose)[] _fingers = [];
+
+    internal static void Attach(Skeleton3D rig, Node3D[] targets, Node3D[] poles)
+    {
+        // Thumb through little finger, in bind-relative degrees at the three
+        // joints. Fitted to the skinned Mansur hands on the 31 mm leather rim.
+        ReadOnlySpan<Vector3> curls = [new(17, 18, 4), new(29, 59, 32), new(42, 63, 33),
+            new(34, 58, 28), new(14, 53, 32)];
+        var hands = new (int, int, Node3D)[2];
+        var fingers = new (int, Quaternion)[2 * curls.Length * 3];
+        var slot = 0;
+        for (var i = 0; i < hands.Length; i++)
+        {
+            var wrist = rig.FindBone(i == 0 ? "hand_l" : "hand_r");
+            if (wrist < 0 || rig.GetBoneParent(wrist) < 0) return;
+            hands[i] = (wrist, rig.GetBoneParent(wrist), targets[i]);
+            var prefix = i == 0 ? "Bip01LFinger" : "Bip01RFinger";
+            for (var digit = 0; digit < curls.Length; digit++)
+            {
+                var parent = wrist;
+                for (var joint = 0; joint < 3; joint++)
+                {
+                    var bone = rig.FindBone(prefix + digit + (joint == 0 ? "" : joint.ToString()));
+                    if (bone < 0 || rig.GetBoneParent(bone) != parent) return;
+                    var rest = rig.GetBoneRest(bone).Basis.GetRotationQuaternion();
+                    // The knuckle flexes in the palm plane. The next two joints
+                    // bend in their own local frame, preserving each digit's roll.
+                    var curl = new Quaternion(Vector3.Back, Mathf.DegToRad(curls[digit][joint]));
+                    fingers[slot++] = (bone, (joint == 0 ? curl * rest : rest * curl).Normalized());
+                    parent = bone;
+                }
+            }
+        }
+
+        // Commit both grips only after validating the complete pair of chains.
+        // NivaSteering is an XY ring, centreline radius 190 mm, +Z to the driver.
+        var angle = Mathf.DegToRad(40f);
+        var rake = Mathf.DegToRad(43f);
+        for (var i = 0; i < hands.Length; i++)
+        {
+            var sign = i == 0 ? -1f : 1f;
+            var radial = new Vector3(sign * Mathf.Cos(angle), Mathf.Sin(angle), 0);
+            var x = radial * Mathf.Cos(rake) + Vector3.Back * Mathf.Sin(rake);
+            var y = radial * Mathf.Sin(rake) - Vector3.Back * Mathf.Cos(rake);
+            var palm = new Basis(x, y, x.Cross(y))
+                * new Basis(Vector3.Up, Mathf.DegToRad(-12f * sign))
+                * new Basis(Vector3.Right, Mathf.DegToRad(15f * sign));
+            targets[i].Transform = new Transform3D(palm, radial * .190f + x * .035f - y * .077f);
+            poles[i].Position = new Vector3(-.40f + sign * .16f, .82f, .20f);
+        }
+        rig.AddChild(new MansurSteeringGrip { Name = "DriverSteeringGrip", _hands = hands, _fingers = fingers });
+    }
+
+    public override void _ProcessModificationWithDelta(double delta)
+    {
+        if (GetSkeleton() is not { } rig) return;
+        foreach (var (wrist, forearm, target) in _hands)
+        {
+            if (!IsInstanceValid(target) || !target.IsInsideTree()) return;
+            var arm = (rig.GlobalBasis * rig.GetBoneGlobalPose(forearm).Basis).Orthonormalized();
+            var local = arm.Inverse() * target.GlobalBasis.Orthonormalized();
+            rig.SetBonePoseRotation(wrist, local.GetRotationQuaternion().Normalized());
+        }
+        foreach (var (bone, pose) in _fingers) rig.SetBonePoseRotation(bone, pose);
     }
 }

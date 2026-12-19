@@ -13,6 +13,10 @@ public partial class W01Controller
     private Label? _today;
     private Panel? _outgoing;
     private Label? _callState;
+    private Panel? _callButton;
+    private Label? _answerPrompt;
+    private bool _forestCallAnswered;
+    private double _forestCallEndedAt = -1;
     private bool _phoneArrived, _phonePinned, _phoneDismissed;
     private float _phoneLift;
     private int _phoneStage = -1;
@@ -85,7 +89,10 @@ public partial class W01Controller
         Ink(_outgoing,"Бабай","f3f6ef",46,0,276,454,72,true).HorizontalAlignment=HorizontalAlignment.Center;
         _callState=Ink(_outgoing,"Вызов…","b9cbc9",27,0,356,454,56);
         _callState.HorizontalAlignment=HorizontalAlignment.Center;
-        var button=Shape(_outgoing,"ba4840",179,586,96,96,48);
+        _answerPrompt = Ink(_outgoing, "", "d4f4e3", 29, 0, 508, 454, 60, true);
+        _answerPrompt.HorizontalAlignment = HorizontalAlignment.Center;
+        var button = _callButton = Shape(_outgoing,"ba4840",179,586,96,96,48);
+        button.PivotOffset = new(48, 48);
         button.AddChild(new Line2D { Width=9, DefaultColor=Colors.White,
             BeginCapMode=Line2D.LineCapMode.Round, EndCapMode=Line2D.LineCapMode.Round,
             Points=new Vector2[] { new(25,55), new(25,48), new(34,43), new(48,41), new(62,43), new(71,48), new(71,55) } });
@@ -168,8 +175,34 @@ public partial class W01Controller
             Mathf.SmoothStep(5.3f,5.88f,time)*(1-Mathf.SmoothStep(12.97f,13.57f,time)),true);
     }
 
-    private void TickStopPhone(double t)
+    private void TickStopPhone(double t, bool gamepad)
     {
+        // The very same handset that failed to dial at the stop now rings
+        // without service. The answering voice comes from the room behind us.
+        var ringing = _loop == Loop.Crossing && _phoneReachedAt >= 0;
+        var sinceEnd = t - _forestCallEndedAt;
+        if (!_nightmareClimax && (ringing || (_loop == Loop.Receiver && _forestCallEndedAt >= 0 && sinceEnd < 2.45)))
+        {
+            var liftTime = ringing ? (float)(t - _loopSince - _phoneReachedAt) : 1f;
+            var amount = ringing ? Mathf.SmoothStep(0f, .38f, liftTime)
+                : 1f - Mathf.SmoothStep(2f, 2.45f, (float)sinceEnd);
+            ShowThread(3, "Сообщение", amount, false);
+            _outgoing!.Visible = true;
+            _callButton!.Visible = _answerPrompt!.Visible = ringing;
+            if (ringing)
+            {
+                if (_callButton.RotationDegrees == 0)
+                {
+                    _callButton.RotationDegrees = -135;
+                    ((StyleBoxFlat)_callButton.GetThemeStylebox("panel")).BgColor = new("32865a");
+                }
+                _answerPrompt.Text = InputBindingService.ActionHint("interact", gamepad) + "  Ответить";
+            }
+            _callState!.Text = ringing ? "Входящий вызов" : !_forestCallAnswered ? "Пропущенный вызов"
+                : sinceEnd < 1 ? "00:00" : sinceEnd < 1.55 ? "00:01" : "Связь прервалась";
+            _callState.Modulate = Colors.White;
+            return;
+        }
         if (t<1.55 || _nightmareClimax || _loop!=Loop.Door || _prologueHutExtinguished)
         {
             HideProloguePhone();
@@ -188,6 +221,16 @@ public partial class W01Controller
 
     private bool HandlePhoneInput(InputEvent e)
     {
+        if (_loop == Loop.Crossing && _phoneReachedAt >= 0 && !_forestCallAnswered
+            && PhoneVisible && !_nightmareClimax && e is not InputEventKey { Echo: true }
+            && !e.IsActionPressed("pause") && e.IsActionPressed("interact")
+            && _bridge?.ActiveSceneId == PrologueSceneId && !ProloguePresentationPaused()
+            && GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController { ModalOpen: false })
+        {
+            _forestCallAnswered = true;
+            GetViewport().SetInputAsHandled();
+            return true;
+        }
         if (!_phoneArrived || _loop!=Loop.Door || _nightmareClimax || _prologueHutExtinguished
             || _bridge?.ActiveSceneId != PrologueSceneId || ProloguePresentationPaused()
             || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController { ModalOpen:false }
@@ -212,7 +255,10 @@ public partial class W01Controller
         _handset=null;
         _outgoing=null;
         _today=null;
-        _phoneNetwork=_phoneDraft=_callState=null;
+        _phoneNetwork=_phoneDraft=_callState=_answerPrompt=null;
+        _callButton=null;
+        _forestCallAnswered=false;
+        _forestCallEndedAt=_phoneReachedAt=-1;
         _phoneStage=-1;
         _phoneArrived=_phonePinned=_phoneDismissed=false;
         _phoneLift=0;

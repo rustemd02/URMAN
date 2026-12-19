@@ -593,7 +593,7 @@ public partial class JournalUi
                 TargetZoneId: bridge.CurrentZoneId, TargetLabel: "Выход во двор");
         if (bridge.CurrentZoneId != MissionHomeZone && zone == MissionHomeZone)
             return new(id, title, id == "arrival-tea"
-                    ? "Зайдите в дом Гөлсинә и Мансура на чай."
+                    ? "Идите к дому бабая на улице Тукая, 17. Гөлсинә ждёт к чаю."
                     : "Вернитесь в дом Гөлсинә и Мансура.",
                 "urman.fullgame:interaction/pw-home-enter-house", TargetZoneId: bridge.CurrentZoneId, TargetLabel: "Дом Гөлсинә и Мансура");
         return new(id, title, action, interaction is null ? null : "urman.fullgame:interaction/" + interaction,
@@ -620,6 +620,8 @@ public partial class JournalUi
                     ("Встреча с бабаем", "Найдите сторожку за дорогой.", "pw-prologue-hut-door", "ZoneHost/W01/PrologueBearing", "Сторожка"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-phone") =>
                     ("Звонок в лесу", "Найдите звонящий телефон.", null, "ZoneHost/W01/PrologueBearing", "Телефон в снегу"),
+                ("urman.fullgame:scene/pw-prologue", "prologue-call") =>
+                    ("Нет сети", "Бабай звонит. Ответить или подождать?", null, null, "Звонок"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-radio") =>
                     ("Открытая дверь", "Вернитесь в сторожку к приёмнику.", null, "ZoneHost/W01/PrologueBearing", "Приёмник"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-echo") =>

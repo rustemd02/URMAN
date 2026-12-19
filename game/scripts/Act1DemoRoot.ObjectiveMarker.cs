@@ -114,7 +114,7 @@ public partial class Act1DemoRoot
         {
             _objectiveMarkerSettings = settings;
             _objectiveMarker!.Theme = UrmanUiTheme.For(settings);
-            UrmanUiTheme.ApplyWorldText(_objectiveMarkerLabel!, settings, UrmanUiTheme.Size.Small);
+            UrmanUiTheme.ApplyWorldText(_objectiveMarkerLabel!, settings, UrmanUiTheme.Size.Button);
             var colours = UrmanUiTheme.Colours(settings);
             _objectiveMarkerGlyph!.Color = colours.Focus;
             _objectiveMarkerOutline!.Color = colours.InkSunken;
@@ -920,7 +920,7 @@ public partial class Act1DemoRoot
                 label = "Дорожка вдоль площади";
                 return east;
             }
-            label = "Главная улица";
+            label = "К дому по улице Тукая";
             return (position.Y > road[5].Y + .35f ? road[5] : road[6]) + Vector2.Right * .6f;
         }
         if (inside && !inOpening)
@@ -995,7 +995,7 @@ public partial class Act1DemoRoot
 
         if (!inside && !inOpening && distance > .25f)
         {
-            label = "Дорожка к дому";
+            label = "К калитке на Тукая, 17";
             // Recover on the street side with room to clear the fence post.
             return closest.X < gate.X + .85f ? route[1].Lerp(route[0], .15f) : closest;
         }

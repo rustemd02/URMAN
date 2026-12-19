@@ -16,7 +16,7 @@ public partial class W01Controller
     private const string PineScenePath = "res://assets/models/act1/urman_winter_pine_meshy_v1.glb";
     private const string BirchScenePath = "res://assets/models/act1/urman_winter_birch_meshy_v2.glb";
     private const string DeadTreeScenePath = "res://assets/models/act1/urman_winter_dead_tree.glb";
-    private const float ThicketCellSize = 32f;
+    private const float ThicketCellSize = 16f;
     private const float ThicketPreloadMeters = 20f;
     private const float ThicketReleaseHysteresisMeters = 24f;
     private Node3D? _prologueThicket;
@@ -318,7 +318,7 @@ public partial class W01Controller
             int stubs = rng.RandiRange(1, 3);
             for (int i = 0; i < stubs * 4; i++) rng.Randf();
         }
-        AddThicketBatches(thicket, "DeadSnags", "DeadTree", snags, castShadow: true, cell: 20f, end: 62f, endMargin: 8f);
+        AddDeadTreeBatches(thicket, "DeadSnags", snags, castShadow: true, end: 62f);
 
         // Dead trees lying in the snow: never across the track.
         var fallen = new List<Transform3D>();
@@ -349,7 +349,7 @@ public partial class W01Controller
             var y = ForestGroundHeight(point.X, point.Y) + deadTrunkRadius * girth * .55f;
             fallen.Add(new Transform3D(basis, new Vector3(point.X, y, point.Y)));
         }
-        AddThicketBatches(thicket, "Fallen", "DeadTree", fallen, castShadow: false, cell: 20f, end: 50f, endMargin: 8f);
+        AddDeadTreeBatches(thicket, "Fallen", fallen, castShadow: false, end: 50f);
 
         if (!VillageSeason.Winter)
             BuildWoodland(thicket, birches, AlongRoute, shoulder, threshold, window, shelterEye);
@@ -371,7 +371,7 @@ public partial class W01Controller
     private static readonly string[] ThicketMeshKeys =
     {
         "PineLod0", "PineLod1", "PineLod2", "BirchLod0", "BirchLod1", "BirchLod2",
-        "DeadTree"
+        "DeadTree", "DeadTreeLod0"
     };
 
     private void LoadThicketMeshLibrary()
@@ -391,6 +391,7 @@ public partial class W01Controller
             "BirchLod1" => LoadMeshFromScene(BirchScenePath, "WinterBirch_LOD1"),
             "BirchLod2" => LoadMeshFromScene(BirchScenePath, "WinterBirch_LOD2"),
             "DeadTree" => LoadMeshFromScene(DeadTreeScenePath, "WinterDeadTree_LOD1"),
+            "DeadTreeLod0" => LoadMeshFromScene(DeadTreeScenePath, "WinterDeadTree_LOD0"),
             "Meadow" => (Act1ConnectedWorld.Meadow(), Transform3D.Identity),
             "Herbs" => (Act1ConnectedWorld.Meadow(fern: true), Transform3D.Identity),
             "Leaves" => (Act1ConnectedWorld.ForestLeafCluster(), Transform3D.Identity),
@@ -398,23 +399,45 @@ public partial class W01Controller
         });
     }
 
+    private void AddDeadTreeBatches(Node3D parent, string name, List<Transform3D> poses, bool castShadow, float end)
+    {
+        // The simplified trunk has open seams near its roots. Keep placement
+        // measured from the original mesh and switch only the visible surface.
+        const float split = 24f;
+        var bounds = ThicketBounds("DeadTreeLod0").Merge(ThicketBounds("DeadTree"));
+        AddThicketBatches(parent, name + "Near", "DeadTreeLod0", poses, castShadow,
+            cell: 20f, end: split, endMargin: 0f, familyBounds: bounds);
+        AddThicketBatches(parent, name, "DeadTree", poses, castShadow,
+            cell: 20f, begin: split, end: end, endMargin: 8f, familyBounds: bounds);
+    }
+
+    private Aabb ThicketBounds(string key)
+    {
+        var source = _thicketMeshes[key];
+        return source.Local * source.Mesh.GetAabb();
+    }
+
     private void AddThicketLodBatches(Node3D parent, string name, string hero, string near, string far,
         List<Transform3D> poses)
     {
+        // Range tests use the batch AABB centre. Keep the same trees and
+        // centre on both sides of each cut. Only the distant treeline fades.
+        var bounds = ThicketBounds(hero).Merge(ThicketBounds(near)).Merge(ThicketBounds(far));
         AddThicketBatches(parent, name + "Hero", hero, poses, castShadow: true,
-            cell: 10f, begin: 0f, end: HeroRing, beginMargin: 0f, endMargin: 4f);
+            end: HeroRing, endMargin: 0f, familyBounds: bounds);
         AddThicketBatches(parent, name + "Near", near, poses, castShadow: true,
-            cell: 16f, begin: HeroRing, end: NearRing, beginMargin: 4f, endMargin: 8f);
+            begin: HeroRing, end: NearRing, endMargin: 0f, familyBounds: bounds);
         AddThicketBatches(parent, name + "Far", far, poses, castShadow: false,
-            cell: ThicketCellSize, begin: NearRing, end: FarRing, beginMargin: 8f, endMargin: 10f);
+            begin: NearRing, end: FarRing, endMargin: 10f, familyBounds: bounds);
     }
 
     private void AddThicketBatches(Node3D parent, string name, string meshKey, List<Transform3D> transforms, bool castShadow,
-        float cell = ThicketCellSize, float begin = 0f, float end = 90f, float beginMargin = 0f, float endMargin = 10f)
+        float cell = ThicketCellSize, float begin = 0f, float end = 90f, float beginMargin = 0f, float endMargin = 10f,
+        Aabb? familyBounds = null)
     {
         if (!_thicketMeshes.TryGetValue(meshKey, out var source))
             throw new InvalidOperationException($"Missing thicket mesh {meshKey}.");
-        var meshBounds = source.Mesh.GetAabb();
+        var meshBounds = familyBounds ?? source.Local * source.Mesh.GetAabb();
         foreach (var group in transforms.GroupBy(transform => new Vector2I(
                      Mathf.FloorToInt(transform.Origin.X / cell), Mathf.FloorToInt(transform.Origin.Z / cell))))
         {
@@ -424,9 +447,9 @@ public partial class W01Controller
             Aabb? localBounds = null;
             for (var index = 0; index < items.Length; index++)
             {
-                var transform = items[index] * source.Local;
+                var transform = items[index];
                 transform.Origin -= origin;
-                instanceTransforms[index] = transform;
+                instanceTransforms[index] = transform * source.Local;
                 // This merged box includes each tree's actual scale, trunk lean, and widest birch branches.
                 var instanceBounds = transform * meshBounds;
                 localBounds = localBounds is { } previous ? previous.Merge(instanceBounds) : instanceBounds;
@@ -550,7 +573,9 @@ public partial class W01Controller
             VisibilityRangeBeginMargin = cell.VisibilityBeginMargin,
             VisibilityRangeEnd = cell.VisibilityEnd,
             VisibilityRangeEndMargin = cell.VisibilityEndMargin,
-            VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self
+            VisibilityRangeFadeMode = cell.VisibilityEndMargin > 0
+                ? GeometryInstance3D.VisibilityRangeFadeModeEnum.Self
+                : GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled
         };
         batch.SetMeta("presentationOnly", true);
         parent.AddChild(batch);
@@ -614,7 +639,7 @@ public partial class W01Controller
             var local = Transform3D.Identity;
             for (Node? cursor = node; cursor is Node3D spatial && cursor != root; cursor = cursor.GetParent())
                 local = spatial.Transform * local;
-            if (!VillageSeason.Winter && scenePath == DeadTreeScenePath)
+            if (scenePath == DeadTreeScenePath)
             {
                 var snag = (Mesh)node.Mesh.Duplicate();
                 snag.SurfaceSetMaterial(0, new StandardMaterial3D

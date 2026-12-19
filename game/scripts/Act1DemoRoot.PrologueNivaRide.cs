@@ -292,7 +292,7 @@ public partial class Act1DemoRoot
             && !inputEvent.IsActionPressed("pause") && inputEvent.IsActionPressed("skip_prologue"))
         {
             if (_photoNivaGateClock >= 0f) CompletePhotoNivaGate();
-            else BeginPhotoNivaJourneyCut();
+            else BeginPhotoNivaJourneyCut(requested: true);
             GetViewport().SetInputAsHandled();
             return true;
         }

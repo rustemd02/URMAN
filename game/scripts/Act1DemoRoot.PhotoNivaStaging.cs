@@ -31,10 +31,11 @@ public partial class Act1DemoRoot
             || _photoNivaPlayer is not { } player || _parkedNivaForRide is not { } niva
             || !IsInstanceValid(niva) || !niva.IsInsideTree()
             || !niva.TryFindSafePassengerExit(player, out var feet)) return false;
-        // The last house-path point is the open gate in WalkChain, transformed
-        // by BabaiRelocation. Face that real route, not a compass default.
-        var gate = AgentBAct1Layout.HousePathAxis[^1];
-        var direction = gate - new Vector2(feet.X, feet.Z);
+        // From the canteen the gate is beyond a different yard. Face the
+        // first turn shown by the walking route, keeping the safe exit point.
+        var aim = TryGetHomeWalkWaypoint(feet, leaving: false, out var turn, out _)
+            ? new Vector2(turn.X, turn.Z) : AgentBAct1Layout.HousePathAxis[^1];
+        var direction = aim - new Vector2(feet.X, feet.Z);
         var yaw = Mathf.RadToDeg(Mathf.Atan2(-direction.X, -direction.Y));
         if (!_main.TryPlaceNivaPassengerExit(session, feet, yaw)) return false;
         GD.Print($"act1-niva-passenger-exit: feet={feet} yaw={yaw:0.00}");

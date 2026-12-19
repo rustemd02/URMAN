@@ -155,7 +155,7 @@ public partial class Act1DemoRoot
             // The passenger can bring the print into view from any angle.
             if (_photoNivaBookClosedForHome) return null;
             if (!_photoNivaPhotoInspected) return "Рассмотреть снимок";
-            if (!_photoNivaPhotoShown) return canSpeak ? "Спросить бабая о снимке" : null;
+            if (!_photoNivaPhotoShown) return canSpeak ? "Спросить бабая о звонке" : null;
             if (!canSpeak) return null;
             if (!_photoNivaBookRechecked) return "Снова рассмотреть край снимка";
             if (CanOfferPhotoNivaLanguage) return "Выбрать язык разговора с бабаем";
@@ -185,7 +185,10 @@ public partial class Act1DemoRoot
             FramePassengerAction(new Vector2(32f, -8f));
             StopRideRadio(.4);
             PrologueVoice.Stop();
-            ShowPrologueCaption("Айдар: «Бабай, ты мой звонок слышал?»", 3.2);
+            var answered = _bridge is { } bridge && YardMechanism.Flag(bridge.SelectWorldProps(), "prologue/coach", "answered");
+            ShowPrologueCaption(answered
+                ? "Айдар: «Бабай, это ты мне перезвонил? Там же сети нет»."
+                : "Айдар: «Бабай, ты мой звонок слышал?»", 3.2);
             _photoNivaNextBarkReady = _photoNivaDriveElapsed + 14.2f;
         }
         else if (!_photoNivaBookRechecked)

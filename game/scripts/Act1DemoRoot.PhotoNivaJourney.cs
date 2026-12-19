@@ -23,12 +23,17 @@ public partial class Act1DemoRoot
         _photoNivaJourneyCutPlaced = false;
     }
 
-    private void BeginPhotoNivaJourneyCut()
+    private void BeginPhotoNivaJourneyCut(bool requested = false)
     {
         if (!_photoNivaDriving || _photoNivaJourneyCut >= 0f || _photoNivaGateClock >= 0f
             || _photoNivaLanguageActive || !_photoNivaLanguageWrite.IsCompleted || PhotoNivaBookIsClosing) return;
-        _photoNivaArrivalRequested = true;
-        _photoNivaKeepRiding = false;
+        // The automatic cut can reach its deadline while the village is still
+        // loading. Only a passenger request can override a later look at the book.
+        if (requested)
+        {
+            _photoNivaArrivalRequested = true;
+            _photoNivaKeepRiding = false;
+        }
         if (!TryPreparePhotoNivaArrival()) return;
         _photoNivaEvidenceClock = -1f;
         _photoNivaJourneyCut = 0f;
