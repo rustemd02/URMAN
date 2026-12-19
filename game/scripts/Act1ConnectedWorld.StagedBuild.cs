@@ -15,6 +15,9 @@ public partial class Act1ConnectedWorld
     {
         if (_buildStarted) yield break;
         _buildStarted = true;
+        // A new physical village replaces all previous path and collider owners.
+        // Keeping their names would silently discard the new world's exclusions.
+        SnowReliefStandard.Clear();
         yield return () =>
         {
             PersistentInstanceIdentity = GetInstanceId().ToString(CultureInfo.InvariantCulture);

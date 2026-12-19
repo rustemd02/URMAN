@@ -705,15 +705,23 @@ public partial class RuntimeBridge : Node
                     throw new InvalidDataException("The loaded photo scene or supported player pose could not be prepared.");
                 projectedPhoto = true;
             }
-            else if (_content.HasPhotoWorlds && main.EnableFullGamePhotoWorldRouting && sceneId == Main.NivaArrivalSceneId)
+            else
             {
-                // The cabin is presentation-only. Its one standing exit is
-                // the village arrival, including for old saves with W01 feet.
-                if (!main.MountLoadedNivaArrival() || CurrentZoneId != "village_day" || CurrentSpawnPointId != "arrival")
-                    throw new InvalidDataException("The loaded Niva arrival could not be placed at the village stop.");
-                placedAtNivaArrival = true;
+                var session = _kernel;
+                var arrival = _content.HasPhotoWorlds && main.EnableFullGamePhotoWorldRouting && sceneId == Main.NivaArrivalSceneId;
+                if (!await main.PrepareConnectedWorldAsync(arrival ? "village_day" : save.CurrentZone.Value,
+                        () => _loadingSlot && ReferenceEquals(session, _kernel)))
+                    throw new InvalidDataException("The active save changed during village preparation.");
+                if (arrival)
+                {
+                    // The cabin is presentation-only. Its one standing exit is
+                    // the village arrival, including for old saves with W01 feet.
+                    if (!main.MountLoadedNivaArrival() || CurrentZoneId != "village_day" || CurrentSpawnPointId != "arrival")
+                        throw new InvalidDataException("The loaded Niva arrival could not be placed at the village stop.");
+                    placedAtNivaArrival = true;
+                }
+                else main.SwitchZone(save.CurrentZone.Value, save.SpawnPoint.Value);
             }
-            else main.SwitchZone(save.CurrentZone.Value, save.SpawnPoint.Value);
         }
         if (!projectedPhoto)
         {

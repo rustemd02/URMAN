@@ -164,46 +164,69 @@ public partial class Main
         return true;
     }
 
-    // Once the player leaves this sector, finish the rest under the existing
-    // transition. The old sector must leave physics before the first job.
-    // Yield between jobs so the loading screen and window keep processing.
-    private async Task<bool> FinishStreetTransitionAsync(RuntimeBridge bridge, object session)
+    // The caller owns the loading screen, transition lock and final placement.
+    // The save owner deliberately hides SessionIdentity until physical recovery.
+    internal async Task<bool> PrepareConnectedWorldAsync(string zoneId, Func<bool> current)
     {
-        RetireStreet();
+        bool Current() => IsInstanceValid(this) && IsInsideTree() && !IsQueuedForDeletion() && current();
+        if (!Current()) return false;
+        if (!EnableAct1ConnectedWorld || !Act1WorldLayout.ContainsZone(zoneId) || _connectedWorld is not null)
+            return true;
+
+        var tree = GetTree();
+        var started = Time.GetTicksUsec();
+        RetireBeforeVillageBuild();
+        // QueueFree must retire the old physics bodies and scene groups before
+        // new construction. A late cancellation must never publish this world.
+        await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        if (!Current()) return false;
         var world = new Act1ConnectedWorld
         {
             Name = Act1WorldLayout.ConnectedWorldRootName,
             DeferBuildOnReady = true, ProcessMode = ProcessModeEnum.Disabled
         };
-        _zoneHost.AddChild(world);
-        var tree = GetTree();
         try
         {
+            using var presentation = new StagedWorldPresentation(tree, world);
+            _zoneHost.AddChild(world);
             using var jobs = world.BuildJobs().GetEnumerator();
-            ulong frameStart = Time.GetTicksUsec();
+            var frameStart = Time.GetTicksUsec();
+            ulong worst = 0;
+            int count = 0, yields = 0;
             while (true)
             {
+                var jobStart = Time.GetTicksUsec();
                 using (Act1ConnectedWorld.InvariantNameScope())
                 {
                     if (!jobs.MoveNext()) break;
                     jobs.Current();
                 }
-                if (Time.GetTicksUsec() - frameStart < 32000) continue;
+                presentation.SuspendPending();
+                count++;
+                var now = Time.GetTicksUsec();
+                worst = Math.Max(worst, now - jobStart);
+                if (now - frameStart < 32000) continue;
                 await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-                if (!IsInstanceValid(this) || !IsInsideTree() || !IsInstanceValid(world)
-                    || world.IsQueuedForDeletion() || !ReferenceEquals(bridge.SessionIdentity, session)) return false;
+                if (!Current() || !IsInstanceValid(world) || !world.IsInsideTree() || world.IsQueuedForDeletion()) return false;
+                yields++;
                 frameStart = Time.GetTicksUsec();
             }
+            if (!Current()) return false;
+            var publish = Time.GetTicksUsec();
+            presentation.Publish();
             world.ActivateStagedBuild();
+            if (world.GetZoneInstance("village_day") is StyleBenchmarkZone village)
+                village.AttachNivaStopTargetToConnectedFleet();
             world.ProcessMode = ProcessModeEnum.Inherit;
             _connectedWorld = world;
+            var finished = Time.GetTicksUsec();
+            GD.Print($"village-build-ready|zone={zoneId}|jobs={count}|yields={yields}|wall_usec={finished - started}|worst_job_usec={worst}|publish_usec={finished - publish}");
             return true;
         }
         catch (Exception error)
         {
             GD.PushWarning($"Staged transition failed, retrying normal zone load: {error.Message}");
-            return IsInstanceValid(this) && IsInsideTree() && IsInstanceValid(bridge)
-                && ReferenceEquals(bridge.SessionIdentity, session);
+            return Current();
         }
         finally
         {

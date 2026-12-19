@@ -19,15 +19,10 @@ public partial class Main
     private string? _arrivalFailure;
     private ulong _arrivalCabinFrame = ulong.MaxValue;
     private ulong _arrivalPublishedPhysics;
-    private bool _arrivalPublished, _arrivalPlaced, _arrivalWatchingNodes;
+    private bool _arrivalPublished, _arrivalPlaced;
     private int _arrivalJobCount, _arrivalOverruns;
     private ulong _arrivalCpuUsec, _arrivalWorstUsec;
-    private readonly List<Node> _arrivalNewNodes = new();
-    private readonly List<(Node Node, StringName Group)> _arrivalGroups = new();
-    private readonly List<(Node Node, ProcessModeEnum Mode)> _arrivalModes = new();
-    private readonly HashSet<VisualInstance3D> _arrivalVisuals = new();
-    private readonly List<(Node Node, bool Paused)> _arrivalAudio = new();
-    private readonly List<WorldEnvironment> _arrivalEnvironments = new();
+    private StagedWorldPresentation? _arrivalPresentation;
 
     private bool IsCurrentArrivalStage(object expectedSession) => IsInsideTree()
         && ReferenceEquals(_arrivalStageSession, expectedSession)
@@ -139,7 +134,7 @@ public partial class Main
         CheckStreetBoundary();
         if (_arrivalStageSession is not { } session) return;
         if (!IsCurrentArrivalStage(session)) { CancelStagedArrival(); return; }
-        if (_arrivalNewNodes.Count > 0) QuarantineArrivalNodes();
+        _arrivalPresentation?.SuspendPending();
         if (_arrivalFailure is not null || _arrivalPublished || _arrivalCabinFrame == ulong.MaxValue
             || Engine.GetProcessFrames() <= _arrivalCabinFrame + 2
             || MainMenuUi.AnyUndismissed(GetTree())
@@ -157,8 +152,7 @@ public partial class Main
                     Name = Act1WorldLayout.ConnectedWorldRootName,
                     DeferBuildOnReady = true, ProcessMode = ProcessModeEnum.Disabled
                 };
-                GetTree().NodeAdded += OnArrivalNodeAdded;
-                _arrivalWatchingNodes = true;
+                _arrivalPresentation = new StagedWorldPresentation(GetTree(), _arrivalBuildingWorld);
                 _zoneHost.AddChild(_arrivalBuildingWorld);
                 _arrivalJobs = _arrivalBuildingWorld.BuildJobs().GetEnumerator();
                 var paths = StyleBenchmarkInteriorFactory.BuildResourcePaths().Distinct(StringComparer.Ordinal).ToArray();
@@ -198,7 +192,7 @@ public partial class Main
                     next = _arrivalJobs.MoveNext();
                     if (next) _arrivalJobs.Current();
                 }
-                QuarantineArrivalNodes();
+                _arrivalPresentation!.SuspendPending();
                 var elapsed = Time.GetTicksUsec() - started;
                 _arrivalCpuUsec += elapsed;
                 _arrivalWorstUsec = Math.Max(_arrivalWorstUsec, elapsed);
@@ -211,75 +205,13 @@ public partial class Main
         catch (Exception error) { FailStagedArrival(error); }
     }
 
-    private void OnArrivalNodeAdded(Node node)
-    {
-        if (_arrivalBuildingWorld is { } world && (ReferenceEquals(node, world) || world.IsAncestorOf(node)))
-            _arrivalNewNodes.Add(node);
-    }
-
-    private void QuarantineArrivalNodes()
-    {
-        foreach (var node in _arrivalNewNodes)
-        {
-            if (!GodotObject.IsInstanceValid(node)) continue;
-            foreach (var group in node.GetGroups())
-            {
-                if (group.ToString().StartsWith('_')) continue;
-                _arrivalGroups.Add((node, group));
-                node.RemoveFromGroup(group);
-            }
-            if (!ReferenceEquals(node, _arrivalBuildingWorld) && node.ProcessMode != ProcessModeEnum.Inherit)
-            {
-                _arrivalModes.Add((node, node.ProcessMode));
-                node.ProcessMode = ProcessModeEnum.Inherit;
-            }
-            if (node is VisualInstance3D visual && visual.IsInsideTree()
-                && _arrivalBuildingWorld is { } pendingWorld && pendingWorld.IsAncestorOf(visual))
-            {
-                // Godot 4.7 Forward+ can retain stale light/geometry pairs when
-                // live Layers change (godotengine/godot#121989). Detach the RID
-                // instead: authored masks and IsVisibleInTree stay authoritative.
-                // Reparenting enters the world again and emits NodeAdded again;
-                // detach on every such event, while retaining only one publish entry.
-                _arrivalVisuals.Add(visual);
-                RenderingServer.InstanceSetScenario(visual.GetInstance(), default);
-            }
-            if (node is WorldEnvironment environment) _arrivalEnvironments.Add(environment);
-            switch (node)
-            {
-                case AudioStreamPlayer audio: _arrivalAudio.Add((audio, audio.StreamPaused)); audio.StreamPaused = true; break;
-                case AudioStreamPlayer3D audio: _arrivalAudio.Add((audio, audio.StreamPaused)); audio.StreamPaused = true; break;
-                case AudioStreamPlayer2D audio: _arrivalAudio.Add((audio, audio.StreamPaused)); audio.StreamPaused = true; break;
-            }
-        }
-        _arrivalNewNodes.Clear();
-        // Existing environment nodes can be reprojected by later build jobs.
-        foreach (var environment in _arrivalEnvironments)
-            if (GodotObject.IsInstanceValid(environment)) environment.Environment = null;
-    }
-
     private void PublishStagedArrival()
     {
         var publishStarted = Time.GetTicksUsec();
         _arrivalJobs?.Dispose();
         _arrivalJobs = null;
-        StopArrivalNodeWatch();
-        foreach (var (node, group) in _arrivalGroups) if (GodotObject.IsInstanceValid(node)) node.AddToGroup(group);
-        foreach (var (node, mode) in _arrivalModes) if (GodotObject.IsInstanceValid(node)) node.ProcessMode = mode;
-        foreach (var visual in _arrivalVisuals)
-            if (GodotObject.IsInstanceValid(visual) && visual.IsInsideTree() && !visual.IsQueuedForDeletion()
-                && _arrivalBuildingWorld!.IsAncestorOf(visual))
-                // Do not set visibility: retired/hidden pieces keep the exact
-                // visibility already projected by their Node3D owners.
-                RenderingServer.InstanceSetScenario(visual.GetInstance(), visual.GetWorld3D().Scenario);
-        foreach (var (node, paused) in _arrivalAudio)
-            if (GodotObject.IsInstanceValid(node))
-                switch (node)
-                {
-                    case AudioStreamPlayer audio: audio.StreamPaused = paused; break;
-                    case AudioStreamPlayer3D audio: audio.StreamPaused = paused; break;
-                    case AudioStreamPlayer2D audio: audio.StreamPaused = paused; break;
-                }
+        _arrivalPresentation!.Publish();
+        _arrivalPresentation = null;
         _connectedWorld = _arrivalBuildingWorld!;
         _connectedWorld.SetActiveLogicalZone("village_day");
         _connectedWorld.ActivateStagedBuild();
@@ -293,7 +225,6 @@ public partial class Main
         _arrivalWorstUsec = Math.Max(_arrivalWorstUsec, publishUsec);
         GD.Print($"arrival-build-publish|usec={publishUsec}");
         GD.Print($"arrival-build-ready|jobs={_arrivalJobCount}|cpu_usec={_arrivalCpuUsec}|worst_job_usec={_arrivalWorstUsec}");
-        ClearArrivalQuarantine();
     }
 
     private void FailStagedArrival(Exception error)
@@ -303,37 +234,125 @@ public partial class Main
         _arrivalHouseResources.Clear();
         _arrivalJobs?.Dispose();
         _arrivalJobs = null;
-        QuarantineArrivalNodes();
-        StopArrivalNodeWatch();
+        _arrivalPresentation?.SuspendPending();
+        _arrivalPresentation?.Dispose();
+        _arrivalPresentation = null;
         if (!_arrivalPublished && _arrivalBuildingWorld is { } world && GodotObject.IsInstanceValid(world)) world.QueueFree();
-        ClearArrivalQuarantine();
         GD.PushError($"Staged village construction failed; cabin/menu remain available: {error}");
-    }
-
-    private void StopArrivalNodeWatch()
-    {
-        if (!_arrivalWatchingNodes) return;
-        GetTree().NodeAdded -= OnArrivalNodeAdded;
-        _arrivalWatchingNodes = false;
-    }
-
-    private void ClearArrivalQuarantine()
-    {
-        _arrivalNewNodes.Clear(); _arrivalGroups.Clear(); _arrivalModes.Clear();
-        _arrivalVisuals.Clear(); _arrivalAudio.Clear();
-        _arrivalEnvironments.Clear();
     }
 
     private void CancelStagedArrival()
     {
         _arrivalJobs?.Dispose(); _arrivalJobs = null;
-        StopArrivalNodeWatch();
+        _arrivalPresentation?.Dispose();
+        _arrivalPresentation = null;
         if (!_arrivalPublished && _arrivalBuildingWorld is { } world && GodotObject.IsInstanceValid(world)) world.QueueFree();
-        ClearArrivalQuarantine();
         _arrivalBuildingWorld = null; _arrivalStageSession = null; _arrivalFailure = null;
         _arrivalHousePreload = null;
         _arrivalHouseResources.Clear();
         _arrivalPublished = _arrivalPlaced = false; _arrivalCabinFrame = ulong.MaxValue;
         _arrivalJobCount = _arrivalOverruns = 0; _arrivalCpuUsec = _arrivalWorstUsec = 0;
+    }
+
+    // A drive, cold Continue and a photo return all build the same village.
+    // Keep each unfinished instance out of gameplay and the render scenario
+    // until its final job. Discarding a build never republishes its nodes.
+    private sealed class StagedWorldPresentation : IDisposable
+    {
+        private readonly List<Node> _newNodes = new();
+        private readonly List<(Node Node, StringName Group)> _groups = new();
+        private readonly List<(Node Node, Node.ProcessModeEnum Mode)> _modes = new();
+        private readonly HashSet<VisualInstance3D> _visuals = new();
+        private readonly List<(Node Node, bool Paused)> _audio = new();
+        private readonly List<WorldEnvironment> _environments = new();
+
+        private readonly Act1ConnectedWorld _world;
+        private readonly SceneTree _tree;
+        private bool _watching = true;
+
+        public StagedWorldPresentation(SceneTree tree, Act1ConnectedWorld world)
+        {
+            _tree = tree;
+            _world = world;
+            tree.NodeAdded += OnNodeAdded;
+            world.TreeExiting += Dispose;
+        }
+
+        private void OnNodeAdded(Node node)
+        {
+            if (ReferenceEquals(node, _world) || _world.IsAncestorOf(node))
+                _newNodes.Add(node);
+        }
+
+        public void SuspendPending()
+        {
+            foreach (var node in _newNodes)
+            {
+                if (!GodotObject.IsInstanceValid(node)) continue;
+                foreach (var group in node.GetGroups())
+                {
+                    if (group.ToString().StartsWith('_')) continue;
+                    _groups.Add((node, group));
+                    node.RemoveFromGroup(group);
+                }
+                if (!ReferenceEquals(node, _world) && node.ProcessMode != Node.ProcessModeEnum.Inherit)
+                {
+                    _modes.Add((node, node.ProcessMode));
+                    node.ProcessMode = Node.ProcessModeEnum.Inherit;
+                }
+                if (node is VisualInstance3D visual && visual.IsInsideTree()
+                    && _world.IsAncestorOf(visual))
+                {
+                    // Godot 4.7 Forward+ can retain stale light/geometry pairs when
+                    // live Layers change (godotengine/godot#121989). Detach the RID
+                    // instead: authored masks and IsVisibleInTree stay authoritative.
+                    // Reparenting enters the world again and emits NodeAdded again;
+                    // detach on every such event, while retaining only one publish entry.
+                    _visuals.Add(visual);
+                    RenderingServer.InstanceSetScenario(visual.GetInstance(), default);
+                }
+                if (node is WorldEnvironment environment) _environments.Add(environment);
+                switch (node)
+                {
+                    case AudioStreamPlayer audio: _audio.Add((audio, audio.StreamPaused)); audio.StreamPaused = true; break;
+                    case AudioStreamPlayer3D audio: _audio.Add((audio, audio.StreamPaused)); audio.StreamPaused = true; break;
+                    case AudioStreamPlayer2D audio: _audio.Add((audio, audio.StreamPaused)); audio.StreamPaused = true; break;
+                }
+            }
+            _newNodes.Clear();
+            // Existing environment nodes can be reprojected by later build jobs.
+            foreach (var environment in _environments)
+                if (GodotObject.IsInstanceValid(environment)) environment.Environment = null;
+        }
+
+        public void Publish()
+        {
+            SuspendPending();
+            Dispose();
+            foreach (var (node, group) in _groups) if (GodotObject.IsInstanceValid(node)) node.AddToGroup(group);
+            foreach (var (node, mode) in _modes) if (GodotObject.IsInstanceValid(node)) node.ProcessMode = mode;
+            foreach (var visual in _visuals)
+                if (GodotObject.IsInstanceValid(visual) && visual.IsInsideTree() && !visual.IsQueuedForDeletion()
+                    && _world.IsAncestorOf(visual))
+                    // Do not set visibility: retired/hidden pieces keep the exact
+                    // visibility already projected by their Node3D owners.
+                    RenderingServer.InstanceSetScenario(visual.GetInstance(), visual.GetWorld3D().Scenario);
+            foreach (var (node, paused) in _audio)
+                if (GodotObject.IsInstanceValid(node))
+                    switch (node)
+                    {
+                        case AudioStreamPlayer audio: audio.StreamPaused = paused; break;
+                        case AudioStreamPlayer3D audio: audio.StreamPaused = paused; break;
+                        case AudioStreamPlayer2D audio: audio.StreamPaused = paused; break;
+                    }
+        }
+
+        public void Dispose()
+        {
+            if (!_watching) return;
+            _watching = false;
+            if (GodotObject.IsInstanceValid(_tree)) _tree.NodeAdded -= OnNodeAdded;
+            if (GodotObject.IsInstanceValid(_world)) _world.TreeExiting -= Dispose;
+        }
     }
 }

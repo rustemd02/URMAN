@@ -353,10 +353,8 @@ public partial class Main : Node3D
             if (!IsInsideTree() || IsQueuedForDeletion() || !ReferenceEquals(session, bridge.SessionIdentity))
                 return false;
             var fromStreet = _street is not null;
-            if (fromStreet && Act1WorldLayout.ContainsZone(zoneId))
-            {
-                if (!await FinishStreetTransitionAsync(bridge, session)) return false;
-            }
+            if (fromStreet && !await PrepareConnectedWorldAsync(zoneId,
+                    () => IsInstanceValid(bridge) && ReferenceEquals(bridge.SessionIdentity, session))) return false;
             SwitchZone(zoneId, spawnPointId);
             if (fromStreet) await bridge.ProjectPhysicalWorldAsync();
             return bridge.CurrentZoneId == zoneId && bridge.CurrentSpawnPointId == spawnPointId;
@@ -503,8 +501,22 @@ public partial class Main : Node3D
     private void EnsureConnectedWorld()
     {
         if (_connectedWorld is not null) return;
+        RetireBeforeVillageBuild();
+        _connectedWorld = new Act1ConnectedWorld
+        {
+            Name = Act1WorldLayout.ConnectedWorldRootName
+        };
+        _zoneHost.AddChild(_connectedWorld);
+        _streetResources.Clear();
+    }
+
+    private void RetireBeforeVillageBuild()
+    {
         RetireStreet();
         if (_arrivalStageSession is not null) CancelStagedArrival();
+        // The build has a default logical zone before it has a published
+        // environment or a spawn. Even a return to the same bank needs both.
+        ActiveZoneScenePath = string.Empty;
 
         AlsuStreetWalkPresentation.SessionOwner(GetTree())?.DisableContactForZoneDisposal();
         _mountedW01 = null;
@@ -514,13 +526,6 @@ public partial class Main : Node3D
         _mountedW05 = null;
         foreach (var child in _zoneHost.GetChildren())
             RetireWorldPresentation(child);
-
-        _connectedWorld = new Act1ConnectedWorld
-        {
-            Name = Act1WorldLayout.ConnectedWorldRootName
-        };
-        _zoneHost.AddChild(_connectedWorld);
-        _streetResources.Clear();
     }
 
     internal async Task RebuildSeasonAsync(RuntimeBridge bridge, FirstPersonController player)
@@ -651,16 +656,9 @@ public partial class Main : Node3D
             // Home and bank share the connected village. Rebuild it when
             // returning from a detached photo world or changing the requested
             // physical location.
-            var needsZonePresentation = IsMountedW01()
-                || IsMountedW02()
-                || IsMountedW03()
-                || IsMountedW04()
-                || IsMountedW05()
+            var needsZonePresentation = !IsMountedZone(targetZone)
                 || bridge.CurrentZoneId != targetZone
-                || bridge.CurrentSpawnPointId != targetSpawn
-                || (EnableAct1ConnectedWorld && Act1WorldLayout.ContainsZone(targetZone)
-                    && _connectedWorld?.ActiveZoneId != targetZone)
-                || (!EnableAct1ConnectedWorld && !IsMountedZone(targetZone));
+                || bridge.CurrentSpawnPointId != targetSpawn;
             if (needsZonePresentation)
                 SwitchZone(targetZone, targetSpawn);
 
@@ -791,11 +789,10 @@ public partial class Main : Node3D
 
     private bool IsMountedZone(string zoneId)
     {
+        if (!ZoneScenes.TryGetValue(zoneId, out var path) || ActiveZoneScenePath != path) return false;
         if (EnableAct1ConnectedWorld && Act1WorldLayout.ContainsZone(zoneId))
             return _connectedWorld?.ActiveZoneId == zoneId;
-        return !IsMountedW01() && !IsMountedW02() && !IsMountedW03() && !IsMountedW05()
-            && ZoneScenes.TryGetValue(zoneId, out var path)
-            && string.Equals(ActiveZoneScenePath, path, StringComparison.Ordinal);
+        return !IsMountedW01() && !IsMountedW02() && !IsMountedW03() && !IsMountedW04() && !IsMountedW05();
     }
 
     private void SetW01Ambience()
