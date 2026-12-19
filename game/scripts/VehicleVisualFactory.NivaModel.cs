@@ -62,6 +62,23 @@ public static partial class VehicleVisualFactory
         finally { scene.Free(); }
     }
 
+    private static void PrepareNivaModelResources()
+    {
+        _ = NivaSource("NivaBody");
+        foreach (var (partName, (mesh, _)) in NivaMeshes)
+        for (var surface = 0; surface < mesh.GetSurfaceCount(); surface++)
+        {
+            var slot = mesh.SurfaceGetMaterial(surface)?.ResourceName ?? string.Empty;
+            if (slot is "NivaMechanical" or "NivaTrim" or "NivaOptics"
+                or "NivaEnamel" or "NivaHeadlamps" or "NivaTailLamps" or "83988c__glass")
+                continue;
+            _ = ModelMaterial(slot, isNivaWheel: partName == "NivaWheel");
+        }
+        // The procedural cabin owns its vinyl texture variant; warm that same
+        // cached material before the cabin geometry is generated.
+        _ = ModelMaterial("302f2b__vinyl", isNivaInterior: true);
+    }
+
     private static MeshInstance3D NivaModelPart(Node3D parent, string partName, string instanceName, bool district = false)
     {
         var (mesh, pose) = NivaSource(partName);

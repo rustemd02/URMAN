@@ -151,57 +151,91 @@ public partial class VehicleController : CharacterBody3D
 
     public void Configure(VehicleFleet fleet, VehicleDefinition definition)
     {
-        if (_configured) throw new InvalidOperationException("Vehicle is already configured.");
-        _configured = true;
-        _fleet = fleet; Definition = definition; Name = definition.Id;
-        CollisionLayer = 1; CollisionMask = 3;
-        FloorSnapLength = .42f; FloorMaxAngle = Mathf.DegToRad(25f); SafeMargin = .012f;
-        FloorStopOnSlope = true; FloorConstantSpeed = true; MaxSlides = 4;
-        _exitShape = new CapsuleShape3D { Radius = .35f, Height = 1.8f };
-        _visual = VehicleVisualFactory.Build(definition); AddChild(_visual.Root);
-        _babayFinish = _visual.Root.GetNodeOrNull<Node3D>("BabayFinish");
-        SeparateHatchGlass = definition.Kind == VehicleKind.Niva && _visual.Root.HasNode("NivaHatch");
-        _visualWheels = new Node3D[_visual.Wheels.Count];
-        _visualFrontWheel = new bool[_visualWheels.Length];
-        for (var index = 0; index < _visualWheels.Length; index++)
+        foreach (var stage in ConfigureJobs(fleet, definition)) stage.Build();
+    }
+
+    internal IEnumerable<(string Name, Action Build)> ConfigureJobs(VehicleFleet fleet, VehicleDefinition definition)
+    {
+        VehicleVisualFactory.NivaBuildSession? nivaBuild = null;
+        var completed = false;
+        try
         {
-            _visualWheels[index] = _visual.Wheels[index];
-            _visualFrontWheel[index] = _visual.FrontWheels.Contains(_visualWheels[index]);
+            yield return ("initialize", () =>
+            {
+                if (_configured) throw new InvalidOperationException("Vehicle is already configured.");
+                _configured = true;
+                _fleet = fleet; Definition = definition; Name = definition.Id;
+                CollisionLayer = 1; CollisionMask = 3;
+                FloorSnapLength = .42f; FloorMaxAngle = Mathf.DegToRad(25f); SafeMargin = .012f;
+                FloorStopOnSlope = true; FloorConstantSpeed = true; MaxSlides = 4;
+                _exitShape = new CapsuleShape3D { Radius = .35f, Height = 1.8f };
+                if (definition.Kind == VehicleKind.Niva)
+                    nivaBuild = VehicleVisualFactory.BeginNivaBuild(definition);
+            });
+
+            if (definition.Kind == VehicleKind.Niva)
+            {
+                foreach (var stage in (nivaBuild ?? throw new InvalidOperationException("Niva setup was not initialized.")).Jobs())
+                    yield return (stage.Name, stage.Run);
+            }
+
+            yield return ("visual-publish", () =>
+            {
+                _visual = nivaBuild is null ? VehicleVisualFactory.Build(definition) : nivaBuild.TakeVisual();
+                AddChild(_visual.Root);
+                _babayFinish = _visual.Root.GetNodeOrNull<Node3D>("BabayFinish");
+                SeparateHatchGlass = definition.Kind == VehicleKind.Niva && _visual.Root.HasNode("NivaHatch");
+                _visualWheels = new Node3D[_visual.Wheels.Count];
+                _visualFrontWheel = new bool[_visualWheels.Length];
+                for (var index = 0; index < _visualWheels.Length; index++)
+                {
+                    _visualWheels[index] = _visual.Wheels[index];
+                    _visualFrontWheel[index] = _visual.FrontWheels.Contains(_visualWheels[index]);
+                }
+                _cartDriverFigure = _visual.Root.GetNodeOrNull("CartDriver") as Node3D;
+            });
+            yield return ("physics-compound", BuildCompoundCollision);
+            yield return ("physics-steering", BuildSteeringCollision);
+            yield return ("physics-support", BuildSupportTopology);
+            yield return ("interaction-and-systems", () =>
+            {
+                _look = new Node3D { Name = "DriverLook", Position = definition.Seat + Vector3.Up * .75f };
+                AddChild(_look);
+                _camera = new Camera3D { Name = "VehicleCamera", Fov = 75f, Near = .045f, Current = false };
+                _look.AddChild(_camera);
+                _entry = new InteractionTarget { Name = "DriverDoor", InteractionId = "vehicle/enter/" + definition.Id,
+                    Prompt = definition.Kind == VehicleKind.HorseCart ? "Сесть на телегу" : "Сесть: " + definition.DisplayName,
+                    CollisionLayer = 4, CollisionMask = 0,
+                    Position = new(-definition.HullSize.X * .5f - .10f, definition.Kind == VehicleKind.HorseCart ? 1.0f : .97f,
+                        definition.Kind == VehicleKind.HorseCart ? .39f : .15f),
+                    PresentationRepeatAvailable = () => Driver is null,
+                    PresentationRepeat = () => _fleet.TryEnter(this) };
+                _entry.SetMeta("vehicleId", definition.Id);
+                _entry.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(.22f, .76f, .78f) } });
+                AddChild(_entry);
+                _mechanical = new VehicleMechanicalAudio { Name = "MechanicalAudio" }; AddChild(_mechanical);
+                // The Niva gets the real drivetrain (vendored GEVP-derived model); the
+                // other authored vehicles keep their existing kinematic character.
+                if (definition.Kind == VehicleKind.Niva && definition.Mechanics is { } mechanics)
+                    _mechanics = new VehicleMechanics(mechanics, definition.WheelBase, definition.HullSize.X,
+                        definition.WheelRadius, definition.MaxForwardSpeed, definition.ReverseSpeed);
+                if (definition.HasRadio)
+                {
+                    Radio = new VehicleRadioPlayer { Name = "Radio" }; AddChild(Radio);
+                    Radio.Position = new(.12f, 1.05f, -.39f);
+                }
+                SetMeta("vehicleId", definition.Id);
+                SetMeta("vehicleKind", definition.Kind.ToString());
+                SetMeta("stateOwner", "RuntimeBridge world.props; VehicleFleet projects it");
+                SetMeta("physicsOwner", "CharacterBody3D; constrained bicycle steering");
+                if (Definition.Kind == VehicleKind.Niva) ConfigureNivaPanels();
+            });
+            completed = true;
         }
-        _cartDriverFigure = _visual.Root.GetNodeOrNull("CartDriver") as Node3D;
-        BuildCompoundCollision();
-        BuildSteeringCollision();
-        BuildSupportTopology();
-        _look = new Node3D { Name = "DriverLook", Position = definition.Seat + Vector3.Up * .75f };
-        AddChild(_look);
-        _camera = new Camera3D { Name = "VehicleCamera", Fov = 75f, Near = .045f, Current = false };
-        _look.AddChild(_camera);
-        _entry = new InteractionTarget { Name = "DriverDoor", InteractionId = "vehicle/enter/" + definition.Id,
-            Prompt = definition.Kind == VehicleKind.HorseCart ? "Сесть на телегу" : "Сесть: " + definition.DisplayName,
-            CollisionLayer = 4, CollisionMask = 0,
-            Position = new(-definition.HullSize.X * .5f - .10f, definition.Kind == VehicleKind.HorseCart ? 1.0f : .97f,
-                definition.Kind == VehicleKind.HorseCart ? .39f : .15f),
-            PresentationRepeatAvailable = () => Driver is null,
-            PresentationRepeat = () => _fleet.TryEnter(this) };
-        _entry.SetMeta("vehicleId", definition.Id);
-        _entry.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(.22f, .76f, .78f) } });
-        AddChild(_entry);
-        _mechanical = new VehicleMechanicalAudio { Name = "MechanicalAudio" }; AddChild(_mechanical);
-        // The Niva gets the real drivetrain (vendored GEVP-derived model); the
-        // other authored vehicles keep their existing kinematic character.
-        if (definition.Kind == VehicleKind.Niva && definition.Mechanics is { } mechanics)
-            _mechanics = new VehicleMechanics(mechanics, definition.WheelBase, definition.HullSize.X,
-                definition.WheelRadius, definition.MaxForwardSpeed, definition.ReverseSpeed);
-        if (definition.HasRadio)
+        finally
         {
-            Radio = new VehicleRadioPlayer { Name = "Radio" }; AddChild(Radio);
-            Radio.Position = new(.12f, 1.05f, -.39f);
+            if (!completed) nivaBuild?.Dispose();
         }
-        SetMeta("vehicleId", definition.Id);
-        SetMeta("vehicleKind", definition.Kind.ToString());
-        SetMeta("stateOwner", "RuntimeBridge world.props; VehicleFleet projects it");
-        SetMeta("physicsOwner", "CharacterBody3D; constrained bicycle steering");
-        if (Definition.Kind == VehicleKind.Niva) ConfigureNivaPanels();
     }
 
     public override void _Ready()

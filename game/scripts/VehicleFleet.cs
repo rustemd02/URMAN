@@ -160,15 +160,37 @@ public partial class VehicleFleet : Node3D
     internal IEnumerable<Action> PrepareVehicleJobs()
     {
         foreach (var definition in VehicleDefinition.Load(DefinitionPath))
-            yield return () => Act1ConnectedWorld.ProfileWorldBuildStep("vehicle-" + definition.Id, () =>
+        {
+            if (definition.Kind == VehicleKind.Niva)
             {
-                // Configure and ground each controller before its first tree
-                // entry. The same wheels and hooves drive restore validation.
-                var vehicle = new VehicleController();
-                _vehicles.Add(vehicle);
-                vehicle.Configure(this, definition);
-                vehicle.GroundAuthoredSpawn(point => AgentBAct1HeightField.CollisionGround(point.X, point.Z));
-            });
+                VehicleController? vehicle = null;
+                yield return () => Act1ConnectedWorld.ProfileWorldBuildStep("vehicle-" + definition.Id + "-allocate", () =>
+                {
+                    // Keep the controller detached until every build step and
+                    // its authored grounding have completed.
+                    vehicle = new VehicleController();
+                    _vehicles.Add(vehicle);
+                });
+                foreach (var stage in (vehicle ?? throw new InvalidOperationException("Niva controller was not allocated."))
+                    .ConfigureJobs(this, definition))
+                    yield return () => Act1ConnectedWorld.ProfileWorldBuildStep(
+                        "vehicle-" + definition.Id + "-" + stage.Name, stage.Build);
+                yield return () => Act1ConnectedWorld.ProfileWorldBuildStep("vehicle-" + definition.Id + "-ground", () =>
+                    vehicle!.GroundAuthoredSpawn(point => AgentBAct1HeightField.CollisionGround(point.X, point.Z)));
+            }
+            else
+            {
+                yield return () => Act1ConnectedWorld.ProfileWorldBuildStep("vehicle-" + definition.Id, () =>
+                {
+                    // Configure and ground each controller before its first tree
+                    // entry. The same wheels and hooves drive restore validation.
+                    var vehicle = new VehicleController();
+                    _vehicles.Add(vehicle);
+                    vehicle.Configure(this, definition);
+                    vehicle.GroundAuthoredSpawn(point => AgentBAct1HeightField.CollisionGround(point.X, point.Z));
+                });
+            }
+        }
     }
 
     public override void _Ready()

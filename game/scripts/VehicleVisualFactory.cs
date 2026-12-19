@@ -19,9 +19,7 @@ public static partial class VehicleVisualFactory
 
     public static Visual Build(VehicleDefinition definition)
     {
-        var root = new Node3D { Name = "VehicleVisual" };
-        root.SetMeta("assetOrigin", "original procedural geometry authored for URMAN");
-        root.SetMeta("artReview", "candidate; requires actual exterior/interior frames");
+        var root = CreateVehicleRoot();
         return definition.Kind switch
         {
             VehicleKind.Niva => Niva(root, definition),
@@ -29,6 +27,17 @@ public static partial class VehicleVisualFactory
             _ => Cart(root)
         };
     }
+
+    private static Node3D CreateVehicleRoot()
+    {
+        var root = new Node3D { Name = "VehicleVisual" };
+        root.SetMeta("assetOrigin", "original procedural geometry authored for URMAN");
+        root.SetMeta("artReview", "candidate; requires actual exterior/interior frames");
+        return root;
+    }
+
+    internal static NivaBuildSession BeginNivaBuild(VehicleDefinition definition)
+        => new(CreateVehicleRoot(), definition);
 
     /// <summary>Rest tilt of the Niva steering wheel onto its column (face up toward the driver).</summary>
     public const float NivaSteeringTiltDegrees = -28f;
@@ -38,9 +47,20 @@ public static partial class VehicleVisualFactory
 
     private static void BuildNivaShell(Node3D root, bool district)
     {
-        foreach (var part in new[] { "NivaBody", "NivaHood", "NivaHatch" })
-            NivaModelPart(root, part, part, district);
+        BuildNivaBody(root, district);
+        BuildNivaCabin(root, district);
+    }
+
+    private static void BuildNivaBody(Node3D root, bool district)
+    {
+        NivaModelPart(root, "NivaBody", "NivaBody", district);
+        NivaModelPart(root, "NivaHood", "NivaHood", district);
+        NivaModelPart(root, "NivaHatch", "NivaHatch", district);
         if (!district) NivaModelPart(root, "NivaRack", "NivaRack");
+    }
+
+    private static void BuildNivaCabin(Node3D root, bool district)
+    {
         BuildNivaInterior(root, district);
         NivaModelPart(root, "NivaRadio", "NivaRadio");
         root.SetMeta("roadVehicleGeometryRevision", 6);
@@ -69,51 +89,9 @@ public static partial class VehicleVisualFactory
 
     private static Visual Niva(Node3D root, VehicleDefinition definition)
     {
-        BuildNivaShell(root, district: false);
-        var parkingBrakeLever = NivaModelPart(root,"NivaHandbrake","ParkingBrakeLever");
-        var throttlePedal = NivaModelPart(root,"NivaThrottlePedal","ThrottlePedal");
-        var brakePedal = NivaModelPart(root,"NivaBrakePedal","BrakePedal");
-        var speed=Gauge(root,"Speedometer",new(-.52f,1.102f,-.397f),.061f,"км/ч",NivaSpeedScale);
-        var revs=Gauge(root,"Tachometer",new(-.36f,1.102f,-.397f),.061f,"×1000",NivaTachScale, definition.Mechanics?.MaxRpm ?? 0f);
-        var radioDisplay=CabinLabel(root,"RadioTuningDisplay","101.4",new(.10f,1.008f,-.362f),.00025f,new(.76f,.83f,.43f));
-        var steering = NivaSteering(root);
-        // Shamail and tasbih hang under the rear-view mirror. VehicleMirrorCharm
-        // (VehicleVisualFactory.MirrorCharm.cs) is a self-driven, measured damped
-        // pendulum; it is deliberately NOT handed back as Visual.Charm, which
-        // disables the legacy VehicleController.SwingCharm clamp-and-ring from
-        // this side without editing the physics lane's controller file. Do not
-        // re-attach it there; the pendulum owns its own state and limits.
-        var charm = new VehicleMirrorCharm { Name="MirrorCharm", Position=new(.07f,1.548f,-.19f), Scale=Vector3.One*.82f };
-        root.AddChild(charm);
-        NivaModelPart(charm,"NivaCharm","MirrorCharmMesh");
-        NivaPlate(root,"FrontPlate",new(0,.537f,-1.904f),180f);
-        NivaPlate(root,"RearPlate",new(0,.707f,1.932f),0f);
-        // Cabin presentation (windscreen snow, live wipers, high-beam dash tell)
-        // and the cabin audio mix are self-driven presentation nodes: they read
-        // the controller's public state, own no physics or save data and are
-        // restored/removed exactly on exit (VehicleVisualFactory.Cabin.cs,
-        // VehicleCabinAudio.cs).
-        root.AddChild(new VehicleNivaCabin { Name="CabinPresentation" });
-        root.AddChild(new VehicleCabinAudio { Name="CabinAudio" });
-        var wheels = new List<Node3D>(); var front=new List<Node3D>(); var rear=new List<Node3D>();
-        foreach(var x in new[]{-.78f,.78f}) foreach(var z in new[]{-1.18f,1.10f})
-        {var wheel=NivaWheel(root,new(x,.345f,z)); wheels.Add(wheel);if(z<0)front.Add(wheel);else rear.Add(wheel);}
-        SkinRefinement.Fit(root);
-        root.AddChild(new BabayCrush { Name = "CrushField" });
-        var script = GD.Load<GDScript>("res://scripts/niva_exterior/babay_finish.gd");
-        var finish = script.New().As<Node3D>();
-        root.AddChild(finish);
-        finish.Call("apply_to", root);
-        // Two continuous pressed-snow ruts behind the rear wheels. The decal
-        // skips the packed carriageway, ice and water, interiors and bridge
-        // decks (VehicleSnowTracks.cs owns the budget and exclusion contract).
-        root.AddChild(new VehicleSnowTracks { Name="VehicleSnowTracks", TrackedWheels=rear.ToArray(), WheelRadius=.345f });
-        // Five small immersion details (VehicleImmersionDetails.cs): session-only
-        // presentation that reads the controller's public state and self-ticks.
-        root.AddChild(new VehicleImmersionDetails { Name="ImmersionDetails" });
-        var lamps=Headlights(root,new[]{new Vector3(-.623f,.784f,-1.79f),new Vector3(.623f,.784f,-1.79f)});
-        return new(root,wheels,front,Array.Empty<Node3D>(),null,steering,lamps,speed,revs,radioDisplay,
-            Charm:null,ParkingBrakeLever:parkingBrakeLever,ThrottlePedal:throttlePedal,BrakePedal:brakePedal);
+        using var build = new NivaBuildSession(root, definition);
+        foreach (var stage in build.Jobs()) stage.Run();
+        return build.TakeVisual();
     }
 
     /// <summary>Russian plate of a Tatarstan car: series, number and region 116.</summary>
