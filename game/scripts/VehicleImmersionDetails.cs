@@ -29,7 +29,7 @@ public partial class VehicleImmersionDetails : Node3D
     private const float CoolingSeconds = 12f;
     private const int TickMixRate = 22050;
     private static readonly Vector3 ExhaustTip = new(-.419f, .39f, 2.014f);
-    private static readonly Vector3 FootSnowBase = new(.30f, .11f, .22f);
+    private static readonly Color FootSnowTint = new("a9b5b7");
 
     private VehicleController? _vehicle;
     private Node3D? _visual;
@@ -114,7 +114,6 @@ public partial class VehicleImmersionDetails : Node3D
         _visual = vehicleRoot ?? this;
         BuildVapor();
         if (VillageSeason.Winter) BuildRoofSnow();
-        BuildFootSnow();
         BuildDash();
         BuildCoolingTicks();
         SetMeta("detailNodes", "vapor, roof snow, footwell snow, dash lamps, cooling ticks");
@@ -210,26 +209,30 @@ public partial class VehicleImmersionDetails : Node3D
 
     private void UpdateFootSnow(float dt, bool inside)
     {
+        if (!VillageSeason.Winter) _melt = 0f;
+        else if (inside && !_wasInside)
+        {
+            if (_footSnow is null) BuildFootSnow();
+            _melt = 1f;
+        }
         if (_footSnow is null || _footSnowMaterial is null) return;
-        if (inside && !_wasInside) _melt = 1f;
         if (_melt <= 0f)
         {
             if (_footSnow.Visible) _footSnow.Visible = false;
             return;
         }
         _melt = Mathf.Max(0f, _melt - dt / FootSnowMeltSeconds);
-        var alpha = .82f * Mathf.Min(1f, _melt * 1.5f);
+        var alpha = .68f * Mathf.Min(1f, _melt * 1.5f);
         if (Mathf.Abs(alpha - _footSnowAlpha) > .01f)
         {
             _footSnowAlpha = alpha;
-            _footSnowMaterial.AlbedoColor = new Color(.92f, .95f, .98f, alpha);
+            _footSnowMaterial.AlbedoColor = new Color(FootSnowTint, alpha);
         }
         if (Mathf.Abs(_melt - _footSnowWrittenMelt) > .01f)
         {
             _footSnowWrittenMelt = _melt;
-            var spread = .45f + .55f * _melt;
-            _footSnow.Scale = new Vector3(FootSnowBase.X * spread,
-                FootSnowBase.Y * (.35f + .65f * _melt), FootSnowBase.Z * spread);
+            // Settle into the grooves without sliding the two tracks together.
+            _footSnow.Scale = new Vector3(1f, .2f + .8f * _melt, 1f);
         }
         if (!_footSnow.Visible) _footSnow.Visible = true;
     }
@@ -410,21 +413,45 @@ public partial class VehicleImmersionDetails : Node3D
     private void BuildFootSnow()
     {
         if (_visual is null) return;
+        // Broken bits of snow shed from each heel onto the ribbed rubber.
+        // One surface, dimensions in millimetres. The mat top is at .512 m
+        // and the ribs reach .515 m. Even the thickest crumb rises just 7 mm.
+        using var flake = new SphereMesh { Radius = .5f, Height = 1f, RadialSegments = 7, Rings = 3 };
+        using var snow = new SurfaceTool();
+        snow.Begin(Mesh.PrimitiveType.Triangles);
+        void Crumb(int x, int z, int width, int depth, int rise, float angle)
+        {
+            var shape = new Basis(Vector3.Up, angle) * Basis.FromScale(new Vector3(width, rise * 2, depth) * .001f);
+            snow.AppendFrom(flake, 0, new Transform3D(shape, new Vector3(x, 0, z) * .001f));
+        }
+        Crumb(-574, -284, 23, 12, 5, -.34f);
+        Crumb(-557, -291, 15, 17, 7, .23f);
+        Crumb(-543, -288, 10,  7, 4, .40f);
+        Crumb(-570, -316, 12, 18, 5, .15f);
+        Crumb(-516, -305,  8,  8, 3, .11f);
+        Crumb(-538, -339, 17,  8, 4, -.52f);
+        Crumb(-580, -358,  7,  9, 3, .36f);
+        Crumb(-377, -300, 12, 13, 4, -.23f);
+        Crumb(-365, -310, 29, 13, 6, .35f);
+        Crumb(-349, -314, 11,  8, 5, .15f);
+        Crumb(-331, -316,  8,  7, 3, .08f);
+        Crumb(-345, -339, 14,  8, 4, .49f);
+        Crumb(-375, -351,  9,  9, 5, .24f);
+        Crumb(-328, -376, 11, 16, 5, -.39f);
         _footSnowMaterial = new StandardMaterial3D
         {
-            AlbedoColor = new Color(.92f, .95f, .98f, .82f),
+            AlbedoColor = new Color(FootSnowTint, .68f),
             Roughness = .9f,
             Metallic = 0f,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha
         };
         _footSnow = new MeshInstance3D
         {
             Name = "FootwellSnow",
-            Mesh = RegisterMesh(new SphereMesh { Radius = .5f, Height = 1f, RadialSegments = 12, Rings = 6 }),
+            Mesh = RegisterMesh(snow.Commit()),
             MaterialOverride = _footSnowMaterial,
-            Position = new Vector3(-.44f, .53f, -.30f),
-            Scale = FootSnowBase,
+            Position = Vector3.Up * .512f,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             Visible = false
         };
         Attach(_footSnow);

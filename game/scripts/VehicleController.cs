@@ -677,6 +677,16 @@ public partial class VehicleController : CharacterBody3D
             _camera.Fov = _appliedDriverFov = player.ConfiguredFieldOfView;
         var lean = DriverViewLean;
         _look.RotationDegrees = new(_pitch + lean.Y,_lookYaw,lean.X);
+        if (Definition.Kind == VehicleKind.Niva)
+        {
+            // From the road view all three pads line up with the horn and
+            // spokes. Sit back only while deliberately looking down at them.
+            // Track the player's angles directly, without suspension motion,
+            // inertia or a tween that could survive a reset or reduced motion.
+            var down = Mathf.SmoothStep(30f, 60f, -_pitch);
+            var forward = 1f - Mathf.SmoothStep(32f, 68f, Mathf.Abs(_lookYaw));
+            _camera.Position = _look.Basis.Inverse() * (Vector3.Back * (.16f * down * forward));
+        }
     }
 
     private bool CanRotate(float yaw)
@@ -887,6 +897,22 @@ public partial class VehicleController : CharacterBody3D
 
     private void Notice(string message){_notice=message;_noticeSeconds=2.5f;LastRefusal=message;}
 
+    internal string? CurrentNotice => _noticeSeconds > 0 ? _notice : null;
+
+    private const string NivaHelpHint = "Удерживайте [F1] для справки";
+
+    internal string ParkedNivaHint()
+    {
+        string KeyHint(string action) => InputBindingService.ActionHint(action, false);
+        var engine = EngineRunning ? "Заглушить" : "Завести";
+        // Starting the engine releases the brake. Show the next action on
+        // the actual controls, including when a parked car is still running.
+        var drive = !EngineRunning ? $"{KeyHint("crouch")} Ручник"
+            : ParkingBrake ? $"{KeyHint("crouch")} Снять с ручника"
+            : $"{KeyHint("move_forward")} Вперёд   {KeyHint("move_backward")} Назад";
+        return $"{KeyHint("carry_use")} {engine}   ·   {drive}   ·   {KeyHint("interact")} Выйти   ·   {NivaHelpHint}";
+    }
+
     internal string MovingHint()
     {
         if(_noticeSeconds>0)return _notice;
@@ -896,7 +922,7 @@ public partial class VehicleController : CharacterBody3D
             : _mechanics?.GearLabel??Definition.DisplayName;
         var station=Radio is {Enabled:true} radio?"   ·   "+radio.Display:string.Empty;
         return $"{Mathf.RoundToInt(Math.Abs(Speed)*3.6f)} км/ч   ·   {state}"+station
-            +(pad?string.Empty:"   ·   F1 помощь");
+            +(pad?string.Empty:"   ·   "+NivaHelpHint);
     }
 
     public string ControlHint()

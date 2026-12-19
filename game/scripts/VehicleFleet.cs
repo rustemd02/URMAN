@@ -36,7 +36,8 @@ public partial class VehicleFleet : Node3D
     private float _textScale=-1;
     private double _movingHintSeconds;
     private double _hintRefresh;
-    private bool _shortHint;
+    private bool _shortHint, _movingHint, _hintHighContrast;
+    private float _hintWidth;
     private string? _lastHint;
     private Label _hint=null!;
     private CanvasLayer _hud=null!;
@@ -50,9 +51,9 @@ public partial class VehicleFleet : Node3D
         _notebookMap!.DrawDrivingSketch(_streetSketch, _session, car.GlobalPosition, -car.GlobalBasis.Z);
     }
 
-    private void UpdateStreetSketch(double delta, bool compact)
+    private void UpdateStreetSketch(double delta, bool moving)
     {
-        if (!compact)
+        if (!moving)
         {
             if (_streetSketch.Visible) _streetSketch.Hide();
             _sketchDelay = 0;
@@ -71,6 +72,43 @@ public partial class VehicleFleet : Node3D
         _streetSketch.Size = Vector2.One * side;
         _streetSketch.Position = new(22, viewport.Y - side - 26);
         _streetSketch.QueueRedraw();
+    }
+
+    private void ShowVehicleHint(string text, bool compact)
+    {
+        var settings = _player!.Accessibility;
+        var scale = (float)settings.TextScale;
+        var inset = _streetSketch.Visible ? _streetSketch.Size.X + 32f : 24f;
+        var width = GetViewport().GetVisibleRect().Size.X - inset - 24f;
+        var styleChanged = compact != _shortHint || _hintHighContrast != settings.HighContrast
+            || !Mathf.IsEqualApprox(scale, _textScale);
+        if (!styleChanged && text == _lastHint && Mathf.IsEqualApprox(_hintWidth, width)) return;
+        if (styleChanged)
+        {
+            _shortHint = compact;
+            _hintHighContrast = settings.HighContrast;
+            _textScale = scale;
+            UrmanUiTheme.ApplyWorldText(_hint, settings,
+                compact ? UrmanUiTheme.Size.WorldPrompt : UrmanUiTheme.Size.Button);
+            if (compact)
+                _hint.AddThemeStyleboxOverride("normal", UrmanUiTheme.PlateBox(UrmanUiTheme.Colours(settings).Ink));
+            else
+                _hint.RemoveThemeStyleboxOverride("normal");
+            _hint.VerticalAlignment = compact ? VerticalAlignment.Center : VerticalAlignment.Bottom;
+        }
+        _hintWidth = width;
+        if (text != _lastHint) _hint.Text = _lastHint = text;
+        // Size the backing to the actual bound keys. Longer assignments or
+        // large print can wrap upward without covering the driving sketch.
+        var gutter = 0f;
+        if (compact && !text.Contains('\n'))
+        {
+            var line = _hint.GetThemeFont("font").GetStringSize(text, fontSize: _hint.GetThemeFontSize("font_size"));
+            gutter = Mathf.Max(0, Mathf.Floor((width - line.X - UrmanUiTheme.Space.L * 2) * .5f));
+        }
+        _hint.OffsetLeft = inset + gutter;
+        _hint.OffsetRight = -24f - gutter;
+        _hint.OffsetTop = compact ? _hint.OffsetBottom - 52f * scale : -165f * scale;
     }
     public IReadOnlyList<VehicleController> Vehicles=>_vehicles;
     internal Vector3? ParkedNivaForNotebook(object? session)
@@ -141,14 +179,12 @@ public partial class VehicleFleet : Node3D
         _streetSketch.Draw += DrawStreetSketch;
         _hud.AddChild(_streetSketch);
         _hint=new Label{Name="VehicleControls",HorizontalAlignment=HorizontalAlignment.Center,
+            GrowVertical=Control.GrowDirection.Begin,
             VerticalAlignment=VerticalAlignment.Bottom,MouseFilter=Control.MouseFilterEnum.Ignore,
             AutowrapMode=TextServer.AutowrapMode.WordSmart};
         _hint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
         _hint.OffsetLeft=24;_hint.OffsetRight=-24;_hint.OffsetTop=-160;_hint.OffsetBottom=-22;
-        _hint.AddThemeFontSizeOverride("font_size",20);
-        _hint.AddThemeColorOverride("font_color",new Color(.96f,.92f,.78f));
-        _hint.AddThemeColorOverride("font_outline_color",Colors.Black);
-        _hint.AddThemeConstantOverride("outline_size",4);_hud.AddChild(_hint);_hud.Visible=false;
+        _hud.AddChild(_hint);_hud.Visible=false;
         if (_vehicles.Count == 0)
             foreach (var job in PrepareVehicleJobs()) job();
         foreach (var vehicle in _vehicles) AddChild(vehicle);
@@ -200,28 +236,23 @@ public partial class VehicleFleet : Node3D
         if(_hud.Visible!=hudVisible)_hud.Visible=hudVisible;
         if(_hud.Visible)
         {
-            var scale=(float)(_player?.Accessibility.TextScale??1);
-            if(!Mathf.IsEqualApprox(scale,_textScale))
-            {
-                _textScale=scale;_hint.AddThemeFontSizeOverride("font_size",Mathf.RoundToInt(20*scale));
-                _hint.OffsetTop=-165*scale;
-            }
-            // Debounce slow manoeuvres so easing off the accelerator does not
-            // fill the windscreen with several rows of controls at every turn.
+            // Keep the map and speed steady through slow manoeuvres. A stopped
+            // keyboard driver gets a single row; the pad keeps its full guide.
             if(Math.Abs(vehicle!.Speed)>.8f)_movingHintSeconds=1.2;
             else _movingHintSeconds=Math.Max(0,_movingHintSeconds-delta);
-            var compact=vehicle.Definition.Kind==VehicleKind.Niva&&_movingHintSeconds>0
-                &&!Input.IsPhysicalKeyPressed(Key.F1);
-            UpdateStreetSketch(delta, compact);
-            var inset = _streetSketch.Visible ? _streetSketch.Size.X + 32f : 24f;
-            if (_hint.OffsetLeft != inset) _hint.OffsetLeft = inset;
+            var niva = vehicle.Definition.Kind == VehicleKind.Niva;
+            var help = niva && Input.IsPhysicalKeyPressed(Key.F1);
+            var moving = niva && _movingHintSeconds > 0 && !help;
+            var notice = vehicle.CurrentNotice;
+            var compact = niva && (notice is not null || !help && (moving || _player!.CurrentInputDevice != "gamepad"));
+            UpdateStreetSketch(delta, moving);
             _hintRefresh-=delta;
-            if(_hintRefresh<=0||compact!=_shortHint)
+            if(_hintRefresh<=0 || moving!=_movingHint || compact!=_shortHint || notice is not null && notice!=_lastHint)
             {
-                _shortHint=compact;
+                _movingHint=moving;
                 _hintRefresh=.10;
-                var text=compact?vehicle.MovingHint():vehicle.ControlHint();
-                if(compact && vehicle.Velocity.Z < -.5f)
+                var text = notice ?? (moving ? vehicle.MovingHint() : compact ? vehicle.ParkedNivaHint() : vehicle.ControlHint());
+                if(moving && notice is null && vehicle.Velocity.Z < -.5f)
                 {
                     // Use actual closing speed so driving along the boundary stays quiet.
                     var inForest=_bridge?.CurrentZoneId=="kara_urman_night";
@@ -231,7 +262,7 @@ public partial class VehicleFleet : Node3D
                     if(remaining>0 && remaining<=preview)
                         text=(inForest?"Впереди тропа. Дальше пешком.":"Лесная дорога. Остановитесь у указателя.")+"\n"+text;
                 }
-                if(text!=_lastHint) _hint.Text=_lastHint=text;
+                ShowVehicleHint(text, compact);
             }
         }
         else
