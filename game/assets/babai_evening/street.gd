@@ -31,19 +31,10 @@ func _process(delta: float) -> void:
 	if check <= 0.0:
 		check = .35
 		var world := get_node_or_null("../ZoneHost/Act1ConnectedWorld")
-		if world and world != current and world.has_node("InhabitedVillage"):
+		if world and world != current and world.process_mode != Node.PROCESS_MODE_DISABLED and world.has_node("InhabitedVillage"):
 			trunks.clear()
 			bark_materials.clear()
 			current = world
-			var core=world.get_node_or_null("Act1CoreWorldGreybox")
-			if core and not core.has_node("Ashkhana"):
-				var diner=preload("canteen.tscn").instantiate()
-				diner.name="Ashkhana"
-				diner.rotation.y=PI
-				diner.position=Vector3(0,.08,32)
-				for prop in world.find_children("*ArrivalRoadEndHouse*","Node3D",true,false):
-					prop.visible=false
-				core.add_child(diner)
 			var club := world.get_node_or_null("Act1CoreWorldGreybox/SovkhozSquare/HouseOfCulture")
 			if club and not club.has_node("ConcertNight"):
 				var dress := preload("club.gd").new()
@@ -55,29 +46,32 @@ func _process(delta: float) -> void:
 				night = world.get_node_or_null("WinterHouseLights") as Node3D
 			if night:
 				_dress(world)
-		if not trunks.is_empty() and is_instance_valid(current):
+		# A photo transition can detach a still-live world or individual
+		# render batches. Only nodes in the current tree have world poses.
+		if not trunks.is_empty() and world and world == current and world.is_inside_tree():
 			var view := get_viewport().get_camera_3d()
-			if view:
+			if view and view.is_inside_tree():
+				var eye := view.global_position
 				for i in trunks.size():
 					var tree := trunks[i]
-					if not is_instance_valid(tree):
+					if not is_instance_valid(tree) or not tree.is_inside_tree():
 						continue
-					var near_tree := tree.global_position.distance_squared_to(view.global_position) < 625.
+					var near_tree := tree.global_position.distance_squared_to(eye) < 625.
 					if near_tree and not tree.material_overlay:
 						tree.material_overlay = bark_materials[i]
 					elif not near_tree and tree.material_overlay == bark_materials[i]:
 						tree.material_overlay = null
 		if is_instance_valid(song):
 			var camera := get_viewport().get_camera_3d()
-			var near := camera and song.global_position.distance_squared_to(camera.global_position) < 121.
-			if near and night.is_visible_in_tree() and song.is_visible_in_tree():
+			var near := camera and camera.is_inside_tree() and song.is_inside_tree() and song.global_position.distance_squared_to(camera.global_position) < 121.
+			if near and is_instance_valid(night) and night.is_visible_in_tree() and song.is_visible_in_tree():
 				if not song.playing:
 					song.play()
 			elif song.playing:
 				song.stop()
 	if compact_render:
 		_budget()
-	if not is_instance_valid(night):
+	if not is_instance_valid(night) or not night.is_inside_tree():
 		return
 	clock += delta
 	var lit := night.is_visible_in_tree()

@@ -16,6 +16,10 @@ const SURFACES={WALL:"aged_plaster_v3", OAK:"wood_bath_light_v1", ROOF:"roof_met
 var batches={}
 var bulb
 var shell=StaticBody3D.new()
+# Distances from the finished floor to the surveyed verge, set before _ready.
+var ramp_drop := .09
+var apron_drop := .15
+var plinth_depth := .42
 
 func _ready():
 	shell.name="DiningRoomCollision"
@@ -142,7 +146,7 @@ func _panel(x,z,width,depth):
 	_box(x,.065,z,width+.035,.13,depth+.035,DARK)
 
 func _building():
-	_box(0,-.16,2.5,10.4,.31,10.2,"696459",true)
+	_box(0,-.005-plinth_depth*.5,2.5,10.4,plinth_depth,10.2,"696459",true)
 	for i in range(-10,10):
 		for j in range(-5,15):
 			var edge=i in [-10,9] or j in [-5,14]
@@ -170,7 +174,7 @@ func _building():
 	_box(0,2.38,7.5,1.45,.12,.26,OAK)
 	_box(0,3.02,8.27,3.86,.14,1.58,ROOF)
 	_box(0,2.95,9.04,3.9,.13,.09,CREAM)
-	_box(0,-.08,8.34,3.95,.15,1.56,"928571",true)
+	_box(0,-.005-plinth_depth*.5,8.34,3.95,plinth_depth,1.56,"928571",true)
 	if get_parent()!=get_tree().root:
 		_approach()
 	_box(0,.01,7.04,1.46,.025,.62,LEG)
@@ -375,24 +379,29 @@ func _light(at,energy,radius):
 	lamp.omni_range=radius
 	add_child(lamp)
 
-# Meet the survey height of the arrival road without a step in the walkable surface.
+# One grade owns both the walking surface and the paving. The short unrailed
+# apron meets the lower side of the uneven verge beyond the last post.
 func _approach():
-	var slope=atan2(.77,3.34)
-	var ramp=CollisionShape3D.new()
-	ramp.shape=BoxShape3D.new()
-	ramp.shape.size=Vector3(3.84,.12,3.46)
-	ramp.rotation.x=slope
-	ramp.position=Vector3(0,-.45,10.746)
+	_pave(9.11, 2.20, .005, ramp_drop, 11, true)
+	_pave(11.31, .80, ramp_drop, apron_drop, 4, false)
+
+func _pave(start: float, run: float, top: float, bottom: float, rows: int, rails: bool):
+	var axis := Basis(Vector3.RIGHT, atan2(bottom-top, run))
+	var length := Vector2(run,bottom-top).length()
+	var center := Vector3(0, -(top+bottom)*.5, start+run*.5)
+	var ramp := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size=Vector3(2.40,.12,length)
+	ramp.shape=shape
+	ramp.transform=Transform3D(axis,center-axis.y*.06)
 	shell.add_child(ramp)
-	for j in 17:
-		var z=9.11+(j+.5)*3.34/17
-		var y=-.005-(z-9.11)*.77/3.34
+	for j in rows:
+		var point := center+axis.z*length*((j+.5)/rows-.5)
 		for i in 4:
 			var slab=MeshInstance3D.new()
 			slab.mesh=BoxMesh.new()
-			slab.mesh.size=Vector3(.955,.123,.199)
-			slab.position=Vector3((i-1.5)*.96,y-.06,z)
-			slab.rotation.x=slope
+			slab.mesh.size=Vector3(.595,.12,length/rows-.002)
+			slab.transform=Transform3D(axis,point+Vector3.RIGHT*(i-1.5)*.60-axis.y*.06)
 			var stone=StandardMaterial3D.new()
 			stone.albedo_texture=preload("civic.png")
 			stone.albedo_color=Color("908f8a")
@@ -400,16 +409,17 @@ func _approach():
 			stone.uv1_offset=Vector3(.02,.52+(j%4)*.11,0)
 			slab.material_override=stone
 			add_child(slab)
+		if not rails: continue
 		for side in [-1,1]:
-			_box(side*1.93,y-.14,z,.079,.38,.201,LEG,true)
-			if j in [0,5,10,15]:
-				_box(side*1.93,y+.416,z,.044,.86,.044,STEEL,true,0,true)
+			_box(side*1.23,point.y-.14,point.z,.079,.38,run/rows,LEG,true)
+			if j in [0,5,10]:
+				_box(side*1.23,point.y+.416,point.z,.044,.86,.044,STEEL,true,0,true)
+	if not rails: return
 	for side in [-1,1]:
 		var rail=MeshInstance3D.new()
 		rail.mesh=BoxMesh.new()
-		rail.mesh.size=Vector3(.069,.065,3.43)
-		rail.position=Vector3(side*1.93,.474,10.78)
-		rail.rotation.x=slope
+		rail.mesh.size=Vector3(.069,.065,length)
+		rail.transform=Transform3D(axis,center+Vector3(side*1.23,.87,0))
 		var wood=StandardMaterial3D.new()
 		wood.albedo_texture=preload("brick.png")
 		wood.uv1_scale=Vector3(.46,.46,1)

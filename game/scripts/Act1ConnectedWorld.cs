@@ -5268,7 +5268,6 @@ public partial class Act1ConnectedWorld : Node3D
         AddVisualFenceRun(parent, "ArrivalWestParcelBoundary", new(-9.2f, 0f, 25.5f), new(-22.0f, 0f, 44.5f));
         AddVisualFenceRun(parent, "ArrivalEastParcelBoundary", new(9.0f, 0f, 25.0f), new(22.8f, 0f, 45.0f));
         AddVisualFenceRun(parent, "ArrivalWestHorizonBoundary", new(-22.0f, 0f, 44.5f), new(-30.0f, 0f, 50.0f));
-        AddVisualFenceRun(parent, "ArrivalEastHorizonBoundary", new(22.8f, 0f, 45.0f), new(30.0f, 0f, 51.0f));
         // Rear and shared side boundaries tie the existing houses into
         // adjoining holdings, visible when looking across or back down-road.
         AddVisualFenceRun(parent, "ArrivalWestRearHolding", new(-27f, 0f, 14f), new(-27f, 0f, 44.5f));
@@ -5316,7 +5315,6 @@ public partial class Act1ConnectedWorld : Node3D
         AddVisualLandformSegment(parent, "ArrivalClosureForwardWestBank", new(-18.0f, 0f, 13.0f), new(-24.5f, 0f, -2.5f), 2.25f, 0.30f, "4d594b", "earth", 0.02f);
         AddVisualLandformSegment(parent, "ArrivalClosureForwardEastBank", new(18.0f, 0f, 12.5f), new(24.5f, 0f, -3.0f), 2.05f, 0.27f, "465448", "earth", 0.02f);
         AddVisualLandformSegment(parent, "ArrivalClosureReverseWestBank", new(-24.5f, 0f, 41.5f), new(-34.0f, 0f, 58.5f), 2.75f, 0.40f, "53604e", "earth", 0.02f);
-        AddVisualLandformSegment(parent, "ArrivalClosureReverseEastBank", new(24.0f, 0f, 42.0f), new(34.5f, 0f, 58.0f), 2.55f, 0.36f, "4d5a4b", "earth", 0.02f);
         AddVisualTree(parent, "ArrivalClosureForwardWestBirch", new(-24.5f, 0f, -4.0f), 7.8f, VegetationStyle.Birch, "596047");
         AddVisualTree(parent, "ArrivalClosureForwardEastConifer", new(25.0f, 0f, -6.0f), 9.1f, VegetationStyle.Conifer, "30483f");
         AddVisualTree(parent, "ArrivalClosureForwardFarWestBroadleaf", new(-35.0f, 0f, -15.0f), 5.2f, VegetationStyle.Broadleaf, "48553f");

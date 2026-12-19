@@ -16,6 +16,8 @@ var saved_physics
 var saved_input
 var menu=true
 const TITLES=["Өчпочмак","Токмачлы аш","Татарча азу"]
+const TITLES_RU=["Эчпочмак","Суп с лапшой","Азу по-татарски"]
+const PAD_ORDERS=[JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_RIGHT]
 
 func configure(parent):
 	cafe=parent
@@ -35,10 +37,15 @@ func configure(parent):
 	overlay.offset_top=-92
 	overlay.offset_bottom=-10
 	overlay.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	overlay.grow_horizontal=Control.GROW_DIRECTION_BOTH
+	overlay.grow_vertical=Control.GROW_DIRECTION_BEGIN
+	overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	overlay.add_theme_font_size_override("font_size",25)
 	overlay.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	var panel=StyleBoxFlat.new()
 	panel.bg_color=Color("211a16ee")
+	panel.content_margin_left=16
+	panel.content_margin_right=16
 	panel.set_corner_radius_all(10)
 	overlay.add_theme_stylebox_override("normal",panel)
 	overlay.add_theme_color_override("font_color",Color("fff0d6"))
@@ -97,12 +104,18 @@ func sit(cam):
 func refresh():
 	overlay.show()
 	var active=courses.get(occupied.pos)
+	var titles=TITLES if cafe.tatar_dishes else TITLES_RU
+	var stand_hint=cafe.back_hint+" "+cafe.ui("Встать","Тору")
 	if active:
-		overlay.text=TITLES[active.index]+"    ·    E   Ашап бетерү     F   Тору"
+		overlay.text=titles[active.index]+"    ·    "+cafe.interact_hint+" "+cafe.ui("Доесть","Ашап бетерү")+"     "+stand_hint
 	elif menu:
-		overlay.text="1   Өчпочмак      2   Токмачлы аш      3   Татарча азу\nF   Тору"
+		var keys=["[←]","[↑]","[→]"] if cafe.gamepad else ["[1]","[2]","[3]"]
+		var dishes=PackedStringArray()
+		for i in titles.size(): dishes.append(keys[i]+" "+titles[i])
+		var order_hint="Заказ на крестовине" if cafe.gamepad else "Нажмите цифру для заказа"
+		overlay.text="     ".join(dishes)+"\n"+cafe.ui(order_hint+"     ","")+stand_hint
 	else:
-		overlay.text="E   Меню     F   Тору"
+		overlay.text=cafe.interact_hint+" Меню     "+stand_hint
 
 func stand():
 	if returning or not ready_to_order: return
@@ -131,19 +144,22 @@ func handle(e):
 			look.y=clampf(look.y-e.screen_relative.y*.0024,-.79,.95)
 			view.rotation=base_rotation+Vector3(look.y,look.x,0)
 		return true
-	if not e is InputEventKey: return false
-	if not e.pressed or e.echo or not ready_to_order: return false
-	var code=e.physical_keycode
-	if code in [KEY_F,KEY_ESCAPE]:
-		stand()
-	elif code==KEY_E:
+	if not ready_to_order: return false
+	var choice=-1
+	if e is InputEventKey and e.pressed and not e.echo:
+		choice=[KEY_1,KEY_2,KEY_3].find(e.physical_keycode)
+	elif e is InputEventJoypadButton and e.pressed:
+		choice=PAD_ORDERS.find(e.button_index)
+	if choice>=0 and menu and not courses.has(occupied.pos):
+		order(choice)
+	elif cafe.action_pressed(e,"interact"):
 		if courses.has(occupied.pos):
 			courses[occupied.pos].node.queue_free()
 			courses.erase(occupied.pos)
 		menu=true
 		refresh()
-	elif code in [KEY_1,KEY_2,KEY_3] and menu:
-		order(code-KEY_1)
+	elif cafe.action_pressed(e,"carry_use") or cafe.action_pressed(e,"ui_cancel"):
+		stand()
 	else: return false
 	return true
 

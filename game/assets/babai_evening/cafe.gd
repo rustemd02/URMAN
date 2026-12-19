@@ -31,7 +31,14 @@ const OUTSIDE=[
 ]
 var street_delay=7.
 
+var canvas=CanvasLayer.new()
 var prompt=Label.new()
+var player:Node
+var gamepad=false
+var interact_hint="[E]"
+var back_hint="[F]"
+var tatar_ui=false
+var tatar_dishes=false
 var service=preload("booth_service.gd").new()
 var opened=false
 var lid_speed=0.
@@ -384,7 +391,7 @@ func _counter():
 	for i in 3:
 		for j in 2:
 			_pastry(Vector3(-.12+.223*i,.935,-.185+.231*j),.34*i+.93*j)
-	var canvas=CanvasLayer.new()
+	canvas.hide()
 	add_child(canvas)
 	canvas.add_child(prompt)
 	prompt.set_anchors_preset(Control.PRESET_CENTER)
@@ -393,8 +400,71 @@ func _counter():
 	prompt.offset_top=65
 	prompt.offset_bottom=106
 	prompt.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	prompt.grow_horizontal=Control.GROW_DIRECTION_BOTH
+	prompt.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	prompt.custom_minimum_size.x=230
+	prompt.add_theme_font_size_override("font_size",24)
 	prompt.add_theme_constant_override("outline_size",6)
+
+func ui(ru:String,tt:String)->String:
+	return tt if tatar_ui else ru
+
+func _action_hint(action):
+	if action=="interact" and is_instance_valid(player) and gamepad==(player.get("CurrentInputDevice")=="gamepad"):
+		var hint=player.get("InteractionHint")
+		if hint: return hint
+	for binding in InputMap.action_get_events(action):
+		if not gamepad and binding is InputEventKey:
+			var key=binding.physical_keycode if binding.physical_keycode else binding.keycode
+			return "["+OS.get_keycode_string(key)+"]"
+		if gamepad and binding is InputEventJoypadButton:
+			var buttons=["A","B","X","Y","View","Guide","Menu","L3","R3","LB","RB","↑","↓","←","→"]
+			var index=binding.button_index
+			return "["+(buttons[index] if index>=0 and index<buttons.size() else str(index+1))+"]"
+		if gamepad and binding is InputEventJoypadMotion: return "["+binding.as_text()+"]"
+	return "[—]"
+
+func action_pressed(event,action):
+	# Held axes emit repeated motion events. Trigger the action only on the edge.
+	if event is InputEventJoypadMotion: return Input.is_action_just_pressed_by_event(action,event,true)
+	return (event is InputEventKey or event is InputEventJoypadButton) and event.is_action_pressed(action)
+
+func _refresh_hud():
+	# The language level is for conversations. Keep the interface verbs in
+	# the UI language even when the player knows the original dish names.
+	tatar_ui=TranslationServer.get_locale().get_slice("_",0)=="tt"
+	tatar_dishes=tatar_ui or (is_instance_valid(player) and player.get("TatarLanguageLevel")=="fluent")
+	interact_hint=_action_hint("interact")
+	back_hint=_action_hint("ui_cancel" if gamepad else "carry_use")
+	if back_hint==interact_hint: back_hint=_action_hint("carry_use")
+	var source=player.get_node_or_null("Hud/InteractionPrompt") if is_instance_valid(player) else null
+	if source:
+		for label in [prompt,service.overlay]:
+			label.add_theme_font_override("font",source.get_theme_font("font"))
+			label.add_theme_font_size_override("font_size",source.get_theme_font_size("font_size"))
+			label.add_theme_color_override("font_color",source.get_theme_color("font_color"))
+		prompt.add_theme_color_override("font_outline_color",source.get_theme_color("font_outline_color"))
+		prompt.add_theme_constant_override("outline_size",source.get_theme_constant("outline_size"))
+	if service.ready_to_order: service.refresh()
+
+func _controls_allowed(cam):
+	if not cam or not is_visible_in_tree() or get_tree().paused or Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
+		return false
+	if is_instance_valid(player):
+		if player.get("ModalOpen") or player.get("VehicleControlled"): return false
+		if service.occupied: return cam==service.view or cam==service.original
+		return player.is_ancestor_of(cam)
+	# Stand-alone F6 inspection uses the visitor in canteen.gd.
+	return get_tree().current_scene==get_parent()
+
+func _notification(what):
+	if what==NOTIFICATION_PAUSED: _hide_hud()
+
+func _hide_hud():
+	canvas.hide()
+	lid_drag=false
+	pressing=false
+	picked=false
 
 func _crop(tex,offset,span):
 	var m=StandardMaterial3D.new()
@@ -440,34 +510,46 @@ func _physics_process(dt):
 	_hinge(minf(dt,.1))
 	if not covers.is_empty(): _press_film()
 	var cam=get_viewport().get_camera_3d()
-	if not cam or not is_visible_in_tree(): return
-	var eye=to_local(cam.global_position)
 	target=""
 	prompt.text=""
+	if not cam or not is_visible_in_tree():
+		_hide_hud()
+		return
+	var eye=to_local(cam.global_position)
 	if is_instance_valid(snow_source):
 		var indoor=abs(eye.x)<5 and eye.z> -2.4 and eye.z<7.45 and eye.y>0 and eye.y<3.45
 		if indoor: snow_source.layers=0
 		elif snow_source.layers==0: snow_source.layers=snow_mask
 	if eye.length()>13:
+		_hide_hud()
 		_restore_friction()
 		grip=null
 		hand=null
-		pressing=false
-		picked=false
 		return
+	if not is_instance_valid(player) or not player.is_inside_tree():
+		player=get_tree().get_first_node_in_group("player_controller")
+	var enabled=_controls_allowed(cam)
+	if enabled:
+		var pad=is_instance_valid(player) and player.get("CurrentInputDevice")=="gamepad"
+		if not canvas.visible or (not service.occupied and gamepad!=pad):
+			gamepad=pad
+			_refresh_hud()
+		canvas.show()
+	else:
+		_hide_hud()
 	_air(dt)
 	_dry(dt)
 	_touch(cam,minf(dt,1./30.))
-	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED or hand or grip: return
+	if not enabled or hand or grip: return
 	if service.occupied: return
 	if service.offer(cam):
 		target="seat"
-		prompt.text="E · Утыру"
+		prompt.text=interact_hint+" "+ui("Сесть за стол","Утыру")
 		return
 	focused_vent=_aim_vent(cam)
 	if focused_vent:
 		target="vent"
-		prompt.text="E · Ябу" if focused_vent.open else "E · Ачу"
+		prompt.text=interact_hint+" "+(ui("Закрыть форточку","Ябу") if focused_vent.open else ui("Открыть форточку","Ачу"))
 		return
 	aimed_pot=null
 	var closest_cap=.19
@@ -480,22 +562,25 @@ func _physics_process(dt):
 			closest_cap=miss
 	if aimed_pot:
 		target="stockpot"
-		prompt.text="E · Ябу" if aimed_pot.lifted else "E · Ачу"
+		prompt.text=interact_hint+" "+(ui("Закрыть кастрюлю","Ябу") if aimed_pot.lifted else ui("Открыть кастрюлю","Ачу"))
 		return
 	if _aim_case(cam):
 		target="lid"
 		if transferring: return
 		if not opened:
-			prompt.text="E · Ачу"
-		elif chosen_pie:
-			prompt.text="E · Өчпочмак алу   F · Ябу"
+			prompt.text=interact_hint+" "+ui("Открыть витрину","Ачу")
 		else:
-			prompt.text="F · Ябу"
+			var close=back_hint+" "+ui("Закрыть витрину","Ябу")
+			if chosen_pie:
+				prompt.text=interact_hint+" "+ui("Взять эчпочмак на поднос","Өчпочмак алу")+"\n"+close
+			elif not pies.is_empty() and not tatar_ui:
+				prompt.text="Наведите прицел на эчпочмак\n"+close
+			else: prompt.text=close
 		return
 	var d=radio.global_position-cam.global_position
 	if d.length()<1.95 and d.normalized().dot(-cam.global_basis.z)>.89:
 		target="radio"
-		prompt.text="E · Радионы сүндерү" if radio.playing else "E · Радионы кабызу"
+		prompt.text=interact_hint+" "+(ui("Выключить радио","Радионы сүндерү") if radio.playing else ui("Включить радио","Радионы кабызу"))
 
 func _aim_case(cam):
 	chosen_pie=null
@@ -554,6 +639,13 @@ func _take_selected():
 	amount+=1
 
 func _input(e):
+	if not canvas.visible or not _controls_allowed(get_viewport().get_camera_3d()): return
+	# While seated the normal player input handler is suspended.
+	if (service.occupied or target=="seat") and (e is InputEventKey or e is InputEventJoypadButton) and e.is_pressed() and not e.is_echo():
+		var pad=e is InputEventJoypadButton
+		if gamepad!=pad:
+			gamepad=pad
+			_refresh_hud()
 	if service.occupied:
 		if service.handle(e): get_viewport().set_input_as_handled()
 		return
@@ -573,8 +665,9 @@ func _input(e):
 		picked=pressing
 		if hand or grip: get_viewport().set_input_as_handled()
 		return
-	if target=="" or not e is InputEventKey or not e.pressed or e.echo or Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED: return
-	if e.physical_keycode==KEY_E:
+	# Left mouse is also bound to interact, but here it owns the physical drag.
+	if target=="": return
+	if action_pressed(e,"interact"):
 		if target=="seat":
 			service.sit(get_viewport().get_camera_3d())
 		elif target=="stockpot":
@@ -587,7 +680,7 @@ func _input(e):
 		elif target=="lid" and not lid_drag:
 			if not opened: opened=true
 			else: _take_selected()
-	elif e.physical_keycode==KEY_F and target=="lid" and opened and not transferring:
+	elif target=="lid" and opened and not transferring and (action_pressed(e,"carry_use") or (e is InputEventJoypadButton and e.is_action_pressed("ui_cancel"))):
 		opened=false
 	else: return
 	get_viewport().set_input_as_handled()
@@ -980,9 +1073,6 @@ func _dish(start,center,r,h,mass_kg,title):
 func _touch(cam,dt):
 	var eye=cam.global_position
 	var ray=-cam.global_basis.z
-	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
-		pressing=false
-		picked=false
 	if not pressing or picked:
 		wiping=null
 		hand=null
@@ -1023,10 +1113,10 @@ func _touch(cam,dt):
 				h.push(q,body.linear_velocity.dot(h.node.global_basis.z)*.36)
 		_advance_edge(h,dt)
 	if not settling.is_empty(): _settle_dishes(dt)
-	if not hand and not grip and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+	if not hand and not grip and canvas.visible and not service.occupied:
 		var glass_hit=_glass_at(eye,ray,closest)
 		if glass_hit:
-			prompt.text="LMB · Сөртү"
+			prompt.text=ui("Зажмите ЛКМ и протрите стекло","LMB · Сөртү")
 			if picked:
 				wiping=glass_hit[0]
 				last_mark=glass_hit[1]
@@ -1046,10 +1136,10 @@ func _touch(cam,dt):
 			grip=null
 		else:
 			grip.tug(grip_point,clampf(pull.z*.3+.028,.012,.108))
-			prompt.text="LMB · Җибәрү"
+			prompt.text=ui("Отпустите ЛКМ","LMB · Җибәрү")
 	picked=false
 	if hand:
-		prompt.text="LMB · Җибәрү"
+		prompt.text=ui("Отпустите ЛКМ","LMB · Җибәрү")
 		var delta=eye+ray*reach+Vector3.UP*.085-hand.global_position
 		if delta.length()>1.4:
 			hand=null
@@ -1058,7 +1148,7 @@ func _touch(cam,dt):
 			hand.apply_central_force(hand.mass*((delta*126.-hand.linear_velocity*20.).limit_length(32.)+Vector3.UP*9.8))
 			var upright=Vector3.UP
 			if hand.has_meta("pourable"):
-				prompt.text="LMB · Җибәрү     RMB · Аудару"
+				prompt.text=ui("Отпустите ЛКМ   ·   ПКМ наклонить","LMB · Җибәрү     RMB · Аудару")
 				if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 					upright=(Vector3.UP*.43+cam.global_basis.x).normalized()
 			hand.angular_velocity=hand.global_basis.y.cross(upright)*9.

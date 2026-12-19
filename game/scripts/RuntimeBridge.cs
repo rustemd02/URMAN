@@ -719,6 +719,16 @@ public partial class RuntimeBridge : Node
         {
             if (!placedAtNivaArrival) player.ApplyPortableTransform(save.PlayerTransform);
             await ProjectPhysicalWorldAsync();
+            if (!placedAtNivaArrival && save.CurrentZone.Value == "village_day"
+                && GetTree().GetFirstNodeInGroup("act1_connected_world") is Act1ConnectedWorld village
+                && village.TryResolveLegacyCanteenPose(player, out var canteenPose))
+            {
+                player.ApplyPortableTransform(canteenPose);
+                await ProjectPhysicalWorldAsync();
+                if (GetTree().GetFirstNodeInGroup("carry_coordinator") is CarryCoordinator { HeldItem: not null, HasValidHeldPose: false })
+                    throw new InvalidDataException("The loaded held item is blocked inside the relocated canteen.");
+                GD.Print($"act1-loaded-canteen-migration: from={save.PlayerTransform.Position} to={canteenPose.Position}");
+            }
         }
         if (!player.VehicleControlled && !player.CanCrouchAt(player.GlobalPosition)
             && GetTree().GetFirstNodeInGroup("act1_connected_world") is Act1ConnectedWorld restoredWorld
