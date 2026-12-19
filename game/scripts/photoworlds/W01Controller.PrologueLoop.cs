@@ -70,15 +70,6 @@ public partial class W01Controller
     private Node3D? _bearing;
     private static Vector3 LoopCrossing => PrologueRoutePoint(27, 2.1f, 1);
 
-    private string LoopInstruction() => _loop switch
-    {
-        Loop.Crossing => "Телефон в снегу",
-        Loop.Receiver => "Подойдите к приёмнику",
-        Loop.Echo => "Прислушаться у двери",
-        Loop.Escape => "По свежим следам за дом",
-        _ => "Подойдите к окну сторожки"
-    };
-
     private void SetLoop(Loop phase, bool save = true)
     {
         ClearThresholdVisitor();

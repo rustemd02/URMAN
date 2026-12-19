@@ -86,6 +86,8 @@ public partial class Act1DemoRoot
     internal bool PhotoNivaArrivalActive => _photoNivaPresentation is { } presentation
         && IsInstanceValid(presentation) && ReferenceEquals(presentation, _rideNiva);
 
+    internal bool PhotoNivaRideInMotion => PhotoNivaArrivalActive && _photoNivaDriving;
+
     internal bool OwnsPhotoNivaArrival => UsesPhotoWorldsCampaign && !StudioPreviewMode
         && _playerSessionSelected && !_photoWorldReplay
         && _bridge is { } bridge && IsInstanceValid(bridge)
@@ -250,15 +252,8 @@ public partial class Act1DemoRoot
         {
             // ChoiceAccepted follows the language node's existing checkpoint.
             // Esc only ends this live offer; it never manufactures a response.
-            _photoNivaLanguageActive = false;
-            if (!_photoNivaLanguageWrite.GetAwaiter().GetResult())
-            {
-                _photoNivaFailedSession = session;
-                ReleasePhotoNivaArrival();
-                player.NotifyTraversal("Не удалось сохранить настройку разговора. Подойдите к Ниве, чтобы продолжить.");
-                return;
-            }
             PresentParkedPhotoNiva(speak: false);
+            FinishPhotoNivaLanguageChoice();
         }
 
         if (IsCurrentPhotoNivaArrival(session) && !_photoNivaExitPending && !PhotoNivaDrivePaused && !PhotoNivaDialogueOpen)
@@ -325,6 +320,8 @@ public partial class Act1DemoRoot
             // then close before DialogueUi starts an incompatible recording.
             if (_photoNivaLanguageActive)
                 (GetTree().GetFirstNodeInGroup("dialogue_ui") as DialogueUi)?.CloseIfDialogue(PrologueRideDialogue);
+            // ChoiceAccepted can arrive after Esc. Still present its write result.
+            _photoNivaLanguageActive = true;
             return;
         }
         if (dialogueId != PhotoNivaArrivalDialogue || choiceId != "exit-niva" || _photoNivaExitPending) return;
@@ -332,14 +329,31 @@ public partial class Act1DemoRoot
         _ = ExitPhotoNivaArrivalAsync(session);
     }
 
+    private bool FinishPhotoNivaLanguageChoice()
+    {
+        _photoNivaLanguageActive = false;
+        if (_photoNivaLanguageWrite.GetAwaiter().GetResult()) return true;
+        GD.PushWarning("PhotoWorld Niva: the language setting could not be recorded.");
+        ShowPrologueCaption("Не удалось сохранить выбор языка. Проверьте его в настройках.", 4);
+        return false;
+    }
+
     private async Task<bool> ApplyPhotoNivaLanguageChoiceAsync(RuntimeBridge bridge, object session,
-        string choiceId, Task<bool> previousWrite)
+        string choiceId, Task previousWrite)
     {
         try
         {
-            if (!await previousWrite || !IsCurrentPhotoNivaArrival(session)) return false;
+            // Serialize answers, but a rejected setting must not veto a later choice.
+            await previousWrite;
+            if (!IsCurrentPhotoNivaArrival(session)) return false;
             var level = PrologueRideLanguageLevelForChoice(choiceId);
-            return level is null || await bridge.SetTatarLanguageLevelAsync(level, session);
+            if (level is null || await bridge.SetTatarLanguageLevelAsync(level, session)) return true;
+            // The profile is applied before the world prop. Retry once without
+            // replaying the dialogue or overriding a subsequent manual edit.
+            if (!IsCurrentPhotoNivaArrival(session)) return false;
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            return IsCurrentPhotoNivaArrival(session) && _photoNivaPlayer!.TatarLanguageLevel == level
+                && await bridge.SetTatarLanguageLevelAsync(level, session);
         }
         catch (Exception error)
         {
@@ -356,10 +370,10 @@ public partial class Act1DemoRoot
             // Let the cabin's input frame finish before the normal interaction
             // dispatch/checkpoint hands control back to the standing player.
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            var languageWrite = _photoNivaLanguageWrite;
-            var languageSaved = await languageWrite;
             if (!IsCurrentPhotoNivaArrival(session)) return;
-            if (!languageSaved) throw new InvalidOperationException("The language setting could not be saved.");
+            // Let the optional setting settle before the independent Home checkpoint.
+            await _photoNivaLanguageWrite;
+            if (!IsCurrentPhotoNivaArrival(session)) return;
             var bridge = _bridge!;
             if (!TryPlacePhotoNivaPassengerExit(session))
             {

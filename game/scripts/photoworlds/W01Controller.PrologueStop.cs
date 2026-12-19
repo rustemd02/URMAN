@@ -21,14 +21,36 @@ public partial class W01Controller
     private OmniLight3D? _stopLampFill, _stopShelterFill;
     private StandardMaterial3D? _stopBulb;
     private bool _stopLeft;
-    // The journal is available on demand, including before the voice or the signal.
+    // Keep each hint tied to what the player can already see or hear. Changing
+    // the key resets disclosure even when two beats share the same quest.
     internal RuntimeBridge.PhotoWorldHintProjection StopJournalHint(bool branchMoved)
     {
+        if (_coach is not null)
+            return new("prologue-coach", "Кто встретит меня в деревне?",
+                "Бабай ответит на сообщение в дороге.",
+                "Дождитесь остановки. Айдар сам выйдет из автобуса.");
         if (branchMoved)
-            return new("prologue-exit", "К дороге", "За поворотом тропа выходит на поляну.", "Бегите по следам до конца поляны.");
-        if (_loop == Loop.Escape)
-            return new("prologue-branch", "За сторожкой", "За сторожкой тропу перегородила ветка.", LoopInstruction());
-        return new("prologue-hut", LoopInstruction(), "Лес у остановки", LoopInstruction());
+            return new("prologue-exit", "Куда ведут эти следы?",
+                "За сломанной веткой тропа петляет между деревьями.",
+                "Дойдите до поляны и пройдите до места, где следы обрываются.");
+        return _loop switch
+        {
+            Loop.Crossing => new("prologue-phone", "Почему звонок теперь слышен снаружи?",
+                "От порога тянется новая цепочка следов. В снегу что-то светится.",
+                "Повернитесь от двери к остановке. Идите по свежим следам и посмотрите на экран в снегу."),
+            Loop.Receiver => new("prologue-radio", "Кто открыл дверь?",
+                "Из сторожки доносится голос. Внутри горит шкала приёмника.",
+                "Вернитесь к открытой двери, войдите и подойдите к столу у дальней стены."),
+            Loop.Echo => new("prologue-echo", "Кто там, у меня за спиной?",
+                "Свет падает со стороны порога.",
+                "Обернитесь от стола к двери и прислушайтесь."),
+            Loop.Escape => new("prologue-branch", "Куда он пошёл?",
+                "Свежие следы огибают угол со стороны окна.",
+                "Выйдите из сторожки, поверните налево и идите по следам к поваленной ветке."),
+            _ => new("prologue-hut", "Где бабай обещал меня встретить?",
+                "От скамейки через дорогу идут следы. Между деревьями видно окно.",
+                "Перейдите дорогу по следам и подойдите к крыльцу сторожки.")
+        };
     }
 
     private static (Vector2 Along, Vector2 Across) PrologueStopAxes()

@@ -406,12 +406,10 @@ public partial class Act1DemoRoot
                 (GetTree().GetFirstNodeInGroup("dialogue_ui") as DialogueUi)?.CloseIfDialogue(PrologueRideDialogue);
             if (talking || t < _photoNivaLanguageOpenedAt + .6f || !_photoNivaLanguageWrite.IsCompleted) return;
             // Esc only ends the offer; an answer has already been written by its own checkpoint.
-            _photoNivaLanguageActive = false;
-            if (!_photoNivaLanguageWrite.GetAwaiter().GetResult())
-                GD.PushWarning("PhotoWorld Niva: the language answer was not saved; it can be set in the settings.");
-            else if (_bridge is { HasNivaLanguageResponse: true })
+            var saved = FinishPhotoNivaLanguageChoice();
+            if (saved && _bridge is { HasNivaLanguageResponse: true })
                 ShowPrologueCaption("Мансур бабай: «Хорошо, улым».", 2.2);
-            _photoNivaNextBarkReady = t + 2.5;
+            _photoNivaNextBarkReady = t + (saved ? 2.5 : 4);
             return;
         }
         // The short ride also gets the echo. Never start the receiver again

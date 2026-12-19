@@ -170,9 +170,10 @@ public partial class JournalUi
         {
             const string stop = "urman.fullgame:interaction/pw-niva-stop";
             if (!bridge.IsInteractionAvailable(stop)) return null;
-            var inCabin = bridge.GetTree().GetFirstNodeInGroup("act1_demo_root")
-                is Act1DemoRoot { PhotoNivaArrivalActive: true };
-            return inCabin
+            var root = bridge.GetTree().GetFirstNodeInGroup("act1_demo_root") as Act1DemoRoot;
+            if (root is { PhotoNivaRideInMotion: true })
+                return new("arrival-ride", "Дорога домой", "Пока бабай за рулём, можно рассмотреть снимок в книге.");
+            return root is { PhotoNivaArrivalActive: true }
                 ? new("arrival-niva", "Домой с дороги", "Выйдите из Нивы и зайдите в дом.", stop)
                 : new("arrival-niva", "Остановка у дома", "Подойдите к Ниве, чтобы продолжить.", stop, TargetLabel: "Нива");
         }
@@ -610,15 +611,23 @@ public partial class JournalUi
                 BookPhotoId: "P-FOREST", BookAction: PlayerBookAction.Return);
         // Keys come from the bridge's current earned hint. This table contains
         // presentation and authored spatial references, never progress rules.
-        (string Title, string Action, string Interaction, string? Anchor, string Label)? target =
+        (string Title, string Action, string? Interaction, string? Anchor, string Label)? target =
             (bridge.ActiveSceneId, hint.Key) switch
             {
+                ("urman.fullgame:scene/pw-prologue", "prologue-coach") =>
+                    ("Из Казани", "Дождитесь своей остановки.", null, null, "Остановка"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-hut") =>
-                    (hint.Question, hint.Action, "pw-prologue-hut-door", "ZoneHost/W01/PrologueBearing", "Тропа к роднику"),
+                    ("Встреча с бабаем", "Найдите сторожку за дорогой.", "pw-prologue-hut-door", "ZoneHost/W01/PrologueBearing", "Сторожка"),
+                ("urman.fullgame:scene/pw-prologue", "prologue-phone") =>
+                    ("Звонок в лесу", "Найдите звонящий телефон.", null, "ZoneHost/W01/PrologueBearing", "Телефон в снегу"),
+                ("urman.fullgame:scene/pw-prologue", "prologue-radio") =>
+                    ("Открытая дверь", "Вернитесь в сторожку к приёмнику.", null, "ZoneHost/W01/PrologueBearing", "Приёмник"),
+                ("urman.fullgame:scene/pw-prologue", "prologue-echo") =>
+                    ("Шорох за спиной", "Оглянитесь на дверь.", null, "ZoneHost/W01/PrologueBearing", "Порог"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-branch") =>
-                    (hint.Question, hint.Action, "pw-prologue-branch-move", "ZoneHost/W01/Anchors/F01", "Следы"),
+                    ("Свежие следы", "Обойдите сторожку по следам.", "pw-prologue-branch-move", "ZoneHost/W01/Anchors/F01", "Следы"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-exit") =>
-                    (hint.Question, hint.Action, "pw-prologue-f03-end", "ZoneHost/W01/Anchors/F03", "Поляна"),
+                    ("За поворотом", "Идите по следам до конца поляны.", "pw-prologue-f03-end", "ZoneHost/W01/Anchors/F03", "Поляна"),
                 ("urman.fullgame:scene/pw-forest", "camera") =>
                     ("Три ориентира на опушке", "У трёх стволов повернитесь так, чтобы видеть берёзу, перекладину и дугу корня сразу.", "pw-forest-group", "ZoneHost/W01/Anchors/F11", "За тремя стволами"),
                 ("urman.fullgame:scene/pw-forest", "path") =>
@@ -679,7 +688,7 @@ public partial class JournalUi
                 _ => null
             };
         return target is { } step
-            ? new("world-" + hint.Key, step.Title, step.Action, "urman.fullgame:interaction/" + step.Interaction,
+            ? new("world-" + hint.Key, step.Title, step.Action, step.Interaction is null ? null : "urman.fullgame:interaction/" + step.Interaction,
                 step.Anchor, TargetLabel: step.Label)
             : null;
     }

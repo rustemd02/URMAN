@@ -126,6 +126,14 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
     private void RefreshNotebookPage()
     {
         if (_pageGoal is null) return;
+        // The journal rows are only refreshed when opened. A phone call or
+        // a visit to the receiver can change the task while it is closed.
+        if (GetTree().GetFirstNodeInGroup("runtime_bridge") is RuntimeBridge { IsPhotoWorldsCampaign: true } bridge
+            && JournalUi.CurrentPlayerMission(bridge) is { } mission)
+        {
+            _pageGoal.Text = mission.Action;
+            return;
+        }
         var goal = (GetTree().GetFirstNodeInGroup("journal_ui") as JournalUi)?.CurrentObjectiveText;
         var first = string.IsNullOrWhiteSpace(goal) ? null : goal.Split('\n', StringSplitOptions.RemoveEmptyEntries)[0].Trim();
         _pageGoal.Text = first ?? "Пока ничего не записано.";

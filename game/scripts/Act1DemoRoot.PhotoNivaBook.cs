@@ -152,7 +152,7 @@ public partial class Act1DemoRoot
                 || _photoNivaEvidenceClock >= 0f || _photoNivaLapBook is not { } book
                 || !IsInstanceValid(book) || !book.Visible) return null;
             var canSpeak = _photoNivaDriveElapsed >= _photoNivaNextBarkReady;
-            // The optional photograph remains available to a passenger looking down.
+            // The passenger can bring the print into view from any angle.
             if (_photoNivaBookClosedForHome) return null;
             if (!_photoNivaPhotoInspected) return "Рассмотреть снимок";
             if (!_photoNivaPhotoShown) return canSpeak ? "Спросить бабая о снимке" : null;
@@ -254,12 +254,15 @@ public partial class Act1DemoRoot
             if (_photoNivaEvidenceClock >= 14f) _photoNivaEvidenceClock = -1f;
         }
         if (_photoNivaEvidenceCue is not { } cue || !IsInstanceValid(cue)) return;
-        // Keep the road clear. Only offer the album when the player looks
-        // at it, then retain the choices throughout the voluntary conversation.
+        // After the waking line, let the passenger discover the choices while
+        // still looking at the road. Staying on the road clears the invitation.
         var lookingAtBook = _rideLook.Y < -20f && Mathf.Abs(_rideLook.X) < 33f;
+        var invite = !_photoNivaKeepRiding && !_photoNivaArrivalRequested
+            && _photoNivaDriveElapsed >= _photoNivaWokeAt + PhotoNivaGazeDelay
+            && _photoNivaDriveElapsed >= _photoNivaWakeVoiceEnds;
         cue.Visible = _photoNivaWoke && _photoNivaVoiceStarted && !PhotoNivaDrivePaused && !PhotoNivaDialogueOpen
             && _photoNivaGateClock < 0f && _photoNivaJourneyCut < 0f
-            && (_photoNivaPhotoInspected || lookingAtBook || PhotoNivaWaitingAtVillage);
+            && (invite || _photoNivaPhotoInspected || lookingAtBook || PhotoNivaWaitingAtVillage);
         if (!cue.Visible) return;
         var action = PhotoNivaEvidenceAction;
         var gamepad = _photoNivaPlayer?.CurrentInputDevice == "gamepad";
