@@ -1018,6 +1018,7 @@ public partial class RuntimeBridge : Node
             && !cancellation.IsCancellationRequested && !NeedsPhysicalRecovery;
         var succeeded = false;
         var returnCheckpointSaved = false;
+        var firstRiverReturn = false;
         string? ownedVisitId = null;
         LoadingScreenUi? resourceLoading = null;
         player.SetSessionTransition(true);
@@ -1074,6 +1075,12 @@ public partial class RuntimeBridge : Node
                     _clock = LogicalClock.Restore(new(ticket.GetProperty("worldClock").GetProperty("tick").GetInt64()));
                 if (!await DispatchPhotoVisitCommandAsync(session, PhotoWorldCommandHandler.VisitFinishReturn, id,
                     new { completedRoute = completedBankReturn, returnPlayTimeSeconds = _playTimeSeconds }) || !Current()) return false;
+                // The visit remembers completion at entry. Neither leaving
+                // early nor reopening the print can repeat this first return.
+                firstRiverReturn = worldId == "W02"
+                    && visit.TryGetProperty("worldCompletedOnEntry", out var wasComplete)
+                    && wasComplete.ValueKind == JsonValueKind.False
+                    && PhotoWorldState.IsWorldCompleted(session.SelectState(), worldId);
                 // The book caller already writes its post-projection checkpoint.
                 if (!bookReturn)
                 {
@@ -1137,6 +1144,8 @@ public partial class RuntimeBridge : Node
                     {
                         PhotoVisitPreparationCancelled = entering && cancellation.IsCancellationRequested && !NeedsPhysicalRecovery;
                         player.SetSessionTransition(NeedsPhysicalRecovery);
+                        if (succeeded && firstRiverReturn && !NeedsPhysicalRecovery)
+                            player.QueueWaterPrintReturn(session);
                         if (PhotoVisitPreparationCancelled) player.NotifyTraversal("Переход отменён. Вы остались у точки входа.");
                         Input.MouseMode = player.ModalOpen || NeedsPhysicalRecovery || HasActiveMainMenu()
                             ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Captured;

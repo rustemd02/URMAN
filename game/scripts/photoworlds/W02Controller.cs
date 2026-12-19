@@ -2103,22 +2103,11 @@ public partial class W02Controller : Node3D
             Position = new Vector3(0f, 0.645f, 0f),
             MaterialOverride = DeckMaterial()
         });
-        stand.AddChild(new MeshInstance3D
-        {
-            Name = "ExitPrint",
-            Mesh = new QuadMesh { Size = new Vector2(0.21f, 0.26f) },
-            Position = new Vector3(0f, 0.675f, 0f),
-            RotationDegrees = new Vector3(-90f, 0f, 4f),
-            MaterialOverride = Snowless("d6ccb3", "paper")
-        });
-        stand.AddChild(new MeshInstance3D
-        {
-            Name = "ExitPrintDampCorner",
-            Mesh = new QuadMesh { Size = new Vector2(0.06f, 0.07f) },
-            Position = new Vector3(0.065f, 0.677f, 0.09f),
-            RotationDegrees = new Vector3(-90f, 0f, 4f),
-            MaterialOverride = Snowless("9c9382", "paper")
-        });
+        if (WaterPrint.Create() is not { } print) return;
+        print.Name = "ExitPrint";
+        print.Position = new Vector3(0f, .671f, 0f);
+        print.RotationDegrees = new Vector3(-90f, 0f, 4f);
+        stand.AddChild(print);
     }
 
     // ------------------------------------------------------------------

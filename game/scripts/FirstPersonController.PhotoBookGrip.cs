@@ -9,6 +9,7 @@ public partial class FirstPersonController
     private Node3D? _photoBookGripAnchor;
     private object? _photoBookGripSession;
     private bool _photoBookGripRequested;
+    private object? _waterReturnSession;
 
     internal bool HasPhotoBookGrip => _photoBookGripRequested;
 
@@ -91,7 +92,7 @@ public partial class FirstPersonController
             && _carryCoordinator is not { ActionInProgress: true };
     }
 
-    private static bool TryCreatePhotoBookGripModels(out Node3D book, out Node3D hands)
+    private static bool TryCreatePhotoBookGripModels(out Node3D book, out Node3D hands, bool opened = false)
     {
         book = null!;
         hands = null!;
@@ -107,8 +108,8 @@ public partial class FirstPersonController
         }
         var handsModel = PhotoBookHands.Create();
 
-        if (!PreparePhotoBookGripAnimation(bookModel, "close")
-            || !PreparePhotoBookGripAnimation(handsModel, "hold_closed")
+        if (!PreparePhotoBookGripAnimation(bookModel, opened ? "open" : "close")
+            || !PreparePhotoBookGripAnimation(handsModel, opened ? "hold_open" : "hold_closed")
             || ContainsPhotoBookGripCollider(bookModel)
             || ContainsPhotoBookGripCollider(handsModel)
             || !FindPhotoBookGripGeometry(bookModel).Any()
@@ -162,6 +163,7 @@ public partial class FirstPersonController
 
     private void RefreshPhotoBookGrip()
     {
+        if (_waterReturnSession is not null) RefreshWaterPrintReturn();
         if (!_photoBookGripRequested) return;
         var bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
         if (_sessionTransition || bridge is null || bridge.SessionIdentity is not { } session
@@ -172,6 +174,67 @@ public partial class FirstPersonController
         }
 
         RefreshPhotoBookGripPresentation(bridge);
+    }
+
+    // Both the physical exit and the book can finish the first visit. The
+    // latter still has the journal up until its post-return save completes.
+    internal void QueueWaterPrintReturn(object session) => _waterReturnSession = session;
+
+    private void RefreshWaterPrintReturn()
+    {
+        if (GetTree().GetFirstNodeInGroup("runtime_bridge") is not RuntimeBridge bridge
+            || !ReferenceEquals(bridge.SessionIdentity, _waterReturnSession) || _sessionTransition)
+        {
+            ClearPhotoBookGrip();
+            return;
+        }
+        if (ModalOpen && _photoBookGripAnchor is null) return;
+        if (!CanRequestPhotoBookGrip(allowJournalModal: false) || !_camera.Current)
+        {
+            ClearPhotoBookGrip();
+            return;
+        }
+        if (_photoBookGripAnchor is not null) return;
+
+        _waterReturnSession = null;
+        if (!bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "P-WATER" && photo.Mounted)
+            || !TryCreatePhotoBookGripModels(out var book, out var hands, opened: true)) return;
+        var insert = book.FindChildren("AlbumInsert", nameof(MeshInstance3D), true, false)
+            .OfType<MeshInstance3D>().FirstOrDefault();
+        if (insert is null || WaterPrint.Create() is not { } print)
+        {
+            book.Free();
+            hands.Free();
+            return;
+        }
+        print.Position = new(0, .00040f, 0);
+        print.RotationDegrees = new(-90f, 0, 0);
+        insert.AddChild(print);
+        var raised = new Vector3(.066f, -.082f, -.284f);
+        var lowered = new Vector3(.092f, -.435f, -.298f);
+        var anchor = new Node3D
+        {
+            Name = "FirstWaterReturn",
+            Position = ReducedMotion ? raised : lowered,
+            RotationDegrees = new(61f, -5f, -4f)
+        };
+        anchor.AddChild(book);
+        anchor.AddChild(hands);
+        _camera.AddChild(anchor);
+        ApplyPhotoBookGripStaticPose(book, "open");
+        ApplyPhotoBookGripStaticPose(hands, "hold_open");
+        // A brief, non-blocking look. Never change the carry state or make
+        // the player put the book down before interacting with the bank.
+        _photoBookGripAnchor = anchor;
+        _waterReturnSession = bridge.SessionIdentity;
+        var tween = anchor.CreateTween().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+        if (!ReducedMotion) tween.TweenProperty(anchor, "position", raised, .46);
+        tween.TweenInterval(4.5);
+        if (!ReducedMotion) tween.TweenProperty(anchor, "position", lowered, .52);
+        tween.TweenCallback(Callable.From(() =>
+        {
+            if (ReferenceEquals(_photoBookGripAnchor, anchor)) ClearPhotoBookGrip();
+        }));
     }
 
     private void RefreshPhotoBookGripPresentation(RuntimeBridge bridge)
@@ -193,6 +256,7 @@ public partial class FirstPersonController
             anchor.QueueFree();
         }
         _photoBookGripAnchor = null;
+        _waterReturnSession = null;
         _photoBookGripSession = null;
         _photoBookGripRequested = false;
     }
