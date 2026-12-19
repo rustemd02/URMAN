@@ -100,6 +100,7 @@ public partial class JournalUi
     private IReadOnlyList<RuntimeBridge.PhotoBookPhoto> _photoBookProjection = [];
     private string? _photoBookSelectedId;
     private object? _photoBookSession;
+    private bool _forestPrintComparisonOffered;
     private bool _photoBookRefreshing;
     private bool _photoBookActionBusy;
     private float _photoBookReadingZoom = 1f;
@@ -379,8 +380,8 @@ public partial class JournalUi
         _photoBookSharedLandmark = new Label
         {
             Name = "SharedPhotoLandmark",
-            Text = "На каком снимке между концом жерди и мужчиной в синем больше места?",
-            ThemeTypeVariation = UrmanUiTheme.Tag,
+            Text = "На каком снимке мужчина в синем дальше от жерди?",
+            ThemeTypeVariation = UrmanUiTheme.Heading,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             FocusMode = Control.FocusModeEnum.All,
@@ -583,6 +584,17 @@ public partial class JournalUi
                 _photoBookEnterButton.GrabFocus();
             return;
         }
+        // The first journal press after the shutter should offer the print the
+        // player just took. Later openings return to the ordinary exit action.
+        if (!_forestPrintComparisonOffered && photoId == "P-FOREST" && _photoBookSelectedId == photoId
+            && bridge.CurrentPhotoBookVisitPhotoId == photoId && bridge.HasForestFieldPrint
+            && !_photoBookInspectFrontButton.Disabled && _photoBookInspectFrontButton.IsVisibleInTree())
+        {
+            _forestPrintComparisonOffered = true;
+            _photoBookScroll.ScrollVertical = 0;
+            _photoBookInspectFrontButton.GrabFocus();
+            return;
+        }
         // The table book and tab switching still let the player browse freely.
         FocusPhotoBookMission(bridge, photoId);
     }
@@ -625,6 +637,7 @@ public partial class JournalUi
             ClosePhotoBookImageReader();
             ClearPhotoBookImages();
             _photoBookSession = session;
+            _forestPrintComparisonOffered = false;
             _photoBookSelectedId = null;
             _photoBookActionStatus.Text = string.Empty;
             _photoBookReadingZoom = 1f;
@@ -846,7 +859,7 @@ public partial class JournalUi
                 : photo.BackTextRu;
         if (CurrentForestDiscovery() is { } discovery)
         {
-            _photoBookForestDiscovery.Text = $"Наблюдение внутри снимка\n{discovery.Title}\n\n{discovery.Body}";
+            _photoBookForestDiscovery.Text = $"Подпись к снимку\n«{discovery.Title}»\n\n{discovery.Body}";
             _photoBookForestDiscovery.Visible = true;
         }
         var commonNote = photo.PhotoId == "P-COMMON" ? _bridge?.CommonFrameNoteText() : null;
