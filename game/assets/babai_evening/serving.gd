@@ -9,7 +9,61 @@ const ATLAS=preload("food.png")
 var mats={}
 var portions=[]
 var bits={}
+var _staged_build := false
+var _flush_keys=[]
+
+func begin_staged_build():
+	_staged_build=true
+
 func _ready():
+	if _staged_build: return
+	_build_complete()
+
+func _build_complete():
+	for step in staged_build_step_count(): staged_build_step(step)
+	_flush()
+
+func staged_build_step_count() -> int:
+	return 16
+
+func staged_build_step(step:int):
+	if step==0:
+		_build_materials()
+	elif step==1:
+		_board()
+	elif step in [2,3]:
+		var idx=step-2
+		var q=Vector3(-1.67+.69*idx,.921,.229)
+		_turn(q,[[0,0],[.073,0],[.103,.052],[.11,.062],[.103,.064],[.09,.05],[0,.018]],IVORY)
+		_soup(q+Vector3.UP*.053,.092,idx)
+		_turn(q,[[.104,.053],[.109,.06]],"377579")
+	elif step==4:
+		_trays()
+	elif step==5:
+		_tray(1.657,-.04,.802,.57)
+	elif step>=6 and step<14:
+		_tea_cup(step-6)
+	elif step==14:
+		_tea_tableware()
+	elif step==15:
+		_tea_staff()
+
+func staged_begin_flush():
+	_flush_keys=bits.keys()
+
+func staged_flush_step_count() -> int:
+	return _flush_keys.size()
+
+func staged_flush_step(step:int):
+	if step<0 or step>=_flush_keys.size(): return
+	_flush_batch(_flush_keys[step])
+
+func staged_finish_build():
+	bits.clear()
+	_flush_keys.clear()
+	_staged_build=false
+
+func _build_materials():
 	name="LunchService"
 	for i in 4:
 		var m=StandardMaterial3D.new()
@@ -19,16 +73,6 @@ func _ready():
 		m.roughness=.54 if i==2 else .26
 		m.cull_mode=BaseMaterial3D.CULL_DISABLED
 		portions.append(m)
-	_board()
-	for idx in 2:
-		var q=Vector3(-1.67+.69*idx,.921,.229)
-		_turn(q,[[0,0],[.073,0],[.103,.052],[.11,.062],[.103,.064],[.09,.05],[0,.018]],IVORY)
-		_soup(q+Vector3.UP*.053,.092,idx)
-		_turn(q,[[.104,.053],[.109,.06]],"377579")
-
-	_trays()
-	_tea()
-	_flush()
 
 func _mat(c):
 	if not mats.has(c):
@@ -57,27 +101,31 @@ func _piece(p,size,c,b=Basis.IDENTITY,shape="box"):
 	bits[key].append(Transform3D(b.scaled_local(size),p))
 
 func _flush():
-	for k in bits:
-		var mesh: Mesh
-		match k.substr(6):
-			"ball":
-				mesh=SphereMesh.new()
-				mesh.radial_segments=12
-				mesh.rings=6
-			"rod":
-				mesh=CylinderMesh.new()
-				mesh.height=1.
-				mesh.radial_segments=16
-			_: mesh=BoxMesh.new()
-		mesh.material=_mat(k.left(6))
-		var batch=MultiMesh.new()
-		batch.transform_format=MultiMesh.TRANSFORM_3D
-		batch.mesh=mesh
-		batch.instance_count=bits[k].size()
-		for i in bits[k].size(): batch.set_instance_transform(i,bits[k][i])
-		var unit=MultiMeshInstance3D.new()
-		unit.multimesh=batch
-		add_child(unit)
+	_flush_keys=bits.keys()
+	for k in _flush_keys: _flush_batch(k)
+	staged_finish_build()
+
+func _flush_batch(k):
+	var mesh: Mesh
+	match k.substr(6):
+		"ball":
+			mesh=SphereMesh.new()
+			mesh.radial_segments=12
+			mesh.rings=6
+		"rod":
+			mesh=CylinderMesh.new()
+			mesh.height=1.
+			mesh.radial_segments=16
+		_: mesh=BoxMesh.new()
+	mesh.material=_mat(k.left(6))
+	var batch=MultiMesh.new()
+	batch.transform_format=MultiMesh.TRANSFORM_3D
+	batch.mesh=mesh
+	batch.instance_count=bits[k].size()
+	for i in bits[k].size(): batch.set_instance_transform(i,bits[k][i])
+	var unit=MultiMeshInstance3D.new()
+	unit.multimesh=batch
+	add_child(unit)
 
 func _rod(a,b,d,c):
 	var delta=b-a
@@ -188,18 +236,18 @@ func _trays():
 		var edges=[4.,210.,418.,621.,821.,1018.]
 		_print_face(preload("cards.png"),at+Vector3(0,0,.005),Vector2(.38,.115),Vector2(.003,edges[i]/1254.),Vector2(.994,(edges[i+1]-edges[i]-5.)/1254.)).name=MENU[i][0]
 
-func _tea():
-	_tray(1.657,-.04,.802,.57)
-	for i in 8:
-		var p=Vector3(1.392+.174*(i%4),.933,-.163+.238*(i>>2))
-		_turn(p,[[0,0],[.043,0],[.059,.11],[.054,.11],[.049,.096],[0,.01]],IVORY)
-		_turn(p,[[.057,.087],[.059,.101]],"468986")
-		_soup(p+Vector3.UP*.096,.052,3)
-		var prev=p+Vector3(.052,.085,0)
-		for j in range(1,11):
-			var q=p+Vector3(.052+.032*sin(PI*j/10.),.055+.03*cos(PI*j/10.),0)
-			_rod(prev,q,.009,IVORY)
-			prev=q
+func _tea_cup(i:int):
+	var p=Vector3(1.392+.174*(i%4),.933,-.163+.238*(i>>2))
+	_turn(p,[[0,0],[.043,0],[.059,.11],[.054,.11],[.049,.096],[0,.01]],IVORY)
+	_turn(p,[[.057,.087],[.059,.101]],"468986")
+	_soup(p+Vector3.UP*.096,.052,3)
+	var prev=p+Vector3(.052,.085,0)
+	for j in range(1,11):
+		var q=p+Vector3(.052+.032*sin(PI*j/10.),.055+.03*cos(PI*j/10.),0)
+		_rod(prev,q,.009,IVORY)
+		prev=q
+
+func _tea_tableware():
 	for i in 8:
 		var p=Vector3(2.315,.921+.016*i,-.133)
 		_turn(p,[[0,0],[.115,0],[.157,.033],[.155,.039],[.115,.009],[0,.009]],IVORY)
@@ -212,6 +260,8 @@ func _tea():
 		_rod(b,top,.009,STEEL)
 		_piece(top,Vector3(.034,.06,.008),STEEL,Basis(Vector3.UP,a),"ball")
 
+
+func _tea_staff():
 	# Tea for the staff at the back of the counter.
 	var base=Vector3(.42,.97,-1.98)
 	_turn(base,[[0,0],[.09,0],[.127,.074],[.12,.136],[.085,.18],[.073,.18]],IVORY)

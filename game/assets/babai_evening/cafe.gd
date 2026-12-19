@@ -54,6 +54,15 @@ var covers={}
 var brews=[]
 var arrangements=[]
 var spills={}
+var _staged_build := false
+var _staged_pad_specs=[]
+var _staged_pad_cursor := 0
+var _staged_pad_state
+var _build_wood
+var _build_green
+var _build_red
+var _build_cushion
+var _build_china
 
 func _pour(lip,lost,stream):
 	var point=to_local(lip)
@@ -184,107 +193,166 @@ func pane():
 	m.metallic_specular=.8
 	return m
 
+func begin_staged_build():
+	_staged_build=true
+
 func _ready():
-	var wood=mat(LINEN,3)
-	var green=mat(A,1)
-	var red=mat(B,2,Vector2.ONE,.33)
-	var cushion=mat(LINEN,1,Vector2.ONE,.36)
-	var china=mat(M,0)
-	for side in [-1,1]:
-		var x=-3.70 if side<0 else 3.04
-		for z in ([2.25,5.34,3.68] if side>0 else [2.25,5.34]):
-			var middle=z==3.68
-			if middle: x=.57
-			var p=Vector3(x,.79,z)
-			if not middle: _window_setting(side,z)
-			if side<0: _tea_service(p+Vector3(.195,.011,.31))
-			obj(p,Vector3(1.55,.012,.89),mat(LINEN,2,Vector2(1.6,.92),.78))
-			var film=ShaderMaterial.new()
-			film.shader=preload("pvc.gdshader")
-			film.set_shader_parameter("relief",preload("pvc_height.png"))
-			film.set_shader_parameter("window_x",side*5.055-x)
-			covers[film]=p
-			var drops=PackedVector3Array()
-			drops.resize(8)
-			spills[film]=drops
-			film.set_shader_parameter("tea",TEA)
-			film.set_shader_parameter("drops",drops)
-			var cover=obj(p+Vector3.UP*.007,Vector3(1.553,.001,.893),film)
-			cover.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			for k in [-1,1]:
-				for axis in [0,1]:
-					var anchor=Node3D.new()
-					add_child(anchor)
-					anchor.position=p+Vector3(.774*k,0,0) if axis==0 else p+Vector3(0,0,.444*k)
-					anchor.rotation.y=k*PI/2 if axis==0 else (0 if k>0 else PI)
-					_hanging_edge(anchor,.89 if axis==0 else 1.55)
-				if side<0:
-					obj(p+Vector3(0,-.56,k*.76),Vector3(1.62,.39,.51),wood)
-					_pad(p+Vector3(0,-.346,k*.75),Vector3(1.64,.144,.55),cushion,0)
-					_pad(p+Vector3(0,.019,k*.96),Vector3(1.64,.694,.165),cushion,k)
-				var jar=p+Vector3(k*.066,.012,0)
-				var first=get_child_count()
-				_lathe(jar,[[0,0],[.032,0],[.037,.005],[.041,.014],[.04,.054],[.031,.091],[.03,.099],[0,.099]],china)
-				_lathe(jar,[[.031,.092],[.033,.095],[.033,.102],[.027,.108],[.018,.112],[0,.113]],mat(M,3,Vector2.ONE,.27))
-				for f in [-1,1]:
-					var decal=_crop(preload("labels.png"),Vector2(.32 if k<0 else .265,.018 if k<0 else .143),Vector2(.36 if k<0 else .47,.091))
-					obj(jar+Vector3(0,.046,.041*f),Vector3(.059,.021,1),decal,3).rotation.y=PI if f<0 else 0
-				_dish(first,jar+Vector3.UP*.056,.038,.112,.12,"Salt" if k<0 else "Pepper")
-			var vase=p+Vector3(side*.415,.011,0)
-			var first_part=get_child_count()
-			_pitcher(vase,side)
-			var pitcher=_dish(first_part,vase+Vector3.UP*.105,.071,.21,.76,"Pitcher")
-			if side>0 or z<3.:
-				var joint=Node3D.new()
-				pitcher.add_child(joint)
-				joint.position.y=.075
-				var first_stem=get_child_count()
-				_bouquet(vase)
-				while get_child_count()>first_stem:
-					get_child(first_stem).reparent(joint,true)
-				arrangements.append([pitcher,joint,Vector3.ZERO,Vector3.ZERO])
-			var slip=StandardMaterial3D.new()
-			slip.albedo_texture=preload("breakfast.png")
-			slip.roughness=.96
-			slip.albedo_color=Color("c7b497")
-			var sign=p+Vector3(-.326 if side<0 else 0.,.15,-.312)
-			obj(sign-Vector3.UP*.136,Vector3(.08,.03,.225),wood)
-			for k in [-1,1]:
-				var card=obj(sign+Vector3(.013*k,0,0),Vector3(.171,.256,1),slip,3)
-				card.rotation.y=k*PI/2
-				card.rotate_object_local(Vector3.RIGHT,-.087)
-			for j in 8:
-				obj(p+Vector3(0,.107,.146+j*.004),Vector3(.125,.109,.002),mat(W,2)).rotation.z=.035*(j-4)
-			if middle: continue
-			var lamp=p+Vector3.UP*(1.044 if side<0 else 1.245)
-			obj(lamp+Vector3.UP*.79,Vector3(.009,1.58,.009),wood,2)
-			_lathe(lamp,[[.012,.186],[.046,.186],[.048,.13],[.12,.114],[.195,.078],[.247,.026],[.267,-.052],[.267,-.067],[.262,-.067],[.261,-.05],[.239,.023],[.179,.073],[.114,.105],[.02,.12]],red)
-			obj(lamp+Vector3.UP*.151,Vector3(.099,.018,.099),mat(W,3),2)
-			obj(lamp-Vector3.UP*.063,Vector3(.534,.012,.534),mat(W,3),2)
-			var diffuser=get_parent().bulb.duplicate()
-			diffuser.emission=Color("ffb563")
-			diffuser.emission_energy_multiplier=.72
-			diffuser.albedo_color=Color("ffd19c")
-			var globe=obj(lamp-Vector3.UP*.084,Vector3(.329,.153,.329),diffuser,1)
-			globe.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			for k in [-1,1]:
-				var rod=Vector3(side*4.77,2.95,z+1.01*k)
-				_drape(rod,k,side)
-			obj(Vector3(4.81*side,2.95,z),Vector3(.026,2.828,.026),wood,2).rotation.x=PI/2
-		_front(side)
+	if _staged_build: return
+	_build_complete()
+
+func _build_complete():
+	for step in staged_build_step_count():
+		while staged_build_step(step): pass
+
+func staged_build_step_count() -> int:
+	return 16
+
+func staged_build_step(step:int) -> bool:
+	match step:
+		0: _build_materials()
+		1: _build_table(-1,2.25,_staged_build)
+		2: return _advance_pad_work()
+		3: _build_table(-1,5.34,_staged_build)
+		4: return _advance_pad_work()
+		5: _front(-1)
+		6: _build_table(1,2.25,_staged_build)
+		7: _build_table(1,5.34,_staged_build)
+		8: _build_table(1,3.68,_staged_build)
+		9: _front(1)
+		10: _build_photos()
+		11: _counter()
+		12: _configure_service()
+		13: preload("hall.gd").build(self)
+		14: preload("bentwood.gd").build(self)
+		15: _finish_interior()
+	return false
+
+func _build_materials():
+	_build_wood=mat(LINEN,3)
+	_build_green=mat(A,1)
+	_build_red=mat(B,2,Vector2.ONE,.33)
+	_build_cushion=mat(LINEN,1,Vector2.ONE,.36)
+	_build_china=mat(M,0)
+
+func _build_table(side:int,z:float,defer_pads:bool):
+	var middle=z==3.68
+	var x=.57 if middle else (-3.70 if side<0 else 3.04)
+	var p=Vector3(x,.79,z)
+	if not middle: _window_setting(side,z)
+	if side<0: _tea_service(p+Vector3(.195,.011,.31))
+	obj(p,Vector3(1.55,.012,.89),mat(LINEN,2,Vector2(1.6,.92),.78))
+	var film=ShaderMaterial.new()
+	film.shader=preload("pvc.gdshader")
+	film.set_shader_parameter("relief",preload("pvc_height.png"))
+	film.set_shader_parameter("window_x",side*5.055-x)
+	covers[film]=p
+	var drops=PackedVector3Array()
+	drops.resize(8)
+	spills[film]=drops
+	film.set_shader_parameter("tea",TEA)
+	film.set_shader_parameter("drops",drops)
+	var cover=obj(p+Vector3.UP*.007,Vector3(1.553,.001,.893),film)
+	cover.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for k in [-1,1]:
+		for axis in [0,1]:
+			var anchor=Node3D.new()
+			add_child(anchor)
+			anchor.position=p+Vector3(.774*k,0,0) if axis==0 else p+Vector3(0,0,.444*k)
+			anchor.rotation.y=k*PI/2 if axis==0 else (0 if k>0 else PI)
+			_hanging_edge(anchor,.89 if axis==0 else 1.55)
+		if side<0:
+			obj(p+Vector3(0,-.56,k*.76),Vector3(1.62,.39,.51),_build_wood)
+			var front_pos=p+Vector3(0,-.346,k*.75)
+			var front_size=Vector3(1.64,.144,.55)
+			var back_pos=p+Vector3(0,.019,k*.96)
+			var back_size=Vector3(1.64,.694,.165)
+			if defer_pads:
+				_staged_pad_specs.append([front_pos,front_size,_build_cushion,0])
+				_staged_pad_specs.append([back_pos,back_size,_build_cushion,k])
+			else:
+				_pad(front_pos,front_size,_build_cushion,0)
+				_pad(back_pos,back_size,_build_cushion,k)
+		var jar=p+Vector3(k*.066,.012,0)
+		var first=get_child_count()
+		_lathe(jar,[[0,0],[.032,0],[.037,.005],[.041,.014],[.04,.054],[.031,.091],[.03,.099],[0,.099]],_build_china)
+		_lathe(jar,[[.031,.092],[.033,.095],[.033,.102],[.027,.108],[.018,.112],[0,.113]],mat(M,3,Vector2.ONE,.27))
+		for f in [-1,1]:
+			var decal=_crop(preload("labels.png"),Vector2(.32 if k<0 else .265,.018 if k<0 else .143),Vector2(.36 if k<0 else .47,.091))
+			obj(jar+Vector3(0,.046,.041*f),Vector3(.059,.021,1),decal,3).rotation.y=PI if f<0 else 0
+		_dish(first,jar+Vector3.UP*.056,.038,.112,.12,"Salt" if k<0 else "Pepper")
+	var vase=p+Vector3(side*.415,.011,0)
+	var first_part=get_child_count()
+	_pitcher(vase,side)
+	var pitcher=_dish(first_part,vase+Vector3.UP*.105,.071,.21,.76,"Pitcher")
+	if side>0 or z<3.:
+		var joint=Node3D.new()
+		pitcher.add_child(joint)
+		joint.position.y=.075
+		var first_stem=get_child_count()
+		_bouquet(vase)
+		while get_child_count()>first_stem:
+			get_child(first_stem).reparent(joint,true)
+		arrangements.append([pitcher,joint,Vector3.ZERO,Vector3.ZERO])
+	var slip=StandardMaterial3D.new()
+	slip.albedo_texture=preload("breakfast.png")
+	slip.roughness=.96
+	slip.albedo_color=Color("c7b497")
+	var sign=p+Vector3(-.326 if side<0 else 0.,.15,-.312)
+	obj(sign-Vector3.UP*.136,Vector3(.08,.03,.225),_build_wood)
+	for k in [-1,1]:
+		var card=obj(sign+Vector3(.013*k,0,0),Vector3(.171,.256,1),slip,3)
+		card.rotation.y=k*PI/2
+		card.rotate_object_local(Vector3.RIGHT,-.087)
+	for j in 8:
+		obj(p+Vector3(0,.107,.146+j*.004),Vector3(.125,.109,.002),mat(W,2)).rotation.z=.035*(j-4)
+	if middle: return
+	var lamp=p+Vector3.UP*(1.044 if side<0 else 1.245)
+	obj(lamp+Vector3.UP*.79,Vector3(.009,1.58,.009),_build_wood,2)
+	_lathe(lamp,[[.012,.186],[.046,.186],[.048,.13],[.12,.114],[.195,.078],[.247,.026],[.267,-.052],[.267,-.067],[.262,-.067],[.261,-.05],[.239,.023],[.179,.073],[.114,.105],[.02,.12]],_build_red)
+	obj(lamp+Vector3.UP*.151,Vector3(.099,.018,.099),mat(W,3),2)
+	obj(lamp-Vector3.UP*.063,Vector3(.534,.012,.534),mat(W,3),2)
+	var diffuser=get_parent().bulb.duplicate()
+	diffuser.emission=Color("ffb563")
+	diffuser.emission_energy_multiplier=.72
+	diffuser.albedo_color=Color("ffd19c")
+	var globe=obj(lamp-Vector3.UP*.084,Vector3(.329,.153,.329),diffuser,1)
+	globe.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for k in [-1,1]:
+		var rod=Vector3(side*4.77,2.95,z+1.01*k)
+		_drape(rod,k,side)
+	obj(Vector3(4.81*side,2.95,z),Vector3(.026,2.828,.026),_build_wood,2).rotation.x=PI/2
+
+func _build_photos():
 	for i in 2:
 		var photo=Vector3(-1.41-i*.65,1.83,7.36)
-		obj(photo,Vector3(.6,.6,.049),wood)
+		obj(photo,Vector3(.6,.6,.049),_build_wood)
 		obj(photo-Vector3.BACK*.029,Vector3(.535,.535,1),mat(F,i),3).rotation.y=PI
-	_counter()
+
+func _configure_service():
 	add_child(service)
 	service.configure(self)
-	preload("hall.gd").build(self)
-	preload("bentwood.gd").build(self)
+
+func _finish_interior():
 	_batch_fixed_props()
 	if get_parent().get_parent()!=get_tree().root:
 		snow_source=get_parent().get_parent().get_parent().find_child("AgentBSnow",true,false)
 		if snow_source: snow_mask=snow_source.layers
+	_staged_build=false
+
+func _advance_pad_work() -> bool:
+	if _staged_pad_state==null:
+		if _staged_pad_cursor>=_staged_pad_specs.size(): return false
+		var spec=_staged_pad_specs[_staged_pad_cursor]
+		_staged_pad_state=_pad_begin(spec[0],spec[1],spec[2],spec[3])
+	var completed=_pad_advance(_staged_pad_state)
+	if completed:
+		_staged_pad_state=null
+		_staged_pad_cursor+=1
+	var more=_staged_pad_state!=null or _staged_pad_cursor<_staged_pad_specs.size()
+	if not more:
+		_staged_pad_specs.clear()
+		_staged_pad_cursor=0
+	return more
 
 func _front(side):
 	var trim_axis=Vector3(side*2.94,3.396,7.798)
@@ -698,7 +766,20 @@ func _surface(t,m,p):
 func _pad(pos,size,finish,k):
 	var t=SurfaceTool.new()
 	t.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for face in 6:
+	var state={"tool":t,"pos":pos,"size":size,"finish":finish,"k":k,"face":0,"welt":0}
+	while not _pad_advance(state): pass
+
+func _pad_begin(pos,size,finish,k):
+	var t=SurfaceTool.new()
+	t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	return {"tool":t,"pos":pos,"size":size,"finish":finish,"k":k,"face":0,"welt":0}
+
+func _pad_advance(state) -> bool:
+	var t=state.tool
+	var size=state.size
+	var k=state.k
+	if state.face<6:
+		var face=state.face
 		var axis=face%3
 		var b=(axis+1)%3
 		var c=(axis+2)%3
@@ -739,22 +820,29 @@ func _pad(pos,size,finish,k):
 					t.set_color(Color(shade,shade*.82,shade*.71))
 					t.set_uv(Vector2(.5+st.x*.558,.5+st.y*1.19))
 					t.add_vertex(q)
-	# Rolled welt along the crown, following each upholstered channel.
-	if k:
-		for i in 176:
-			for j in 8:
-				for h in [0,2,1,1,2,3]:
-					var u=(i+h%2)/176.
-					var angle=TAU*(j+(h>>1))/8.
-					var x=(u-.5)*1.544
-					var seam=abs(sin((x+.82)*PI*11./1.64))
-					var loft=.022*seam+.013*(1.-pow(1.-seam,3.))
-					var y=.347+.49*(loft-.012)
-					var point=Vector3(x,y,k*(.105*y-.019))
-					t.set_color(Color(.62,.49,.42))
-					t.set_uv(Vector2(.5+point.x*.558,.92+angle*.001))
-					t.add_vertex(point+Vector3(0,cos(angle),sin(angle))*.005)
-	_surface(t,finish,pos)
+		state.face+=1
+		return false
+	if not k:
+		_surface(t,state.finish,state.pos)
+		return true
+	var welt_end=min(state.welt+22,176)
+	for i in range(state.welt,welt_end):
+		for j in 8:
+			for h in [0,2,1,1,2,3]:
+				var u=(i+h%2)/176.
+				var angle=TAU*(j+(h>>1))/8.
+				var x=(u-.5)*1.544
+				var seam=abs(sin((x+.82)*PI*11./1.64))
+				var loft=.022*seam+.013*(1.-pow(1.-seam,3.))
+				var y=.347+.49*(loft-.012)
+				var point=Vector3(x,y,k*(.105*y-.019))
+				t.set_color(Color(.62,.49,.42))
+				t.set_uv(Vector2(.5+point.x*.558,.92+angle*.001))
+				t.add_vertex(point+Vector3(0,cos(angle),sin(angle))*.005)
+	state.welt=welt_end
+	if state.welt<176: return false
+	_surface(t,state.finish,state.pos)
+	return true
 
 const Tailor=preload("tailored.gd")
 func _drape(rod,k,side,front=false):

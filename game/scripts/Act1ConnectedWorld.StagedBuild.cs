@@ -119,7 +119,7 @@ public partial class Act1ConnectedWorld
         yield return () => FinishYardJoinery(GetNode<Node3D>("Act1CoreWorldGreybox"));
         foreach (var job in ProfileAuthoredBuildJobs("market", BuildMilashMarketJobs())) yield return job;
         yield return () => BuildShopUses();
-        yield return () => ProfileWorldBuildStep("canteen", BuildCanteen);
+        foreach (var job in ProfileAuthoredBuildJobs("canteen", BuildCanteenJobs())) yield return job;
         yield return () => ProfileWorldBuildStep("canteen-parking",
             () => BuildCanteenParking(GetNode<Node3D>("Act1CoreWorldGreybox/Ashkhana")));
         yield return () => ProfileWorldBuildStep("clear-gorge", ClearGorgeOfLegacyPresentation);

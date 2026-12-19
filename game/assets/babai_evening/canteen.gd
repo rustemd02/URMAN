@@ -17,31 +17,99 @@ const SURFACES={WALL:"aged_plaster_v3", OAK:"wood_bath_light_v1", ROOF:"roof_met
 var batches={}
 var bulb
 var shell=StaticBody3D.new()
+var _staged_build := false
+var _building_started := false
+var _publish_keys=[]
 # Distances from the finished floor to the surveyed verge, set before _ready.
 var ramp_drop := .09
 var plinth_depth := .42
 
-func _ready():
-	shell.name="DiningRoomCollision"
-	add_child(shell)
-	_building()
-	_kitchen()
-	for side in [-1,1]:
-		for z in [2.25,5.34]:
-			_table(-3.70 if side<0 else 3.04,z)
-			_window(side,z)
-			_pendant(-3.70 if side<0 else 3.04,z)
-	_table(.57,3.68)
-	_publish()
-	var interior=preload("cafe.gd").new()
-	interior.name="CafeInterior"
-	add_child(interior)
-	add_child(preload("serving.gd").new())
+func begin_staged_build():
+	_staged_build=true
 
+func _ready():
+	if _staged_build: return
+	_build_complete()
 	if get_tree().current_scene==self:
 		var visitor=Visitor.new()
 		visitor.position=Vector3(0,.84,5.75)
 		add_child(visitor)
+
+func _build_complete():
+	staged_begin_geometry()
+	for step in staged_geometry_step_count(): staged_geometry_step(step)
+	staged_begin_publish()
+	for step in staged_publish_step_count(): staged_publish_step(step)
+	staged_finish_publish()
+	staged_add_interior()
+	staged_add_serving()
+
+func staged_begin_geometry():
+	if _building_started: return
+	_building_started=true
+	shell.name="DiningRoomCollision"
+	add_child(shell)
+	_building_base()
+
+func staged_geometry_step_count() -> int:
+	return 16
+
+func staged_geometry_step(step:int):
+	if not _building_started or step<0 or step>=staged_geometry_step_count(): return
+	if step<5:
+		var first_i=-10+step*4
+		_building_floor_batch(first_i,first_i+4)
+	elif step==5:
+		_building_walls()
+	elif step==6:
+		_kitchen_start()
+	elif step==7:
+		_kitchen_griddle()
+	elif step==8:
+		_kitchen_back_counter()
+	elif step==9:
+		_kitchen_shelves()
+	elif step==10:
+		_kitchen_finish()
+	else:
+		var tables=[[-1,2.25],[-1,5.34],[1,2.25],[1,5.34],[0,3.68]]
+		var item=tables[step-11]
+		var side=int(item[0])
+		var z=float(item[1])
+		var x=.57 if side==0 else (-3.70 if side<0 else 3.04)
+		_table(x,z)
+		if side!=0:
+			_window(side,z)
+			_pendant(x,z)
+
+func staged_begin_publish():
+	_publish_keys=batches.keys()
+
+func staged_publish_step_count() -> int:
+	return _publish_keys.size()
+
+func staged_publish_step(step:int):
+	if step<0 or step>=_publish_keys.size(): return
+	_publish_batch(_publish_keys[step])
+
+func staged_finish_publish():
+	batches.clear()
+	_publish_keys.clear()
+
+func staged_add_interior():
+	var interior=preload("cafe.gd").new()
+	interior.name="CafeInterior"
+	if _staged_build: interior.begin_staged_build()
+	add_child(interior)
+
+func staged_add_serving():
+	var service=preload("serving.gd").new()
+	service.name="LunchService"
+	if _staged_build: service.begin_staged_build()
+	add_child(service)
+
+func finish_staged_build():
+	_staged_build=false
 
 # F6 inspection only. Instancing the asset never takes the campaign camera.
 class Visitor extends CharacterBody3D:
@@ -99,49 +167,53 @@ func _box(x,y,z,a,b,c,finish,solid=false,yaw=0.,round_mesh=false):
 		shell.add_child(col)
 
 func _publish():
-	for key in batches:
-		var finish=key.left(6)
-		var mat=StandardMaterial3D.new()
-		mat.albedo_color=Color(finish)
-		mat.roughness=.37 if finish in [STEEL,BLUE,WINDOW] else .78
-		if finish in [WALL,CREAM,BLUE,STEEL,"696459","b8ad96","cfc3a9",DARK,LEG]:
-			var metal=finish==STEEL
-			mat.albedo_texture=preload("enamel.png") if metal else preload("civic.png")
-			mat.uv1_scale=Vector3(.44,.44,1)
-			mat.uv1_offset=Vector3(.53 if metal else .03,.53,0)
-			mat.metallic=.55 if metal else 0
-		elif finish==PAVER:
-			mat.albedo_texture=preload("civic.png")
-			mat.uv1_scale=Vector3(.45,.11,1)
-			mat.uv1_offset=Vector3(.02,.52+int(key.right(1))*.11,0)
-		elif finish in SURFACES:
-			mat.albedo_texture=load(TEX+SURFACES[finish]+"_albedo.png")
-			mat.uv1_triplanar=true
-			mat.uv1_scale=Vector3.ONE*.62
-		if finish==WINDOW:
-			mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.albedo_color.a=.24
-		if finish==MILK:
-			bulb=mat
-			mat.emission_enabled=true
-			mat.emission=Color("ffdb93")
-			mat.emission_energy_multiplier=2.3
-		var mesh=BoxMesh.new()
-		if key.ends_with("o"):
-			mesh=CylinderMesh.new()
-			mesh.height=1.
-			mesh.radial_segments=20
-		mesh.material=mat
-		var node=MultiMeshInstance3D.new()
-		node.multimesh=MultiMesh.new()
-		node.multimesh.transform_format=MultiMesh.TRANSFORM_3D
-		node.multimesh.mesh=mesh
-		node.multimesh.instance_count=batches[key].size()
-		for i in batches[key].size():
-			node.multimesh.set_instance_transform(i,batches[key][i])
-		if finish in [WINDOW,MILK]: node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(node)
-	batches.clear()
+	_publish_keys=batches.keys()
+	for key in _publish_keys:
+		_publish_batch(key)
+	staged_finish_publish()
+
+func _publish_batch(key):
+	var finish=key.left(6)
+	var mat=StandardMaterial3D.new()
+	mat.albedo_color=Color(finish)
+	mat.roughness=.37 if finish in [STEEL,BLUE,WINDOW] else .78
+	if finish in [WALL,CREAM,BLUE,STEEL,"696459","b8ad96","cfc3a9",DARK,LEG]:
+		var metal=finish==STEEL
+		mat.albedo_texture=preload("enamel.png") if metal else preload("civic.png")
+		mat.uv1_scale=Vector3(.44,.44,1)
+		mat.uv1_offset=Vector3(.53 if metal else .03,.53,0)
+		mat.metallic=.55 if metal else 0
+	elif finish==PAVER:
+		mat.albedo_texture=preload("civic.png")
+		mat.uv1_scale=Vector3(.45,.11,1)
+		mat.uv1_offset=Vector3(.02,.52+int(key.right(1))*.11,0)
+	elif finish in SURFACES:
+		mat.albedo_texture=load(TEX+SURFACES[finish]+"_albedo.png")
+		mat.uv1_triplanar=true
+		mat.uv1_scale=Vector3.ONE*.62
+	if finish==WINDOW:
+		mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color.a=.24
+	if finish==MILK:
+		bulb=mat
+		mat.emission_enabled=true
+		mat.emission=Color("ffdb93")
+		mat.emission_energy_multiplier=2.3
+	var mesh=BoxMesh.new()
+	if key.ends_with("o"):
+		mesh=CylinderMesh.new()
+		mesh.height=1.
+		mesh.radial_segments=20
+	mesh.material=mat
+	var node=MultiMeshInstance3D.new()
+	node.multimesh=MultiMesh.new()
+	node.multimesh.transform_format=MultiMesh.TRANSFORM_3D
+	node.multimesh.mesh=mesh
+	node.multimesh.instance_count=batches[key].size()
+	for i in batches[key].size():
+		node.multimesh.set_instance_transform(i,batches[key][i])
+	if finish in [WINDOW,MILK]: node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
 
 func _panel(x,z,width,depth):
 	_box(x,1.725,z,width,3.45,depth,WALL,true)
@@ -150,11 +222,20 @@ func _panel(x,z,width,depth):
 	_box(x,.065,z,width+.035,.13,depth+.035,DARK)
 
 func _building():
+	_building_base()
+	_building_floor_batch(-10,10)
+	_building_walls()
+
+func _building_base():
 	_box(0,-.005-plinth_depth*.5,2.5,10.4,plinth_depth,10.2,"696459",true)
-	for i in range(-10,10):
+
+func _building_floor_batch(first_i:int,last_i:int):
+	for i in range(first_i,last_i):
 		for j in range(-5,15):
 			var edge=i in [-10,9] or j in [-5,14]
 			_box(i*.5+.25,-.011,j*.5+.25,.496,.022,.496,DARK if edge else ("b8ad96" if (i+j)%2 else "cfc3a9"))
+
+func _building_walls():
 	_panel(0,-2.5,10.4,.2)
 	_box(0,3.56,2.5,10.5,.22,10.4,CREAM,true)
 	_box(0,3.74,2.5,11.06,.16,10.94,ROOF)
@@ -336,13 +417,26 @@ func _table(x,z):
 	_box(x,.891,z+.16,.145,.081,.029,"fffae7")
 
 func _kitchen():
+	_kitchen_start()
+	_kitchen_griddle()
+	_kitchen_back_counter()
+	_kitchen_shelves()
+	_kitchen_finish()
+
+func _kitchen_start():
 	_box(0,.422,0,5.12,.844,.92,BLUE,true)
 	_box(0,.882,0,5.2,.076,1.,STEEL,true)
 	_box(0,.077,.467,5.14,.154,.03,DARK)
+
+func _kitchen_griddle():
 	for i in range(-12,13):
 		_box(i*.201,.48,.472,.181,.614,.026,"679992")
+
+func _kitchen_back_counter():
 	_box(0,.455,-1.99,5.72,.91,.76,CREAM,true)
 	_box(0,.94,-1.99,5.79,.06,.81,STEEL)
+
+func _kitchen_shelves():
 	for i in range(-5,6):
 		_box(i*.51,.51,-1.597,.494,.7,.03,"85a49a")
 		_box(i*.51,.756,-1.557,.224,.036,.048,STEEL)
@@ -355,6 +449,8 @@ func _kitchen():
 			_box(u,2.01,-2.14,.19,.04,.19,[BLUE,"9e4532","70794f","936739",DARK][i],false,0,true)
 		_box(x,1.,-1.91,.54,.055,.49,DARK)
 		_box(x,2.94,-1.38,1.56,.082,.18,MILK)
+
+func _kitchen_finish():
 	_box(-3.65,1.02,-1.96,.95,2.04,.78,CREAM,true)
 	_box(-3.65,1.47,-1.56,.93,.039,.045,STEEL)
 	_box(-3.34,1.13,-1.52,.04,.44,.07,LEG)
