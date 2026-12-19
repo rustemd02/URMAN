@@ -267,8 +267,11 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
 
         _node = node;
         EndLine();
-        if (dialogue.Id == "urman.fullgame:dialogue/pw-first-world-home" &&
-            node.Id.StartsWith("forest-return", StringComparison.Ordinal) && bridge.HasForestFieldPrint)
+        var showForestPrint = dialogue.Id == "urman.fullgame:dialogue/pw-first-world-home" &&
+            node.Id.StartsWith("forest-return", StringComparison.Ordinal) && bridge.HasForestFieldPrint;
+        var showWaterPrint = dialogue.Id == "urman.fullgame:dialogue/pw-water-photo-permission"
+            && bridge.PhotoWorldFactObserved("water_photo_found");
+        if (showForestPrint || showWaterPrint)
         {
             if (_familyEvidence is null)
             {
@@ -276,7 +279,8 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
                     ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
                 _screen.AddChild(_familyEvidence);
             }
-            _familyEvidence.Texture ??= bridge.DevelopForestFieldPrint();
+            _familyEvidence.Texture ??= showWaterPrint
+                ? JournalUi.PhotoBookFrontTexture("P-WATER") : bridge.DevelopForestFieldPrint();
             _familyEvidence.Visible = _familyEvidence.Texture is not null;
         }
         else ClearFamilyEvidence();

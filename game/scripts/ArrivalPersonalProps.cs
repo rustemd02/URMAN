@@ -396,7 +396,7 @@ internal partial class ArrivalPersonalProps : Node3D
         var npcAnchor = StyleBenchmarkInteriorFactory.GulsinaAnchor + Vector3.Up * .95f;
         var talk = house.MakeInteractionBox("WaterPlaceTalkTarget", new(.62f, 1.90f, .46f),
             npcAnchor, "6f6257", "urman.fullgame:interaction/pw-water-place-talk",
-            "Спросить әби, как она называет старые мостки",
+            "Спросить әби о спуске к мосткам",
             dialogueId: "urman.fullgame:dialogue/pw-water-place", rayOnly: true);
         var permission = house.MakeInteractionBox("WaterPhotoPermissionTarget", new(.62f, 1.90f, .46f),
             npcAnchor, "6f6257", "urman.fullgame:interaction/pw-water-photo-permission",

@@ -244,7 +244,8 @@ public partial class RuntimeBridge
                 ? "Примите семейную книгу у Гөлсинә."
                 : photoId == "P-FOREST" && !PhotoFlag(state, "P-FOREST", "mounted")
                     ? "Вклейте снимок «Люди у леса»."
-                    : photoId == "P-FOREST" && !PhotoFlag(state, "P-FOREST", "backRead")
+                    : photoId is "P-FOREST" or "P-WATER" or "P-HOUSE"
+                        && PhotoFlag(state, photoId, "mounted") && !PhotoFlag(state, photoId, "backRead")
                         ? "Переверните снимок и прочитайте подпись на обороте."
                         : PhotoBookForestPhysicalBlockReason(requirePhysicalWorld: true, interactionId)
                             ?? "Сейчас вход в этот снимок недоступен.";
@@ -275,7 +276,8 @@ public partial class RuntimeBridge
         var houseOrigin = originAnchor == "PW_HOME_PHOTO_ENTRY";
         var forestOrigin = originAnchor == "PW_FOREST_ENTRY";
         var cellarOrigin = originAnchor == "PW_CELLAR_ENTRY";
-        var returnToOrigin = forestOrigin ? "Вернитесь к опушке у трёх стволов со снимка."
+        var hasSchoolCopy = forestOrigin && PhotoFlag(_kernel.SelectState(), "S-SCHOOL", "acquired");
+        var returnToOrigin = hasSchoolCopy ? "Вернитесь к опушке у трёх стволов со снимка."
             : cellarOrigin ? "Вернитесь к двери сухих сеней семейного дома."
                 : houseOrigin ? "Вернитесь во двор семейного дома к наружному окну со снимка."
                     : commonOrigin ? "Вернитесь к месту общего снимка у берега и найдите три ориентира."
@@ -343,6 +345,10 @@ public partial class RuntimeBridge
         var carry = GetTree().GetFirstNodeInGroup("carry_coordinator") as CarryCoordinator;
         if (carry is { ActionInProgress: true }) return "Дождитесь завершения действия с предметом.";
         if (carry is { HeldItem: not null }) return "Сначала поставьте предмет из рук.";
+        var outOfReach = player.GlobalPosition.DistanceSquaredTo(anchor.GlobalPosition) > 36f;
+        // The school copy reveals the outdoor approach. Someone who found the
+        // actual trees independently can still align the shot and enter here.
+        if (forestOrigin && !hasSchoolCopy && outOfReach) return returnToOrigin;
         if (originAnchor == "PW_HOME_TABLE" || riverOrigin
             ? !Main.TryGetPhotoReturnStance(player, originAnchor, anchor, out _)
             : !player.IsOnFloor() || !player.CanStandAt(player.GlobalPosition))
@@ -352,8 +358,7 @@ public partial class RuntimeBridge
                         : commonOrigin ? "Встаньте на свободное место у точки общего снимка на берегу."
                             : riverOrigin ? "Встаньте на свободное место у старого подхода к мосткам."
                                 : "Встаньте на свободное место у домашнего стола.";
-        var toAnchor = anchor.GlobalPosition - player.GlobalPosition;
-        if (toAnchor.LengthSquared() > 36f) return forestOrigin
+        if (outOfReach) return forestOrigin
             ? "Подойдите ближе к трём стволам на опушке."
             : cellarOrigin ? "Подойдите ближе к двери сухих сеней семейного дома."
                 : houseOrigin ? "Подойдите ближе к наружному окну семейного дома со стороны двора."

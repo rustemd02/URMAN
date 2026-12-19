@@ -123,6 +123,7 @@ public partial class RuntimeBridge
     private const string FullGameZiratFingerprint = "c8cecb6b23e207b7247591051942e0281a9babadd8325e2bf15719c8dfb05ea3";
     private const string FullGameHandoffFingerprint = "70c3b6c0339b5d64e3212a55d545fa3a00f3de0581c92fab1785e27048b45515";
     private const string FullGameFamilyForestFingerprint = "a0ba9cc39d4c6375b6f6788e8fa5ce08251e929cad757b7edce1fc7e5a7257a5";
+    private const string FullGameWaterPrintFingerprint = "189a9bada268b222ad0c2e380fd7ce4c344ac3121853b28ebe56f8a5940af762";
 
     private static readonly IReadOnlyCollection<SaveGameFingerprintCompatibility> FullGameTextRevisionCompatibility =
     [
@@ -473,7 +474,7 @@ public partial class RuntimeBridge
     private JsonElement PrepareCompatiblePhotoBookCatalog(JsonElement state)
     {
         if (_content.CampaignId != FullGameCampaignId
-            || _content.CampaignFingerprint is not (FullGameForestRiverLeadFingerprint or FullGameFamilyForestFingerprint))
+            || _content.CampaignFingerprint is not (FullGameForestRiverLeadFingerprint or FullGameFamilyForestFingerprint or FullGameWaterPrintFingerprint))
             return state;
 
         // The accepted packs differ only in these two fact declarations. Keep every
@@ -517,7 +518,7 @@ public partial class RuntimeBridge
     private AtomicSaveGameStore CreateCampaignSaveStore(string directory)
     {
         var isFullGame = StringComparer.Ordinal.Equals(_content.CampaignId, FullGameCampaignId);
-        var riverCatalog = _content.CampaignFingerprint is FullGameForestRiverLeadFingerprint or FullGameFamilyForestFingerprint;
+        var riverCatalog = _content.CampaignFingerprint is FullGameForestRiverLeadFingerprint or FullGameFamilyForestFingerprint or FullGameWaterPrintFingerprint;
         if (isFullGame && (riverCatalog || _content.CampaignFingerprint is FullGameSchoolRouteTextFingerprint or FullGameHomePrintFingerprint or FullGameWinterHutFingerprint))
         {
             var current = _content.CampaignFingerprint;
@@ -539,13 +540,15 @@ public partial class RuntimeBridge
                     .Append(new(FullGameFamilyRequestFingerprint, current))
                     .Append(new(FullGameFamilyDialogueFingerprint, current))
                     .Append(new(FullGameHouseNoteComparisonFingerprint, current));
-            if (current == FullGameFamilyForestFingerprint)
+            if (current is FullGameFamilyForestFingerprint or FullGameWaterPrintFingerprint)
                 compatible = compatible
                     .Append(new(FullGameForestRiverLeadFingerprint, current))
                     .Append(new(FullGameMilyashFingerprint, current))
                     .Append(new(FullGameSchoolAlbumFingerprint, current))
                     .Append(new(FullGameZiratFingerprint, current))
                     .Append(new(FullGameHandoffFingerprint, current));
+            if (current == FullGameWaterPrintFingerprint)
+                compatible = compatible.Append(new(FullGameFamilyForestFingerprint, current));
             return new AtomicSaveGameStore(directory, fingerprintCompatibility: compatible.ToArray());
         }
 

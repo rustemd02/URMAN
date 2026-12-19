@@ -135,7 +135,7 @@ public partial class JournalUi
         _photoBookList = new ItemList
         {
             Name = "AcquiredPhotos",
-            CustomMinimumSize = new Vector2(240, 0),
+            CustomMinimumSize = new Vector2(268, 0),
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
             FocusMode = Control.FocusModeEnum.All,
             AllowReselect = true,
@@ -271,7 +271,6 @@ public partial class JournalUi
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
         frontCardHeading.AddChild(_photoBookFrontHeading);
-        frontCardHeading.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
         _photoBookFoldMarker = new Label
         {
             Name = "FoldedCorner",
@@ -399,7 +398,10 @@ public partial class JournalUi
             Visible = false,
             FocusMode = Control.FocusModeEnum.All
         };
-        frontCardContent.AddChild(_photoBookInspectFrontButton);
+        _photoBookInspectFrontButton.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _photoBookInspectFrontButton.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _photoBookInspectFrontButton.CustomMinimumSize = new Vector2(0, 44);
+        frontCardHeading.AddChild(_photoBookInspectFrontButton);
         _photoBookInspectFrontButton.Pressed += OpenSelectedPhotoBookFrontReader;
         _photoBookForestDiscovery = new Label
         {
@@ -582,6 +584,11 @@ public partial class JournalUi
             return;
         }
         // The table book and tab switching still let the player browse freely.
+        FocusPhotoBookMission(bridge, photoId);
+    }
+
+    private void FocusPhotoBookMission(RuntimeBridge bridge, string? photoId)
+    {
         if (photoId is null || CurrentPlayerMission(bridge) is not { } mission
             || mission.BookPhotoId != photoId || _photoBookSelectedId != photoId) return;
         var button = mission.BookAction switch
@@ -635,6 +642,7 @@ public partial class JournalUi
         var nextSelectedId = selected?.PhotoId;
         if (!StringComparer.Ordinal.Equals(previousSelectedId, nextSelectedId))
         {
+            _photoBookScroll.ScrollVertical = 0;
             CancelPhotoBookPlacementAnimation();
             ClosePhotoBookImageReader();
             _photoBookActionStatus.Text = string.Empty;
@@ -645,9 +653,19 @@ public partial class JournalUi
         for (var index = 0; index < _photoBookProjection.Count; index++)
         {
             var photo = _photoBookProjection[index];
-            var rowTitle = photo.PhotoId == missionPhotoId ? $"Сейчас · {photo.Title}" : photo.Title;
-            _photoBookList.AddItem($"{index + 1:D2} · {rowTitle}", PhotoBookFrontTexture(bridge, photo.PhotoId, thumbnail: true));
-            _photoBookList.SetItemTooltip(index, photo.Title);
+            // Keep the subject legible beside the thumbnail at 720p. The
+            // spread and tooltip retain the full catalogue title.
+            var subject = photo.PhotoId switch
+            {
+                "S-SCHOOL" => "Школьный альбом",
+                "S-BANK" => "Схема подхода",
+                "S-PHOTOGRAPHER" => "Оборот снимка",
+                "S-PRINT" => "Контактный лист",
+                _ => photo.Title
+            };
+            var current = photo.PhotoId == missionPhotoId;
+            _photoBookList.AddItem(current ? $"› {subject}" : subject, PhotoBookFrontTexture(bridge, photo.PhotoId, thumbnail: true));
+            _photoBookList.SetItemTooltip(index, current ? $"Сейчас · {photo.Title}" : photo.Title);
         }
 
         var hasPhotos = selectedIndex >= 0;
@@ -739,6 +757,7 @@ public partial class JournalUi
         var selected = _photoBookProjection[(int)index];
         if (!StringComparer.Ordinal.Equals(_photoBookSelectedId, selected.PhotoId))
         {
+            _photoBookScroll.ScrollVertical = 0;
             CancelPhotoBookPlacementAnimation();
             ClosePhotoBookImageReader();
             _photoBookActionStatus.Text = string.Empty;
@@ -800,7 +819,7 @@ public partial class JournalUi
         if (photo.WorldCompleted)
             placement = photo.PhotoId switch
             {
-                "P-FOREST" => "Место съёмки найдено. За корневым поворотом освобождена сумка.",
+                "P-FOREST" => "Нашёл место, где стоял фотограф. За поворотом помог Шурале высвободить сумку.",
                 "P-WATER" => "Итог: старый спуск найден, дощечка возвращена.",
                 "P-HOUSE" => "Итог: место фотографа найдено, вид из окна открыт.",
                 "P-COMMON" => "Итог: подпись к общему снимку сохранена.",
@@ -1389,26 +1408,20 @@ public partial class JournalUi
         _photoBookActionBusy = true;
         _photoBookActionStatus.Text = readBack ? "Читаю оборот…" : "Вклеиваю снимок…";
         RefreshPhotoBookActionButtons();
-        var animatePlacement = false;
+        var completed = false;
         try
         {
-            var completed = readBack
+            completed = readBack
                 ? await bridge.ReadPhotoBookBackAsync(photoId)
                 : await bridge.MountPhotoBookPhotoAsync(photoId);
             if (!IsCurrentPhotoBookOperation(bridge, session)) return;
 
             RefreshPhotoBookPage();
-            animatePlacement = !readBack && completed && !photo.Mounted
-                && StringComparer.Ordinal.Equals(_photoBookSelectedId, photoId)
-                && _photoBookProjection.Any(item => item.PhotoId == photoId && item.Mounted);
             if (_photoBookSelectedId == photoId)
                 _photoBookActionStatus.Text = completed
                     ? readBack ? "Оборот прочитан." : "Снимок вклеен в альбом."
                     : readBack ? "Не удалось прочитать оборот. Попробуйте ещё раз."
                     : "Не удалось вклеить снимок. Попробуйте ещё раз.";
-            if (readBack && completed && photoId == "P-FOREST" && InitialHomePhotoTaskPending(bridge)
-                && visibilityGeneration == _photoBookVisibilityGeneration)
-                OpenSelectedPhotoBookBackReader();
         }
         catch (Exception exception)
         {
@@ -1420,12 +1433,40 @@ public partial class JournalUi
                 _photoBookActionStatus.Text = readBack
                     ? "Не удалось прочитать оборот. Попробуйте ещё раз."
                     : "Не удалось вклеить снимок. Попробуйте ещё раз.";
+            return;
         }
         finally
         {
             _photoBookActionBusy = false;
             if (GodotObject.IsInstanceValid(this) && IsInsideTree()) RefreshPhotoBookActionButtons();
         }
-        if (animatePlacement) StartPhotoBookPlacementAnimation(bridge, session, photoId);
+        if (!completed || visibilityGeneration != _photoBookVisibilityGeneration
+            || !IsCurrentPhotoBookOperation(bridge, session) || !_screen.Visible
+            || _tabs.CurrentTab != PhotoBookTabIndex || _photoBookSelectedId != photoId
+            || _focusedPhotoInspection || _photoBookImageReaderHeader?.Visible == true) return;
+
+        if (!readBack)
+        {
+            if (!photo.Mounted && IsCurrentMountedPhotoCard(bridge, session, photoId))
+            {
+                StartPhotoBookPlacementAnimation(bridge, session, photoId);
+                FocusPhotoBookMission(bridge, photoId);
+            }
+            return;
+        }
+
+        // The physical reader handles its own flip. In the album show the
+        // inscription immediately, even when the reverse is below the fold.
+        OpenSelectedPhotoBookBackReader();
+        if (_photoBookImageReaderHeader?.Visible == true)
+            _photoBookImageReaderReturnButton?.GrabFocus();
+        else
+            Callable.From(() =>
+            {
+                if (visibilityGeneration == _photoBookVisibilityGeneration
+                    && IsCurrentPhotoBookOperation(bridge, session) && _photoBookSelectedId == photoId
+                    && _photoBookBackText.IsVisibleInTree())
+                    _photoBookScroll.EnsureControlVisible(_photoBookBackText);
+            }).CallDeferred();
     }
 }

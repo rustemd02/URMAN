@@ -4326,9 +4326,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-water-permission-offer",
     "value": {
-      "default": "Бери. У меня ещё один отпечаток, этот положим в твою книгу.",
+      "default": "Бери, улым. У меня ещё такой есть.",
       "translations": {
-        "ru": "Бери. У меня ещё один отпечаток, этот положим в твою книгу."
+        "ru": "Бери, улым. У меня ещё такой есть."
       }
     },
     "purpose": "dialogue"
@@ -4337,9 +4337,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-water-permission-ask-bridge",
     "value": {
-      "default": "Это те самые старые мостки?",
+      "default": "Әби, а эти три столба ещё стоят?",
       "translations": {
-        "ru": "Это те самые старые мостки?"
+        "ru": "Әби, а эти три столба ещё стоят?"
       }
     },
     "purpose": "dialogue"
@@ -4348,9 +4348,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-water-permission-old-bridge",
     "value": {
-      "default": "Они. На фотографии ещё доски целые, а сейчас одни сваи.",
+      "default": "Стоят. По этим сваям теперь и узнаешь, где мостки были.",
       "translations": {
-        "ru": "Они. На фотографии ещё доски целые, а сейчас одни сваи."
+        "ru": "Стоят. По этим сваям теперь и узнаешь, где мостки были."
       }
     },
     "purpose": "dialogue"
@@ -4359,9 +4359,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-water-permission-ask-descent",
     "value": {
-      "default": "А спуск к ним где был?",
+      "default": "Смотри, тут одни мостки. А как к ним подойти, не видно.",
       "translations": {
-        "ru": "А спуск к ним где был?"
+        "ru": "Смотри, тут одни мостки. А как к ним подойти, не видно."
       }
     },
     "purpose": "dialogue"
@@ -4370,9 +4370,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-water-permission-shore",
     "value": {
-      "default": "За мостками, с другой стороны. Только по старым доскам не ходи: берег теперь совсем другой.",
+      "default": "А ведь мы туда каждый день бегали… Сходи на берег, погляди. Только на старые доски не ступай.",
       "translations": {
-        "ru": "За мостками, с другой стороны. Только по старым доскам не ходи: берег теперь совсем другой."
+        "ru": "А ведь мы туда каждый день бегали… Сходи на берег, погляди. Только на старые доски не ступай."
       }
     },
     "purpose": "dialogue"
