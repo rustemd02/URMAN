@@ -75,23 +75,7 @@ public static partial class VehicleVisualFactory
         body.Finish();
 
         var head=new Node3D{Name="HorseHead",Position=new(0,1.99f,-2.48f)};horse.AddChild(head);
-        var h=new Batch(head,"HeadMesh");
-        h.Loft(new[]{S(.02f,.075f,.105f,.145f),S(-.035f,-.04f,.155f,.158f),
-            S(-.15f,-.21f,.125f,.11f),S(-.26f,-.35f,.108f,.083f),
-            S(-.30f,-.405f,.13f,.083f),S(-.315f,-.45f,.112f,.067f)},coat,"horse_coat");
-        foreach(var side in new[]{-1f,1f})
-        {
-            h.Loft(new[]{S(.10f,.018f,.045f,.049f,side*.105f),S(.19f,.025f,.045f,.035f,side*.126f),
-                S(.32f,.020f,.024f,.023f,side*.147f),S(.365f,-.002f,.004f,.005f,side*.15f)},"57412f","horse_coat",12);
-            h.Sphere(new(.022f,.019f,.016f),new(side*.151f,-.035f,-.092f),"171a15","dial");
-            h.Sphere(new(.015f,.023f,.035f),new(side*.112f,-.286f,-.408f),"292922","horse_coat");
-            h.Beam(new(side*.146f,-.19f,-.30f),new(side*.150f,.06f,.016f),.012f,"302a21","leather");
-            h.Beam(new(side*.15f,.06f,.016f),new(side*.10f,.12f,.08f),.012f,"302a21","leather");
-            h.Sphere(new(.021f,.021f,.01f),new(side*.145f,-.21f,-.32f),"a59b7e","metal");
-        }
-        h.Beam(new(-.14f,-.19f,-.31f),new(.14f,-.19f,-.31f),.014f,"302a21","leather");
-        h.Beam(new(-.105f,-.354f,-.46f),new(.105f,-.354f,-.46f),.004f,"40382e","horse_coat");
-        h.Finish();
+        BuildHorseHead(head,coat);
 
         var legs=new List<Node3D>();var bindings=new List<VehicleHorsePose.LegBinding>();
         foreach(var side in new[]{-1f,1f})foreach(var hind in new[]{false,true})
@@ -130,13 +114,64 @@ public static partial class VehicleVisualFactory
         return (legs,head,pose);
     }
 
+    private static void BuildHorseHead(Node3D head,string coat)
+    {
+        var h=new Batch(head,"HeadMesh");
+        // The compound head envelope uses these sections, the ear tips and
+        // the corners of the mouth through the entire turn of the poll.
+        h.Loft(new[]{S(.02f,.075f,.105f,.145f),S(-.035f,-.04f,.155f,.158f),
+            S(-.15f,-.21f,.125f,.11f),S(-.26f,-.35f,.108f,.083f),
+            S(-.30f,-.405f,.13f,.083f),S(-.315f,-.45f,.112f,.067f)},coat,"horse_coat",muzzle:true);
+
+        // A soft split between the mobile upper lip and the smaller chin.
+        h.Loft(new[]{S(-.340f,-.417f,.096f,.028f),S(-.341f,-.447f,.115f,.021f),
+            S(-.343f,-.459f,.109f,.014f),S(-.344f,-.464f,.085f,.009f),
+            S(-.344f,-.466f,.047f,.005f)},"473732","horse_coat",crossSectionAcross:Vector3.Down);
+        h.Loft(new[]{S(-.357f,-.416f,.093f,.020f),S(-.362f,-.434f,.099f,.015f),
+            S(-.363f,-.453f,.098f,.010f),S(-.362f,-.459f,.077f,.007f),
+            S(-.361f,-.461f,.040f,.004f)},"473732","horse_coat",crossSectionAcross:Vector3.Down);
+        h.Beam(new(-.105f,-.354f,-.46f),new(.105f,-.354f,-.46f),.004f,"211b19","dial");
+
+        foreach(var side in new[]{-1f,1f})
+        {
+            // Leaf-shaped ears with a darker inner bowl above a broad root.
+            h.Loft(new[]{S(.070f,.021f,.046f,.044f,side*.086f),S(.119f,.016f,.051f,.042f,side*.104f),
+                S(.187f,.018f,.056f,.036f,side*.123f),S(.252f,.021f,.049f,.030f,side*.139f),
+                S(.298f,.022f,.035f,.025f,side*.146f),S(.32f,.020f,.024f,.023f,side*.147f),
+                S(.365f,-.002f,.004f,.005f,side*.15f)},"57412f","horse_coat",16);
+            h.Loft(new[]{S(.110f,-.021f,.007f,.006f,side*.103f),S(.158f,-.011f,.031f,.014f,side*.115f),
+                S(.211f,-.005f,.036f,.014f,side*.130f),S(.269f,.000f,.023f,.010f,side*.141f),
+                S(.316f,.002f,.006f,.007f,side*.148f)},"392a24","horse_coat",12);
+
+            // Lateral eye and upper lid. The cheekpiece runs behind the orbit
+            // and terminates on the same bit fitting as the animated rein.
+            h.Sphere(new(.027f,.025f,.035f),new(side*.140f,-.023f,-.119f),"473732","horse_coat");
+            h.Sphere(new(.021f,.016f,.024f),new(side*.148f,-.024f,-.136f),"191512","dial");
+            h.Sphere(new(.004f,.003f,.004f),new(side*.156f,-.018f,-.157f),"a8a99d","dial");
+            h.Loft(new[]{S(-.020f,-.090f,.009f,.009f,side*.152f),S(-.007f,-.118f,.013f,.009f,side*.154f),
+                S(-.008f,-.144f,.011f,.006f,side*.148f),S(-.020f,-.160f,.005f,.005f,side*.133f)},coat,"horse_coat",12);
+            h.Loft(new[]{S(-.21f,-.32f,.009f,.016f,side*.145f),S(-.170f,-.246f,.007f,.014f,side*.133f),
+                S(-.117f,-.152f,.007f,.014f,side*.145f),S(-.047f,-.048f,.007f,.014f,side*.155f),
+                S(.054f,.014f,.007f,.014f,side*.143f),S(.117f,.057f,.007f,.014f,side*.104f)},
+                "302a21","leather",10);
+            h.Sphere(new(.021f,.021f,.01f),new(side*.145f,-.21f,-.32f),"a59b7e","metal");
+            h.Beam(new(side*.145f,-.21f,-.32f),new(side*.112f,-.224f,-.305f),.009f,"302a21","leather");
+        }
+        h.HorseNoseband();
+        h.Loft(new[]{S(.139f,.044f,.054f,.020f),S(.147f,-.025f,.067f,.024f),
+            S(.121f,-.089f,.058f,.024f),S(.079f,-.150f,.043f,.018f,.008f),
+            S(.021f,-.205f,.022f,.011f,.027f),S(-.012f,-.229f,.004f,.005f,.036f)},"29271f","horse_coat",14);
+        h.Finish();
+    }
+
     private sealed partial class Batch
     {
         private readonly record struct LoftVertex(Vector3 Point,Vector3 Normal,Vector2 Uv);
 
         // Smooth normals follow both the cross-section and its changing radius.
         // Every new triangle is explicitly clockwise from its outward side.
-        public void Loft(IReadOnlyList<LoftSection> sections,string color,string surface,int sides=20,Vector3? crossSectionAcross=null)
+        public void Loft(IReadOnlyList<LoftSection> sections,string color,string surface,int sides=20,
+            Vector3? crossSectionAcross=null,bool muzzle=false)
         {
             if(sections.Count<2)throw new ArgumentException("A contoured part needs at least two sections.");
             var points=new Vector3[sections.Count,sides];var vertices=new LoftVertex[sections.Count,sides];
@@ -169,13 +204,85 @@ public static partial class VehicleVisualFactory
                 SmoothTriangle(st,vertices[ring,side],vertices[ring+1,side],vertices[ring+1,next]);
                 SmoothTriangle(st,vertices[ring,side],vertices[ring+1,next],vertices[ring,next]);
             }
+            if(muzzle) HorseMuzzle(sections[^1],acrosses[^1],sides);
             foreach(var ring in new[]{0,sections.Count-1})for(var side=0;side<sides;side++)
             {
+                if(muzzle && ring!=0) continue;
                 var normal=Vector3.Right.Cross(acrosses[ring]).Normalized();
                 if(normal.Dot(axes[ring])<0)normal=-normal;
                 normal*=ring==0?-1:1;
                 SmoothTriangle(st,new(sections[ring].Centre,normal,Vector2.Zero),
                     new(points[ring,side],normal,Vector2.Zero),new(points[ring,(side+1)%sides],normal,Vector2.Zero));
+            }
+        }
+
+        private void HorseMuzzle(LoftSection end,Vector3 across,int sides)
+        {
+            // Reuse the exact edge of the final section. The soft nose swells
+            // toward -Z between the bridge and the two corners of the mouth.
+            const float depth=.0165f;
+            LoftVertex Skin(float u,float v,float relief=0)
+            {
+                var point=end.Centre+Vector3.Right*(u*end.Radius.X)-across*(v*end.Radius.Y)
+                    +Vector3.Forward*(depth*(1-u*u-v*v)+relief);
+                var du=Vector3.Right*end.Radius.X+Vector3.Back*(2*depth*u);
+                var dv=-across*end.Radius.Y+Vector3.Back*(2*depth*v);
+                return new(point,dv.Cross(du).Normalized(),new Vector2(u,v)*.5f+Vector2.One*.5f);
+            }
+            LoftVertex Dome(float r,float angle)=>Skin(r*Mathf.Cos(angle),-r*Mathf.Sin(angle));
+            var skin=Get("473732","horse_coat");
+            for(var i=0;i<sides;i++)
+            {
+                var a=Mathf.Tau*i/sides;var b=Mathf.Tau*(i+1)/sides;
+                SmoothTriangle(skin,Skin(0,0),Dome(.25f,a),Dome(.25f,b));
+                for(var ring=1;ring<4;ring++)
+                {
+                    var r=ring*.25f;var next=r+.25f;
+                    SmoothTriangle(skin,Dome(r,a),Dome(next,a),Dome(next,b));
+                    SmoothTriangle(skin,Dome(r,a),Dome(next,b),Dome(r,b));
+                }
+            }
+
+            var rim=Get("392a24","horse_coat");
+            var opening=Get("191512","dial");
+            foreach(var side in new[]{-1f,1f})
+            {
+                // A flared rim with an oblique, recessed opening on each side.
+                LoftVertex Nostril(float r,float a,float lift)
+                {
+                    var x=r*Mathf.Cos(a);var y=r*Mathf.Sin(a);
+                    return Skin(side*(.565f+.219f*x-.035f*y),.13f+.27f*y-.066f*x,lift);
+                }
+                for(var i=0;i<16;i++)
+                {
+                    var a=Mathf.Tau*i/16;var b=Mathf.Tau*(i+1)/16;
+                    var outer=Nostril(1,a,-.001f);var nextOuter=Nostril(1,b,-.001f);
+                    var lip=Nostril(.82f,a,.0028f);var nextLip=Nostril(.82f,b,.0028f);
+                    SmoothTriangle(rim,outer,lip,nextLip);
+                    SmoothTriangle(rim,outer,nextLip,nextOuter);
+                    SmoothTriangle(opening,lip,nextLip,Nostril(0,0,.0003f));
+                }
+            }
+        }
+
+        public void HorseNoseband()
+        {
+            // Follow the cross-section between the cheek and the muzzle. A
+            // straight bar through the nose only exposed its two loose ends.
+            var leather=Get("302a21","leather");
+            var centre=new Vector3(0,-.229f,-.311f);
+            var along=new Vector3(0,-.11f,-.14f).Normalized();
+            var across=along.Cross(Vector3.Right);
+            Vector3 Radial(float a)=>Vector3.Right*Mathf.Cos(a)+across*Mathf.Sin(a);
+            Vector3 Edge(float a,float width,float lift)=>centre+along*width+
+                Vector3.Right*(Mathf.Cos(a)*(.112f+lift))+across*(Mathf.Sin(a)*(.090f+lift));
+            for(var i=0;i<24;i++)
+            {
+                var a=Mathf.Tau*i/24;var b=Mathf.Tau*(i+1)/24;
+                const float w=.013f,t=.007f;
+                Face(leather,Edge(a,-w,t),Edge(b,-w,t),Edge(b,w,t),Edge(a,w,t),Radial((a+b)*.5f));
+                Face(leather,Edge(a,-w,t),Edge(b,-w,t),Edge(b,-w,-t),Edge(a,-w,-t),-along);
+                Face(leather,Edge(a,w,t),Edge(b,w,t),Edge(b,w,-t),Edge(a,w,-t),along);
             }
         }
 
