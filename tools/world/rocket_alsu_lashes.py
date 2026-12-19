@@ -59,17 +59,26 @@ def make(actor, data, tri, shapes, xyz, regions):
             (upper[-1], temple, .06, .94),
             (corner, temple, .13, .90),
             (corner, outer, .17, .61),
-            (tip, outer, .39, .74),
+            (tip, outer, .20, .64),
+            (tip, brow, .06, .22),
         ))
         for i, (a, b, lo, hi) in enumerate(sections):
             settle = .42 if i == 7 else .24 if i == 8 else 0.
             clearance = .29 + .32*np.clip((i-6)/3,0.,1.)
-            add(anchor(a, b, lo), (0, 0, clearance), i/11, 0, 1., settle)
-            add(anchor(a, b, hi), (0, 0, clearance+.02), i/11, 1, 1.65, settle)
+            # The last three triangles fan out in different directions.
+            # Round the lower edge through the corner and taper the top
+            # towards the temple without a notch at the last diagonal.
+            low, high = {8: (-.37,0.), 9: (-.74,-.98),
+                         10: (-.58,-1.05), 11: (.12,.11)}.get(i,(0.,0.))
+            add(anchor(a, b, lo), (0, low, clearance), i/len(sections), 0, 1., settle)
+            add(anchor(a, b, hi), (0, high, clearance+.02), i/len(sections), 1, 1.65, settle)
         # A single point on the fixed temple triangle finishes the wing.
         # The tip remains clear of the mobile lid even at full closure.
         point = len(rows)
-        add(anchor(tip, brow, .66), (0, 0, .61), 1., 0., 1.6)
+        end = 826 if side < 0 else 1367
+        if not np.any(np.isin(tri, [tip, brow, end]).sum(1) == 3):
+            raise ValueError("Alsu liner requires the outer F07 temple triangle")
+        add(anchor(brow, end, .84), (0, 0, .61), 1., 0., 1.6)
         faces.append((point-2, point, point-1))
         extent = np.abs(xyz[list(rim), 0])
         extent = (extent-extent[0])/(extent[-1]-extent[0])
@@ -88,7 +97,7 @@ def make(actor, data, tri, shapes, xyz, regions):
             length *= 1.15 if cluster == 2 else .96
             sweep = side*(9.6*t-2.1 + (1.5-cluster)*.42 + rng.uniform(-.47, .47))*length
             lift = (5.82 + rng.uniform(-.74, .83))*length
-            width = rng.uniform(.175, .236)*length
+            width = rng.uniform(.20, .27)*length
             for u in (0., .25, .53, .78, 1.):
                 x = sweep*u*(1.3-.3*u)
                 y = lift*u*(1.42*u-.42)

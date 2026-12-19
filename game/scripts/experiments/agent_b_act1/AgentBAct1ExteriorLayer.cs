@@ -1478,7 +1478,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     private static void SuppressZiratRouteFenceRails(Node3D ziratKit)
     {
         // Keep the route-facing rails, west fence, gate/path and duplicate
-        // markers/bench hidden. The eastern fence remains lateral and
+        // bench hidden. The eastern fence remains lateral and
         // route-safe; the authored roadside kit owns all respectful markers,
         // path and gate presentation. Terrain remains the traversal surface.
         var routeFenceFamilies = new[]
@@ -1488,7 +1488,6 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             (Prefix: "Zirat_FenceW_", MetaName: "suppressedZiratFenceWestMeshCount"),
             (Prefix: "Zirat_Gate", MetaName: "suppressedZiratGateMeshCount"),
             (Prefix: "Zirat_Path", MetaName: "suppressedZiratPathMeshCount"),
-            (Prefix: "Zirat_Marker", MetaName: "suppressedZiratMarkerMeshCount"),
             (Prefix: "Zirat_Bench", MetaName: "suppressedZiratBenchMeshCount")
         };
         var routeFenceTotal = 0;
@@ -1518,7 +1517,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
 
         ziratKit.SetMeta(
             "suppressedZiratRouteFenceFamilies",
-            "Zirat_FenceS_*|Zirat_FenceN_*|Zirat_FenceW_*|Zirat_Gate*|Zirat_Path*|Zirat_Marker*|Zirat_Bench*");
+            "Zirat_FenceS_*|Zirat_FenceN_*|Zirat_FenceW_*|Zirat_Gate*|Zirat_Path*|Zirat_Bench*");
         ziratKit.SetMeta("suppressedZiratRouteFenceMeshCount", routeFenceTotal);
 
         var restoredDepthFamilies = new[]
@@ -1568,7 +1567,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         ziratKit.SetMeta("restoredZiratDepthMaterialReboundCount", restoredDepthMaterialRebound);
         ziratKit.SetMeta(
             "suppressedZiratDuplicateFamilies",
-            "Zirat_FenceS_*|Zirat_FenceN_*|Zirat_FenceW_*|Zirat_Gate*|Zirat_Path*|Zirat_Marker*|Zirat_Bench*");
+            "Zirat_FenceS_*|Zirat_FenceN_*|Zirat_FenceW_*|Zirat_Gate*|Zirat_Path*|Zirat_Bench*");
         ziratKit.SetMeta("suppressedZiratDuplicateMeshCount", routeFenceTotal);
         ziratKit.SetMeta(
             "ziratPresentationOwner",

@@ -5,8 +5,8 @@ using Urman.Experiments.AgentBAct1;
 namespace Urman.Godot.Tests;
 
 /// <summary>
-/// Reproduces the zirat kit's floating culvert/shoulder contacts against real
-/// terrain physics, then walks the separate usable footbridge in both directions.
+/// Reproduces the zirat kit's ditch/shoulder contacts against real
+/// terrain physics, then walks the continuous verge in both directions.
 /// Run only through eng/run-smoke-guarded.sh. Optional screenshots require an
 /// existing empty directory outside the checkout in URMAN_ROADSIDE_OUTPUT.
 /// </summary>
@@ -42,20 +42,22 @@ public partial class Act1RoadsideGeometrySmokeTest : Node
             player.SetModalOpen(false);
             var world = main.ConnectedWorld!;
             var kit = world.GetNode<Node3D>("Act1CoreWorldGreybox/ZiratMemoryField/ZiratRoadsideAuthoredKitPresentation");
-            foreach (var name in new[] { "ZiratCulvertStoneCluster", "ZiratWetRoadShoulderLeft", "ZiratWetRoadShoulderRight", "ZiratRoadsideDitch" })
+            Check(!kit.HasNode("ZiratCulvertStoneCluster") && !kit.GetParent().HasNode("ZiratOuterCulvertCrossing")
+                && !kit.GetParent().HasNode("ZiratOuterCulvertStoneBanks"), "Old zirat crossing still mounted.");
+            foreach (var name in new[] { "ZiratWetRoadShoulderLeft", "ZiratWetRoadShoulderRight", "ZiratRoadsideDitch" })
                 CheckContacts(kit.GetNode<Node3D>(name), player);
 
             // These camera fixtures are identical before/after. The subsequent
-            // bridge route uses ordinary movement and gravity, not teleportation.
-            await CaptureAt(player, "zirat_stone_culvert", Ground(new(1.7f, 0, -71f)), new(4.8f, -.1f, -72f));
+            // verge route uses ordinary movement and gravity, not teleportation.
+            await CaptureAt(player, "zirat_ditch", Ground(new(1.7f, 0, -71f)), new(4.8f, -.1f, -72f));
             await CaptureAt(player, "zirat_roadside_shoulder", Ground(new(.5f, 0, -65.7f)), new(3.8f, -.2f, -65f));
-            await CaptureAt(player, "zirat_outer_footbridge", Ground(new(1.3f, 0, -67f)), new(3.65f, .2f, -67f));
+            await CaptureAt(player, "zirat_shovel_cut", Ground(new(1.3f, 0, -67f)), new(3.65f, .2f, -67f));
             player.ApplyZoneSpawn(Ground(new(1.25f, 0, -67f)), -90);
             await PhysicsFrames(8);
-            await Walk(player, new(6.1f, 0, -67f), "bridge-west-to-east");
-            await Walk(player, new(1.25f, 0, -67f), "bridge-east-to-west");
+            await Walk(player, new(6.1f, 0, -67f), "verge-west-to-east");
+            await Walk(player, new(1.25f, 0, -67f), "verge-east-to-west");
             Check(player.EdgeClamps == 0 && player.FallRecoveries == 0,
-                "The bridge used emergency edge/fall recovery.");
+                "The verge used emergency edge/fall recovery.");
             _checks.Add(new { kind = "recovery", edgeClamps = player.EdgeClamps, fallRecoveries = player.FallRecoveries });
         }
         catch (Exception error) { _failures.Add(error.ToString()); }
@@ -69,7 +71,7 @@ public partial class Act1RoadsideGeometrySmokeTest : Node
             if (main is not null) await GodotSmokeCleanup.ReleaseAsync(main);
         }
         foreach (var failure in _failures) GD.Print($"act1-roadside-geometry: FAIL {failure}");
-        GD.Print($"act1-roadside-geometry: {(_failures.Count == 0 ? "PASS" : "FAIL")} {_checks.Count} checks; ordinary bridge movement={_walked:F2}m");
+        GD.Print($"act1-roadside-geometry: {(_failures.Count == 0 ? "PASS" : "FAIL")} {_checks.Count} checks; ordinary verge movement={_walked:F2}m");
         GetTree().Quit(_failures.Count == 0 ? 0 : 1);
     }
 
@@ -130,7 +132,7 @@ public partial class Act1RoadsideGeometrySmokeTest : Node
         }
         finally { Input.ActionRelease("move_forward"); }
         Check(reached, $"{label}: controller stalled at {player.GlobalPosition}, target={target}.");
-        _checks.Add(new { kind = "physical-bridge-route", label, start = Point(start), end = Point(player.GlobalPosition), target = Point(target), reached });
+        _checks.Add(new { kind = "physical-verge-route", label, start = Point(start), end = Point(player.GlobalPosition), target = Point(target), reached });
     }
 
     private async Task CaptureAt(FirstPersonController player, string name, Vector3 position, Vector3 target)

@@ -39,9 +39,9 @@ public partial class Act1ConnectedWorld
             MountZiratInscription(_ziratFamilyMarkers[index], sourceIds[index], bridge.ResolveText(sourceIds[index]));
 
         var path = FindDescendants<MeshInstance3D>(presentation).Single(mesh =>
-            mesh.Name == "ZiratPathEdge_PathRibbon_00_LOD0");
+            mesh.Name == "ZiratGardenPathRibbon");
         _ziratFamilyPathFaces = path.Mesh!.GetFaces().Select(vertex => path.GlobalTransform * vertex).ToArray();
-        var stand = path.GlobalTransform * new Vector3(-.37f, 0, -1.67f);
+        var stand = ZiratPlotLayout.ReadingStand;
         ZiratFamilyReadingPoint = new(stand.X, AgentBAct1HeightField.CollisionGround(stand.X, stand.Z) + .04f, stand.Z);
 
         var first = _ziratFamilyMarkers[0];
@@ -209,55 +209,4 @@ public partial class Act1ConnectedWorld
         }
         return float.IsFinite(nearest);
     }
-
-    /// <summary>
-    /// Recomposes the relocated zīrat stones inside the garden-edge plot. The
-    /// first two stones of the low group are the inscribed family pair: they
-    /// keep the kit's path-relative reading offsets (the reading target is
-    /// built from their final transforms), only seated on the real terrain.
-    /// Every other stone is laid out in two quiet rows running west from the
-    /// path, so the cemetery reads as an ordered plot rather than the old
-    /// roadside cluster.
-    /// </summary>
-    private static void ComposeRelocatedZiratStones(Node3D lowMarkerPlacement, Node3D farMarkerPlacement)
-    {
-        foreach (var placement in new[] { lowMarkerPlacement, farMarkerPlacement })
-        {
-            var p = placement.GlobalPosition;
-            placement.GlobalPosition = new Vector3(p.X, (float)AgentBAct1HeightField.CollisionGround(p.X, p.Z) - .02f, p.Z);
-        }
-
-        MeshInstance3D[] Stones(Node3D placement, string pattern) => placement
-            .FindChildren(pattern, nameof(MeshInstance3D), true, false)
-            .OfType<MeshInstance3D>().OrderBy(stone => stone.Name.ToString(), StringComparer.Ordinal).ToArray();
-        var lowStones = Stones(lowMarkerPlacement, "*_Marker_*");
-        var farStones = Stones(farMarkerPlacement, "*_Marker_*");
-        // The four kit companions were not matched by the marker pattern and
-        // stayed at the old roadside offsets, one of them outside the fence on
-        // the approach (zirat_entry_verify, 10.10.2026). They close the rows.
-        var companions = Stones(lowMarkerPlacement, "*_Companion_*").Concat(Stones(farMarkerPlacement, "*_Companion_*"));
-
-        var family = lowStones.Take(2).ToArray();
-        var quiet = lowStones.Skip(2).Concat(farStones).Concat(companions).ToArray();
-        var columns = Mathf.Max(1, (int)Mathf.Ceil(quiet.Length / 2f));
-        for (var index = 0; index < quiet.Length; index++)
-        {
-            var row = index % 2;
-            var column = index / 2;
-            var x = Mathf.Lerp(-13.6f, -20.6f, columns == 1 ? 0f : column / (float)(columns - 1));
-            var z = row == 0 ? -78.4f : -83.6f;
-            var y = (float)AgentBAct1HeightField.CollisionGround(x, z) - .03f;
-            quiet[index].GlobalPosition = new Vector3(x, y, z);
-        }
-
-        foreach (var stone in family)
-        {
-            var p = stone.GlobalPosition;
-            stone.GlobalPosition = new Vector3(p.X, (float)AgentBAct1HeightField.CollisionGround(p.X, p.Z) - .03f, p.Z);
-        }
-
-        lowMarkerPlacement.SetMeta("ziratRelocatedStones", $"family={family.Length} quiet={quiet.Length} rows=2 plot=x[-22.4..-9.2] z[-74..-88]");
-        GD.Print($"zirat-relocation: family stones={family.Length} quiet stones={quiet.Length} rows=2");
-    }
-
 }

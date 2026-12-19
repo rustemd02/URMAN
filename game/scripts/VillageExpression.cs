@@ -84,14 +84,15 @@ internal partial class VillageExpression : Node
                 fan.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             }
         }
-        // The hairline and the skin share one registered portrait. Bind it
-        // once after the seasonal mesh selection, including both distances.
+        // The hairline, braid and skin share one portrait. Bind the atlas
+        // after seasonal selection, including the braid over the hood.
         if (_face.GetSurfaceOverrideMaterial(0) is ShaderMaterial face)
         {
             var atlas = face.GetShaderParameter("portrait");
-            foreach (var mesh in GetParent().FindChildren("Alsu_Wisps_LOD*", "MeshInstance3D", true, false))
-                if (((MeshInstance3D)mesh).GetSurfaceOverrideMaterial(0) is ShaderMaterial hair)
-                    hair.SetShaderParameter("roots", atlas);
+            foreach (var pattern in new[] { "Alsu_Wisps_LOD*", "Alsu_*Braid_LOD*" })
+                foreach (MeshInstance3D mesh in GetParent().FindChildren(pattern, "MeshInstance3D", true, false))
+                    if (mesh.GetSurfaceOverrideMaterial(0) is ShaderMaterial hair)
+                        hair.SetShaderParameter("roots", atlas);
         }
     }
 

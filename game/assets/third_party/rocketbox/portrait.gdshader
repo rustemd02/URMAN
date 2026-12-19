@@ -18,7 +18,7 @@ void fragment() {
         // the mouth as the portrait passes through its mip levels.
         vec3 soft_tone = texture(portrait, UV2, 1.65).rgb;
         fine = dot(tone-soft_tone,vec3(.35,.52,.13));
-        tone = max(vec3(0.),tone+.48*(tone-soft_tone));
+        tone = max(vec3(0.),tone+.71*(tone-soft_tone));
         base *= mix(vec3(.79,.76,.93),vec3(.55,.54,.67),smoothstep(.6,1.,COLOR.b));
         // The old stud is baked into the lobe on the F07 diffuse map.
         float stain = smoothstep(.10,.24,base.r-2.4*base.g)*(1.-smoothstep(.0,.1,COLOR.r));
@@ -58,7 +58,15 @@ void fragment() {
         float kohl = exp(-pow(abs(point.y-5.3+.012*(x-31.)*(x-31.))/1.85,2.));
         ALBEDO *= 1.-.56*span*kohl;
         float tail = smoothstep(43.,49.,x)*(1.-smoothstep(54.,65.,x));
-        ALBEDO = mix(ALBEDO,vec3(.31,.15,.13),.68*tail*exp(-pow(abs(point.y)/6.7,2.)));
+        // Remove the trace of the photographed wing under the mobile one.
+        float ink = 1.-smoothstep(.026,.20,tone.r);
+        ALBEDO = mix(ALBEDO,vec3(.31,.15,.13),(.68+.30*ink)*tail*exp(-pow(abs(point.y)/8.2,2.)));
+        // The socket mask excludes the iris but also cuts through the
+        // inner canthus. Restore the pigment up to the moving tear rim.
+        vec2 duct = (vec2(x,point.y)-vec2(16.1,-3.6))/vec2(3.1,2.2);
+        float moist = exp(-dot(duct,duct));
+        ALBEDO = mix(ALBEDO,tone*.73,moist*(1.-COLOR.r));
+        ALBEDO *= 1.-.22*moist;
         float below = point.y + 7.0 - .008*(x-31.)*(x-31.) - .045*(x-31.);
         float water = exp(-pow(abs(below-.14)/.49,2.))*span;
         float lash = exp(-pow(abs(below+.74)/1.04,2.))*span;
@@ -71,14 +79,14 @@ void fragment() {
         float sheen = max(.58*max(nose,bridge),lip);
         ROUGHNESS = mix(ROUGHNESS, .60-.18*sheen, COLOR.r);
         SPECULAR = mix(SPECULAR, .255+.065*sheen, COLOR.r);
-        ROUGHNESS = mix(ROUGHNESS,.25,water);
-        SPECULAR = mix(SPECULAR,.36,water);
+        ROUGHNESS = mix(ROUGHNESS,.25,max(water,moist));
+        SPECULAR = mix(SPECULAR,.36,max(water,moist));
         vec2 corner = (vec2(lip_x,point.y)-vec2(23.,-71.))/vec2(8.,7.);
         float matte = exp(-dot(corner,corner));
         ROUGHNESS = mix(ROUGHNESS,.76,matte);
         SPECULAR = mix(SPECULAR,.11,matte);
         float texture_weight = skin_detail*COLOR.r*(1.-max(shadow,water));
-        vec2 slope = clamp(gradient*1.6,vec2(-.085),vec2(.085));
+        vec2 slope = clamp(gradient*1.93,vec2(-.085),vec2(.085));
         NORMAL = normalize(NORMAL+vec3(-slope.x,slope.y,0.)*texture_weight*.67);
         ROUGHNESS = clamp(ROUGHNESS-fine*texture_weight,.29,.8);
         // The reference fill falls off before the cheek turns away.
@@ -87,8 +95,15 @@ void fragment() {
         float contour = 55.-28.*smoothstep(42.,100.,-point.y);
         float side = smoothstep(contour-17.,contour,x)
                    * (1.-smoothstep(-25.,-7.,point.y))*smoothstep(-106.,-86.,point.y);
-        vec3 exposure = mix(vec3(.66,.65,.685),vec3(.99,.97,.96),side);
+        vec3 exposure = mix(vec3(.66,.636,.642),vec3(.99,.97,.96),side);
         ALBEDO *= mix(vec3(1.),exposure,COLOR.r);
+        // At the silhouette use the original F07 UVs to soften the
+        // warm strip between the sideburn and outer cheek.
+        float temple_u = abs(UV.x-.5);
+        float temple = smoothstep(.107,.164,temple_u)*(1.-smoothstep(.194,.23,temple_u))
+                     * smoothstep(.258,.318,UV.y)*(1.-smoothstep(.394,.45,UV.y))
+                     * smoothstep(.043,.185,ALBEDO.r);
+        ALBEDO *= mix(vec3(1.),vec3(.85,.948,1.101),temple);
     }
     // The F07 teeth and oral cavity share a chart inside the lip loops.
     // Attenuate direct light here even with scene shadows disabled.
@@ -97,7 +112,7 @@ void fragment() {
         vec3 tissue = vec3(.048,.011,.011)+base*vec3(.192,.133,.154);
         ALBEDO = mix(enamel,tissue,smoothstep(.075,.2,COLOR.b));
     }
-    SSS_STRENGTH = .055 * (1.0-eye);
+    SSS_STRENGTH = (liner ? .076 : .055) * (1.0-eye);
     // UV2 is in anatomical millimetres on both globes.
     vec2 p = (UV2 - vec2(.5)) * 36.;
     vec2 dx = dFdx(p), dy = dFdy(p);
@@ -124,7 +139,7 @@ void fragment() {
         pigment = max(vec3(.006),pigment+.53*detail*(pigment-local));
         // Amber collarette, then a cooler grey-green outer stroma.
         float amber = 1.-smoothstep(2.15,3.8,radius);
-        pigment *= mix(vec3(.83,.96,1.06),vec3(.90,.86,.81),amber);
+        pigment *= mix(vec3(.85,.96,1.06),vec3(.77,.74,.73),amber);
         float rim = smoothstep(4.5,5.86,radius);
         pigment = mix(pigment,vec3(.014,.011,.014),.46*rim);
         float aperture = smoothstep(1.16-.49*pixel,1.62+.49*pixel,radius);
@@ -155,7 +170,7 @@ void fragment() {
         float feather = .48*pixel;
         float glint = .48*(1.-smoothstep(.45-feather,.61+feather,spot))
                      +.28*(1.-smoothstep(.31-feather,.48+feather,fill));
-        float reflection = (.015*sky*mix(.17,1.,aperture)+.84*glint*detail)*(1.-limbus);
+        float reflection = (.015*sky*mix(.17,1.,aperture)+(.38+.04*side)*glint*detail)*(1.-limbus);
         ALBEDO = mix(globe,vec3(.77,.85,1.),reflection);
         ROUGHNESS = mix(.255,.35,limbus);
         SPECULAR = mix(.10,.12,limbus);
