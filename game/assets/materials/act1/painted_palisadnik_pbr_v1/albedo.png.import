@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d01wig4bb8odg"
-path="res://.godot/imported/albedo.png-1bcfcaf0031004238beb06d0aa89a22c.ctex"
+path.bptc="res://.godot/imported/albedo.png-1bcfcaf0031004238beb06d0aa89a22c.bptc.ctex"
+path.astc="res://.godot/imported/albedo.png-1bcfcaf0031004238beb06d0aa89a22c.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/materials/act1/painted_palisadnik_pbr_v1/albedo.png"
-dest_files=["res://.godot/imported/albedo.png-1bcfcaf0031004238beb06d0aa89a22c.ctex"]
+dest_files=["res://.godot/imported/albedo.png-1bcfcaf0031004238beb06d0aa89a22c.bptc.ctex", "res://.godot/imported/albedo.png-1bcfcaf0031004238beb06d0aa89a22c.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
