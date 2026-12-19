@@ -1152,8 +1152,7 @@ public partial class JournalUi
             && (selected.PhotoId is "P-FOREST" or "P-WATER" or "P-HOUSE" or "P-COMMON" or "P-CELLAR" || selected.WorldCompleted);
         _photoBookEnterButton.Text = showReturn && _bridge is { } returnBridge
             ? _photoBookReturnSession is not null ? "Подтвердить возвращение"
-                : returnBridge.ActiveSceneId == "urman.fullgame:scene/pw-forest" && returnBridge.PhotoWorldFactObserved("forest_encounter_resolved")
-                    ? "Вернуться к Гөлсинә" : returnBridge.ResolveText("urman.fullgame:text/pw-label-forest-book-return")
+                : returnBridge.ResolveText("urman.fullgame:text/pw-label-forest-book-return")
             : selected?.WorldCompleted == true ? "Вернуться в снимок"
                 : selected?.HasResumePoint == true ? "Продолжить снимок" : "Войти в снимок";
         _photoBookEnterButton.Visible = showEntry || showReturn;

@@ -1054,7 +1054,7 @@ public partial class RuntimeBridge : Node
                 if (DisplayServer.GetName() != "headless")
                 {
                     resourceLoading = LoadingScreenUi.Show(this, "Возвращение в деревню", "Готовим место возвращения");
-                    // The following dispatch may synchronously rebuild the village.
+                    // Present the transition before committing the return.
                     await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                 }
                 if (!IsInsideTree() || IsQueuedForDeletion() || !Current() || !ReturnAvailable()) return false;
@@ -1065,7 +1065,8 @@ public partial class RuntimeBridge : Node
                 if (!await DispatchPhotoVisitCommandAsync(session, PhotoWorldCommandHandler.VisitReturn, id) || !Current()) return false;
                 returnCheckpointSaved = await SaveCheckpointAsync(force: true, cancellationToken: cancellation.Token);
                 if (!returnCheckpointSaved || !Current()) return false;
-                if (!ReturnAvailable() || !await DispatchCompiledInteractionAsync(returnInteraction) || !Current()) return false;
+                if (!ReturnAvailable() || !await main.PreparePhotoReturnAsync(
+                        () => DispatchCompiledInteractionAsync(returnInteraction), Current) || !Current()) return false;
                 if (!await main.CompletePhotoVisitProjectionAsync(session, worldId,
                     completedBankReturn ? null : ticket, completedBankReturn) || !Current()) return false;
                 if (!await RestorePhotoHouseholdScheduleAsync(session, main, ticket, cancellation.Token) || !Current()) return false;

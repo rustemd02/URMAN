@@ -528,6 +528,24 @@ public partial class Main : Node3D
             RetireWorldPresentation(child);
     }
 
+    // RuntimeStateChanged may arrive during dispatch. Reserve presentation
+    // until the committed return has a complete physical village to switch to.
+    internal async Task<bool> PreparePhotoReturnAsync(Func<Task<bool>> dispatch, Func<bool> current)
+    {
+        if (_routingFullGameScene || !IsInsideTree() || !current()) return false;
+        _routingFullGameScene = true;
+        try
+        {
+            if (!await dispatch() || !current() || !IsInstanceValid(this) || !IsInsideTree()) return false;
+            if (_fullGameRouteBridge?.ActiveSceneId is not (HomeSceneId or BankApproachSceneId)) return false;
+            return await PrepareConnectedWorldAsync("village_day", current);
+        }
+        finally
+        {
+            _routingFullGameScene = false;
+        }
+    }
+
     internal async Task RebuildSeasonAsync(RuntimeBridge bridge, FirstPersonController player)
     {
         var pose = player.CapturePortableTransform();
