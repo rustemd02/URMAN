@@ -6,6 +6,7 @@ public partial class Main
 {
     private Task<Resource?>? _streetRequest;
     private Act1ConnectedWorld? _street;
+    internal bool CanChangeVillageLook => _street is not null || ConnectedWorld is { IsBuilt: true };
     private FirstPersonController? _streetPlayer;
     private Vector3[] _streetVehicles = [];
     private readonly List<Resource> _streetResources = new();

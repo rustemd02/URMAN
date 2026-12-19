@@ -341,7 +341,13 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         season.Selected = (int)VillageSeason.Scene;
         season.ItemSelected += index => SelectLook((VillageSeason.Setting)index);
         look.AddChild(season);
-        PauseChanged += open => { if (open) season.Selected = (int)VillageSeason.Scene; };
+        PauseChanged += open =>
+        {
+            if (!open) return;
+            // A photograph has its own season even when its logical zone is village_day.
+            look.Visible = GetTree().GetFirstNodeInGroup("zone_manager") is Main { CanChangeVillageLook: true };
+            if (look.Visible) season.Selected = (int)VillageSeason.Scene;
+        };
         void SelectLook(VillageSeason.Setting? choice)
         {
             if (_shutdownRequested || !IsOpen || _activeAsyncActions > 0) return;

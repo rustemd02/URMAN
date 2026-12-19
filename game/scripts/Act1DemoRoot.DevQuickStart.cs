@@ -52,6 +52,7 @@ public partial class Act1DemoRoot
         if (inputEvent is not InputEventKey { Pressed: true, Echo: false } key
             || key.AltPressed || key.CtrlPressed || key.MetaPressed || key.ShiftPressed
             || key.Keycode is not (Key.F5 or Key.F6) || !_playerSessionSelected || MainMenuVisible
+            || _main is not { CanChangeVillageLook: true }
             || GetTree().GetFirstNodeInGroup("settings_ui") is SettingsUi { IsOpen: true }
             || InputBindingService.FindKeyboardConflicts(key.Keycode, "").Count != 0)
             return false;
