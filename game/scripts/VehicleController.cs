@@ -282,6 +282,7 @@ public partial class VehicleController : CharacterBody3D
         // the load screen still holds the first driver physics tick.
         _appliedDriverFov = float.NaN;
         AttachDriver();
+        if (Definition.Kind == VehicleKind.Niva) player.PoseNivaDriver(_visual, 0f);
         _camera.MakeCurrent(); _entry.CollisionLayer = 0;
         _fleet.MarkDirty(); return true;
     }
@@ -344,6 +345,9 @@ public partial class VehicleController : CharacterBody3D
         var dt = Math.Min((float)delta, .05f);
         if (_fleet.Suspended || !PlacementAvailable || Driver is null || Driver.ModalOpen || _controlsNeedRelease)
             UpdatePedalVisuals(0, false);
+        if (Definition.Kind == VehicleKind.Niva && Driver is { } nivaDriver
+            && (_fleet.Suspended || !PlacementAvailable || nivaDriver.ModalOpen || _controlsNeedRelease))
+            nivaDriver.PoseNivaDriver(_visual, 0f);
         _noticeSeconds = Math.Max(0, _noticeSeconds - dt);
         Radio?.SetPaused(_fleet.Suspended || !PlacementAvailable);
         if (_fleet.Suspended || !PlacementAvailable)
@@ -877,6 +881,7 @@ public partial class VehicleController : CharacterBody3D
         var visualTransform = MotorcycleLeanTransform() * NivaBodyTransform(delta);
         if (_babayFinish is not null) visualTransform.Origin += _impactTravel;
         if (_visual.Root.Transform != visualTransform) _visual.Root.Transform = visualTransform;
+        if (Definition.Kind == VehicleKind.Niva) Driver?.PoseNivaDriver(_visual, delta);
         _visual.HorsePose?.UpdatePose(this,delta,Speed,_steering,HorseState);
         // Occupied-cart driver figure: visible exactly while this cart has a
         // driver, hidden otherwise. Presentation only, no physics or save role.

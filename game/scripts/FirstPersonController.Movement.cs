@@ -265,6 +265,7 @@ public partial class FirstPersonController
         }
         else
         {
+            LeaveNivaSeat();
             CollisionLayer = _walkingCollisionLayer;
             CollisionMask = _walkingCollisionMask;
             _camera.MakeCurrent();

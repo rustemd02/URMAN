@@ -11,8 +11,12 @@ public partial class FirstPersonController
     private int _bodySpine;
     private Vector3 _bodySpineRest;
     private int _bodyUpperCoat;
+    private int _bodyWaist;
     private Transform3D _bodyUpperCoatRest;
     private MeshInstance3D? _bodyCoatMesh;
+    private Transform3D? _standingBodyTransform;
+    private Transform3D _nivaBodyInCabin, _nivaCabinToRig;
+    private float _nivaPedalReach, _nivaBrakeBlend;
     private Vector3 _bodyPreviousFeet;
     private float _bodyGait;
     private float _bodyCrouch;
@@ -115,6 +119,7 @@ public partial class FirstPersonController
 
         _bodySpine = _bodySkeleton.FindBone("Spine");
         _bodySpineRest = _bodySkeleton.GetBonePosePosition(_bodySpine);
+        _bodyWaist = AddBodyBone("AidarWaist", _bodySpine, new(Basis.Identity, new(0, .82f, 0)));
         PrepareBodyCoat(selected.Single(mesh => mesh.Name == "CouncilWitness_Body_LOD0"),
             selected.Single(mesh => mesh.Name == "CouncilWitness_CoatHem_LOD0"));
         foreach (var side in new[] { "Left", "Right" })
@@ -620,7 +625,8 @@ public partial class FirstPersonController
         // The NPC asset uses separately closed trouser tubes hidden beneath its
         // coat. In first person those caps are visible. Retain its knee, calf and
         // ankle profiles, then join the two upper halves at a common crotch seam
-        // and waistband. Both seam halves use Spine, independent of either step.
+        // and waistband. Both seam halves follow one spine child, independent
+        // of either step, so the band can tuck under the seated jacket.
         // As*Array() below copies each Variant out of the freshly built surface
         // Array before this scope ends, so the retargeted trouser mesh and its
         // skin are unchanged; only the temporary native Array is released.
@@ -726,7 +732,7 @@ public partial class FirstPersonController
         stitching.Sew(shape, BodyFabric("746553"));
         trouser.MaterialOverride = null;
         trouser.Mesh = shape;
-        trouser.Skin = BodyClothSkin(thigh, knee, _bodySpine, _bodyUpperCoat);
+        trouser.Skin = BodyClothSkin(thigh, knee, _bodyWaist, _bodyUpperCoat);
         trouser.SetMeta("waistPolicy", "shared spine-weighted crotch seam and waistband; source knee/calf/ankle profiles");
     }
 
@@ -813,6 +819,84 @@ public partial class FirstPersonController
         var parent = _bodySkeleton.GetBoneParent(bone);
         var parentPose = parent >= 0 ? _bodySkeleton.GetBoneGlobalPose(parent) : Transform3D.Identity;
         _bodySkeleton.SetBonePose(bone, parentPose.AffineInverse() * pose);
+    }
+
+    // Called after the Niva has seated its actual driver and whenever the
+    // suspended shell or pedal hinges move. Never move the pedestrian capsule.
+    internal void PoseNivaDriver(VehicleVisualFactory.Visual car, float delta)
+    {
+        if (!VehicleControlled || _bodyLegs.Count != 2 || !IsInsideTree() || !car.Root.IsInsideTree()
+            || car.ThrottlePedal is not { } gas || car.BrakePedal is not { } brake) return;
+
+        var pelvis = (_bodyLegs[0].ThighRest.Origin + _bodyLegs[1].ThighRest.Origin) * .5f;
+        var entering = _standingBodyTransform is null;
+        if (entering)
+        {
+            _standingBodyTransform = _visibleBody.Transform;
+            _bodySkeleton.ResetBonePoses();
+            var rigInBody = _visibleBody.GlobalTransform.AffineInverse() * _bodySkeleton.GlobalTransform;
+            var facing = new Basis(Vector3.Up, Mathf.Pi);
+            // Cushion top .760 m. Settle the hips toward the seat back and
+            // leave room for the bent knees below the bottom of the wheel.
+            var hips = new Vector3(-.40f, .815f, .245f);
+            var rigInCabin = new Transform3D(facing, hips - facing * pelvis);
+            _nivaBodyInCabin = rigInCabin * rigInBody.AffineInverse();
+            _nivaCabinToRig = rigInCabin.AffineInverse();
+            // The same upper-coat bone folds the jacket during a crouch.
+            // Recline it here so the standing collar stays clear of the lens.
+            var jacket = new Basis(Vector3.Right, Mathf.DegToRad(-14f))
+                * Basis.FromScale(new Vector3(1f, .70f, .63f));
+            SetBodyGlobalPose(_bodyUpperCoat, new(jacket, _bodyUpperCoatRest.Origin + Vector3.Forward * .035f));
+            // Fold the shared waistband inside the shortened coat. Leaving it
+            // upright exposes the open top of both legs when looking down.
+            SetBodyGlobalPose(_bodyWaist, new(Basis.FromScale(new Vector3(.94f, .66f, .48f)),
+                pelvis + Vector3.Forward * .045f));
+        }
+        _visibleBody.GlobalTransform = car.Root.GlobalTransform * _nivaBodyInCabin;
+
+        // Follow the rendered pedals, including their return travel and the
+        // brake during a direction change. There is no second input sampler.
+        var braking = brake.Rotation.X > .001f;
+        var pressing = braking || gas.Rotation.X > .001f;
+        var step = entering || ReducedMotion || delta <= 0f ? 1f : delta * 9f;
+        _nivaPedalReach = Mathf.MoveToward(_nivaPedalReach, pressing ? 1f : 0f, step);
+        if (pressing)
+            _nivaBrakeBlend = Mathf.MoveToward(_nivaBrakeBlend, braking ? 1f : 0f, step);
+
+        const float mat = .515f;
+        const float halfSole = .136f;
+        var shift = Mathf.SmoothStep(0f, 1f, _nivaBrakeBlend);
+        var reach = Mathf.SmoothStep(0f, 1f, _nivaPedalReach);
+        // Pad faces relative to their upper hinges. Pivot the right boot on
+        // its heel and pull the toe clear while crossing between pedals.
+        var contact = (gas.Transform * new Vector3(0, -.176f, .088f))
+            .Lerp(brake.Transform * new Vector3(.012f, -.176f, .088f), shift);
+        contact.Z += .035f * 4f * shift * (1f - shift);
+        var toe = new Vector3(-.32f, mat, -.481f).Lerp(contact, reach);
+        var pitch = Mathf.Asin(Mathf.Clamp((toe.Y - mat) / (halfSole * 2f), -1f, 1f));
+        var rotation = new Basis(Vector3.Up, .25f * reach * shift) * new Basis(Vector3.Right, pitch);
+        var ankle = toe + rotation * new Vector3(0, .095f, halfSole);
+        foreach (var leg in _bodyLegs)
+        {
+            // The kit faces +Z. Identify the driver's sides after its half turn.
+            var left = leg.ThighRest.Origin.X > pelvis.X;
+            var foot = left ? new Vector3(-.57f, mat + .095f, -.345f) : ankle;
+            var footBasis = left ? Basis.Identity : _nivaCabinToRig.Basis * rotation * _nivaCabinToRig.Basis.Inverse();
+            var pole = _nivaCabinToRig.Basis * new Vector3(left ? -.16f : .48f, 1, 0);
+            PoseBodyLeg(leg, leg.ThighRest.Origin, _nivaCabinToRig * foot, footBasis, pole);
+        }
+        PoseNivaGrip(car);
+        _visibleBody.Visible = true;
+    }
+
+    private void LeaveNivaSeat()
+    {
+        if (_standingBodyTransform is not { } standing) return;
+        ReleaseNivaGrip();
+        _standingBodyTransform = null;
+        _nivaPedalReach = _nivaBrakeBlend = 0f;
+        _visibleBody.Transform = standing;
+        _bodySkeleton.ResetBonePoses();
     }
 
     private void UpdateTurnPlants(bool stationary)
@@ -1277,22 +1361,26 @@ public partial class FirstPersonController
                 }
             }
             foot.Y += turnLift;
-            var hip = leg.ThighRest.Origin + hipShift;
-            var offset = foot - hip;
-            var reach = Mathf.Clamp(offset.Length(), .05f, leg.UpperLength + leg.LowerLength - .001f);
-            var direction = offset.Normalized();
-            var along = (leg.UpperLength * leg.UpperLength - leg.LowerLength * leg.LowerLength + reach * reach) / (2 * reach);
-            var bend = (Vector3.Back - direction * direction.Dot(Vector3.Back)).Normalized();
-            var knee = hip + direction * along + bend * Mathf.Sqrt(Math.Max(0, leg.UpperLength * leg.UpperLength - along * along));
-            // Clamp an unreachable foot to the leg length instead of stretching
-            // its imported trouser mesh while stepping near a raised edge.
-            foot = hip + direction * reach;
-            var thighTurn = new Quaternion((leg.KneeRest.Origin - leg.ThighRest.Origin).Normalized(), (knee - hip).Normalized());
-            var shinTurn = new Quaternion((leg.AnkleRest.Origin - leg.KneeRest.Origin).Normalized(), (foot - knee).Normalized());
-            SetBodyGlobalPose(leg.Thigh, new(new Basis(thighTurn) * leg.ThighRest.Basis, hip));
-            SetBodyGlobalPose(leg.Knee, new(new Basis(shinTurn), knee));
-            SetBodyGlobalPose(leg.Ankle, new(footBasis, foot));
-            leg.LastFootPose = _bodySkeleton.GlobalTransform * new Transform3D(footBasis, foot);
+            PoseBodyLeg(leg, leg.ThighRest.Origin + hipShift, foot, footBasis, Vector3.Back);
         }
+    }
+
+    private void PoseBodyLeg(BodyLeg leg, Vector3 hip, Vector3 foot, Basis footBasis, Vector3 pole)
+    {
+        var offset = foot - hip;
+        var reach = Mathf.Clamp(offset.Length(), .05f, leg.UpperLength + leg.LowerLength - .001f);
+        var direction = offset.Normalized();
+        var along = (leg.UpperLength * leg.UpperLength - leg.LowerLength * leg.LowerLength + reach * reach) / (2 * reach);
+        var bend = (pole - direction * direction.Dot(pole)).Normalized();
+        var knee = hip + direction * along + bend * Mathf.Sqrt(Math.Max(0, leg.UpperLength * leg.UpperLength - along * along));
+        // Clamp an unreachable foot to the leg length instead of stretching
+        // its imported trouser mesh while stepping near a raised edge.
+        foot = hip + direction * reach;
+        var thighTurn = new Quaternion((leg.KneeRest.Origin - leg.ThighRest.Origin).Normalized(), (knee - hip).Normalized());
+        var shinTurn = new Quaternion((leg.AnkleRest.Origin - leg.KneeRest.Origin).Normalized(), (foot - knee).Normalized());
+        SetBodyGlobalPose(leg.Thigh, new(new Basis(thighTurn) * leg.ThighRest.Basis, hip));
+        SetBodyGlobalPose(leg.Knee, new(new Basis(shinTurn), knee));
+        SetBodyGlobalPose(leg.Ankle, new(footBasis, foot));
+        leg.LastFootPose = _bodySkeleton.GlobalTransform * new Transform3D(footBasis, foot);
     }
 }
