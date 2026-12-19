@@ -508,6 +508,13 @@ public partial class Main : Node3D
         };
         _zoneHost.AddChild(_connectedWorld);
         _streetResources.Clear();
+        // Godot reports exceptions from _Ready to the log instead of
+        // propagating them through AddChild. Never use a partial spawn map.
+        if (!_connectedWorld.IsBuilt)
+        {
+            RetireConnectedWorld();
+            throw new InvalidOperationException("The connected village did not finish building.");
+        }
     }
 
     private void RetireBeforeVillageBuild()

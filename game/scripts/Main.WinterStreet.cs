@@ -225,8 +225,10 @@ public partial class Main
         }
         catch (Exception error)
         {
-            GD.PushWarning($"Staged transition failed, retrying normal zone load: {error.Message}");
-            return Current();
+            // A retry through AddChild can swallow the same failure in _Ready
+            // and expose a partial village as a successful Continue.
+            GD.PushError($"Village preparation failed before entering {zoneId}: {error}");
+            return false;
         }
         finally
         {

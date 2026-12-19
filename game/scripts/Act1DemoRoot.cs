@@ -1495,7 +1495,7 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         AddChild(_pauseMenu);
     }
 
-    private const string LoadPlacementFailureStatus = "Не удалось найти свободное место для игрока. Игра приостановлена. Можно повторить загрузку или начать новую игру; файлы сохранений оставлены без изменений.";
+    private const string LoadPlacementFailureStatus = "Не удалось восстановить сцену. Сохранения не изменены. Повторите загрузку или начните новую игру.";
 
     internal void ShowLoadPlacementFailure()
     {

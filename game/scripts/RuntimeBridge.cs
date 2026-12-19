@@ -711,7 +711,7 @@ public partial class RuntimeBridge : Node
                 var arrival = _content.HasPhotoWorlds && main.EnableFullGamePhotoWorldRouting && sceneId == Main.NivaArrivalSceneId;
                 if (!await main.PrepareConnectedWorldAsync(arrival ? "village_day" : save.CurrentZone.Value,
                         () => _loadingSlot && ReferenceEquals(session, _kernel)))
-                    throw new InvalidDataException("The active save changed during village preparation.");
+                    throw new InvalidDataException("Could not prepare the saved village for the current session.");
                 if (arrival)
                 {
                     // The cabin is presentation-only. Its one standing exit is
