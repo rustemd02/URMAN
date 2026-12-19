@@ -281,10 +281,18 @@ public partial class AgentBAct1ExteriorLayer : Node3D
 
     private readonly record struct GroundCoverBatchKey(Vector2I Cell, string Variant, string Region, int Lod);
 
+    // Godot measures range from the AABB centre. Keep one local envelope
+    // across the rooted meshes and the crossed cards, including after reload.
+    private sealed class TreeLodMeshes(ArrayMesh[] tiers)
+    {
+        public ArrayMesh[] Tiers { get; } = tiers;
+        public Aabb Bounds { get; } = tiers[0].GetAabb().Merge(tiers[1].GetAabb()).Merge(tiers[2].GetAabb());
+    }
+
     private sealed class StreamedTreeNearTier(
         Node3D owner,
         string name,
-        ArrayMesh mesh,
+        TreeLodMeshes family,
         string visualMeshVariant,
         int lod,
         float treeHeight,
@@ -292,7 +300,8 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     {
         public Node3D Owner { get; } = owner;
         public string Name { get; } = name;
-        public ArrayMesh Mesh { get; } = mesh;
+        public ArrayMesh Mesh => family.Tiers[Lod];
+        public Aabb Bounds => family.Bounds;
         public string VisualMeshVariant { get; } = visualMeshVariant;
         public int Lod { get; } = lod;
         public float TreeHeight { get; } = treeHeight;
@@ -1881,6 +1890,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                 {
                     Name = tier.Name,
                     Mesh = tier.Mesh,
+                    CustomAabb = tier.Bounds,
                     CastShadow = tier.ShadowCasting
                 };
                 instance.SetMeta("visualMeshVariant", tier.VisualMeshVariant);
@@ -2469,9 +2479,13 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             return false;
         }
         var plan = new List<FoliagePlanEntry>();
+        var treeMeshes = new Dictionary<(string Variant, string Region), TreeLodMeshes>();
+        var northTreeline = new HashSet<Vector2>();
         yield return () => Act1ConnectedWorld.ProfileWorldBuildStep("agent-b-densified-plan", () =>
         {
             plan = BuildDensifiedPlan();
+            foreach (var stem in _forestRingTrees)
+                if (stem.Edge is 1 or 4) northTreeline.Add(stem.Planted);
             // Filter before batching. Streaming near LODs can otherwise restore
             // trees and bushes in the rapids after the gorge mesh cleanup.
             plan.RemoveAll(p => Mathf.Abs(p.Position.Y - Act1ConnectedWorld.GorgeCentreZ(p.Position.X))
@@ -2647,8 +2661,14 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             var tiers = hasLods ? new[] { variant, variant.Replace("Winter", "WinterLight", StringComparison.Ordinal), variant.Replace("Winter", "WinterFar", StringComparison.Ordinal) }
                 : new[] { variant };
             var tree = groundCover ? null : new Node3D { Name = $"{variant}_Plant{plants.GetChildCount()}", Position = target, Basis = basis };
+            TreeLodMeshes? family = null;
             if (tree is not null)
             {
+                if (hasLods && !treeMeshes.TryGetValue((variant, region), out family))
+                {
+                    family = new TreeLodMeshes(tiers.Select(tier => RegionalMesh(tier, region)).ToArray());
+                    treeMeshes.Add((variant, region), family);
+                }
                 plants.AddChild(tree);
                 tree.SetMeta("presentationOnly", true);
                 tree.SetMeta("plantVariant", variant);
@@ -2658,7 +2678,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
             }
             for (var lod = 0; lod < tiers.Length; lod++)
             {
-                var mesh = RegionalMesh(tiers[lod], region);
+                var mesh = family?.Tiers[lod] ?? RegionalMesh(tiers[lod], region);
                 if (groundCover)
                 {
                     var cell = new Vector2I(Mathf.FloorToInt(position.X / GroundCoverCellSize),
@@ -2671,7 +2691,7 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                 {
                     var visualMeshVariant = generatedBirchVisual ? BirchVisualTier(tiers[lod])
                         : generatedConiferVisual ? PineVisualTier(tiers[lod]) : tiers[lod];
-                    if (hasLods && lod < 2)
+                    if (family is not null && lod < 2)
                     {
                         var cell = new Vector2I(Mathf.FloorToInt(target.X / GroundCoverCellSize),
                             Mathf.FloorToInt(target.Z / GroundCoverCellSize));
@@ -2680,12 +2700,13 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                             treeNearTiers[streamCell] = nearCellTiers = new();
                         nearCellTiers.Add(new StreamedTreeNearTier(
                             tree ?? throw new InvalidOperationException("Tree LOD has no rooted owner."),
-                            $"{variant}_LOD{lod}", mesh, visualMeshVariant, lod, treeHeight,
+                            $"{variant}_LOD{lod}", family, visualMeshVariant, lod, treeHeight,
                             GeometryInstance3D.ShadowCastingSetting.On));
                         continue;
                     }
 
                     var instance = new MeshInstance3D { Name = $"{variant}_LOD{lod}", Mesh = mesh };
+                    if (family is not null) instance.CustomAabb = family.Bounds;
                     instance.SetMeta("visualMeshVariant", visualMeshVariant);
                     // VIS-029: the far tier only ever exists beyond its own begin
                     // distance, and on every authored profile that is inside fog the
@@ -2697,6 +2718,18 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                     tree!.AddChild(instance);
                     ConfigureFoliageRange(instance, hasLods ? lod : -1, false,
                         treeHeight, VillageRangeCeiling);
+                    if (lod == 2 && instance.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off
+                        && northTreeline.Contains(position))
+                    {
+                        // On Tukaya the player camera used to slice the crossed
+                        // cards before they faded. Reserve the entire rotated
+                        // tree at any pitch, with 1 m left to the player far plane
+                        // (first_person_player.tscn). Self fades over end ± margin.
+                        const float playerFar = 160f, margin = 8f;
+                        var radius = (instance.GlobalTransform * instance.CustomAabb).Size.Length() * .5f;
+                        instance.VisibilityRangeEnd = playerFar - 1f - radius - margin;
+                        instance.VisibilityRangeEndMargin = margin;
+                    }
                 }
             }
             // A visible, independently approachable trunk must stop the player.
