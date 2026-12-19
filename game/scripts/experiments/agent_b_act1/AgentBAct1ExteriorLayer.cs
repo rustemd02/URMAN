@@ -2490,12 +2490,9 @@ public partial class AgentBAct1ExteriorLayer : Node3D
         }
         var plan = new List<FoliagePlanEntry>();
         var treeMeshes = new Dictionary<(string Variant, string Region), TreeLodMeshes>();
-        var northTreeline = new HashSet<Vector2>();
         yield return () => Act1ConnectedWorld.ProfileWorldBuildStep("agent-b-densified-plan", () =>
         {
             plan = BuildDensifiedPlan();
-            foreach (var stem in _forestRingTrees)
-                if (stem.Edge is 1 or 4) northTreeline.Add(stem.Planted);
             // Filter before batching. Streaming near LODs can otherwise restore
             // trees and bushes in the rapids after the gorge mesh cleanup.
             plan.RemoveAll(p => Mathf.Abs(p.Position.Y - Act1ConnectedWorld.GorgeCentreZ(p.Position.X))
@@ -2728,8 +2725,11 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                     tree!.AddChild(instance);
                     ConfigureFoliageRange(instance, hasLods ? lod : -1, false,
                         treeHeight, VillageRangeCeiling);
+                    // Include the staggered end of the road, its jitter and the
+                    // understory planted beside it, not just the primary stems.
+                    const float northDepth = 14f + 1.1f + 2.4f;
                     if (lod == 2 && instance.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off
-                        && northTreeline.Contains(position))
+                        && position.Y >= ForestRingInnerMax.Y - northDepth)
                     {
                         // On Tukaya the player camera used to slice the crossed
                         // cards before they faded. Reserve the entire rotated
@@ -2737,7 +2737,10 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                         // (first_person_player.tscn). Self fades over end ± margin.
                         const float playerFar = 160f, margin = 8f;
                         var radius = (instance.GlobalTransform * instance.CustomAabb).Size.Length() * .5f;
-                        instance.VisibilityRangeEnd = playerFar - 1f - radius - margin;
+                        // The low hedge otherwise makes a dotted line on the
+                        // skyline well before the taller trees become visible.
+                        var end = playerFar - 1f - radius - margin;
+                        instance.VisibilityRangeEnd = treeHeight < 6.5f ? Mathf.Min(end, 96f) : end;
                         instance.VisibilityRangeEndMargin = margin;
                     }
                 }
