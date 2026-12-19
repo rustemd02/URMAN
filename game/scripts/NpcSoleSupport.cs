@@ -36,13 +36,13 @@ internal sealed class NpcWalkSurface
 
     internal readonly List<MeshInstance3D> PendingPaving = [];
 
-    internal void Add(MeshInstance3D lane, string? path = null)
+    internal void Add(MeshInstance3D lane, string? path = null, IReadOnlyList<Vector3>? vertices = null)
     {
         HashSet<Vector2I>? touched = null;
         if (path != null) _pathCells[path] = touched = new HashSet<Vector2I>();
         var transform = lane.GlobalTransform;
-        var vertices = lane.Mesh.GetFaces();
-        for (var i = 0; i < vertices.Length; i += 3)
+        vertices ??= lane.Mesh.GetFaces();
+        for (var i = 0; i < vertices.Count; i += 3)
         {
             var a = transform * vertices[i];
             var b = transform * vertices[i + 1];

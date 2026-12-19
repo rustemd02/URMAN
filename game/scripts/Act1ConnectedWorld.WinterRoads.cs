@@ -50,7 +50,10 @@ public partial class Act1ConnectedWorld
                 SnowReliefStandard.RetireCorridors($"winterPath:{id}#");
             }
             using var surface = new SurfaceTool(); surface.Begin(Mesh.PrimitiveType.Triangles);
-            var walked = 0f; var triangles = 0;
+            // Keep the triangle stream only until publication. Asking the new
+            // GPU mesh for these faces blocks physics during address checks.
+            var vertices = new List<Vector3>();
+            var walked = 0f;
             // VIS-078: the path is a trodden channel, not a decal on the snow. Its floor
             // stays ~1 cm over the ground and dishes only slightly; the snow kicked out of
             // it forms a soft rounded lip either side (crest 3.5–5.5 cm, by route) that
@@ -106,7 +109,9 @@ public partial class Act1ConnectedWorld
                     // UV.x beyond 0..1 is the material's fresh-snow side (soft_path_edges).
                     var (position, lateral) = Point(t, column);
                     surface.SetUV(new((lateral + 1) * .5f, walked + flat.Length() * t));
-                    surface.SetColor(Colors.White); surface.AddVertex(ToLocal(position));
+                    var local = ToLocal(position);
+                    surface.SetColor(Colors.White); surface.AddVertex(local);
+                    vertices.Add(local);
                 }
                 for (var i = 0; i < count; i++)
                 {
@@ -120,12 +125,12 @@ public partial class Act1ConnectedWorld
                     {
                         var l0 = band; var l1 = band + 1;
                         Vertex(t0, l0); Vertex(t1, l1); Vertex(t1, l0);
-                        Vertex(t0, l0); Vertex(t0, l1); Vertex(t1, l1); triangles += 2;
+                        Vertex(t0, l0); Vertex(t0, l1); Vertex(t1, l1);
                     }
                 }
                 walked += flat.Length();
             }
-            if (triangles == 0) continue;
+            if (vertices.Count == 0) continue;
             surface.GenerateNormals();
             surface.Index();
             var mesh = new MeshInstance3D { Name = "WinterPath_" + id, Mesh = surface.Commit(),
@@ -143,7 +148,7 @@ public partial class Act1ConnectedWorld
             if (SnowReliefStandard.PublishPolyline($"winterPath:{id}", path, WinterRouteCorridorHalf) > 0
                 && _snowReliefClipped) ReworkStreetSnowBanks();
             AddChild(mesh); _winterAccessMeshes.Add(id, mesh);
-            NpcStreets.Add(mesh, id);
+            NpcStreets.Add(mesh, id, vertices);
             // The heap is conformed through global transforms, so the path is in the tree first.
             AddShovelHeap(mesh, id, path, routeLength);
         }
@@ -554,7 +559,7 @@ public partial class Act1ConnectedWorld
             lane.SetMeta("roadIds", string.Join("|", ids));
             lane.SetMeta("surfaceOwner", nameof(AgentBAct1HeightField));
             owner.AddChild(lane);
-            NpcWalkSurface.For(owner)?.Add(lane);
+            NpcWalkSurface.For(owner)?.AddIndexed(lane.GlobalTransform, _positions, _indices);
         }
     }
 

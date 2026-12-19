@@ -370,14 +370,45 @@ func graphic(parent, key, size, pos, angle):
     item.material_override = mat
     parent.add_child(item)
 
+var pending_wheel: ArrayMesh
+var pivots := []
+var suspension: Suspension
+
 func apply_to(car):
+    for step in begin_finish(car):
+        call(step, car)
+
+func begin_finish(car) -> PackedStringArray:
     name = "BabayFinish"
-    set_process(false)
-    var body = car.get_node("NivaBody")
-    if body.has_node("BabayFront"): return
+    # The detached car may be freed between any two steps. Parent every
+    # preallocated node now, in its original order, before yielding to C#.
+    if not suspension:
+        set_process(false)
+        suspension = Suspension.new()
+        suspension.name = "Suspension"
+        add_child(suspension)
+        add_child(grille)
+        add_child(cabin)
+        add_child(dash)
+        add_child(lamps)
+        add_child(sound)
+        add_child(debris)
+    if car.get_node("NivaBody").has_node("BabayFront"):
+        return PackedStringArray()
+    return PackedStringArray([
+        "wheel_geometry", "front_geometry", "body_materials", "front_materials",
+        "suspension_and_plates", "cabin_trim", "instrument_panel", "optics", "bind_body"
+    ])
+
+func wheel_geometry(_car):
     if not wheel:
-        wheel = build_wheel()
-        nose = build_nose()
+        pending_wheel = build_wheel()
+
+func front_geometry(_car):
+    # Another build may have populated the cache since wheel_geometry.
+    # Publish the wheel sentinel only when all three resources are ready.
+    if not wheel:
+        var front = build_nose()
         var img = Image.create(128,128,false,Image.FORMAT_RGB8)
         var rng = RandomNumberGenerator.new()
         rng.seed = 2121
@@ -385,7 +416,11 @@ func apply_to(car):
             for x in 128: img.set_pixel(x,y,Color(rng.randf(),rng.randf(),rng.randf()))
         img.generate_mipmaps()
         grain = ImageTexture.create_from_image(img)
-    var pivots = []
+        nose = front
+        wheel = pending_wheel
+    pending_wheel = null
+
+func body_materials(car):
     for part in car.find_children("*","MeshInstance3D",true,false):
         if part.name == "RoadWheelMesh":
             pivots.append(part.get_parent())
@@ -425,6 +460,9 @@ func apply_to(car):
                     coating(part,i,Color("a7192a"),.43,.32,true)
                 elif "__" in slot and slot.get_slice("__",0).length()==6:
                     coating(part,i,Color(slot.get_slice("__",0)),.36,.41)
+
+func front_materials(car):
+    var body = car.get_node("NivaBody")
     var front = MeshInstance3D.new()
     front.name = "BabayFront"
     front.mesh = nose
@@ -441,16 +479,15 @@ func apply_to(car):
             front.set_surface_override_material(i,core)
         else:
             coating(front,i,mat.albedo_color,mat.metallic,mat.roughness)
-    var suspension = Suspension.new()
-    suspension.name = "Suspension"
-    add_child(suspension)
+
+func suspension_and_plates(car):
     suspension.mount(pivots)
     gear_damage.mount(car,pivots,suspension)
+    pivots = []
     for key in ["FrontPlate","RearPlate"]:
         var plate = car.get_node(key)
         for label in plate.get_children(): label.visible = false
     graphic(car.get_node("NivaHatch"),"cat",Vector2(.208,.126),Vector3(.354,-.246,.192),-.60)
-    bind_body(car)
 
 const Lamps = preload("niva_lamps.gd")
 const AudioLayer = preload("niva_audio.gd")
@@ -631,18 +668,18 @@ func scatter(p, speed, slide, old_broken, old_glass):
         debris.visible=true
         debris.burst(to_global(point),global_basis*normal,speed,global_position.y,shatter)
 
-func bind_body(car):
+func cabin_trim(car):
     field=car.get_node("CrushField")
-    add_child(grille)
     grille.mount()
-    add_child(cabin)
-    add_child(dash)
-    add_child(lamps)
-    add_child(sound)
-    add_child(debris)
     cabin.mount(car,artwork("fabric"),artwork("vinyl"))
+
+func instrument_panel(car):
     dash.mount(car,cabin,artwork("vinyl"))
+
+func optics(car):
     lamps.mount(car,artwork("fracture"))
+
+func bind_body(car):
     sound.mount(car)
     for node in ["NivaBody","NivaBody/BabayFront","NivaHood","NivaHatch","NivaInterior"]:
         var part=car.get_node(node)

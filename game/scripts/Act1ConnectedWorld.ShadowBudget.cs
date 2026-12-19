@@ -49,10 +49,16 @@ public partial class Act1ConnectedWorld
             if (name == "Visible") name = mesh.GetParent().Name.ToString();
             var small = name is "HingePin" or "SashHingeStrap" or "FixedHingeStrap" or "InnerLatch" or "OuterPull"
                 || name.StartsWith("BoundBook", StringComparison.Ordinal);
-            if (!small && !name.StartsWith("ShaftBaluster", StringComparison.Ordinal)) continue;
+            // These fine sewing-room details are inside the two-storey house.
+            // Keep them throughout the interior; at 24 m the fade begins
+            // beyond the house's roughly 20 m three-dimensional extent.
+            var distantInteriorDetail = name is "PinHead" or "Pin" or "NeedleBar" or "Needle" or "Presser"
+                or "PresserFoot" or "SpoolPin" or "ThreadGuide" or "ThreadEnd";
+            var shaftBaluster = name.StartsWith("ShaftBaluster", StringComparison.Ordinal);
+            if (!small && !distantInteriorDetail && !shaftBaluster) continue;
             if (small) mesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-            mesh.VisibilityRangeEnd = small ? 16f : 24f;
-            mesh.VisibilityRangeEndMargin = 3f;
+            mesh.VisibilityRangeEnd = small ? 16f : distantInteriorDetail ? 28f : 24f;
+            mesh.VisibilityRangeEndMargin = distantInteriorDetail ? 4f : 3f;
             mesh.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
         }
     }

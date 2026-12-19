@@ -10,55 +10,52 @@ namespace Urman.Godot;
 internal static class SkinRefinement
 {
     private static readonly Dictionary<ulong, WeakReference<ArrayMesh>> Shells = new();
-    public static void Fit(Node3D car)
+    public static void FitPart(Node3D car, string part)
     {
-        foreach (var part in new[] {"NivaBody","NivaHood","NivaHatch","NivaInterior"})
+        var instance = car.GetNode<MeshInstance3D>(part);
+        if (instance.Mesh is not ArrayMesh src) return;
+        var key = src.GetInstanceId();
+        if (part != "NivaInterior" && Shells.TryGetValue(key,out var entry)
+            && entry.TryGetTarget(out var shared) && GodotObject.IsInstanceValid(shared))
         {
-            var instance = car.GetNode<MeshInstance3D>(part);
-            if (instance.Mesh is not ArrayMesh src) continue;
-            var key = src.GetInstanceId();
-            if (part != "NivaInterior" && Shells.TryGetValue(key,out var entry)
-                && entry.TryGetTarget(out var shared) && GodotObject.IsInstanceValid(shared))
-            {
-                instance.Mesh = shared;
-                continue;
-            }
-            var dst = new ArrayMesh();
-            int corners = 0;
-            for (int i=0;i<src.GetSurfaceCount();i++)
-            {
-                using var arrays=src.SurfaceGetArrays(i);
-                var token=src.SurfaceGetName(i);
-                var mat=src.SurfaceGetMaterial(i);
-                bool inner=part=="NivaInterior";
-                if (part=="NivaBody" && mat?.ResourceName=="NivaEnamel") SeatLiner(arrays);
-                if (!inner || token is "2c2d30|vinyl" or "14161a|vinyl" or "25272a|vinyl" or "abaea4|metal" or "3a3833|vinyl" or "302f2b|vinyl" or "5a5046|cloth" or "262826|plastic")
-                {
-                    var pitch = mat?.ResourceName switch
-                    {
-                        "e6e5db__enamel" => .036f,
-                        "NivaEnamel" => .084f,
-                        "NivaTrim" => .11f,
-                        "NivaMechanical" => .20f,
-                        _ => .12f
-                    };
-                    Split(arrays,part=="NivaHood" ? .032f : pitch);
-                }
-                // Imported UV set 3 lives in a custom channel. Its GLB bit
-                // flags cannot be reused when emitting a new Godot surface.
-                for (int j=(int)Mesh.ArrayType.Custom0;j<(int)Mesh.ArrayType.Bones;j++)
-                    arrays[j]=default(Variant);
-                dst.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles,arrays);
-                dst.SurfaceSetMaterial(i,mat);
-                dst.SurfaceSetName(i,token);
-                var count=arrays[(int)Mesh.ArrayType.Index].AsInt32Array().Length;
-                corners+=count!=0?count:arrays[0].AsVector3Array().Length;
-            }
-            dst.SetMeta("expectedTriangleCorners",corners);
-            dst.SetMeta("manualTriangleCorners",src.GetMeta("manualTriangleCorners",0));
-            if(part!="NivaInterior") Shells[key]=new WeakReference<ArrayMesh>(dst);
-            instance.Mesh=dst;
+            instance.Mesh = shared;
+            return;
         }
+        var dst = new ArrayMesh();
+        int corners = 0;
+        for (int i=0;i<src.GetSurfaceCount();i++)
+        {
+            using var arrays=src.SurfaceGetArrays(i);
+            var token=src.SurfaceGetName(i);
+            var mat=src.SurfaceGetMaterial(i);
+            bool inner=part=="NivaInterior";
+            if (part=="NivaBody" && mat?.ResourceName=="NivaEnamel") SeatLiner(arrays);
+            if (!inner || token is "2c2d30|vinyl" or "14161a|vinyl" or "25272a|vinyl" or "abaea4|metal" or "3a3833|vinyl" or "302f2b|vinyl" or "5a5046|cloth" or "262826|plastic")
+            {
+                var pitch = mat?.ResourceName switch
+                {
+                    "e6e5db__enamel" => .036f,
+                    "NivaEnamel" => .084f,
+                    "NivaTrim" => .11f,
+                    "NivaMechanical" => .20f,
+                    _ => .12f
+                };
+                Split(arrays,part=="NivaHood" ? .032f : pitch);
+            }
+            // Imported UV set 3 lives in a custom channel. Its GLB bit
+            // flags cannot be reused when emitting a new Godot surface.
+            for (int j=(int)Mesh.ArrayType.Custom0;j<(int)Mesh.ArrayType.Bones;j++)
+                arrays[j]=default(Variant);
+            dst.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles,arrays);
+            dst.SurfaceSetMaterial(i,mat);
+            dst.SurfaceSetName(i,token);
+            var count=arrays[(int)Mesh.ArrayType.Index].AsInt32Array().Length;
+            corners+=count!=0?count:arrays[0].AsVector3Array().Length;
+        }
+        dst.SetMeta("expectedTriangleCorners",corners);
+        dst.SetMeta("manualTriangleCorners",src.GetMeta("manualTriangleCorners",0));
+        if(part!="NivaInterior") Shells[key]=new WeakReference<ArrayMesh>(dst);
+        instance.Mesh=dst;
     }
 
     // The exported enamel surface also contains the old inside pull. Press

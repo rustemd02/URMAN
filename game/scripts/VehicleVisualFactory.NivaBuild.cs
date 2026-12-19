@@ -12,6 +12,8 @@ public static partial class VehicleVisualFactory
         private readonly List<Node3D> _rearWheels = new();
         private Node3D? _root;
         private GDScript? _finishScript;
+        private Node3D? _finish;
+        private string[] _finishSteps = Array.Empty<string>();
         private Node3D? _steering;
         private Node3D? _parkingBrakeLever;
         private Node3D? _throttlePedal;
@@ -36,7 +38,16 @@ public static partial class VehicleVisualFactory
             yield return ("body", BuildBody);
             yield return ("interior", BuildInterior);
             yield return ("cabin-controls", BuildCabinControls);
-            yield return ("surface-finish", ApplySurfaceFinish);
+            yield return ("skin-body", () => SkinRefinement.FitPart(Root, "NivaBody"));
+            yield return ("skin-hood", () => SkinRefinement.FitPart(Root, "NivaHood"));
+            yield return ("skin-hatch", () => SkinRefinement.FitPart(Root, "NivaHatch"));
+            yield return ("skin-interior", () => SkinRefinement.FitPart(Root, "NivaInterior"));
+            yield return ("surface-prepare", PrepareSurfaceFinish);
+            // The script owns the order for both its direct apply_to call and
+            // the staged build. Only the completed visual enters the tree.
+            var finish = _finish ?? throw new InvalidOperationException("Niva finish was not initialized.");
+            foreach (var step in _finishSteps)
+                yield return ("surface-" + step.Replace('_', '-'), () => finish.Call(step, Root));
             yield return ("presentation-details", BuildPresentationDetails);
         }
 
@@ -87,15 +98,15 @@ public static partial class VehicleVisualFactory
             }
         }
 
-        private void ApplySurfaceFinish()
+        private void PrepareSurfaceFinish()
         {
             var root = Root;
-            SkinRefinement.Fit(root);
             root.AddChild(new BabayCrush { Name = "CrushField" });
             var finish = (_finishScript ?? throw new InvalidOperationException("Niva resources were not prepared."))
                 .New().As<Node3D>();
             root.AddChild(finish);
-            finish.Call("apply_to", root);
+            _finish = finish;
+            _finishSteps = finish.Call("begin_finish", root).AsStringArray();
         }
 
         private void BuildPresentationDetails()

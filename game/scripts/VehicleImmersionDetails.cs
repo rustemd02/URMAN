@@ -445,10 +445,12 @@ public partial class VehicleImmersionDetails : Node3D
             Metallic = 0f,
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha
         };
+        var crumbs = snow.Commit();
+        var indexCount = crumbs.SurfaceGetArrayIndexLen(0);
         _footSnow = new MeshInstance3D
         {
             Name = "FootwellSnow",
-            Mesh = RegisterMesh(snow.Commit()),
+            Mesh = RegisterMesh(crumbs, indexCount > 0 ? indexCount : crumbs.SurfaceGetArrayLen(0)),
             MaterialOverride = _footSnowMaterial,
             Position = Vector3.Up * .512f,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
@@ -463,7 +465,7 @@ public partial class VehicleImmersionDetails : Node3D
         _brakeLamp = new MeshInstance3D
         {
             Name = "HandbrakeTelltale",
-            Mesh = RegisterMesh(new QuadMesh { Size = new Vector2(.0125f, .0095f) }),
+            Mesh = RegisterMesh(new QuadMesh { Size = new Vector2(.0125f, .0095f) }, 6),
             MaterialOverride = new StandardMaterial3D
             {
                 AlbedoColor = new Color(1f, .15f, .1f),
@@ -554,15 +556,10 @@ public partial class VehicleImmersionDetails : Node3D
     /// exact triangle corner count of the primitive in expectedTriangleCorners
     /// and the authored-corner count in manualTriangleCorners.
     /// </summary>
-    private static Mesh RegisterMesh(Mesh mesh)
+    private static Mesh RegisterMesh(Mesh mesh, int corners)
     {
-        var corners = 0;
-        for (var surface = 0; surface < mesh.GetSurfaceCount(); surface++)
-        {
-            using var arrays = mesh.SurfaceGetArrays(surface);
-            var indices = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
-            corners += indices.Length > 0 ? indices.Length : arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Length;
-        }
+        // The builder knows the size of its single surface. Reading back the
+        // vertex buffers here stalls the first physics frame on Metal.
         mesh.SetMeta("expectedTriangleCorners", corners);
         mesh.SetMeta("manualTriangleCorners", 0);
         return mesh;

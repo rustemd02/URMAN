@@ -372,6 +372,13 @@ public partial class Act1ConnectedWorld
         int rows = Mathf.CeilToInt((r.Z1 - r.Z0) / spacing);
         using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
+        var positions = new List<Vector3>((rows + 1) * (columns + 1));
+        var indices = new List<int>(rows * columns * 6);
+        void Index(int index)
+        {
+            indices.Add(index);
+            surface.AddIndex(index);
+        }
         for (var j = 0; j <= rows; j++)
         for (var i = 0; i <= columns; i++)
         {
@@ -384,12 +391,14 @@ public partial class Act1ConnectedWorld
                 walk = Mathf.Min(walk, Distance(point, path.Points) - path.Width * .5f);
             surface.SetUV(point - AgentBAct1Layout.CivicCentre);
             surface.SetUV2(new(drive, walk));
-            surface.AddVertex(new(x, AgentBAct1HeightField.CollisionGround(x, z) + .019f, z));
+            var position = new Vector3(x, AgentBAct1HeightField.CollisionGround(x, z) + .019f, z);
+            positions.Add(position);
+            surface.AddVertex(position);
             if (i == 0 || j == 0) continue;
             var d = j * (columns + 1) + i;
             var a = d - columns - 2;
-            surface.AddIndex(a); surface.AddIndex(a + 1); surface.AddIndex(d);
-            surface.AddIndex(a); surface.AddIndex(d); surface.AddIndex(d - 1);
+            Index(a); Index(a + 1); Index(d);
+            Index(a); Index(d); Index(d - 1);
         }
         surface.GenerateNormals();
         var material = new ShaderMaterial { Shader = new Shader { Code = PlazaPavingShader } };
@@ -407,7 +416,7 @@ public partial class Act1ConnectedWorld
         paving.SetMeta("collisionOwner", "AgentB_TerrainCollision");
         paving.SetMeta("mapLabel", "Мәйдан");
         square.AddChild(paving);
-        NpcWalkSurface.For(square)?.Add(paving);
+        NpcWalkSurface.For(square)?.AddIndexed(paving.GlobalTransform, positions, indices);
     }
 
     private const string PlazaPavingShader = """
