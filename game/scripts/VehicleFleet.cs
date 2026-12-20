@@ -51,9 +51,9 @@ public partial class VehicleFleet : Node3D
         _notebookMap!.DrawDrivingSketch(_streetSketch, _session, car.GlobalPosition, -car.GlobalBasis.Z);
     }
 
-    private void UpdateStreetSketch(double delta, bool moving)
+    private void UpdateStreetSketch(double delta, bool show)
     {
-        if (!moving)
+        if (!show)
         {
             if (_streetSketch.Visible) _streetSketch.Hide();
             _sketchDelay = 0;
@@ -267,7 +267,8 @@ public partial class VehicleFleet : Node3D
             var moving = niva && _movingHintSeconds > 0 && !help;
             var notice = vehicle.CurrentNotice;
             var compact = niva && (notice is not null || !help && (moving || _player!.CurrentInputDevice != "gamepad"));
-            UpdateStreetSketch(delta, moving);
+            // Stopping to check a junction is when the map is most useful.
+            UpdateStreetSketch(delta, niva && compact);
             _hintRefresh-=delta;
             if(_hintRefresh<=0 || moving!=_movingHint || compact!=_shortHint || notice is not null && notice!=_lastHint)
             {
@@ -461,11 +462,14 @@ public partial class VehicleFleet : Node3D
 
     private bool IsExterior=>_bridge?.CurrentZoneId is "village_day" or "zirat_road" or "kara_urman_night";
 
+    internal bool WithinEntryReach(VehicleController vehicle) =>
+        IsInstanceValid(_player) && _player!.GlobalPosition.DistanceSquaredTo(vehicle.EntryTarget.GlobalPosition) <= 2.8f * 2.8f;
+
     public bool TryEnter(VehicleController vehicle)
     {
         if(_player is null||_bridge?.SessionIdentity is null||Suspended||!IsExterior||!_exteriorGeometryEnabled
             ||_projectionFrames>0||_placementValidationDeferred||Occupied is not null)return false;
-        if(!_vehicles.Contains(vehicle)||_player.GlobalPosition.DistanceTo(vehicle.EntryTarget.GlobalPosition)>2.8f)return false;
+        if(!_vehicles.Contains(vehicle)||!WithinEntryReach(vehicle))return false;
         if(!vehicle.PlacementAvailable)
         {
             // A later removal of the actual obstruction can make the same saved
@@ -514,7 +518,7 @@ public partial class VehicleFleet : Node3D
     public VehicleSurfaceKind SurfaceAt(Vector3 position, Vector3 forward)
     {
         if (IceSurfaces.Contains(this, position)) return VehicleSurfaceKind.Ice;
-        if (_world is null) return VehicleSurfaceKind.Road;
+        if (_world is null || _world.OnParkingSurface(position)) return VehicleSurfaceKind.Road;
         var direction = new Vector3(forward.X, 0f, forward.Z);
         if (direction.LengthSquared() < .0001f) direction = new Vector3(0, 0, -1);
         var probe = position + direction.Normalized() * .75f;
@@ -525,7 +529,7 @@ public partial class VehicleFleet : Node3D
     internal VehicleSurfaceKind TyreSurfaceAt(Vector3 hub)
     {
         if (IceSurfaces.Contains(this, hub)) return VehicleSurfaceKind.Ice;
-        if (_world is null) return VehicleSurfaceKind.Road;
+        if (_world is null || _world.OnParkingSurface(hub)) return VehicleSurfaceKind.Road;
         // The hub already includes the lateral offset. Applying the whole car's
         // .92 m traversal radius here would count its half-width a second time.
         var road = _world.AddressRegistry?.Graph.Nearest(Act1ConnectedWorld.AddressPoint(hub),

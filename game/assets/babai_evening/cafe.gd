@@ -7,6 +7,10 @@ const T=preload("trays.png")
 const A=preload("brick.png")
 const M=preload("enamel.png")
 const W=preload("civic.png")
+const SHAKER_PROFILE: Array[Vector2]=[
+	Vector2(0,0),Vector2(.032,0),Vector2(.037,.005),Vector2(.041,.014),
+	Vector2(.040,.054),Vector2(.031,.091),Vector2(.030,.099),Vector2(0,.099)
+]
 var materials={}
 var hems=[]
 var soup_pot
@@ -63,6 +67,9 @@ var _build_green
 var _build_red
 var _build_cushion
 var _build_china
+var _shaker_label_mesh: ArrayMesh
+var _salt_paper: StandardMaterial3D
+var _pepper_paper: StandardMaterial3D
 
 func _pour(lip,lost,stream):
 	var point=to_local(lip)
@@ -233,6 +240,33 @@ func _build_materials():
 	_build_red=mat(B,2,Vector2.ONE,.33)
 	_build_cushion=mat(LINEN,1,Vector2.ONE,.36)
 	_build_china=mat(M,0)
+	if _shaker_label_mesh==null:
+		var sheet: Texture2D=preload("labels.png")
+		_salt_paper=_crop(sheet,Vector2(.32,.018),Vector2(.36,.091)) as StandardMaterial3D
+		_pepper_paper=_crop(sheet,Vector2(.265,.143),Vector2(.47,.091)) as StandardMaterial3D
+		_shaker_label_mesh=_make_shaker_label_mesh()
+
+func _make_shaker_label_mesh() -> ArrayMesh:
+	# Both prints run left to right as seen from their respective seats.
+	# Keep the 59 mm arc at mid-height and follow the shoulder at 54 mm.
+	var t:=SurfaceTool.new()
+	t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var corners: Array[int]=[0,2,1,2,3,1]
+	for face in 2:
+		for band in range(3,5):
+			var lower: Vector2=SHAKER_PROFILE[band]
+			var upper: Vector2=SHAKER_PROFILE[band+1]
+			for i in 16:
+				for corner in corners:
+					var u: float=(i+(corner & 1))/16.0
+					var angle: float=face*PI+(u-.5)*(.059/.0402)
+					var y: float=clampf(lower.y if corner<2 else upper.y,.0355,.0565)
+					var radius: float=lerpf(lower.x,upper.x,inverse_lerp(lower.y,upper.y,y))+.0004
+					t.set_uv(Vector2(u,(.0565-y)/.021))
+					t.add_vertex(Vector3(sin(angle)*radius,y,cos(angle)*radius))
+	t.generate_normals()
+	t.index()
+	return t.commit()
 
 func _build_table(side:int,z:float,defer_pads:bool):
 	var middle=z==3.68
@@ -274,11 +308,13 @@ func _build_table(side:int,z:float,defer_pads:bool):
 				_pad(back_pos,back_size,_build_cushion,k)
 		var jar=p+Vector3(k*.066,.012,0)
 		var first=get_child_count()
-		_lathe(jar,[[0,0],[.032,0],[.037,.005],[.041,.014],[.04,.054],[.031,.091],[.03,.099],[0,.099]],_build_china)
+		_lathe(jar,SHAKER_PROFILE,_build_china)
 		_lathe(jar,[[.031,.092],[.033,.095],[.033,.102],[.027,.108],[.018,.112],[0,.113]],mat(M,3,Vector2.ONE,.27))
-		for f in [-1,1]:
-			var decal=_crop(preload("labels.png"),Vector2(.32 if k<0 else .265,.018 if k<0 else .143),Vector2(.36 if k<0 else .47,.091))
-			obj(jar+Vector3(0,.046,.041*f),Vector3(.059,.021,1),decal,3).rotation.y=PI if f<0 else 0
+		var paper:=MeshInstance3D.new()
+		paper.mesh=_shaker_label_mesh
+		paper.material_override=_salt_paper if k<0 else _pepper_paper
+		paper.position=jar
+		add_child(paper)
 		_dish(first,jar+Vector3.UP*.056,.038,.112,.12,"Salt" if k<0 else "Pepper")
 	var vase=p+Vector3(side*.415,.011,0)
 	var first_part=get_child_count()

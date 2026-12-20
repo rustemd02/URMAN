@@ -552,9 +552,10 @@ public partial class Act1ConnectedWorld
     // the school corridor, through the new floor. ReconcileBuildingFoliage owns
     // planted trees under the roof and their stem contacts; this pass also covers
     // authored trees and the entrance apron in front of the shell. Only roots
-    // inside the named rectangle are touched, so trees that belong to other
+    // inside the building or the swept apron are touched, so trees at other
     // places stay.
-    private void SuppressSquareFoliage(Node3D building, float halfWidth, float halfDepth, float entranceReach)
+    private void SuppressSquareFoliage(Node3D building, float halfWidth, float halfDepth, float entranceReach,
+        IReadOnlyList<LaneFootprint>? apron = null)
     {
         GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld").ReconcileBuildingFoliage(building);
         var hidden = 0;
@@ -562,8 +563,14 @@ public partial class Act1ConnectedWorld
             .Where(node => node.HasMeta("winterVariant") || node.HasMeta("plantPosition")).ToArray())
         {
             if (HasTrueMeta(tree, "connectedWorldHidden")) continue;
-            var local = building.ToLocal(tree.GlobalPosition);
-            if (Mathf.Abs(local.X) > halfWidth || local.Z < -halfDepth || local.Z > entranceReach) continue;
+            var global = tree.GlobalPosition;
+            var local = building.ToLocal(global);
+            if (Mathf.Abs(local.X) > halfWidth || local.Z < -halfDepth || local.Z > entranceReach)
+            {
+                if (apron is null) continue;
+                var point = new Vector2(global.X, global.Z);
+                if (!apron.Any(p => p.Bounds.HasPoint(point) && PointInPolygon(p.Corners, point))) continue;
+            }
             HidePresentationNode(tree);
             tree.SetMeta("squareFoliageRemoval",
                 "relayout v3: the tree root stood inside the new civic building or on its entrance apron");

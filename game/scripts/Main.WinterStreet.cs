@@ -193,7 +193,8 @@ public partial class Main
             using var jobs = world.BuildJobs().GetEnumerator();
             var frameStart = Time.GetTicksUsec();
             ulong worst = 0;
-            int count = 0, yields = 0;
+            int count = 0, yields = 0, worstIndex = 0;
+            var worstStep = "none";
             while (true)
             {
                 var jobStart = Time.GetTicksUsec();
@@ -205,7 +206,12 @@ public partial class Main
                 presentation.SuspendPending();
                 count++;
                 var now = Time.GetTicksUsec();
-                worst = Math.Max(worst, now - jobStart);
+                if (now - jobStart > worst)
+                {
+                    worst = now - jobStart;
+                    worstIndex = count;
+                    worstStep = jobs.Current.Method.Name;
+                }
                 if (now - frameStart < 32000) continue;
                 await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
                 if (!Current() || !IsInstanceValid(world) || !world.IsInsideTree() || world.IsQueuedForDeletion()) return false;
@@ -221,7 +227,7 @@ public partial class Main
             world.ProcessMode = ProcessModeEnum.Inherit;
             _connectedWorld = world;
             var finished = Time.GetTicksUsec();
-            GD.Print($"village-build-ready|zone={zoneId}|jobs={count}|yields={yields}|wall_usec={finished - started}|worst_job_usec={worst}|publish_usec={finished - publish}");
+            GD.Print($"village-build-ready|zone={zoneId}|jobs={count}|yields={yields}|wall_usec={finished - started}|worst_job_usec={worst}|publish_usec={finished - publish}|worst_job={worstIndex}|step={worstStep}");
             return true;
         }
         catch (Exception error)

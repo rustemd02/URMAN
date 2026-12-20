@@ -43,7 +43,7 @@ public partial class Act1ConnectedWorld
         CivicSurfaceLibrary.Floor(room, "DistrictOak", new(11.62f, 11.62f), new(0, 0, -1.5f))
             .MaterialOverride = DistrictFloorFinish();
         yield return () => BuildPoliceCell(room);
-        yield return () => BuildDistrictReception(room);
+        foreach (var job in BuildDistrictReceptionJobs(room)) yield return job;
         yield return () => BuildPoliceWritingCorner(room);
         yield return () => BuildDistrictInterview(room);
         yield return () => BuildDistrictArchive(room);
@@ -79,7 +79,7 @@ public partial class Act1ConnectedWorld
         AlbedoColor = new Color("414328"), Roughness = .65f, MetallicSpecular = .18f
     };
 
-    private void BuildDistrictReception(Node3D room)
+    private IEnumerable<Action> BuildDistrictReceptionJobs(Node3D room)
     {
         var station = new Node3D { Name = "DistrictDeskGroup", Position = new(-2.52f, 0, 1.64f),
             RotationDegrees = new(0, 33, 0) };
@@ -89,7 +89,39 @@ public partial class Act1ConnectedWorld
         var paper = new StandardMaterial3D { AlbedoColor = new Color("f1e4c4") };
         var brass = new StandardMaterial3D { AlbedoColor = new Color("bd955c"), Metallic = .53f, Roughness = .31f };
         var green = RuralPropMaterials.Surface("enamel", "216744");
-        PolicePostAssets.Attach(station, "metal_office_desk", "PoliceServiceDesk", Vector3.Zero, 180);
+        yield return () => PolicePostAssets.Attach(station, "metal_office_desk", "PoliceServiceDesk", Vector3.Zero, 180);
+        yield return () => BuildDistrictDesk(station, oak, dark);
+        yield return () => MountDistrictTelephone(station);
+        yield return () =>
+        {
+            RuralPropGeometry.Block(station, "PoliceLedger", new(.302f, .032f, .372f),
+                new(-.07f, DistrictTop+.022f, -.147f), RuralPropMaterials.Surface("cloth", "324939"), .005f);
+            RuralPropGeometry.Block(station, "PageEdges", new(.298f, .021f, .366f),
+                new(-.067f, DistrictTop+.022f, -.147f), paper, .002f);
+            RuralPropGeometry.Block(station, "PolicePaperStack", new(.216f, .024f, .30f),
+                new(.315f, DistrictTop+.018f, -.091f), paper, .002f);
+        };
+        yield return () => PoliceDeskPrint(station, "PoliceLedger", "police_ledger.png", new(.294f,.362f), true);
+        yield return () => PoliceDeskPrint(station, "PolicePaperStack", "police_form.png", new(.213f,.295f), true);
+        yield return () => BuildDistrictDeskAccessories(station, brass, green);
+        foreach (var job in BuildPoliceOfficerJobs(room, station)) yield return job;
+        yield return () => DistrictArmchair(station, "Visitor", new(.49f, 0, 1.19f));
+        yield return () =>
+        {
+            var mat = RuralPropGeometry.Block(room, "EntryRunner", new(1.27f,.009f,2.52f), new(0,.005f,2.51f),
+                RuralPropMaterials.Surface("cloth", "665040"), .003f);
+            foreach (var side in new[] { -1f, 1f })
+                RuralPropGeometry.Block(mat, "WovenBorder", new(.028f,.001f,2.50f), new(side*.564f,.005f,0),
+                    RuralPropMaterials.Surface("cloth", "b59669"), .0003f);
+        };
+        yield return () => MountDistrictRoadPlan(room, dark, paper);
+        yield return () => DistrictCabinet(room, new(-4.2f, 0, -.565f), 0);
+        yield return () => DistrictCabinet(room, new(-5.53f, 0, 1.73f), 90);
+        yield return () => BuildDistrictBlinds(room, new(-3.6f, 0, 4.23f), 180);
+    }
+
+    private void BuildDistrictDesk(Node3D station, Material oak, Material dark)
+    {
         FacilitySolid(station, "PoliceDeskContact", new(2.06f, DistrictTop, .994f),
             new(0, DistrictTop / 2, 0), "705844", "wood_furniture").Visible = false;
         RuralPropGeometry.Block(station, "DeskTop", new(2.06f, .032f, .994f), new(0, DistrictTop-.016f, 0), oak, .008f);
@@ -102,7 +134,10 @@ public partial class Act1ConnectedWorld
         RuralPropGeometry.Part(station, "ReededOak", flutes.Commit(), Vector3.Zero, oak);
         RuralPropGeometry.Block(station, "WritingPad", new(.95f, .006f, .605f), new(0, DistrictTop+.003f, -.105f),
             DistrictDeskLeather(), .002f);
+    }
 
+    private static void MountDistrictTelephone(Node3D station)
+    {
         // Source GLB is lying on its back. Local +Z is the underside of the
         // base and +Y is the dial. Stand it up, then face it towards the chair.
         var telephone = PolicePostAssets.Attach(station, "rotary_phone", "PoliceTelephone", new(.59f, 0, -.155f));
@@ -111,15 +146,10 @@ public partial class Act1ConnectedWorld
         var bottom = telephone.FindChildren("*", nameof(MeshInstance3D), true, false)
             .OfType<MeshInstance3D>().Min(mesh => ((toDesk * mesh.GlobalTransform) * mesh.GetAabb()).Position.Y);
         telephone.Position += Vector3.Up * (DistrictTop - bottom);
+    }
 
-        RuralPropGeometry.Block(station, "PoliceLedger", new(.302f, .032f, .372f),
-            new(-.07f, DistrictTop+.022f, -.147f), RuralPropMaterials.Surface("cloth", "324939"), .005f);
-        RuralPropGeometry.Block(station, "PageEdges", new(.298f, .021f, .366f),
-            new(-.067f, DistrictTop+.022f, -.147f), paper, .002f);
-        RuralPropGeometry.Block(station, "PolicePaperStack", new(.216f, .024f, .30f),
-            new(.315f, DistrictTop+.018f, -.091f), paper, .002f);
-        PoliceDeskPrint(station, "PoliceLedger", "police_ledger.png", new(.294f,.362f), true);
-        PoliceDeskPrint(station, "PolicePaperStack", "police_form.png", new(.213f,.295f), true);
+    private void BuildDistrictDeskAccessories(Node3D station, Material brass, Material green)
+    {
         RuralPropGeometry.Tube(station, "Pen", new(-.31f, .831f, -.245f), new(-.261f, .831f, -.108f), .006f, brass, 12);
         FacilityVessel(station, "PoliceTeaMug", new(-.61f, DistrictTop+.055f, -.24f), .055f, .11f, "9ba99d", true);
         // Banker's lamp, enamel hood supported by two brass pivots.
@@ -154,17 +184,12 @@ public partial class Act1ConnectedWorld
         var diffuser = new StandardMaterial3D { EmissionEnabled = true, Emission = new Color("ffdb94") };
         RuralPropGeometry.Tube(station, "LampDiffuser", hood, hood + Vector3.Up * .008f,
             .095f, diffuser, 36).Scale = new(1.59f, 1, .84f);
-
-
         station.AddChild(new OmniLight3D { Name = "ReadingLight", Position = foot + new Vector3(.06f,.285f,-.08f),
             LightColor = new Color("ffdfa6"), LightEnergy = .46f, OmniRange = 1.42f });
-        BuildPoliceOfficer(room, station);
-        DistrictArmchair(station, "Visitor", new(.49f, 0, 1.19f));
-        var mat = RuralPropGeometry.Block(room, "EntryRunner", new(1.27f,.009f,2.52f), new(0,.005f,2.51f),
-            RuralPropMaterials.Surface("cloth", "665040"), .003f);
-        foreach (var side in new[] { -1f, 1f })
-            RuralPropGeometry.Block(mat, "WovenBorder", new(.028f,.001f,2.50f), new(side*.564f,.005f,0),
-                RuralPropMaterials.Surface("cloth", "b59669"), .0003f);
+    }
+
+    private void MountDistrictRoadPlan(Node3D room, Material dark, Material paper)
+    {
         // Office wall, with a second print of the settlement road mesh. The registry
         // is assembled after this room, so bind when the public plan receives it.
         var plan = new Node3D { Name = "DistrictRoadPlan", Position = new(-4.22f, 1.87f, -.804f),
@@ -195,9 +220,6 @@ public partial class Act1ConnectedWorld
             if (source.GetNodeOrNull<MeshInstance3D>("SharedRegistryRoads") is { } roads) MountRoads(roads);
             else source.ChildEnteredTree += MountRoads;
         }
-        DistrictCabinet(room, new(-4.2f, 0, -.565f), 0);
-        DistrictCabinet(room, new(-5.53f, 0, 1.73f), 90);
-        BuildDistrictBlinds(room, new(-3.6f, 0, 4.23f), 180);
     }
 
     private void BuildPoliceWritingCorner(Node3D room)

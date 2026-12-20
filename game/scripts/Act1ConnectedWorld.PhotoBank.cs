@@ -41,11 +41,70 @@ public partial class Act1ConnectedWorld
         .Concat(AgentBAct1Layout.BridgeApproachAxis.Skip(1).TakeWhile(point => point.X < PhotoBankTrailLandingX))
         .Append(new Vector2(PhotoBankTrailLandingX, PhotoBankTrailStartZ)).ToArray();
 
-    internal static bool TryGetPhotoBankTrailWaypoint(Vector3 playerPosition, Vector3 destination,
-        out Vector3 waypoint, out string label)
+    private static readonly Vector2[] BankTrailAxis = BuildBankTrailAxis();
+
+    private static Vector2[] BuildBankTrailAxis()
+    {
+        var points = new List<Vector2>();
+        for (var z = PhotoBankTrailStartZ; z > PhotoBankApproachEntryZ; z -= 3f)
+            points.Add(new(PhotoBankTrailX(z), z));
+        points.Add(new(PhotoBankTrailX(PhotoBankApproachEntryZ), PhotoBankApproachEntryZ));
+        return points.ToArray();
+    }
+
+    // Measure to the bend, not to the next control point in a straight street.
+    // All skipped points must stay near the proposed sightline in either direction.
+    private static int NextStreetBend(Vector2[] road, Vector2 position, int first, bool reverse)
+    {
+        var step = reverse ? -1 : 1;
+        var end = first;
+        for (var candidate = first + step; candidate >= 0 && candidate < road.Length; candidate += step)
+        {
+            for (var i = first; i != candidate; i += step)
+            {
+                var projected = Geometry2D.GetClosestPointToSegment(road[i], position, road[candidate]);
+                if (road[i].DistanceSquaredTo(projected) > .38f * .38f) return end;
+            }
+            end = candidate;
+        }
+        return end;
+    }
+
+    // The pair of street gates just before the turn are easy to mistake
+    // for the side road. Come back around the open leaves on the yard side.
+    private bool TryGetBankYardExit(Vector2 position, out Vector2 next, out string label)
+    {
+        next = default;
+        label = "Выход на Тукая";
+        if (_builtYardLots is null || position.Y <= AgentBAct1Layout.FapBranchAxis[0].Y
+            || position.Y > 0 || position.X is < 2f or > 10f) return false;
+        foreach (var lot in _builtYardLots)
+        {
+            if (lot.Kind != "parcel" || !lot.Contains(position, 1.4f)
+                || FrontEntrance(lot) is not { } gate || gate.Inward.X < .9f) continue;
+            var offset = position - gate.Centre;
+            var depth = offset.Dot(gate.Inward);
+            var side = offset.Dot(gate.Along);
+            if (depth < 0 && Mathf.Abs(side) > gate.PostOffset) continue;
+            if (depth >= 0 && !lot.Contains(position)) continue;
+            if (Mathf.Abs(side) > gate.OpenPassage * .5f - .4f && depth >= 0)
+            {
+                var behindLeaves = gate.Cart ? 2.18f : 1.64f;
+                next = gate.Centre + gate.Inward * behindLeaves;
+                if (depth < behindLeaves - .15f) next += gate.Along * side;
+                label = "Обойдите створку ворот";
+            }
+            else next = gate.Centre - gate.Inward * 1.8f;
+            return true;
+        }
+        return false;
+    }
+
+    internal bool TryGetPhotoBankTrailWaypoint(Vector3 playerPosition, Vector3 destination,
+        out Vector3 waypoint, out string label, bool returning = false)
     {
         waypoint = default;
-        label = "Тропа к старым мосткам";
+        label = returning ? "К дороге вдоль берега" : "Тропа к старым мосткам";
         var z = playerPosition.Z;
         var position = new Vector2(playerPosition.X, z);
         var trailX = PhotoBankTrailX(z);
@@ -53,15 +112,39 @@ public partial class Act1ConnectedWorld
         Vector2 next;
         // Enter from the east side of the clinic crate. The service loop may
         // join below it; neither approach is sent back to the street junction.
-        if (z >= destination.Z + 4f && z <= PhotoBankTrailStartZ + 2f
-            && playerPosition.X >= trailX - westAllowance && playerPosition.X <= trailX + 1.4f)
+        if (returning && (position.X <= 1f || z < PhotoBankApproachEntryZ - 4f)) return false;
+        var onApproach = returning ? z < PhotoBankTrailStartZ - .5f
+            : z >= destination.Z + 4f && z <= PhotoBankTrailStartZ + 2f;
+        if (TryGetBankYardExit(position, out next, out var exitLabel))
+            label = exitLabel;
+        else if (z >= -26.85f && z < -25.75f && position.X is >= 39f and < 42.55f)
         {
-            var nextZ = Mathf.Max(destination.Z, z - 5f);
-            next = new(PhotoBankTrailX(nextZ), nextZ);
+            // The fence ends only 41 cm from the service crate. Step back out
+            // of that pocket before aiming diagonally at the foot of the bridge.
+            next = new(position.X, -25f);
+            label = "Отойдите от ящика на дорогу";
         }
-        else if (z < destination.Z + 4f && playerPosition.X >= trailX - 2f)
+        else if (!returning && z >= -26.85f && z <= -23.5f && position.X is > 43.9f and <= 46f)
+        {
+            next = new(PhotoBankTrailLandingX, PhotoBankTrailStartZ);
+            label = "К тропе перед перилами";
+        }
+        else if (onApproach && playerPosition.X >= trailX - westAllowance
+            && playerPosition.X <= RavineGuardX(z, -1)
+            && (returning || z < -26.85f || position.X >= 42.55f))
+        {
+            // Follow the same bends as the packed snow. The rim fence, not
+            // the paint edge, is the eastern limit of the walkable verge.
+            var first = returning ? BankTrailAxis.Length - 1 : 0;
+            var step = returning ? -1 : 1;
+            while (first + step >= 0 && first + step < BankTrailAxis.Length
+                && (z - BankTrailAxis[first].Y) * step < 1.25f)
+                first += step;
+            next = BankTrailAxis[NextStreetBend(BankTrailAxis, position, first, returning)];
+        }
+        else if (!returning && z < destination.Z + 4f && playerPosition.X >= trailX - 2f)
             return false; // The actual interaction now owns the last metres.
-        else if (z >= -26.85f && z <= -23.5f && playerPosition.X >= 40.6f && playerPosition.X < trailX - 1f)
+        else if (!returning && z >= -26.85f && z <= -23.5f && playerPosition.X >= 40.6f && playerPosition.X < trailX - .65f)
         {
             // Recover an arrival at the old trail/rail corner north of EX02.
             // Go east before heading south, rather than steering into the crate.
@@ -83,12 +166,23 @@ public partial class Act1ConnectedWorld
                 if (distance > closest) continue;
                 closest = distance; segment = index; projected = point;
             }
-            var end = segment + 1;
-            if (end < PhotoBankCrossStreet.Length - 1 && position.DistanceSquaredTo(PhotoBankCrossStreet[end]) < .8f * .8f)
-                end++;
-            next = closest > 1.2f * 1.2f ? projected : PhotoBankCrossStreet[end];
-            label = end == PhotoBankCrossStreet.Length - 1 ? "Поворот на тропу к мосткам" : "Поперечная дорога к берегу";
+            var end = returning ? segment : segment + 1;
+            if (position.DistanceSquaredTo(PhotoBankCrossStreet[end]) < .8f * .8f)
+                end = Mathf.Clamp(end + (returning ? -1 : 1), 0, PhotoBankCrossStreet.Length - 1);
+            if (closest > 1.2f * 1.2f)
+            {
+                next = projected;
+                label = "На дорогу у ФАПа";
+            }
+            else
+            {
+                end = NextStreetBend(PhotoBankCrossStreet, position, end, returning);
+                next = PhotoBankCrossStreet[end];
+                label = returning ? "По дороге мимо ФАПа к Тукая"
+                    : end == PhotoBankCrossStreet.Length - 1 ? "Поворот на тропу к мосткам" : "Мимо ФАПа к берегу";
+            }
         }
+        else if (returning) return false;
         else
         {
             var streetJoin = AgentBAct1Layout.HousePathAxis[0];
@@ -101,10 +195,11 @@ public partial class Act1ConnectedWorld
             else if (TryPhotoBankMainStreetX(z, out var streetX) && Mathf.Abs(playerPosition.X - streetX) <= 3.5f)
             {
                 var junction = AgentBAct1Layout.FapBranchAxis[0];
-                var nextZ = z > junction.Y ? Mathf.Max(junction.Y, z - 6f) : Mathf.Min(junction.Y, z + 6f);
-                if (!TryPhotoBankMainStreetX(nextZ, out var nextX)) return false;
-                next = Mathf.Abs(nextZ - junction.Y) < .01f ? junction : new(nextX, nextZ);
-                label = Mathf.Abs(nextZ - junction.Y) < .01f ? "Поворот к ФАПу" : "По главной улице к повороту";
+                // Measure to the actual intersection, not a sliding point
+                // six metres ahead which can look like a nearer turn.
+                next = Mathf.Abs(playerPosition.X - streetX) > 1.7f && Mathf.Abs(z - junction.Y) > 4f
+                    ? new(streetX, z + Mathf.Sign(junction.Y - z) * 2f) : junction;
+                label = next == junction ? "Поворот к ФАПу" : "На улицу Тукая";
             }
             else return false;
         }
@@ -270,9 +365,8 @@ public partial class Act1ConnectedWorld
     private static void AddPhotoBankTrail(Node3D bank)
     {
         using var centerline = new Curve3D { BakeInterval = .3f };
-        for (var z = PhotoBankTrailStartZ; z > PhotoBankApproachEntryZ; z -= 3f)
-            centerline.AddPoint(new Vector3(PhotoBankTrailX(z), 0f, z));
-        centerline.AddPoint(new Vector3(PhotoBankTrailX(PhotoBankApproachEntryZ), 0f, PhotoBankApproachEntryZ));
+        foreach (var point in BankTrailAxis)
+            centerline.AddPoint(new Vector3(point.X, 0f, point.Y));
 
         var trail = AddVisualLandformSurface(bank, "PhotoBankApproachTrail", 1.8f, .018f,
             centerline.GetBakedLength(), Vector3.Zero, "cbd3d8", "snow_trampled", 0f,

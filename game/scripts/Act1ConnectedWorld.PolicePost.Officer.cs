@@ -4,15 +4,50 @@ namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
-    private void BuildPoliceOfficer(Node3D room, Node3D station)
+    private IEnumerable<Action> BuildPoliceOfficerJobs(Node3D room, Node3D station)
     {
         var chairAt = new Vector3(0,0,DistrictSeatZ);
-        PolicePostAssets.Attach(station,"office_chair","PoliceOfficerChair",chairAt);
-        FacilitySolid(station,"PoliceOfficerChairSeat",new(.46f,.49f,.46f),
-            chairAt + Vector3.Up*.245f,"5e5b48","wood_furniture").Visible = false;
-        FacilitySolid(station,"PoliceOfficerChairBack",new(.46f,.55f,.055f),
-            chairAt + new Vector3(0,.75f,-.21f),"655a47","wood_furniture").Visible = false;
-        var seat = station.Transform * chairAt;
+        yield return () =>
+        {
+            PolicePostAssets.Attach(station,"office_chair","PoliceOfficerChair",chairAt);
+            FacilitySolid(station,"PoliceOfficerChairSeat",new(.46f,.49f,.46f),
+                chairAt + Vector3.Up*.245f,"5e5b48","wood_furniture").Visible = false;
+            FacilitySolid(station,"PoliceOfficerChairBack",new(.46f,.55f,.055f),
+                chairAt + new Vector3(0,.75f,-.21f),"655a47","wood_furniture").Visible = false;
+        };
+
+        // The officer uses the full legacy human kit. Cold photo returns can
+        // reach it without the arrival preload. Let the same Godot cache serve
+        // Attach after loading the external textures and scene in separate jobs.
+        const string kit = GeneratedCharacterKitDressing.HumanScenePath;
+        var resources = new List<Resource>();
+        if (DeferBuildOnReady && !ResourceLoader.HasCached(kit))
+        {
+            var textures = ResourceLoader.GetDependencies(kit)
+                .Select(dependency => dependency.Split("::")[^1])
+                .Where(path => path.StartsWith("res://assets/", StringComparison.Ordinal)
+                    && System.IO.Path.GetExtension(path) is ".png" or ".jpg" or ".webp")
+                .Distinct(StringComparer.Ordinal);
+            foreach (var path in textures)
+                yield return () =>
+                {
+                    if (ResourceLoader.Load<Texture2D>(path) is { } texture) resources.Add(texture);
+                };
+            yield return () =>
+            {
+                if (ResourceLoader.Load<PackedScene>(kit) is { } scene) resources.Add(scene);
+            };
+        }
+        // Start the seated animation and install the talk target together.
+        yield return () =>
+        {
+            BuildPoliceOfficer(room, station, station.Transform * chairAt);
+            GC.KeepAlive(resources);
+        };
+    }
+
+    private void BuildPoliceOfficer(Node3D room, Node3D station, Vector3 seat)
+    {
         var officer=GeneratedCharacterKitDressing.Attach(room,"police-duty-officer","Resident",seat,sheltered:true);
         officer.Basis = station.Basis * officer.Basis;
         officer.Name="PoliceDutyOfficer";

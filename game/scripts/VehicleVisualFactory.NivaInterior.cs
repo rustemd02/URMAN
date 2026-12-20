@@ -4,9 +4,23 @@ namespace Urman.Godot;
 
 public static partial class VehicleVisualFactory
 {
+    // Parked cars use this source directly. SkinRefinement builds a separate
+    // mesh for the driveable car before its upholstery and damage are bound.
+    private static ArrayMesh? _nivaInteriorSource;
+
     private static void BuildNivaInterior(Node3D root, bool district)
     {
-        var cabin = new Batch(root, "NivaInterior", interiorFinishes: true);
+        const string partName = "NivaInterior";
+        const string source = "procedural fitted cabin";
+        if (!district && _nivaInteriorSource is { } cached && GodotObject.IsInstanceValid(cached))
+        {
+            var instance = new MeshInstance3D { Name = partName, Mesh = cached };
+            root.AddChild(instance);
+            instance.SetMeta("assetSource", source);
+            return;
+        }
+
+        var cabin = new Batch(root, partName, interiorFinishes: true);
         // Continuous padded dash, with the live instruments and imported radio
         // inset into it. The old GLB interior is never added to this vehicle.
         if (district)
@@ -107,9 +121,14 @@ public static partial class VehicleVisualFactory
         cabin.Box(new(.151f, .033f, .002f), new(0, 1.578f, -.176f), "9aa8a2", "glass", new(8, 0, 0));
         cabin.RoundedBox(new(.12f, .021f, .07f), new(0, 1.622f, .40f), .008f, "d8d4c4", "plastic");
         cabin.Finish();
+        var interior = root.GetNode<MeshInstance3D>(partName);
         if (!district)
-            cabin.NameCabinSurfaces((ArrayMesh)root.GetNode<MeshInstance3D>("NivaInterior").Mesh);
-        root.GetNode<MeshInstance3D>("NivaInterior").SetMeta("assetSource", "procedural fitted cabin");
+        {
+            var mesh = (ArrayMesh)interior.Mesh;
+            cabin.NameCabinSurfaces(mesh);
+            _nivaInteriorSource = mesh;
+        }
+        interior.SetMeta("assetSource", source);
     }
 
     private static void NivaFrontSeat(Batch cabin, float x, bool driver)

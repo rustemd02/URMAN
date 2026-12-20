@@ -8,6 +8,7 @@ public partial class Act1DemoRoot
 {
     internal const string MansurForestClue = "prologue/mansur-forest-print";
     private Node3D? _photoNivaLapBook;
+    private PhotoBookHands.PassengerSleeves? _photoNivaSleeves;
     private AnimationPlayer? _photoNivaBookClosePose, _photoNivaHandsClosedPose;
     private AnimationPlayer? _photoNivaClosingBook;
     private bool _photoNivaBookRechecked, _photoNivaBookClosedForHome;
@@ -68,8 +69,10 @@ public partial class Act1DemoRoot
             }
         });
 
-        var hands = PhotoBookHands.Create();
+        _photoNivaSleeves = new PhotoBookHands.PassengerSleeves();
+        var hands = PhotoBookHands.Create(_photoNivaSleeves);
         lap.AddChild(hands);
+        _photoNivaSleeves.Fit(lap.Transform, RideCameraRest);
         _photoNivaHandsClosedPose = hands.FindChildren("*", nameof(AnimationPlayer), true, false)
             .OfType<AnimationPlayer>().FirstOrDefault(player => player.HasAnimation("hold_closed"));
         SetPhotoNivaBookPose(hands, _photoNivaBookClosedForHome ? "hold_closed" : "hold_open");
@@ -124,9 +127,12 @@ public partial class Act1DemoRoot
         var step = delta * (_photoNivaPlayer?.ReducedMotion == true ? 8f : 2.8f);
         _photoNivaBookInspection = Mathf.MoveToward(_photoNivaBookInspection, reading ? 1f : 0f, step);
         _photoNivaBookShowing = Mathf.MoveToward(_photoNivaBookShowing, showing ? 1f : 0f, step);
+        // The open cover extends 335 mm left of the print. Keep its grip
+        // within the passenger's reach when he turns the page toward Mansur.
         book.Position = PhotoNivaBookRest.Lerp(new(.47f, 1.28f, .08f), _photoNivaBookInspection)
-            .Lerp(new(.18f, 1.24f, -.12f), _photoNivaBookShowing);
-        book.RotationDegrees = new(0, -32f * _photoNivaBookShowing, 0);
+            .Lerp(new(.29f, 1.20f, .01f), _photoNivaBookShowing);
+        book.RotationDegrees = new(0, -14f * _photoNivaBookShowing, 0);
+        _photoNivaSleeves?.Fit(book.Transform, RideCameraRest);
         if (_driverGazeTarget is { } gaze && IsInstanceValid(gaze))
         {
             // Mansur checks the passenger at the sound of his breath, then
@@ -304,6 +310,7 @@ public partial class Act1DemoRoot
             book.QueueFree();
         }
         _photoNivaLapBook = null;
+        _photoNivaSleeves = null;
         _photoNivaBookClosePose = _photoNivaHandsClosedPose = null;
         _photoNivaClosingBook = null;
         _photoNivaCueState = null;

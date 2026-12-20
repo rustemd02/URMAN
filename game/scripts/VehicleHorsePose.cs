@@ -16,6 +16,10 @@ public partial class VehicleHorsePose : Node3D
     internal sealed class LegState
     {
         internal required LegBinding Binding;
+        // The socket can rise inside the shoulder or rump when bearing weight.
+        // Keep the original walking pivot independent of the last drawn pose.
+        internal Vector3 WalkingHip;
+        internal float StandingSpanSquared, SocketLift;
         internal Vector3 Sole, Normal = Vector3.Up, Start, End, EndNormal = Vector3.Up;
         internal float Swing, Duration = .20f, Error;
         internal bool Moving, Grounded, Reachable, SupportAtSole;
@@ -71,7 +75,15 @@ public partial class VehicleHorsePose : Node3D
             if (binding.Hip.GetParent() != horse || binding.Knee.GetParent() != binding.Hip
                 || binding.Hoof.GetParent() != binding.Knee || binding.UpperLength <= 0 || binding.LowerLength <= 0)
                 throw new ArgumentException("Horse leg must be Hip/Knee/Hoof along local -Y with positive lengths.");
-            _legs.Add(new LegState { Binding = binding });
+            // Slight flex at the carpus, a more pronounced angle at the hock.
+            var flex = Mathf.DegToRad(binding.Hind ? 24f : 10f);
+            var upper = binding.UpperLength;
+            var lower = binding.LowerLength;
+            _legs.Add(new LegState
+            {
+                Binding = binding, WalkingHip = binding.Hip.Position,
+                StandingSpanSquared = upper * upper + lower * lower + 2f * upper * lower * Mathf.Cos(flex)
+            });
         }
         _horse = horse; _head = head; _headRest = head.RotationDegrees;
         SetMeta("presentationOwner", "VehicleHorsePose; no body, no runtime state or save owner");
@@ -152,11 +164,11 @@ public partial class VehicleHorsePose : Node3D
             leg.SupportAtSole = false;
             var binding = leg.Binding;
             var wanted = horsePose * binding.RestSole;
-            var sequence = binding.Hind ? (binding.Hip.Position.X < 0 ? 0 : 2) : (binding.Hip.Position.X < 0 ? 1 : 3);
+            var sequence = binding.Hind ? (leg.WalkingHip.X < 0 ? 0 : 2) : (leg.WalkingHip.X < 0 ? 1 : 3);
             var phase = (phaseValue - sequence * .25f + 1f) % 1f;
             var drift = new Vector2(wanted.X - leg.Sole.X, wanted.Z - leg.Sole.Z).Length();
             var behind = (wanted - leg.Sole).Dot(direction);
-            var overextended = !WithinReach(binding, horsePose, leg.Sole + leg.Normal * SoleDepth, .012f);
+            var overextended = !WithinReach(leg, horsePose, leg.Sole + leg.Normal * SoleDepth, .012f);
             if (!leg.Moving && moving && (phase < .20f && (behind > .025f || yawTravel > .0001f && drift > .045f) || overextended))
             {
                 var lead = Math.Clamp(Math.Abs(speed) * .09f, .08f, .28f);
@@ -166,7 +178,7 @@ public partial class VehicleHorsePose : Node3D
                     if (!Ground(owner, ray, horsePose.Basis, candidate, out var floor, out var normal,
                         out var collider, out var groundRid, out var reason))
                     { leg.Rejection = reason; continue; }
-                    if (!WithinReach(binding, horsePose, floor + normal * SoleDepth, .012f))
+                    if (!WithinReach(leg, horsePose, floor + normal * SoleDepth, .012f))
                     { leg.Rejection = "next supported sole is beyond unstretched joints"; continue; }
                     leg.Start = leg.Sole; leg.End = floor; leg.EndNormal = normal;
                     leg.Collider = collider; leg.GroundRid = groundRid; leg.Swing = 0; leg.Moving = true;
@@ -202,6 +214,10 @@ public partial class VehicleHorsePose : Node3D
                 if (leg.Grounded) { leg.Sole = floor; leg.Normal = normal; }
                 leg.Collider = collider; leg.GroundRid = groundRid; leg.Rejection = reason;
             }
+            var lift = !moving && !leg.Moving && leg.Grounded
+                ? AvailableSocketLift(leg, horsePose) * Mathf.SmoothStep(.96f, .995f, leg.Normal.Y)
+                : 0f;
+            leg.SocketLift = discontinuity ? lift : Mathf.MoveToward(leg.SocketLift, lift, dt * .20f);
             Solve(leg, horsePose, false);
         }
         return new(pose, horsePose, legs, phaseValue, replants, stepsStarted,
@@ -312,23 +328,48 @@ public partial class VehicleHorsePose : Node3D
         return true;
     }
 
-    private static bool WithinReach(LegBinding binding, Transform3D horsePose, Vector3 ankle, float reserve)
+    private static bool WithinReach(LegState leg, Transform3D horsePose, Vector3 ankle, float reserve)
     {
-        var distance = (horsePose * binding.Hip.Position).DistanceTo(ankle);
+        var binding = leg.Binding;
+        var distance = (horsePose * leg.WalkingHip).DistanceTo(ankle);
         return distance < binding.UpperLength + binding.LowerLength - reserve
             && distance > Math.Abs(binding.UpperLength - binding.LowerLength) + .015f;
+    }
+
+    private static float AvailableSocketLift(LegState leg, Transform3D horsePose)
+    {
+        // Solve for vertical travel with both the planted sole and the two
+        // segment lengths fixed. A foot left farther out needs less lift.
+        var span = horsePose * leg.WalkingHip - (leg.Sole + leg.Normal * SoleDepth);
+        var vertical = span.Dot(horsePose.Basis.Y);
+        var extra = leg.StandingSpanSquared - span.LengthSquared();
+        if (extra <= 0f || vertical <= 0f) return 0f;
+        return Mathf.Min(.13f, Mathf.Sqrt(vertical * vertical + extra) - vertical);
     }
 
     private static void Solve(LegState leg, Transform3D horsePose, bool apply)
     {
         var binding = leg.Binding;
-        var hip = horsePose * binding.Hip.Position;
+        var socket = leg.WalkingHip;
+        var hip = horsePose * socket;
         var ankle = leg.Sole + leg.Normal * SoleDepth;
         var offset = ankle - hip;
         var requested = offset.Length();
         var distance = Math.Clamp(requested, Math.Abs(binding.UpperLength - binding.LowerLength) + .002f,
             binding.UpperLength + binding.LowerLength - .002f);
         var direction = requested > .00001f ? offset / requested : Vector3.Down;
+        var solvedAnkle = hip + direction * distance;
+        // Keep the walking solve's ankle and reach limits. Recheck the lift
+        // after rebasing a pending pose, before the lower-leg sweep and draw.
+        if (leg.SocketLift > 0f && distance == requested)
+        {
+            leg.SocketLift = Mathf.Min(leg.SocketLift, AvailableSocketLift(leg, horsePose));
+            socket.Y += leg.SocketLift;
+            hip = horsePose * socket;
+            offset = solvedAnkle - hip;
+            distance = offset.Length();
+            direction = offset / distance;
+        }
         var pole = horsePose.Basis.Z * (binding.Hind ? 1 : -1);
         pole -= direction * pole.Dot(direction);
         if (pole.LengthSquared() < .00001f) pole = horsePose.Basis.X.Cross(direction);
@@ -337,15 +378,14 @@ public partial class VehicleHorsePose : Node3D
             + distance * distance) / (2 * distance);
         var bend = Mathf.Sqrt(Math.Max(0, binding.UpperLength * binding.UpperLength - along * along));
         var knee = hip + direction * along + pole * bend;
-        var solvedAnkle = hip + direction * distance;
         leg.HoofPose = new(FloorBasis(leg.Normal, horsePose.Basis.Z), solvedAnkle);
         leg.KneePose = new(BoneBasis(solvedAnkle - knee, horsePose.Basis.X), knee);
         if (apply)
         {
-            // Exact comparisons only, in the original write order: assigning an
-            // already equal basis/position leaves the identical bone transform,
-            // so a skipped repeated write cannot change the visible skeleton.
+            // Publish the accepted socket before its children. Exact comparisons
+            // avoid invalidating the whole leg while it remains planted.
             var hipBasis = BoneBasis(knee - hip, horsePose.Basis.X);
+            if (binding.Hip.Position != socket) binding.Hip.Position = socket;
             if (binding.Hip.GlobalBasis != hipBasis) binding.Hip.GlobalBasis = hipBasis;
             var kneeOffset = Vector3.Down * binding.UpperLength;
             if (binding.Knee.Position != kneeOffset) binding.Knee.Position = kneeOffset;

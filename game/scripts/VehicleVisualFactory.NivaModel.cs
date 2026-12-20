@@ -20,6 +20,7 @@ public static partial class VehicleVisualFactory
     public static void ClearCacheForHeadlessTests()
     {
         _nivaModel = null;
+        _nivaInteriorSource = null;
         ModelMaterials.Clear();
         NivaMeshes.Clear();
         // VIS-105 glass/snow finishes live in the same retained-material cache.

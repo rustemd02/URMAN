@@ -85,13 +85,13 @@ public partial class VehicleNivaCabin : Node3D
     public static readonly Vector3 WiperOuterRight = OnWindscreen(.506f, 1.202f);
     private static Vector3 OnWindscreen(float x, float y)
         => new(x, y, WindscreenBottomLeft.Z + (y - WindscreenBottomLeft.Y) * .318f / .389f);
-    public const float WiperSweepRadians = 1.53f;   // ~88 degrees of upward sweep
+    public const float WiperSweepRadians = 1.58f;   // each tip finishes above its own spindle
     public const float WiperCycleSeconds = 1.45f;   // out stroke, return and pause
     // --- snow model -----------------------------------------------------------
     public const float SnowStartAmount = .12f;      // a parked car already carries a dusting
     public const float SnowBaseRatePerSecond = .0042f;
     public const float WipeAreaRefillSeconds = 70f; // cleared sector refills in about a minute
-    public const float SnowMaxAlpha = .85f;         // never fully blocks the driver's view
+    public const float SnowMaxAlpha = .64f;         // never fully blocks the driver's view
     private const float SurfaceSampleSeconds = .6f;
     private const float MaxSpeedForSnow = 7f;       // the Niva's authored top speed
     private const float SnowRoadFactor = 1f;
@@ -491,6 +491,10 @@ public static partial class VehicleVisualFactory
         tool.SetNormal(VehicleNivaCabin.WindscreenNormal);
         tool.SetTangent(new Plane(Vector3.Right, 1f));
         tool.SetUV(new Vector2(u, v));
+        // UV stretches the trapezoid into a rectangle. Keep separate metre
+        // coordinates on the glass so both wipes follow the actual spindles.
+        var up = Vector3.Right.Cross(VehicleNivaCabin.WindscreenNormal);
+        tool.SetUV2(new Vector2(position.X, (position - VehicleNivaCabin.WiperPivotLeft).Dot(up)));
         tool.AddVertex(position);
     }
 
@@ -581,31 +585,16 @@ public static partial class VehicleVisualFactory
 
     private static Shader BuildSnowShader()
     {
-        // In-plane basis: X = world X, U = the glass's own up direction.
-        var up = (VehicleNivaCabin.WindscreenTopLeft - VehicleNivaCabin.WindscreenBottomLeft).Normalized();
-        var shear = -up.X / up.Y;
-        var squash = up.Y;
+        var up = Vector3.Right.Cross(VehicleNivaCabin.WindscreenNormal);
         var leftDirection = VehicleNivaCabin.WiperOuterLeft - VehicleNivaCabin.WiperPivotLeft;
         var rightDirection = VehicleNivaCabin.WiperOuterRight - VehicleNivaCabin.WiperPivotRight;
         var parkLeft = Mathf.Atan2(leftDirection.Dot(up), leftDirection.X);
         var parkRight = Mathf.Atan2(rightDirection.Dot(up), rightDirection.X);
-        var pivotLeftU = (VehicleNivaCabin.WiperPivotLeft.X - VehicleNivaCabin.WindscreenBottomLeft.X)
-            / (VehicleNivaCabin.WindscreenBottomRight.X - VehicleNivaCabin.WindscreenBottomLeft.X);
-        var pivotRightU = (VehicleNivaCabin.WiperPivotRight.X - VehicleNivaCabin.WindscreenBottomLeft.X)
-            / (VehicleNivaCabin.WindscreenBottomRight.X - VehicleNivaCabin.WindscreenBottomLeft.X);
-        var pivotV = (VehicleNivaCabin.WiperPivotLeft.Y - VehicleNivaCabin.WindscreenBottomLeft.Y)
-            / (VehicleNivaCabin.WindscreenTopLeft.Y - VehicleNivaCabin.WindscreenBottomLeft.Y);
-        var xSpan = VehicleNivaCabin.WindscreenBottomRight.X - VehicleNivaCabin.WindscreenBottomLeft.X;
-        var ySpan = VehicleNivaCabin.WindscreenTopLeft.Y - VehicleNivaCabin.WindscreenBottomLeft.Y;
         var code = SnowShaderTemplate
             .Replace("__SWEEP__", Num(VehicleNivaCabin.WiperSweepRadians))
-            .Replace("__X_SPAN__", Num(xSpan))
-            .Replace("__Y_SPAN__", Num(ySpan))
-            .Replace("__SHEAR__", Num(shear))
-            .Replace("__SQUASH__", Num(squash))
-            .Replace("__PIVOT_UL__", Num(pivotLeftU))
-            .Replace("__PIVOT_UR__", Num(pivotRightU))
-            .Replace("__PIVOT_V__", Num(pivotV))
+            .Replace("__PIVOT_L__", Num(VehicleNivaCabin.WiperPivotLeft.X))
+            .Replace("__PIVOT_R__", Num(VehicleNivaCabin.WiperPivotRight.X))
+            .Replace("__REACH__", Num(leftDirection.Length() - .015f))
             .Replace("__PARK_L__", Num(parkLeft))
             .Replace("__PARK_R__", Num(parkRight))
             .Replace("__MAX_ALPHA__", Num(VehicleNivaCabin.SnowMaxAlpha));
@@ -627,16 +616,11 @@ uniform vec3 snow_mood = vec3(1.0);
 uniform float roughness_value : hint_range(0.0, 1.0) = 0.93;
 
 const float SWEEP = __SWEEP__;
-const float X_SPAN = __X_SPAN__;
-const float Y_SPAN = __Y_SPAN__;
-const float SHEAR = __SHEAR__;
-const float SQUASH = __SQUASH__;
-const float PIVOT_UL = __PIVOT_UL__;
-const float PIVOT_UR = __PIVOT_UR__;
-const float PIVOT_V = __PIVOT_V__;
+const float PIVOT_L = __PIVOT_L__;
+const float PIVOT_R = __PIVOT_R__;
 const float PARK_L = __PARK_L__;
 const float PARK_R = __PARK_R__;
-const float REACH = 0.455;
+const float REACH = __REACH__;
 
 float cabin_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -650,39 +634,21 @@ float cabin_noise(vec2 p) {
 
 float wrap_pi(float angle) { return mod(angle + 3.14159265, 6.2831853) - 3.14159265; }
 
-// Plane coordinates from UV: X along the glass, Y up along its own slope.
-vec2 plane_from_uv(float u, float v, float pivot_u) {
-    float dx = (u - pivot_u) * X_SPAN;
-    float dy = (v - PIVOT_V) * Y_SPAN;
-    return vec2(dx - dy * SHEAR, dy / SQUASH);
-}
-
-float sector_radial(vec2 plane) { return 1.0 - smoothstep(REACH - 0.06, REACH, length(plane)); }
-
-// The wiped sector of one blade, without any wipe progress: only the angular
-// span the blade actually sweeps is ever cleared by the persistent area.
-float sector_bounds(vec2 plane, float park, float side) {
-    float angle = atan(plane.y, plane.x);
-    float s = wrap_pi(side * (park - angle)) / SWEEP;
-    return sector_radial(plane) * step(0.0, s) * step(s, 1.0);
-}
-
-// How much of the fragment's angular sector the current pass has cleared.
-float sector_clear(vec2 plane, float park, float side, float progress) {
-    float angle = atan(plane.y, plane.x);
-    float s = wrap_pi(side * (park - angle)) / SWEEP;
-    float swept = step(0.0, s) * step(s, 1.0) * smoothstep(s - 0.10, s + 0.015, progress);
-    return sector_radial(plane) * swept;
+float blade_clear(vec2 plane, float park, float side) {
+    float radius = length(plane);
+    float s = wrap_pi(side * (park - atan(plane.y, plane.x))) / SWEEP;
+    // The rubber pushes a soft ridge at the limit of travel. Keep its
+    // width constant on the glass, including near the pivots.
+    float edge = (1.0 - s) * SWEEP * radius;
+    float sector = step(0.0, s) * smoothstep(-0.018, 0.008, edge)
+        * (1.0 - smoothstep(REACH - 0.03, REACH, radius));
+    float swept = smoothstep(s - 0.045, s + 0.015, wipe_progress);
+    return sector * max(wipe_area, swept);
 }
 
 void fragment() {
-    vec2 plane_left = plane_from_uv(UV.x, UV.y, PIVOT_UL);
-    vec2 plane_right = plane_from_uv(UV.x, UV.y, PIVOT_UR);
-    float cleared_blade = max(sector_clear(plane_left, PARK_L, 1.0, wipe_progress),
-                              sector_clear(plane_right, PARK_R, -1.0, wipe_progress));
-    float cleared_area = max(sector_bounds(plane_left, PARK_L, 1.0),
-                             sector_bounds(plane_right, PARK_R, -1.0)) * wipe_area;
-    float cleared = clamp(max(cleared_blade, cleared_area), 0.0, 1.0);
+    float cleared = max(blade_clear(UV2 - vec2(PIVOT_L, 0.0), PARK_L, 1.0),
+                        blade_clear(UV2 - vec2(PIVOT_R, 0.0), PARK_R, -1.0));
     float grain = cabin_noise(UV * vec2(26.0, 9.0)) * 0.65 + cabin_noise(UV * vec2(71.0, 23.0) + 17.0) * 0.35;
     float drift = 1.0 - smoothstep(0.0, 0.8, UV.y);
     float borders = smoothstep(0.0, 0.06, UV.x) * (1.0 - smoothstep(0.94, 1.0, UV.x))

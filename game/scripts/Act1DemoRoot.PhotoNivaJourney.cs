@@ -52,9 +52,10 @@ public partial class Act1DemoRoot
 
     private bool UpdatePhotoNivaJourney(float delta)
     {
-        // The second inspection usually ends after the 16 s montage gate.
-        // Leave time to answer when the player first looks up from the print.
-        if (_photoNivaBookRechecked && _photoNivaLanguageOfferUntil < 0f
+        // Keep the offer while the passenger is looking at Mansur, including
+        // the moment the village finishes loading. Looking away restores the
+        // normal cut after a short grace period. Enter always remains available.
+        if (_photoNivaBookRechecked && (_photoNivaLanguageOfferUntil < 0f || CanOfferPhotoNivaLanguage)
             && !_photoNivaBookClosedForHome && _photoNivaDriveElapsed >= _photoNivaNextBarkReady
             && !PhotoNivaBookInUse && _bridge is { HasNivaLanguageResponse: false })
             _photoNivaLanguageOfferUntil = _photoNivaDriveElapsed + 7f;
@@ -102,7 +103,7 @@ public partial class Act1DemoRoot
     private void PresentParkedPhotoNiva(bool speak = true)
     {
         ReleasePrologueOverlay();
-        BuildPrologueOverlay("выйти из Нивы", "interact");
+        BuildPrologueOverlay(skipText: string.Empty);
         BuildPhotoNivaLapBook();
         if (speak)
             ShowPrologueCaption(_photoNivaPhotoShown

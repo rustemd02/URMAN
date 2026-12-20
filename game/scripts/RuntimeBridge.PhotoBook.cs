@@ -281,7 +281,7 @@ public partial class RuntimeBridge
             : cellarOrigin ? "Вернитесь к двери сухих сеней семейного дома."
                 : houseOrigin ? "Вернитесь во двор семейного дома к наружному окну со снимка."
                     : commonOrigin ? "Вернитесь к месту общего снимка у берега и найдите три ориентира."
-                        : riverOrigin ? "Вернитесь к старому подходу к мосткам на берегу."
+                        : riverOrigin ? "Подойдите к трём сваям на берегу."
                             : "Вернитесь к домашнему столу с книгой.";
         var world = GetTree().GetFirstNodeInGroup("act1_connected_world") as Act1ConnectedWorld;
         if (world is null)
@@ -356,14 +356,14 @@ public partial class RuntimeBridge
                 : cellarOrigin ? "Встаньте на свободное место перед дверью сухих сеней."
                     : houseOrigin ? "Встаньте на свободное место во дворе у наружного окна семейного дома."
                         : commonOrigin ? "Встаньте на свободное место у точки общего снимка на берегу."
-                            : riverOrigin ? "Встаньте на свободное место у старого подхода к мосткам."
+                            : riverOrigin ? "Встаньте на берегу возле трёх свай."
                                 : "Встаньте на свободное место у домашнего стола.";
         if (outOfReach) return forestOrigin
             ? "Подойдите ближе к трём стволам на опушке."
             : cellarOrigin ? "Подойдите ближе к двери сухих сеней семейного дома."
                 : houseOrigin ? "Подойдите ближе к наружному окну семейного дома со стороны двора."
                     : commonOrigin ? "Подойдите ближе к месту общего снимка у берега."
-                        : riverOrigin ? "Подойдите ближе к старому подходу к мосткам на берегу."
+                        : riverOrigin ? "Подойдите ближе к трём сваям на берегу."
                             : "Подойдите ближе к домашнему столу с книгой.";
         if (!revisit && !IsFacingPhotoBookEntry(player, facingPoint ?? anchor.GlobalPosition))
             return forestOrigin ? "Закройте альбом и повернитесь к трём стволам на опушке."

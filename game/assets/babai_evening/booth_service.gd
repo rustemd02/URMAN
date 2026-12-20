@@ -84,6 +84,7 @@ func sit(cam):
 	menu=true
 	look=Vector2.ZERO
 	view=Camera3D.new()
+	view.add_to_group("canteen_seat_camera")
 	cafe.add_child(view)
 	view.global_transform=cam.global_transform
 	view.fov=cam.fov

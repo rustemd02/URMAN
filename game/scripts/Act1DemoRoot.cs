@@ -2249,6 +2249,8 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
     {
         if (_player?.ModalOpen == true || MainMenuVisible || IntroVisible || _endingShown
             || _pauseMenu?.IsOpen == true || _photoNivaDriving || _introReplay || _photoWorldReplay) return true;
+        if (_player?.VehicleControlled == true
+            || GetViewport().GetCamera3D()?.IsInGroup("canteen_seat_camera") == true) return true;
         // The forest prologue has no tasks and no waypoint: only the prints.
         if (_bridge?.ActiveSceneId == "urman.fullgame:scene/pw-prologue") return true;
         if (_bridge is { } bridge && GodotObject.IsInstanceValid(bridge)

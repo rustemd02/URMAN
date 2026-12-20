@@ -327,7 +327,9 @@ public partial class Act1ConnectedWorld
 
     // The mosque entrance is graded twice, with a terrain reset in between.
     // Hold the clipped street faces at that frontage until the second pass.
-    private static readonly Rect2 MosqueStreetGrade = new(-3.5f, 37f, 7f, 27f);
+    // Include the delivery lane between the market and the mosque. Its
+    // far shoulder shares the final terrain triangles with the mosque yard.
+    private static readonly Rect2 MosqueStreetGrade = new(-3.5f, 37f, 16.5f, 27f);
     private readonly List<Action<Vector3[]>> _pendingMosqueStreets = [];
 
     private void FinishMosqueStreets(Vector3[] contact, Transform3D toWorld)
@@ -348,6 +350,7 @@ public partial class Act1ConnectedWorld
             frontage.Add(a); frontage.Add(b); frontage.Add(c);
         }
         var street = frontage.ToArray();
+        _marketParkingGround = street;
         foreach (var finish in _pendingMosqueStreets) finish(street);
         _pendingMosqueStreets.Clear();
     }
@@ -586,7 +589,7 @@ public partial class Act1ConnectedWorld
         {
             var batch = Asphalt(road) ? street : road.FootOnly ? walks : road.Width >= 3.5f ? main : lanes;
             var points = road.Points;
-            var sides = LaneMiterOffsets(points);
+            var sides = LaneMiterOffsets(road, roads);
             var half = road.Width * .5f;
             // Put samples at the wheel tracks, independently of street width.
             // A narrow path only needs a centre, two banks and two shoulders.
@@ -645,15 +648,31 @@ public partial class Act1ConnectedWorld
             roads.Where(r => !r.FootOnly && r.Width < 3.5f).Select(r => r.Id));
     }
 
-    private static Vector2[] LaneMiterOffsets(Vector2[] points)
+    // At the change of width both street sections and the parking apron
+    // need the same bisector. Independent square caps leave a wedge of snow.
+    private static Vector2[] LaneMiterOffsets(FarBankRoad road, FarBankRoad[] roads)
+    {
+        var points = road.Points;
+        if (road.Id == "east-lane-market"
+            && Array.Find(roads, r => r.Id == "east-lane")?.Points is { Length: > 1 } next
+            && points[^1].IsEqualApprox(next[0]))
+            return LaneMiterOffsets(points, after: next[1]);
+        if (road.Id == "east-lane"
+            && Array.Find(roads, r => r.Id == "east-lane-market")?.Points is { Length: > 1 } previous
+            && points[0].IsEqualApprox(previous[^1]))
+            return LaneMiterOffsets(points, before: previous[^2]);
+        return LaneMiterOffsets(points);
+    }
+
+    private static Vector2[] LaneMiterOffsets(Vector2[] points, Vector2? before = null, Vector2? after = null)
     {
         var sides = new Vector2[points.Length];
         var closed = points.Length > 2 && points[0].IsEqualApprox(points[^1]);
         for (var index = 0; index < points.Length; index++)
         {
             var point = points[index];
-            var previous = index == 0 ? (closed ? points[^2] : point) : points[index - 1];
-            var next = index == points.Length - 1 ? (closed ? points[1] : point) : points[index + 1];
+            var previous = index == 0 ? (closed ? points[^2] : before ?? point) : points[index - 1];
+            var next = index == points.Length - 1 ? (closed ? points[1] : after ?? point) : points[index + 1];
             var incoming = (point - previous).Normalized();
             var outgoing = (next - point).Normalized();
             if (incoming == Vector2.Zero) incoming = outgoing;

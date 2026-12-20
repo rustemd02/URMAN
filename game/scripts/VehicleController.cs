@@ -211,7 +211,16 @@ public partial class VehicleController : CharacterBody3D
                     PresentationRepeatAvailable = () => Driver is null,
                     PresentationRepeat = () => _fleet.TryEnter(this) };
                 _entry.SetMeta("vehicleId", definition.Id);
-                _entry.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(.22f, .76f, .78f) } });
+                var doorSize = new Vector3(.22f, .76f, .78f);
+                if (definition.Kind == VehicleKind.Niva)
+                {
+                    // Match door_card in generate_niva.py and the window above
+                    // it. A standing driver can aim at the glass or the handle.
+                    _entry.Position = new(_entry.Position.X, 1.10f, -.08f);
+                    doorSize = new(.22f, 1.04f, 1.06f);
+                    _entry.PresentationGate = () => _fleet.WithinEntryReach(this);
+                }
+                _entry.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = doorSize } });
                 AddChild(_entry);
                 _mechanical = new VehicleMechanicalAudio { Name = "MechanicalAudio" }; AddChild(_mechanical);
                 // The Niva gets the real drivetrain (vendored GEVP-derived model); the
@@ -330,7 +339,7 @@ public partial class VehicleController : CharacterBody3D
             NivaSwitch(key.PhysicalKeycode);
         if (inputEvent is InputEventMouseMotion motion)
         {
-            _lookYaw = Mathf.Clamp(_lookYaw - motion.ScreenRelative.X * player.MouseSensitivity, -125f, 125f);
+            _lookYaw = ClampDriverYaw(_lookYaw - motion.ScreenRelative.X * player.MouseSensitivity);
             _pitch = Mathf.Clamp(_pitch - motion.ScreenRelative.Y * player.MouseSensitivity, -67f, 65f);
         }
     }
@@ -421,7 +430,7 @@ public partial class VehicleController : CharacterBody3D
         { ParkingBrake = !ParkingBrake; _fleet.MarkDirty(); }
         _engineWarmup = Math.Max(0, _engineWarmup - dt);
         var look = Input.GetVector("look_left", "look_right", "look_up", "look_down");
-        _lookYaw = Mathf.Clamp(_lookYaw - look.X * player.GamepadLookSpeed * dt, -125, 125);
+        _lookYaw = ClampDriverYaw(_lookYaw - look.X * player.GamepadLookSpeed * dt);
         _pitch = Mathf.Clamp(_pitch - look.Y * player.GamepadLookSpeed * dt, -67, 65);
         var throttle = Input.GetAxis("move_backward", "move_forward");
         var brake = InputMap.HasAction("jump") && Input.IsActionPressed("jump");
@@ -575,8 +584,8 @@ public partial class VehicleController : CharacterBody3D
                     footBrake, braking, desired, actual, decision, finalDecision);
             if (Math.Abs(Speed) >= 2.0f && GetSlideCollisionCount() > 0)
             {
-                var collider = BlockingContact(planar);
-                ReportPoweredStop(throttle, braking, "wall", "", collider);
+                var collider = BlockingContact(planar, out var point, out var normal);
+                ReportPoweredStop(throttle, braking, "wall", "", collider, point, normal);
                 HardStop?.Invoke(this, Math.Abs(Speed), collider);
             }
             Speed = 0; lateral = 0; _mechanics?.BlockMotion(); CollisionStops++;
@@ -592,8 +601,9 @@ public partial class VehicleController : CharacterBody3D
 
     // The first slide can be the tyre support. Match the impact to the wall
     // opposing the requested motion, including reverse and lateral drift.
-    private Node? BlockingContact(Vector3 motion)
+    private Node? BlockingContact(Vector3 motion, out Vector3 point, out Vector3 wallNormal)
     {
+        point = wallNormal = default;
         var up = UpDirection;
         var wallLimit = Mathf.Cos(FloorMaxAngle);
         var strongest = 0f;
@@ -609,19 +619,24 @@ public partial class VehicleController : CharacterBody3D
                 if (closing <= strongest || contact.GetCollider(i) is not Node node) continue;
                 strongest = closing;
                 obstacle = node;
+                point = contact.GetPosition(i);
+                wallNormal = normal;
             }
         }
         return obstacle;
     }
 
     private double _nextPoweredStopLog;
-    private void ReportPoweredStop(float throttle, bool braking, string cause, string reason, Node? obstacle = null)
+    private void ReportPoweredStop(float throttle, bool braking, string cause, string reason, Node? obstacle = null,
+        Vector3 point = default, Vector3 normal = default)
     {
         if (_mechanics is null || braking || !EngineRunning || throttle < .1f || Speed < 2f
             || _driveTime < _nextPoweredStopLog) return;
         _nextPoweredStopLog = _driveTime + 1;
         var path = obstacle is { } hit && hit.IsInsideTree() ? hit.GetPath().ToString() : "-";
-        GD.Print(FormattableString.Invariant($"niva-powered-stop|cause={cause}|speed={Speed:F2}|gas={throttle:F2}|x={GlobalPosition.X:F2}|z={GlobalPosition.Z:F2}|obstacle={path}|reason={reason}"));
+        var contact = obstacle is null ? string.Empty
+            : FormattableString.Invariant($"|yaw={GlobalRotationDegrees.Y:F2}|point={point.X:F3},{point.Y:F3},{point.Z:F3}|normal={normal.X:F3},{normal.Y:F3},{normal.Z:F3}");
+        GD.Print(FormattableString.Invariant($"niva-powered-stop|cause={cause}|speed={Speed:F2}|gas={throttle:F2}|x={GlobalPosition.X:F2}|z={GlobalPosition.Z:F2}|obstacle={path}|reason={reason}{contact}"));
     }
 
     private void CaptureCollisionStop(Transform3D beforePose, float beforeSpeed, Vector3 beforeVelocity,
@@ -707,6 +722,9 @@ public partial class VehicleController : CharacterBody3D
         GD.Print("act1-vehicle-collision-stop: " + _firstCollisionStop.ToJsonString());
     }
 
+    private float ClampDriverYaw(float yaw) =>
+        Mathf.Clamp(yaw, Definition.Kind == VehicleKind.Niva ? -180f : -125f, 125f);
+
     private void AttachDriver()
     {
         if (Driver is not { } player) return;
@@ -714,16 +732,23 @@ public partial class VehicleController : CharacterBody3D
         if (_appliedDriverFov != player.ConfiguredFieldOfView)
             _camera.Fov = _appliedDriverFov = player.ConfiguredFieldOfView;
         var lean = DriverViewLean;
-        _look.RotationDegrees = new(_pitch + lean.Y,_lookYaw,lean.X);
+        // A held shoulder check must not replace the driver's own view.
+        var checkingRear = Definition.Kind == VehicleKind.Niva && !_controlsNeedRelease
+            && !_fleet.Suspended && !player.ModalOpen && Input.IsActionPressed("sprint");
+        var yaw = checkingRear ? -175f : _lookYaw;
+        var pitch = checkingRear ? -2f : _pitch;
+        _look.RotationDegrees = new(pitch + lean.Y, yaw, lean.X);
         if (Definition.Kind == VehicleKind.Niva)
         {
             // From the road view all three pads line up with the horn and
             // spokes. Sit back only while deliberately looking down at them.
             // Track the player's angles directly, without suspension motion,
             // inertia or a tween that could survive a reset or reduced motion.
-            var down = Mathf.SmoothStep(30f, 60f, -_pitch);
-            var forward = 1f - Mathf.SmoothStep(32f, 68f, Mathf.Abs(_lookYaw));
-            _camera.Position = _look.Basis.Inverse() * (Vector3.Back * (.16f * down * forward));
+            var down = Mathf.SmoothStep(30f, 60f, -pitch);
+            var forward = 1f - Mathf.SmoothStep(32f, 68f, Mathf.Abs(yaw));
+            // Look between the headrests through the hatch glass.
+            var shoulder = new Vector3(.28f, .03f, .09f) * Mathf.SmoothStep(118f, 167f, -yaw);
+            _camera.Position = _look.Basis.Inverse() * (shoulder + Vector3.Back * (.16f * down * forward));
         }
     }
 
@@ -949,7 +974,7 @@ public partial class VehicleController : CharacterBody3D
         var drive = !EngineRunning ? $"{KeyHint("crouch")} Ручник"
             : ParkingBrake ? $"{KeyHint("crouch")} Снять с ручника"
             : $"{KeyHint("move_forward")} Вперёд   {KeyHint("move_backward")} Назад";
-        return $"{KeyHint("carry_use")} {engine}   ·   {drive}   ·   {KeyHint("interact")} Выйти   ·   {NivaHelpHint}";
+        return $"{KeyHint("carry_use")} {engine}   ·   {drive}   ·   {KeyHint("sprint")} Оглянуться   ·   {KeyHint("interact")} Выйти   ·   {NivaHelpHint}";
     }
 
     internal string MovingHint()
@@ -980,6 +1005,7 @@ public partial class VehicleController : CharacterBody3D
         return Definition.DisplayName+" · "+state+(ParkingBrake?" · "+parking:"")
             +"\n"+H("move_forward")+"/"+H("move_backward")+(horse?" вперёд / осадить · ":" газ / тормоз / назад · ")
                 +H("move_left")+"/"+H("move_right")+(horse?" направить":" поворот")
+            +(Definition.Kind==VehicleKind.Niva?" · "+H("sprint")+" оглянуться":"")
             +"\n"+H("carry_use")+" "+engine+" · "+H("jump")+(horse?" придержать · ":" тормоз · ")
                 +H("crouch")+" "+parking+" · "+H("interact")+" выйти"
             +(Definition.Kind!=VehicleKind.HorseCart?" · "+H("carry_rotate")+" фары · "

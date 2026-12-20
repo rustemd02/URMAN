@@ -77,6 +77,7 @@ public static partial class VehicleVisualFactory
         var head=new Node3D{Name="HorseHead",Position=new(0,1.99f,-2.48f)};horse.AddChild(head);
         BuildHorseHead(head,coat);
 
+        var hoofShade=CreateHoofShade();
         var legs=new List<Node3D>();var bindings=new List<VehicleHorsePose.LegBinding>();
         foreach(var side in new[]{-1f,1f})foreach(var hind in new[]{false,true})
         {
@@ -84,9 +85,16 @@ public static partial class VehicleVisualFactory
             var upper=hind ? .59f : .60f;const float lower=.52f;
             var hip=new Node3D{Name="HorseLeg"+legs.Count,Position=new(x,hind?1.14f:1.12f,z)};horse.AddChild(hip);
             var thigh=new Batch(hip,hind?"ThighAndHock":"ForearmAndKnee");
+            // Round the upper leg past the pivot. It covers the rotating
+            // cap of the cannon, whose vertices also define the contact query.
+            var joint=hind ? .090f : .074f;
             thigh.Loft(new[]{S(.085f,0,hind ? .145f : .105f,hind ? .17f : .115f),
                 S(-upper*.23f,0,hind ? .13f : .095f,hind ? .145f : .11f),
-                S(-upper*.66f,0,.061f,.07f),S(-upper,0,.060f,hind ? .078f : .062f)},coat,"horse_coat",14);
+                S(-upper*.66f,0,.061f,.070f),S(-upper+.100f,0,.057f,joint*.86f),
+                S(-upper+.053f,0,.062f,joint*.94f),S(-upper+.019f,0,.067f,joint),
+                S(-upper,0,.069f,joint),S(-upper-joint*.40f,0,.063f,joint*.92f),
+                S(-upper-joint*.72f,0,.048f,joint*.71f),S(-upper-joint*.93f,0,.024f,joint*.38f),
+                S(-upper-joint,0,.005f,.006f)},coat,"horse_coat",14);
             thigh.Finish();
             var knee=new Node3D{Name=hind?"Hock":"Knee",Position=Vector3.Down*upper};hip.AddChild(knee);
             var cannon=new Batch(knee,"CannonAndFetlock");
@@ -99,19 +107,80 @@ public static partial class VehicleVisualFactory
                 S(-.105f,.006f,VehicleHorsePose.SoleHalfWidth,VehicleHorsePose.SoleHalfLength),
                 S(-VehicleHorsePose.SoleDepth,0,VehicleHorsePose.SoleHalfWidth,VehicleHorsePose.SoleHalfLength)},
                 "302d25","hoof",VehicleHorsePose.SoleSegments,crossSectionAcross:Vector3.Back);hoofMesh.Finish();
+            // The hoof already follows the accepted floor normal. This short
+            // projection clears the ground during the 60 mm swing.
+            if(hoofShade is not null)hoof.AddChild(new Decal
+            {
+                Name="HoofContactShade",TextureAlbedo=hoofShade,
+                Position=Vector3.Down*VehicleHorsePose.SoleDepth,
+                Size=new(VehicleHorsePose.SoleHalfWidth*4f,.040f,VehicleHorsePose.SoleHalfLength*3.7f),
+                DistanceFadeEnabled=true,DistanceFadeBegin=12f,DistanceFadeLength=6f
+            });
             legs.Add(hip);bindings.Add(new(hip,knee,hoof,upper,lower,new(x,0,z+(hind ? .025f : -.04f)),hind));
         }
         var pose=new VehicleHorsePose{Name="SupportedHorsePose"};horse.AddChild(pose);
         pose.Configure(horse,bindings,head);
+        // The cart's static lines and the two moving spans keep their exact
+        // endpoints. The fittings belong to neither collision source mesh.
+        var fittings=new Batch(horse,"ReinGuides");
+        fittings.Loft(new[]{S(1.580f,-.97f,.130f,.021f),S(1.597f,-1.025f,.198f,.033f),
+            S(1.599f,-1.083f,.198f,.035f),S(1.586f,-1.137f,.137f,.024f)},"44392a","leather",16);
         var reins=new List<Node3D>();var from=new List<Vector3>();var to=new List<Vector3>();
         foreach(var side in new[]{-1f,1f})
         {
             var rein=new Node3D{Name=side<0?"LeftRein":"RightRein"};horse.AddChild(rein);
             var strap=new Batch(rein,"ReinLeather");strap.Cylinder(.009f,1,Vector3.Zero,"3d3529","leather");strap.Finish();
-            reins.Add(rein);from.Add(new(side*.25f,1.72f,-1.05f));to.Add(new(side*.145f,-.21f,-.32f));
+            var guide=new Vector3(side*.25f,1.72f,-1.05f);
+            BuildReinFittings(fittings,side,guide);
+            reins.Add(rein);from.Add(guide);to.Add(new(side*.145f,-.21f,-.32f));
         }
+        fittings.Finish();
+        var detail=horse.GetNode<MeshInstance3D>("ReinGuides");
+        detail.VisibilityRangeEnd=28f;
+        detail.VisibilityRangeEndMargin=4f;
         pose.ConfigureReins(reins,from,to);
         return (legs,head,pose);
+    }
+
+    private static GradientTexture2D? CreateHoofShade()
+    {
+        if(DisplayServer.GetName()=="headless" || PainterlyMaterialLibrary.SuppressTextureLoadsForHeadlessTests)
+            return null;
+        // One small radial texture for all four feet, like the chassis shade.
+        return new GradientTexture2D
+        {
+            Width=64,Height=64,Fill=GradientTexture2D.FillEnum.Radial,
+            FillFrom=new(.5f,.5f),FillTo=new(1f,.5f),
+            Gradient=new Gradient
+            {
+                Offsets=[0f,.46f,.78f,1f],
+                Colors=[new Color("111923df"),new Color("151e2bc1"),new Color("18223366"),new Color("18223300")]
+            }
+        };
+    }
+
+    private static void BuildReinFittings(Batch fittings,float side,Vector3 guide)
+    {
+        // A broad leather stay joins the breeching and the pad over the back.
+        // The line rests against the lower inside edge of the metal ring.
+        fittings.Loft(new[]{S(1.178f,-1.020f,.015f,.026f,side*.334f),
+            S(1.303f,-1.033f,.014f,.029f,side*.327f),S(1.433f,-1.047f,.016f,.034f,side*.281f),
+            S(1.542f,guide.Z,.029f,.042f,side*.221f),S(1.589f,guide.Z,.047f,.046f,side*.200f),
+            S(1.630f,guide.Z,.037f,.038f,side*.212f),S(1.670f,guide.Z,.020f,.023f,side*.238f),
+            S(guide.Y-.014f,guide.Z,.013f,.014f,guide.X)},"44392a","leather",12);
+        fittings.Ring(.024f,.005f,guide+Vector3.Up*.010f,"8a8169","metal");
+
+        // Continue CartAndHarness's line over the cushion (top 1.1325 m).
+        // The loose end falls over the rear edge and is pinned to the wood.
+        var x=side*.185f;
+        fittings.Loft(new[]{S(1.240f,.340f,.009f,.009f,side*.150f),
+            S(1.232f,.361f,.010f,.008f,side*.149f),S(1.215f,.381f,.011f,.007f,side*.150f),
+            S(1.184f,.395f,.011f,.007f,side*.154f),S(1.154f,.404f,.011f,.007f,side*.159f),
+            S(1.141f,.414f,.011f,.007f,side*.165f),S(1.139f,.432f,.011f,.007f,side*.172f),
+            S(1.133f,.449f,.011f,.007f,side*.178f),S(1.112f,.460f,.011f,.007f,side*.182f),
+            S(1.070f,.467f,.011f,.007f,x),S(1.026f,.466f,.012f,.007f,x),
+            S(1.014f,.466f,.009f,.006f,x)},"3d3529","leather",10);
+        fittings.Disc(.008f,.020f,new(x,1.034f,.467f),"8a8169",true);
     }
 
     private static void BuildHorseHead(Node3D head,string coat)

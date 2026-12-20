@@ -8,7 +8,7 @@ public partial class Act1ConnectedWorld
     private void BuildYardMechanisms(Node3D core, CarryCoordinator carry)
     {
         SeatGroundedYardItems(carry);
-        SeatServicePathCrate(carry.Items.Single(item => item.ItemId == "carry-gap-crate"));
+        SeatServicePathCrate(core, carry.Items.Single(item => item.ItemId == "carry-gap-crate"));
         var yard = new Node3D { Name = "YardRepairCorner", Position = YardGround(-30.9f, 1.8f) };
         core.AddChild(yard);
         for (var x = -1; x <= 1; x += 2)
@@ -466,14 +466,47 @@ public partial class Act1ConnectedWorld
         }
     }
 
-    private static void SeatServicePathCrate(CarryableProp crate)
+    private static void SeatServicePathCrate(Node3D core, CarryableProp crate)
     {
-        // The FAP path has its own visible plank surface above the terrain.
-        SeatAuthoredCarryOnSurface(crate, .030f);
+        // Fit once, before the coordinator restores any held or placed item.
+        // The planks stay with the clinic when the crate leaves this spot.
+        var top = SeatAuthoredCarryOnSurface(crate, .030f);
         crate.SetMeta("authoredPlacementOwner", "FAP east service timber path");
+        var path = core.GetNode<Node3D>("FapExterior/FapServiceExplorationPresentation");
+        var size = new Vector3(crate.Size.X + .20f, .08f, crate.Size.Z + .30f);
+        const int count = 5;
+        var board = new Vector3(size.X, size.Y, size.Z / count);
+        var timber = new ArrayMesh();
+        for (var finish = 0; finish < 2; finish++)
+        {
+            using var tool = new SurfaceTool();
+            tool.Begin(Mesh.PrimitiveType.Triangles);
+            tool.SetMaterial(PainterlyMaterialLibrary.ForColor(finish == 0 ? "806b55" : "735f4a", "wood"));
+            for (var i = finish; i < count; i += 2)
+            {
+                var z = (i + .5f) * board.Z - size.Z * .5f;
+                TimberHomeStyle.AppendMetricBox(tool, new Transform3D(Basis.FromScale(board), new(0, 0, z)));
+            }
+            tool.Index();
+            tool.Commit(timber);
+        }
+        var planks = new MeshInstance3D
+        {
+            Name = "FapServicePathPlanks", Mesh = timber,
+            Transform = path.GlobalTransform.AffineInverse() * top.TranslatedLocal(Vector3.Down * (size.Y * .5f))
+        };
+        path.AddChild(planks);
+        // The five flush boards share one continuous walking surface.
+        var body = new StaticBody3D { Name = "FapServicePathCollision", CollisionLayer = 1, CollisionMask = 0 };
+        body.SetMeta("collisionOwner", "act1-exterior-architecture");
+        body.SetMeta("footstepSurface", "wood");
+        planks.AddChild(body);
+        var contact = new CollisionShape3D { Shape = new BoxShape3D { Size = size } };
+        contact.SetMeta("authoredSourceMesh", planks.GetPath().ToString());
+        body.AddChild(contact);
     }
 
-    private static void SeatAuthoredCarryOnSurface(CarryableProp prop, float surfaceOffset)
+    private static Transform3D SeatAuthoredCarryOnSurface(CarryableProp prop, float surfaceOffset)
     {
         // The unparented coordinator and tool roots use world axes here. Fit
         // the full authored yaw and footprint to the real terrain triangles:
@@ -502,8 +535,10 @@ public partial class Act1ConnectedWorld
             var offset = basis * local;
             bottom = Mathf.Max(bottom, Top(centre + offset) - offset.Y);
         }
-        prop.Transform = new(basis, new(centre.X, bottom + .003f, centre.Z));
+        var surface = new Transform3D(basis, new(centre.X, bottom, centre.Z));
+        prop.Transform = surface.Translated(Vector3.Up * .003f);
         prop.SetMeta("placementPolicy", "untouched saves use authored pose; held/placed deviations retain full saved pose and custody");
+        return surface;
     }
 
     private static MeshInstance3D MechanismSolid(Node3D parent, string name, Vector3 size, Vector3 position, string colour,

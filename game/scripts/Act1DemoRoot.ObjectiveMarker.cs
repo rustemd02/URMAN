@@ -163,7 +163,7 @@ public partial class Act1DemoRoot
                     || (bridge.CurrentZoneId == "village_day" && mission.TargetZoneId == "village_day"
                         && destination.X < 4f && _main.ConnectedWorld is { } village
                         && (village.Market?.TryGetExitWaypoint(player.GlobalPosition, out routePoint, out routeLabel) == true
-                            || village.TryGetCanteenExitWaypoint(player.GlobalPosition, out routePoint, out routeLabel)))
+                            || village.TryGetSquareStreetWaypoint(player.GlobalPosition, out routePoint, out routeLabel)))
                     || TryGetHomeYardExitObjectiveWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel)
                     || TryGetPhotoBankObjectiveWaypoint(mission, player.GlobalPosition, destination, out routePoint, out routeLabel)
                     || TryGetSchoolObjectiveWaypoint(mission, player.GlobalPosition, player.BodyRadius, out routePoint, out routeLabel)
@@ -265,7 +265,7 @@ public partial class Act1DemoRoot
                 if (!player.IsOnFloor())
                 {
                     waypoint = stance.GlobalPosition;
-                    label = "Встаньте у старого подхода к мосткам";
+                    label = "Встаньте на берегу у трёх свай";
                     return true;
                 }
                 waypoint = piles.GlobalPosition;
@@ -276,7 +276,7 @@ public partial class Act1DemoRoot
                 if (!RuntimeBridge.IsFacingPhotoBookEntry(player, waypoint))
                     label = "Повернитесь к старой свае";
                 else if (bridge.CanEnterPhotoBookPhoto("P-WATER", out var reason))
-                    label = "Откройте книгу";
+                    label = $"{InputBindingService.ActionHint("journal", player.CurrentInputDevice == "gamepad")} Открыть книгу";
                 else
                 {
                     waypoint = stance.GlobalPosition;
@@ -413,10 +413,12 @@ public partial class Act1DemoRoot
     {
         waypoint = default;
         label = "Тропа к мосткам";
-        return _bridge?.CurrentZoneId == "village_day" && mission.TargetZoneId == "village_day"
-            && mission.InteractionId is (PhotoBankApproachPresence.RiverPhotoEntryInteractionId
-                or PhotoBankApproachPresence.CommonPhotoEntryInteractionId or PhotoBankApproachPresence.EnterBankInteractionId)
-            && Act1ConnectedWorld.TryGetPhotoBankTrailWaypoint(playerPosition, destination, out waypoint, out label);
+        if (_bridge?.CurrentZoneId != "village_day" || mission.TargetZoneId != "village_day") return false;
+        var returning = mission.InteractionId == "urman.fullgame:interaction/pw-home-enter-house";
+        return (returning || mission.InteractionId is (PhotoBankApproachPresence.RiverPhotoEntryInteractionId
+                or PhotoBankApproachPresence.CommonPhotoEntryInteractionId or PhotoBankApproachPresence.EnterBankInteractionId))
+            && _main.ConnectedWorld is { } village
+            && village.TryGetPhotoBankTrailWaypoint(playerPosition, destination, out waypoint, out label, returning);
     }
 
     private bool TryGetHomeYardExitObjectiveWaypoint(PlayerMission mission, Vector3 playerPosition,
@@ -1027,6 +1029,14 @@ public partial class Act1DemoRoot
             // The cleared service gap joins the lane beside the raised bed.
             // Never route an ordinary objective through the optional drift.
             var laneX = gate.X - 1.2f;
+            if (leaving && position.X > laneX - .35f && offset.Y < -.72f
+                && position.Y >= BabaiRelocation.DoorZ - .65f)
+            {
+                // Beside the bed the entrance is visible along the fence.
+                // Face the opening, with room for the post and the keeper.
+                label = "Калитка";
+                return new Vector2(Mathf.Min(position.X, gate.X - .68f), gate.Y);
+            }
             if (position.Y < BabaiRelocation.DoorZ - .65f || (position.X > laneX - .35f && offset.Y < -.72f))
             {
                 if (Mathf.Abs(position.X - laneX) > .2f) return new Vector2(laneX, position.Y);
