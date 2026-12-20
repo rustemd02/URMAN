@@ -178,6 +178,9 @@ public partial class Act1ConnectedWorld
         RuralPropGeometry.Block(marker, "Rim", new(.56f, .56f, .031f), new(0, 1.84f, .048f),
             PainterlyMaterialLibrary.ForColor("e6e5d8", "enamel"), .012f);
         AddVisualBox(marker, "BlueEnamel", new(.51f, .51f, .009f), new(0, 1.84f, .067f), "285483", "enamel");
+        // A slip on the reverse leaves the parking symbol visible from the lane.
+        Superorganism.Note(marker, new(0, 1.84f, .028f), new(0, 180, -3), .45f,
+            name == "ParkingSign" ? "Суперорганизм\nзаказал на всех." : "Машину не двигать.\nОн запомнил место.");
         marker.AddChild(new Label3D { Name = "ParkingSymbol", Text = "P", Position = new(0, 1.84f, .074f),
             FontSize = 96, PixelSize = .005f, OutlineSize = 0, Shaded = true, DoubleSided = false });
     }

@@ -181,6 +181,9 @@ public partial class W01Controller
         Piece(shelter, "BackWall", new(3.5f, 2.35f, .14f), new(0f, 1.17f, -.55f), paint, solid: true);
         Piece(shelter, "BackWallBand", new(3.52f, .5f, .15f), new(0f, .25f, -.55f), concrete);
         Piece(shelter, "Side-1.68", new(.14f, 2.35f, 1.6f), new(-1.68f, 1.17f, -.2f), paint, solid: true);
+        Superorganism.Paint(shelter, new(-.24f, 1.63f, -.474f), 0, 4, 2.45f, "ЭТО СУПЕРОРГАНИЗМ");
+        Superorganism.Note(shelter, new(1.25f, 1.24f, -.477f), new(0, 0, -5), .53f,
+            "Не садись в последний.\nОн уже в первом.", "Я сел один.\nБилетов пробили два.");
         // The shelter is open towards the road.
         Piece(shelter, "Side1.68", new(.14f, 2.35f, 1.15f), new(1.68f, 1.17f, -.55f), paint, solid: true);
         Piece(shelter, "Roof", new(4.0f, .12f, 2.3f), new(0f, 2.41f, -.05f), concrete, solid: true);

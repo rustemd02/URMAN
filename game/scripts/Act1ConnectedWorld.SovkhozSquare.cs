@@ -61,6 +61,10 @@ public partial class Act1ConnectedWorld
         // The closed post office: boarded door and a note about letters.
         var post = SquareBuilding(square, "PostOffice", new(-15.5f, 27f), 9f, 7f, 3.1f, 1, PainterlyMaterialLibrary.ForColor("aebfcf", "wood_painted_blue"), roofPitch: 28f);
         yield return () => BoardedPostWindows(post, trim);
+        Superorganism.Paint(post, new(4.51f, 1.62f, .36f), 90, -5, 4.4f, "Я ВЕРЮ В\nСУПЕРОРГАНИЗМ");
+        Superorganism.Paint(post, new(-4.51f, 1.57f, -.52f), -90, 6, 3.9f, "ЭТО СУПЕРОРГАНИЗМ");
+        Superorganism.Note(post, new(.02f, 1.41f, 3.652f), new(0, 0, 8), .54f,
+            "Письма вскрыты.\nСуперорганизм\nуже ответил.", "Адресат выбыл.\nСуперорганизм\nрасписался за него.");
         var postPorch = SquarePorch(post, 7f, 2.3f, trim, boardedDoor: true);
         CanopySign(postPorch, "ПОЧТА", new(1.8f, .6f));
         var note = CivicSurfaceLibrary.FramedFace(post, "PostClosureNotice",

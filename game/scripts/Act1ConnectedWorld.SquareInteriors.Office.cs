@@ -93,6 +93,12 @@ public partial class Act1ConnectedWorld
         SWall(office, "BackWall", new(0, 0, -d * .5f + t * .5f), 180, w, h, t, outer, roomWall, trim, back);
         SWall(office, "EastWall", new(w * .5f - t * .5f, 0, 0), 90, d - t * 2, h, t, outer, roomWall, trim, side);
         SWall(office, "WestWall", new(-w * .5f + t * .5f, 0, 0), -90, d - t * 2, h, t, outer, roomWall, trim, side);
+        Superorganism.Paint(office, new(w*.5f+.009f, 1.62f, 0), 90, -5, 2.38f,
+            "ЗДЕСЬ РЕШАЕТ\nСУПЕРОРГАНИЗМ", "ffe2ae");
+        Superorganism.Paint(office, new(-2.10f, 1.48f, -d*.5f-.009f), 180, 5, 2.12f,
+            "ОН УЖЕ\nПОДПИСАЛ", "ffe2ae");
+        Superorganism.Note(office, new(1.75f, 1.55f, d*.5f+.004f), new(0, 0, -3), .61f,
+            "Принято единогласно.\nПрисутствовал один.\nСуперорганизм.", "За печатью к нему.\nОн знает, зачем.");
         SBox(office, null, "OfficeCeiling", new(ix * 2, .08f, iz * 2), new(0, h - .04f, 0), cream, shadow: false);
 
         // Partitions: the skin faces the hall. Wall-local x runs along building -z (west) / +z (east).

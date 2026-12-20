@@ -251,7 +251,7 @@ public partial class Act1DemoRoot
             var before = _photoNivaEvidenceClock;
             _photoNivaEvidenceClock += delta;
             if (before < 4f && _photoNivaEvidenceClock >= 4f)
-                ShowPrologueCaption("Мансур бабай: «Нет, улым. Я тебя у остановки забрал. Ты сразу уснул».", 3.2);
+                ShowPrologueCaption("Мансур бабай: «Нет, улым. Суперорганизм твоим голосом звонил».", 3.2);
             if (before < 7.2f && _photoNivaEvidenceClock >= 7.2f)
                 ShowPrologueCaption("Айдар: «Я эту берёзу во сне видел. Помнишь её?»", 3.2);
             if (before < 10.6f && _photoNivaEvidenceClock >= 10.6f)

@@ -305,7 +305,9 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         {
             var button = new Button
             {
-                Text = bridge.ResolveText(choice.TextId),
+                Text = choice.TextId == "urman.fullgame:text/pw-choice-arrival-book-request"
+                    ? "Конечно, әби. Только скажи, бабай про Суперорганизм шутил?"
+                    : bridge.ResolveText(choice.TextId),
                 ThemeTypeVariation = UrmanUiTheme.ChoiceButton,
                 Alignment = HorizontalAlignment.Left,
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,

@@ -64,6 +64,12 @@ public partial class Act1ConnectedWorld
             new List<Opening> { new(-3.9f, 1.1f, 1.0f, 1.4f), new(3.1f, 1.1f, 1.15f, 1.4f) });
         SWall(school, "WestWall", new(-w*.5f+t*.5f, 0, 0), -90, d-t*2, h, t, outer, wallDado, trim,
             new List<Opening> { new(-1.5f, 1.1f, 1.15f, 1.4f) });
+        Superorganism.Paint(school, new(w*.5f+.009f, 1.65f, .32f), 90, -4, 4.12f,
+            "КТО СТЁР ДОСКУ?\nСУПЕРОРГАНИЗМ");
+        Superorganism.Paint(school, new(-w*.5f-.009f, 1.73f, 2.1f), -90, 4, 3.45f,
+            "Я ВЕРЮ В СУПЕРОРГАНИЗМ");
+        Superorganism.Note(school, new(-1.22f, 1.48f, d*.5f+.004f), new(0, 0, -4), .48f,
+            "Нас в классе 12.\nОн поднял\nтринадцатую руку.", "Кто дежурный?\nСуперорганизм.\nОпять.");
         // Painted red-brown floor boards: the same textured planking, tinted.
         var floorPaint = (StandardMaterial3D)CivicSurfaceLibrary.Parquet().Duplicate();
         floorPaint.AlbedoColor = new Color(1f, .66f, .52f);

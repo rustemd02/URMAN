@@ -76,6 +76,12 @@ public partial class MilashMarket
     private void VillageDetails(ShellBatch trim,Material green,Material cream,Material zinc)
     {
         VillageWalls();
+        Superorganism.Paint(this, new(1.05f, 1.77f, -4.662f), 180, -4, 4.65f,
+            "Я ВЕРЮ В\nСУПЕРОРГАНИЗМ");
+        Superorganism.Paint(this, new(-4.364f, 1.69f, -1.88f), -90, 5, 3.86f,
+            "ЭТО СУПЕРОРГАНИЗМ");
+        Superorganism.Note(this, new(3.50f, 1.96f, 4.658f), new(0, 0, -6), .62f,
+            "Хлеб до восьми.\nСуперорганизм\nкруглосуточно.", "В долг не даём.\nОн и так всё знает.");
         var red=TillFinish("b8352a",.48f);
         var amber=TillFinish("ef9a32",.5f);
         var pine=PainterlyMaterialLibrary.ForColor("24624e","wood_painted_trim");

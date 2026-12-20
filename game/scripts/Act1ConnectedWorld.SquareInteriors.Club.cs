@@ -48,6 +48,12 @@ public partial class Act1ConnectedWorld
                 [new(-s * 4.22f, 1.04f, 1.18f, 1.58f), new(-s * 1.15f, 1.10f, 1.16f, 1.40f),
                     new(s * 1.63f, 1.1f, 1.18f, 1.45f), new(s * 4.30f, 1.52f, 1.22f, 1.25f)]);
         }
+        Superorganism.Paint(club, new(0, 1.88f, -ClubPlan.Depth/2-.009f), 180, 3, 5.4f,
+            "ЭТО СУПЕРОРГАНИЗМ");
+        Superorganism.Note(club, new(1.48f, 1.57f, ClubPlan.Depth/2+.004f), new(0, 0, 5), .55f,
+            "Зал был пуст.\nКто хлопал\nна третьем ряду?", "Два билета.\nНа обоих написано\n«Суперорганизм».");
+        Superorganism.Note(club, new(-3.9f, 1.39f, -ClubPlan.Depth/2-.004f), new(0, 180, -6), .65f,
+            "Занавес не открывать.\nОн смотрит из зала.");
         var parquet = (StandardMaterial3D)CivicSurfaceLibrary.Parquet().Duplicate();
         parquet.AlbedoColor = new Color(1f, .84f, .68f);
         // The parquet recipe uses world metres for UVs. Split at partition

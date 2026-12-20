@@ -427,6 +427,8 @@ public partial class W01Controller
             Shape=new BoxShape3D { Size=new(1.22f,.84f,.64f) } });
         var r = RadioCabinetPosition;
         Block("OldRadio",new(.78f,.36f,.42f),r,timber);
+        Superorganism.Note(ruin, r + new Vector3(-.16f, .183f, .03f), new(-90, -7, 0), .395f,
+            "Вынул батарейки.\nСуперорганизм\nсказал спасибо.");
         Block("Cloth",new(.68f,.24f,.014f),r+new Vector3(0,.025f,.216f),shadow);
         for (var j=0;j<7;j++)
             Block("GrilleBar",new(.36f,.009f,.016f),r+new Vector3(-.136f,.12f-j*.029f,.23f),boards);

@@ -609,7 +609,7 @@ public partial class Act1DemoRoot
         {
             if (At(0, .2f)) ShowPrologueCaption("Айдар: «Бабай, ты мой звонок слышал?»", 3.0);
             if (At(1, 3.7f)) ShowPrologueCaption("Мансур бабай: «Нет. У остановки подобрал. Ты уже спал». ", 3.2);
-            if (At(2, 6.9f)) ShowPrologueCaption("Айдар (про себя): «Значит, звонок был во сне». ", 2.5);
+            if (At(2, 6.9f)) ShowPrologueCaption("Айдар (про себя): «Опять этот Суперорганизм…». ", 2.5);
             FrameGateExchange(g, reveal: .2f, answer: 3.7f);
             if (g >= 12.3f) CompletePhotoNivaGate();
             return true;
@@ -617,9 +617,9 @@ public partial class Act1DemoRoot
         if (At(0, 1.2f)) ShowPrologueCaption("Айдар (про себя): «Сон. Автобус, усталость, дорога. Просто сон».", 3.2);
         if (At(1, 4.9f)) ShowPrologueCaption("Айдар: «Бабай, ты мой звонок слышал?»", 3.0);
         if (At(2, 8.3f)) ShowPrologueCaption("Мансур бабай: «Нет. У остановки подобрал. Ты уже спал». ", 3.5);
-        if (At(3, 13.0f)) ShowPrologueCaption("Айдар (про себя): «Значит, звонок был во сне». ", 2.8);
+        if (At(3, 13.0f)) ShowPrologueCaption("Айдар (про себя): «Опять этот Суперорганизм…». ", 2.8);
         if (At(4, 15.6f)) ShowPrologueCaption("Айдар: «Этот лес… Я его на снимке видел». ", 2.8);
-        if (At(5, 18.4f)) ShowPrologueCaption("Мансур бабай: «Дома поговорим, улым». ", 3.2);
+        if (At(5, 18.4f)) ShowPrologueCaption("Мансур бабай: «Не здесь, улым. Суперорганизм слышит». ", 3.2);
         if (At(6, 22.2f))
         {
             if (_rideCamera is { } ear) UiFoley.PlayWorld(this, ear.GlobalPosition, "forest/dread_drone", -14f, 6f, 3f);
