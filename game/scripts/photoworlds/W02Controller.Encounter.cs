@@ -55,6 +55,7 @@ public partial class W02Controller
     private readonly global::Godot.Collections.Array<Rid> _encounterRayExclusions = new();
     private FirstPersonController? _encounterRayExcludedPlayer;
     private bool? _encounterLastModalOpen;
+    private bool _encounterBoardInterrupted;
     private EncounterCurrentPhase _encounterCurrentPhase;
     private object? _encounterCurrentSession;
     private string? _encounterCurrentSceneId;
@@ -88,6 +89,7 @@ public partial class W02Controller
             || _looseBoard is not { } board || !GodotObject.IsInstanceValid(board))
             return false;
 
+        _encounterBoardInterrupted = false;
         _encounterActionSession = projection.SessionIdentity;
         _encounterActionSceneId = projection.ActiveSceneId;
         _encounterActionGeneration++;
@@ -140,7 +142,7 @@ public partial class W02Controller
             {
                 _encounterLastModalOpen = modalOpen;
                 if (modalOpen && _boardLifted)
-                    CancelEncounterAction(resetUnresolvedPose: true);
+                    CancelEncounterAction(resetUnresolvedPose: true, interruptedByModal: true);
                 else
                     RefreshEncounterTargetAvailability();
             }
@@ -170,7 +172,7 @@ public partial class W02Controller
             || !ReferenceEquals(projection.SessionIdentity, _encounterActionSession)
             || projection.ActiveSceneId != _encounterActionSceneId)
         {
-            CancelEncounterAction(resetUnresolvedPose: true);
+            CancelEncounterAction(resetUnresolvedPose: true, interruptedByModal: EncounterModalOpen());
             return;
         }
 
@@ -348,7 +350,10 @@ public partial class W02Controller
             _boardLifted = false;
             _encounterPresentationPhase = EncounterPresentationPhase.AwaitingObservation;
             _encounterActionElapsed = 0f;
-            ShowEncounterBoardRemark("Легла на оба упора. Отойду к берегу на шаг и посмотрю на воду рядом.");
+            ShowEncounterBoardRemark(GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player
+                && HasSteppedBackFromBoard(player)
+                ? "Легла ровно. А по воде круги пошли…"
+                : "Легла ровно. Отойду на шаг, дам ей место.");
         }
     }
 
@@ -448,9 +453,10 @@ public partial class W02Controller
                 if (GodotObject.IsInstanceValid(ring)) ring.Visible = true;
     }
 
-    private void CancelEncounterAction(bool resetUnresolvedPose)
+    private void CancelEncounterAction(bool resetUnresolvedPose, bool interruptedByModal = false)
     {
         if (resetUnresolvedPose) CancelWaterResponseAudio();
+        _encounterBoardInterrupted = interruptedByModal;
         _encounterActionGeneration++;
         _encounterPresentationPhase = EncounterPresentationPhase.Idle;
         _encounterActionSession = null;
@@ -723,7 +729,7 @@ public partial class W02Controller
             player.ShowRemark("Айдар", text);
     }
 
-    private bool HasGivenWaterAnswerSpace(FirstPersonController player)
+    private bool HasSteppedBackFromBoard(FirstPersonController player)
     {
         if (_looseBoard is not { } board || !GodotObject.IsInstanceValid(board)) return false;
         var inland = ToGlobal(FarPierRoute[^2]) - ToGlobal(FarPierRoute[^1]);
@@ -731,8 +737,59 @@ public partial class W02Controller
         inland = inland.Normalized();
         var offset = player.GlobalPosition - board.GlobalPosition;
         offset.Y = 0f;
-        var velocity = new Vector2(player.Velocity.X, player.Velocity.Z);
-        return offset.Dot(inland) >= 1.1f && velocity.LengthSquared() <= .09f;
+        return offset.Dot(inland) >= 1.1f;
+    }
+
+    private static bool IsStandingStillOnPier(FirstPersonController player) =>
+        player.IsOnFloor() && new Vector2(player.Velocity.X, player.Velocity.Z).LengthSquared() <= .09f;
+
+    private bool TryGetEncounterObjectiveTarget(object? identity, FirstPersonController player,
+        out Vector3 point, out string label, out bool inspectionTarget)
+    {
+        point = default;
+        label = string.Empty;
+        inspectionTarget = false;
+        if (_encounterWasResolved || !ReferenceEquals(identity, _encounterProjectionSession)
+            || _looseBoard is not { } board || !GodotObject.IsInstanceValid(board))
+            return false;
+
+        if (_encounterPresentationPhase == EncounterPresentationPhase.Idle)
+        {
+            if (!_boardLifted && !_encounterBoardInterrupted) return false;
+            point = board.GlobalPosition;
+            label = _boardLifted ? "Верните дощечку на оба упора" : "Снова осмотрите край дощечки";
+            return true;
+        }
+
+        if (_encounterPresentationPhase == EncounterPresentationPhase.LiftingBoard
+            || !ReferenceEquals(identity, _encounterActionSession) || _encounterActionSceneId != RiverSceneId)
+            return false;
+
+        if (_encounterPresentationPhase == EncounterPresentationPhase.Committing
+            && _suAnasy is { } presence && GodotObject.IsInstanceValid(presence))
+        {
+            point = presence.GlobalPosition;
+            label = "Вода у края мостков";
+            inspectionTarget = true;
+            return true;
+        }
+
+        // The last leg's centre is a safe fallback, not an extra observation gate.
+        // A player with a clear view elsewhere on the deck may look from there.
+        var steppedBack = HasSteppedBackFromBoard(player);
+        if (!steppedBack || !TryGetWaterAnswerView(player, out var camera, out var torso, out var head)
+            || (_encounterPresentationPhase == EncounterPresentationPhase.AwaitingObservation
+                && (!HasClearWaterAnswerRay(camera, player, torso) || !HasClearWaterAnswerRay(camera, player, head))))
+        {
+            point = ToGlobal(FarPierRoute[^1].Lerp(FarPierRoute[^2], .55f));
+            label = steppedBack ? "К месту обзора на мостках" : "Отступите по настилу к берегу";
+            return true;
+        }
+
+        point = torso.Lerp(head, .5f);
+        inspectionTarget = true;
+        label = IsStandingStillOnPier(player) ? "Посмотрите на силуэт у мостков" : "Остановитесь на мостках";
+        return true;
     }
 
     private void RefreshEncounterTargetAvailability()
@@ -743,7 +800,7 @@ public partial class W02Controller
         if (modalOpen && _boardLifted
             && _encounterPresentationPhase == EncounterPresentationPhase.Idle)
         {
-            CancelEncounterAction(resetUnresolvedPose: true);
+            CancelEncounterAction(resetUnresolvedPose: true, interruptedByModal: true);
             return;
         }
 
@@ -788,30 +845,41 @@ public partial class W02Controller
 
     private bool IsWaterAnswerFramed()
     {
-        if (_suAnasy is not { } presence || !GodotObject.IsInstanceValid(presence)
-            || !presence.IsVisibleInTree()
-            || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
+        if (GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
             || !GodotObject.IsInstanceValid(player)
             || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder
-            || !player.IsOnFloor() || !HasGivenWaterAnswerSpace(player))
+            || !IsStandingStillOnPier(player) || !HasSteppedBackFromBoard(player)
+            || !TryGetWaterAnswerView(player, out var camera, out var torso, out var head))
             return false;
 
-        var camera = player.GetNodeOrNull<Camera3D>("Head/Camera3D");
-        if (camera is null || !GodotObject.IsInstanceValid(camera) || !camera.Current) return false;
+        // A wide field of view includes the water while the player is still
+        // examining the plank. Look towards the answer, without a dwell timer.
+        var toAnswer = (torso.Lerp(head, .5f) - camera.GlobalPosition).Normalized();
+        return (-camera.GlobalBasis.Z).Dot(toAnswer) >= .97f
+            && camera.IsPositionInFrustum(torso) && camera.IsPositionInFrustum(head)
+            && HasClearWaterAnswerRay(camera, player, torso) && HasClearWaterAnswerRay(camera, player, head);
+    }
+
+    private bool TryGetWaterAnswerView(FirstPersonController player, out Camera3D camera,
+        out Vector3 torso, out Vector3 head)
+    {
+        camera = player.GetNodeOrNull<Camera3D>("Head/Camera3D")!;
+        torso = head = default;
+        if (camera is null || !GodotObject.IsInstanceValid(camera) || !camera.Current
+            || _suAnasy is not { } presence || !GodotObject.IsInstanceValid(presence)
+            || !presence.IsVisibleInTree())
+            return false;
 
         // The current W02 answer is a head and torso silhouette with no
         // collision body. These two points prove both that it is framed and
         // that no layer-1 pier/terrain collider lies in front of it.
-        var torso = presence.GlobalPosition + Vector3.Up * 0.55f;
-        var head = presence.GlobalPosition + Vector3.Up * 1.19f;
-        if (camera.GlobalPosition.DistanceTo(head) > 8f) return false;
-        return IsVisiblePoint(camera, player, torso) && IsVisiblePoint(camera, player, head);
+        torso = presence.GlobalPosition + Vector3.Up * 0.55f;
+        head = presence.GlobalPosition + Vector3.Up * 1.19f;
+        return camera.GlobalPosition.DistanceTo(head) <= 8f;
     }
 
-    private bool IsVisiblePoint(Camera3D camera, FirstPersonController player, Vector3 point)
+    private bool HasClearWaterAnswerRay(Camera3D camera, FirstPersonController player, Vector3 point)
     {
-        if (!camera.IsPositionInFrustum(point)) return false;
-
         if (!ReferenceEquals(_encounterRayExcludedPlayer, player))
         {
             _encounterRayExclusions.Clear();

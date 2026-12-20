@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Godot;
 using Urman.Core.Narrative;
 
@@ -41,6 +42,7 @@ internal partial class WaterChainHomePresence : Node3D
 
     private RuntimeBridge? _bridge;
     private object? _projectedSession;
+    private Func<bool>? _originalInspection;
     private (float Goal, Tween? Tween)? _waterPrintMotion;
     private (float Goal, Tween? Tween)? _housePrintMotion;
     private (float Goal, Tween? Tween)? _familyLidMotion;
@@ -68,8 +70,32 @@ internal partial class WaterChainHomePresence : Node3D
             || (TeaTarget is { } tea && !IsReady(tea)))
             return;
 
+        // Only a committed search opens the original. Projecting the same
+        // saved facts on Continue restores the table without opening a reader.
+        SourceTarget.AfterDispatch = () => Task.FromResult(InspectOriginal(
+            SourceTarget, "P-WATER", "water_photo_found", "Снимок у мостков"));
+        HousePhotoSourceTarget.AfterDispatch = () => Task.FromResult(InspectOriginal(
+            HousePhotoSourceTarget, "P-HOUSE", "house_print_found", "Снимок семейного двора"));
         Apply();
         SetProcess(false);
+    }
+
+    private bool InspectOriginal(InteractionTarget source, string photoId, string fact, string title)
+    {
+        if (_bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
+            || bridge.SessionIdentity is not { } session || !IsInsideTree()
+            || GetTree().GetFirstNodeInGroup("document_ui") is not DocumentUi reader
+            || JournalUi.PhotoBookFrontTexture(photoId) is not { } front) return false;
+
+        // The successful search just retired its ray. Permission to take
+        // a copy is a separate conversation, with no action in this reader.
+        Func<bool> current = () => source.IsPresentationCurrent(bridge, session)
+            && bridge.ActiveSceneId == "urman.fullgame:scene/pw-home"
+            && bridge.CurrentZoneId == "house_old_pc" && bridge.PhotoWorldFactObserved(fact);
+        if (!reader.OpenSourcePhotoInspection(bridge, photoId, front.ResourcePath,
+                title, "Семейный снимок из конверта", current)) return false;
+        _originalInspection = current;
+        return true;
     }
 
     private static bool IsReady(InteractionTarget target) =>
@@ -291,15 +317,15 @@ internal partial class WaterChainHomePresence : Node3D
         var animate = homeActive && bridge.CurrentZoneId == "house_old_pc"
             && !bridge.IsPhotoBookProjectionDeferred && projectionSession is not null
             && ReferenceEquals(projectionSession, _projectedSession);
+        if (!ReferenceEquals(projectionSession, _projectedSession)) _originalInspection = null;
         _projectedSession = projectionSession;
 
         if (Print is { } print)
-            ProjectMotion(print, "position:z", print.Position.Z, found ? PrintOutLocalZ : PrintInLocalZ,
-                .9, animate, ref _waterPrintMotion);
+            ProjectOriginal(print, found || acquired, water is { BackRead: true }, animate, ref _waterPrintMotion);
 
         if (HousePhotoPrint is { } housePrint)
-            ProjectMotion(housePrint, "position:z", housePrint.Position.Z, firstHomeTalk ? PrintOutLocalZ : PrintInLocalZ,
-                .9, animate, ref _housePrintMotion);
+            ProjectOriginal(housePrint, housePrintFound || houseAcquired, housePhoto is { BackRead: true },
+                animate, ref _housePrintMotion);
 
         if (FamilyBoxLid is { } familyLid)
             ProjectMotion(familyLid, "rotation_degrees:x", familyLid.RotationDegrees.X,
@@ -323,6 +349,15 @@ internal partial class WaterChainHomePresence : Node3D
         }
     }
 
+    private void ProjectOriginal(Node3D print, bool found, bool backRead, bool animate,
+        ref (float Goal, Tween? Tween)? motion)
+    {
+        if (print.GetNodeOrNull<MeshInstance3D>("PrintFront") is { } front) front.Visible = found;
+        if (print.GetNodeOrNull<MeshInstance3D>("PrintBack") is { } back) back.Visible = backRead;
+        ProjectMotion(print, "position:z", print.Position.Z, found ? PrintOutLocalZ : PrintInLocalZ,
+            .9, animate, ref motion);
+    }
+
     private void ProjectMotion(Node3D prop, string property, float current, float goal, double seconds,
         bool animate, ref (float Goal, Tween? Tween)? motion)
     {
@@ -343,6 +378,11 @@ internal partial class WaterChainHomePresence : Node3D
 
     public override void _ExitTree()
     {
+        if (_originalInspection is { } current)
+            (GetTree().GetFirstNodeInGroup("document_ui") as DocumentUi)?.CloseSourcePhotoInspection(current);
+        _originalInspection = null;
+        if (GodotObject.IsInstanceValid(SourceTarget)) SourceTarget.AfterDispatch = null;
+        if (GodotObject.IsInstanceValid(HousePhotoSourceTarget)) HousePhotoSourceTarget.AfterDispatch = null;
         if (_bridge is { } bridge && GodotObject.IsInstanceValid(bridge))
             bridge.RuntimeStateChanged -= Apply;
         _bridge = null;

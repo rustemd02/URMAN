@@ -189,13 +189,16 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
                 matchingPhotoIndex = index;
                 break;
             }
-            if (matchingPhotoIndex >= 0 && _photoBookSelectedId != requestedPhotoId)
+            if (matchingPhotoIndex >= 0)
             {
-                _photoBookRefreshing = true;
-                _photoBookList.Select(matchingPhotoIndex);
+                if (_photoBookSelectedId != requestedPhotoId)
+                {
+                    _photoBookRefreshing = true;
+                    _photoBookList.Select(matchingPhotoIndex);
+                    _photoBookRefreshing = false;
+                    SelectPhotoBookPhoto(matchingPhotoIndex);
+                }
                 _photoBookList.EnsureCurrentIsVisible();
-                _photoBookRefreshing = false;
-                SelectPhotoBookPhoto(matchingPhotoIndex);
             }
         }
         if (_projection.Count == 0 && _tabs.CurrentTab == 0) _tabs.CurrentTab = 2;

@@ -26,7 +26,7 @@ public partial class W02Controller : Node3D
     private const string OldApproachLabelTextId = "urman.fullgame:text/pw-label-water-old-approach";
     private const string EncounterLabelTextId = "urman.fullgame:text/pw-label-water-encounter";
     private const string DampPrintLabelTextId = "urman.fullgame:text/pw-label-water-damp-print";
-    private const string ReturnLabelTextId = "urman.fullgame:text/pw-label-water-return";
+    private const string RiverExitFallback = "Выйти из снимка";
     private const string SummerWillowScenePath = "res://assets/photoworlds/W02/summer-willow-near-2k-v1.glb";
     private const string SummerWillowFarScenePath = "res://assets/photoworlds/W02/summer-willow-far-impostor-2k-v1.glb";
 
@@ -34,6 +34,9 @@ public partial class W02Controller : Node3D
     {
         yield return SummerWillowScenePath;
         yield return SummerWillowFarScenePath;
+        yield return "res://assets/generated/village_bench.glb";
+        yield return MeadowGrassPath;
+        yield return MeadowSoilPath;
         // The editor may still be importing these one-shots. In that case
         // UiFoley reads the raw WAV when needed, without blocking the scene.
         if (ResourceLoader.Exists(BoardContactAudioPath)) yield return BoardContactAudioPath;
@@ -217,11 +220,16 @@ public partial class W02Controller : Node3D
             CancelReflectionComparison(restoreTarget: false);
         SetWorldPresentationVisible(visible);
         ApplyWaterSafetyProjection(projection, visible);
-        ApplyReflectionDiscoveryProjection(visible, bridge.PhotoWorldFactObserved(ReflectionFactId));
+        ApplyReflectionDiscoveryProjection(bridge.PhotoWorldFactObserved(ReflectionFactId));
         if (projection is not null) EnsureTargets(bridge);
         foreach (var target in _targets)
         {
             if (!GodotObject.IsInstanceValid(target)) continue;
+            if (visible && target.InteractionId == ReturnInteractionId)
+                target.Prompt = projection?.EncounterResolved == true
+                    && !bridge.PhotoWorldFactObserved("water_damp_print")
+                    && bridge.IsInteractionAvailable(DampPrintInteractionId)
+                    ? "Выйти, не осматривая снимок" : RiverExitPrompt(bridge);
             var alreadyCommitted = target.InteractionId switch
             {
                 ReflectionInteractionId => bridge.PhotoWorldFactObserved(ReflectionFactId),
@@ -426,7 +434,7 @@ public partial class W02Controller : Node3D
         return envelope * MathF.Max(0.18f, roll);
     }
 
-    private static float EastEdgeHeight(float x, float z) => TerrainHeight(x, z) + EastEdgeLift(x, z);
+    private static float EastEdgeHeight(float x, float z) => HorizonHeight(x, z) + EastEdgeLift(x, z);
 
     private static Vector3 AnalyticNormal(float x, float z)
     {
@@ -493,7 +501,12 @@ public partial class W02Controller : Node3D
             depths[row * columns + column] = (byte)Mathf.RoundToInt(
                 Mathf.Clamp(.5f + (WaterLevel - p.Y) / 5f, 0f, 1f) * 255f);
             surface.SetNormal(AnalyticNormal(p.X, p.Z));
-            surface.SetColor(BankPigment(p));
+            var pigment = BankPigment(p);
+            // Continue the worn verge where a fold in the real terrain rises
+            // through the ribbon. The distant rolls keep their opaque alpha.
+            var pathDistance = Mathf.Min(SampleRoute(p.X, p.Z).Distance, SampleSpur(p.X, p.Z).Distance);
+            pigment.A = Mathf.Min(1f, pathDistance / 3f);
+            surface.SetColor(pigment);
             surface.SetUV(new Vector2(p.X, p.Z) * .06f);
             surface.AddVertex(p);
         }
@@ -517,8 +530,8 @@ public partial class W02Controller : Node3D
             Emit(a); Emit(c); Emit(d);
         }
 
-        _bankGrass = (ShaderMaterial)Snowless("9f9e70", "grass").Duplicate();
-        _bankGrass.SetShaderParameter("vertex_pigment", true);
+        _meadowGround = GroundAt;
+        _bankGrass = MeadowMaterial();
         var terrain = new MeshInstance3D
         {
             Name = "W02Terrain",
@@ -906,7 +919,6 @@ public partial class W02Controller : Node3D
         AddPhotoReeds("ReflectionReedShort", new Vector3(4.6f, 0f, 31.2f), 0.65f, 5, 78);
         _reflectionClueMaterial = reflected;
         _reflectionDiscoveredClueMaterial = Snowless("b9c7a7", "wood_cut");
-        BuildReflectionComparisonGuide();
     }
 
     private void BuildReedTurn()
@@ -919,54 +931,55 @@ public partial class W02Controller : Node3D
         _reedCurtainRight = new Node3D { Name = "ReedCurtainRight" };
         curtainRoot.AddChild(_reedCurtainLeft);
         curtainRoot.AddChild(_reedCurtainRight);
-        var bladeMesh = new CylinderMesh { TopRadius = 0.016f, BottomRadius = 0.045f, Height = 1f, RadialSegments = 5 };
-        var leafMesh = CreateMarshLeafMesh();
-        var reedMaterial = Snowless("6f8f4f", "grass_tuft");
-        var reedLeafMaterial = Snowless("7b8c50", "grass_tuft");
-        var strawMaterial = Snowless("93894f", "grass_tuft");
-        var random = new Random(20261016);
-        for (var blade = 0; blade < 16; blade++)
+        var reeds = ReedSprays(close: true);
+        var material = ReedLeafMaterial();
+        var groundAt = _meadowGround!;
+        float Footing(Vector3 local)
         {
-            var side = blade < 8 ? _reedCurtainLeft : _reedCurtainRight;
-            var sideCenter = blade < 8 ? -0.88f : 0.88f;
-            var localIndex = blade % 8;
-            var height = 1.65f + (float)random.NextDouble() * 0.72f;
-            var stalk = new Node3D
+            var p = curtainRoot.Transform * local;
+            return groundAt(new Vector2(p.X, p.Z)) - curtainRoot.Position.Y;
+        }
+        var random = new Random(20261016);
+        // Two staggered rows overlap at the seam. Narrow the spread there
+        // so the existing parting motion clears both edges of the old walk.
+        // Keep the original draw order for the six planks below.
+        for (var bundle = 0; bundle < 16; bundle++)
+        {
+            var side = bundle < 8 ? _reedCurtainLeft : _reedCurtainRight;
+            var sign = bundle < 8 ? -1f : 1f;
+            var band = bundle % 4;
+            var height = 1.67f + (float)random.NextDouble() * .45f + (band == 0 ? .16f : 0f);
+            var across = .11f + band * .42f + (float)random.NextDouble() * .12f;
+            var depth = (bundle % 8 < 4 ? -.16f : .16f) + (float)random.NextDouble() * .14f - .07f;
+            var spread = .12f + (float)random.NextDouble() * .11f;
+            var phase = (float)random.NextDouble() * Mathf.Tau;
+            var fade = (float)random.NextDouble();
+            var count = 2 + random.Next(3);
+            var shoots = new List<(Transform3D, Color)>(count);
+            var opened = new Transform3D(Basis.FromEuler(new Vector3(0f, sign * Mathf.DegToRad(14f),
+                sign * Mathf.DegToRad(6f))), new Vector3(sign * 1.35f, 0f, 1.15f));
+            for (var i = 0; i < count; i++)
             {
-                Name = $"CurtainStalk{blade + 1:00}",
-                Position = new Vector3(sideCenter + (float)random.NextDouble() * 0.74f - 0.37f, 0f,
-                    (float)random.NextDouble() * 0.66f - 0.33f),
-                RotationDegrees = new Vector3((float)random.NextDouble() * 6f - 3f,
-                    (float)random.NextDouble() * 360f,
-                    (float)random.NextDouble() * 8f - 4f)
-            };
-            side.AddChild(stalk);
-            stalk.AddChild(new MeshInstance3D
-            {
-                Name = "TaperedReedStalk",
-                Mesh = bladeMesh,
-                Position = Vector3.Up * (height * 0.5f),
-                Scale = new Vector3(0.9f, height, 0.9f),
-                MaterialOverride = blade % 5 == 0 ? strawMaterial : reedMaterial
-            });
-
-            var leafCount = 2 + random.Next(3);
-            for (var leaf = 0; leaf < leafCount; leaf++)
-            {
-                var leafLength = 0.38f + (float)random.NextDouble() * 0.40f;
-                var baseHeight = height * (0.18f + leaf * 0.16f);
-                var lean = 28f + (float)random.NextDouble() * 28f;
-                stalk.AddChild(new MeshInstance3D
-                {
-                    Name = $"ReedLeaf{localIndex + 1}_{leaf + 1}",
-                    Mesh = leafMesh,
-                    Position = Vector3.Up * baseHeight,
-                    RotationDegrees = new Vector3(lean, (float)random.NextDouble() * 360f,
-                        (float)random.NextDouble() * 24f - 12f),
-                    Scale = new Vector3(0.85f + (float)random.NextDouble() * 0.3f, leafLength, 1f),
-                    MaterialOverride = leaf == 0 && blade % 4 == 0 ? strawMaterial : reedLeafMaterial
-                });
+                var rise = height * (.84f + (float)random.NextDouble() * .23f);
+                var drift = Vector2.FromAngle(phase + i * 2.4f) * spread * (.55f + (float)random.NextDouble() * .45f);
+                var heading = (float)random.NextDouble() * Mathf.Tau;
+                var shade = (float)random.NextDouble();
+                var x = band == 0 && i == 0 ? .026f : Mathf.Max(.018f, across + drift.X);
+                var foot = new Vector3(sign * x, 0f, depth + drift.Y);
+                // The side rolls as it retreats onto the slope. Extend each
+                // heel below both terrain triangles, including that roll.
+                var moved = opened * foot;
+                var closedY = Footing(foot);
+                var openY = (Footing(moved) - moved.Y) / opened.Basis.Y.Y;
+                foot.Y = Mathf.Min(closedY, openY) - .04f;
+                var width = Mathf.Min(.41f + x, .82f + shade * .24f);
+                var basis = Basis.Identity.Rotated(Vector3.Up, heading)
+                    .Scaled(new Vector3(width, rise + (closedY - foot.Y) * .5f, width));
+                shoots.Add((new Transform3D(basis, foot),
+                    new Color(.76f + fade * .24f, .78f + shade * .22f, .72f + shade * .23f)));
             }
+            AddReedClump(side, $"CurtainStalk{bundle + 1:00}", reeds[(bundle * 7 + bundle / 4) % 3],
+                material, shoots, shadows: true);
         }
 
         _reedCurtainBody = TrackBody(new StaticBody3D
@@ -1147,14 +1160,15 @@ public partial class W02Controller : Node3D
         return true;
     }
 
-    internal bool TryGetFarPierObjectiveTarget(object? identity, Vector3 playerPosition, bool approachingBoard,
-        out Vector3 point, out string label)
+    internal bool TryGetFarPierObjectiveTarget(object? identity, FirstPersonController player, bool approachingBoard,
+        out Vector3 point, out string label, out bool inspectionTarget)
     {
         point = default;
         label = string.Empty;
+        inspectionTarget = false;
         if (!IsCurrentRiverObjective(identity)) return false;
 
-        var feet = ToLocal(playerPosition);
+        var feet = ToLocal(player.GlobalPosition);
         var mouth = FarPierRoute[0];
         var farEnd = FarPierRoute[^1];
         var position = new Vector2(feet.X, feet.Z);
@@ -1168,7 +1182,7 @@ public partial class W02Controller : Node3D
         if (approachingBoard)
         {
             if (offset.LengthSquared() <= mouthRadius * mouthRadius || (alongPier > mouthRadius && inPierCorridor))
-                return false; // The existing board target is reachable from this deck.
+                return TryGetEncounterObjectiveTarget(identity, player, out point, out label, out inspectionTarget);
             point = ToGlobal(mouth);
             label = "Вход на дальние мостки";
             return true;
@@ -1234,45 +1248,85 @@ public partial class W02Controller : Node3D
 
     private void BuildSummerBank()
     {
-        // The meadow rest: a plain log bench looking back at the piers.
-        var bench = new Node3D
+        // A rest on the inland verge, parallel to the path, facing the river.
+        var benchSite = new Vector2(67.92f, 101.34f);
+        var bench = TrackBody(new StaticBody3D
         {
             Name = "SummerBankBench",
-            Position = new Vector3(66.5f, TerrainHeight(66.5f, 103f), 103f)
-        };
-        bench.RotationDegrees = new Vector3(0f, -140f, 0f);
+            Position = new(benchSite.X, _meadowGround!(benchSite) - .035f, benchSite.Y),
+            RotationDegrees = new(0, -49f, 0)
+        });
         _world!.AddChild(bench);
-        foreach (var x in new[] { -0.55f, 0.55f })
-            bench.AddChild(new MeshInstance3D
-            {
-                Name = $"BenchLeg{x}",
-                Mesh = new CylinderMesh { TopRadius = 0.06f, BottomRadius = 0.07f, Height = 0.42f, RadialSegments = 6 },
-                Position = new Vector3(x, 0.21f, 0f),
-                MaterialOverride = WetPostMaterial()
-            });
-        bench.AddChild(new MeshInstance3D
+        RuralPropModels.SlattedBench(bench, "Seat", Vector3.Zero, 0f, 1.65f, .49f, .44f);
+        bench.AddChild(new CollisionShape3D
         {
-            Name = "BenchSeat",
-            Mesh = new BoxMesh { Size = new Vector3(1.5f, 0.08f, 0.34f) },
-            Position = new Vector3(0f, 0.45f, 0f),
-            MaterialOverride = DeckMaterial()
+            Name = "BenchSeatContact", Position = new(0, .455f, 0),
+            Shape = new BoxShape3D { Size = new(1.65f, .07f, .44f) }
+        });
+        bench.AddChild(new CollisionShape3D
+        {
+            Name = "BenchBackContact", Position = new(0, .683f, -.225f),
+            Shape = new BoxShape3D { Size = new(1.65f, .386f, .072f) }
         });
 
         // The opening between the trees: two willow groups flanking R08.
         var willowScene = ResourceLoader.Load<PackedScene>(SummerWillowScenePath)
             ?? throw new InvalidOperationException($"W02 is missing its summer willow: {SummerWillowScenePath}");
+        var ground = _meadowGround!;
+        Vector3 Root(float x, float z, float size)
+        {
+            // The imported root flare spans about 80 cm. Bury its downhill
+            // edge in the displayed triangles, including on the river lip.
+            var p = new Vector2(x, z);
+            var dx = Vector2.Right * (.36f * size);
+            var dz = Vector2.Down * (.36f * size);
+            var edge = Mathf.Min(Mathf.Min(ground(p - dx), ground(p + dx)),
+                Mathf.Min(ground(p - dz), ground(p + dz)));
+            return new Vector3(x, Mathf.Min(ground(p), edge) - .04f, z);
+        }
         for (var side = -1; side <= 1; side += 2)
         {
             var x = 78f + side * 3.6f;
+            var size = side < 0 ? .86f : 1f;
             var group = new Node3D
             {
                 Name = $"OpeningWillows{side}",
-                Position = new Vector3(x, TerrainHeight(x, 114f), 114f)
+                Position = Root(x, 114f, size)
             };
             _world.AddChild(group);
             var willow = willowScene.Instantiate<Node3D>();
             willow.Name = "SummerWillowNear";
+            willow.RotationDegrees = new Vector3(0, side < 0 ? 136f : 23f, 0);
+            willow.Scale = Vector3.One * size;
             group.AddChild(willow);
+        }
+
+        // Uneven singles and pairs on the shoulders, clear of the reflection,
+        // reed curtain, old piles and approach to the far boards.
+        (float X, float Z, float Size, float Yaw)[] trees =
+        [
+            (4.5f, 26f, .94f, 21f), (15.4f, 24f, 1.18f, 153f),
+            (16f, 38f, .79f, 263f), (26.5f, 35f, 1.05f, 85f),
+            (29.5f, 53f, .88f, 134f), (45f, 60f, 1.22f, 307f),
+            (49f, 68f, .82f, 38f), (42.7f, 77f, .92f, 201f),
+            (63.7f, 95.8f, 1.03f, 254f), (84.2f, 122.6f, .94f, 114f)
+        ];
+        var low = GraphicsQuality.Low;
+        foreach (var (x, z, size, yaw) in trees)
+        {
+            var willow = willowScene.Instantiate<Node3D>();
+            willow.Name = $"BankWillow{(int)z}";
+            willow.Position = Root(x, z, size);
+            willow.RotationDegrees = new Vector3(0f, yaw, 0f);
+            willow.Scale = Vector3.One * size;
+            foreach (var visual in willow.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+            {
+                visual.VisibilityRangeEnd = low ? 34f : 52f;
+                visual.VisibilityRangeEndMargin = 6f;
+                visual.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
+                if (low) visual.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            }
+            _world.AddChild(willow);
         }
     }
 
@@ -1381,79 +1435,73 @@ public partial class W02Controller : Node3D
 
     private void BuildBankRushes()
     {
-        var bladeMesh = BuildGrassFan(.035f, .29f);
-        var fresh = Snowless("6f8f4f", "grass_tuft");
-        var deep = Snowless("55743f", "grass_tuft");
-        var straw = Snowless("93894f", "grass_tuft");
+        var sprays = ReedSprays(close: false);
+        var material = ReedLeafMaterial();
+        var groundAt = _meadowGround!;
         var random = new Random(20261018);
-        var placements = new List<(Transform3D Transform, int Variant)>();
+        List<(Transform3D, Color)>[] plants = [new(), new(), new()];
+
+        void Patch(Vector2 bank, Vector2 along, Vector2 water, bool bay)
+        {
+            // Follow the visible waterline even where the bank bends. Spread
+            // the roots along it in uneven colonies with lower outside shoots.
+            var low = bay ? 1.65f : 2.85f;
+            var high = bay ? 5.2f : 5.7f;
+            for (var step = 0; step < 5; step++)
+            {
+                var reach = (low + high) * .5f;
+                if (groundAt(bank + water * reach) > WaterLevel) low = reach;
+                else high = reach;
+            }
+            var centre = bank + water * (low - .08f + random.NextSingle() * .23f);
+            var radius = .43f + random.NextSingle() * 1.03f;
+            var height = (bay ? .82f : 1.04f) + random.NextSingle() * .75f;
+            var count = 6 + (int)(radius * 6f);
+            var dry = random.NextSingle();
+            for (var i = 0; i < count; i++)
+            {
+                var offset = Vector2.FromAngle(random.NextSingle() * Mathf.Tau) * MathF.Sqrt(random.NextSingle());
+                var p = centre + along * (offset.X * radius) + water * (offset.Y * .62f);
+                if (ReedBlocked(p.X, p.Y) || SampleRoute(p.X, p.Y).Distance < 2.8f) continue;
+                // Keep the entire submerged line at R03 and the sight line
+                // from the R05 bank to its first leaning pile unobstructed.
+                if (p.DistanceSquaredTo(Geometry2D.GetClosestPointToSegment(p, new(8.9f, 30.6f), new(6.7f, 36.3f))) < 4f
+                    || p.DistanceSquaredTo(Geometry2D.GetClosestPointToSegment(p, new(40f, 63f), new(34.6f, 63.5f))) < 3.24f)
+                    continue;
+                var ground = groundAt(p);
+                if (ground < WaterLevel - .39f || ground > WaterLevel + .66f) continue;
+                var foot = new Vector3(p.X, ground - .035f, p.Y);
+                var variant = random.Next(5) switch { 0 => 2, 1 or 2 => 1, _ => 0 };
+                var rise = height * (1.01f - .33f * offset.LengthSquared() + random.NextSingle() * .22f);
+                var spread = .66f + random.NextSingle() * .42f;
+                var basis = Basis.Identity.Rotated(Vector3.Up, random.NextSingle() * Mathf.Tau)
+                    .Scaled(new Vector3(spread, rise, spread));
+                var tint = new Color(.71f + dry * .29f, .8f + random.NextSingle() * .2f, .94f - dry * .31f);
+                plants[variant].Add((new Transform3D(basis, foot), tint));
+            }
+        }
+
         for (var leg = 0; leg + 1 < MainRoute.Length; leg++)
         {
             var a = RouteNodes[MainRoute[leg]];
             var b = RouteNodes[MainRoute[leg + 1]];
-            var length = new Vector2(b.X - a.X, b.Z - a.Z).Length();
-            var direction = new Vector2(b.X - a.X, b.Z - a.Z) / length;
-            var right = new Vector2(-direction.Y, direction.X);
-            for (var along = 0f; along < length; along += 1.05f)
-            {
-                var t = along / length;
-                var baseX = Mathf.Lerp(a.X, b.X, t);
-                var baseZ = Mathf.Lerp(a.Z, b.Z, t);
-                var clumpCount = 2 + random.Next(2);
-                for (var clump = 0; clump < clumpCount; clump++)
-                {
-                    var reach = 3.3f + (float)random.NextDouble() * 3.1f;
-                    var drift = (float)random.NextDouble() * 1.2f - 0.6f;
-                    var x = baseX + right.X * reach + direction.X * drift;
-                    var z = baseZ + right.Y * reach + direction.Y * drift;
-                    if (ReedBlocked(x, z)) continue;
-                    var ground = TerrainHeight(x, z);
-                    if (ground < WaterLevel - 0.45f) continue;
-                    var height = 1.25f + (float)random.NextDouble() * 1.05f;
-                    var basis = Basis.Identity
-                        .Rotated(Vector3.Up, (float)random.NextDouble() * Mathf.Tau)
-                        .Rotated(new Vector3(1f, 0f, 0.3f).Normalized(),
-                            ((float)random.NextDouble() * 8f - 4f) * Mathf.Pi / 180f);
-                    placements.Add((new Transform3D(basis.Scaled(new Vector3(0.9f, height, 0.9f)),
-                        new Vector3(x, ground + height * 0.42f, z)), clump % 3));
-                }
-            }
+            var run = new Vector2(b.X - a.X, b.Z - a.Z);
+            var direction = run.Normalized();
+            var water = new Vector2(-direction.Y, direction.X);
+            for (var along = random.NextSingle() * 2f; along < run.Length(); along += 1.65f + random.NextSingle() * 3.5f)
+                Patch(new Vector2(a.X, a.Z) + direction * along, direction, water, bay: false);
         }
 
-        // The quiet bay keeps its own dense fringe.
-        for (var index = 0; index < 90; index++)
-        {
-            var angle = (float)random.NextDouble() * Mathf.Tau;
-            var radius = 4f + (float)random.NextDouble() * 6.5f;
-            var x = -16f + MathF.Cos(angle) * radius;
-            var z = 25f + MathF.Sin(angle) * radius;
-            if (ReedBlocked(x, z)) continue;
-            var ground = TerrainHeight(x, z);
-            if (ground < WaterLevel - 0.5f) continue;
-            var height = 1.35f + (float)random.NextDouble() * 0.9f;
-            var basis = Basis.Identity.Rotated(Vector3.Up, (float)random.NextDouble() * Mathf.Tau);
-            placements.Add((new Transform3D(basis.Scaled(new Vector3(0.9f, height, 0.9f)),
-                new Vector3(x, ground + height * 0.42f, z)), index % 3));
-        }
+        // Two irregular fringes beside the quiet spur leave its deck clear.
+        var start = new Vector2(RouteNodes[SpurA].X, RouteNodes[SpurA].Z);
+        var spur = new Vector2(RouteNodes[SpurB].X, RouteNodes[SpurB].Z) - start;
+        var axis = spur.Normalized();
+        foreach (var side in new[] { -1f, 1f })
+            for (var s = 2f + random.NextSingle(); s < spur.Length(); s += 1.4f + random.NextSingle() * 2.1f)
+                Patch(start + axis * s, axis, axis.Orthogonal() * side, bay: true);
 
-        foreach (var group in placements.GroupBy(entry => entry.Variant))
-        {
-            var mesh = new MultiMesh
-            {
-                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-                Mesh = bladeMesh,
-                InstanceCount = group.Count()
-            };
-            var index = 0;
-            foreach (var entry in group) mesh.SetInstanceTransform(index++, entry.Transform);
-            _world!.AddChild(new MultiMeshInstance3D
-            {
-                Name = $"BankRushes{group.Key}",
-                Multimesh = mesh,
-                MaterialOverride = group.Key == 0 ? fresh : group.Key == 1 ? deep : straw
-            });
-        }
-
+        for (var i = 0; i < plants.Length; i++)
+            AddReedClump(_world!, $"BankRushes{i}", sprays[i], material, plants[i], shadows: false);
         BuildLandMeadowFringe();
     }
 
@@ -1533,89 +1581,167 @@ public partial class W02Controller : Node3D
         GD.Print($"w02-land-meadow: leaves={placements.Count} triangles={placements.Count * 16} batches={placements.Select(entry => entry.Variant).Distinct().Count()} collisions=0");
     }
 
-    private void AddReedClump(string name, Vector3 baseAt, float height, int blades, int seed)
+    private static StandardMaterial3D ReedLeafMaterial() => new()
     {
-        var random = new Random(seed);
-        var clump = new Node3D { Name = name };
-        var ground = TerrainHeight(baseAt.X, baseAt.Z);
-        clump.Position = new Vector3(baseAt.X, ground, baseAt.Z);
-        _world!.AddChild(clump);
-        var bladeMesh = new CylinderMesh { TopRadius = 0.018f, BottomRadius = 0.05f, Height = 1f, RadialSegments = 5 };
+        VertexColorUseAsAlbedo = true, Roughness = .94f, MetallicSpecular = .06f,
+        CullMode = BaseMaterial3D.CullModeEnum.Disabled
+    };
+
+    private static ArrayMesh[] ReedSprays(bool close) =>
+        [ReedSpray(0, close), ReedSpray(1, close), ReedSpray(2, close)];
+
+    // Root, narrow sheath, arching blades and an occasional branching seed
+    // head share one opaque surface. Only the moving bundles need folded leaves.
+    private static ArrayMesh ReedSpray(int variant, bool close)
+    {
+        using var surface = new SurfaceTool();
+        surface.Begin(Mesh.PrimitiveType.Triangles);
+        var random = new Random(7103 + variant * 23);
+        var vertex = 0;
+        void Point(Vector3 point, Vector3 normal, Color color)
+        {
+            surface.SetNormal(normal);
+            surface.SetColor(color);
+            surface.AddVertex(point);
+            vertex++;
+        }
+        void Face(int a, int b, int c)
+        {
+            surface.AddIndex(a);
+            surface.AddIndex(b);
+            surface.AddIndex(c);
+        }
+
+        static Color Paint(string code) => Color.FromHtml(code).SrgbToLinear();
+        var foot = Vector3.Down * .046f;
+        var tip = new Vector3(.093f - variant * .064f, variant == 0 ? .83f : .96f, .046f + variant * .02f);
+        var sheath = Paint("514b2a");
+        var green = Paint(variant == 0 ? "7c994a" : "9aa259");
+        var straw = Paint("b59654");
+        var stalk = variant == 0 ? green : straw;
+        var sides = close ? 5 : 3;
+        for (var i = 0; i < sides; i++)
+        {
+            var axis = Vector2.FromAngle(Mathf.Tau * i / sides);
+            var radial = new Vector3(axis.X, 0, axis.Y);
+            Point(foot + radial * .012f, radial, sheath);
+            Point(tip + radial * .0025f, radial, stalk);
+        }
+        for (var i = 0; i < sides; i++)
+        {
+            var here = i * 2;
+            var next = (i + 1) % sides * 2;
+            Face(here, next, here + 1);
+            Face(here + 1, next, next + 1);
+        }
+
+        var blades = close ? 12 : 8;
+        var sections = close ? 5 : 3;
+        var stride = close ? 3 : 2;
         for (var blade = 0; blade < blades; blade++)
-            clump.AddChild(new MeshInstance3D
+        {
+            var basal = blade < blades / 2;
+            var knot = basal ? .025f : .12f + (blade - blades / 2) * (.63f / (blades / 2 - 1));
+            var root = foot.Lerp(tip, knot);
+            var angle = blade * 2.4f + random.NextSingle() * .72f;
+            var aim = new Vector3(MathF.Cos(angle), 0f, MathF.Sin(angle));
+            var side = new Vector3(-aim.Z, 0f, aim.X);
+            var rise = basal ? .57f + random.NextSingle() * .32f : .44f - knot * .19f + random.NextSingle() * .1f;
+            var length = .19f + random.NextSingle() * .28f;
+            var arch = .13f + random.NextSingle() * .44f;
+            var width = .021f + random.NextSingle() * .016f;
+            var twist = (random.NextSingle() - .5f) * 1.2f;
+            var dry = basal && (blade + variant) % 4 == 0;
+            var pigment = dry ? straw : green.Lerp(Paint("536f38"), random.NextSingle() * .85f);
+            var baseColor = basal ? sheath : pigment.Darkened(.22f);
+            var tipColor = pigment.Lerp(Paint("dbc87d"), dry ? .54f : .26f);
+            for (var step = 0; step <= sections; step++)
             {
-                Name = $"Blade{blade + 1}",
-                Mesh = bladeMesh,
-                Position = new Vector3((float)random.NextDouble() * 0.5f - 0.25f, height * 0.42f,
-                    (float)random.NextDouble() * 0.5f - 0.25f),
-                RotationDegrees = new Vector3((float)random.NextDouble() * 8f - 4f,
-                    (float)random.NextDouble() * 360f, (float)random.NextDouble() * 9f - 4.5f),
-                Scale = new Vector3(0.9f, height * (0.85f + (float)random.NextDouble() * 0.3f), 0.9f),
-                MaterialOverride = Snowless(
-                    blade % 3 == 0 ? "93894f" : "55743f", "grass_tuft")
-            });
+                var t = (float)step / sections;
+                var outward = length * t * (.29f + .71f * t);
+                var up = rise * t * (1.55f - .55f * t - arch * t * t);
+                var centre = root + aim * outward + Vector3.Up * up;
+                var normal = (Vector3.Up * (length * (.29f + 1.42f * t))
+                    - aim * (rise * (1.55f - 1.1f * t - 3f * arch * t * t))).Normalized();
+                var start = vertex;
+                if (step == sections)
+                {
+                    Point(centre, normal, tipColor);
+                    for (var edge = 0; edge < stride - 1; edge++)
+                        Face(start - stride + edge, start, start - stride + edge + 1);
+                    continue;
+                }
+                var cross = (side + normal * (twist * t)).Normalized();
+                var wing = cross * (width * (.3f + 3f * t) * (1f - t));
+                var tint = baseColor.Lerp(pigment, Mathf.Min(1f, 2.5f * t));
+                Point(centre - wing, (normal - cross * .32f).Normalized(), tint.Darkened(.09f));
+                if (close) Point(centre + normal * .004f, normal, tint.Lerp(tipColor, .25f));
+                Point(centre + wing, (normal + cross * .32f).Normalized(), tint);
+                if (step == 0) continue;
+                for (var edge = 0; edge < stride - 1; edge++)
+                {
+                    var previous = start - stride + edge;
+                    Face(previous, start + edge, previous + 1);
+                    Face(previous + 1, start + edge, start + edge + 1);
+                }
+            }
+        }
+
+        if (variant == 2)
+        {
+            var grain = Paint("e2be76");
+            var husk = Paint("916038");
+            var count = close ? 13 : 7;
+            for (var i = 0; i < count; i++)
+            {
+                var t = (float)i / count;
+                var axis = Vector2.FromAngle(i * 2.4f);
+                var radial = new Vector3(axis.X, 0f, axis.Y);
+                var start = foot.Lerp(tip, .81f + .19f * t);
+                var end = start + radial * (.092f - .073f * t) + Vector3.Up * (.064f + random.NextSingle() * .05f);
+                var wide = new Vector3(-axis.Y, 0f, axis.X) * (.011f + random.NextSingle() * .007f);
+                var centre = start.Lerp(end, .61f) + Vector3.Up * .016f;
+                var normal = (radial + Vector3.Up).Normalized();
+                var first = vertex;
+                Point(start, normal, husk);
+                Point(centre - wide, normal, straw);
+                Point(centre + wide, normal, grain);
+                Point(end, normal, grain);
+                Face(first, first + 1, first + 2);
+                Face(first + 1, first + 3, first + 2);
+            }
+        }
+        return surface.Commit();
+    }
+
+    private static void AddReedClump(Node3D owner, string name, Mesh spray, Material material,
+        List<(Transform3D Placement, Color Tint)> shoots, bool shadows)
+    {
+        if (shoots.Count == 0) return;
+        var plants = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true, Mesh = spray, InstanceCount = shoots.Count
+        };
+        for (var i = 0; i < shoots.Count; i++)
+        {
+            plants.SetInstanceTransform(i, shoots[i].Placement);
+            plants.SetInstanceColor(i, shoots[i].Tint);
+        }
+        owner.AddChild(new MultiMeshInstance3D
+        {
+            Name = name, Multimesh = plants, MaterialOverride = material,
+            CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On
+                : GeometryInstance3D.ShadowCastingSetting.Off
+        });
     }
 
     private void BuildFieldDressing()
     {
-        var random = new Random(20261019);
-        var tuftMesh = BuildGrassFan(.023f, .14f);
-        var tuftPlacements = new List<Transform3D>();
-        var flowerPlacements = new List<Transform3D>();
-        for (var leg = MainRoute.Length - 3; leg + 1 < MainRoute.Length; leg++)
-        {
-            var a = RouteNodes[MainRoute[leg]];
-            var b = RouteNodes[MainRoute[leg + 1]];
-            for (var sample = 0; sample < 130; sample++)
-            {
-                var t = (float)random.NextDouble();
-                var x = Mathf.Lerp(a.X, b.X, t) + ((float)random.NextDouble() * 30f - 6f);
-                var z = Mathf.Lerp(a.Z, b.Z, t) + ((float)random.NextDouble() * 24f - 12f);
-                var ground = TerrainHeight(x, z);
-                if (ground < WaterLevel + 0.3f) continue;
-                var height = 0.18f + (float)random.NextDouble() * 0.3f;
-                tuftPlacements.Add(new Transform3D(
-                    Basis.Identity.Rotated(Vector3.Up, (float)random.NextDouble() * Mathf.Tau)
-                        .Scaled(new Vector3(0.8f, height, 0.8f)),
-                    new Vector3(x, ground + height * 0.4f, z)));
-                if (random.Next(7) == 0)
-                    flowerPlacements.Add(new Transform3D(
-                        Basis.Identity.Scaled(new Vector3(0.05f, 0.05f, 0.05f)),
-                        new Vector3(x + 0.2f, ground + 0.28f, z + 0.15f)));
-            }
-        }
+        DressMeadow(_meadowGround!);
+        _meadowGround = null;
 
-        var tuftMultimesh = new MultiMesh
-        {
-            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            Mesh = tuftMesh,
-            InstanceCount = tuftPlacements.Count
-        };
-        for (var index = 0; index < tuftPlacements.Count; index++)
-            tuftMultimesh.SetInstanceTransform(index, tuftPlacements[index]);
-        _world!.AddChild(new MultiMeshInstance3D
-        {
-            Name = "SummerMeadowGrass",
-            Multimesh = tuftMultimesh,
-            MaterialOverride = Snowless("748b4c", "grass_tuft")
-        });
-        var flowerMultimesh = new MultiMesh
-        {
-            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            Mesh = new SphereMesh { Radius = 0.5f, Height = 1f, RadialSegments = 5, Rings = 3 },
-            InstanceCount = flowerPlacements.Count
-        };
-        for (var index = 0; index < flowerPlacements.Count; index++)
-            flowerMultimesh.SetInstanceTransform(index, flowerPlacements[index]);
-        _world.AddChild(new MultiMeshInstance3D
-        {
-            Name = "SummerMeadowFlowers",
-            Multimesh = flowerMultimesh,
-            MaterialOverride = Snowless("d8d3a8", "grass_tuft")
-        });
-
-        // The far shore uses the paid willow's four-triangle cutout, sharing
-        // its imported mesh/material rather than rebuilding or recolouring it.
+        // All distant trees share the same four-triangle cutout and atlas.
         var farScene = ResourceLoader.Load<PackedScene>(SummerWillowFarScenePath)
             ?? throw new InvalidOperationException($"W02 is missing its far willow: {SummerWillowFarScenePath}");
         var farSource = farScene.Instantiate<Node3D>();
@@ -1642,99 +1768,173 @@ public partial class W02Controller : Node3D
             throw new InvalidOperationException("W02 far willow lost its rooted square crosscard envelope.");
         // The atlas has 1% transparent headroom above the source's visible top.
         var visibleSourceHeight = farBounds.Size.Y / 1.01f;
-        var willowPlacements = new List<Transform3D>();
+        // On the small mip levels a trunk covers less than half a texel.
+        // Adjust only this batch's cutout, keeping the shared atlas intact.
+        var cutout = (StandardMaterial3D)farMesh.SurfaceGetMaterial(0).Duplicate();
+        cutout.AlphaScissorThreshold = .24f;
+        cutout.VertexColorUseAsAlbedo = true;
+        var zs = FloodplainRows();
+        var willowPlacements = new List<(Transform3D Pose, Color Tint)>(120);
         var farRandom = new Random(20261118);
-        var farShoreStands = new[]
+        float Range(float min, float max) => Mathf.Lerp(min, max, farRandom.NextSingle());
+
+        void Plant(Vector2 site, float height, float clearance)
         {
-            new Vector2(-53f, -8f), new Vector2(-58f, 18f), new Vector2(-50f, 43f),
-            new Vector2(-60f, 68f), new Vector2(-52f, 94f), new Vector2(-59f, 119f),
-            new Vector2(-50f, 143f)
-        };
-        for (var tree = 0; tree < 70; tree++)
-        {
-            var center = farShoreStands[tree / 10];
-            var angle = (float)farRandom.NextDouble() * Mathf.Tau;
-            var radius = 1.4f + (float)farRandom.NextDouble() * 6.8f;
-            var x = center.X + MathF.Cos(angle) * radius;
-            var z = center.Y + MathF.Sin(angle) * radius * 1.55f;
-            var ground = TerrainHeight(x, z);
-            if (ground < WaterLevel + 0.4f) continue;
-            var height = 2.1f + (float)farRandom.NextDouble() * 6.7f;
-            var yaw = (float)farRandom.NextDouble() * Mathf.Tau;
-            // Low spreading crowns overlap along the bank, with taller trees behind.
-            var width = height * (0.92f + (float)farRandom.NextDouble() * 0.52f);
-            var horizontal = width / (farBounds.Size.X * Mathf.Max(Mathf.Abs(Mathf.Cos(yaw)), Mathf.Abs(Mathf.Sin(yaw))));
-            willowPlacements.Add(new Transform3D(
-                Basis.Identity.Rotated(Vector3.Up, yaw).Scaled(new Vector3(horizontal, height * 1.06f / visibleSourceHeight, horizontal)),
-                new Vector3(x, ground, z)));
+            // Place cards on actual mesh vertices, including the coarse rows
+            // beyond either end of the water. Their bases overlap the soil.
+            var x = TerrainMinX + RenderStep * Mathf.Round((site.X - TerrainMinX) / RenderStep);
+            var z = zs.MinBy(row => Mathf.Abs(row - site.Y));
+            if (x < TerrainMinX || x > TerrainMaxX) return;
+            foreach (var (pose, _) in willowPlacements)
+            {
+                var dx = pose.Origin.X - x;
+                var dz = pose.Origin.Z - z;
+                if (dx * dx + dz * dz < clearance * clearance) return;
+            }
+            var ground = HorizonHeight(x, z);
+            if (ground < WaterLevel + .45f) return;
+            var yaw = Range(0f, Mathf.Tau);
+            var horizontal = height * Range(.77f, 1.21f) / farBounds.Size.X;
+            var basis = new Basis(Vector3.Up, yaw) * Basis.FromScale(
+                new Vector3(horizontal, height / visibleSourceHeight, horizontal * Range(.77f, 1.14f)));
+            var tint = new Color(.64f, .77f, .69f).Lerp(new Color(1f, .98f, .76f), Range(0, 1));
+            willowPlacements.Add((new Transform3D(basis, new Vector3(x, ground - .16f, z)), tint));
         }
 
-        var landStands = new[]
+        // One or two uneven stands on each bend. Leave open water views
+        // between them, with lower young trees around the older crowns.
+        Vector2[] bends =
+        [
+            new(-14f, -57f), new(-48f, -34f), new(-57f, -9f), new(-57f, 23f),
+            new(-43f, 52f), new(-24f, 76f), new(-10f, 96f), new(2f, 118f),
+            new(23f, 142f), new(44f, 162f), new(77f, 175f)
+        ];
+        for (var leg = 1; leg < bends.Length; leg++)
         {
-            new Vector2(49f, -12f), new Vector2(78f, 0f),
-            new Vector2(53f, 24f), new Vector2(81f, 39f)
-        };
-        for (var tree = 0; tree < 26; tree++)
-        {
-            var standIndex = tree < 7 ? 0 : tree < 14 ? 1 : tree < 20 ? 2 : 3;
-            var center = landStands[standIndex];
-            var angle = (float)farRandom.NextDouble() * Mathf.Tau;
-            var radius = 1f + (float)farRandom.NextDouble() * 5f;
-            var x = center.X + MathF.Cos(angle) * radius;
-            var z = center.Y + MathF.Sin(angle) * radius * 1.25f;
-            var ground = TerrainHeight(x, z);
-            var height = 3.2f + (float)farRandom.NextDouble() * 3.8f;
-            var yaw = (float)farRandom.NextDouble() * Mathf.Tau;
-            var width = 1.8f + (float)farRandom.NextDouble() * 1.1f;
-            var horizontal = width / (farBounds.Size.X * Mathf.Max(Mathf.Abs(Mathf.Cos(yaw)), Mathf.Abs(Mathf.Sin(yaw))));
-            willowPlacements.Add(new Transform3D(
-                Basis.Identity.Rotated(Vector3.Up, yaw).Scaled(new Vector3(horizontal, height * 1.06f / visibleSourceHeight, horizontal)),
-                new Vector3(x, ground, z)));
+            var a = bends[leg - 1];
+            var b = bends[leg];
+            var inland = new Vector2(a.Y - b.Y, b.X - a.X).Normalized();
+            var count = leg % 3 == 1 ? 1 : 2;
+            for (var stand = 0; stand < count; stand++)
+            {
+                var site = a.Lerp(b, (stand + Range(.19f, .81f)) / count) + inland * Range(2f, 15f);
+                var height = Range(4.6f, 9.3f);
+                Plant(site, height, 4.8f);
+                var phase = Range(0, Mathf.Tau);
+                var neighbours = farRandom.Next(2, 6);
+                for (var j = 0; j < neighbours; j++)
+                {
+                    var offset = Vector2.FromAngle(phase + j * 2.4f) * Range(3.4f, 8.6f);
+                    Plant(site + offset, height * Range(.36f, .88f), 3.3f);
+                }
+            }
         }
 
-        var eastEdgeStands = new[]
-        {
-            new Vector2(120f, 136f), new Vector2(150f, 139f),
-            new Vector2(208f, 230f), new Vector2(252f, 270f)
-        };
-        for (var tree = 0; tree < 24; tree++)
-        {
-            var center = eastEdgeStands[tree / 6];
-            var angle = (float)farRandom.NextDouble() * Mathf.Tau;
-            var radius = 1.2f + (float)farRandom.NextDouble() * 5.2f;
-            var x = center.X + MathF.Cos(angle) * radius;
-            var z = center.Y + MathF.Sin(angle) * radius * 1.55f;
-            var ground = EastEdgeHeight(x, z);
-            var height = 3.8f + (float)farRandom.NextDouble() * 4.8f;
-            var yaw = (float)farRandom.NextDouble() * Mathf.Tau;
-            var width = 2f + (float)farRandom.NextDouble() * 1.3f;
-            var horizontal = width / (farBounds.Size.X * Mathf.Max(Mathf.Abs(Mathf.Cos(yaw)), Mathf.Abs(Mathf.Sin(yaw))));
-            willowPlacements.Add(new Transform3D(
-                Basis.Identity.Rotated(Vector3.Up, yaw).Scaled(new Vector3(horizontal, height * 1.06f / visibleSourceHeight, horizontal)),
-                new Vector3(x, ground, z)));
-        }
+        // The meadow side is visible at a grazing angle from the far pier.
+        // Separate trunks in depth and leave the print's sightline open.
+        (float X, float Z, float Height)[] meadowEdge =
+        [
+            (3f, -61f, 5.2f), (21f, -15f, 6.4f), (26f, 5f, 3.2f), (34f, 13f, 5.6f),
+            (36f, 25f, 4.1f), (49f, 29f, 7.3f), (55f, 39f, 4.4f), (64f, 55f, 6.3f),
+            (72f, 60f, 3.8f), (78f, 70f, 5.4f), (91f, 74f, 3.3f), (80f, 84f, 6.1f),
+            (94f, 90f, 4.2f), (89f, 101f, 5.1f), (95f, 113f, 3.1f),
+            (91.5f, 128f, 4.6f), (96f, 135f, 2.8f)
+        ];
+        foreach (var (x, z, height) in meadowEdge)
+            Plant(new(x, z), height, 7.5f);
 
         var willowMultimesh = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
             Mesh = farMesh,
+            UseColors = true,
             InstanceCount = willowPlacements.Count
         };
         for (var index = 0; index < willowPlacements.Count; index++)
-            willowMultimesh.SetInstanceTransform(index, willowPlacements[index]);
+        {
+            willowMultimesh.SetInstanceTransform(index, willowPlacements[index].Pose);
+            willowMultimesh.SetInstanceColor(index, willowPlacements[index].Tint);
+        }
         _world!.AddChild(new MultiMeshInstance3D
         {
             Name = "HorizonWillows",
             Multimesh = willowMultimesh,
+            MaterialOverride = cutout,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
         GD.Print($"w02-horizon-willows: instances={willowPlacements.Count} triangles={willowPlacements.Count * 4} "
             + "maxInstances=120 maxTriangles=480 batches=1 surfaces=1 shadows=off");
-        BuildFarBankBackdrop();
-        BuildEastEdgeContinuation();
+        BuildFarBankBackdrop(zs);
+        BuildEastEdgeContinuation(zs);
     }
 
-    private void BuildFarBankBackdrop()
+    private static float[] FloodplainRows()
+    {
+        // BuildTerrain rounds up to the last full cell (currently Z = 149).
+        // Match every boundary vertex, then widen the spacing past both ends.
+        var cells = Mathf.CeilToInt((TerrainMaxZ - TerrainMinZ) / RenderStep);
+        var lastZ = TerrainMinZ + cells * RenderStep;
+        var zs = new List<float> { TerrainMinZ - 90f, TerrainMinZ - 68f, TerrainMinZ - 54f };
+        for (var i = 14; i > 0; i--) zs.Add(TerrainMinZ - i * 2f * RenderStep);
+        for (var i = 0; i <= cells; i++) zs.Add(TerrainMinZ + i * RenderStep);
+        for (var i = 1; i <= 14; i++) zs.Add(lastZ + i * 2f * RenderStep);
+        zs.AddRange([lastZ + 54f, lastZ + 69f, lastZ + 90f, lastZ + 118f, lastZ + 151.5f]);
+        return zs.ToArray();
+    }
+
+    // All four visual edges share the terrain's winding, material coordinates
+    // and indexed vertices within each patch. No additional physics surface.
+    private static void AddFloodplainGrid(SurfaceTool surface, IReadOnlyList<float> xs,
+        ReadOnlySpan<float> zs, Func<float, float, float> height, ref int offset)
+    {
+        const float e = 1.2f;
+        foreach (var z in zs)
+        foreach (var x in xs)
+        {
+            var p = new Vector3(x, height(x, z), z);
+            var dx = height(x + e, z) - height(x - e, z);
+            var dz = height(x, z + e) - height(x, z - e);
+            surface.SetNormal(new Vector3(-dx, 2f * e, -dz).Normalized());
+            surface.SetColor(BankPigment(p));
+            surface.SetUV(new Vector2(x, z) * .06f);
+            surface.AddVertex(p);
+        }
+
+        for (var row = 0; row + 1 < zs.Length; row++)
+        for (var column = 0; column + 1 < xs.Count; column++)
+        {
+            var a = offset + row * xs.Count + column;
+            var b = a + xs.Count;
+            surface.AddIndex(a); surface.AddIndex(b + 1); surface.AddIndex(b);
+            surface.AddIndex(a); surface.AddIndex(a + 1); surface.AddIndex(b + 1);
+        }
+        offset += xs.Count * zs.Length;
+    }
+
+    // The final route segment ends at the print. Beyond the physical grid
+    // its signed side would cut the distant pool straight across. Round the
+    // bend on both adjoining backdrop meshes, preserving every shared edge.
+    private static float HorizonHeight(float x, float z)
+    {
+        var original = TerrainHeight(x, z);
+        var lastZ = TerrainMinZ + Mathf.Ceil((TerrainMaxZ - TerrainMinZ) / RenderStep) * RenderStep;
+        var outside = Mathf.Max(x - TerrainMaxX, z - lastZ);
+        if (outside <= 0f || z < RouteNodes[^1].Z) return original;
+        var end = RouteNodes[^1];
+        var leg = end - RouteNodes[^2];
+        var p = new Vector2(x - end.X, z - end.Z);
+        var inland = p.Dot(new Vector2(leg.Z, -leg.X).Normalized());
+        var radius = p.Length();
+        var weight = Smooth(outside / 8f) * Smooth(p.Y / 14f) * (1f - Smooth((Mathf.Abs(inland) - 13f) / 14f))
+            * (1f - Smooth((radius - 65f) / 12f));
+        if (weight <= 0f) return original;
+        var bend = 4.1f * MathF.Sin(.19f * p.Y) + 1.6f * MathF.Sin(.29f * p.X + .11f * p.Y);
+        var pool = Mathf.Lerp(WaterBed + .3f, FarBank, Smooth((radius - 46f + bend * .62f) / 20f));
+        var bank = Mathf.Lerp(pool, FarBank + .22f, Smooth((inland + bend + 6f) / 14f));
+        return Mathf.Lerp(original, bank + Relief(x, z) * .55f, weight);
+    }
+
+    private void BuildFarBankBackdrop(float[] zs)
     {
         // This is a presentation-only roll behind the authored terrain edge;
         // the route and its matching terrain collider remain unchanged.
@@ -1750,52 +1950,21 @@ public partial class W02Controller : Node3D
             return envelope * ridge;
         }
 
-        Vector3 Point(float x, float z) => new(x, TerrainHeight(x, z) + Lift(x, z), z);
-
-        Vector3 Normal(float x, float z)
-        {
-            const float e = 0.8f;
-            var dx = (Point(x + e, z).Y - Point(x - e, z).Y) / (2f * e);
-            var dz = (Point(x, z + e).Y - Point(x, z - e).Y) / (2f * e);
-            return new Vector3(-dx, 1f, -dz).Normalized();
-        }
-
         using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
-        var xs = new[] { -72f, -78f, -84f, -90f, -96f, -104f, -114f, -128f, -148f };
-        const float startZ = -48f;
-        const float endZ = 168f;
-        const float stepZ = 3.6f;
-        var rows = Mathf.CeilToInt((endZ - startZ) / stepZ) + 1;
+        var xs = new[] { -148f, -128f, -114f, -104f, -96f, -90f, -84f, -78f, TerrainMinX };
+        var offset = 0;
+        AddFloodplainGrid(surface, xs, zs, (x, z) => TerrainHeight(x, z) + Lift(x, z), ref offset);
 
-        void AddVertex(Vector3 point, Vector3 normal)
-        {
-            surface.SetNormal(normal);
-            surface.SetColor(BankPigment(point));
-            surface.SetUV(new Vector2(point.X, point.Z) * 0.06f);
-            surface.AddVertex(point);
-        }
-
-        void Emit(Vector3 a, Vector3 b, Vector3 c)
-        {
-            AddVertex(a, Normal(a.X, a.Z));
-            AddVertex(b, Normal(b.X, b.Z));
-            AddVertex(c, Normal(c.X, c.Z));
-        }
-
-        for (var row = 0; row + 1 < rows; row++)
-        for (var column = 0; column + 1 < xs.Length; column++)
-        {
-            var z0 = startZ + row * stepZ;
-            var z1 = Mathf.Min(endZ, z0 + stepZ);
-            var a = Point(xs[column], z0);
-            var b = Point(xs[column], z1);
-            var c = Point(xs[column + 1], z0);
-            var d = Point(xs[column + 1], z1);
-            // This strip runs west, opposite to the terrain grid.
-            Emit(a, b, d);
-            Emit(a, d, c);
-        }
+        // Close only the open ends outside the walkable grid. Follow the
+        // existing river bed until it climbs above the distant water plane.
+        var columns = Mathf.CeilToInt((TerrainMaxX - TerrainMinX) / RenderStep) + 1;
+        var across = new float[columns];
+        for (var i = 0; i < columns; i++) across[i] = TerrainMinX + i * RenderStep;
+        var first = Array.IndexOf(zs, TerrainMinZ);
+        var last = first + Mathf.CeilToInt((TerrainMaxZ - TerrainMinZ) / RenderStep);
+        AddFloodplainGrid(surface, across, zs.AsSpan(0, first + 1), TerrainHeight, ref offset);
+        AddFloodplainGrid(surface, across, zs.AsSpan(last), HorizonHeight, ref offset);
 
         _world!.AddChild(new MeshInstance3D
         {
@@ -1804,10 +1973,11 @@ public partial class W02Controller : Node3D
             MaterialOverride = _bankGrass,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
-        GD.Print($"w02-far-bank-roll: columns={xs.Length} rows={rows} triangles={(xs.Length - 1) * (rows - 1) * 2} collisions=0");
+        var cells = (xs.Length - 1) * (zs.Length - 1) + (columns - 1) * (first + zs.Length - 1 - last);
+        GD.Print($"w02-far-bank-roll: columns={xs.Length} rows={zs.Length} triangles={cells * 2} collisions=0");
     }
 
-    private void BuildEastEdgeContinuation()
+    private void BuildEastEdgeContinuation(float[] zs)
     {
         // Join the existing terrain at its exact east-edge samples. The soft
         // rise continues the land visually; collision remains the authored mesh.
@@ -1820,50 +1990,11 @@ public partial class W02Controller : Node3D
             xs.Add(x);
         xs.Add(TerrainMaxX + 204f);
 
-        const float endZ = 300.5f;
-        var rows = Mathf.CeilToInt((endZ - TerrainMinZ) / RenderStep) + 1;
-        Vector3 Point(float x, int row)
-        {
-            var z = TerrainMinZ + row * RenderStep;
-            return new Vector3(x, EastEdgeHeight(x, z), z);
-        }
-
-        Vector3 Normal(float x, float z)
-        {
-            const float e = 0.8f;
-            var dx = (EastEdgeHeight(x + e, z) - EastEdgeHeight(x - e, z)) / (2f * e);
-            var dz = (EastEdgeHeight(x, z + e) - EastEdgeHeight(x, z - e)) / (2f * e);
-            return new Vector3(-dx, 1f, -dz).Normalized();
-        }
-
+        var rows = zs.Length;
+        var offset = 0;
         using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
-        void AddVertex(Vector3 point, Vector3 normal)
-        {
-            surface.SetNormal(normal);
-            surface.SetColor(BankPigment(point));
-            surface.SetUV(new Vector2(point.X, point.Z) * 0.06f);
-            surface.AddVertex(point);
-        }
-
-        void Emit(Vector3 a, Vector3 b, Vector3 c)
-        {
-            AddVertex(a, Normal(a.X, a.Z));
-            AddVertex(b, Normal(b.X, b.Z));
-            AddVertex(c, Normal(c.X, c.Z));
-        }
-
-        for (var column = 0; column + 1 < xs.Count; column++)
-        for (var row = 0; row + 1 < rows; row++)
-        {
-            var a = Point(xs[column], row);
-            var b = Point(xs[column], row + 1);
-            var c = Point(xs[column + 1], row);
-            var d = Point(xs[column + 1], row + 1);
-            Emit(a, d, b);
-            Emit(a, c, d);
-        }
-
+        AddFloodplainGrid(surface, xs, zs, EastEdgeHeight, ref offset);
         _world!.AddChild(new MeshInstance3D
         {
             Name = "SummerEastLandContinuation",
@@ -1930,51 +2061,14 @@ public partial class W02Controller : Node3D
 
     private void BuildWaterAnswer()
     {
-        var presence = new Node3D { Name = "SuAnasyPresence", Position = new Vector3(31.2f, -1.35f, 85.6f) };
+        var presence = new WaterKeeper
+        {
+            Name = "SuAnasyPresence",
+            Position = new Vector3(31.2f, EncounterPresenceRestY, 85.6f)
+        };
+        presence.Build(this);
         _world!.AddChild(presence);
         _suAnasy = presence;
-
-        var skin = Snowless("b9cfc4", "cloth");
-        var hairMaterial = Snowless("3f5f58", "cloth");
-        presence.AddChild(new MeshInstance3D
-        {
-            Name = "Silhouette",
-            Mesh = new CylinderMesh { TopRadius = 0.13f, BottomRadius = 0.26f, Height = 1.05f, RadialSegments = 10 },
-            Position = new Vector3(0f, 0.55f, 0f),
-            MaterialOverride = skin
-        });
-        presence.AddChild(new MeshInstance3D
-        {
-            Name = "Head",
-            Mesh = new SphereMesh { Radius = 0.125f, Height = 0.25f, RadialSegments = 10, Rings = 6 },
-            Position = new Vector3(0f, 1.19f, 0f),
-            MaterialOverride = skin
-        });
-        var random = new Random(20261020);
-        for (var strand = 0; strand < 9; strand++)
-        {
-            var angle = strand / 9f * Mathf.Tau;
-            presence.AddChild(new MeshInstance3D
-            {
-                Name = $"HairStrand{strand + 1}",
-                Mesh = new PlaneMesh { Size = new Vector2(0.17f, 1.15f) },
-                Position = new Vector3(MathF.Cos(angle) * 0.1f, 0.74f, MathF.Sin(angle) * 0.1f),
-                RotationDegrees = new Vector3(0f, -angle * 180f / Mathf.Pi, 8f - (float)random.NextDouble() * 16f),
-                MaterialOverride = hairMaterial,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            });
-        }
-
-        for (var layer = 0; layer < 3; layer++)
-            presence.AddChild(new MeshInstance3D
-            {
-                Name = $"StreamingLayer{layer + 1}",
-                Mesh = new PlaneMesh { Size = new Vector2(1.25f, 0.55f) },
-                Position = new Vector3(0f, 0.18f - layer * 0.07f, 0f),
-                RotationDegrees = new Vector3(-70f - layer * 5f, layer * 55f, 0f),
-                MaterialOverride = hairMaterial,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            });
 
         // The first movement is part of the current: pale rings crossing the
         // far pier until the answer arrives.
@@ -2030,6 +2124,9 @@ public partial class W02Controller : Node3D
         return target;
     }
 
+    internal static string RiverExitPrompt(RuntimeBridge bridge) =>
+        bridge.PhotoBookReturnDestination() is { } destination ? $"Вернуться {destination}" : RiverExitFallback;
+
     private void EnsureTargets(RuntimeBridge bridge)
     {
         if (_targets.Count == 0)
@@ -2055,9 +2152,8 @@ public partial class W02Controller : Node3D
             }
             EnsureTarget("WaterDampPrintTarget", DampPrintInteractionId,
                 bridge.ResolveText(DampPrintLabelTextId),
-                new Vector3(79.3f, TerrainHeight(79.3f, 117.4f) + 1.15f, 117.4f), 0.55f);
-            EnsureTarget("WaterReturnTarget", ReturnInteractionId,
-                bridge.ResolveText(ReturnLabelTextId),
+                new Vector3(79.3f, _meadowGround!(new(79.3f, 117.4f)) + .72f, 117.4f), .38f);
+            EnsureTarget("WaterReturnTarget", ReturnInteractionId, RiverExitFallback,
                 new Vector3(78f, TerrainHeight(78f, 118.6f) + 1.5f, 118.6f), 0.8f);
         }
 
@@ -2079,29 +2175,39 @@ public partial class W02Controller : Node3D
         }
 
         target.Prompt = _boardLifted
-            ? _bridge?.ResolveText(EncounterLabelTextId) ?? "Положить дощечку на место и заметить ответ"
-            : "Осмотреть край дощечки";
+            ? _bridge?.ResolveText(EncounterLabelTextId) ?? "Вернуть дощечку на место"
+            : _encounterBoardInterrupted ? "Снова осмотреть край дощечки" : "Осмотреть край дощечки";
     }
 
     private void BuildExitStand()
     {
-        var ground = TerrainHeight(79.3f, 117.4f);
-        var stand = new Node3D { Name = "ExitPrintStand", Position = new Vector3(79.3f, ground, 117.4f) };
-        stand.RotationDegrees = new Vector3(0f, -155f, 0f);
-        _world!.AddChild(stand);
-        stand.AddChild(new MeshInstance3D
+        var ground = _meadowGround!(new(79.3f, 117.4f));
+        var stand = TrackBody(new StaticBody3D
         {
-            Name = "StandCrate",
-            Mesh = new BoxMesh { Size = new Vector3(0.5f, 0.62f, 0.42f) },
-            Position = new Vector3(0f, 0.31f, 0f),
-            MaterialOverride = WetPostMaterial()
+            Name = "ExitPrintStand", Position = new(79.3f, ground, 117.4f),
+            RotationDegrees = new(0, -155f, 0)
         });
-        stand.AddChild(new MeshInstance3D
+        _world!.AddChild(stand);
+        var planks = OldPlankMaterial();
+        var battens = WetPostMaterial();
+        var lid = DeckMaterial();
+        for (var i = 0; i < 6; i++)
         {
-            Name = "StandTop",
-            Mesh = new BoxMesh { Size = new Vector3(0.58f, 0.05f, 0.5f) },
-            Position = new Vector3(0f, 0.645f, 0f),
-            MaterialOverride = DeckMaterial()
+            var wood = i % 3 == 1 ? battens : planks;
+            RuralPropGeometry.Block(stand, $"StandBoard{i}", new(.50f, .108f, .42f),
+                new(0, .024f + i * .109f, 0), wood, .002f);
+        }
+        foreach (var x in new[] { -.205f, .205f })
+            foreach (var z in new[] { -.222f, .222f })
+                RuralPropGeometry.Block(stand, "StandBatten", new(.05f, .653f, .024f),
+                    new(x, .2965f, z), battens, .002f);
+        for (var i = -1; i <= 1; i++)
+            RuralPropGeometry.Block(stand, $"Lid{i + 1}", new(.58f, .047f, .164f),
+                new(0, .6465f, i * .167f), lid, .002f);
+        stand.AddChild(new CollisionShape3D
+        {
+            Name = "CrateContact", Position = new(0, .32f, 0),
+            Shape = new BoxShape3D { Size = new(.53f, .70f, .465f) }
         });
         if (WaterPrint.Create() is not { } print) return;
         print.Name = "ExitPrint";

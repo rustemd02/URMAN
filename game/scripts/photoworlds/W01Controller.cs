@@ -492,6 +492,8 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         var localFrameTransform = visual.GlobalTransform.AffineInverse() * localLinkFrame.GlobalTransform;
         visual.GlobalTransform = spatialLinkFrame.GlobalTransform * localFrameTransform.AffineInverse();
 
+        // Fit the snow to the trunk before deriving the contact surfaces.
+        DressRootPassage(visual);
         var contact = new StaticBody3D
         {
             Name = $"A_HERO_ROOT_{endpointName}_Contact",
@@ -510,6 +512,8 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             contact.AddChild(collision);
         }
 
+        // Footprints follow the existing ribbon and must not add collision.
+        if (VillageSeason.Winter) MarkRootWalk(visual);
         return (visual, contact);
     }
 

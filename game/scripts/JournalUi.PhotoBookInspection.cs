@@ -183,7 +183,7 @@ public partial class JournalUi
         _bookInspectionPanel.AddChild(controls);
         _bookInspectionView = new SubViewportContainer
         {
-            Name = "BookAndHands", Stretch = true, CustomMinimumSize = new(0, 320),
+            Name = "BookAndHands", Stretch = true, CustomMinimumSize = new(0, 392),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
@@ -200,9 +200,9 @@ public partial class JournalUi
         world.AddChild(new WorldEnvironment { Environment = new global::Godot.Environment
         {
             BackgroundMode = global::Godot.Environment.BGMode.Color,
-            BackgroundColor = new Color("333b40"),
+            BackgroundColor = new Color("242022"),
             AmbientLightSource = global::Godot.Environment.AmbientSource.Color,
-            AmbientLightColor = new Color("d9e3eb"), AmbientLightEnergy = .8f
+            AmbientLightColor = new Color("ebe5db"), AmbientLightEnergy = 1.05f
         } });
         world.AddChild(new DirectionalLight3D
         {
@@ -212,7 +212,7 @@ public partial class JournalUi
         var target = new Vector3(-.10f, .015f, 0);
         world.AddChild(new Camera3D
         {
-            Current = true, Fov = 70, Near = .01f, Far = 5,
+            Current = true, Fov = 56, Near = .01f, Far = 5,
             Transform = new Transform3D(Basis.LookingAt(target - from, Vector3.Up), from)
         });
         _bookInspectionPivot = new Node3D { Name = "BookAndHandsPivot" };

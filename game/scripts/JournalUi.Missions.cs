@@ -382,7 +382,7 @@ public partial class JournalUi
         PlayerMission Mount() => new("water-mount", "Снимок у мостков", "Вклейте снимок в книгу.", BookPhotoId: waterPhoto!.PhotoId, BookAction: PlayerBookAction.Mount);
         PlayerMission Back() => new("water-back", "Оборот снимка у мостков", "Прочитайте оборот снимка.", BookPhotoId: waterPhoto!.PhotoId, BookAction: PlayerBookAction.ReadBack);
         if (placeTold && waterPhoto is { Mounted: true, BackRead: true })
-            return EntryMission(bridge, "water-enter", "Старые мостки", waterPhoto, "pw-enter-river", "старому подходу к мосткам на берегу");
+            return EntryMission(bridge, "water-enter", "Старые мостки", waterPhoto, "pw-enter-river", "трём сваям на берегу");
         if (!atHome)
         {
             if (housePhotoPending && waterFound) return HousePermission();
@@ -663,7 +663,7 @@ public partial class JournalUi
                 ("urman.fullgame:scene/pw-forest", "bag") =>
                     ("Освободить сумку", "Снимите ремень с корня и поставьте сумку на землю.", "pw-forest-bag-release", "ZoneHost/W01/Anchors/F14/BagSnagContact", "Застрявшая сумка"),
                 ("urman.fullgame:scene/pw-river", "river-reflection") =>
-                    ("Отражение мостков", "С площадки у воды посмотрите вниз на отражение стоек и настила.",
+                    ("Отражение мостков", "С площадки у воды посмотрите вниз. Найдите три отражения и край настила под водой слева.",
                         "pw-water-reflection", "ZoneHost/W02/W02World/ReflectionObservationStand", "Площадка у воды"),
                 ("urman.fullgame:scene/pw-river", "river-reed") =>
                     ("Проход в камыше", "Раздвиньте камыш у поворота, чтобы открыть берег.", "pw-water-bypass", null, "Камыш у поворота"),
@@ -672,9 +672,11 @@ public partial class JournalUi
                 ("urman.fullgame:scene/pw-river", "river-encounter") =>
                     ("Дощечка у воды", RuntimeBridge.WaterEncounterActionCue, "pw-water-encounter", "ZoneHost/W02/W02World/FarPierLooseBoard", "Конец дальних мостков"),
                 ("urman.fullgame:scene/pw-river", "river-damp-print") =>
-                    ("Сырой снимок у берега", "Осмотрите снимок у выхода на летний берег.", "pw-water-damp-print", null, "Сырой снимок"),
+                    ("Сырой снимок у берега", "Осмотрите фотографию на ящике в конце тропы.", "pw-water-damp-print", null, "Снимок на ящике"),
                 ("urman.fullgame:scene/pw-river", "river-exit") =>
-                    ("Вернуться к семье", "Вернитесь домой через выход на летнем берегу.", "pw-water-return", null, "Выход с берега"),
+                    ("Вернуться к семье", bridge.PhotoBookReturnDestination() is { } destination
+                        ? $"У ящика повернитесь к воде и вернитесь {destination}."
+                        : "У ящика повернитесь к воде, чтобы выйти из снимка.", "pw-water-return", null, "Выход с берега"),
                 ("urman.fullgame:scene/pw-house", "house-shutter") =>
                     ("Закрытая ставня", "Откройте ставню у окна.", "pw-house-shutter", null, "Ставня"),
                 ("urman.fullgame:scene/pw-house", "house-door-left") =>

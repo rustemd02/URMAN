@@ -760,6 +760,12 @@ public partial class JournalUi
         RuntimeBridge.PhotoBookPhoto? selected)
     {
         var text = mission?.Action;
+        if (mission is { BookAction: PlayerBookAction.Enter }
+            && selected is { } photo && mission.BookPhotoId == photo.PhotoId
+            && bridge is not null && bridge.CanEnterPhotoBookPhoto(photo.PhotoId, out _))
+            text = photo.HasResumePoint
+                ? "Продолжите с того места, где остановились."
+                : "Вы на месте. Выберите «Войти в снимок».";
         _photoBookPreparation.Text = text ?? string.Empty;
         _photoBookPreparation.Visible = text is not null;
     }

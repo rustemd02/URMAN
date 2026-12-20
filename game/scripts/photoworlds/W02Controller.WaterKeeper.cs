@@ -1,0 +1,366 @@
+using System;
+using Godot;
+using Section = Urman.Godot.PhotoBookHands.Section;
+
+namespace Urman.Godot;
+
+public partial class W02Controller
+{
+    // Encounter owns the waterline, the passage past the pier and all state.
+    // The local figure faces +Z. Its waist and face straddle the two existing
+    // sight points at .55 and 1.19 m even while it looks over its shoulder.
+    internal sealed partial class WaterKeeper : Node3D
+    {
+        private W02Controller _river = null!;
+        private MeshInstance3D _head = null!;
+        private readonly MeshInstance3D[] _arms = new MeshInstance3D[2];
+        private readonly MeshInstance3D[] _forearms = new MeshInstance3D[2];
+        private ShaderMaterial _flow = null!;
+        private bool _shown;
+        private float _time;
+        private static readonly Vector3 Neck = new(0f, 1.108f, .013f);
+
+        internal void Build(W02Controller river)
+        {
+            _river = river;
+            var matte = new StandardMaterial3D
+            {
+                VertexColorUseAsAlbedo = true, VertexColorIsSrgb = false,
+                Roughness = .81f, MetallicSpecular = .14f
+            };
+            // Only the lengths below the shoulders trail in the current.
+            // Driving phase locally keeps pause and reduced motion effective.
+            _flow = new ShaderMaterial { Shader = new Shader { Code = """
+                shader_type spatial;
+                uniform float phase = 0.0;
+                uniform float wake = 0.0;
+                varying float wet;
+                void vertex() {
+                    float h = VERTEX.y;
+                    float free_end = 1.0 - smoothstep(-.12, .98, h);
+                    float wave = sin(phase * 1.53 + 5.2 * h + 4.1 * VERTEX.x);
+                    float trailing = smoothstep(.08, .52, -VERTEX.z);
+                    VERTEX.x += free_end * (.035 + trailing * .046) * wave;
+                    VERTEX.z -= free_end * (.032 * cos(phase + 4.3 * h) + wake * (.06 + trailing * .13));
+                    VERTEX.y += free_end * .018 * wave;
+                    wet = 1.0 - smoothstep(.0, .35, h + wave * .025);
+                }
+                void fragment() {
+                    ALBEDO = COLOR.rgb * (1.0 - .29 * wet);
+                    ROUGHNESS = .78 - .31 * wet;
+                    SPECULAR = .17;
+                }
+                """ } };
+            BuildRobe();
+            BuildFace(matte);
+            BuildLocks();
+            BuildArm(0, -1f, matte);
+            BuildArm(1, 1f, matte);
+            // Water is translucent. Before the board is returned the only
+            // readable movement here should be the approaching current.
+            ShowFigure(false);
+        }
+
+        private void ShowFigure(bool show)
+        {
+            foreach (var child in GetChildren())
+                if (child is Node3D part) part.Visible = show;
+            _shown = show;
+        }
+
+        public override void _Process(double delta)
+        {
+            if (!IsVisibleInTree()) return;
+            var rise = Mathf.InverseLerp(EncounterPresenceRestY, EncounterPresenceAnswerY, _river._suAnasyY);
+            var show = rise > .001f;
+            var changed = show != _shown;
+            if (changed) ShowFigure(show);
+            if (!show || (!changed && _river.EncounterModalOpen())) return;
+
+            var still = _river.CurrentPlayerUsesReducedMotion();
+            if (still) _time = 0f;
+            else _time += (float)Math.Min(delta, .1);
+            var pass = _river._encounterPresencePassProgress;
+            var turn = Smooth((pass - .05f) / .86f);
+            var answer = Smooth(rise) * (1f - Smooth(pass / .67f));
+            var wake = Mathf.Sin(pass * Mathf.Pi);
+            var breath = Mathf.Sin(_time * 1.61f);
+            var sway = Mathf.Sin(_time * .94f);
+            RotationDegrees = new Vector3(0f, 148f - 19f * answer + 91f * turn + 1.6f * sway, 0f);
+            _head.RotationDegrees = new Vector3(9f - 24f * answer + 1.8f * breath,
+                -12f - 14f * wake - 23f * turn + 2.4f * sway, -4f + 6f * turn + breath);
+            _arms[0].RotationDegrees = new Vector3(5f - 12f * answer, 5f * wake, -6f + 9f * answer - 2f * sway);
+            _forearms[0].RotationDegrees = new Vector3(26f - 31f * answer + 2f * breath, -8f * turn, 3f * sway);
+            _arms[1].RotationDegrees = new Vector3(8f * wake - 3f * breath, -9f * wake, 6f * answer + 3f * sway);
+            _forearms[1].RotationDegrees = new Vector3(-12f * answer + 7f * wake, 6f * sway, -4f * breath);
+            _flow.SetShaderParameter("phase", _time);
+            _flow.SetShaderParameter("wake", wake);
+        }
+
+        private static Section S(float x, float y, float z, float w, float d = 0f) =>
+            new(new Vector3(x, y, z), w, d == 0f ? w : d);
+
+        private void BuildRobe()
+        {
+            using var robe = new Shape();
+            robe.Profile("295654", 64, 13,
+                S(.052f,-.35f,-.22f,.45f,.34f), S(.035f,.04f,-.112f,.344f,.258f),
+                S(.014f,.3f,-.053f,.266f,.201f), S(0,.52f,-.022f,.211f,.147f),
+                S(0,.664f,-.006f,.176f,.134f), S(0,.812f,0,.191f,.145f),
+                S(0,.925f,0,.226f,.133f), S(0,.969f,0,.211f,.111f),
+                S(0,1.005f,0,.141f,.092f), S(0,1.032f,0,.064f,.066f));
+            robe.Profile("54746a", 36, 7, S(0,.97f,.002f,.137f,.103f),
+                S(0,1.008f,.009f,.102f,.088f), S(0,1.049f,.01f,.077f,.073f),
+                S(0,1.064f,.01f,.068f,.067f));
+            robe.Attach(this, "Silhouette", _flow);
+
+            // A gathered overlayer, with two unequal folds crossing the front.
+            using var skirt = new Shape();
+            skirt.Profile("406c64", 72, 16, S(-.09f,-.25f,-.12f,.422f,.34f),
+                S(-.042f,.054f,-.051f,.365f,.274f), S(-.021f,.235f,-.042f,.309f,.238f),
+                S(.005f,.449f,-.023f,.254f,.181f), S(.009f,.593f,-.009f,.208f,.15f),
+                S(0,.679f,-.003f,.167f,.123f));
+            skirt.Attach(this, "StreamingLayer1", _flow);
+            for (var side = -1; side <= 1; side += 2)
+            {
+                using var wrap = new Shape();
+                wrap.Curve(side < 0 ? "588075" : "386459", 22, Vector3.Right,
+                    S(side*.126f, .988f,.038f,.065f,.042f), S(side*.113f,.92f,.106f,.064f,.034f),
+                    S(side*.038f,.786f,.14f,.061f,.028f), S(-side*.076f,.641f,.125f,.067f,.028f),
+                    S(-side*.156f,.452f,.111f,.08f,.041f), S(-side*.21f,.226f,.111f,.085f,.042f),
+                    S(-side*.298f,-.12f,.072f,.113f,.033f));
+                wrap.Attach(this, side < 0 ? "StreamingLayer2" : "StreamingLayer3", _flow);
+            }
+        }
+
+        private void BuildFace(Material matte)
+        {
+            using var face = new Shape(Neck);
+            face.Profile("aa805e", 24, 0, S(0,.99f,0,.061f,.047f), S(0,1.069f,.01f,.053f,.051f),
+                S(0,1.132f,.012f,.056f,.052f));
+            face.Profile("c99c78", 40, 0, S(0,1.064f,.058f,.011f,.023f),
+                S(0,1.076f,.046f,.043f,.052f), S(0,1.111f,.025f,.066f,.077f),
+                S(0,1.158f,.015f,.083f,.091f), S(0,1.195f,.011f,.085f,.091f),
+                S(0,1.228f,.009f,.085f,.095f), S(0,1.275f,.004f,.079f,.087f),
+                S(0,1.309f,-.006f,.043f,.052f), S(0,1.316f,-.01f,.003f,.004f));
+            face.Profile("c18d6a", 16, 0, S(0,1.134f,.099f,.008f,.008f),
+                S(0,1.143f,.111f,.015f,.016f), S(0,1.156f,.111f,.011f,.017f),
+                S(0,1.192f,.098f,.009f,.009f), S(0,1.207f,.095f,.01f,.006f));
+            face.Curve("854e43", 10, Vector3.Up, S(-.023f,1.113f,.098f,.001f),
+                S(-.007f,1.114f,.103f,.004f), S(0,1.113f,.104f,.004f),
+                S(.008f,1.114f,.103f,.004f), S(.023f,1.113f,.098f,.001f));
+            face.Profile("263b3b", 40, 6, S(0,1.076f,-.043f,.075f,.058f),
+                S(0,1.168f,-.043f,.107f,.095f), S(0,1.254f,-.025f,.11f,.114f),
+                S(0,1.302f,-.008f,.092f,.094f), S(0,1.334f,-.009f,.045f,.055f),
+                S(0,1.34f,-.008f,.003f,.004f));
+            for (var side = -1; side <= 1; side += 2)
+            {
+                face.Curve("4b3732", 10, Vector3.Up, S(side*.014f,1.207f,.102f,.002f),
+                    S(side*.038f,1.213f,.096f,.005f), S(side*.055f,1.21f,.081f,.004f),
+                    S(side*.067f,1.204f,.07f,.001f));
+                face.Curve("392f2c", 10, Vector3.Up, S(side*.016f,1.185f,.102f,.001f),
+                    S(side*.033f,1.183f,.098f,.004f), S(side*.047f,1.184f,.089f,.003f),
+                    S(side*.058f,1.188f,.079f,.001f));
+                face.Curve("485d57", 16, Vector3.Back, S(-.01f,1.309f,.043f,.021f),
+                    S(side*.037f,1.291f,.073f,.035f,.028f), S(side*.08f,1.251f,.043f,.039f),
+                    S(side*.101f,1.17f,.008f,.035f,.027f), S(side*.11f,1.107f,-.019f,.026f,.018f));
+            }
+            _head = face.Attach(this, "Head", matte);
+        }
+
+        private void BuildLocks()
+        {
+            // Overlapping lengths fan out behind the shoulders, then lie
+            // along the water. Each lighter ridge follows its parent lock.
+            for (var i = 0; i < 9; i++)
+            {
+                var f = (i - 4f) / 4f;
+                var bend = Mathf.Sin(i * 2.4f);
+                var side = Mathf.Abs(f);
+                using var hair = new Shape();
+                var lockPath = new[]
+                {
+                    S(.084f*f, 1.261f, -.071f + .065f*side, .046f, .046f),
+                    S(.112f*f, 1.094f, -.105f + .054f*side, .062f, .053f),
+                    S(.221f*f, .953f, -.146f + .085f*side, .073f, .059f),
+                    S(.288f*f + .032f*bend, .738f, -.172f + .09f*side, .066f, .054f),
+                    S(.25f*f - .024f*bend, .498f, -.238f + .078f*side, .061f, .051f),
+                    S(.341f*f + .029f*bend, .233f, -.297f + .051f*side, .055f, .04f),
+                    S(.383f*f, .061f, -.46f + .062f*bend, .042f, .032f),
+                    S(.439f*f + .065f*bend, .012f, -.624f + .079f*side, .032f, .017f),
+                    S(.478f*f + .091f*bend, -.081f, -.886f + .15f*bend, .005f, .004f)
+                };
+                hair.Curve(i % 3 == 0 ? "374c4b" : "263d40", 18, Vector3.Right, lockPath);
+                for (var j = 0; j < lockPath.Length; j++)
+                {
+                    var row = lockPath[j];
+                    var shift = new Vector3(.28f * row.Width, 0f, -.87f * row.Depth);
+                    lockPath[j] = new(row.Centre + shift, row.Width * .31f, row.Depth * .23f);
+                }
+                hair.Curve("52645d", 9, Vector3.Right, lockPath);
+                if (i is 0 or 8)
+                {
+                    var hand = i == 0 ? -1f : 1f;
+                    hair.Curve("354c48", 18, Vector3.Right,
+                        S(hand*.092f,1.197f,.018f,.033f), S(hand*.113f,1.089f,.042f,.047f,.039f),
+                        S(hand*.144f,.974f,.093f,.053f,.042f), S(hand*.11f,.866f,.147f,.049f,.034f),
+                        S(hand*.145f,.712f,.146f,.044f,.032f), S(hand*.127f,.574f,.153f,.037f,.024f),
+                        S(hand*.186f,.415f,.149f,.022f), S(hand*.182f,.281f+.101f*hand,.157f,.003f));
+                }
+                hair.Attach(this, $"HairStrand{i + 1}", _flow);
+            }
+        }
+
+        private void BuildArm(int index, float side, Material matte)
+        {
+            var shoulder = new Vector3(side * .18f, .935f, .002f);
+            var elbow = new Vector3(side * .284f, .669f, .083f);
+            var wrist = side < 0f ? new Vector3(-.157f, .76f, .302f) : new Vector3(.413f, .478f, .214f);
+            var reach = (wrist - elbow).Normalized();
+            var across = Vector3.Up.Cross(reach).Normalized() * side;
+            using var sleeve = new Shape(shoulder);
+            sleeve.Curve("3b665f", 24, Vector3.Right,
+                new(shoulder + Vector3.Up * .049f, .031f, .042f),
+                new(shoulder, .078f, .09f), S(side*.223f,.858f,.008f,.089f,.094f),
+                S(side*.259f,.743f,.041f,.076f,.077f), new(elbow,.079f,.081f),
+                new(elbow + Vector3.Down * .048f,.047f,.046f));
+            _arms[index] = sleeve.Attach(this, $"Sleeve{index + 1}", matte);
+
+            using var lower = new Shape(elbow);
+            Section Along(float t, float w, float d) => new(elbow.Lerp(wrist, t), w, d);
+            lower.Curve("39635d", 24, across, Along(-.15f,.044f,.041f), Along(0,.076f,.079f),
+                Along(.29f,.08f,.072f), Along(.6f,.06f,.062f), Along(.83f,.058f,.055f),
+                Along(.985f,.037f,.034f));
+            lower.Curve("739080", 20, across, Along(.83f,.059f,.056f), Along(.87f,.059f,.055f),
+                Along(.94f,.047f,.044f));
+            Vector3 Palm(float u, float v, float drop = 0f) => wrist + reach * u + across * v + Vector3.Down * drop;
+            lower.Curve("bd906d", 14, across, new(Palm(-.029f,0),.029f,.021f),
+                new(wrist,.03f,.021f), new(Palm(.049f,0),.041f,.018f), new(Palm(.086f,0,.005f),.036f,.013f));
+            for (var finger = 0; finger < 4; finger++)
+            {
+                var v = (finger - 1.5f) * .0185f;
+                var length = finger switch { 0 => .157f, 1 => .162f, 2 => .154f, _ => .138f };
+                lower.Curve("c19471", 8, across, new(Palm(.069f,v,.004f),.01f,.011f),
+                    new(Palm(.104f,v*1.08f,.01f),.009f,.009f),
+                    new(Palm(length-.018f,v*1.13f,.021f),.007f,.007f),
+                    new(Palm(length,v*1.1f,.031f),.004f,.005f));
+            }
+            lower.Curve("c19471", 10, across, new(Palm(.014f,-.015f),.019f,.017f),
+                new(Palm(.046f,-.038f,.005f),.014f,.014f), new(Palm(.081f,-.058f,.018f),.011f,.01f),
+                new(Palm(.095f,-.057f,.025f),.006f,.006f));
+            _forearms[index] = lower.Attach(_arms[index], $"Forearm{index + 1}", matte, shoulder);
+        }
+
+        private sealed class Shape : IDisposable
+        {
+            private readonly SurfaceTool _tool = new();
+            private readonly Vector3 _pivot;
+
+            public Shape(Vector3 pivot = default)
+            {
+                _pivot = pivot;
+                _tool.Begin(Mesh.PrimitiveType.Triangles);
+            }
+
+            // Catmull-Rom centre lines with common sections for the hands,
+            // facial features and locks. Each joint has its own local pivot.
+            private Section[] Sample(Section[] controls)
+            {
+                const int steps = 3;
+                var result = new Section[(controls.Length - 1) * steps + 1];
+                for (var i = 0; i + 1 < controls.Length; i++)
+                {
+                    var a = controls[Math.Max(0, i - 1)];
+                    var b = controls[i];
+                    var c = controls[i + 1];
+                    var d = controls[Math.Min(i + 2, controls.Length - 1)];
+                    for (var j = 0; j < steps; j++)
+                    {
+                        var t = j / (float)steps;
+                        var centre = b.Centre.CubicInterpolate(c.Centre, a.Centre, d.Centre, t);
+                        result[i * steps + j] = new(centre - _pivot,
+                            Mathf.Lerp(b.Width, c.Width, t), Mathf.Lerp(b.Depth, c.Depth, t));
+                    }
+                }
+                var end = controls[^1];
+                result[^1] = new(end.Centre - _pivot, end.Width, end.Depth);
+                return result;
+            }
+
+            public void Curve(string tint, int sides, Vector3 across, params Section[] controls)
+            {
+                _tool.SetColor(new Color(tint).SrgbToLinear());
+                PhotoBookHands.Sweep(_tool, Sample(controls), across, sides);
+            }
+
+            // Horizontal sections keep the jaw and brow level. On the gown,
+            // change both the depth and phase of the pleats towards the hem.
+            public void Profile(string tint, int sides, int folds, params Section[] controls)
+            {
+                var color = new Color(tint).SrgbToLinear();
+                var rows = Sample(controls);
+                var points = new Vector3[rows.Length, sides];
+                for (var i = 0; i < rows.Length; i++)
+                for (var j = 0; j < sides; j++)
+                {
+                    var t = Mathf.Tau * j / sides;
+                    var row = rows[i];
+                    var fall = 1f - i / (float)(rows.Length - 1);
+                    var wave = folds == 0 ? 0f : Mathf.Sin(t * folds + 2.8f * fall + .61f * Mathf.Cos(t * 3f));
+                    var amplitude = 1f + wave * (.024f + .074f * fall);
+                    points[i,j] = row.Centre + amplitude * new Vector3(
+                        Mathf.Cos(t) * row.Width, 0f, Mathf.Sin(t) * row.Depth);
+                }
+                for (var i = 0; i + 1 < rows.Length; i++)
+                for (var j = 0; j < sides; j++)
+                {
+                    var next = (j + 1) % sides;
+                    Vertex(i,j); Vertex(i,next); Vertex(i+1,j);
+                    Vertex(i+1,j); Vertex(i,next); Vertex(i+1,next);
+                }
+                // Seen from above the boards, even a small gap between the
+                // collar and the turning neck would expose the inside.
+                Cap(0, false);
+                Cap(rows.Length - 1, true);
+
+                void Cap(int i, bool upper)
+                {
+                    _tool.SetNormal(upper ? Vector3.Up : Vector3.Down);
+                    _tool.SetColor(color);
+                    _tool.SetUV(Vector2.Zero);
+                    for (var j = 0; j < sides; j++)
+                    {
+                        var next = (j + 1) % sides;
+                        _tool.AddVertex(rows[i].Centre);
+                        _tool.AddVertex(points[i,upper ? j : next]);
+                        _tool.AddVertex(points[i,upper ? next : j]);
+                    }
+                }
+
+                void Vertex(int i, int j)
+                {
+                    var along = points[Math.Min(rows.Length - 1, i + 1),j] - points[Math.Max(0, i - 1),j];
+                    var around = points[i,(j + 1) % sides] - points[i,(j + sides - 1) % sides];
+                    var weight = folds == 0 ? 1f : .91f + .09f * Mathf.Sin(Mathf.Tau * j * folds / sides);
+                    _tool.SetColor(new Color(color.R * weight, color.G * weight, color.B * weight));
+                    _tool.SetNormal(along.Cross(around).Normalized());
+                    _tool.SetUV(new Vector2(j / (float)sides, i / (float)(rows.Length - 1)));
+                    _tool.AddVertex(points[i,j]);
+                }
+            }
+
+            public MeshInstance3D Attach(Node3D parent, string name, Material material, Vector3 parentPivot = default)
+            {
+                _tool.Index();
+                var part = new MeshInstance3D
+                {
+                    Name = name, Position = _pivot - parentPivot, Mesh = _tool.Commit(), MaterialOverride = material
+                };
+                parent.AddChild(part);
+                return part;
+            }
+
+            public void Dispose() => _tool.Dispose();
+        }
+    }
+}

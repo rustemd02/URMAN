@@ -26,6 +26,8 @@ internal partial class ArrivalPersonalProps : Node3D
             "res://assets/textures/painterly/book_paper_fibers_v1_albedo.png",
             "res://assets/textures/photobook/backs-v1/p-water-back.svg",
             "res://assets/textures/photobook/backs-v1/p-house-back.svg",
+            "res://assets/textures/photobook/p-water-front-v1.png",
+            "res://assets/textures/photobook/p-house-front-v1.png",
             "res://assets/textures/photobook/p-common-front-v1.png",
             "res://assets/textures/photobook/backs-v1/p-common-back.svg",
             "res://assets/textures/photobook/backs-v1/p-cellar-back.svg",
@@ -259,6 +261,29 @@ internal partial class ArrivalPersonalProps : Node3D
         yield return StyleBenchmarkZone.HouseBuildJob("home-blue-mitten", () => HomeMittenPresence.Attach(house));
     }
 
+    // Both envelopes retain their measured stock and clearance. The photograph
+    // appears on the upper face only once the player has found this original.
+    private static void AddEnvelopePrintFace(Node3D print, Texture2D texture, Vector2 size, bool front)
+    {
+        var face = new MeshInstance3D
+        {
+            Name = front ? "PrintFront" : "PrintBack",
+            Visible = false,
+            Position = Vector3.Up * (front ? .0012f : -.0012f),
+            RotationDegrees = front ? new(-90f, 0f, 180f) : new(90f, 0f, 0f),
+            Mesh = new QuadMesh { Size = size },
+            MaterialOverride = new StandardMaterial3D
+            {
+                AlbedoTexture = texture,
+                Roughness = 1f,
+                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps
+            }
+        };
+        face.SetMeta("visualOnly", true);
+        face.SetMeta("assetSource", texture.ResourcePath);
+        print.AddChild(face);
+    }
+
     // The family envelope with the second print of the old footbridges lies one
     // spot behind the book patch: the grandmother names the place, the player
     // finds the print, she allows the copy, the page is mounted and the open
@@ -318,10 +343,10 @@ internal partial class ArrivalPersonalProps : Node3D
         };
         envelope.SetMeta("geometryOwner", nameof(ArrivalPersonalProps));
         envelope.SetMeta("presentationRole", "family envelope holding the second print of the old footbridges");
-        envelope.SetMeta("assetStatus", "envelope and print are project-original; the W02 front art remains specified, not produced");
+        envelope.SetMeta("assetStatus", "family envelope with the P-WATER album front and authored reverse");
         things.AddChild(envelope);
         // The washed cloth is near-white, so plain cream stock loses the
-        // envelope completely; kraft keeps it and the print caption legible.
+        // envelope completely. Kraft separates it from the pale print.
         var envelopePaper = paper.Duplicate() as ShaderMaterial;
         envelopePaper?.SetShaderParameter("base_color", Color.FromHtml("c8b184"));
         var body = new MeshInstance3D
@@ -361,30 +386,12 @@ internal partial class ArrivalPersonalProps : Node3D
         };
         printPaper.SetMeta("visualOnly", true);
         print.AddChild(printPaper);
+        if (JournalUi.PhotoBookFrontTexture("P-WATER") is { } waterFront)
+            AddEnvelopePrintFace(print, waterFront, new(.120f, .080f), front: true);
         const string printBackPath = "res://assets/textures/photobook/backs-v1/p-water-back.svg";
         if (ResourceLoader.Exists(printBackPath)
             && ResourceLoader.Load<Texture2D>(printBackPath) is { } backTexture)
-        {
-            var backMaterial = new StandardMaterial3D
-            {
-                AlbedoTexture = backTexture,
-                Roughness = 1f,
-                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps
-            };
-            var back = new MeshInstance3D
-            {
-                Name = "PrintBack",
-                Position = new(0f, .0012f, 0f),
-                // The authored back text reads from the room side of the table.
-                RotationDegrees = new(-90f, 0f, 180f),
-                Mesh = new QuadMesh { Size = new(.116f, .080f) },
-                MaterialOverride = backMaterial
-            };
-            back.SetMeta("visualOnly", true);
-            back.SetMeta("assetSource", printBackPath);
-            back.SetMeta("assetStatus", "authored back face; the W02 front art remains specified, not produced");
-            print.AddChild(back);
-        }
+            AddEnvelopePrintFace(print, backTexture, new(.116f, .080f), front: false);
 
         var envelopeCenter = envelopePosition + Vector3.Up * .06f;
         var source = house.MakeInteractionBox("WaterPhotoSourceTarget", new(.26f, .14f, .24f),
@@ -425,9 +432,8 @@ internal partial class ArrivalPersonalProps : Node3D
         return presence;
     }
 
-    // The first return uses Gulsina's existing anchor. After that authored
-    // conversation, its already-produced back print appears in a family envelope.
-    // The front is deliberately not fabricated while its passport remains pending.
+    // The return conversation reveals the envelope. Its original stays
+    // tucked in until the player examines it at the table.
     private static IEnumerable<Action> BuildHousePhotoChainJobs(StyleBenchmarkZone house, ArrivalPersonalProps things,
         Material paper, WaterChainHomePresence presence, Aabb bookBounds)
     {
@@ -448,8 +454,8 @@ internal partial class ArrivalPersonalProps : Node3D
                 Visible = false
             };
             envelope.SetMeta("geometryOwner", nameof(ArrivalPersonalProps));
-            envelope.SetMeta("presentationRole", "family envelope with the authored P-HOUSE back print");
-            envelope.SetMeta("assetStatus", "project-original envelope; P-HOUSE generated front candidate is available in the book; world print remains back-up");
+            envelope.SetMeta("presentationRole", "family envelope with the yard print");
+            envelope.SetMeta("assetStatus", "P-HOUSE album front and authored reverse, artistic acceptance pending");
             things.AddChild(envelope);
 
             var envelopePaper = paper.Duplicate() as ShaderMaterial ?? throw new InvalidOperationException(
@@ -485,25 +491,11 @@ internal partial class ArrivalPersonalProps : Node3D
             printPaper.SetMeta("visualOnly", true);
             print.AddChild(printPaper);
 
+            if (JournalUi.PhotoBookFrontTexture("P-HOUSE") is { } houseFront)
+                AddEnvelopePrintFace(print, houseFront, new(.141f, .094f), front: true);
             var backTexture = ResourceLoader.Load<Texture2D>(backPath)
                 ?? throw new InvalidOperationException("The authored P-HOUSE back has not been packaged.");
-            var back = new MeshInstance3D
-            {
-                Name = "PrintBack",
-                Position = new(0f, .0012f, 0f),
-                RotationDegrees = new(-90f, 0f, 180f),
-                Mesh = new QuadMesh { Size = new(.150f, .100f) },
-                MaterialOverride = new StandardMaterial3D
-                {
-                    AlbedoTexture = backTexture,
-                    Roughness = 1f,
-                    TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps
-                }
-            };
-            back.SetMeta("visualOnly", true);
-            back.SetMeta("assetSource", backPath);
-            back.SetMeta("assetStatus", "authored back-up print; generated P-HOUSE book front awaits W03 correspondence and author acceptance");
-            print.AddChild(back);
+            AddEnvelopePrintFace(print, backTexture, new(.150f, .100f), front: false);
 
             var entryTargetPosition = things.Transform * envelope.Transform
                 * new Vector3(0f, .06f, presence.PrintOutLocalZ);

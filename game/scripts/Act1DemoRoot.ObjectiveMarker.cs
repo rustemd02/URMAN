@@ -363,8 +363,8 @@ public partial class Act1DemoRoot
             if (mission.InteractionId == W02Controller.OldApproachInteractionId)
                 return river.TryGetOldApproachObjectiveTarget(bridge.PhotoWorldPresentationIdentity, playerPosition,
                     target.GlobalPosition, out waypoint, out label, out inspectionTarget);
-            return river.TryGetFarPierObjectiveTarget(bridge.PhotoWorldPresentationIdentity, playerPosition,
-                mission.InteractionId == "urman.fullgame:interaction/pw-water-encounter", out waypoint, out label);
+            return river.TryGetFarPierObjectiveTarget(bridge.PhotoWorldPresentationIdentity, player,
+                mission.InteractionId == "urman.fullgame:interaction/pw-water-encounter", out waypoint, out label, out inspectionTarget);
         }
 
         if (mission.InteractionId is "urman.fullgame:interaction/pw-house-door-left"
@@ -1145,6 +1145,8 @@ public partial class Act1DemoRoot
         // the computer itself, with no second interaction out in the scene.
         if ((mission.BookAction == PlayerBookAction.Enter
                 || mission.InteractionId == ForestReturnInteractionId
+                || mission.InteractionId is "urman.fullgame:interaction/pw-water-encounter"
+                    or "urman.fullgame:interaction/pw-water-reflection"
                 || mission.InteractionId == PhotoWorldEpiloguePresence.TakeNowInteractionId
                 || (mission.TargetZoneId == "house_old_pc" && anchor is not null && anchor.Name == "OldPc"))
             && ObjectiveMarkerTargetAvailable(anchor, mission, endpoint: true))

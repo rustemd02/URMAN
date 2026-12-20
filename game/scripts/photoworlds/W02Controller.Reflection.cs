@@ -24,7 +24,7 @@ public partial class W02Controller
     private Material? _reflectionClueMaterial;
     private Material? _reflectionDiscoveredClueMaterial;
     private InteractionTarget? _reflectionTarget;
-    private Label3D? _reflectionComparisonGuide;
+    private string? _reflectionComparisonCue;
     private object? _reflectionObservationSessionIdentity;
     private bool _reflectionComparisonActive;
     private bool _reflectionContextNeedsRelease = true;
@@ -67,9 +67,8 @@ public partial class W02Controller
                 return true;
             }
 
-            if (_reflectionFrameReady) return false;
             point = ReflectionComparisonCenter();
-            label = "Сверьте отражённые опоры и край с отпечатком";
+            label = _reflectionFrameReady ? "Удержите ракурс" : _reflectionComparisonCue ?? "Найдите отражения в воде";
             inspectionPoint = true;
             return true;
         }
@@ -84,7 +83,7 @@ public partial class W02Controller
         if (IsInsideReflectionStand(stand, player.GlobalPosition))
         {
             point = ReflectionComparisonCenter();
-            label = "Сверить отражение с отпечатком";
+            label = _reflectionComparisonCue ?? "Повернитесь к трём опорам";
             inspectionPoint = true;
             return true;
         }
@@ -110,42 +109,9 @@ public partial class W02Controller
             && Math.Abs(local.Z) <= _reflectionObservationStandHalfExtents.Y;
     }
 
-    private void BuildReflectionComparisonGuide()
+    private void ApplyReflectionDiscoveryProjection(bool discovered)
     {
-        _reflectionComparisonGuide = new Label3D
-        {
-            Name = "ReflectionComparisonGuide",
-            Text = string.Empty,
-            Font = ThemeDB.FallbackFont,
-            FontSize = 38,
-            PixelSize = 0.0018f,
-            Width = 760,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-            Shaded = false,
-            Modulate = new Color("f5efdd"),
-            OutlineModulate = new Color("354037"),
-            OutlineSize = 5,
-            Visible = false
-        };
-        _world!.AddChild(_reflectionComparisonGuide);
-        _reflectionComparisonGuide.Position = ReflectionStandCenter + new Vector3(0.1f, 1.12f, -0.45f);
-    }
-
-    private void SetReflectionComparisonGuide(string text, bool visible = true)
-    {
-        if (_reflectionComparisonGuide is not { } guide || !GodotObject.IsInstanceValid(guide)) return;
-        if (!string.Equals(guide.Text, text, StringComparison.Ordinal)) guide.Text = text;
-        guide.Visible = visible;
-    }
-
-    private void ApplyReflectionDiscoveryProjection(bool visible, bool discovered)
-    {
-        if (_reflectionComparisonGuide is { } guide && GodotObject.IsInstanceValid(guide))
-            guide.Visible = visible && _reflectionComparisonActive;
-
+        if (discovered) _reflectionComparisonCue = null;
         var material = discovered ? _reflectionDiscoveredClueMaterial : _reflectionClueMaterial;
         if (material is null) return;
         foreach (var mesh in _reflectionClueMeshes)
@@ -183,7 +149,7 @@ public partial class W02Controller
         _reflectionRemarkShownSession = null;
         _reflectionRemarkPendingSession = null;
         _reflectionObservationRayExclusions.Clear();
-        SetReflectionComparisonGuide(string.Empty, visible: false);
+        _reflectionComparisonCue = null;
     }
 
     private bool CanOfferReflectionComparison(out FirstPersonController player)
@@ -225,23 +191,13 @@ public partial class W02Controller
         if (!CanOfferReflectionComparison(out var player))
         {
             _reflectionContextNeedsRelease = true;
-            SetReflectionComparisonGuide(string.Empty, visible: false);
+            _reflectionComparisonCue = null;
             return;
         }
         var hint = InputBindingService.ActionHint("interact", player.CurrentInputDevice == "gamepad");
-        SetReflectionComparisonGuide($"{hint} Сверить отражение с отпечатком");
-        PositionReflectionComparisonGuide(player);
-    }
-
-    private void PositionReflectionComparisonGuide(FirstPersonController player)
-    {
-        if (_reflectionComparisonGuide is not { } guide || !GodotObject.IsInstanceValid(guide)) return;
-        var towardWater = ReflectionComparisonCenter() - player.GlobalPosition;
-        towardWater.Y = 0f;
-        if (towardWater.LengthSquared() < .001f) return;
-        // Keep the existing guide on the water side of the pad, in the incoming
-        // view, rather than behind the player beside the former foot-level ray.
-        guide.GlobalPosition = player.GlobalPosition + towardWater.Normalized() * 1.1f + Vector3.Up * 1.15f;
+        // A world-space label at the water's edge hid the four subjects
+        // as soon as the player looked down. Use the existing objective strip.
+        _reflectionComparisonCue = $"{hint} Сверить отражение со снимком";
     }
 
     public override void _UnhandledInput(InputEvent inputEvent)
@@ -275,10 +231,7 @@ public partial class W02Controller
         _reflectionComparisonSceneId = projection.ActiveSceneId;
         _reflectionComparisonElapsed = 0;
         _reflectionObservationGeneration++;
-        var cancelHint = InputBindingService.ActionHint("ui_cancel", player.CurrentInputDevice == "gamepad");
-        SetReflectionComparisonGuide(
-            $"Сравните три отражённые опоры и край настила с отпечатком.\nПоверните взгляд, чтобы увидеть все четыре; {cancelHint} — выйти, можно отойти от площадки.");
-        PositionReflectionComparisonGuide(player);
+        _reflectionComparisonCue = "Три отражения и край настила слева";
         _reflectionTarget?.SetPresentationEnabled(false);
         return false;
     }
@@ -304,7 +257,7 @@ public partial class W02Controller
         _reflectionComparisonElapsed = 0;
         _reflectionComparisonSession = null;
         _reflectionComparisonSceneId = null;
-        SetReflectionComparisonGuide(string.Empty, visible: false);
+        _reflectionComparisonCue = null;
 
         if (!restoreTarget
             || _reflectionTarget is not { } target || !GodotObject.IsInstanceValid(target)
@@ -401,7 +354,7 @@ public partial class W02Controller
 
         var eye = camera.GlobalPosition;
         var ready = ReflectionCompositionAligned(camera, eye, GetWorld3D().DirectSpaceState, out var feedback);
-        SetReflectionComparisonGuide(feedback);
+        _reflectionComparisonCue = feedback;
         if (!ready)
         {
             _reflectionFrameReady = false;
@@ -416,7 +369,7 @@ public partial class W02Controller
         _reflectionComparisonElapsed = 0;
         _reflectionObservationDispatching = true;
         _reflectionObservationDispatchSession = session;
-        SetReflectionComparisonGuide("Совпадение найдено. Отражённая линия продолжается под водой.");
+        _reflectionComparisonCue = "Под водой продолжается настил";
         DispatchReflectionObservationAsync(bridge, session, _reflectionObservationGeneration);
     }
 
@@ -426,7 +379,7 @@ public partial class W02Controller
         PhysicsDirectSpaceState3D space,
         out string feedback)
     {
-        feedback = "Наклоните взгляд к отражению.";
+        feedback = "Посмотрите вниз на воду";
         if (_reflectionObservationPoints.Length != 4) return false;
 
         var viewport = camera.GetViewport().GetVisibleRect().Size;
@@ -434,12 +387,15 @@ public partial class W02Controller
         var tangent = Mathf.Tan(Mathf.DegToRad(camera.Fov) * 0.5f);
         var halfWidth = camera.KeepAspect == Camera3D.KeepAspectEnum.Width ? tangent : tangent * aspect;
         var halfHeight = camera.KeepAspect == Camera3D.KeepAspectEnum.Width ? tangent / aspect : tangent;
-        foreach (var point in _reflectionObservationPoints)
+        for (var index = 0; index < _reflectionObservationPoints.Length; index++)
         {
+            var point = _reflectionObservationPoints[index];
+            // The fourth sample is the submerged walkway, not the board across the posts.
+            var missingEdge = index == 3;
             var local = camera.ToLocal(point);
             if (local.Z >= -0.05f)
             {
-                feedback = "Повернитесь к воде и найдите отражённые опоры.";
+                feedback = missingEdge ? "Найдите край настила слева" : "Повернитесь к трём опорам";
                 return false;
             }
 
@@ -447,7 +403,9 @@ public partial class W02Controller
             var normalizedY = local.Y / -local.Z / Math.Max(halfHeight, 0.001f);
             if (Math.Abs(normalizedX) > 1f || Math.Abs(normalizedY) > 1f)
             {
-                feedback = "Сведите в кадр три отражённые стойки и диагональный край.";
+                feedback = missingEdge
+                    ? "Чуть левее, к краю настила"
+                    : "Найдите все три отражения";
                 return false;
             }
 
@@ -455,13 +413,13 @@ public partial class W02Controller
             using var hit = space.IntersectRay(ray);
             if (hit.Count != 0)
             {
-                feedback = "Сместитесь по сухой площадке: камыш закрывает часть отражения.";
+                feedback = "Отойдите в сторону от камыша";
                 return false;
             }
 
         }
 
-        feedback = "Все четыре ориентира видны. Удержите текущий ракурс ещё мгновение.";
+        feedback = "Удержите ракурс";
         return true;
     }
 
@@ -506,7 +464,7 @@ public partial class W02Controller
             _reflectionFrameReady = false;
             _reflectionComparisonSession = null;
             _reflectionComparisonSceneId = null;
-            SetReflectionComparisonGuide(string.Empty, visible: false);
+            _reflectionComparisonCue = null;
             return;
         }
         if (committed && projection is { ActiveSceneId: RiverSceneId } current
@@ -517,8 +475,8 @@ public partial class W02Controller
             _reflectionFrameReady = false;
             _reflectionComparisonSession = null;
             _reflectionComparisonSceneId = null;
-            SetReflectionComparisonGuide(string.Empty, visible: false);
-            ApplyReflectionDiscoveryProjection(visible: true, discovered: true);
+            _reflectionComparisonCue = null;
+            ApplyReflectionDiscoveryProjection(discovered: true);
             _reflectionRemarkPendingSession = session;
             await ShowRecordedReflectionRemark(bridge, session, deferIfModal: true);
             return;
@@ -528,7 +486,7 @@ public partial class W02Controller
         _reflectionFrameReady = false;
         _reflectionComparisonSession = null;
         _reflectionComparisonSceneId = null;
-        SetReflectionComparisonGuide(string.Empty, visible: false);
+        _reflectionComparisonCue = null;
         if (projection is { ActiveSceneId: RiverSceneId } stillCurrent
             && ReferenceEquals(stillCurrent.SessionIdentity, session)
             && !bridge.PhotoWorldFactObserved(ReflectionFactId))

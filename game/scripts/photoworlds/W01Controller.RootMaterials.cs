@@ -1,0 +1,272 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+
+namespace Urman.Godot;
+
+public partial class W01Controller
+{
+    // Both ends of the passage have the same GLB-local break and snow geometry.
+    // The world-space snow under the walking ribbon is different at each end.
+    private readonly Dictionary<string, Mesh> _rootDetails = new();
+
+    private void DressRootPassage(Node3D visual)
+    {
+        var trunk = RequireDescendant<MeshInstance3D>(visual, "HeroRoot_Trunk_Center_LOD0");
+        var original = (BaseMaterial3D)trunk.Mesh.SurfaceGetMaterial(0);
+        var split = (BaseMaterial3D)RequireDescendant<MeshInstance3D>(visual,
+            "HeroRoot_Trunk_Center_SplitEndGrain_LOD0").Mesh.SurfaceGetMaterial(0);
+        // The last strip of the cylindrical UV unwrap crosses almost four
+        // repeats. Project the original painted bark along the fallen local X.
+        var bark = (ShaderMaterial)PainterlyMaterialLibrary.PreserveSourceCulling(
+            PainterlyMaterialLibrary.ForLocalWoodPiece("beb4a8", Vector3.Zero, "wood_bark"), original).Duplicate();
+        bark.SetShaderParameter("albedo_texture", original.AlbedoTexture);
+        bark.SetShaderParameter("texture_scale", new Vector2(1.13f, .73f));
+        bark.SetShaderParameter("snow_coverage", VillageSeason.Winter ? .81f : 0f);
+        bark.SetShaderParameter("snow_settle_band", new Vector2(.48f, .84f));
+        var roots = (ShaderMaterial)bark.Duplicate();
+        roots.SetShaderParameter("snow_settle_band", new Vector2(.12f, .60f));
+        roots.SetShaderParameter("snow_coverage", VillageSeason.Winter ? 1f : 0f);
+
+        // The end discs have radial UVs and the two side logs have inward
+        // normals. Keep the GLB's two-sided finish and the kit's growth rings.
+        var grain = (ShaderMaterial)PainterlyMaterialLibrary.PreserveSourceCulling(
+            PainterlyMaterialLibrary.ForColor("b6895c", "wood_cut", sheltered: true), split).Duplicate();
+        grain.SetShaderParameter("albedo_texture", split.AlbedoTexture);
+        grain.SetShaderParameter("has_albedo_texture", true);
+        grain.SetShaderParameter("authored_uv_texture", true);
+        grain.SetShaderParameter("texture_strength", .24f);
+        var fibres = (ShaderMaterial)grain.Duplicate();
+        grain.SetShaderParameter("vertex_pigment", true);
+        fibres.SetShaderParameter("base_color", new Color("906e4c"));
+        fibres.SetShaderParameter("cut_wood_end", false);
+        fibres.SetShaderParameter("texture_strength", .68f);
+        Vector3[]? bole = null;
+        foreach (var mesh in Descendants<MeshInstance3D>(visual))
+        {
+            var name = mesh.Name.ToString();
+            if (name.Contains("_SplitEndGrain_", StringComparison.Ordinal))
+            {
+                if (!_rootDetails.TryGetValue(name, out var end))
+                    _rootDetails[name] = end = RootBreakRim(mesh.Mesh);
+                mesh.Mesh = end;
+                mesh.MaterialOverride = grain;
+            }
+            else if (name.Contains("_SplitFibers_", StringComparison.Ordinal))
+            {
+                if (!_rootDetails.TryGetValue(name, out var splinters))
+                    _rootDetails[name] = splinters = SplitRootFibres(mesh.Mesh);
+                mesh.Mesh = splinters;
+                mesh.MaterialOverride = fibres;
+            }
+            else if (name.StartsWith("HeroRoot_Trunk_", StringComparison.Ordinal)) mesh.MaterialOverride = bark;
+            else if (name.StartsWith("HeroRoot_SnowCap_TrunkCenter_", StringComparison.Ordinal))
+            {
+                if (!_rootDetails.TryGetValue(name, out var cap))
+                    _rootDetails[name] = cap = SettleRootSnow(mesh.Mesh, bole ??= trunk.Mesh.GetFaces());
+                mesh.Mesh = cap;
+            }
+            else if (name.Contains("Buttress", StringComparison.Ordinal)
+                || name.Contains("RootPlate", StringComparison.Ordinal)
+                || name.EndsWith("_Root_Spur", StringComparison.Ordinal)) mesh.MaterialOverride = roots;
+        }
+    }
+
+    // The broken disc extends past the round bark in places. Keep its exact
+    // contour but carry the dark outer wood over the torn edge.
+    private static ArrayMesh RootBreakRim(Mesh source)
+    {
+        using var arrays = source.SurfaceGetArrays(0);
+        var uv = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+        var tint = new Color[uv.Length];
+        for (var i = 0; i < tint.Length; i++)
+        {
+            var radius = (2f * uv[i] - Vector2.One).Length();
+            tint[i] = Colors.White.Lerp(new Color(.22f, .29f, .37f), TerrainSmoothStep(.80f, 1.03f, radius));
+        }
+        arrays[(int)Mesh.ArrayType.Color] = tint;
+        var result = new ArrayMesh();
+        result.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return result;
+    }
+
+    // Keep the original cap's footprint. Pull its overhanging edges into the
+    // actual upper triangles of the bole, leaving small irregular ridges.
+    private static Mesh SettleRootSnow(Mesh source, Vector3[] bole)
+    {
+        using var arrays = source.SurfaceGetArrays(0);
+        var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        var bounds = source.GetAabb();
+        var centre = bounds.GetCenter();
+        for (int i = 0; i < points.Length; i++)
+        {
+            var p = points[i];
+            var top = float.NegativeInfinity;
+            for (int j = 0; j < bole.Length; j += 3)
+            {
+                var a = bole[j]; var b = bole[j + 1]; var c = bole[j + 2];
+                if (p.X < MathF.Min(a.X, MathF.Min(b.X, c.X)) || p.X > MathF.Max(a.X, MathF.Max(b.X, c.X))
+                    || p.Z < MathF.Min(a.Z, MathF.Min(b.Z, c.Z)) || p.Z > MathF.Max(a.Z, MathF.Max(b.Z, c.Z))) continue;
+                var det = (b.Z-c.Z)*(a.X-c.X) + (c.X-b.X)*(a.Z-c.Z);
+                if (Mathf.Abs(det) < 1e-8f) continue;
+                var u = ((b.Z-c.Z)*(p.X-c.X) + (c.X-b.X)*(p.Z-c.Z)) / det;
+                var v = ((c.Z-a.Z)*(p.X-c.X) + (a.X-c.X)*(p.Z-c.Z)) / det;
+                if (u >= -.00001f && v >= -.00001f && u+v <= 1.00001f)
+                    top = Mathf.Max(top, u*a.Y + v*b.Y + (1f-u-v)*c.Y);
+            }
+            if (!float.IsFinite(top)) continue;
+            var cover = (p.Y - centre.Y) * 2f / bounds.Size.Y;
+            var drift = .095f + .024f * Mathf.Sin(p.X * 8f + p.Z * 4f) + .019f * Mathf.Cos(p.Z * 14f);
+            points[i].Y = Mathf.Min(p.Y, top + drift * cover - .009f);
+        }
+        arrays[(int)Mesh.ArrayType.Vertex] = points;
+        using var reshaped = new ArrayMesh();
+        reshaped.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        using var snow = new SurfaceTool();
+        snow.CreateFrom(reshaped, 0);
+        snow.GenerateNormals();
+        snow.SetMaterial(source.SurfaceGetMaterial(0));
+        return snow.Commit();
+    }
+
+    // Each broad triangular wedge has two matching UV faces. Short, uneven
+    // fibres fill that prism, retaining the seam, width and longest sliver.
+    private static Mesh SplitRootFibres(Mesh source)
+    {
+        using var arrays = source.SurfaceGetArrays(0);
+        var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        var uv = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+        var indexData = arrays[(int)Mesh.ArrayType.Index];
+        var indices = indexData.VariantType == Variant.Type.Nil ? Array.Empty<int>() : indexData.AsInt32Array();
+        var count = indices.Length == 0 ? vertices.Length : indices.Length;
+        var pairs = new Dictionary<int, (Vector3 A, Vector3 B, Vector3 Tip)>();
+        using var wood = new SurfaceTool();
+        wood.Begin(Mesh.PrimitiveType.Triangles);
+        int wedges = 0;
+        for (int i = 0; i < count; i += 3)
+        {
+            int a = -1, b = -1, tip = -1;
+            for (var k = i; k < i + 3; k++)
+            {
+                int index = indices.Length == 0 ? k : indices[k];
+                if (uv[index].X > .2f) tip = index;
+                else if (a < 0) a = index;
+                else b = index;
+            }
+            if (a < 0 || b < 0 || tip < 0 || Mathf.Abs(uv[a].Y - uv[b].Y) < .20f) continue;
+            if (uv[a].Y > uv[b].Y) (a, b) = (b, a);
+            var key = Mathf.RoundToInt(100f * uv[tip].X);
+            if (!pairs.Remove(key, out var face))
+            {
+                pairs[key] = (vertices[a], vertices[b], vertices[tip]);
+                continue;
+            }
+            wedges++;
+            var back = vertices[a] - face.A;
+            var length = face.Tip - (face.A + face.B) * .5f;
+            var across = face.A.DirectionTo(face.B);
+            var along = length.Normalized();
+            void Corner(Vector3 v)
+            {
+                var delta = v - face.A;
+                wood.SetUV(new(delta.Dot(across) * 3f, delta.Dot(along)));
+                wood.AddVertex(v);
+            }
+            void Quad(Vector3 v0, Vector3 v1, Vector3 v2, Vector3 v3)
+            {
+                if (!v1.IsEqualApprox(v2)) { Corner(v0); Corner(v1); Corner(v2); }
+                if (!v0.IsEqualApprox(v3)) { Corner(v0); Corner(v2); Corner(v3); }
+            }
+            var previous = face.A;
+            const int strips = 14;
+            for (int strip = 0; strip < strips; strip++)
+            {
+                float t = strip / (float)strips, next = (strip + 1f) / strips;
+                var rise = .25f + .5f * Mathf.Abs(Mathf.Sin(strip * 7.61f + key));
+                float Reach(float at) => at == .5f ? 1f : (1f - Mathf.Abs(at * 2f - 1f)) * rise;
+                var p = face.A.Lerp(face.B, t);
+                var q = face.A.Lerp(face.B, next);
+                var r = q + length * Reach(next);
+                var s = p + length * Reach(t);
+                Quad(p, q, r, s);
+                Quad(q + back, p + back, s + back, r + back);
+                Quad(s, r, r + back, s + back);
+                if (!previous.IsEqualApprox(s)) Quad(previous, s, s + back, previous + back);
+                previous = r;
+            }
+            Quad(face.B, face.A, face.A + back, face.B + back);
+        }
+        if (wedges != 4) return source;
+        wood.GenerateNormals();
+        return wood.Commit();
+    }
+
+    private void MarkRootWalk(Node3D visual)
+    {
+        var frame = RequireDescendant<Node3D>(visual, "SpatialLinkFrame");
+        var entry = frame.ToLocal(RequireDescendant<Node3D>(visual, "WalkEntry").GlobalPosition);
+        var exit = frame.ToLocal(RequireDescendant<Node3D>(visual, "WalkExit").GlobalPosition);
+        var toGround = GlobalTransform.AffineInverse() * frame.GlobalTransform;
+        Vector3 Centre(float z) => RootPassageRibbonPoint(z < 0 ? entry : exit, Mathf.Abs(z));
+        Vector3 Surface(Vector3 p)
+        {
+            var local = toGround * p;
+            p.Y += Mathf.Max(0, ForestGroundHeight(local.X, local.Z) - local.Y);
+            return p;
+        }
+        // The snowfield and the walk ribbon alternately own the higher face.
+        // Never paint a straight shortcut through the intervening root plate.
+        var trail = new Node3D { Name = "PressedRootTrail" };
+        trail.SetMeta("presentationOnly", true);
+        frame.AddChild(trail);
+        var soles = new List<Transform3D>();
+        using var snow = new SurfaceTool();
+        snow.Begin(Mesh.PrimitiveType.Triangles);
+        var previous = entry;
+        float distance = 0, stride = .42f, foot = 1;
+        for (var row = 0; row <= 90; row++)
+        {
+            var z = Mathf.Lerp(entry.Z, exit.Z, row / 90f);
+            var point = Centre(z);
+            var along = Centre(z + .08f) - Centre(z - .08f);
+            var side = Vector3.Up.Cross(along).Normalized();
+            distance += previous.DistanceTo(point);
+            previous = point;
+            var width = .72f + .08f * Mathf.Sin(2.3f * distance) + .05f * Mathf.Sin(5.1f * distance);
+            var fade = TerrainSmoothStep(0f, .85f, Mathf.Min(z - entry.Z, exit.Z - z));
+            for (var col = 0; col < 5; col++)
+            {
+                var x = (col - 2) * .5f;
+                snow.SetColor(new(.28f, .37f, .46f, fade * (1f - x * x) * .80f));
+                snow.SetUV(new(x * width, distance * .53f));
+                snow.AddVertex(Surface(point + side * (x * width)) + Vector3.Up * .009f);
+                if (row == 0 || col == 0) continue;
+                int a = row * 5 + col - 6;
+                snow.AddIndex(a); snow.AddIndex(a + 1); snow.AddIndex(a + 5);
+                snow.AddIndex(a + 1); snow.AddIndex(a + 6); snow.AddIndex(a + 5);
+            }
+            if (distance < stride || exit.Z - z < .25f) continue;
+            var centre = point + side * (.125f * foot);
+            var forward = Surface(centre + along * .5f) - Surface(centre - along * .5f);
+            var across = Surface(centre + side * .1f) - Surface(centre - side * .1f);
+            var up = forward.Cross(across).Normalized();
+            var facing = forward.Normalized().Rotated(up, foot * .09f);
+            soles.Add(new(Basis.LookingAt(facing, up), Surface(centre) + Vector3.Up * .021f));
+            stride += .64f + .055f * Mathf.Sin(distance * 1.9f);
+            foot = -foot;
+        }
+        snow.GenerateNormals();
+        trail.AddChild(new MeshInstance3D
+        {
+            Name = "WornSnow", Mesh = snow.Commit(),
+            MaterialOverride = new StandardMaterial3D
+            {
+                VertexColorUseAsAlbedo = true, AlbedoTexture = LoadTexture(TrampledSnowTexturePath),
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha, RenderPriority = -1,
+                Roughness = .98f, MetallicSpecular = .04f
+            },
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
+        AddBootPrints(trail, soles, false);
+    }
+}

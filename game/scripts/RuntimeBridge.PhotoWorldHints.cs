@@ -3,7 +3,7 @@ namespace Urman.Godot;
 public partial class RuntimeBridge
 {
     internal const string HouseCameraActionCue = "С места фотографа осмотрите ремешок на заборе и окно дома.";
-    internal const string WaterEncounterActionCue = "Поднимите дощечку у конца дальних мостков, верните её на место и посмотрите на воду рядом.";
+    internal const string WaterEncounterActionCue = "На дальних мостках поднимите дощечку и положите обратно. Отступите к берегу, остановитесь и посмотрите на воду.";
     internal const string ForestBackInspectionCue = "Пройдите ещё пару шагов и оглянитесь на три ствола у поворота.";
     internal sealed record PhotoWorldHintProjection(string Key, string Question, string Area, string Action);
 
@@ -166,6 +166,7 @@ public partial class RuntimeBridge
             selected.Key switch
             {
                 "river-encounter" => WaterEncounterActionCue,
+                "river-exit" => W02Controller.RiverExitPrompt(this),
                 "house-camera" => HouseCameraActionCue,
                 _ => ResolveText(selected.ActionTextId)
             });
