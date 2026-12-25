@@ -185,6 +185,7 @@ public partial class JournalUi
         _wordSearch.Text = string.Empty;
         FilterVocabulary();
         _vocabularySummary.Text = BuildWordSummary();
+        _vocabularySummary.Visible = false;
     }
 
     private void RefreshVocabularyPage()
@@ -220,6 +221,7 @@ public partial class JournalUi
         _wordEntries = entries;
         FilterVocabulary();
         _vocabularySummary.Text = BuildWordSummary();
+        _vocabularySummary.Visible = _wordEntries.Count != 0;
     }
 
     private void FilterVocabulary()

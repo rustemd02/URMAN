@@ -29,6 +29,7 @@ public partial class InteractionTarget : StaticBody3D
     // Empty by default so ordinary targets remain silent. Owners of physical
     // doors/gates opt in at construction without coupling RuntimeBridge to foley.
     internal string WorldFoleySample { get; set; } = string.Empty;
+    internal bool ShowPromptInPrologue { get; init; }
 
     private uint _activeCollisionLayer;
     internal uint ActiveCollisionLayer => _activeCollisionLayer;

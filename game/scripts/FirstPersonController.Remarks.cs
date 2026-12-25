@@ -28,7 +28,7 @@ public partial class FirstPersonController
         if (ModalOpen || string.IsNullOrWhiteSpace(line)) return;
         _approachGreeting = greeting;
         var label = EnsureRemarkLabel();
-        label.Text = $"{speaker}: {line}";
+        label.Text = string.IsNullOrEmpty(speaker) ? line : $"{speaker}: {line}";
         label.Visible = true;
         _remarkTween?.Kill();
         if (_accessibility.ReducedMotion)

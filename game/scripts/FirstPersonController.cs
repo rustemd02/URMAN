@@ -606,10 +606,13 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         Input.MouseMode = open ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Captured;
     }
 
+    private bool _prologueHudHidden;
+
     // Leave ray selection and action dispatch live. Vehicle visibility, modal
     // tint and accessibility changes can still update independently.
     internal void SetPrologueHudHidden(bool hidden)
     {
+        _prologueHudHidden = hidden;
         if (GodotObject.IsInstanceValid(_interactionPrompt)) _interactionPrompt.Visible = !hidden;
         if (GodotObject.IsInstanceValid(_reticle)) _reticle.Modulate = hidden ? Colors.Transparent : Colors.White;
     }
@@ -924,6 +927,9 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
             _promptHint = string.Empty;
             _promptLabel = string.Empty;
         }
+
+        if (_prologueHudHidden)
+            _interactionPrompt.Visible = _promptTarget is { ShowPromptInPrologue: true } && _promptTargetAvailable;
 
         if (string.Equals(_interactionPrompt.Text, text, StringComparison.Ordinal))
         {

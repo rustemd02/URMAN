@@ -29,6 +29,8 @@ public partial class W01Controller
     private OmniLight3D? _radioGlow;
     private StandardMaterial3D? _radioDialGlow;
     private Node3D? _hutDoorLatch;
+    private InteractionTarget? _tryHutDoor;
+    private double _latchPressedAt = -1;
     private CanvasLayer? _prologueOpeningEyes;
 
     private void BuildPrologueForestLandmarks(Node3D owner)
@@ -184,9 +186,21 @@ public partial class W01Controller
             Shape=new BoxShape3D { Size=new(3.43f,2.5f,.91f) } };
         contact.AddChild(_hutClosedContact);
         hut.AddChild(contact);
-        // The thicket batches own walking collisions. Keep the actionable face
-        // on the controller's ray layer, clear of the closed door's solid face.
-        // The arrival beat is triggered by reaching the porch or the lit window.
+        // The snow contact protrudes in front of the door. The ray must meet
+        // the handle's target just before the contact, without blocking feet.
+        _tryHutDoor = new InteractionTarget
+        {
+            Name = "TryHutDoor", InteractionId = "urman.fullgame:local/try-hut-door",
+            Prompt = "Нажать на ручку", ShowPromptInPrologue = true,
+            CollisionLayer = 4, CollisionMask = 0, Position = new(-.95f, 1.02f, 2.46f),
+            PresentationRepeatAvailable = () => true,
+            PresentationGate = () => hut.IsVisibleInTree() && _nightmareMoodApplied && !_nightmareClimax
+                && _loop is Loop.Door or Loop.Crossing && !PhoneVisible
+                && GetViewport().GetCamera3D() is { } view && hut.ToLocal(view.GlobalPosition).Z > 1.8f,
+            PresentationRepeat = TryHutDoor
+        };
+        hut.AddChild(_tryHutDoor);
+        _tryHutDoor.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(.96f, 1.92f, .04f) } });
         // A few stacked firewood lengths are ordinary evidence of use.
         var stack=new Node3D { Name="CoveredFirewood",Position=new(2.3f,0,-.8f) };hut.AddChild(stack);
         for(var i=0;i<7;i++)RuralPropGeometry.Tube(stack,"SplitLog"+i,new(-.35f,.13f+i*.085f,-.32f),
@@ -228,6 +242,15 @@ public partial class W01Controller
             MaterialOverride=PainterlyMaterialLibrary.ForColor("bfccd8","snow_ground") });
     }
 
+    private void TryHutDoor()
+    {
+        if (_latchPressedAt >= 0 || _hutDoorLatch is not { } latch) return;
+        _latchPressedAt = _nightmareElapsed;
+        UiFoley.PlayWorld(this, latch.GlobalPosition, "metal_rattle", -9, 8, 1.5f);
+        if (_prologueHudOwner is { } player && string.IsNullOrEmpty(player.CurrentRemark))
+            player.ShowRemark("Айдар", _loop == Loop.Crossing ? "Заперто. А звонит за спиной…" : "Заперто.");
+    }
+
     private async void StartHutArrival()
     {
         if (!_nightmareMoodApplied || _nightmareClimax || _prologueHutExtinguished
@@ -267,6 +290,13 @@ public partial class W01Controller
     private void ProcessPrologueHut()
     {
         if (_foresterHut is not { } hut) return;
+        if (_latchPressedAt >= 0 && _hutDoorLatch is { } latch)
+        {
+            var elapsed = (float)(_nightmareElapsed - _latchPressedAt);
+            var press = Mathf.SmoothStep(0, .13f, elapsed) - Mathf.SmoothStep(.22f, .4f, elapsed);
+            latch.Rotation = new(0, 0, _accessibility.ReducedMotion ? 0 : .38f * press);
+            if (elapsed >= .65f) _latchPressedAt = -1;
+        }
         if (!_prologueHutExtinguished)
         {
             if (_prologueHutLamp is { LightEnergy: > 0 } && _prologueHutGlass is { } glass)
@@ -350,6 +380,7 @@ public partial class W01Controller
     {
         if (_foresterHut is not { } hut || _hutRoof is not { } roof) return;
         RestoreHutKnock();
+        _tryHutDoor?.SetPresentationEnabled(false);
         roof.Visible = openInView;
         _doorOpenedAt = openInView ? _nightmareElapsed : -1;
         if (openInView)
@@ -411,7 +442,7 @@ public partial class W01Controller
             Scale=new(.83f,.15f,.29f), Mesh=drift, MaterialOverride=snow });
         Snow("BankUnderSkylight",new(.77f,.125f,.1f),new(2.12f,.64f,2.42f));
         Snow("BankAtRear",new(-.13f,.106f,-1.26f),new(2.7f,.46f,.68f));
-        Snow("ThroughDoor",new(-1.02f,.092f,1.55f),new(.81f,.139f,1.39f));
+        Snow("ThroughDoor",new(-1.415f,.089f,1.52f),new(.39f,.143f,1.46f));
         foreach (var i in new[]{0,1,2})
             Block("CollapsedRoofBoard",new(.18f,.077f,2.49f),new(1.15f+i*.2f,1.27f,.26f),timber,new(57+i*5,0,5*i));
 
@@ -460,7 +491,8 @@ public partial class W01Controller
         }
         foreach(var side in new[]{-1f,1f})
             RuralPropGeometry.Tube(ruin,"BareEnd",r+cable,r+cable+new Vector3(side*.03f,-.068f,.011f),.006f,rust,6);
-        Snow("SnowOnDial",r+new Vector3(-.17f,-.094f,.23f),new(.318f,.074f,.085f));
+        // Snow settles on the upper edge, not halfway up the grille.
+        Snow("SnowOnCabinet",r+new Vector3(.244f,.179f,-.102f),new(.32f,.043f,.226f));
     }
 
     private void BeginPrologueWaking()
@@ -482,6 +514,8 @@ public partial class W01Controller
     private void ResetHutDoor()
     {
         _doorOpenedAt=-1;
+        _latchPressedAt=-1;
+        _tryHutDoor?.SetPresentationEnabled(true);
         _prologueHutExtinguished=false;
         _hutArrivalPending=false;
         _hutReplyBeat=0;

@@ -2,7 +2,7 @@ using Godot;
 
 namespace Urman.Godot;
 
-// Scenery only. No interactions, campaign flags, physics or gameplay random stream.
+// Local rereading only. No campaign flags, solid bodies or gameplay random stream.
 internal static class Superorganism
 {
     internal static void Paint(Node3D wall, Vector3 at, float yaw, float roll, float width,
@@ -23,7 +23,26 @@ internal static class Superorganism
         RuralPropGeometry.Block(paper, "Tape", new(width * .29f, .036f, .002f),
             new(0, height * .48f, .002f), new StandardMaterial3D { AlbedoColor = new("c7aa72") },
             .0004f, new(0, 0, -6));
-        Write(paper, slips[System.Random.Shared.Next(slips.Length)], width * .91f, "282837", height * .81f);
+        var words = slips[System.Random.Shared.Next(slips.Length)];
+        Write(paper, words, width * .91f, "282837", height * .81f);
+        var read = new InteractionTarget
+        {
+            Name = "ReadSlip", InteractionId = "urman.fullgame:local/read-slip", Prompt = "Прочитать записку",
+            CollisionLayer = 4, CollisionMask = 0, ShowPromptInPrologue = true,
+            PresentationRepeatAvailable = () => true,
+            PresentationGate = () => paper.IsVisibleInTree() && paper.GetViewport().GetCamera3D() is { } camera
+                && paper.ToLocal(camera.GlobalPosition).Z > 0,
+            PresentationRepeat = () =>
+            {
+                if (paper.GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
+                    player.ShowRemark("Записка", words.Replace('\n', ' '));
+            }
+        };
+        paper.AddChild(read);
+        read.AddChild(new CollisionShape3D
+        {
+            Position = new(0, 0, .012f), Shape = new BoxShape3D { Size = new(width, height, .025f) }
+        });
     }
 
     private static void Write(Node3D owner, string words, float width, string ink, float height = float.PositiveInfinity)

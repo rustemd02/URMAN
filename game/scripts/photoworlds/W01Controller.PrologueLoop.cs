@@ -253,6 +253,13 @@ public partial class W01Controller
         {
             case Loop.Crossing:
                 var lamp = LoopCrossing;
+                // The ringing has moved behind a player still facing the
+                // closed hut. Give them the same clue with the sound off.
+                if (Fire(4, age >= 1.4) && _phoneReachedAt < 0 && _foresterHut is { } hut
+                    && hut.ToLocal(camera.GlobalPosition) is { Z: > 1.6f and < 5f, X: > -2.5f and < 2.5f }
+                    && camera.GlobalBasis.Z.Dot(camera.GlobalPosition.DirectionTo(ToGlobal(target))) > .3f
+                    && _prologueHudOwner is { } player && string.IsNullOrEmpty(player.CurrentRemark))
+                    player.ShowRemark("Айдар", "Теперь звонит за спиной. Там же никого не было…");
                 // Looking along the last few steps is enough. Walking over
                 // the tiny screen or putting it under a crosshair is optional.
                 var phoneRay = camera.GlobalPosition.DirectionTo(ToGlobal(LostPhonePoint));

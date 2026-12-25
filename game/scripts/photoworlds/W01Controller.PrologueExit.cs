@@ -65,9 +65,13 @@ public partial class W01Controller
             var direction = new Vector3(next.X - here.X, 0, next.Z - here.Z).Normalized();
             if (direction == Vector3.Zero) return;
             var side = direction.Cross(Vector3.Up);
-            var point = here + side * ((left ? -.12f : .12f) * grown + .1f * Mathf.Sin(along * .31f));
+            // Uneven footing, but the same track after loading. The walker
+            // still reaches each authored turn and the moving lamp uses these poses.
+            var stance = .104f + .026f * Mathf.Sin(along * 2.37f);
+            var point = here + side * ((left ? -stance : stance) * grown
+                + .19f * Mathf.Sin(along * .31f) + .048f * Mathf.Sin(along * 1.18f));
             point.Y = SnowSurface(point);
-            var facing = direction.Rotated(Vector3.Up, (left ? .11f : -.11f) + .037f*Mathf.Sin(along*3.74f));
+            var facing = direction.Rotated(Vector3.Up, (left ? .11f : -.11f) + .084f*Mathf.Sin(along*3.74f));
             const float d = .11f;
             var normal = new Vector3(
                 ForestGroundHeight(point.X-d,point.Z)-ForestGroundHeight(point.X+d,point.Z),2*d,
@@ -82,7 +86,7 @@ public partial class W01Controller
             var next = InboundPrint(Mathf.Min(t + .01f, 1f));
             var speed = here.DistanceTo(next);
             Stamp(here, next, t * 40, 1.08f);
-            t += (.56f + .055f * Mathf.Sin(t * 37f)) * .01f / Mathf.Max(speed,.1f);
+            t += (.56f + .067f * Mathf.Sin(t * 37f) + .047f * Mathf.Sin(t * 143f)) * .01f / Mathf.Max(speed,.1f);
         }
         BuildTroddenTrail(trail);
         _inboundTracks = new Node3D { Name="ShelterToPorch" };

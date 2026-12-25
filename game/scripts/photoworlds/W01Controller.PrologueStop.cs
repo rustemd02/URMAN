@@ -38,7 +38,7 @@ public partial class W01Controller
             Loop.Crossing when _phoneReachedAt >= 0 => new("prologue-call", "Как он дозвонился?",
                 "Сети нет, а на экране имя бабая.",
                 "Можно ответить или дать звонку стихнуть. Прислушайтесь, откуда донесётся голос."),
-            Loop.Crossing => new("prologue-phone", "Почему звонок теперь слышен снаружи?",
+            Loop.Crossing => new("prologue-phone", "Теперь звонит между сторожкой и дорогой.",
                 "От порога тянется новая цепочка следов. В снегу что-то светится.",
                 "Повернитесь от двери к остановке. Идите по свежим следам и посмотрите на экран в снегу."),
             Loop.Receiver => new("prologue-radio", "Кто открыл дверь?",
@@ -329,6 +329,13 @@ public partial class W01Controller
         }
 
         TickStopPhone(t, player.CurrentInputDevice == "gamepad");
+        if (Fire(0, t >= 5.8) && !_stopLeft && _loop == Loop.Door && !_prologueHutExtinguished
+            && !PhoneVisible && u < StopRoadNear && Math.Abs(v) < 6.5f && player.Velocity.LengthSquared() < .1f
+            && string.IsNullOrEmpty(player.CurrentRemark))
+        {
+            var forward = InputBindingService.ActionHint("move_forward", player.CurrentInputDevice == "gamepad");
+            player.ShowRemark(string.Empty, $"{forward} Идти вперёд    ·    Следы ведут к окну");
+        }
         if (!_stopLeft)
         {
             _torchOverride = 0f; // under the lamp the torch stays in his pocket

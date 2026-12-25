@@ -11,6 +11,10 @@ public static class InputBindingService
         "move_backward",
         "move_left",
         "move_right",
+        "look_left",
+        "look_right",
+        "look_up",
+        "look_down",
         "interact",
         "crouch",
         "jump",
@@ -97,15 +101,25 @@ public static class InputBindingService
 
     public static void Apply(IEnumerable<InputBindingSnapshot> bindings)
     {
+        InitializeDefaults();
         var byAction = bindings.ToDictionary(binding => binding.Action, StringComparer.Ordinal);
         foreach (var action in RemappableActions)
         {
-            // Actions absent from an older save keep their project-default
-            // binding: throwing here would crash every existing player's
-            // settings load the moment a new remappable action ships.
             if (!byAction.TryGetValue(action, out var binding))
             {
-                continue;
+                if (!action.StartsWith("look_", StringComparison.Ordinal)) continue;
+                // Older profiles may already use arrows to walk. Do not turn
+                // the camera on the same key or inherit another slot's remap.
+                binding = _defaults!.First(item => item.Action == action);
+                if (byAction.Values.Any(item => item.KeyboardPhysicalKeycode == binding.KeyboardPhysicalKeycode))
+                {
+                    var fallback = action switch
+                    {
+                        "look_left" => Key.Kp4, "look_right" => Key.Kp6,
+                        "look_up" => Key.Kp8, _ => Key.Kp2
+                    };
+                    binding = binding with { KeyboardPhysicalKeycode = (long)fallback };
+                }
             }
 
             RebindKeyboard(action, (Key)binding.KeyboardPhysicalKeycode);
