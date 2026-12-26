@@ -291,7 +291,9 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         }
         else ClearFamilyEvidence();
         _speaker.Text = SpeakerName(node.SpeakerRole);
-        _line.Text = bridge.ResolveText(node.TextId);
+        _line.Text = showForestPrint && node.Id == "forest-return-school-copy"
+            ? "Ну как, школьный снимок помог? А это ты сам снял? Дай-ка сюда, к свету."
+            : bridge.ResolveText(node.TextId);
         var language = bridge.TatarLanguageLevel;
         var duration = PrologueVoice.PlayText(this, node.TextId, language);
         _speakingFace = VillageExpression.BeginLine(GetTree(), node.SpeakerRole, node.TextId, _line.Text, duration);
@@ -305,9 +307,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         {
             var button = new Button
             {
-                Text = choice.TextId == "urman.fullgame:text/pw-choice-arrival-book-request"
-                    ? "Конечно, әби. Только скажи, бабай про Суперорганизм шутил?"
-                    : bridge.ResolveText(choice.TextId),
+                Text = ChoiceText(bridge, choice.TextId),
                 ThemeTypeVariation = UrmanUiTheme.ChoiceButton,
                 Alignment = HorizontalAlignment.Left,
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
@@ -343,6 +343,24 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
 
         (_choices.GetChildCount() > 0 ? (Control)_choices.GetChild(0) : _continue).GrabFocus();
         return true;
+    }
+
+    private static string ChoiceText(RuntimeBridge bridge, string textId)
+    {
+        // The ride and the last question in the forest are optional. The
+        // released strap alone says nothing about where Shurale was standing.
+        bool HeardMansur() => YardMechanism.Flag(bridge.SelectWorldProps(), Act1DemoRoot.MansurForestClue, "heard");
+        return textId switch
+        {
+            "urman.fullgame:text/pw-choice-arrival-book-request" when HeardMansur() =>
+                "Здравствуй, әби. Бабай опять со своим Суперорганизмом… Давай с той, где берёза?",
+            "urman.fullgame:text/pw-choice-home-forest-print-memory" when HeardMansur() =>
+                "Бабай сказал, с дороги только конец жерди видно. А тут, гляди, әби…",
+            "urman.fullgame:text/pw-choice-first-world-home-forest-discovery" =>
+                "У поворота ремень сумки зацепился за корень. Шурале приподнял ветку, а я снял ремень."
+                + (bridge.AskedShuraleAboutPhotographer ? " Говорит, стоял за спиной у фотографа." : ""),
+            _ => bridge.ResolveText(textId)
+        };
     }
 
     private async void Choose(CompiledDialogueChoiceContent choice)

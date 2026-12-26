@@ -53,11 +53,17 @@ public partial class RuntimeBridge
         }
     }
 
-    internal bool HasNivaLanguageResponse => _kernel is { } session
+    internal bool HasNivaLanguageResponse => HasDialogueChoice(NivaLanguageDialogueId);
+
+    internal bool AskedShuraleAboutPhotographer =>
+        HasDialogueChoice("urman.fullgame:dialogue/pw-forest-shurale-d07", "d07-02");
+
+    private bool HasDialogueChoice(string dialogueId, string? choiceId = null) => _kernel is { } session
         && session.SelectState().TryGetProperty("dialogueChoices", out var choices)
         && choices.ValueKind == JsonValueKind.Array
         && choices.EnumerateArray().Any(choice => choice.TryGetProperty("dialogueId", out var dialogue)
-            && dialogue.GetString() == NivaLanguageDialogueId);
+            && dialogue.GetString() == dialogueId
+            && (choiceId is null || choice.TryGetProperty("choiceId", out var picked) && picked.GetString() == choiceId));
 
     // Shipped saves predate the first-night sequence and already show a broken
     // bridge. Only new sessions opt into day one; loading never rewrites them.
