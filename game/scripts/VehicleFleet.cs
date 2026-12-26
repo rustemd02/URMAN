@@ -620,12 +620,14 @@ public partial class VehicleFleet : Node3D
         return records;
     }
 
-    private async Task<bool> CommitAsync()
+    private async Task<bool> CommitAsync(bool skipUnchanged = false)
     {
         var bridge=_bridge;var session=bridge?.SessionIdentity;if(bridge is null||session is null)return false;
         try
         {
-            var result=await bridge.DispatchWorldPropsAsync(Capture());
+            var records=Capture();
+            var result=skipUnchanged ? await bridge.FlushWorldPropsAsync(records)
+                : await bridge.DispatchWorldPropsAsync(records);
             return result&&ReferenceEquals(session,bridge.SessionIdentity);
         }
         catch(Exception exception)
@@ -656,14 +658,14 @@ public partial class VehicleFleet : Node3D
             while(_projectionFrames>0&&ReferenceEquals(session,_bridge.SessionIdentity))
                 await ToSignal(GetTree(),SceneTree.SignalName.PhysicsFrame);
             // Serialize with the periodic write, but don't let a failed write
-            // veto every future save while parked. Capture() replaces the full
-            // fleet, so only a successful fresh dispatch can authorize this save.
-            await _pending;
+            // veto every future save while parked. Always retry a failed write.
+            // After success we can compare a fresh capture to the live state.
+            var previousSucceeded=await _pending;
             if(!ReferenceEquals(session,_bridge.SessionIdentity)||!ReferenceEquals(session,_session)
                 ||_projectionFailure is not null||_projectionFrames>0)return false;
             // Clear before capture so a later MarkDirty survives the await.
             _dirty=false;
-            var fresh=CommitAsync();
+            var fresh=CommitAsync(skipUnchanged:previousSucceeded);
             _pending=fresh;
             var committed=await fresh;
             if(!ReferenceEquals(session,_bridge.SessionIdentity)||!ReferenceEquals(session,_session))return false;

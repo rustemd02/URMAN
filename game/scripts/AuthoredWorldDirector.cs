@@ -32,10 +32,21 @@ public partial class AuthoredWorldDirector : Node3D
     private readonly Dictionary<string, AuthoredObject> _objects = new(StringComparer.Ordinal);
     private readonly Dictionary<string, JsonElement> _catalog = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PackedScene> _scenes = new(StringComparer.Ordinal);
-    // Imported GLB entries are authored as whole kits, although each placed
-    // object selects only one named component. Cache those extracted component
-    // scenes per director so later placements do not clone and discard the kit.
-    private readonly Dictionary<(string ScenePath, string CatalogId), PackedScene> _visualTemplates = [];
+    // Keep only packed, undressed components. Placed nodes, their transforms,
+    // yard dressing and collision always belong to the newly built village.
+    internal sealed class VisualTemplates
+    {
+        internal readonly Dictionary<(string ScenePath, string CatalogId), PackedScene> Entries = [];
+
+        internal void Clear()
+        {
+            foreach (var template in Entries.Values) template.Dispose();
+            Entries.Clear();
+        }
+    }
+
+    private readonly VisualTemplates _visualTemplates = new();
+    private VisualTemplates? _campaignTemplates;
     private RuntimeBridge? _bridge;
     private Node _interactionHost = null!;
     // Static objects need one initial projection. Only authored variants can
@@ -107,6 +118,15 @@ public partial class AuthoredWorldDirector : Node3D
         yield return () =>
         {
             if (!global::Godot.FileAccess.FileExists(CatalogPath)) return;
+            if (WorldDirectoryOverrideForTest is null && !Act1ConnectedWorld.StudioPreviewMode)
+            {
+                for (Node? node = GetParent(); node is not null; node = node.GetParent())
+                {
+                    if (node is not Main main) continue;
+                    _campaignTemplates = main.VillageVisualTemplates();
+                    break;
+                }
+            }
             using var catalog = JsonDocument.Parse(global::Godot.FileAccess.GetFileAsString(CatalogPath));
             foreach (var entry in catalog.RootElement.GetProperty("entities").EnumerateArray())
             {
@@ -122,6 +142,7 @@ public partial class AuthoredWorldDirector : Node3D
 
         yield return () =>
         {
+            _campaignTemplates = null; // Later Studio upserts stay director-local.
             _contentReady = true;
             GD.Print($"authored-world: {_objects.Count} objects from {PlotDirectory}");
         };
@@ -161,7 +182,7 @@ public partial class AuthoredWorldDirector : Node3D
     {
         if (_bridge is not null) _bridge.RuntimeStateChanged -= ApplyStates;
 
-        foreach (var template in _visualTemplates.Values) template.Dispose();
+        _campaignTemplates = null;
         _visualTemplates.Clear();
         // These are ResourceLoader-owned scenes; release our references without
         // disposing the globally cached resources.
@@ -314,8 +335,9 @@ public partial class AuthoredWorldDirector : Node3D
 
         var scenePath = modelPathOverride ?? source.GetProperty("scene").GetString()!;
         var templateKey = (scenePath, catalogId);
+        var templates = (modelPathOverride is null ? _campaignTemplates ?? _visualTemplates : _visualTemplates).Entries;
         if (!wholeSource && scenePath.EndsWith(".glb", StringComparison.OrdinalIgnoreCase)
-            && _visualTemplates.TryGetValue(templateKey, out var cachedTemplate))
+            && templates.TryGetValue(templateKey, out var cachedTemplate))
         {
             var cachedHolder = cachedTemplate.Instantiate<Node3D>();
             if (cachedHolder is not null)
@@ -331,7 +353,7 @@ public partial class AuthoredWorldDirector : Node3D
 
             // A corrupt/obsolete template must not prevent the original source
             // path from producing the same visual as before this cache existed.
-            _visualTemplates.Remove(templateKey);
+            templates.Remove(templateKey);
             cachedTemplate.Dispose();
         }
 
@@ -444,7 +466,7 @@ public partial class AuthoredWorldDirector : Node3D
             var template = new PackedScene();
             if (template.Pack(holder) == Error.Ok)
             {
-                _visualTemplates[templateKey] = template;
+                templates[templateKey] = template;
             }
             else
             {

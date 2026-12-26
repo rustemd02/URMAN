@@ -26,10 +26,16 @@ public partial class Act1ConnectedWorld
     private double _gulsinaTalkUntil;
     private AlsuStreetWalkPresentation? _alsuWalk;
 
-    // Both street presentations share this shoulder and the same talk ray.
+    // At z = -4.8 the west edge of Tukay is x = -3.16. Keep the boots
+    // inside the ploughed edge, west of the walk and clear of the fence drift.
     private static Vector3 RinatVillageFeet =>
-        new(-3.85f, AgentBAct1HeightField.CollisionGround(-3.85f, -3.8f), -3.8f);
-    private const float RinatVillageYaw = 33f;
+        new(-3.15f, AgentBAct1HeightField.CollisionGround(-3.15f, -4.8f), -4.8f);
+
+    private void StageVillageRinat(Node3D actor)
+    {
+        actor.RotationDegrees = new(0, 65f, 0);
+        _conversationFacing[actor] = (actor.Rotation.Y, false, null, 0);
+    }
 
     private Node3D StageStreetPeople()
     {
@@ -167,6 +173,9 @@ public partial class Act1ConnectedWorld
             var desiredHost = desiredStage == "house" ? _rinatHouseHost : _rinatCoreHost;
             if (desiredHost is null) return;
 
+            // End street attention before handing this same actor to a story
+            // scene, even if a load replaced the session partway through a turn.
+            if (_conversationFacing.Remove(_rinatNpc, out var street)) street.Turn?.Kill();
             var at = desiredStage switch
             {
                 "house" => StyleBenchmarkInteriorFactory.RinatAnchor,
@@ -184,9 +193,8 @@ public partial class Act1ConnectedWorld
                 _rinatNpc.Reparent(desiredHost, keepGlobalTransform: false);
             }
             _rinatNpc.Position = at;
-            // At home, face the room entrance until the first conversation
-            // turns the actor toward the player. Exterior directions stay authored.
-            _rinatNpc.RotationDegrees = new(0, desiredStage is "forest" or "roadside" ? -30f : desiredStage == "house" ? 0f : RinatVillageYaw, 0);
+            if (desiredStage == "village") StageVillageRinat(_rinatNpc);
+            else _rinatNpc.RotationDegrees = new(0, desiredStage == "house" ? 0f : -30f, 0);
             _rinatNpc.SetMeta("anchor", at);
             _rinatNpc.SetMeta("rinatStage", desiredStage);
             _rinatStage = desiredStage;
@@ -224,9 +232,9 @@ public partial class Act1ConnectedWorld
     /// school staff member): they turn to face the player who stands in
     /// conversation range and return to their rest yaw when the player walks
     /// away. In PhotoWorlds Gulsina can also indicate the family album.
-    /// Chapter one's authored warning and Rinat's turns stay separate.
+    /// Rinat joins only while standing in the village. His story turns stay separate.
     /// </summary>
-    private void UpdateConversationFacing()
+    internal void UpdateConversationFacing()
     {
         _lifePlayer = LifePlayer();
         if (_lifePlayer is null)
@@ -234,7 +242,9 @@ public partial class Act1ConnectedWorld
             return;
         }
 
-        if (!_conversationFacingResolved)
+        // The small arrival street has only its explicitly staged actor here.
+        // Do not search its baked geometry for the full village cast.
+        if (IsBuilt && !_conversationFacingResolved)
         {
             _conversationFacingResolved = true;
             // The visible actors are separate siblings of their hidden ray
@@ -267,6 +277,9 @@ public partial class Act1ConnectedWorld
             }
 
             var entry = _conversationFacing[npc];
+            if (ReferenceEquals(npc, _rinatNpc) && (!OpenVillageView || GetTree().Paused
+                || _lifePlayer.ModalOpen || _lifePlayer.InIntro || _lifePlayer.VehicleControlled
+                || _lifeCameraIsArrivalFlyover || _runtimeBridge?.IsPhotoWorldPresentationDeferred != false)) continue;
             if (_alsuWalk is { ControlsFacing: true } && ReferenceEquals(npc, _alsuWalk.Actor))
             {
                 entry.Turn?.Kill();

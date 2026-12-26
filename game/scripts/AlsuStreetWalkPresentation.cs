@@ -346,7 +346,7 @@ public partial class AlsuStreetWalkPresentation : Node3D
                 ["photoWorldPose"] = PhotoWorldPoseForSave,
                 ["photoBankGroundSnapPending"] = _photoBankMeetingMode && _photoBankGroundSnapPending
             };
-            return await _bridge.DispatchWorldPropsAsync(new JsonArray(record))
+            return await _bridge.FlushWorldPropsAsync(new JsonArray(record))
                 && ReferenceEquals(session, _bridge.SessionIdentity);
         }
         finally { _saving = false; }

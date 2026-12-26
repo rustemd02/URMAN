@@ -32,8 +32,11 @@ public partial class Act1ConnectedWorld
             && bridge.ActiveSceneId == "urman.fullgame:scene/pw-home"
             && !bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-arrival-tea-talk"))
         {
-            if (lines.Count == 1) return;
-            textId = lines[++state.Next % lines.Count];
+            // The arrival conversation already welcomed Aidar. Skip this
+            // first casual greeting instead of immediately replacing it with
+            // the next line; later approaches can use the next greeting.
+            _greetings[characterId] = (state.Next + 1, now + GreetingCooldownMsec);
+            return;
         }
         var line = bridge.ResolveText(textId);
         _lifePlayer.ShowRemark(DialogueUi.SpeakerName(characterId.Replace('_', '-')), line, greeting: true);

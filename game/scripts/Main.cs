@@ -54,6 +54,8 @@ public partial class Main : Node3D
     private Act1ConnectedWorld? _connectedWorld;
     private bool _zoneSwitchBusy;
     private RuntimeBridge? _fullGameRouteBridge;
+    private object? _villageTemplateSession;
+    private AuthoredWorldDirector.VisualTemplates? _villageTemplates;
     private W01Controller? _mountedW01;
     private Node3D? _mountedW02;
     private Node3D? _mountedW03;
@@ -78,6 +80,27 @@ public partial class Main : Node3D
     public float LastSpawnYawDegrees { get; private set; }
 
     public Act1ConnectedWorld? ConnectedWorld => _connectedWorld;
+
+    // Photo visits retire the entire village. The same campaign can reuse its
+    // extracted catalog components without retaining a live world or full kits.
+    internal AuthoredWorldDirector.VisualTemplates? VillageVisualTemplates()
+    {
+        if (GetParent() is not Act1DemoRoot { StudioPreviewMode: false }
+            || _fullGameRouteBridge?.ProjectionSessionIdentity is not { } session) return null;
+        if (!ReferenceEquals(session, _villageTemplateSession))
+        {
+            ReleaseVillageTemplates();
+            _villageTemplateSession = session;
+        }
+        return _villageTemplates ??= new();
+    }
+
+    private void ReleaseVillageTemplates()
+    {
+        _villageTemplates?.Clear();
+        _villageTemplates = null;
+        _villageTemplateSession = null;
+    }
 
     internal bool CanPreparePhotoVisit(FirstPersonController player, string worldId, string zoneId, string spawnId)
     {
@@ -297,6 +320,7 @@ public partial class Main : Node3D
 
     public override void _ExitTree()
     {
+        ReleaseVillageTemplates();
         _street = null;
         _streetRequest = null;
         _streetResources.Clear();
@@ -537,7 +561,8 @@ public partial class Main : Node3D
 
     // RuntimeStateChanged may arrive during dispatch. Reserve presentation
     // until the committed return has a complete physical village to switch to.
-    internal async Task<bool> PreparePhotoReturnAsync(Func<Task<bool>> dispatch, Func<bool> current)
+    internal async Task<bool> PreparePhotoReturnAsync(Func<Task<bool>> dispatch, Func<bool> current,
+        Action<Act1ConnectedWorld.VillageStage>? reportStage = null)
     {
         if (_routingFullGameScene || !IsInsideTree() || !current()) return false;
         _routingFullGameScene = true;
@@ -545,7 +570,7 @@ public partial class Main : Node3D
         {
             if (!await dispatch() || !current() || !IsInstanceValid(this) || !IsInsideTree()) return false;
             if (_fullGameRouteBridge?.ActiveSceneId is not (HomeSceneId or BankApproachSceneId)) return false;
-            return await PrepareConnectedWorldAsync("village_day", current);
+            return await PrepareConnectedWorldAsync("village_day", current, reportStage);
         }
         finally
         {
@@ -613,6 +638,8 @@ public partial class Main : Node3D
     {
         if (!EnableFullGamePhotoWorldRouting || !IsInsideTree()) return;
         AttachFullGameRouteBridge();
+        if (_villageTemplates is not null && !ReferenceEquals(_villageTemplateSession, _fullGameRouteBridge?.ProjectionSessionIdentity))
+            ReleaseVillageTemplates();
         ReconcileFullGameScenePresentation();
     }
 

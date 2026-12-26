@@ -36,8 +36,9 @@ public partial class Act1ConnectedWorld
             row.PrepareLights();
         }
         var people = StageStreetPeople();
-        var rinat = GeneratedCharacterKitDressing.Attach(people, "rinat", "Rinat", RinatVillageFeet);
-        rinat.RotationDegrees = new(0, RinatVillageYaw, 0);
+        _rinatNpc = GeneratedCharacterKitDressing.Attach(people, "rinat", "Rinat", RinatVillageFeet);
+        _rinatNpc.Name = "Npc_rinat";
+        StageVillageRinat(_rinatNpc);
 
         // Only use the live logical zone's interaction bodies. Its isolated
         // benchmark buildings and flat terrain have been replaced by the final

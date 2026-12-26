@@ -11,7 +11,9 @@ public partial class Act1ConnectedWorld
 {
     public bool DeferBuildOnReady { get; set; }
 
-    internal IEnumerable<Action> BuildJobs()
+    internal enum VillageStage { Interiors, Roads, Square, Houses, Yards, Transport, Season }
+
+    internal IEnumerable<Action> BuildJobs(Action<VillageStage>? reportStage = null)
     {
         if (_buildStarted) yield break;
         _buildStarted = true;
@@ -27,6 +29,7 @@ public partial class Act1ConnectedWorld
             SetMeta("visualOnlyPolicy", VisualOnlyPolicy);
             SetMeta("worldSpacePlacementPolicy", "fixed deterministic child origins; connected root remains stable across logical transitions");
         };
+        reportStage?.Invoke(VillageStage.Interiors);
         foreach (var placement in Act1WorldLayout.Placements)
             foreach (var job in BuildLogicalPlacementJobs(placement)) yield return job;
         yield return () => BuildConnectorPresentation();
@@ -41,6 +44,7 @@ public partial class Act1ConnectedWorld
         };
         yield return () => _dwellingThresholdWorst = 0f;
         yield return () => _dwellingThresholdWorstPlacement = string.Empty;
+        reportStage?.Invoke(VillageStage.Roads);
         foreach (var job in ProfileAuthoredBuildJobs("core", BuildCoreWorldJobs())) yield return job;
         yield return () => AlignFapClinicArchitecture();
         yield return () =>
@@ -75,6 +79,7 @@ public partial class Act1ConnectedWorld
         yield return () => BuildAct1ImageDiscoveries();
         yield return () => BuildRinatRoadsidePresentation();
         yield return () => BuildWatchingFormsPilot(GetNode<Node3D>("Act1CoreWorldGreybox"));
+        reportStage?.Invoke(VillageStage.Square);
         foreach (var job in BuildSovkhozSquareJobs(GetNode<Node3D>("Act1CoreWorldGreybox"))) yield return job;
         yield return () => BuildRearYardGate(GetNode<Node3D>("Act1CoreWorldGreybox"));
         if (VillageSeason.Winter) yield return BuildSchoolYardHare;
@@ -93,8 +98,10 @@ public partial class Act1ConnectedWorld
         yield return () => HideOverlappingStructures();
         yield return () => RelocateOverlappingHouses();
         yield return () => ComposeBabaiYard();
+        reportStage?.Invoke(VillageStage.Houses);
         foreach (var job in ProfileAuthoredBuildJobs("authored", BuildAuthoredWorldJobs())) yield return job;
         yield return () => ProfileWorldBuildStep("clear-open", ClearOpenPartOfLegacyPresentation);
+        reportStage?.Invoke(VillageStage.Yards);
         foreach (var job in ProfileAuthoredBuildJobs("relocate-babai", RelocateBabaiHouseholdJobs())) yield return job;
         yield return SeatBathhouseInYard;
         yield return () =>
@@ -145,6 +152,7 @@ public partial class Act1ConnectedWorld
             BuildTamaraFenceQuest();
         };
         yield return () => AddressRead += RememberReadAddress;
+        reportStage?.Invoke(VillageStage.Transport);
         foreach (var job in BuildAct1VehicleJobs()) yield return job;
         yield return () => BuildResidentParking();
         yield return () =>
@@ -216,6 +224,7 @@ public partial class Act1ConnectedWorld
         yield return () => BuildZiratFamily();
         // Preserve source geometry through contacts, then let the frame budget
         // interrupt the presentation pass between dwellings.
+        reportStage?.Invoke(VillageStage.Season);
         foreach (var job in ProfileAuthoredBuildJobs("variant-a-presentation", GraftPrivateVariantAPbrJobs()))
             yield return job;
         yield return () => GraftH049OutbuildingPbr();

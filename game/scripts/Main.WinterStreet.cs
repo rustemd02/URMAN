@@ -167,7 +167,8 @@ public partial class Main
 
     // The caller owns the loading screen, transition lock and final placement.
     // The save owner deliberately hides SessionIdentity until physical recovery.
-    internal async Task<bool> PrepareConnectedWorldAsync(string zoneId, Func<bool> current)
+    internal async Task<bool> PrepareConnectedWorldAsync(string zoneId, Func<bool> current,
+        Action<Act1ConnectedWorld.VillageStage>? reportStage = null)
     {
         bool Current() => IsInstanceValid(this) && IsInsideTree() && !IsQueuedForDeletion() && current();
         if (!Current()) return false;
@@ -190,7 +191,7 @@ public partial class Main
         {
             using var presentation = new StagedWorldPresentation(tree, world);
             _zoneHost.AddChild(world);
-            using var jobs = world.BuildJobs().GetEnumerator();
+            using var jobs = world.BuildJobs(reportStage).GetEnumerator();
             var frameStart = Time.GetTicksUsec();
             ulong worst = 0;
             int count = 0, yields = 0, worstIndex = 0;
@@ -256,6 +257,7 @@ public partial class Main
         {
             foreach (var vehicle in _streetVehicles)
                 if (feet.DistanceSquaredTo(vehicle) < 16f) { _ = ExpandStreetAsync(); return; }
+            _street?.UpdateConversationFacing();
             return;
         }
         _ = ExpandStreetAsync();

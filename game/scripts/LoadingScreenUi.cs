@@ -84,6 +84,23 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
         if (!_hidden && _screen is { Visible: true }) GetViewport().SetInputAsHandled();
     }
 
+    internal void ShowVillageStage(Act1ConnectedWorld.VillageStage stage)
+    {
+        if (_hidden || IsQueuedForDeletion() || !IsInstanceValid(_detail)) return;
+        var place = stage switch
+        {
+            Act1ConnectedWorld.VillageStage.Interiors => "Комнаты",
+            Act1ConnectedWorld.VillageStage.Roads => "Лес и дороги",
+            Act1ConnectedWorld.VillageStage.Square => "Площадь",
+            Act1ConnectedWorld.VillageStage.Houses => "Дома",
+            Act1ConnectedWorld.VillageStage.Yards => "Дворы и переулки",
+            Act1ConnectedWorld.VillageStage.Transport => "Машины и стоянки",
+            Act1ConnectedWorld.VillageStage.Season => "Свет и погода",
+            _ => "Кара-Урман"
+        };
+        _detail.Text = $"{(int)stage + 1} из {(int)Act1ConnectedWorld.VillageStage.Season + 1}   ·   {place}";
+    }
+
     public void SetResourceProgress(float fraction)
     {
         if (_hidden || IsQueuedForDeletion() || !float.IsFinite(fraction)) return;

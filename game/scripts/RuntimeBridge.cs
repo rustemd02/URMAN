@@ -579,7 +579,7 @@ public partial class RuntimeBridge : Node
             _loadingSlot = true;
             _loadPreparing = false;
             projectionApplied = true;
-            await RestoreLoadedWorldAsync(saveToRestore, debugSession, player);
+            await RestoreLoadedWorldAsync(saveToRestore, debugSession, player, loadingScreen.ShowVillageStage);
             NeedsPhysicalRecovery = false;
             // The selected world now has its real supported pose. Transfer the
             // reservation to the existing visit-recovery owner, which can write
@@ -670,7 +670,8 @@ public partial class RuntimeBridge : Node
         return loadSucceeded;
     }
 
-    private async Task RestoreLoadedWorldAsync(SaveGameV3 save, bool debugSession, FirstPersonController player)
+    private async Task RestoreLoadedWorldAsync(SaveGameV3 save, bool debugSession, FirstPersonController player,
+        Action<Act1ConnectedWorld.VillageStage>? reportStage = null)
     {
         // Resolve the candidate resource before replacing the current session
         // or testing a loaded pose. The existing projection/load guards remain.
@@ -710,7 +711,7 @@ public partial class RuntimeBridge : Node
                 var session = _kernel;
                 var arrival = _content.HasPhotoWorlds && main.EnableFullGamePhotoWorldRouting && sceneId == Main.NivaArrivalSceneId;
                 if (!await main.PrepareConnectedWorldAsync(arrival ? "village_day" : save.CurrentZone.Value,
-                        () => _loadingSlot && ReferenceEquals(session, _kernel)))
+                        () => _loadingSlot && ReferenceEquals(session, _kernel), reportStage))
                     throw new InvalidDataException("Could not prepare the saved village for the current session.");
                 if (arrival)
                 {
@@ -1054,7 +1055,7 @@ public partial class RuntimeBridge : Node
             {
                 if (DisplayServer.GetName() != "headless")
                 {
-                    resourceLoading = LoadingScreenUi.Show(this, "Возвращение в деревню", "Готовим место возвращения");
+                    resourceLoading = LoadingScreenUi.Show(this, "Возвращение в деревню", "Сохраняем изменения");
                     // Present the transition before committing the return.
                     await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                 }
@@ -1067,7 +1068,8 @@ public partial class RuntimeBridge : Node
                 returnCheckpointSaved = await SaveCheckpointAsync(force: true, cancellationToken: cancellation.Token);
                 if (!returnCheckpointSaved || !Current()) return false;
                 if (!ReturnAvailable() || !await main.PreparePhotoReturnAsync(
-                        () => DispatchCompiledInteractionAsync(returnInteraction), Current) || !Current()) return false;
+                        () => DispatchCompiledInteractionAsync(returnInteraction), Current,
+                        resourceLoading is null ? null : resourceLoading.ShowVillageStage) || !Current()) return false;
                 if (!await main.CompletePhotoVisitProjectionAsync(session, worldId,
                     completedBankReturn ? null : ticket, completedBankReturn) || !Current()) return false;
                 if (!await RestorePhotoHouseholdScheduleAsync(session, main, ticket, cancellation.Token) || !Current()) return false;
@@ -2614,7 +2616,13 @@ public partial class RuntimeBridge : Node
     /// snow volume. Cosmetic player tracks stay out of this: SnowTrampleField
     /// keeps its own session-only contract.
     /// </summary>
-    public async Task<bool> DispatchWorldPropsAsync(JsonNode placement)
+    public Task<bool> DispatchWorldPropsAsync(JsonNode placement) =>
+        CommitWorldPropsAsync(placement, refreshWorld: true);
+
+    internal Task<bool> FlushWorldPropsAsync(JsonArray placement) =>
+        CommitWorldPropsAsync(placement, refreshWorld: true, skipUnchanged: true);
+
+    private async Task<bool> CommitWorldPropsAsync(JsonNode placement, bool refreshWorld, bool skipUnchanged = false)
     {
         var session = SessionIdentity;
         if (session is null)
@@ -2622,17 +2630,33 @@ public partial class RuntimeBridge : Node
             return false;
         }
 
+        var payload = JsonSerializer.SerializeToElement(new JsonObject { ["placement"] = placement });
+        if (skipUnchanged && MatchesWorldProps(SelectWorldProps(), payload.GetProperty("placement"))) return true;
         var result = await session.DispatchAsync(new GameCommand(
             $"world.props:{Interlocked.Increment(ref _interactionSequence):D8}",
-            "world.props",
-            JsonSerializer.SerializeToElement(new JsonObject { ["placement"] = placement })));
+            "world.props", payload));
         if (!ReferenceEquals(session, SessionIdentity)) return false;
-        if (result.Status == CommandStatus.Committed)
+        if (refreshWorld && result.Status == CommandStatus.Committed)
         {
             QueueRuntimeStateChanged();
         }
 
         return result.Status == CommandStatus.Committed;
+    }
+
+    // Mirror WritePlacement's merge. Missing keys (including explicit nulls)
+    // still require a commit. Unrelated fields on the same prop are preserved.
+    private static bool MatchesWorldProps(JsonElement props, JsonElement placement)
+    {
+        foreach (var record in placement.EnumerateArray())
+        {
+            if (!props.TryGetProperty(record.GetProperty("propId").GetString()!, out var saved)
+                || saved.ValueKind != JsonValueKind.Object) return false;
+            foreach (var field in record.EnumerateObject())
+                if (!field.NameEquals("propId") && (!saved.TryGetProperty(field.Name, out var value)
+                        || !JsonElement.DeepEquals(value, field.Value))) return false;
+        }
+        return true;
     }
 
     /// <summary>
