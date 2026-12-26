@@ -5,7 +5,7 @@
       "photo_id": "P-FOREST",
       "caption": "У леса. Перед отъездом.",
       "file": "p-forest-back.svg",
-      "sha256": "5ed7a2e88d41c29f6d08765cfa3e10e405ef6735e1a7cfc938f1fbd826115b7a",
+      "sha256": "c1d20217db4ce0978e71d372c362631e08113a34ba69b727bed829a3bebe038f",
       "dimensions_px": [
         1800,
         1200
@@ -14,7 +14,11 @@
         150,
         100
       ],
-      "caption_width_px": 688.9350000000001
+      "caption_width_px": 1420.2366666666665,
+      "font": "game/assets/fonts/Caveat-Variable.ttf",
+      "font_sha256": "0bdb6b660482d31531b3945849fba5916b3ef8695da7024a9e6b9ee3c4157988",
+      "font_license": "game/assets/fonts/OFL-Caveat.txt",
+      "font_weight": 600
     },
     {
       "photo_id": "P-WATER",
@@ -198,14 +202,14 @@
     }
   ],
   "source": "content/campaigns/urman.fullgame/photoworlds-sources/photos.spec.json",
-  "source_sha256": "6127fe5180785ac303d4372b4537c38d253c255e88dc04a5d8c821e4a01bc2cc",
+  "source_sha256": "dce69d15651da96fa0b001262384cb8376fbe684e587f9207e0358935fb143c6",
   "generator": "assets/source/photobook/generate_photo_backs.py",
-  "generator_sha256": "6901caa7f12eef43d026a706354d20da8e73196cb82195b74c67daf1377e819c",
+  "generator_sha256": "392a2e421a9e0d6f0dcf83287302d7c0d9a3d29b9850cda0fca81676a64c519a",
   "font": "game/assets/fonts/PT_Sans-Web-Regular.ttf",
   "font_sha256": "9cc831490532009bae2b3ce0d39c62adfc889060beb421593bfd9d2396d0f10a",
   "font_license": "game/assets/fonts/OFL.txt",
   "missing_glyphs": [],
-  "method": "PT Sans outlines from exact authored caption; no text generation or translation",
+  "method": "PT Sans unless overridden per record; outlines from exact authored caption, no translation",
   "rights": "Original fictional print layout, licensed unchanged font; no archive authenticity claim",
   "remaining": "Protected album view and author art/language acceptance; other photo representations"
 }
