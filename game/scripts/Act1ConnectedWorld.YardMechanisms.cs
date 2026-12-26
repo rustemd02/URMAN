@@ -31,10 +31,6 @@ public partial class Act1ConnectedWorld
             }
             else MechanismSolid(yard, $"BackBoard{board}", new(.14f, 2.58f, .045f), new(x, 1.29f, -.79f), "756550");
         }
-        Superorganism.Paint(yard, new(0, 2.19f, -.821f), 180, -3, 2.16f,
-            "СУПЕРОРГАНИЗМ РЕШАЕТ", "ffdfa4");
-        Superorganism.Note(yard, new(.829f, 1.53f, -.762f), new(0, 0, -4), .48f,
-            "Ключи у Мансура.\nМансур у\nСуперорганизма.", "Не чини радио.\nОн и так слышит.");
         MechanismSolid(yard, "RepairShelf", new(1.02f, .065f, .52f), new(-.63f, .77f, -.28f), "967b5b");
         foreach (var x in new[] { -1.05f, -.21f })
         foreach (var z in new[] { -.47f, -.09f })

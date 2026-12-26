@@ -261,6 +261,13 @@ public partial class Act1ConnectedWorld
         WorkshopMember(trim, new(0, 1.064f, -2.294f), new(1.22f, .075f, .19f), edge: .005f);
         WorkshopMember(trim, new(0, 2.03f, -2.262f), new(1.22f, .09f, .15f), edge: .005f);
 
+        // The lean-to loses its boards when moved onto the deck. Mount both
+        // details on the permanent cladding, clear of the pane and cabinet.
+        Superorganism.Paint(shed, new(0, 2.34f, -2.256f), 180, -3, 2.16f,
+            "СУПЕРОРГАНИЗМ РЕШАЕТ", "ffdfa4");
+        Superorganism.Note(shed, new(-1.59f, 1.59f, 2.146f), new(0, 180, -4), .48f,
+            "Ключи у Мансура.\nМансур у\nСуперорганизма.", "Не чини радио.\nОн и так слышит.");
+
         // One leaf projects into the yard, its mate folds flat against the
         // other pier. No brace, hinge or contact occupies the 1.58 m passage.
         foreach (var side in new[] { -1f, 1f })
