@@ -7,7 +7,7 @@ namespace Urman.Godot;
 public partial class Act1DemoRoot
 {
     internal const string MansurForestClue = "prologue/mansur-forest-print";
-    private Node3D? _photoNivaLapBook;
+    private Node3D? _photoNivaLapBook, _photoNivaFrontHinge;
     private PhotoBookHands.PassengerSleeves? _photoNivaSleeves;
     private AnimationPlayer? _photoNivaBookClosePose, _photoNivaHandsClosedPose;
     private AnimationPlayer? _photoNivaClosingBook;
@@ -49,6 +49,7 @@ public partial class Act1DemoRoot
         lap.AddChild(book);
         _rideNiva.AddChild(lap);
         _photoNivaLapBook = lap;
+        _photoNivaFrontHinge = book.FindChild("FrontCoverHinge", recursive: true, owned: false) as Node3D;
         _photoNivaBookClosePose = animations.FirstOrDefault(player => player.HasAnimation("close"));
         SetPhotoNivaBookPose(book, _photoNivaBookClosedForHome ? "close" : "open");
 
@@ -127,12 +128,12 @@ public partial class Act1DemoRoot
         var step = delta * (_photoNivaPlayer?.ReducedMotion == true ? 8f : 2.8f);
         _photoNivaBookInspection = Mathf.MoveToward(_photoNivaBookInspection, reading ? 1f : 0f, step);
         _photoNivaBookShowing = Mathf.MoveToward(_photoNivaBookShowing, showing ? 1f : 0f, step);
-        // The open cover extends 335 mm left of the print. Keep its grip
-        // within the passenger's reach when he turns the page toward Mansur.
-        book.Position = PhotoNivaBookRest.Lerp(new(.47f, 1.28f, .08f), _photoNivaBookInspection)
+        // Centre the whole spread at reading distance, keeping both hands
+        // beside the print. The hand-off towards Mansur keeps its own reach.
+        book.Position = PhotoNivaBookRest.Lerp(new(.515f, 1.26f, .04f), _photoNivaBookInspection)
             .Lerp(new(.29f, 1.20f, .01f), _photoNivaBookShowing);
         book.RotationDegrees = new(0, -14f * _photoNivaBookShowing, 0);
-        _photoNivaSleeves?.Fit(book.Transform, RideCameraRest);
+        FitPhotoNivaSleeves();
         if (_driverGazeTarget is { } gaze && IsInstanceValid(gaze))
         {
             // Mansur checks the passenger at the sound of his breath, then
@@ -144,6 +145,21 @@ public partial class Act1DemoRoot
             gaze.Position = road.Lerp(_photoNivaDriverGazeRest, glance)
                 .Lerp(book.Position + Vector3.Up * .08f, _photoNivaBookShowing);
         }
+    }
+
+    // Sample the applied hinge, including the easing baked into the GLB.
+    // The animation and the lap can move in either order within a frame.
+    private void FitPhotoNivaSleeves()
+    {
+        if (_photoNivaLapBook is not { } book || !IsInstanceValid(book) || _photoNivaSleeves is not { } sleeves) return;
+        var closure = 1f;
+        if (_photoNivaClosingBook is { } close && IsInstanceValid(close) && close.IsPlaying())
+        {
+            closure = _photoNivaFrontHinge is { } hinge && IsInstanceValid(hinge)
+                ? Mathf.Acos(Mathf.Clamp(-hinge.Basis.X.X, -1f, 1f)) / Mathf.Pi
+                : (float)Math.Clamp(close.CurrentAnimationPosition / Math.Max(.001, close.CurrentAnimationLength), 0d, 1d);
+        }
+        sleeves.Fit(book.Transform, RideCameraRest, closure);
     }
 
     private (string? Action, string Use, string Stay, string Skip, bool Waiting, bool Offer)? _photoNivaCueState;
@@ -233,12 +249,15 @@ public partial class Act1DemoRoot
         close.Stop(); close.Play("close");
         hands.Stop(); hands.Play("hold_closed");
         hands.Seek(hands.GetAnimation("hold_closed").Length, update: true); hands.Pause();
+        _photoNivaClosingBook = close;
+        close.MixerApplied += FitPhotoNivaSleeves;
         if (_photoNivaPlayer?.ReducedMotion == true)
         {
             close.Seek(close.GetAnimation("close").Length, update: true);
             close.Pause();
         }
-        _photoNivaClosingBook = close;
+        else close.Seek(0, update: true);
+        FitPhotoNivaSleeves();
         _photoNivaBookClosedForHome = true;
         _photoNivaKeepRiding = false;
         _photoNivaArrivalRequested = true;
@@ -303,6 +322,8 @@ public partial class Act1DemoRoot
 
     private void ReleasePhotoNivaLapBook()
     {
+        if (_photoNivaClosingBook is { } close && IsInstanceValid(close))
+            close.MixerApplied -= FitPhotoNivaSleeves;
         if (_driverGazeTarget is { } gaze && IsInstanceValid(gaze)) gaze.Position = _photoNivaDriverGazeRest;
         if (_photoNivaLapBook is { } book && IsInstanceValid(book))
         {
@@ -310,6 +331,7 @@ public partial class Act1DemoRoot
             book.QueueFree();
         }
         _photoNivaLapBook = null;
+        _photoNivaFrontHinge = null;
         _photoNivaSleeves = null;
         _photoNivaBookClosePose = _photoNivaHandsClosedPose = null;
         _photoNivaClosingBook = null;

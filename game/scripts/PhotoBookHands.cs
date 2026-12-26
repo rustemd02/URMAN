@@ -6,6 +6,9 @@ namespace Urman.Godot;
 // contract, but never translate a whole arm when the left cover opens.
 internal static class PhotoBookHands
 {
+    private const float CoverEdge = .110f, OpenLeftEdge = -.335f, Hinge = -.1125f;
+    private const float ClosedTop = .019f, LeftPaper = -.014625f, RightPaper = .013725f;
+
     internal static StandardMaterial3D GloveMaterial(Texture2D? weave = null)
     {
         // Winter, an unheated bus and a cold car: he has not taken his gloves off.
@@ -30,17 +33,34 @@ internal static class PhotoBookHands
     {
         var root = new Node3D { Name = "BookHands_Root" };
         root.SetMeta("assetSource", "procedural-book-grip");
-        // Same project weave, 80 mm tile and winter dyes as urman_book_hands.py.
-        var weave = ResourceLoader.Load<Texture2D>("res://assets/textures/painterly/urman_t01_v02_basecolor.png");
-        var skin = GloveMaterial(weave);
-        var coat = Material("3c4546", .98f, weave);
-        var knit = Material("4a514e", 1f, weave);
+        // The album's cloth texture is already dyed dark brown. Use the same
+        // yarn and jacket swatches as the seated player for the unpainted kit.
+        var skin = W01Controller.PrologueTextureSlot("aidar_glove_knit_albedo", null) is null
+            ? VillageFabric.ForPlayer("72796e", "knit") : GloveMaterial();
+        var coat = VillageFabric.ForPlayer("454949", "canvas");
+        var knit = VillageFabric.ForPlayer("46534b", "knit");
+        var contact = new PlaneMesh
+        {
+            Size = new Vector2(.022f, .033f),
+            Material = new StandardMaterial3D
+            {
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                AlbedoColor = new Color(.08f, .052f, .04f, .54f),
+                AlbedoTexture = new GradientTexture2D
+                {
+                    Width = 32, Height = 32, Fill = GradientTexture2D.FillEnum.Radial,
+                    FillFrom = new Vector2(.5f, .5f), FillTo = new Vector2(1f, .5f),
+                    Gradient = new Gradient { Colors = [Colors.White, new Color(1f, 1f, 1f, 0f)], Offsets = [0f, 1f] }
+                }
+            }
+        };
         foreach (var open in new[] { false, true })
         {
             var pose = new Node3D { Name = open ? "OpenGrip" : "ClosedGrip", Visible = !open };
             root.AddChild(pose);
-            BuildHand(pose, -1, open, skin, coat, knit, passenger);
-            BuildHand(pose, 1, open, skin, coat, knit, passenger);
+            BuildHand(pose, -1, open, skin, coat, knit, contact, passenger);
+            BuildHand(pose, 1, open, skin, coat, knit, contact, passenger);
         }
 
         var library = new AnimationLibrary();
@@ -69,106 +89,140 @@ internal static class PhotoBookHands
         Uv1Scale = weave is null ? Vector3.One : Vector3.One / .080f
     };
 
+    private static Vector3 ThumbBase(int side) => new(side * .035f, -.005f, .068f);
+
     private static void BuildHand(Node3D parent, int side, bool open,
-        Material skin, Material coat, Material knit, PassengerSleeves? passenger)
+        Material skin, Material coat, Material knit, Mesh contact, PassengerSleeves? passenger)
     {
-        // family-book-v1: underside Y=-.019, closed top +.019, left opened
-        // board top -.014625. The right page stack ends at +.013725.
-        var edge = side < 0 ? (open ? -.335f : -.110f) : .110f;
-        var top = open ? (side < 0 ? -.014625f : .013725f) : .019f;
+        var edge = open && side < 0 ? OpenLeftEdge : side * CoverEdge;
+        var top = open ? (side < 0 ? LeftPaper : RightPaper) : ClosedTop;
         var suffix = side < 0 ? "L" : "R";
-        Vector3 P(float outward, float y, float z) => new(edge + side * outward, y, z);
+        var grip = new Node3D { Name = $"BookGrip_{suffix}", Position = Vector3.Right * edge };
+        parent.AddChild(grip);
+        Vector3 P(float outwards, float y, float z) => new(side * outwards, y, z);
+        var wrist = P(.066f, -.032f, .117f);
         using var hand = new SurfaceTool();
         hand.Begin(Mesh.PrimitiveType.Triangles);
-        // Flattened palm and tapered wrist, rather than a scaled glove block.
-        Sweep(hand, new[]
-        {
-            new Section(P(.092f, -.040f, .113f), .024f, .013f),
-            new Section(P(.074f, -.034f, .090f), .029f, .016f),
-            new Section(P(.045f, -.031f, .065f), .040f, .018f),
-            new Section(P(.018f, -.031f, .064f), .039f, .015f),
-            new Section(P(.010f, -.032f, .064f), .033f, .011f)
-        }, Vector3.Back);
 
-        // Four individually curled fingers: MCP/PIP/DIP rings have different
-        // lengths and radii. Gaps remain between every finger under the board.
-        float[] lengths = { .058f, .065f, .061f, .048f };
-        float[] widths = { .0078f, .0082f, .0077f, .0065f };
+        // Palm up. The fleshy heel straddles the near corner, then the
+        // knuckles flatten under the lower board. Thickness is along +Y.
+        Sweep(hand, [
+            new(P(.072f,-.036f,.129f), .015f,.024f),
+            new(wrist, .021f,.029f),
+            new(P(.059f,-.028f,.105f), .024f,.032f),
+            new(P(.052f,-.023f,.094f), .025f,.036f),
+            new(P(.043f,-.020f,.085f), .025f,.039f),
+            new(P(.033f,-.021f,.078f), .023f,.041f),
+            new(P(.023f,-.025f,.074f), .020f,.043f),
+            new(P(.013f,-.030f,.073f), .016f,.042f),
+            new(P(.004f,-.033f,.073f), .013f,.039f),
+            new(P(-.004f,-.034f,.073f), .010f,.034f)
+        ], Vector3.Up, 20, cloth: true);
+
+        // The pad below the thumb fills the web between the wrist and the
+        // index finger. It stays outside the edge even on the thin left board.
+        Sweep(hand, [
+            new(P(.058f,-.023f,.099f), .018f,.016f),
+            new(P(.048f,-.017f,.084f), .026f,.022f),
+            new(P(.038f,-.014f,.071f), .029f,.024f),
+            new(P(.029f,-.013f,.061f), .027f,.022f),
+            new(P(.022f,-.016f,.055f), .021f,.018f),
+            new(P(.016f,-.022f,.051f), .013f,.011f)
+        ], Vector3.Back, 18, cloth: true);
+
+        // Keep the four pads under Y = -19 mm. The small stagger and changes
+        // in thickness let the outer fingers read separately in side view.
+        ReadOnlySpan<float> lengths = [.067f, .075f, .070f, .057f];
+        ReadOnlySpan<float> widths = [.0095f, .0099f, .0093f, .0084f];
         for (var finger = 0; finger < 4; finger++)
         {
-            var z = .030f + finger * .021f;
+            var z = .041f + finger * .0215f;
+            var fan = (finger - 1.5f) * .0024f;
             var length = lengths[finger];
-            var radius = widths[finger];
-            var pad = -.019f - radius * .48f;
-            Sweep(hand, new[]
-            {
-                new Section(P(.021f, -.033f, z), radius, radius * .95f),
-                new Section(P(.004f, -.034f, z), radius * 1.03f, radius * .96f),
-                new Section(P(.021f - length * .54f, -.0295f, z), radius * .91f, radius * .88f),
-                new Section(P(.021f - length * .82f, -.0192f - radius * .72f, z), radius * .76f, radius * .72f),
-                new Section(P(.021f - length, pad, z), radius * .55f, radius * .48f),
-                new Section(P(.018f - length, pad, z), .0014f, .0014f)
-            }, Vector3.Back);
+            var r = widths[finger];
+            Section Pad(float along, float depth, float breadth, float thickness) =>
+                new(P(.021f - along * length, -.019f - depth, z + fan * along), r * breadth, r * thickness);
+            Sweep(hand, [
+                Pad(0f, .014f, 1.07f, 1f), Pad(.13f, .015f, 1.08f, 1.04f),
+                Pad(.28f, .014f, 1f, 1f), Pad(.45f, .012f, .96f, .94f),
+                Pad(.59f, .010f, .97f, .91f), Pad(.73f, r * .84f, .89f, .83f),
+                Pad(.86f, r * .78f, .88f, .78f), Pad(.95f, r * .71f, .76f, .71f),
+                Pad(1f, r * .72f, .53f, .50f), Pad(1.03f, r * .72f, .20f, .20f)
+            ], Vector3.Back, 12, cloth: true);
         }
+        AddMesh(grip, $"GlovePalm.{suffix}", hand, skin);
 
-        // Thumb comes around the outer edge, then rests on the blank margin.
-        // Its top and the lower fingers clamp the cover without crossing it.
-        var bend = top + .010f;
-        Sweep(hand, new[]
+        // The thumb crosses diagonally from the broad web to the paper.
+        // On the right the print stops at X=.0725 and the leaf at X=.0975.
+        // Seat the flattened pad at X=.085–.093, clear of all four pockets.
+        using var digit = new SurfaceTool();
+        digit.Begin(Mesh.PrimitiveType.Triangles);
+        var pivot = ThumbBase(side);
+        Section Thumb(float u, float y, float z, float w, float d) => new(P(u, y, z) - pivot, w, d);
+        Sweep(digit, [
+            Thumb(.035f,-.005f,.068f,.015f,.012f),
+            Thumb(.032f, .001f,.060f,.022f,.018f),
+            Thumb(.028f, .009f,.053f,.023f,.017f),
+            Thumb(.023f, .016f,.047f,.021f,.015f),
+            Thumb(.017f, .022f,.042f,.018f,.013f),
+            Thumb(.010f, .027f,.037f,.016f,.011f),
+            Thumb(.003f, .030f,.033f,.014f,.0107f),
+            Thumb(-.005f,.030f,.030f,.0138f,.0104f),
+            Thumb(-.013f,.029f,.027f,.013f,.010f),
+            Thumb(-.020f,.0283f,.024f,.0122f,.0095f),
+            Thumb(-.025f,.028f,.022f,.0105f,.009f),
+            Thumb(-.029f,.028f,.021f,.0072f,.0066f),
+            Thumb(-.031f,.028f,.021f,.003f,.0028f)
+        ], Vector3.Back, 18, cloth: true);
+        var thumb = AddMesh(grip, $"GloveThumb.{suffix}", digit, skin);
+        thumb.Position = pivot + Vector3.Up * (top - ClosedTop);
+        var shade = new MeshInstance3D
         {
-            new Section(P(.058f, -.027f, .033f), .016f, .014f),
-            new Section(P(.049f, -.022f, .023f), .015f, .0134f),
-            new Section(P(.040f, -.013f, .015f), .013f, .012f),
-            new Section(P(.035f, Mathf.Lerp(-.013f, bend, .38f), .010f), .012f, .011f),
-            new Section(P(.030f, Mathf.Lerp(-.013f, bend, .80f), .007f), .011f, .010f),
-            new Section(P(.022f, top + .0097f, .006f), .0106f, .0093f),
-            new Section(P(.014f, top + .0103f, .006f), .0102f, .0091f),
-            new Section(P(.006f, top + .0096f, .007f), .0099f, .0089f),
-            new Section(P(-.004f, top + .0083f, .009f), .0094f, .0082f),
-            new Section(P(-.020f, top + .0076f, .014f), .0085f, .0075f),
-            new Section(P(-.025f, top + .0072f, .015f), .0075f, .0072f),
-            new Section(P(-.028f, top + .0072f, .016f), .0055f, .0051f),
-            new Section(P(-.030f, top + .0072f, .016f), .002f, .002f)
-        }, Vector3.Back);
-        AddMesh(parent, $"GlovePalm.{suffix}", hand, skin);
+            Name = $"ThumbContact_{suffix}", Mesh = contact,
+            Position = P(-.0215f, top + .00045f, .026f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
+        grip.AddChild(shade);
 
-        // In the cabin the wrists travel with the album while the shoulders
-        // stay at the seat. The journal and carrying poses stay in book space.
-        var bodyCentre = open ? -.1125f : 0f;
-        var wrist = P(.092f, -.040f, .113f);
+        // The journal and carrying poses stay in book space. Only the ride
+        // needs a movable wrist target and a separate, seat-relative elbow.
+        var bodyCentre = open ? Hinge : 0f;
         var elbow = new Vector3(bodyCentre + side * .20f, -.18f, .35f);
         var shoulder = new Vector3(bodyCentre + side * .19f, .18f, .49f);
         if (passenger is not null)
         {
-            parent = passenger.Add(parent, side, wrist, coat);
+            if (!open) passenger.BindClosedGrip(side, grip, thumb, shade);
+            parent = passenger.Add(parent, side, wrist, coat, grip);
             wrist = Vector3.Zero;
             elbow = Vector3.Back * PassengerSleeves.ForearmLength;
         }
+        else wrist += grip.Position;
         var forearm = elbow - wrist;
+        var alongSleeve = forearm.Normalized();
+        Section Ring(float distance, float width, float depth) => new(wrist + alongSleeve * distance, width, depth);
         using var sleeve = new SurfaceTool();
         sleeve.Begin(Mesh.PrimitiveType.Triangles);
         Section[] end = passenger is null
             ? [new(elbow.Lerp(shoulder, .35f), .057f, .050f), new(shoulder, .060f, .053f)]
-            : [new(elbow + Vector3.Back * .028f, .047f, .041f),
-               new(elbow + Vector3.Back * .046f, .027f, .024f),
-               new(elbow + Vector3.Back * .052f, .009f, .008f)];
+            : [new(elbow + Vector3.Back * .017f, .052f, .046f),
+               new(elbow + Vector3.Back * .035f, .039f, .034f),
+               new(elbow + Vector3.Back * .048f, .021f, .018f),
+               new(elbow + Vector3.Back * .052f, .007f, .006f)];
         Sweep(sleeve, [
-            new Section(wrist + forearm * .06f, .035f, .030f),
-            new Section(wrist + forearm * .14f, .040f, .035f),
-            new Section(wrist + forearm * .48f, .047f, .041f),
-            new Section(elbow, .056f, .049f),
-            ..end
-        ], Vector3.Right, 14);
+            Ring(.026f,.033f,.029f), Ring(.031f,.039f,.034f), Ring(.038f,.043f,.037f),
+            Ring(.047f,.043f,.037f), Ring(.058f,.041f,.035f), Ring(.079f,.046f,.040f),
+            Ring(.095f,.044f,.039f), new(wrist + forearm * .54f,.048f,.042f),
+            new(wrist + forearm * .8f,.053f,.046f), new(elbow,.056f,.049f), ..end
+        ], Vector3.Right, 16, cloth: true);
         AddMesh(parent, $"Sleeve.{suffix}", sleeve, coat);
 
         using var cuff = new SurfaceTool();
         cuff.Begin(Mesh.PrimitiveType.Triangles);
-        Sweep(cuff, new[]
-        {
-            new Section(wrist - forearm * .025f, .028f, .023f),
-            new Section(wrist + forearm * .015f, .030f, .025f),
-            new Section(wrist + forearm * .09f, .034f, .029f)
-        }, Vector3.Right);
+        Sweep(cuff, [
+            Ring(-.016f,.024f,.020f), Ring(-.008f,.030f,.025f), Ring(-.002f,.033f,.028f),
+            Ring(.003f,.033f,.028f), Ring(.006f,.031f,.027f), Ring(.012f,.032f,.028f),
+            Ring(.024f,.035f,.030f), Ring(.032f,.037f,.031f), Ring(.041f,.033f,.028f)
+        ], Vector3.Right, 16, cloth: true);
         AddMesh(parent, $"CuffBand.{suffix}", cuff, knit);
     }
 
@@ -176,17 +230,26 @@ internal static class PhotoBookHands
     {
         internal const float ForearmLength = .274f;
         private const float UpperLength = .285f;
-        private readonly List<(int Side, Vector3 Wrist, Node3D Lower, Node3D Upper)> _arms = new(4);
+        private readonly List<(int Side, Vector3 Wrist, Node3D Lower, Node3D Upper, Node3D? Grip)> _arms = new(4);
         private Transform3D? _lastPose;
+        private float _lastClosure = 1f;
+        private sealed record BookGrip(Node3D Anchor, MeshInstance3D Thumb, MeshInstance3D Shade);
+        private BookGrip? _left, _right;
 
-        internal Node3D Add(Node3D pose, int side, Vector3 wrist, Material coat)
+        internal void BindClosedGrip(int side, Node3D grip, MeshInstance3D thumb, MeshInstance3D shade)
+        {
+            if (side < 0) _left = new(grip, thumb, shade);
+            else _right = new(grip, thumb, shade);
+        }
+
+        internal Node3D Add(Node3D pose, int side, Vector3 wrist, Material coat, Node3D? grip = null)
         {
             var suffix = side < 0 ? "L" : "R";
             var lower = new Node3D { Name = $"Forearm_{suffix}" };
             var upper = new Node3D { Name = $"UpperArm_{suffix}" };
             pose.AddChild(lower);
             pose.AddChild(upper);
-            _arms.Add((side, wrist, lower, upper));
+            _arms.Add((side, wrist, lower, upper, grip));
 
             // Both pieces overlap inside the rounded elbow. The upper end
             // stays rounded even when the player looks back over a shoulder.
@@ -202,22 +265,58 @@ internal static class PhotoBookHands
                 new(Vector3.Back * (UpperLength + .032f), .051f, .046f),
                 new(Vector3.Back * (UpperLength + .050f), .031f, .028f),
                 new(Vector3.Back * (UpperLength + .058f), .008f, .007f)
-            ], Vector3.Right, 14);
+            ], Vector3.Right, 14, cloth: grip is not null);
             AddMesh(upper, $"Coat_{suffix}", sleeve, coat);
             return lower;
         }
 
-        internal void Fit(Transform3D book, Vector3 seat)
+        private void Regrip(float closure)
+        {
+            if (_left is not { } left || _right is not { } right) return;
+            // Lift the actual cover for the first 38 degrees. Let it pass,
+            // lower the palm *outside* the spine, then slide the fingers under.
+            var carry = Mathf.Min(.66f, closure * Mathf.Pi);
+            var pivot = Vector3.Right * Hinge;
+            var raised = pivot + new Basis(Vector3.Back, -carry) * (Vector3.Right * OpenLeftEdge - pivot);
+            var around = Mathf.SmoothStep(.24f, .65f, closure);
+            var under = Mathf.SmoothStep(.65f, .95f, closure);
+            left.Anchor.Position = raised.Lerp(new Vector3(-.174f, -.009f, .024f), around)
+                .Lerp(Vector3.Left * CoverEdge, under);
+            left.Anchor.Rotation = new Vector3(0, 0, -carry * (1f - around));
+
+            static void Pinch(BookGrip grip, int side, float top, float angle)
+            {
+                grip.Thumb.Position = ThumbBase(side) + Vector3.Up * (top - ClosedTop);
+                grip.Thumb.Rotation = new Vector3(0, 0, -side * angle);
+                grip.Shade.Position = new Vector3(-side * .0215f, top + .00045f, .026f);
+                grip.Shade.Visible = angle < .045f;
+            }
+            var release = Mathf.SmoothStep(.13f, .33f, closure);
+            Pinch(left, -1, Mathf.Lerp(LeftPaper, ClosedTop, release),
+                .84f * release * (1f - Mathf.SmoothStep(.84f, 1f, closure)));
+            // The right hand keeps taking the weight. Its thumb lifts to
+            // clear the moving board and lands on the higher cloth surface.
+            var lift = Mathf.SmoothStep(.53f, .78f, closure);
+            Pinch(right, 1, Mathf.Lerp(RightPaper, ClosedTop, lift),
+                lift * Mathf.Min(.98f, (1f - closure) * Mathf.Pi * 6f));
+        }
+
+        internal void Fit(Transform3D book, Vector3 seat, float closure = 1f)
         {
             // Both poses are fitted together. The animation can swap grips
             // while the book is stationary, including on reduced motion.
-            if (_lastPose is { } last && last.IsEqualApprox(book)) return;
+            if (_lastClosure != closure)
+            {
+                Regrip(closure);
+                _lastClosure = closure;
+            }
+            else if (_lastPose is { } last && last.IsEqualApprox(book)) return;
             _lastPose = book;
             var toBook = book.AffineInverse();
-            foreach (var (side, contact, lower, upper) in _arms)
+            foreach (var (side, contact, lower, upper, grip) in _arms)
             {
                 var shoulder = seat + new Vector3(side * .18f, -.22f, .075f);
-                var wrist = book * contact;
+                var wrist = book * (grip is null ? contact : grip.Transform * contact);
                 var reach = wrist - shoulder;
                 var length = Mathf.Max(.001f, reach.Length());
                 var axis = reach / length;
@@ -297,7 +396,7 @@ internal static class PhotoBookHands
 
     // A capped elliptical loft with smooth normals and explicit clockwise
     // winding, including mirrored hands.
-    internal static void Sweep(SurfaceTool tool, Section[] rings, Vector3 reference, int sides = 12)
+    internal static void Sweep(SurfaceTool tool, Section[] rings, Vector3 reference, int sides = 12, bool cloth = false)
     {
         var points = new Vector3[rings.Length, sides];
         var axes = new Vector3[rings.Length];
@@ -318,24 +417,37 @@ internal static class PhotoBookHands
             }
         }
 
+        // VillageFabric repeats 2.4 times per UV unit. Keep the same yarn
+        // density on a fingertip and a forearm, including across the seam.
+        const float uvPerMetre = 5f;
+        var circumference = cloth ? Mathf.Tau * rings.Max(s => (s.Width + s.Depth) * .5f) * uvPerMetre : 1f;
+        var v = 0f;
         var vertices = new Vertex[rings.Length, sides];
         for (var ring = 0; ring < rings.Length; ring++)
         for (var side = 0; side < sides; side++)
         {
+            if (cloth && side == 0 && ring > 0) v += rings[ring - 1].Centre.DistanceTo(rings[ring].Centre) * uvPerMetre;
             var along = points[Math.Min(ring + 1, rings.Length - 1), side]
                 - points[Math.Max(ring - 1, 0), side];
             var around = points[ring, (side + 1) % sides] - points[ring, (side + sides - 1) % sides];
             var normal = along.Cross(around).Normalized();
             if (normal.Dot(points[ring, side] - rings[ring].Centre) < 0) normal = -normal;
             vertices[ring, side] = new(points[ring, side], normal,
-                new(side / (float)sides, ring / (float)(rings.Length - 1)));
+                new(circumference * side / sides, cloth ? v : ring / (float)(rings.Length - 1)));
         }
         for (var ring = 0; ring < rings.Length - 1; ring++)
         for (var side = 0; side < sides; side++)
         {
             var next = (side + 1) % sides;
-            Triangle(tool, vertices[ring, side], vertices[ring + 1, side], vertices[ring + 1, next]);
-            Triangle(tool, vertices[ring, side], vertices[ring + 1, next], vertices[ring, next]);
+            var a = vertices[ring, next];
+            var b = vertices[ring + 1, next];
+            if (cloth && next == 0)
+            {
+                a = a with { Uv = new(circumference, a.Uv.Y) };
+                b = b with { Uv = new(circumference, b.Uv.Y) };
+            }
+            Triangle(tool, vertices[ring, side], vertices[ring + 1, side], b);
+            Triangle(tool, vertices[ring, side], b, a);
         }
         foreach (var ring in new[] { 0, rings.Length - 1 })
         {
@@ -359,13 +471,15 @@ internal static class PhotoBookHands
         }
     }
 
-    internal static void AddMesh(Node3D parent, string name, SurfaceTool tool, Material material)
+    internal static MeshInstance3D AddMesh(Node3D parent, string name, SurfaceTool tool, Material material)
     {
         tool.Index();
-        parent.AddChild(new MeshInstance3D
+        var part = new MeshInstance3D
         {
             Name = name, Mesh = tool.Commit(), MaterialOverride = material,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        });
+        };
+        parent.AddChild(part);
+        return part;
     }
 }
