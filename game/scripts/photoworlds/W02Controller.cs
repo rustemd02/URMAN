@@ -88,6 +88,7 @@ public partial class W02Controller : Node3D
     private Node3D? _world;
     private ShaderMaterial _bankGrass = null!;
     private Vector3 _oldApproachWitness;
+    private Vector3 _exitPrintWitness;
     private readonly List<StaticBody3D> _worldBodies = [];
     private readonly List<InteractionTarget> _targets = [];
     private InteractionTarget? _encounterTarget;
@@ -131,9 +132,9 @@ public partial class W02Controller : Node3D
         BuildFarPier();
         BuildSummerBank();
         BuildBankRushes();
+        BuildExitStand();
         BuildFieldDressing();
         BuildWaterAnswer();
-        BuildExitStand();
         TryBindRuntimeBridge();
         ApplyProjection();
     }
@@ -2151,8 +2152,7 @@ public partial class W02Controller : Node3D
                     "Осмотреть край дощечки", new Vector3(0f, 0.2f, 0f), 0.55f, parent: board);
             }
             EnsureTarget("WaterDampPrintTarget", DampPrintInteractionId,
-                bridge.ResolveText(DampPrintLabelTextId),
-                new Vector3(79.3f, _meadowGround!(new(79.3f, 117.4f)) + .72f, 117.4f), .38f);
+                bridge.ResolveText(DampPrintLabelTextId), _exitPrintWitness, .38f);
             EnsureTarget("WaterReturnTarget", ReturnInteractionId, RiverExitFallback,
                 new Vector3(78f, TerrainHeight(78f, 118.6f) + 1.5f, 118.6f), 0.8f);
         }
@@ -2181,13 +2181,16 @@ public partial class W02Controller : Node3D
 
     private void BuildExitStand()
     {
-        var ground = _meadowGround!(new(79.3f, 117.4f));
+        var site = new Vector2(79.3f, 117.4f);
         var stand = TrackBody(new StaticBody3D
         {
-            Name = "ExitPrintStand", Position = new(79.3f, ground, 117.4f),
+            Name = "ExitPrintStand", Position = new(site.X, _meadowGround!(site), site.Y),
             RotationDegrees = new(0, -155f, 0)
         });
         _world!.AddChild(stand);
+        // BuildFieldDressing releases the height sampler before the bridge can
+        // bind the interactions. Keep the actual lid position for that later bind.
+        _exitPrintWitness = ToLocal(stand.ToGlobal(Vector3.Up * .72f));
         var planks = OldPlankMaterial();
         var battens = WetPostMaterial();
         var lid = DeckMaterial();

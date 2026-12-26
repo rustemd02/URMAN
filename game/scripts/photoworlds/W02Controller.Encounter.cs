@@ -779,7 +779,8 @@ public partial class W02Controller
         var steppedBack = HasSteppedBackFromBoard(player);
         if (!steppedBack || !TryGetWaterAnswerView(player, out var camera, out var torso, out var head)
             || (_encounterPresentationPhase == EncounterPresentationPhase.AwaitingObservation
-                && (!HasClearWaterAnswerRay(camera, player, torso) || !HasClearWaterAnswerRay(camera, player, head))))
+                && (BoardBlocksView(board, camera.GlobalPosition, torso.Lerp(head, .5f))
+                    || !HasClearWaterAnswerRay(camera, player, torso) || !HasClearWaterAnswerRay(camera, player, head))))
         {
             point = ToGlobal(FarPierRoute[^1].Lerp(FarPierRoute[^2], .55f));
             label = steppedBack ? "К месту обзора на мостках" : "Отступите по настилу к берегу";
@@ -849,16 +850,30 @@ public partial class W02Controller
             || !GodotObject.IsInstanceValid(player)
             || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder
             || !IsStandingStillOnPier(player) || !HasSteppedBackFromBoard(player)
+            || _looseBoard is not { } board
             || !TryGetWaterAnswerView(player, out var camera, out var torso, out var head))
             return false;
 
-        // A wide field of view includes the water while the player is still
-        // examining the plank. Look towards the answer, without a dwell timer.
-        var toAnswer = (torso.Lerp(head, .5f) - camera.GlobalPosition).Normalized();
-        return (-camera.GlobalBasis.Z).Dot(toAnswer) >= .97f
-            && camera.IsPositionInFrustum(torso) && camera.IsPositionInFrustum(head)
+        // From farther back the plank and figure fit in the same view cone.
+        // Let the player look at either the face or the body, even crouched.
+        var eye = camera.GlobalPosition;
+        var forward = -camera.GlobalBasis.Z;
+        var centreAlignment = forward.Dot(eye.DirectionTo(torso.Lerp(head, .5f)));
+        if (centreAlignment < .97f) return false;
+        var answerAlignment = Mathf.Max(centreAlignment,
+            Mathf.Max(forward.Dot(eye.DirectionTo(torso)), forward.Dot(eye.DirectionTo(head))));
+        if (answerAlignment <= forward.Dot(eye.DirectionTo(board.GlobalPosition))
+            || BoardBlocksView(board, eye, eye + forward * eye.DistanceTo(torso)))
+            return false;
+
+        return camera.IsPositionInFrustum(torso) && camera.IsPositionInFrustum(head)
             && HasClearWaterAnswerRay(camera, player, torso) && HasClearWaterAnswerRay(camera, player, head);
     }
+
+    // The loose plank is a rotated BoxMesh without a physics body. Its ends
+    // can cover the reticle even when the centre is off to one side.
+    private static bool BoardBlocksView(MeshInstance3D board, Vector3 eye, Vector3 point) =>
+        board.GetAabb().IntersectsSegment(board.ToLocal(eye), board.ToLocal(point));
 
     private bool TryGetWaterAnswerView(FirstPersonController player, out Camera3D camera,
         out Vector3 torso, out Vector3 head)
