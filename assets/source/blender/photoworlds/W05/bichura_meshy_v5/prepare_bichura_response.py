@@ -260,10 +260,42 @@ def bind_mesh(mesh_obj, rig, low_regions):
         for name, weight in raw_weights:
             groups[name].add([vertex.index], weight / total, "REPLACE")
 
+    # Blend across welded edges at the shoulder and collar. Region labels
+    # keep the hanging hand off the wrap, but a hard Z split at the armpit
+    # would pull the upper body into spikes when the arm reaches for the cup.
+    vertices = mesh_obj.data.vertices
+    links = [[] for _ in vertices]
+    for edge in mesh_obj.data.edges:
+        i, j = edge.vertices
+        links[i].append(j)
+        links[j].append(i)
+    # At the hem, diffuse only on the torso component, never the fingers.
+    active = [v.index for v in vertices if links[v.index] and
+              (.425 < v.co.z < .675 or
+               (.110 < v.co.z < .342 and low_regions.get(v.index) == "BODY"))]
+    weights = [{g.group: g.weight for g in v.groups} for v in vertices]
+    for _ in range(10):
+        smoothed = weights.copy()
+        for i in active:
+            merged = {bone: value * .36 for bone, value in weights[i].items()}
+            for j in links[i]:
+                for bone, value in weights[j].items():
+                    merged[bone] = merged.get(bone, 0.0) + .64 * value / len(links[i])
+            smoothed[i] = merged
+        weights = smoothed
+    for i in active:
+        for index in [g.group for g in vertices[i].groups]:
+            mesh_obj.vertex_groups[index].remove([i])
+        strongest = sorted(weights[i].items(), key=lambda item: -item[1])[:4]
+        total = sum(value for _, value in strongest)
+        for index, value in strongest:
+            mesh_obj.vertex_groups[index].add([i], value / total, "REPLACE")
+
     modifier = mesh_obj.modifiers.new("BichuraRigSkin", "ARMATURE")
     modifier.object = rig
     modifier.use_vertex_groups = True
-    modifier.use_deform_preserve_volume = True
+    # glTF uses linear blend skinning, including for the final contact checks.
+    modifier.use_deform_preserve_volume = False
     return groups
 
 
@@ -380,7 +412,7 @@ def configure_workbench():
     scene.render.image_settings.file_format = "PNG"
     scene.display.shading.light = "STUDIO"
     scene.display.shading.studio_light = "studio.sl"
-    scene.display.shading.color_type = "MATERIAL"
+    scene.display.shading.color_type = "TEXTURE"
     scene.display.shading.background_type = "WORLD"
     scene.display.shading.show_shadows = True
     scene.display.shading.show_cavity = False
@@ -498,7 +530,8 @@ def hand_wall_metrics(mesh_obj, groups, points, grip):
 
 def set_collection_visible(root, visible):
     for collection in root.users_collection:
-        for obj in collection.all_objects:
+        # Visibility changes can invalidate Blender's all_objects iterator.
+        for obj in tuple(collection.all_objects):
             obj.hide_render = not visible
 
 
@@ -611,9 +644,9 @@ def main():
         "place_root": Vector((.28, -.79, 0)),
         "exit_root": Vector((-1.55, -.93, 0)),
         "source_grip": Vector((-.36, .15, .618)),
-        "source_wrist": Vector((-.487, .18, .640)),
+        "source_wrist": Vector((-.479, .18, .640)),
         "destination_grip": Vector((.80, -.80, .618)),
-        "destination_wrist": Vector((.673, -.77, .640)),
+        "destination_wrist": Vector((.681, -.77, .640)),
         "lifted_destination_grip": Vector((.80, -.80, .658)),
     }
     right_hand_target = bpy.data.objects.new("BichuraRightHandTarget", None)
@@ -739,6 +772,7 @@ def main():
     assert take_cup_surface.get("cup", 0) == 0, f"Skinned mesh intersects source cup: {take_cup_surface}"
     assert place_cup_surface.get("cup", 0) == 0, f"Skinned mesh intersects shelf cup: {place_cup_surface}"
 
+    configure_workbench()
     set_collection_visible(source_cup, False)
     set_collection_visible(shelf_cup, False)
     set_collection_visible(carried_cup, False)
@@ -746,11 +780,11 @@ def main():
         ("01-enter.png", "enter", actions["enter"][1] + 36, source_cup,
          (1.8, -3.4, 1.35), 2.8, (-.9, -.05, .58)),
         ("02-take-contact.png", "take", take_end, source_cup,
-         (-1.3, -1.8, .9), 1.35, (-.40, .15, .58)),
+         (1.0, 2.0, .66), 1.38, (-.66, .15, .43)),
         ("03-carry-route.png", "carry", actions["carry"][1] + 60, carried_cup,
-         (1.9, -3.2, 1.5), 3.25, (-.05, -.55, .60)),
+         (1.7, -3.2, 1.35), 2.15, (-.27, -.77, .44)),
         ("04-place-contact.png", "place", place_end, carried_cup,
-         (1.7, -2.5, 1.1), 1.8, (.52, -.80, .60)),
+         (1.7, -2.5, 1.1), 1.55, (.52, -.80, .43)),
         ("05-leave-idle.png", "idle", actions["idle"][2], shelf_cup,
          (2.2, -3.0, 1.35), 3.1, (-.20, -.55, .58)),
     )

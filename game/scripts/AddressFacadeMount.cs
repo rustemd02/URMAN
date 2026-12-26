@@ -59,11 +59,8 @@ internal static class AddressFacadeMount
         internal PreparedWorldFaces(Node3D root)
         {
             var meshSnapshotStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-            _meshes=Descendants(root).OfType<MeshInstance3D>()
+            _meshes=ExteriorMeshes(root,visibleOnly:false)
                 .Select(mesh=>(Instance:mesh,Mesh:mesh.Mesh))
-                .Where(pair=>pair.Mesh is not null
-                    &&!IsWalkThroughFoliage(pair.Instance)
-                    &&!IsInteriorDressing(pair.Instance))
                 .Select(pair=>
                 {
                     var transform=pair.Instance.GlobalTransform;
@@ -727,50 +724,56 @@ internal static class AddressFacadeMount
     {
         if(preparedWorldFaces is not null)return preparedWorldFaces.VisibleFaces(bounds);
         var result=new List<Face>();
-        foreach(var mesh in Descendants(root).OfType<MeshInstance3D>().Where(m=>m.Mesh is not null&&m.IsVisibleInTree()))
+        foreach(var mesh in ExteriorMeshes(root,visibleOnly:true))
         {
-            if(mesh.GetParent() is AddressSignVisualComponent)continue;
-            // Walk-through presentation foliage (no collision owner) must not
-            // veto a plate the player can actually stand in front of and read.
-            // Solid occluders — walls, posts, annexes, rooted stems — stay.
-            // Interior dressing is likewise invisible to the street prism.
-            if(IsWalkThroughFoliage(mesh)||IsInteriorDressing(mesh))continue;
+            var transform=mesh.GlobalTransform;
             var aabb=mesh.Mesh!.GetAabb();
-            var worldBounds=Bounds(Enumerable.Range(0,8).Select(i=>mesh.GlobalTransform*aabb.GetEndpoint(i)));
+            var worldBounds=Bounds(Enumerable.Range(0,8).Select(i=>transform*aabb.GetEndpoint(i)));
             if(!worldBounds.Intersects(bounds))continue;
             var faces=mesh.Mesh.GetFaces();var owner=mesh.GetPath().ToString();
-            for(var i=0;i+2<faces.Length;i+=3)result.Add(new(mesh.GlobalTransform*faces[i],mesh.GlobalTransform*faces[i+1],mesh.GlobalTransform*faces[i+2],owner));
+            for(var i=0;i+2<faces.Length;i+=3)result.Add(new(transform*faces[i],transform*faces[i+1],transform*faces[i+2],owner));
         }
         return result.ToArray();
     }
-    private static bool IsWalkThroughFoliage(MeshInstance3D mesh)
+    // Sibling meshes share long ancestry chains. Keep the two decisions separate:
+    // a collision owner stops the foliage walk, but cannot undo an interior zone.
+    // The dictionaries live for one synchronous scan, never across scene changes.
+    private static IEnumerable<MeshInstance3D> ExteriorMeshes(Node3D root, bool visibleOnly)
     {
-        for(var node=(Node?)mesh;node is not null;node=node.GetParent())
+        var foliage = new Dictionary<Node, bool>();
+        var interiors = new Dictionary<Node, bool>();
+        bool IsWalkThroughFoliage(Node? node)
         {
-            if(node.HasMeta(PresentationOnlyKey)||node.HasMeta(PresentationOnlyInstanceKey)||node.HasMeta(VisualOnlyKey))return true;
-            if(node is StaticBody3D||node is CollisionShape3D||node is CollisionObject3D)return false;
+            if(node is null)return false;
+            if(foliage.TryGetValue(node,out var known))return known;
+            if(node.HasMeta(PresentationOnlyKey)||node.HasMeta(PresentationOnlyInstanceKey)||node.HasMeta(VisualOnlyKey))
+                return foliage[node]=true;
+            if(node is CollisionShape3D or CollisionObject3D)return foliage[node]=false;
             var name=node.Name.ToString();
-            if(name.Contains("PlantedFoliage",StringComparison.Ordinal)||name.Contains("Foliage",StringComparison.Ordinal)
-                ||name.Contains("Thicket",StringComparison.Ordinal)||name.Contains("Undergrowth",StringComparison.Ordinal))return true;
+            return foliage[node]=name.Contains("Foliage",StringComparison.Ordinal)
+                ||name.Contains("Thicket",StringComparison.Ordinal)||name.Contains("Undergrowth",StringComparison.Ordinal)
+                ||IsWalkThroughFoliage(node.GetParent());
         }
-        return false;
-    }
-    // Interior dressing (ceilings, room volumes, furniture shells) is never a
-    // legitimate street occluder: the sight prism starts outside the house and
-    // only the exterior envelope may block it. A ceiling slab above the plate
-    // height band is already skipped by the Y check; anything flagged here is
-    // a room volume the prism should not see at all.
-    private static bool IsInteriorDressing(MeshInstance3D mesh)
-    {
-        for(var node=(Node?)mesh;node is not null;node=node.GetParent())
+
+        bool IsInteriorDressing(Node? node)
         {
-            if(node.HasMeta(InteriorZoneKey)||node.HasMeta(InteriorRoomKey)||node.HasMeta(RoomVolumeKey))return true;
+            if(node is null)return false;
+            if(interiors.TryGetValue(node,out var known))return known;
+            if(node.HasMeta(InteriorZoneKey)||node.HasMeta(InteriorRoomKey)||node.HasMeta(RoomVolumeKey))
+                return interiors[node]=true;
             var name=node.Name.ToString();
-            if(name is "Ceiling" or "Visible"||name.Contains("Interior",StringComparison.Ordinal)
+            return interiors[node]=name is "Ceiling" or "Visible"||name.Contains("Interior",StringComparison.Ordinal)
                 ||name.Contains("RoomVolume",StringComparison.Ordinal)||name.Contains("house_old_pc",StringComparison.Ordinal)
-                ||name.Contains("babay-abi-house",StringComparison.Ordinal))return true;
+                ||name.Contains("babay-abi-house",StringComparison.Ordinal)||IsInteriorDressing(node.GetParent());
         }
-        return mesh.Name.ToString() is "Ceiling" or "Visible";
+
+        foreach(var mesh in Descendants(root).OfType<MeshInstance3D>())
+        {
+            if(mesh.Mesh is null)continue;
+            // A prepared snapshot checks current visibility and sign ownership at query time.
+            if(visibleOnly&&(!mesh.IsVisibleInTree()||mesh.GetParent() is AddressSignVisualComponent))continue;
+            if(!IsWalkThroughFoliage(mesh)&&!IsInteriorDressing(mesh))yield return mesh;
+        }
     }
     private static string? Occluder(IEnumerable<Face> faces,Vector3 point,Vector3 outward,Vector3 right)
     {

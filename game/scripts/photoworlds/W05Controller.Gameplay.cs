@@ -8,7 +8,7 @@ public partial class W05Controller
 {
     internal const string OrderInteractionId = "urman.fullgame:interaction/pw-cellar-order";
     internal const string BoxInteractionId = "urman.fullgame:interaction/pw-cellar-object";
-    private const string ResponseInteractionId = "urman.fullgame:interaction/pw-cellar-response";
+    internal const string ResponseInteractionId = "urman.fullgame:interaction/pw-cellar-response";
     private const string NicheInteractionId = "urman.fullgame:interaction/pw-cellar-niche";
     private const string ReturnInteractionId = "urman.fullgame:interaction/pw-cellar-return";
     private const string OrderFactId = "cellar_household_pattern_seen";
@@ -33,7 +33,13 @@ public partial class W05Controller
         inspectionPoint = false;
         if (!_active || identity is null || !ReferenceEquals(identity, _session)) return false;
 
-        if (interactionId == BoxInteractionId)
+        if (interactionId == ResponseInteractionId)
+        {
+            if (!_responseTarget.PresentationEnabled || !_responseTarget.IsVisibleInTree()) return false;
+            point = _responseTarget.GlobalPosition;
+            label = _responsePhase == CellarResponsePhase.Ready ? "Чашка на полке" : "Чашка на столике";
+        }
+        else if (interactionId == BoxInteractionId)
         {
             if (!_carryAttached || !_familyBox.IsVisibleInTree()) return false;
             var holding = ReferenceEquals(_carryCoordinator.HeldItem, _familyBox);

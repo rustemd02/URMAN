@@ -11,7 +11,7 @@ namespace Urman.Godot;
 /// </summary>
 public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
 {
-    private HBoxContainer? _seasonChoices;
+    private HFlowContainer? _seasonChoices;
     private OptionButton? _season;
     private OptionButton? _lighting;
     public const string ContinueSlot = "quick";
@@ -259,7 +259,6 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
 
     private void RefreshInteractionState(bool refreshContinueHint = true)
     {
-        var focusedSaveAction = _newGameButton?.HasFocus() == true || _continueButton?.HasFocus() == true;
         var saveActionsAvailable = !_sessionBusy && !_saveLookupPending;
         SetButtonAvailable(_newGameButton, saveActionsAvailable);
         if (_seasonChoices != null) _seasonChoices.Visible = !_resumeAvailable;
@@ -281,9 +280,7 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         SetButtonAvailable(_settingsButton, !_sessionBusy);
         SetButtonAvailable(_aboutButton, !_sessionBusy);
         SetButtonAvailable(_debugButton, !_sessionBusy);
-        SetButtonAvailable(_quitButton, true);
-        if (_sessionBusy) _quitButton?.GrabFocus();
-        else if (_saveLookupPending && focusedSaveAction) _settingsButton?.GrabFocus();
+        SetButtonAvailable(_quitButton, !_sessionBusy);
 
         if (!refreshContinueHint || _continueHint is null) return;
         _continueHint.Visible = true;
@@ -303,10 +300,11 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
             ? _continueDescription ?? "Последнее сохранение"
             : _existingSavePresent
                 ? "Не удалось загрузить найденное сохранение.\nВозможно, оно от другой версии игры или повреждено.\nФайлы сохранений не изменены."
-                : "Продолжить · подходящее сохранение не найдено";
+                : string.Empty;
         if (_incompatiblePhotoWorldSavePresent)
             hint += "\nСохранения прежней кампании сохранены отдельно и несовместимы с этой историей.";
         _continueHint.Text = hint;
+        _continueHint.Visible = hint.Length > 0;
     }
 
     private static void SetButtonAvailable(Button? button, bool available)
@@ -368,6 +366,13 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         }
         FitToViewport();
     }
+
+    internal static string CancelHint(bool gamepad) => InputBindingService.ActionHint("ui_cancel", gamepad) switch
+    {
+        "[Escape]" => "[Esc]", "[Space]" => "[Пробел]",
+        "[Left]" => "[←]", "[Right]" => "[→]", "[Up]" => "[↑]", "[Down]" => "[↓]",
+        var hint => hint
+    };
 
     private void BuildLayout()
     {
@@ -480,14 +485,15 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         };
         layout.AddChild(_subtitle);
 
-        _seasonChoices = new HBoxContainer { Name = "VillageLook" };
-        _seasonChoices.AddThemeConstantOverride("separation", 10);
+        _seasonChoices = new HFlowContainer { Name = "VillageLook" };
+        _seasonChoices.AddThemeConstantOverride("h_separation", 10);
+        _seasonChoices.AddThemeConstantOverride("v_separation", 6);
         layout.AddChild(_seasonChoices);
         OptionButton Choice(string title, int selected, float stretch, params string[] labels)
         {
             var choice = new OptionButton
             {
-                TooltipText = title, FitToLongestItem = false, ClipText = true,
+                TooltipText = title, FitToLongestItem = true, ClipText = false,
                 CustomMinimumSize = new Vector2(0, 46), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
                 SizeFlagsStretchRatio = stretch
             };
@@ -509,13 +515,15 @@ public partial class MainMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         layout.AddChild(_resumeButton);
 
         _newGameButton = MenuButton("NewGameButton", "Новая игра");
+        _newGameButton.FocusExited += () => { if (_newGameArmed) DisarmNewGame(); };
         _newGameButton.Pressed += () =>
         {
             if (_existingSavePresent && !_newGameArmed)
             {
                 _newGameArmed = true;
                 _newGameButton.Text = "Начать новую игру";
-                ShowStatus("Автосохранение будет заменяться.\nРучное сохранение заменится, если сохранить игру. Esc — отмена.");
+                var gamepad = (GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController)?.CurrentInputDevice == "gamepad";
+                ShowStatus($"Новая игра заменит только автосохранение. {CancelHint(gamepad)} — отмена.");
                 return;
             }
             DisarmNewGame();

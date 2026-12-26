@@ -392,7 +392,9 @@ public partial class VehicleNivaCabin : Node3D
 
     private void UpdateHighBeams(VehicleController? controller)
     {
-        var high = controller is not null && VehicleCabinState.ReadHighBeams(controller);
+        // The stalk can stay latched while the headlamps are off. Match
+        // the blue tell-tale to the actual beams, including after a reload.
+        var high = controller is { Headlights: true } && VehicleCabinState.ReadHighBeams(controller);
         if (_highBeamInitialised && high == _highBeamLook)
         {
             return;

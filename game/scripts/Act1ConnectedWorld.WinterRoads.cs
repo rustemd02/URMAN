@@ -65,6 +65,7 @@ public partial class Act1ConnectedWorld
             var shoulder = .30f + .15f * (hash / 100 % 100) / 100f;
             var phase = (hash % 628) / 100f;
             const float floorY = .010f, outerY = -.004f;
+            var clinicApproach = id is "ACC-ADR-FAP" or "ACC-ADR-H047";
             // Column |k|: 0 centre, 1 floor edge, 2..4 shoulder at 35/70/100 % of its width.
             float Edge(float along, float side) => 1f + .26f * (.6f * Mathf.Sin(along * 1.7f + phase + side * 2.1f)
                 + .4f * Mathf.Sin(along * 4.3f + phase * 1.7f - side * 1.3f));
@@ -117,6 +118,11 @@ public partial class Act1ConnectedWorld
                 {
                     var t0 = i / (float)count; var t1 = (i + 1) / (float)count;
                     var centre = a.Lerp(b, (t0 + t1) * .5f);
+                    // Opposite the clinic both verified walks start on the street axis.
+                    // The ploughed surface covers the floor but not the raised lips.
+                    // Keep the section straddling the verge and the full audited route.
+                    if (clinicApproach && AgentBAct1HeightField.RoadVergeClearance(centre.X, centre.Z)
+                        < -segmentLength / (2f * count)) continue;
                     var ground = AgentBAct1HeightField.CollisionGround(centre.X, centre.Z);
                     // Do not paint a terrain strip over a raised porch, tread,
                     // interior floor or bridge which owns its own surface.
@@ -356,7 +362,8 @@ public partial class Act1ConnectedWorld
     }
 
     // Batch the grid in managed memory, with one upload per surface type on each bank.
-    private sealed class LaneBatch(Transform3D toLocal, bool foot, Act1ConnectedWorld? gradingWorld = null)
+    private sealed class LaneBatch(Transform3D toLocal, bool foot, Act1ConnectedWorld? gradingWorld = null,
+        bool smoothArrival = false)
     {
         private readonly Dictionary<(Vector2 Point, Vector2 UV), int> _index = new();
         private readonly List<Vector3> _positions = [];
@@ -369,6 +376,7 @@ public partial class Act1ConnectedWorld
         private readonly List<LaneFace> _graded = new(8);
         private readonly Dictionary<Vector2, float> _gradeHeights = new();
         private readonly List<(LaneFace Face, float Width)> _frontage = [];
+        private readonly List<(int Index, Vector2 Point)>? _arrivalVertices = smoothArrival ? new() : null;
 
         // The level parking apron meets the relocated yard on the walk from
         // the Niva to the family turn. Keep the extra work on this frontage.
@@ -511,6 +519,7 @@ public partial class Act1ConnectedWorld
             var y = vertex.Ground ?? AgentBAct1HeightField.CollisionGround(p.X, p.Y);
             _positions.Add(toLocal * new Vector3(p.X, y + .019f, p.Y));
             _normals.Add(Vector3.Zero);
+            if (_arrivalVertices is not null && ArrivalGrade.HasPoint(p)) _arrivalVertices.Add((index, p));
             _uv.Add(vertex.UV);
             if (!foot)
             {
@@ -541,10 +550,30 @@ public partial class Act1ConnectedWorld
             });
         }
 
+        // The fine road and footpath grids expose individual terrain facets at
+        // the parking slope. Light both from the same neighbourhood of snow,
+        // keeping the exact clipped surface for footsteps and NPCs.
+        private void SmoothArrivalNormals()
+        {
+            if (_arrivalVertices is not { Count: > 0 }) return;
+            const float reach = 1.6f;
+            var normalBasis = toLocal.Basis.Inverse().Transposed();
+            static float Height(float x, float z) => AgentBAct1HeightField.CollisionGround(x, z);
+            foreach (var (index, p) in _arrivalVertices)
+            {
+                var gradient = new Vector3(Height(p.X - reach, p.Y) - Height(p.X + reach, p.Y),
+                    2f * reach, Height(p.X, p.Y - reach) - Height(p.X, p.Y + reach));
+                var inset = (p - ArrivalGrade.Position).Min(ArrivalGrade.End - p);
+                var blend = Mathf.SmoothStep(0f, 1f, Mathf.Min(inset.X, inset.Y));
+                _normals[index] = _normals[index].Lerp((normalBasis * gradient).Normalized(), blend).Normalized();
+            }
+        }
+
         private void Upload(Node3D owner, string name, Material material, IEnumerable<string> ids)
         {
             if (_indices.Count == 0) return;
             for (var i = 0; i < _normals.Count; i++) _normals[i] = _normals[i].Normalized();
+            SmoothArrivalNormals();
             using var arrays = new global::Godot.Collections.Array();
             arrays.Resize((int)Mesh.ArrayType.Max);
             arrays[(int)Mesh.ArrayType.Vertex] = _positions.ToArray();
@@ -571,11 +600,13 @@ public partial class Act1ConnectedWorld
         var toLocal = owner.GlobalTransform.AffineInverse();
         // Only the open district builds its lanes before the mosque. The
         // canteen and later yards already have their own surveyed elevations.
-        var gradingWorld = prefix == "OpenPartStreet_" ? owner.GetParent()?.GetParent() as Act1ConnectedWorld : null;
-        var walks = new LaneBatch(toLocal, foot: true, gradingWorld);
+        var openPart = prefix == "OpenPartStreet_";
+        var gradingWorld = openPart ? owner.GetParent()?.GetParent() as Act1ConnectedWorld : null;
+        var smoothArrival = openPart && VillageSeason.Winter;
+        var walks = new LaneBatch(toLocal, foot: true, gradingWorld, smoothArrival);
         var street = new LaneBatch(toLocal, foot: false, gradingWorld);
         static bool Asphalt(FarBankRoad road) => !VillageSeason.Winter && road.Id == "main-axis";
-        var main = new LaneBatch(toLocal, foot: false, gradingWorld);
+        var main = new LaneBatch(toLocal, foot: false, gradingWorld, smoothArrival);
         var lanes = new LaneBatch(toLocal, foot: false, gradingWorld);
         var roads = source.OrderBy(road => road.FootOnly).ThenByDescending(road => road.Width)
             .ThenBy(road => road.Id, StringComparer.Ordinal).ToArray();

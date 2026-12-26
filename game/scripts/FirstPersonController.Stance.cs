@@ -52,6 +52,8 @@ public partial class FirstPersonController
     private void ToggleCrouch()
     {
         var crouched = !IsCrouching;
+        // A second crouch press brakes the slide even under a low ceiling.
+        if (!crouched) _slideLeft = 0f;
         if (!crouched && !CanStandAt(GlobalPosition)) return;
         var targetHead = _standingHeadPosition
             - Vector3.Up * (crouched ? _standingHeight - CrouchedHeight : 0);

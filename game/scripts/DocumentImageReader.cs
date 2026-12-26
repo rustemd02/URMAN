@@ -23,11 +23,18 @@ public partial class DocumentImageReader : VBoxContainer
     private Label _referenceCaption = null!;
     private Label _currentCaption = null!;
     private bool _comparing;
+    private bool _familyPhotoLayout;
+    private const int PrintBorder = 8;
+    private const int PrintGap = 2 * PrintBorder + UrmanUiTheme.Space.Xl;
+    private const int CanvasMinimumHeight = 80;
     private Button _textTab = null!;
     private Button _imageTab = null!;
     private Button _previous = null!;
     private Button _next = null!;
     private Button _descriptionToggle = null!;
+    private string _descriptionLabel = "Описание изображения";
+    private Texture2D? _reversePaper;
+    private bool _reverseHighContrast;
     private RichTextLabel _description = null!;
     private Label _counter = null!;
     private IReadOnlyList<DocumentImageContent> _images = [];
@@ -90,7 +97,7 @@ public partial class DocumentImageReader : VBoxContainer
         _picturePage.AddChild(_comparisonCaptions);
         _canvas = new Control { Name = "ImageCanvas", ClipContents = true,
             SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, 80), MouseFilter = MouseFilterEnum.Stop,
+            CustomMinimumSize = new Vector2(0, CanvasMinimumHeight), MouseFilter = MouseFilterEnum.Stop,
             FocusMode = FocusModeEnum.All,
             TooltipText = ImageNavigationHint };
         _picturePage.AddChild(_canvas);
@@ -110,25 +117,121 @@ public partial class DocumentImageReader : VBoxContainer
         _currentCanvas.AddChild(_picture);
         _canvas.Resized += LayoutPicture;
         _canvas.GuiInput += CanvasInput;
-        _descriptionToggle = ButtonIn(_picturePage, "Describe", "Описание изображения", () =>
+        _descriptionToggle = ButtonIn(_picturePage, "Describe", _descriptionLabel, () =>
         {
             _description.Visible = !_description.Visible;
-            _descriptionToggle.Text = _description.Visible ? "Скрыть описание" : "Описание изображения";
+            _descriptionToggle.Text = _description.Visible ? "Скрыть описание" : _descriptionLabel;
         });
         _description = new RichTextLabel { Name = "Description", Visible = false, ScrollActive = true,
             CustomMinimumSize = new Vector2(0, 100), FocusMode = FocusModeEnum.All };
         _picturePage.AddChild(_description);
     }
 
+    // Only the family album opts in. Documents keep the original controls,
+    // paths, tab order and caption below the image.
+    internal void UseFamilyPhotoLayout()
+    {
+        _familyPhotoLayout = true;
+        _tabs.Hide();
+        _descriptionLabel = "Описание снимка";
+        _descriptionToggle.Text = _descriptionLabel;
+        var tools = _picturePage.GetNode<HBoxContainer>("Tools");
+        _picturePage.MoveChild(tools, _canvas.GetIndex());
+        _descriptionToggle.Reparent(tools, false);
+        tools.MoveChild(_descriptionToggle, 0);
+        tools.AddThemeConstantOverride("separation", UrmanUiTheme.Space.S);
+        _picturePage.AddThemeConstantOverride("separation", 12);
+        var fit = tools.GetNode<Button>("Fit");
+        fit.Text = "Целиком";
+        fit.TooltipText = fit.AccessibilityName = "Показать снимок целиком";
+        var smaller = tools.GetNode<Button>("ZoomOut");
+        smaller.TooltipText = smaller.AccessibilityName = "Отдалить";
+        var bigger = tools.GetNode<Button>("ZoomIn");
+        bigger.TooltipText = bigger.AccessibilityName = "Приблизить";
+        foreach (var button in new[] { _descriptionToggle, smaller, fit, bigger })
+        {
+            button.ThemeTypeVariation = UrmanUiTheme.ChoiceButton;
+            button.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
+            button.AddThemeFontSizeOverride("font_size", button == smaller || button == bigger ? 26 : 22);
+        }
+        _description.AddThemeFontSizeOverride("normal_font_size", 22);
+
+        // The labels belong to the pair, not to the header. Let the HBox
+        // wrap either caption at the width of its half of the spread.
+        _comparisonCaptions.Reparent(_canvas, false);
+        _comparisonCaptions.AddThemeConstantOverride("separation", PrintGap);
+        foreach (var caption in new[] { _referenceCaption, _currentCaption })
+        {
+            caption.HorizontalAlignment = HorizontalAlignment.Center;
+            caption.AddThemeFontOverride("font", UrmanUiTheme.BodyBoldFont);
+            caption.AddThemeFontSizeOverride("font_size", UrmanUiTheme.Size.WorldPrompt);
+        }
+        _comparisonCaptions.MinimumSizeChanged += LayoutPicture;
+
+        // Draw outside the fitted rectangles so neither the photograph nor a
+        // handwritten edge loses a pixel. At magnification the mount is offscreen.
+        var edge = UrmanUiTheme.PaperBox(0, 0);
+        _picturePage.Draw += () =>
+        {
+            if (_zoom > 1f || _picture.Texture is null) return;
+            void DrawPrint(Control pane, TextureRect print)
+            {
+                var rect = new Rect2(_canvas.Position + pane.Position + print.Position, print.Size);
+                _picturePage.DrawStyleBox(edge, rect.Grow(PrintBorder));
+            }
+            if (_comparing) DrawPrint(_referenceCanvas, _referencePicture);
+            DrawPrint(_currentCanvas, _picture);
+        };
+        _canvas.ItemRectChanged += _picturePage.QueueRedraw;
+        _picture.ItemRectChanged += _picturePage.QueueRedraw;
+        _picture.Draw += DrawPrintReverse;
+        _referencePicture.ItemRectChanged += _picturePage.QueueRedraw;
+    }
+
+    // Use the same authored caption and zoomable print bounds as the SVG.
+    // The album checks ownership, BackRead and the exact caption before calling.
+    internal void PresentPrintReverse(Texture2D paper, bool highContrast)
+    {
+        if (!_familyPhotoLayout || _images.Count != 1 || _picture.Texture is null) return;
+        _reversePaper = paper;
+        _reverseHighContrast = highContrast;
+        _descriptionToggle.Text = _descriptionLabel = "Печатный текст";
+        _picture.QueueRedraw();
+    }
+
+    private void DrawPrintReverse()
+    {
+        if (_reversePaper is null || _images.Count != 1 || _picture.Texture is null) return;
+        var inscription = _images[0].Description;
+        var size = _picture.Size;
+        if (size.X < 12 || size.Y < 8 || string.IsNullOrWhiteSpace(inscription)) return;
+        var rect = new Rect2(Vector2.Zero, size);
+        _picture.DrawRect(rect, new Color("f5eddb"));
+        _picture.DrawTextureRect(_reversePaper, rect, false, new Color(1f, .97f, .91f, .46f));
+        var font = _reverseHighContrast ? UrmanUiTheme.BodyBoldFont : UrmanUiTheme.HandFont;
+        var px = Mathf.Max(1, Mathf.RoundToInt(size.Y * (_reverseHighContrast ? .102f : .141f)));
+        var width = font.GetStringSize(inscription, fontSize: px).X;
+        if (width > .84f * size.X) px = Mathf.Max(1, Mathf.FloorToInt(px * .84f * size.X / width));
+        // A short note rests just above the middle of the card. The enlarged
+        // text option remains a selectable, scalable transcription.
+        _picture.DrawSetTransform(size * new Vector2(.5f, .47f), _reverseHighContrast ? 0f : -.035f);
+        _picture.DrawString(font, new Vector2(-size.X * .5f, font.GetAscent(px) * .32f),
+            inscription, HorizontalAlignment.Center, size.X, px, new Color(_reverseHighContrast ? "211c16" : "444656"));
+        _picture.DrawSetTransform(Vector2.Zero);
+    }
+
     public void SetImages(IReadOnlyList<DocumentImageContent>? images)
     {
+        _reversePaper = null;
+        if (_familyPhotoLayout) _descriptionLabel = "Описание снимка";
         _images = images ?? [];
         _dragging = false;
         ClearComparison();
         _picture.Texture = null;
+        _picture.Material = null;
         _description.Text = string.Empty;
         _description.Visible = false;
-        _descriptionToggle.Text = "Описание изображения";
+        _descriptionToggle.Text = _descriptionLabel;
         _picturePage.Visible = false;
         _body.Visible = true;
         SizeFlagsVertical = SizeFlags.ShrinkBegin;
@@ -154,11 +257,12 @@ public partial class DocumentImageReader : VBoxContainer
 
     // An enclosing acquired-photo reader may supply pixels stored in its save.
     // SetImages and SelectImage replace the texture for the next document/page.
-    internal void OverrideImageTexture(Texture2D texture)
+    internal void OverrideImageTexture(Texture2D texture, Material? material = null)
     {
         if (_images.Count != 1) return;
         ClearComparison();
         _picture.Texture = texture;
+        _picture.Material = material;
         ResetView();
     }
 
@@ -179,6 +283,7 @@ public partial class DocumentImageReader : VBoxContainer
         _referencePicture.Texture = null;
         _referenceCanvas.Visible = false;
         _comparisonCaptions.Visible = false;
+        if (_familyPhotoLayout) _canvas.CustomMinimumSize = new Vector2(0, CanvasMinimumHeight);
         _referenceCaption.Text = _currentCaption.Text = string.Empty;
     }
 
@@ -200,6 +305,7 @@ public partial class DocumentImageReader : VBoxContainer
         if (_images.Count == 0) return;
         _index = Mathf.Clamp(index, 0, _images.Count - 1);
         var image = _images[_index];
+        _picture.Material = null;
         _picture.Texture = ResourceLoader.Load<Texture2D>(image.ResourcePath);
         _description.Text = image.Description;
         _counter.Text = _images.Count > 1 ? $"{_index + 1} / {_images.Count}" : string.Empty;
@@ -252,10 +358,20 @@ public partial class DocumentImageReader : VBoxContainer
 
     private void LayoutComparisonPictures(Texture2D current, Texture2D reference)
     {
-        var viewport = new Vector2(Mathf.Max(1, (_canvas.Size.X - 12f) * .5f), _canvas.Size.Y);
+        var gap = _familyPhotoLayout ? PrintGap : 12;
+        var viewport = new Vector2(Mathf.Max(1, (_canvas.Size.X - gap) * .5f), _canvas.Size.Y);
+        const int captionOffset = PrintBorder + UrmanUiTheme.Space.S;
+        if (_familyPhotoLayout)
+        {
+            // Reserve the actual scaled line height(s) even with the description open.
+            _comparisonCaptions.Size = new Vector2(_canvas.Size.X, _comparisonCaptions.GetCombinedMinimumSize().Y);
+            var reserved = _comparisonCaptions.Size.Y + captionOffset;
+            _canvas.CustomMinimumSize = new Vector2(0, CanvasMinimumHeight + reserved);
+            viewport.Y = Mathf.Max(1, viewport.Y - reserved);
+        }
         _referenceCanvas.Size = _currentCanvas.Size = viewport;
         _referenceCanvas.Position = Vector2.Zero;
-        _currentCanvas.Position = new Vector2(viewport.X + 12f, 0);
+        _currentCanvas.Position = new Vector2(viewport.X + gap, 0);
         var currentNatural = current.GetSize();
         var referenceNatural = reference.GetSize();
         var currentSize = currentNatural * Mathf.Min(viewport.X / currentNatural.X, viewport.Y / currentNatural.Y) * _zoom;
@@ -272,6 +388,15 @@ public partial class DocumentImageReader : VBoxContainer
         _picture.Position = (viewport - currentSize) * .5f + fraction * currentLimit;
         _referencePicture.Size = referenceSize;
         _referencePicture.Position = (viewport - referenceSize) * .5f + fraction * referenceLimit;
+        if (_familyPhotoLayout)
+        {
+            // Align visible lower edges without cropping the wider print.
+            // Once a photo fills its pane, only the shared pan moves its pixels.
+            var height = Mathf.Min(viewport.Y, Mathf.Max(currentSize.Y, referenceSize.Y));
+            _picture.Position += Vector2.Down * (height - Mathf.Min(viewport.Y, currentSize.Y)) * .5f;
+            _referencePicture.Position += Vector2.Down * (height - Mathf.Min(viewport.Y, referenceSize.Y)) * .5f;
+            _comparisonCaptions.Position = new Vector2(0, (viewport.Y + height) * .5f + captionOffset);
+        }
     }
 
     private void CanvasInput(InputEvent input)

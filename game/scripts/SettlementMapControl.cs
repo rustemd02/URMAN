@@ -62,13 +62,18 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         CustomMinimumSize = new(280, 260);
         _layout = new VBoxContainer { Name = "MapLayout", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_layout);
-        _heading = new Label { Text = "Кара-Урман — схема улиц" };
-        _layout.AddChild(_heading);
-        _empty = new Label { Text = "Пока ничего не отмечено. Пройдись по деревне — улицы появятся здесь, а прочитанные таблички подпишут дома.",
+        _empty = new Label { Text = "После первой прогулки здесь появятся знакомые улицы. Адреса я отмечу, когда прочту таблички.",
             AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsVertical = SizeFlags.ExpandFill };
         _layout.AddChild(_empty);
         _toolbar = new HBoxContainer { Name = "Tools" };
+        _toolbar.AddThemeConstantOverride("separation", 10);
         _layout.AddChild(_toolbar);
+        _heading = new Label { Text = "Карта деревни" };
+        _toolbar.AddChild(_heading);
+        _hint = new Label { Text = "Перетащите карту  ·  Колесо — масштаб",
+            HorizontalAlignment = HorizontalAlignment.Center,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _toolbar.AddChild(_hint);
         Button Tool(string name, string label, string tip, Action action)
         {
             var button = new Button { Name = name, Text = label, TooltipText = tip, FocusMode = FocusModeEnum.All };
@@ -76,12 +81,9 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
             _toolbar.AddChild(button);
             return button;
         }
-        _zoomOut = Tool("ZoomOut", "−", "Уменьшить масштаб", () => ZoomAt(1 / 1.35f, _canvas.Size * .5f));
-        _zoomIn = Tool("ZoomIn", "+", "Увеличить масштаб", () => ZoomAt(1.35f, _canvas.Size * .5f));
-        _fit = Tool("Fit", "Вся карта", "Показать всё, что уже дорисовано (Home)", ResetView);
-        _hint = new Label { Text = "Перетаскивание/стрелки — сдвиг\nКолесо/+− — масштаб · Home — вся карта",
-            AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _toolbar.AddChild(_hint);
+        _zoomOut = Tool("ZoomOut", "−", "Уменьшить масштаб (−)", () => ZoomAt(1 / 1.35f, _canvas.Size * .5f));
+        _zoomIn = Tool("ZoomIn", "+", "Увеличить масштаб (+)", () => ZoomAt(1.35f, _canvas.Size * .5f));
+        _fit = Tool("Fit", "Обзор", "Показать все отмеченные места (Home)", ResetView);
         _canvas = new Control { Name = "Sketch", ClipContents = true, FocusMode = FocusModeEnum.All,
             MouseDefaultCursorShape = CursorShape.Drag, CustomMinimumSize = new(0, 100),
             SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Stop };
@@ -90,8 +92,9 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         _canvas.Resized += () => _canvas.QueueRedraw();
         _canvas.VisibilityChanged += () => { _dragging = false; _canvas.QueueRedraw(); };
         _layout.AddChild(_canvas);
-        _legend = new Label { Text = "Стрелка — вы · ромб — цель\nЛинии — пройденные улицы · контуры — увиденные дома · подписи — прочитанные адреса",
-            AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        _legend = new Label { Name = "MapKey", MouseFilter = MouseFilterEnum.Ignore,
+            AccessibilityName = "Улица, пунктирная тропа, здание и вход. Стрелка показывает ваше направление, ромб отмечает цель." };
+        _legend.Draw += DrawLegend;
         _layout.AddChild(_legend);
         Resized += ResizeLayout;
         ResizeLayout();
@@ -260,8 +263,10 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
                 button.AddThemeConstantOverride("outline_size", 0);
                 foreach (var state in new[] { "normal", "hover", "pressed", "focus" })
                 {
-                    var box = new StyleBoxFlat { BgColor = state == "pressed" ? Paper().Darkened(.12f) : Paper(),
+                    var box = new StyleBoxFlat { BgColor = state == "pressed" ? Paper().Darkened(.12f)
+                            : state == "hover" ? Paper().Lightened(.38f) : Paper().Lightened(.15f),
                         BorderColor = ink, BorderWidthLeft = 1, BorderWidthRight = 1,
+                        CornerRadiusTopLeft = 5, CornerRadiusTopRight = 5, CornerRadiusBottomLeft = 5, CornerRadiusBottomRight = 5,
                         BorderWidthTop = 1, BorderWidthBottom = 1, ContentMarginLeft = 9, ContentMarginRight = 9 };
                     if (state == "focus") { box.DrawCenter = false; box.BorderWidthLeft = box.BorderWidthRight = box.BorderWidthTop = box.BorderWidthBottom = 3; }
                     button.AddThemeStyleboxOverride(state, box);
@@ -304,13 +309,27 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
             button.AddThemeFontSizeOverride("font_size", MapFontSize(15));
             button.CustomMinimumSize = new Vector2(36, 30) * (_textScale / Math.Min(1f, _screenScale));
         }
+        FitMapTools();
         _canvas.QueueRedraw();
+    }
+
+    private int LegendColumns => _layout.Size.X < 26 * DrawingFontSize ? 2 : 4;
+
+    private void FitMapTools()
+    {
+        var space = _layout.Size.X - _zoomIn.GetCombinedMinimumSize().X - _zoomOut.GetCombinedMinimumSize().X
+            - _fit.GetCombinedMinimumSize().X - _heading.GetCombinedMinimumSize().X - 40;
+        _heading.Visible = space >= 0;
+        _hint.Visible = space >= 9 * DrawingFontSize;
+        _legend.CustomMinimumSize = new(0, DrawingFontSize * (LegendColumns == 2 ? 3.9f : 2.2f));
+        _legend.QueueRedraw();
     }
 
     private void ResizeLayout()
     {
         _layout.Position = new(12, 10);
         _layout.Size = new(Math.Max(0, Size.X - 24), Math.Max(0, Size.Y - 20));
+        FitMapTools();
         QueueRedraw();
     }
     private void RefreshControls()
@@ -318,7 +337,6 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         if (_layout is null) return;
         _empty.Visible = EmptyPageVisible;
         _empty.SizeFlagsVertical = _exploredCells.Count > 0 ? SizeFlags.ShrinkBegin : SizeFlags.ExpandFill;
-        _heading.Text = "Кара-Урман — моя карта";
         _toolbar.Visible = _canvas.Visible = _legend.Visible = _exploredCells.Count > 0 || !EmptyPageVisible;
         _zoomOut.Disabled = _zoom <= .6501f;
         _zoomIn.Disabled = _zoom >= 5.999f;
@@ -342,7 +360,7 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         {
             if (!_registry.Graph.Nodes.TryGetValue(edge.A, out var a)
                 || !_registry.Graph.Nodes.TryGetValue(edge.B, out var b)) continue;
-            foreach (var segment in ExploredSegments(a.Position, b.Position))
+            foreach (var segment in ExploredSegments(a.Position, b.Position, edge.Width, edge.Modes))
             {
                 points.Add(segment.Start);
                 points.Add(segment.End);
@@ -352,7 +370,7 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         }
         foreach (var building in _registry.Buildings.Values)
             if (IsPrimary(building) && IsExplored(building)) _knownHomes.Add(Xz(building.Position));
-        points.AddRange(_registry.Buildings.Values.Where(IsExplored).SelectMany(building =>
+        points.AddRange(_registry.Buildings.Values.Where(SketchBuilding).SelectMany(building =>
             building.Footprint.Count > 0 ? building.Footprint.Select(Xz) : new[] { Xz(building.Position) }));
         points.AddRange(_registry.AccessPoints.Values.Where(access => IsExplored(access.Position)).Select(access => Xz(access.Position)));
         if (_photoForestEntryMapPosition is { } forestEntry) points.Add(forestEntry);
@@ -362,7 +380,10 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         if (points.Count == 0) return new(-10, -10, 20, 20);
         var min = new Vector2(points.Min(p => p.X), points.Min(p => p.Y));
         var max = new Vector2(points.Max(p => p.X), points.Max(p => p.Y));
-        return new Rect2(min, max - min).Grow(12);
+        // Keep the whole explored stretch in view. Short north-south walks
+        // need little end padding; their captions can sit beside the street.
+        var size = max - min;
+        return new Rect2(min, size).Grow(Mathf.Clamp(Math.Max(size.X, size.Y) * .08f, 4f, 12f));
     }
 
     internal bool HasDrivingSketch(object? session) => session is not null
@@ -405,31 +426,77 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         canvas.DrawColoredPolygon(_carArrow, gold);
     }
 
-    private static bool IsDrawableRoad(SettlementGraphEdge edge) =>
-        !edge.RoadId.StartsWith("route/", StringComparison.Ordinal)
-        && !edge.RoadId.StartsWith("access/", StringComparison.Ordinal);
+    // The old straight zone connectors have no road surface in the live
+    // village. In particular arrival-to-house-yard runs through a building.
+    // Surface links are graph joins, not the surveyed path meshes themselves.
+    private static bool IsDrawableRoad(SettlementGraphEdge edge) => IsMappedSurface(edge.RoadId);
+    private static bool IsMappedSurface(string id) =>
+        !id.StartsWith("route/", StringComparison.Ordinal)
+        && !id.StartsWith("access/", StringComparison.Ordinal)
+        && !id.StartsWith("connector/", StringComparison.Ordinal)
+        && !id.StartsWith("surface-link/", StringComparison.Ordinal);
 
-    private IEnumerable<(Vector2 Start, Vector2 End)> ExploredSegments(SettlementPoint from, SettlementPoint to)
+    private IEnumerable<(Vector2 Start, Vector2 End)> ExploredSegments(SettlementPoint from, SettlementPoint to,
+        double width, SettlementTravelMode modes)
     {
         var start = Xz(from);
         var end = Xz(to);
         var size = RuntimeBridge.MapExplorationCellSize;
-        var minX = Mathf.FloorToInt(Math.Min(start.X, end.X) / size);
-        var maxX = Mathf.FloorToInt(Math.Max(start.X, end.X) / size);
-        var minY = Mathf.FloorToInt(Math.Min(start.Y, end.Y) / size);
-        var maxY = Mathf.FloorToInt(Math.Max(start.Y, end.Y) / size);
+        // The middle of Tukaya is exactly on x = 0. Walking along the west
+        // shoulder must reveal the same road as walking along the east one.
+        var street = (modes & SettlementTravelMode.Car) != 0;
+        var margin = street ? (float)width * .5f : 0f;
+        var minX = Mathf.FloorToInt((Math.Min(start.X, end.X) - margin) / size);
+        var maxX = Mathf.FloorToInt((Math.Max(start.X, end.X) + margin) / size);
+        var minY = Mathf.FloorToInt((Math.Min(start.Y, end.Y) - margin) / size);
+        var maxY = Mathf.FloorToInt((Math.Max(start.Y, end.Y) + margin) / size);
+        // Merge overlaps, so joins and dash patterns don't restart at an
+        // invisible grid boundary. Do not join across an unexplored gap.
+        List<(float Lo, float Hi)>? spans = null;
+        var delta = end - start;
+        if (delta.LengthSquared() <= .0001f) yield break;
+        void Include(Rect2 bounds)
+        {
+            var a = start;
+            var b = end;
+            if (!ClipSegment(bounds, ref a, ref b) || a.DistanceSquaredTo(b) <= .0001f) return;
+            spans ??= [];
+            spans.Add(((a - start).Dot(delta) / delta.LengthSquared(),
+                (b - start).Dot(delta) / delta.LengthSquared()));
+        }
         for (var y = minY; y <= maxY; y++)
         for (var x = minX; x <= maxX; x++)
         {
             if (!_exploredCells.Contains(new Vector2I(x, y))) continue;
-            var corner = new Vector2(x * size, y * size);
-            var cellBounds = new Rect2(corner, Vector2.One * size);
-            var clippedStart = start;
-            var clippedEnd = end;
-            if (ClipSegment(cellBounds, ref clippedStart, ref clippedEnd)
-                && clippedStart.DistanceSquaredTo(clippedEnd) > .0001f)
-                yield return (clippedStart, clippedEnd);
+            Include(new Rect2(x * size, y * size, size, size).Grow(margin));
         }
+        // Only nearby street surfaces extend to the edge of the view.
+        // No names, entries, paths or exploration flags are granted here.
+        if (street && _navigationPlayerPosition is { } player && _exploredCells.Count > 0)
+            Include(new Rect2(player - Vector2.One * size, Vector2.One * (2 * size)));
+        if (spans is null) yield break;
+        spans.Sort(static (a, b) => a.Lo.CompareTo(b.Lo));
+        var (lo, hi) = spans[0];
+        for (int i = 1; i < spans.Count; i++)
+        {
+            var span = spans[i];
+            if (span.Lo <= hi + .00001f) { hi = Math.Max(hi, span.Hi); continue; }
+            yield return (start + delta * lo, start + delta * hi);
+            (lo, hi) = span;
+        }
+        yield return (start + delta * lo, start + delta * hi);
+    }
+
+    private bool SketchBuilding(SettlementBuilding building)
+    {
+        if (IsExplored(building)) return true;
+        if (!IsPrimary(building) || building.Footprint.Count < 3 || _exploredCells.Count == 0) return false;
+        // A facade is visible even if the centre of the house is across the
+        // cell line. Only its silhouette belongs on this part of the sketch.
+        foreach (var corner in building.Footprint)
+            if (IsExplored(corner) || (_navigationPlayerPosition is { } player
+                && player.DistanceSquaredTo(Xz(corner)) <= 14f * 14f)) return true;
+        return false;
     }
 
     private bool IsExplored(SettlementBuilding building) => IsExplored(building.Position);
@@ -439,7 +506,7 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
     private float PixelsPerMetre => Math.Max(.001f, Math.Min(_canvas.Size.X / Math.Max(1, _fitBounds.Size.X), _canvas.Size.Y / Math.Max(1, _fitBounds.Size.Y)) * _zoom);
     private Vector2 Screen(Vector2 point) => (point - _center) * PixelsPerMetre + _canvas.Size * .5f;
     private Vector2 Screen(SettlementPoint p) => (Xz(p) - _center) * PixelsPerMetre + _canvas.Size * .5f;
-    private void ResetView() { _center = _fitBounds.GetCenter(); _zoom = 1; RefreshControls(); }
+    private void ResetView() { _fitBounds = FitKnownArea(); _center = _fitBounds.GetCenter(); _zoom = 1; RefreshControls(); }
     private void ZoomAt(float factor, Vector2 anchor)
     {
         var before = (anchor - _canvas.Size * .5f) / PixelsPerMetre + _center;
@@ -476,6 +543,59 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
 
     public void FocusSketch() => _canvas.GrabFocus();
 
+    private void DrawLane(Control page, Vector2 a, Vector2 b, float width)
+    {
+        if (width <= 0)
+        {
+            page.DrawDashedLine(a, b, Ink(), DrawingFontSize * .14f, DrawingFontSize * .42f, true, true);
+            return;
+        }
+        var verge = _highContrast ? Ink() : Color.FromHtml("978361");
+        var centre = _highContrast ? Paper() : Color.FromHtml("d1bc95");
+        page.DrawLine(a, b, verge, width, true);
+        page.DrawLine(a, b, centre, width * .62f, true);
+    }
+
+    private void DrawBuildingMark(Control page, Vector2 at, float r)
+    {
+        page.DrawColoredPolygon([at + new Vector2(-1, -.14f) * r, at + Vector2.Up * r,
+            at + new Vector2(1, -.14f) * r, at + new Vector2(.76f, -.14f) * r,
+            at + new Vector2(.76f, .8f) * r, at + new Vector2(-.76f, .8f) * r,
+            at + new Vector2(-.76f, -.14f) * r], Ink());
+        page.DrawRect(new Rect2(at.X - .22f*r, at.Y + .08f*r, .44f*r, .74f*r), Paper());
+    }
+
+    private void DrawEntrance(Control page, Vector2 at, float radius)
+    {
+        page.DrawCircle(at, radius, Paper());
+        page.DrawArc(at, radius, 0, Mathf.Tau, 24, Ink(), Math.Max(2, radius * .32f), true);
+    }
+
+    private void DrawLegend()
+    {
+        var font = ThemeDB.FallbackFont;
+        var text = DrawingFontSize;
+        var names = new[] { "Улица", "Тропа", "Здание", "Вход" };
+        var columns = LegendColumns;
+        var cell = Math.Min(_legend.Size.X / columns, text * 7.5f);
+        var row = _legend.Size.Y / (names.Length / columns);
+        var start = (_legend.Size.X - cell * columns) * .5f;
+        var ink = Ink();
+        _legend.DrawLine(Vector2.Zero, Vector2.Right * _legend.Size.X, ink.Lightened(.46f));
+        for (int i = 0; i < names.Length; i++)
+        {
+            var x = start + cell * (i % columns) + text * .25f;
+            var y = row * (i / columns + .5f);
+            var at = new Vector2(x + text * .85f, y);
+            var half = Vector2.Right * text * .85f;
+            if (i < 2) DrawLane(_legend, at - half, at + half, i == 0 ? text * .58f : 0);
+            else if (i == 2) DrawBuildingMark(_legend, at, text * .59f);
+            else DrawEntrance(_legend, at, text * .34f);
+            _legend.DrawString(font, new(x + text * 2.2f, y + font.GetAscent(text) - font.GetHeight(text) * .5f),
+                names[i], fontSize: text, modulate: ink);
+        }
+    }
+
     private void DrawSketch()
     {
         _drawnLabels.Clear(); _drawnRoads.Clear(); _drawnStreetLabels.Clear(); _drawnStreetAnchors.Clear();
@@ -483,41 +603,60 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         var ink = Ink(); var paper = Paper(); var font = ThemeDB.FallbackFont;
         var text = DrawingFontSize;
         var viewport = new Rect2(Vector2.Zero, _canvas.Size);
-        _canvas.DrawRect(viewport, ink.Lightened(.25f), false, 1);
+        var features = new List<Rect2>();
+        _canvas.DrawLine(Vector2.Zero, Vector2.Right * viewport.Size.X, ink.Lightened(.46f));
         var nodes = _registry.Graph.Nodes;
         foreach (var edge in _registry.Graph.Edges.Values.Where(IsDrawableRoad))
         {
             if (!nodes.TryGetValue(edge.A, out var a) || !nodes.TryGetValue(edge.B, out var b)) continue;
-            foreach (var segment in ExploredSegments(a.Position, b.Position))
+            foreach (var segment in ExploredSegments(a.Position, b.Position, edge.Width, edge.Modes))
             {
-                var p = (segment.Start - _center) * PixelsPerMetre + _canvas.Size * .5f;
-                var q = (segment.End - _center) * PixelsPerMetre + _canvas.Size * .5f;
-                if (!ClipSegment(viewport.Grow(-1), ref p, ref q)) continue;
+                var p = Screen(segment.Start);
+                var q = Screen(segment.End);
+                if (!ClipSegment(viewport.Grow(-1), ref p, ref q) || p.DistanceSquaredTo(q) < .01f) continue;
                 _drawnRoads.Add(edge.RoadId);
-                var width = edge.Modes.HasFlag(SettlementTravelMode.Car) ? Mathf.Clamp((float)edge.Width * PixelsPerMetre * .34f, 3, 12) : 2;
-                _canvas.DrawLine(p, q, _highContrast ? Color.FromHtml("77736a") : Color.FromHtml("ada085"), width, true);
-                _canvas.DrawLine(p, q, ink.Lightened(.32f), 1, true);
+                var width = edge.Modes.HasFlag(SettlementTravelMode.Car)
+                    ? Mathf.Clamp((float)edge.Width * PixelsPerMetre * .34f, 5, text * .95f) : 0;
+                DrawLane(_canvas, p, q, width);
+                features.Add(new Rect2(p, q - p).Abs().Grow(Math.Max(2, width * .5f) + 3));
             }
         }
-        foreach (var building in _registry.Buildings.Values.Where(IsExplored))
+        foreach (var building in _registry.Buildings.Values.Where(SketchBuilding))
         {
             var polygon = building.Footprint.Select(Screen).ToArray();
             if (polygon.Length >= 3)
             {
-                _canvas.DrawColoredPolygon(polygon, IsPrimary(building) ? ink.Lightened(.55f) : ink.Lightened(.75f));
-                _canvas.DrawPolyline(polygon.Append(polygon[0]).ToArray(), ink, IsPrimary(building) ? 2 : 1, true);
+                var bounds = new Rect2(polygon[0], Vector2.Zero);
+                foreach (var corner in polygon) bounds = bounds.Expand(corner);
+                if (viewport.Intersects(bounds)) features.Add(bounds.Grow(4));
+                if (!IsExplored(building))
+                {
+                    _canvas.DrawColoredPolygon(polygon, paper.Darkened(.07f));
+                    _canvas.DrawPolyline(polygon.Append(polygon[0]).ToArray(), ink.Lightened(.33f), 1f, true);
+                    continue;
+                }
+                var primary = IsPrimary(building);
+                _canvas.DrawColoredPolygon(polygon, paper.Darkened(primary ? .19f : .10f));
+                _canvas.DrawPolyline(polygon.Append(polygon[0]).ToArray(), ink, primary ? 2 : 1, true);
+                var r = Math.Min(text * .68f, Math.Min(bounds.Size.X, bounds.Size.Y) * .34f);
+                if (r >= 4) DrawBuildingMark(_canvas, bounds.GetCenter(), r);
             }
-            else _canvas.DrawCircle(Screen(building.Position), 4, ink);
+            else
+            {
+                var centre = Screen(building.Position);
+                DrawBuildingMark(_canvas, centre, text * .5f);
+                features.Add(new Rect2(centre, Vector2.Zero).Grow(text * .5f + 3));
+            }
         }
         foreach (var access in _registry.AccessPoints.Values.Where(access => IsExplored(access.Position)))
         {
-            var p = Screen(access.Position);
-            _canvas.DrawCircle(p, 5 * _textScale, paper);
-            _canvas.DrawArc(p, 5 * _textScale, 0, Mathf.Tau, 20, ink, 2, true);
+            var entrance = Screen(access.Position);
+            DrawEntrance(_canvas, entrance, text * .34f);
+            features.Add(new Rect2(entrance, Vector2.Zero).Grow(text * .34f + 4));
         }
         var occupied = new List<Rect2> { new(_canvas.Size.X - 38 * _textScale, 0, 38 * _textScale, 52 * _textScale),
             new(0, _canvas.Size.Y - 32 * _textScale, 125 * _textScale, 32 * _textScale) };
-        var navigationMarkerRadius = 10 * _textScale;
+        var navigationMarkerRadius = text * .72f;
         var objectiveScreenPosition = _navigationObjectivePosition is { } objectivePosition
             ? Screen(objectivePosition) : (Vector2?)null;
         var playerScreenPosition = _navigationPlayerPosition is { } playerPosition
@@ -528,6 +667,10 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
                 occupied.Add(new Rect2(point - Vector2.One * navigationMarkerRadius,
                     Vector2.One * navigationMarkerRadius * 2).Grow(2));
         }
+        // Give the current task and the player's position first choice of
+        // label space before parked vehicles and acquired address captions.
+        DrawNavigationMarkers(viewport, occupied, features, ink, paper, text, playerScreenPosition,
+            objectiveScreenPosition, navigationMarkerRadius);
         if (_parkedNiva is { } parked)
         {
             var p = Screen(parked);
@@ -600,8 +743,6 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
                 }
             }
         }
-        DrawNavigationMarkers(viewport, occupied, ink, paper, text,
-            playerScreenPosition, objectiveScreenPosition, navigationMarkerRadius);
         var north = new Vector2(_canvas.Size.X - 22 * _textScale, 25 * _textScale);
         _canvas.DrawLine(north + Vector2.Down * 15 * _textScale, north, ink, 2, true);
         _canvas.DrawLine(north, north + new Vector2(-4, 6) * _textScale, ink, 2, true);
@@ -616,26 +757,41 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         _canvas.DrawString(font, start + Vector2.Up * 7, metres.ToString(System.Globalization.CultureInfo.InvariantCulture) + " м", fontSize: text, modulate: ink);
     }
 
-    private void DrawNavigationMarkers(Rect2 viewport, List<Rect2> occupied, Color ink, Color paper, int textSize,
+    private void DrawNavigationMarkers(Rect2 viewport, List<Rect2> occupied, List<Rect2> features, Color ink, Color paper, int textSize,
         Vector2? playerPosition, Vector2? objectivePosition, float radius)
     {
-        if (objectivePosition is { } target && viewport.Grow(-radius).HasPoint(target))
+        bool Caption(Vector2 point, string[] lines, Color colour)
+        {
+            if (PlaceLabel(point, lines, occupied, textSize, features) is not { } box) return false;
+            var edge = point.Clamp(box.Position, box.End);
+            var direction = point.DirectionTo(edge);
+            if (point.DistanceTo(edge) > radius + textSize * .8f)
+                _canvas.DrawLine(point + direction * (radius + 3), edge, ink, 1, true);
+            DrawLabel(lines, box, textSize, colour, paper);
+            occupied.Add(box.Grow(3));
+            return true;
+        }
+
+        var inside = viewport.Grow(-radius);
+        // Merge symbols only at the scale where their silhouettes would overlap.
+        // Never shift the objective to a fictitious position outside the house.
+        var together = playerPosition is { } here && inside.HasPoint(here)
+            && objectivePosition is { } goal && inside.HasPoint(goal)
+            && here.DistanceTo(goal) < radius * 2.4f;
+        if (!together && objectivePosition is { } target && inside.HasPoint(target))
         {
             var targetFill = _highContrast ? paper : Color.FromHtml("91352d");
             var diamond = new[] { target + Vector2.Up * radius, target + Vector2.Right * radius,
                 target + Vector2.Down * radius, target + Vector2.Left * radius };
+            _canvas.DrawCircle(target, radius * 1.16f, paper);
             _canvas.DrawColoredPolygon(diamond, targetFill);
             _canvas.DrawPolyline(diamond.Append(diamond[0]).ToArray(), ink, Math.Max(2, 2 * _textScale), true);
-            _canvas.DrawCircle(target, 2.2f * _textScale, ink);
-            if (_navigationObjectiveLabel is { } label
-                && PlaceLabel(target, new[] { label }, occupied, textSize) is { } labelBox)
-            {
-                DrawLabel(new[] { label }, labelBox, textSize, ink, paper);
-                occupied.Add(labelBox.Grow(3));
-            }
+            _canvas.DrawCircle(target, radius * .24f, _highContrast ? ink : paper);
+            if (_navigationObjectiveLabel is { } label)
+                Caption(target, [label], _highContrast ? ink : targetFill);
         }
 
-        if (playerPosition is not { } player || !viewport.Grow(-radius).HasPoint(player)) return;
+        if (playerPosition is not { } player || !inside.HasPoint(player)) return;
         var playerFill = _highContrast ? ink : Color.FromHtml("075b66");
         if (_navigationPlayerForward is { } forward)
         {
@@ -656,11 +812,29 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
             _canvas.DrawCircle(player, 3 * _textScale, playerFill);
         }
 
-        if (PlaceLabel(player, new[] { "Вы здесь" }, occupied, textSize) is { } playerLabelBox)
+        var atHome = GetTree().GetFirstNodeInGroup("runtime_bridge") is RuntimeBridge { CurrentZoneId: "house_old_pc" } bridge
+            && _sessionIdentity is not null && ReferenceEquals(bridge.SessionIdentity, _sessionIdentity);
+        var location = atHome ? "Вы в доме бабая" : "Вы здесь";
+        if (together && _navigationObjectiveLabel is { } subject && objectivePosition is { } destination)
         {
-            DrawLabel(new[] { "Вы здесь" }, playerLabelBox, textSize, ink, paper);
-            occupied.Add(playerLabelBox.Grow(3));
+            var delta = destination - player;
+            var metres = delta.Length() / PixelsPerMetre;
+            var bearing = "рядом";
+            if (metres >= .5f && _navigationPlayerForward is { } facing)
+            {
+                var ahead = facing.Dot(delta);
+                var right = facing.Cross(delta);
+                bearing = Math.Abs(ahead) >= Math.Abs(right)
+                    ? ahead > 0 ? "впереди" : "позади"
+                    : right > 0 ? "справа" : "слева";
+            }
+            if (metres >= 2f)
+                bearing = (_navigationPlayerForward is null ? "" : bearing + " · ") + $"{Mathf.RoundToInt(metres)} м";
+            if (!Caption(player, [location, $"{subject} · {bearing}"], playerFill)
+                && !Caption(player, [location, subject, bearing], playerFill))
+                Caption(player, [subject], playerFill);
         }
+        else Caption(player, [location], playerFill);
     }
 
     private Vector2? StreetLabelAnchor(SettlementMap map, string streetId)
@@ -675,13 +849,12 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
         var projectedRoadIds = map.Edges.Select(edge => edge.RoadId).ToHashSet(StringComparer.Ordinal);
         var candidates = new List<(double Distance, string RoadId, Vector2 Point)>();
         foreach (var road in _registry!.Graph.Roads.Values.Where(road => road.StreetId == streetId
-            && projectedRoadIds.Contains(road.Id) && !road.Id.StartsWith("access/", StringComparison.Ordinal)
-            && !road.Id.StartsWith("route/", StringComparison.Ordinal)))
+            && projectedRoadIds.Contains(road.Id) && IsMappedSurface(road.Id)))
         for (var i = 1; i < road.Points.Count; i++)
         {
             var a = road.Points[i - 1]; var b = road.Points[i];
             foreach (var segment in ExploredSegments(new SettlementPoint(a.X, 0, a.Z),
-                new SettlementPoint(b.X, 0, b.Z)))
+                new SettlementPoint(b.X, 0, b.Z), road.Width, road.Modes))
             {
                 var delta = segment.End - segment.Start;
                 var squared = delta.LengthSquared();
@@ -696,14 +869,31 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
             .ThenBy(candidate => candidate.Point.X).ThenBy(candidate => candidate.Point.Y).First().Point;
     }
 
-    private Rect2? PlaceLabel(Vector2 point, IReadOnlyList<string> lines, IReadOnlyList<Rect2> occupied, int fontSize)
+    private Rect2? PlaceLabel(Vector2 point, IReadOnlyList<string> lines, IReadOnlyList<Rect2> occupied, int fontSize,
+        IReadOnlyList<Rect2>? features = null)
     {
         var font = ThemeDB.FallbackFont;
         var size = new Vector2(lines.Max(s => font.GetStringSize(s, fontSize: fontSize).X) + 12, lines.Count * (font.GetHeight(fontSize) + 2) + 8);
         var area = new Rect2(new(4, 4), _canvas.Size - new Vector2(8, 8));
         if (size.X > area.Size.X || size.Y > area.Size.Y) return null;
-        foreach (var offset in new[] { new Vector2(14, -size.Y - 8), new Vector2(-size.X - 14, -size.Y - 8),
-            new Vector2(14, 12), new Vector2(-size.X - 14, 12), new Vector2(-size.X * .5f, -size.Y - 24), new Vector2(-size.X * .5f, 24) })
+        var gap = Math.Max(14, fontSize * .85f + 3);
+        if (features is not null)
+        {
+            // Look outwards from the marker for clear paper before falling
+            // back to the compact placements used in a dense town centre.
+            for (float offset = gap; offset < Math.Max(area.Size.X, area.Size.Y); offset += fontSize * .75f)
+            {
+                foreach (var shift in new[] { new Vector2(offset, -size.Y * .5f), new Vector2(-size.X - offset, -size.Y * .5f),
+                    new Vector2(-size.X * .5f, -size.Y - offset), new Vector2(-size.X * .5f, offset) })
+                {
+                    var box = new Rect2(point + shift, size);
+                    if (area.Encloses(box) && !occupied.Any(other => other.Intersects(box))
+                        && !features.Any(feature => feature.Intersects(box))) return box;
+                }
+            }
+        }
+        foreach (var offset in new[] { new Vector2(gap, -size.Y - 8), new Vector2(-size.X - gap, -size.Y - 8),
+            new Vector2(gap, 12), new Vector2(-size.X - gap, 12), new Vector2(-size.X * .5f, -size.Y - gap), new Vector2(-size.X * .5f, gap) })
         {
             var at = point + offset;
             at = at.Clamp(area.Position, area.End - size);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using Godot;
 using Urman.Core.Narrative;
@@ -47,13 +48,34 @@ public partial class Act1ConnectedWorld
     private WindowSilhouettes? _silhouettes;
     private MosqueSanctuary? _mosqueSanctuary;
     private VillageChimneySmoke? _chimneySmokeSystem;
+
     private void BuildVillageHouseholds()
+    {
+        foreach (var job in BuildVillageHouseholdJobs()) job();
+    }
+
+    private IEnumerable<Action> BuildVillageHouseholdJobs()
+    {
+        // Each job scans the village meshes once. The staged loader can yield
+        // between the three scans without changing the order of the directors.
+        yield return BuildInhabitedWindows;
+        yield return BuildVillageSoundAndSilhouettes;
+        yield return BuildVillageChimneySmoke;
+    }
+
+    private void BuildInhabitedWindows()
     {
         _households=new VillageHouseholdDirector {Name="InhabitedVillage"};
         AddChild(_households);_households.Initialize(this);
+    }
+
+    private void BuildVillageSoundAndSilhouettes()
+    {
+        // SuspendPending hides groups between jobs. MosqueSanctuary resolves
+        // village_sound_mood here, so both must initialize in the same job.
         _soundMood=new VillageSoundMoodDirector {Name="VillageSoundMood"};
         AddChild(_soundMood);
-        _soundMood.Initialize(_households,GetTree()?.GetFirstNodeInGroup("ambient_audio") as AmbientAudioDirector);
+        _soundMood.Initialize(_households!,GetTree()?.GetFirstNodeInGroup("ambient_audio") as AmbientAudioDirector);
         _forestEdge=new ForestEdgePresence {Name="ForestEdgePresence"};
         AddChild(_forestEdge);_forestEdge.Initialize(this);
         _gramophone=new ClubGramophone {Name="ClubGramophone"};
@@ -64,12 +86,16 @@ public partial class Act1ConnectedWorld
         AddChild(_silhouettes);_silhouettes.Initialize(this);
         _mosqueSanctuary=new MosqueSanctuary {Name="MosqueSanctuary"};
         AddChild(_mosqueSanctuary);_mosqueSanctuary.Initialize(this);
+    }
+
+    private void BuildVillageChimneySmoke()
+    {
         _chimneySmokeSystem=new VillageChimneySmoke {Name="VillageChimneySmoke"};
         AddChild(_chimneySmokeSystem);
         // The authored village-life plumes already smoke their own two chimneys;
         // handing that root over lets the pool skip those recorded source paths,
         // so no chimney ever carries two emitters.
-        _chimneySmokeSystem.Initialize(this,_households,_villageLife,
+        _chimneySmokeSystem.Initialize(this,_households!,_villageLife,
             GetViewport().GetCamera3D()?.GlobalPosition??LifePlayer()?.GlobalPosition??Vector3.Zero);
     }
     private void UpdateVillageHouseholds(double delta, FirstPersonController player, Vector3 position,

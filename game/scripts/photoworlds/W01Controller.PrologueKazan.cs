@@ -66,7 +66,9 @@ public partial class W01Controller
             Box("a4b5c3",new(6.39f,.17f,i*6),new(.49f,.12f,6));
         }
         Box("344556",new(6.5f,.62f,-28),new(.145f,.24f,370));
-        Box("b6cad6",new(6.5f,.755f,-28),new(.17f,.04f,370));
+        // Packed snow on the rail picks up the passing pools of sodium light.
+        // An unshaded strip read as one continuous headlight across the glass.
+        Box("a4b5c3",new(6.5f,.755f,-28),new(.17f,.04f,370));
         Box("364c60",new(14.25f,.14f,-28),new(.12f,.18f,460));
         for(int i=-74;i<=55;i++)
         {

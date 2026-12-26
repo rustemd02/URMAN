@@ -12,11 +12,14 @@ namespace Urman.Godot;
 /// </summary>
 public partial class AgentBAct1ExteriorLayer : Node3D
 {
+    private const string FoliageKitFile = "agentb_foliage_kit.glb";
+    internal const string FoliageKitPath = KitDirectory + FoliageKitFile;
+
     private static readonly (string KitFile, string RootName)[] Kits =
     {
         ("agentb_terrain_road_kit.glb", "AgentB_TerrainRoadKit"),
         ("agentb_village_buildings_kit.glb", "AgentB_VillageBuildingsKit"),
-        ("agentb_foliage_kit.glb", "AgentB_FoliageKit"),
+        (FoliageKitFile, "AgentB_FoliageKit"),
         ("agentb_zirat_kit.glb", "AgentB_ZiratKit"),
         ("agentb_kara_edge_kit.glb", "AgentB_KaraEdgeKit")
     };
@@ -729,10 +732,11 @@ public partial class AgentBAct1ExteriorLayer : Node3D
                 // Legacy yard and field-horizon sheets overlap the walkable Terrain_Main.
                 // The current western horizon already belongs to the native forest.
                 if (name is "Apron_BabaiYard" or "Apron_FapYard" or "Grade_Babai_West" or "Grade_Fap_East" or "Ditch_FieldBank_WestStreet"
-                    or "Ditch_FieldBank_EastStreet")
+                    or "Ditch_FieldBank_EastStreet" or "Grade_Street_East" or "Ditch_FapNorth")
                 {
                     mesh.Visible = false;
                     mesh.SetMeta("agentBPresentationSuppressed", "canonical-terrain-replaces-preview-snow-sheets");
+                    return;
                 }
                 if (name is "Road_Main" or "Road_FapBranch" or "Road_HousePath")
                 {

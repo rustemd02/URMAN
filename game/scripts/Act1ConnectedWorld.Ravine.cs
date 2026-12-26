@@ -25,7 +25,7 @@ public partial class Act1ConnectedWorld
 
     private static float RavineCentreX(float z) => (float)AgentBAct1HeightField.RavineCentre(z);
 
-    private void AddVillageRavine(Node3D core)
+    private IEnumerable<Action> BuildVillageRavineJobs(Node3D core)
     {
         var ravine = new Node3D { Name = "VillageRavine" };
         ravine.SetMeta("presentationOnly", true);
@@ -40,9 +40,18 @@ public partial class Act1ConnectedWorld
         proxy.SetMeta("collisionStatus", "authored-blocker-layer-2");
         ravine.AddChild(proxy);
 
-        AddChannelReach(ravine, gorge: false);
-        AddRavineBanks(ravine);
-        AddRavineRimFence(ravine, proxy);
+        // Keep the original creation order, with a frame-budget check between
+        // the stream, its guards, the two states of the bridge and the far bank.
+        yield return () => ProfileWorldBuildStep("ravine-channel", () => AddChannelReach(ravine, gorge: false));
+        yield return () => ProfileWorldBuildStep("ravine-banks", () => AddRavineBanks(ravine));
+        yield return () => ProfileWorldBuildStep("ravine-fence", () => AddRavineRimFence(ravine, proxy));
+        yield return () => ProfileWorldBuildStep("ravine-bridge", () => AddRavineBridge(ravine, proxy));
+        foreach (var job in ProfileAuthoredBuildJobs("ravine-far-bank", BuildRavineFarBankJobs(ravine)))
+            yield return job;
+    }
+
+    private void AddRavineBridge(Node3D ravine, StaticBody3D proxy)
+    {
         AddCollapsedRavineBridge(ravine, proxy);
         _collapsedOpeningBridge = ravine.GetNode<Node3D>("RavineBridgeCollapsed");
         _openingBridgeTrestle = proxy.GetNode<CollisionShape3D>("RavineBridgeTrestleBlocker");
@@ -75,7 +84,6 @@ public partial class Act1ConnectedWorld
                 OpeningBridgeRoadHeight(crib) - .06f, OpeningBridgeRoadHeight(landing) - .06f,
                 1.6f, boardThickness: .12f);
         }
-        AddRavineFarBank(ravine);
     }
 
     // The west bank adjoins both the photo trail and the new footpaths.
@@ -95,7 +103,7 @@ public partial class Act1ConnectedWorld
             var mouth = RavineMouth(side);
             Vector2 Point(float z) => new(RavineGuardX(z, side), z);
             AddBankGuard(ravine, proxy, $"RavineRimFence_{bank}_South", mouth.Y,
-                RavineBridgeZ - RavineFenceGap, Point, firstPost: false);
+                RavineBridgeZ - RavineFenceGap, Point, firstPost: false, bordersPhotoTrail: side < 0);
             AddBankGuard(ravine, proxy, $"RavineRimFence_{bank}_North", RavineBridgeZ + RavineFenceGap,
                 AgentBAct1HeightField.MaxZ - .16f, Point);
         }
@@ -318,16 +326,17 @@ public partial class Act1ConnectedWorld
         });
     }
 
-    private static void AddRavineFarBank(Node3D ravine)
+    private static IEnumerable<Action> BuildRavineFarBankJobs(Node3D ravine)
     {
         var farBank = new Node3D { Name = "RavineFarBank" };
         farBank.SetMeta("presentationOnly", true);
         farBank.SetMeta("presentationRole", "Заречье: second half of the village beyond the ravine (relayout v3)");
         ravine.AddChild(farBank);
-        // The common road ribbons already run to the two landing edges.
-        // Households are generic parcels of the far-bank plot; streets, green and public
-        // buildings come from the same data.
-        AddFarBankQuarter(farBank);
+        var (roads, buildings, _) = FarBankPlot();
+        yield return () => ProfileWorldBuildStep("ravine-far-bank/roads", () => DrawFarBankRoads(farBank, roads));
+        foreach (var building in buildings)
+            yield return () => ProfileWorldBuildStep($"ravine-far-bank/{building.Id}",
+                () => AddFarBankPublicBuilding(farBank, building));
     }
 
     /// <summary>A round log between two points (local to <paramref name="parent"/>).</summary>

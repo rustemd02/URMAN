@@ -191,7 +191,7 @@ public partial class W01Controller
         _tryHutDoor = new InteractionTarget
         {
             Name = "TryHutDoor", InteractionId = "urman.fullgame:local/try-hut-door",
-            Prompt = "Нажать на ручку", ShowPromptInPrologue = true,
+            Prompt = "Открыть дверь", ShowPromptInPrologue = true,
             CollisionLayer = 4, CollisionMask = 0, Position = new(-.95f, 1.02f, 2.46f),
             PresentationRepeatAvailable = () => true,
             PresentationGate = () => hut.IsVisibleInTree() && _nightmareMoodApplied && !_nightmareClimax
@@ -246,25 +246,40 @@ public partial class W01Controller
     {
         if (_latchPressedAt >= 0 || _hutDoorLatch is not { } latch) return;
         _latchPressedAt = _nightmareElapsed;
+        // The answer is final until the hut changes. Its approach trigger
+        // remains independent of the handle, including on a failed save.
+        _tryHutDoor?.SetPresentationEnabled(false);
         UiFoley.PlayWorld(this, latch.GlobalPosition, "metal_rattle", -9, 8, 1.5f);
+        // The handle is within reach a step before the automatic doorstep trigger.
+        if (_loop == Loop.Door) StartHutArrival();
         if (_prologueHudOwner is { } player && string.IsNullOrEmpty(player.CurrentRemark))
-            player.ShowRemark("Айдар", _loop == Loop.Crossing ? "Заперто. А звонит за спиной…" : "Заперто.");
+            player.ShowRemark("Айдар", _loop == Loop.Crossing && Fire(4, true)
+                ? "Заперто. А звонок-то с тропы…" : "Заперто.");
     }
 
     private async void StartHutArrival()
     {
-        if (!_nightmareMoodApplied || _nightmareClimax || _prologueHutExtinguished
-            || _writingKnock || _bridge is not { } bridge
-            || bridge.SessionIdentity is not { } session || bridge.ActiveSceneId != PrologueSceneId) return;
+        if (_loop != Loop.Door || !_nightmareMoodApplied || _nightmareClimax || _prologueHutExtinguished
+            || _writingKnock || _bridge is not { } bridge || !IsValidCurrentBridge(bridge)
+            || bridge.SessionIdentity is not { } session || !ReferenceEquals(_nightmareSession, session)
+            || bridge.ActiveSceneId != PrologueSceneId) return;
         _writingKnock = true;
+        var saved = false;
         try
         {
             if (!await bridge.DispatchWorldPropsAsync(new JsonArray(new JsonObject { ["propId"] = PrologueHutKey, ["knocked"] = true }))
-                || !GodotObject.IsInstanceValid(this) || !IsInsideTree() || !GodotObject.IsInstanceValid(bridge)
+                || !IsValidCurrentBridge(bridge) || !ReferenceEquals(_nightmareSession, session)
                 || !ReferenceEquals(bridge.SessionIdentity, session) || bridge.ActiveSceneId != PrologueSceneId) return;
+            saved = true;
         }
         catch (Exception e) { GD.PushWarning($"Could not save hut arrival: {e.Message}"); return; }
-        finally { _writingKnock = false; }
+        finally
+        {
+            _writingKnock = false;
+            if (!saved && ReferenceEquals(_nightmareSession, session) && _loop == Loop.Door
+                && _tryHutDoor is { } handle && IsInstanceValid(handle))
+                handle.SetPresentationEnabled(true);
+        }
         _prologueHutExtinguished = true;
         StopForestRing();
         _hutArrivalPending = true;
@@ -492,7 +507,6 @@ public partial class W01Controller
         foreach(var side in new[]{-1f,1f})
             RuralPropGeometry.Tube(ruin,"BareEnd",r+cable,r+cable+new Vector3(side*.03f,-.068f,.011f),.006f,rust,6);
         // Snow settles on the upper edge, not halfway up the grille.
-        Snow("SnowOnCabinet",r+new Vector3(.244f,.179f,-.102f),new(.32f,.043f,.226f));
     }
 
     private void BeginPrologueWaking()

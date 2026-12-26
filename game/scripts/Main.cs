@@ -242,11 +242,11 @@ public partial class Main : Node3D
         if (AtmosphereProfiles.AppliedProfileId != ticket.GetProperty("originProfileId").GetString()) return false;
         if (GetTree().GetFirstNodeInGroup("ambient_audio") is not AmbientAudioDirector audio) return false;
         var snapshot = ticket.GetProperty("originAudioSnapshot");
-        audio.SetZone(
+        return audio.TryRestorePhotoAmbience(
             snapshot.GetProperty("zoneId").GetString()!,
             snapshot.GetProperty("spawnPointId").GetString(),
-            snapshot.GetProperty("physicalSheltered").GetBoolean());
-        return audio.CurrentStemId == snapshot.GetProperty("stemId").GetString();
+            snapshot.GetProperty("physicalSheltered").GetBoolean(),
+            snapshot.GetProperty("stemId").GetString()!);
     }
 
     [Export]

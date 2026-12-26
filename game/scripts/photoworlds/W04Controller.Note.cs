@@ -14,6 +14,7 @@ public partial class W04Controller : IAccessibilitySettingsTarget
     private ColorRect _commonNoteScreen = null!;
     private PanelContainer _commonNotePanel = null!;
     private Label _commonNotePriorCaption = null!;
+    private Button _commonNoteUseCaption = null!;
     private Label _commonNoteStatus = null!;
     private LineEdit _commonNoteText = null!;
     private Button _commonNoteDefault = null!;
@@ -47,8 +48,12 @@ public partial class W04Controller : IAccessibilitySettingsTarget
         _commonNoteReadOnly = bridge.PhotoWorldFactObserved(NoteFactId);
         _commonNoteText.PlaceholderText = _commonNoteReadOnly ? string.Empty : "Моя строка к этому виду";
         var prior = bridge.PreparedCommonCaptionText();
-        _commonNotePriorCaption.Text = "Моя подпись, подготовленная на ПК:\n"
-            + (string.IsNullOrEmpty(prior) ? "Подпись в этом сохранении недоступна." : prior);
+        _commonNotePriorCaption.Visible = !string.IsNullOrWhiteSpace(prior);
+        _commonNotePriorCaption.Text = "Подпись на снимке\n" + prior;
+        // The epilogue keeps both lines. Copy only on request, never truncate
+        // a longer PC caption or pre-confirm the player's second observation.
+        _commonNoteUseCaption.Visible = !_commonNoteReadOnly && bridge.HasPrintedCommonPhoto
+            && RuntimeBridge.TryNormalizeCommonNote(prior, out _);
         RefreshCommonCaptionSources(bridge);
         _commonNoteText.Text = _commonNoteReadOnly ? bridge.CommonFrameNoteText() : string.Empty;
         _commonNoteRetrySave = _commonNoteReadOnly && !string.IsNullOrEmpty(_commonNoteText.Text);
@@ -56,7 +61,7 @@ public partial class W04Controller : IAccessibilitySettingsTarget
             ? string.IsNullOrEmpty(_commonNoteText.Text)
                 ? "В этой старой записи текст пометы не сохранился."
                 : "Моя помета внесена в книгу и доступна на развороте «Общий кадр»."
-            : "Можно оставить готовую помету или написать свою строку — от 1 до 120 знаков.";
+            : "Что вы заметили теперь? Одна строка, до 120 знаков.";
         _commonNoteConfirm.Visible = !_commonNoteReadOnly || _commonNoteRetrySave;
         _commonNoteDefault.Visible = !_commonNoteReadOnly;
         _commonNoteConfirm.Text = _commonNoteRetrySave ? "Сохранить игру" : "Записать помету";
@@ -104,6 +109,15 @@ public partial class W04Controller : IAccessibilitySettingsTarget
         _commonNotePriorCaption = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart,
             FocusMode = Control.FocusModeEnum.All };
         content.AddChild(_commonNotePriorCaption);
+        _commonNoteUseCaption = new Button { Text = "Взять за основу мою подпись" };
+        content.AddChild(_commonNoteUseCaption);
+        _commonNoteUseCaption.Pressed += () =>
+        {
+            if (_commonNoteReadOnly || _commonNoteSaving || !CommonNoteContextCurrent()
+                || _commonNoteBridge is not { } bridge || !bridge.HasPrintedCommonPhoto
+                || !RuntimeBridge.TryNormalizeCommonNote(bridge.PreparedCommonCaptionText(), out var draft)) return;
+            SetCommonNoteDraft(draft);
+        };
         _commonNoteSources = new VBoxContainer();
         _commonNoteSources.AddThemeConstantOverride("separation", 8);
         content.AddChild(_commonNoteSources);
@@ -123,7 +137,7 @@ public partial class W04Controller : IAccessibilitySettingsTarget
         _commonNoteClose = new Button { Text = "Отмена", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         actions.AddChild(_commonNoteConfirm);
         actions.AddChild(_commonNoteClose);
-        _commonNoteDefault.Pressed += () => { _commonNoteText.Text = DefaultCommonNote; _commonNoteText.GrabFocus(); };
+        _commonNoteDefault.Pressed += () => SetCommonNoteDraft(DefaultCommonNote);
         _commonNoteText.TextChanged += _ => RefreshCommonNoteControls();
         _commonNoteText.TextSubmitted += _ => ConfirmCommonNote();
         _commonNoteConfirm.Pressed += ConfirmCommonNote;
@@ -158,8 +172,14 @@ public partial class W04Controller : IAccessibilitySettingsTarget
 
     public override void _Input(InputEvent inputEvent)
     {
-        if (!CommonNoteOpen || !inputEvent.IsActionPressed("ui_cancel")) return;
-        if (!_commonNoteSaving) CloseCommonNote();
+        if (!inputEvent.IsActionPressed("ui_cancel")) return;
+        // Esc is also Pause. Consume a real cancel before PauseMenuUi's
+        // _UnhandledInput, leaving dedicated Pause bindings and the next Esc free.
+        if (CommonNoteOpen)
+        {
+            if (!_commonNoteSaving) CloseCommonNote();
+        }
+        else if (!TryCancelCommonObservation()) return;
         GetViewport().SetInputAsHandled();
     }
 
@@ -195,10 +215,19 @@ public partial class W04Controller : IAccessibilitySettingsTarget
         if (boundary == "load-start") CloseCommonNote();
     }
 
+    private void SetCommonNoteDraft(string draft)
+    {
+        _commonNoteText.Text = draft;
+        _commonNoteText.GrabFocus();
+        _commonNoteText.CaretColumn = draft.Length;
+        RefreshCommonNoteControls();
+    }
+
     private void RefreshCommonNoteControls()
     {
         if (_commonNoteLayer is null) return;
         _commonNoteText.Editable = !_commonNoteSaving && !_commonNoteReadOnly;
+        _commonNoteUseCaption.Disabled = _commonNoteSaving || _commonNoteReadOnly;
         _commonNoteDefault.Disabled = _commonNoteSaving || _commonNoteReadOnly;
         _commonNoteClose.Disabled = _commonNoteSaving;
         _commonNoteConfirm.Disabled = _commonNoteSaving

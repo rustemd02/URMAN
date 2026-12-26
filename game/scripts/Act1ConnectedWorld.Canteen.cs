@@ -44,8 +44,37 @@ public partial class Act1ConnectedWorld
         try
         {
             PackedScene packed = null!;
-            yield return () => packed = ResourceLoader.Load<PackedScene>("res://assets/babai_evening/canteen.tscn")
-                ?? throw new System.InvalidOperationException("Missing canteen scene.");
+            // The scene declares only canteen.gd. Its nested preloads resolve
+            // these textures in one cold load, even before Instantiate.
+            const string directory = "res://assets/babai_evening/";
+            const string scenePath = directory + "canteen.tscn";
+            List<Texture2D>? textures = null;
+            if (DeferBuildOnReady && !ResourceLoader.HasCached(scenePath)
+                && !ResourceLoader.HasCached(directory + "canteen.gd"))
+            {
+                string[] names =
+                [
+                    "enamel", "civic", "brick", "tea_house", "tea_set", "booth", "family", "trays",
+                    "tulips", "pvc_height", "breakfast", "condensation", "food", "drape_left", "drape_right",
+                    "stockpots", "stores", "lunch", "fascia", "painted", "cards"
+                ];
+                textures = new List<Texture2D>(names.Length);
+                foreach (var name in names)
+                {
+                    var path = directory + name + ".png";
+                    if (ResourceLoader.HasCached(path) || !ResourceLoader.Exists(path)) continue;
+                    yield return () =>
+                    {
+                        if (ResourceLoader.Load<Texture2D>(path) is { } texture) textures.Add(texture);
+                    };
+                }
+            }
+            yield return () =>
+            {
+                packed = ResourceLoader.Load<PackedScene>(scenePath)
+                    ?? throw new System.InvalidOperationException("Missing canteen scene.");
+                GC.KeepAlive(textures);
+            };
             yield return () =>
             {
                 room = packed.Instantiate<Node3D>()

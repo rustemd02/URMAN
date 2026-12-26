@@ -92,8 +92,19 @@ internal partial class WaterChainHomePresence : Node3D
         Func<bool> current = () => source.IsPresentationCurrent(bridge, session)
             && bridge.ActiveSceneId == "urman.fullgame:scene/pw-home"
             && bridge.CurrentZoneId == "house_old_pc" && bridge.PhotoWorldFactObserved(fact);
+        void AfterYardPrint()
+        {
+            if (!current() || JournalUi.CurrentPlayerMission(bridge)?.Id != "house-permission"
+                || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player) return;
+            // Like a greeting, this thought ends as soon as the conversation starts.
+            player.ShowRemark("Айдар", "Крыльцо узнаю. А откуда снимали? Попрошу у әби копию.", greeting: true);
+        }
+        var description = photoId == "P-WATER"
+            ? "Двое детей сидят на краю мостков. Дальше, среди камышей, на трёх сваях осталась одна доска."
+            : "Под деревом стоит стул. За ним крыльцо и открытая дверь. Справа от двери — окно с голубыми ставнями.";
         if (!reader.OpenSourcePhotoInspection(bridge, photoId, front.ResourcePath,
-                title, "Семейный снимок из конверта", current)) return false;
+                title, description, current,
+                onDismissed: source == HousePhotoSourceTarget ? AfterYardPrint : null)) return false;
         _originalInspection = current;
         return true;
     }
@@ -227,7 +238,12 @@ internal partial class WaterChainHomePresence : Node3D
             && CellarPhotoPermissionTarget is { } cellarPermission
             && bridge.IsInteractionAvailable(cellarPermission.InteractionId);
 
-        HomeReturnTarget.Prompt = bridge.ResolveText("urman.fullgame:text/pw-label-first-world-home-talk");
+        HomeReturnTarget.Prompt = forestHomeResultLive
+            ? bridge.ToldFamilyAboutForest ? "Дослушать әби"
+                : bridge.HasForestFieldPrint ? "Показать снимок Шурале" : "Рассказать әби о Шурале"
+            : waterHomeResultLive && bridge.ToldFamilyAboutWater
+                ? "Дослушать әби"
+                : bridge.ResolveText("urman.fullgame:text/pw-label-first-world-home-talk");
         HousePhotoSourceTarget.Prompt = bridge.ResolveText("urman.fullgame:text/pw-label-house-photo-source");
         HousePhotoPermissionTarget.Prompt = bridge.ResolveText("urman.fullgame:text/pw-label-house-photo-permission");
         if (FamilyBoxSourceTarget is { } familySourceTarget)
@@ -297,10 +313,10 @@ internal partial class WaterChainHomePresence : Node3D
                 initialPhotoTalkLive ? JournalUi.InitialPhotoTalkId
                     : houseNoteComparisonLive ? houseNoteComparisonInteractionId
                     : photographerAuthorLive ? photographerAuthorInteractionId : "urman.fullgame:interaction/pw-arrival-tea-talk",
-                initialPhotoTalkLive ? "Показать әби оборот лесного снимка"
+                initialPhotoTalkLive ? "Показать надпись"
                     : houseNoteComparisonLive ? bridge.ResolveText("urman.fullgame:text/pw-label-house-note-comparison")
                     : photographerAuthorLive ? bridge.ResolveText("urman.fullgame:text/pw-label-gulsina-author-talk")
-                    : "Поприветствовать әби и остаться на чай",
+                    : "Поздороваться с әби",
                 initialPhotoTalkLive ? "urman.fullgame:dialogue/pw-home-forest-print"
                     : houseNoteComparisonLive ? "urman.fullgame:dialogue/pw-house-note-comparison"
                     : photographerAuthorLive ? "urman.fullgame:dialogue/pw-gulsina-author"

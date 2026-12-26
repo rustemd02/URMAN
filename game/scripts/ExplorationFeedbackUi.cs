@@ -17,7 +17,7 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
     private RuntimeBridge _bridge = null!;
     private Control _screen = null!;
     private VBoxContainer _title = null!;
-    private HSeparator _titleRuleTop = null!, _titleRuleBottom = null!;
+    private HSeparator _titleRuleBottom = null!;
     private Label _name = null!, _subtitle = null!, _saveText = null!;
     private SaveGlyph _glyph = null!;
     private HBoxContainer _save = null!;
@@ -26,7 +26,11 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
     private Tween? _titleTween;
     private double _scan, _saveRemaining, _playabilityRefresh;
     private int _writes;
-    private bool _writeFailed, _reducedMotion, _playable, _titlePaused;
+    private bool _writeFailed, _reducedMotion, _playable, _titlePaused, _showingPlace;
+
+    // Inside a photograph the village zone is the return address. Neither
+    // that zone nor the player's local coordinates identify a village place.
+    private bool CanShowPlace => _bridge.ActiveSceneId is { } scene && !Main.IsPhotoWorldScene(scene);
 
     public override void _Ready()
     {
@@ -50,9 +54,7 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
         _title.AnchorLeft = .08f; _title.AnchorRight = .92f;
         _title.AnchorTop = _title.AnchorBottom = .42f;
         _title.AddThemeConstantOverride("separation", 10);
-        _titleRuleTop = new HSeparator { MouseFilter = Control.MouseFilterEnum.Ignore };
-        _title.AddChild(_titleRuleTop);
-        _name = MakeLabel("", 50, UrmanUiTheme.DisplayRegularFont);
+        _name = MakeLabel("", 38, UrmanUiTheme.DisplayRegularFont);
         _subtitle = MakeLabel("", 19, UrmanUiTheme.ItalicFont);
         _title.AddChild(_name); _title.AddChild(_subtitle);
         _titleRuleBottom = new HSeparator { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -103,7 +105,8 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
         var playable = _playable && IsPlayerAvailable(_player) && !_player!.ModalOpen;
         if (_titleTween is { } tween && tween.IsValid())
         {
-            if (_title.Visible != playable) _title.Visible = playable;
+            var visible = playable && (!_showingPlace || CanShowPlace);
+            if (_title.Visible != visible) _title.Visible = visible;
             if (playable && _titlePaused)
             {
                 tween.Play();
@@ -121,7 +124,7 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
         {
             _scan = .35;
             if (!IsPlayerAvailable(_player)) _player = FindPlayer();
-            if (_player is { } player && IsPlayerAvailable(player))
+            if (CanShowPlace && _player is { } player && IsPlayerAvailable(player))
             {
                 var playerPosition = player.GlobalPosition;
                 var registry = _bridge.NotebookSettlement;
@@ -152,7 +155,7 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
             PresentPhotoAcquired(acquiredPhoto);
             return;
         }
-        if (_pendingTitles.TryDequeue(out var next)) Present(next);
+        if (_pendingTitles.Count > 0 && CanShowPlace && _pendingTitles.TryDequeue(out var next)) Present(next);
     }
 
     internal void QueuePhotoAcquired(object session, string photoId, string title)
@@ -191,11 +194,8 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
 
     private void PresentPhotoAcquired(AcquiredPhoto photo)
     {
-        if (!IsPlayerAvailable(_player)) _player = FindPlayer();
-        var gamepad = IsPlayerAvailable(_player) && _player!.CurrentInputDevice == "gamepad";
-        var journalHint = InputBindingService.ActionHint("journal", gamepad);
-        Present(new("photo-acquired:" + photo.PhotoId, photo.Title,
-            $"Снимок добавлен · {journalHint} → Фотоальбом", null));
+        var subtitle = photo.PhotoId == "P-WATER" ? "Копия от әби" : "Новый снимок";
+        Present(new("photo-acquired:" + photo.PhotoId, photo.Title, subtitle, null), isPlace: false);
     }
 
     private void OnBoundary(string boundary)
@@ -211,17 +211,27 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
         _title.Visible = false;
     }
 
-    private void Present(Place place)
+    private void Present(Place place, bool isPlace = true)
     {
         _titleTween?.Kill();
-        _name.Text = place.Title; _subtitle.Text = place.Subtitle;
+        _showingPlace = isPlace;
+        // Keep the new print above the speaker's face. The current mission
+        // already shows how to open the book.
+        _title.AnchorTop = _title.AnchorBottom = isPlace ? .14f : .28f;
+        _title.AnchorLeft = isPlace ? .035f : .08f;
+        _title.AnchorRight = isPlace ? .34f : .92f;
+        _name.HorizontalAlignment = _subtitle.HorizontalAlignment =
+            isPlace ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        _titleRuleBottom.Visible = _name.Visible = isPlace;
+        _name.Text = place.Title;
+        _subtitle.Text = isPlace ? place.Subtitle : $"{place.Subtitle} · «{place.Title}»";
         _titlePaused = false;
         _title.Visible = true;
         _title.Modulate = new Color(1, 1, 1, _reducedMotion ? 1 : 0);
         _titleTween = CreateTween();
-        if (!_reducedMotion) _titleTween.TweenProperty(_title, "modulate:a", 1f, .75).SetTrans(Tween.TransitionType.Sine);
-        _titleTween.TweenInterval(3.2);
-        if (!_reducedMotion) _titleTween.TweenProperty(_title, "modulate:a", 0f, 1.0);
+        if (!_reducedMotion) _titleTween.TweenProperty(_title, "modulate:a", 1f, .28).SetTrans(Tween.TransitionType.Sine);
+        _titleTween.TweenInterval(isPlace ? 2.4 : 3.2);
+        if (!_reducedMotion) _titleTween.TweenProperty(_title, "modulate:a", 0f, .48);
         _titleTween.TweenCallback(Callable.From(() => { _title.Visible = false; _titleTween = null; }));
     }
 
@@ -254,11 +264,10 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
         _screen.Theme = UrmanUiTheme.For(settings);
         var palette = UrmanUiTheme.Colours(settings);
         var ruleColour = palette.Line with { A = settings.HighContrast ? 1f : .45f };
-        _titleRuleTop.Modulate = ruleColour;
         _titleRuleBottom.Modulate = ruleColour;
         _glyph.Tint = palette.Text;
         _glyph.QueueRedraw();
-        ApplyTextSettings(_name, 50, palette.Text, settings.TextScale);
+        ApplyTextSettings(_name, 38, palette.Text, settings.TextScale);
         ApplyTextSettings(_subtitle, 19, palette.Text, settings.TextScale);
         ApplyTextSettings(_saveText, 16, palette.Text, settings.TextScale);
     }

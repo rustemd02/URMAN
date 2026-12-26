@@ -17,35 +17,37 @@ public partial class VehicleController
         {
             IsOpen = !IsOpen;
             handle.Prompt = IsOpen ? close : open;
-            if (!IsOpen) item.SetPresentationEnabled(false);
-            UiFoley.PlayWorld(hinge, handle.GlobalPosition, "metal_rattle");
+            if (Travel == 0f && IsOpen) UiFoley.PlayWorld(hinge, handle.GlobalPosition, "niva_catch");
         }
 
-        public void Reset()
+        public void Reset(bool raised = false)
         {
-            IsOpen = false;
-            Travel = 0;
-            hinge.Rotation = Vector3.Zero;
-            handle.Prompt = open;
+            IsOpen = raised;
+            Travel = raised ? 1f : 0f;
+            hinge.RotationDegrees = new(angle * Travel, 0, 0);
+            handle.Prompt = raised ? close : open;
             item.SetPresentationEnabled(false);
             handle.SetPresentationEnabled(false);
         }
 
-        public void Tick(float dt, bool parked)
+        public void Tick(float dt, bool parked, bool detached = false)
         {
             if (handle.PresentationEnabled != parked) handle.SetPresentationEnabled(parked);
             var next = Mathf.MoveToward(Travel, IsOpen ? 1f : 0f, dt / (IsOpen ? .66f : .45f));
+            var accessible = parked && (detached || IsOpen && next == 1f);
+            if (item.PresentationEnabled != accessible) item.SetPresentationEnabled(accessible);
             if (next == Travel) return;
             Travel = next;
             hinge.RotationDegrees = new(angle * Mathf.SmoothStep(0f, 1f, Travel), 0, 0);
-            if (Travel == 1f) item.SetPresentationEnabled(true);
-            if (Travel == 0f) UiFoley.PlayWorld(hinge, handle.GlobalPosition, "metal_rattle");
+            if (Travel == 0f) UiFoley.PlayWorld(hinge, handle.GlobalPosition, "niva_lid");
         }
     }
 
     private const string MountLamp = "Поставить фонарь на задний бампер";
     private const string MountToy = "Поставить маленькую Ниву на панель";
     private NivaPanel _hood = null!, _hatch = null!;
+    private InteractionTarget _workLampGrip = null!, _toyGrip = null!;
+    private Vector3 _underHoodGrip, _rearLampGrip;
     private Node3D _toyNiva = null!, _toyLights = null!, _workLamp = null!;
     private SpotLight3D _workBeam = null!;
     private bool _toyOnDash, _greetDriver, _lampAtRear;
@@ -90,9 +92,10 @@ public partial class VehicleController
         }
         var bonnet = Target("HoodGrip", "Открыть капот", new(0, 1.21f, front), new(1.46f, .78f, .05f));
         var boot = Target("HatchGrip", "Открыть багажник", new(0, 1.25f, rear), new(1.29f, .86f, .05f));
-        var lamp = Target("WorkLamp", MountLamp,
-            new(0, 1.46f, front - .06f), new(.54f, .31f, .045f));
-        var miniature = Target("ToyCar", MountToy,
+        _underHoodGrip = new(0, 1.46f, front - .06f);
+        _rearLampGrip = new(.70f, .632f, rear + .06f);
+        var lamp = _workLampGrip = Target("WorkLamp", MountLamp, _underHoodGrip, new(.54f, .31f, .045f));
+        var miniature = _toyGrip = Target("ToyCar", MountToy,
             new(0, 1.22f, rear + .06f), new(.55f, .42f, .045f));
         _hood = new(_visual.Root.GetNode<Node3D>("NivaHood"), -60f, bonnet, lamp, bonnet.Prompt, "Закрыть капот");
         _hatch = new(_visual.Root.GetNode<Node3D>("NivaHatch"), -68f, boot, miniature, boot.Prompt, "Закрыть багажник");
@@ -101,16 +104,19 @@ public partial class VehicleController
         bonnet.PresentationRepeat = () =>
         {
             _hood.Toggle();
+            _fleet.MarkDirty();
             if (_hood.IsOpen && EngineRunning && _mechanics is { } motor
                 && GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
                 player.NotifyTraversal($"Холостой ход · {motor.Rpm:0} об/мин");
         };
-        boot.PresentationRepeat = _hatch.Toggle;
+        boot.PresentationRepeat = () => { _hatch.Toggle(); _fleet.MarkDirty(); };
         lamp.PresentationRepeat = () =>
         {
             _lampAtRear = !_lampAtRear;
-            lamp.Prompt = _lampAtRear ? "Вернуть фонарь под капот" : MountLamp;
-            UiFoley.PlayWorld(this, lamp.GlobalPosition, "metal_rattle");
+            UiFoley.PlayWorld(this, lamp.GlobalPosition, "niva_catch");
+            AlignNivaItemTargets();
+            UpdateWorkLamp();
+            _fleet.MarkDirty();
             if (_lampAtRear && GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
                 player.NotifyTraversal("Фонарь загорится на заднем ходу и при открытом багажнике.");
         };
@@ -118,10 +124,18 @@ public partial class VehicleController
         {
             _toyOnDash = !_toyOnDash;
             _greetDriver = _toyOnDash;
-            miniature.Prompt = _toyOnDash ? "Убрать маленькую Ниву в багажник" : MountToy;
-            UiFoley.PlayWorld(this, miniature.GlobalPosition, "ui_click");
+            AlignNivaItemTargets();
+            UiFoley.PlayWorld(this, miniature.GlobalPosition, "button");
             PlaceToy();
+            _fleet.MarkDirty();
         };
+    }
+
+    private void AlignNivaItemTargets()
+    {
+        _workLampGrip.Position = _lampAtRear ? _rearLampGrip : _underHoodGrip;
+        _workLampGrip.Prompt = _lampAtRear ? "Вернуть фонарь под капот" : MountLamp;
+        _toyGrip.Prompt = _toyOnDash ? "Вернуть сюда Ниву с панели" : MountToy;
     }
 
     private void ResetNivaPanels(bool forSession = false)
@@ -132,8 +146,7 @@ public partial class VehicleController
         if (forSession)
         {
             _lampAtRear = _toyOnDash = _greetDriver = false;
-            GetNode<InteractionTarget>("WorkLamp").Prompt = MountLamp;
-            GetNode<InteractionTarget>("ToyCar").Prompt = MountToy;
+            AlignNivaItemTargets();
         }
         PlaceToy();
         UpdateWorkLamp();
@@ -142,7 +155,7 @@ public partial class VehicleController
     private void TickNivaPanels(float dt)
     {
         var parked = Driver is null;
-        _hood.Tick(dt, parked);
+        _hood.Tick(dt, parked, detached: _lampAtRear);
         _hatch.Tick(dt, parked);
         UpdateWorkLamp();
         if (!_toyOnDash) return;

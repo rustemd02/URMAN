@@ -132,9 +132,11 @@ public partial class Act1DemoRoot
     private bool HasKnownSessionWorkPending()
     {
         if (_menuBusy || _menuLookupMenu is not null || _shutdownSavesInFlight != 0
+            // The title screen locks the player until a world is selected.
+            // Once input is disabled that lock cannot clear on its own.
             || _player is { } player && GodotObject.IsInstanceValid(player) && player.SessionTransitionActive
-                && !(_bridge is { } recoveryBridge && GodotObject.IsInstanceValid(recoveryBridge)
-                    && recoveryBridge.NeedsPhysicalRecovery))
+                && !(_bridge is { } session && GodotObject.IsInstanceValid(session)
+                    && (session.NeedsPhysicalRecovery || session.InitialMenuAwaitingWorld)))
             return true;
 
         if (_pauseMenu is { } pause && GodotObject.IsInstanceValid(pause)

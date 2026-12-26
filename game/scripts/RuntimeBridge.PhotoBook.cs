@@ -427,6 +427,7 @@ public partial class RuntimeBridge
         public bool CanReadBack { get; init; }
         public bool CanMount { get; init; }
         public bool WorldCompleted { get; init; }
+        public bool HasTideMark { get; init; }
         public bool HasResumePoint { get; init; }
     }
 
@@ -465,6 +466,13 @@ public partial class RuntimeBridge
             || savedPhotos.ValueKind != JsonValueKind.Object)
             return [];
 
+        // The board can complete W02 before the player leaves the picture.
+        // Only a later visit (or the outside world) sees the dried edge.
+        var firstWaterVisit = photoWorlds.TryGetProperty("visits", out var visits)
+            && visits.ValueKind == JsonValueKind.Object && visits.TryGetProperty("active", out var active)
+            && active.ValueKind == JsonValueKind.Object && active.TryGetProperty("worldId", out var currentWorld)
+            && currentWorld.GetString() == "W02"
+            && (!active.TryGetProperty("worldCompletedOnEntry", out var complete) || complete.ValueKind != JsonValueKind.True);
         var acquired = new List<PhotoBookPhoto>();
         foreach (var definition in catalog.Photos)
         {
@@ -498,6 +506,7 @@ public partial class RuntimeBridge
             {
                 PageId = definition.PageId,
                 WorldCompleted = worldCompleted,
+                HasTideMark = definition.Id == "P-WATER" && mounted && worldCompleted && !firstWaterVisit,
                 HasResumePoint = hasResumePoint,
                 OriginLabel = definition.ProvenanceKind switch
                 {
@@ -528,11 +537,13 @@ public partial class RuntimeBridge
         return acquired;
     }
 
-    internal Task<bool> ReadPhotoBookBackAsync(string photoId) => ApplyPhotoBookActionAsync(photoId, mount: false);
+    internal Task<bool> ReadPhotoBookBackAsync(string photoId) =>
+        ApplyPhotoBookActionAsync(photoId, mount: false, readBack: true);
 
-    internal Task<bool> MountPhotoBookPhotoAsync(string photoId) => ApplyPhotoBookActionAsync(photoId, mount: true);
+    internal Task<bool> MountPhotoBookPhotoAsync(string photoId, bool readBack = false) =>
+        ApplyPhotoBookActionAsync(photoId, mount: true, readBack);
 
-    private async Task<bool> ApplyPhotoBookActionAsync(string photoId, bool mount)
+    private async Task<bool> ApplyPhotoBookActionAsync(string photoId, bool mount, bool readBack)
     {
         if (_loadingSlot || _loadPreparing || !_content.HasPhotoWorlds
             || SessionIdentity is not { } session
@@ -548,29 +559,30 @@ public partial class RuntimeBridge
             if (!ReferenceEquals(session, SessionIdentity) || _loadingSlot || _loadPreparing)
                 return false;
 
-            JsonElement conditions;
-            JsonElement effects;
-            if (mount)
+            JsonElement conditions = default, effects = default;
+            if (mount && !TryBuildPhotoMountRequest(definition, state, out conditions, out effects))
+                return false;
+            if (readBack)
             {
-                if (!TryBuildPhotoMountRequest(definition, state, out conditions, out effects))
-                    return false;
-            }
-            else
-            {
-                if (!CanReadPhotoBack(photoId, definition.BackTextRu, state))
-                    return false;
-
-                var readConditions = new List<object>
+                // Both actions share one guarded transaction and checkpoint. A
+                // rejected mount cannot leave an invisible, already-read print.
+                if (mount && photoId is not ("P-WATER" or "P-HOUSE")) return false;
+                if (!CanReadPhotoBack(photoId, definition.BackTextRu, state)) return false;
+                var readConditions = new List<JsonElement>();
+                if (mount) readConditions.AddRange(Elements(conditions));
+                else
                 {
-                    new { op = "photoworlds.photo.state", photoId, state = "acquired" },
-                    new { op = "not", condition = new { op = "photoworlds.photo.state", photoId, state = "back-read" } }
-                };
-                if (IsBookHandoffRequired(photoId) && !BookReceived(state))
-                    return false;
-                if (IsBookHandoffRequired(photoId))
-                    readConditions.Add(new { op = "photoworlds.book.received" });
+                    readConditions.Add(JsonSerializer.SerializeToElement(new { op = "photoworlds.photo.state", photoId, state = "acquired" }));
+                    if (IsBookHandoffRequired(photoId))
+                        readConditions.Add(JsonSerializer.SerializeToElement(new { op = "photoworlds.book.received" }));
+                }
+                readConditions.Add(JsonSerializer.SerializeToElement(new
+                {
+                    op = "not", condition = new { op = "photoworlds.photo.state", photoId, state = "back-read" }
+                }));
                 conditions = JsonSerializer.SerializeToElement(readConditions);
-                effects = JsonSerializer.SerializeToElement(new[] { new { op = "photoworlds.photo.back-read", photoId } });
+                var read = JsonSerializer.SerializeToElement(new { op = "photoworlds.photo.back-read", photoId });
+                effects = JsonSerializer.SerializeToElement(mount ? Elements(effects).Prepend(read) : new[] { read });
             }
 
             if (_loadingSlot || _loadPreparing || !ReferenceEquals(session, SessionIdentity))

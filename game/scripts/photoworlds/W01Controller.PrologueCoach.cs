@@ -18,6 +18,14 @@ public partial class W01Controller
         body.Basis = Basis.LookingAt(Road(v + 2) - Road(v - 2), Vector3.Up);
     }
 
+    // The departure starts at zero wheel angle and rolls towards local -Z.
+    private void RollCoachToStop(float remaining)
+    {
+        if (_coachWheels is not { } wheels) return;
+        foreach (var wheel in wheels)
+            wheel.Rotation = new(remaining / (float)wheel.GetMeta("roadTyreRadius"), 0, 0);
+    }
+
     private bool _walkedOffCoach;
 
     private void LeaveCoach(bool onFoot = false)
@@ -127,7 +135,6 @@ public partial class W01Controller
         Part("Runner",new(-.425f,-.04f,-.5f),new(1.69f,.08f,6.6f),rim);
         AtDoor("Floor",new(.845f,-.04f,-.5f),new(.85f,.08f,6.6f),rim);
         Part("Headliner", new(0,2.25f,-.5f), new(2.54f,.08f,6.6f), vinyl);
-        Part("FrontBulkhead", new(0,.41f,-3.76f), new(2.54f,.82f,.12f), rim);
         Part("ParcelRack", new(.99f,1.94f,-.5f), new(.54f,.062f,6.5f), vinyl);
         Part("BraidedEdge", new(.72f,1.98f,-.5f), new(.03f,.084f,6.5f), rim);
         Part("Handrail", new(.67f,1.85f,-.5f), new(.035f,.035f,6.45f), amber);
@@ -146,7 +153,8 @@ public partial class W01Controller
                     Part("RackBracket", new(.83f*side,2.05f,z),new(.038f,.37f,.07f), rim);
                     Part("ReadingLamp", new(.51f*side,2.19f,z),new(.105f,.034f,.63f), light);
                 }
-                if (side > 0 && i < 2) continue;
+                // Leave the cab and the driver's view of the kerb clear.
+                if (i == 4 || (side > 0 && i != 2)) continue;
                 float x=.83f*side;
                 bool facingUs = side<0 && i==1;
                 float back=z+(facingUs?-.21f:.21f);
@@ -202,7 +210,7 @@ public partial class W01Controller
         BuildPassengerRow(body);
         body.AddChild(new OmniLight3D { Name="Overhead", Position=new(.03f,1.86f,-.26f),
             LightColor=new("ffd69a"), LightEnergy=.21f, OmniRange=2.65f, ShadowEnabled=false });
-        body.AddChild(new SpotLight3D { Name="DippedBeam", Position=new(0,.20f,-3.86f),
+        body.AddChild(new SpotLight3D { Name="DippedBeam", Position=new(0,.20f,-4f),
             RotationDegrees=new(-9,0,0), SpotRange=22, SpotAngle=34, LightColor=new("ffd5a1"),
             LightEnergy=3.1f, ShadowEnabled=false });
     }
@@ -235,7 +243,7 @@ public partial class W01Controller
         float t = _coachTime - CitySeconds;
         // The last city light fades out. A different engine speed and the dark
         // road arrive before Aidar has opened his eyes again.
-        float closed = Mathf.SmoothStep(-1.3f,-.2f,t)*(1-Mathf.SmoothStep(.65f,2.1f,t));
+        float closed = Mathf.SmoothStep(-.68f,-.1f,t)*(1-Mathf.SmoothStep(.14f,.86f,t));
         _coachCut!.Color = new Color(0,0,0,Mathf.Max(closed,1-Mathf.SmoothStep(0,.65f,_coachTime)));
         if (t < 0 && _kazan is { } city)
         {
@@ -254,6 +262,7 @@ public partial class W01Controller
             var view = Mathf.SmoothStep(0f,5.3f,seconds);
             var reading = Mathf.SmoothStep(4.7f,6.3f,seconds)*(1-Mathf.SmoothStep(12.93f,14.52f,seconds));
             body.Transform = new Transform3D(Basis.Identity, city.Position + new Vector3(0,.73f,38-BridgeSpeed*seconds));
+            RollCoachToStop(42.64f + BridgeSpeed * (CitySeconds - seconds));
             var calmCity = _accessibility.ReducedMotion;
             _coachView!.Position = new(.36f,1.29f-.042f*reading,.044f);
             _coachView.RotationDegrees = calmCity ? new(0,-69,0) :
@@ -276,7 +285,9 @@ public partial class W01Controller
         float brake = Mathf.Clamp(1f-t/8.2f,0,1);
         _coachMotor!.SetState(VehicleKind.Niva, true, brake*10.4f, .08f, paused, 740+brake*1050);
         if (paused) return true;
-        PlaceCoach(body,-3.5f-42.64f*brake*brake);
+        float remaining = 42.64f * brake * brake;
+        PlaceCoach(body,-3.5f-remaining);
+        if (before < 8.2f) RollCoachToStop(remaining);
         TickShelterSteps(t);
         TickWaitingShadow(body,t);
         if (before < 5.55f && t >= 5.55f)

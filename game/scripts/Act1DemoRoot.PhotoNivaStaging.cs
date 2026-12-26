@@ -33,7 +33,7 @@ public partial class Act1DemoRoot
             || !niva.TryFindSafePassengerExit(player, out var feet)) return false;
         // From the canteen the gate is beyond a different yard. Face the
         // first turn shown by the walking route, keeping the safe exit point.
-        var aim = TryGetHomeWalkWaypoint(feet, leaving: false, out var turn, out _)
+        var aim = TryGetHomeWalkWaypoint(feet, leaving: false, out var turn, out _, out _)
             ? new Vector2(turn.X, turn.Z) : AgentBAct1Layout.HousePathAxis[^1];
         var direction = aim - new Vector2(feet.X, feet.Z);
         var yaw = Mathf.RadToDeg(Mathf.Atan2(-direction.X, -direction.Y));

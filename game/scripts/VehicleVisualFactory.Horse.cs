@@ -77,7 +77,7 @@ public static partial class VehicleVisualFactory
         var head=new Node3D{Name="HorseHead",Position=new(0,1.99f,-2.48f)};horse.AddChild(head);
         BuildHorseHead(head,coat);
 
-        var hoofShade=CreateHoofShade();
+        var hoofShade=PainterlyMaterialLibrary.SnowContactTexture();
         var legs=new List<Node3D>();var bindings=new List<VehicleHorsePose.LegBinding>();
         foreach(var side in new[]{-1f,1f})foreach(var hind in new[]{false,true})
         {
@@ -140,23 +140,6 @@ public static partial class VehicleVisualFactory
         detail.VisibilityRangeEndMargin=4f;
         pose.ConfigureReins(reins,from,to);
         return (legs,head,pose);
-    }
-
-    private static GradientTexture2D? CreateHoofShade()
-    {
-        if(DisplayServer.GetName()=="headless" || PainterlyMaterialLibrary.SuppressTextureLoadsForHeadlessTests)
-            return null;
-        // One small radial texture for all four feet, like the chassis shade.
-        return new GradientTexture2D
-        {
-            Width=64,Height=64,Fill=GradientTexture2D.FillEnum.Radial,
-            FillFrom=new(.5f,.5f),FillTo=new(1f,.5f),
-            Gradient=new Gradient
-            {
-                Offsets=[0f,.46f,.78f,1f],
-                Colors=[new Color("111923df"),new Color("151e2bc1"),new Color("18223366"),new Color("18223300")]
-            }
-        };
     }
 
     private static void BuildReinFittings(Batch fittings,float side,Vector3 guide)

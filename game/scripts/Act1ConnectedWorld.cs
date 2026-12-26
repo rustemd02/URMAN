@@ -207,6 +207,10 @@ public partial class Act1ConnectedWorld : Node3D
     private CpuParticles3D[] _chimneySmoke = [];
     private (Node3D Node, Basis RestBasis, float Side)[] _birdWings = [];
     private LookAtModifier3D? _residentGlance;
+    private Node3D? _firewoodResident;
+    private bool _residentNoticedPass;
+    private float _residentGlanceLeft;
+    private float _residentSightWait;
     private readonly RandomNumberGenerator _lifeRandom = new();
     private FirstPersonController? _lifePlayer;
     private AudioCueUi? _lifeCue;
@@ -838,7 +842,7 @@ public partial class Act1ConnectedWorld : Node3D
         // EX02: this crate obstructs the timber approach on the existing east
         // service loop. Carry it aside or walk around through the open snow;
         // both approaches reach the same service yard outside the clinic.
-        var gapCrate = CarryableProp.Create("carry-gap-crate", "Ящик на настиле",
+        var gapCrate = CarryableProp.Create("carry-gap-crate", "Деревянный ящик",
             CarryableProp.ItemClass.Medium, GroundedYardPoint(new(41.5f, 0f, -27.24f)), 0f, "7a5c3a", "wood",
             size: new(1.16f, .65f, .70f));
         props.Add(gapCrate);
@@ -1102,6 +1106,50 @@ public partial class Act1ConnectedWorld : Node3D
         };
         rig.AddChild(_residentGlance);
         _residentGlance.TargetNode = _residentGlance.GetPathTo(cat);
+        _firewoodResident = host;
+    }
+
+    private void TickResidentPass(FirstPersonController? player, Camera3D? camera, bool moving, float elapsed)
+    {
+        if (_residentGlance is not { } glance || _firewoodResident is not { } host || _yardCat is not { } cat) return;
+        var offset = player is null ? Vector3.Zero : player.GlobalPosition - host.GlobalPosition;
+        var away = player is null || offset.LengthSquared() > 8f * 8f || ActiveZoneId != "village_day";
+        if (away) _residentNoticedPass = false;
+        if (_residentGlanceLeft <= 0f && (away || _residentNoticedPass || offset.LengthSquared() > 6f * 6f)) return;
+
+        // The ambient cat glance owns this same head modifier during event 3.
+        const float duration = 1.35f;
+        var canLook = !away && moving && _lifeEvent != 3 && OpenVillageView && !GetTree().Paused
+            && player is { ModalOpen: false, InIntro: false, VehicleControlled: false }
+            && camera is not null && player.IsAncestorOf(camera);
+        if (_residentGlanceLeft <= 0f)
+        {
+            if (!canLook || player is null || camera is null || (_lifeEvent == 0 && _lifeWait <= duration + .1f)) return;
+            _residentSightWait -= elapsed;
+            if (_residentSightWait > 0f) return;
+            _residentSightWait = .15f;
+            if (host.GlobalBasis.Z.Dot(offset) <= 0f) return;
+            var rig = glance.GetParent<Skeleton3D>();
+            var head = rig.ToGlobal(rig.GetBoneGlobalPose(rig.FindBone("Head")).Origin);
+            var playerRid = player.GetRid();
+            if (!_observationRayExclusions.Contains(playerRid)) _observationRayExclusions.Add(playerRid);
+            if (!ObservationFramed(camera, head)) return;
+            glance.TargetNode = glance.GetPathTo(camera);
+            _residentNoticedPass = true;
+            _residentGlanceLeft = duration;
+        }
+
+        _residentGlanceLeft = canLook ? Mathf.Max(0f, _residentGlanceLeft - elapsed) : 0f;
+        if (_residentGlanceLeft <= 0f)
+        {
+            glance.Active = false;
+            glance.Influence = 0f;
+            glance.TargetNode = glance.GetPathTo(cat);
+            return;
+        }
+        glance.Active = true;
+        glance.Influence = Mathf.SmoothStep(0f, .32f, duration - _residentGlanceLeft)
+            * Mathf.SmoothStep(0f, .45f, _residentGlanceLeft);
     }
 
     private void BuildVillageLifePreviewPlacements(Node3D core)
@@ -1231,8 +1279,9 @@ public partial class Act1ConnectedWorld : Node3D
             }
         }
         TickBabaiCat(player, moving, presenting, onPorch, delta);
-        if (!moving) return;
         var elapsed = (float)Math.Min(delta, .1);
+        TickResidentPass(player, camera, moving, elapsed);
+        if (!moving) return;
         if (_lifeEvent == 0)
         {
             _lifeWait -= elapsed;
@@ -1582,7 +1631,27 @@ public partial class Act1ConnectedWorld : Node3D
     /// horizons. Regrade the existing kit materials; traversal, navigation,
     /// interaction and RuntimeBridge owners remain untouched.
     /// </summary>
-    private static void ApplyAct1DaylightPresentationPass(Node3D core)
+    private static IEnumerable<Action> Act1DaylightPresentationJobs(Node3D core)
+    {
+        (int Foliage, int Zirat) hidden = default;
+        yield return () => hidden = HideDaylightPresentationDuplicates(core);
+        foreach (var job in PrepareDaylightKitJobs(core)) yield return job;
+        yield return () =>
+        {
+            var materialReboundCount = BindDaylightKitMaterials(core);
+            core.SetMeta(
+                "daylightPresentationPass",
+                "retire legacy near Kara framing plus the Arrival fence crossing the road window, keep authored Kara ground breakup and zirat boundary/path roots visible, and regrade existing authored daylight kits");
+            core.SetMeta("daylightPresentationHiddenFoliageCount", hidden.Foliage);
+            core.SetMeta("ziratPresentationSuppressionCount", hidden.Zirat);
+            core.SetMeta(
+                "ziratPresentationSuppressionDescription",
+                "hide duplicate core fence rail/post descendants and three oversized core conifers; the authored Wave4 zirat fence/gate/path and marker groups remain visible");
+            core.SetMeta("daylightPresentationMaterialReboundCount", materialReboundCount);
+        };
+    }
+
+    private static (int Foliage, int Zirat) HideDaylightPresentationDuplicates(Node3D core)
     {
         var hiddenFoliageCount = HideExplicitForegroundFoliage(core);
         var hiddenZiratCount = HideZiratPresentationDuplicates(core);
@@ -1647,16 +1716,7 @@ public partial class Act1ConnectedWorld : Node3D
         }
 
         core.SetMeta("captureGroundedCompositionSuppressionCount", compositionSuppressionCount);
-        var materialReboundCount = RegradeAct1DaylightKitMaterials(core);
-        core.SetMeta(
-            "daylightPresentationPass",
-            "retire legacy near Kara framing plus the Arrival fence crossing the road window, keep authored Kara ground breakup and zirat boundary/path roots visible, and regrade existing authored daylight kits");
-        core.SetMeta("daylightPresentationHiddenFoliageCount", hiddenFoliageCount);
-        core.SetMeta("ziratPresentationSuppressionCount", hiddenZiratCount);
-        core.SetMeta(
-            "ziratPresentationSuppressionDescription",
-            "hide duplicate core fence rail/post descendants and three oversized core conifers; the authored Wave4 zirat fence/gate/path and marker groups remain visible");
-        core.SetMeta("daylightPresentationMaterialReboundCount", materialReboundCount);
+        return (hiddenFoliageCount, hiddenZiratCount);
     }
 
     private static int HideExplicitForegroundFoliage(Node3D core)
@@ -1738,12 +1798,23 @@ public partial class Act1ConnectedWorld : Node3D
 
     private static int RegradeAct1DaylightKitMaterials(Node3D core)
     {
+        // Individual plots and refreshed facades finish within their caller.
+        foreach (var job in PrepareDaylightKitJobs(core)) job();
+        return BindDaylightKitMaterials(core);
+    }
+
+    private static IEnumerable<Action> PrepareDaylightKitJobs(Node3D core)
+    {
         // Before the materials are rebound: the rounded courses keep the kit's
         // own URMAN_Hero_Log slot, so the grade below still finds them.
-        RoundHeroLogCourses(core);
-        ReboardKitGateLeaves(core);
-        BuildDwellingLogWalls(core);
-        TrimHouseJoineryShadows(core);
+        yield return () => RoundHeroLogCourses(core);
+        yield return () => ReboardKitGateLeaves(core);
+        yield return () => BuildDwellingLogWalls(core);
+        yield return () => TrimHouseJoineryShadows(core);
+    }
+
+    private static int BindDaylightKitMaterials(Node3D core)
+    {
         var grade = new Dictionary<string, Material>(StringComparer.Ordinal)
         {
             // 09.10 author photo references T1-T3 (Tatarstan village facades):
@@ -6810,6 +6881,28 @@ public partial class Act1ConnectedWorld : Node3D
         }
     }
 
+    private static void AppendBackdropGrid(SurfaceTool surface, int columns, int rows, Func<int, int, Vector3> point)
+    {
+        // Sample each height once, preserving the diagonal and winding used by BackdropGroundHeight.
+        var stride = columns + 1;
+        var vertices = new Vector3[stride * (rows + 1)];
+        for (var z = 0; z <= rows; z++)
+        for (var x = 0; x <= columns; x++)
+            vertices[z * stride + x] = point(x, z);
+
+        for (var z = 0; z < rows; z++)
+        for (var x = 0; x < columns; x++)
+        {
+            var a = z * stride + x;
+            surface.AddVertex(vertices[a]);
+            surface.AddVertex(vertices[a + 1]);
+            surface.AddVertex(vertices[a + stride]);
+            surface.AddVertex(vertices[a + 1]);
+            surface.AddVertex(vertices[a + stride + 1]);
+            surface.AddVertex(vertices[a + stride]);
+        }
+    }
+
     private static void AddDistantRidge(Node3D parent, string name, Vector3 origin, float length,
         float height, float depth, float yawDegrees)
     {
@@ -6822,7 +6915,7 @@ public partial class Act1ConnectedWorld : Node3D
         ridge.SetMeta("presentationRole", "far snow ridge silhouette");
         parent.AddChild(ridge);
 
-        var surface = new SurfaceTool();
+        using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
         const int along = 32, across = 16;
         Vector3 Point(int x, int z)
@@ -6837,11 +6930,7 @@ public partial class Act1ConnectedWorld : Node3D
                 + height * dome * (.72f + .18f * Mathf.Sin(u * 8f + v * 3f) + .1f * Mathf.Cos(u * 17f));
             return ridge.ToLocal(world);
         }
-        for (var z = 0; z < across; z++)
-        for (var x = 0; x < along; x++)
-        foreach (var point in new[] { Point(x,z), Point(x+1,z), Point(x,z+1),
-                     Point(x+1,z), Point(x+1,z+1), Point(x,z+1) })
-            surface.AddVertex(point);
+        AppendBackdropGrid(surface, along, across, Point);
         surface.Index();
         surface.GenerateNormals();
         ridge.AddChild(new MeshInstance3D { Name = "RidgeSurface", Mesh = surface.Commit(),
@@ -6875,7 +6964,7 @@ public partial class Act1ConnectedWorld : Node3D
 
     private static void AddBackdropGround(Node3D parent)
     {
-        var surface = new SurfaceTool();
+        using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
         void Rectangle(float minX, float maxX, float minZ, float maxZ)
         {
@@ -6887,11 +6976,7 @@ public partial class Act1ConnectedWorld : Node3D
                 var wz = Mathf.Lerp(minZ, maxZ, z / (float)nz);
                 return parent.ToLocal(new Vector3(wx, (float)AgentBAct1HeightField.Ground(wx, wz), wz));
             }
-            for (var z = 0; z < nz; z++)
-            for (var x = 0; x < nx; x++)
-            foreach (var point in new[] { Point(x,z), Point(x+1,z), Point(x,z+1),
-                         Point(x+1,z), Point(x+1,z+1), Point(x,z+1) })
-                surface.AddVertex(point);
+            AppendBackdropGrid(surface, nx, nz, Point);
         }
         Rectangle(-420f, AgentBAct1HeightField.MinX, -420f, 360f);
         Rectangle(AgentBAct1HeightField.MaxX, 420f, -420f, 360f);
@@ -8252,15 +8337,15 @@ public partial class Act1ConnectedWorld : Node3D
         return tree;
     }
 
-    private static void BindAuthoredWinterTrees(Node3D core, Node3D? onlyTree = null)
+    private static void BindAuthoredWinterTrees(Node3D core, Node3D? onlyTree = null, Aabb[]? roofBounds = null)
     {
-        foreach (var job in BindAuthoredWinterTreeJobs(core, onlyTree)) job();
+        foreach (var job in BindAuthoredWinterTreeJobs(core, onlyTree, roofBounds)) job();
     }
 
-    private static IEnumerable<Action> BindAuthoredWinterTreeJobs(Node3D core, Node3D? onlyTree = null)
+    private static IEnumerable<Action> BindAuthoredWinterTreeJobs(Node3D core, Node3D? onlyTree = null, Aabb[]? roofBounds = null)
     {
         var layer = core.GetNode<AgentBAct1ExteriorLayer>("AgentBExteriorWorld");
-        var roofs = AgentBAct1ExteriorLayer.BuildingRoofBounds(core);
+        var roofs = roofBounds ?? AgentBAct1ExteriorLayer.BuildingRoofBounds(core);
         var trees = onlyTree is null
             ? FindDescendants<Node3D>(core).Where(node => node.HasMeta("winterVariant")).ToArray()
             : new[] { onlyTree };

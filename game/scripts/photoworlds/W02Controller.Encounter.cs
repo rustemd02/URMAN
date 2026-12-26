@@ -6,8 +6,13 @@ namespace Urman.Godot;
 public partial class W02Controller
 {
     private const string WaterEncounterFactId = "water_encounter_resolved";
-    private const float EncounterBoardRestY = 1.42f;
-    private const float EncounterBoardLiftY = 1.74f;
+    private const float BoardHalfWidth = .097f;
+    private const float BoardHalfThickness = .021f;
+    private const float BoardStopDistance = .178f;
+    private const float BoardStopWidth = .046f;
+    private const float BoardStopHeight = .056f;
+    private static readonly float BoardLean = Mathf.Atan(
+        (BoardStopDistance - .5f * BoardStopWidth - BoardHalfWidth - 2f * BoardHalfThickness) / BoardStopHeight);
     private const float EncounterPresenceRestY = -1.35f;
     private const float EncounterPresenceAnswerY = 0.15f;
     private const float EncounterLiftSeconds = 0.7f;
@@ -44,14 +49,12 @@ public partial class W02Controller
     private int _encounterActionGeneration;
     private float _encounterActionElapsed;
     private float _encounterActionDuration;
-    private Vector3 _encounterBoardStartPosition;
-    private Vector3 _encounterBoardEndPosition;
-    private Vector3 _encounterBoardStartRotation;
-    private Vector3 _encounterBoardEndRotation;
+    private Transform3D _boardRest;
     private float _encounterPresenceStartY;
     private float _encounterPresenceEndY;
     private Vector3? _encounterPresenceOrigin;
     private float _encounterPresencePassProgress;
+    private bool _watchingWaterAnswer;
     private readonly global::Godot.Collections.Array<Rid> _encounterRayExclusions = new();
     private FirstPersonController? _encounterRayExcludedPlayer;
     private bool? _encounterLastModalOpen;
@@ -71,6 +74,13 @@ public partial class W02Controller
         || (_encounterPresentationPhase is EncounterPresentationPhase.LiftingBoard
             or EncounterPresentationPhase.ReturningBoard
             or EncounterPresentationPhase.Committing);
+
+    // Only the HUD waits for the live pass. The fact, journal and return action
+    // follow the normal commit, and restoring an observed visit never replays it.
+    internal bool ShowingWaterAnswer(object? identity, FirstPersonController player) =>
+        _watchingWaterAnswer && identity is not null && ReferenceEquals(identity, _encounterProjectionSession)
+        && !player.Accessibility.ReducedMotion && _suAnasy is { } presence
+        && GodotObject.IsInstanceValid(presence) && presence.IsVisibleInTree();
 
     private bool _encounterCurrentRingsCalming =>
         _encounterCurrentPhase is EncounterCurrentPhase.Settling or EncounterCurrentPhase.Settled;
@@ -96,24 +106,8 @@ public partial class W02Controller
         _encounterActionElapsed = 0f;
         _encounterTarget?.SetPresentationEnabled(false);
 
-        if (!_boardLifted)
-        {
-            BeginBoardMotion(
-                EncounterPresentationPhase.LiftingBoard,
-                new Vector3(board.Position.X, EncounterBoardLiftY, board.Position.Z),
-                new Vector3(-24f, -128f, 6f),
-                EncounterLiftSeconds,
-                movePresence: false);
-        }
-        else
-        {
-            BeginBoardMotion(
-                EncounterPresentationPhase.ReturningBoard,
-                new Vector3(board.Position.X, EncounterBoardRestY, board.Position.Z),
-                new Vector3(0f, -128f, 0f),
-                EncounterReturnSeconds,
-                movePresence: true);
-        }
+        BeginBoardMotion(_boardLifted ? EncounterPresentationPhase.ReturningBoard
+            : EncounterPresentationPhase.LiftingBoard);
 
         return false;
     }
@@ -136,6 +130,14 @@ public partial class W02Controller
                     : Mathf.Sin((float)Time.GetTicksMsec() * 0.0004f) * 0.045f;
                 resolvedPresence.Position = new Vector3(
                     resolvedPresence.Position.X, _suAnasyY + bob, resolvedPresence.Position.Z);
+                // Walking on or turning away dismisses the beat for good, even
+                // if the player immediately turns back. The figure keeps moving.
+                if (_watchingWaterAnswer && (_encounterPresencePassProgress >= 1f
+                    || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController observer
+                    || !IsStandingStillOnPier(observer)
+                    || !TryGetWaterAnswerView(observer, out var camera, out var torso, out var head)
+                    || (!camera.IsPositionInFrustum(torso) && !camera.IsPositionInFrustum(head))))
+                    _watchingWaterAnswer = false;
             }
 
             if (_encounterLastModalOpen != modalOpen)
@@ -246,31 +248,16 @@ public partial class W02Controller
         _encounterLastModalOpen = null;
     }
 
-    private void BeginBoardMotion(
-        EncounterPresentationPhase phase,
-        Vector3 endPosition,
-        Vector3 endRotation,
-        float duration,
-        bool movePresence)
+    private void BeginBoardMotion(EncounterPresentationPhase phase)
     {
-        if (_looseBoard is not { } board || !GodotObject.IsInstanceValid(board))
-        {
-            CancelEncounterAction(resetUnresolvedPose: true);
-            return;
-        }
-
         _encounterPresentationPhase = phase;
-        _encounterBoardStartPosition = board.Position;
-        _encounterBoardEndPosition = endPosition;
-        _encounterBoardStartRotation = board.RotationDegrees;
-        _encounterBoardEndRotation = endRotation;
-        _encounterActionDuration = duration;
+        var returning = phase == EncounterPresentationPhase.ReturningBoard;
+        _encounterActionDuration = returning ? EncounterReturnSeconds : EncounterLiftSeconds;
         _encounterActionElapsed = 0f;
         _encounterPresenceStartY = _suAnasyY;
-        _encounterPresenceEndY = movePresence ? EncounterPresenceAnswerY : _suAnasyY;
+        _encounterPresenceEndY = returning ? EncounterPresenceAnswerY : _suAnasyY;
 
-        if (phase == EncounterPresentationPhase.ReturningBoard)
-            BeginEncounterCurrentFlow();
+        if (returning) BeginEncounterCurrentFlow();
 
         if (phase == EncounterPresentationPhase.LiftingBoard && _boardMark is { } mark)
             mark.Visible = true;
@@ -313,8 +300,21 @@ public partial class W02Controller
     {
         if (_looseBoard is { } board && GodotObject.IsInstanceValid(board))
         {
-            board.Position = _encounterBoardStartPosition.Lerp(_encounterBoardEndPosition, easedProgress);
-            board.RotationDegrees = _encounterBoardStartRotation.Lerp(_encounterBoardEndRotation, easedProgress);
+            // Roll over the short edge on the two cleats. Past vertical
+            // the opposite arris becomes the pivot, so the top never sinks
+            // through the cleats. At rest it leans against both back stops.
+            var lift = _encounterPresentationPhase == EncounterPresentationPhase.LiftingBoard
+                ? easedProgress : 1f - easedProgress;
+            var angle = (Mathf.Pi * .5f + BoardLean) * lift;
+            var tilt = new Basis(Vector3.Back, angle);
+            var contact = new Vector3(-BoardHalfWidth, -BoardHalfThickness, 0);
+            var pivot = contact;
+            if (angle > Mathf.Pi * .5f)
+            {
+                pivot.Y = BoardHalfThickness;
+                contact.X -= 2f * BoardHalfThickness;
+            }
+            board.Transform = _boardRest * new Transform3D(tilt, contact - tilt * pivot);
         }
 
         if (_encounterPresentationPhase == EncounterPresentationPhase.ReturningBoard)
@@ -338,7 +338,7 @@ public partial class W02Controller
             _encounterActionElapsed = 0f;
             UpdateEncounterPrompt(encounterResolved: false);
             RefreshEncounterTargetAvailability();
-            ShowEncounterBoardRemark("Под дощечкой два упора. Верну её ровно на оба.");
+            ShowEncounterBoardRemark("Снизу мокро…");
             return;
         }
 
@@ -375,6 +375,7 @@ public partial class W02Controller
         }
 
         _encounterPresentationPhase = EncounterPresentationPhase.Committing;
+        _watchingWaterAnswer = true;
         _encounterActionSession = session;
         _encounterActionSceneId = sceneId;
         _encounterTarget?.SetPresentationEnabled(false);
@@ -468,6 +469,7 @@ public partial class W02Controller
 
         ResetEncounterCurrentRings();
         _encounterWasResolved = false;
+        _watchingWaterAnswer = false;
         _encounterPresencePassProgress = 0f;
         _boardLifted = false;
         SetEncounterBoardRestPose();
@@ -703,8 +705,7 @@ public partial class W02Controller
     {
         if (_looseBoard is { } board && GodotObject.IsInstanceValid(board))
         {
-            board.Position = new Vector3(board.Position.X, EncounterBoardRestY, board.Position.Z);
-            board.RotationDegrees = new Vector3(0f, -128f, 0f);
+            board.Transform = _boardRest;
         }
 
         if (_boardMark is { } mark && GodotObject.IsInstanceValid(mark))
@@ -870,7 +871,7 @@ public partial class W02Controller
             && HasClearWaterAnswerRay(camera, player, torso) && HasClearWaterAnswerRay(camera, player, head);
     }
 
-    // The loose plank is a rotated BoxMesh without a physics body. Its ends
+    // The loose plank is a rotated visual without a physics body. Its ends
     // can cover the reticle even when the centre is off to one side.
     private static bool BoardBlocksView(MeshInstance3D board, Vector3 eye, Vector3 point) =>
         board.GetAabb().IntersectsSegment(board.ToLocal(eye), board.ToLocal(point));

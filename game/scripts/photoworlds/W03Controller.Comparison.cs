@@ -1,4 +1,3 @@
-using System.Linq;
 using Godot;
 
 namespace Urman.Godot;
@@ -10,6 +9,8 @@ public partial class W03Controller
     private object? _housePhotoComparisonSession;
     private Label3D? _houseComparisonGuide;
     private bool _houseComparisonNeedsRelease = true;
+    private bool _houseComparisonFromAlbum;
+    private bool _houseComparisonFinishedHere;
 
     private void BuildHousePhotographerComparison()
     {
@@ -44,9 +45,14 @@ public partial class W03Controller
             || _cameraWitness is not { } stance || !GodotObject.IsInstanceValid(stance) || !stance.IsVisibleInTree()
             || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController current
             || current.SessionTransitionActive || current.InIntro || current.VehicleControlled
-            || current.IsClimbingLadder || !current.IsOnFloor()
-            || current.GlobalPosition.DistanceTo(stance.GlobalPosition) > HousePhotographerStanceRadius
-            || GetTree().GetFirstNodeInGroup("carry_coordinator") is CarryCoordinator
+            || current.IsClimbingLadder || !current.IsOnFloor())
+            return false;
+        if (current.GlobalPosition.DistanceTo(stance.GlobalPosition) > HousePhotographerStanceRadius)
+        {
+            _houseComparisonFinishedHere = false;
+            return false;
+        }
+        if (GetTree().GetFirstNodeInGroup("carry_coordinator") is CarryCoordinator
                 { HeldItem: not null } or CarryCoordinator { ActionInProgress: true }
             || current.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true })
             return false;
@@ -54,18 +60,37 @@ public partial class W03Controller
         return true;
     }
 
-    private bool CanOfferHousePhotographerComparison(out FirstPersonController player)
+    private static PhotoSceneReference? RaisedHousePhoto(FirstPersonController player)
     {
-        if (!TryGetHouseComparisonPlayer(out player) || _houseComparisonNeedsRelease
-            || _housePhotoComparisonSession is not null || _houseComparisonFront is null
+        var count = player.GetChildCount();
+        for (var index = 0; index < count; index++)
+            if (player.GetChild(index) is PhotoSceneReference { Visible: true } photo && !photo.IsQueuedForDeletion())
+                return photo;
+        return null;
+    }
+
+    private bool CanStartHousePhotographerComparison(out FirstPersonController player, out PhotoSceneReference? raised)
+    {
+        raised = null;
+        if (!TryGetHouseComparisonPlayer(out player) || _housePhotoComparisonSession is not null
             || _housePhotographerDispatching || _twoViewsDispatching || _houseViewDispatching
-            || _bridge is not { } bridge
-            || !bridge.PhotoWorldFactObserved(CameraPositionFactId)
-                && (!bridge.PhotoWorldFactObserved(TwoViewsFactId)
-                    || !bridge.IsInteractionAvailable(CameraPositionInteractionId))
-            || !player.CanShowPhotoSceneReference(bridge, "P-HOUSE", allowJournalModal: false)
-            // Ordinary physical interactions always get their own press.
-            || player.PeekRayTarget() is not null)
+            || _bridge is not { } bridge || bridge.SessionIdentity is not { } session)
+            return false;
+
+        var recorded = bridge.PhotoWorldFactObserved(CameraPositionFactId);
+        if (recorded ? _houseComparisonFinishedHere || player.CurrentRemark.Length != 0
+            : !bridge.PhotoWorldFactObserved(TwoViewsFactId) || !bridge.IsInteractionAvailable(CameraPositionInteractionId))
+            return false;
+        if (!player.CanShowPhotoSceneReference(bridge, "P-HOUSE", allowJournalModal: false)) return false;
+
+        // A print held from the album needs no new press. Only a fresh E competes
+        // with ordinary ray interactions, and it must never replace a raised print.
+        raised = RaisedHousePhoto(player);
+        if (raised is not null)
+        {
+            if (recorded || !raised.IsRaisedFor(player, bridge, session, "P-HOUSE")) return false;
+        }
+        else if (_houseComparisonNeedsRelease || _houseComparisonFront is null || player.PeekRayTarget() is not null)
             return false;
 
         var camera = player.GetNode<Camera3D>("Head/Camera3D");
@@ -96,7 +121,12 @@ public partial class W03Controller
             return;
         }
 
-        var offer = CanOfferHousePhotographerComparison(out var observer);
+        var offer = CanStartHousePhotographerComparison(out var observer, out var raised);
+        if (offer && raised is not null && _bridge?.SessionIdentity is { } albumSession)
+        {
+            BeginHousePhotographerComparison(raised, albumSession, fromAlbum: true);
+            return;
+        }
         _houseComparisonGuide!.Visible = offer;
         if (!offer)
         {
@@ -104,7 +134,8 @@ public partial class W03Controller
             return;
         }
         var key = InputBindingService.ActionHint("interact", observer.CurrentInputDevice == "gamepad");
-        _houseComparisonGuide.Text = $"{key} Поднять семейный снимок и сверить двор";
+        _houseComparisonGuide.Text = _bridge!.PhotoWorldFactObserved(CameraPositionFactId)
+            ? $"{key} Сверить ещё раз" : $"{key} Поднять снимок";
         var toward = -observer.GlobalBasis.Z;
         _houseComparisonGuide.GlobalPosition = observer.GlobalPosition + toward * 1.1f + Vector3.Up * 1.15f;
     }
@@ -112,24 +143,33 @@ public partial class W03Controller
     public override void _UnhandledInput(InputEvent inputEvent)
     {
         if (inputEvent is InputEventKey { Echo: true } || !inputEvent.IsActionPressed("interact")
-            || !CanOfferHousePhotographerComparison(out var player)
+            || !CanStartHousePhotographerComparison(out var player, out var raised) || raised is not null
             || _bridge is not { } bridge || bridge.SessionIdentity is not { } session
-            || !player.TryShowPhotoSceneReference(bridge, session, "P-HOUSE", _houseComparisonFront!))
+            || !player.TryShowPhotoSceneReference(bridge, session, "P-HOUSE", _houseComparisonFront!)
+            || RaisedHousePhoto(player) is not { } reference || !reference.IsRaisedFor(player, bridge, session, "P-HOUSE"))
             return;
-        _housePhotoReference = player.GetChildren().OfType<PhotoSceneReference>()
-            .FirstOrDefault(reference => reference.IsRaisedFor(player, bridge, session, "P-HOUSE"));
-        if (_housePhotoReference is null) return;
+        BeginHousePhotographerComparison(reference, session, fromAlbum: false);
+        GetViewport().SetInputAsHandled();
+    }
+
+    private void BeginHousePhotographerComparison(PhotoSceneReference reference, object session, bool fromAlbum)
+    {
+        _housePhotoReference = reference;
+        _houseComparisonFromAlbum = fromAlbum;
         _housePhotoComparisonSession = session;
         _houseComparisonNeedsRelease = true;
         ClearHousePhotographerSightings();
         _houseComparisonGuide!.Visible = false;
-        GetViewport().SetInputAsHandled();
     }
 
-    private void LowerHousePhotographerPhoto()
+    private void LowerHousePhotographerPhoto(bool completed = false)
     {
-        if (_housePhotoReference is { } reference && GodotObject.IsInstanceValid(reference))
+        // Stepping out of H05 cancels the observation, not the player's album view.
+        if (completed) _houseComparisonFinishedHere = true;
+        if ((!_houseComparisonFromAlbum || completed)
+            && _housePhotoReference is { } reference && GodotObject.IsInstanceValid(reference))
             reference.Dismiss();
+        _houseComparisonFromAlbum = false;
         _housePhotoReference = null;
         _housePhotoComparisonSession = null;
         _houseComparisonNeedsRelease = true;

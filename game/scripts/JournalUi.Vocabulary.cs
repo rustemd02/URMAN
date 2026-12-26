@@ -54,7 +54,6 @@ public partial class JournalUi
 
     private void BuildVocabularyUi()
     {
-        _tabs.SetTabTitle(2, "Дела");
         _tabs.AddTab("Слова"); // Existing tab indices 0–4 remain stable.
         _wordPage = new VBoxContainer { Name = "Vocabulary", Visible = false,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill };
@@ -184,8 +183,6 @@ public partial class JournalUi
         _wordStatus.Select(0);
         _wordSearch.Text = string.Empty;
         FilterVocabulary();
-        _vocabularySummary.Text = BuildWordSummary();
-        _vocabularySummary.Visible = false;
     }
 
     private void RefreshVocabularyPage()
@@ -220,8 +217,6 @@ public partial class JournalUi
             && pair.First.Examples.SequenceEqual(pair.Second.Examples))) return;
         _wordEntries = entries;
         FilterVocabulary();
-        _vocabularySummary.Text = BuildWordSummary();
-        _vocabularySummary.Visible = _wordEntries.Count != 0;
     }
 
     private void FilterVocabulary()

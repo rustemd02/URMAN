@@ -23,6 +23,7 @@ public partial class W05Controller : Node3D
     internal static IEnumerable<string> DynamicResourcePaths()
     {
         yield return CellarWoodTexturePath;
+        yield return BichuraScenePath;
     }
 
     public override void _Ready()

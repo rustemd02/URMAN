@@ -142,7 +142,11 @@ public partial class W01Controller
         // it see daylight before swapping in the dream on a cold start.
         if (nightmare && _authoredW01Environment is null) ApplyW01AtmosphereProjection(null);
         _nightmareMoodApplied = nightmare;
-        if (!nightmare) ForestAir()?.SetForestHush(false);
+        if (!nightmare)
+        {
+            EndKeypadView();
+            ForestAir()?.SetForestHush(false);
+        }
         SetPrologueThicketVisible(nightmare);
         _daylightEnvironment ??= world.Environment;
         if (sun is not null && _daylightEnergy < 0f)
@@ -351,6 +355,7 @@ public partial class W01Controller
 
     private void ResetNightmare(object? session)
     {
+        StopPrologueSamples();
         ReleasePrologueWaking();
         ClearCoach();
         _coachChecked = false;
@@ -369,11 +374,15 @@ public partial class W01Controller
     {
         if (_nightmareClimax) return;
         _nightmareElapsed += delta;
+        UpdateKeypadView();
         var t = _nightmareElapsed;
         player.HoldPaceScale(branchMoved ? 1f : NightmarePaceScale);
         var (p, _) = PrologueRouteProgress(feet);
-        if (_nightmareEyeLight is { } eyeLight && GodotObject.IsInstanceValid(eyeLight))
-            eyeLight.GlobalPosition = player.GlobalPosition + Vector3.Up * 1.9f - player.GlobalBasis.Z * .6f;
+        // Keep the fill behind the lens. With a trunk against the capsule a
+        // forward offset went through the bark, and a light at eye level clipped it white.
+        if (_nightmareEyeLight is { } eyeLight && GodotObject.IsInstanceValid(eyeLight)
+            && GetViewport().GetCamera3D() is { } eyes)
+            eyeLight.GlobalPosition = eyes.GlobalPosition + eyes.GlobalBasis.Z * .38f;
 
         if (Fire(16, t > .05))
         {
@@ -383,6 +392,7 @@ public partial class W01Controller
         ProcessPrologueHut();
         ProcessPrologueStop(player, feet, p, t);
         TickForestLoop(feet, branchMoved);
+        if (_interruptedRing is { } ring) RingInForest(ring.Source, ring.Reach);
 
         ProcessDread(player, p, t, (float)delta);
         if (branchMoved) TickPursuit(player, delta);
@@ -400,15 +410,12 @@ public partial class W01Controller
         if (DisplayServer.GetName() == "headless" || !ResourceLoader.Exists(path)
             || ResourceLoader.Load<AudioStream>(path) is not { } stream) return null;
         AudioSettingsService.EnsureBuses();
-        var player = new AudioStreamPlayer3D
+        var player = new WorldFoleyPlayer
         {
             Stream = stream, Bus = AudioSettingsService.SfxBus, VolumeDb = volumeDb,
             MaxDistance = maxDistance, UnitSize = unitSize
         };
-        AddChild(player);
-        player.GlobalPosition = at;
-        player.Finished += player.QueueFree;
-        player.Play();
+        StartPrologueSample(player, at);
         return player;
     }
 

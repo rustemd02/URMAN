@@ -18,6 +18,7 @@ public partial class Main
     private IEnumerator<Action>? _arrivalJobs;
     private string? _arrivalFailure;
     private ulong _arrivalCabinFrame = ulong.MaxValue;
+    private DirectionalLight3D? _arrivalApproachSun;
     private ulong _arrivalPublishedPhysics;
     private bool _arrivalPublished, _arrivalPlaced;
     private int _arrivalJobCount, _arrivalOverruns;
@@ -53,9 +54,10 @@ public partial class Main
 
     internal bool TryBeginStagedArrival(object expectedSession) => IsCurrentArrivalStage(expectedSession);
 
-    internal void NotifyStagedArrivalCabinReady(object expectedSession)
+    internal void NotifyStagedArrivalCabinReady(object expectedSession, DirectionalLight3D? approachSun)
     {
         if (!IsCurrentArrivalStage(expectedSession) || _arrivalCabinFrame != ulong.MaxValue) return;
+        _arrivalApproachSun = approachSun;
         _arrivalCabinFrame = Engine.GetProcessFrames();
         if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
             player.SetSessionTransition(true);
@@ -214,6 +216,11 @@ public partial class Main
         _arrivalPresentation = null;
         _connectedWorld = _arrivalBuildingWorld!;
         _connectedWorld.SetActiveLogicalZone("village_day");
+        // AgentBSun is live now, while placing the fleet needs several more
+        // physics ticks. The camera keeps its own fog until placement succeeds.
+        if (_arrivalApproachSun is { } approachSun && GodotObject.IsInstanceValid(approachSun))
+            approachSun.Visible = false;
+        _arrivalApproachSun = null;
         _connectedWorld.ActivateStagedBuild();
         if (_connectedWorld.GetZoneInstance("village_day") is StyleBenchmarkZone village)
             village.AttachNivaStopTargetToConnectedFleet();
@@ -248,6 +255,7 @@ public partial class Main
         _arrivalPresentation = null;
         if (!_arrivalPublished && _arrivalBuildingWorld is { } world && GodotObject.IsInstanceValid(world)) world.QueueFree();
         _arrivalBuildingWorld = null; _arrivalStageSession = null; _arrivalFailure = null;
+        _arrivalApproachSun = null;
         _arrivalHousePreload = null;
         _arrivalHouseResources.Clear();
         _arrivalPublished = _arrivalPlaced = false; _arrivalCabinFrame = ulong.MaxValue;

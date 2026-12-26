@@ -34,6 +34,10 @@ public partial class Act1DemoRoot
     private bool _photoNivaDriving;
     private float _photoNivaDriveElapsed;
     private float _photoNivaApproachDistance;
+    private float _photoNivaJoinPitch;
+    private uint? _photoNivaVillageMask;
+    private TextureRect? _photoNivaJoinImage;
+    private Camera3D? _photoNivaJoinLens;
     private bool _photoNivaVillageStarted;
     private float _photoNivaVillageDistance, _photoNivaVillageLength, _photoNivaDriveSpeed;
     private Vector3[] _photoNivaVillagePath = Array.Empty<Vector3>();
@@ -65,6 +69,9 @@ public partial class Act1DemoRoot
     // Retain the explicit QA gate. Legacy mitten saves are migrated to gateSeen
     // when the ride opens, so they can continue along the ordinary arrival path.
     private bool PhotoNivaGatePending => PhotoNivaGateTest && !_photoNivaGateDone;
+
+    // Motion in the blackout must not take over the first view of Mansur.
+    private bool PhotoNivaBeforeFirstBlink => _photoNivaDriving && !_photoNivaWoke;
 
     private bool PhotoNivaDialogueOpen =>
         GetTree().GetFirstNodeInGroup("dialogue_ui") is DialogueUi { IsOpen: true };
@@ -127,7 +134,7 @@ public partial class Act1DemoRoot
             _photoNivaPlayerWasVisible = player.Visible;
             player.Visible = false;
         }
-        _approachRoad = new PrologueApproachRoad { TrimGroundAtRoadEnd = true };
+        _approachRoad = new PrologueApproachRoad { PassengerApproach = true };
         _main.AddChild(_approachRoad);
         AlignPhotoNivaApproachToVillage(_approachRoad);
         PlacePhotoNivaOnApproach(_approachRoad, PhotoNivaApproachStartZ, snap: true);
@@ -138,6 +145,7 @@ public partial class Act1DemoRoot
         _photoNivaCabinLight = new OmniLight3D
         {
             Name = "PhotoNivaCabinLight",
+            Layers = 1u | PrologueApproachRoad.PassengerLayer,
             Position = new(0f, 1.5f, .05f),
             LightColor = new Color(1f, .84f, .62f),
             LightEnergy = .5f,
@@ -152,8 +160,18 @@ public partial class Act1DemoRoot
         // The ride's own black now covers the frame; the nightmare cut hands over without a flash.
         PrologueDreamCut.Release();
         // The first thing he recognises is the driver behind the voice.
-        // The campaign album stays on his knees unless he chooses to look down.
+        // The album comes into view after the driver's greeting.
         BuildPhotoNivaLapBook();
+        if (_rideCamera is { } passenger)
+        {
+            // Only the presentation car, driver and book belong to both views.
+            // Never change the live village's layers as it streams in.
+            _photoNivaVillageMask = passenger.CullMask;
+            foreach (var node in visual.Root.FindChildren("*", nameof(GeometryInstance3D), true, false))
+                if (node is GeometryInstance3D part && (part.Layers & passenger.CullMask) != 0)
+                    part.Layers |= PrologueApproachRoad.PassengerLayer;
+            passenger.CullMask = PrologueApproachRoad.PassengerLayer;
+        }
         _rideLook = _photoNivaWakeLook = _photoNivaPlayer?.ReducedMotion == true
             ? PhotoNivaRoadGaze : PassengerSpeakerLook();
         ApplyPrologueRideLook();
@@ -292,6 +310,7 @@ public partial class Act1DemoRoot
         if (paused) return;
         if (_photoNivaArrivalFailure is not null)
         {
+            _photoNivaPrimary?.Hide();
             HoldPhotoNivaStagedFailure();
             return;
         }
@@ -311,7 +330,15 @@ public partial class Act1DemoRoot
             UpdatePhotoNivaEvidence(delta);
         }
         if (_photoNivaTitleClock >= 0f) _photoNivaTitleClock += delta;
-        if (UpdatePhotoNivaJourney(delta)) return;
+        if (UpdatePhotoNivaJourney(delta))
+        {
+            if (_photoNivaJourneyCutPlaced)
+            {
+                EndPhotoNivaApproachView();
+                if (_photoNivaDriveVisual?.SteeringWheel is { } wheel) SetPhotoNivaSteering(wheel, 0f);
+            }
+            return;
+        }
         // The bars open for a conversation and leave for good at the gate — after its last scene, if there is one.
         var openFrame = talking || (metresToStop < 7f && (!PhotoNivaGatePending || _photoNivaGateCut));
         _photoNivaBars = Mathf.MoveToward(_photoNivaBars, openFrame ? 0f : 1f, delta * (talking ? 1.4f : .6f));
@@ -343,7 +370,7 @@ public partial class Act1DemoRoot
                 var before = visual.Root.GlobalPosition;
                 PlacePhotoNivaOnApproach(road, PhotoNivaApproachStartZ - _photoNivaApproachDistance, snap: false);
                 SpinRideWheels(visual, before);
-                if (_player?.ReducedMotion != true) TickRideRoad(delta, _photoNivaDriveSpeed);
+                TickPhotoNivaRoad(delta);
                 // Under the trees the cabin goes dim and warm.
                 if (_photoNivaCabinLight is { } lamp && IsInstanceValid(lamp))
                     lamp.LightEnergy = Mathf.MoveToward(lamp.LightEnergy, inForest && remaining > 30f ? .26f : .5f, delta * .12f);
@@ -379,7 +406,7 @@ public partial class Act1DemoRoot
                     Y = Mathf.Lerp(visual.Root.GlobalPosition.Y, _photoNivaStopTransform.Origin.Y, settle)
                 };
                 SpinRideWheels(visual, before);
-                if (_player?.ReducedMotion != true) TickRideRoad(delta, _photoNivaDriveSpeed);
+                TickPhotoNivaRoad(delta);
             }
             // Let the last line at the gate finish before the conversation opens.
             if (_photoNivaVillageDistance >= _photoNivaVillageLength && t >= _photoNivaNextBarkReady
@@ -390,6 +417,18 @@ public partial class Act1DemoRoot
             }
         }
         UpdateRideLook(talking || _photoNivaGateClock >= 0f, delta);
+        UpdatePhotoNivaApproachView();
+    }
+
+    private void TickPhotoNivaRoad(float delta)
+    {
+        if (_player?.ReducedMotion == true) return;
+        // TickRideRoad writes a fresh seat-relative bump. Keep the driver's
+        // movement, but damp the passenger's shake as he leans over the print.
+        TickRideRoad(delta, _photoNivaDriveSpeed);
+        if (_photoNivaPrintFocus > 0f && _rideCamera is { } camera)
+            camera.Position = camera.Position.Lerp(RideCameraRest + PhotoNivaPrintLean,
+                Mathf.SmoothStep(0f, 1f, _photoNivaPrintFocus));
     }
 
     /// <summary>The road, in the order it happens. Each beat fires once; babai never talks over himself.</summary>
@@ -499,6 +538,79 @@ public partial class Act1DemoRoot
 
     // ---- The road under the car -----------------------------------------------------------
 
+    // The approach would run through the village's outer forest and backcloth.
+    // Keep them out of the passenger's view until the car actually reaches Yar.
+    // Only the first five metres on that street need the second, matching view.
+    private void UpdatePhotoNivaApproachView()
+    {
+        if (_photoNivaVillageMask is not { } mask || _rideCamera is not { } camera) return;
+        const float overlap = 5f;
+        if (_photoNivaVillageDistance >= overlap)
+        {
+            EndPhotoNivaApproachView();
+            return;
+        }
+        // Warm the road view just before the join, while the main lens still
+        // sees that same road. Keep the 2D layer below the grade and all UI.
+        if (_photoNivaApproachDistance < PhotoNivaApproachLength - 1f) return;
+        if (_photoNivaJoinImage is null)
+        {
+            var size = camera.GetViewport().GetVisibleRect().Size;
+            size /= Mathf.Max(1f, Mathf.Max(size.X / 1440f, size.Y / 900f));
+            _photoNivaJoinImage = new TextureRect
+            {
+                Name = "PhotoNivaApproachView", ZIndex = -1, Visible = false,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            _photoNivaJoinImage.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+            AddChild(_photoNivaJoinImage);
+            var view = new SubViewport
+            {
+                Size = new(Mathf.Max(2, Mathf.RoundToInt(size.X)), Mathf.Max(2, Mathf.RoundToInt(size.Y))),
+                World3D = camera.GetWorld3D(), CanvasCullMask = 0, GuiDisableInput = true,
+                PositionalShadowAtlasSize = 0, RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
+            };
+            _photoNivaJoinImage.AddChild(view);
+            _photoNivaJoinLens = new Camera3D
+            {
+                Near = camera.Near, Far = camera.Far, Fov = camera.Fov, KeepAspect = camera.KeepAspect,
+                Environment = camera.Environment, Attributes = camera.Attributes,
+                CullMask = PrologueApproachRoad.PassengerLayer
+            };
+            view.AddChild(_photoNivaJoinLens);
+            _photoNivaJoinLens.Current = true;
+            _photoNivaJoinImage.Texture = view.GetTexture();
+        }
+        var lens = _photoNivaJoinLens!;
+        lens.GlobalTransform = camera.GlobalTransform;
+        lens.Fov = camera.Fov;
+        // A paused ride must not keep rendering a second scene in the menu.
+        ((SubViewport)lens.GetViewport()).RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        if (!_photoNivaVillageStarted) return;
+        if (!_photoNivaJoinImage.Visible)
+        {
+            camera.CullMask = mask & ~PrologueApproachRoad.PassengerLayer;
+            _photoNivaJoinImage.Visible = true;
+        }
+        var opacity = 1f - Mathf.SmoothStep(0f, overlap, _photoNivaVillageDistance);
+        _photoNivaJoinImage.Modulate = Colors.White with { A = opacity };
+    }
+
+    private void EndPhotoNivaApproachView()
+    {
+        if (_photoNivaVillageMask is not { } mask) return;
+        if (_approachRoad is { } road && IsInstanceValid(road)) road.Visible = false;
+        if (_rideCamera is { } camera && IsInstanceValid(camera)) camera.CullMask = mask;
+        _photoNivaVillageMask = null;
+        if (_photoNivaJoinImage is { } image && IsInstanceValid(image))
+        {
+            image.Visible = false;
+            image.QueueFree();
+        }
+        _photoNivaJoinImage = null;
+        _photoNivaJoinLens = null;
+    }
+
     private static Vector3 PhotoNivaApproachPoint(float localZ)
     {
         var x = PrologueApproachRoad.RoadX(localZ);
@@ -516,6 +628,12 @@ public partial class Act1DemoRoot
         var villageStart = _photoNivaVillagePath[0];
         villageStart.Y = AgentBAct1HeightField.CollisionGround(villageStart.X, villageStart.Z) + .02f;
         road.GlobalTransform = new Transform3D(basis, villageStart - basis * localEnd);
+        // Same axle samples as PlaceRideAt(0). Ease into the street's grade
+        // instead of snapping the passenger's gaze when the route changes.
+        var axle = villageForward.Normalized() * 1.225f;
+        var front = AgentBAct1HeightField.CollisionGround(villageStart.X + axle.X, villageStart.Z + axle.Z);
+        var rear = AgentBAct1HeightField.CollisionGround(villageStart.X - axle.X, villageStart.Z - axle.Z);
+        _photoNivaJoinPitch = Mathf.Atan2(front - rear, 2.45f);
     }
 
     private void PlacePhotoNivaOnApproach(PrologueApproachRoad road, float localZ, bool snap)
@@ -533,14 +651,40 @@ public partial class Act1DemoRoot
         {
             var lead = road.GlobalBasis * (PhotoNivaApproachPoint(localZ - 12f) - ahead);
             var turn = Mathf.AngleDifference(yaw, Mathf.Atan2(-lead.X, -lead.Z));
-            wheel.RotationDegrees = new(VehicleVisualFactory.NivaSteeringTiltDegrees, 0f,
-                Mathf.Clamp(Mathf.RadToDeg(turn) * 2f, -14f, 14f));
+            SetPhotoNivaSteering(wheel, turn);
         }
         // A soft follow: the body leans into the road instead of snapping to it.
-        var smoothing = snap ? 1f : 1f - MathF.Exp(-4f * (float)GetProcessDeltaTime());
+        var join = 1f - Mathf.SmoothStep(0f, 6f, localZ - PhotoNivaApproachEndZ);
+        pitch = Mathf.Lerp(pitch, _photoNivaJoinPitch, join);
+        var smoothing = snap ? 1f : 1f - (1f - join) * MathF.Exp(-4f * (float)GetProcessDeltaTime());
         visual.Root.Rotation = new Vector3(Mathf.LerpAngle(visual.Root.Rotation.X, pitch, smoothing),
             Mathf.LerpAngle(visual.Root.Rotation.Y, yaw, smoothing), 0);
         visual.Root.GlobalPosition = transformedHere;
+    }
+
+    private static void SetPhotoNivaSteering(Node3D wheel, float turn, float blend = 1f)
+    {
+        var target = Mathf.Clamp(Mathf.RadToDeg(turn) * 2f, -14f, 14f);
+        wheel.RotationDegrees = new(VehicleVisualFactory.NivaSteeringTiltDegrees, 0f,
+            Mathf.Lerp(wheel.RotationDegrees.Z, target, blend));
+    }
+
+    private void SteerPhotoNivaInVillage(Node3D wheel, int next, Vector3 position, float yaw, float blend)
+    {
+        // Look a little beyond the front axle, including across short segments.
+        // Compare with the actual cabin heading so the wrists unwind as the car turns.
+        var ahead = position;
+        var reach = 3.2f;
+        for (var index = next; index < _photoNivaVillagePath.Length && reach > 0f; index++)
+        {
+            var point = _photoNivaVillagePath[index];
+            var gap = ahead.DistanceTo(point);
+            ahead = ahead.MoveToward(point, reach);
+            reach -= gap;
+        }
+        var lead = ahead - position;
+        var turn = lead.LengthSquared() > .01f ? Mathf.AngleDifference(yaw, Mathf.Atan2(-lead.X, -lead.Z)) : 0f;
+        SetPhotoNivaSteering(wheel, turn, blend);
     }
 
     // ---- The gate --------------------------------------------------------------------------
@@ -550,6 +694,8 @@ public partial class Act1DemoRoot
 
     private void BeginPhotoNivaGate()
     {
+        _photoNivaPrimary?.Hide();
+        _photoNivaEvidenceCue?.Hide();
         _photoNivaGateClock = 0f;
         _rideGateFrom = _rideActionElapsed >= 0f ? _rideFramedLook : _rideLook;
         _rideActionElapsed = -1f;
@@ -694,14 +840,17 @@ public partial class Act1DemoRoot
         if (!_photoNivaDriving || !TryPreparePhotoNivaArrival()) return;
         if (_rideNiva is { } niva) niva.GlobalTransform = _photoNivaStopTransform;
         if (_rideCamera is { } camera) camera.Position = RideCameraRest;
+        if (_photoNivaDriveVisual?.SteeringWheel is { } wheel) SetPhotoNivaSteering(wheel, 0f);
         SetPassengerNivaDrive(_photoNivaDriveVisual, 0f, running: false);
         ReleasePhotoNivaDrive();
         PresentParkedPhotoNiva();
+        _photoNivaFarewellToken = _prologueCaptionToken;
     }
 
     private void ReleasePhotoNivaDrive()
     {
         if (!_photoNivaDriving) return;
+        EndPhotoNivaApproachView();
         _photoNivaDriving = false;
         if (_rideActionElapsed >= 0f) _rideLook = _rideFramedLook;
         _rideActionElapsed = -1f;
@@ -714,7 +863,6 @@ public partial class Act1DemoRoot
         _photoNivaDriveVisual = null;
         _photoNivaBarTop = _photoNivaBarBottom = _photoNivaGrade = null;
         _photoNivaTitle = null;
-        _photoNivaEvidenceCue = null;
         if (_photoNivaCabinLight is { } lamp && IsInstanceValid(lamp)) lamp.QueueFree();
         _photoNivaCabinLight = null;
         ReleasePhotoNivaScore();

@@ -14,6 +14,7 @@ internal partial class ArrivalPersonalProps : Node3D
     // patch between the paper/phone and the front edge. Runtime still verifies
     // triangle support and visible-prop clearance before creating the volume.
     private const float FamilyBookPlacementYawDegrees = 90f;
+    internal const float EnvelopeTargetLift = .06f;
     private static readonly Vector2 FamilyBookTablePosition = new(.712f, -2.1025f);
 
     internal static IEnumerable<string> FamilyBookResourcePaths()
@@ -23,6 +24,7 @@ internal partial class ArrivalPersonalProps : Node3D
         foreach (var path in new[]
         {
             "res://assets/models/photoworlds/family-book-v1.glb",
+            "res://assets/textures/painterly/urman_t01_v02_basecolor.png",
             "res://assets/textures/painterly/book_paper_fibers_v1_albedo.png",
             "res://assets/textures/photobook/backs-v1/p-water-back.svg",
             "res://assets/textures/photobook/backs-v1/p-house-back.svg",
@@ -205,6 +207,7 @@ internal partial class ArrivalPersonalProps : Node3D
             AddBookPart(book, "ClothSpine", new(.020f, .030f, FamilyBookDepth),
                 new(-FamilyBookWidth * .5f + .010f, 0f, 0f), cloth, .004f);
             ReplaceWithAuthoredFamilyBook(book, cloth, paper);
+            PainterlyMaterialLibrary.DressFamilyBookCover(book);
 
         });
         if (!photoWorlds) yield break;
@@ -215,15 +218,18 @@ internal partial class ArrivalPersonalProps : Node3D
 
             // Before the handoff the book is in Aidar's hands. Let him aim at the
             // clear part of the real worktop, not at the outline of an absent book.
-            var halfPatch = new Vector2(Mathf.Min(.43f, support.Size.X * .5f),
-                Mathf.Min(.32f, support.Size.Z * .5f));
-            var patchCentre = new Vector3(
-                Mathf.Clamp(book.Position.X, support.Position.X + halfPatch.X, support.End.X - halfPatch.X),
-                clothTop + .072f,
-                Mathf.Clamp(book.Position.Z, support.Position.Z + halfPatch.Y, support.End.Z - halfPatch.Y));
-            var target = house.MakeInteractionBox("PhotoWorldFamilyBookTarget", new(2f * halfPatch.X, .14f, 2f * halfPatch.Y),
+            // The open cloth is L-shaped. The photograph and tea tray occupy
+            // the right corner, the writing pad and lamp the left end.
+            var edge = support.End.Z;
+            var patchCentre = new Vector3(.67f, clothTop + .044f, edge - .17f);
+            var target = house.MakeInteractionBox("PhotoWorldFamilyBookTarget", new(.44f, .086f, .34f),
                 patchCentre, "674b45", "urman.fullgame:interaction/pw-book-handoff",
-                "Положить книгу на стол и открыть снимок", rayOnly: true);
+                "Положить альбом", rayOnly: true);
+            target.AddChild(new CollisionShape3D
+            {
+                Name = "OpenTablecloth", Position = new Vector3(-.125f, patchCentre.Y, edge - .51f) - patchCentre,
+                Shape = new BoxShape3D { Size = new(1.15f, .086f, 1.02f) }
+            });
             target.AfterDispatch = async () =>
             {
                 var tree = house.GetTree();
@@ -393,21 +399,24 @@ internal partial class ArrivalPersonalProps : Node3D
             && ResourceLoader.Load<Texture2D>(printBackPath) is { } backTexture)
             AddEnvelopePrintFace(print, backTexture, new(.116f, .080f), front: false);
 
-        var envelopeCenter = envelopePosition + Vector3.Up * .06f;
+        var envelopeCenter = envelopePosition + Vector3.Up * EnvelopeTargetLift;
         var source = house.MakeInteractionBox("WaterPhotoSourceTarget", new(.26f, .14f, .24f),
             envelopeCenter, "cfc4a8", "urman.fullgame:interaction/pw-water-photo-source",
-            "Найти в конверте снимок у мостков", rayOnly: true);
-        var entry = house.MakeInteractionBox("WaterRiverEntryTarget", new(.30f, .16f, .26f),
-            envelopeCenter, "8fa694", "urman.fullgame:interaction/pw-enter-river",
-            "Открыть снимок у мостков", rayOnly: true);
-        var npcAnchor = StyleBenchmarkInteriorFactory.GulsinaAnchor + Vector3.Up * .95f;
+            "Достать снимок мостков", rayOnly: true);
+        // On a return visit the print is already pulled out. Cover it and the
+        // envelope close to the paper so aiming at the cloth beyond them misses.
+        var repeatCenter = things.Transform * envelope.Transform * new Vector3(0f, .012f, .032f);
+        var entry = house.MakeInteractionBox("WaterRiverEntryTarget", new(.30f, .036f, .26f),
+            repeatCenter, "8fa694", "urman.fullgame:interaction/pw-enter-river",
+            "Снова открыть «Дети у мостков»", rayOnly: true);
+        var npcAnchor = StyleBenchmarkInteriorFactory.GulsinaTalkAnchor;
         var talk = house.MakeInteractionBox("WaterPlaceTalkTarget", new(.62f, 1.90f, .46f),
             npcAnchor, "6f6257", "urman.fullgame:interaction/pw-water-place-talk",
-            "Спросить әби о спуске к мосткам",
+            "Спросить о мостках",
             dialogueId: "urman.fullgame:dialogue/pw-water-place", rayOnly: true);
         var permission = house.MakeInteractionBox("WaterPhotoPermissionTarget", new(.62f, 1.90f, .46f),
             npcAnchor, "6f6257", "urman.fullgame:interaction/pw-water-photo-permission",
-            "Получить разрешение на копию снимка",
+            "Попросить копию снимка",
             dialogueId: "urman.fullgame:dialogue/pw-water-photo-permission", rayOnly: true);
         // The same әби keeps the later family-file question. Only one of the
         // three boxes at this anchor is projected at a time, so the ray never
@@ -442,8 +451,11 @@ internal partial class ArrivalPersonalProps : Node3D
         const string backPath = "res://assets/textures/photobook/backs-v1/p-house-back.svg";
         const float envelopeYawDegrees = FamilyBookPlacementYawDegrees + 104f;
         Vector3 envelopePosition = default;
+        // The nearest patch to the album is underneath the tea tray. Keep
+        // the two envelopes separate on the near edge of the tablecloth.
         foreach (var job in FindPhotoEnvelopePositionJobs(house, bookBounds, envelopeWidth, envelopeDepth,
-                     envelopeYawDegrees, position => envelopePosition = position)) yield return job;
+                     envelopeYawDegrees, position => envelopePosition = position,
+                     preferred: new Vector2(-.13f, -2.06f), clothLift: .004f)) yield return job;
         yield return StyleBenchmarkZone.HouseBuildJob("family-book/house-envelope", () =>
         {
             var envelope = new Node3D
@@ -460,7 +472,7 @@ internal partial class ArrivalPersonalProps : Node3D
 
             var envelopePaper = paper.Duplicate() as ShaderMaterial ?? throw new InvalidOperationException(
                 "The family envelope requires the existing paper shader material.");
-            envelopePaper.SetShaderParameter("base_color", Color.FromHtml("c8b184"));
+            envelopePaper.SetShaderParameter("base_color", Color.FromHtml("87bdd5"));
             var body = new MeshInstance3D
             {
                 Name = "EnvelopeBody",
@@ -504,11 +516,11 @@ internal partial class ArrivalPersonalProps : Node3D
                 "Открыть снимок двора", rayOnly: true);
 
             var source = house.MakeInteractionBox("HousePhotoSourceTarget", new(.26f, .14f, .24f),
-                envelopePosition + Vector3.Up * .06f, "cfc4a8",
+                envelopePosition + Vector3.Up * EnvelopeTargetLift, "cfc4a8",
                 "urman.fullgame:interaction/pw-house-photo-source", "Узнать старый снимок собственного двора",
                 rayOnly: true);
             source.SetPresentationEnabled(false);
-            var npcAnchor = StyleBenchmarkInteriorFactory.GulsinaAnchor + Vector3.Up * .95f;
+            var npcAnchor = StyleBenchmarkInteriorFactory.GulsinaTalkAnchor;
             var homeTalk = house.MakeInteractionBox("FirstWorldHomeTalkTarget", new(.62f, 1.90f, .46f),
                 npcAnchor, "6f6257", "urman.fullgame:interaction/pw-first-world-home-talk",
                 "Поговорить о первом возвращении из снимка",

@@ -12,16 +12,18 @@ namespace Urman.Godot;
 /// </summary>
 public partial class PolaroidWall : Control
 {
-    private sealed record Photo(string Path, string Caption, bool Outdoors);
+    private sealed record Photo(string Path, string Caption, bool Outdoors, string? Subject = null);
 
     private static readonly Photo[] Photos =
     {
-        new("res://assets/textures/photobook/p-forest-front-v2.png", "у леса", true),
+        // The school copy and the family print show the same three people.
+        // Keep them three slots apart even when the cycle starts mid-album.
+        new("res://assets/textures/photobook/p-forest-front-v2.png", "у леса", true, "forest"),
         new("res://assets/textures/photobook/p-water-front-v1.png", "у старых мостков", true),
         new("res://assets/textures/photobook/p-house-front-v1.png", "во дворе", true),
+        new("res://assets/textures/photobook/s-school-front-v2.png", "копия из альбома", false, "forest"),
         new("res://assets/textures/photobook/s-garden-front-v1.png", "в саду", true),
         new("res://assets/textures/photobook/s-now-front-v1.png", "дома", false),
-        new("res://assets/textures/photobook/s-school-front-v2.png", "копия из альбома", false),
     };
 
     private const string DevelopShader = """
@@ -51,7 +53,7 @@ public partial class PolaroidWall : Control
     public bool ReducedMotion { get; set; }
     public bool ResponsiveLayout { get; set; }
     public bool OnlyTopCaption { get; set; }
-    private readonly Dictionary<Control, (Vector3 Slot, Tween Arrival)> _placement = new();
+    private readonly Dictionary<Control, (Vector3 Slot, Tween Arrival, string Subject)> _placement = new();
 
     private readonly List<Control> _live = new();
     private readonly RandomNumberGenerator _rng = new();
@@ -111,7 +113,7 @@ public partial class PolaroidWall : Control
         var arrive = CreateTween().SetParallel().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
         arrive.TweenProperty(print, "modulate:a", 1f, .9).SetDelay(stagger);
         if (!ReducedMotion && !ResponsiveLayout) arrive.TweenProperty(print, "position:y", centre.Y - size.Y * .5f, 1.2).SetDelay(stagger);
-        _placement[print] = (slot, arrive);
+        _placement[print] = (slot, arrive, photo.Subject ?? photo.Path);
         if (ResponsiveLayout) PlaceResponsivePrint(print, slot);
         var material = (ShaderMaterial)image.Material;
         if (ReducedMotion) material.SetShaderParameter("develop", 1f);
@@ -137,7 +139,13 @@ public partial class PolaroidWall : Control
         {
             var photo = Photos[_next % Photos.Length];
             _next++;
-            if (ResourceLoader.Exists(photo.Path)) return photo;
+            if (!ResourceLoader.Exists(photo.Path)) continue;
+            // The oldest slot retires before the arriving image develops.
+            var first = _live.Count >= MaxVisible ? 1 : 0;
+            var visible = false;
+            for (var i = first; i < _live.Count; i++)
+                if (_placement[_live[i]].Subject == (photo.Subject ?? photo.Path)) { visible = true; break; }
+            if (!visible) return photo;
         }
         return null;
     }

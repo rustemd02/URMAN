@@ -11,6 +11,60 @@ public partial class JournalUi
     private RichTextLabel? _photoBookImageReaderBody;
     private DocumentImageReader? _photoBookImageReader;
     private Button? _photoBookImageReaderLaunchButton;
+    private Button _fieldPrintCompare = null!;
+
+    private void BindPhotoBookPreview(TextureRect preview, Button inspect, Action open)
+    {
+        inspect.Pressed += open;
+        // Keep the button as the single keyboard/gamepad stop. Wheel and
+        // trackpad gestures must still reach the surrounding scroll view.
+        preview.MouseFilter = Control.MouseFilterEnum.Pass;
+        Vector2? press = null;
+        void ClearPointer()
+        {
+            press = null;
+            preview.MouseDefaultCursorShape = Control.CursorShape.Arrow;
+        }
+        preview.MouseExited += ClearPointer;
+        preview.VisibilityChanged += ClearPointer;
+        inspect.VisibilityChanged += ClearPointer;
+        preview.GuiInput += input =>
+        {
+            if (input is not InputEventMouse mouse || _photoBookActionBusy || _photoBookRefreshing
+                || _notesLoadInProgress || _photoBookReturnSession is not null || _focusedPhotoInspection
+                || IsReadingAlbumImage || inspect.Disabled || !inspect.IsVisibleInTree()
+                || !preview.IsVisibleInTree() || preview.Texture is not { } texture)
+            {
+                ClearPointer();
+                return;
+            }
+
+            // Both previews use KeepAspectCentered. The margins belong to the page.
+            var size = texture.GetSize();
+            if (size.X <= 0f || size.Y <= 0f) return;
+            size *= Mathf.Min(preview.Size.X / size.X, preview.Size.Y / size.Y);
+            if (!new Rect2((preview.Size - size) * .5f, size).HasPoint(mouse.Position)
+                || !_photoBookFrontCard.GetGlobalRect().HasPoint(preview.GetGlobalTransform() * mouse.Position))
+            {
+                ClearPointer();
+                return;
+            }
+            preview.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
+            if (press is { } start && start.DistanceSquaredTo(mouse.Position) > 64f) press = null;
+            if (mouse is not InputEventMouseButton click) return;
+            if (click.ButtonIndex != MouseButton.Left)
+            {
+                press = null;
+                return;
+            }
+            if (click.Pressed) press = click.Position;
+            if (press is null) return;
+            preview.AcceptEvent();
+            if (click.Pressed) return;
+            press = null;
+            open();
+        };
+    }
 
     private void BuildPhotoBookImageReader()
     {
@@ -23,18 +77,25 @@ public partial class JournalUi
         _photoBookImageReaderTitle = new Label
         {
             Name = "PhotoTitleAndOrigin",
+            ThemeTypeVariation = UrmanUiTheme.Heading,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
+        _photoBookImageReaderTitle.AddThemeFontSizeOverride("font_size", 34);
         _photoBookImageReaderHeader.AddChild(_photoBookImageReaderTitle);
         _photoBookImageReaderReturnButton = new Button
         {
             Name = "ReturnToPhotoAlbum",
-            Text = "Вернуться к фотоальбому",
+            Text = "К альбому",
             FocusMode = Control.FocusModeEnum.All
         };
-        var actions = new HFlowContainer { Name = "PhotoReaderActions" };
+        var actions = new HFlowContainer
+        {
+            Name = "PhotoReaderActions", Alignment = FlowContainer.AlignmentMode.Center
+        };
+        actions.AddThemeConstantOverride("h_separation", UrmanUiTheme.Space.L);
         _photoBookImageReaderHeader.AddChild(actions);
         actions.AddChild(_photoBookImageReaderReturnButton);
         _photoBookImageReaderReturnButton.Pressed += () =>
@@ -42,7 +103,31 @@ public partial class JournalUi
             if (_focusedPhotoInspection) Close();
             else ClosePhotoBookImageReader(returnFocus: true);
         };
+        _fieldPrintCompare = new Button { Name = "CompareFieldPrint", Visible = false };
+        actions.AddChild(_fieldPrintCompare);
+        _fieldPrintCompare.Pressed += () =>
+        {
+            if (_photoBookActionBusy || _notesLoadInProgress || !_fieldPrintCompare.IsVisibleInTree()
+                || _photoBookSelectedId != "P-FOREST") return;
+            var source = _photoBookImageReaderLaunchButton;
+            OpenPhotoFrontReader(_photoBookImageReader?.ComparingImages != true);
+            _photoBookImageReaderLaunchButton = source;
+            if (_fieldPrintCompare.IsVisibleInTree()) _fieldPrintCompare.GrabFocus();
+        };
         BuildFocusedPhotoActions(actions);
+        foreach (var action in actions.GetChildren().OfType<Button>())
+        {
+            action.ThemeTypeVariation = UrmanUiTheme.ChoiceButton;
+            action.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
+            action.CustomMinimumSize = new Vector2(0, 44);
+            action.AddThemeFontOverride("font", UrmanUiTheme.BodyBoldFont);
+            action.AddThemeFontSizeOverride("font_size", 25);
+            action.AddThemeColorOverride("font_color", new Color("f5e8ce"));
+        }
+        _photoBookImageReaderHeader.AddChild(new Control
+        {
+            CustomMinimumSize = new Vector2(0, 4), MouseFilter = Control.MouseFilterEnum.Ignore
+        });
         _photoBookPage.AddChild(_photoBookImageReaderHeader);
 
         _photoBookImageReaderBody = new RichTextLabel
@@ -57,6 +142,7 @@ public partial class JournalUi
         _photoBookPage.AddChild(_photoBookImageReaderBody);
         _photoBookImageReader = DocumentImageReader.Attach(_photoBookImageReaderBody);
         _photoBookImageReader.Name = "PhotoFrontImageReader";
+        _photoBookImageReader.UseFamilyPhotoLayout();
     }
 
     private void RefreshPhotoBookImageReaderAction(RuntimeBridge.PhotoBookPhoto photo)
@@ -68,8 +154,7 @@ public partial class JournalUi
             var available = path is not null && PhotoBookFrontTexture(_bridge, photo.PhotoId) is not null;
             frontButton.Visible = available;
             frontButton.Disabled = !available;
-            frontButton.Text = photo.PhotoId == "P-FOREST" && _bridge?.HasForestFieldPrint == true
-                ? "Сравнить со своим снимком" : "Рассмотреть снимок";
+            frontButton.Text = "Рассмотреть";
         }
 
         if (_photoBookInspectBackButton is { } backButton
@@ -85,16 +170,17 @@ public partial class JournalUi
             {
                 var currentPhoto = bridge.PhotoBookPhotos()
                     .FirstOrDefault(candidate => candidate.PhotoId == photo.PhotoId);
-                available = currentPhoto is not null
-                    && IsReadableAuthoredPhotoBack(currentPhoto)
-                    && PhotoBookBackTexture(currentPhoto.PhotoId) is not null;
+                available = PhotoBookBackTexture(currentPhoto) is not null;
             }
             backButton.Visible = available;
             backButton.Disabled = !available;
         }
     }
 
-    private void OpenSelectedPhotoBookFrontReader()
+    private void OpenSelectedPhotoBookFrontReader() =>
+        OpenPhotoFrontReader(_bridge?.CurrentPhotoBookVisitPhotoId == "P-FOREST");
+
+    private void OpenPhotoFrontReader(bool compareField)
     {
         if (!_screen.Visible || !_photoBookPage.Visible || _tabs.CurrentTab != PhotoBookTabIndex
             || _photoBookSelectedId is not { } selectedId
@@ -115,30 +201,37 @@ public partial class JournalUi
         }
 
         CloseBookInspection();
-        var description = string.IsNullOrWhiteSpace(photo.FrontBrief) ? photo.Title : photo.FrontBrief!;
+        var description = string.IsNullOrWhiteSpace(photo.FrontBrief) ? photo.Title : _photoBookFrontBrief.Text;
+        if (!string.IsNullOrWhiteSpace(photo.OriginLabel)) description += "\n\n" + photo.OriginLabel;
         body.Text = photo.Title + "\n\n" + description;
-        if (_photoBookImageReaderTitle is { } titleLabel)
-        {
-            var origin = string.IsNullOrWhiteSpace(photo.OriginLabel)
-                ? string.Empty
-                : $"\nПроисхождение: {photo.OriginLabel}.";
-            titleLabel.Text = photo.Title + origin;
-        }
+        if (_photoBookImageReaderTitle is { } titleLabel) titleLabel.Text = photo.Title;
         reader.SetImages(new[]
         {
             new DocumentImageContent(photo.PhotoId, path, description)
         });
         if (photo.PhotoId == "S-NOW") reader.OverrideImageTexture(front);
-        if (photo.PhotoId == "P-FOREST" && bridge.DevelopForestFieldPrint() is { } fieldPrint)
-            reader.CompareWith(fieldPrint, "Снимок Айдара · за корнями", "Семейная фотография");
+        else if (photo.HasTideMark) reader.OverrideImageTexture(front, WaterPrint.CloseUpMaterial(dried: true));
+        var fieldPhoto = photo.PhotoId == "P-FOREST" && bridge.HasForestFieldPrint;
+        if (compareField && fieldPhoto && bridge.DevelopForestFieldPrint() is { } fieldPrint)
+            reader.CompareWith(fieldPrint, "Снимок Айдара", "Семейный снимок");
+        _fieldPrintCompare.Visible = fieldPhoto && bridge.CurrentPhotoBookVisitPhotoId != "P-FOREST"
+            && !_focusedPhotoInspection;
+        _fieldPrintCompare.Text = reader.ComparingImages ? "Только семейный снимок" : "Сравнить с моим";
         _photoBookImageReaderLaunchButton = _photoBookInspectFrontButton;
         _photoBookRightPane.Visible = false;
         if (_photoBookAlbumSplit is { } albumSplit && GodotObject.IsInstanceValid(albumSplit))
             albumSplit.Visible = false;
         header.Visible = true;
-        RefreshCloseHint();
         reader.ShowPicture(true);
         _focusedPhotoBack = false;
+        // A restored field print and a fresh exposure share the same W01
+        // comparison. Missing or undecodable prints keep the ordinary reader.
+        if (!_focusedPhotoInspection && HoldingFieldPrint)
+        {
+            BeginFocusedPhotoInspection();
+            return;
+        }
+        RefreshCloseHint();
         RefreshFocusedPhotoInspection();
     }
 
@@ -158,28 +251,23 @@ public partial class JournalUi
 
         var photo = bridge.PhotoBookPhotos()
             .FirstOrDefault(candidate => candidate.PhotoId == selectedId);
-        if (photo is null || !IsReadableAuthoredPhotoBack(photo)
-            || !PhotoBookBackImages.TryGetValue(photo.PhotoId, out var authoredBack)
-            || !ResourceLoader.Exists(authoredBack.Path)
-            || PhotoBookBackTexture(photo.PhotoId) is null)
+        if (photo is null || PhotoBookBackTexture(photo) is null
+            || !PhotoBookBackImages.TryGetValue(photo.PhotoId, out var authoredBack))
         {
             if (photo is not null) RefreshPhotoBookImageReaderAction(photo);
             return;
         }
 
         CloseBookInspection();
+        _fieldPrintCompare.Visible = false;
         body.Text = authoredBack.Caption;
-        if (_photoBookImageReaderTitle is { } titleLabel)
-        {
-            var origin = string.IsNullOrWhiteSpace(photo.OriginLabel)
-                ? string.Empty
-                : $"\nПроисхождение: {photo.OriginLabel}.";
-            titleLabel.Text = photo.Title + origin;
-        }
+        if (_photoBookImageReaderTitle is { } titleLabel) titleLabel.Text = photo.Title + " · оборот";
         reader.SetImages(new[]
         {
             new DocumentImageContent(photo.PhotoId, authoredBack.Path, authoredBack.Caption)
         });
+        if (ResourceLoader.Exists(LeafStock) && ResourceLoader.Load<Texture2D>(LeafStock) is { } paper)
+            reader.PresentPrintReverse(paper, _accessibility.HighContrast);
         _photoBookImageReaderLaunchButton = _photoBookInspectBackButton;
         _photoBookRightPane.Visible = false;
         if (_photoBookAlbumSplit is { } albumSplit && GodotObject.IsInstanceValid(albumSplit))
@@ -191,14 +279,11 @@ public partial class JournalUi
         RefreshFocusedPhotoInspection();
     }
 
-    private static bool IsReadableAuthoredPhotoBack(RuntimeBridge.PhotoBookPhoto photo) =>
-        photo.BackRead
-        && PhotoBookBackImages.TryGetValue(photo.PhotoId, out var authoredBack)
-        && string.Equals(photo.BackTextRu, authoredBack.Caption, StringComparison.Ordinal);
-
-    private static Texture2D? PhotoBookBackTexture(string photoId)
+    internal static Texture2D? PhotoBookBackTexture(RuntimeBridge.PhotoBookPhoto? photo)
     {
-        if (!PhotoBookBackImages.TryGetValue(photoId, out var authoredBack)
+        if (photo is not { BackRead: true }
+            || !PhotoBookBackImages.TryGetValue(photo.PhotoId, out var authoredBack)
+            || !string.Equals(photo.BackTextRu, authoredBack.Caption, StringComparison.Ordinal)
             || !ResourceLoader.Exists(authoredBack.Path))
             return null;
         return ResourceLoader.Load<Texture2D>(authoredBack.Path);
@@ -206,6 +291,7 @@ public partial class JournalUi
 
     private void ClosePhotoBookImageReader(bool returnFocus = false)
     {
+        if (GodotObject.IsInstanceValid(_fieldPrintCompare)) _fieldPrintCompare.Visible = false;
         var wasFocused = _focusedPhotoInspection;
         EndFocusedPhotoInspection();
         var readerWasOpen = _photoBookImageReaderHeader?.Visible == true

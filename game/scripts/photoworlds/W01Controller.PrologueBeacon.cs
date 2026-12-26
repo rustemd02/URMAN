@@ -13,6 +13,12 @@ public partial class W01Controller
     private OmniLight3D? _phoneSnowBounce;
     private StandardMaterial3D? _crossingBeaconLens, _lostPhoneDisplay;
     private Label3D? _lostCaller;
+    private double _lostPhoneReadAt = -1;
+    private Camera3D? _keypadView, _keypadReturn;
+    private Transform3D _keypadViewStart;
+    private string HutRadioCaption => _accessibility.Subtitles
+        ? _accessibility.AudioDescriptions ? "[Радио в сторожке] «Айдар…»" : "Из сторожки — «Айдар…»"
+        : _accessibility.AudioDescriptions ? "[Из сторожки сквозь треск радио зовут Айдара]" : string.Empty;
     private static Vector3 LostPhonePoint => PrologueRoutePoint(28.7f, -.7f, .022f);
 
     private void BuildBeacons(Node3D owner)
@@ -125,31 +131,16 @@ public partial class W01Controller
             RuralPropGeometry.Tube(crossing, "BailRail", gripTop + side, gripFront + side, .009f, brass, 8);
         }
         RuralPropGeometry.Tube(crossing, "CarryGrip", gripTop - gripSide, gripTop + gripSide, .014f, wornIron, 8);
-        // Six compressed pairs arrive at the lamp; the long narrow trough records
-        // the heavy object being dragged before it was dropped in the snow.
+        // A shorter stride and a planted pair where the walker set the lamp down.
         var prints = new Node3D { Name = "PairedPressedFootprints" };
         set.AddChild(prints);
-        for (var pair = 0; pair < 6; pair++)
-        {
-            var z = 2.45f - pair * .43f;
-            foreach (var side in new[] { -.105f, .105f })
-            {
-                var at = crossingAt - tangent * z + across * side;
-                at.Y = ForestGroundHeight(at.X, at.Z) - .008f;
-                var depression = Ball(prints, $"PressedBoot_{pair}_{side}", at, new Vector3(.115f, .022f, .24f), print);
-                depression.Quaternion = Basis.LookingAt(tangent, Vector3.Up).GetRotationQuaternion();
-                var rimAt = at + Vector3.Up * .014f;
-                var lip = Ball(prints, $"SnowLip_{pair}_{side}", rimAt, new Vector3(.132f, .014f, .26f), snow);
-                lip.Quaternion = Basis.LookingAt(tangent, Vector3.Up).GetRotationQuaternion();
-            }
-        }
-        var rutStart = crossingAt - tangent * 2.75f - across * .33f;
-        var rutEnd = crossingAt - tangent * .14f - across * .12f;
-        rutStart.Y = ForestGroundHeight(rutStart.X, rutStart.Z) + .012f;
-        rutEnd.Y = ForestGroundHeight(rutEnd.X, rutEnd.Z) + .012f;
-        var rut = Ball(prints, "NarrowDragFurrow", (rutStart + rutEnd) * .5f - Vector3.Up * .014f,
-            new Vector3(.085f, .013f, rutStart.DistanceTo(rutEnd)), print);
-        rut.Quaternion = Basis.LookingAt(rutEnd-rutStart, Vector3.Up).GetRotationQuaternion();
+        var soles = new List<Transform3D>();
+        foreach (var (back, side, yaw) in new[] {
+            (2.76f, .12f, .13f), (2.17f, -.10f, -.07f), (1.62f, .13f, .08f),
+            (1.10f, -.09f, -.12f), (.62f, .16f, .21f), (.48f, -.14f, -.28f) })
+            soles.Add(BootPose(crossingAt - tangent * back + across * side,
+                tangent.Rotated(Vector3.Up, yaw), 1f));
+        AddBootPrints(prints, soles, false);
         // Keep shadow-casting emitters beyond the convex lens and the brass rim.
         var crossingSource = lens.Position + beamDir * .065f;
         _crossingBeaconLight = LampLight(crossing, "HandLampSpotlight", crossingSource, crossingTarget,
@@ -163,7 +154,7 @@ public partial class W01Controller
             Basis = Basis.LookingAt(-towardsHut, Vector3.Up) * new Basis(Vector3.Right, .185f)
         };
         set.AddChild(phone);
-        Ball(phone, "SnowUnderEarpiece", new(0,-.021f,-.049f), new(.126f,.036f,.105f), snow);
+        Ball(phone, "SnowUnderEarpiece", new(0,-.021f,-.049f), new(.068f,.032f,.082f), snow);
         var shell = new StandardMaterial3D { AlbedoColor = new("172332"), Roughness = .58f };
         var bezel = new StandardMaterial3D { AlbedoColor = new("adb4af"), Roughness = .45f, Metallic = .33f };
         var rubber = new StandardMaterial3D { AlbedoColor = new("394558"), Roughness = .87f };
@@ -192,8 +183,18 @@ public partial class W01Controller
         Board(phone, "Rocker", new(.019f,.0045f,.014f), new(0,.017f,0), bezel);
         for (var row = 0; row < 4; row++)
         for (var col = -1; col <= 1; col++)
-            Board(phone, "RubberKey", new(.017f,.0045f,.011f),
-                new(col*.0205f,.017f,.016f+row*.014f), rubber);
+        {
+            var keyAt = new Vector3(col * .0205f, .017f, .016f + row * .014f);
+            Board(phone, "RubberKey", new(.017f,.0045f,.011f), keyAt, rubber);
+            // Small markings only need to draw during a close inspection.
+            phone.AddChild(new Label3D
+            {
+                Text = "123456789*0#"[row * 3 + col + 1].ToString(), Font = UrmanUiTheme.BodyBoldFont,
+                FontSize = 32, PixelSize = .00026f, OutlineSize = 0, Modulate = new Color("e0e5df"),
+                Position = keyAt + Vector3.Up * .0026f, RotationDegrees = new(-90f, 0, 0),
+                VisibilityRangeEnd = .6f, DoubleSided = false
+            });
+        }
 
         // Only real geometry catches the reflected light. No billboard or glow disc.
         _phoneSnowBounce = new OmniLight3D
@@ -203,6 +204,48 @@ public partial class W01Controller
             OmniAttenuation = 1.05f, ShadowEnabled = false
         };
         phone.AddChild(_phoneSnowBounce);
+        // Only offer the keypad once the call on Aidar's own phone is over.
+        // The small lit screen can be inspected without interrupting the walk.
+        var read = new InteractionTarget
+        {
+            Name = "ReadKeypad", InteractionId = "urman.fullgame:local/read-keypad",
+            Prompt = "Рассмотреть телефон", ShowPromptInPrologue = true,
+            CollisionLayer = 4, CollisionMask = 0, PresentationRepeatAvailable = () => true,
+            PresentationGate = () => _nightmareMoodApplied && !_nightmareClimax && _loop == Loop.Receiver
+                && !PhoneVisible && _keypadView is null && phone.IsVisibleInTree(),
+            PresentationRepeat = () =>
+            {
+                if (_prologueHudOwner is not { } player) return;
+                _lostPhoneReadAt = _nightmareElapsed;
+                if (GetViewport().GetCamera3D() is { } eyes && eyes == player.GetNodeOrNull<Camera3D>("Head/Camera3D"))
+                {
+                    _keypadReturn = eyes;
+                    _keypadViewStart = eyes.GlobalTransform;
+                    _keypadView = new Camera3D
+                    {
+                        Name = "ReadLostPhoneScreen", Near = .02f, Fov = 53,
+                        Position = new(-.028f, .242f, .083f), RotationDegrees = new(-70f, -19f, 0)
+                    };
+                    phone.AddChild(_keypadView);
+                    _keypadView.MakeCurrent();
+                }
+                // The handset can already be lowered while the call from
+                // the hut is still audible. Keep both lines on the same HUD.
+                var call = HutRadioCaption;
+                var thought = _accessibility.AudioDescriptions || _keypadView is null
+                    ? "На телефоне бабая — «Айдар»." : "Бабаев телефон…";
+                var reading = call.Length != 0 && player.CurrentRemark.StartsWith(call, StringComparison.Ordinal)
+                    ? $"{call}\n{thought}" : thought;
+                player.ShowRemark(string.Empty, reading);
+            }
+        };
+        phone.AddChild(read);
+        read.AddChild(new CollisionShape3D
+        {
+            // The prologue hides the reticle. Give the same margin from
+            // either end of the handset, even on the sloping snow.
+            Position = new(0, .12f, 0), Shape = new SphereShape3D { Radius = .44f }
+        });
     }
 
     // The answering beam starts on the boards in front of the player.
@@ -230,7 +273,9 @@ public partial class W01Controller
     {
         if (_prologueBeaconSet is not { } set || !GodotObject.IsInstanceValid(set)) return;
         var rise = crossing ? Mathf.SmoothStep(0f, .72f, (float)age) : 0f;
-        var afterglow = _loop == Loop.Receiver ? 1f-Mathf.SmoothStep(1.4f,2.3f,(float)age) : 0f;
+        var afterglow = _loop == Loop.Receiver ? 1f-Mathf.SmoothStep(9f,12f,(float)age) : 0f;
+        if (_loop == Loop.Receiver && _lostPhoneReadAt >= 0)
+            afterglow = Mathf.Max(afterglow, 1f - Mathf.SmoothStep(4f, 5f, (float)(_nightmareElapsed - _lostPhoneReadAt)));
         var display = Mathf.Max(rise, afterglow);
         float beat = (float)age % RingPeriod;
         var pulse = _accessibility.ReducedMotion ? .7f : (1-Mathf.SmoothStep(1.5f,2.1f,beat))
@@ -242,14 +287,47 @@ public partial class W01Controller
             else if (_crossingLamp is { } body) body.Transform = Transform3D.Identity;
         }
         if (_crossingBeaconLens is { } glass) glass.EmissionEnergyMultiplier = .06f + 1.46f*rise;
-        if (_lostPhoneDisplay is { } lcd) lcd.EmissionEnergyMultiplier = display * (1.22f + .89f * pulse);
+        // The pulsing pool guides the approach. At reading distance it
+        // swamps the LCD and the snow, so use the steady backlight.
+        bool inspecting = _keypadView is not null;
+        if (_lostPhoneDisplay is { } lcd)
+            lcd.EmissionEnergyMultiplier = inspecting ? .51f : display * (1.22f + .89f * pulse);
         if (_lostCaller is { } caller) caller.Visible = display > .25f;
         if (_phoneSnowBounce is { } bounce)
         {
             bounce.Visible = display > 0;
-            bounce.LightEnergy = display * (.064f + .17f * pulse);
+            bounce.LightEnergy = inspecting ? .009f : display * (.064f + .17f * pulse);
         }
     }
 
-    private void ResetBeacons() => TickBeacons(false, 3);
+    private void UpdateKeypadView()
+    {
+        if (_keypadView is not { } view) return;
+        // A step or a turn is enough to put the phone back out of focus.
+        // Never hold the player, move the scene prop or take over a new camera.
+        if (_loop != Loop.Receiver || _nightmareElapsed - _lostPhoneReadAt >= 3.25
+            || !IsInstanceValid(view) || !view.Current
+            || _keypadReturn is not { } eyes || !IsInstanceValid(eyes) || !eyes.IsInsideTree()
+            || eyes.GlobalPosition.DistanceSquaredTo(_keypadViewStart.Origin) > .16f * .16f
+            || eyes.GlobalBasis.Z.Dot(_keypadViewStart.Basis.Z) < .99f)
+            EndKeypadView();
+    }
+
+    private void EndKeypadView()
+    {
+        if (_keypadView is { } view && IsInstanceValid(view))
+        {
+            if (view.IsInsideTree() && view.Current && _keypadReturn is { } eyes
+                && IsInstanceValid(eyes) && eyes.IsInsideTree()) eyes.MakeCurrent();
+            view.QueueFree();
+        }
+        _keypadReturn = _keypadView = null;
+    }
+
+    private void ResetBeacons()
+    {
+        EndKeypadView();
+        _lostPhoneReadAt = -1;
+        TickBeacons(false, 8);
+    }
 }

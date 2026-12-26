@@ -516,6 +516,33 @@ public partial class W03Controller
         BuildFrameAtAnchor("H03PassageFrame", "H03", blueAccents: false);
         BuildPortalFrame("H02PassageExitFrame", new Vector3(-25f, 0f, 30f), 0f, blueAccents: true);
         BuildPortalFrame("H03PassageExitFrame", new Vector3(-25f, 0f, 48f), 180f, blueAccents: false);
+        BuildHouseReturnPrint();
+    }
+
+    private void BuildHouseReturnPrint()
+    {
+        // H08 is an inspection point, not another walk-through link. Mount the
+        // album image just beyond the existing ray target, facing the trail.
+        var frame = BuildFrameAtAnchor("H08ReturnFrame", "H08", blueAccents: true);
+        frame.Position += frame.Basis.Z * .48f;
+        var body = frame.GetNode<StaticBody3D>("TimberGateStructure");
+        var timber = RuralPropMaterials.Surface("wood", "765a43");
+        foreach (var y in new[] { .91f, 1.59f })
+            AddSolidBlock(body, y < 1f ? "LowerRail" : "UpperRail",
+                new Vector3(1.96f, .105f, .10f), new Vector3(0f, y, 0f), timber);
+        AddSolidBlock(body, "PrintMount", new Vector3(1.42f, 1f, .045f),
+            new Vector3(0f, 1.25f, -.072f), SolidMaterial("f5e6c6", .95f));
+        if (JournalUi.PhotoBookFrontTexture("P-HOUSE") is not { } photo) return;
+        var paper = SolidMaterial("ffffff", .92f);
+        paper.AlbedoTexture = photo;
+        frame.AddChild(new MeshInstance3D
+        {
+            Name = "FamilyYardPrint",
+            Position = new Vector3(0f, 1.27f, -.098f),
+            Rotation = new Vector3(0f, Mathf.Pi, 0f),
+            Mesh = new QuadMesh { Size = new Vector2(1.30f, .86f) },
+            MaterialOverride = paper
+        });
     }
 
     private void BuildHouseYardFences()

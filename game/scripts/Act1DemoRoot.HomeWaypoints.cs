@@ -28,6 +28,10 @@ public partial class Act1DemoRoot
         StyleBenchmarkInteriorFactory.PcApproach
     ]);
 
+    // Each family conversation has its own target at the same seat.
+    private static bool IsGulsinaTarget(Vector3 localTarget) =>
+        localTarget.DistanceSquaredTo(StyleBenchmarkInteriorFactory.GulsinaTalkAnchor) < .02f * .02f;
+
     private static Vector3? HomeKitchenAisle(Vector3 feet)
     {
         if (feet.Z < ZalBack)
@@ -139,7 +143,7 @@ public partial class Act1DemoRoot
         {
             if (feet.X < 4f && (bedroom || goal.Z > ZalBack) && HomeKitchenAisle(feet) is { } passage)
             {
-                label = "Пройдите в зал";
+                label = feet.Z < ZalBack ? "Пройдите в зал" : "Обойдите стол";
                 waypoint = home.ToGlobal(passage);
                 return true;
             }
@@ -148,7 +152,7 @@ public partial class Act1DemoRoot
             if (!bedroom && goal.X < walk[1].X && goal.Z > -1f
                 && feet.X > walk[2].X && feet.X < 4f && feet.Z < 0f)
             {
-                label = exit ? "К выходу из дома" : "Пройдите в зал";
+                label = exit ? "К выходу из дома" : IsGulsinaTarget(goal) ? "К Гөлсинә" : "К столу";
                 waypoint = home.ToGlobal(new Vector3(0f, .05f, .12f));
                 return true;
             }
@@ -170,14 +174,36 @@ public partial class Act1DemoRoot
             if (!exit && !bedroom && goal.X > walk[1].X && goal.Z < LobbyBack
                 && feet.X > ZalWest && feet.X < walk[1].X - .17f && feet.Z > .10f && feet.Z < LobbyBack)
             {
-                label = "Пройдите в зал";
+                // After speaking to Gulsina the player may already be past
+                // the turn. Don't point back at the doorway from a clear aisle.
+                if (target.Name == "PhotoWorldFamilyBookTarget")
+                {
+                    var from = new Vector2(feet.X, feet.Z);
+                    var to = new Vector2(goal.X, goal.Z);
+                    bool Clears(Vector3 anchor)
+                    {
+                        var centre = new Vector2(anchor.X, anchor.Z);
+                        return centre.DistanceSquaredTo(Geometry2D.GetClosestPointToSegment(centre, from, to))
+                            > .66f * .66f;
+                    }
+                    if (Clears(StyleBenchmarkInteriorFactory.GulsinaAnchor)
+                        && Clears(StyleBenchmarkInteriorFactory.FamilyChairAnchor)) return false;
+                    label = "К столу";
+                }
+                else label = "Пройдите в зал";
                 waypoint = home.ToGlobal(walk[1]);
                 return true;
             }
             // Once aligned with the opening, aim through it at the visible
             // door. The last approach point is beside the player at this turn.
-            var atLobby = offset < .30f || inLobby
-                || (exit && feet.Z >= walk[0].Z - .3f && offset <= LobbyPassage * .5f - .35f);
+            var atLobby = offset < .30f || inLobby;
+            if (exit && feet.Z >= walk[0].Z - .3f && feet.Z <= LobbyBack && goal.Z > LobbyBack)
+            {
+                // Check the line to the door where it crosses the jamb. On a
+                // diagonal approach the player's current X can still be outside.
+                var jambX = Mathf.Lerp(feet.X, goal.X, (LobbyBack - feet.Z) / (goal.Z - feet.Z));
+                atLobby |= Mathf.Abs(jambX - LobbyAxis) <= LobbyPassage * .5f - .35f;
+            }
             if (!bedroom && (feet.Z < 1.5f || feet.X < .55f)
                 && (!exit || atLobby || (feet.Z < 0f && feet.X < walk[1].X))) return false;
             if (bedroom && feet.Z < 1.55f && HomeStairAisle(feet) is { } aisle)

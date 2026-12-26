@@ -3,7 +3,7 @@
     {
       "addressId": "ADR-BABAI",
       "title": "Дом бабая и әби",
-      "subtitle": "Кара-Урман · место, где меня ждут"
+      "subtitle": "Улица Тукая, 17"
     },
     {
       "addressId": "ADR-FAP",
@@ -35,7 +35,7 @@
     {
       "zoneId": "house_old_pc",
       "title": "Дом бабая и әби",
-      "subtitle": "Тепло родного дома",
+      "subtitle": "Улица Тукая, 17",
       "key": "ADR-BABAI"
     },
     {

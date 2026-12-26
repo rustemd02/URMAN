@@ -24,7 +24,7 @@ public partial class MilashMarket : Node3D
         _bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
         _skipShopMusic = DisplayServer.GetName() == "headless";
         VisibilityChanged += () => { if (!IsVisibleInTree()) StopShopMusic(); };
-        yield return BuildShell;
+        foreach (var job in BuildShellJobs()) yield return job;
         yield return BuildCheckout;
         foreach (var job in BuildShelfJobs()) yield return job;
         yield return BuildSurveillance;

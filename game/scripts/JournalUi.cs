@@ -16,8 +16,6 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
     private RichTextLabel _body = null!;
     private DocumentImageReader _images = null!;
     private Label _source = null!;
-    private Label _objective = null!;
-    private Label _vocabularySummary = null!;
     private VBoxContainer _tasks = null!;
     private Button _photoWorldHintButton = null!;
     private Label _photoWorldHintText = null!;
@@ -28,6 +26,7 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
     private ScrollContainer _overview = null!;
     private ScrollContainer _comparison = null!;
     private readonly OptionButton[] _sourcePickers = new OptionButton[2];
+    private readonly Button[] _sourceReadButtons = new Button[2];
     private readonly PanelContainer[] _recordCards = new PanelContainer[2];
     private readonly Label[] _recordCardTitles = new Label[2];
     private readonly Label[] _recordCardQuotes = new Label[2];
@@ -65,21 +64,27 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
 
     public override void _Ready()
     {
+        SetProcessInput(false);
         AddToGroup("journal_ui");
         _foley = UiFoley.Attach(this);
         AddToGroup(AccessibilityPresentation.TargetGroup);
         _screen = GetNode<Control>("Screen");
         _book = GetNode<Control>("Screen/Book");
         _entries = GetNode<ItemList>("Screen/Book/Layout/WorkArea/Entries");
+        _entries.AddThemeFontSizeOverride("font_size", 22);
         _title = GetNode<Label>("Screen/Book/Layout/WorkArea/Reader/Title");
         _body = GetNode<RichTextLabel>("Screen/Book/Layout/WorkArea/Reader/Body");
+        _body.AddThemeFontSizeOverride("normal_font_size", UrmanUiTheme.Size.WorldPrompt);
         _images = DocumentImageReader.Attach(_body);
         _source = GetNode<Label>("Screen/Book/Layout/WorkArea/Reader/Source");
         _source.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _objective = GetNode<Label>("Screen/Book/Layout/Overview/Contents/Objective");
-        _vocabularySummary = GetNode<Label>("Screen/Book/Layout/Overview/Contents/Vocabulary");
+        _source.GetParent().MoveChild(_source, _title.GetIndex() + 1);
+        // The tab names the page. Learned words have their own searchable tab.
+        GetNode<Label>("Screen/Book/Layout/Overview/Contents/Objective").Hide();
+        GetNode<Label>("Screen/Book/Layout/Overview/Contents/Vocabulary").Hide();
         _tasks = GetNode<VBoxContainer>("Screen/Book/Layout/Overview/Contents/TaskList");
         _close = GetNode<Button>("Screen/Book/Layout/Header/Close");
+        _close.AddThemeFontSizeOverride("font_size", UrmanUiTheme.Size.Button);
         _excerpts = SourceExcerptSelection.Attach(_body, _close);
         _excerpts.SelectionModeChanged += _ => RefreshCloseHint();
         RefreshCloseHint();
@@ -88,14 +93,13 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         BuildVocabularyUi();
         BuildInventoryUi();
         BuildPhotoBookUi();
+        BuildTaskSpread();
         BuildPhotoWorldHintUi();
+        BuildJournalNavigation();
         _close.Pressed += Close;
         _entries.ItemSelected += SelectEntry;
         BindRefitSignal();
-        if (FindPlayer() is { } player)
-        {
-            ApplyAccessibilitySettings(player.Accessibility);
-        }
+        ApplyAccessibilitySettings(FindPlayer()?.Accessibility ?? AccessibilitySettingsSnapshot.Default);
     }
 
     public void ApplyAccessibilitySettings(AccessibilitySettingsSnapshot settings)
@@ -103,28 +107,53 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         _accessibility = settings;
         RefitToViewport();
         AccessibilityPresentation.ApplyToControl(_book, settings);
+        ApplyNotebookPresentation();
         ApplyVocabularyPresentation();
-        ApplyPhotoBookZoomPresentation(settings);
-        // ACT1-UI.4: colours and tab plates come from the shared theme; the
-        // accessibility pass above already scaled tabs, pickers and the editor.
+        ApplyPhotoBookPresentation(settings);
+        ApplyJournalNavigation();
+        FitTaskSpread();
         _excerpts?.ApplyPresentation();
         _map?.ApplyAccessibilitySettings(settings);
+    }
+
+    internal static bool JournalOpensBook(RuntimeBridge bridge, PlayerMission? mission, out string? photoId)
+    {
+        photoId = bridge.CurrentPhotoBookVisitPhotoId
+            ?? (mission is { BookAction: not PlayerBookAction.None } ? mission.BookPhotoId : null);
+        return bridge.CanInspectReceivedPhotoBook
+            && (photoId is not null || mission is { InteractionId: null, AnchorPath: null });
+    }
+
+    public override void _Input(InputEvent inputEvent)
+    {
+        // A focused control can consume the event before the player sees it.
+        // Observe the device without taking the event away from that control.
+        if (!_screen.Visible || FindPlayer() is not { } player) return;
+        var previous = player.CurrentInputDevice;
+        player.ObserveInputDevice(inputEvent);
+        if (previous == player.CurrentInputDevice) return;
+        RefreshCloseHint();
+        RefreshQuickAccessLabels();
+        RefreshJournalNavigation();
     }
 
     public override void _UnhandledInput(InputEvent inputEvent)
     {
         if (inputEvent.IsActionPressed("inventory"))
         {
+            FindPlayer()?.ObserveInputDevice(inputEvent);
             ToggleQuickAccessPage(6);
             GetViewport().SetInputAsHandled();
         }
         else if (inputEvent.IsActionPressed("map"))
         {
+            FindPlayer()?.ObserveInputDevice(inputEvent);
             ToggleQuickAccessPage(3);
             GetViewport().SetInputAsHandled();
         }
         else if (inputEvent.IsActionPressed("journal"))
         {
+            FindPlayer()?.ObserveInputDevice(inputEvent);
             if (_screen.Visible)
             {
                 Close();
@@ -133,10 +162,7 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
                      && GetTree().GetFirstNodeInGroup("runtime_bridge") is RuntimeBridge bridge)
             {
                 var mission = CurrentPlayerMission(bridge);
-                var photoId = bridge.CurrentPhotoBookVisitPhotoId ?? mission?.BookPhotoId;
-                if (bridge.CanInspectReceivedPhotoBook
-                    && (photoId is not null
-                        || mission is { InteractionId: null, AnchorPath: null }))
+                if (JournalOpensBook(bridge, mission, out var photoId))
                     OpenPhotoBook(bridge, photoId);
                 else
                 {
@@ -149,7 +175,8 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         }
         else if (_screen.Visible && inputEvent.IsActionPressed("ui_cancel"))
         {
-            if (IsReadingAlbumImage) ClosePhotoBookImageReader(returnFocus: true);
+            if (_bookInspectionView is not null) ReturnFromBookInspection();
+            else if (IsReadingAlbumImage) ClosePhotoBookImageReader(returnFocus: true);
             else if (IsPhotoBookReturnConfirmationCurrent()) CancelPhotoBookReturn();
             else Close();
             GetViewport().SetInputAsHandled();
@@ -170,6 +197,7 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         if (_bridge is not null) _bridge.RuntimeStateChanged -= OnRuntimeStateChanged;
         _bridge = bridge;
         _bridge.RuntimeStateChanged += OnRuntimeStateChanged;
+        PrepareJournalSections();
         ResetPhotoWorldHintDisclosure();
         if (selectedEntryId is not null)
         {
@@ -211,13 +239,20 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         FocusCurrentPage();
     }
 
-    private bool IsReadingAlbumImage => !_focusedPhotoInspection
+    // The full-size field comparison belongs to the album. Unlike holding a
+    // single print at the table, Cancel returns to the selected album page.
+    private bool IsReadingAlbumImage => (!_focusedPhotoInspection || HoldingFieldPrint)
         && _photoBookImageReaderHeader?.IsVisibleInTree() == true;
 
-    private void RefreshCloseHint() => _close.Text =
-        $"Закрыть {InputBindingService.ActionHint("journal", false)} / {InputBindingService.ActionHint("journal", true)}"
-        + (_excerpts.Selecting ? "" : IsReadingAlbumImage || IsPhotoBookReturnConfirmationCurrent()
-            ? "    Назад [Esc]" : " / [Esc]");
+    private void RefreshCloseHint()
+    {
+        var gamepad = FindPlayer()?.CurrentInputDevice == "gamepad";
+        var cancel = MainMenuUi.CancelHint(gamepad);
+        var journal = InputBindingService.ActionHint("journal", gamepad);
+        var back = _excerpts.Selecting || _bookInspectionView is not null || IsReadingAlbumImage || IsPhotoBookReturnConfirmationCurrent();
+        _close.Text = $"Закрыть   {(back ? journal : cancel).Trim('[', ']')}";
+        _close.TooltipText = back ? $"Назад {cancel}" : $"Закрыть {journal}";
+    }
 
     public override void _ExitTree()
     {
@@ -264,13 +299,12 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
                 && objective.ObjectiveId == "find-contradiction" && !canCompareRecords
                 ? "Выяснить, что случилось с Маратом."
                 : objective.Title).ToList();
-        // The fence quest carries its own counter; the authored objective title
-        // stays generic while these lines describe the actual hand-over state.
-        if (_bridge?.TamaraFenceSnapshotNow() is { Crashed: true, Repaired: false } fence)
+        // The task row below already shows the delivered count.
+        var fence = _bridge?.TamaraFenceSnapshotNow();
+        if (fence is { Crashed: true, Repaired: false } && _bridge is { } fenceBridge)
         {
-            objectiveTitles.RemoveAll(title => title == _bridge.ResolveText(
-                "urman.chapter1:text/objective-tamara-fence-boards"));
-            objectiveTitles.Add($"Передано Тамаре Геннадьевне: {fence.Delivered} / 6");
+            var genericTitle = fenceBridge.ResolveText("urman.chapter1:text/objective-tamara-fence-boards");
+            objectiveTitles.RemoveAll(title => title == genericTitle);
             objectiveTitles.Add(fence.Carried > 0
                 ? "Вернуться к Тамаре Геннадьевне с досками"
                 : "Найти целые доски в деревне");
@@ -287,18 +321,24 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         else if (FamilyHomeObjectiveText() is { } familyObjective)
             objectiveTitles.Insert(0, familyObjective);
         RefreshTaskList(
-            objectiveTitles,
-            _bridge?.TamaraFenceSnapshotNow(),
+            objectiveTitles.Distinct(StringComparer.Ordinal).ToList(),
+            fence,
             photoWorldHint,
             photoWorldHintContextKey,
             mission);
         RefreshVocabularyPage();
+        var indexHadFocus = _entries.HasFocus();
         _entries.Clear();
         for (var index = 0; index < _projection.Count; index++)
         {
-            var entry = _projection[index];
-            _entries.AddItem($"{index + 1:D2} · {EntryListTitle(entry)}");
+            _entries.AddItem(EntryListTitle(_projection[index]));
         }
+        // A single entry already has its title in the reader. Keep the model
+        // populated for direct selection and comparison, without a second copy.
+        _entries.Visible = _projection.Count > 1;
+        if (indexHadFocus && !_entries.Visible && _tabs.CurrentTab == 0) FocusJournalNavigation();
+        if (_notebookSection.Selected == 0)
+            _notebookSection.Text = _sourceProjection.Count <= 1 ? "Разделы" : _notebookSection.GetItemText(0);
 
         RefreshComparisonSources();
 
@@ -307,6 +347,7 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
             ActiveEntryId = null;
             _excerpts.Clear();
             _images.SetImages(null);
+            SetNotebookPaper(null);
             _title.Text = _notebookSection.GetItemText(_notebookSection.Selected);
             _body.Text = _notebookSection.Selected switch
             {
@@ -318,12 +359,14 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
                 _ => "Пока нет записей. Разговоры, документы и находки постепенно заполнят книжку."
             };
             _source.Text = string.Empty;
+            _source.Visible = false;
             return;
         }
 
         var selected = _projection.ToList().FindIndex(entry => entry.EntryId == ActiveEntryId);
         if (selected < 0) selected = _projection.Count - 1;
         _entries.Select(selected);
+        if (_entries.Visible) _entries.EnsureCurrentIsVisible();
         SelectEntry(selected);
     }
 
@@ -350,6 +393,7 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
             if (GodotObject.IsInstanceValid(row)) row.QueueFree();
         }
         _taskRows.Clear();
+        PrepareTaskSpread(mission);
         if (titles.Count == 0
             && !(photoWorldHint is { } prologueHint && prologueHint.Key.StartsWith("prologue-", StringComparison.Ordinal)
                 && _bridge?.SessionIdentity is not null
@@ -360,26 +404,24 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         }
 
         var colours = UrmanUiTheme.Colours(_accessibility);
-        if (_bridge is { IsPhotoWorldsCampaign: true, CanInspectReceivedPhotoBook: true })
-            AddTaskRow("", mission?.Id == "campaign-finished"
-                    ? "СЕМЕЙНАЯ КНИГА · Записи дополнены. Новый снимок сохранён."
-                    : "СЕМЕЙНАЯ КНИГА · Узнать людей и места на семейных снимках.",
-                colours.TextMuted, 18);
-        if (_bridge is { } summaryBridge && ForestEpisodeSummary(summaryBridge, mission) is { } forestSummary)
-            AddTaskRow("", forestSummary, colours.TextMuted, 18);
         if (mission is not null)
-            AddTaskRow("", (mission.Id == "campaign-finished" ? "АКТ I ЗАВЕРШЁН · " : "СЕЙЧАС · ")
-                + mission.Title, colours.Text, 22);
+            AddTaskRow("", mission.Id == "campaign-finished" ? $"АКТ I ЗАВЕРШЁН · {mission.Title}" : mission.Title,
+                colours.Text, _photoTaskPage ? 52 : 22, heading: _photoTaskPage);
         for (var index = 0; index < titles.Count; index++)
         {
             if (index == 1 && mission is not null)
                 AddTaskRow("", "ДРУГИЕ ДЕЛА", colours.TextMuted, 16);
             var current = index == 0;
-            AddTaskRow(current ? "●" : "•", titles[index].Replace("[J]", journalHint, StringComparison.Ordinal),
-                current ? new Color(.95f, .83f, .56f) : new Color(.86f, .82f, .72f),
-                current ? 20 : 18, indent: current ? 0 : 12);
+            var text = titles[index].Replace("[J]", journalHint, StringComparison.Ordinal);
+            if (current && _photoTaskPage)
+                AddTaskRow("", text, colours.Text, 30);
+            else
+                AddTaskRow(current ? "●" : "•", text,
+                    current ? new Color(.95f, .83f, .56f) : new Color(.86f, .82f, .72f),
+                    current ? 20 : 18, indent: current ? 0 : 12);
         }
 
+        RefreshSchoolCopyTracking(mission is not null && titles.Count > 0 ? 2 : 1, mission);
         if (fence is { Repaired: true })
         {
             AddTaskRow("✓", "Доски для забора переданы Тамаре Геннадьевне.",
@@ -407,7 +449,8 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
 
     private readonly List<Control> _taskRows = [];
 
-    private void AddTaskRow(string marker, string text, Color colour, int fontSize, int indent = 0)
+    private void AddTaskRow(string marker, string text, Color colour, int fontSize, int indent = 0,
+        bool heading = false)
     {
         var row = new HBoxContainer { Name = "TaskRow" };
         _tasks.AddChild(row);
@@ -418,16 +461,19 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
             row.AddChild(spacer);
         }
 
-        var markerLabel = new Label
+        if (marker.Length > 0 || !_photoTaskPage)
         {
-            Text = marker,
-            CustomMinimumSize = new Vector2(16, 0),
-            VerticalAlignment = VerticalAlignment.Top,
-            MouseFilter = Control.MouseFilterEnum.Ignore
-        };
-        markerLabel.AddThemeFontSizeOverride("font_size", fontSize);
-        markerLabel.AddThemeColorOverride("font_color", colour);
-        row.AddChild(markerLabel);
+            var markerLabel = new Label
+            {
+                Text = marker,
+                CustomMinimumSize = new Vector2(16, 0),
+                VerticalAlignment = VerticalAlignment.Top,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            markerLabel.AddThemeFontSizeOverride("font_size", fontSize);
+            markerLabel.AddThemeColorOverride("font_color", colour);
+            row.AddChild(markerLabel);
+        }
         var textLabel = new Label
         {
             Text = text,
@@ -437,7 +483,22 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         };
         textLabel.AddThemeFontSizeOverride("font_size", fontSize);
         textLabel.AddThemeColorOverride("font_color", colour);
+        if (heading)
+        {
+            textLabel.AddThemeFontOverride("font",
+                _accessibility.HighContrast ? UrmanUiTheme.BodyBoldFont : UrmanUiTheme.TitleFont);
+            textLabel.AddThemeStyleboxOverride("normal", new StyleBoxEmpty { ContentMarginBottom = 24 });
+            row.Draw += () =>
+            {
+                var y = row.Size.Y - 3;
+                row.DrawLine(new Vector2(0, y), new Vector2(88, y),
+                    _accessibility.HighContrast ? UrmanUiTheme.HighContrast.Focus : JournalGold, 3);
+            };
+        }
+        else if (_photoTaskPage) textLabel.AddThemeConstantOverride("line_spacing", 4);
         row.AddChild(textLabel);
+        // Rows are rebuilt after the journal's initial accessibility pass.
+        AccessibilityPresentation.ApplyToControl(row, _accessibility);
         _taskRows.Add(row);
     }
 
@@ -447,6 +508,7 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         {
             Name = "PhotoWorldHintRequest",
             FocusMode = Control.FocusModeEnum.All,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             Visible = false
         };
@@ -624,6 +686,7 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         var sameSourceBody = _screen.Visible && ActiveEntryId == entry.EntryId && _body.Text == displayedBody;
         ActiveEntryId = entry.EntryId;
         _title.Text = entry.Title;
+        SetNotebookPaper(entry);
         if (!sameSourceBody)
         {
             _body.Text = displayedBody;
@@ -633,19 +696,24 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         // summary is a different entry, even when it names the same source.
         _excerpts.Bind(_bridge, entry.EntryId == entry.SourceId
             && entry.EntryId.Contains(":document/", StringComparison.Ordinal) ? entry.EntryId : null);
+        var sameSource = entry.EntryId == entry.SourceId && entry.Title == entry.SourceTitle;
         var status = entry.Status switch
         {
             "hypothesis" => "Версия",
-            "confirmed" => "Подтверждено",
+            "confirmed" when !sameSource => "Подтверждено",
             "contradicted" => "Пересмотрено",
             _ => null
         };
-        _source.Text = (status is null ? string.Empty : status + " · ") + $"Источник: {entry.SourceTitle}";
+        var sourceText = sameSource
+            ? status ?? (entry.EntryId.Contains(":document/", StringComparison.Ordinal) ? "Документ" : string.Empty)
+            : (status is null ? string.Empty : status + " · ") + entry.SourceTitle;
         if ((entry.SourceId == AlsuAccountId || entry.SourceId == MaratNoticeId)
             && _sourceProjection.Any(source => source.SourceId == AlsuAccountId)
             && _sourceProjection.Any(source => source.SourceId == MaratNoticeId)
             && !_sourceProjection.Any(source => source.EntryId == FirstConclusionId))
-            _source.Text += "\nТеперь обе записи у меня. Открою «Сопоставить» и проверю, что справка не объясняет.";
+            sourceText += (sourceText.Length == 0 ? "" : "\n") + "Теперь обе записи у меня. Открою «Сопоставить» и проверю, что справка не объясняет.";
+        _source.Text = sourceText;
+        _source.Visible = sourceText.Length > 0;
     }
 
     private static string EntryListTitle(ResolvedJournalEntry entry) => entry.Status switch
@@ -665,10 +733,12 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         _readerArea = GetNode<Control>("Screen/Book/Layout/WorkArea");
         _overview = GetNode<ScrollContainer>("Screen/Book/Layout/Overview");
         _overview.GetVScrollBar().FocusMode = Control.FocusModeEnum.All;
-        _tabs = new TabBar { Name = "Tabs", FocusMode = Control.FocusModeEnum.All, TabAlignment = TabBar.AlignmentMode.Left };
+        // Keep the existing page indices and TabChanged contracts. The
+        // visible navigation lives in the original journal header.
+        _tabs = new TabBar { Name = "Tabs", Visible = false, FocusMode = Control.FocusModeEnum.None };
         _tabs.AddTab("Записи");
         _tabs.AddTab("Сопоставить");
-        _tabs.AddTab("Цель и слова");
+        _tabs.AddTab("Дела");
         layout.AddChild(_tabs);
         layout.MoveChild(_tabs, _readerArea.GetIndex());
         _comparison = new ScrollContainer { Name = "Comparisons", Visible = false,
@@ -691,11 +761,12 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
             _sourcePickers[i] = picker;
             row.AddChild(picker);
             picker.ItemSelected += _ => RefreshHypotheses();
-            var read = new Button { Text = "Перечитать" };
+            var read = new Button { Text = "Перечитать", Visible = false };
+            _sourceReadButtons[i] = read;
             row.AddChild(read);
             read.Pressed += () =>
             {
-                var id = SelectedSource(slot);
+                if (SelectedSource(slot) is not { } id) return;
                 _notebookSection.Select(0);
                 _projection = _sourceProjection;
                 Refresh();
@@ -732,27 +803,29 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
             _readerArea.Visible = index == 0;
             _comparison.Visible = index == 1;
             _overview.Visible = index == 2;
-            if (_screen.Visible) FocusCurrentPage();
         };
     }
 
     private void FocusCurrentPage()
     {
         if (_tabs.CurrentTab == PhotoBookTabIndex) FocusPhotoBookPage();
-        else if (_tabs.CurrentTab == 6) _inventoryPage.GetChild<Label>(0).GrabFocus();
+        else if (_tabs.CurrentTab == 6) FocusInventoryPage();
         else if (_tabs.CurrentTab == 5) _wordSearch.GrabFocus();
         else if (_tabs.CurrentTab == 4) _notesText.GrabFocus();
         else if (_tabs.CurrentTab == 3) _map.FocusSketch();
         else if (_tabs.CurrentTab == 1) _sourcePickers[0].GrabFocus();
         else if (_tabs.CurrentTab == 2)
         {
+            if (FocusSchoolCopyTracking()) return;
             var scrollBar = _overview.GetVScrollBar();
             if (IsInstanceValid(_photoWorldHintButton) && _photoWorldHintButton.Visible)
                 _photoWorldHintButton.GrabFocus();
             else if (scrollBar.IsVisibleInTree()) scrollBar.GrabFocus();
-            else _tabs.GrabFocus();
+            else FocusJournalNavigation();
         }
-        else (_projection.Count > 0 ? (Control)_entries : _close).GrabFocus();
+        else if (_entries.Visible) _entries.GrabFocus();
+        else if (_body.IsVisibleInTree() && _body.GetVScrollBar().IsVisibleInTree()) _body.GrabFocus();
+        else FocusJournalNavigation();
     }
 
     private string? SelectedSource(int slot)
@@ -845,7 +918,7 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
             var entry = id is null
                 ? null
                 : _sourceProjection.FirstOrDefault(source => source.SourceId == id);
-            _recordCards[i].Visible = entry is not null;
+            _sourceReadButtons[i].Visible = _recordCards[i].Visible = entry is not null;
             if (entry is null) continue;
             _recordCardTitles[i].Text = entry.Title;
             _recordCardQuotes[i].Text =
@@ -900,12 +973,22 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
             && (expectedSession is null || (_bridge is { IsPhotoBookProjectionDeferred: false } bridge
                 && ReferenceEquals(bridge.SessionIdentity, expectedSession)));
         if (!SessionStillMatches()) return false;
-        if (_notesSaving)
+        var draftSession = _notesSession;
+        bool DraftSaved(bool saved)
         {
-            if (!await _notesSaveCompletion!.Task || !IsInsideTree() || !_screen.Visible
-                || !SessionStillMatches()) return false;
+            if (!IsInsideTree() || !_screen.Visible || !SessionStillMatches()) return false;
+            // The error and editable draft live on the notes page, even if the
+            // player tried to close from the album while a write was pending.
+            if (!saved && _notesDirty && !_notesLoadInProgress && draftSession is not null
+                && ReferenceEquals(draftSession, _notesSession) && ReferenceEquals(draftSession, _bridge?.SessionIdentity))
+            {
+                _tabs.CurrentTab = 4;
+                _notesText.GrabFocus();
+            }
+            return saved;
         }
-        if (!await SaveNotebookDraftAsync() || !SessionStillMatches()) return false;
+        if (_notesSaving && !DraftSaved(await _notesSaveCompletion!.Task)) return false;
+        if (!DraftSaved(await SaveNotebookDraftAsync())) return false;
         ClosePhotoBookImageReader();
         _screen.Visible = false;
         _excerpts.Clear();
@@ -921,6 +1004,7 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
 
     private void SetPlayerModal(bool open)
     {
+        SetProcessInput(open);
         FindPlayer()?.SetModalOpen(open);
     }
 
@@ -953,8 +1037,8 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         if (RefitFocusedPhotoInspection(viewport)) return;
 
         var size = new Vector2(
-            Mathf.Max(1f, Mathf.Min(viewport.X * 0.80f, 1200f * Mathf.Clamp((float)_accessibility.TextScale, 0.8f, 1.6f))),
-            Mathf.Max(1f, Mathf.Min(viewport.Y * 0.90f, viewport.Y - 24f)));
+            Mathf.Max(1f, Mathf.Min(viewport.X * .92f, 1776f * Mathf.Clamp((float)_accessibility.TextScale, 1f, 1.6f))),
+            Mathf.Max(1f, Mathf.Min(viewport.Y * .92f, viewport.Y - 24f)));
         _book.AnchorLeft = 0.5f;
         _book.AnchorTop = 0.5f;
         _book.AnchorRight = 0.5f;

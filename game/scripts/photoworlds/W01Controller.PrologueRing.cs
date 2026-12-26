@@ -8,25 +8,28 @@ public partial class W01Controller
     private const int RingRate = 24000;
     private const float RingReachLimit = 72f;
     private const float RingPeriod = 5.35f;
-    private AudioStreamPlayer3D? _forestRingPlayer;
+    private WorldFoleyPlayer? _forestRingPlayer;
+    private (Vector3 Source, float Reach)? _interruptedRing;
     private static AudioStreamWav? _forestRingStream;
     private static AudioStreamWav? _callFailedStream;
 
     /// <summary>Start a soft, repeating polyphonic handset melody at a W01-local point.</summary>
     private void RingInForest(Vector3 localSource, float reach = 55f)
     {
+        _interruptedRing = null;
         if (DisplayServer.GetName() == "headless" || !IsInsideTree()) return;
         reach = Mathf.Clamp(reach, 4f, RingReachLimit);
-        if (_forestRingPlayer is { } existing && GodotObject.IsInstanceValid(existing))
+        if (_forestRingPlayer is { } existing && GodotObject.IsInstanceValid(existing) && !existing.IsQueuedForDeletion())
         {
+            // The loop may be paused before its first physics tick. Moving
+            // the source must not start a second request or bypass the pause.
             existing.Position = localSource;
             existing.MaxDistance = reach;
-            if (!existing.Playing) existing.Play();
             return;
         }
 
         _forestRingStream ??= BuildForestRing();
-        var player = _forestRingPlayer = new AudioStreamPlayer3D
+        var player = _forestRingPlayer = new WorldFoleyPlayer
         {
             Name = "DistantForestHandsetRing",
             Position = localSource,
@@ -41,16 +44,25 @@ public partial class W01Controller
             Autoplay = false
         };
         AddChild(player);
-        player.Play();
+        player.TreeExiting += () =>
+        {
+            // The main menu drops world sounds even when the same walk can
+            // resume. A phase change or session reset clears the owner first.
+            if (!ReferenceEquals(_forestRingPlayer, player)) return;
+            _forestRingPlayer = null;
+            _interruptedRing = (player.Position, player.MaxDistance);
+        };
+        UiFoley.StartWorldPlayer(player, freeOnFinish: false);
     }
 
     /// <summary>Stop the repeating phone cue when the scene beat changes or resets.</summary>
     private void StopForestRing()
     {
+        _interruptedRing = null;
         if (_forestRingPlayer is not { } player) return;
         _forestRingPlayer = null;
-        if (!GodotObject.IsInstanceValid(player)) return;
-        player.Stop();
+        if (!GodotObject.IsInstanceValid(player) || player.IsQueuedForDeletion()) return;
+        player.Cancel();
         player.QueueFree();
     }
 
@@ -63,7 +75,7 @@ public partial class W01Controller
         var source = camera is { } view
             ? view.GlobalPosition - view.GlobalBasis.Z * .24f - view.GlobalBasis.Y * .18f + view.GlobalBasis.X * .14f
             : GlobalPosition + Vector3.Up;
-        var player = new AudioStreamPlayer3D
+        var player = new WorldFoleyPlayer
         {
             Name = "HandsetCallFailed",
             Stream = _callFailedStream,
@@ -74,10 +86,29 @@ public partial class W01Controller
             AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
             MaxPolyphony = 1
         };
+        StartPrologueSample(player, source);
+    }
+
+    private const string PrologueSampleGroup = "w01_prologue_sample";
+
+    private void StartPrologueSample(WorldFoleyPlayer player, Vector3 at)
+    {
+        player.AddToGroup(PrologueSampleGroup);
         AddChild(player);
-        player.GlobalPosition = source;
-        player.Finished += player.QueueFree;
-        player.Play();
+        player.GlobalPosition = at;
+        UiFoley.StartWorldPlayer(player);
+    }
+
+    private void StopPrologueSamples()
+    {
+        // The forest controller can outlive the prologue in the same scene tree.
+        foreach (var node in GetChildren())
+        {
+            if (node is not WorldFoleyPlayer player || !player.IsInGroup(PrologueSampleGroup)
+                || player.IsQueuedForDeletion()) continue;
+            player.Cancel();
+            player.QueueFree();
+        }
     }
 
     internal static AudioStreamWav BuildForestRing(bool fragment = false)

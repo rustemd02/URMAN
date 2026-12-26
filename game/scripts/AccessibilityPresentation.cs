@@ -140,7 +140,7 @@ public static class AccessibilityPresentation
                     if (button is Button plain) UrmanUiTheme.BindFocusAsHover(plain);
                     if (button is OptionButton options)
                         options.GetPopup().AddThemeFontSizeOverride("font_size",
-                            Mathf.RoundToInt(UrmanUiTheme.Size.Body * Mathf.Clamp(scale, 0.8f, 1.6f)));
+                            Mathf.RoundToInt(UrmanUiTheme.Size.WorldPrompt * Mathf.Clamp(scale, 0.8f, 1.6f)));
                     break;
             }
         }

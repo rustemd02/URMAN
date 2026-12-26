@@ -11,9 +11,10 @@ public partial class JournalUi
     private VBoxContainer _bookInspectionPanel = null!;
     private SubViewportContainer? _bookInspectionView;
     private SubViewport? _bookInspectionViewport;
+    private Camera3D? _inspectionCamera;
+    private Button? _inspectionPoseButton;
     private Node3D? _bookInspectionPivot;
     private Node3D? _bookInspectionModel;
-    private Node3D? _bookInspectionHands;
     private object? _bookInspectionSession;
     private MeshInstance3D? _bookInspectionPhotoInsert;
     private int _bookInspectionPhotoSurface = -1;
@@ -24,10 +25,11 @@ public partial class JournalUi
 
     // The GLB's only AlbumInsert top face is local Y=+0.000325 with normal +Y.
     // Its exported UV rectangle is U[-.0747075006,.0747075006], V[.9502924681,1.0497075319].
-    private const string InspectionGardenOverlayShader = """
+    private const string InspectionGardenOverlayShader = $$"""
         shader_type spatial;
         render_mode cull_back, unshaded, depth_draw_opaque;
 
+        {{WaterPrint.TideMark}}
         uniform sampler2D photo_front : source_color, filter_linear, repeat_disable;
         uniform vec2 photo_fit = vec2(1.0);
         varying float insert_height;
@@ -45,15 +47,22 @@ public partial class JournalUi
                 / vec2(0.1494150012731552, 0.0994150638580322);
             photo_uv = (photo_uv - vec2(0.5)) / photo_fit + vec2(0.5);
             if (any(lessThan(photo_uv, vec2(0.0))) || any(greaterThan(photo_uv, vec2(1.0)))) discard;
-            ALBEDO = texture(photo_front, photo_uv).rgb;
+            vec3 ink = texture(photo_front, photo_uv).rgb;
+            if (dried) {
+                float wet;
+                ink = damp_paper(ink, photo_uv, wet);
+            }
+            ALBEDO = ink;
         }
         """;
 
-    private void BuildBookInspection(HFlowContainer photoActions)
+    private void BuildBookInspection(VBoxContainer photoActions)
     {
-        _bookInspectionToggle = new Button { Text = "Осмотреть книгу", Visible = false };
+        _bookInspectionToggle = new Button { Text = "Осмотреть книгу", Visible = false,
+            ThemeTypeVariation = UrmanUiTheme.ChoiceButton };
         photoActions.AddChild(_bookInspectionToggle);
-        _bookInspectionGripToggle = new Button { Text = "Нести книгу", Visible = false };
+        _bookInspectionGripToggle = new Button { Text = "Нести книгу", Visible = false,
+            ThemeTypeVariation = UrmanUiTheme.ChoiceButton };
         photoActions.AddChild(_bookInspectionGripToggle);
         _photoSceneReferenceButton = new Button
         {
@@ -62,14 +71,13 @@ public partial class JournalUi
         };
         photoActions.AddChild(_photoSceneReferenceButton);
         _photoSceneReferenceButton.Pressed += OpenPhotoSceneReference;
-        _bookInspectionPanel = new VBoxContainer { Name = "PhysicalBookInspection", Visible = false };
-        _photoBookSpread.AddChild(_bookInspectionPanel);
-        _photoBookSpread.MoveChild(_bookInspectionPanel, 0);
-        _bookInspectionToggle.Pressed += () =>
+        _bookInspectionPanel = new VBoxContainer
         {
-            if (_bookInspectionView is not null) CloseBookInspection();
-            else OpenBookInspection();
+            Name = "PhysicalBookInspection", Visible = false,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
+        _photoBookPage.AddChild(_bookInspectionPanel);
+        _bookInspectionToggle.Pressed += OpenBookInspection;
         _bookInspectionGripToggle.Pressed += TogglePhotoBookGrip;
     }
 
@@ -84,10 +92,11 @@ public partial class JournalUi
 
     private void RefreshBookInspection()
     {
-        var available = CanInspectBook();
+        var confirming = _photoBookReturnSession is not null;
+        var available = !confirming && CanInspectBook();
         _bookInspectionToggle.Visible = available;
         var player = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
-        _photoSceneReferenceButton.Visible = !_notesLoadInProgress && _screen.Visible
+        _photoSceneReferenceButton.Visible = !confirming && !_notesLoadInProgress && _screen.Visible
             && _photoBookPage.Visible && _tabs.CurrentTab == PhotoBookTabIndex
             && _photoBookSelectedId is { } photoId && _bridge is { } bridge && player is not null
             && ReferenceEquals(_photoBookSession, bridge.SessionIdentity)
@@ -95,9 +104,8 @@ public partial class JournalUi
             && PhotoBookFrontTexture(photoId) is not null;
         var canPutAway = _screen.Visible && _photoBookPage.Visible
             && _tabs.CurrentTab == PhotoBookTabIndex && player?.HasPhotoBookGrip == true;
-        _bookInspectionGripToggle.Visible = available || canPutAway;
-        if (player is not null)
-            _bookInspectionGripToggle.Text = player.HasPhotoBookGrip ? "Убрать книгу" : "Нести книгу";
+        _bookInspectionGripToggle.Visible = !confirming && canPutAway;
+        _bookInspectionGripToggle.Text = "Убрать книгу";
         if (!available || _bookInspectionView is not null
             && !ReferenceEquals(_bookInspectionSession, _bridge?.SessionIdentity))
         {
@@ -135,15 +143,21 @@ public partial class JournalUi
 
         if (player.HasPhotoBookGrip)
         {
+            var restoreFocus = _bookInspectionGripToggle.HasFocus();
             player.TrySetPhotoBookGrip(false);
             RefreshBookInspection();
+            if (restoreFocus) FocusBookInspectionToggle();
             return;
         }
 
         if (!CanInspectBook() || _bridge is not { } bridge
             || bridge.SessionIdentity is not { } session) return;
-        if (!player.CanPreparePhotoBookGrip()) return;
-        if (!await CloseAsync())
+        if (!player.CanPreparePhotoBookGrip())
+        {
+            _photoBookActionStatus.Text = "Сейчас не получается взять книгу в руки.";
+            return;
+        }
+        if (!await CloseAsync(session, _photoBookVisibilityGeneration))
         {
             if (GodotObject.IsInstanceValid(this) && IsInsideTree()) RefreshBookInspection();
             return;
@@ -167,34 +181,72 @@ public partial class JournalUi
         if (!CanInspectBook() || _bookInspectionView is not null) return;
         _bookInspectionOpenPose = false;
         var bookScene = ResourceLoader.Load<PackedScene>(InspectionBookPath);
-        if (bookScene is null) return;
-        _bookInspectionSession = _bridge!.SessionIdentity;
-        var controls = new HFlowContainer { Name = "InspectionControls" };
-        void Action(string text, System.Action action)
+        if (bookScene is null)
         {
-            var button = new Button { Text = text };
-            button.Pressed += () => { if (CanInspectBook()) action(); else CloseBookInspection(); };
-            controls.AddChild(button);
+            _photoBookActionStatus.Text = "Не удалось открыть книгу для осмотра.";
+            return;
         }
-        Action("Закрытая", () => SetBookInspectionPose(open: false));
-        Action("Разворот", () => SetBookInspectionPose(open: true));
-        Action("↶", () => RotateBookInspection(-15));
-        Action("↷", () => RotateBookInspection(15));
+        _bookInspectionSession = _bridge!.SessionIdentity;
+        var controls = new HFlowContainer
+        {
+            Name = "InspectionControls", Alignment = FlowContainer.AlignmentMode.Center
+        };
+        controls.AddThemeConstantOverride("h_separation", 26);
+        Button Action(string text, System.Action action)
+        {
+            var button = new Button
+            {
+                Text = text, ThemeTypeVariation = UrmanUiTheme.ChoiceButton,
+                MouseDefaultCursorShape = Control.CursorShape.PointingHand, CustomMinimumSize = new Vector2(0, 52)
+            };
+            button.AddThemeFontOverride("font", UrmanUiTheme.BodyBoldFont);
+            button.AddThemeFontSizeOverride("font_size", 25);
+            button.AddThemeColorOverride("font_color", new Color("f5e8ce"));
+            button.Pressed += () => { if (CanInspectBook()) action(); else CloseBookInspection(); };
+            button.GuiInput += input =>
+            {
+                if (!input.IsPressed() || input.IsAction("journal") || input.IsAction("map")
+                    || input.IsAction("inventory")) return;
+                if (input.IsAction("ui_page_up") || input is InputEventJoypadButton { ButtonIndex: JoyButton.LeftShoulder })
+                    RotateBookInspection(-13);
+                else if (input.IsAction("ui_page_down") || input is InputEventJoypadButton { ButtonIndex: JoyButton.RightShoulder })
+                    RotateBookInspection(13);
+                else return;
+                button.AcceptEvent();
+            };
+            controls.AddChild(button);
+            return button;
+        }
+        var back = Action("К альбому", ReturnFromBookInspection);
+        _inspectionPoseButton = Action("Раскрыть", () => SetBookInspectionPose(!_bookInspectionOpenPose));
+        if (FindPlayer() is { IsClimbingLadder: false, SessionTransitionActive: false } player)
+            Action(player.HasPhotoBookGrip ? "Убрать книгу" : "Взять в руки", () =>
+            {
+                ReturnFromBookInspection();
+                TogglePhotoBookGrip();
+            });
         _bookInspectionPanel.AddChild(controls);
+        AccessibilityPresentation.ApplyToControl(controls, _accessibility);
         _bookInspectionView = new SubViewportContainer
         {
-            Name = "BookAndHands", Stretch = true, CustomMinimumSize = new(0, 392),
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            MouseFilter = Control.MouseFilterEnum.Ignore
+            Name = "InspectionBook", Stretch = true, CustomMinimumSize = new(0, 240),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Stop, MouseDefaultCursorShape = Control.CursorShape.Drag
         };
         _bookInspectionPanel.AddChild(_bookInspectionView);
         var viewport = new SubViewport
         {
-            Size = new(800, 480), OwnWorld3D = true,
+            Size = new(800, 480), OwnWorld3D = true, TransparentBg = true,
             RenderTargetUpdateMode = SubViewport.UpdateMode.Once
         };
         _bookInspectionViewport = viewport;
         _bookInspectionView.AddChild(viewport);
+        _bookInspectionView.Resized += () => viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        _bookInspectionView.GuiInput += input =>
+        {
+            if (input is InputEventMouseMotion motion && motion.ButtonMask.HasFlag(MouseButtonMask.Left))
+                RotateBookInspection(motion.Relative.X * .16f);
+        };
         var world = new Node3D { Name = "InspectionWorld" };
         viewport.AddChild(world);
         world.AddChild(new WorldEnvironment { Environment = new global::Godot.Environment
@@ -208,30 +260,42 @@ public partial class JournalUi
         {
             RotationDegrees = new(-55, -30, 0), LightColor = new Color("fff1dc"), LightEnergy = 1.1f
         });
-        var from = new Vector3(-.10f, .38f, .26f);
-        var target = new Vector3(-.10f, .015f, 0);
-        world.AddChild(new Camera3D
+        var from = new Vector3(0, .70f, .42f);
+        var target = new Vector3(0, 0, .020f);
+        _inspectionCamera = new Camera3D
         {
-            Current = true, Fov = 56, Near = .01f, Far = 5,
+            Current = true, Near = .01f, Far = 5,
             Transform = new Transform3D(Basis.LookingAt(target - from, Vector3.Up), from)
-        });
-        _bookInspectionPivot = new Node3D { Name = "BookAndHandsPivot" };
+        };
+        world.AddChild(_inspectionCamera);
+        _bookInspectionPivot = new Node3D { Name = "BookPivot" };
         _bookInspectionModel = bookScene.Instantiate<Node3D>();
-        _bookInspectionHands = PhotoBookHands.Create();
+        PainterlyMaterialLibrary.DressFamilyBookCover(_bookInspectionModel);
         _bookInspectionPivot.AddChild(_bookInspectionModel);
-        _bookInspectionPivot.AddChild(_bookInspectionHands);
         // This is a separate visual world: never borrow the table prop or player
         // skeleton, and never add progress, interaction, collision or carry owners.
         foreach (var animation in _bookInspectionPivot.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>())
         { animation.Autoplay = ""; animation.Stop(); }
         world.AddChild(_bookInspectionPivot);
-        _bookInspectionPanel.Visible = true;
-        _bookInspectionToggle.Text = "Закончить осмотр";
-        RefreshBookInspectionPhoto();
-        // Keep the entire book just below its controls even if the reverse
-        // of the photo was in view or the spread is still being measured.
-        _photoBookScroll.ScrollVertical = 0;
-        controls.GetChild<Button>(0).GrabFocus();
+        _photoBookAlbumSplit.Hide();
+        _bookInspectionPanel.Show();
+        var mounted = _photoBookProjection.Any(photo => photo.PhotoId == _photoBookSelectedId
+            && photo.Mounted && !string.IsNullOrEmpty(photo.PageId));
+        SetBookInspectionPose(mounted);
+        RefreshCloseHint();
+        back.GrabFocus();
+    }
+
+    private void ReturnFromBookInspection()
+    {
+        CloseBookInspection();
+        FocusBookInspectionToggle();
+    }
+
+    private void FocusBookInspectionToggle()
+    {
+        if (_bookInspectionToggle.IsVisibleInTree()) _bookInspectionToggle.GrabFocus();
+        else FocusPhotoBookPage();
     }
 
     private void RefreshBookInspectionPhoto()
@@ -287,6 +351,7 @@ public partial class JournalUi
             Shader = new Shader { Code = InspectionGardenOverlayShader }
         };
         overlay.SetShaderParameter("photo_front", frontTexture);
+        if (selected.HasTideMark) overlay.SetShaderParameter("dried", true);
         if (selected.PhotoId == "S-NOW")
         {
             const float insertAspect = .1494150013f / .0994150639f;
@@ -330,35 +395,38 @@ public partial class JournalUi
 
     private void SetBookInspectionPose(bool open)
     {
-        void Pose(Node3D? model, string clip)
-        {
-            if (model is null) return;
-            foreach (var player in model.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>())
-            {
-                if (!player.HasAnimation(clip)) continue;
-                player.Play(clip);
-                player.Seek(player.GetAnimation(clip).Length, update: true);
-                player.Pause();
-            }
-        }
+        if (_bookInspectionModel is not { } model) return;
         // Explicit still poses also respect reduced motion. No story page or
         // photo state changes when the player examines the book's construction.
-        Pose(_bookInspectionModel, open ? "open" : "close");
-        Pose(_bookInspectionHands, open ? "hold_open" : "hold_closed");
+        var clip = open ? "open" : "close";
+        foreach (var player in model.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>())
+        {
+            if (!player.HasAnimation(clip)) continue;
+            player.Play(clip);
+            player.Seek(player.GetAnimation(clip).Length, update: true);
+            player.Pause();
+        }
         if (_bookInspectionOpenPose != open) UiFoley.Play(_foley, open ? "prints" : "book_close");
         _bookInspectionOpenPose = open;
+        if (_inspectionPoseButton is not null) _inspectionPoseButton.Text = open ? "К обложке" : "Раскрыть";
+        // The GLB is centred on the closed cover. In the spread its hinge
+        // at X = -0.1125 m becomes the centre of rotation. Keep the chosen yaw.
+        model.Position = new Vector3(open ? .1125f : 0f, 0, 0);
+        if (_inspectionCamera is { } camera) camera.Fov = open ? 32 : 26;
         RefreshBookInspectionPhoto();
         if (_bookInspectionViewport is not null) _bookInspectionViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 
     private void RotateBookInspection(float degrees)
     {
-        if (_bookInspectionPivot is not null) _bookInspectionPivot.RotateY(Mathf.DegToRad(degrees));
+        if (_bookInspectionPivot is { } pivot)
+            pivot.RotationDegrees = new Vector3(0, Mathf.Clamp(pivot.RotationDegrees.Y + degrees, -26, 26), 0);
         if (_bookInspectionViewport is not null) _bookInspectionViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 
     private void CloseBookInspection()
     {
+        if (_bookInspectionView is null) return;
         ClearBookInspectionPhotoOverride();
         if (GodotObject.IsInstanceValid(_bookInspectionPanel))
         {
@@ -368,9 +436,13 @@ public partial class JournalUi
         }
         _bookInspectionView = null;
         _bookInspectionViewport = null;
-        _bookInspectionPivot = _bookInspectionModel = _bookInspectionHands = null;
+        _inspectionPoseButton = null;
+        _inspectionCamera = null;
+        _bookInspectionPivot = _bookInspectionModel = null;
         _bookInspectionSession = null;
         _bookInspectionOpenPose = false;
-        if (GodotObject.IsInstanceValid(_bookInspectionToggle)) _bookInspectionToggle.Text = "Осмотреть книгу";
+        if (GodotObject.IsInstanceValid(_photoBookAlbumSplit) && _photoBookImageReaderHeader?.Visible != true)
+            _photoBookAlbumSplit.Show();
+        if (IsInsideTree() && _screen.Visible) RefreshCloseHint();
     }
 }

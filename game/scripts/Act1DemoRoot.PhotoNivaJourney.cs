@@ -43,6 +43,7 @@ public partial class Act1DemoRoot
         _photoNivaJourneyCutPlaced = false;
         _photoNivaJourneyShowsTitle = _photoNivaTitleClock < 0f;
         _photoNivaJourneyCutDuration = _photoNivaJourneyShowsTitle ? PhotoNivaTitleSeconds + .8f : 1.3f;
+        _photoNivaPrimary?.Hide();
         if (_photoNivaEvidenceCue is { } cue) cue.Visible = false;
         ShowPrologueCaption(string.Empty, .01);
         StopRideRadio(.35);
@@ -106,9 +107,9 @@ public partial class Act1DemoRoot
         BuildPrologueOverlay(skipText: string.Empty);
         BuildPhotoNivaLapBook();
         if (speak)
-            ShowPrologueCaption(_photoNivaPhotoShown
-                ? "Мансур бабай: «Приехали. Про снимок у Гөлсинә сам спроси. Она дома»."
-                : "Мансур бабай: «Приехали. Гөлсинә дома. Книгу ей занеси сам».", 4.0);
+            ShowPrologueCaption(_bridge is { } bridge && YardMechanism.Flag(bridge.SelectWorldProps(), MansurForestClue, "heard")
+                ? "Мансур бабай: «Приехали. Покажи әби эту берёзу. Может, вспомнит»."
+                : "Мансур бабай: «Книгу не забудь, улым. Әби тебя заждалась».", 4.0);
         UpdateParkedPhotoNivaCue(0f);
         UpdateRouteCue();
     }
@@ -121,10 +122,11 @@ public partial class Act1DemoRoot
             && GetTree().GetFirstNodeInGroup("settings_ui") is not SettingsUi { IsOpen: true };
         if (visible && !PhotoNivaDrivePaused) TickPassengerCaption(Mathf.Clamp(delta, 0f, .1f));
         if (_prologueOverlay is { } overlay) overlay.Visible = visible;
-        if (_photoNivaEvidenceCue is { } cue && IsInstanceValid(cue))
+        if (_photoNivaPrimary is { } primary && IsInstanceValid(primary))
         {
-            cue.Visible = visible && !_photoNivaExitPending;
-            cue.Text = InputBindingService.ActionHint("interact", _photoNivaPlayer?.CurrentInputDevice == "gamepad") + " — Выйти из Нивы";
+            if (!visible || _photoNivaExitPending) primary.Hide();
+            else primary.Present(InputBindingService.ActionHint("interact", _photoNivaPlayer?.CurrentInputDevice == "gamepad"),
+                "Выйти из Нивы", ActionPromptUi.Symbol.Door);
         }
     }
 }

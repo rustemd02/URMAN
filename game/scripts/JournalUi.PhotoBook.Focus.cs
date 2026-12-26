@@ -16,7 +16,7 @@ public partial class JournalUi
     {
         _focusedPhotoFlip = new Button
         {
-            Name = "TurnPhysicalPhoto", Text = "Перевернуть снимок", Visible = false,
+            Name = "TurnPhysicalPhoto", Text = "Перевернуть", Visible = false,
             FocusMode = Control.FocusModeEnum.All, CustomMinimumSize = new Vector2(0, 44)
         };
         actions.AddChild(_focusedPhotoFlip);
@@ -77,7 +77,7 @@ public partial class JournalUi
         _focusedPhotoEntry.Pressed += () => _ = EnterSelectedPhotoBookAsync();
         _focusedPhotoAlbum = new Button
         {
-            Name = "BrowseAlbum", Text = "К фотоальбому", Visible = false,
+            Name = "BrowseAlbum", Text = "К альбому", Visible = false,
             FocusMode = Control.FocusModeEnum.All, CustomMinimumSize = new Vector2(0, 44)
         };
         actions.AddChild(_focusedPhotoAlbum);
@@ -85,6 +85,7 @@ public partial class JournalUi
         _focusedPhotoFeedback = new Label
         {
             Name = "PhotoReadingStatus", Visible = false,
+            HorizontalAlignment = HorizontalAlignment.Center,
             AutowrapMode = TextServer.AutowrapMode.WordSmart, FocusMode = Control.FocusModeEnum.All
         };
         _photoBookImageReaderHeader!.AddChild(_focusedPhotoFeedback);
@@ -94,15 +95,22 @@ public partial class JournalUi
     {
         if (_photoBookImageReaderHeader?.Visible != true || _photoBookImageReader?.Visible != true) return;
         _focusedPhotoInspection = true;
+        _fieldPrintCompare.Visible = false;
         RefreshCloseHint();
         _photoBookImageReader.ShowCanvasTooltip(false);
         RefreshFocusedPhotoInspection();
         RefitToViewport();
-        if (_photoBookSelectedId == "P-FOREST" && !CanAskAboutFirstPrint()
+        if (HoldingFieldPrint) _focusedPhotoAlbum?.GrabFocus();
+        else if (_photoBookSelectedId == "P-FOREST" && !CanAskAboutFirstPrint()
             && _focusedPhotoEntry is { Disabled: false, Visible: true } entry)
             entry.GrabFocus();
-        else _focusedPhotoFlip?.GrabFocus();
+        else if (_focusedPhotoFlip is { Disabled: false, Visible: true } flip) flip.GrabFocus();
+        else _photoBookImageReaderReturnButton?.GrabFocus();
     }
+
+    private bool HoldingFieldPrint => _photoBookSelectedId == "P-FOREST"
+        && _photoBookImageReader?.ComparingImages == true
+        && _bridge is { CurrentPhotoBookVisitPhotoId: "P-FOREST", HasForestFieldPrint: true };
 
     private bool CanAskAboutFirstPrint() =>
         _photoBookSelectedId == "P-FOREST"
@@ -126,35 +134,35 @@ public partial class JournalUi
         // The same reader still owns zoom, pan, description and focus. Its
         // document Text/Image tabs add no choice while holding this one photo.
         if (_photoBookImageReader?.GetNodeOrNull<Control>("Tabs") is { } readerTabs) Hide(readerTabs);
-        if (_photoBookImageReaderReturnButton is { } close)
-        {
-            close.Text = "Вернуться к столу";
-            close.CustomMinimumSize = new Vector2(0, 44);
-        }
         var selected = _photoBookProjection.FirstOrDefault(photo => photo.PhotoId == _photoBookSelectedId);
+        var askAtTable = _focusedPhotoBack && selected is { PhotoId: "P-FOREST", BackRead: true }
+            && CanAskAboutFirstPrint();
+        if (_photoBookImageReaderReturnButton is { } close)
+            close.Text = HoldingFieldPrint ? "Вернуться в лес" : askAtTable ? "Вернуться к әби" : "К столу";
         if (_photoBookImageReaderTitle is { } title && selected is not null)
-            title.Text = selected.Title + (_focusedPhotoBack ? " · оборот" : string.Empty);
+            title.Text = HoldingFieldPrint ? "По обе стороны снимка"
+                : selected.Title + (_focusedPhotoBack ? " · оборот" : string.Empty);
         if (_focusedPhotoFlip is { } flip)
         {
-            flip.Visible = true;
-            flip.Text = _focusedPhotoBack ? "Посмотреть снимок" : "Перевернуть снимок";
-            flip.Disabled = _photoBookActionBusy || _notesLoadInProgress
-                || selected is null || (!_focusedPhotoBack && !selected.BackRead && !selected.CanReadBack);
+            flip.Visible = !HoldingFieldPrint && (_focusedPhotoBack || selected is { BackRead: true } or { CanReadBack: true });
+            flip.Text = _focusedPhotoBack ? "Лицевая сторона" : "Перевернуть";
+            flip.Disabled = _photoBookActionBusy || _notesLoadInProgress || !flip.Visible;
         }
         if (_focusedPhotoEntry is { } entry)
         {
-            entry.Visible = _photoBookEnterButton.Visible;
+            entry.Visible = !HoldingFieldPrint && _photoBookEnterButton.Visible;
             entry.Text = _photoBookEnterButton.Text;
             entry.Disabled = _photoBookEnterButton.Disabled || _notesLoadInProgress;
         }
         if (_focusedPhotoAlbum is { } album) album.Visible = true;
         if (_focusedPhotoFeedback is { } status)
         {
-            status.Text = !_photoBookActionBusy && _focusedPhotoEntry is { Visible: true, Disabled: true }
+            // This view hides the album's objective. Keep the location hint
+            // when the entry action is unavailable away from its anchor.
+            status.Text = !askAtTable && !_photoBookActionBusy && _photoBookEnterButton.Disabled
+                && !string.IsNullOrWhiteSpace(_photoBookEntryHint.Text)
+                && selected is not { BackRead: false, CanReadBack: true }
                 ? _photoBookEntryHint.Text : _photoBookActionStatus.Text;
-            if (!_photoBookActionBusy && _focusedPhotoBack && selected is { PhotoId: "P-FOREST", BackRead: true }
-                && CanAskAboutFirstPrint())
-                status.Text = "Әби рядом. Можно вернуться к столу и спросить, кто это написал.";
             status.Visible = !string.IsNullOrWhiteSpace(status.Text);
         }
     }
@@ -163,6 +171,7 @@ public partial class JournalUi
     {
         if (!_focusedPhotoInspection) return;
         _focusedPhotoInspection = _focusedPhotoBack = false;
+        ApplyJournalBacking();
         _photoBookImageReader?.ShowCanvasTooltip(true);
         foreach (var (control, visible) in _focusedPhotoChrome)
             if (GodotObject.IsInstanceValid(control)) control.Visible = visible;
@@ -171,13 +180,19 @@ public partial class JournalUi
         if (_focusedPhotoAlbum is { } album) album.Visible = false;
         if (_focusedPhotoEntry is { } entry) entry.Visible = false;
         if (_focusedPhotoFeedback is { } status) { status.Visible = false; status.Text = string.Empty; }
-        if (_photoBookImageReaderReturnButton is { } close) close.Text = "Вернуться к фотоальбому";
+        if (_photoBookImageReaderReturnButton is { } close) close.Text = "К альбому";
         RefitToViewport();
     }
 
     private bool RefitFocusedPhotoInspection(Vector2 viewport)
     {
         if (!_focusedPhotoInspection) return false;
+        // A warm, borderless backing while holding the print. Restore the
+        // ordinary notebook sheet on exit and retain its high contrast theme.
+        if (_accessibility.HighContrast) _book.RemoveThemeStyleboxOverride("panel");
+        else _book.AddThemeStyleboxOverride("panel",
+            UrmanUiTheme.PlateBox(UrmanUiTheme.NotebookCover.Darkened(.62f) with { A = .96f },
+                marginX: UrmanUiTheme.Space.Xl, marginY: UrmanUiTheme.Space.M));
         var size = new Vector2(Mathf.Max(1, viewport.X - 32), Mathf.Max(1, viewport.Y - 24));
         _book.SetAnchorsPreset(Control.LayoutPreset.Center);
         _book.OffsetLeft = -size.X * .5f;

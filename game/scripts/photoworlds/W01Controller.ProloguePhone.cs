@@ -67,7 +67,7 @@ public partial class W01Controller
         Ink(screen,"Б","f5f6e8",34,43,61,45,54,true);
         Ink(screen,"Бабай","f3f6ef",33,99,51,290,43,true);
         Ink(screen,"Мансур   ·   SMS","90aaa8",21,100,93,260,26);
-        Shape(screen,"34454b",0,138,454,1,0);
+        Shape(screen,"2b3c43",0,138,454,2,0);
         _today=Ink(screen,"СЕГОДНЯ","98aaa9",17,191,148,140,26,true);
 
         void Bubble(int index, bool mine, string text, int width, int height)
@@ -78,7 +78,7 @@ public partial class W01Controller
         }
         Bubble(0,true,"Летом приеду, бабай.\nОбещаю.",361,88);
         _phoneTexts[0].Modulate=new Color(.79f,.84f,.86f);
-        Bubble(1,true,"Бабай, я в автобусе.\nИз Казани выезжаем.",349,88);
+        Bubble(1,true,"Бабай, выехал\nиз Казани.",254,88);
         Bubble(2,false,"А я уж и спрашивать\nбоялся, улым.",354,88);
         Bubble(3,false,"Как сойдёшь, набери.\nЯ в сторожке буду.",337,88);
         var input = Shape(screen,"203039",18,703,418,67,30);

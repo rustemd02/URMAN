@@ -421,6 +421,24 @@ public partial class Act1ConnectedWorld
                 ? "Снова поговорить о снимке" : requestCopy;
             ApplySourcePose();
         }
+        permissionTarget.PresentationBeforeDispatch = () =>
+        {
+            if (sourceBridge?.SessionIdentity is not { } session
+                || !permissionTarget.IsPresentationCurrent(sourceBridge, session)
+                || sourceBridge.IsPhotoBookProjectionDeferred) return false;
+            var photos = sourceBridge.PhotoBookPhotos();
+            if (!photos.Any(photo => photo.PhotoId == "S-SCHOOL")) return true;
+
+            // A return visit needs neither another request nor a second handoff.
+            if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
+                player.ShowRemark(DialogueUi.SpeakerName("school_staff"),
+                    photos.Any(photo => photo.PhotoId == "P-FOREST" && photo.WorldCompleted)
+                        ? JournalUi.ForestHomeResultPending(sourceBridge)
+                            ? "Покажи әби оба снимка рядом. Может, ещё что вспомнит."
+                            : "Положи оба снимка рядом. Видишь, где стоит мужчина в синем?"
+                        : "По Тукая мимо кладбища, потом по тропе до опушки. Там и увидишь берёзу.");
+            return false;
+        };
         sourceTarget.PresentationBeforeDispatch = () =>
         {
             RefreshSourcePose();

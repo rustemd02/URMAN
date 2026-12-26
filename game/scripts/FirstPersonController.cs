@@ -30,6 +30,8 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
     private ColorRect _reticle = null!;
     private Color? _reticleTintBeforeModal;
     private Label _interactionPrompt = null!;
+    private ActionPromptUi? _useCue;
+    private ActionPromptUi? _walkCue;
     private InteractionTarget? _focusedTarget;
     private InteractionTarget? _focusCandidate;
     private int _focusCandidateFrames;
@@ -110,6 +112,10 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
     internal bool InteractionNoticeActive => Time.GetTicksMsec() < _traversalNoticeUntil;
     internal string FocusedInteractionId => _focusedTarget is not null && GodotObject.IsInstanceValid(_focusedTarget)
         ? _focusedTarget.InteractionId : string.Empty;
+    internal bool ShowingInteractionPrompt(string? interactionId) =>
+        !string.IsNullOrEmpty(interactionId) && _promptTargetAvailable && _promptTarget is { } target
+        && GodotObject.IsInstanceValid(target) && target.InteractionId == interactionId
+        && _interactionPrompt.IsVisibleInTree() && !string.IsNullOrEmpty(_interactionPrompt.Text);
 
     /// <summary>Times the player was pushed back inside the authored world window.</summary>
     public int EdgeClamps { get; private set; }
@@ -181,6 +187,8 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         _interactionPrompt.SetMeta("accessibilityReducedMotion", settings.ReducedMotion);
         PainterlyMaterialLibrary.SetWindMotion(!settings.ReducedMotion);
         ApplyRemarkAccessibility(settings);
+        _useCue?.ApplySettings(settings);
+        _walkCue?.ApplySettings(settings);
         if (settings.ReducedMotion)
         {
             _interactionPromptTween?.Kill();
@@ -399,9 +407,8 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         _ => "none"
     };
 
-    public override void _UnhandledInput(InputEvent inputEvent)
+    internal void ObserveInputDevice(InputEvent inputEvent)
     {
-        if (_sessionTransition) return;
         if (inputEvent is InputEventJoypadButton
             || inputEvent is InputEventJoypadMotion joypadMotion && Math.Abs(joypadMotion.AxisValue) >= 0.18f)
         {
@@ -418,6 +425,12 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         {
             _inputDevice = "keyboard-mouse";
         }
+    }
+
+    public override void _UnhandledInput(InputEvent inputEvent)
+    {
+        if (_sessionTransition) return;
+        ObserveInputDevice(inputEvent);
 
         if (inputEvent is InputEventMouseMotion mouseMotion && Input.MouseMode == Input.MouseModeEnum.Captured && !_modalOpen && !VehicleControlled)
         {
@@ -425,11 +438,19 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
             // by the viewport stretch and changes sensitivity with resolution.
             RotateView(-mouseMotion.ScreenRelative.X * MouseSensitivity, -mouseMotion.ScreenRelative.Y * MouseSensitivity);
         }
-
     }
+
+#if DEBUG
+    // Keep the command from the same physics tick as the slide contacts.
+    // A render-frame input poll can already describe a different direction.
+    internal (Vector2 Input, Vector3 Feet, Vector3 Velocity, ulong PriorStepAttempt)? LastWalkRequest { get; private set; }
+#endif
 
     public override void _PhysicsProcess(double delta)
     {
+#if DEBUG
+        LastWalkRequest = null;
+#endif
         RefreshPhotoBookGrip();
         // RuntimeBridge may need multiple physics frames to project saved world
         // contacts. Hold the exact supplied pose until that transaction finishes.
@@ -472,19 +493,24 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
             return;
         }
 
-        if (!_worldInteractionNeedsRelease && Input.IsActionJustPressed("crouch"))
-        {
-            var running = IsSprinting && !IsCrouching;
-            ToggleCrouch();
-            if (running && IsCrouching) BeginSlide();
-        }
-
         var input = Input.GetVector("move_left", "move_right", "move_forward", "move_backward");
         // GetVector already limits diagonals. Keep analogue stick strength so
         // a small deflection can also make a small movement near an address.
         var direction = Transform.Basis * new Vector3(input.X, 0, input.Y);
-        IsSprinting = !IsCrouching && !_worldInteractionNeedsRelease && Input.IsActionPressed("sprint")
+        var sprintRequested = !_worldInteractionNeedsRelease && Input.IsActionPressed("sprint")
             && input.LengthSquared() > .01f;
+        var wantsSlide = sprintRequested && direction.Dot(Velocity) > 0f && !HasPhotoBookGrip
+            && _carryCoordinator is not { HeldItem: not null } and not { ActionInProgress: true };
+        if (!_worldInteractionNeedsRelease && Input.IsActionJustPressed("crouch"))
+        {
+            // Last tick's sprint alone must not launch a player stopping to crouch.
+            var running = IsSprinting && !IsCrouching && wantsSlide;
+            ToggleCrouch();
+            if (running && IsCrouching) BeginSlide();
+        }
+        if (IsSliding && !wantsSlide) EndSlide(IsOnFloor());
+
+        IsSprinting = !IsCrouching && sprintRequested;
         var speed = IsCrouching ? WalkSpeed * .58f : IsSprinting ? WalkSpeed * SprintMultiplier : WalkSpeed;
         ApplyHorizontalMovement(new Vector2(direction.X, direction.Z), speed, (float)delta, IsOnFloor());
         TryJumpFromGround((float)delta);
@@ -498,13 +524,17 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
             _carryCoordinator.ObserveCarriedMovement(requested, Velocity);
         }
         KeepCrouchCameraClearBeforeMove(new Vector2(Velocity.X, Velocity.Z), (float)delta);
-        _bodyVerticalSpeedBeforeMove = Velocity.Y;
-        float oldHeight = GlobalPosition.Y;
-        bool startedOnFloor = IsOnFloor() && Velocity.Y <= .05f;
-        bool climbed = Velocity.Y <= .05f && TryWalkUpStep((float)delta);
+        var velocityBeforeMove = Velocity;
+        var feetBeforeMove = GlobalPosition;
+#if DEBUG
+        LastWalkRequest = (input, feetBeforeMove, velocityBeforeMove, LastStepAttemptFrame);
+#endif
+        _bodyVerticalSpeedBeforeMove = velocityBeforeMove.Y;
+        bool startedOnFloor = IsOnFloor() && velocityBeforeMove.Y <= .05f;
+        bool climbed = velocityBeforeMove.Y <= .05f && TryWalkUpStep((float)delta);
         if (!climbed) MoveAndSlide();
         if (climbed || (startedOnFloor && IsOnFloor()))
-            RecordStepTravel(GlobalPosition.Y - oldHeight, climbed);
+            RecordStepTravel(GlobalPosition.Y - feetBeforeMove.Y, climbed);
         ClampToAuthoredWorld();
         KeepCrouchCameraClearAfterMove();
         UpdateVisibleBody(delta, moving: false);
@@ -613,6 +643,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
     internal void SetPrologueHudHidden(bool hidden)
     {
         _prologueHudHidden = hidden;
+        _walkCue?.Hide();
         if (GodotObject.IsInstanceValid(_interactionPrompt)) _interactionPrompt.Visible = !hidden;
         if (GodotObject.IsInstanceValid(_reticle)) _reticle.Modulate = hidden ? Colors.Transparent : Colors.White;
     }
@@ -632,6 +663,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
             _reticleTintBeforeModal = _reticle.SelfModulate;
             _reticle.SelfModulate = Colors.Transparent;
         }
+        if (ModalOpen) _walkCue?.Hide();
         SetRemarkPaused(ModalOpen);
     }
 
@@ -832,7 +864,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
             _promptTargetAvailable = available;
             _promptHint = hint;
             _promptLabel = label;
-            SetInteractionPrompt(completed ? label : $"{hint} {label}");
+            SetInteractionPrompt(completed ? label : $"{hint} {label}", available ? target : null);
         }
 
         if (candidate == target && available
@@ -901,6 +933,12 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         return _focusedTarget;
     }
 
+    internal bool WithinInteractionReach(Vector3 center, float radius)
+    {
+        var reach = _interactionRay.TargetPosition.Length() + radius;
+        return _interactionRay.GlobalPosition.DistanceSquaredTo(center) <= reach * reach;
+    }
+
     private bool IsStillFocused(InteractionTarget target)
     {
         if (!GodotObject.IsInstanceValid(target) || !target.IsInsideTree())
@@ -918,7 +956,27 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         return (-_camera.GlobalTransform.Basis.Z).Normalized().Dot(toTarget.Normalized()) >= 0.9f;
     }
 
-    private void SetInteractionPrompt(string text)
+    internal void ShowWalkCue(bool visible, bool facingTrail = true)
+    {
+        if (!visible || ModalOpen || !_prologueHudHidden || _interactionPrompt.Visible)
+        {
+            _walkCue?.Hide();
+            return;
+        }
+        if (_walkCue is null)
+        {
+            _walkCue = new ActionPromptUi { Name = "WalkCue", OffsetTop = -116, OffsetBottom = -60 };
+            GetNode<CanvasLayer>("Hud").AddChild(_walkCue);
+            _walkCue.ApplySettings(_accessibility);
+        }
+        if (facingTrail)
+            _walkCue.Present(InputBindingService.ActionHint("move_forward", _inputDevice == "gamepad"),
+                "Идти по следам", ActionPromptUi.Symbol.Walk);
+        else
+            _walkCue.Present(string.Empty, "Найдите свет в окне за дорогой", ActionPromptUi.Symbol.Look);
+    }
+
+    private void SetInteractionPrompt(string text, InteractionTarget? action = null)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -931,10 +989,26 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         if (_prologueHudHidden)
             _interactionPrompt.Visible = _promptTarget is { ShowPromptInPrologue: true } && _promptTargetAvailable;
 
-        if (string.Equals(_interactionPrompt.Text, text, StringComparison.Ordinal))
+        // Retain the complete readable label and its visibility/tween contract.
+        // SelfModulate hides only its ink, leaving the formatted child visible.
+        if (action is not null)
         {
-            return;
+            if (_useCue is null)
+            {
+                _useCue = new ActionPromptUi { Name = "UseCue" };
+                _interactionPrompt.AddChild(_useCue);
+                _useCue.ApplySettings(_accessibility);
+            }
+            _walkCue?.Hide();
+            _useCue.Present(_promptHint, _promptLabel, ActionPromptUi.ForTarget(action.InteractionId, action.Prompt));
+            _interactionPrompt.SelfModulate = Colors.Transparent;
         }
+        else if (_useCue is { Visible: true })
+        {
+            _useCue.Hide();
+            _interactionPrompt.SelfModulate = Colors.White;
+        }
+        if (string.Equals(_interactionPrompt.Text, text, StringComparison.Ordinal)) return;
 
         var wasVisible = !string.IsNullOrEmpty(_interactionPrompt.Text);
         var isVisible = !string.IsNullOrEmpty(text);

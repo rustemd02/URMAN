@@ -22,7 +22,11 @@ public partial class Act1ConnectedWorld
     private Node3D? _homeAlbum;
     private string? _gulsinaSpeaker;
     private bool _gulsinaAtHome, _showBookPlace;
-    private (string? Dialogue, string? Node) _gulsinaLine;
+    private bool _mansurListening;
+    private enum ArrivalLook { Waiting, Watching, Finished }
+    private ArrivalLook _mansurArrival;
+    private bool _arrivalTeaPending;
+    private (string? Dialogue, string? Text) _gulsinaLine;
     private double _gulsinaTalkUntil;
     private AlsuStreetWalkPresentation? _alsuWalk;
 
@@ -96,6 +100,16 @@ public partial class Act1ConnectedWorld
         if (!ReferenceEquals(_gulsinaSession, session))
         {
             _gulsinaSession = session;
+            _mansurListening = false;
+            if (_mansurArrival == ArrivalLook.Watching && _dominoesMansur is { } elder
+                && IsInstanceValid(elder) && _conversationFacing.TryGetValue(elder, out var arrival))
+            {
+                arrival.Turn?.Kill();
+                elder.Rotation = new Vector3(0f, arrival.RestYaw, 0f);
+                _conversationFacing[elder] = (arrival.RestYaw, false, null, 0);
+            }
+            _mansurArrival = ArrivalLook.Waiting;
+            _arrivalTeaPending = false;
             _gulsinaWarningHeard = null;
             _gulsinaTurn?.Kill();
             _gulsinaNpc.Rotation = new Vector3(0f, _gulsinaRestYaw, 0f);
@@ -130,6 +144,8 @@ public partial class Act1ConnectedWorld
         if (_runtimeBridge.IsPhotoWorldsCampaign)
         {
             _gulsinaAtHome = _runtimeBridge.ActiveSceneId == "urman.fullgame:scene/pw-home";
+            _arrivalTeaPending = _gulsinaAtHome && _mansurArrival != ArrivalLook.Finished
+                && _runtimeBridge.IsInteractionAvailable("urman.fullgame:interaction/pw-arrival-tea-talk");
             _showBookPlace = _gulsinaAtHome && _runtimeBridge.IsInteractionAvailable("urman.fullgame:interaction/pw-book-handoff");
         }
         else if (_gulsinaWarningHeard != warningHeard)
@@ -226,12 +242,22 @@ public partial class Act1ConnectedWorld
     private readonly System.Collections.Generic.List<Node3D> _conversationFacingSnapshot = new();
     private bool _conversationFacingResolved;
 
+    // The entrance is 3 m from Gulsina. Exclude the kitchen, larder and
+    // the floor directly above the same point in the hall.
+    internal static bool InFamilyHall(Vector3 p) =>
+        p.Y is > -.25f and < BabaiHousePlan.Headroom
+        && p.Z is > BabaiHousePlan.ZalBack and < BabaiHousePlan.Front
+        && p.X is > BabaiHousePlan.ZalWest and < BabaiHousePlan.East
+        && (p.Z < BabaiHousePlan.LobbyBack || p.X > BabaiHousePlan.LobbyEast
+            || Mathf.Abs(p.X - BabaiHousePlan.LobbyAxis) < BabaiHousePlan.LobbyPassage * .5f);
+
     /// <summary>
     /// Presentation-only idle behaviour for the NPCs the player talks to
     /// outside the story-driven turns (Alsu, Timur, Mansur, Naila, and the
     /// school staff member): they turn to face the player who stands in
     /// conversation range and return to their rest yaw when the player walks
-    /// away. In PhotoWorlds Gulsina can also indicate the family album.
+    /// away. In PhotoWorlds Gulsina can also indicate the family album,
+    /// and Mansur listens to her from across the hall.
     /// Rinat joins only while standing in the village. His story turns stay separate.
     /// </summary>
     internal void UpdateConversationFacing()
@@ -263,6 +289,31 @@ public partial class Act1ConnectedWorld
 
         var playerPosition = _lifePlayer.GlobalPosition;
         var now = Time.GetTicksMsec();
+        // Resolve the line before either actor turns, regardless of the order
+        // in which they joined the scene. The dialogue itself is modal.
+        var together = false;
+        var welcomeStarted = false;
+        Vector3? familySpeaker = null;
+        if (_gulsinaNpc is { } gulsina && IsInstanceValid(gulsina) && _gulsinaSpeaker is { Length: > 0 })
+        {
+            together = _gulsinaAtHome && ActiveZoneId == "house_old_pc"
+                && _runtimeBridge?.SessionIdentity is not null && gulsina.IsVisibleInTree()
+                && InFamilyHall(_zoneInstances["house_old_pc"].ToLocal(playerPosition));
+            var allowSpeechMotion = together && !_lifePlayer.ReducedMotion;
+            var previousDialogue = _gulsinaLine.Dialogue;
+            UpdateGulsinaSpeech(gulsina, allowSpeechMotion);
+            if (allowSpeechMotion && _gulsinaLine.Dialogue is not null && _dominoesLayer is null
+                && !_lifePlayer.SessionTransitionActive && _runtimeBridge?.IsPhotoWorldPresentationDeferred == false
+                && !gulsina.IsQueuedForDeletion() && InFamilyHall(_zoneInstances["house_old_pc"].ToLocal(gulsina.GlobalPosition)))
+            {
+                familySpeaker = gulsina.GlobalPosition;
+                // One correction when the greeting starts, even if the player
+                // took a last step during the approach turn. Leave Talk alone.
+                welcomeStarted = previousDialogue != _gulsinaLine.Dialogue
+                    && _gulsinaLine.Dialogue == "urman.fullgame:dialogue/pw-arrival-tea"
+                    && _homeDialogue?.CurrentNodeId == "home-book-request";
+            }
+        }
         // Same iteration contract as the previous Keys.ToArray(): a snapshot taken
         // before the loop, so removals inside it stay legal and are not revisited.
         // Only the per-frame array/LINQ allocation is gone.
@@ -289,40 +340,92 @@ public partial class Act1ConnectedWorld
                 continue;
             }
             var family = ReferenceEquals(npc, _gulsinaNpc);
+            var greeting = family && welcomeStarted;
+            var indicateBook = false;
             var focus = playerPosition;
             var distance = npc.GlobalPosition.DistanceTo(playerPosition);
+            var listening = false;
+            var recogniseArrival = false;
+            var leavingConversation = false;
             if (family)
             {
-                // The entrance is 3 m from her. Ignore the kitchen, larder
-                // and floors directly above the same point in the hall.
-                var together = _gulsinaAtHome && ActiveZoneId == "house_old_pc"
-                    && _runtimeBridge?.SessionIdentity is not null && npc.IsVisibleInTree();
-                if (together)
-                {
-                    var p = _zoneInstances["house_old_pc"].ToLocal(playerPosition);
-                    together = p.Y < BabaiHousePlan.Headroom && p.Z > BabaiHousePlan.ZalBack && p.X > BabaiHousePlan.ZalWest
-                        && (p.Z < BabaiHousePlan.LobbyBack || p.X > BabaiHousePlan.LobbyEast
-                            || Mathf.Abs(p.X - BabaiHousePlan.LobbyAxis) < BabaiHousePlan.LobbyPassage * .5f);
-                }
-                UpdateGulsinaSpeech(npc, together && !_lifePlayer.ReducedMotion);
                 if (!together) distance = float.PositiveInfinity;
+                else if (greeting)
+                    focus = _lifePlayer.GetNodeOrNull<Camera3D>("Head/Camera3D")?.GlobalPosition ?? playerPosition;
                 else if (_showBookPlace && !_lifePlayer.ModalOpen && !_lifePlayer.ReducedMotion
+                    && !_lifePlayer.SessionTransitionActive && _runtimeBridge?.IsPhotoWorldPresentationDeferred == false
+                    && _homeDialogue?.CurrentDialogueId is null && _dominoesLayer is null
                     && _homeAlbum is { } album && IsInstanceValid(album))
-                    focus = album.GlobalPosition;
+                {
+                    // Keep Aidar in view. With the book directly behind her,
+                    // keep the shoulder already turned towards the table rather
+                    // than switching sides with every small step he takes.
+                    var listener = (playerPosition - npc.GlobalPosition).Slide(Vector3.Up);
+                    var book = (album.GlobalPosition - npc.GlobalPosition).Slide(Vector3.Up);
+                    if (listener.LengthSquared() > .0001f && book.LengthSquared() > .0001f)
+                    {
+                        var angle = listener.SignedAngleTo(book, Vector3.Up);
+                        if (Mathf.Abs(angle) > Mathf.DegToRad(155f) && entry.Facing)
+                        {
+                            var current = listener.SignedAngleTo(npc.GlobalBasis.Z.Slide(Vector3.Up), Vector3.Up);
+                            if (Mathf.Abs(current) > Mathf.DegToRad(20f)) angle = Mathf.Sign(current) * Mathf.Abs(angle);
+                        }
+                        var limit = Mathf.DegToRad(55f);
+                        focus = npc.GlobalPosition + listener.Rotated(Vector3.Up, Mathf.Clamp(angle * .6f, -limit, limit));
+                        indicateBook = true;
+                    }
+                }
             }
             else if (!npc.IsVisibleInTree()) continue;
-            if (!entry.Facing && distance <= (family ? 3.25f : 2.9f))
+            else if (ReferenceEquals(npc, _dominoesMansur))
+            {
+                if (familySpeaker is { } speaker && !npc.IsQueuedForDeletion()
+                    && InFamilyHall(_zoneInstances["house_old_pc"].ToLocal(npc.GlobalPosition)))
+                {
+                    _mansurArrival = ArrivalLook.Finished;
+                    // Both actors stand at fixed anchors. Turn once, even if
+                    // Mansur was already looking at Aidar when she started.
+                    if (_mansurListening) continue;
+                    focus = speaker;
+                    listening = true;
+                }
+                else if (_mansurArrival == ArrivalLook.Watching)
+                {
+                    // Hold the first glance without following every step. A
+                    // close approach still owns the usual spoken greeting.
+                    if (GetTree().Paused) continue;
+                    if (_arrivalTeaPending && together && !_lifePlayer.ReducedMotion
+                        && !_lifePlayer.SessionTransitionActive && distance is > 2.9f and < 5.3f) continue;
+                    _mansurArrival = ArrivalLook.Finished;
+                    if (distance <= 2.9f) entry.Facing = false;
+                    else distance = float.PositiveInfinity;
+                }
+                else if (_mansurArrival == ArrivalLook.Waiting && _arrivalTeaPending && together
+                    && distance <= 4.8f && !GetTree().Paused && !_lifePlayer.ModalOpen
+                    && !_lifePlayer.ReducedMotion && !_lifePlayer.InIntro && !_lifePlayer.VehicleControlled
+                    && _runtimeBridge?.IsPhotoWorldPresentationDeferred == false && _dominoesLayer is null
+                    && _homeDialogue?.CurrentDialogueId is null && !npc.IsQueuedForDeletion()
+                    && InFamilyHall(_zoneInstances["house_old_pc"].ToLocal(npc.GlobalPosition)))
+                {
+                    recogniseArrival = !entry.Facing && distance > 2.9f;
+                    _mansurArrival = recogniseArrival ? ArrivalLook.Watching : ArrivalLook.Finished;
+                }
+                leavingConversation = _mansurListening && !listening;
+                _mansurListening = listening;
+            }
+            if (recogniseArrival || listening || ((!entry.Facing || leavingConversation || greeting) && distance <= (family ? 3.25f : 2.9f)))
             {
                 entry.Turn?.Kill();
-                entry.Turn = TurnNpcTowards(npc, focus);
+                entry.Turn = TurnNpcTowards(npc, focus, indicateBook, greeting || recogniseArrival);
                 entry.Facing = true;
                 entry.RetargetAfter = now + 730;
                 _conversationFacing[npc] = entry;
-                npc.SetMeta("conversationFacing", "towards-player");
-                RecordConversationTurn(npc, "entered-range");
-                if (!family) GreetOnApproach(npc, now);
+                npc.SetMeta("conversationFacing", listening ? "towards-gulsina" : "towards-player");
+                RecordConversationTurn(npc, recogniseArrival ? "family-arrival" : greeting ? "family-welcome" : listening ? "family-speaking"
+                    : leavingConversation ? "family-finished" : "entered-range");
+                if (!family && !recogniseArrival && !listening && !leavingConversation) GreetOnApproach(npc, now);
             }
-            else if (entry.Facing && distance >= 3.9f)
+            else if (entry.Facing && (leavingConversation || distance >= 3.9f))
             {
                 entry.Turn?.Kill();
                 var back = CreateTween();
@@ -347,9 +450,8 @@ public partial class Act1ConnectedWorld
                 if (direction.LengthSquared() <= .0001f
                     || Mathf.Abs(Mathf.AngleDifference(npc.Rotation.Y,
                         Mathf.Atan2(direction.X, direction.Z))) <= Mathf.DegToRad(18f)) continue;
-                entry.Turn = TurnNpcTowards(npc, focus);
-                // 480ms turn plus 250ms of settled attention before considering
-                // another target. Never kill/restart a tracking tween per frame.
+                entry.Turn = TurnNpcTowards(npc, focus, indicateBook);
+                // Longer gestures must also finish before another retarget.
                 entry.RetargetAfter = now + 730;
                 _conversationFacing[npc] = entry;
                 RecordConversationTurn(npc, "observer-moved");
@@ -361,15 +463,14 @@ public partial class Act1ConnectedWorld
     {
         if (_runtimeBridge is not { } bridge) return;
         if (together && _homeDialogue is { } ui && IsInstanceValid(ui)
-            && ui.CurrentDialogueId is { } dialogue && ui.CurrentNodeId is { } node
+            && ui.CurrentDialogueId is { } dialogue && ui.SpokenLine is { } text
             && ui.CurrentSpeakerRole == _gulsinaSpeaker)
         {
-            if (_gulsinaLine != (dialogue, node))
+            if (_gulsinaLine != (dialogue, text))
             {
-                _gulsinaLine = (dialogue, node);
+                _gulsinaLine = (dialogue, text);
                 // Let the gesture settle while Aidar considers a reply, even
                 // when the same caption stays on screen for a long time.
-                var text = bridge.ResolveText(bridge.RequireDialogue(dialogue).Nodes[node].TextId);
                 if (_gulsinaTalkUntil > 0 || GeneratedCharacterKitDressing.PlayClip(actor, "Talk", .16))
                     _gulsinaTalkUntil = bridge.PlayTimeSeconds + Math.Clamp(.9 + text.Length * .055, 1.5, 6);
             }
@@ -390,7 +491,7 @@ public partial class Act1ConnectedWorld
     private Tween? TurnNpcTowardsPlayer(Node3D npc) =>
         LifePlayer() is { } player ? TurnNpcTowards(npc, player.GlobalPosition) : null;
 
-    private Tween? TurnNpcTowards(Node3D npc, Vector3 focus)
+    private Tween? TurnNpcTowards(Node3D npc, Vector3 focus, bool indicateBook = false, bool greeting = false)
     {
         var toPlayer = npc.GetParent<Node3D>().ToLocal(focus) - npc.Position;
         toPlayer.Y = 0f;
@@ -398,9 +499,16 @@ public partial class Act1ConnectedWorld
         var yaw = npc.Rotation.Y + Mathf.AngleDifference(npc.Rotation.Y, Mathf.DegToRad(DirectionYaw(toPlayer)));
         var turn = CreateTween();
         turn.SetTrans(Tween.TransitionType.Sine);
-        turn.SetEase(Tween.EaseType.Out);
+        turn.SetEase(indicateBook || greeting ? Tween.EaseType.InOut : Tween.EaseType.Out);
         var duration = ReferenceEquals(npc, _gulsinaNpc) && _gulsinaAtHome
             ? Mathf.Clamp(Mathf.Abs(yaw - npc.Rotation.Y) * .34f, .48f, .95f) : .48f;
+        if (greeting && ReferenceEquals(npc, _dominoesMansur))
+        {
+            var limit = Mathf.DegToRad(65f);
+            yaw = npc.Rotation.Y + Mathf.Clamp(yaw - npc.Rotation.Y, -limit, limit);
+            duration = .82f;
+        }
+        if (indicateBook) duration = Mathf.Max(duration, .82f);
         turn.TweenProperty(npc, "rotation:y", yaw, duration);
         return turn;
     }

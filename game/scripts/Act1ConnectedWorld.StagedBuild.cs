@@ -45,7 +45,11 @@ public partial class Act1ConnectedWorld
         yield return () => _dwellingThresholdWorst = 0f;
         yield return () => _dwellingThresholdWorstPlacement = string.Empty;
         reportStage?.Invoke(VillageStage.Roads);
-        foreach (var job in ProfileAuthoredBuildJobs("core", BuildCoreWorldJobs())) yield return job;
+        // Instantiated nodes keep meshes alive, not the source PackedScene.
+        // The street, individual parcels and catalogue all use these same
+        // two kits. Hold them across the yields between those consumers.
+        var streetKits = new List<PackedScene>(2);
+        foreach (var job in ProfileAuthoredBuildJobs("core", BuildCoreWorldJobs(streetKits))) yield return job;
         yield return () => AlignFapClinicArchitecture();
         yield return () =>
         {
@@ -100,6 +104,7 @@ public partial class Act1ConnectedWorld
         yield return () => ComposeBabaiYard();
         reportStage?.Invoke(VillageStage.Houses);
         foreach (var job in ProfileAuthoredBuildJobs("authored", BuildAuthoredWorldJobs())) yield return job;
+        streetKits.Clear();
         yield return () => ProfileWorldBuildStep("clear-open", ClearOpenPartOfLegacyPresentation);
         reportStage?.Invoke(VillageStage.Yards);
         foreach (var job in ProfileAuthoredBuildJobs("relocate-babai", RelocateBabaiHouseholdJobs())) yield return job;
@@ -212,12 +217,9 @@ public partial class Act1ConnectedWorld
         yield return () => SetMeta("activeLightCount", 0);
         yield return () => SetMeta("activeInteractionTargetCount", 0);
         yield return () => SetActiveLogicalZone(ActiveZoneId.Length == 0 ? "village_day" : ActiveZoneId);
-        yield return () =>
-        {
-            // Blockers and the hidden-presentation audit both run after mounting and
-            // after the first zone's suppressions, so nothing hidden can block.
-            BuildAuthoredKitBlockers();
-        };
+        // The first zone's suppressions must precede every contact pass.
+        foreach (var job in ProfileAuthoredBuildJobs("kit-blockers", BuildAuthoredKitBlockerJobs()))
+            yield return job;
         yield return () => FinalizeStandaloneZiratFenceContacts();
         yield return () => FinalizeFacilityContacts();
         yield return () => FinalizePublicBuildingContacts();
@@ -242,7 +244,11 @@ public partial class Act1ConnectedWorld
         yield return () => { if (DeferBuildOnReady) DressDeferredPaintedWindowSurrounds(); else CallDeferred(nameof(DressDeferredPaintedWindowSurrounds)); };
         yield return () => { if (DeferBuildOnReady) SuppressLegacySignInteraction(); else CallDeferred(nameof(SuppressLegacySignInteraction)); };
         yield return () => { if (DeferBuildOnReady) ReconcileAddressSignsAfterFrontages(); else CallDeferred(nameof(ReconcileAddressSignsAfterFrontages)); };
-        yield return () => { if (DeferBuildOnReady) BuildVillageHouseholds(); else CallDeferred(nameof(BuildVillageHouseholds)); };
+        if (DeferBuildOnReady)
+        {
+            foreach (var job in BuildVillageHouseholdJobs()) yield return job;
+        }
+        else yield return () => CallDeferred(nameof(BuildVillageHouseholds));
         yield return () => RegisterFacilityPrecipitationShelters();
         if (VillageSeason.Winter) yield return () => ProfileWorldBuildStep("snow-trample-bind", () =>
             GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld").PrepareSnowTrampleSurfaces(this));
@@ -327,18 +333,23 @@ public partial class Act1ConnectedWorld
         }
     }
 
-    private IEnumerable<Action> BuildCoreWorldJobs()
+    private IEnumerable<Action> BuildCoreWorldJobs(List<PackedScene> streetKits)
     {
         Node3D? importedRoot = null;
+        PackedScene packed = null!;
         try
         {
+            yield return () =>
+            {
+                packed = ResourceLoader.Load<PackedScene>(VillageExteriorKitScenePath)
+                    ?? throw new InvalidOperationException(
+                        $"Act I village exterior neighbor parcel kit is missing: {VillageExteriorKitScenePath}.");
+                if (DeferBuildOnReady && !_studioPreview) streetKits.Add(packed);
+            };
             // Cancellation can happen after the instantiate job and before
             // validation. Own the detached source from the first yield.
             yield return () =>
             {
-                var packed = ResourceLoader.Load<PackedScene>(VillageExteriorKitScenePath)
-                    ?? throw new InvalidOperationException(
-                        $"Act I village exterior neighbor parcel kit is missing: {VillageExteriorKitScenePath}.");
                 importedRoot = packed.Instantiate<Node3D>()
                     ?? throw new InvalidOperationException(
                         $"Act I village exterior neighbor parcel kit did not instantiate: {VillageExteriorKitScenePath}.");
@@ -388,12 +399,7 @@ public partial class Act1ConnectedWorld
                 AddVillageGorge(core);
                 if (VillageSeason.Summer) AddSummerRiver(core.GetNode<Node3D>("VillageForestGorge"));
             };
-            yield return () =>
-            {
-                // The ravine east of the FAP splits the village in two; its bridge has
-                // lost the middle span (author, 2026-09-25).
-                AddVillageRavine(core);
-            };
+            foreach (var job in BuildVillageRavineJobs(core)) yield return job;
             yield return () =>
             {
                 // This is the separate full-game PhotoWorlds destination. Keep it out
@@ -402,7 +408,7 @@ public partial class Act1ConnectedWorld
                 // entered.
                 if (GetTree().GetFirstNodeInGroup("runtime_bridge") is RuntimeBridge bridge
                     && bridge.IsPhotoWorldsCampaign)
-                    AddPhotoBankApproach(core);
+                    ProfileWorldBuildStep("photo-bank", () => AddPhotoBankApproach(core));
             };
             yield return () =>
             {
@@ -424,7 +430,7 @@ public partial class Act1ConnectedWorld
                 AddDistantRidge(core, "BackdropFarRidgeNorth",
                 new Vector3(-40f, (float)AgentBAct1HeightField.Ground(-40f, -260f), -260f), 250f, 10f, 110f, 0f);
             };
-            yield return () => AddBackdropGround(core);
+            yield return () => ProfileWorldBuildStep("backdrop-ground", () => AddBackdropGround(core));
             yield return () => AddTelevisionTower(core);
             yield return () =>
             {
@@ -460,6 +466,12 @@ public partial class Act1ConnectedWorld
             yield return () => BuildAct1KaraForestEdgeKit(core);
             yield return () => BuildAct1AuthoredExteriorKit(core);
             yield return () => BuildAct1SightlineClosurePass(core);
+            if (DeferBuildOnReady && !_studioPreview)
+                yield return () =>
+                {
+                    if (ResourceLoader.Load<PackedScene>(AgentBAct1ExteriorLayer.FoliageKitPath) is { } foliage)
+                        streetKits.Add(foliage);
+                };
             foreach (var job in ProfileAuthoredBuildJobs("agent-b-exterior", BuildExteriorLayerJobs(core))) yield return job;
             yield return () =>
             {
@@ -482,7 +494,7 @@ public partial class Act1ConnectedWorld
                 new Vector3(-20f, 0f, -350f), 36, 9f, 0f, 1.6f, true);
             };
             foreach (var job in BindAuthoredWinterTreeJobs(core)) yield return job;
-            yield return () => ApplyAct1DaylightPresentationPass(core);
+            foreach (var job in Act1DaylightPresentationJobs(core)) yield return job;
             yield return () => ReplaceKitWinterShrubs(core);
             yield return () =>
             {

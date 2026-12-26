@@ -23,6 +23,8 @@ public static class InputBindingService
         "carry_place",
         "carry_use",
         "radio_station",
+        "vehicle_high_beam",
+        "vehicle_wipers",
         "journal",
         "inventory",
         "map",
@@ -85,7 +87,9 @@ public static class InputBindingService
                 return $"[{label}]";
             }
             var axis = events.OfType<InputEventJoypadMotion>().FirstOrDefault();
-            if (axis is null) return "[Gamepad]";
+            // Some profiles have no free controller button left. Show the
+            // actual keyboard alternative rather than an unusable device name.
+            if (axis is null) return ActionHint(action, false);
             return axis.Axis switch
             {
                 JoyAxis.LeftX => axis.AxisValue < 0 ? "[Левый стик ←]" : "[Левый стик →]",
@@ -107,19 +111,38 @@ public static class InputBindingService
         {
             if (!byAction.TryGetValue(action, out var binding))
             {
-                if (!action.StartsWith("look_", StringComparison.Ordinal)) continue;
-                // Older profiles may already use arrows to walk. Do not turn
-                // the camera on the same key or inherit another slot's remap.
+                if (!action.StartsWith("look_", StringComparison.Ordinal)
+                    && action is not ("vehicle_high_beam" or "vehicle_wipers")) continue;
+                // Use the project default, never another slot's remap. A legacy
+                // profile may already use arrows to walk or L for the brake.
                 binding = _defaults!.First(item => item.Action == action);
                 if (byAction.Values.Any(item => item.KeyboardPhysicalKeycode == binding.KeyboardPhysicalKeycode))
                 {
-                    var fallback = action switch
+                    var preferred = action switch
                     {
                         "look_left" => Key.Kp4, "look_right" => Key.Kp6,
-                        "look_up" => Key.Kp8, _ => Key.Kp2
+                        "look_up" => Key.Kp8, "look_down" => Key.Kp2,
+                        "vehicle_high_beam" => Key.U, _ => Key.P
                     };
-                    binding = binding with { KeyboardPhysicalKeycode = (long)fallback };
+                    Key[] candidates = [preferred, Key.Y, Key.O, Key.N, Key.Kp1, Key.Kp3, Key.Kp5, Key.Kp0];
+                    var fallback = candidates.FirstOrDefault(key =>
+                        !byAction.Values.Any(item => item.KeyboardPhysicalKeycode == (long)key));
+                    if (fallback != Key.None) binding = binding with { KeyboardPhysicalKeycode = (long)fallback };
                 }
+                if (binding.GamepadButton is { } preferredButton &&
+                    byAction.Values.Any(item => item.GamepadButton == preferredButton))
+                {
+                    // A player's existing brake or exit always takes priority
+                    // over the newly introduced accessory's factory button.
+                    JoyButton[] directions = [JoyButton.DpadLeft, JoyButton.DpadUp, JoyButton.DpadDown, JoyButton.DpadRight];
+                    var free = directions.FirstOrDefault(button =>
+                        !byAction.Values.Any(item => item.GamepadButton == (int)button), JoyButton.Invalid);
+                    binding = binding with { GamepadButton = free == JoyButton.Invalid ? null : (int)free };
+                }
+                if (binding.GamepadAxis is { } lookAxis && byAction.Values.Any(item =>
+                        item.GamepadAxis == lookAxis && item.GamepadAxisSign == binding.GamepadAxisSign))
+                    binding = binding with { GamepadAxis = null, GamepadAxisSign = null };
+                byAction[action] = binding;
             }
 
             RebindKeyboard(action, (Key)binding.KeyboardPhysicalKeycode);

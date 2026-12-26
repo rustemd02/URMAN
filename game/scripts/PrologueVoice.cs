@@ -81,7 +81,7 @@ internal static class PrologueVoice
     public static double PlayAt(Node host, Vector3 globalPosition, string clipId, float volumeDb = 0f, float maxDistance = 70f)
     {
         if (!Exists(clipId) || !host.IsInsideTree() || ResourceLoader.Load<AudioStream>(Dir + clipId + ".wav") is not { } stream) return 0;
-        var player = new AudioStreamPlayer3D
+        var player = new WorldFoleyPlayer
         {
             Name = "PrologueVoiceAt_" + clipId,
             Stream = stream,
@@ -93,8 +93,7 @@ internal static class PrologueVoice
         host.AddChild(player);
         player.AddToGroup("prologue_spatial_voice");
         player.GlobalPosition = globalPosition;
-        player.Finished += () => player.QueueFree();
-        player.Play();
+        UiFoley.StartWorldPlayer(player);
         return stream.GetLength();
     }
 
@@ -110,9 +109,9 @@ internal static class PrologueVoice
 
     public static void StopSpatial(Node host)
     {
-        foreach (var player in host.GetChildren().OfType<AudioStreamPlayer3D>()
+        foreach (var player in host.GetChildren().OfType<WorldFoleyPlayer>()
                      .Where(player => player.IsInGroup("prologue_spatial_voice")))
-        { player.Stop(); player.QueueFree(); }
+        { player.Cancel(); player.QueueFree(); }
     }
 
     private static bool Exists(string clipId) => ResourceLoader.Exists(Dir + clipId + ".wav");

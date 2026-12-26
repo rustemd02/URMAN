@@ -13,7 +13,7 @@ public partial class W01Controller
     private const string ShuraleWorkAudioPath = "res://assets/audio/act1/sound_mood/forest_branch.wav";
     private const string ShuraleInteractionId = "urman.fullgame:interaction/pw-forest-shurale";
     private const string ShuraleDialogueId = "urman.fullgame:dialogue/pw-forest-shurale-d06";
-    private const string ShuraleLabelTextId = "urman.fullgame:text/pw-label-forest-shurale-talk";
+    private const string ShuralePrompt = "Окликнуть незнакомца";
     private const string ShuraleInstructionsFactId = "forest_shurale_instructions_heard";
     private const string ShuraleEncounterFactId = "forest_encounter_resolved";
     private const string ShuraleSpeakerRole = "shurale";
@@ -61,6 +61,7 @@ public partial class W01Controller
     private double _shuralePreviousWorkAudioPhase = -1;
     private int _shuraleWorkCyclesUntilAudio;
     private double _shuraleNoticeHoldRemaining;
+    private double _shuraleHelpGazeRemaining;
 
     private static Color F14ContactColor(float strength) => new(.010f, .016f, .027f, .74f * strength);
 
@@ -105,6 +106,21 @@ public partial class W01Controller
         _shuraleLod1 = RequireDescendant<MeshInstance3D>(root, "ShuraleBody_LOD1");
         ConfigureShuraleLod(_shuraleLod0, _shuraleLod1);
         _shuraleWorkBranch = RequireDescendant<Node3D>(root, "ShuraleWorkBranch");
+
+        // The shoot stays attached to the fork after the dark strap comes off.
+        // Carry the lighter F11 crossbar bark through the fork and into the
+        // moving twig. Local projection keeps the grain fixed in the hand.
+        var bark = PainterlyMaterialLibrary.ForLocalWoodPiece("b39f89", Vector3.Zero, "wood_bark");
+        void DressWood(Node3D part)
+        {
+            foreach (var mesh in Descendants<MeshInstance3D>(part))
+                if (mesh.Mesh is { } wood)
+                    mesh.MaterialOverride = PainterlyMaterialLibrary.PreserveSourceCulling(
+                        bark, wood.SurfaceGetMaterial(0));
+        }
+        if (_f14OldRootSupportVisual is { } fork) DressWood(fork);
+        DressWood(rootedShoot);
+        DressWood(_shuraleWorkBranch);
 
         var skeleton = _shuraleLod0.GetNodeOrNull<Skeleton3D>(_shuraleLod0.Skeleton)
             ?? throw new InvalidOperationException("W01 Shurale LOD0 is missing its imported Skeleton3D.");
@@ -154,22 +170,22 @@ public partial class W01Controller
             Name = "W01Shurale_InteractionTarget",
             InteractionId = ShuraleInteractionId,
             DialogueId = ShuraleDialogueId,
-            Prompt = _bridge?.ResolveText(ShuraleLabelTextId) ?? string.Empty,
+            Prompt = ShuralePrompt,
             CollisionLayer = 4u,
             CollisionMask = 0u,
             Position = new Vector3(0f, 1.95f, 0f)
         };
         target.ConfigureRayOnly();
         target.PresentationGate = () => !_forestFieldPrintDispatching && IsShuraleInteractionGateOpen()
-            && (!IsForestFieldPrintActionPending() || CanCaptureForestFieldPrint(target));
+            && (_shuraleQuestionPending || !IsForestFieldPrintActionPending() || CanCaptureForestFieldPrint(target));
         target.AfterDispatch = () => Task.FromResult(IsShuraleInteractionGateOpen());
         target.PresentationRepeatAvailable = CanRepeatShuraleResponse;
         target.PresentationRepeat = () =>
         {
             if (_forestFieldPrintDispatching || !CanRepeatShuraleResponse() || !IsShuraleInteractionGateOpen()) return;
-            // Once the bag is free, the same face is the subject of the print.
-            // A failed exposure leaves it available for a deliberate retry.
-            if (_bridge is { HasForestFieldPrint: true } bridge) bridge.OpenDialogueUi(BagDialogueId);
+            if (_bridge is not { } current) return;
+            if (_shuraleQuestionPending || current.HasForestFieldPrint)
+                current.OpenDialogueUi(BagDialogueId);
             else BeginForestFieldPrintCapture(target);
         };
         target.AddChild(new CollisionShape3D
@@ -296,6 +312,7 @@ public partial class W01Controller
 
             if (endedDialogueId == BagDialogueId)
             {
+                RefreshForestFieldPrintTarget();
                 SetShuraleRestPose(_shuraleInstructionsHeard, _shuraleEncounterResolved);
                 return;
             }
@@ -392,6 +409,9 @@ public partial class W01Controller
         else if (encounterResolved && !_shuraleEncounterResolved)
         {
             _shuraleEncounterResolved = true;
+            // Only a live release earns this look. Loading a placed bag or
+            // asking the question again must not replay the acknowledgement.
+            _shuraleHelpGazeRemaining = _accessibility.ReducedMotion ? 0 : 2.45;
             _shuraleInstructionsHeard = instructionsHeard;
             _shuraleApproachTriggered = true;
             _shuraleHasDistanceSample = false;
@@ -780,44 +800,57 @@ public partial class W01Controller
     private void ProcessShuraleGaze(double delta, Node3D root)
     {
         if (_shuraleGazeTarget is not { } target || !GodotObject.IsInstanceValid(target)) return;
+        var talking = _shuraleActiveDialogueId is ShuraleDialogueId or BagDialogueId;
+        var player = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
+        // Dialogue also makes the player modal. Keep listening through Aidar's
+        // lines, but freeze both the pose and its clock behind other overlays.
+        if (GetTree().Paused || GetTree().GetFirstNodeInGroup("pause_menu") is PauseMenuUi { IsOpen: true }
+            || MainMenuUi.AnyUndismissed(GetTree()) || (!talking && player is { ModalOpen: true })) return;
+
+        // The work clip owns the twig and permits the photograph immediately.
+        // Wait out the pending response and D07 before spending the short hold.
+        var afterHelp = _shuraleHelpGazeRemaining > 0 && !talking && _shuraleCurrentAnimation == "work";
+        if (afterHelp) _shuraleHelpGazeRemaining = Math.Max(0, _shuraleHelpGazeRemaining - Math.Max(0, delta));
         var attentiveIdle = _shuraleInstructionsHeard && !_shuraleEncounterResolved
             && _shuraleActiveDialogueId is null && _shuraleCurrentAnimation == "gesture"
             && _shuraleAnimationPhase == ShuraleAnimationPhase.Resting;
         var firstNoticeAttention = _shuraleApproachTriggered
             && !_shuraleInstructionsHeard && !_shuraleEncounterResolved
             && _shuraleActiveDialogueId is null;
-        var gazeState = _shuraleCurrentAnimation is "noticed" or "speak" || attentiveIdle || firstNoticeAttention;
-        var player = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
-        var inRange = player is not null && GodotObject.IsInstanceValid(player)
-            && new Vector2(player.GlobalPosition.X - root.GlobalPosition.X,
-                player.GlobalPosition.Z - root.GlobalPosition.Z).Length()
-                <= (firstNoticeAttention ? ShuraleAttentionReleaseDistance : ShuraleNoticeDistance);
-        var gazeActive = !_accessibility.ReducedMotion && gazeState && inRange;
+        var direct = talking || afterHelp;
+        var gazeState = direct || _shuraleCurrentAnimation == "noticed" || attentiveIdle || firstNoticeAttention;
+        var offset = player is not null && GodotObject.IsInstanceValid(player)
+            ? (player.GlobalPosition - root.GlobalPosition) with { Y = 0f } : Vector3.Zero;
+        var range = firstNoticeAttention ? ShuraleAttentionReleaseDistance : ShuraleNoticeDistance;
+        // A player can walk around the fork. Do not swivel across the rear blind spot.
+        var gazeActive = !_accessibility.ReducedMotion && gazeState && offset.LengthSquared() <= range * range
+            && offset.LengthSquared() > .01f && offset.Normalized().Dot(-root.GlobalBasis.Z) > -.45f;
         var focus = gazeActive
             ? player!.GlobalPosition + Vector3.Up * 1.55f
             : root.GlobalPosition + Vector3.Up * 1.9f + root.GlobalBasis * Vector3.Forward * 2f;
         target.GlobalPosition = target.GlobalPosition.Lerp(focus,
             1f - Mathf.Exp(-8f * Mathf.Max(0f, (float)delta)));
 
-        var rate = Mathf.Max(0f, (float)delta) * 3.5f;
+        var rate = Mathf.Max(0f, (float)delta) * (direct ? 2.25f : 3.5f);
         if (_shuraleHeadGaze is { } head && GodotObject.IsInstanceValid(head))
         {
             if (gazeActive) head.Active = true;
             head.Influence = Mathf.MoveToward(head.Influence,
-                gazeActive ? ShuraleHeadGazeInfluence : 0f, rate);
+                gazeActive ? (direct ? .9f : ShuraleHeadGazeInfluence) : 0f, rate);
             if (!gazeActive && head.Influence <= 0f) head.Active = false;
         }
         if (_shuraleNeckGaze is { } neck && GodotObject.IsInstanceValid(neck))
         {
             if (gazeActive) neck.Active = true;
             neck.Influence = Mathf.MoveToward(neck.Influence,
-                gazeActive ? ShuraleNeckGazeInfluence : 0f, rate);
+                gazeActive ? (direct ? .6f : ShuraleNeckGazeInfluence) : 0f, rate);
             if (!gazeActive && neck.Influence <= 0f) neck.Active = false;
         }
     }
 
     private void ResetShuraleGaze()
     {
+        _shuraleHelpGazeRemaining = 0;
         if (_shuraleHeadGaze is { } head && GodotObject.IsInstanceValid(head))
         {
             head.Influence = 0f;

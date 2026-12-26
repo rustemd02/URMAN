@@ -17,7 +17,7 @@ public partial class W01Controller
     private Node3D? _paneShadow;
     private double _paneRiseAt = -1;
     private double _nextForestCue;
-    private double _nextBranchTry;
+    private double _nextPassageTry;
     private double _phoneReachedAt = -1;
     private float _nearestCue;
     private int _revealedBootCount = -1;
@@ -77,7 +77,7 @@ public partial class W01Controller
         _paneRiseAt = -1;
         _nextForestCue = phase == Loop.Door ? 7.6 : 6.5;
         _nearestCue = float.MaxValue;
-        _nextBranchTry = 0;
+        _nextPassageTry = 0;
         _phoneReachedAt = -1;
         _revealedBootCount = -1;
         _loop = phase;
@@ -179,15 +179,17 @@ public partial class W01Controller
         if (leaving) return true;
         // A glance through the opening counts. A glance at the wall beside
         // the opening does not, even from the far corner of the room.
-        const double lastLook = 7.48;
         float plane = (1.7f-local.Z)/(at.Z-local.Z);
         float x = Mathf.Lerp(local.X,at.X,plane);
-        if (_shadowSeenAt < 0 && age is >= 1.52 and < lastLook && x is > -1.40f and < -.50f
+        if (_shadowSeenAt < 0 && age >= 1.52 && x is > -1.40f and < -.50f
+            && camera.IsPositionInFrustum(shoulder)
             && (-camera.GlobalBasis.Z).Dot(eye.DirectionTo(shoulder)) > .81f)
             _shadowSeenAt = age;
-        // Let a late look finish. A listener who never turns can still follow
-        // the footsteps outside, including in reduced motion.
-        float reaction = (float)(age-(_shadowSeenAt >= 0 ? _shadowSeenAt : lastLook-.68));
+        // Reading the note on the radio can take longer than the old eight
+        // second timeout. Keep the silhouette until a glance or a physical exit.
+        // Without a figure the light and footsteps still play on their own.
+        float reaction = _shadowSeenAt >= 0 ? (float)(age - _shadowSeenAt)
+            : !_accessibility.ReducedMotion && _watchFigure is { Visible: true } ? 0f : (float)(age - 6.8);
         float retreat = Mathf.SmoothStep(.68f,1.17f,reaction);
         spill.LightEnergy = 6.2f*Mathf.SmoothStep(.76f,1.29f,(float)age)*(1-retreat);
         if (_echoBeat >= 2 && _watchFigure is { Visible:true } actor)
@@ -255,11 +257,11 @@ public partial class W01Controller
                 var lamp = LoopCrossing;
                 // The ringing has moved behind a player still facing the
                 // closed hut. Give them the same clue with the sound off.
-                if (Fire(4, age >= 1.4) && _phoneReachedAt < 0 && _foresterHut is { } hut
+                if (age >= 1.4 && _phoneReachedAt < 0 && _foresterHut is { } hut
                     && hut.ToLocal(camera.GlobalPosition) is { Z: > 1.6f and < 5f, X: > -2.5f and < 2.5f }
                     && camera.GlobalBasis.Z.Dot(camera.GlobalPosition.DirectionTo(ToGlobal(target))) > .3f
-                    && _prologueHudOwner is { } player && string.IsNullOrEmpty(player.CurrentRemark))
-                    player.ShowRemark("Айдар", "Теперь звонит за спиной. Там же никого не было…");
+                    && _prologueHudOwner is { } player && string.IsNullOrEmpty(player.CurrentRemark) && Fire(4, true))
+                    player.ShowRemark("Айдар", "Теперь звонит на тропе…");
                 // Looking along the last few steps is enough. Walking over
                 // the tiny screen or putting it under a crosshair is optional.
                 var phoneRay = camera.GlobalPosition.DirectionTo(ToGlobal(LostPhonePoint));
@@ -277,6 +279,7 @@ public partial class W01Controller
                 SetLoop(Loop.Receiver);
                 UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/radio_evp", -10, 46, 15);
                 PlayPrologueForestVoice(new Vector2(HutRadioPoint.X, HutRadioPoint.Z), "forest-name-call", -1, 45);
+                _prologueHudOwner?.ShowRemark(string.Empty, HutRadioCaption);
                 break;
             case Loop.Receiver when gap < 2.05f && inside:
                 SetLoop(Loop.Echo);
@@ -284,11 +287,14 @@ public partial class W01Controller
                 break;
             case Loop.Escape:
                 var (progress,lateral) = PrologueRouteProgress(feet);
-                if (!inside && !_branchMoveInProgress && !_branchCommitPending && age >= _nextBranchTry
+                // Keep the old checkpoint for existing saves. Crossing the trail
+                // is the action now, with no prop animation or extra button.
+                if (!inside && !_branchCommitPending && age >= _nextPassageTry
+                    && _bridge is { ActiveSceneId: PrologueSceneId, SessionIdentity: { } session } bridge
                     && (gap < 3.2f || (progress >= PrologueTrailNodes[0].Slide(Vector3.Up).DistanceTo(BranchF01.Slide(Vector3.Up)) && Math.Abs(lateral) < 8)))
                 {
-                    _nextBranchTry = age + 1.5;
-                    BeginBranchMove(PrologueBranchInteractionId);
+                    _nextPassageTry = age + 1.5;
+                    CommitF01PassageAsync(bridge, session, PrologueBranchInteractionId, PrologueSceneId);
                 }
                 break;
             case Loop.Echo:

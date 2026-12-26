@@ -216,8 +216,9 @@ public partial class Act1DemoRoot
                 {
                     PrologueDreamCut.Release(fadeSeconds: .5);
                     PresentParkedPhotoNiva();
+                    _photoNivaFarewellToken = _prologueCaptionToken;
                 }
-                if (staged) _main.NotifyStagedArrivalCabinReady(session);
+                if (staged) _main.NotifyStagedArrivalCabinReady(session, _photoNivaStagingSun);
                 UpdateRouteCue();
                 // Migrate saves from the retired pocket-mitten ending without
                 // replaying its cinematic. gateSeen remains the durable guard.
@@ -262,11 +263,15 @@ public partial class Act1DemoRoot
 
     private bool HandlePhotoNivaArrivalInput(InputEvent inputEvent)
     {
+        // The passenger owns input while the pedestrian controller is suspended.
+        if (PhotoNivaArrivalActive && _photoNivaPlayer is { } passenger && IsInstanceValid(passenger)
+            && !passenger.UiModalOpen && !PhotoNivaDrivePaused)
+            passenger.ObserveInputDevice(inputEvent);
         if (inputEvent is InputEventMouseMotion motion && !motion.ScreenRelative.IsZeroApprox()
             && Input.MouseMode == Input.MouseModeEnum.Captured && !_photoNivaExitPending
             && _photoNivaSession is { } lookSession && IsCurrentPhotoNivaArrival(lookSession)
             && !PhotoNivaDrivePaused && !PhotoNivaDialogueOpen
-            && _photoNivaJourneyCut < 0f
+            && !PhotoNivaBeforeFirstBlink && _photoNivaJourneyCut < 0f
             && (_photoNivaGateClock < 0f || !_photoNivaDriving))
         {
             var sensitivity = _photoNivaPlayer!.MouseSensitivity;
@@ -299,7 +304,7 @@ public partial class Act1DemoRoot
         if (_photoNivaDriving) return false;
         if (_photoNivaSession is not { } session || !IsCurrentPhotoNivaArrival(session)
             || _photoNivaExitPending || _photoNivaPlayer?.UiModalOpen != false
-            || _pauseMenu?.IsOpen == true || inputEvent is InputEventKey { Echo: true }
+            || _menuBusy || PhotoNivaDrivePaused || PhotoNivaDialogueOpen || inputEvent is InputEventKey { Echo: true }
             || !inputEvent.IsActionPressed("interact")) return false;
         if (!_photoNivaLanguageActive)
         {
@@ -815,26 +820,30 @@ public partial class Act1DemoRoot
             _rideCaptionRemaining -= delta;
             if (_rideCaptionRemaining <= 0) caption.Visible = false;
         }
-        if (_photoNivaEvidenceCue is not { } cue || !IsInstanceValid(cue)) return;
-        if (!ReferenceEquals(_rideCaptionCue, cue))
+        LayoutPhotoNivaControls();
+    }
+
+    private void LayoutPhotoNivaControls()
+    {
+        if (_photoNivaControls is not { } row || !IsInstanceValid(row)
+            || _photoNivaEvidenceCue is not { } cue || _photoNivaPrimary is not { } primary) return;
+        var settings = _photoNivaPlayer?.Accessibility ?? AccessibilitySettingsSnapshot.Default;
+        if (!ReferenceEquals(_rideCaptionCue, cue) || !Equals(_photoNivaCueSettings, settings))
         {
             _rideCaptionCue = cue;
-            cue.GrowVertical = Control.GrowDirection.Begin;
-            cue.VerticalAlignment = VerticalAlignment.Bottom;
-            cue.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            cue.AnchorLeft = .055f;
-            cue.AnchorRight = .945f;
-            cue.OffsetLeft = cue.OffsetRight = 0f;
-            UrmanUiTheme.ApplyWorldText(cue, _photoNivaPlayer?.Accessibility
-                ?? AccessibilitySettingsSnapshot.Default, UrmanUiTheme.Size.WorldPrompt);
+            _photoNivaCueSettings = settings;
+            primary.ApplySettings(settings);
+            UrmanUiTheme.ApplyWorldText(cue, settings, UrmanUiTheme.Size.Button);
         }
-        // Keep the action on a separate baseline, even when a large-print
-        // translation wraps to a third line on a narrow viewport.
-        var bottom = -Mathf.Max(108f, caption.Size.Y + 42f);
-        if (!Mathf.IsEqualApprox(cue.OffsetBottom, bottom))
+        // Use the lower film bar while it is free. Reserve the actual height
+        // of a wrapped subtitle, including at the largest text setting.
+        var bottom = _prologueCaption is { Visible: true } caption ? -caption.Size.Y - 42f : -10f;
+        var strip = Mathf.Max(56f, GetViewport().GetVisibleRect().Size.Y * PhotoNivaBarShare - 20f);
+        var top = bottom - Mathf.Max(strip, row.GetCombinedMinimumSize().Y);
+        if (!Mathf.IsEqualApprox(row.OffsetBottom, bottom) || !Mathf.IsEqualApprox(row.OffsetTop, top))
         {
-            cue.OffsetBottom = bottom;
-            cue.OffsetTop = bottom - 50f;
+            row.OffsetBottom = bottom;
+            row.OffsetTop = top;
         }
     }
 
@@ -896,7 +905,7 @@ public partial class Act1DemoRoot
     private void UpdatePassengerAction(float delta)
     {
         _rideActionElapsed += delta;
-        var showing = _photoNivaEvidenceClock >= 0f;
+        var showing = ShowingPrintToMansur;
         var target = _rideActionTarget;
         if (showing && _photoNivaPlayer?.ReducedMotion != true)
         {
@@ -962,7 +971,7 @@ public partial class Act1DemoRoot
     private void UpdateRideLook(bool talking, float delta)
     {
         UpdateRideRadio(delta);
-        if (talking) return;
+        if (talking || PhotoNivaBeforeFirstBlink) return;
         var look = Input.GetVector("look_left", "look_right", "look_up", "look_down");
         if (look.IsZeroApprox())
         {
@@ -1052,6 +1061,7 @@ public partial class Act1DemoRoot
         var walked = 0f;
         var position = route[0];
         var forward = route[1] - route[0];
+        var next = 1;
         for (var index = 1; index < route.Count; index++)
         {
             var segment = route[index] - route[index - 1];
@@ -1061,6 +1071,7 @@ public partial class Act1DemoRoot
                 var local = Mathf.Clamp((target - walked) / MathF.Max(length, .0001f), 0f, 1f);
                 position = route[index - 1] + segment * local;
                 forward = segment;
+                next = index;
                 break;
             }
             walked += length;
@@ -1077,6 +1088,9 @@ public partial class Act1DemoRoot
         var rear = GroundAt(position - heading * 1.225f);
         var pitch = Mathf.Atan2(front - rear, 2.45f);
         var smoothing = progress == 0 ? 1f : 1f - MathF.Exp(-7f * (float)GetProcessDeltaTime());
+        if (progress > 0f && ReferenceEquals(route, _photoNivaVillagePath)
+            && _photoNivaDriveVisual?.SteeringWheel is { } wheel)
+            SteerPhotoNivaInVillage(wheel, next, position, _rideNiva.Rotation.Y, smoothing);
         _rideNiva.Rotation = new Vector3(Mathf.LerpAngle(_rideNiva.Rotation.X, pitch, smoothing),
             Mathf.LerpAngle(_rideNiva.Rotation.Y, yaw, smoothing), 0);
         _rideNiva.GlobalPosition = new(position.X, GroundAt(position) + .02f, position.Z);

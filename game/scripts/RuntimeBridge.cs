@@ -528,6 +528,7 @@ public partial class RuntimeBridge : Node
         var forestObservationBeforeLoad = CaptureForestPassageObservation();
         var loadSucceeded = false;
         var recoveredFromBackup = false;
+        var resumeWaterReturn = false;
         SaveGameV3? previousSave = _physicalRecoverySave;
         SaveGameV3? restoredSave = null;
         var previousDebugSession = IsDebugSession;
@@ -585,7 +586,12 @@ public partial class RuntimeBridge : Node
             // reservation to the existing visit-recovery owner, which can write
             // its normal checkpoint; bootstrap completion still waits below.
             if (startedWithoutPhysicalWorld) InitialMenuAwaitingWorld = false;
-            await SettleLoadedPhotoVisitAsync(saveRecoveredCheckpoint: true);
+            // Settling a returning ticket archives it. Retain the visual beat
+            // only for this load, and only publish it after successful placement.
+            resumeWaterReturn = ActivePhotoVisit() is { } pending
+                && pending.GetProperty("status").GetString() == "returning"
+                && IsFirstCompletedWaterVisit(pending, _kernel!);
+            await SettleLoadedPhotoVisitAsync(saveRecoveredCheckpoint: true, loadingScreen);
             restoredSave = saveToRestore;
             _physicalRecoverySave = null;
             // Current profile settings remain authoritative across story loads.
@@ -614,7 +620,7 @@ public partial class RuntimeBridge : Node
                     // physics can advance at a rejected saved vehicle position.
                     await RestoreLoadedWorldAsync(previousSave, previousDebugSession, player);
                     NeedsPhysicalRecovery = false;
-                    await SettleLoadedPhotoVisitAsync(saveRecoveredCheckpoint: false);
+                    await SettleLoadedPhotoVisitAsync(saveRecoveredCheckpoint: false, loadingScreen);
                     restoredSave = previousSave;
                     _physicalRecoverySave = null;
                     rolledBack = true;
@@ -650,6 +656,7 @@ public partial class RuntimeBridge : Node
             if (NeedsPhysicalRecovery) ShowPhysicalRecoveryMenu();
             if (loadSucceeded)
             {
+                if (resumeWaterReturn && SessionIdentity is { } loaded) player.QueueWaterPrintReturn(loaded);
                 ReplayIncompleteFinale();
             }
             else if (!NeedsPhysicalRecovery && (rolledBack || ReferenceEquals(sessionBeforeLoad, _kernel))
@@ -889,7 +896,7 @@ public partial class RuntimeBridge : Node
                 .Select(item => item.ItemId).OrderBy(id => id, StringComparer.Ordinal).ToArray() ?? [],
             originProfileId = AtmosphereProfiles.AppliedProfileId,
             originAudioSnapshot = new { zoneId = audio.CurrentZoneId, stemId = audio.CurrentStemId,
-                spawnPointId = CurrentSpawnPointId, physicalSheltered = audio.HasMeta("physicalSheltered") && audio.GetMeta("physicalSheltered").AsBool(),
+                spawnPointId = audio.CurrentSubKey, physicalSheltered = audio.HasMeta("physicalSheltered") && audio.GetMeta("physicalSheltered").AsBool(),
                 householdSchedule },
             entryPlayTimeSeconds = _playTimeSeconds,
             preparedAtRevision = session.CaptureSnapshot().EventSequence
@@ -919,7 +926,7 @@ public partial class RuntimeBridge : Node
     }
 
     private async Task<bool> RecoverPhotoVisitAsync(RuntimeKernel session, bool abortActive = false,
-        bool saveRecoveredCheckpoint = true)
+        bool saveRecoveredCheckpoint = true, Action<Act1ConnectedWorld.VillageStage>? reportStage = null)
     {
         if (!ReferenceEquals(session, _kernel) || _loadingSlot || _loadPreparing) return false;
         if (ActivePhotoVisit() is not { } visit) return true;
@@ -930,17 +937,16 @@ public partial class RuntimeBridge : Node
         var ticket = visit.GetProperty("returnTicket").Clone();
         if (status == "active" && !abortActive)
             return await main.CompletePhotoVisitProjectionAsync(session, worldId, allowCrouchedPhotoPose: true);
-        if (status is "prepared" or "active")
-        {
-            if (!await DispatchPhotoVisitCommandAsync(session, PhotoWorldCommandHandler.VisitAbort, id,
-                new { returnPlayTimeSeconds = _playTimeSeconds })) return false;
-        }
-        else if (status == "returning")
-        {
-            if (!await DispatchPhotoVisitCommandAsync(session, PhotoWorldCommandHandler.VisitReturn, id, new { recoverOrigin = true })) return false;
-        }
-        else return false;
-        if (!ReferenceEquals(session, _kernel) || _loadingSlot || _loadPreparing) return false;
+        if (status is not ("prepared" or "active" or "returning")) return false;
+        // Both commands switch the logical scene to home. Reserve the route
+        // before dispatch, or its notification can synchronously mount the
+        // entire village during Continue, before the loading UI can repaint.
+        bool Current() => ReferenceEquals(session, _kernel) && !_loadingSlot && !_loadPreparing;
+        Task<bool> RecoverOrigin() => status == "returning"
+            ? DispatchPhotoVisitCommandAsync(session, PhotoWorldCommandHandler.VisitReturn, id, new { recoverOrigin = true })
+            : DispatchPhotoVisitCommandAsync(session, PhotoWorldCommandHandler.VisitAbort, id,
+                new { returnPlayTimeSeconds = _playTimeSeconds });
+        if (!await main.PreparePhotoReturnAsync(RecoverOrigin, Current, reportStage) || !Current()) return false;
         if (!await main.CompletePhotoVisitProjectionAsync(session, worldId, ticket)
             || !ReferenceEquals(session, _kernel) || _loadingSlot || _loadPreparing) return false;
         if (!await RestorePhotoHouseholdScheduleAsync(session, main, ticket)
@@ -953,6 +959,12 @@ public partial class RuntimeBridge : Node
         if (saveRecoveredCheckpoint) await SaveCheckpointAsync(force: true);
         return ReferenceEquals(session, _kernel) && !_loadingSlot && !_loadPreparing;
     }
+
+    private static bool IsFirstCompletedWaterVisit(JsonElement visit, RuntimeKernel session) =>
+        visit.GetProperty("worldId").GetString() == "W02"
+        && visit.TryGetProperty("worldCompletedOnEntry", out var wasComplete)
+        && wasComplete.ValueKind == JsonValueKind.False
+        && PhotoWorldState.IsWorldCompleted(session.SelectState(), "W02");
 
     private async Task<bool> DispatchPhotoVisitInteractionAsync(CompiledInteractionContent interaction, Main main, RuntimeKernel session)
     {
@@ -1079,10 +1091,7 @@ public partial class RuntimeBridge : Node
                     new { completedRoute = completedBankReturn, returnPlayTimeSeconds = _playTimeSeconds }) || !Current()) return false;
                 // The visit remembers completion at entry. Neither leaving
                 // early nor reopening the print can repeat this first return.
-                firstRiverReturn = worldId == "W02"
-                    && visit.TryGetProperty("worldCompletedOnEntry", out var wasComplete)
-                    && wasComplete.ValueKind == JsonValueKind.False
-                    && PhotoWorldState.IsWorldCompleted(session.SelectState(), worldId);
+                firstRiverReturn = IsFirstCompletedWaterVisit(visit, session);
                 // The book caller already writes its post-projection checkpoint.
                 if (!bookReturn)
                 {
@@ -1123,7 +1132,8 @@ public partial class RuntimeBridge : Node
                                 && ReferenceEquals(session, _kernel) && !_loadingSlot && !_loadPreparing;
                     }
                     else if (visit is not null && (!returning || cancellation.IsCancellationRequested))
-                        recovered = await RecoverPhotoVisitAsync(session, abortActive: entering);
+                        recovered = await RecoverPhotoVisitAsync(session, abortActive: entering,
+                            reportStage: resourceLoading is null ? null : resourceLoading.ShowVillageStage);
                     if (!recovered && ReferenceEquals(session, _kernel) && !_loadingSlot && !_loadPreparing)
                         NeedsPhysicalRecovery = true;
                 }
@@ -1614,9 +1624,26 @@ public partial class RuntimeBridge : Node
 
     public CompiledDialogueContent RequireDialogue(string dialogueId) => _content.RequireDialogue(dialogueId);
 
-    public string ResolveDialogueStartNodeId(CompiledDialogueContent dialogue) =>
-        dialogue.EntryRoutes.FirstOrDefault(route => EvaluateConditions(route.Conditions))?.NodeId
-        ?? dialogue.StartNodeId;
+    internal const string FamilyReturnDialogue = "urman.fullgame:dialogue/pw-first-world-home";
+
+    internal bool ToldFamilyAboutForest => HasDialogueChoice(FamilyReturnDialogue, "record-forest-discovery")
+        || HasDialogueChoice(FamilyReturnDialogue, "record-school-forest-discovery");
+    internal bool ToldFamilyAboutWater => HasDialogueChoice(FamilyReturnDialogue, "describe-water-descent");
+
+    public string ResolveDialogueStartNodeId(CompiledDialogueContent dialogue)
+    {
+        var entry = dialogue.EntryRoutes.FirstOrDefault(route => EvaluateConditions(route.Conditions))?.NodeId
+            ?? dialogue.StartNodeId;
+        // Resume only the active report. The authored routes still decide
+        // which account is pending and when a later visit supersedes it.
+        if (dialogue.Id != FamilyReturnDialogue) return entry;
+        return entry switch
+        {
+            "forest-return-resolved" or "forest-return-school-copy" when ToldFamilyAboutForest => "forest-return-caption",
+            "water-return" when ToldFamilyAboutWater => "water-return-account",
+            _ => entry
+        };
+    }
 
     public CompiledSceneContent RequireScene(string sceneId) => _content.RequireScene(sceneId);
 
@@ -1851,7 +1878,11 @@ public partial class RuntimeBridge : Node
             },
             expectedSession: session);
         if (result.Status != CommandStatus.Committed) return DialogueChoiceOutcome.Rejected;
-        if (effects.Count > 0 && _content.HasPhotoWorlds
+        // The first answer is already in dialogueChoices. Only the next one
+        // confirms the family's knowledge and records the notebook entry.
+        var familyReport = dialogueId == FamilyReturnDialogue
+            && choice.NextNodeId is "forest-return-caption" or "water-return-account";
+        if ((effects.Count > 0 || familyReport) && _content.HasPhotoWorlds
             && ReferenceEquals(session, SessionIdentity) && !_loadingSlot && !_loadPreparing
             && sceneBeforeDispatch is not null && ActiveSceneId == sceneBeforeDispatch)
         {

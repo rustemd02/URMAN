@@ -919,6 +919,74 @@ public static class PainterlyMaterialLibrary
             StringComparison.Ordinal)
     };
 
+    private const string FamilyBookCoverShaderSource = """
+        shader_type spatial;
+        render_mode diffuse_burley, specular_schlick_ggx;
+
+        uniform sampler2D family_cover_fabric : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+        uniform vec3 family_cover_tint : source_color = vec3(0.30, 0.12, 0.14);
+        instance uniform float cover_piece = 0.0;
+        varying vec3 cover_local_position;
+
+        void vertex() {
+            cover_local_position = VERTEX;
+        }
+
+        float cover_line(float distance_to_line, float half_width) {
+            float pixel = max(fwidth(distance_to_line), 0.00005);
+            return (1.0 - smoothstep(half_width - 0.5 * pixel, half_width + 0.5 * pixel,
+                abs(distance_to_line))) * min(1.0, 2.0 * half_width / pixel);
+        }
+
+        void fragment() {
+            vec2 cover_uv;
+            vec2 cover_size = vec2(0.22, 0.285);
+            bool spine = cover_piece > 1.5;
+            if (spine) {
+                cover_uv = cover_local_position.yz + vec2(0.019, 0.1425);
+            } else {
+                float min_x = cover_piece < 0.5 ? 0.0025 : -0.11;
+                cover_uv = vec2(cover_local_position.x - min_x, cover_local_position.z + 0.1425);
+            }
+
+            vec2 fabric_uv = spine ? cover_local_position.yz : cover_local_position.xz;
+            float fabric_value = dot(texture(family_cover_fabric, fabric_uv * 3.2).rgb,
+                vec3(0.299, 0.587, 0.114));
+            vec3 cover_color = family_cover_tint * mix(0.59, 1.41, fabric_value);
+
+            if (!spine) {
+                vec2 edge = min(cover_uv, cover_size - cover_uv);
+                float rim = min(edge.x, edge.y);
+                float scuff = length(edge * vec2(1.0, 1.25)) + 0.009 * (0.5 - fabric_value);
+                float wear = (1.0 - smoothstep(0.003, 0.025, scuff))
+                    * (cover_uv.x > 0.11 ? 0.72 : 0.32);
+                // Blind impression in the cloth and a dark fold beside the hinge.
+                float impression = cover_line(rim - 0.010, 0.0011);
+                float lip = cover_line(rim - 0.0118, 0.00065);
+                float fold = cover_line(cover_uv.x - 0.018, 0.002);
+                cover_color *= 1.0 - 0.42 * impression + 0.30 * lip - 0.36 * fold;
+                cover_color = mix(cover_color, vec3(0.33, 0.20, 0.12), wear * fabric_value);
+                if (cover_piece < 0.5) {
+                    // A small dent catches the light as the front board turns.
+                    vec2 dent = (cover_uv - vec2(0.151, 0.077)) / vec2(0.018, 0.010);
+                    vec2 slope = dent * exp(-dot(dent, dent)) * vec2(-0.15, -0.27);
+                    vec3 tilt = normalize(MODEL_MATRIX[0].xyz) * slope.x + normalize(MODEL_MATRIX[2].xyz) * slope.y;
+                    NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(tilt, 0.0)).xyz);
+                }
+            } else {
+                cover_color *= 1.0 + 0.22 * cover_line(abs(cover_local_position.z) - 0.117, 0.0025);
+            }
+
+            ALBEDO = cover_color;
+            RIM = 0.08;
+            RIM_TINT = 0.55;
+            ROUGHNESS = 0.93;
+            SPECULAR = 0.14;
+            METALLIC = 0.0;
+        }
+        """;
+    private static readonly Shader FamilyBookCoverShader = new() { Code = FamilyBookCoverShaderSource };
+
     private static readonly Dictionary<string, (string Path, Vector2 Scale)> SurfaceTextures = new(StringComparer.Ordinal)
     {
         // Phase 1A promotion (prod-ready plan): per-family candidate chosen
@@ -1494,6 +1562,62 @@ public static class PainterlyMaterialLibrary
     /// </summary>
     public static bool SuppressTextureLoadsForHeadlessTests { get; set; }
 
+    // Chassis, hooves and boots share one soft projection in the decal atlas.
+    // Size and opacity belong to the individual contact, never to the texture.
+    private static GradientTexture2D? _snowContact;
+    private static ShaderMaterial? _familyBookCoverMaterial;
+    internal static GradientTexture2D? SnowContactTexture()
+    {
+        if (SuppressTextureLoadsForHeadlessTests || DisplayServer.GetName() == "headless") return null;
+        return _snowContact ??= new GradientTexture2D
+        {
+            Width = 64, Height = 64, Fill = GradientTexture2D.FillEnum.Radial,
+            FillFrom = new(.5f, .5f), FillTo = new(1f, .5f),
+            Gradient = new Gradient
+            {
+                Offsets = [0f, .46f, .78f, 1f],
+                Colors = [new Color("111923df"), new Color("151e2bc1"), new Color("18223366"), new Color("18223300")]
+            }
+        };
+    }
+
+    /// <summary>Dress the authored family album's cloth boards with one shared local-space finish.</summary>
+    internal static void DressFamilyBookCover(Node3D model)
+    {
+        if (SuppressTextureLoadsForHeadlessTests || DisplayServer.GetName() == "headless") return;
+
+        var coverMaterial = _familyBookCoverMaterial;
+        if (coverMaterial is null || !GodotObject.IsInstanceValid(coverMaterial))
+        {
+            var fabricPath = SurfaceTextures["fabric"].Path;
+            if (!ResourceLoader.Exists(fabricPath) || ResourceLoader.Load<Texture2D>(fabricPath) is not { } fabric)
+                return;
+
+            coverMaterial = new ShaderMaterial { Shader = FamilyBookCoverShader };
+            coverMaterial.ResourceName = "FamilyBookWornClothCover";
+            coverMaterial.SetShaderParameter("family_cover_fabric", fabric);
+            coverMaterial.SetShaderParameter("family_cover_tint", new Color("713737"));
+            coverMaterial.SetMeta("sourceTexture", fabricPath);
+            coverMaterial.SetMeta("projection", "local board/spine metres");
+            _familyBookCoverMaterial = coverMaterial;
+        }
+
+        foreach (var mesh in model.FindChildren("*", nameof(MeshInstance3D), true, false)
+                     .OfType<MeshInstance3D>())
+        {
+            var coverPiece = mesh.Name.ToString() switch
+            {
+                "FrontClothBoard" => 0,
+                "BackClothBoard" or "FrontClothBoard_Core" => 1,
+                "ClothSpine" => 2,
+                _ => -1
+            };
+            if (coverPiece < 0) continue;
+            mesh.MaterialOverride = coverMaterial;
+            mesh.SetInstanceShaderParameter("cover_piece", (float)coverPiece);
+        }
+    }
+
     /// <summary>
     /// Applies the explicit graphics profile to cached presentation materials.
     /// Low mode replaces triplanar blending with one albedo read while
@@ -1513,6 +1637,8 @@ public static class PainterlyMaterialLibrary
     {
         Materials.Clear();
         TrampleMaterials.Clear();
+        _snowContact = null;
+        _familyBookCoverMaterial = null;
         _indexedMaterialCount = -1;
         _importedRoofSnowMaterial = null;
         _diagnosticNeutral = false;
@@ -1550,6 +1676,7 @@ public static class PainterlyMaterialLibrary
         if (GodotObject.IsInstanceValid(TwoSidedPainterlyShader)) TwoSidedPainterlyShader.Dispose();
         if (GodotObject.IsInstanceValid(CutoutShader)) CutoutShader.Dispose();
         if (GodotObject.IsInstanceValid(WheelSnowPatchShader)) WheelSnowPatchShader.Dispose();
+        if (GodotObject.IsInstanceValid(FamilyBookCoverShader)) FamilyBookCoverShader.Dispose();
         if (_importedRoofSnowShader is { } roofSnowShader && GodotObject.IsInstanceValid(roofSnowShader))
             roofSnowShader.Dispose();
         _importedRoofSnowShader = null;

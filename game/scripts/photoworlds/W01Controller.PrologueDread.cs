@@ -278,7 +278,9 @@ public partial class W01Controller
     private void TickDreadPresentation(FirstPersonController player, float fraction, double time, float delta)
     {
         EnforceNightmareLook();
-        var camera = _fallCamera is { } fall && GodotObject.IsInstanceValid(fall) ? fall : GetViewport().GetCamera3D();
+        // A close-up of the handset doesn't move Aidar's torch or snowfall.
+        var camera = _fallCamera is { } fall && GodotObject.IsInstanceValid(fall) ? fall
+            : _keypadReturn is { } eyes && IsInstanceValid(eyes) ? eyes : GetViewport().GetCamera3D();
         if (camera is null) return;
         UpdateTorch(player, camera, fraction, delta);
         if (VillageSeason.Winter) UpdateTrailSnow(camera);
@@ -645,8 +647,13 @@ public partial class W01Controller
     private void SnowFallsFromABough(float progress)
     {
         var at = ToGlobal(PrologueRoutePoint(progress + _dreadRng.RandfRange(6f, 8.5f), _dreadRng.RandfRange(-1.4f, 1.4f), 5.5f));
-        UiFoley.PlayWorld(this, at, "forest/brush_rustle", -4f, 30f, 5f);
-        if (_accessibility.ReducedMotion) return;
+        ShedBoughSnow(at, -4f);
+    }
+
+    private void ShedBoughSnow(Vector3 at, float volumeDb)
+    {
+        UiFoley.PlayWorld(this, at, "forest/brush_rustle", volumeDb, 30f, 5f);
+        if (_accessibility.ReducedMotion || !VillageSeason.Winter) return;
         var flakes = new CpuParticles3D
         {
             Name = "PrologueSnowFall",
@@ -906,6 +913,8 @@ public partial class W01Controller
     private float _pursuitProgress;
     private float _pursuitSnag;
     private float _roadBest, _roadWait;
+    private float _offTrailWait;
+    private bool _offTrailCuePlayed;
     private float _pursuitRearm;
     private float _pursuitOffset;
     private int _pursuitStep;
@@ -928,6 +937,8 @@ public partial class W01Controller
         _watchCanAppear = true;
         _pursuitAge = _pursuitSnag = _pursuitRearm = 0f;
         _roadWait = 0;
+        _offTrailWait = 0f;
+        _offTrailCuePlayed = false;
         _pursuitGap = 8.5f;
         _pursuitOffset = -2f;
         _heardBreath = false;
@@ -989,11 +1000,58 @@ public partial class W01Controller
         return pressure;
     }
 
+    // Lower boughs shared by WinterPine_LOD0 and LOD1, in the mesh's own space.
+    private static readonly Vector3[] TrailPineBoughs =
+    [
+        new(.1704f, .3665f, -.0543f), new(.0099f, .3435f, .135f),
+        new(-.091f, .3232f, .1065f), new(-.1109f, .3471f, .0625f),
+        new(-.0904f, .3181f, -.0966f), new(-.0049f, .3197f, -.1494f),
+        new(.0947f, .3476f, -.1253f)
+    ];
+
+    private void TickOffTrailCue(float progress, float lateral, float dt)
+    {
+        if (lateral < 2f) _offTrailCuePlayed = false;
+        if (lateral <= 4f || _offTrailCuePlayed)
+        {
+            _offTrailWait = 0f;
+            return;
+        }
+        _offTrailWait += dt;
+        if (_offTrailWait < 3f || _watchFigure is { Visible: true } || _pursuitSnag > 0f) return;
+        // Search only on a sustained detour. If no pine reaches the next
+        // few prints, try again a second later rather than rustling empty air.
+        _offTrailWait = 2f;
+        var aim = PrologueRoutePoint(progress + 4.5f, 0f);
+        var best = 3f * 3f;
+        Vector3? source = null;
+        foreach (var cell in _thicketBatchCells)
+        {
+            if (cell.MeshKey != "PineLod0" || cell.Instance is null) continue;
+            foreach (var pine in cell.InstanceTransforms)
+            {
+                var trunkGap = (cell.Origin + pine.Origin - aim).Slide(Vector3.Up).LengthSquared();
+                if (trunkGap > 8f * 8f) continue;
+                foreach (var bough in TrailPineBoughs)
+                {
+                    var point = cell.Origin + pine * bough;
+                    var gap = (point - aim).Slide(Vector3.Up).LengthSquared();
+                    if (gap >= best || gap >= trunkGap) continue;
+                    best = gap;
+                    source = point;
+                }
+            }
+        }
+        if (source is not { } branch) return;
+        _offTrailCuePlayed = true;
+        ShedBoughSnow(ToGlobal(branch), -8f);
+    }
+
     private void TickPursuit(FirstPersonController player, double delta)
     {
         if (_nightmareClimax || ProloguePresentationPaused()) return;
         var local = ToLocal(player.GlobalPosition);
-        var (p, _) = PrologueRouteProgress(new Vector2(local.X, local.Z));
+        var (p, lateral) = PrologueRouteProgress(new Vector2(local.X, local.Z));
         var left = PrologueRouteLength - p;
         if (_dreadFired[13]) return;
         var dt = (float)delta;
@@ -1027,6 +1085,9 @@ public partial class W01Controller
             pass.GlobalPosition = _passingFrom.Lerp(_passingTo, Mathf.Min(1f, _passingAge / .86f));
         }
 
+        // Hand the last approach to the passing footsteps, headlamps and voice.
+        if (left > 46f && !_dreadFired[10]) TickOffTrailCue(p, lateral, dt);
+
         // If we lose the trail or stop to look behind us, a single call from
         // the parked car gives us a bearing. No reminder on an uninterrupted run.
         if (p > _roadBest + 1f)
@@ -1053,7 +1114,15 @@ public partial class W01Controller
                 "forest/brush_rustle", -5f, 28f, 8f);
         }
         if (DreadFire(12, left < 27f))
+        {
             PlayPrologueForestVoice(new Vector2(PrologueF03.X, PrologueF03.Z), "forest-come-here", -3f, 48f);
+            if (_accessibility.Subtitles)
+                player.ShowRemark(string.Empty, _accessibility.AudioDescriptions
+                    ? "[Голос со стороны дороги] «Айдар. Кил монда…» (Иди сюда…)"
+                    : "«Айдар. Кил монда…» (Иди сюда…)");
+            else if (_accessibility.AudioDescriptions)
+                player.ShowRemark(string.Empty, "[С дороги зовут Айдара подойти]");
+        }
         if (DreadFire(13, left < 11f))
         {
             _nightmareSilence = true;

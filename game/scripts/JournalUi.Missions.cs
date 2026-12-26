@@ -20,15 +20,109 @@ public partial class JournalUi
     private bool CanTrackSchoolCopy() => !_notesLoadInProgress && _bridge is { } bridge
         && SchoolCopyMission(bridge) is not null;
 
+    private VBoxContainer? _schoolRouteRow;
+    private Button _schoolRouteButton = null!;
+    private Label _schoolRouteError = null!;
+    private bool _schoolRouteCurrent;
+
+    private void RefreshSchoolCopyTracking(int afterRows, PlayerMission? mission)
+    {
+        _schoolRouteCurrent = false;
+        if (_bridge is not { IsPhotoBookProjectionDeferred: false, SessionIdentity: { } session } bridge
+            || !IsCurrentPhotoBookOperation(bridge, session) || !CanTrackSchoolCopy())
+        {
+            if (_schoolRouteRow is not null) _schoolRouteRow.Visible = false;
+            return;
+        }
+
+        if (_schoolRouteRow is null)
+        {
+            _schoolRouteRow = new VBoxContainer { Name = "SchoolCopyRoute" };
+            var inset = new MarginContainer();
+            inset.AddThemeConstantOverride("margin_top", 32);
+            _schoolRouteRow.AddChild(inset);
+            var line = new VBoxContainer();
+            line.AddThemeConstantOverride("separation", UrmanUiTheme.Space.Xs);
+            inset.AddChild(line);
+            var title = new Label
+            {
+                Text = "Лесной снимок в школьном альбоме", ThemeTypeVariation = UrmanUiTheme.Hint,
+                AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(280, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            title.AddThemeFontSizeOverride("font_size", 22);
+            line.AddChild(title);
+            _schoolRouteButton = new Button
+            {
+                Name = "TrackSchoolPrint", ThemeTypeVariation = UrmanUiTheme.ChoiceButton,
+                FocusMode = Control.FocusModeEnum.All, Alignment = HorizontalAlignment.Left,
+                SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin,
+                MouseDefaultCursorShape = Control.CursorShape.PointingHand, CustomMinimumSize = new Vector2(0, 44)
+            };
+            _schoolRouteButton.AddThemeFontSizeOverride("font_size", 22);
+            _schoolRouteButton.SetMeta("urmanFocusBound", true);
+            line.AddChild(_schoolRouteButton);
+            _schoolRouteError = new Label
+            {
+                Text = "Не удалось сохранить выбор маршрута.", Visible = false,
+                AutowrapMode = TextServer.AutowrapMode.WordSmart
+            };
+            _schoolRouteError.AddThemeFontSizeOverride("font_size", 22);
+            _schoolRouteRow.AddChild(_schoolRouteError);
+            _tasks.AddChild(_schoolRouteRow);
+            _schoolRouteButton.Pressed += ToggleSchoolCopyTracking;
+            _schoolRouteButton.FocusNeighborTop = _schoolRouteButton.GetPathTo(_journalTasksButton);
+            _schoolRouteButton.VisibilityChanged += UpdateSchoolRouteNavigation;
+            AccessibilityPresentation.ApplyToControl(_schoolRouteRow, _accessibility);
+        }
+
+        // Old objective rows are queued for deletion. Anchor to the live row
+        // itself, not to an absolute child index that includes those old rows.
+        if (_taskRows.Count > 0)
+        {
+            var goal = _taskRows[Math.Min(afterRows, _taskRows.Count) - 1].GetIndex();
+            _tasks.MoveChild(_schoolRouteRow, _schoolRouteRow.GetIndex() < goal ? goal : goal + 1);
+        }
+        var tracked = bridge.SchoolCopyRouteTracked;
+        _schoolRouteCurrent = tracked && mission?.Id is ("school-source" or "school-permission");
+        _schoolRouteButton.Text = tracked ? "К основной цели" : "Выбрать целью";
+        _schoolRouteButton.AccessibilityName = $"Лесной снимок в школьном альбоме. {_schoolRouteButton.Text}";
+        foreach (var state in new[] { "normal", "hover", "focus", "pressed", "hover_pressed" })
+            _schoolRouteButton.AddThemeStyleboxOverride(state, _journalTasksButton.GetThemeStylebox(state));
+        _schoolRouteButton.AddThemeColorOverride("font_color", UrmanUiTheme.Colours(_accessibility).Text);
+        var accent = _accessibility.HighContrast ? new Color("ffdc94") : JournalGold;
+        foreach (var state in new[] { "font_focus_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color" })
+            _schoolRouteButton.AddThemeColorOverride(state, accent);
+        _schoolRouteError.Visible = false;
+        _schoolRouteRow.Visible = true;
+        UpdateSchoolRouteNavigation();
+    }
+
+    private void UpdateSchoolRouteNavigation()
+    {
+        if (!IsInstanceValid(_journalTasksButton) || !_journalTasksButton.IsInsideTree()) return;
+        _journalTasksButton.FocusNeighborBottom = _schoolRouteButton.IsVisibleInTree()
+            ? _journalTasksButton.GetPathTo(_schoolRouteButton) : new NodePath("");
+    }
+
+    private bool FocusSchoolCopyTracking()
+    {
+        if (!_schoolRouteCurrent || !_schoolRouteButton.IsVisibleInTree() || _schoolRouteButton.Disabled) return false;
+        _schoolRouteButton.GrabFocus();
+        return true;
+    }
+
     private async void ToggleSchoolCopyTracking()
     {
         if (_photoBookActionBusy || _bridge is not { } bridge || bridge.SessionIdentity is not { } session
-            || !IsCurrentPhotoBookOperation(bridge, session) || !_photoBookTrackSchoolButton.IsVisibleInTree()
-            || _photoBookSelectedId != "P-FOREST" || !CanTrackSchoolCopy()) return;
+            || !IsCurrentPhotoBookOperation(bridge, session) || !_schoolRouteButton.IsVisibleInTree()
+            || _tabs.CurrentTab != 2 || !CanTrackSchoolCopy()) return;
 
         var generation = _photoBookVisibilityGeneration;
         var saved = false;
         _photoBookActionBusy = true;
+        _schoolRouteButton.Disabled = true;
+        _schoolRouteError.Visible = false;
         RefreshPhotoBookActionButtons();
         try
         {
@@ -41,16 +135,19 @@ public partial class JournalUi
         finally
         {
             _photoBookActionBusy = false;
-            if (GodotObject.IsInstanceValid(this) && IsInsideTree()) RefreshPhotoBookActionButtons();
+            if (GodotObject.IsInstanceValid(this) && IsInsideTree())
+            {
+                _schoolRouteButton.Disabled = false;
+                RefreshPhotoBookActionButtons();
+            }
         }
         if (!IsCurrentPhotoBookOperation(bridge, session)) return;
         if (GetTree().GetFirstNodeInGroup("act1_demo_root") is Act1DemoRoot campaign)
             campaign.RefreshTrackedMission();
-        if (generation != _photoBookVisibilityGeneration || !_screen.Visible
-            || _tabs.CurrentTab != PhotoBookTabIndex || _photoBookSelectedId != "P-FOREST") return;
+        if (generation != _photoBookVisibilityGeneration || !_screen.Visible || _tabs.CurrentTab != 2) return;
         Refresh();
-        _photoBookActionStatus.Text = saved ? string.Empty : "Не удалось сохранить выбор маршрута.";
-        if (_photoBookTrackSchoolButton.IsVisibleInTree()) _photoBookTrackSchoolButton.GrabFocus();
+        _schoolRouteError.Visible = !saved;
+        if (_schoolRouteButton.IsVisibleInTree()) _schoolRouteButton.GrabFocus();
     }
 
     private static PlayerMission? TrackedSchoolCopyMission(RuntimeBridge bridge) =>
@@ -186,9 +283,9 @@ public partial class JournalUi
         }
         if (bridge.ActiveSceneId != "urman.fullgame:scene/pw-home") return null;
         if (bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-book-handoff"))
-            return HomeMission(bridge, "arrival-book", "Снимок у леса", "Положите книгу на стол у подноса и откройте снимок.", "pw-book-handoff", "Стол у чайника");
+            return HomeMission(bridge, "arrival-book", "Снимок у леса", "Положите альбом на стол.", "pw-book-handoff", "У чайника");
         if (bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-arrival-tea-talk"))
-            return HomeMission(bridge, "arrival-tea", "Дом после дороги", "Поздоровайтесь с Гөлсинә у печки в зале.", "pw-arrival-tea-talk", "Гөлсинә");
+            return HomeMission(bridge, "arrival-tea", "Дом после дороги", "Поздоровайтесь с әби.", "pw-arrival-tea-talk", "Гөлсинә");
         return null;
     }
 
@@ -206,19 +303,30 @@ public partial class JournalUi
             // available independently, including direct entry on existing saves.
             if (activeSceneId == "urman.fullgame:scene/pw-home" && bridge.IsInteractionAvailable(InitialPhotoTalkId))
                 return HomeMission(bridge, "forest-family-caption", "Чей почерк?",
-                    "Покажите Гөлсинә надпись на обороте лесного снимка.", InitialPhotoTalkSlug, "Гөлсинә");
+                    "Покажите әби надпись на обороте.", InitialPhotoTalkSlug, "Гөлсинә");
             return PhotoBookForestMission(bridge);
         }
 
         if (ForestHomeResultPending(bridge))
+        {
+            if (bridge.ToldFamilyAboutForest)
+                return HomeMission(bridge, "first-return-talk", "Подпись к лесному снимку",
+                    "Закончите с Гөлсинә разговор о том, откуда снят лес.", "pw-first-world-home-talk", "Гөлсинә");
             return HomeMission(bridge, "first-return-talk", "Рассказать о лесном снимке",
-                "Расскажите Гөлсинә о повороте за корнями и освобождённой сумке.",
+                bridge.HasForestFieldPrint ? "Покажите Гөлсинә снимок Шурале."
+                    : "Расскажите Гөлсинә, кого встретили в лесу.",
                 "pw-first-world-home-talk", "Гөлсинә");
+        }
 
         if (WaterHomeResultPending(bridge))
+        {
+            if (bridge.ToldFamilyAboutWater)
+                return HomeMission(bridge, "water-return-talk", "Спуск за камышом",
+                    "Дослушайте Гөлсинә и запишите, где был спуск к мосткам.", "pw-first-world-home-talk", "Гөлсинә");
             return HomeMission(bridge, "water-return-talk", "Рассказать о старом спуске",
                 "Расскажите Гөлсинә, где нашли старый спуск к мосткам.",
                 "pw-first-world-home-talk", "Гөлсинә");
+        }
 
         var state = bridge.SelectRuntimeState();
         var forestQuestStatus = PhotoWorldQuestStatus(state, "urman.fullgame:quest/pw-w01");
@@ -299,7 +407,7 @@ public partial class JournalUi
         if (forestPhoto is null) return null;
         if (!forestPhoto.BackRead)
             return ForestBookMission(bridge, "forest-back", "Что на обороте снимка",
-                "Рассмотрите лесной снимок в альбоме, переверните его и прочитайте подпись.", PlayerBookAction.ReadBack);
+                "Прочитайте, что написано на обороте снимка.", PlayerBookAction.ReadBack);
         if (!forestPhoto.Mounted)
             return forestPhoto.CanMount ? ForestBookMission(bridge, "forest-mount", "Лесной снимок",
                 "Вклейте прочитанный снимок в семейный альбом.", PlayerBookAction.Mount) : null;
@@ -334,8 +442,8 @@ public partial class JournalUi
     private static PlayerMission ForestEntryMission(RuntimeBridge bridge, bool resume)
     {
         var action = resume
-            ? "Откройте лесной снимок в домашнем альбоме и выберите «Продолжить снимок». Сделанное сохранено."
-            : "Откройте лесной снимок в домашнем альбоме и выберите «Войти в снимок».";
+            ? "Вернитесь в снимок «Люди у леса»."
+            : "Откройте в альбоме «Люди у леса».";
         if (bridge.CurrentZoneId != MissionHomeZone)
             return HomeMission(bridge, "forest-enter", "Лесной снимок", action);
         return new("forest-enter", "Лесной снимок", action, RuntimeBridge.PhotoBookForestEntryInteractionId,
@@ -376,11 +484,11 @@ public partial class JournalUi
         var housePermissionPending = atHome && housePhotoPending
             && bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-house-photo-permission");
         PlayerMission HousePermission() => HomeMission(bridge, "house-permission", "Семейная копия", "Попросите у Гөлсинә копию снимка двора.", "pw-house-photo-permission", "Гөлсинә");
-        PlayerMission WaterSource() => HomeMission(bridge, "water-source", "Снимок у мостков", "Найдите снимок у мостков в семейном конверте на столе.", "pw-water-photo-source", "Семейный конверт");
+        PlayerMission WaterSource() => HomeMission(bridge, "water-source", "Снимок у мостков", "Откройте бежевый конверт на столе.", "pw-water-photo-source", "Бежевый конверт");
         PlayerMission PlaceTalk() => HomeMission(bridge, "water-place", "Старые мостки", "Спросите Гөлсинә, как спускались к мосткам.", "pw-water-place-talk", "Гөлсинә");
-        PlayerMission WaterPermission() => HomeMission(bridge, "water-permission", "Копия снимка у мостков", "Попросите у Гөлсинә разрешение на копию снимка у мостков.", "pw-water-photo-permission", "Гөлсинә");
-        PlayerMission Mount() => new("water-mount", "Снимок у мостков", "Вклейте снимок в книгу.", BookPhotoId: waterPhoto!.PhotoId, BookAction: PlayerBookAction.Mount);
-        PlayerMission Back() => new("water-back", "Оборот снимка у мостков", "Переверните фотографию и прочитайте подпись.", BookPhotoId: waterPhoto!.PhotoId, BookAction: PlayerBookAction.ReadBack);
+        PlayerMission WaterPermission() => HomeMission(bridge, "water-permission", "Копия снимка у мостков", "Попросите у Гөлсинә копию снимка мостков.", "pw-water-photo-permission", "Гөлсинә");
+        PlayerMission Mount() => new("water-mount", "Снимок у мостков", "Вклейте в альбом снимок с тремя сваями.", BookPhotoId: waterPhoto!.PhotoId, BookAction: PlayerBookAction.Mount);
+        PlayerMission Back() => new("water-back", "Оборот снимка у мостков", "Переверните снимок.", BookPhotoId: waterPhoto!.PhotoId, BookAction: PlayerBookAction.ReadBack);
         if (placeTold && waterPhoto is { Mounted: true, BackRead: true })
             return EntryMission(bridge, "water-enter", "Старые мостки", waterPhoto, "pw-enter-river", "трём сваям на берегу");
         if (!atHome)
@@ -419,7 +527,7 @@ public partial class JournalUi
         var photo = bridge.PhotoBookPhotos().FirstOrDefault(photo => photo.PhotoId == "P-HOUSE");
         if (!bridge.PhotoWorldFactObserved("house_print_found"))
             return !atHome || bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-house-photo-source")
-                ? HomeMission(bridge, "house-source", "Снимок семейного двора", "Найдите снимок двора в семейном конверте на столе.", "pw-house-photo-source", "Семейный конверт") : null;
+                ? HomeMission(bridge, "house-source", "Снимок семейного двора", "Достаньте снимок двора из голубого конверта на столе.", "pw-house-photo-source", "Голубой конверт") : null;
         if (photo is null)
             return !atHome || bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-house-photo-permission")
                 ? HomeMission(bridge, "house-permission", "Семейная копия", "Попросите у Гөлсинә копию снимка двора.", "pw-house-photo-permission", "Гөлсинә") : null;
@@ -427,7 +535,7 @@ public partial class JournalUi
             return !atHome || photo.CanMount
                 ? new("house-mount", "Снимок двора", "Вклейте снимок в книгу.", BookPhotoId: photo.PhotoId, BookAction: PlayerBookAction.Mount) : null;
         if (!photo.BackRead)
-            return photo.CanReadBack ? new("house-back", "Оборот снимка двора", "Прочитайте оборот снимка.", BookPhotoId: photo.PhotoId, BookAction: PlayerBookAction.ReadBack) : null;
+            return photo.CanReadBack ? new("house-back", "Оборот снимка двора", "Переверните снимок двора.", BookPhotoId: photo.PhotoId, BookAction: PlayerBookAction.ReadBack) : null;
         return bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-enter-house")
             ? EntryMission(bridge, "house-enter", "Двор на старом снимке", photo, "pw-enter-house", "наружному окну семейного дома") : null;
     }
@@ -543,12 +651,12 @@ public partial class JournalUi
         if (bridge.ActiveSceneId == PhotoWorldEpiloguePresence.EpilogueSceneId)
         {
             if (!bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-NOW"))
-                return HomeMission(bridge, "epilogue-photo", "Новый семейный снимок", "Встаньте на отмеченное место. Снимите Гөлсинә, Мансура и чай.", "pw-take-now-photo", "Место съёмки",
+                return HomeMission(bridge, "epilogue-photo", "Новый семейный снимок", "Сфотографируйте Гөлсинә и Мансура за чаем.", "pw-take-now-photo", "Место съёмки",
                     "ZoneHost/Act1ConnectedWorld/babay-abi-house/PhotoWorldEpiloguePresence/SNowCameraStance");
             if (!MissionKnowledgeConfirmed(bridge.SelectRuntimeState(), "urman.fullgame:knowledge/pw-marat-death-question-remains-open"))
-                return HomeMission(bridge, "epilogue-talk", "Разговор дома", "Расскажите Гөлсинә, что удалось узнать.", "pw-home-epilogue-talk", "Гөлсинә");
+                return HomeMission(bridge, "epilogue-talk", "Разговор дома", "Покажите Гөлсинә новый снимок.", "pw-home-epilogue-talk", "Гөлсинә");
             return HomeMission(bridge, "epilogue-exit", "Семейная книга дополнена",
-                "Снимок сохранён в книге. Выйдите во двор, чтобы продолжить прогулку.",
+                "Снимок в книге. Когда будете готовы, выходите во двор.",
                 "pw-epilogue-return-home", "Выход во двор");
         }
         if (bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-NOW")
@@ -612,7 +720,7 @@ public partial class JournalUi
             return new(id, title, id switch
                 {
                     "school-source" or "school-permission" => "Выйдите из дома и идите в школу на площади.",
-                    "water-enter" => "Выйдите из дома. На берегу найдите три сваи со снимка.",
+                    "water-enter" => "На берегу найдите три сваи со снимка.",
                     "house-enter" => "Выйдите во двор и найдите окно со снимка.",
                     "common-enter" => "Выйдите из дома и найдите на берегу место общего снимка.",
                     "cellar-enter" => "Выйдите во двор и подойдите к двери сухих сеней.",
@@ -622,7 +730,7 @@ public partial class JournalUi
                 TargetZoneId: bridge.CurrentZoneId, TargetLabel: "Выход во двор", BookPhotoId: bookPhotoId);
         if (bridge.CurrentZoneId != MissionHomeZone && zone == MissionHomeZone)
             return new(id, title, id == "arrival-tea"
-                    ? "Идите к дому бабая на улице Тукая, 17. Гөлсинә ждёт к чаю."
+                    ? "Гөлсинә ждёт к чаю. Дом бабая — Тукая, 17."
                     : "Вернитесь в дом Гөлсинә и Мансура.",
                 "urman.fullgame:interaction/pw-home-enter-house", TargetZoneId: bridge.CurrentZoneId, TargetLabel: "Дом Гөлсинә и Мансура");
         return new(id, title, action, interaction is null ? null : "urman.fullgame:interaction/" + interaction,
@@ -635,8 +743,8 @@ public partial class JournalUi
         if (bridge.CurrentPhotoWorldHint() is not { } hint) return null;
         if (bridge.ActiveSceneId == "urman.fullgame:scene/pw-forest" && hint.Key == "exit")
             return new("forest-take-result-home", "Рассказать Гөлсинә", bridge.HasForestFieldPrint
-                ? "Снимок в книге. Идите по тропе через ложбину к просвету между деревьями."
-                : "Можно сфотографировать Шурале у корня. Чтобы выйти, идите через ложбину к просвету или откройте книгу.",
+                ? "Пройдите через просвет и покажите Гөлсинә снимок."
+                : "Вернитесь через просвет между деревьями.",
                 "urman.fullgame:interaction/pw-forest-return", "ZoneHost/W01/Anchors/F16",
                 TargetLabel: "Просвет между деревьями", BookPhotoId: "P-FOREST", BookAction: PlayerBookAction.Return);
         // Keys come from the bridge's current earned hint. This table contains
@@ -647,7 +755,7 @@ public partial class JournalUi
                 ("urman.fullgame:scene/pw-prologue", "prologue-coach") =>
                     ("Из Казани", "Дождитесь своей остановки.", null, null, "Остановка"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-hut") =>
-                    ("Встреча с бабаем", "Бабай ждёт в сторожке. Идите по следам к окну за дорогой.", "pw-prologue-hut-door", "ZoneHost/W01/PrologueBearing", "Сторожка"),
+                    ("Встреча с бабаем", "Идите по следам к сторожке за дорогой.", "pw-prologue-hut-door", "ZoneHost/W01/PrologueBearing", "Сторожка"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-phone") =>
                     ("Звонок в лесу", "Найдите звонящий телефон.", null, "ZoneHost/W01/PrologueBearing", "Телефон в снегу"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-call") =>
@@ -657,48 +765,52 @@ public partial class JournalUi
                 ("urman.fullgame:scene/pw-prologue", "prologue-echo") =>
                     ("Шорох за спиной", "Оглянитесь на дверь.", null, "ZoneHost/W01/PrologueBearing", "Порог"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-branch") =>
-                    ("Свежие следы", "Обойдите сторожку по следам.", "pw-prologue-branch-move", "ZoneHost/W01/Anchors/F01", "Следы"),
+                    ("Свежие следы", "Идите по следам за сторожку.", null, "ZoneHost/W01/Anchors/F01", "Следы"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-exit") =>
-                    ("За поворотом", "Идите по следам до конца поляны.", "pw-prologue-f03-end", "ZoneHost/W01/Anchors/F03", "Поляна"),
+                    ("За поворотом", "Идите по следам до поляны.", "pw-prologue-f03-end", "ZoneHost/W01/Anchors/F03", "Поляна"),
                 ("urman.fullgame:scene/pw-forest", "camera") =>
-                    ("Три ориентира на опушке", "Зайдите за три ствола. Повернитесь к берёзе и поднимите снимок. В поле зрения должны быть берёза, перекладина и дуга корня.", "pw-forest-group", "ZoneHost/W01/Anchors/F11", "За тремя стволами"),
+                    ("Три ориентира на опушке", "Пройдите за раздвоенную берёзу и обернитесь.", "pw-forest-group", "ZoneHost/W01/Anchors/F11", "Поляна за берёзой"),
                 ("urman.fullgame:scene/pw-forest", "path") =>
-                    ("По другую сторону снимка", "Обойдите поваленную сосну по тропе. За поворотом оглянитесь на три ствола.", "pw-forest-photographer", "ZoneHost/W01/Anchors/F13", "Поворот у сосны"),
+                    ("По другую сторону снимка", "Обойдите сосну и оглянитесь на три ствола.", "pw-forest-photographer", "ZoneHost/W01/Anchors/F13", "Поворот у сосны"),
                 ("urman.fullgame:scene/pw-forest", "talk") =>
-                    ("Поговорить у корней", "Поговорите с незнакомцем у корня.", "pw-forest-shurale", "ZoneHost/W01/Anchors/F14/ShuraleRoot", "Незнакомец у корней"),
+                    ("Поговорить у корней", "Поговорите с незнакомцем.", "pw-forest-shurale", "ZoneHost/W01/Anchors/F14/ShuraleRoot", "Незнакомец у корней"),
                 ("urman.fullgame:scene/pw-forest", "bag") =>
-                    ("Освободить сумку", "Снимите ремень с корня и поставьте сумку на землю.", "pw-forest-bag-release", "ZoneHost/W01/Anchors/F14/BagSnagContact", "Застрявшая сумка"),
+                    ("Освободить сумку", "Освободите ремень сумки.", "pw-forest-bag-release", "ZoneHost/W01/Anchors/F14/BagSnagContact", "Застрявшая сумка"),
                 ("urman.fullgame:scene/pw-river", "river-reflection") =>
-                    ("Отражение мостков", "С площадки у воды посмотрите вниз. Найдите три отражения и край настила под водой слева.",
+                    ("Отражение мостков", "Посмотрите вниз на три столба. Что там под водой, слева от них?",
                         "pw-water-reflection", "ZoneHost/W02/W02World/ReflectionObservationStand", "Площадка у воды"),
                 ("urman.fullgame:scene/pw-river", "river-reed") =>
-                    ("Проход в камыше", "Раздвиньте камыш у поворота, чтобы открыть берег.", "pw-water-bypass", null, "Камыш у поворота"),
+                    ("Проход в камыше", "Пройдите по настилу сквозь камыш.", "pw-water-bypass", null, "Камыш у поворота"),
                 ("urman.fullgame:scene/pw-river", "river-approach") =>
-                    ("Старый подход к мосткам", "Идите по берегу за камышом и осмотрите старые сваи.", "pw-water-old-approach", null, "Старый подход к мосткам"),
+                    ("Старый спуск", "С берега осмотрите покосившиеся сваи.", "pw-water-old-approach", null, "Сваи у берега"),
                 ("urman.fullgame:scene/pw-river", "river-encounter") =>
                     ("Дощечка у воды", RuntimeBridge.WaterEncounterActionCue, "pw-water-encounter", "ZoneHost/W02/W02World/FarPierLooseBoard", "Конец дальних мостков"),
                 ("urman.fullgame:scene/pw-river", "river-damp-print") =>
-                    ("Сырой снимок у берега", "Осмотрите фотографию на ящике в конце тропы.", "pw-water-damp-print", null, "Снимок на ящике"),
+                    ("За мостками", "Идите вдоль берега мимо скамейки. Осмотритесь под ивами в конце тропы.", "pw-water-damp-print", null, "Снимок на ящике"),
                 ("urman.fullgame:scene/pw-river", "river-exit") =>
                     ("Вернуться к семье", bridge.PhotoBookReturnDestination() is { } destination
-                        ? $"У ящика повернитесь к воде и вернитесь {destination}."
+                        ? $"У ящика повернитесь к воде, чтобы вернуться {destination}."
                         : "У ящика повернитесь к воде, чтобы выйти из снимка.", "pw-water-return", null, "Выход с берега"),
                 ("urman.fullgame:scene/pw-house", "house-shutter") =>
                     ("Закрытая ставня", "Откройте ставню у окна.", "pw-house-shutter", null, "Ставня"),
                 ("urman.fullgame:scene/pw-house", "house-door-left") =>
-                    ("Два вида на двор", "За каждым проёмом найдите ту же яблоню и стул.", "pw-house-door-left", "ZoneHost/W03/W03World/H02PassageFrame", "Синий проём"),
+                    ("Два вида на двор", bridge.PhotoWorldFactObserved("house_door_right_seen")
+                        ? "Теперь посмотрите на яблоню и стул из синего проёма."
+                        : "За каждым проёмом найдите ту же яблоню и стул.", "pw-house-door-left", "ZoneHost/W03/W03World/H02PassageFrame", "Синий проём"),
                 ("urman.fullgame:scene/pw-house", "house-door-right") =>
-                    ("Два вида на двор", "За каждым проёмом найдите ту же яблоню и стул.", "pw-house-door-right", "ZoneHost/W03/W03World/H03PassageFrame", "Серый проём"),
+                    ("Два вида на двор", bridge.PhotoWorldFactObserved("house_door_left_seen")
+                        ? "Теперь посмотрите на яблоню и стул из серого проёма."
+                        : "За каждым проёмом найдите ту же яблоню и стул.", "pw-house-door-right", "ZoneHost/W03/W03World/H03PassageFrame", "Серый проём"),
                 ("urman.fullgame:scene/pw-house", "house-two-views") =>
                     ("Яблоня и садовый стул", "Осмотрите яблоню и садовый стул из обоих проходов.", "pw-house-two-views", "ZoneHost/W03/Anchors/H04", "Яблоня и садовый стул"),
                 ("urman.fullgame:scene/pw-house", "house-camera") =>
                     ("Место фотографа", RuntimeBridge.HouseCameraActionCue, "pw-house-camera-position", "ZoneHost/W03/W03World/H05PhotographerWitness", "Место фотографа"),
                 ("urman.fullgame:scene/pw-house", "house-cloth") =>
-                    ("Ткань на окне", "Снимите ткань с окна и положите её на полку.", "pw-house-cloth", null, "Ткань на окне"),
+                    ("Ткань на окне", "Снимите ткань с окна.", "pw-house-cloth", null, "Ткань на окне"),
                 ("urman.fullgame:scene/pw-house", "house-frame") =>
-                    ("Оконная рама", "Осмотрите раму после того, как снимете ткань.", "pw-house-frame", null, "Оконная рама"),
+                    ("Оконная рама", "Прочитайте помету на оконной раме.", "pw-house-frame", null, "Оконная рама"),
                 ("urman.fullgame:scene/pw-house", "house-exit") =>
-                    ("Вернуться к семье", "Вернитесь домой через выход из двора.", "pw-house-return", null, "Выход из снимка"),
+                    ("Вернуться к семье", "Подойдите к фотографии в синей раме.", "pw-house-return", null, "Фотография в раме"),
                 ("urman.fullgame:scene/pw-common", "common-places") =>
                     ("Лес, река и семейный дом", "Начните осмотр у рамки. Посмотрите через проёмы на лес, реку и семейный дом.", "pw-common-three-places", "ZoneHost/W04/Anchors/C03", "Место общего снимка"),
                 ("urman.fullgame:scene/pw-common", "common-cloth") =>
@@ -714,7 +826,7 @@ public partial class JournalUi
                 ("urman.fullgame:scene/pw-cellar", "cellar-object") =>
                     ("Вернуть семейную коробку", "Перенесите семейную коробку на пустую подставку у полки.", "pw-cellar-object", "ZoneHost/W05/W05World/FamilyBoxReturnedPose", "Подставка для семейной коробки"),
                 ("urman.fullgame:scene/pw-cellar", "cellar-response") =>
-                    ("Чашка у низкого столика", "Найдите чашку у низкого столика и осмотрите её. Проследите, что с ней произойдёт.", "pw-cellar-response", null, "Чашка у низкого столика"),
+                    ("Деревянная чашка", "Осмотрите чашку у низкого столика.", "pw-cellar-response", null, "Чашка"),
                 ("urman.fullgame:scene/pw-cellar", "cellar-niche") =>
                     ("Ниша под полкой", "Осмотрите нишу под нижней полкой.", "pw-cellar-niche", null, "Ниша под полкой"),
                 ("urman.fullgame:scene/pw-cellar", "cellar-exit") =>

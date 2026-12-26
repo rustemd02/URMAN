@@ -13,11 +13,28 @@ public partial class Act1DemoRoot
     private AnimationPlayer? _photoNivaClosingBook;
     private bool _photoNivaBookRechecked, _photoNivaBookClosedForHome;
     private bool _photoNivaPhotoInspected, _photoNivaPhotoShown;
-    private float _photoNivaBookInspection, _photoNivaBookShowing;
+    private float _photoNivaBookOffer, _photoNivaBookInspection, _photoNivaBookShowing;
+    private float _photoNivaPrintFocus, _photoNivaSeatFov;
+    private Vector2 _photoNivaPrintAim;
     private float _photoNivaEvidenceClock = -1f;
     private Vector3 _photoNivaDriverGazeRest;
+    private ulong _photoNivaFarewellToken;
+    private HBoxContainer? _photoNivaControls;
+    private ActionPromptUi? _photoNivaPrimary;
     private Label? _photoNivaEvidenceCue;
+    private AccessibilitySettingsSnapshot? _photoNivaCueSettings;
     private static readonly Vector3 PhotoNivaBookRest = new(.52f, 1.01f, -.055f);
+    private static readonly Vector3 PhotoNivaBookReading = new(.515f, 1.26f, .04f);
+    private static readonly Vector3 PhotoNivaPrintLean = new(.062f, -.028f, -.046f);
+    private const float PhotoNivaPrintTilt = 34f;
+    // Let the passenger's gaze reach the windscreen before labelling the print.
+    private double PhotoNivaPrintInviteAt => Math.Max(
+        _photoNivaWokeAt + PhotoNivaGazeDelay + PhotoNivaGazeSeconds, _photoNivaWakeVoiceEnds);
+    private bool PhotoNivaPrintReady => _photoNivaPhotoInspected || _photoNivaDriveElapsed >= PhotoNivaPrintInviteAt
+        || _rideLookManual && _rideLook.Y < -20f && Mathf.Abs(_rideLook.X) < 33f;
+    // Bring the print back during the last question, before the next action is offered.
+    private const float PhotoNivaReturnPrintAt = 12.65f;
+    private bool ShowingPrintToMansur => _photoNivaEvidenceClock is >= 0f and < PhotoNivaReturnPrintAt;
 
     private void BuildPhotoNivaLapBook()
     {
@@ -28,6 +45,7 @@ public partial class Act1DemoRoot
             || ResourceLoader.Load<Texture2D>(printPath) is not { } print) return;
 
         var book = bookScene.Instantiate<Node3D>();
+        PainterlyMaterialLibrary.DressFamilyBookCover(book);
         var insert = book.FindChildren("AlbumInsert", nameof(MeshInstance3D), true, false)
             .OfType<MeshInstance3D>().FirstOrDefault();
         var animations = book.FindChildren("*", nameof(AnimationPlayer), true, false)
@@ -38,8 +56,8 @@ public partial class Act1DemoRoot
             return;
         }
 
-        // Car space, not camera space: the open volume stays on the passenger's
-        // lap when he looks up. This instance grants no book or photo progress.
+        // The hands and spread stay in the seat frame even when the passenger
+        // looks away. This instance grants no book or photo progress.
         var lap = new Node3D
         {
             Name = "NivaOpenFamilyBook",
@@ -52,6 +70,13 @@ public partial class Act1DemoRoot
         _photoNivaFrontHinge = book.FindChild("FrontCoverHinge", recursive: true, owned: false) as Node3D;
         _photoNivaBookClosePose = animations.FirstOrDefault(player => player.HasAnimation("close"));
         SetPhotoNivaBookPose(book, _photoNivaBookClosedForHome ? "close" : "open");
+
+        // The forked birch is on the left of the print on the right page.
+        // Aim a little to that side, keeping the opposite edge in the frame.
+        var printPoint = lap.ToLocal(insert.ToGlobal(new Vector3(-.014f, .0004f, 0f)));
+        _photoNivaPrintAim = PassengerAim(PhotoNivaBookReading
+            + printPoint.Rotated(Vector3.Right, Mathf.DegToRad(PhotoNivaPrintTilt)) - PhotoNivaPrintLean);
+        _photoNivaSeatFov = _rideCamera?.Fov ?? 62f;
 
         // Match the existing 150 x 100 mm AlbumInsert. Its top is local
         // Y=0.000325; the print stays below the four physical corner pockets.
@@ -82,19 +107,30 @@ public partial class Act1DemoRoot
             mesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         if (_prologueOverlay is { } overlay)
         {
+            _photoNivaControls = new HBoxContainer
+            {
+                Name = "NivaPassengerControls", AnchorLeft = .04f, AnchorRight = .96f,
+                AnchorTop = 1f, AnchorBottom = 1f, OffsetTop = -94f, OffsetBottom = -10f,
+                GrowVertical = Control.GrowDirection.Begin,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            _photoNivaControls.AddThemeConstantOverride("separation", UrmanUiTheme.Space.M);
+            _photoNivaPrimary = new ActionPromptUi
+            {
+                Name = "NivaPassengerAction", AnchorTop = 0, AnchorBottom = 0, AnchorRight = 0,
+                OffsetTop = 0, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+            };
             _photoNivaEvidenceCue = new Label
             {
                 Name = "NivaEvidenceAction", Visible = false,
-                Theme = UrmanUiTheme.For(_photoNivaPlayer?.Accessibility ?? AccessibilitySettingsSnapshot.Default),
-                AnchorLeft = .5f, AnchorRight = .5f, AnchorTop = 1f, AnchorBottom = 1f,
-                OffsetLeft = -420, OffsetRight = 420, OffsetTop = -202, OffsetBottom = -160,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                MouseFilter = Control.MouseFilterEnum.Ignore
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+                AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = Control.MouseFilterEnum.Ignore
             };
-            _photoNivaEvidenceCue.AddThemeFontSizeOverride("font_size", (int)(24 * (_photoNivaPlayer?.Accessibility.TextScale ?? 1f)));
-            _photoNivaEvidenceCue.AddThemeColorOverride("font_outline_color", Colors.Black);
-            _photoNivaEvidenceCue.AddThemeConstantOverride("outline_size", 6);
-            overlay.AddChild(_photoNivaEvidenceCue);
+            _photoNivaControls.AddChild(_photoNivaPrimary);
+            _photoNivaControls.AddChild(_photoNivaEvidenceCue);
+            overlay.AddChild(_photoNivaControls);
+            LayoutPhotoNivaControls();
         }
     }
 
@@ -123,27 +159,74 @@ public partial class Act1DemoRoot
         if (_photoNivaClosingBook is { } close && IsInstanceValid(close) && close.IsPlaying())
             close.SpeedScale = paused ? 0f : 1f;
         if (paused) return;
-        var showing = _photoNivaEvidenceClock >= 0f;
-        var reading = !showing && !_photoNivaBookClosedForHome && _photoNivaPhotoInspected && _rideLook.Y < -20f;
-        var step = delta * (_photoNivaPlayer?.ReducedMotion == true ? 8f : 2.8f);
+        var showing = ShowingPrintToMansur;
+        // Keep the reading pose beneath the hand-off so the spread travels
+        // straight back to the hands without dipping towards the knees first.
+        var reading = !_photoNivaBookClosedForHome && _photoNivaPhotoInspected && (showing || _rideLook.Y < -20f);
+        var still = _photoNivaPlayer?.ReducedMotion == true;
+        // Lift the real right-hand page into the lower windscreen view before
+        // the prompt. With reduced motion it is already there under the blink.
+        // Only the explicit interaction below can advance to an inspection.
+        var offering = _photoNivaDriving && !_photoNivaParkedGate && _photoNivaGateClock < 0f
+            && !_photoNivaPhotoInspected && !_photoNivaBookClosedForHome && !_photoNivaVillageStarted
+            && _photoNivaArrivalFailure is null && !_photoNivaArrivalRequested
+            && (!_photoNivaKeepRiding || _photoNivaDriveElapsed < PhotoNivaPrintInviteAt + 5.5)
+            && (still || _photoNivaWoke && _photoNivaVoiceStarted && _photoNivaDriveElapsed >= PhotoNivaPrintInviteAt - 1.15);
+        _photoNivaBookOffer = Mathf.MoveToward(_photoNivaBookOffer, offering ? 1f : 0f, still ? 1f : delta);
+        var lift = Mathf.SmoothStep(0f, 1f, _photoNivaBookOffer);
+        var step = still ? 1f : delta * 2.8f;
         _photoNivaBookInspection = Mathf.MoveToward(_photoNivaBookInspection, reading ? 1f : 0f, step);
         _photoNivaBookShowing = Mathf.MoveToward(_photoNivaBookShowing, showing ? 1f : 0f, step);
+        // Follow the actual turn, not the requested angle. Looking away with
+        // the mouse or stick immediately gives the road its normal framing.
+        var gazeAngle = _rideActionElapsed >= 0f ? _rideFramedLook : _rideLook;
+        var focus = reading && _photoNivaBookRechecked && _photoNivaDriving && !_photoNivaArrivalRequested
+            && _photoNivaJourneyCut < 0f && _photoNivaGateClock < 0f
+            ? 1f - Mathf.SmoothStep(4f, 32f, gazeAngle.DistanceTo(_photoNivaPrintAim)) : 0f;
+        // A continuous ride can reach the gate while the print is still up.
+        // Return to the seat over the last part of the stop, before the handoff.
+        if (_photoNivaVillageStarted)
+            focus *= Mathf.SmoothStep(0f, .65f, _photoNivaVillageLength - _photoNivaVillageDistance);
+        var wasFocused = _photoNivaPrintFocus > 0f;
+        _photoNivaPrintFocus = Mathf.MoveToward(_photoNivaPrintFocus, focus, step);
+        var detail = Mathf.SmoothStep(0f, 1f, _photoNivaPrintFocus);
+        if ((wasFocused || detail > 0f) && _rideCamera is { } camera && IsInstanceValid(camera))
+        {
+            camera.Fov = Mathf.Lerp(_photoNivaSeatFov, Mathf.Min(_photoNivaSeatFov, 35f), detail);
+            camera.Position = RideCameraRest + PhotoNivaPrintLean * detail;
+        }
         // Centre the whole spread at reading distance, keeping both hands
         // beside the print. The hand-off towards Mansur keeps its own reach.
-        book.Position = PhotoNivaBookRest.Lerp(new(.515f, 1.26f, .04f), _photoNivaBookInspection)
+        book.Position = PhotoNivaBookRest.Lerp(new(.52f, 1.278f, -.076f), lift)
+            .Lerp(PhotoNivaBookReading, _photoNivaBookInspection)
             .Lerp(new(.29f, 1.20f, .01f), _photoNivaBookShowing);
-        book.RotationDegrees = new(0, -14f * _photoNivaBookShowing, 0);
+        book.RotationDegrees = new(26f * lift * (1f - _photoNivaBookInspection) * (1f - _photoNivaBookShowing)
+                + PhotoNivaPrintTilt * detail,
+            -14f * _photoNivaBookShowing, 0);
         FitPhotoNivaSleeves();
         if (_driverGazeTarget is { } gaze && IsInstanceValid(gaze))
         {
             // Mansur checks the passenger at the sound of his breath, then
             // turns back to the road before Aidar follows his line of sight.
             var since = _photoNivaDriveElapsed - _photoNivaWokeAt;
-            var glance = _photoNivaDriving && _photoNivaWoke
+            var glance = !still && _photoNivaDriving && _photoNivaWoke
                 ? Mathf.SmoothStep(.18f, .72f, since) - Mathf.SmoothStep(1.55f, 2.3f, since) : 0f;
+            // Only the spoken arrival gets this turn, never an exit retry or a settings message.
+            if (!still && !_photoNivaDriving && _photoNivaFarewellToken == _prologueCaptionToken)
+            {
+                var farewell = 4f - (float)_rideCaptionRemaining;
+                glance = .88f * (Mathf.SmoothStep(0f, .85f, farewell) - Mathf.SmoothStep(3.1f, 4f, farewell));
+            }
+            // The print stays up for the conversation. Check it as it is offered
+            // and again when Aidar asks about the birch, watching the road between.
+            var time = _photoNivaEvidenceClock;
+            var print = !still && showing && _photoNivaDriving
+                ? Mathf.SmoothStep(.35f, .85f, time) - Mathf.SmoothStep(1.15f, 1.65f, time)
+                    + Mathf.SmoothStep(9.2f, 9.7f, time) - Mathf.SmoothStep(10.1f, 10.6f, time)
+                : 0f;
             var road = new Vector3(DriverHip.X, 1.42f, -.8f);
             gaze.Position = road.Lerp(_photoNivaDriverGazeRest, glance)
-                .Lerp(book.Position + Vector3.Up * .08f, _photoNivaBookShowing);
+                .Lerp(book.Position + Vector3.Up * .08f, .72f * print);
         }
     }
 
@@ -168,7 +251,8 @@ public partial class Act1DemoRoot
     {
         get
         {
-            if (!_photoNivaWoke || !_photoNivaVoiceStarted || _photoNivaGateClock >= 0f || PhotoNivaDialogueOpen
+            if (!_photoNivaWoke || !_photoNivaVoiceStarted || !PhotoNivaPrintReady
+                || _photoNivaArrivalRequested || _photoNivaExitPending || _photoNivaGateClock >= 0f || PhotoNivaDialogueOpen
                 || _photoNivaJourneyCut >= 0f
                 || _photoNivaArrivalFailure is not null
                 || _photoNivaEvidenceClock >= 0f || _photoNivaLapBook is not { } book
@@ -177,11 +261,11 @@ public partial class Act1DemoRoot
             // The passenger can bring the print into view from any angle.
             if (_photoNivaBookClosedForHome) return null;
             if (!_photoNivaPhotoInspected) return "Рассмотреть снимок";
-            if (!_photoNivaPhotoShown) return canSpeak ? "Спросить бабая о звонке" : null;
+            if (!_photoNivaPhotoShown) return canSpeak ? "Спросить о звонке" : null;
             if (!canSpeak) return null;
-            if (!_photoNivaBookRechecked) return "Снова рассмотреть край снимка";
-            if (CanOfferPhotoNivaLanguage) return "Выбрать язык разговора с бабаем";
-            return CanClosePhotoNivaBook ? "Закрыть книгу и спросить әби дома" : null;
+            if (!_photoNivaBookRechecked) return "Рассмотреть край снимка";
+            if (CanOfferPhotoNivaLanguage) return "Выбрать язык разговора";
+            return CanClosePhotoNivaBook ? "Закрыть книгу" : null;
         }
     }
 
@@ -204,21 +288,21 @@ public partial class Act1DemoRoot
         {
             _photoNivaPhotoShown = true;
             _photoNivaEvidenceClock = 0f;
-            FramePassengerAction(new Vector2(32f, -8f));
+            if (_photoNivaPlayer?.ReducedMotion != true) FramePassengerAction(new Vector2(32f, -8f));
             StopRideRadio(.4);
             PrologueVoice.Stop();
             var answered = _bridge is { } bridge && YardMechanism.Flag(bridge.SelectWorldProps(), "prologue/coach", "answered");
             ShowPrologueCaption(answered
                 ? "Айдар: «Бабай, это ты мне перезвонил? Там же сети нет»."
                 : "Айдар: «Бабай, ты мой звонок слышал?»", 3.2);
-            _photoNivaNextBarkReady = _photoNivaDriveElapsed + 14.2f;
+            _photoNivaNextBarkReady = _photoNivaDriveElapsed + 14.6f;
         }
         else if (!_photoNivaBookRechecked)
         {
             // Babai's question leaves the actual print in Aidar's hands. No
             // answer or knowledge is granted for simply pressing this button.
             _photoNivaBookRechecked = true;
-            FramePassengerAction(PhotoNivaLapGaze);
+            FramePassengerAction(_photoNivaPrintAim);
             _photoNivaNextBarkReady = _photoNivaDriveElapsed + .6f;
         }
         else if (CanOfferPhotoNivaLanguage)
@@ -259,6 +343,7 @@ public partial class Act1DemoRoot
         else close.Seek(0, update: true);
         FitPhotoNivaSleeves();
         _photoNivaBookClosedForHome = true;
+        if (!_rideLookManual) FramePassengerAction(PhotoNivaRoadGaze);
         _photoNivaKeepRiding = false;
         _photoNivaArrivalRequested = true;
     }
@@ -272,42 +357,66 @@ public partial class Act1DemoRoot
             if (before < 4f && _photoNivaEvidenceClock >= 4f)
                 ShowPrologueCaption("Мансур бабай: «Нет, улым. Суперорганизм твоим голосом звонил».", 3.2);
             if (before < 7.2f && _photoNivaEvidenceClock >= 7.2f)
-                ShowPrologueCaption("Айдар: «Я эту берёзу во сне видел. Помнишь её?»", 3.2);
+                ShowPrologueCaption("Айдар: «Моим?.. А эту берёзу помнишь? Она мне снилась».", 3.2);
             if (before < 10.6f && _photoNivaEvidenceClock >= 10.6f)
             {
                 ShowPrologueCaption("Мансур бабай: «Под ней жердь лежала. С дороги только конец видно. А на снимке?»", 4.0);
                 if (_bridge is { } bridge && _photoNivaSession is { } session && IsCurrentPhotoNivaArrival(session))
                     _ = RememberMansurForestClue(bridge);
             }
+            if (before < PhotoNivaReturnPrintAt && _photoNivaEvidenceClock >= PhotoNivaReturnPrintAt
+                && !_rideLookManual && _photoNivaPlayer?.ReducedMotion != true && !_photoNivaArrivalRequested)
+                FramePassengerAction(PhotoNivaLapGaze);
             if (_photoNivaEvidenceClock >= 14f) _photoNivaEvidenceClock = -1f;
         }
-        if (_photoNivaEvidenceCue is not { } cue || !IsInstanceValid(cue)) return;
-        // After the waking line, let the passenger discover the choices while
-        // still looking at the road. Staying on the road clears the invitation.
-        var lookingAtBook = _rideLook.Y < -20f && Mathf.Abs(_rideLook.X) < 33f;
-        var invite = !_photoNivaKeepRiding && !_photoNivaArrivalRequested
-            && _photoNivaDriveElapsed >= _photoNivaWokeAt + PhotoNivaGazeDelay
-            && _photoNivaDriveElapsed >= _photoNivaWakeVoiceEnds;
-        cue.Visible = _photoNivaWoke && _photoNivaVoiceStarted && !PhotoNivaDrivePaused && !PhotoNivaDialogueOpen
+        if (_photoNivaEvidenceCue is not { } cue || !IsInstanceValid(cue) || _photoNivaPrimary is not { } primary) return;
+        // Staying on the road dismisses the travel choice, not the photograph.
+        var inviteAt = PhotoNivaPrintInviteAt;
+        var waiting = PhotoNivaWaitingAtVillage
+            || _photoNivaArrivalRequested && _photoNivaStagedArrival && !_photoNivaStagedPlaced;
+        var speaking = _photoNivaEvidenceClock >= 0f || _photoNivaPhotoInspected && _photoNivaDriveElapsed < _photoNivaNextBarkReady;
+        var visible = _photoNivaWoke && _photoNivaVoiceStarted && !PhotoNivaDrivePaused && !PhotoNivaDialogueOpen
             && _photoNivaGateClock < 0f && _photoNivaJourneyCut < 0f
-            && (invite || _photoNivaPhotoInspected || lookingAtBook || PhotoNivaWaitingAtVillage);
-        if (!cue.Visible) return;
-        var action = PhotoNivaEvidenceAction;
+            && (waiting || !_photoNivaArrivalRequested && !speaking && PhotoNivaPrintReady);
+        if (!visible)
+        {
+            primary.Hide();
+            cue.Hide();
+            return;
+        }
+        var action = _photoNivaArrivalRequested || speaking ? null : PhotoNivaEvidenceAction;
         var gamepad = _photoNivaPlayer?.CurrentInputDevice == "gamepad";
         var use = InputBindingService.ActionHint("interact", gamepad);
-        var stay = _photoNivaKeepRiding ? string.Empty : InputBindingService.ActionHint("move_forward", gamepad);
-        var skip = InputBindingService.ActionHint("skip_prologue", gamepad);
-        var waiting = PhotoNivaWaitingAtVillage;
-        var offer = _photoNivaBookRechecked && !_photoNivaBookClosedForHome && !_photoNivaVillageStarted
+        if (action is null) primary.Hide();
+        else
+        {
+            var symbol = !_photoNivaPhotoInspected || _photoNivaPhotoShown && !_photoNivaBookRechecked
+                ? ActionPromptUi.Symbol.Photo
+                : !_photoNivaPhotoShown || CanOfferPhotoNivaLanguage ? ActionPromptUi.Symbol.Talk : ActionPromptUi.Symbol.Album;
+            primary.Present(use, action, symbol);
+        }
+        // The quiet end of the strip is reserved for optional travel choices.
+        // Their bindings keep working while only the photograph is on screen.
+        var travel = !waiting && _rideCaptionRemaining <= 0
+            && (action is null || !_photoNivaPhotoInspected && _photoNivaDriveElapsed >= inviteAt + 3.5);
+        var stay = travel && !_photoNivaKeepRiding && !_photoNivaVillageStarted
+            ? InputBindingService.ActionHint("move_forward", gamepad) : string.Empty;
+        // After Mansur asks about the print the book holds the automatic cut.
+        // The passenger may leave the question open and go home instead.
+        var canLeavePrint = !waiting && action is not null && _photoNivaPhotoShown
+            && !_photoNivaBookRechecked && _rideCaptionRemaining <= 0;
+        var skip = travel || canLeavePrint ? InputBindingService.ActionHint("skip_prologue", gamepad) : string.Empty;
+        var offer = action is not null && _rideLook.Y > -18f && _photoNivaBookRechecked && !_photoNivaBookClosedForHome && !_photoNivaVillageStarted
             && !CanOfferPhotoNivaLanguage && !_photoNivaLanguageActive && _bridge is { HasNivaLanguageResponse: false };
+        cue.Visible = waiting || offer || stay.Length > 0 || skip.Length > 0;
         var state = (action, use, stay, skip, waiting, offer);
         if (_photoNivaCueState == state) return;
         _photoNivaCueState = state;
-        cue.Text = (waiting ? "Деревня ещё загружается.\n" : string.Empty)
-            + (offer ? "Посмотрите на бабая, чтобы выбрать язык разговора.\n" : string.Empty)
-            + (action is null ? string.Empty : use + " — " + action + "\n")
-            + (stay.Length == 0 ? string.Empty : stay + " — Остаться в поездке · ")
-            + skip + " — Доехать до дома";
+        cue.Text = waiting ? "Загрузка деревни…"
+            : offer ? "Посмотрите на бабая, чтобы выбрать язык"
+            : (stay.Length == 0 ? string.Empty : stay + " Продлить поездку")
+                + (stay.Length > 0 && skip.Length > 0 ? "   ·   " : string.Empty)
+                + (skip.Length == 0 ? string.Empty : skip + " Пропустить");
     }
 
     private static async Task RememberMansurForestClue(RuntimeBridge bridge)
@@ -322,6 +431,12 @@ public partial class Act1DemoRoot
 
     private void ReleasePhotoNivaLapBook()
     {
+        if (_photoNivaPrintFocus > 0f && _rideCamera is { } camera && IsInstanceValid(camera))
+        {
+            camera.Fov = _photoNivaSeatFov;
+            camera.Position = RideCameraRest;
+        }
+        _photoNivaPrintFocus = 0f;
         if (_photoNivaClosingBook is { } close && IsInstanceValid(close))
             close.MixerApplied -= FitPhotoNivaSleeves;
         if (_driverGazeTarget is { } gaze && IsInstanceValid(gaze)) gaze.Position = _photoNivaDriverGazeRest;
@@ -335,6 +450,12 @@ public partial class Act1DemoRoot
         _photoNivaSleeves = null;
         _photoNivaBookClosePose = _photoNivaHandsClosedPose = null;
         _photoNivaClosingBook = null;
+        _photoNivaBookOffer = 0f;
+        if (_photoNivaControls is { } controls && IsInstanceValid(controls)) controls.Hide();
+        _photoNivaControls = null;
+        _photoNivaPrimary = null;
+        _photoNivaEvidenceCue = null;
+        _photoNivaCueSettings = null;
         _photoNivaCueState = null;
     }
 }

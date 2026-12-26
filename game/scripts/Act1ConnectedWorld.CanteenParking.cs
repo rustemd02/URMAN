@@ -174,12 +174,14 @@ public partial class Act1ConnectedWorld
         var marker = new Node3D { Name = name, RotationDegrees = new(0, yaw, 0) };
         lot.AddChild(marker);
         marker.GlobalPosition = new(point.X, AgentBAct1HeightField.CollisionGround(point.X, point.Y), point.Y);
-        FacilitySolid(marker, "ParkingPost", new(.065f, 2.04f, .065f), new(0, .96f, 0), "7b817e", "metal");
+        // The post overlaps the lower 13 cm of the plate. Leave the paper
+        // above its end, so the shaft cannot mask the middle line or the ray.
+        FacilitySolid(marker, "ParkingPost", new(.065f, 1.75f, .065f), new(0, .815f, 0), "7b817e", "metal");
         RuralPropGeometry.Block(marker, "Rim", new(.56f, .56f, .031f), new(0, 1.84f, .048f),
             PainterlyMaterialLibrary.ForColor("e6e5d8", "enamel"), .012f);
         AddVisualBox(marker, "BlueEnamel", new(.51f, .51f, .009f), new(0, 1.84f, .067f), "285483", "enamel");
         // A slip on the reverse leaves the parking symbol visible from the lane.
-        Superorganism.Note(marker, new(0, 1.84f, .028f), new(0, 180, -3), .45f,
+        Superorganism.Note(marker, new(0, 1.89f, .030f), new(0, 180, -3), .45f,
             name == "ParkingSign" ? "Суперорганизм\nзаказал на всех." : "Машину не двигать.\nОн запомнил место.");
         marker.AddChild(new Label3D { Name = "ParkingSymbol", Text = "P", Position = new(0, 1.84f, .074f),
             FontSize = 96, PixelSize = .005f, OutlineSize = 0, Shaded = true, DoubleSided = false });
@@ -249,22 +251,41 @@ public partial class Act1ConnectedWorld
             point = position.Y < 41.2f ? new(Mathf.Max(position.X, 29.8f), 43.1f)
                 : position.Y > 47.3f ? lane[7] : new(27.42f, 44.25f);
         }
-        else if (position.X is >= 18.5f and <= 20.75f && position.Y is > 43.25f and <= 50f)
+        // Walk between west-facing cars before turning along their noses.
+        // The last bay and its walk follow the angled mosque foundation.
+        else if (position.X is > 20.3f and < 25.6f && position.Y is >= 41.77f and <= 50.25f)
+        {
+            label = "К дорожке у стоянки";
+            var bend = Mathf.Clamp((position.Y - 47.25f) / 2.74f, 0f, 1f);
+            point = new(19.55f + .6f * bend, position.Y);
+        }
+        else if (position.X is >= 18.5f and <= 20.3f && position.Y is > 43.25f and <= 50.25f)
         {
             label = "По дорожке у стоянки";
             point = new(19.34f, 42.5f);
         }
-        else if (position.X is > 16.65f and <= 20.75f && position.Y is >= 41.77f and <= 43.25f)
+        else if (position.X is > 16.65f and <= 20.3f && position.Y is >= 41.77f and <= 43.25f)
         {
             label = "За магазин";
             point = new(16.15f, 42.45f);
         }
-        else if (position.X is >= 15.1f and <= 17.4f && position.Y is > 33.75f and <= 43.25f)
+        else if (position.X is > 16.65f and < 22.5f && position.Y is > 33f and < 41.77f)
+        {
+            label = "Выход со стоянки";
+            // The first bay opens directly onto the south lane. Pass the
+            // parking sign at (17.06, 33.65) on the side we are already on.
+            if (position.X >= 17.06f && position.Y < 34.05f)
+                point = position.X < 17.5f && position.Y > 33.25f
+                    ? new(17.9f, position.Y) : new(position.X, 32.4f);
+            else point = new(16.15f, position.Y);
+        }
+        else if (position.X is >= 15.1f and <= 16.65f && position.Y is > 33f and <= 43.25f)
         {
             label = "Вдоль магазина";
-            point = new(16.14f, 33.2f);
+            // Hand off inside the street resolver's 2.45 m capture distance.
+            point = new(16.14f, 32.4f);
         }
-        else if (position.X is >= 22.5f and <= 28.7f && position.Y is > 33.6f and < 41.77f)
+        else if (position.X is >= 22.5f and <= 28.7f && position.Y is > 33f and < 41.77f)
         {
             label = "Выход со стоянки";
             point = lane[4];

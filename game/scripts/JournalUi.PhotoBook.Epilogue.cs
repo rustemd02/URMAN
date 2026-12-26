@@ -44,7 +44,7 @@ public partial class JournalUi
             + "\n\nПосле возвращения:\n"
             + (string.IsNullOrWhiteSpace(final) ? "Пометы нет." : final);
         if (!_epilogueSelectionPending && TryReadEpilogueKeepsake(bridge,
-                out var label, out var texture, out var caption, out var response))
+                out var label, out var texture, out var response))
         {
             _photoBookComparisonHeading.Text = "Сегодня и выбранное";
             _photoBookComparisonHeading.Visible = true;
@@ -57,9 +57,7 @@ public partial class JournalUi
             _photoBookComparisonImage.Texture = texture;
             _photoBookComparisonImage.Visible = true;
             _photoBookSharedLandmark.Visible = false;
-            result += "\n\nРешение Айдара: оставить рядом «" + label + "»."
-                + "\nГөлсинә: " + response;
-            if (!string.IsNullOrWhiteSpace(caption)) result += "\n\nОставленная подпись:\n" + caption;
+            result += "\n\nГөлсинә: " + response;
         }
         else ClearEpiloguePhotoPair();
 
@@ -161,15 +159,18 @@ public partial class JournalUi
         {
             var currentLabel = string.Empty;
             var hasSelection = !_epilogueSelectionPending
-                && TryReadEpilogueKeepsake(bridge, out currentLabel, out _, out _, out _);
+                && TryReadEpilogueKeepsake(bridge, out currentLabel, out _, out _);
             var hasOtherPhoto = bridge.PhotoBookPhotos().Any(item => item.PhotoId != "S-NOW"
                 && PhotoBookFrontTexture(bridge, item.PhotoId) is not null);
-            var hasFieldPrint = bridge.HasForestFieldPrint && bridge.DevelopForestFieldPrint() is not null;
-            _epilogueKeepsakePrompt!.Text = hasSelection
-                ? $"Сейчас рядом: {currentLabel}. Выберите другой отпечаток слева, чтобы заменить его."
-                : hasOtherPhoto || hasFieldPrint
-                    ? "Выберите снимок слева, чтобы оставить его рядом с сегодняшним. Свой лесной кадр можно положить здесь."
-                    : "Сегодняшний снимок останется в альбоме.";
+            const string choosePhoto = "Выберите снимок слева, чтобы оставить его рядом с сегодняшним.";
+            const string keepFieldPrint = "Свой лесной кадр можно положить здесь.";
+            if (hasSelection)
+                _epilogueKeepsakePrompt!.Text = $"Сейчас рядом: {currentLabel}."
+                    + (hasOtherPhoto ? " Выберите другой отпечаток слева, чтобы заменить его." : string.Empty);
+            else if (hasOtherPhoto)
+                _epilogueKeepsakePrompt!.Text = fieldPrint is null ? choosePhoto : choosePhoto + " " + keepFieldPrint;
+            else
+                _epilogueKeepsakePrompt!.Text = fieldPrint is null ? "Сегодняшний снимок останется в альбоме." : keepFieldPrint;
         }
         else _epilogueKeepsakePrompt!.Text = $"Выбран «{photo.Title}». Положить рядом с сегодняшним снимком?";
 
@@ -298,9 +299,9 @@ public partial class JournalUi
     };
 
     private static bool TryReadEpilogueKeepsake(RuntimeBridge bridge, out string label,
-        out Texture2D texture, out string caption, out string response)
+        out Texture2D texture, out string response)
     {
-        label = caption = response = string.Empty;
+        label = response = string.Empty;
         texture = null!;
         var props = bridge.SelectWorldProps();
         if (!props.TryGetProperty(EpilogueKeepsakePropId, out var record)
@@ -322,7 +323,6 @@ public partial class JournalUi
         {
             label = "Подпись к снимку двора";
             texture = PhotoBookFrontTexture("P-COMMON")!;
-            caption = bridge.PreparedCommonCaptionText();
             response = "Эти слова твои. Оставим их рядом с отпечатком.";
         }
         else

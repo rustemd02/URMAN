@@ -63,6 +63,8 @@ public partial class AmbientAudioDirector : Node
 
     public string CurrentZoneId { get; private set; } = string.Empty;
 
+    internal string? CurrentSubKey => _requestedSubKey;
+
     public string CurrentStemId { get; private set; } = string.Empty;
 
     public string CurrentStreamPath { get; private set; } = string.Empty;
@@ -357,6 +359,32 @@ public partial class AmbientAudioDirector : Node
         _requestedZone = zoneId;
         _requestedSubKey = subKey;
         ApplyZone(zoneId, subKey);
+    }
+
+    internal bool TryRestorePhotoAmbience(string zoneId, string? subKey, bool sheltered, string stemId)
+    {
+        if (!_lifecycleReady) return false;
+        var key = sheltered ? ResolveBedKey("house_old_pc", null) : ResolveBedKey(zoneId, subKey);
+        if (!_stemsByZone.TryGetValue(key, out var saved) || saved.Id != stemId)
+        {
+            // Older tickets paired the physical respawn point with the sound
+            // of a different approach, e.g. the yard after cancelling at the bank.
+            // Recover only an unambiguous match in this same outdoor zone.
+            if (sheltered) return false;
+            var prefix = zoneId + "@";
+            string? match = null;
+            foreach (var (candidate, stem) in _stemsByZone)
+            {
+                if (stem.Id != stemId || (candidate != zoneId && !candidate.StartsWith(prefix, StringComparison.Ordinal)))
+                    continue;
+                if (match is not null) return false;
+                match = candidate;
+            }
+            if (match is null) return false;
+            subKey = match == zoneId ? null : match[prefix.Length..];
+        }
+        SetZone(zoneId, subKey, sheltered);
+        return CurrentZoneId == zoneId && CurrentStemId == stemId;
     }
 
     private void ApplyZone(string zoneId, string? subKey)

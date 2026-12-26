@@ -28,7 +28,10 @@ public partial class FirstPersonController
         if (ModalOpen || string.IsNullOrWhiteSpace(line)) return;
         _approachGreeting = greeting;
         var label = EnsureRemarkLabel();
-        label.Text = string.IsNullOrEmpty(speaker) ? line : $"{speaker}: {line}";
+        var text = string.IsNullOrEmpty(speaker) ? line : $"{speaker}: {line}";
+        var continuing = label.Visible && label.Modulate.A > 0f && label.Text.Length > 0
+            && (text == label.Text || text.StartsWith(label.Text + "\n", StringComparison.Ordinal));
+        label.Text = text;
         label.Visible = true;
         _remarkTween?.Kill();
         if (_accessibility.ReducedMotion)
@@ -39,7 +42,7 @@ public partial class FirstPersonController
             _remarkTween.TweenCallback(Callable.From(() => label.Modulate = new Color(1, 1, 1, 0)));
             return;
         }
-        label.Modulate = new Color(1, 1, 1, 0);
+        if (!continuing) label.Modulate = new Color(1, 1, 1, 0);
         _remarkTween = CreateTween();
         _remarkTween.TweenProperty(label, "modulate:a", 1f, RemarkFadeInSeconds);
         _remarkTween.TweenInterval(RemarkSeconds);

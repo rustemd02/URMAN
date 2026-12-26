@@ -110,19 +110,25 @@ public static class UiFoley
             MaxDistance = maxDistance,
             Autoplay = false
         };
-        player.AddToGroup(WorldFoleyGroup);
         host.AddChild(player);
         player.GlobalPosition = globalPosition;
-        player.Finished += () => player.QueueFree();
-        // An awaited interaction can finish after the pause menu opens. Keep
-        // its request pending until Resume; StreamPaused cannot pause a native
-        // playback that AudioStreamPlayer3D has not created yet.
-        player.RequestPlay(host.GetTree().GetFirstNodeInGroup("pause_menu")
-            is PauseMenuUi { IsOpen: true });
+        StartWorldPlayer(player);
         return player;
     }
 
-    /// <summary>Pauses or resumes active source-positioned one-shots.</summary>
+    /// <summary>Register an attached spatial source for pause and scene cleanup.</summary>
+    internal static void StartWorldPlayer(WorldFoleyPlayer player, bool freeOnFinish = true)
+    {
+        player.AddToGroup(WorldFoleyGroup);
+        if (freeOnFinish) player.Finished += player.QueueFree;
+        // An awaited interaction can finish after the pause menu opens. Keep
+        // its request pending until Resume; StreamPaused cannot pause a native
+        // playback that AudioStreamPlayer3D has not created yet.
+        player.RequestPlay(player.GetTree().GetFirstNodeInGroup("pause_menu")
+            is PauseMenuUi { IsOpen: true });
+    }
+
+    /// <summary>Pauses or resumes active source-positioned sounds.</summary>
     public static void SetWorldPaused(SceneTree tree, bool paused)
     {
         foreach (var node in tree.GetNodesInGroup(WorldFoleyGroup))
@@ -135,7 +141,7 @@ public static class UiFoley
         }
     }
 
-    /// <summary>Stops and frees source-positioned one-shots during lifecycle resets.</summary>
+    /// <summary>Stops and frees source-positioned sounds during lifecycle resets.</summary>
     public static void StopWorld(SceneTree tree)
     {
         foreach (var node in tree.GetNodesInGroup(WorldFoleyGroup))

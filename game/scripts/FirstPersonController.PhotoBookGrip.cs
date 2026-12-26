@@ -12,17 +12,22 @@ public partial class FirstPersonController
     private object? _waterReturnSession;
 
     internal bool HasPhotoBookGrip => _photoBookGripRequested;
+    internal bool ShowingPhotoBookGripModel => _photoBookGripAnchor is { } anchor
+        && GodotObject.IsInstanceValid(anchor) && !anchor.IsQueuedForDeletion()
+        && anchor.Visible && anchor.IsVisibleInTree();
+    internal bool ShowingWaterReturn => _waterReturnSession is not null && _photoBookGripAnchor is not null;
 
     internal bool CanShowPhotoSceneReference(RuntimeBridge bridge, string photoId, bool allowJournalModal) =>
         PhotoSceneReference.CanShow(this, bridge, photoId, allowJournalModal);
 
-    internal bool TryShowPhotoSceneReference(RuntimeBridge bridge, object session, string photoId, Texture2D front)
+    internal bool TryShowPhotoSceneReference(RuntimeBridge bridge, object session, string photoId, Texture2D front,
+        bool loosePrint = false)
     {
         if (!ReferenceEquals(session, bridge.SessionIdentity)
             || !CanShowPhotoSceneReference(bridge, photoId, allowJournalModal: false)) return false;
         foreach (var previous in GetChildren().OfType<PhotoSceneReference>()) previous.Dismiss();
         var reference = new PhotoSceneReference();
-        reference.Prepare(this, bridge, session, photoId, front);
+        reference.Prepare(this, bridge, session, photoId, front, loosePrint);
         AddChild(reference);
         return true;
     }
@@ -106,6 +111,7 @@ public partial class FirstPersonController
             bookNode?.Free();
             return false;
         }
+        PainterlyMaterialLibrary.DressFamilyBookCover(bookModel);
         var handsModel = PhotoBookHands.Create();
 
         if (!PreparePhotoBookGripAnimation(bookModel, opened ? "open" : "close")
@@ -207,7 +213,7 @@ public partial class FirstPersonController
             hands.Free();
             return;
         }
-        print.Position = new(0, .00040f, 0);
+        print.Position = new(0, .00065f, 0);
         print.RotationDegrees = new(-90f, 0, 0);
         insert.AddChild(print);
         var raised = new Vector3(.066f, -.082f, -.284f);
@@ -227,13 +233,27 @@ public partial class FirstPersonController
         // the player put the book down before interacting with the bank.
         _photoBookGripAnchor = anchor;
         _waterReturnSession = bridge.SessionIdentity;
+        UiFoley.PlayWorld(anchor, print.GlobalPosition, "page", -16f, 3f, .8f);
         var tween = anchor.CreateTween().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
         if (!ReducedMotion) tween.TweenProperty(anchor, "position", raised, .46);
+        if (!ReducedMotion && print.MaterialOverride is ShaderMaterial paper)
+        {
+            paper.SetShaderParameter("spread", 0f);
+            tween.TweenProperty(paper, "shader_parameter/spread", 1f, 1.9).SetTrans(Tween.TransitionType.Quad)
+                .SetEase(Tween.EaseType.Out);
+            tween.Parallel();
+        }
         tween.TweenInterval(4.5);
         if (!ReducedMotion) tween.TweenProperty(anchor, "position", lowered, .52);
         tween.TweenCallback(Callable.From(() =>
         {
-            if (ReferenceEquals(_photoBookGripAnchor, anchor)) ClearPhotoBookGrip();
+            if (!ReferenceEquals(_photoBookGripAnchor, anchor)) return;
+            ClearPhotoBookGrip();
+            if (!GodotObject.IsInstanceValid(bridge) || _sessionTransition || ModalOpen
+                || !string.IsNullOrEmpty(CurrentRemark)) return;
+            ShowRemark("Айдар", bridge.PhotoWorldFactObserved("water_damp_print")
+                ? "Тот же уголок, что на снимке с ящика…"
+                : "Откуда вода? Страница-то под снимком сухая…");
         }));
     }
 

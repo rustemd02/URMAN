@@ -102,7 +102,37 @@ public partial class MilashMarket
             CastShadow = shadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
         });
 
-    private void BuildShell()
+    private sealed record ShellParts(StaticBody3D Wall, ShellBatch Trim, Material Glass,
+        Material Green, Material Ivory, Material Zinc);
+
+    private IEnumerable<Action> BuildShellJobs()
+    {
+        // Both builders execute each action before advancing. Keep the loaded
+        // finishes and one ordered trim batch only for the life of this build.
+        ShellParts shell = null!;
+        void Walls() => shell = BuildShell();
+        void Windows() => ShellWindows(shell.Wall, shell.Trim, shell.Glass, shell.Zinc);
+        void WindowPrints() => ShellWindowPrints(shell.Trim);
+        void Entry() => ShellEntry(shell.Trim, shell.Glass, shell.Green, shell.Zinc);
+        void Roof() => ShellRoof(shell.Green, shell.Ivory, shell.Zinc);
+        void Floor() => ShellFinishes(shell.Trim, shell.Green, shell.Ivory);
+        void Ceiling() => ShellCeiling(shell.Trim, shell.Ivory);
+        void Details() => VillageDetails(shell.Trim, shell.Green, shell.Ivory, shell.Zinc);
+        void MountTrim() => shell.Trim.Mount(this, "MarketTrim");
+
+        yield return Walls;
+        yield return Windows;
+        yield return WindowPrints;
+        yield return Entry;
+        yield return Roof;
+        yield return Floor;
+        yield return Ceiling;
+        yield return Details;
+        yield return MountTrim;
+        yield return ShellSign;
+    }
+
+    private ShellParts BuildShell()
     {
         var wall = new StaticBody3D { Name = "MarketWalls", CollisionLayer = 2, CollisionMask = 0 };
         var floor = new StaticBody3D { Name = "MarketFloor", CollisionLayer = 2, CollisionMask = 0 };
@@ -148,7 +178,11 @@ public partial class MilashMarket
         });
         ShellContact(wall, "Ceiling", new(0, 3.345f, 0), new(8.7f, .19f, 9.3f));
 
-        var trim = new ShellBatch();
+        return new ShellParts(wall, new ShellBatch(), glass, green, ivory, zinc);
+    }
+
+    private void ShellWindows(StaticBody3D wall, ShellBatch trim, Material glass, Material zinc)
+    {
         var timber = PainterlyMaterialLibrary.ForColor("4e796b", "wood_painted_trim");
         var beading = PainterlyMaterialLibrary.ForColor("d4cba7", "wood_painted_trim");
         void Window(string name, float x, float width, float bottom, bool side = false, bool display = false)
@@ -201,13 +235,6 @@ public partial class MilashMarket
         Window("DisplayGlazing", -3.35f, 1.40f, .73f, display: true);
         Window("WestSidelight", -1.8625f, 1.575f, 0);
         Window("EastSidelight", 1.8625f, 1.575f, 0);
-        ShellWindowPrints(trim);
-        ShellEntry(trim, glass, green, zinc);
-        ShellRoof(green, ivory, zinc);
-        ShellFinishes(trim, green, ivory);
-        VillageDetails(trim,green,ivory,zinc);
-        trim.Mount(this, "MarketTrim");
-        ShellSign();
     }
 
     private void ShellFinishes(ShellBatch trim, Material green, Material ivory)
@@ -239,6 +266,10 @@ public partial class MilashMarket
             trim.Box(ivory, new(0, 3.20f, s * 4.475f), new(8.38f, .10f, .03f));
         }
         trim.Box(green, new(0, .059f, -4.48f), new(8.38f, .118f, .02f));
+    }
+
+    private void ShellCeiling(ShellBatch trim, Material ivory)
+    {
         // A 14 by 15 suspended grid. Twelve recessed louvred luminaires share four light sources.
         var panel = ShopSurface("ceiling");
         var rail = TillFinish("777c75", .53f, .25f);

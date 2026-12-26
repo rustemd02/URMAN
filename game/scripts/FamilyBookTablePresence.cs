@@ -35,6 +35,7 @@ internal partial class FamilyBookTablePresence : Node
         TryBindBridge();
         if (_bridge is null || _book is not { } book || !GodotObject.IsInstanceValid(book)) return;
         if (_zone != _bridge.CurrentZoneId) ApplyVisibility();
+        else RefreshBookVisibility();
         if (_placing || !_carryVisible) return;
         if (ArrivalCamera() is not { } camera) { book.Visible = false; return; }
         book.Visible = true;
@@ -77,12 +78,9 @@ internal partial class FamilyBookTablePresence : Node
             && _zone == "house_old_pc"
             && (bridge.CanShowFamilyBookOnTable || _handoffAwaitingPlacement);
         // The received volume remains a real table object after its handoff,
-        // including Continue and a return from a photo. The reader owns only
-        // its modal presentation; it does not remove the physical entry anchor.
-        var onHomeTable = received && bridge.ActiveSceneId is
-                ("urman.fullgame:scene/pw-home" or PhotoWorldEpiloguePresence.EpilogueSceneId)
-            && _zone == "house_old_pc" && !_carryVisible;
-        book.Visible = _placing || _carryVisible || onHomeTable;
+        // including Continue and a return from a photo, unless its real hand
+        // model is visible. The reader owns only its modal presentation.
+        RefreshBookVisibility();
         if (_carryVisible && _hands is null)
         {
             _hands = PhotoBookHands.Create();
@@ -90,6 +88,25 @@ internal partial class FamilyBookTablePresence : Node
         }
         if (_hands is { } hands) hands.Visible = _carryVisible || _placing;
         if (!_carryVisible && !_placing) book.Transform = _tablePose;
+    }
+
+    private void RefreshBookVisibility()
+    {
+        if (_book is not { } book || !GodotObject.IsInstanceValid(book)
+            || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)) return;
+        var received = bridge.CanInspectReceivedPhotoBook;
+        var onHomeTable = received && bridge.ActiveSceneId is
+                ("urman.fullgame:scene/pw-home" or PhotoWorldEpiloguePresence.EpilogueSceneId)
+            && _zone == "house_old_pc" && !_carryVisible && !PlayerGripModelVisible();
+        book.Visible = _placing || _carryVisible || onHomeTable;
+    }
+
+    private bool PlayerGripModelVisible()
+    {
+        if (_player is null || !GodotObject.IsInstanceValid(_player) || _player.IsQueuedForDeletion())
+            _player = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
+        return _player is { } player && GodotObject.IsInstanceValid(player)
+            && !player.IsQueuedForDeletion() && player.ShowingPhotoBookGripModel;
     }
 
     internal async Task<bool> PlaceForArrivalAsync(RuntimeBridge bridge)

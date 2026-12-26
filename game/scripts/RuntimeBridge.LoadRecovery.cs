@@ -17,7 +17,7 @@ public partial class RuntimeBridge
         else FindPlayer()?.NotifyTraversal("Не удалось найти свободное место. Загрузите сохранение или начните новую игру.");
     }
 
-    private async Task SettleLoadedPhotoVisitAsync(bool saveRecoveredCheckpoint)
+    private async Task SettleLoadedPhotoVisitAsync(bool saveRecoveredCheckpoint, LoadingScreenUi loadingScreen)
     {
         if (ActivePhotoVisit() is null || _kernel is not { } session) return;
 
@@ -28,7 +28,8 @@ public partial class RuntimeBridge
         _loadingSlot = false;
         try
         {
-            if (!await RecoverPhotoVisitAsync(session, saveRecoveredCheckpoint: saveRecoveredCheckpoint))
+            if (!await RecoverPhotoVisitAsync(session, saveRecoveredCheckpoint: saveRecoveredCheckpoint,
+                    reportStage: loadingScreen.ShowVillageStage))
                 throw new InvalidDataException("The loaded photo visit could not recover a supported destination.");
         }
         finally

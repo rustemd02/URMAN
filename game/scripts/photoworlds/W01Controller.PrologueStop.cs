@@ -20,7 +20,7 @@ public partial class W01Controller
     private SpotLight3D? _stopLamp;
     private OmniLight3D? _stopLampFill, _stopShelterFill;
     private StandardMaterial3D? _stopBulb;
-    private bool _stopLeft;
+    private bool _stopLeft, _walkLearned;
     // Keep each hint tied to what the player can already see or hear. Changing
     // the key resets disclosure even when two beats share the same quest.
     internal RuntimeBridge.PhotoWorldHintProjection StopJournalHint(bool branchMoved)
@@ -28,31 +28,31 @@ public partial class W01Controller
         if (_coach is not null)
             return new("prologue-coach", "Кто встретит меня в деревне?",
                 "В телефоне осталась переписка с бабаем.",
-                "Дождитесь остановки. Айдар сам выйдет из автобуса.");
+                "Дождитесь остановки.");
         if (branchMoved)
-            return new("prologue-exit", "Куда ведут эти следы?",
-                "За сломанной веткой тропа петляет между деревьями.",
-                "Дойдите до поляны и пройдите до места, где следы обрываются.");
+            return new("prologue-exit", "Кто звал меня по имени?",
+                "В сторожке никого. От порога в лес тянутся свежие следы.",
+                "Идите по следам до поляны.");
         return _loop switch
         {
             Loop.Crossing when _phoneReachedAt >= 0 => new("prologue-call", "Как он дозвонился?",
                 "Сети нет, а на экране имя бабая.",
-                "Можно ответить или дать звонку стихнуть. Прислушайтесь, откуда донесётся голос."),
+                "Прислушайтесь к голосу."),
             Loop.Crossing => new("prologue-phone", "Теперь звонит между сторожкой и дорогой.",
                 "От порога тянется новая цепочка следов. В снегу что-то светится.",
-                "Повернитесь от двери к остановке. Идите по свежим следам и посмотрите на экран в снегу."),
+                "Идите по следам к телефону в снегу."),
             Loop.Receiver => new("prologue-radio", "Кто открыл дверь?",
                 "Из сторожки доносится голос. Внутри горит шкала приёмника.",
-                "Вернитесь к открытой двери, войдите и подойдите к столу у дальней стены."),
+                "Подойдите к приёмнику на столе."),
             Loop.Echo => new("prologue-echo", "Кто там, у меня за спиной?",
                 "Свет падает со стороны порога.",
-                "Обернитесь от стола к двери и прислушайтесь."),
+                "Обернитесь к двери."),
             Loop.Escape => new("prologue-branch", "Куда он пошёл?",
                 "Свежие следы огибают угол со стороны окна.",
-                "Выйдите из сторожки, поверните налево и идите по следам к поваленной ветке."),
+                "Выйдите и сверните налево по следам."),
             _ => new("prologue-hut", "Где бабай обещал меня встретить?",
                 "От скамейки через дорогу идут следы. Между деревьями видно окно.",
-                "Перейдите дорогу по следам и подойдите к крыльцу сторожки.")
+                "Идите по следам к сторожке.")
         };
     }
 
@@ -61,6 +61,22 @@ public partial class W01Controller
         var nodes = PrologueTrailNodes;
         var along = new Vector2(nodes[1].X - nodes[0].X, nodes[1].Z - nodes[0].Z).Normalized();
         return (along, new Vector2(-along.Y, along.X));
+    }
+
+    internal bool OnPrologueStopRoad(Vector3 worldFeet)
+    {
+        if (_stop is not { } stop || !GodotObject.IsInstanceValid(stop) || !stop.IsVisibleInTree()
+            || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
+            || bridge.IsW01PresentationDeferred || bridge.ActiveSceneId != PrologueSceneId
+            || _forestWorldGuardSessionIdentity is not { } session || !ReferenceEquals(session, bridge.SessionIdentity))
+            return false;
+
+        var (along, across) = PrologueStopAxes();
+        var offset = ToLocal(worldFeet) - PrologueTrailNodes[0];
+        var point = new Vector2(offset.X, offset.Z);
+        var v = point.Dot(across);
+        var u = point.Dot(along) - PrologueRoadBend(v);
+        return Mathf.Abs(v) <= StopRoadReach && u is >= StopRoadNear and <= StopRoadFar;
     }
 
     /// <summary>A point of the stop set in controller-local space, on the ground plus a lift.</summary>
@@ -194,7 +210,7 @@ public partial class W01Controller
             Name = "BenchSeatContact", Position = new(0, .46f, 0),
             Shape = new BoxShape3D { Size = new(2.5f, .06f, .4f) }
         });
-        if (VillageSeason.Winter) Piece(shelter, "BenchSnow", new(.9f, .05f, .34f), new(.75f, .515f, 0f), snowMaterial);
+        if (VillageSeason.Winter) BuildBenchSnow(shelter, snowMaterial);
         _stopShelterFill = new OmniLight3D
         {
             Name = "ShelterBounce", Position = new Vector3(0f, 1.5f, .35f), LightColor = new Color(1f, .9f, .75f),
@@ -221,11 +237,23 @@ public partial class W01Controller
 
         // The only lamp for kilometres.
         var lampFoot = StopPoint(-.4f, -1.56f);
-        stop.AddChild(new MeshInstance3D
+        var lampPole = new MeshInstance3D
         {
             Name = "LampPole", Mesh = new CylinderMesh { TopRadius = .05f, BottomRadius = .075f, Height = 5.6f, RadialSegments = 10 },
             Position = lampFoot + Vector3.Up * 2.8f, MaterialOverride = PainterlyMaterialLibrary.ForColor("5f6668", "metal")
-        });
+        };
+        stop.AddChild(lampPole);
+        var poleBody = new StaticBody3D { Name = "StopPoleContacts", CollisionLayer = 1, CollisionMask = 0 };
+        stop.AddChild(poleBody);
+        foreach (var post in new[] { pole, lampPole })
+        {
+            var cylinder = (CylinderMesh)post.Mesh;
+            poleBody.AddChild(new CollisionShape3D
+            {
+                Name = $"{post.Name}Contact", Position = post.Position,
+                Shape = new CylinderShape3D { Radius = cylinder.BottomRadius, Height = cylinder.Height }
+            });
+        }
         var head = lampFoot + Vector3.Up * 5.55f - across3 * .68f + along3 * .5f;
         var arm = new MeshInstance3D
         {
@@ -284,11 +312,46 @@ public partial class W01Controller
 
     }
 
+    private static void BuildBenchSnow(Node3D shelter, Material snow)
+    {
+        // The slats crown at .49 m. Feather the drift into the wood and
+        // leave the armrest foot (x 1.01, z .09) on the exposed front slat.
+        using var surface = new SurfaceTool();
+        surface.Begin(Mesh.PrimitiveType.Triangles);
+        static Vector3 Point(int i, int j)
+        {
+            var x = .24f + i * .06f;
+            var t = j / 6f;
+            var front = .12f + .035f * Mathf.Sin(19f * x) - .12f * Mathf.SmoothStep(.78f, .96f, x);
+            var z = Mathf.Lerp(-.185f, front, t);
+            var bank = Mathf.SmoothStep(.24f, .82f, x) * (1f - Mathf.SmoothStep(1.05f, 1.2f, x));
+            var ridge = Mathf.Sin(Mathf.Pi * t) * (1.3f - t);
+            return new(x, .487f + .042f * bank * ridge, z);
+        }
+        void Vertex(Vector3 point)
+        {
+            surface.SetUV(new Vector2(point.X, point.Z));
+            surface.AddVertex(point);
+        }
+        for (var i = 0; i < 16; i++)
+        for (var j = 0; j < 6; j++)
+        {
+            var a = Point(i, j); var b = Point(i + 1, j);
+            var c = Point(i + 1, j + 1); var d = Point(i, j + 1);
+            Vertex(a); Vertex(b); Vertex(c);
+            Vertex(a); Vertex(c); Vertex(d);
+        }
+        surface.Index();
+        surface.GenerateNormals();
+        shelter.AddChild(new MeshInstance3D { Name = "BenchSnow", Mesh = surface.Commit(), MaterialOverride = snow });
+    }
+
     private void ResetPrologueStop()
     {
         Array.Clear(_roadChoiceNoticed);
         StopForestRing();
-        _stopLeft = false;
+        _stopLeft = _walkLearned = false;
+        if (_prologueHudOwner is { } player && GodotObject.IsInstanceValid(player)) player.ShowWalkCue(false);
         ResetPhone();
         ResetBeacons();
         if (_stopLamp is { } lamp && GodotObject.IsInstanceValid(lamp)) lamp.LightEnergy = StopLampEnergy;
@@ -329,12 +392,16 @@ public partial class W01Controller
         }
 
         TickStopPhone(t, player.CurrentInputDevice == "gamepad");
-        if (Fire(0, t >= 5.8) && !_stopLeft && _loop == Loop.Door && !_prologueHutExtinguished
-            && !PhoneVisible && u < StopRoadNear && Math.Abs(v) < 6.5f && player.Velocity.LengthSquared() < .1f
-            && string.IsNullOrEmpty(player.CurrentRemark))
+        // A player who has already started walking needs no lesson. Leave the
+        // call screen and spoken subtitles clear, even after a pause or rebind.
+        if (!_walkLearned)
         {
-            var forward = InputBindingService.ActionHint("move_forward", player.CurrentInputDevice == "gamepad");
-            player.ShowRemark(string.Empty, $"{forward} Идти вперёд    ·    Следы ведут к окну");
+            _walkLearned = _stopLeft || _loop != Loop.Door || u >= StopRoadNear
+                || (Input.GetVector("move_left", "move_right", "move_forward", "move_backward").LengthSquared() > .1f
+                    && player.Velocity.Slide(Vector3.Up).LengthSquared() > .15f);
+            var teach = !_walkLearned && t >= 5 && !PhoneVisible && string.IsNullOrEmpty(player.CurrentRemark);
+            var facing = GlobalBasis.Inverse() * -player.GlobalBasis.Z;
+            player.ShowWalkCue(teach, new Vector2(facing.X, facing.Z).Normalized().Dot(along) > .72f);
         }
         if (!_stopLeft)
         {

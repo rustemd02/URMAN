@@ -147,6 +147,13 @@ public partial class FirstPersonController
         _slideLeft = SlideSeconds;
     }
 
+    private void EndSlide(bool grounded)
+    {
+        _slideLeft = 0f;
+        // The ordinary stance change checks headroom and the held object's path.
+        if (grounded && IsCrouching) ToggleCrouch();
+    }
+
     private bool UpdateSlide(Vector2 input, float delta, bool grounded, ref Vector2 current)
     {
         if (_slideLeft <= 0f) return false;
@@ -154,9 +161,7 @@ public partial class FirstPersonController
         var speed = current.Length();
         if (!grounded || !IsCrouching || speed < SlideEndSpeed || _slideLeft <= 0f)
         {
-            _slideLeft = 0f;
-            // Come up out of the slide by yourself where there is headroom.
-            if (grounded && IsCrouching && CanStandAt(GlobalPosition)) SetCrouched(false, smoothPresentation: true);
+            EndSlide(grounded);
             return false;
         }
         var heading = current / speed;

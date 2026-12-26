@@ -9,7 +9,7 @@ public partial class W01Controller
     private const string BagScenePath = "res://assets/photoworlds/bag/bag-v1.glb";
     private const string BagInteractionId = "urman.fullgame:interaction/pw-forest-bag-release";
     private const string BagDialogueId = "urman.fullgame:dialogue/pw-forest-shurale-d07";
-    private const string BagLabelTextId = "urman.fullgame:text/pw-label-forest-shurale";
+    private const string BagPrompt = "Снять петлю с корня";
     private const string BagEncounterFactId = "forest_encounter_resolved";
     private const string BagSnagMarkerPath = "Anchors/F14/BagSnagContact";
     private const string BagPlacementMarkerPath = "Anchors/F14/BagPlacementGround";
@@ -25,6 +25,9 @@ public partial class W01Controller
     private Node3D? _bagPlacementGround;
     private MeshInstance3D? _bagContactShade;
     private Node3D? _bagAssetSnagContact;
+    private MeshInstance3D? _bagStrap;
+    private int _bagReleasedShape;
+    private int _bagPlacedShape;
     private AnimationPlayer? _bagAnimation;
     private InteractionTarget? _bagTarget;
     private object? _bagActionSession;
@@ -33,7 +36,7 @@ public partial class W01Controller
     private string? _bagPendingDialogueSceneId;
     private BagActionPhase _bagActionPhase;
     internal bool PhotoBookReturnActionInProgress => _bagActionPhase != BagActionPhase.Idle
-        || _branchMoveInProgress || _bagPendingDialogueSession is not null;
+        || _bagPendingDialogueSession is not null;
     private Transform3D _bagPlacementStart;
     private Transform3D _bagPlacementEnd;
     private double _bagPlacementElapsed;
@@ -72,7 +75,6 @@ public partial class W01Controller
         var projection = bridge.CurrentW01BranchProjection();
         var inForest = projection is { ActiveSceneId: ForestSceneId };
         var resolved = inForest && bridge.PhotoWorldFactObserved(BagEncounterFactId);
-        _bagTarget!.Prompt = bridge.ResolveText(BagLabelTextId);
 
         if (_bagActionPhase == BagActionPhase.Committing
             && IsBagActionCurrent(bridge, _bagActionSession, _bagActionSceneId,
@@ -116,6 +118,7 @@ public partial class W01Controller
         _bagTarget = null;
         _bagAnimation = null;
         _bagAssetSnagContact = null;
+        _bagStrap = null;
         _bagSnagContact = null;
         UpdateBagContactShade(0f);
         _bagContactShade = null;
@@ -158,12 +161,17 @@ public partial class W01Controller
         _bagContactShade = new MeshInstance3D
         {
             Name = "BagContactShade", Visible = false,
-            Mesh = new PlaneMesh { Size = new Vector2(.40f, .29f) },
+            // SoftDot fades to zero at the rim. Keep its penumbra visible
+            // beyond the 30 x 20 cm back of the bag.
+            Mesh = new PlaneMesh { Size = new Vector2(.60f, .44f) },
             MaterialOverride = F14ContactMaterial(),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         root.AddChild(_bagContactShade);
         _bagAssetSnagContact = assetSnagContact;
+        _bagStrap = RequireDescendant<MeshInstance3D>(root, "BagStrap");
+        _bagReleasedShape = _bagStrap.FindBlendShapeByName("Released");
+        _bagPlacedShape = _bagStrap.FindBlendShapeByName("Placed");
         _bagAnimation = animation;
         animation.AnimationFinished += OnBagAnimationFinished;
         SetBagRestPose(placed: false);
@@ -172,7 +180,7 @@ public partial class W01Controller
         {
             Name = "W01BagRelease_InteractionTarget",
             InteractionId = BagInteractionId,
-            Prompt = _bridge?.ResolveText(BagLabelTextId) ?? string.Empty,
+            Prompt = BagPrompt,
             CollisionLayer = 4u,
             CollisionMask = 0u
         };
@@ -270,6 +278,8 @@ public partial class W01Controller
 
         _bagActionPhase = BagActionPhase.MovingToBoardwalk;
         animation.Play(BagPlacedAnimation);
+        // Sample the strap and the body on the same clock during placement.
+        animation.Pause();
         return true;
     }
 
@@ -287,40 +297,26 @@ public partial class W01Controller
         _bagPlacementElapsed = Math.Min(_bagPlacementDuration,
             _bagPlacementElapsed + Math.Max(0, delta));
         var progress = (float)(_bagPlacementElapsed / _bagPlacementDuration);
-        var liftStart = _bagPlacementStart.Origin;
-        var liftEnd = liftStart + Vector3.Up * 0.22f;
-        var sideStart = _bagPlacementEnd.Origin + Vector3.Up * 0.22f;
-        var sideStartTransform = new Transform3D(_bagPlacementStart.Basis, liftEnd);
-        var sideEndTransform = new Transform3D(_bagPlacementEnd.Basis, sideStart);
-        Transform3D pose;
-        var contact = 0f;
+        // Clear the fork sideways while lifting, then lower and turn in one
+        // continuous arc. Only the strap finishes settling on the last frames.
+        var start = _bagPlacementStart.Origin;
+        var end = _bagPlacementEnd.Origin;
+        var position = start.Lerp(end, Mathf.SmoothStep(0f, .68f, progress));
+        var lift = .11f * Mathf.SmoothStep(0f, .22f, progress);
+        position.Y = Mathf.Lerp(start.Y + lift, end.Y, Mathf.SmoothStep(.20f, .94f, progress));
+        var turn = Mathf.SmoothStep(.14f, .92f, progress);
+        var pose = _bagPlacementStart.InterpolateWith(_bagPlacementEnd, turn);
+        pose.Origin = position;
+        root.GlobalTransform = progress >= .94f ? _bagPlacementEnd : pose;
+        UpdateBagContactShade(1f - Mathf.SmoothStep(0f, .46f, position.Y - end.Y));
 
-        if (progress < 0.24f)
-        {
-            var eased = Mathf.SmoothStep(0f, 1f, progress / 0.24f);
-            pose = new Transform3D(_bagPlacementStart.Basis,
-                liftStart + (liftEnd - liftStart) * eased);
-        }
-        else if (progress < 0.76f)
-        {
-            var eased = Mathf.SmoothStep(0f, 1f, (progress - 0.24f) / 0.52f);
-            pose = sideStartTransform.InterpolateWith(sideEndTransform, eased);
-        }
-        else
-        {
-            var eased = Mathf.SmoothStep(0f, 1f, (progress - 0.76f) / 0.24f);
-            contact = eased;
-            pose = new Transform3D(_bagPlacementEnd.Basis,
-                sideStart + (_bagPlacementEnd.Origin - sideStart) * eased);
-        }
-
-        root.GlobalTransform = progress >= 1f ? _bagPlacementEnd : pose;
-        UpdateBagContactShade(contact);
+        // The placed clip starts at the snagged shape. Keep the released
+        // crown off the fork as the authored Placed curve folds it down.
+        animation.Seek(_bagPlacementElapsed, update: true);
+        if (_bagStrap is { } strap && _bagReleasedShape >= 0 && _bagPlacedShape >= 0)
+            strap.SetBlendShapeValue(_bagReleasedShape, 1f - strap.GetBlendShapeValue(_bagPlacedShape));
         if (progress < 1f) return;
 
-        // End the authored strap motion on the same frame as the root reaches
-        // its ground marker; reducer commit follows only after both poses land.
-        animation.Seek(_bagPlacementDuration, update: true);
         BeginBagCommit();
     }
 
@@ -380,9 +376,7 @@ public partial class W01Controller
             return;
         }
 
-        UiFoley.PlayWorld(_bagRoot, _bagRoot.GlobalPosition, "bag_set", -14f, 7f, 2f);
-        ClearPendingBagDialogue();
-        bridge.OpenDialogueUi(BagDialogueId);
+        OpenPlacedBagDialogue(bridge, _bagRoot);
     }
 
     private bool TryOpenPendingBagDialogue()
@@ -419,12 +413,20 @@ public partial class W01Controller
 
         if (BagModalOpen()) return false;
 
-        ClearPendingBagDialogue();
         SetBagRestPose(placed: true);
         _bagRoot!.Visible = true;
         _bagTarget?.SetPresentationEnabled(false);
-        bridge.OpenDialogueUi(BagDialogueId);
+        OpenPlacedBagDialogue(bridge, _bagRoot);
         return true;
+    }
+
+    // Both paths reach this only after the checkpoint and session checks.
+    // Restoring an already placed bag never replays the contact.
+    private void OpenPlacedBagDialogue(RuntimeBridge bridge, Node3D bag)
+    {
+        ClearPendingBagDialogue();
+        UiFoley.PlayWorld(bag, bag.GlobalPosition, "bag_set", -14f, 7f, 2f);
+        bridge.OpenDialogueUi(BagDialogueId);
     }
 
     private void ClearPendingBagDialogue()
@@ -487,15 +489,17 @@ public partial class W01Controller
     private void UpdateBagContactShade(float strength)
     {
         if (_bagContactShade is not { } shade || !GodotObject.IsInstanceValid(shade)) return;
-        if (strength <= 0f || _bagPlacementGround is not { } ground || !GodotObject.IsInstanceValid(ground))
+        if (strength <= 0f || _bagPlacementGround is not { } ground || !GodotObject.IsInstanceValid(ground)
+            || _bagRoot is not { } root || !GodotObject.IsInstanceValid(root))
         {
             shade.Hide();
             return;
         }
 
-        // Inherit visibility and lifetime from the bag, but keep the imprint
-        // on the snow during descent. The marker is at the bag's bottom seam.
-        shade.GlobalTransform = new Transform3D(ground.GlobalBasis, ground.ToGlobal(new Vector3(0, .004f, -.105f)));
+        // Project the centre of the moving body (its origin is the bottom seam).
+        var centre = ground.ToLocal(root.ToGlobal(Vector3.Up * .10f));
+        centre.Y = .004f;
+        shade.GlobalTransform = new Transform3D(ground.GlobalBasis, ground.ToGlobal(centre));
         if (shade.MaterialOverride is StandardMaterial3D material)
             material.AlbedoColor = F14ContactColor(strength);
         shade.Show();

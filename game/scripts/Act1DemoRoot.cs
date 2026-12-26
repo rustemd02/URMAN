@@ -40,13 +40,18 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
     private Label? _introControls;
     private Tween? _introTween;
     private PanelContainer? _routeCuePanel;
+    private ActionPromptUi? _albumShortcut;
+    private StyleBoxFlat? _missionPaper;
+    private StyleBoxFlat? _bearingPaper;
     private Label? _routeCue;
     private Label? _routeCueHeader;
     private Label? _routeCueTitle;
     private Label? _routeCueShortcuts;
     private Label? _routeCueDestination;
     private PlayerMission? _mission;
+    private bool _journalOpensBook;
     private Vector2 _routeCueViewportSize;
+    private Vector2 _routeCueBearingSize;
     private Tween? _routeCueTween;
     private double _routeCueToastRemaining;
     private string _lastRouteCue = string.Empty;
@@ -175,7 +180,8 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
     public bool IntroVisible => _introScreen is not null || _prologueForestActive;
 
     internal bool MissionHudVisible => UsesPhotoWorldsCampaign
-        && ((_routeCuePanel is { Visible: true } panel && IsInstanceValid(panel))
+        && ((_albumShortcut is { Visible: true } shortcut && IsInstanceValid(shortcut))
+            || (_routeCuePanel is { Visible: true } panel && IsInstanceValid(panel))
             || (_objectiveMarker is { Visible: true } bearing && IsInstanceValid(bearing)));
 
     /// <summary>The forest teaser or Niva ride owns the screen; E is ignored, Esc skips.</summary>
@@ -214,37 +220,26 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         var colours = UrmanUiTheme.Colours(settings);
         if (UsesPhotoWorldsCampaign)
         {
-            var plate = UrmanUiTheme.PlateBox(
-                colours.Ink with { A = 1f }, settings.HighContrast ? colours.Line : colours.Accent,
-                settings.HighContrast ? 3 : 0,
-                marginX: UsesPhotoWorldsCampaign ? UrmanUiTheme.Space.S : UrmanUiTheme.Space.L,
-                marginY: UsesPhotoWorldsCampaign ? UrmanUiTheme.Space.Xs : UrmanUiTheme.Space.M);
-            plate.BorderWidthLeft = settings.HighContrast ? 6 : 4;
-            if (!settings.HighContrast)
-            {
-                // «Проявка»: no plate or accent spine — a soft darkening behind the words.
-                plate = new StyleBoxFlat
-                {
-                    BgColor = new Color(0, 0, 0, .26f),
-                    ShadowColor = new Color(0, 0, 0, .3f),
-                    ShadowSize = 28,
-                    ContentMarginLeft = UrmanUiTheme.Space.M,
-                    ContentMarginRight = UrmanUiTheme.Space.M,
-                    ContentMarginTop = UrmanUiTheme.Space.S,
-                    ContentMarginBottom = UrmanUiTheme.Space.S
-                };
-                plate.SetCornerRadiusAll(8);
-            }
-            _routeCuePanel.AddThemeStyleboxOverride("panel", plate);
+            _albumShortcut?.ApplySettings(settings);
+            // The compass and the temporary instruction share one backing
+            // while both are visible. Its compact form stays on the same axis.
+            _missionPaper = UrmanUiTheme.PlateBox(colours.Shade, colours.Line, settings.HighContrast ? 2 : 0,
+                marginX: UrmanUiTheme.Space.L, marginY: 12);
+            _missionPaper.SetCornerRadiusAll(6);
+            _routeCuePanel.AddThemeStyleboxOverride("panel", _missionPaper);
+            _bearingPaper = UrmanUiTheme.PlateBox(colours.Shade, colours.Line, settings.HighContrast ? 2 : 0,
+                marginX: UrmanUiTheme.Space.L, marginY: UrmanUiTheme.Space.M);
+            _bearingPaper.SetCornerRadiusAll(6);
+            _objectiveMarkerLabelPlate?.AddThemeStyleboxOverride("panel", _bearingPaper);
         }
         ApplyProyavkaMission(settings, colours);
         foreach (var (label, size) in new[]
         {
             (_routeCueHeader, UrmanUiTheme.Size.Small),
             (_routeCueTitle, UrmanUiTheme.Size.Heading),
-            (_routeCue, UsesPhotoWorldsCampaign ? UrmanUiTheme.Size.Body : UrmanUiTheme.Size.Subtitle),
+            (_routeCue, UrmanUiTheme.Size.Subtitle),
             (_routeCueDestination, UrmanUiTheme.Size.Subtitle),
-            (_routeCueShortcuts, UrmanUiTheme.Size.Small)
+            (_routeCueShortcuts, UsesPhotoWorldsCampaign ? UrmanUiTheme.Size.Body : UrmanUiTheme.Size.Small)
         })
         {
             if (label is null || !GodotObject.IsInstanceValid(label)) continue;
@@ -501,9 +496,6 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
 
         UpdateIntroControls();
         UpdateIntroFlyover(delta);
-        if (UsesPhotoWorldsCampaign && _mission is not null
-            && _routeCueViewportSize != GetViewport().GetVisibleRect().Size)
-            FitRouteCuePlate(_player?.Accessibility ?? AccessibilitySettingsSnapshot.Default);
         UpdateObjectiveMarker(delta);
         if (_routeCue is not null
             && ((_routeCueTween is { } activeCueTween && activeCueTween.IsValid())
@@ -511,20 +503,18 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         {
             // PhotoWorld actions are brief top prompts; the bearing stays up
             // while its resolved target remains available.
-            var modal = RouteCueBlockedByModal();
+            var modal = UsesPhotoWorldsCampaign ? MissionCueBlocked() : RouteCueBlockedByModal();
             var cueVisible = !modal && (!UsesPhotoWorldsCampaign || _routeCueToastRemaining > 0
                 || !_objectiveMarkerTargetResolved);
-            _routeCue.Visible = cueVisible;
-            if (_routeCuePanel is not null) _routeCuePanel.Visible = cueVisible;
-            if (UsesPhotoWorldsCampaign && cueVisible) RefreshMissionJournalHint();
-            if (UsesPhotoWorldsCampaign && !modal && _routeCueToastRemaining > 0)
+            ShowMissionCue(cueVisible);
+            if (UsesPhotoWorldsCampaign && cueVisible)
             {
+                RefreshMissionJournalHint();
+                if (_routeCueViewportSize != GetViewport().GetVisibleRect().Size || _routeCueBearingSize != RouteCueBearingSize)
+                    FitRouteCuePlate(_player?.Accessibility ?? AccessibilitySettingsSnapshot.Default);
+                // Only time actually shown counts. With no bearing, the action
+                // remains the player's only guide even after this timer expires.
                 _routeCueToastRemaining = Math.Max(0, _routeCueToastRemaining - delta);
-                if (_routeCueToastRemaining <= 0)
-                {
-                    _routeCue.Visible = false;
-                    if (_routeCuePanel is not null) _routeCuePanel.Visible = false;
-                }
             }
             if (_routeCueTween is { } cueTween && cueTween.IsValid())
             {
@@ -1477,8 +1467,8 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         _pauseMenu = new PauseMenuUi { Name = "Act1PauseMenu" };
 #if DEBUG
         _pauseMenu.PauseChanged += OnManualPhotoWorldPauseChanged;
-        _pauseMenu.VillageLookRequested += ChangeVillageLook;
 #endif
+        _pauseMenu.VillageLookRequested += ChangeVillageLook;
         _pauseMenu.QuitRequested += RequestOrderlyShutdown;
         _pauseMenu.CanOpenPause = () =>
             !_orderlyShutdownRequested
@@ -1981,7 +1971,16 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         };
         layer.AddChild(_routeCuePanel);
         if (UsesPhotoWorldsCampaign)
+        {
             _routeCuePanel.MinimumSizeChanged += FitMissionHeight;
+            _routeCuePanel.VisibilityChanged += JoinMissionPanels;
+            _albumShortcut = new ActionPromptUi
+            {
+                Name = "OpenAlbum", AnchorTop = 0, AnchorBottom = 0,
+                OffsetTop = 24, OffsetBottom = 24, GrowVertical = Control.GrowDirection.End
+            };
+            layer.AddChild(_albumShortcut);
+        }
         var stack = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         stack.AddThemeConstantOverride("separation", UrmanUiTheme.Space.S);
         _routeCuePanel.AddChild(stack);
@@ -1992,6 +1991,8 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         _routeCueDestination = AddRouteCueLabel(stack, "MissionDestination", "", UrmanUiTheme.Hint);
         _routeCueDestination.Visible = false;
         _routeCueShortcuts = AddRouteCueLabel(stack, "MissionControls", "", UrmanUiTheme.Hint);
+        if (UsesPhotoWorldsCampaign)
+            _routeCue.HorizontalAlignment = _routeCueShortcuts.HorizontalAlignment = HorizontalAlignment.Center;
         _routeCueHeader.Visible = _routeCueTitle.Visible = _routeCueShortcuts.Visible = UsesPhotoWorldsCampaign;
         ApplyAccessibilitySettings(_player?.Accessibility ?? AccessibilitySettingsSnapshot.Default);
     }
@@ -2063,7 +2064,7 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             ? $"{journalHint}  Открыть книгу"
             : canInspectPhotoBook && _mission.BookPhotoId is not null
                 ? $"{journalHint}  Открыть снимок"
-                : $"{journalHint}  Задания";
+                : $"{journalHint}  Дела";
         if (_bridge?.ActiveSceneId == "urman.fullgame:scene/pw-home"
             && _bridge.CurrentZoneId is "village_day" or "house_old_pc")
             text += $"    {InputBindingService.ActionHint("map", gamepad)}  Карта";
@@ -2092,6 +2093,7 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         }
 
         _mission = UsesPhotoWorldsCampaign ? JournalUi.CurrentPlayerMission(bridge) : null;
+        _journalOpensBook = UsesPhotoWorldsCampaign && JournalUi.JournalOpensBook(bridge, _mission, out _);
         if (UsesPhotoWorldsCampaign && _mission is { } currentMission)
         {
             if (_lastRouteCueMissionId is { } previousMissionId
@@ -2110,14 +2112,14 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         var routeText = UsesPhotoWorldsCampaign
             ? _mission?.Action
             : OpeningRouteCue(bridge) ?? RouteCueText(bridge);
-        var text = routeText?.Replace("[J]",
-            InputBindingService.ActionHint("journal", _player?.CurrentInputDevice == "gamepad"), StringComparison.Ordinal);
+        var journalHint = InputBindingService.ActionHint("journal", _player?.CurrentInputDevice == "gamepad");
+        var text = routeText?.Replace("[J]", journalHint, StringComparison.Ordinal);
         if (string.IsNullOrWhiteSpace(text))
         {
             HideRouteCue();
             return;
         }
-        var cueIdentity = UsesPhotoWorldsCampaign ? $"{_mission?.Id}\n{_mission?.Title}\n{text}" : text;
+        var cueIdentity = UsesPhotoWorldsCampaign ? $"{_mission?.Id}\n{_mission?.Title}\n{routeText}" : text;
         if (string.Equals(cueIdentity, _lastRouteCue, StringComparison.Ordinal))
         {
             return;
@@ -2133,15 +2135,20 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             _routeCueHeader!.Visible = false;
             _routeCueTitle!.Visible = false;
             _routeCueDestination!.Visible = false;
-            _routeCueShortcuts!.Visible = true;
+            // In a photograph the page shortcut matters at the exit, not
+            // after every observation while the player is still looking.
+            _routeCueShortcuts!.Visible = (!bridge.IsPhotoBookReturnScene || IsPhotoExitMission)
+                && !(_mission?.BookAction == PlayerBookAction.Enter && _mission.InteractionId is
+                    (RuntimeBridge.PhotoBookForestEntryInteractionId or PhotoBankApproachPresence.RiverPhotoEntryInteractionId
+                        or HousePhotoEntryInteractionId or RuntimeBridge.PhotoBookCellarEntryInteractionId))
+                && !text.Contains(journalHint, StringComparison.Ordinal);
             RefreshMissionJournalHint();
             _newMissionHeaderSeconds = 0;
             FitRouteCuePlate(_player?.Accessibility ?? AccessibilitySettingsSnapshot.Default);
             _routeCuePanel.Modulate = Colors.White;
             _routeCueToastRemaining = MissionCueToastVisibleSeconds;
-            var missionModal = RouteCueBlockedByModal();
-            _routeCue.Visible = !missionModal;
-            _routeCuePanel.Visible = !missionModal;
+            var missionModal = MissionCueBlocked();
+            ShowMissionCue(!missionModal);
             return;
         }
         RefreshMissionShortcuts();
@@ -2182,6 +2189,29 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             _routeCueHeader.Visible = false;
     }
 
+    private void ShowMissionCue(bool visible)
+    {
+        if (_routeCuePanel is null || _routeCue is null) return;
+        // J opens the loose print. Only a separate, deliberate choice in the
+        // album reads or mounts it. The HUD should promise exactly that first step.
+        var direct = visible && _albumShortcut is not null && _journalOpensBook
+            && _mission is { BookAction: PlayerBookAction.ReadBack or PlayerBookAction.Mount,
+                AnchorPath: null, InteractionId: null };
+        if (direct)
+        {
+            var label = _mission!.BookPhotoId switch
+            {
+                "P-WATER" => "Открыть снимок мостков",
+                "P-HOUSE" => "Открыть снимок двора",
+                _ => "Открыть снимок в альбоме"
+            };
+            _albumShortcut!.Present(InputBindingService.ActionHint("journal",
+                _player?.CurrentInputDevice == "gamepad"), label, ActionPromptUi.Symbol.Album);
+        }
+        else if (_albumShortcut is { Visible: true }) _albumShortcut.Hide();
+        _routeCue.Visible = _routeCuePanel.Visible = visible && !direct;
+    }
+
     private void RefreshMissionJournalHint()
     {
         if (_routeCue is null || _routeCueShortcuts is null) return;
@@ -2191,8 +2221,56 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             var displayAction = action.Replace("[J]", journalHint, StringComparison.Ordinal);
             if (_routeCue.Text != displayAction) _routeCue.Text = displayAction;
         }
-        var text = journalHint + "  Задания";
+        if (!_routeCueShortcuts.Visible) return;
+        var compare = _mission?.InteractionId == ForestReturnInteractionId && _bridge?.HasNewForestPrintPreview == true;
+        var text = journalHint + (compare ? "  Сравнить снимки"
+            : _journalOpensBook && IsPhotoExitMission ? "  Выход через книгу"
+            : _journalOpensBook ? "  Открыть книгу" : "  Дела");
         if (_routeCueShortcuts.Text != text) _routeCueShortcuts.Text = text;
+    }
+
+    private bool IsPhotoExitMission => _mission?.InteractionId is ForestReturnInteractionId
+        or "urman.fullgame:interaction/pw-water-return" or "urman.fullgame:interaction/pw-house-return"
+        or "urman.fullgame:interaction/pw-common-return" or "urman.fullgame:interaction/pw-cellar-return";
+
+    private bool MissionCueBlocked() => _objectiveBookPrompt || SideQuestBannerUi.HasVisibleToast
+        // Let the actual action take over on approach. At the two doorways
+        // in the photograph the separate clue about the tree and chair matters.
+        || ((_bridge?.CurrentZoneId == "house_old_pc" || _mission?.Id is "world-house-shutter" or "world-house-cloth" or "world-house-frame")
+            && _player is { } currentPlayer && IsInstanceValid(currentPlayer)
+            && currentPlayer.ShowingInteractionPrompt(_mission?.InteractionId))
+        || (_objectiveMarkerTargetResolved && _mission?.InteractionId is
+            (ForestShuraleInteractionId or "urman.fullgame:interaction/pw-forest-bag-release"))
+        || RouteCueBlockedByModal() || WatchingWaterAnswer() || FacingForestEncounter();
+
+    // The conversation and the shot are optional. Keep the way home available
+    // as soon as the player turns away from an actual, usable interaction.
+    private bool FacingForestEncounter() =>
+        _mission?.InteractionId == ForestReturnInteractionId
+        && _player is { } player && IsInstanceValid(player)
+        && (player.InteractionNoticeActive || player.ShowingInteractionPrompt(ForestShuraleInteractionId)
+            || player.ShowingInteractionPrompt("urman.fullgame:interaction/pw-forest-bag-release"));
+
+    private bool WatchingWaterAnswer() =>
+        _mission?.InteractionId is ("urman.fullgame:interaction/pw-water-damp-print"
+            or "urman.fullgame:interaction/pw-water-return")
+        && _bridge is { } bridge && IsInstanceValid(bridge)
+        && _player is { } player && IsInstanceValid(player)
+        && IsInstanceValid(_main) && _main.IsInsideTree()
+        && _main.GetNodeOrNull<W02Controller>("ZoneHost/W02") is { } river
+        && river.ShowingWaterAnswer(bridge.PhotoWorldPresentationIdentity, player);
+
+    private Vector2 RouteCueBearingSize => _objectiveMarker is { Visible: true } && _objectiveMarkerLabelPlate is { Visible: true } plate
+        ? plate.Size : Vector2.Zero;
+
+    private void JoinMissionPanels()
+    {
+        if (_missionPaper is null || _bearingPaper is null) return;
+        var joined = _routeCuePanel is { Visible: true } && _routeCueBearingSize.Y > 0;
+        _bearingPaper.DrawCenter = !joined;
+        _bearingPaper.SetBorderWidthAll(!joined && _routeCuePanel?.GetMeta("accessibilityHighContrast", false).AsBool() == true ? 2 : 0);
+        _missionPaper.ExpandMarginTop = joined ? _routeCueBearingSize.Y : 0;
+        _missionPaper.ContentMarginTop = joined ? 0 : 12;
     }
 
     private void FitRouteCuePlate(AccessibilitySettingsSnapshot settings)
@@ -2205,13 +2283,23 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             Mathf.Max(1f, _routeCueViewportSize.X - margin * 2));
         if (UsesPhotoWorldsCampaign)
         {
-            // Keep the temporary action prompt below the compact top bearing.
+            _routeCueBearingSize = RouteCueBearingSize;
+            var top = 22f * scale;
+            if (_routeCueBearingSize.Y > 0)
+            {
+                var textWidth = _routeCue.GetThemeFont("font").GetStringSize(_routeCue.Text,
+                    fontSize: _routeCue.GetThemeFontSize("font_size")).X + 56;
+                width = Mathf.Min(width, Mathf.Max(textWidth, 340f * scale));
+                width = Mathf.Min(Mathf.Max(width, _routeCueBearingSize.X), _routeCueViewportSize.X - 32f);
+                top += _routeCueBearingSize.Y;
+            }
+            JoinMissionPanels();
             _routeCuePanel.AnchorLeft = _routeCuePanel.AnchorRight = .5f;
             _routeCuePanel.AnchorTop = _routeCuePanel.AnchorBottom = 0f;
             _routeCuePanel.OffsetLeft = -width / 2f;
             _routeCuePanel.OffsetRight = width / 2f;
-            _routeCuePanel.OffsetTop = 112f * scale;
-            _routeCuePanel.OffsetBottom = 112f * scale;
+            _routeCuePanel.OffsetTop = top;
+            _routeCuePanel.OffsetBottom = top;
             FitMissionHeight();
             return;
         }
@@ -2232,6 +2320,7 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         _routeCueTween = null;
         _routeCueToastRemaining = 0;
         _lastRouteCue = string.Empty;
+        _albumShortcut?.Hide();
         _mission = null;
         HideObjectiveMarker();
         if (_routeCue is not null && GodotObject.IsInstanceValid(_routeCue))
@@ -2247,8 +2336,10 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
 
     private bool RouteCueBlockedByModal()
     {
-        if (_player?.ModalOpen == true || MainMenuVisible || IntroVisible || _endingShown
+        if (_player?.ModalOpen == true || _player?.ShowingWaterReturn == true || MainMenuVisible || IntroVisible || _endingShown
             || _pauseMenu?.IsOpen == true || _photoNivaDriving || _introReplay || _photoWorldReplay) return true;
+        if (_bridge?.ActiveSceneId == "urman.fullgame:scene/pw-river"
+            && _main.GetNodeOrNull<W02Controller>("ZoneHost/W02") is { InspectingDampPrint: true }) return true;
         if (_player?.VehicleControlled == true
             || GetViewport().GetCamera3D()?.IsInGroup("canteen_seat_camera") == true) return true;
         // The forest prologue has no tasks and no waypoint: only the prints.

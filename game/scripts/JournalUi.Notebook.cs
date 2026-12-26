@@ -6,6 +6,7 @@ public partial class JournalUi
 {
     private IReadOnlyList<ResolvedJournalEntry> _sourceProjection = [];
     private OptionButton _notebookSection = null!;
+    private bool _notebookPaper;
     private VBoxContainer _mapPage = null!;
     private SettlementMapControl _map = null!;
     private VBoxContainer _notesPage = null!;
@@ -13,6 +14,7 @@ public partial class JournalUi
     private Label _notesStatus = null!;
     private Button _notesSave = null!;
     private VBoxContainer _inventoryPage = null!, _inventoryItems = null!;
+    private Label? _inventoryCarryHint;
     private object? _notesSession;
     private bool _notesDirty;
     private bool _notesLoading;
@@ -30,20 +32,25 @@ public partial class JournalUi
         TreeExiting += UnbindNotebookBoundary;
         var layout = GetNode<VBoxContainer>("Screen/Book/Layout");
         GetNode<Label>("Screen/Book/Layout/Header/Heading").Text = "ЗАПИСНАЯ КНИЖКА";
-        _notebookSection = new OptionButton { Name = "NotebookSection", FitToLongestItem = false };
+        // People, addresses and observations have projections of their own.
+        // Even a single journal entry must leave the other sections reachable.
+        _notebookSection = new OptionButton
+        {
+            Name = "NotebookSection", FitToLongestItem = true,
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin,
+            TooltipText = "Разделы записной книжки"
+        };
+        _notebookSection.AddThemeFontSizeOverride("font_size", 22);
         foreach (var label in new[] { "Все записи", "Люди", "Адреса", "Источники", "Места", "Наблюдения" })
             _notebookSection.AddItem(label);
         layout.AddChild(_notebookSection);
         layout.MoveChild(_notebookSection, _readerArea.GetIndex());
         _notebookSection.ItemSelected += _ => { ActiveEntryId = null; Refresh(); };
-        _tabs.SetTabTitle(2, "Задания");
-        _tabs.AddTab("Карта " + InputBindingService.ActionHint("map", false));
-        _tabs.AddTab("Мои заметки");
+        _tabs.AddTab("Карта");
+        _tabs.AddTab("Заметки");
         _mapPage = new VBoxContainer { Name = "VillageMap", Visible = false,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         layout.AddChild(_mapPage);
-        _mapPage.AddChild(new Label { Text = "Я дорисовываю улицы, когда прохожу по деревне. Прочитанные адресные таблички подписывают дома.",
-            AutowrapMode = TextServer.AutowrapMode.WordSmart });
         _map = new SettlementMapControl { Name = "Map", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         _mapPage.AddChild(_map);
@@ -90,17 +97,67 @@ public partial class JournalUi
         };
     }
 
+    private void ApplyNotebookPresentation()
+    {
+        var colours = UrmanUiTheme.Colours(_accessibility);
+        _close.AddThemeColorOverride("font_color", colours.Text);
+        _tabs.AddThemeColorOverride("font_unselected_color",
+            _accessibility.HighContrast ? colours.Text : colours.Text with { A = .85f });
+        foreach (var state in new[] { "tab_selected", "tab_unselected", "tab_hovered" })
+        {
+            var tab = (StyleBox)UrmanUiTheme.For(_accessibility).GetStylebox(state, "TabBar").Duplicate();
+            tab.ContentMarginLeft = tab.ContentMarginRight = UrmanUiTheme.Space.S + 2;
+            _tabs.AddThemeStyleboxOverride(state, tab);
+        }
+
+        // The focused row carries the outline. A second full-height outline
+        // around the whole column obscures which title was actually picked.
+        _entries.AddThemeStyleboxOverride("focus", new StyleBoxEmpty());
+        var cursor = UrmanUiTheme.PlateBox(Colors.Transparent, colours.Focus,
+            _accessibility.HighContrast ? 3 : 2, marginX: 0, marginY: 0);
+        cursor.DrawCenter = false;
+        _entries.AddThemeStyleboxOverride("cursor", cursor);
+        _entries.AddThemeColorOverride("font_color", colours.Text);
+        SetNotebookPaper(_projection.FirstOrDefault(item => item.EntryId == ActiveEntryId));
+    }
+
+    private void SetNotebookPaper(ResolvedJournalEntry? entry)
+    {
+        // The image reader and selectable source editor have their own ink
+        // and focus styles. Only plain notes use the notebook's paper.
+        var paper = !_accessibility.HighContrast && entry is not null
+            && !IsArchiveDocument(entry) && entry.Images is not { Count: > 0 };
+        if (_notebookPaper == paper) return;
+        _notebookPaper = paper;
+        if (paper)
+        {
+            _body.Theme = UrmanUiTheme.Notebook;
+            _body.AddThemeStyleboxOverride("normal", UrmanUiTheme.PaperBox(28, 22));
+            var focus = UrmanUiTheme.PlateBox(Colors.Transparent, UrmanUiTheme.NotebookInk, 2,
+                marginX: 0, marginY: 0);
+            focus.DrawCenter = false;
+            _body.AddThemeStyleboxOverride("focus", focus);
+        }
+        else
+        {
+            _body.Theme = null;
+            _body.RemoveThemeStyleboxOverride("normal");
+            _body.RemoveThemeStyleboxOverride("focus");
+            _excerpts.ApplyPresentation();
+        }
+    }
+
     private void BuildInventoryUi()
     {
         var layout = GetNode<VBoxContainer>("Screen/Book/Layout");
-        _tabs.AddTab("Инвентарь " + InputBindingService.ActionHint("inventory", false));
+        _tabs.AddTab("Инвентарь");
+        RefreshQuickAccessLabels();
         _inventoryPage = new VBoxContainer { Name = "Inventory", Visible = false,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         layout.AddChild(_inventoryPage);
-        _inventoryPage.AddChild(new Label { Text = "При себе и в руках", FocusMode = Control.FocusModeEnum.All });
-        _inventoryPage.AddChild(new Label { Text = "Вещи, которые я взял с собой.",
-            AutowrapMode = TextServer.AutowrapMode.WordSmart });
-        var scroll = new ScrollContainer { Name = "InventoryScroll", SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+        _inventoryPage.AddChild(new Label { Text = "При себе и в руках" });
+        var scroll = new ScrollContainer { Name = "InventoryScroll", FollowFocus = true,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         _inventoryPage.AddChild(scroll);
         scroll.GetVScrollBar().FocusMode = Control.FocusModeEnum.All;
@@ -109,37 +166,103 @@ public partial class JournalUi
         _tabs.TabChanged += index =>
         {
             _inventoryPage.Visible = index == 6;
-            if (_screen.Visible && index == 6) RefreshInventoryPage();
+            if (_screen.Visible && index == 6)
+            {
+                RefreshInventoryPage();
+                FocusInventoryPage();
+            }
         };
+    }
+
+    private void FocusInventoryPage()
+    {
+        if (!_inventoryPage.IsVisibleInTree()) return;
+        var copy = _inventoryItems.GetChildren().OfType<Button>().FirstOrDefault(item => !item.IsQueuedForDeletion() && !item.Disabled);
+        var scrollBar = _inventoryItems.GetParent<ScrollContainer>().GetVScrollBar();
+        if (copy is not null) copy.GrabFocus();
+        else if (scrollBar.IsVisibleInTree()) scrollBar.GrabFocus();
+        else FocusJournalNavigation();
     }
 
     private void RefreshQuickAccessLabels()
     {
-        _tabs.SetTabTitle(3, "Карта " + InputBindingService.ActionHint("map", false));
-        _tabs.SetTabTitle(6, "Инвентарь " + InputBindingService.ActionHint("inventory", false));
+        var gamepad = FindPlayer()?.CurrentInputDevice == "gamepad";
+        void SetShortcut(int tab, string title, string action)
+        {
+            var key = InputBindingService.ActionHint(action, gamepad);
+            _tabs.SetTabTitle(tab, key.Length <= 5 ? $"{title} {key}" : title);
+            _tabs.SetTabTooltip(tab, $"{title} {key}");
+        }
+        SetShortcut(3, "Карта", "map");
+        SetShortcut(6, "Инвентарь", "inventory");
+        if (_inventoryCarryHint is { } hint
+            && GetTree().GetFirstNodeInGroup("carry_coordinator") is CarryCoordinator { HeldItem: { } held })
+            hint.Text = InventoryCarryHint(held.Kind, gamepad);
+    }
+
+    private static string InventoryCarryHint(CarryableProp.ItemKind kind, bool gamepad)
+    {
+        var actions = $"Поставить {InputBindingService.ActionHint("carry_place", gamepad)} · повернуть {InputBindingService.ActionHint("carry_rotate", gamepad)}";
+        if (kind == CarryableProp.ItemKind.Lantern)
+            actions += " · фонарь " + InputBindingService.ActionHint("carry_use", gamepad);
+        return "После закрытия книжки · " + actions;
     }
 
     private void RefreshInventoryPage()
     {
+        _inventoryCarryHint = null;
         foreach (var child in _inventoryItems.GetChildren()) child.QueueFree();
         if (_bridge is not { } bridge) return;
-        var gamepad = FindPlayer()?.CurrentInputDevice == "gamepad";
-        void Row(string text) => _inventoryItems.AddChild(new Label
+        var player = FindPlayer();
+        var gamepad = player?.CurrentInputDevice == "gamepad";
+        Label Row(string text)
         {
-            Text = text,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            CustomMinimumSize = new Vector2(0, 32)
-        });
+            var label = new Label
+            {
+                Text = text,
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                CustomMinimumSize = new Vector2(0, 32)
+            };
+            _inventoryItems.AddChild(label);
+            AccessibilityPresentation.ApplyToControl(label, _accessibility);
+            return label;
+        }
 
         if (GetTree().GetFirstNodeInGroup("carry_coordinator") is CarryCoordinator { HeldItem: { } held })
         {
             Row("В руках · " + held.PromptName);
-            var actions = $"Поставить {InputBindingService.ActionHint("carry_place", gamepad)} · повернуть {InputBindingService.ActionHint("carry_rotate", gamepad)}";
-            if (held.Kind == CarryableProp.ItemKind.Lantern)
-                actions += " · фонарь " + InputBindingService.ActionHint("carry_use", gamepad);
-            Row(actions);
+            _inventoryCarryHint = Row(InventoryCarryHint(held.Kind, gamepad));
         }
+        else if (player?.HasPhotoBookGrip == true || bridge is { CanShowFamilyBookOnTable: true,
+                     ActiveSceneId: "urman.fullgame:scene/pw-home", CurrentZoneId: MissionHomeZone })
+            Row("В руках · Семейная книга");
         else Row("Руки свободны");
+
+        if (bridge.IsPhotoWorldsCampaign && bridge.CanInspectReceivedPhotoBook && bridge.SessionIdentity is { } session)
+        {
+            foreach (var photo in bridge.PhotoBookPhotos().Where(photo => !photo.Mounted && photo.CanMount))
+            {
+                var open = new Button
+                {
+                    Text = $"Открыть в фотоальбоме · {photo.Title}",
+                    FocusMode = Control.FocusModeEnum.All,
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                    CustomMinimumSize = new Vector2(0, 44)
+                };
+                _inventoryItems.AddChild(open);
+                AccessibilityPresentation.ApplyToControl(open, _accessibility);
+                open.Pressed += () =>
+                {
+                    if (!IsCurrentPhotoBookOperation(bridge, session) || !_inventoryPage.IsVisibleInTree()
+                        || _photoBookActionBusy || !bridge.PhotoBookPhotos().Any(item =>
+                            item.PhotoId == photo.PhotoId && !item.Mounted && item.CanMount)) return;
+                    OpenPhotoBook(bridge, photo.PhotoId);
+                    if (_photoBookSelectedId == photo.PhotoId && _photoBookList.HasFocus()
+                        && _photoBookMountButton.IsVisibleInTree() && !_photoBookMountButton.Disabled)
+                        _photoBookMountButton.GrabFocus();
+                };
+            }
+        }
 
         foreach (var item in bridge.ShopLedger())
         {
@@ -182,6 +305,10 @@ public partial class JournalUi
     {
         return _notebookSection.Selected switch
         {
+            // A photo observation may predate the first journal entry. Show it
+            // on the empty default page without changing the player's filter.
+            0 when _sourceProjection.Count == 0 && _bridge is { IsPhotoWorldsCampaign: true } campaign =>
+                campaign.PhotoWorldKnowledgeEntries(),
             1 => _bridge?.NotebookPeople() ?? [],
             2 => _bridge?.NotebookAddresses() ?? [],
             3 => _sourceProjection.Where(IsArchiveDocument).ToArray(),
@@ -227,7 +354,7 @@ public partial class JournalUi
         }
         else
             _map.SetNavigation(null, null, null, null);
-        RefreshInventoryPage();
+        if (_tabs.CurrentTab == 6) RefreshInventoryPage();
         var sessionChanged = !ReferenceEquals(_notesSession, bridge.SessionIdentity);
         if (sessionChanged)
         {

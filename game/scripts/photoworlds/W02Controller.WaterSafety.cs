@@ -18,7 +18,6 @@ public partial class W02Controller
     private object? _waterSafetySessionIdentity;
     private FirstPersonController? _waterSafetyPlayer;
     private Vector3 _waterSafetyLastSafePosition;
-    private float _waterSafetyLastSafeYaw;
     private bool _waterSafetyHasLastSafePosition;
     private bool _waterSafetyActive;
     private bool _waterSafetyRestorePending;
@@ -159,10 +158,19 @@ public partial class W02Controller
             return;
         }
 
-        if (!player.IsOnFloor() || !HasWaterSafetySupport(player)) return;
+        // The rounded foot can rest against a flooded bank the controller
+        // classifies as a wall. It then never reaches the deep-water cutoff.
+        var grounded = player.IsOnFloor();
+        if (!grounded && (player.GlobalPosition.Y > WaterLevel + WaterSafetyRayBelowFeet
+            || player.Velocity.Y > 0f)) return;
+        if (!HasWaterSafetySupport(player, out var stranded))
+        {
+            if (stranded) RecoverWaterSafetyPlayer(player);
+            return;
+        }
+        if (!grounded) return;
 
         _waterSafetyLastSafePosition = player.GlobalPosition;
-        _waterSafetyLastSafeYaw = player.GlobalRotationDegrees.Y;
         _waterSafetyHasLastSafePosition = true;
     }
 
@@ -175,8 +183,9 @@ public partial class W02Controller
         || GetTree().GetFirstNodeInGroup("pause_menu") is PauseMenuUi { IsOpen: true }
         || GetTree().GetFirstNodeInGroup("settings_ui") is SettingsUi { IsOpen: true };
 
-    private bool HasWaterSafetySupport(FirstPersonController player)
+    private bool HasWaterSafetySupport(FirstPersonController player, out bool stranded)
     {
+        stranded = false;
         var feet = player.GlobalPosition;
         var from = feet + Vector3.Up * WaterSafetyRayAboveFeet;
         var to = feet - Vector3.Up * WaterSafetyRayBelowFeet;
@@ -193,6 +202,17 @@ public partial class W02Controller
         if (!ReferenceEquals(support, terrain)) return false;
 
         var surface = hit["position"].AsVector3();
+        var up = hit["normal"].AsVector3().Y;
+        if (up < Mathf.Cos(player.FloorMaxAngle))
+        {
+            // Distance from the lower hemisphere's centre to the actual
+            // triangle plane. A jump over the bank is not a water contact.
+            var radius = player.BodyRadius;
+            var gap = (feet.Y + radius - surface.Y) * up - radius;
+            stranded = surface.Y <= WaterLevel && player.Velocity.Y <= 0f
+                && Mathf.Abs(gap) <= player.SafeMargin + .01f;
+            return false;
+        }
         var dryHeight = WaterLevel + WaterSafetyDryClearance;
         return surface.Y >= dryHeight
             && TerrainHeight(surface.X, surface.Z) >= dryHeight;
@@ -200,11 +220,16 @@ public partial class W02Controller
 
     private void RecoverWaterSafetyPlayer(FirstPersonController player)
     {
+        // Cancel the fall without replacing the player's current view with
+        // a scene-entry angle, especially while looking down at the piles.
+        void ReturnTo(Vector3 feet) => player.ApplyPortableTransform(
+            player.CapturePortableTransform() with { Position = new(feet.X, feet.Y, feet.Z) });
+
         if (_waterSafetyHasLastSafePosition
             && ReferenceEquals(_waterSafetyPlayer, player)
             && ReferenceEquals(_waterSafetySessionIdentity, _bridge?.SessionIdentity))
         {
-            player.ApplyZoneSpawn(_waterSafetyLastSafePosition, _waterSafetyLastSafeYaw);
+            ReturnTo(_waterSafetyLastSafePosition);
             return;
         }
 
@@ -213,7 +238,7 @@ public partial class W02Controller
         if (start is not null
             && GodotObject.IsInstanceValid(start))
         {
-            player.ApplyZoneSpawn(start.GlobalPosition, start.GlobalRotationDegrees.Y);
+            ReturnTo(start.GlobalPosition);
             return;
         }
 
@@ -249,7 +274,6 @@ public partial class W02Controller
         _waterSafetyPlayer = null;
         _waterSafetyHasLastSafePosition = false;
         _waterSafetyLastSafePosition = default;
-        _waterSafetyLastSafeYaw = 0f;
         _waterSafetyRestorePending = false;
         _waterSafetyRayExclusions.Clear();
     }

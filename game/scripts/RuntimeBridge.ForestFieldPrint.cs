@@ -21,9 +21,20 @@ public partial class RuntimeBridge
     {
         internal byte[]? Jpeg = jpeg;
         internal Texture2D? Front, Thumbnail;
+        internal bool JustExposed;
     }
 
     internal bool HasForestFieldPrint => CachedFieldPrint(FieldPrintKey)?.Jpeg is not null;
+    // A loaded photograph is still available in the album, but it should
+    // never intercept the first request to return from a resumed visit.
+    internal bool HasNewForestPrintPreview => CachedFieldPrint(FieldPrintKey) is { JustExposed: true, Jpeg: not null };
+    internal bool TakeNewForestPrintPreview()
+    {
+        if (CachedFieldPrint(FieldPrintKey) is not { JustExposed: true, Jpeg: not null } print) return false;
+        print.JustExposed = false;
+        return true;
+    }
+
     internal bool HasFamilyNowPhotoPrint => FamilyNowPhotoAcquired
         && CachedFieldPrint(FamilyNowPrintKey)?.Jpeg is not null;
 
@@ -46,7 +57,10 @@ public partial class RuntimeBridge
         try
         {
             var bytes = await ExposeFieldPrintAsync(camera, InForest);
-            return bytes is not null && await StoreFieldPrintAsync(FieldPrintKey, bytes, InForest);
+            if (bytes is null || !await StoreFieldPrintAsync(FieldPrintKey, bytes, InForest)) return false;
+            if (CachedFieldPrint(FieldPrintKey) is not { Jpeg: not null } print) return false;
+            print.JustExposed = true;
+            return true;
         }
         finally { _exposingFieldPrint = false; }
     }
@@ -139,6 +153,7 @@ public partial class RuntimeBridge
     }
 
     internal Texture2D? DevelopForestFieldPrint() => DevelopFieldPrint(FieldPrintKey, thumbnail: false);
+    internal Texture2D? ForestFieldPrintThumbnail() => DevelopFieldPrint(FieldPrintKey, thumbnail: true);
     internal Texture2D? DevelopFamilyNowPhoto(bool thumbnail = false) => FamilyNowPhotoAcquired
         ? DevelopFieldPrint(FamilyNowPrintKey, thumbnail) : null;
 

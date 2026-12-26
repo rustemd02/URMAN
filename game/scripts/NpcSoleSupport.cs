@@ -102,13 +102,16 @@ internal sealed class NpcWalkSurface
 internal partial class NpcSoleSupport : SkeletonModifier3D
 {
     private readonly record struct SoleWeight(int Joint, Vector3 Local, float Weight);
-    private sealed record Boot(int[] Bones, SoleWeight[][] Samples);
+    private readonly record struct Tap(SoleWeight[] Weights, bool FrontHalf);
+    private sealed record Boot(int[] Bones, Tap[] Samples);
+    private readonly record struct Contact(Vector3 Centre, Vector3 Along, float Lift);
     private static readonly ConditionalWeakTable<Mesh, Boot> Boots = new();
     private Node3D _actor = null!;
     private Boot[] _soles = [];
     private int _root;
     private bool _exterior;
     private NpcWalkSurface? _streets;
+    private Decal[]? _shades;
 
     internal static void Attach(Node3D actor)
     {
@@ -117,12 +120,27 @@ internal partial class NpcSoleSupport : SkeletonModifier3D
         if (shoes.Length != 2 || shoes[0].GetNodeOrNull<Skeleton3D>(shoes[0].Skeleton) is not { } rig) return;
         var root = rig.FindBone("root");
         if (root < 0 || rig.GetBoneParent(root) >= 0) return;
-        rig.AddChild(new NpcSoleSupport
+        var support = new NpcSoleSupport
         {
             Name = "NpcSoleSupport", _actor = actor, _root = root,
             _exterior = !actor.GetMeta("sheltered").AsBool(),
             _soles = shoes.Select(shoe => Boots.GetValue(shoe.Mesh, _ => ReadBoot(shoe, rig))).ToArray()
-        });
+        };
+        rig.AddChild(support);
+        if (!support._exterior || actor.GetMeta("characterId").AsString() is not ("rinat" or "alsu")
+            || PainterlyMaterialLibrary.SnowContactTexture() is not { } texture) return;
+        support._shades = new Decal[2];
+        for (var i = 0; i < support._shades.Length; i++)
+        {
+            var shade = new Decal
+            {
+                Name = $"BootShade{i}", TextureAlbedo = texture, Visible = false,
+                Size = new(.31f, .09f, .49f), NormalFade = .72f,
+                DistanceFadeEnabled = true, DistanceFadeBegin = 8f, DistanceFadeLength = 4f
+            };
+            actor.AddChild(shade);
+            support._shades[i] = shade;
+        }
     }
 
     public override void _EnterTree() => _streets = _exterior ? NpcWalkSurface.For(_actor) : null;
@@ -134,7 +152,7 @@ internal partial class NpcSoleSupport : SkeletonModifier3D
     {
         var skin = shoe.GetSkinReference()?.GetSkin() ?? shoe.Skin;
         var bones = new List<int>();
-        var taps = new List<SoleWeight[]>();
+        var taps = new List<Tap>();
         var bounds = shoe.Mesh.GetAabb();
         for (var surface = 0; surface < shoe.Mesh.GetSurfaceCount(); surface++)
         {
@@ -154,8 +172,9 @@ internal partial class NpcSoleSupport : SkeletonModifier3D
                     + (local.X >= bounds.Size.X * .5f ? 4 : 0);
                 if (indices[patch] < 0 || positions[i].Y < positions[indices[patch]].Y) indices[patch] = i;
             }
-            foreach (var i in indices)
+            for (var patch = 0; patch < indices.Length; patch++)
             {
+                var i = indices[patch];
                 if (i < 0) continue;
                 var tap = new List<SoleWeight>();
                 for (var k = i * stride; k < (i + 1) * stride; k++)
@@ -169,7 +188,7 @@ internal partial class NpcSoleSupport : SkeletonModifier3D
                     if (joint < 0) { joint = bones.Count; bones.Add(bone); }
                     tap.Add(new(joint, skin.GetBindPose(bind) * positions[i], weights[k]));
                 }
-                if (tap.Count > 0) taps.Add(tap.ToArray());
+                if (tap.Count > 0) taps.Add(new(tap.ToArray(), patch % 4 >= 2));
             }
         }
         return new(bones.ToArray(), taps.ToArray());
@@ -188,28 +207,65 @@ internal partial class NpcSoleSupport : SkeletonModifier3D
         var terrain = _streets != null
             && Mathf.Abs(anchor.Y - AgentBAct1HeightField.CollisionGround(anchor.X, anchor.Z)) < .045f;
         var lift = float.NegativeInfinity;
-        foreach (var boot in _soles)
-            lift = Mathf.Max(lift, Support(boot, rig, frame, anchor.Y, terrain ? _streets : null));
+        Span<Contact> contacts = stackalloc Contact[2];
+        var shadeNear = _shades != null && terrain && distance < 12f * 12f;
+        for (var i = 0; i < _soles.Length; i++)
+        {
+            contacts[i] = Support(_soles[i], rig, frame, anchor.Y, terrain ? _streets : null, shadeNear);
+            lift = Mathf.Max(lift, contacts[i].Lift);
+        }
         // Only indexed road overlays can bridge the carriageway recess
         // (17 cm) plus the thickness of the crown and kerb.
         var maxLift = terrain ? (float)AgentBAct1HeightField.LaneDepthCarriageway + .16f : .16f;
-        if (!float.IsFinite(lift) || lift < -.16f || lift > maxLift) return;
+        var supported = float.IsFinite(lift) && lift >= -.16f && lift <= maxLift;
+        if (_shades != null)
+            for (var i = 0; i < _shades.Length; i++)
+            {
+                var contact = contacts[i];
+                var shade = _shades[i];
+                var gap = lift - contact.Lift;
+                var planted = shadeNear && supported && gap < .055f &&
+                    contact.Along.Slide(Vector3.Up).LengthSquared() > .001f;
+                if (shade.Visible != planted) shade.Visible = planted;
+                if (!planted) continue;
+                // Follow the weighted sole, including the gait and any IK.
+                // The short projection fades out on the lifted foot.
+                shade.Modulate = new Color(1f, 1f, 1f, .67f * (1f - Mathf.SmoothStep(.008f, .055f, gap)));
+                shade.GlobalTransform = new Transform3D(Basis.LookingAt(contact.Along, Vector3.Up),
+                    contact.Centre + Vector3.Up * contact.Lift);
+            }
+        if (!supported) return;
         lift *= 1f - Mathf.SmoothStep(16f * 16f, 22f * 22f, distance);
         rig.SetBonePosePosition(_root, rig.GetBonePosePosition(_root) + frame.Basis.Inverse() * (Vector3.Up * lift));
     }
 
-    private static float Support(Boot boot, Skeleton3D rig, Transform3D frame, float floor, NpcWalkSurface? streets)
+    private static Contact Support(Boot boot, Skeleton3D rig, Transform3D frame, float floor,
+        NpcWalkSurface? streets, bool shade)
     {
         Span<Transform3D> poses = stackalloc Transform3D[boot.Bones.Length];
         for (var i = 0; i < poses.Length; i++) poses[i] = rig.GetBoneGlobalPose(boot.Bones[i]);
         var lift = float.NegativeInfinity;
+        var front = Vector3.Zero;
+        var back = Vector3.Zero;
+        var frontCount = 0;
         foreach (var tap in boot.Samples)
         {
             var point = Vector3.Zero;
-            foreach (var influence in tap) point += (poses[influence.Joint] * influence.Local) * influence.Weight;
+            foreach (var influence in tap.Weights) point += (poses[influence.Joint] * influence.Local) * influence.Weight;
             point = frame * point;
             lift = Mathf.Max(lift, (streets?.Height(point) ?? floor) - point.Y);
+            if (shade)
+            {
+                // Alsu's curved sole has only seven occupied patches. Average
+                // each end separately so an absent corner cannot skew the axis.
+                if (tap.FrontHalf) { front += point; frontCount++; }
+                else back += point;
+            }
         }
-        return lift;
+        var backCount = boot.Samples.Length - frontCount;
+        if (frontCount == 0 || backCount == 0) return new(default, default, lift);
+        front /= frontCount;
+        back /= backCount;
+        return new((front + back) * .5f, front - back, lift);
     }
 }

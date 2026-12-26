@@ -235,6 +235,38 @@ public partial class Act1DemoRoot
             + $"video_bytes={MemoryBytes(RenderingServer.RenderingInfo.VideoMemUsed)}"));
         ScheduleManualVillageCensus();
         ResetManualPhotoWorldFrameSample();
+        // Inspect only the final physics tick, after releasing the viewport timers.
+        if (_player is { } player) ReportManualWalkStep(player);
+    }
+
+    private static void ReportManualWalkStep(FirstPersonController player)
+    {
+        var state = $"focused={DisplayServer.WindowIsFocused()} mouse={Input.MouseMode} device={player.CurrentInputDevice}";
+        if (!player.IsPhysicsProcessing() || player.LastWalkRequest is not { } step)
+        {
+            GD.Print($"urman-ordinary-step: {state} walk_tick=absent");
+            return;
+        }
+        var rejection = step.PriorStepAttempt != player.LastStepAttemptFrame && player.LastStepRejection.Length > 0
+            ? ProbeToken(player.LastStepRejection) : "none";
+        var slides = player.GetSlideCollisionCount();
+        GD.Print($"urman-ordinary-step: {state} input={step.Input} requested_velocity={step.Velocity} "
+            + $"feet={step.Feet} displacement={player.GlobalPosition - step.Feet} floor={player.IsOnFloor()} "
+            + $"wall={player.IsOnWall()} slides={slides} step_rejection={rejection}");
+        for (var slide = 0; slide < slides; slide++)
+        {
+            var hit = player.GetSlideCollision(slide);
+            for (var i = 0; i < hit.GetCollisionCount(); i++)
+            {
+                if (hit.GetCollider(i) is not CollisionObject3D body || !GodotObject.IsInstanceValid(body)) continue;
+                var index = hit.GetColliderShapeIndex(i);
+                var shape = hit.GetColliderShape(i) as Node;
+                if (shape is null && index >= 0)
+                    shape = body.ShapeOwnerGetOwner(body.ShapeFindOwner(index)) as Node;
+                GD.Print($"urman-ordinary-contact: slide={slide} contact={i} body={body.Name} shape={shape?.Name} "
+                    + $"shape_index={index} point={hit.GetPosition(i)} normal={hit.GetNormal(i)}");
+            }
+        }
     }
 
     private void ScheduleManualVillageCensus()

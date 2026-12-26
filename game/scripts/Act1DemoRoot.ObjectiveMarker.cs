@@ -10,9 +10,9 @@ public partial class Act1DemoRoot
 {
     private const string ForestGroupObservationInteractionId = "urman.fullgame:interaction/pw-forest-group";
     private const string ForestBeyondFrameInteractionId = "urman.fullgame:interaction/pw-forest-photographer";
+    private const string ForestShuraleInteractionId = "urman.fullgame:interaction/pw-forest-shurale";
     private const string ForestReturnInteractionId = "urman.fullgame:interaction/pw-forest-return";
     private const string HousePhotoEntryInteractionId = "urman.fullgame:interaction/pw-enter-house";
-    private const string FamilyBookHandoffInteractionId = "urman.fullgame:interaction/pw-book-handoff";
     private const string ForestSceneId = "urman.fullgame:scene/pw-forest";
     private const string BankSceneId = "urman.fullgame:scene/pw-bank-approach";
     private const string BankCopySourceInteractionId = "urman.fullgame:interaction/pw-bank-copy-source";
@@ -38,6 +38,7 @@ public partial class Act1DemoRoot
     private double _objectiveMarkerWaypointRefresh;
     private bool _objectiveMarkerUsingAnchor;
     private bool _objectiveMarkerTargetResolved;
+    private bool _objectiveBookPrompt;
     private bool _objectiveMarkerWaypointResolved, _objectiveMarkerLastInspectionTarget, _objectiveMarkerDisplayedInspectionTarget;
     private AccessibilitySettingsSnapshot? _objectiveMarkerSettings;
     private Vector3 _objectiveMarkerWaypoint;
@@ -57,7 +58,7 @@ public partial class Act1DemoRoot
             || !GodotObject.IsInstanceValid(_main) || !_main.IsInsideTree()
             || RouteCueBlockedByModal() || MainMenuVisible || IntroVisible || _endingShown
             || _introReplay || _photoWorldReplay || player.SessionTransitionActive || player.VehicleControlled
-            || GetTree().Paused)
+            || GetTree().Paused || WatchingWaterAnswer() || FacingForestEncounter())
         {
             HideObjectiveMarker();
             return;
@@ -107,6 +108,12 @@ public partial class Act1DemoRoot
             HideObjectiveMarker();
             return;
         }
+        // Stop directing the player towards a stance once the action is in reach.
+        if (player.ShowingInteractionPrompt(mission.InteractionId))
+        {
+            HideObjectiveMarker(targetResolved: true);
+            return;
+        }
         // A usable door already has its own action prompt. Its target can
         // sit several metres behind the threshold, on the other floor.
         if (player.FocusedInteractionId == mission.InteractionId
@@ -145,6 +152,8 @@ public partial class Act1DemoRoot
         {
             var name = string.IsNullOrWhiteSpace(mission.TargetLabel) ? mission.Title : mission.TargetLabel;
             var destination = target.GlobalPosition;
+            float? routeDistance = null;
+            _objectiveBookPrompt = false;
             var waypoint = TryGetPhotoWorldObjectiveWaypoint(mission, bridge, player, target,
                 out var routePoint, out var routeLabel, out var inspectionTarget);
             if (!waypoint)
@@ -165,11 +174,11 @@ public partial class Act1DemoRoot
                         && (village.Market?.TryGetExitWaypoint(player.GlobalPosition, out routePoint, out routeLabel) == true
                             || village.TryGetSquareStreetWaypoint(player.GlobalPosition, out routePoint, out routeLabel)))
                     || TryGetHomeYardExitObjectiveWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel)
-                    || TryGetPhotoBankObjectiveWaypoint(mission, player.GlobalPosition, destination, out routePoint, out routeLabel)
+                    || TryGetPhotoBankObjectiveWaypoint(mission, player.GlobalPosition, destination, out routePoint, out routeLabel, out routeDistance)
                     || TryGetSchoolObjectiveWaypoint(mission, player.GlobalPosition, player.BodyRadius, out routePoint, out routeLabel)
                     || TryGetForestBridgeObjectiveWaypoint(mission, player.GlobalPosition, player.BodyRadius, out routePoint, out routeLabel)
                     || TryGetSchoolToForestStreetWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel)
-                    || TryGetHomeObjectiveWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel);
+                    || TryGetHomeObjectiveWaypoint(mission, player.GlobalPosition, out routePoint, out routeLabel, out routeDistance);
             }
             if (waypoint)
             {
@@ -180,13 +189,84 @@ public partial class Act1DemoRoot
             _objectiveMarkerWaypointLabel = name;
             _objectiveMarkerLastInspectionTarget = inspectionTarget;
             _objectiveMarkerDistance = inspectionTarget ? -1
-                : Mathf.CeilToInt(player.GlobalPosition.DistanceTo(destination));
+                : Mathf.CeilToInt(routeDistance ?? player.GlobalPosition.DistanceTo(destination));
             _objectiveMarkerWaypointResolved = true;
             _objectiveMarkerWaypointRefresh = .1;
         }
         var destinationName = _objectiveMarkerWaypointLabel ?? mission.Title;
         var currentDestination = _objectiveMarkerWaypoint;
         var inspection = _objectiveMarkerLastInspectionTarget;
+        // For small objects within reach indicate pitch too. From the near
+        // edge of the table a heading alone points at the wall beyond it.
+        Vector2? closeAim = null;
+        if (bridge.ActiveSceneId == ForestSceneId && mission.InteractionId is
+            (ForestShuraleInteractionId or "urman.fullgame:interaction/pw-forest-bag-release")
+            && target is InteractionTarget && player.WithinInteractionReach(target.GlobalPosition, .30f)
+            && camera.IsPositionInFrustum(target.GlobalPosition))
+        {
+            closeAim = camera.UnprojectPosition(target.GlobalPosition) - viewportSize * .5f;
+            destinationName = mission.InteractionId == ForestShuraleInteractionId ? "Незнакомец" : "Петля на корне";
+            inspection = true;
+        }
+        if (bridge.CurrentZoneId == "house_old_pc"
+            && _main.ConnectedWorld?.GetZoneInstance("house_old_pc") is { } familyRoom
+            && IsGulsinaTarget(familyRoom.ToLocal(target.GlobalPosition))
+            && Act1ConnectedWorld.InFamilyHall(familyRoom.ToLocal(player.GlobalPosition)))
+        {
+            // At the table we can already talk. The walking route's approach
+            // point can be on the opposite side of the screen from her.
+            var chest = target.GlobalPosition + Vector3.Up * .4f;
+            if (player.WithinInteractionReach(chest, .30f))
+            {
+                currentDestination = chest;
+                if (camera.IsPositionInFrustum(chest))
+                    closeAim = camera.UnprojectPosition(chest) - viewportSize * .5f;
+                destinationName = "Гөлсинә";
+                inspection = true;
+            }
+        }
+        if (mission.InteractionId == "urman.fullgame:interaction/pw-book-handoff"
+            && target.Name == "PhotoWorldFamilyBookTarget"
+            && target.GetNodeOrNull<CollisionShape3D>("OpenTablecloth") is { } cloth)
+        {
+            var surface = camera.GlobalPosition.DistanceSquaredTo(cloth.GlobalPosition)
+                < camera.GlobalPosition.DistanceSquaredTo(target.GlobalPosition) ? cloth.GlobalPosition : target.GlobalPosition;
+            if (player.WithinInteractionReach(surface, .12f) && camera.IsPositionInFrustum(surface))
+            {
+                closeAim = camera.UnprojectPosition(surface) - viewportSize * .5f;
+                destinationName = "Место для альбома";
+                inspection = true;
+            }
+        }
+        if (mission.InteractionId is ("urman.fullgame:interaction/pw-house-photo-source"
+                or "urman.fullgame:interaction/pw-water-photo-source")
+            && currentDestination.IsEqualApprox(target.GlobalPosition)
+            && player.WithinInteractionReach(currentDestination, 0f))
+        {
+            var paper = currentDestination - Vector3.Up * ArrivalPersonalProps.EnvelopeTargetLift;
+            if (camera.IsPositionInFrustum(paper))
+            {
+                // Both envelopes fit in the same glance. Pin the existing
+                // arrow above the right one until its actual E prompt appears.
+                var screen = camera.UnprojectPosition(paper);
+                if (screen.X > 26f * scale && screen.X < viewportSize.X - 26f * scale
+                    && screen.Y > 172f * scale && screen.Y < viewportSize.Y - 62f * scale)
+                {
+                    _objectiveMarkerLabelPlate!.Visible = false;
+                    _objectiveMarkerGlyph!.Visible = _objectiveMarkerOutline!.Visible = true;
+                    _objectiveMarkerGlyph.Position = _objectiveMarkerOutline.Position = Vector2.Zero;
+                    SetObjectiveBearingGlyph(Mathf.Pi, .72f * scale);
+                    _objectiveMarker!.Position = screen - Vector2.Down * 42f * scale;
+                    _objectiveMarker.Visible = !SideQuestBannerUi.HasVisibleToast;
+                    _objectiveMarkerDisplayedName = null;
+                    return;
+                }
+                closeAim = screen - viewportSize * .5f;
+                destinationName = target.Name == "WaterPhotoSourceTarget" ? "Бежевый конверт" : "Голубой конверт";
+                inspection = true;
+            }
+        }
+        _objectiveMarkerLabelPlate!.Visible = true;
         // Observation markers point at what to look at from here, not where to walk.
         var distance = _objectiveMarkerDistance;
         var textChanged = _objectiveMarkerDisplayedName != destinationName || _objectiveMarkerDisplayedInspectionTarget != inspection
@@ -214,17 +294,22 @@ public partial class Act1DemoRoot
         var bearing = toDestination.LengthSquared() < .001f
             ? Vector2.Up
             : new Vector2(right.Dot(toDestination), -forward.Dot(toDestination));
+        if (closeAim is { } aim) bearing = aim;
         if (bearing.LengthSquared() < .001f) bearing = Vector2.Up;
-        SetObjectiveBearingGlyph(bearing.Angle() + Mathf.Pi / 2f, .92f * scale);
+        _objectiveMarkerGlyph!.Visible = _objectiveMarkerOutline!.Visible = !_objectiveBookPrompt;
+        if (!_objectiveBookPrompt) SetObjectiveBearingGlyph(bearing.Angle() + Mathf.Pi / 2f, .92f * scale);
         if (textChanged || _objectiveMarkerViewportSize != viewportSize || !Mathf.IsEqualApprox(_objectiveMarkerScale, scale))
         {
-            var lineWidth = label.GetThemeFont("font").GetStringSize(label.Text, fontSize: label.GetThemeFontSize("font_size")).X;
+            // Reserve digits so counting down through 10 m does not make
+            // the bearing jump. Short names need no empty sidebar.
+            var measured = inspection ? destinationName : $"{destinationName} · {(distance >= 100 ? "888" : "88")} м";
+            var lineWidth = label.GetThemeFont("font").GetStringSize(measured, fontSize: label.GetThemeFontSize("font_size")).X;
             // Keep the entire rotating arrow on the subtitle backing. Against
             // bare branches its outline alone was easily lost at the top edge.
-            var inset = Mathf.CeilToInt(50f * scale);
+            var inset = _objectiveBookPrompt ? 0 : Mathf.CeilToInt(50f * scale);
             _objectiveMarkerInset!.AddThemeConstantOverride("margin_left", inset);
             var desiredWidth = Mathf.Ceil(lineWidth) + UrmanUiTheme.Space.L * 2 + inset + 4f;
-            var plateWidth = Mathf.Min(Mathf.Max(408f * scale, desiredWidth), viewportSize.X - 32f);
+            var plateWidth = Mathf.Min(Mathf.Max(204f * scale, desiredWidth), viewportSize.X - 32f);
             var textWidth = Mathf.Max(1f, plateWidth - UrmanUiTheme.Space.L * 2 - inset);
             var labelHeight = Mathf.Max(28f * scale, 54f * scale - UrmanUiTheme.Space.M * 2);
             label.CustomMinimumSize = new Vector2(textWidth, labelHeight);
@@ -254,6 +339,22 @@ public partial class Act1DemoRoot
             && _main.ConnectedWorld?.GetZoneInstance("house_old_pc") is { } home
             && TryGetHomeStoreyWaypoint(home, playerPosition, target, out waypoint, out label))
             return true;
+        if (mission.InteractionId == RuntimeBridge.PhotoBookForestEntryInteractionId
+            && bridge.CurrentZoneId == "house_old_pc" && target.Name == "PhotoWorldForestEntryTarget"
+            && playerPosition.DistanceSquaredTo(target.GlobalPosition) <= 3f * 3f)
+        {
+            waypoint = target.GlobalPosition;
+            inspectionTarget = true;
+            if (!RuntimeBridge.IsFacingPhotoBookEntry(player, waypoint))
+                label = "Альбом на столе";
+            else if (player.IsOnFloor() && bridge.CanEnterPhotoBookForest(out _))
+            {
+                _objectiveBookPrompt = true;
+                label = $"{InputBindingService.ActionHint("journal", player.CurrentInputDevice == "gamepad")} Открыть «Люди у леса»";
+            }
+            else label = "Альбом на столе";
+            return true;
+        }
         if (mission.InteractionId == PhotoBankApproachPresence.RiverPhotoEntryInteractionId
             && bridge.CurrentZoneId == "village_day")
         {
@@ -276,7 +377,10 @@ public partial class Act1DemoRoot
                 if (!RuntimeBridge.IsFacingPhotoBookEntry(player, waypoint))
                     label = "Повернитесь к старой свае";
                 else if (bridge.CanEnterPhotoBookPhoto("P-WATER", out var reason))
-                    label = $"{InputBindingService.ActionHint("journal", player.CurrentInputDevice == "gamepad")} Открыть книгу";
+                {
+                    _objectiveBookPrompt = true;
+                    label = $"{InputBindingService.ActionHint("journal", player.CurrentInputDevice == "gamepad")} Открыть «Дети у мостков»";
+                }
                 else
                 {
                     waypoint = stance.GlobalPosition;
@@ -332,7 +436,8 @@ public partial class Act1DemoRoot
             && ObjectiveMarkerTargetAvailable(witness, mission))
         {
             waypoint = witness.GlobalPosition;
-            label = RuntimeBridge.IsFacingPhotoBookEntry(player, waypoint)
+            _objectiveBookPrompt = RuntimeBridge.IsFacingPhotoBookEntry(player, waypoint);
+            label = _objectiveBookPrompt
                 ? $"{InputBindingService.ActionHint("journal", player.CurrentInputDevice == "gamepad")} Открыть книгу"
                 : entry.TurnCue;
             inspectionTarget = true;
@@ -345,7 +450,7 @@ public partial class Act1DemoRoot
             return common.TryGetCommonObservationObjectiveTarget(bridge.PhotoWorldPresentationIdentity,
                 mission.InteractionId, player, out waypoint, out label, out inspectionTarget);
 
-        if (mission.InteractionId is (W05Controller.OrderInteractionId or W05Controller.BoxInteractionId)
+        if (mission.InteractionId is (W05Controller.OrderInteractionId or W05Controller.BoxInteractionId or W05Controller.ResponseInteractionId)
             && _main.GetNodeOrNull<W05Controller>("ZoneHost/W05") is { } cellar
             && GodotObject.IsInstanceValid(cellar) && cellar.IsInsideTree() && !cellar.IsQueuedForDeletion())
             return cellar.TryGetCellarObjectiveTarget(bridge.PhotoWorldPresentationIdentity,
@@ -361,7 +466,7 @@ public partial class Act1DemoRoot
                 return river.TryGetReflectionObjectiveTarget(bridge.PhotoWorldPresentationIdentity, player,
                     out waypoint, out label, out inspectionTarget);
             if (mission.InteractionId == W02Controller.OldApproachInteractionId)
-                return river.TryGetOldApproachObjectiveTarget(bridge.PhotoWorldPresentationIdentity, playerPosition,
+                return river.TryGetOldApproachObjectiveTarget(bridge.PhotoWorldPresentationIdentity, player,
                     target.GlobalPosition, out waypoint, out label, out inspectionTarget);
             return river.TryGetFarPierObjectiveTarget(bridge.PhotoWorldPresentationIdentity, player,
                 mission.InteractionId == "urman.fullgame:interaction/pw-water-encounter", out waypoint, out label, out inspectionTarget);
@@ -382,6 +487,28 @@ public partial class Act1DemoRoot
             return house.TryGetHouseDoorObjectiveTarget(bridge.PhotoWorldPresentationIdentity,
                 playerPosition, mission.InteractionId == "urman.fullgame:interaction/pw-house-door-left" ? 0 : 1,
                 out waypoint, out label, out inspectionTarget);
+        }
+
+        if (mission.InteractionId == ForestShuraleInteractionId && bridge.ActiveSceneId == ForestSceneId
+            && target is InteractionTarget && target.GetParent() is Node3D figure)
+        {
+            // F14 faces the trail. Walk to its near shoulder, clear of the snag,
+            // then look at the speaker. His elevated ray target never reaches 0 m.
+            var stance = figure.ToGlobal(new Vector3(.65f, 0f, -2.25f));
+            var toFigure = playerPosition - figure.GlobalPosition;
+            if (toFigure.LengthSquared() <= 5f * 5f && toFigure.LengthSquared() < playerPosition.DistanceSquaredTo(stance))
+            {
+                // A side approach already has a clear line to the speaker.
+                // Don't count metres past him to the opposite shoulder.
+                waypoint = figure.GlobalPosition;
+                inspectionTarget = player.WithinInteractionReach(target.GlobalPosition, .30f);
+                label = "Незнакомец";
+                return true;
+            }
+            inspectionTarget = playerPosition.DistanceSquaredTo(stance) <= .65f * .65f;
+            waypoint = inspectionTarget ? target.GlobalPosition : stance;
+            label = inspectionTarget ? "Посмотрите на незнакомца" : "Незнакомец у корней";
+            return true;
         }
 
         if (mission.InteractionId == ForestGroupObservationInteractionId
@@ -409,16 +536,17 @@ public partial class Act1DemoRoot
     }
 
     private bool TryGetPhotoBankObjectiveWaypoint(PlayerMission mission, Vector3 playerPosition, Vector3 destination,
-        out Vector3 waypoint, out string label)
+        out Vector3 waypoint, out string label, out float? routeDistance)
     {
         waypoint = default;
+        routeDistance = null;
         label = "Тропа к мосткам";
         if (_bridge?.CurrentZoneId != "village_day" || mission.TargetZoneId != "village_day") return false;
         var returning = mission.InteractionId == "urman.fullgame:interaction/pw-home-enter-house";
         return (returning || mission.InteractionId is (PhotoBankApproachPresence.RiverPhotoEntryInteractionId
                 or PhotoBankApproachPresence.CommonPhotoEntryInteractionId or PhotoBankApproachPresence.EnterBankInteractionId))
             && _main.ConnectedWorld is { } village
-            && village.TryGetPhotoBankTrailWaypoint(playerPosition, destination, out waypoint, out label, returning);
+            && village.TryGetPhotoBankTrailWaypoint(playerPosition, destination, out waypoint, out label, out routeDistance, returning);
     }
 
     private bool TryGetHomeYardExitObjectiveWaypoint(PlayerMission mission, Vector3 playerPosition,
@@ -435,7 +563,7 @@ public partial class Act1DemoRoot
                 or PhotoBankApproachPresence.EnterBankInteractionId))
             return false;
 
-        return TryGetHomeWalkWaypoint(playerPosition, leaving: true, out waypoint, out label);
+        return TryGetHomeWalkWaypoint(playerPosition, leaving: true, out waypoint, out label, out _);
     }
 
     private bool TryGetForestBridgeObjectiveWaypoint(PlayerMission mission, Vector3 playerPosition, float playerRadius,
@@ -901,15 +1029,16 @@ public partial class Act1DemoRoot
     }
 
     private bool TryGetHomeObjectiveWaypoint(PlayerMission mission, Vector3 playerPosition,
-        out Vector3 waypoint, out string label)
+        out Vector3 waypoint, out string label, out float? routeDistance)
     {
         waypoint = default;
         label = "Вход в дом";
+        routeDistance = null;
         if (_bridge?.CurrentZoneId != "village_day" || mission.InteractionId is not
             ("urman.fullgame:interaction/pw-home-enter-house" or "urman.chapter1:interaction/arrival-enter-house"))
             return false;
 
-        return TryGetHomeWalkWaypoint(playerPosition, leaving: false, out waypoint, out label);
+        return TryGetHomeWalkWaypoint(playerPosition, leaving: false, out waypoint, out label, out routeDistance);
     }
 
     private HomeApproach? GetHomeApproach()
@@ -934,19 +1063,23 @@ public partial class Act1DemoRoot
             Station(rear), Station(shed), leaf.GlobalTransform * new Aabb(-box.Size * .5f, box.Size));
     }
 
-    private bool TryGetHomeWalkWaypoint(Vector3 playerPosition, bool leaving, out Vector3 waypoint, out string label)
+    private bool TryGetHomeWalkWaypoint(Vector3 playerPosition, bool leaving, out Vector3 waypoint, out string label,
+        out float? routeDistance)
     {
         waypoint = default;
         label = "Калитка";
+        routeDistance = null;
         if (GetHomeApproach() is not { } home) return false;
         var position = new Vector2(playerPosition.X, playerPosition.Z);
-        if (HomeWalkTarget(home, position, leaving, out label) is not { } point) return false;
+        if (HomeWalkTarget(home, position, leaving, out label, out routeDistance) is not { } point) return false;
         waypoint = new(point.X, AgentBAct1HeightField.CollisionGround(point.X, point.Y) + .05f, point.Y);
         return true;
     }
 
-    private static Vector2? HomeWalkTarget(HomeApproach home, Vector2 position, bool leaving, out string label)
+    private static Vector2? HomeWalkTarget(HomeApproach home, Vector2 position, bool leaving, out string label,
+        out float? routeDistance)
     {
+        routeDistance = null;
         var route = home.Walk;
         var gate = route[2];
         var offset = position - gate;
@@ -960,20 +1093,48 @@ public partial class Act1DemoRoot
         label = "Калитка";
         if (leaving && !inside && !inOpening) return null;
         if (!leaving && inside && position.X >= BabaiRelocation.DoorX && position.X <= gate.X - 1f
-            && Mathf.Abs(position.Y - BabaiRelocation.DoorZ) < .6f) return null;
+            && Mathf.Abs(position.Y - BabaiRelocation.DoorZ) < .6f)
+        {
+            label = "Вход в дом";
+            return new Vector2(BabaiRelocation.DoorX, BabaiRelocation.DoorZ);
+        }
+
+        // Once clear of the leaf and the crate, turn onto the actual step.
+        // Projecting back to the service lane here sends players away from
+        // the porch even though they are facing it.
+        if (!leaving && inside && position.X >= route[^1].X + .48f && position.X <= gate.X - 1f
+            && Mathf.Abs(position.Y - BabaiRelocation.DoorZ) < 1.8f
+            && (position.X < home.OpenLeaf.Position.X - .35f || position.Y < home.OpenLeaf.Position.Z - .35f))
+        {
+            label = "Крыльцо";
+            return route[^1] + new Vector2(.42f, 0f);
+        }
 
         var road = AgentBAct1Layout.MainRoadAxis;
         if (!inside && !inOpening && position.Y < route[0].Y - 1f && Mathf.Abs(position.X) <= 8f)
         {
             // A forest return can start beyond the gorge. Bridge alignment
             // takes precedence, then keep the route between the roadside fences.
-            label = "К дому по улице Тукая";
+            label = "Поворот к дому";
             var path = AgentBAct1Layout.ZiratRoadAxis;
-            if (position.Y < path[2].Y - 1f) return path[2];
-            if (position.Y < road[^1].Y - 1f) return road[^1];
-            if (position.Y < road[10].Y - 1f) return road[10];
-            if (position.Y < road[8].Y - 1f) return road[8];
-            return route[0];
+            // Aim at the next visible bend, but count down to the same turn
+            // along Tukaya even as the intermediate target changes.
+            ReadOnlySpan<Vector2> bends = [path[2], road[^1], road[10], road[8], route[0]];
+            for (var i = 0; i < bends.Length - 1; i++)
+            {
+                if (position.Y >= bends[i].Y - 1f) continue;
+                var metres = position.DistanceTo(bends[i]);
+                for (var j = i + 1; j < bends.Length; j++) metres += bends[j - 1].DistanceTo(bends[j]);
+                routeDistance = metres;
+                return bends[i];
+            }
+            // Once alongside the gate, project onto its approach below. Pointing
+            // at the road centre here sends a walker at the post back into traffic.
+            if (position.X >= route[0].X || position.X < gate.X || offset.Y < -5f)
+            {
+                routeDistance = position.DistanceTo(route[0]);
+                return route[0];
+            }
         }
         if (!inside && !inOpening && position.Y > road[6].Y + .35f)
         {
@@ -983,7 +1144,7 @@ public partial class Act1DemoRoot
                 label = "Дорожка вдоль площади";
                 return east;
             }
-            label = "К дому по улице Тукая";
+            label = "По улице Тукая";
             return (position.Y > road[5].Y + .35f ? road[5] : road[6]) + Vector2.Right * .6f;
         }
         if (inside && !inOpening)
@@ -1066,13 +1227,15 @@ public partial class Act1DemoRoot
 
         if (!inside && !inOpening && distance > .25f)
         {
-            label = "К калитке на Тукая, 17";
+            label = "Калитка · Тукая, 17";
+            routeDistance = position.DistanceTo(gate);
             // Recover on the street side with room to clear the fence post.
             return closest.X < gate.X + .85f ? route[1].Lerp(route[0], .15f) : closest;
         }
         label = inOpening && inside && !leaving ? "Проход во дворе"
-            : inOpening ? "Калитка" : !inside ? "Подход к дому"
+            : inOpening ? "Калитка" : !inside ? "Калитка · Тукая, 17"
             : leaving ? "Дорожка к калитке" : "Вход в дом";
+        if (!inside && !inOpening) routeDistance = position.DistanceTo(gate);
         var ahead = .85f;
         for (; next >= 0 && next < route.Length; next += leaving ? -1 : 1)
         {
@@ -1081,7 +1244,7 @@ public partial class Act1DemoRoot
             ahead -= length;
             closest = route[next];
         }
-        return leaving ? route[0] : null;
+        return leaving ? route[0] : new Vector2(BabaiRelocation.DoorX, BabaiRelocation.DoorZ);
     }
 
     internal bool TryGetVillageMapNavigation(RuntimeBridge bridge, out Vector2 position, out Vector2 forward,
@@ -1239,6 +1402,7 @@ public partial class Act1DemoRoot
             ThemeTypeVariation = UrmanUiTheme.SubtitlePanel,
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
+        if (_bearingPaper is not null) _objectiveMarkerLabelPlate.AddThemeStyleboxOverride("panel", _bearingPaper);
         _objectiveMarker.AddChild(_objectiveMarkerLabelPlate);
         _objectiveMarker.AddChild(_objectiveMarkerOutline);
         _objectiveMarker.AddChild(_objectiveMarkerGlyph);
@@ -1280,6 +1444,7 @@ public partial class Act1DemoRoot
 
     private void HideObjectiveMarker(bool targetResolved = false)
     {
+        _objectiveBookPrompt = false;
         _objectiveMarkerTargetResolved = targetResolved;
         _objectiveMarkerWaypointResolved = false;
         _objectiveMarkerWaypointRefresh = 0;

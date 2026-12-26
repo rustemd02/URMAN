@@ -101,7 +101,7 @@ public partial class W03Controller
         if (_shutterPivot is not null && _shutterTargetAnchor is not null)
         {
             _shutterInteractionTarget = EnsureHouseTarget(
-                "HouseShutterTarget", ShutterInteractionId, "urman.fullgame:text/pw-label-house-shutter",
+                "HouseShutterTarget", ShutterInteractionId,
                 _shutterTargetAnchor, 0.42f, 0f, bridge);
             if (_shutterInteractionTarget is { } shutterTarget)
                 shutterTarget.PresentationBeforeDispatch = BeginHouseShutterAction;
@@ -112,16 +112,27 @@ public partial class W03Controller
         if (_clothHook is not null)
         {
             _clothInteractionTarget = EnsureHouseTarget("HouseClothHookTarget", ClothInteractionId,
-                "urman.fullgame:text/pw-label-house-cloth", _clothHook, 0.36f, 0f, bridge);
+                _clothHook, 0.36f, 0f, bridge);
             if (_clothInteractionTarget is { } clothTarget)
+            {
                 clothTarget.PresentationBeforeDispatch = BeginHouseClothAction;
+                // Aiming at the hanging fabric and at its hook starts the
+                // same lift. Both shapes turn off together as the cloth moves.
+                if (_cloth is { } panel)
+                    clothTarget.AddChild(new CollisionShape3D
+                    {
+                        Name = "HangingClothRay",
+                        Transform = clothTarget.GlobalTransform.AffineInverse() * panel.GlobalTransform,
+                        Shape = new BoxShape3D { Size = new Vector3(.91f, .92f, .06f) }
+                    });
+            }
         }
 
         var frameTarget = EnsureHouseTarget("HouseFrameInspectionTarget", FrameInteractionId,
-            "urman.fullgame:text/pw-label-house-frame", _houseFrameInk, 0.32f, 0f, bridge);
+            _houseFrameInk, 0.32f, 0f, bridge);
         if (frameTarget is not null) frameTarget.PresentationBeforeDispatch = BeginHouseFrameReading;
         EnsureHouseTarget("HouseReturnTarget", ReturnInteractionId,
-            "urman.fullgame:text/pw-label-house-return", _houseExitAnchor, 0.55f, 1.1f, bridge);
+            _houseExitAnchor, 0.55f, 1.1f, bridge);
         BuildHouseSpatialLinks();
         BuildHousePhotographerComparison();
     }
@@ -139,7 +150,7 @@ public partial class W03Controller
     }
 
     private InteractionTarget? EnsureHouseTarget(
-        string name, string interactionId, string labelTextId, Node3D? anchor, float radius,
+        string name, string interactionId, Node3D? anchor, float radius,
         float verticalOffset, RuntimeBridge? bridge)
     {
         if (anchor is null || !GodotObject.IsInstanceValid(anchor)) return null;
@@ -147,7 +158,7 @@ public partial class W03Controller
         {
             Name = name,
             InteractionId = interactionId,
-            Prompt = bridge?.ResolveText(labelTextId) ?? string.Empty,
+            Prompt = bridge is null ? string.Empty : HousePrompt(bridge, interactionId),
             CollisionLayer = 4u,
             CollisionMask = 0u
         };
@@ -197,7 +208,7 @@ public partial class W03Controller
         foreach (var target in _houseTargets)
         {
             if (!GodotObject.IsInstanceValid(target)) continue;
-            target.Prompt = bridge.ResolveText(GetHouseLabelForInteraction(target.InteractionId));
+            target.Prompt = HousePrompt(bridge, target.InteractionId);
             var alreadyCommitted = target.InteractionId switch
             {
                 ShutterInteractionId => bridge.PhotoWorldFactObserved(ShutterFactId),
@@ -226,15 +237,16 @@ public partial class W03Controller
         ApplyCommittedHousePose();
     }
 
-    private static string GetHouseLabelForInteraction(string interactionId) => interactionId switch
+    internal static string HousePrompt(RuntimeBridge bridge, string interactionId) => interactionId switch
     {
-        ShutterInteractionId => "urman.fullgame:text/pw-label-house-shutter",
-        DoorLeftInteractionId => "urman.fullgame:text/pw-label-house-door-left",
-        DoorRightInteractionId => "urman.fullgame:text/pw-label-house-door-right",
-        CameraPositionInteractionId => "urman.fullgame:text/pw-label-house-camera-position",
-        ClothInteractionId => "urman.fullgame:text/pw-label-house-cloth",
-        FrameInteractionId => "urman.fullgame:text/pw-label-house-frame",
-        ReturnInteractionId => "urman.fullgame:text/pw-label-house-return",
+        ShutterInteractionId => "Открыть ставню",
+        DoorLeftInteractionId => bridge.ResolveText("urman.fullgame:text/pw-label-house-door-left"),
+        DoorRightInteractionId => bridge.ResolveText("urman.fullgame:text/pw-label-house-door-right"),
+        CameraPositionInteractionId => bridge.ResolveText("urman.fullgame:text/pw-label-house-camera-position"),
+        ClothInteractionId => "Снять ткань с окна",
+        FrameInteractionId => "Прочитать помету на раме",
+        ReturnInteractionId => bridge.PhotoBookReturnDestination() is { } place
+            ? $"Вернуться {place}" : "Выйти из снимка",
         _ => string.Empty
     };
 
@@ -529,7 +541,7 @@ public partial class W03Controller
             return false;
 
         point = witness.GlobalPosition;
-        label = _housePhotoComparisonSession is null ? "Сверить двор с семейным снимком"
+        label = _housePhotoComparisonSession is null ? "У забора"
             : sawStrap ? "Окно дома" : "Ремешок фотоаппарата";
         return true;
     }
@@ -549,7 +561,7 @@ public partial class W03Controller
         {
             // Only the live comparison is lowered on success. An already
             // recorded finding never forces a replay and may be inspected again.
-            if (_housePhotographerDispatching) LowerHousePhotographerPhoto();
+            if (_housePhotographerDispatching) LowerHousePhotographerPhoto(completed: true);
             return;
         }
         if (!bridge.IsInteractionAvailable(CameraPositionInteractionId))
@@ -616,6 +628,7 @@ public partial class W03Controller
     {
         if (ReferenceEquals(_housePhotographerObservationSession, session)) return;
         LowerHousePhotographerPhoto();
+        _houseComparisonFinishedHere = false;
         _housePhotographerGeneration++;
         _housePhotographerDispatching = false;
         _housePhotographerObservationSession = session;
@@ -660,7 +673,7 @@ public partial class W03Controller
             && ReferenceEquals(route.SessionIdentity, session)
             && bridge.PhotoWorldFactObserved(CameraPositionFactId))
         {
-            LowerHousePhotographerPhoto();
+            LowerHousePhotographerPhoto(completed: true);
             if (!HouseActionModalOpen() && !bridge.IsPhotoWorldPresentationDeferred
                 && GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
                 player.ShowRemark("Айдар", "Снимок сохранил двор. Тот, кто снимал, остался за краем. Спрошу дома, кто держал фотоаппарат.");

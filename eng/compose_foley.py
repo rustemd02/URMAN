@@ -67,6 +67,62 @@ def surface(rng, duration, low, high, grain):
                                        + .4 * band(rng, len(t), low * .3, low))
 
 
+def niva():
+    """Dry close sounds. The vehicle itself supplies position and attenuation."""
+    rng = np.random.default_rng(311766)
+    # First the rubber seal, then the latch and a small pane rattle. The
+    # lighter lid has no glass and rings at a higher frequency than the door.
+    for name, base, tail in (("niva_door", 86, .062), ("niva_lid", 134, .045)):
+        t = time(.45)
+        out = .36 * band(rng, len(t), 63, 330) * decay(t, .003, .064)
+        add(out, .008, .62 * contact(rng, base, tail, .15))
+        add(out, .013, .47 * contact(rng, 63, .055, .04))
+        add(out, .019, .46 * contact(rng, 477, .015, .57))
+        add(out, .043, .20 * contact(rng, 628, .013, .6))
+        if name == "niva_door":
+            add(out, .057, .082 * surface(rng, .087, 1190, 3470, 300))
+            shut = time(.54) * 0
+            add(shut, 0, .13 * surface(rng, .105, 120, 690, 480))
+            add(shut, .078, out)
+            out = shut
+        else:
+            add(out, .028, .27 * band(rng, len(t), 432, 740) * decay(t, .003, .064))
+            add(out, .084, .124 * contact(rng, 346, .028, .58))
+        save(name, out, .096)
+
+    catch = time(.177) * 0
+    add(catch, 0, contact(rng, 691, .011, .74))
+    add(catch, .046, .77 * contact(rng, 261, .019, .41))
+    save("niva_catch", catch)
+
+    # The ratchet teeth pass the pawl on the way up only.
+    for setting in (False, True):
+        brake = time(.343) * 0
+        add(brake, 0, .30 * surface(rng, .186, 168, 1370, 175))
+        if setting:
+            for i, at in enumerate((.019, .065, .104, .138, .171)):
+                add(brake, at, .46 * contact(rng, 657 + i * 19, .009, .82))
+        else:
+            add(brake, .002, .68 * contact(rng, 854, .010, .54))
+        add(brake, .194, .62 * contact(rng, 193 if setting else 126, .023, .26))
+        save("niva_brake_on" if setting else "niva_brake_off", brake)
+
+    # Starter freewheel releases as the 550 ms engine warm-up ends. The
+    # continuous engine note is already produced by VehicleMechanicalAudio.
+    t = time(.56)
+    pulse = np.sin(TAU * (5.55*t + 1.8*t*t) + .21)
+    phase = TAU * np.cumsum(158 + 98*t - 18*pulse) / RATE
+    whirr = .11*np.sin(phase) + .093*np.sin(phase*2) + .075*np.sin(phase*5)
+    envelope = np.interp(t, [0, .041, .063, .36, .424, .495, .56], [0, 0, .8, 1, .78, 0, 0])
+    crank = envelope * ((.64 + .39*pulse) * (whirr + .236*band(rng, len(t), 125, 950))
+                        + .066*band(rng, len(t), 1360, 3280))
+    for at in (.078, .259, .402):
+        add(crank, at, .47 * contact(rng, 84, .043, .14))
+    add(crank, .001, .52 * contact(rng, 471, .016, .6))
+    add(crank, .466, .27 * contact(rng, 526, .014, .77))
+    save("niva_start", crank, .111)
+
+
 def actions():
     rng = np.random.default_rng(86491)
     for name, pitch, spacing, tail in (
@@ -274,6 +330,7 @@ def rowan():
 
 
 if __name__ == "__main__":
+    niva()
     actions()
     canopy(False)
     canopy(True)

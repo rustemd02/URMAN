@@ -53,6 +53,17 @@ public partial class W01Controller
         return ForestGroundHeight(at.X, at.Z) + (u is >= StopRoadNear and <= StopRoadFar ? .084f : 0f);
     }
 
+    private static Transform3D BootPose(Vector3 point, Vector3 facing, float grown)
+    {
+        point.Y = SnowSurface(point);
+        const float d = .11f;
+        var normal = new Vector3(
+            ForestGroundHeight(point.X-d,point.Z)-ForestGroundHeight(point.X+d,point.Z),2*d,
+            ForestGroundHeight(point.X,point.Z-d)-ForestGroundHeight(point.X,point.Z+d)).Normalized();
+        var basis = Basis.LookingAt(facing.Slide(normal).Normalized(),normal);
+        return new Transform3D(basis.ScaledLocal(new Vector3(grown,1,grown)), point+Vector3.Up*.021f);
+    }
+
     private void BuildPrologueTracks()
     {
         var trail = new Node3D { Name = "NightmareFootprints", Visible = false };
@@ -70,14 +81,8 @@ public partial class W01Controller
             var stance = .104f + .026f * Mathf.Sin(along * 2.37f);
             var point = here + side * ((left ? -stance : stance) * grown
                 + .19f * Mathf.Sin(along * .31f) + .048f * Mathf.Sin(along * 1.18f));
-            point.Y = SnowSurface(point);
             var facing = direction.Rotated(Vector3.Up, (left ? .11f : -.11f) + .084f*Mathf.Sin(along*3.74f));
-            const float d = .11f;
-            var normal = new Vector3(
-                ForestGroundHeight(point.X-d,point.Z)-ForestGroundHeight(point.X+d,point.Z),2*d,
-                ForestGroundHeight(point.X,point.Z-d)-ForestGroundHeight(point.X,point.Z+d)).Normalized();
-            var basis = Basis.LookingAt(facing.Slide(normal).Normalized(),normal);
-            soles.Add(new Transform3D(basis.ScaledLocal(new Vector3(grown,1,grown)), point+Vector3.Up*.021f));
+            soles.Add(BootPose(point, facing, grown));
             left = !left;
         }
         for (var t = 0f; t < 1f;)

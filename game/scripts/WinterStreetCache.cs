@@ -117,14 +117,6 @@ internal static class WinterStreetCache
                 or "DiscoveryMainStreetSign" or "ArrivalDiscoveryCollision" or "ArrivalBusStop"
                 or "Act1NpcPresentation" or "AgentBWindStreaks" or "Npc_rinat") return;
 
-        // The landmark remains an anchor even when its visible planks have
-        // been folded into a MultiMesh outside the original subtree.
-        if (node is Node3D well && node.Name == "MainStreetArrivalAuthoredWell")
-        {
-            var landmark = new Node3D { Name = "Well", Transform = well.GlobalTransform };
-            root.AddChild(landmark);
-            landmark.Owner = root;
-        }
         if (node is CollisionShape3D { Disabled: false, Shape: { } shape } hull
             && node.GetParent() is PhysicsBody3D { CollisionLayer: > 0 } owner
             && TouchesStreet(hull, shape))
@@ -176,6 +168,10 @@ internal static class WinterStreetCache
                 if (geometry.Name == "HeroHouse_StreetDoorClosed_LOD0"
                     && geometry.GetPath().ToString().Contains("/BabaiApproachDwellingFacade/"))
                     copy.Name = "HouseLeaf";
+                // FitYardSweepWell turns WellRope into the metal bail of the live bucket.
+                // Only a captured, visible handle can anchor the mitten in the street.
+                if (geometry.Name == "WellRope" && geometry.GetParent().Name == "BabaiYardSweepWell")
+                    copy.Name = "Well";
                 if (geometry.GetMeta("supportOwner", "").AsString() == "AgentB_TerrainCollision")
                 {
                     copy.Name = geometry.Name;

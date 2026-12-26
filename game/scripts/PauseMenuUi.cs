@@ -29,7 +29,7 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
     private bool _backgroundInputReplay;
     private bool _reducedMotion;
     private bool _shutdownRequested;
-    private int _activeAsyncActions;
+    private long _opening;
     private TaskCompletionSource<bool>? _asyncActionsDrained;
 
     /// <summary>The demo root decides when the pause shell may open.</summary>
@@ -57,9 +57,7 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
 
     internal void BeginShutdown() => _shutdownRequested = true;
 
-    internal Task WaitForActiveActionsAsync() => _activeAsyncActions == 0
-        ? Task.CompletedTask
-        : _asyncActionsDrained?.Task ?? Task.CompletedTask;
+    internal Task WaitForActiveActionsAsync() => _asyncActionsDrained?.Task ?? Task.CompletedTask;
 
     public override void _Ready()
     {
@@ -198,6 +196,7 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
 
     private void OpenFrom(string reason)
     {
+        _opening++;
         _open = true;
         LastTransitionReason = reason;
         LastTransitionFrame = Engine.GetProcessFrames();
@@ -350,7 +349,7 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         };
         void SelectLook(VillageSeason.Setting? choice)
         {
-            if (_shutdownRequested || !IsOpen || _activeAsyncActions > 0) return;
+            if (_shutdownRequested || !IsOpen || _asyncActionsDrained is not null) return;
             Resume();
             VillageLookRequested?.Invoke(choice);
         }
@@ -409,13 +408,17 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
             MouseDefaultCursorShape = Control.CursorShape.PointingHand
         };
         button.Pressed += () => UiFoley.Play(_menuFoley ??= UiFoley.Attach(this), "button");
+        button.FocusExited += () =>
+        {
+            if (ReferenceEquals(_armedButton, button)) DisarmAll();
+        };
         return button;
     }
 
     private async Task SaveAsync()
     {
-        if (_shutdownRequested) return;
-        BeginAsyncAction();
+        if (!TryBeginAsyncAction("Сохраняю игру…")) return;
+        var opening = _opening;
         try
         {
             var bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
@@ -425,8 +428,9 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
                 return;
             }
 
-            SetStatus(await bridge.SaveSlotAsync(ContinueSlot) ? "Сохранено."
-                : FindPlayer()?.SaveBlockReason ?? "Не удалось сохранить.");
+            var saved = await bridge.SaveSlotAsync(ContinueSlot);
+            if (_open && _opening == opening && !_shutdownRequested)
+                SetStatus(saved ? "Сохранено." : FindPlayer()?.SaveBlockReason ?? "Не удалось сохранить.");
         }
         finally
         {
@@ -436,8 +440,8 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
 
     private async Task LoadAsync()
     {
-        if (_shutdownRequested) return;
-        BeginAsyncAction();
+        if (!TryBeginAsyncAction("Ищу последнее сохранение…")) return;
+        var opening = _opening;
         try
         {
             var bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
@@ -449,7 +453,7 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
 
             var session = bridge.SessionIdentity;
             var candidate = await bridge.FindSessionContinueAsync();
-            if (!_open || _shutdownRequested || !ReferenceEquals(session, bridge.SessionIdentity)
+            if (!_open || _opening != opening || _shutdownRequested || !ReferenceEquals(session, bridge.SessionIdentity)
                 || GetTree().GetFirstNodeInGroup("settings_ui") is SettingsUi { IsOpen: true })
                 return;
             if (candidate is null)
@@ -458,6 +462,7 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
                 return;
             }
 
+            SetStatus("Загружаю игру…");
             if (await bridge.LoadSlotAsync(candidate.Value.Slot))
             {
                 Resume();
@@ -475,7 +480,8 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
 
     private void OpenSettings()
     {
-        if (_shutdownRequested) return;
+        if (_shutdownRequested || _asyncActionsDrained is not null) return;
+        DisarmAll();
         if (GetTree().GetFirstNodeInGroup("settings_ui") as SettingsUi is { } settings
             && FindPlayer() is { } player)
         {
@@ -485,13 +491,13 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
 
     private async Task RestartAsync()
     {
-        if (_shutdownRequested) return;
-        BeginAsyncAction();
+        if (!TryBeginAsyncAction("Начинаю заново…")) return;
         try
         {
             var bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
             if (bridge is null)
             {
+                SetStatus("Перезапуск недоступен.");
                 return;
             }
 
@@ -522,6 +528,7 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
     private void RunConfirmed(Button button, string baseText, Action action)
     {
         if (_shutdownRequested) return;
+        if (_asyncActionsDrained is not null && !ReferenceEquals(button, _quitButton)) return;
         if (ReferenceEquals(_armedButton, button))
         {
             DisarmAll();
@@ -535,19 +542,21 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         button.Text = $"{baseText} — точно?";
     }
 
-    private void BeginAsyncAction()
+    private bool TryBeginAsyncAction(string status)
     {
-        if (_activeAsyncActions++ == 0)
-            _asyncActionsDrained = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Reserve before looking up the slot. Two accept events can otherwise
+        // both finish the lookup and race to replace the same runtime.
+        if (_shutdownRequested || !_open || _asyncActionsDrained is not null) return false;
+        _asyncActionsDrained = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        DisarmAll();
+        SetStatus(status);
+        return true;
     }
 
     private void EndAsyncAction()
     {
-        if (--_activeAsyncActions == 0)
-        {
-            _asyncActionsDrained?.TrySetResult(true);
-            _asyncActionsDrained = null;
-        }
+        _asyncActionsDrained?.TrySetResult(true);
+        _asyncActionsDrained = null;
     }
 
     private void DisarmAll()
@@ -579,7 +588,7 @@ public partial class PauseMenuUi : CanvasLayer, IAccessibilitySettingsTarget
         var load = InputBindingService.ActionHint("quick_load", gamepad);
         SetStatus(save is "[Gamepad]" or "[Key]" or "[—]" || load is "[Gamepad]" or "[Key]" or "[—]"
             || FindPlayer() is not { SessionTransitionActive: false, InIntro: false }
-            ? string.Empty : $"Быстрый слот    {save} сохранить    {load} загрузить");
+            ? string.Empty : $"Вне паузы    {save} быстро сохранить    {load} загрузить этот слот");
         if (_panel?.GetNodeOrNull<Button>("Margin/Layout/VillageLook/ToggleDay") is { } light)
             light.Text = !gamepad && InputBindingService.FindKeyboardConflicts(Key.F5, "").Count == 0
                 ? "F5 · День / ночь" : "День / ночь";

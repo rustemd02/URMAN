@@ -8,8 +8,12 @@ public partial class Act1ConnectedWorld
     private Node3D? _arrivalBenchSnow;
     private Node3D? _arrivalBenchNotches;
     private Node3D? _arrivalWellMitten;
+    private Action? _fitArrivalWell;
+    private static readonly Vector3 WellDetailSize = new(.46f, .52f, .40f);
+    private static readonly Vector3 SignFaceSize = new(1.31f, .48f, .23f);
     private Node3D? _mainStreetSignBoard;
     private Node3D? _mainStreetSignReverseSide;
+    private InteractionTarget? _mainStreetSignTarget;
     private bool? _arrivalBenchFound;
     private InteractionTarget? _benchStart;
     private Tween? _benchRun;
@@ -27,21 +31,20 @@ public partial class Act1ConnectedWorld
         var core = GetNode<Node3D>("Act1CoreWorldGreybox");
         var arrival = core.GetNode<Node3D>("Arrival");
         var mainStreet = core.GetNode<Node3D>("MainStreet");
-        var authoredWell = streetWell ?? core.GetNodeOrNull<Node3D>(
-            "Act1AuthoredExteriorKitPresentation/MainStreetArrivalAuthoredWell")
-            ?? throw new InvalidOperationException(
-                "Exterior discovery well requires the active MainStreetArrivalAuthoredWell presentation.");
+        var handle = streetWell as MeshInstance3D
+            ?? core.GetNodeOrNull<MeshInstance3D>("BabaiEbiYard/BabaiYardSweepWell/WellRope");
 
         var benchGround = (float)AgentBAct1HeightField.CollisionGround(4.9f, 6.1f);
-        var wellGround = (float)AgentBAct1HeightField.CollisionGround(-4.9f, 4.6f);
         // West of the 1.36 m footpath, beyond the crossing and clear of the well.
         // Both the arrival cache and the full street use this world-space anchor.
         const float signX = -4.46f, signZ = 6.95f;
         var signFoot = new Vector3(signX, AgentBAct1HeightField.CollisionGround(signX, signZ), signZ);
         BuildArrivalBenchDiscovery(arrival, benchGround);
-        BuildArrivalWellDiscovery(mainStreet, authoredWell, wellGround);
+        if (handle is not null) BuildArrivalWellDiscovery(mainStreet, village, handle);
         BuildMainStreetSignDiscovery(mainStreet, signFoot);
         _arrivalDiscoveryCollision = new StaticBody3D { Name = "ArrivalDiscoveryCollision" };
+        // These contacts and their props already use the final street frame.
+        _arrivalDiscoveryCollision.SetMeta("babaiRelocated", true);
         village.AddChild(_arrivalDiscoveryCollision);
         foreach (var (name, size, at) in new (string, Vector3, Vector3)[]
         {
@@ -63,11 +66,17 @@ public partial class Act1ConnectedWorld
         _benchStart.PresentationRepeatAvailable = () => _arrivalBenchFound == true
             && ActiveZoneId == "village_day" && IsInstanceValid(_babaiYardSideGatePivot);
         _benchStart.PresentationRepeat = StartBenchRun;
-        DiscoveryTarget(village, "arrival-insulated-well", new(1.6f, 1.7f, 1.2f),
-            new(-4.2f, wellGround + 1.35f, 4.6f), true);
-        DiscoveryTarget(village, "main-street-sign-reverse", new(1.35f, .95f, .80f),
-            _mainStreetSignBoard!.GlobalPosition, true);
-
+        var board = _mainStreetSignBoard!;
+        var face = board.GetNode<MeshInstance3D>("BoardFace");
+        // The authored action still records the word. Leave the turning board in view.
+        var sign = DiscoveryTarget(village, "main-street-sign-reverse", SignFaceSize,
+            village.ToLocal(board.GlobalPosition), journal: false);
+        _mainStreetSignTarget = sign;
+        sign.GlobalBasis = board.GlobalBasis;
+        // The fixed target's +Z faces the street both before and after the board turns.
+        sign.PresentationGate = () => GetViewport().GetCamera3D() is { } camera
+            && camera.GlobalPosition.X > BabaiFenceX && ObservationMeshPresent(face, camera)
+            && sign.ToLocal(camera.GlobalPosition).Normalized().Z > .25f;
     }
 
     private void EndBenchRun()
@@ -177,23 +186,25 @@ public partial class Act1ConnectedWorld
         }
     }
 
-    private void BuildArrivalWellDiscovery(Node3D parent, Node3D authoredWell, float groundY)
+    private void BuildArrivalWellDiscovery(Node3D parent, StyleBenchmarkZone village, MeshInstance3D handle)
     {
-        var anchor = new Vector3(-4.9f, groundY, 4.6f);
-        var detail = new Node3D { Name = "DiscoveryArrivalWellDetail", Position = anchor };
+        var detail = new Node3D { Name = "DiscoveryArrivalWellDetail", Position = parent.ToLocal(handle.GlobalPosition) };
+        detail.SetMeta("babaiRelocated", true);
         detail.SetMeta("visualOnly", true);
-        detail.SetMeta("anchorPresentationProp", authoredWell.GetPath().ToString());
+        detail.SetMeta("anchorPresentationProp", handle.GetPath().ToString());
         detail.SetMeta("presentationRole", "old mitten and polished hook on active arrival well");
         parent.AddChild(detail);
 
-        AddVisualBox(detail, "PolishedHook", new(.035f, .16f, .035f),
-            new(.78f, 1.43f, -.01f), "3f4441", "metal", rollDegrees: -12f);
-        AddVisualBox(detail, "MittenTie", new(.035f, .12f, .035f),
-            new(.72f, 1.33f, -.01f), "8a7a5e", "fabric", rollDegrees: 8f);
+        // The zinc bail is a 16.3 cm semicircle. The hook starts on its rear
+        // edge and carries the cuff just clear of the pail, fingers down.
+        var hook = AddVisualBox(detail, "PolishedHook", new(.17f, .026f, .032f),
+            new(-.195f, .10f, -.015f), "3f4441", "metal");
+        AddVisualBox(detail, "MittenTie", new(.035f, .09f, .045f),
+            new(-.27f, .067f, -.004f), "8a7a5e", "fabric");
         _arrivalWellMitten = new Node3D
         {
             Name = "TiedMitten",
-            Position = new(.69f, 1.28f, -.01f)
+            Position = new(-.28f, .012f, 0)
         };
         detail.AddChild(_arrivalWellMitten);
         AddVisualBox(_arrivalWellMitten, "Cuff", new(.14f, .08f, .11f),
@@ -201,7 +212,7 @@ public partial class Act1ConnectedWorld
         var feltHand = new MeshInstance3D
         {
             Name = "FeltHand",
-            Position = new(0f, .15f, 0f),
+            Position = new(0f, -.15f, 0f),
             Mesh = new SphereMesh { Radius = .10f, Height = .24f, RadialSegments = 12, Rings = 6 },
             MaterialOverride = PainterlyMaterialLibrary.ForColor("98614f", "fabric")
         };
@@ -211,13 +222,14 @@ public partial class Act1ConnectedWorld
         var thumb = new MeshInstance3D
         {
             Name = "Thumb",
-            Position = new(.075f, .14f, -.02f),
+            Position = new(.075f, -.14f, -.02f),
             Mesh = new SphereMesh { Radius = .045f, Height = .13f, RadialSegments = 10, Rings = 5 },
             MaterialOverride = PainterlyMaterialLibrary.ForColor("98614f", "fabric")
         };
         thumb.RotationDegrees = new(0f, -12f, 12f);
         thumb.SetMeta("visualOnly", true);
         _arrivalWellMitten.AddChild(thumb);
+        BindWellObservation(village, handle, detail, hook, feltHand);
     }
 
     private const float SignVergeYaw = 29f;
@@ -231,6 +243,7 @@ public partial class Act1ConnectedWorld
             RotationDegrees = new(0, SignVergeYaw, 0)
         };
         sign.SetMeta("visualOnly", true);
+        sign.SetMeta("babaiRelocated", true);
         sign.SetMeta("presentationRole", "reused wayfinding board with readable reverse word");
         parent.AddChild(sign);
 
@@ -285,6 +298,8 @@ public partial class Act1ConnectedWorld
     private void UpdateAct1ExteriorDiscoveries()
     {
         if (_runtimeBridge?.ActiveSceneId is null) return;
+        _fitArrivalWell?.Invoke();
+        _fitArrivalWell = null;
         if (DiscoverySessionChanged(ref _exteriorDiscoverySession))
         {
             EndBenchRun();
@@ -325,6 +340,8 @@ public partial class Act1ConnectedWorld
             _arrivalWellFound = wellFound;
         }
 
+        if (_mainStreetSignTarget is not null)
+            _mainStreetSignTarget.Prompt = "Повернуть указатель";
         if (_mainStreetSignBoard is not null && _mainStreetSignReverseSide is not null
             && _mainStreetSignFound != Found("main-street-sign-reverse"))
         {

@@ -35,6 +35,8 @@ public static partial class StyleBenchmarkInteriorFactory
     public static readonly Vector3 PcApproach = new(-1.69f, BabaiHousePlan.Storey + .05f, PcDesk.Z);
     public static readonly Vector3 MansurAnchor = new(1.20f, 0, .85f);
     public static readonly Vector3 GulsinaAnchor = new(-1.75f, 0, -.50f);
+    public static Vector3 GulsinaTalkAnchor => GulsinaAnchor + Vector3.Up * .95f;
+    internal static readonly Vector3 FamilyChairAnchor = new(-1.25f, 0, -1.20f);
     public static readonly Vector3 RinatAnchor = new(3.02f, 0, -1.315f);
     public static readonly Vector3 PhotoAnchor = new(-3.60f, 1.47f, -2.50f);
     public const float PhotoYawDegrees = 90f;
@@ -631,18 +633,14 @@ public static partial class StyleBenchmarkInteriorFactory
         }
         yield return StyleBenchmarkZone.HouseBuildJob("chair-contacts", () =>
         {
-        var chair = RuralPropModels.Chair(room, "LivingRoomPlywoodChair", new(-1.25f, 0, -1.20f));
+        var chair = RuralPropModels.Chair(room, "LivingRoomPlywoodChair", FamilyChairAnchor);
         var chairBody = new StaticBody3D { Name = "LivingRoomChairContact", CollisionLayer = 1, CollisionMask = 1 };
         chair.AddChild(chairBody);
         chairBody.SetMeta("collisionOwner", "house-interior-floor-furniture");
-        foreach (var member in chair.GetChildren().OfType<MeshInstance3D>())
-        {
-            if (member.Mesh is null) continue;
-            chairBody.AddChild(new CollisionShape3D { Name = member.Name + "Contact", Transform = member.Transform,
-                Shape = member.Mesh.CreateConvexShape(clean: true, simplify: true) });
-            count++;
-        }
-        BatchFixedFittings(chair);
+        // Use the reading-room chairs' per-part hulls. Simplifying every tube
+        // individually stalls the first visit and each return from a photo.
+        AttachAndBatchFurniture(chair, chairBody);
+        count += chairBody.GetChildCount();
         // A short offset above the stove carries the exhaust into a masonry
         // riser. Its axis stays west of the reading table and the attic trunk.
         const float flue = BabaiHousePlan.FlueX;

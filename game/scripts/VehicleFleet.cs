@@ -1,5 +1,6 @@
 using Godot;
 using System.Text.Json.Nodes;
+using Urman.Core.Persistence;
 using Urman.Experiments.AgentBAct1;
 
 namespace Urman.Godot;
@@ -36,10 +37,17 @@ public partial class VehicleFleet : Node3D
     private float _textScale=-1;
     private double _movingHintSeconds;
     private double _hintRefresh;
-    private bool _shortHint, _movingHint, _hintHighContrast;
+    private bool _shortHint, _hintHighContrast;
+    private (bool Compact, bool Moving, bool AtExitSpeed, bool Pad, VehicleController.NivaStep Step) _lastHudState;
+    internal bool HasPadHelp { get; private set; }
     private float _hintWidth;
     private string? _lastHint;
+    private string? _lastNotice;
     private Label _hint=null!;
+    private HFlowContainer? _nivaStrip;
+    private ActionPromptUi _nivaMain = null!, _nivaExtra = null!, _nivaBrakeOrExit = null!;
+    private Label _nivaGuide = null!;
+    private AccessibilitySettingsSnapshot? _nivaStyle;
     private CanvasLayer _hud=null!;
     private Control _streetSketch = null!;
     private SettlementMapControl? _notebookMap;
@@ -72,6 +80,85 @@ public partial class VehicleFleet : Node3D
         _streetSketch.Size = Vector2.One * side;
         _streetSketch.Position = new(22, viewport.Y - side - 26);
         _streetSketch.QueueRedraw();
+    }
+
+    private void BuildNivaStrip()
+    {
+        var strip = new HFlowContainer
+        {
+            Name = "NivaActions", AnchorRight = 1, AnchorTop = 1, AnchorBottom = 1,
+            OffsetTop = -22, OffsetBottom = -22, OffsetRight = -24,
+            GrowVertical = Control.GrowDirection.Begin, MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        strip.AddThemeConstantOverride("h_separation", UrmanUiTheme.Space.S);
+        strip.AddThemeConstantOverride("v_separation", UrmanUiTheme.Space.Xs);
+        ActionPromptUi AddPrompt(string name)
+        {
+            var prompt = new ActionPromptUi
+            {
+                Name = name, AnchorTop = 0, AnchorBottom = 0, AnchorRight = 0, OffsetTop = 0,
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+            };
+            strip.AddChild(prompt);
+            return prompt;
+        }
+        _nivaMain = AddPrompt("Drive");
+        _nivaExtra = AddPrompt("Engine");
+        _nivaBrakeOrExit = AddPrompt("BrakeOrExit");
+        _nivaGuide = new Label { Name = "Help", MouseFilter = Control.MouseFilterEnum.Ignore,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        strip.AddChild(_nivaGuide);
+        _hud.AddChild(strip);
+        _nivaStrip = strip;
+    }
+
+    private void ShowNivaStrip(VehicleController car, bool moving, bool pad, string approach)
+    {
+        if (_nivaStrip is null) BuildNivaStrip();
+        _nivaStrip!.OffsetLeft = _streetSketch.Visible ? _streetSketch.Size.X + 32f : 24f;
+        _nivaStrip.Show();
+        var settings = _player!.Accessibility;
+        if (!Equals(_nivaStyle, settings))
+        {
+            _nivaStyle = settings;
+            _nivaMain.ApplySettings(settings);
+            _nivaExtra.ApplySettings(settings);
+            _nivaBrakeOrExit.ApplySettings(settings);
+            UrmanUiTheme.ApplyWorldText(_nivaGuide, settings, UrmanUiTheme.Size.Button);
+        }
+        string H(string action) => InputBindingService.ActionHint(action, pad);
+        // Keep speed and the radio legible through a brief stop. The door
+        // follows the real exit threshold, independently of that grace period.
+        if (moving) _nivaMain.Present("", approach + car.NivaSpeedReadout(), ActionPromptUi.Symbol.None);
+        else if (car.EngineRunning) _nivaExtra.Present(H("carry_use"), "Заглушить", ActionPromptUi.Symbol.Ignition);
+        else _nivaExtra.Hide();
+        var step = moving ? _nivaExtra : _nivaMain;
+        switch (car.NextNivaStep)
+        {
+            case VehicleController.NivaStep.Start:
+                step.Present(H("carry_use"), "Завести", ActionPromptUi.Symbol.Ignition);
+                break;
+            case VehicleController.NivaStep.Starting:
+                step.Present("", "Запуск двигателя…", ActionPromptUi.Symbol.Ignition);
+                break;
+            case VehicleController.NivaStep.ReleaseBrake:
+                step.Present(H("crouch"), "Снять с ручника", ActionPromptUi.Symbol.ParkingBrake);
+                break;
+            case VehicleController.NivaStep.Drive when !moving:
+                var forward = H("move_forward").Trim('[', ']');
+                var back = H("move_backward").Trim('[', ']');
+                var keys = forward == "Левый стик ↑" && back == "Левый стик ↓"
+                    ? "Левый стик ↑↓" : $"{forward} / {back}";
+                step.Present(keys, "Вперёд / назад", ActionPromptUi.Symbol.Steering);
+                break;
+            default:
+                step.Hide();
+                break;
+        }
+        if (car.AtExitSpeed) _nivaBrakeOrExit.Present(H("interact"), "Выйти", ActionPromptUi.Symbol.Door);
+        else _nivaBrakeOrExit.Present(H("jump"), "Тормоз", ActionPromptUi.Symbol.Brake);
+        _nivaGuide.Text = car.NivaHelpHint(pad);
+        _nivaGuide.Visible = _nivaGuide.Text.Length != 0;
     }
 
     private void ShowVehicleHint(string text, bool compact)
@@ -223,6 +310,15 @@ public partial class VehicleFleet : Node3D
     private void OnBoundary(string kind)
     {if(kind=="load-start")_loading=true;else if(kind is "load-restored" or "load-failed")_loading=false;}
 
+    // View is idle after the prologue. A remap can share its button with
+    // another action, in which case keep the automatic guide at stops.
+    private static bool HasFreePadHelpButton()
+    {
+        var button = InputMap.ActionGetEvents("skip_prologue").OfType<InputEventJoypadButton>().FirstOrDefault();
+        return button is not null && !InputBindingService.RemappableActions.Any(action =>
+            action != "skip_prologue" && button.IsAction(action, exactMatch: true));
+    }
+
     public override void _PhysicsProcess(double delta)
     {
         AttachBridge();
@@ -255,26 +351,40 @@ public partial class VehicleFleet : Node3D
         Suspended=_saving||paused;
         var vehicle=Occupied;
         var hudVisible=!paused&&vehicle is not null&&_player?.ModalOpen==false;
-        if(_hud.Visible!=hudVisible)_hud.Visible=hudVisible;
+        if (_hud.Visible != hudVisible)
+        {
+            _hud.Visible = hudVisible;
+            if (hudVisible) HasPadHelp = vehicle!.Definition.Kind == VehicleKind.Niva && HasFreePadHelpButton();
+        }
         if(_hud.Visible)
         {
-            // Keep the map and speed steady through slow manoeuvres. A stopped
-            // keyboard driver gets a single row; the pad keeps its full guide.
-            if(Math.Abs(vehicle!.Speed)>.8f)_movingHintSeconds=1.2;
+            // Hold the speed strip briefly through parking manoeuvres.
+            if(!vehicle!.AtExitSpeed)_movingHintSeconds=1.2;
             else _movingHintSeconds=Math.Max(0,_movingHintSeconds-delta);
             var niva = vehicle.Definition.Kind == VehicleKind.Niva;
-            var help = niva && Input.IsPhysicalKeyPressed(Key.F1);
+            var pad = _player!.CurrentInputDevice == "gamepad";
+            var help = niva && (Input.IsPhysicalKeyPressed(Key.F1)
+                || pad && HasPadHelp && Input.IsActionPressed("skip_prologue"));
             var moving = niva && _movingHintSeconds > 0 && !help;
-            var notice = vehicle.CurrentNotice;
-            var compact = niva && (notice is not null || !help && (moving || _player!.CurrentInputDevice != "gamepad"));
+            var notice = vehicle.ReleaseHint ?? vehicle.CurrentNotice;
+            var compact = niva && (notice is not null || !help && (moving || !pad || HasPadHelp));
             // Stopping to check a junction is when the map is most useful.
-            UpdateStreetSketch(delta, niva && compact);
+            UpdateStreetSketch(delta, niva && !help);
             _hintRefresh-=delta;
-            if(_hintRefresh<=0 || moving!=_movingHint || compact!=_shortHint || notice is not null && notice!=_lastHint)
+            var state = (compact, moving, vehicle.AtExitSpeed, pad, vehicle.NextNivaStep);
+            if (_hintRefresh <= 0 || state != _lastHudState || notice != _lastNotice)
             {
-                _movingHint=moving;
+                _lastHudState = state;
+                _lastNotice=notice;
                 _hintRefresh=.10;
-                var text = notice ?? (moving ? vehicle.MovingHint() : compact ? vehicle.ParkedNivaHint() : vehicle.ControlHint());
+                // The first held press belongs to entry or to the closing menu.
+                // Wait quietly for a tap, then let the existing release notice
+                // name the actual control if the driver keeps holding it.
+                var blocked = niva && vehicle.NextNivaStep == VehicleController.NivaStep.ReleaseControls;
+                var strip = compact && notice is null && !blocked;
+                if (!strip) _nivaStrip?.Hide();
+                _hint.Visible = notice is not null || !compact && !blocked;
+                var warning = string.Empty;
                 if(moving && notice is null && vehicle.Velocity.Z < -.5f)
                 {
                     // Use actual closing speed so driving along the boundary stays quiet.
@@ -283,9 +393,10 @@ public partial class VehicleFleet : Node3D
                     var approach=-vehicle.Velocity.Z;
                     var preview=Math.Clamp(approach*1.5f+approach*approach/8f,10f,65f);
                     if(remaining>0 && remaining<=preview)
-                        text=(inForest?"Впереди тропа. Дальше пешком.":"Лесная дорога. Остановитесь у указателя.")+"\n"+text;
+                        warning=(inForest?"Впереди тропа. Дальше пешком.":"Лесная дорога. Остановитесь у указателя.")+"\n";
                 }
-                ShowVehicleHint(text, compact);
+                if (strip) ShowNivaStrip(vehicle, moving, pad, warning);
+                else if (_hint.Visible) ShowVehicleHint(notice ?? vehicle.ControlHint(), compact);
             }
         }
         else

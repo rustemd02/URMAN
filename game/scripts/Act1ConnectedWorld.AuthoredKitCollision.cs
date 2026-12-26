@@ -20,16 +20,31 @@ public partial class Act1ConnectedWorld
         int ExactArchitecture,
         int Carved);
 
+    private IEnumerable<Action> BuildAuthoredKitBlockerJobs()
+    {
+        yield return GroundZiratRoadsideContacts;
+        // These passes add contacts and foundation geometry, never new kit
+        // placements. Keep the original tree order and check visibility in
+        // each pass, without walking the entire village three times.
+        var candidates = FindDescendants<Node3D>(this)
+            .Where(node => HasTrueMeta(node, "authoredKitBlockerCandidate")).ToArray();
+        yield return () => BuildAuthoredWellContacts(candidates);
+        yield return () => BuildAuthoredKitBlockers(candidates);
+        yield return () => GroundAuthoredBuildingSupports(candidates);
+        yield return BuildYardSupportContacts;
+        yield return () => SetAuthoredKitCollisionEnabled(
+            !Act1WorldLayout.TryGetPlacement(ActiveZoneId, out var activePlacement)
+            || !activePlacement.Interior, ActiveZoneId);
+    }
+
     /// <summary>
     /// Authored kit components arrive presentation-only, so walls, fences and
     /// outbuildings used to be walk-through. Pierced walls use their actual
     /// triangle surfaces, including reveals. Separate solid members keep their
     /// own contact shape; no interaction carves a hole in a visible wall.
     /// </summary>
-    private void BuildAuthoredKitBlockers()
+    private void BuildAuthoredKitBlockers(Node3D[] candidates)
     {
-        GroundZiratRoadsideContacts();
-        BuildAuthoredWellContacts();
         var placements = 0;
         var blocked = 0;
         var skippedHidden = 0;
@@ -47,9 +62,7 @@ public partial class Act1ConnectedWorld
             .Where(target => target.IsInsideTree())
             .Select(target => target.GlobalPosition)
             .ToArray();
-        foreach (var placement in FindDescendants<Node3D>(this)
-            .Where(node => HasTrueMeta(node, "authoredKitBlockerCandidate"))
-            .ToArray())
+        foreach (var placement in candidates)
         {
             if (!placement.IsVisibleInTree())
             {
@@ -88,10 +101,6 @@ public partial class Act1ConnectedWorld
         SetMeta("authoredKitBlockerHiddenSkipCount", skippedHidden);
         SetMeta("authoredKitBlockerRoadSkipCount", skippedRoadClear);
         SetMeta("authoredArchitectureSurfaceCount", exactArchitecture);
-        GroundAuthoredBuildingSupports();
-        BuildYardSupportContacts();
-        SetAuthoredKitCollisionEnabled(!Act1WorldLayout.TryGetPlacement(ActiveZoneId, out var activePlacement)
-            || !activePlacement.Interior, ActiveZoneId);
     }
 
     /// <summary>

@@ -5,11 +5,11 @@ namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
-    private void BuildAuthoredWellContacts()
+    private void BuildAuthoredWellContacts(Node3D[] candidates)
     {
-        foreach (var placement in FindDescendants<Node3D>(this)
-            .Where(node => HasTrueMeta(node, "authoredKitBlockerCandidate") && node.IsVisibleInTree()).ToArray())
+        foreach (var placement in candidates)
         {
+            if (!placement.IsVisibleInTree()) continue;
             var meshes = FindDescendants<MeshInstance3D>(placement).Where(mesh => mesh.Mesh is not null
                 && mesh.IsVisibleInTree() && mesh.Name.ToString().StartsWith("Well_YardLandmark_", StringComparison.Ordinal)
                 && mesh.Name.ToString().EndsWith("_LOD0", StringComparison.Ordinal)).ToArray();
@@ -27,12 +27,11 @@ public partial class Act1ConnectedWorld
     /// slope to the actual terrain instead of lowering the whole house, its
     /// entrance target, people and furniture to the deepest corner.
     /// </summary>
-    private void GroundAuthoredBuildingSupports()
+    private void GroundAuthoredBuildingSupports(Node3D[] candidates)
     {
         var count = 0;
         var maximumDrop = 0f;
-        foreach (var placement in FindDescendants<Node3D>(this)
-            .Where(node => HasTrueMeta(node, "authoredKitBlockerCandidate") && node.IsVisibleInTree()).ToArray())
+        foreach (var placement in candidates.Where(node => node.IsVisibleInTree()))
         foreach (var footing in FindDescendants<MeshInstance3D>(placement).Where(mesh => mesh.Mesh is not null
             && mesh.IsVisibleInTree() && mesh.Name.ToString().EndsWith("_LOD0", StringComparison.Ordinal)
             && (mesh.Name.ToString().Contains("Foundation", StringComparison.Ordinal)

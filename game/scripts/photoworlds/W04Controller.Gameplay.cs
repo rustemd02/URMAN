@@ -19,7 +19,6 @@ public partial class W04Controller
     private const string NoteFactId = "common_note_finished";
 
     private const float ObservationStanceRadius = 3.2f;
-    private const float RelationsCentredRadius = .8f;
     private const float CommonObservationLift = 0.18f;
 
     private enum ClothPhase { Idle, Moving, Committing }
@@ -56,6 +55,7 @@ public partial class W04Controller
     private const double ClothActionDuration = 0.84;
     private object? _relationsSession;
     private int _relationsSeenMask;
+    private Node3D? _blockedRelationsWitness;
     private int _relationsGeneration;
     private bool _relationsDispatching;
     private bool _relationsArmed;
@@ -96,13 +96,11 @@ public partial class W04Controller
         var armed = relations ? _relationsArmed : _horizonArmed;
         if (!armed || distance > ObservationStanceRadius)
         {
-            var target = relations ? _relationsTarget : _horizonTarget;
-            if (player.IsOnFloor() && distance <= 2.4f && target is { PresentationEnabled: true }
-                && GodotObject.IsInstanceValid(target) && target.IsVisibleInTree())
+            if (distance <= ObservationStanceRadius && TryGetCommonObservationInput(out var available, out _)
+                && available == interactionId)
             {
                 point = stance.GlobalPosition;
-                var hint = InputBindingService.ActionHint("interact", player.CurrentInputDevice == "gamepad");
-                label = $"Начните осмотр {hint}";
+                label = relations ? "Лес, вода и дом" : "Общий вид";
                 inspectionPoint = true;
                 return true;
             }
@@ -111,20 +109,19 @@ public partial class W04Controller
             return true;
         }
 
-        var offset = player.GlobalPosition - stance.GlobalPosition;
-        if (relations && new Vector2(offset.X, offset.Z).LengthSquared() > RelationsCentredRadius * RelationsCentredRadius)
-        {
-            point = stance.GlobalPosition;
-            label = "Встаньте в центре рамки";
-            return true;
-        }
-
-        var (witness, cue) = !relations ? (_commonHorizonWitness, "Посмотрите на горизонт")
+        var (witness, cue) = !relations ? (_commonHorizonWitness, "Задержите взгляд на горизонте")
             : (_relationsSeenMask & 1) == 0 ? (_relationsForestWitness, "Посмотрите на лес")
             : (_relationsSeenMask & 2) == 0 ? (_relationsRiverWitness, "Посмотрите на воду")
             : (_relationsSeenMask & 4) == 0 ? (_relationsHouseWitness, "Посмотрите на дом")
             : (null, string.Empty);
         if (witness is null || !GodotObject.IsInstanceValid(witness) || !witness.IsVisibleInTree()) return false;
+        // The middle of the opening helps only if the actual sight line is blocked.
+        if (relations && ReferenceEquals(witness, _blockedRelationsWitness))
+        {
+            point = stance.GlobalPosition;
+            label = "Сместитесь к середине проёма";
+            return true;
+        }
         point = witness.GlobalPosition;
         label = cue;
         inspectionPoint = true;
@@ -554,6 +551,7 @@ public partial class W04Controller
 
     private void ProcessCommonRelationsObservation()
     {
+        _blockedRelationsWitness = null;
         if (!TryGetCommonObservationContext(RelationsInteractionId, out var bridge, out var session,
                 out var player, out var camera, out var stance, RelationsFactId))
         {
@@ -599,6 +597,8 @@ public partial class W04Controller
             || !point.IsVisibleInTree()) return;
         if (CommonWitnessFramedAndVisible(camera, point.GlobalPosition, collider, space))
             seenMask |= bit;
+        else if (_blockedRelationsWitness is null && camera.IsPositionInFrustum(point.GlobalPosition))
+            _blockedRelationsWitness = point;
     }
 
     private void ProcessCommonHorizonObservation(double delta)

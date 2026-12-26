@@ -201,8 +201,47 @@ public partial class W01Controller
         return wood.Commit();
     }
 
+    private void BlendRootSnowBank(MeshInstance3D bank)
+    {
+        var toGround = GlobalTransform.AffineInverse() * bank.GlobalTransform;
+        using var arrays = bank.Mesh.SurfaceGetArrays(0);
+        var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        var uv = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+        // The GLB unwrap measures metres along and across the bank. Its closed
+        // sides share the boundary UVs with the lip, even at the two mouths.
+        var bounds = new Rect2(uv[0], Vector2.Zero);
+        foreach (var t in uv) bounds = bounds.Expand(t);
+        var tint = new Color[points.Length];
+        for (var i = 0; i < points.Length; i++)
+        {
+            var p = toGround * points[i];
+            var lift = p.Y - ForestGroundHeight(p.X, p.Z);
+            var edge = (uv[i] - bounds.Position).Min(bounds.End - uv[i]);
+            var cover = TerrainSmoothStep(.025f, .18f, lift)
+                * TerrainSmoothStep(0f, .55f, edge.X) * TerrainSmoothStep(0f, .46f, edge.Y);
+            tint[i] = new(.89f, .93f, .91f, cover);
+            uv[i] = new Vector2(p.X, -p.Z) / 8f;
+        }
+        arrays[(int)Mesh.ArrayType.Color] = tint;
+        arrays[(int)Mesh.ArrayType.TexUV] = uv;
+        var snow = new ArrayMesh();
+        snow.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        bank.Mesh = snow;
+        bank.MaterialOverride = new StandardMaterial3D
+        {
+            VertexColorUseAsAlbedo = true, AlbedoTexture = LoadTexture(FreshSnowTexturePath),
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha, RenderPriority = -2,
+            Roughness = .98f, MetallicSpecular = .04f
+        };
+        bank.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+    }
+
     private void MarkRootWalk(Node3D visual)
     {
+        // Both GLB solids already supplied their contact shapes. Let the worn
+        // snow below be the only visible track over the continuous forest floor.
+        RequireDescendant<MeshInstance3D>(visual, "HeroRoot_WalkRibbon_LOD0").Hide();
+        BlendRootSnowBank(RequireDescendant<MeshInstance3D>(visual, "HeroRoot_WashoutBank_West_LOD0"));
         var frame = RequireDescendant<Node3D>(visual, "SpatialLinkFrame");
         var entry = frame.ToLocal(RequireDescendant<Node3D>(visual, "WalkEntry").GlobalPosition);
         var exit = frame.ToLocal(RequireDescendant<Node3D>(visual, "WalkExit").GlobalPosition);
@@ -232,14 +271,15 @@ public partial class W01Controller
             var side = Vector3.Up.Cross(along).Normalized();
             distance += previous.DistanceTo(point);
             previous = point;
-            var width = .72f + .08f * Mathf.Sin(2.3f * distance) + .05f * Mathf.Sin(5.1f * distance);
+            var width = .90f + .09f * Mathf.Sin(2.3f * distance) + .05f * Mathf.Sin(5.1f * distance);
             var fade = TerrainSmoothStep(0f, .85f, Mathf.Min(z - entry.Z, exit.Z - z));
             for (var col = 0; col < 5; col++)
             {
                 var x = (col - 2) * .5f;
-                snow.SetColor(new(.28f, .37f, .46f, fade * (1f - x * x) * .80f));
-                snow.SetUV(new(x * width, distance * .53f));
-                snow.AddVertex(Surface(point + side * (x * width)) + Vector3.Up * .009f);
+                var offset = x * (width + x * .06f * Mathf.Sin(3.2f * distance));
+                snow.SetColor(new(.35f, .45f, .54f, fade * (1f - x * x) * .80f));
+                snow.SetUV(new(offset, distance * .53f));
+                snow.AddVertex(Surface(point + side * offset) + Vector3.Up * .009f);
                 if (row == 0 || col == 0) continue;
                 int a = row * 5 + col - 6;
                 snow.AddIndex(a); snow.AddIndex(a + 1); snow.AddIndex(a + 5);

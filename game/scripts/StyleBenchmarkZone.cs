@@ -368,7 +368,7 @@ public partial class StyleBenchmarkZone : Node3D
             photoWorlds
                 ? "urman.fullgame:interaction/pw-home-enter-house"
                 : "urman.chapter1:interaction/arrival-enter-house",
-            photoWorlds ? "Войти в дом Гөлсинә и Мансура" : "Войти в дом бабая и әби",
+            photoWorlds ? "Войти в дом" : "Войти в дом бабая и әби",
             "house_old_pc",
             "entry");
         houseDoor.RotationDegrees = new(0f, AgentBAct1Layout.HouseDoorYawDegrees, 0f);
@@ -639,12 +639,12 @@ public partial class StyleBenchmarkZone : Node3D
         MakeInteractionBox(
             "GulsinaNpc",
             new(0.62f, 1.90f, 0.46f),
-            StyleBenchmarkInteriorFactory.GulsinaAnchor + Vector3.Up * .95f,
+            StyleBenchmarkInteriorFactory.GulsinaTalkAnchor,
             "6f6257",
             photoWorlds
                 ? "urman.fullgame:interaction/pw-arrival-tea-talk"
                 : "urman.chapter1:interaction/talk-gulsina",
-            photoWorlds ? "Поприветствовать әби и остаться на чай" : "Поговорить с әби",
+            photoWorlds ? "Поздороваться с әби" : "Поговорить с әби",
             dialogueId: photoWorlds
                 ? "urman.fullgame:dialogue/pw-arrival-tea"
                 : "urman.chapter1:dialogue/gulsina_yaramyy");

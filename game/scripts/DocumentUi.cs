@@ -20,6 +20,8 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
     private Label _title = null!;
     private RichTextLabel _body = null!;
     private DocumentImageReader _images = null!;
+    private DocumentImageReader? _envelopeImages;
+    private bool InspectingEnvelope => _envelopeImages is { Visible: true };
     private Label _status = null!;
     private Button _close = null!;
     private Button _save = null!;
@@ -27,10 +29,12 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
     private VocabularyMargin _words = null!;
     private RuntimeBridge? _bridge;
     private CompiledDocumentContent? _document;
+    private bool _documentRecorded;
     private RuntimeBridge? _sourcePhotoInspectionBridge;
     private object? _sourcePhotoInspectionSession;
     private Func<bool>? _sourcePhotoInspectionCurrent;
     private Func<Task<bool>>? _sourcePhotoInspectionConfirm;
+    private Action? _sourcePhotoDismissed;
     private int _sourcePhotoInspectionRevision;
     private string _saveLabel = string.Empty;
     private Viewport? _refitViewport;
@@ -55,6 +59,7 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
 
     public override void _Ready()
     {
+        SetProcessInput(false);
         AddToGroup("document_ui");
         _foley = UiFoley.Attach(this);
         AddToGroup(AccessibilityPresentation.TargetGroup);
@@ -69,14 +74,13 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
         _save = GetNode<Button>("Screen/Document/Layout/Footer/Save");
         _saveLabel = _save.Text;
         _excerpts = SourceExcerptSelection.Attach(_body, _save);
-        var closeLabel = _close.Text;
         _words = new VocabularyMargin(_body.GetParent<Control>(), paper: true);
         _excerpts.SelectionModeChanged += selecting =>
         {
-            _close.Text = selecting ? "Закрыть" : closeLabel;
+            RefreshReaderHints();
             _words.SelectingExcerpt(selecting);
         };
-        _close.Pressed += Close;
+        _close.Pressed += Dismiss;
         _save.Pressed += SaveToJournal;
         BindRefitSignal();
         if (FindPlayer() is { } player)
@@ -89,8 +93,22 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
     {
         _accessibility = settings;
         RefitToViewport();
-        _documentView.Theme = UrmanUiTheme.Notebook;
+        var envelope = InspectingEnvelope;
+        _documentView.Theme = envelope ? UrmanUiTheme.For(settings) : UrmanUiTheme.Notebook;
+        _status.GetParent<Control>().Visible = !envelope;
+        _close.ThemeTypeVariation = envelope ? UrmanUiTheme.ChoiceButton : "";
         AccessibilityPresentation.ApplyToControl(_documentView, settings);
+        if (envelope)
+        {
+            if (settings.HighContrast) _documentView.RemoveThemeStyleboxOverride("panel");
+            else _documentView.AddThemeStyleboxOverride("panel",
+                UrmanUiTheme.PlateBox(UrmanUiTheme.NotebookCover.Darkened(.62f) with { A = .96f },
+                    marginX: UrmanUiTheme.Space.Xl, marginY: UrmanUiTheme.Space.M));
+            _title.AddThemeFontOverride("font", settings.HighContrast ? UrmanUiTheme.BodyBoldFont : UrmanUiTheme.TitleFont);
+            _title.AddThemeColorOverride("font_color", UrmanUiTheme.Colours(settings).Text);
+            return;
+        }
+        _title.RemoveThemeFontOverride("font");
         // ACT1-UI.4: documents are a world object — an old Soviet squared
         // exercise book in a brown cover (scene StyleBoxTexture). High contrast
         // trades the aged grid for a plain white page so nothing competes
@@ -129,11 +147,19 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
         _words.Apply(settings);
     }
 
+    public override void _Input(InputEvent inputEvent)
+    {
+        if (!_screen.Visible || FindPlayer() is not { } player) return;
+        var previous = player.CurrentInputDevice;
+        player.ObserveInputDevice(inputEvent);
+        if (previous != player.CurrentInputDevice) RefreshReaderHints();
+    }
+
     public override void _UnhandledInput(InputEvent inputEvent)
     {
         if (_screen.Visible && inputEvent.IsActionPressed("ui_cancel"))
         {
-            if (!_words.Collapse()) Close();
+            if (!_words.Collapse()) Dismiss();
             GetViewport().SetInputAsHandled();
         }
     }
@@ -152,9 +178,7 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
         _save.Visible = true;
         _save.Text = _saveLabel;
         _save.Disabled = false;
-        UiFoley.Play(_foley, "paper_open");
-        _screen.Visible = true;
-        SetPlayerModal(true);
+        ShowReader();
         _close.GrabFocus();
         // ACT1-LANG.2: reading a document auto-collects unknown Tatar words.
         _ = _words.BindAsync(bridge, document.Title + "\n" + SourceExcerptSelection.FormatPlainSourceText(document.BodyMarkdown), document.Id);
@@ -176,7 +200,7 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
     /// <summary>Inspects an original in place; only an explicit optional confirmation may publish its existing source action.</summary>
     internal bool OpenSourcePhotoInspection(RuntimeBridge bridge, string photoId, string imagePath,
         string title, string description, Func<bool> current, Func<Task<bool>>? confirm = null,
-        DocumentImageContent? comparison = null, string? comparisonCaption = null)
+        DocumentImageContent? comparison = null, string? comparisonCaption = null, Action? onDismissed = null)
     {
         if (!IsInsideTree() || !GodotObject.IsInstanceValid(bridge) || bridge.IsQueuedForDeletion()
             || !bridge.IsPhotoWorldsCampaign || bridge.SessionIdentity is not { } session || !current())
@@ -191,30 +215,48 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
         _sourcePhotoInspectionSession = session;
         _sourcePhotoInspectionCurrent = current;
         _sourcePhotoInspectionConfirm = confirm;
+        _sourcePhotoDismissed = onDismissed;
         bridge.RuntimeStateChanged += OnSourcePhotoInspectionRuntimeStateChanged;
         _bridge = bridge;
         _document = null;
         _excerpts.Clear();
         _title.Text = title;
         _body.Text = title == description ? title : title + "\n\n" + description;
-        _images.SetImages([new DocumentImageContent(photoId, imagePath, description)]);
-        if (comparison is not null) _images.CompareWith(comparison, comparisonCaption ?? title);
-        RefitToViewport();
-        var comparing = _images.ComparingImages;
-        _status.Text = comparing
+        var envelope = photoId is "P-WATER" or "P-HOUSE" && comparison is null && confirm is null
+            && bridge.ActiveSceneId == "urman.fullgame:scene/pw-home";
+        var reader = envelope ? EnvelopeReader() : _images;
+        reader.SetImages([new DocumentImageContent(photoId, imagePath, description)]);
+        if (comparison is not null) reader.CompareWith(comparison, comparisonCaption ?? title);
+        if (envelope) ApplyAccessibilitySettings(_accessibility);
+        else RefitToViewport();
+        var comparing = reader.ComparingImages;
+        _status.Text = envelope ? string.Empty : comparing
             ? confirm is null ? "Место съёмки уже отмечено." : "Если место совпадает, отметьте находку."
             : confirm is null
-            ? "Осмотр снимка · Esc — вернуться к месту"
-            : "Нажмите «Рассмотреть снимок», чтобы отметить находку · Esc — уйти без записи";
+            ? "Осмотр снимка"
+            : "Рассмотрите снимок, чтобы отметить находку.";
         _save.Visible = confirm is not null;
         _save.Disabled = confirm is null;
         _save.Text = confirm is null ? _saveLabel : comparing ? "Место совпадает" : "Рассмотреть снимок";
-        UiFoley.Play(_foley, "paper_open");
-        _screen.Visible = true;
-        SetPlayerModal(true);
-        _images.ShowPicture(true);
+        ShowReader();
+        reader.ShowPicture(true);
         (confirm is null ? _close : _save).GrabFocus();
         return true;
+    }
+
+    private DocumentImageReader EnvelopeReader()
+    {
+        // The album permanently arranges its controls below the print. Keep
+        // the document reader's text tabs and comparison controls intact.
+        _images.SetImages(null);
+        if (_envelopeImages is null)
+        {
+            _envelopeImages = DocumentImageReader.Attach(_body);
+            _envelopeImages.Name = "EnvelopePrint";
+            _envelopeImages.UseFamilyPhotoLayout();
+            _envelopeImages.ShowCanvasTooltip(false);
+        }
+        return _envelopeImages;
     }
 
     private void OnSourcePhotoInspectionRuntimeStateChanged()
@@ -245,7 +287,13 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
         _sourcePhotoInspectionSession = null;
         _sourcePhotoInspectionCurrent = null;
         _sourcePhotoInspectionConfirm = null;
+        _sourcePhotoDismissed = null;
         _sourcePhotoInspectionRevision++;
+        if (_envelopeImages is { } reader && GodotObject.IsInstanceValid(reader) && reader.IsInsideTree() && reader.Visible)
+        {
+            reader.SetImages(null);
+            ApplyAccessibilitySettings(_accessibility);
+        }
     }
 
     private async void SaveToJournal()
@@ -293,7 +341,8 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
             || !ReferenceEquals(session, _bridge?.SessionIdentity)) return;
         if (saved)
         {
-            _status.Text = $"Документ добавлен в журнал · Закройте документ, затем {JournalShortcutLabel()}";
+            _documentRecorded = true;
+            RefreshReaderHints();
             if (GetTree().GetFirstNodeInGroup("journal_ui") is JournalUi journalUi)
             {
                 journalUi.RefreshProjection();
@@ -304,6 +353,15 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
             _status.Text = "Не удалось записать документ в журнал";
             _save.Disabled = false;
         }
+    }
+
+    // Only the player's close button or ui_cancel finishes looking at a print.
+    // A replacement session or an unloaded room just clears the reader.
+    private void Dismiss()
+    {
+        var after = _sourcePhotoDismissed;
+        Close();
+        after?.Invoke();
     }
 
     private void Close()
@@ -322,10 +380,32 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
     private FirstPersonController? FindPlayer() =>
         GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
 
-    private void SetPlayerModal(bool open) => FindPlayer()?.SetModalOpen(open);
+    private void SetPlayerModal(bool open)
+    {
+        SetProcessInput(open);
+        FindPlayer()?.SetModalOpen(open);
+    }
 
-    private string JournalShortcutLabel() =>
-        InputBindingService.ActionHint("journal", FindPlayer()?.CurrentInputDevice == "gamepad");
+    private void ShowReader()
+    {
+        _documentRecorded = false;
+        RefreshReaderHints();
+        UiFoley.Play(_foley, "paper_open");
+        _screen.Visible = true;
+        SetPlayerModal(true);
+    }
+
+    private void RefreshReaderHints()
+    {
+        var gamepad = FindPlayer()?.CurrentInputDevice == "gamepad";
+        // While selecting, ui_cancel returns to the text instead of closing it.
+        var close = _sourcePhotoInspectionConfirm is null ? "Закрыть" : "Закрыть без записи";
+        var cancel = InputBindingService.ActionHint("ui_cancel", gamepad);
+        if (InspectingEnvelope && cancel == "[Escape]") cancel = "[Esc]";
+        _close.Text = _excerpts.Selecting ? close : $"{close} {cancel}";
+        if (_documentRecorded)
+            _status.Text = $"Документ добавлен в журнал · Закройте документ, затем {InputBindingService.ActionHint("journal", gamepad)}";
+    }
 
     private void RefitToViewport()
     {
@@ -341,7 +421,9 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
         }
 
         var comparing = _images is { ComparingImages: true };
-        var size = new Vector2(
+        var size = InspectingEnvelope
+            ? new Vector2(Mathf.Max(1f, viewport.X - 32f), Mathf.Max(1f, viewport.Y - 24f))
+            : new Vector2(
             Mathf.Max(1f, Mathf.Min(viewport.X * (comparing ? 0.92f : 0.72f),
                 (comparing ? 1560f : 860f) * Mathf.Clamp((float)_accessibility.TextScale, 0.8f, 1.6f))),
             Mathf.Max(1f, Mathf.Min(viewport.Y * 0.84f, viewport.Y - 24f)));

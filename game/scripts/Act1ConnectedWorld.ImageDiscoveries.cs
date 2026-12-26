@@ -37,10 +37,10 @@ public partial class Act1ConnectedWorld
 
     private void BuildAct1ImageDiscoveries()
     {
-        if (_observationGuards.Count != 0) return;
+        // The arrival sector already owns the two well interactions.
+        if (_observationGuards.ContainsKey(ObservationInteractionPrefix + "observe-bench-plank")) return;
         var street = (StyleBenchmarkZone)_zoneInstances["village_day"];
-        var core = GetNode<Node3D>("Act1CoreWorldGreybox");
-        BuildObservationQuestions(street, core);
+        BuildObservationQuestions(street);
         // The household observation binds once its final windows and the open yard gate exist.
         BuildSketchPlaceObservation((StyleBenchmarkZone)_zoneInstances["zirat_road"]);
         BuildCuriosityReturns(street);
@@ -51,20 +51,41 @@ public partial class Act1ConnectedWorld
             _observationRayExclusions.Add(target.GetRid());
     }
 
-    private void BuildObservationQuestions(StyleBenchmarkZone street, Node3D core)
+    private void BindWellObservation(StyleBenchmarkZone street, MeshInstance3D handle, Node3D detail,
+        MeshInstance3D hook, MeshInstance3D mitten)
     {
-        var well = ObservationExistingTarget("discover-arrival-insulated-well");
-        var hook = core.GetNode<Node3D>("MainStreet/DiscoveryArrivalWellDetail/PolishedHook");
-        var wellQuestion = ObservationTarget(street, "observe-well-tie", new(1.6f, 1.7f, 1.2f), well.GlobalPosition);
+        var well = DiscoveryTarget(street, "arrival-insulated-well", WellDetailSize, street.ToLocal(hook.GlobalPosition), true);
+        var wellQuestion = ObservationTarget(street, "observe-well-tie", WellDetailSize, mitten.GlobalPosition);
         wellQuestion.DialogueId = "urman.chapter1:dialogue/well_observation";
-        ObserveGuard(wellQuestion, "Подойти к варежке и посмотреть на её крепление.",
-            camera => ObservationNear(camera, wellQuestion.GlobalPosition, 3.2f));
+        // FitYardSweepWell seats the bucket after the household has moved.
+        // The cached street already supplies the same final handle transform.
+        _fitArrivalWell = () =>
+        {
+            detail.GlobalPosition = handle.GlobalPosition;
+            well.GlobalPosition = hook.GlobalPosition - Vector3.Up * .08f;
+            wellQuestion.GlobalPosition = mitten.GlobalPosition + Vector3.Up * .05f;
+            well.SetMeta("observationReferenceEye", hook.GlobalPosition + new Vector3(0, .35f, -1.5f));
+            well.SetMeta("observationLookAt", hook.GlobalPosition);
+        };
+        bool InYard(Camera3D camera) => camera.GlobalPosition.X < BabaiFenceX
+            && ObservationMeshPresent(handle, camera) && ObservationMeshPresent(mitten, camera)
+            && ObservationMeshPresent(hook, camera);
+        // The small cached street never joins the full world's group, so
+        // RuntimeBridge cannot enforce its rear-view check on our behalf.
+        bool CanInspect(InteractionTarget target) => IsInGroup("act1_connected_world")
+            ? GetViewport().GetCamera3D() is { } camera && InYard(camera)
+            : CanUseObservationInteraction(target.InteractionId);
+        well.PresentationGate = () => CanInspect(well);
+        wellQuestion.PresentationGate = () => CanInspect(wellQuestion);
+        ObserveGuard(wellQuestion, "", camera => InYard(camera)
+            && ObservationNear(camera, mitten.GlobalPosition, 3.2f));
         ObserveGuard(well, "Спереди крепления не видно. Обойди колодец и посмотри на крючок сзади.",
-            camera => camera.GlobalPosition.Z < hook.GlobalPosition.Z - .30f
+            camera => InYard(camera) && camera.GlobalPosition.Z < hook.GlobalPosition.Z - .30f
                 && ObservationNear(camera, hook.GlobalPosition, 2.8f));
-        well.SetMeta("observationReferenceEye", hook.GlobalPosition + new Vector3(0, .35f, -1.5f));
-        well.SetMeta("observationLookAt", hook.GlobalPosition);
+    }
 
+    private void BuildObservationQuestions(StyleBenchmarkZone street)
+    {
         var bench = ObservationExistingTarget("discover-zirat-outer-rest-bench");
         var benchQuestion = ObservationTarget(street, "observe-bench-plank", new(1.9f, .20f, .52f), bench.GlobalPosition);
         benchQuestion.DialogueId = "urman.chapter1:dialogue/bench_observation";
@@ -285,7 +306,9 @@ public partial class Act1ConnectedWorld
     private void BuildCuriosityReturns(StyleBenchmarkZone street)
     {
         var sign = ObservationExistingTarget("discover-main-street-sign-reverse");
-        var words = ObservationTarget(street, "return-local-words", new(1.35f, .95f, .80f), sign.GlobalPosition);
+        var words = ObservationTarget(street, "return-local-words", SignFaceSize, sign.GlobalPosition);
+        words.GlobalBasis = sign.GlobalBasis;
+        words.PresentationGate = sign.PresentationGate;
         words.DialogueId = "urman.chapter1:dialogue/local_words_return";
         ObserveGuard(words, "Вернись к обороту указателя: слово «юл» нужно прочитать здесь, а «өй» — на домашней карточке.",
             camera => ObservationNear(camera, words.GlobalPosition, 3f));

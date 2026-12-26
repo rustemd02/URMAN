@@ -120,7 +120,8 @@ public partial class Act1ConnectedWorld
     // Small local batches preserve culling. A post at a panel joint is emitted
     // once, including at the junction between the ravine and the gorge.
     private static void AddBankGuard(Node3D owner, StaticBody3D body, string name, float from, float to,
-        Func<float, Vector2> station, bool firstPost = true, float startInset = 0f, float endInset = 0f)
+        Func<float, Vector2> station, bool firstPost = true, float startInset = 0f, float endInset = 0f,
+        bool bordersPhotoTrail = false)
     {
         // Plot fences query the bounds of each ravine panel. Keep those
         // bounds tight around bends by the gardens.
@@ -147,10 +148,11 @@ public partial class Act1ConnectedWorld
                 var upright = new Basis(across, Vector3.Up, across.Cross(Vector3.Up));
                 var length = a.DistanceTo(b);
                 var mid = (a + b) * .5f;
+                const float postWidth = .146f;
                 void Post(Vector3 at)
                 {
                     var top = 1.18f + .043f * Mathf.Sin(at.X * 1.7f + at.Z * .87f);
-                    var size = new Vector3(.146f, top + .17f, .146f);
+                    var size = new Vector3(postWidth, top + .17f, postWidth);
                     TimberHomeStyle.AppendChamferedBox(tool,
                         new Transform3D(upright * Basis.FromScale(size), at - origin + Vector3.Up * ((top - .17f) * .5f)), .009f);
                 }
@@ -179,11 +181,18 @@ public partial class Act1ConnectedWorld
                 }
                 var trimA = bay == 0 ? startInset : 0f;
                 var trimB = bay == bays - 1 ? endInset : 0f;
+                // Along the photo trail a tilted box leaves its high corner
+                // beyond the next post, pinning the capsule against the slope.
+                // Keep the ends plumb and cover the full rise between feet.
+                var plumb = bordersPhotoTrail && mid.Z >= PhotoBankApproachEntryZ;
+                var contactSize = plumb
+                    ? new Vector3(postWidth, 1.31f + Mathf.Abs(b.Y - a.Y), (b - a).Dot(upright.Z) + .04f)
+                    : new Vector3(BankGuardWidth, 1.31f, length + .105f - trimA - trimB);
                 body.AddChild(new CollisionShape3D
                 {
                     Name = $"{name}Contact{bay}",
-                    Transform = new Transform3D(frame, mid + Vector3.Up * .54f + axis * ((trimA - trimB) * .5f)),
-                    Shape = new BoxShape3D { Size = new(BankGuardWidth, 1.31f, length + .105f - trimA - trimB) }
+                    Transform = new Transform3D(plumb ? upright : frame, mid + Vector3.Up * .54f + axis * ((trimA - trimB) * .5f)),
+                    Shape = new BoxShape3D { Size = contactSize }
                 });
                 a = b;
             }

@@ -100,10 +100,47 @@ public partial class Act1ConnectedWorld
         return false;
     }
 
+    // The clinic yard has a second way out even when the latch is shut.
+    // Follow the service lane between the shed and the fence, then clear the
+    // east edge of the movable crate before turning towards the road.
+    private bool TryGetClinicYardReturn(Vector2 position, out Vector2 next, out string label)
+    {
+        next = default;
+        label = "На дорогу у ФАПа";
+        var x = position.X;
+        var z = position.Y;
+        if (x is < 33.25f or >= 42.55f || z is < -33.6f or >= -26.4f) return false;
+        if (z >= -27f)
+        {
+            // Already on the street side. Do not send the player back inside.
+            if (x >= 39f) return false; // The crate pocket has its own recovery below.
+            next = new(x, -24.4f);
+        }
+        else if (_fapServicePathFound == true && x < 35.3f)
+        {
+            next = Mathf.Abs(x - 34.5f) > .65f && z < -27.45f
+                ? new(34.5f, -27.85f) : new(34.5f, -24.4f);
+        }
+        else if (x < 41.5f && (z < -28.8f || z > -28.15f))
+        {
+            // A save can resume against both faces of the closed corner.
+            // Aim away from the west fence as well as away from the leaf.
+            next = new(Mathf.Max(x, 34.5f), -28.4f);
+            label = "Между сараем и оградой";
+        }
+        else
+        {
+            next = new(PhotoBankTrailLandingX, -28.4f);
+            label = "К выходу со двора ФАПа";
+        }
+        return true;
+    }
+
     internal bool TryGetPhotoBankTrailWaypoint(Vector3 playerPosition, Vector3 destination,
-        out Vector3 waypoint, out string label, bool returning = false)
+        out Vector3 waypoint, out string label, out float? routeDistance, bool returning = false)
     {
         waypoint = default;
+        routeDistance = null;
         label = returning ? "К дороге вдоль берега" : "Тропа к старым мосткам";
         var z = playerPosition.Z;
         var position = new Vector2(playerPosition.X, z);
@@ -115,14 +152,23 @@ public partial class Act1ConnectedWorld
         if (returning && (position.X <= 1f || z < PhotoBankApproachEntryZ - 4f)) return false;
         var onApproach = returning ? z < PhotoBankTrailStartZ - .5f
             : z >= destination.Z + 4f && z <= PhotoBankTrailStartZ + 2f;
-        if (TryGetBankYardExit(position, out next, out var exitLabel))
+        if (returning && TryGetClinicYardReturn(position, out next, out var clinicLabel))
+            label = clinicLabel;
+        else if (TryGetBankYardExit(position, out next, out var exitLabel))
             label = exitLabel;
-        else if (z >= -26.85f && z < -25.75f && position.X is >= 39f and < 42.55f)
+        else if (!returning && z >= -27f && z <= -23.5f && position.X is >= 40.6f and < 42.55f)
         {
-            // The fence ends only 41 cm from the service crate. Step back out
-            // of that pocket before aiming diagonally at the foot of the bridge.
+            // The last fence post is at x=40.5. Pass the crate on its
+            // street side, then join the trail without retracing the road.
+            next = new(PhotoBankTrailLandingX, Mathf.Clamp(z, -26.15f, PhotoBankTrailStartZ));
+            label = "Вход на береговую тропу";
+        }
+        else if (z >= -27f && z < -26.30f && position.X is >= 33.25f and < 42.55f)
+        {
+            // Cover the street side of the whole service fence up to the
+            // crate. A straight bearing to the piles cuts through this fence.
             next = new(position.X, -25f);
-            label = "Отойдите от ящика на дорогу";
+            label = "Отойдите от ограды на дорогу";
         }
         else if (!returning && z >= -26.85f && z <= -23.5f && position.X is > 43.9f and <= 46f)
         {
@@ -140,17 +186,12 @@ public partial class Act1ConnectedWorld
             while (first + step >= 0 && first + step < BankTrailAxis.Length
                 && (z - BankTrailAxis[first].Y) * step < 1.25f)
                 first += step;
-            next = BankTrailAxis[NextStreetBend(BankTrailAxis, position, first, returning)];
+            var bend = NextStreetBend(BankTrailAxis, position, first, returning);
+            next = BankTrailAxis[bend];
+            routeDistance = RemainingDistance(BankTrailAxis, bend);
         }
         else if (!returning && z < destination.Z + 4f && playerPosition.X >= trailX - 2f)
             return false; // The actual interaction now owns the last metres.
-        else if (!returning && z >= -26.85f && z <= -23.5f && playerPosition.X >= 40.6f && playerPosition.X < trailX - .65f)
-        {
-            // Recover an arrival at the old trail/rail corner north of EX02.
-            // Go east before heading south, rather than steering into the crate.
-            next = new(PhotoBankTrailLandingX, PhotoBankTrailStartZ);
-            label = "Вход на береговую тропу";
-        }
         else if (z >= -26.4f && z <= -22f && playerPosition.X >= -2f && playerPosition.X <= PhotoBankTrailLandingX + 1f)
         {
             var closest = float.PositiveInfinity;
@@ -169,7 +210,11 @@ public partial class Act1ConnectedWorld
             var end = returning ? segment : segment + 1;
             if (position.DistanceSquaredTo(PhotoBankCrossStreet[end]) < .8f * .8f)
                 end = Mathf.Clamp(end + (returning ? -1 : 1), 0, PhotoBankCrossStreet.Length - 1);
-            if (closest > 1.2f * 1.2f)
+            // Walking in the wheel tracks is still on the road. Only steer
+            // back to its centre from the verges, and keep the crate guard above.
+            // The outside boot can be on the shoulder with the other still
+            // in the ploughed 1.9 m half-width of the clinic road.
+            if (closest > 2.2f * 2.2f)
             {
                 next = projected;
                 label = "На дорогу у ФАПа";
@@ -178,6 +223,7 @@ public partial class Act1ConnectedWorld
             {
                 end = NextStreetBend(PhotoBankCrossStreet, position, end, returning);
                 next = PhotoBankCrossStreet[end];
+                routeDistance = RemainingDistance(PhotoBankCrossStreet, end);
                 label = returning ? "По дороге мимо ФАПа к Тукая"
                     : end == PhotoBankCrossStreet.Length - 1 ? "Поворот на тропу к мосткам" : "Мимо ФАПа к берегу";
             }
@@ -206,6 +252,16 @@ public partial class Act1ConnectedWorld
 
         waypoint = new Vector3(next.X, AgentBAct1HeightField.CollisionGround(next.X, next.Y) + .05f, next.Y);
         return true;
+
+        // Aim at the visible bend, but count down to the named destination.
+        float RemainingDistance(Vector2[] path, int bend)
+        {
+            var metres = position.DistanceTo(path[bend]);
+            var step = returning ? -1 : 1;
+            for (var i = bend + step; i >= 0 && i < path.Length; i += step)
+                metres += path[i - step].DistanceTo(path[i]);
+            return metres;
+        }
     }
 
     private static bool TryPhotoBankMainStreetX(float z, out float x)
@@ -259,6 +315,10 @@ public partial class Act1ConnectedWorld
 
         var sourceRandom = new Random(20261017);
         Vector3 nearPileTop = default;
+        var landingDatum = 0f;
+        // The individual timbers remain the observation targets. Only the
+        // exposed end grain is shared, in the bank's coordinate system.
+        var timbers = new BankTimbers(Vector3.Left);
         for (var pile = 0; pile < 7; pile++)
         {
             var sourceX = sourcePileOriginX - .62f * pile;
@@ -267,13 +327,16 @@ public partial class Act1ConnectedWorld
             var floor = AgentBAct1HeightField.CollisionGround(mapped.X, mapped.Y);
             var sourceAboveWater = .28f + (float)sourceRandom.NextDouble() * .34f;
             var winterIceDatum = Mathf.Max(floor, (float)AgentBAct1HeightField.Ground(mapped.X, mapped.Y)) + .14f;
-            var topY = winterIceDatum + sourceAboveWater;
+            // The first three piles supported the same landing. Their tops
+            // used to follow the steep riverbed down behind the bank fence.
+            if (pile == 0) landingDatum = winterIceDatum;
+            var topY = (pile < 3 ? Mathf.Max(landingDatum, winterIceDatum) : winterIceDatum) + sourceAboveWater;
             var sourceTilt = new Vector3(
                 4f * ((pile % 3) - 1),
                 20f * pile,
                 5f + 4f * ((pile % 4) - 1.5f));
             var actualTop = AddPhotoBankPile(bank, $"OldApproachPile{pile + 1}",
-                mapped.X, mapped.Y, floor - .25f, topY, sourceTilt);
+                mapped.X, mapped.Y, floor - .25f, topY, sourceTilt, timbers);
             if (pile == 0) nearPileTop = actualTop;
         }
 
@@ -287,8 +350,9 @@ public partial class Act1ConnectedWorld
             var centerY = winterIceDatum + .10f + board * .04f;
             var sourceRotation = new Vector3(56f + board * 6f, 24f - board * 9f, 14f);
             AddPhotoBankBrokenBoard(bank, $"OldApproachBrokenBoard{board + 1}",
-                new Vector3(mapped.X, centerY, mapped.Y), sourceRotation);
+                new Vector3(mapped.X, centerY, mapped.Y), sourceRotation, timbers);
         }
+        timbers.AddCuts(bank, PainterlyMaterialLibrary.ForColor("a37c54", "wood_cut", sheltered: true));
 
         var entryMarker = new Marker3D
         {
@@ -459,8 +523,29 @@ public partial class Act1ConnectedWorld
         surface.AddVertex(position);
     }
 
+    // Both banks show the same wreck from opposite sides. The split faces
+    // the walking bank and all the exposed end grain shares one surface.
+    internal sealed class BankTimbers(Vector3 towardsBank)
+    {
+        private readonly BabaiShellSurface _cuts = new(144);
+
+        internal ArrayMesh Pile(Transform3D pose, float height) =>
+            PhotoBankPileMesh(pose, height, towardsBank, _cuts);
+
+        internal ArrayMesh Board(Transform3D pose, Vector3 size) =>
+            PhotoBankBrokenBoardMesh(pose, size, _cuts);
+
+        internal void AddCuts(Node3D bank, Material wood) => bank.AddChild(new MeshInstance3D
+        {
+            Name = "BankTimberCuts",
+            Mesh = _cuts.Build(),
+            MaterialOverride = wood,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
+    }
+
     private static Vector3 AddPhotoBankPile(Node3D parent, string name,
-        float x, float z, float bottomY, float topY, Vector3 sourceRotationDegrees)
+        float x, float z, float bottomY, float topY, Vector3 sourceRotationDegrees, BankTimbers timbers)
     {
         var height = topY - bottomY;
         var center = new Vector3(x, bottomY + height * .5f, z);
@@ -470,13 +555,7 @@ public partial class Act1ConnectedWorld
         {
             Name = name,
             Transform = pose,
-            Mesh = new CylinderMesh
-            {
-                TopRadius = .12f,
-                BottomRadius = .155f,
-                Height = height,
-                RadialSegments = 6
-            },
+            Mesh = timbers.Pile(pose, height),
             MaterialOverride = PainterlyMaterialLibrary.ForColor("514132", "wood")
         };
         visual.SetMeta("physicalSubject", "single salvaged timber pile from the old approach, embedded in the winter ravine ice");
@@ -503,8 +582,67 @@ public partial class Act1ConnectedWorld
         return center + basis.Y.Normalized() * (height * .5f);
     }
 
+    private static ArrayMesh PhotoBankPileMesh(Transform3D pose, float height, Vector3 towardsBank, BabaiShellSurface cuts)
+    {
+        const int count = 12;
+        var wood = new BabaiShellSurface(42);
+        var top = Vector3.Up * (height * .5f);
+        var bankSide = pose.Basis.Inverse() * towardsBank;
+        var split = (count + Mathf.FloorToInt(Mathf.Atan2(bankSide.Z, bankSide.X) * count / Mathf.Tau)) % count;
+        (Vector3 Foot, Vector3 Rim, Vector3 Cap) Section(int i)
+        {
+            var angle = (i % count) * Mathf.Tau / count;
+            var radial = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+            var wear = Mathf.Sin(3f * angle + pose.Origin.Z * 4f);
+            // Snow stays on the exposed centre. A chipped bevel leaves an
+            // irregular band of end grain inside the old 12 cm head radius.
+            return (radial * .155f - top, radial * .12f + top - Vector3.Up * (.019f + .008f * wear),
+                radial * (.081f + .013f * wear + .006f * Mathf.Cos(angle)) + top - Vector3.Up * .003f);
+        }
+
+        void Bevel(Vector3 a, Vector3 b, Vector3 c, Vector3 d) =>
+            cuts.Quad(pose * a, pose * b, pose * c, pose * d, pose.Basis.Y, pose * top);
+
+        var a = Section(0);
+        for (var i = 0; i < count; i++)
+        {
+            var b = Section(i + 1);
+            var outward = (a.Foot + b.Foot + 2f * top).Normalized();
+            wood.Quad(-top, a.Foot, b.Foot, -top, Vector3.Down);
+            wood.Quad(top, a.Cap, b.Cap, top, Vector3.Up);
+            if (i != split)
+            {
+                wood.Quad(a.Foot, b.Foot, b.Rim, a.Rim, outward);
+                Bevel(a.Rim, b.Rim, b.Cap, a.Cap);
+            }
+            else
+            {
+                // A drying split tapers shut down the shaft. Its two inner
+                // faces catch different light without a painted black stripe.
+                var middle = (a.Rim + b.Rim) * .5f;
+                var tip = middle.Lerp((a.Foot + b.Foot) * .5f, .29f / height);
+                var left = a.Rim.Lerp(b.Rim, .39f);
+                var right = a.Rim.Lerp(b.Rim, .61f);
+                var notch = middle - outward * .016f;
+                var grain = (a.Cap + b.Cap) * .5f;
+                var tangent = b.Rim - a.Rim;
+                wood.Quad(a.Foot, b.Foot, tip, a.Foot, outward);
+                wood.Quad(a.Foot, tip, left, a.Rim, outward);
+                wood.Quad(b.Foot, b.Rim, right, tip, outward);
+                wood.Quad(tip, left, notch, tip, tangent);
+                wood.Quad(tip, notch, right, tip, -tangent);
+                Bevel(a.Rim, left, grain, a.Cap);
+                Bevel(left, notch, grain, left);
+                Bevel(notch, right, grain, notch);
+                Bevel(right, b.Rim, b.Cap, grain);
+            }
+            a = b;
+        }
+        return wood.Build();
+    }
+
     private static void AddPhotoBankBrokenBoard(Node3D parent, string name,
-        Vector3 center, Vector3 sourceRotationDegrees)
+        Vector3 center, Vector3 sourceRotationDegrees, BankTimbers timbers)
     {
         var basis = ReflectOldApproachBasis(sourceRotationDegrees);
         var pose = new Transform3D(basis, center);
@@ -513,8 +651,8 @@ public partial class Act1ConnectedWorld
         {
             Name = name,
             Transform = pose,
-            Mesh = new BoxMesh { Size = size },
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("514132", "wood")
+            Mesh = timbers.Board(pose, size),
+            MaterialOverride = PainterlyMaterialLibrary.ForColor("806f5c", "wood")
         };
         visual.SetMeta("physicalSubject", "one of the four broken diagonal boards preserved from the old bank approach");
         parent.AddChild(visual);
@@ -535,6 +673,50 @@ public partial class Act1ConnectedWorld
             Shape = new BoxShape3D { Size = size }
         });
         parent.AddChild(body);
+    }
+
+    private static ArrayMesh PhotoBankBrokenBoardMesh(Transform3D pose, Vector3 size, BabaiShellSurface cuts)
+    {
+        var half = size * .5f;
+        var upEnd = pose.Basis.Z.Y > 0f ? 1f : -1f;
+        var wear = 1f + .21f * Mathf.Sin(pose.Origin.X * 5.2f);
+        // Only the two corners of the higher end have splintered. The
+        // centre line used by the observation rays spans the full 1.5 m.
+        ReadOnlySpan<Vector2> profile =
+        [
+            new(-half.X, .124f * wear), new(-.064f, .028f), new(-.051f, .062f * wear),
+            new(-.031f, 0), new(.026f, 0), new(.045f, .079f / wear),
+            new(.061f, .036f), new(half.X, .103f / wear)
+        ];
+        var wood = new BabaiShellSurface(25);
+        var down = Vector3.Down * size.Y;
+        // From the bank the tilted boards are almost edge-on. Let each
+        // break run a short, tapering distance along the exposed edge.
+        void Edge(Vector3 heel, Vector3 end, Vector3 normal)
+        {
+            var start = end.Lerp(heel, (normal.X < 0f ? .26f : .15f) * wear);
+            var chip = end + down * .44f;
+            wood.Quad(heel, start, chip, heel + down, normal);
+            wood.Quad(heel + down, chip, end + down, heel + down, normal);
+            cuts.Quad(pose * start, pose * end, pose * chip, pose * start, pose.Basis * normal, pose * end);
+        }
+        for (var i = 1; i < profile.Length; i++)
+        {
+            var a = profile[i - 1];
+            var b = profile[i];
+            var heelA = new Vector3(a.X, half.Y, -upEnd * half.Z);
+            var heelB = new Vector3(b.X, half.Y, -upEnd * half.Z);
+            var endA = new Vector3(a.X, half.Y, upEnd * (half.Z - a.Y));
+            var endB = new Vector3(b.X, half.Y, upEnd * (half.Z - b.Y));
+            wood.Quad(heelA + down, heelB + down, endB + down, endA + down, Vector3.Down);
+            wood.Quad(heelA, heelB, heelB + down, heelA + down, Vector3.Forward * upEnd);
+            if (i == 1) Edge(heelA, endA, Vector3.Left);
+            if (i == profile.Length - 1) Edge(heelB, endB, Vector3.Right);
+            cuts.Quad(pose * endA, pose * endB, pose * (endB + down), pose * (endA + down),
+                pose.Basis.Z * upEnd, pose * new Vector3(0, 0, upEnd * half.Z));
+            wood.Quad(heelA, heelB, endB, endA, Vector3.Up);
+        }
+        return wood.Build();
     }
 
     private static Basis ReflectOldApproachBasis(Vector3 sourceRotationDegrees)

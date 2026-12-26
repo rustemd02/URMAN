@@ -144,8 +144,13 @@ def build_response_actions(bpy, rig, target_socket, right_hand_target,
 
     def root_at(clip, t):
         t = min(1.0, max(0.0, t))
+        # Lift the arm one short step shy of the apron. Take the last
+        # step only after the forearm clears the table edge.
+        approach = points["pickup_root"] - Vector((.136, 0, 0))
         if clip == "enter":
-            return _mix(points["entry_root"], points["pickup_root"], t)
+            return _mix(points["entry_root"], approach, t)
+        if clip == "take":
+            return _mix(approach, points["pickup_root"], (t - .38) / .30)
         if clip == "carry":
             if t < .16:
                 return points["pickup_root"].copy()
@@ -155,8 +160,8 @@ def build_response_actions(bpy, rig, target_socket, right_hand_target,
                 return _mix(points["corridor_root"], points["place_root"], (t - .55) / .39)
             return points["place_root"].copy()
         if clip == "leave":
-            # Release/withdraw beside the shelf before the first walking step.
-            return _mix(points["place_root"], points["exit_root"], (t - .20) / .80)
+            # Start stepping back as the fingers release the rim.
+            return _mix(points["place_root"], points["exit_root"], (t - .06) / .94)
         return points["pickup_root" if clip == "take" else
                       "place_root" if clip == "place" else "exit_root"].copy()
 
@@ -212,14 +217,15 @@ def build_response_actions(bpy, rig, target_socket, right_hand_target,
         return 0.0
 
     def gait(clip, t, duration):
-        # World-space stance contacts are fixed until toe-off. The swing foot
+        # Target a planted foot within reach until toe-off. The swing foot
         # clears the floor; pelvis settles at both ends instead of snapping.
-        walking = clip in ("enter", "carry", "leave")
+        walking = clip in ("enter", "take", "carry", "leave")
         envelope = min(_smooth(t / .10), _smooth((1.0 - t) / .10)) if walking else 0.0
         speed = (root_at(clip, t + .005) - root_at(clip, t - .005)).length / .01
         amount = envelope * min(1.0, speed / .12)
         rig.pose.bones["BichuraPelvis"].location.y = -.012 * amount
-        cycle = 12.0 / duration
+        # A long sidestep overstretches the short legs on the return.
+        cycle = (9.0 if clip in ("carry", "leave") else 12.0) / duration
         duty = .64
         for side, phase in (("R", 0.0), ("L", .5)):
             ankle, pole, offset = feet[side]
@@ -233,7 +239,12 @@ def build_response_actions(bpy, rig, target_socket, right_hand_target,
                 swing = (local - duty) / (1.0 - duty)
                 contact = _mix(contact, next_contact, swing)
                 contact.z += .032 * math.sin(math.pi * swing)
-            ankle.location = (rig.location + offset).lerp(contact, amount)
+            # Keep each ankle on its side of the hips during the sidestep.
+            stance = rig.location + offset
+            stride = contact - stance
+            stride.x = min(.074, max(-.074, stride.x))
+            stride.y = min(.092, max(-.092, stride.y))
+            ankle.location = stance + stride * amount
             pole.location = rig.location + offset + Vector((0, .40, .18))
             left_arm = rig.pose.bones["BichuraUpperArm_L"]
             left_arm.rotation_euler.x = .13 * math.sin(t / cycle * math.tau) * amount
@@ -275,6 +286,12 @@ def build_response_actions(bpy, rig, target_socket, right_hand_target,
             for digit in ("Thumb", "Index", "Middle", "Ring", "Little"):
                 for segment, fraction in ((1, 1.0), (2, .7), (3, .45)):
                     rig.pose.bones[f"Bichura{digit}_{segment:02d}_R"].rotation_euler.x = amount * fraction
+            # Keep the gaze on the cup through the lift and put-down.
+            gaze = (_smooth(t / .70) if clip == "enter" else
+                    1.0 - _smooth((t - .12) / .32) if clip == "leave" else
+                    0.0 if clip == "idle" else 1.0)
+            rig.pose.bones["BichuraHead"].rotation_euler.y = -.73 * gaze
+            rig.pose.bones["BichuraNeck"].rotation_euler.y = -.21 * gaze
             # Body breathing is deliberately quiet; idle closes exactly for looping.
             rig.pose.bones["BichuraChest"].rotation_euler.x = .007 * math.sin(t * math.tau)
             rig.keyframe_insert(data_path="location", frame=frame, group="RootMotion")
@@ -307,6 +324,36 @@ def build_response_actions(bpy, rig, target_socket, right_hand_target,
     for action in control_actions:
         if action.users == 0:
             bpy.data.actions.remove(action)
+    # Retain the baked IK end points but remove the solver's roll around
+    # each long bone. Axial twists pinch cloth and ankles under linear skinning.
+    chains = [("BichuraThigh_" + side, "BichuraShin_" + side, "BichuraFoot_" + side)
+              for side in ("R", "L")]
+    chains.append(("BichuraUpperArm_R", "BichuraForearm_R", "BichuraHand_R"))
+
+    def basis_from_rest(bone):
+        return bone.matrix.to_3x3() @ bone.bone.matrix_local.to_3x3().transposed()
+
+    for clip, (action, start, end) in actions.items():
+        rig.animation_data.action = action
+        previous = {}
+        for frame in range(start, end + 1):
+            scene.frame_set(frame)
+            bpy.context.view_layer.update()
+            for chain in chains:
+                parent = basis_from_rest(rig.pose.bones[chain[0]].parent)
+                for name in chain:
+                    bone = rig.pose.bones[name]
+                    rest = bone.bone.matrix_local.to_3x3()
+                    rotation = (basis_from_rest(bone) if name == chain[-1] else
+                                rest.col[1].rotation_difference(bone.vector).to_matrix())
+                    delta = rest.transposed() @ parent.transposed() @ rotation @ rest
+                    angles = (delta.to_euler("XYZ", previous[name]) if name in previous
+                              else delta.to_euler("XYZ"))
+                    previous[name] = angles.copy()
+                    bone.rotation_euler = angles
+                    bone.keyframe_insert(data_path="rotation_euler", frame=frame)
+                    parent = rotation
+        _linear_keys(action)
     action, _, end = actions["take"]
     rig.animation_data.action = action
     scene.frame_set(end)

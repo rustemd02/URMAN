@@ -29,7 +29,10 @@ public partial class W02Controller
                 vec3 broad = texture(sward, mat2(vec2(.091, .065), vec2(-.065, .091)) * p + warp).rgb;
                 vec3 blades = texture(sward, p * .37 - warp).rgb;
                 vec3 soil = texture(earth, p * .29 + vec2(.12, -.16) * bank_position.y + warp).rgb;
-                float distant = smoothstep(.052, .26, span);
+                // A grazing meadow can cover a metre per pixel just beyond
+                // the player's feet. Fade the broad wash by range instead,
+                // leaving the anisotropic mip chain to filter the texture.
+                float distant = .70 * smoothstep(14.0, 60.0, length(VERTEX));
                 broad = mix(broad, vec3(.072, .091, .041), distant);
                 float fine = 1.0 - smoothstep(.009, .064, span);
                 soil = mix(soil, vec3(.181, .128, .082), distant);
@@ -40,7 +43,8 @@ public partial class W02Controller
                 float wear = 1.0 - smoothstep(.19, .48, COLOR.a + grit + wash * .078);
                 // Exposed earth on the cut face. The same three samples also
                 // break up the grass at the edge of the trampled track.
-                float cut = smoothstep(.42, 1.20, fwidth(bank_position.y) / max(span, .001));
+                vec3 face = normalize(cross(dFdx(bank_position), dFdy(bank_position)));
+                float cut = 1.0 - smoothstep(.64, .92, abs(face.y));
                 vec3 dry = mix(meadow, soil * vec3(1.18, 1.12, .98) * (1.0 - .29 * cut),
                     max(cut, wear * .94));
                 float height = bank_position.y - river_level + grit;

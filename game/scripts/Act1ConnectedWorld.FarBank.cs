@@ -42,13 +42,12 @@ public partial class Act1ConnectedWorld
             : new("ravine-east-landing", north.Street, [end, landing], Mathf.Min(3.2f, north.Width));
     }
 
-    private static void AddFarBankQuarter(Node3D farBank)
+    private static void DrawFarBankRoads(Node3D farBank, FarBankRoad[] roads)
     {
-        var (roads, buildings, _) = FarBankPlot();
+        // Junction cuts and miters need the full district, including both approaches.
         var unified = new List<FarBankRoad>(roads) { VillagePlan.Current.WellWalk };
         if (FarBankBridgeApproach(roads) is { } approach) unified.Add(approach);
         DrawVillageLanes(farBank, "FarBankStreet_", unified);
-        foreach (var building in buildings) AddFarBankPublicBuilding(farBank, building);
     }
 
     /// <summary>A small one-storey public building: plastered walls on a plinth, a pitched

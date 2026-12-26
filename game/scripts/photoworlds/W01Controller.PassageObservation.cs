@@ -28,7 +28,8 @@ public partial class W01Controller
     private bool _forestComparisonCueValid;
     private InteractionTarget? _forestFieldPrintTarget;
     private bool _forestFieldPrintDispatching;
-    private const string ForestFieldPrintPrompt = "Сфотографировать Шурале";
+    private bool _shuraleQuestionPending;
+    internal const string ForestFieldPrintPrompt = "Сфотографировать Шурале";
 
     private void BuildForestFieldPrintTarget()
     {
@@ -66,7 +67,15 @@ public partial class W01Controller
         var enabled = IsForestFieldPrintActionPending();
         if (_shuraleTarget is { } subject && GodotObject.IsInstanceValid(subject)
             && _bridge is { } bridge && GodotObject.IsInstanceValid(bridge))
-            subject.Prompt = enabled ? ForestFieldPrintPrompt : bridge.ResolveText(ShuraleLabelTextId);
+        {
+            // Esc or Continue can land between unhooking the strap and D07.
+            // Keep the question on his face and the optional shot at the root.
+            _shuraleQuestionPending = bridge.PhotoWorldFactObserved(BagEncounterFactId)
+                && !bridge.AskedShuraleAboutPhotographer;
+            subject.Prompt = _shuraleQuestionPending ? "Спросить о снимке"
+                : enabled ? ForestFieldPrintPrompt
+                : bridge.AskedShuraleAboutPhotographer ? "Спросить ещё раз" : ShuralePrompt;
+        }
         if (target.PresentationEnabled != enabled) target.SetPresentationEnabled(enabled);
     }
 
@@ -167,9 +176,45 @@ public partial class W01Controller
         {
             var journal = InputBindingService.ActionHint("journal", player.CurrentInputDevice == "gamepad");
             player.NotifyTraversal($"{journal} Сравнить с семейным снимком");
+            ShowForestFieldPrint(bridge, session, player);
         }
         else if (!bridge.HasForestFieldPrint)
-            player.NotifyTraversal("Кадр не сохранился. Наведите его на Шурале.");
+            player.NotifyTraversal("Снимок не сохранился. Попробуйте ещё раз.");
+    }
+
+    private void ShowForestFieldPrint(RuntimeBridge bridge, object session, FirstPersonController player)
+    {
+        bool InView() => IsCurrentForestFieldPrintCapture(bridge, session, player)
+            && !player.ModalOpen && !GetTree().Paused && player.InteractionNoticeActive
+            && bridge.CapturePlayTimeBlocks() == RuntimeBridge.PlayTimeBlock.None;
+        if (!InView() || player.GetNodeOrNull<CanvasLayer>("Hud") is not { Visible: true } hud
+            || bridge.ForestFieldPrintThumbnail() is not { } thumbnail) return;
+
+        UiFoley.PlayWorld(this, player.GlobalPosition, "prints", -14f, 6f, 2f);
+        // The 1920-wide canvas scales the print to its native 160 × 90 at 720p.
+        var paper = new ColorRect
+        {
+            Name = "ForestFieldPrint", Color = new Color("ecdfc3"),
+            Modulate = _accessibility.ReducedMotion ? Colors.White : new Color(1f, 1f, 1f, 0f),
+            AnchorLeft = 1f, AnchorRight = 1f, AnchorTop = .68f, AnchorBottom = .68f,
+            OffsetLeft = -306, OffsetRight = -48, OffsetTop = -78, OffsetBottom = 87,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        hud.AddChild(paper);
+        paper.AddChild(new TextureRect
+        {
+            Texture = thumbnail, Position = new Vector2(9, 9), Size = new Vector2(240, 135),
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        });
+
+        // Keep checking under pause so a dismissed print never returns over the book.
+        var reveal = paper.CreateTween().SetPauseMode(Tween.TweenPauseMode.Process);
+        reveal.TweenMethod(Callable.From<float>(t =>
+        {
+            if (t >= 1f || !InView()) { paper.QueueFree(); return; }
+            if (!_accessibility.ReducedMotion)
+                paper.Modulate = new Color(1f, 1f, 1f, Mathf.Min(1f, Mathf.Min(t * 15f, (1f - t) * 9f)));
+        }), 0f, 1f, 1.8);
     }
 
     private bool IsCurrentForestFieldPrintCapture(RuntimeBridge bridge, object session,
@@ -252,8 +297,7 @@ public partial class W01Controller
             var exit = new Vector2(returnFrame.GlobalPosition.X, returnFrame.GlobalPosition.Z);
             if (position.DistanceSquaredTo(exit) < position.DistanceSquaredTo(entry))
             {
-                point = RootPassageApproachCue(returnFrame, portal: 1, playerPosition);
-                label = "Вернитесь через проход";
+                point = RootPassageApproachCue(returnFrame, 1, playerPosition, out label);
                 return true;
             }
         }
@@ -262,7 +306,7 @@ public partial class W01Controller
         // Outside it, keep the route cue at F11; inside it, point at a real
         // tableau landmark or the next unframed landmark while comparing.
         point = frame.GlobalPosition;
-        label = "За тремя стволами";
+        label = "Поляна за берёзой";
         var offset = playerPosition - frame.GlobalPosition;
         if (Math.Abs(offset.X) > 1.5f || Math.Abs(offset.Z) > 1.5f)
             return true;
@@ -461,8 +505,7 @@ public partial class W01Controller
             // A save may preserve feet on the far side without the live crossing proof.
             var returning = playerPosition.DistanceSquaredTo(exit.GlobalPosition)
                 < playerPosition.DistanceSquaredTo(entry.GlobalPosition);
-            point = RootPassageApproachCue(returning ? exit : entry, returning ? 1 : 0, playerPosition);
-            label = returning ? "Вернитесь по тропе" : "Тропа у сломанной сосны";
+            point = RootPassageApproachCue(returning ? exit : entry, returning ? 1 : 0, playerPosition, out label);
             return true;
         }
 
@@ -484,11 +527,24 @@ public partial class W01Controller
         return true;
     }
 
-    private Vector3 RootPassageApproachCue(Marker3D frame, int portal, Vector3 playerPosition)
+    private Vector3 RootPassageApproachCue(Marker3D frame, int portal, Vector3 playerPosition, out string label)
     {
         var position = frame.ToLocal(playerPosition);
-        var side = _rootLinkTrackedPortal == portal && _rootLinkPreviousPlaneSide != 0
-            ? _rootLinkPreviousPlaneSide : position.Z > 0f ? 1 : -1;
+        // A pause or a restore right on the seam can leave the tracker without
+        // a side. Only guide across once the player has established one.
+        if (_rootLinkTrackedPortal == portal && _rootLinkPreviousPlaneSide != 0
+            && IsInsideCrossingVolume(position))
+        {
+            label = "За поворот тропы";
+            return frame.ToGlobal(new Vector3(0, 0, -_rootLinkPreviousPlaneSide * RootPassageCueLookAhead));
+        }
+        label = Mathf.Abs(position.Z) <= RootPassagePlaneHalfDepth && Mathf.Abs(position.X) < 2.5f
+            ? "Встаньте на следы у сосны"
+            : portal == 1 ? "Вернитесь по тропе" : "Тропа у сосны";
+        // A sideways step over the plane outside the lane is not a crossing.
+        // Keep the rejoin point on the same set of prints as the player drifts
+        // either side of the centre or comes back from a save on the plane.
+        var side = position.Z > .40f ? 1 : -1;
         var mouth = side > 0 ? _rootPassageWalkExit : _rootPassageWalkEntry;
         var length = Mathf.Abs(mouth.Z);
         if (position.Z * side >= length + .5f) return frame.ToGlobal(mouth);
@@ -517,12 +573,7 @@ public partial class W01Controller
         // Rejoin before crossing. The physical portal still requires a genuine
         // change of side inside the original walkable volume, in either direction.
         if (nearest > 2.5f * 2.5f) return frame.ToGlobal(mouth);
-        if (!IsInsideCrossingVolume(position))
-        {
-            var ahead = Mathf.Max(.85f, distance - RootPassageCueLookAhead);
-            return frame.ToGlobal(RootPassageRibbonPoint(mouth, ahead));
-        }
-        return frame.ToGlobal(RootPassageRibbonPoint(side > 0 ? _rootPassageWalkEntry : _rootPassageWalkExit, .55f));
+        return frame.ToGlobal(RootPassageRibbonPoint(mouth, Mathf.Max(.85f, distance - RootPassageCueLookAhead)));
     }
 
     private static Vector3 RootPassageRibbonPoint(Vector3 mouth, float distance)
@@ -554,16 +605,14 @@ public partial class W01Controller
     }
 
     /// <summary>Crossing arms inspection; it does not itself award the finding.</summary>
-    private void ArmRootPassageObservation(float exitSide, FirstPersonController player)
+    private void ArmRootPassageObservation(float exitSide)
     {
+        // The live marker switches from walking to looking back as soon as the
+        // player clears the seam. A timed walking prompt would outlive that step.
         _rootPassageObservedExitSide = exitSide;
         _rootPassageSeenSubjects = 0;
         _rootPassageRestoredPose = null;
         _rootPassageObservationFailed = false;
-        if (exitSide != 0f && _bridge is { } bridge
-            && bridge.PhotoWorldFactObserved(ForestCameraBackFactId)
-            && !bridge.PhotoWorldFactObserved(ForestBeyondFrameFactId))
-            player.NotifyTraversal(RuntimeBridge.ForestBackInspectionCue);
     }
 
     private void TryObserveRootPassageBack()
@@ -704,7 +753,7 @@ public partial class W01Controller
             return;
         }
 
-        player.NotifyTraversal("Проход вывел меня за край снимка.");
+        player.NotifyTraversal("Те же три ствола… Как я с этой стороны оказался?");
     }
 
     private bool IsCurrentRootPassageObservation(RuntimeBridge bridge, object session, long generation)

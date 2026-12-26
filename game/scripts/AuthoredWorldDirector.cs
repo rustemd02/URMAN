@@ -142,6 +142,9 @@ public partial class AuthoredWorldDirector : Node3D
 
         yield return () =>
         {
+            // The campaign keeps only the extracted templates between visits.
+            // Live Studio upserts still own their original per-director cache.
+            if (_campaignTemplates is not null) _scenes.Clear();
             _campaignTemplates = null; // Later Studio upserts stay director-local.
             _contentReady = true;
             GD.Print($"authored-world: {_objects.Count} objects from {PlotDirectory}");

@@ -13,7 +13,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     private const string GroundScenePath = "res://assets/photoworlds/forest_ground/prologue-ground-f00-f16-v1.glb";
     private const string HeroRootTurnScenePath = "res://assets/photoworlds/hero_root/hero-root-turn-v1.glb";
     private const string F14OldRootSupportScenePath = "res://assets/photoworlds/hero_root/f14-old-root-support-v1.glb";
-    private const string BranchScenePath = "res://assets/photoworlds/branch/prologue-branch-v1.glb";
     private const string PhotoTableauScenePath = "res://assets/photoworlds/forest_entry/pforest-tableau-v1.glb";
     private const string FoliageKitScenePath = "res://assets/models/agent_b_act1/agentb_foliage_kit.glb";
     private const string ProloguePhotoTexturePath = "res://assets/textures/photobook/p-forest-front-v2.png";
@@ -21,7 +20,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     internal static IEnumerable<string> DynamicResourcePaths(bool includeForestEpisode)
     {
         yield return GroundScenePath;
-        yield return BranchScenePath;
         yield return ShuraleScenePath;
         yield return PhotoTableauScenePath;
         if (includeForestEpisode)
@@ -53,16 +51,12 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     private const string PrologueEndInteractionId = "urman.fullgame:interaction/pw-prologue-f03-end";
     private const string PrologueSkipInteractionId = "urman.fullgame:interaction/pw-prologue-skip";
     private const string PrologueSkipAction = "skip_prologue";
-    private const string ForestBranchInteractionId = "urman.fullgame:interaction/pw-forest-branch-move";
     private const string ForestCameraBackInteractionId = "urman.fullgame:interaction/pw-forest-group";
     private const string ForestCameraBackFactId = "forest_camera_back_seen";
     private const string ProloguePhotoSourceLabelTextId = "urman.fullgame:text/pw-label-prologue-photo-source";
     private const string PrologueEndLabelTextId = "urman.fullgame:text/pw-label-prologue-f03-end";
     private const string PrologueSkipLabelTextId = "urman.fullgame:text/pw-label-prologue-skip";
-    internal const string ForestCameraBackTextId = "urman.fullgame:text/pw-observation-forest-camera-back";
-    private const string BranchMoveAnimationName = "lift_and_place";
-    private const string BranchBlockingRestAnimationName = "rest_blocking";
-    private const string BranchMovedRestAnimationName = "rest_moved";
+    internal const string ForestCameraObservation = "Та самая берёза. Даже жердь на месте.";
     private const double ForestObservationPollSeconds = 0.2;
     private const float ForestStandingLaneHalfWidth = 1.05f;
     private const float RootPassageCenterHalfWidth = 0.72f;
@@ -154,7 +148,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     // F11 sees the exposed end; the middle lies behind the split birch.
     private static readonly Vector3 ForestCrossbarObservationHint = new(4.3f, 1.15f, 45.95f);
     private static readonly Vector3 ForestRootArchObservationHint = new(-6.2f, 1.85f, 46f);
-    private static readonly float BranchAcrossPathYaw = Mathf.RadToDeg(Mathf.Atan2(12f, 50f));
     private static readonly Vector3[] PrologueRouteNodes = { Vector3.Zero, BranchF01, PrologueF02, PrologueF03 };
     private static readonly Vector2 MainSpawnRouteF10 = new(0f, 35f);
     private static readonly Vector2 MainSpawnRouteF11 = new(14f, 48f);
@@ -230,10 +223,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     };
 
     private RuntimeBridge? _bridge;
-    private Node3D? _branchVisual;
-    private Node3D? _movingRoot;
-    private Node3D? _gripCenter;
-    private AnimationPlayer? _branchAnimation;
     private Node3D? _groundVisual;
     private Node3D? _forestVisual;
     private Node3D? _photoTableauVisual;
@@ -253,9 +242,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     private Vector3 _forestObservationFailedForward;
     private bool _forestObservationDispatching;
     private StaticBody3D? _groundBody;
-    private StaticBody3D? _leftRootBody;
-    private StaticBody3D? _rightRootBody;
-    private StaticBody3D? _movingBranchBody;
     private Node3D? _heroRootAtF12;
     private Node3D? _heroRootAtF13;
     private StaticBody3D? _heroRootContactAtF12;
@@ -275,13 +261,9 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     private object? _forestExitSessionIdentity;
     private int _forestExitPreviousPlaneSide;
     private bool _forestExitDispatching;
-    private InteractionTarget? _branchTarget;
     private InteractionTarget? _prologueEndTarget;
     private InteractionTarget? _prologueSkipTarget;
-    private string? _branchMoveInteractionId;
-    private string? _branchMoveSceneId;
-    private object? _branchMoveSession;
-    private bool _branchMoveInProgress, _branchCommitPending;
+    private bool _branchCommitPending;
     private Button? _prologueSkipButton;
     private FirstPersonController? _prologueHudOwner;
     private AccessibilitySettingsSnapshot _accessibility = AccessibilitySettingsSnapshot.Default;
@@ -293,7 +275,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     {
         AddToGroup(AccessibilityPresentation.TargetGroup);
         BuildGround();
-        BuildBranch();
         BuildPrologueTracks();
         BuildPhotoTableau();
         BuildForestPhotoComparisonTarget();
@@ -312,9 +293,9 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     internal void PrepareForestEpisode()
     {
         if (ForestEpisodeReady) return;
+        BuildRootPassage();
         EnsureForestBackground();
         BuildForestExitTrail();
-        BuildRootPassage();
         BuildF14OldRootSupport();
         BuildBagPresentation();
         BuildShuralePresentation();
@@ -365,33 +346,23 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     {
         SetProcess(false);
         SetPhysicsProcess(false);
+        EndKeypadView();
         ResetPhone();
         ClearCoach();
         ReleaseForestWorldGuard();
         if (_bridge is { } bridge && GodotObject.IsInstanceValid(bridge))
             bridge.RuntimeStateChanged -= ApplyProjection;
-        if (_branchAnimation is { } animation && GodotObject.IsInstanceValid(animation))
-            animation.AnimationFinished -= OnBranchAnimationFinished;
         ExitBagPresentation();
         ExitForestFieldPrintPresentation();
         ExitShuralePresentation();
         _rootLinkExitSweep.Dispose();
         SetPrologueHudHidden(false);
         _bridge = null;
-        _branchTarget = null;
         _prologueEndTarget = null;
         _prologueSkipTarget = null;
         _prologuePhotoTarget = null;
         _prologuePhotoCard = null;
         _prologueSkipButton = null;
-        _branchAnimation = null;
-        _branchMoveInteractionId = null;
-        _branchMoveSceneId = null;
-        _branchMoveSession = null;
-        _branchMoveInProgress = false;
-        _movingBranchBody = null;
-        _leftRootBody = null;
-        _rightRootBody = null;
         _groundBody = null;
         _groundVisual = null;
         _forestVisual = null;
@@ -416,9 +387,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         _heroRootAtF13 = null;
         _rootLinkFrameF12 = null;
         _rootLinkFrameF13 = null;
-        _gripCenter = null;
-        _movingRoot = null;
-        _branchVisual = null;
     }
 
     private void BuildGround()
@@ -766,7 +734,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         _rootLinkTrackedPortal = 1 - portal;
         _rootLinkPreviousSignedDistance = signedDistance;
         _rootLinkPreviousPlaneSide = currentSide;
-        ArmRootPassageObservation(portal == 0 ? crossingDirection : 0f, player);
+        ArmRootPassageObservation(portal == 0 ? crossingDirection : 0f);
     }
 
     private static int RootPassagePlaneSide(float signedDistance)
@@ -1375,7 +1343,39 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             }
             compositionSummary += $" {composition.Name}:relocated={replacements.Count},removed={removed.Count(index => !replacements.ContainsKey(index))}";
         }
-        GD.Print($"w01-local-forest:{compositionSummary} totalClusters={selectedClusterCandidates.Count}");
+
+        // Keep the global sampling stride unchanged. Only remove selected pines
+        // intersecting the actual bent footprint trail at the far end of the link.
+        var f13 = GetNode<Marker3D>("Anchors/F13");
+        var beyond = GetNode<Marker3D>("Anchors/F13_OUT");
+        // The prologue's fallback forest can be built before the root asset.
+        // Its scene marker is four metres beyond WalkExit, facing down the trail.
+        var mouth = _rootLinkFrameF13 is not null ? _rootPassageWalkExit
+            : f13.ToLocal(beyond.GlobalPosition + beyond.GlobalBasis.Z * 4f);
+        const int ribbonSegments = 16;
+        var trail = new Vector2[ribbonSegments + 2];
+        var toForest = _forestVisual.GlobalTransform.AffineInverse() * f13.GlobalTransform;
+        for (var i = 0; i <= ribbonSegments; i++)
+        {
+            var sample = toForest * RootPassageRibbonPoint(mouth, Mathf.Abs(mouth.Z) * i / ribbonSegments);
+            trail[i] = new Vector2(sample.X, sample.Z);
+        }
+        var end = _forestVisual.ToLocal(beyond.GlobalPosition);
+        trail[^1] = new Vector2(end.X, end.Z);
+        var trailBounds = new Rect2(trail[0], Vector2.Zero);
+        foreach (var point in trail) trailBounds = trailBounds.Expand(point);
+        var turnRadius = Mathf.Max(compositionStandingRadius, compositionWoodRadius);
+        var removedAtTurn = selectedClusterCandidates.RemoveAll(candidate =>
+        {
+            var clearance = ForestStandingLaneHalfWidth + turnRadius * candidate.Transform.Basis.X.Length();
+            var p = candidate.Position;
+            if (!trailBounds.Grow(clearance).HasPoint(p)) return false;
+            for (var i = 1; i < trail.Length; i++)
+                if (p.DistanceSquaredTo(Geometry2D.GetClosestPointToSegment(p, trail[i - 1], trail[i]))
+                    < clearance * clearance) return true;
+            return false;
+        });
+        GD.Print($"w01-local-forest:{compositionSummary} F13:removed={removedAtTurn} totalClusters={selectedClusterCandidates.Count}");
 
         float ClusterRepresentativeHeight(int heightBand) => Mathf.Min(24f, minimumClusterPineHeight
             + (heightBand + 0.5f) * clusterHeightStep);
@@ -1584,33 +1584,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         return Task.FromResult(opened);
     }
 
-    private void BuildBranch()
-    {
-        var branchScene = LoadScene(BranchScenePath);
-        _branchVisual = branchScene.Instantiate<Node3D>();
-        _branchVisual.Name = "F01BranchVisual";
-        _branchVisual.Position = BranchF01;
-        _branchVisual.RotationDegrees = new Vector3(0f, BranchAcrossPathYaw, 0f);
-        _branchVisual.Visible = false;
-        AddChild(_branchVisual);
-
-        _movingRoot = RequireDescendant<Node3D>(_branchVisual, "PrologueBranch_MovingRoot");
-        _branchAnimation = Descendants<AnimationPlayer>(_branchVisual).FirstOrDefault()
-            ?? throw new InvalidOperationException("W01 branch asset is missing its authored AnimationPlayer.");
-        foreach (var name in new[] { BranchMoveAnimationName, BranchBlockingRestAnimationName, BranchMovedRestAnimationName })
-            if (!_branchAnimation.HasAnimation(name))
-                throw new InvalidOperationException($"W01 branch asset is missing animation: {name}");
-        _branchAnimation.AnimationFinished += OnBranchAnimationFinished;
-        var branchMesh = RequireDescendant<MeshInstance3D>(_branchVisual, "PrologueBranch_Body");
-        var leftRootMesh = RequireDescendant<MeshInstance3D>(_branchVisual, "SIDE_RootSupport_Left");
-        var rightRootMesh = RequireDescendant<MeshInstance3D>(_branchVisual, "SIDE_RootSupport_Right");
-        _gripCenter = RequireDescendant<Node3D>(_branchVisual, "Branch_GripCenter");
-
-        _movingBranchBody = AddBranchContact(_movingRoot, branchMesh, "MovingBranchContact", animatable: true);
-        _leftRootBody = AddBranchContact(_branchVisual, leftRootMesh, "LeftRootSupportContact", animatable: false);
-        _rightRootBody = AddBranchContact(_branchVisual, rightRootMesh, "RightRootSupportContact", animatable: false);
-    }
-
     private void TryBindRuntimeBridge()
     {
         if (_bridge is { } current && GodotObject.IsInstanceValid(current))
@@ -1630,8 +1603,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     private void ApplyProjection()
     {
         if (!IsInsideTree()
-            || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
-            || _branchVisual is not { } visual || !GodotObject.IsInstanceValid(visual))
+            || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge))
             return;
 
         var projection = bridge.CurrentW01BranchProjection();
@@ -1647,67 +1619,20 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         if (projection is null || projection.ActiveSceneId != ForestSceneId
             || !ReferenceEquals(_forestObservationFailedSession, projection.SessionIdentity))
             _forestObservationFailedSession = null;
-        if (projection is null)
-        {
-            ResetForestExitTracking(null);
-            CancelBranchMoveAnimation();
-            visual.Visible = false;
-            SetWorldPresentationVisible(false);
-            SetProloguePhotoSourceVisible(bridge, false);
-            SetCollisionLayer(_groundBody, 0u);
-            SetCollisionLayer(_movingBranchBody, 0u);
-            SetCollisionLayer(_leftRootBody, 0u);
-            SetCollisionLayer(_rightRootBody, 0u);
-            _branchTarget?.SetPresentationEnabled(false);
-            SetPrologueEndVisible(bridge, false);
-            SetPrologueSkipVisible(bridge, false);
-            ApplyForestWorldGuardProjection(null);
-            SetPhysicsProcess(false);
-            return;
-        }
+        var prologue = projection?.ActiveSceneId == PrologueSceneId;
+        var forest = projection?.ActiveSceneId == ForestSceneId;
+        var inWorld = prologue || forest;
+        if (!inWorld) ResetForestExitTracking(null);
 
-        var interaction = projection.ActiveSceneId switch
-        {
-            PrologueSceneId => (PrologueBranchInteractionId, "Отвести ветку"),
-            ForestSceneId => (ForestBranchInteractionId, "Уложить ветку на боковые корни"),
-            _ => (string.Empty, string.Empty)
-        };
-        if (string.IsNullOrEmpty(interaction.Item1))
-        {
-            ResetForestExitTracking(null);
-            CancelBranchMoveAnimation();
-            visual.Visible = false;
-            SetWorldPresentationVisible(false);
-            SetProloguePhotoSourceVisible(bridge, false);
-            SetCollisionLayer(_groundBody, 0u);
-            SetCollisionLayer(_movingBranchBody, 0u);
-            SetCollisionLayer(_leftRootBody, 0u);
-            SetCollisionLayer(_rightRootBody, 0u);
-            _branchTarget?.SetPresentationEnabled(false);
-            SetPrologueEndVisible(bridge, false);
-            SetPrologueSkipVisible(bridge, false);
-            ApplyForestWorldGuardProjection(null);
-            SetPhysicsProcess(false);
-            return;
-        }
-
-        // A new session or restored save is projected directly into its durable pose.
-        // Only a live player action plays lift_and_place before its fact is dispatched.
-        CancelBranchMoveAnimation(projection.Moved);
-
-        visual.Visible = true;
-        SetWorldPresentationVisible(true);
+        // F01 is a prologue checkpoint only. A skipped prologue can legitimately
+        // leave its fact unset, with no obstacle or substitute action in the photo.
+        SetWorldPresentationVisible(inWorld);
         SetProloguePhotoSourceVisible(bridge, false);
-        SetCollisionLayer(_groundBody, 1u);
-        SetCollisionLayer(_movingBranchBody, 1u);
-        SetCollisionLayer(_leftRootBody, 1u);
-        SetCollisionLayer(_rightRootBody, 1u);
-        EnsureBranchTarget(interaction.Item1, interaction.Item2);
-        _branchTarget?.SetPresentationEnabled(projection.ActiveSceneId == ForestSceneId && !projection.Moved);
-        SetPrologueEndVisible(bridge, projection.ActiveSceneId == PrologueSceneId);
-        SetPrologueSkipVisible(bridge, projection.ActiveSceneId == PrologueSceneId);
-        ApplyForestWorldGuardProjection(projection);
-        SetPhysicsProcess(ForestEpisodeReady && projection.ActiveSceneId == ForestSceneId);
+        SetCollisionLayer(_groundBody, inWorld ? 1u : 0u);
+        SetPrologueEndVisible(bridge, prologue);
+        SetPrologueSkipVisible(bridge, prologue);
+        ApplyForestWorldGuardProjection(inWorld ? projection : null);
+        SetPhysicsProcess(ForestEpisodeReady && forest);
     }
 
     private void TryObserveForestCameraBack()
@@ -1887,7 +1812,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             if (GodotObject.IsInstanceValid(player)
                 && ReferenceEquals(GetTree().GetFirstNodeInGroup("player_controller"), player)
                 && !ForestPhotoReferenceRaised(player, bridge, session))
-                player.NotifyTraversal(bridge.ResolveText(ForestCameraBackTextId));
+                player.NotifyTraversal(ForestCameraObservation);
             return;
         }
 
@@ -1952,91 +1877,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         target.SetPresentationEnabled(visible);
     }
 
-    private void SetBranchRestPose(bool moved)
-    {
-        if (_branchAnimation is not { } animation || !GodotObject.IsInstanceValid(animation)) return;
-        animation.Stop();
-        animation.Play(moved ? BranchMovedRestAnimationName : BranchBlockingRestAnimationName, customBlend: 0);
-        animation.Advance(0.0);
-        animation.Stop(keepState: true);
-    }
-
-    private void CancelBranchMoveAnimation(bool moved = false)
-    {
-        _branchMoveInProgress = false;
-        _branchMoveInteractionId = null;
-        _branchMoveSceneId = null;
-        _branchMoveSession = null;
-        SetBranchRestPose(moved);
-    }
-
-    private bool BeginBranchMove(string interactionId)
-    {
-        if (_branchMoveInProgress
-            || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
-            || bridge.SessionIdentity is not { } session
-            || _branchAnimation is not { } animation || !GodotObject.IsInstanceValid(animation)
-            || _movingRoot is not { } movingRoot || !GodotObject.IsInstanceValid(movingRoot)
-            || !animation.HasAnimation(BranchMoveAnimationName))
-            return false;
-
-        var projection = bridge.CurrentW01BranchProjection();
-        if (projection is null || projection.Moved
-            || (projection.ActiveSceneId != PrologueSceneId && projection.ActiveSceneId != ForestSceneId))
-            return false;
-
-        if (projection.ActiveSceneId == PrologueSceneId && _loop < Loop.Escape)
-            return false;
-        _branchMoveInProgress = true;
-        _branchMoveInteractionId = interactionId;
-        _branchMoveSceneId = projection.ActiveSceneId;
-        _branchMoveSession = session;
-        _branchTarget?.SetPresentationEnabled(false);
-        if (interactionId == PrologueBranchInteractionId)
-            UiFoley.PlayWorld(this, movingRoot.GlobalPosition, "forest/branch_crack", -2f, 30f, 6f);
-        if (_accessibility.ReducedMotion)
-        {
-            SetBranchRestPose(true);
-            CommitCompletedBranchMove();
-        }
-        else
-        {
-            animation.Play(BranchMoveAnimationName, customBlend: 0);
-            animation.Advance(0.0);
-        }
-        return false;
-    }
-
-    private void OnBranchAnimationFinished(StringName animationName)
-    {
-        if (animationName != BranchMoveAnimationName || !_branchMoveInProgress) return;
-        CommitCompletedBranchMove();
-    }
-
-    private void CommitCompletedBranchMove()
-    {
-        if (!_branchMoveInProgress) return;
-        var bridge = _bridge;
-        var session = _branchMoveSession;
-        var interactionId = _branchMoveInteractionId;
-        var sceneId = _branchMoveSceneId;
-        _branchMoveInProgress = false;
-        _branchMoveSession = null;
-        _branchMoveInteractionId = null;
-        _branchMoveSceneId = null;
-
-        if (bridge is null || !GodotObject.IsInstanceValid(bridge)
-            || session is null || string.IsNullOrWhiteSpace(interactionId) || sceneId is null
-            || !IsInsideTree() || IsQueuedForDeletion())
-        {
-            ApplyProjection();
-            return;
-        }
-
-        DispatchCompletedBranchMoveAsync(bridge, session, interactionId, sceneId);
-    }
-
-    private async void DispatchCompletedBranchMoveAsync(
+    private async void CommitF01PassageAsync(
         RuntimeBridge bridge, object session, string interactionId, string sceneId)
     {
         var projection = bridge.CurrentW01BranchProjection();
@@ -2069,9 +1910,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             return;
         }
 
-        // The reducer remains authoritative. A rejected action must not leave a
-        // moved-looking branch with no saved fact; a successful one projects the
-        // committed pose through the same route used by load and new-game state.
+        // Resume the escape from the committed prologue checkpoint only.
         ApplyProjection();
     }
 
@@ -2198,59 +2037,6 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
 
         var player = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
         button.Disabled = player is not { ModalOpen: false } || _prologueSkipTarget?.IsAvailable() != true;
-    }
-
-    private void EnsureBranchTarget(string interactionId, string prompt)
-    {
-        if (_branchTarget is { } current && GodotObject.IsInstanceValid(current)
-            && current.InteractionId == interactionId)
-            return;
-
-        if (_branchTarget is { } previous && GodotObject.IsInstanceValid(previous))
-        {
-            previous.SetPresentationEnabled(false);
-            previous.QueueFree();
-        }
-
-        if (_gripCenter is not { } grip || !GodotObject.IsInstanceValid(grip)) return;
-        var target = new InteractionTarget
-        {
-            Name = "Branch_InteractionTarget",
-            InteractionId = interactionId,
-            Prompt = prompt,
-            CollisionLayer = 4u,
-            CollisionMask = 0u
-        };
-        target.ConfigureRayOnly();
-        target.PresentationBeforeDispatch = () => BeginBranchMove(interactionId);
-        target.AddChild(new CollisionShape3D
-        {
-            Name = "Branch_GripRayShape",
-            Shape = new SphereShape3D { Radius = 0.30f }
-        });
-        grip.AddChild(target);
-        _branchTarget = target;
-    }
-
-    private static StaticBody3D AddBranchContact(Node3D owner, MeshInstance3D mesh, string name, bool animatable)
-    {
-        var sourceMesh = mesh.Mesh
-            ?? throw new InvalidOperationException($"W01 contact mesh is missing: {mesh.Name}");
-        // Static fork gaps follow their triangles; a convex hull invents wood between seats.
-        Shape3D shape = animatable ? sourceMesh.CreateConvexShape() : sourceMesh.CreateTrimeshShape();
-        if (shape is ConcavePolygonShape3D surface) surface.BackfaceCollision = true;
-        // The parent root owns this motion; child-local sync would leave its collider behind.
-        StaticBody3D body = animatable
-            ? new AnimatableBody3D { Name = name, CollisionLayer = 0u, CollisionMask = 0u, SyncToPhysics = false }
-            : new StaticBody3D { Name = name, CollisionLayer = 0u, CollisionMask = 0u };
-        owner.AddChild(body);
-        body.Transform = owner.GlobalTransform.AffineInverse() * mesh.GlobalTransform;
-        body.AddChild(new CollisionShape3D
-        {
-            Name = name + "Shape",
-            Shape = shape
-        });
-        return body;
     }
 
     private static void SetCollisionLayer(StaticBody3D? body, uint layer)

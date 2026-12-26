@@ -19,12 +19,11 @@ public partial class W05Controller
     private Transform3D _responseInitialPose;
     private Transform3D _responsePlacedPose;
     private bool _responsePoseCaptured;
-    private bool _responseFaulted;
     private bool _missingBichuraReported;
     private uint _responseCupCollisionLayer;
 
     private bool CellarResponseInProgress => _responsePhase is not (CellarResponsePhase.Idle or CellarResponsePhase.Ready);
-    private bool CellarResponseReady => !_responseFaulted && _bichuraActor is { } actor
+    private bool CellarResponseReady => _bichuraActor is { } actor
         && GodotObject.IsInstanceValid(actor) && _bichuraGrip is { } grip && GodotObject.IsInstanceValid(grip)
         && _bichuraAnimation is { } animation && GodotObject.IsInstanceValid(animation);
 
@@ -170,7 +169,8 @@ public partial class W05Controller
     {
         GD.PushWarning($"W05 A-BICHURA {clip} did not reach the actual cup grip within 3 cm; response remains uncommitted.");
         CancelCellarResponse();
-        _responseFaulted = true;
+        // A missed contact leaves the cup on the table. The next explicit
+        // inspection can retry the full motion, never grant the result here.
         ApplyCommittedCellarPoses(_bridge);
     }
 
@@ -178,7 +178,7 @@ public partial class W05Controller
     {
         var ready = _responsePhase == CellarResponsePhase.Ready;
         _responseTarget.GlobalPosition = _responseObject.GlobalTransform * CupGripOffset;
-        _responseTarget.Prompt = ready ? "Осмотреть чашку, возвращённую на полку" : "Осмотреть чашку на низком столике";
+        _responseTarget.Prompt = ready ? "Осмотреть чашку на полке" : "Осмотреть чашку";
         _responseTarget.SetPresentationEnabled(_active && CellarResponseReady && !CellarResponseInProgress
             && !bridge.PhotoWorldFactObserved(ResponseFactId));
     }

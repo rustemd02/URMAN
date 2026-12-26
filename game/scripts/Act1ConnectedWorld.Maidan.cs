@@ -76,6 +76,9 @@ public partial class Act1ConnectedWorld
         var wood = RuralPropMaterials.Surface("plywood");
         var frost = Mat("e7eff5","snow_ground");
         var winter = VillageSeason.Winter;
+        // All four beds are built together. The feeder roof is below the
+        // building footprint threshold, so the same roofs cover every tree.
+        var winterRoofs = winter ? AgentBAct1ExteriorLayer.BuildingRoofBounds(core) : null;
 
         void Bed(string name, float x, float z, float length, float height, bool west, bool feeder)
         {
@@ -106,7 +109,7 @@ public partial class Act1ConnectedWorld
             // Bind just this tree; the seasonal canopy pass still follows.
             float trunk = west ? 0 : .54f;
             var tree = AddAuthoredWinterTree(bed,"GardenBirch",new(trunk,0,0),height,"WinterBirch_1");
-            BindAuthoredWinterTrees(core,tree);
+            BindAuthoredWinterTrees(core, tree, winterRoofs);
             if (tree.Visible) Contact(new(trunk,1.31f,0),new(.19f,2.4f,.19f));
             if (!west)
             {

@@ -63,21 +63,22 @@ public static class UrmanUiTheme
     public static readonly Color Paper = new("e6dcc6");
     public static readonly Color PaperInk = new("3b322a");
 
+    // Opaque charcoal for reading, reversed ink on selected paper and amber.
     public static readonly Palette HighContrast = new(
-        Ink: new Color("000000"),
-        InkRaised: new Color("141414"),
-        InkSunken: new Color("000000"),
-        Line: new Color("ffffff"),
-        Text: new Color("ffffff"),
-        TextMuted: new Color("ffffff"),
-        TextOnAccent: new Color("ffffff"),
-        Accent: new Color("d4000b"),
-        AccentDeep: new Color("5c0005"),
-        Focus: new Color("ffd400"),
-        Hypothesis: new Color("ffd400"),
-        Confirmed: new Color("7dffb8"),
-        Disabled: new Color("ffffff9e"),
-        Shade: new Color("000000e0"));
+        Ink: new Color("191714"),
+        InkRaised: new Color("27241f"),
+        InkSunken: new Color("12110f"),
+        Line: new Color("a2998a"),
+        Text: new Color("fffaf0"),
+        TextMuted: new Color("e2d9c9"),
+        TextOnAccent: new Color("1a1713"),
+        Accent: new Color("f5e5c7"),
+        AccentDeep: new Color("e5af66"),
+        Focus: new Color("fff5de"),
+        Hypothesis: new Color("f5c780"),
+        Confirmed: new Color("b8e4ce"),
+        Disabled: new Color("b2a898"),
+        Shade: new Color("100e0de0"));
 
     public static Palette Colours(bool highContrast) => highContrast ? HighContrast : Normal;
 
@@ -283,6 +284,7 @@ public static class UrmanUiTheme
             theme.SetFont("font", Speaker, DisplayFont);
             theme.SetFontSize("font_size", Speaker, Size.Speaker);
             theme.SetColor("font_color", Speaker, c.TextOnAccent);
+            theme.SetColor("font_shadow_color", Speaker, Colors.Transparent);
             theme.SetStylebox("normal", Speaker, PlateBox(c.Accent, marginX: Space.M, marginY: Space.Xs));
         }
         else
@@ -320,6 +322,11 @@ public static class UrmanUiTheme
         theme.SetColor("font_color", StatusConfirmed, highContrast ? c.Ink : c.Confirmed);
         theme.SetStylebox("normal", StatusConfirmed, highContrast
             ? PlateBox(c.Confirmed, marginX: Space.S, marginY: 1) : new StyleBoxEmpty());
+        if (highContrast)
+        {
+            theme.SetColor("font_shadow_color", StatusHypothesis, Colors.Transparent);
+            theme.SetColor("font_shadow_color", StatusConfirmed, Colors.Transparent);
+        }
 
         // Subtitles: calm ink band over the world, no skew and no accent, so a
         // caption never reads as a menu or a choice.
@@ -377,13 +384,21 @@ public static class UrmanUiTheme
         theme.SetStylebox("focus", "ItemList", Outline(c.Focus, focusWidth));
         theme.SetStylebox("selected", "ItemList", highContrast ? PlateBox(c.AccentDeep, marginX: Space.S, marginY: Space.Xs)
             : PencilMarkStyleBox.Create(PencilMarkStyleBox.MarkKind.Underline, c.Accent with { A = .6f }, Space.S, Space.Xs, new Color(1, 1, 1, .04f)));
-        theme.SetStylebox("selected_focus", "ItemList", highContrast ? PlateBox(c.Accent, marginX: Space.S, marginY: Space.Xs)
+        theme.SetStylebox("selected_focus", "ItemList", highContrast ? PlateBox(c.Accent, c.InkSunken, Space.Xs, marginX: Space.S, marginY: Space.Xs)
             : PencilMarkStyleBox.Create(PencilMarkStyleBox.MarkKind.Underline, c.Accent, Space.S, Space.Xs, new Color(1, 1, 1, .06f)));
         theme.SetStylebox("cursor", "ItemList", Outline(c.Focus, 1));
         theme.SetStylebox("cursor_unfocused", "ItemList", Outline(c.Line, 1));
         theme.SetColor("font_color", "ItemList", c.TextMuted);
         theme.SetColor("font_hovered_color", "ItemList", c.Text);
         theme.SetColor("font_selected_color", "ItemList", c.TextOnAccent);
+        if (highContrast)
+        {
+            // Godot uses separate row styles when the pointer crosses a selection.
+            theme.SetColor("font_hovered_selected_color", "ItemList", c.TextOnAccent);
+            theme.SetStylebox("hovered", "ItemList", PlateBox(c.InkRaised, c.Line, 1, marginX: Space.S, marginY: Space.Xs));
+            theme.SetStylebox("hovered_selected", "ItemList", theme.GetStylebox("selected", "ItemList"));
+            theme.SetStylebox("hovered_selected_focus", "ItemList", theme.GetStylebox("selected_focus", "ItemList"));
+        }
         theme.SetConstant("line_separation", "ItemList", Space.S);
         theme.SetConstant("v_separation", "ItemList", Space.Xs);
 
@@ -394,7 +409,8 @@ public static class UrmanUiTheme
         theme.SetColor("font_hovered_color", "TabBar", c.Text);
         if (highContrast)
         {
-            theme.SetStylebox("tab_selected", "TabBar", PlateBox(c.Accent, marginX: Space.M, marginY: Space.Xs));
+            // Leave a dark inset so the light focus outline reads on a selected tab.
+            theme.SetStylebox("tab_selected", "TabBar", PlateBox(c.Accent, c.InkSunken, Space.Xs, marginX: Space.M, marginY: Space.Xs));
             theme.SetStylebox("tab_hovered", "TabBar", PlateBox(c.InkRaised, marginX: Space.M, marginY: Space.Xs));
         }
         else
@@ -415,9 +431,14 @@ public static class UrmanUiTheme
             theme.SetColor("font_placeholder_color", type, c.TextMuted);
             theme.SetColor("caret_color", type, c.Focus);
             theme.SetColor("selection_color", type, c.AccentDeep);
+            if (highContrast) theme.SetColor("font_selected_color", type, c.TextOnAccent);
         }
 
-        theme.SetStylebox("panel", "PopupMenu", PlateBox(c.Ink, c.Line, 1, marginX: Space.S, marginY: Space.S));
+        // The popup opens over other menu labels, so its paper must be opaque.
+        theme.SetStylebox("panel", "PopupMenu", PlateBox(c.Ink with { A = 1f }, c.Line, highContrast ? 2 : 1,
+            marginX: Space.S, marginY: Space.S));
+        theme.SetFontSize("font_size", "PopupMenu", Size.WorldPrompt);
+        theme.SetConstant("v_separation", "PopupMenu", Space.S);
         theme.SetStylebox("hover", "PopupMenu", highContrast ? PlateBox(c.Accent, marginX: Space.S, marginY: Space.Xs)
             : PencilMarkStyleBox.Create(PencilMarkStyleBox.MarkKind.Underline, c.Accent, Space.S, Space.Xs, new Color(1, 1, 1, .05f)));
         theme.SetColor("font_color", "PopupMenu", c.Text);
@@ -535,24 +556,25 @@ public static class UrmanUiTheme
         theme.SetFont("font", type, font);
         theme.SetFontSize("font_size", type, size);
         theme.SetColor("font_color", type, c.Text);
-        theme.SetColor("font_hover_color", type, c.TextOnAccent);
-        theme.SetColor("font_pressed_color", type, c.TextOnAccent);
-        theme.SetColor("font_focus_color", type, c.TextOnAccent);
-        theme.SetColor("font_hover_pressed_color", type, c.TextOnAccent);
+        // Settings checkboxes and dialogue shortcuts share these dark surfaces.
+        theme.SetColor("font_hover_color", type, c.Accent);
+        theme.SetColor("font_pressed_color", type, c.AccentDeep);
+        theme.SetColor("font_focus_color", type, c.Text);
+        theme.SetColor("font_hover_pressed_color", type, c.AccentDeep);
         theme.SetColor("font_disabled_color", type, c.Disabled);
-        theme.SetColor("font_outline_color", type, Colors.Black);
-        theme.SetConstant("outline_size", type, highContrast ? 3 : 0);
+        theme.SetConstant("outline_size", type, 0);
         theme.SetStylebox("normal", type, PlateBox(c.InkRaised, highContrast ? c.Line : default,
             highContrast ? 1 : 0, skew, marginX: marginX));
-        // Hover/focus: the plate turns accent red and jumps right on a black
-        // cut-paper shadow — the one strong motion cue of the interface.
-        var active = PlateBox(c.Accent, c.Focus, focusWidth, skew, c.Ink, 5, marginX: marginX);
-        active.ContentMarginLeft = marginX + Space.S;
-        active.ContentMarginRight = Math.Max(Space.S, marginX - Space.S);
+        // Keep the text still. A baseline, outline and side mark distinguish
+        // hover, keyboard focus and a held press even without colour.
+        var active = PlateBox(c.InkRaised.Lerp(c.Accent, .12f), c.Accent, skew: skew, marginX: marginX);
+        active.BorderWidthBottom = focusWidth;
         theme.SetStylebox("hover", type, active);
         theme.SetStylebox("focus", type, Outline(c.Focus, focusWidth, skew));
-        theme.SetStylebox("pressed", type, PlateBox(c.AccentDeep, c.Focus, focusWidth, skew, marginX: marginX));
-        theme.SetStylebox("hover_pressed", type, PlateBox(c.AccentDeep, c.Focus, focusWidth, skew, marginX: marginX));
+        var pressed = PlateBox(c.InkSunken, c.AccentDeep, skew: skew, marginX: marginX);
+        pressed.BorderWidthLeft = Space.S;
+        theme.SetStylebox("pressed", type, pressed);
+        theme.SetStylebox("hover_pressed", type, pressed);
         theme.SetStylebox("disabled", type, PlateBox(c.InkSunken, c.Line, 1, skew, marginX: marginX));
     }
 

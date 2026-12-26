@@ -268,7 +268,7 @@ public partial class FootstepAudioController : Node
                     if (contact.GetNormal(i).Dot(up) < floorLimit
                         || contact.GetCollider(i) is not Node support
                         || !support.HasMeta("footstepSurface")) continue;
-                    var surface = ResolveContact(support);
+                    var surface = ResolveContact(support, _actor.GlobalPosition);
                     if (_bySurface.ContainsKey(surface)) return surface;
                 }
             }
@@ -296,16 +296,23 @@ public partial class FootstepAudioController : Node
                 && hit["normal"].AsVector3().Dot(up) >= floorLimit
                 && hit["collider"].AsGodotObject() is Node floor && floor.HasMeta("footstepSurface"))
             {
-                var surface = ResolveContact(floor);
+                var surface = ResolveContact(floor, feet);
                 if (_bySurface.ContainsKey(surface)) return surface;
             }
         }
         return SurfaceForZone(zoneId, position);
     }
 
-    private static string ResolveContact(Node floor)
+    private static string ResolveContact(Node floor, Vector3 feet)
     {
         var tag = floor.GetMeta("footstepSurface").AsString();
+        // The stop's road ribbon shares the ground and snowbank colliders.
+        if (tag == "snow_soft" && FirstPersonController.DetachedWorldGuard is not null)
+        {
+            for (var owner = floor.GetParent(); owner is Node3D; owner = owner.GetParent())
+                if (owner is W01Controller forest)
+                    return forest.OnPrologueStopRoad(feet) ? "snow_packed" : tag;
+        }
         var thaw = !VillageSeason.Winter && FirstPersonController.DetachedWorldGuard is null;
         return tag switch
         {

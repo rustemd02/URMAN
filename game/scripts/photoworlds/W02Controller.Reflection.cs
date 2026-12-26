@@ -8,7 +8,7 @@ namespace Urman.Godot;
 public partial class W02Controller
 {
     private const double ReflectionObservationPollSeconds = 0.2;
-    private const float ReflectionComparisonHoldSeconds = 0.45f;
+    private const float ReflectionComparisonHoldSeconds = .9f;
     private const string ReflectionFactId = "water_reflection_relation_seen";
     private const string ReflectionSketchAssetId = "urman.fullgame:asset/w02-water-reflection-relation-sketch";
     private const string ReflectionLabelTextId = "urman.fullgame:text/pw-label-water-reflection";
@@ -39,12 +39,15 @@ public partial class W02Controller
     private object? _reflectionRemarkShownSession;
     private object? _reflectionRemarkPendingSession;
     private PhotoSceneReference? _reflectionPhotoReference;
+    private bool _reflectionPhotoFromAlbum;
 
-    private void LowerReflectionPhoto()
+    private void LowerReflectionPhoto(bool keepAlbumPhoto = false)
     {
-        if (_reflectionPhotoReference is { } reference && GodotObject.IsInstanceValid(reference))
+        if ((!keepAlbumPhoto || !_reflectionPhotoFromAlbum)
+            && _reflectionPhotoReference is { } reference && GodotObject.IsInstanceValid(reference))
             reference.Dismiss();
         _reflectionPhotoReference = null;
+        _reflectionPhotoFromAlbum = false;
     }
 
     internal bool TryGetReflectionObjectiveTarget(object? identity, FirstPersonController player,
@@ -152,10 +155,20 @@ public partial class W02Controller
         _reflectionComparisonCue = null;
     }
 
-    private bool CanOfferReflectionComparison(out FirstPersonController player)
+    private static PhotoSceneReference? RaisedReflectionPhoto(FirstPersonController player)
+    {
+        var count = player.GetChildCount();
+        for (var index = 0; index < count; index++)
+            if (player.GetChild(index) is PhotoSceneReference { Visible: true } photo && !photo.IsQueuedForDeletion())
+                return photo;
+        return null;
+    }
+
+    private bool CanOfferReflectionComparison(out FirstPersonController player, out PhotoSceneReference? raised)
     {
         player = null!;
-        if (_reflectionContextNeedsRelease || _reflectionComparisonActive || _reflectionObservationDispatching
+        raised = null;
+        if (_reflectionComparisonActive || _reflectionObservationDispatching
             || _world is not { } world || !GodotObject.IsInstanceValid(world) || !world.IsVisibleInTree()
             || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
             || bridge.SessionIdentity is not { } session
@@ -178,7 +191,12 @@ public partial class W02Controller
             || !RuntimeBridge.IsFacingPhotoBookEntry(current, ReflectionComparisonCenter()))
             return false;
         player = current;
-        return true;
+        raised = RaisedReflectionPhoto(current);
+        // The loose print on the box shares the album photo ID.
+        return raised is null ? !_reflectionContextNeedsRelease
+            : !ReferenceEquals(raised, _raisedDampPrint)
+                && raised.IsRaisedFor(current, bridge, session, "P-WATER")
+                && current.CanShowPhotoSceneReference(bridge, "P-WATER", allowJournalModal: false);
     }
 
     private void ProcessReflectionContextCue()
@@ -188,10 +206,15 @@ public partial class W02Controller
         if (!Input.IsActionPressed("interact") && !Input.IsActionJustPressed("interact"))
             _reflectionContextNeedsRelease = false;
         if (_reflectionComparisonActive) return;
-        if (!CanOfferReflectionComparison(out var player))
+        if (!CanOfferReflectionComparison(out var player, out var raised))
         {
             _reflectionContextNeedsRelease = true;
             _reflectionComparisonCue = null;
+            return;
+        }
+        if (raised is not null && _bridge?.SessionIdentity is { } session)
+        {
+            StartReflectionComparison(raised, session, fromAlbum: true);
             return;
         }
         var hint = InputBindingService.ActionHint("interact", player.CurrentInputDevice == "gamepad");
@@ -205,35 +228,40 @@ public partial class W02Controller
         // GUI gets first refusal. In particular, accepting/closing an album or
         // dialogue with the same binding cannot start a world comparison.
         if (inputEvent is InputEventKey { Echo: true } || !inputEvent.IsActionPressed("interact")
-            || !CanOfferReflectionComparison(out _)) return;
+            || _reflectionComparisonActive) return;
         BeginReflectionComparison();
         if (_reflectionComparisonActive) GetViewport().SetInputAsHandled();
     }
 
     private bool BeginReflectionComparison()
     {
-        if (!CanOfferReflectionComparison(out var player) || _bridge is not { } bridge
-            || bridge.SessionIdentity is not { } session
-            || bridge.CurrentW02WaterProjection() is not { ActiveSceneId: RiverSceneId } projection)
+        if (!CanOfferReflectionComparison(out var player, out var raised) || raised is not null
+            || _bridge is not { } bridge || bridge.SessionIdentity is not { } session)
             return false;
 
         // The acquired print is a local reference, never another observation
         // flag. A legacy recorded result needs no replay or new saved state.
+        PhotoSceneReference? print = null;
         if (JournalUi.PhotoBookFrontTexture("P-WATER") is { } front
             && player.TryShowPhotoSceneReference(bridge, session, "P-WATER", front))
-            _reflectionPhotoReference = player.GetChildren().OfType<PhotoSceneReference>()
-                .FirstOrDefault(reference => reference.IsRaisedFor(player, bridge, session, "P-WATER"));
+            print = RaisedReflectionPhoto(player);
+        StartReflectionComparison(print, session, fromAlbum: false);
+        return false;
+    }
 
+    private void StartReflectionComparison(PhotoSceneReference? print, object session, bool fromAlbum)
+    {
+        _reflectionPhotoReference = print;
+        _reflectionPhotoFromAlbum = fromAlbum;
         _reflectionComparisonActive = true;
         _reflectionContextNeedsRelease = true;
         _reflectionFrameReady = false;
         _reflectionComparisonSession = session;
-        _reflectionComparisonSceneId = projection.ActiveSceneId;
+        _reflectionComparisonSceneId = RiverSceneId;
         _reflectionComparisonElapsed = 0;
         _reflectionObservationGeneration++;
         _reflectionComparisonCue = "Три отражения и край настила слева";
         _reflectionTarget?.SetPresentationEnabled(false);
-        return false;
     }
 
     public override void _Input(InputEvent inputEvent)
@@ -243,13 +271,17 @@ public partial class W02Controller
             || !(inputEvent.IsActionPressed("ui_cancel") || inputEvent.IsActionPressed("pause")))
             return;
 
+        // Let the displayed print consume its lower binding before the pause menu.
+        // The next physics tick notices the dismissed reference and resets the hold.
+        if (inputEvent.IsActionPressed("pause") && _reflectionPhotoReference is { } print
+            && GodotObject.IsInstanceValid(print) && print.Visible) return;
         CancelReflectionComparison(restoreTarget: true);
     }
 
-    private void CancelReflectionComparison(bool restoreTarget)
+    private void CancelReflectionComparison(bool restoreTarget, bool keepAlbumPhoto = false)
     {
         _reflectionContextNeedsRelease = true;
-        LowerReflectionPhoto();
+        LowerReflectionPhoto(keepAlbumPhoto);
         if (!_reflectionComparisonActive) return;
         _reflectionObservationGeneration++;
         _reflectionComparisonActive = false;
@@ -335,14 +367,15 @@ public partial class W02Controller
             || !GodotObject.IsInstanceValid(stand)
             || !IsInsideReflectionStand(stand, player.GlobalPosition))
         {
-            CancelReflectionComparison(restoreTarget: true);
+            // Walking off the stand resets the hold, not the player's album view.
+            CancelReflectionComparison(restoreTarget: true, keepAlbumPhoto: true);
             return;
         }
 
         var camera = player.GetNodeOrNull<Camera3D>("Head/Camera3D");
         if (camera is null || !GodotObject.IsInstanceValid(camera) || !camera.Current)
         {
-            CancelReflectionComparison(restoreTarget: true);
+            CancelReflectionComparison(restoreTarget: true, keepAlbumPhoto: true);
             return;
         }
 
@@ -406,6 +439,12 @@ public partial class W02Controller
                 feedback = missingEdge
                     ? "Чуть левее, к краю настила"
                     : "Найдите все три отражения";
+                return false;
+            }
+
+            if (_reflectionPhotoReference is { } print && print.CoversWorldPoint(camera, point))
+            {
+                feedback = "Чуть правее, чтобы снимок не закрывал отражения";
                 return false;
             }
 
@@ -542,9 +581,7 @@ public partial class W02Controller
 
         _reflectionRemarkPendingSession = null;
         _reflectionRemarkShownSession = session;
-        var journalHint = InputBindingService.ActionHint("journal", player.CurrentInputDevice == "gamepad");
-        player.ShowRemark("Айдар",
-            $"Под отражёнными опорами продолжается старый подход. По воде идти нельзя — проверю берег у камышей. {journalHint} — открыть записную книжку.");
+        player.ShowRemark("Айдар", "А под водой ещё доски… До самого камыша.");
         return Task.FromResult(true);
     }
 }

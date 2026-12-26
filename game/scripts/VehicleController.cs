@@ -27,9 +27,16 @@ public partial class VehicleController : CharacterBody3D
     private float _lookYaw;
     private float _appliedDriverFov = float.NaN;
     private float _engineWarmup;
+    private WorldFoleyPlayer? _starter;
+    private bool MotorRunning => EngineRunning && (Definition.Kind != VehicleKind.Niva || _engineWarmup <= 0f);
     private bool _controlsNeedRelease;
+    private bool _rearCheckNeedsRelease;
+    private string? _heldControl;
+    private float _heldControlSeconds;
+    internal string? ReleaseHint { get; private set; }
     private bool _configured;
     private float _noticeSeconds;
+    private float _lightSelectionSeconds;
     private string _notice = string.Empty;
     private double _lastDirtyTime;
     private double _driveTime;
@@ -71,6 +78,7 @@ public partial class VehicleController : CharacterBody3D
     /// </summary>
     public bool Wipers { get; private set; }
     public float Speed { get; private set; }
+    internal bool AtExitSpeed => Math.Abs(Speed) <= .25f;
     public float TotalTravelMetres { get; private set; }
     public HorseDisposition HorseState { get; private set; }
     public string LastRefusal { get; private set; } = string.Empty;
@@ -134,7 +142,7 @@ public partial class VehicleController : CharacterBody3D
         }
         bool driver = Driver is { ModalOpen:false } && !_controlsNeedRelease;
         _washer = Math.Max(0, _washer-dt);
-        _impactTravel = _babayFinish.Call("drive", dt, EngineRunning, Speed, rpm, _mechanics?.Gear ?? 0,
+        _impactTravel = _babayFinish.Call("drive", dt, MotorRunning, Speed, rpm, _mechanics?.Gear ?? 0,
             ServiceBraking, driver, _mechanics?.Accelerator ?? 0f, _steering, HighBeams,
             Headlights, _indicators, _glove, VillageSeason.Winter, Wipers, _washer>0,
             driver && Input.IsPhysicalKeyPressed(Key.B), _mechanics?.TractionLoss ?? 0f).AsVector3();
@@ -204,7 +212,12 @@ public partial class VehicleController : CharacterBody3D
                 _camera = new Camera3D { Name = "VehicleCamera", Fov = 75f, Near = .045f, Current = false };
                 _look.AddChild(_camera);
                 _entry = new InteractionTarget { Name = "DriverDoor", InteractionId = "vehicle/enter/" + definition.Id,
-                    Prompt = definition.Kind == VehicleKind.HorseCart ? "Сесть на телегу" : "Сесть: " + definition.DisplayName,
+                    Prompt = definition.Kind switch
+                    {
+                        VehicleKind.HorseCart => "Сесть на телегу",
+                        VehicleKind.Niva => "Сесть за руль Нивы",
+                        _ => "Сесть на мотоцикл"
+                    },
                     CollisionLayer = 4, CollisionMask = 0,
                     Position = new(-definition.HullSize.X * .5f - .10f, definition.Kind == VehicleKind.HorseCart ? 1.0f : .97f,
                         definition.Kind == VehicleKind.HorseCart ? .39f : .15f),
@@ -267,7 +280,7 @@ public partial class VehicleController : CharacterBody3D
         _mechanics?.Reset();
         _acceptedHorsePose = _pendingHorsePose = null;
         _rejectedHorsePose = null; _horseProjectionFailure = string.Empty;
-        LastRefusal = string.Empty; _noticeSeconds = 0;
+        LastRefusal = string.Empty; _noticeSeconds = _lightSelectionSeconds = 0;
         Radio?.Restore(null);
         _babayFinish?.Call("restore_wear", string.Empty);
         UpdateVisuals(0);
@@ -283,6 +296,7 @@ public partial class VehicleController : CharacterBody3D
         if (restore) player.SetVehicleControl(true);
         if (Definition.Kind == VehicleKind.Niva) ResetNivaPanels();
         Driver = player; _controlsNeedRelease = true;
+        UpdateReleaseHint(null, 0f);
         // Dismount parks the bike without stopping its engine. Ordinary entry
         // releases that parking hold; loading keeps the saved brake state.
         if (!restore && Definition.Kind == VehicleKind.Motorcycle) ParkingBrake = false;
@@ -293,13 +307,15 @@ public partial class VehicleController : CharacterBody3D
         AttachDriver();
         if (Definition.Kind == VehicleKind.Niva) player.PoseNivaDriver(_visual, 0f);
         _camera.MakeCurrent(); _entry.CollisionLayer = 0;
+        if (!restore && Definition.Kind == VehicleKind.Niva)
+            UiFoley.PlayWorld(this, _entry.GlobalPosition, "niva_door");
         _fleet.MarkDirty(); return true;
     }
 
     public bool TryExit()
     {
         if (Driver is not { } player) return false;
-        if (Math.Abs(Speed) > .25f)
+        if (!AtExitSpeed)
         { Notice("Сначала остановитесь."); return false; }
         if (!TryFindSafeExit(out var feet))
         { Notice("Рядом негде встать. Переставьте транспорт."); return false; }
@@ -310,12 +326,20 @@ public partial class VehicleController : CharacterBody3D
         player.ApplyZoneSpawn(feet, RotationDegrees.Y);
         player.SetVehicleControl(false);
         _entry.CollisionLayer = _entry.ActiveCollisionLayer;
-        UiFoley.PlayWorld(this, _entry.GlobalPosition, "metal_rattle");
+        UiFoley.PlayWorld(this, _entry.GlobalPosition, Definition.Kind == VehicleKind.Niva ? "niva_door" : "metal_rattle");
         _fleet.MarkDirty(); return true;
     }
 
     internal void ReleaseForSessionBoundary()
     {
+        ReleaseDriverAndMotion();
+        if (Definition.Kind == VehicleKind.Niva) ResetNivaPanels(forSession: true);
+    }
+
+    private void ReleaseDriverAndMotion()
+    {
+        StopStarter();
+        _engineWarmup = 0f;
         // A world replacement releases a live player. During whole-scene
         // teardown the player may already have left the tree; restoring its
         // camera/stance then would query a nonexistent global transform.
@@ -324,10 +348,19 @@ public partial class VehicleController : CharacterBody3D
         Driver = null;
         if (_entry is not null) _entry.CollisionLayer = _entry.ActiveCollisionLayer;
         Speed = 0; Velocity = Vector3.Zero;
-        if (Definition.Kind == VehicleKind.Niva) ResetNivaPanels(forSession: true);
-        _indicators=0; _autoCancel=false; _washer=0; _glove=false;
+        _indicators=0; _autoCancel=false; _washer=0; _glove=false; _lightSelectionSeconds=0;
         _mechanical?.ResetForSession();
         _mechanics?.Reset();
+    }
+
+    private void StopStarter()
+    {
+        if (_starter is { } sound && IsInstanceValid(sound) && !sound.IsQueuedForDeletion())
+        {
+            sound.Cancel();
+            sound.QueueFree();
+        }
+        _starter = null;
     }
 
     public override void _UnhandledInput(InputEvent inputEvent)
@@ -336,8 +369,12 @@ public partial class VehicleController : CharacterBody3D
             || Input.MouseMode != Input.MouseModeEnum.Captured) return;
         if (_babayFinish is not null && !_controlsNeedRelease &&
             inputEvent is InputEventKey { Pressed: true, Echo:false, CtrlPressed:false, AltPressed:false, MetaPressed:false } key)
+        {
+            // The cabin switches consume their event before the player may see it.
+            player.ObserveInputDevice(key);
             NivaSwitch(key.PhysicalKeycode);
-        if (inputEvent is InputEventMouseMotion motion)
+        }
+        if (inputEvent is InputEventMouseMotion motion && !CheckingRear)
         {
             _lookYaw = ClampDriverYaw(_lookYaw - motion.ScreenRelative.X * player.MouseSensitivity);
             _pitch = Mathf.Clamp(_pitch - motion.ScreenRelative.Y * player.MouseSensitivity, -67f, 65f);
@@ -364,24 +401,32 @@ public partial class VehicleController : CharacterBody3D
             if (!_fleet.Suspended && _horseProjectionFailure.Length != 0
                 && Driver is { ModalOpen: false } && Input.IsActionJustPressed("interact")) TryExit();
             _controlsNeedRelease = true;
-            _mechanical.SetState(Definition.Kind, EngineRunning, 0, 0, true);
-            _mechanics?.Idle(EngineRunning, dt);
+            UpdateReleaseHint(null, 0f);
+            _mechanical.SetState(Definition.Kind, MotorRunning, 0, 0, true);
+            _mechanics?.Idle(MotorRunning, dt);
             return;
         }
-        if (Definition.Kind == VehicleKind.Niva) TickNivaPanels(dt);
+        if (Definition.Kind == VehicleKind.Niva)
+        {
+            // Turning the key starts the car even if the driver steps out
+            // before the starter has disengaged.
+            if (Driver is not { ModalOpen: true }) _engineWarmup = Math.Max(0, _engineWarmup - dt);
+            TickNivaPanels(dt);
+        }
         if (Driver is not { } player)
         {
             // Parked pose belongs to the snapshot; no drift or uncontrolled animal motion.
             Velocity = Vector3.Zero;
-            _mechanics?.Idle(EngineRunning, dt);
-            _mechanical.SetState(Definition.Kind, EngineRunning, 0, 0, false, _mechanics?.Rpm);
+            _mechanics?.Idle(MotorRunning, dt);
+            _mechanical.SetState(Definition.Kind, MotorRunning, 0, 0, false, _mechanics?.Rpm);
             UpdateVisuals(dt); return;
         }
         if (player.ModalOpen)
         {
             Speed = 0; Velocity = Vector3.Zero; _mechanics?.Block(); _controlsNeedRelease = true;
-            _mechanical.SetState(Definition.Kind, EngineRunning, 0, 0, true);
-            _mechanics?.Idle(EngineRunning, dt);
+            UpdateReleaseHint(null, 0f);
+            _mechanical.SetState(Definition.Kind, MotorRunning, 0, 0, true);
+            _mechanics?.Idle(MotorRunning, dt);
             return;
         }
         if (_controlsNeedRelease)
@@ -389,31 +434,53 @@ public partial class VehicleController : CharacterBody3D
             // Same disjunction as All(!HasAction || (!Pressed && !JustPressed)):
             // an available action that is held or pressed right now blocks the
             // release, and HasAction still short-circuits before any input read.
-            var released = true;
+            string? held = null;
             for (var index = 0; index < ControlReleaseActions.Length; index++)
             {
                 var action = ControlReleaseActions[index];
                 if (!InputMap.HasAction(action)) continue;
                 if (!Input.IsActionPressed(action) && !Input.IsActionJustPressed(action)) continue;
-                released = false; break;
+                held = action; break;
             }
-            if (released) _controlsNeedRelease = false;
-            _mechanics?.Idle(EngineRunning, dt);
+            if (held is null)
+            {
+                _controlsNeedRelease = false;
+                // Running up to the door must not turn the driver around.
+                // Only the shoulder check waits for Shift, not driving or exit.
+                _rearCheckNeedsRelease = Definition.Kind == VehicleKind.Niva && Input.IsActionPressed("sprint");
+            }
+            if (Definition.Kind == VehicleKind.Niva) UpdateReleaseHint(held, dt);
+            _mechanics?.Idle(MotorRunning, dt);
+            if (Definition.Kind == VehicleKind.Niva)
+                _mechanical.SetState(Definition.Kind, MotorRunning, 0, 0, false, _mechanics?.Rpm);
             AttachDriver(); UpdateVisuals(dt); return;
         }
         if (Input.IsActionJustPressed("interact")) { TryExit(); if(Driver is null)return; }
+        _lightSelectionSeconds = Mathf.Max(0f, _lightSelectionSeconds - dt);
         if (Input.IsActionJustPressed("carry_use"))
         {
             EngineRunning = !EngineRunning; _engineWarmup = EngineRunning ? .55f : 0;
             if (EngineRunning) ParkingBrake = false;
-            UiFoley.PlayWorld(this, GlobalPosition + Vector3.Up, "metal_rattle");
+            if (Definition.Kind == VehicleKind.Niva)
+            {
+                StopStarter();
+                var ignition = ToGlobal(new(0, .94f, -.61f));
+                if (EngineRunning)
+                    _starter = UiFoley.PlayWorld(this, ignition, "niva_start", -12f, 14f, 2f) as WorldFoleyPlayer;
+                else UiFoley.PlayWorld(this, ignition, "switch");
+            }
+            else UiFoley.PlayWorld(this, GlobalPosition + Vector3.Up, "metal_rattle");
             _fleet.MarkDirty();
         }
         if (Input.IsActionJustPressed("carry_rotate") && Definition.Kind != VehicleKind.HorseCart)
         { Headlights = !Headlights; _fleet.MarkDirty(); }
         if (InputMap.HasAction("vehicle_high_beam") && Input.IsActionJustPressed("vehicle_high_beam")
             && Definition.Kind != VehicleKind.HorseCart)
-        { HighBeams = !HighBeams; _fleet.MarkDirty(); }
+        {
+            HighBeams = !HighBeams;
+            _lightSelectionSeconds = Headlights ? 0f : 2.5f;
+            _fleet.MarkDirty();
+        }
         if (InputMap.HasAction("vehicle_wipers") && Input.IsActionJustPressed("vehicle_wipers")
             && Definition.Kind != VehicleKind.HorseCart)
         { Wipers = !Wipers; _fleet.MarkDirty(); }
@@ -427,16 +494,26 @@ public partial class VehicleController : CharacterBody3D
             _fleet.MarkDirty();
         }
         if (Input.IsActionJustPressed("crouch"))
-        { ParkingBrake = !ParkingBrake; _fleet.MarkDirty(); }
-        _engineWarmup = Math.Max(0, _engineWarmup - dt);
-        var look = Input.GetVector("look_left", "look_right", "look_up", "look_down");
-        _lookYaw = ClampDriverYaw(_lookYaw - look.X * player.GamepadLookSpeed * dt);
-        _pitch = Mathf.Clamp(_pitch - look.Y * player.GamepadLookSpeed * dt, -67, 65);
+        {
+            ParkingBrake = !ParkingBrake;
+            if (Definition.Kind == VehicleKind.Niva)
+                UiFoley.PlayWorld(this, ToGlobal(new(0, .64f, .08f)),
+                    ParkingBrake ? "niva_brake_on" : "niva_brake_off", -14f, 4f, 1f);
+            _fleet.MarkDirty();
+        }
+        if (Definition.Kind != VehicleKind.Niva) _engineWarmup = Math.Max(0, _engineWarmup - dt);
+        if (_rearCheckNeedsRelease && !Input.IsActionPressed("sprint")) _rearCheckNeedsRelease = false;
+        if (!CheckingRear)
+        {
+            var look = Input.GetVector("look_left", "look_right", "look_up", "look_down");
+            _lookYaw = ClampDriverYaw(_lookYaw - look.X * player.GamepadLookSpeed * dt);
+            _pitch = Mathf.Clamp(_pitch - look.Y * player.GamepadLookSpeed * dt, -67, 65);
+        }
         var throttle = Input.GetAxis("move_backward", "move_forward");
         var brake = InputMap.HasAction("jump") && Input.IsActionPressed("jump");
         Advance(dt, throttle, Input.GetAxis("move_left", "move_right"), brake);
         AttachDriver(); UpdateVisuals(dt);
-        _mechanical.SetState(Definition.Kind, EngineRunning, Math.Abs(Speed),
+        _mechanical.SetState(Definition.Kind, MotorRunning, Math.Abs(Speed),
             _mechanics?.Accelerator ?? Math.Abs(throttle), false, _mechanics?.Rpm);
     }
 
@@ -725,6 +802,10 @@ public partial class VehicleController : CharacterBody3D
     private float ClampDriverYaw(float yaw) =>
         Mathf.Clamp(yaw, Definition.Kind == VehicleKind.Niva ? -180f : -125f, 125f);
 
+    private bool CheckingRear => Definition.Kind == VehicleKind.Niva && !_controlsNeedRelease
+        && !_rearCheckNeedsRelease && !_fleet.Suspended && Driver is { ModalOpen: false }
+        && Input.IsActionPressed("sprint");
+
     private void AttachDriver()
     {
         if (Driver is not { } player) return;
@@ -733,8 +814,7 @@ public partial class VehicleController : CharacterBody3D
             _camera.Fov = _appliedDriverFov = player.ConfiguredFieldOfView;
         var lean = DriverViewLean;
         // A held shoulder check must not replace the driver's own view.
-        var checkingRear = Definition.Kind == VehicleKind.Niva && !_controlsNeedRelease
-            && !_fleet.Suspended && !player.ModalOpen && Input.IsActionPressed("sprint");
+        var checkingRear = CheckingRear;
         var yaw = checkingRear ? -175f : _lookYaw;
         var pitch = checkingRear ? -2f : _pitch;
         _look.RotationDegrees = new(pitch + lean.Y, yaw, lean.X);
@@ -785,7 +865,7 @@ public partial class VehicleController : CharacterBody3D
     {
         feet = default;
         return Definition.Kind == VehicleKind.Niva && Driver is null && PlacementAvailable
-            && Math.Abs(Speed) <= .25f && TryFindSafeExit(player, passengerOnly: true, out feet);
+            && AtExitSpeed && TryFindSafeExit(player, passengerOnly: true, out feet);
     }
 
     private bool TryFindSafeExit(FirstPersonController player, bool passengerOnly, out Vector3 feet)
@@ -963,30 +1043,65 @@ public partial class VehicleController : CharacterBody3D
 
     internal string? CurrentNotice => _noticeSeconds > 0 ? _notice : null;
 
-    private const string NivaHelpHint = "Удерживайте [F1] для справки";
-
-    internal string ParkedNivaHint()
+    private void UpdateReleaseHint(string? action, float dt)
     {
-        string KeyHint(string action) => InputBindingService.ActionHint(action, false);
-        var engine = EngineRunning ? "Заглушить" : "Завести";
-        // Starting the engine releases the brake. Show the next action on
-        // the actual controls, including when a parked car is still running.
-        var drive = !EngineRunning ? $"{KeyHint("crouch")} Ручник"
-            : ParkingBrake ? $"{KeyHint("crouch")} Снять с ручника"
-            : $"{KeyHint("move_forward")} Вперёд   {KeyHint("move_backward")} Назад";
-        return $"{KeyHint("carry_use")} {engine}   ·   {drive}   ·   {KeyHint("sprint")} Оглянуться   ·   {KeyHint("interact")} Выйти   ·   {NivaHelpHint}";
+        // A tap on another control must not displace the one still held.
+        if (action != _heldControl)
+        {
+            if (action is not null && _heldControl is not null && Input.IsActionPressed(_heldControl))
+                action = _heldControl;
+            else
+            {
+                _heldControl = action;
+                _heldControlSeconds = 0;
+                ReleaseHint = null;
+            }
+        }
+        // Let an ordinary tap to enter finish without flashing a warning.
+        if (action is null || ReleaseHint is not null) return;
+        _heldControlSeconds += dt;
+        if (_heldControlSeconds < .3f) return;
+
+        // The last device can be the mouse used to dismiss the pause menu.
+        // Resolve the held binding once, even if a different device resumed play.
+        var pad = true;
+        foreach (var binding in InputMap.ActionGetEvents(action))
+        {
+            if (binding is InputEventMouseButton { ButtonIndex: MouseButton.Left } && Input.IsMouseButtonPressed(MouseButton.Left))
+            {
+                ReleaseHint = "Отпустите левую кнопку мыши, чтобы вернуть управление.";
+                return;
+            }
+            if (binding is InputEventKey key && Input.IsPhysicalKeyPressed(key.PhysicalKeycode))
+                pad = false;
+        }
+        ReleaseHint = $"Отпустите {InputBindingService.ActionHint(action, pad)}, чтобы вернуть управление.";
     }
 
-    internal string MovingHint()
+    internal string NivaHelpHint(bool pad)
     {
-        if(_noticeSeconds>0)return _notice;
-        var pad=Driver?.CurrentInputDevice=="gamepad";
-        var state=ParkingBrake?InputBindingService.ActionHint("crouch",pad)+" снять с ручника"
-            : !EngineRunning?InputBindingService.ActionHint("carry_use",pad)+" завести"
-            : _mechanics?.GearLabel??Definition.DisplayName;
-        var station=Radio is {Enabled:true} radio?"   ·   "+radio.Display:string.Empty;
-        return $"{Mathf.RoundToInt(Math.Abs(Speed)*3.6f)} км/ч   ·   {state}"+station
-            +(pad?string.Empty:"   ·   "+NivaHelpHint);
+        if (_lightSelectionSeconds > 0 && !Headlights)
+            return (HighBeams ? "Дальний" : "Ближний") + " выбран. "
+                + InputBindingService.ActionHint("carry_rotate", pad) + " Включить фары";
+        if (pad && !_fleet.HasPadHelp) return string.Empty;
+        var key = pad ? InputBindingService.ActionHint("skip_prologue", true) : "[F1]";
+        return $"Удерживайте {key} для справки";
+    }
+
+    internal enum NivaStep { ReleaseControls, Start, Starting, ReleaseBrake, Drive }
+
+    // Starting releases the brake. Re-entering an idling car or restoring
+    // a saved driver keeps the existing handbrake and ignition state.
+    internal NivaStep NextNivaStep => _controlsNeedRelease ? NivaStep.ReleaseControls
+        : !EngineRunning ? NivaStep.Start
+        : !MotorRunning ? NivaStep.Starting
+        : ParkingBrake ? NivaStep.ReleaseBrake : NivaStep.Drive;
+
+    internal string NivaSpeedReadout()
+    {
+        var gear = NextNivaStep == NivaStep.Drive ? " · " + (_mechanics?.GearLabel ?? Definition.DisplayName) : string.Empty;
+        var station = Radio is { Enabled: true } radio ? " · " + radio.Display : string.Empty;
+        return $"{Mathf.RoundToInt(Math.Abs(Speed) * 3.6f)} км/ч" + gear + station;
     }
 
     public string ControlHint()
@@ -998,8 +1113,8 @@ public partial class VehicleController : CharacterBody3D
         var state=Definition.Kind==VehicleKind.HorseCart
             ? HorseState switch {HorseDisposition.Wary=>"Лошадь насторожилась",HorseDisposition.Slowing=>"Лошадь сбавляет шаг",
                 HorseDisposition.Refusing=>"Лошадь отказывается идти вперёд",_=>"Лошадь спокойна"}
-            : $"{Mathf.RoundToInt(Math.Abs(Speed)*3.6f)} км/ч   ·   {(EngineRunning?"двигатель работает":"двигатель выключен")}"
-                +(EngineRunning&&_mechanics is not null?" · "+_mechanics.GearLabel:string.Empty);
+            : $"{Mathf.RoundToInt(Math.Abs(Speed)*3.6f)} км/ч   ·   {(!EngineRunning?"двигатель выключен":MotorRunning?"двигатель работает":"запуск двигателя…")}"
+                +(MotorRunning&&_mechanics is not null?" · "+_mechanics.GearLabel:string.Empty);
         var horse=Definition.Kind==VehicleKind.HorseCart;
         var parking=horse?"тормоз телеги":"стояночный тормоз";
         return Definition.DisplayName+" · "+state+(ParkingBrake?" · "+parking:"")
@@ -1007,9 +1122,9 @@ public partial class VehicleController : CharacterBody3D
                 +H("move_left")+"/"+H("move_right")+(horse?" направить":" поворот")
             +(Definition.Kind==VehicleKind.Niva?" · "+H("sprint")+" оглянуться":"")
             +"\n"+H("carry_use")+" "+engine+" · "+H("jump")+(horse?" придержать · ":" тормоз · ")
-                +H("crouch")+" "+parking+" · "+H("interact")+" выйти"
-            +(Definition.Kind!=VehicleKind.HorseCart?" · "+H("carry_rotate")+" фары · "
-                +H("vehicle_high_beam")+" дальний":"")
+                +H("crouch")+" "+parking+(AtExitSpeed?" · "+H("interact")+" выйти":"")
+            +(Definition.Kind!=VehicleKind.HorseCart?" · "+H("carry_rotate")+(Headlights?" выключить фары · ":" включить фары · ")
+                +H("vehicle_high_beam")+(HighBeams?" ближний":" дальний"):"")
             +(Definition.Kind==VehicleKind.Niva?" · "+H("vehicle_wipers")+" дворники"+(pad?"":" · K омыватель"):"")
             +(_babayFinish is not null && !pad?"\nZ / X поворотники · V аварийка · G бардачок · B гудок":"")
             +(Radio is null?"":"\n"+H("carry_place")+" радио · "+(Radio.Enabled?Radio.Display:"выключено")
@@ -1030,6 +1145,13 @@ public partial class VehicleController : CharacterBody3D
             ["headlights"]=Headlights,["highBeams"]=HighBeams,["wipers"]=Wipers,
             ["travelMetres"]=TotalTravelMetres,["radio"]=Radio?.Capture(),
             ["steeringRadians"]=_steering,["leanRadians"]=_motorcycleLean };
+        if (Definition.Kind == VehicleKind.Niva)
+        {
+            if (_lampAtRear) state["workLampAtRear"] = true;
+            if (_toyOnDash) state["toyOnDash"] = true;
+            if (_hood.IsOpen) state["hoodOpen"] = true;
+            if (_hatch.IsOpen) state["hatchOpen"] = true;
+        }
         if (_babayFinish is not null)
         {
             var dirt = _babayFinish.Call("dirt_amount").AsDouble();
@@ -1089,6 +1211,18 @@ public partial class VehicleController : CharacterBody3D
         // both off; the optional reads keep every existing save loadable.
         HighBeams=record.TryGetProperty("highBeams",out var high)&&high.ValueKind==JsonValueKind.True;
         Wipers=record.TryGetProperty("wipers",out var wipers)&&wipers.ValueKind==JsonValueKind.True;
+        if (Definition.Kind == VehicleKind.Niva)
+        {
+            bool Enabled(string name) => record.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+            // Restore the endpoint silently without replaying the toy's horn.
+            _lampAtRear = Enabled("workLampAtRear");
+            _toyOnDash = Enabled("toyOnDash");
+            _hood.Reset(Enabled("hoodOpen"));
+            _hatch.Reset(Enabled("hatchOpen"));
+            AlignNivaItemTargets();
+            PlaceToy();
+            UpdateWorkLamp();
+        }
         TotalTravelMetres = record.TryGetProperty("travelMetres", out var metres)
             && metres.ValueKind == JsonValueKind.Number && metres.TryGetSingle(out var value)
             && float.IsFinite(value) ? Math.Max(0, value) : 0;
@@ -1197,7 +1331,9 @@ public partial class VehicleController : CharacterBody3D
             if(!_fleet.EvaluateTravel(this,candidate,candidate).Allowed)continue;
             var pose=new Transform3D(basis,candidate);
             if(!ValidatePhysicalPlacement(pose,out _,steering:0,lean:0))continue;
-            ReleaseForSessionBoundary();GlobalTransform=pose;ParkingBrake=true;
+            // Restore has already placed the lamp, toy and panels. A blocked
+            // bay changes the parking pose without starting a new session.
+            ReleaseDriverAndMotion();GlobalTransform=pose;ParkingBrake=true;
             RememberSavedYaw(RotationDegrees.Y);
             _steering=_pitch=_lookYaw=_wheelPhase=_motorcycleLean=0;_controlsNeedRelease=true;
             _acceptedHorsePose = _pendingHorsePose = null;

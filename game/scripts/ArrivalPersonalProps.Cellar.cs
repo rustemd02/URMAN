@@ -164,7 +164,7 @@ internal partial class ArrivalPersonalProps
             "urman.fullgame:interaction/pw-cellar-photo-source", "Найти снимок перед уборкой", rayOnly: true);
         cellarSource.SetPresentationEnabled(false);
 
-        var npcAnchor = StyleBenchmarkInteriorFactory.GulsinaAnchor + Vector3.Up * .95f;
+        var npcAnchor = StyleBenchmarkInteriorFactory.GulsinaTalkAnchor;
         var familyPermission = house.MakeInteractionBox("FamilyBoxPermissionTarget", new(.62f, 1.90f, .46f),
             npcAnchor, "6f6257", "urman.fullgame:interaction/pw-family-box-permission",
             "Попросить разрешение сохранить семейный снимок", rayOnly: true);

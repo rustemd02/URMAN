@@ -8,14 +8,16 @@ public partial class W01Controller
 
     private void BuildPassengerRow(Node3D body)
     {
-        var metal = PainterlyMaterialLibrary.ForColor("65584b", "metal", sheltered:true);
-        var edge = PainterlyMaterialLibrary.ForColor("312920", "leather", sheltered:true);
-        var thread = PainterlyMaterialLibrary.ForColor("b19a70", "cloth", sheltered:true);
+        var metal = PainterlyMaterialLibrary.ForColor("766b5c", "metal", sheltered:true);
+        var edge = PainterlyMaterialLibrary.ForColor("584a3c", "leather", sheltered:true);
+        var thread = PainterlyMaterialLibrary.ForColor("967c5f", "cloth", sheltered:true);
         var cloth = new ShaderMaterial { Shader = new Shader { Code = """
             shader_type spatial;
             render_mode cull_disabled;
             void fragment(){
-                float weave=.85+.09*sin(UV.x*1650.)+.06*sin(UV.y*1450.);
+                vec2 phase=UV*vec2(1650.,1450.);
+                vec2 thread_wave=sin(phase)*(1.-smoothstep(vec2(1.5),vec2(3.2),fwidth(phase)));
+                float weave=.85+.09*thread_wave.x+.06*thread_wave.y;
                 float hem=1.-smoothstep(.005,.009,abs(UV.y-.959));
                 float line=1.-smoothstep(.001,.003,abs(UV.y-.935));
                 ALBEDO=mix(vec3(.112,.034,.024),vec3(.39,.21,.076),hem+line)*weave;
@@ -50,25 +52,28 @@ public partial class W01Controller
         // Thawing glass: a soft scattered reflection only near the cold rubber seals.
         var glass = new ShaderMaterial { Shader = new Shader { Code = """
             shader_type spatial;
-            render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled;
-            float grain(vec2 p){return fract(sin(dot(p,vec2(13.71,49.8)))*43758.55);}
+            render_mode unshaded, cull_disabled, depth_draw_never;
+            uniform sampler2D frost : source_color, filter_linear_mipmap, repeat_disable;
             void fragment(){
                 vec2 uv=UV;
-                float n=grain(floor(uv*vec2(910.,580.)));
+                // The wide pane has the same cold edge as the window at the stop.
+                // Keep the crossing traffic legible through the thawed centre.
+                float ice=texture(frost,uv.yx).g;
                 vec2 edge=abs(uv*2.-1.);
-                float rim=smoothstep(.57,1.04,max(edge.x,edge.y)+.07*n);
-                float runs=pow(max(0.,cos(uv.x*347.+sin(uv.y*8.)*.24)),15.);
-                float band=1.-smoothstep(.0,.018,abs(uv.y-.18-.13*uv.x));
-                ALBEDO=mix(vec3(.09,.145,.2),vec3(.41,.5,.56),n*.27+rim*.38)+band*vec3(.17,.12,.064);
-                ALPHA=.023+rim*(.083+.089*n)+runs*.023+band*.045;
+                float rim=smoothstep(.63,1.,max(edge.x,edge.y));
+                float band=1.-smoothstep(.0,.028,abs(uv.y-.18-.13*uv.x));
+                ALBEDO=mix(vec3(.074,.115,.159),vec3(.46,.61,.71),ice)+band*vec3(.16,.11,.056);
+                ALPHA=.018+rim*.037+ice*mix(.10,.30,rim)+band*.035;
             }
             """ } };
+        glass.SetShaderParameter("frost",ResourceLoader.Load<Texture2D>(
+            "res://assets/textures/painterly/frost_window_v1_albedo.png"));
         foreach(var side in new[]{-1f,1f})
         for(int i=0;i<3;i++)
         {
             if (side > 0 && i == 0) continue;
             body.AddChild(new MeshInstance3D { Name="SideGlass", Mesh=new QuadMesh { Size=new(1.775f,1.06f) },
-                Position=new(side*1.205f,1.29f,1.39f-i*1.78f), RotationDegrees=new(0,90,0),
+                Position=new(side*1.205f,1.29f,1.39f-i*1.78f), RotationDegrees=new(0,i == 1 ? -90 : 90,0),
                 MaterialOverride=glass, CastShadow=GeometryInstance3D.ShadowCastingSetting.Off });
 
         }
@@ -81,7 +86,8 @@ public partial class W01Controller
             void vertex(){p=VERTEX;}
             void fragment(){
                 vec2 uv=p.xy;
-                float cord=.5+.5*cos((uv.x+uv.y*.12)*1040.);
+                float phase=(uv.x+uv.y*.12)*1040.;
+                float cord=.5+.5*cos(phase)*(1.-smoothstep(1.5,3.2,fwidth(phase)));
                 float stripe=step(.87,fract(uv.x*16.+sin(uv.y*47.)*.115));
                 float slash=smoothstep(.35,.47,abs(fract(uv.y*19.+uv.x*12.)-.5));
                 float worn=.85+.08*sin(uv.y*99.)*sin(uv.x*117.)+.07*cord;
@@ -99,12 +105,22 @@ public partial class W01Controller
             RuralPropGeometry.Tube(row,"GripPost",new(.137f*side,.46f,0),new(.137f*side,.52f,0),.014f,metal);
         }
         RuralPropGeometry.Tube(row,"Grip",new(-.138f,.52f,0),new(.138f,.52f,0),.017f,metal);
-        for(int i=0;i<50;i++)
-            RuralPropGeometry.Tube(row,"Lockstitch",new(-.29f+i*.0117f,-.059f,.098f),new(-.284f+i*.0117f,-.059f,.098f),.00065f,thread,5);
+        var stitches = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            Mesh = new CylinderMesh { TopRadius = .00095f, BottomRadius = .00095f,
+                Height = .006f, RadialSegments = 5, Rings = 1 },
+            InstanceCount = 50
+        };
+        for (var i = 0; i < stitches.InstanceCount; i++)
+            stitches.SetInstanceTransform(i, new Transform3D(new Basis(Vector3.Back, Mathf.Pi * .5f),
+                new(-.287f + i * .0117f, -.059f, .098f)));
+        row.AddChild(new MultiMeshInstance3D { Name = "Lockstitch", Multimesh = stitches,
+            MaterialOverride = thread, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         _coachReadingLight=new OmniLight3D { Name="ReadingPool",Position=new(.55f,1.43f,.15f),
             LightColor=new("ffdfa9"),LightEnergy=.44f,OmniRange=1.36f,LightSpecular=.04f,ShadowEnabled=false };
         body.AddChild(_coachReadingLight);
-        RuralPropGeometry.Block(body,"DriverPartition",new(2.48f,1.45f,.08f),new(0,1.5f,-3.71f),edge);
+        BuildCoachCab(body, glass, metal, edge);
         if (ResourceLoader.Load<PackedScene>(BagScenePath) is { } bagScene)
         {
             var bag=bagScene.Instantiate<Node3D>();
@@ -112,6 +128,76 @@ public partial class W01Controller
             bag.RotationDegrees=new(0,35,0);
             body.AddChild(bag);
         }
+    }
+
+    private static void BuildCoachCab(Node3D body, Material glass, Material metal, Material leather)
+    {
+        var rubber = PainterlyMaterialLibrary.ForColor("212729", "rubber", sheltered:true);
+        var enamel = PainterlyMaterialLibrary.ForColor("c9c4a4", "metal");
+        var headlamp = new StandardMaterial3D { AlbedoColor=new("f5e5c4"), EmissionEnabled=true,
+            Emission=new("ffd5a1"), EmissionEnergyMultiplier=3.1f };
+        RuralPropGeometry.Block(body,"FrontApron",new(2.54f,.96f,.16f),new(0,.326f,-3.78f),enamel,.055f);
+        RuralPropGeometry.Block(body,"Dash",new(2.45f,.14f,.22f),new(0,.79f,-3.635f),rubber,.036f);
+        RuralPropGeometry.Block(body,"WindscreenHeader",new(2.52f,.18f,.15f),new(0,2.095f,-3.78f),enamel);
+        RuralPropGeometry.Block(body,"WindscreenSeal",new(.044f,1.22f,.054f),new(0,1.41f,-3.79f),rubber);
+        var pane = new QuadMesh { Size=new(1.19f,1.22f) };
+        foreach (float side in new[] { -1f, 1f })
+        {
+            RuralPropGeometry.Block(body,"CabPillar",new(.105f,1.24f,.15f),new(1.216f*side,1.41f,-3.78f),enamel,.026f);
+            RuralPropGeometry.Part(body,"Windscreen",pane,new(.603f*side,1.41f,-3.79f),glass,
+                new Vector3(0,side>0 ? 180 : 0,0)).CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            RuralPropGeometry.Tube(body,"Wiper",new(.98f*side,.802f,-3.822f),new(.19f*side,.89f,-3.822f),.012f,rubber,8);
+            var centre = new Vector3(.94f*side,.20f,-3.853f);
+            RuralPropGeometry.Tube(body,"LampBezel",centre,centre+Vector3.Forward*.065f,.163f,rubber);
+            RuralPropGeometry.Tube(body,"LowBeamLens",centre+Vector3.Forward*.06f,centre+Vector3.Forward*.08f,.13f,headlamp);
+        }
+
+        // A fixed seated pose in the same coat, joint and head proportions as CodePerson.
+        // The bus carries an anonymous driver, independent of the Niva's character rig.
+        var driver = new Node3D { Name="CoachDriver", Position=new(-.72f,0,-2.88f) };
+        body.AddChild(driver);
+        var jacket = PainterlyMaterialLibrary.ForColor("384550", "cloth", sheltered:true);
+        var skin = PainterlyMaterialLibrary.ForColor("b88464", "leather", sheltered:true);
+        var wool = PainterlyMaterialLibrary.ForColor("302e2a", "cloth", sheltered:true);
+        var ellipsoid = new SphereMesh { Radius=.5f, Height=1, RadialSegments=16, Rings=8 };
+        void Round(string name, Vector3 at, Vector3 size, Material material) =>
+            RuralPropGeometry.Part(driver,name,ellipsoid,at,material).Scale = size;
+        RuralPropGeometry.Block(driver,"Pedestal",new(.34f,.48f,.32f),new(0,.24f,0),rubber);
+        RuralPropGeometry.Block(driver,"Cushion",new(.52f,.12f,.47f),new(0,.535f,0),leather,.045f);
+        RuralPropGeometry.Block(driver,"Backrest",new(.49f,.65f,.11f),new(0,.866f,.172f),leather,.042f,new Vector3(6,0,0));
+        Round("Coat",new(0,.908f,-.027f),new(.407f,.659f,.296f),jacket);
+        Round("Shoulders",new(0,1.136f,-.067f),new(.488f,.194f,.258f),jacket);
+        Round("Collar",new(0,1.224f,-.086f),new(.236f,.138f,.211f),wool);
+        Round("Head",new(0,1.357f,-.121f),new(.191f,.26f,.214f),skin);
+        Round("Nose",new(0,1.342f,-.223f),new(.042f,.057f,.049f),skin);
+        Round("Mouth",new(0,1.298f,-.215f),new(.056f,.011f,.019f),leather);
+        Round("KnitCap",new(0,1.428f,-.104f),new(.227f,.179f,.242f),wool);
+        RuralPropGeometry.Tube(driver,"CapCuff",new(0,1.398f,-.109f),new(0,1.442f,-.115f),.119f,wool);
+
+        var hub = new Vector3(0,1.095f,-.5f);
+        var rim = RuralPropGeometry.Part(driver,"SteeringWheel",
+            new TorusMesh { InnerRadius=.20f, OuterRadius=.23f, Rings=32, RingSegments=8 },
+            hub,rubber,new Vector3(40,0,0));
+        RuralPropGeometry.Tube(driver,"Column",hub-rim.Basis.Y*.34f,hub,.044f,rubber);
+        RuralPropGeometry.Tube(driver,"Spokes",hub-Vector3.Right*.215f,hub+Vector3.Right*.215f,.017f,metal);
+        Round("Horn",hub,new(.14f,.118f,.119f),rubber);
+        foreach (float side in new[] { -1f, 1f })
+        {
+            Round("Brow",new(.039f*side,1.373f,-.217f),new(.03f,.014f,.02f),wool);
+            var shoulder = new Vector3(.185f*side,1.14f,-.076f);
+            var elbow = new Vector3(.236f*side,.953f,-.278f);
+            var grip = rim.Transform * new Vector3(.19f*side,0,-.10f);
+            RuralPropGeometry.Tube(driver,"Sleeve",shoulder,elbow,.075f,jacket,12);
+            Round("Elbow",elbow,new(.15f,.15f,.15f),jacket);
+            RuralPropGeometry.Tube(driver,"Forearm",elbow,elbow.Lerp(grip,.91f),.058f,jacket,12);
+            Round("Hand",grip,new(.092f,.113f,.102f),skin);
+            var knee = new Vector3(.137f*side,.635f,-.425f);
+            RuralPropGeometry.Tube(driver,"Thigh",new(.10f*side,.673f,0),knee,.091f,wool,12);
+            RuralPropGeometry.Tube(driver,"Shin",knee,new(.137f*side,.108f,-.54f),.068f,wool,12);
+            RuralPropGeometry.Block(driver,"Boot",new(.115f,.135f,.26f),new(.137f*side,.072f,-.598f),leather,.04f);
+        }
+        driver.AddChild(new OmniLight3D { Name="DashBounce", Position=new(.255f,1.13f,-.635f),
+            LightColor=new("ffce93"), LightEnergy=.24f, OmniRange=.94f, LightSpecular=.03f, ShadowEnabled=false });
     }
 
     private const float DoorFront=.57f, DoorBack=1.91f;

@@ -69,6 +69,12 @@ public partial class W04Controller
             return;
         }
 
+        var armed = interactionId == RelationsInteractionId ? _relationsArmed : _horizonArmed;
+        if (!armed && player.ShowingInteractionPrompt(interactionId))
+        {
+            if (_commonObservationCue is { } duplicate) duplicate.Visible = false;
+            return;
+        }
         if (_commonObservationCue is null)
         {
             _commonObservationCue = new Label3D
@@ -81,16 +87,8 @@ public partial class W04Controller
             };
             _world.AddChild(_commonObservationCue);
         }
-        var relationsActive = interactionId == RelationsInteractionId;
-        var armed = relationsActive ? _relationsArmed : _horizonArmed;
-        var hint = InputBindingService.ActionHint("interact", player.CurrentInputDevice == "gamepad");
-        var cancel = InputBindingService.ActionHint("ui_cancel", player.CurrentInputDevice == "gamepad");
-        var seen = ((_relationsSeenMask & 1) != 0 ? 1 : 0)
-            + ((_relationsSeenMask & 2) != 0 ? 1 : 0) + ((_relationsSeenMask & 4) != 0 ? 1 : 0);
-        var text = !armed
-            ? relationsActive ? $"{hint} Сопоставить лес, воду и дом" : $"{hint} Рассмотреть общий вид"
-            : relationsActive ? $"Сопоставлено мест: {seen}/3. Посмотрите на лес, воду и дом.\n{cancel} — закончить осмотр"
-                : $"Посмотрите на общий горизонт и удержите ракурс.\n{cancel} — закончить осмотр";
+        var hint = InputBindingService.ActionHint(armed ? "ui_cancel" : "interact", player.CurrentInputDevice == "gamepad");
+        var text = armed ? $"{hint} Прервать осмотр" : $"{hint} Начать осмотр";
         if (_commonObservationCue.Text != text) _commonObservationCue.Text = text;
         if (player.GetNodeOrNull<Camera3D>("Head/Camera3D") is { Current: true } camera)
         {
@@ -103,20 +101,23 @@ public partial class W04Controller
         else _commonObservationCue.Visible = false;
     }
 
+    private bool TryCancelCommonObservation()
+    {
+        if ((!_relationsArmed && !_horizonArmed)
+            || !TryGetCommonObservationInput(out var interactionId, out _)
+            || !(interactionId == RelationsInteractionId ? _relationsArmed : _horizonArmed)) return false;
+        _commonObservationNeedsRelease = true;
+        _relationsArmed = _horizonArmed = false;
+        _relationsSeenMask = 0;
+        _horizonViewElapsed = 0;
+        UpdateCommonObservationTarget(_relationsTarget, RelationsInteractionId, RelationsFactId, false);
+        UpdateCommonObservationTarget(_horizonTarget, HorizonInteractionId, HorizonFactId, false);
+        return true;
+    }
+
     public override void _UnhandledInput(InputEvent inputEvent)
     {
-        if (inputEvent is InputEventKey { Echo: true } || CommonNoteOpen) return;
-        if (inputEvent.IsActionPressed("ui_cancel") || inputEvent.IsActionPressed("pause"))
-        {
-            if (!_relationsArmed && !_horizonArmed) return;
-            _commonObservationNeedsRelease = true;
-            _relationsArmed = _horizonArmed = false;
-            _relationsSeenMask = 0;
-            _horizonViewElapsed = 0;
-            UpdateCommonObservationTarget(_relationsTarget, RelationsInteractionId, RelationsFactId, false);
-            UpdateCommonObservationTarget(_horizonTarget, HorizonInteractionId, HorizonFactId, false);
-            return;
-        }
+        if (inputEvent is InputEventKey { Echo: true } || CommonNoteOpen || inputEvent.IsActionPressed("pause")) return;
         if (_commonObservationNeedsRelease || !inputEvent.IsActionPressed("interact")
             || !TryGetCommonObservationInput(out var interactionId, out _)) return;
         if (interactionId == RelationsInteractionId) BeginCommonRelationsObservation();

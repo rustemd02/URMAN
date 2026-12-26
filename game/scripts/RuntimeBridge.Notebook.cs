@@ -223,17 +223,8 @@ public partial class RuntimeBridge
             || facts.ValueKind != JsonValueKind.Object)
             return [];
 
-        const string reflectionFactId = "water_reflection_relation_seen";
         const string reflectionSourceId = "urman.fullgame:interaction/pw-water-reflection";
-        var savedReflectionObservation = facts.TryGetProperty(reflectionFactId, out var reflectionFact)
-            && reflectionFact.ValueKind == JsonValueKind.Object
-            && reflectionFact.TryGetProperty("sources", out var reflectionSources)
-            && reflectionSources.ValueKind == JsonValueKind.Array
-            && reflectionSources.EnumerateArray().Any(savedSource =>
-                savedSource.ValueKind == JsonValueKind.Object
-                && savedSource.TryGetProperty("sourceId", out var sourceId)
-                && sourceId.ValueKind == JsonValueKind.String
-                && StringComparer.Ordinal.Equals(sourceId.GetString(), reflectionSourceId));
+        const string sketchDescription = "В отражении у трёх стоек виден край настила. Дальше он теряется за камышом.";
 
         const string commonRelationsFactId = "common_three_relations_seen";
         const string commonRelationsSourceId = "urman.fullgame:interaction/pw-common-three-places";
@@ -247,22 +238,50 @@ public partial class RuntimeBridge
                 && sourceId.ValueKind == JsonValueKind.String
                 && StringComparer.Ordinal.Equals(sourceId.GetString(), commonRelationsSourceId));
 
-        const string houseNoteComparisonFactId = "house_note_comparison_recorded";
-        const string houseNoteComparisonSourceId = "urman.fullgame:interaction/pw-house-note-comparison";
-        var savedHouseNoteComparison = facts.TryGetProperty(houseNoteComparisonFactId, out var houseNoteComparisonFact)
-            && houseNoteComparisonFact.ValueKind == JsonValueKind.Object
-            && houseNoteComparisonFact.TryGetProperty("sources", out var houseNoteComparisonSources)
-            && houseNoteComparisonSources.ValueKind == JsonValueKind.Array
-            && houseNoteComparisonSources.EnumerateArray().Any(savedSource =>
-                savedSource.ValueKind == JsonValueKind.Object
-                && savedSource.TryGetProperty("sourceId", out var sourceId)
-                && sourceId.ValueKind == JsonValueKind.String
-                && StringComparer.Ordinal.Equals(sourceId.GetString(), houseNoteComparisonSourceId));
+        // The interaction label is a prompt. Only a matching saved fact and source
+        // can replace it with what Aidar actually saw or did.
+        static (string Title, string Text)? Observation(string fact, string source) => (fact, source) switch
+        {
+            ("forest_camera_back_seen", "urman.fullgame:interaction/pw-forest-group") =>
+                ("У трёх стволов", "Узнал раздвоенную берёзу и жердь с нашего снимка."),
+            ("prologue_branch_moved", "urman.fullgame:interaction/pw-forest-branch-move") =>
+                ("Ветка на тропе", "Отвёл ветку и уложил её на корни."),
+            ("forest_beyond_frame_seen", "urman.fullgame:interaction/pw-forest-photographer") =>
+                ("За поворотом", "Оглянулся. Те же три ствола с другой стороны."),
+            ("forest_shurale_instructions_heard", "urman.fullgame:interaction/pw-forest-shurale") =>
+                ("У корня", "Шурале держал ветку. Ремень сумки зацепился за корень."),
+            ("forest_encounter_resolved", "urman.fullgame:interaction/pw-forest-bag-release") =>
+                ("Старая сумка", "Снял петлю с корня и положил сумку рядом."),
+            ("water_reflection_relation_seen", reflectionSourceId) =>
+                ("Отражение у мостков", sketchDescription),
+            ("water_reed_opened", "urman.fullgame:interaction/pw-water-bypass") =>
+                ("За камышом", "Раздвинул камыш, а там проход."),
+            ("water_old_approach_seen", "urman.fullgame:interaction/pw-water-old-approach") =>
+                ("Старый спуск", "За мостками нашёл ещё один спуск к воде."),
+            ("water_encounter_resolved", "urman.fullgame:interaction/pw-water-encounter") =>
+                ("Дальние мостки", "Положил дощечку обратно на оба упора."),
+            ("water_damp_print", "urman.fullgame:interaction/pw-water-damp-print") =>
+                ("Снимок мостков", "Уголок фотографии отсырел."),
+            ("house_shutter_opened", "urman.fullgame:interaction/pw-house-shutter") =>
+                ("Ставня на веранде", "Ставню заедало, но я её открыл."),
+            ("house_door_left_seen", "urman.fullgame:interaction/pw-house-door-left") =>
+                ("Дверь в сад", "Посмотрел на двор со стороны сада."),
+            ("house_door_right_seen", "urman.fullgame:interaction/pw-house-door-right") =>
+                ("Дверь у окна", "Посмотрел на двор из двери у окна."),
+            ("house_two_views_seen", "urman.fullgame:interaction/pw-house-two-views") =>
+                ("Два проёма", "Из каждой двери наш двор выглядит по-разному."),
+            ("house_camera_position_seen", "urman.fullgame:interaction/pw-house-camera-position") =>
+                ("Место у окна", "Отсюда двор выглядит как на снимке."),
+            ("cloth_cleared", "urman.fullgame:interaction/pw-house-cloth") =>
+                ("Ткань на окне", "Снял ткань с окна и положил на столик."),
+            ("house_frame_seen", "urman.fullgame:interaction/pw-house-frame") =>
+                ("Карандашом на рамке", "«Ткань приподними, а то крючок вырвешь»."),
+            ("house_note_comparison_recorded", "urman.fullgame:interaction/pw-house-note-comparison") =>
+                ("На рамке и на обороте снимка", "Әби говорит, обе пометы про одну ставню. Ткань цеплялась за крючок. Про фотографа ни слова."),
+            _ => null
+        };
 
-        // One card per actual source. A source that contributed more than one
-        // saved fact keeps its authored title and shows each saved provenance
-        // category without exposing internal fact/source IDs.
-        var sourceEntries = new Dictionary<string, (string Title, HashSet<string> Categories)>(StringComparer.Ordinal);
+        var sourceEntries = new Dictionary<string, (string Title, string? Text, HashSet<string> Categories)>(StringComparer.Ordinal);
         foreach (var fact in facts.EnumerateObject())
         {
             if (fact.Value.ValueKind != JsonValueKind.Object
@@ -287,10 +306,12 @@ public partial class RuntimeBridge
                         source.IsOriginResolved)
                     : "Источник знания не указан";
 
-                if (sourceEntries.TryGetValue(sourceId, out var existing))
-                    existing.Categories.Add(category);
-                else
-                    sourceEntries.Add(sourceId, (source.Title, new HashSet<string>(StringComparer.Ordinal) { category }));
+                if (!sourceEntries.TryGetValue(sourceId, out var entry))
+                    entry = (source.Title, null, new HashSet<string>(StringComparer.Ordinal));
+                entry.Categories.Add(category);
+                if (Observation(fact.Name, sourceId) is { } note)
+                    (entry.Title, entry.Text) = note;
+                sourceEntries[sourceId] = entry;
             }
         }
 
@@ -299,15 +320,12 @@ public partial class RuntimeBridge
             .ThenBy(pair => pair.Key, StringComparer.Ordinal)
             .Select(pair =>
             {
-                var includesReflectionSketch = savedReflectionObservation
-                    && StringComparer.Ordinal.Equals(pair.Key, reflectionSourceId);
-                var body = "Происхождение: " + string.Join("; ",
-                    pair.Value.Categories.OrderBy(category => category, StringComparer.CurrentCulture)) + ".";
+                var categories = string.Join("; ",
+                    pair.Value.Categories.OrderBy(category => category, StringComparer.CurrentCulture));
+                var body = pair.Value.Text ?? string.Empty;
                 IReadOnlyList<DocumentImageContent>? images = null;
-                if (includesReflectionSketch)
+                if (pair.Value.Text is not null && StringComparer.Ordinal.Equals(pair.Key, reflectionSourceId))
                 {
-                    const string sketchDescription = "В отражении рядом с тремя стойками виден край настила. Дальше он теряется за камышом. Я обойду и проверю, продолжаются ли доски на самом деле. Набросок показывает только взаимное положение стоек и края, не карту пути.";
-                    body += "\n\n" + sketchDescription + " Рисунок можно открыть во вкладке «Изображение».";
                     images = [new DocumentImageContent(
                         "urman.fullgame:asset/w02-water-reflection-relation-sketch",
                         "res://assets/photoworlds/W02/water-reflection-relation-sketch.svg",
@@ -317,16 +335,12 @@ public partial class RuntimeBridge
                     && StringComparer.Ordinal.Equals(pair.Key, commonRelationsSourceId))
                 {
                     const string studyDescription = "Три схематические зарисовки с одной площадки: деревянный проём и неровная линия дальнего леса; деревянный проём и низкая поверхность воды у берегового склона; деревянный проём и фасад дома под двускатной крышей с дверью и окнами. Лесной край, вода и дом остаются частями одного места. Наброски показывают увиденные ориентиры, а не карту пути.";
-                    body += "\n\n" + studyDescription + " Наброски также находятся на развороте «Общий кадр» в фотоальбоме.";
+                    if (body.Length > 0) body += "\n\n";
+                    body += studyDescription + " Наброски также находятся на развороте «Общий кадр» в фотоальбоме.";
                     images = [new DocumentImageContent(
                         "urman.fullgame:asset/w04-common-relations-study",
                         "res://assets/photoworlds/W04/common-relations-study.svg",
                         studyDescription)];
-                }
-                if (savedHouseNoteComparison
-                    && StringComparer.Ordinal.Equals(pair.Key, houseNoteComparisonSourceId))
-                {
-                    body += "\n\nМы сравнили помету на рамке с оборотом дворового снимка. Әби подтвердила: ткань цеплялась за заедавшую ставню. Эти строки не устанавливают, кто снимал двор.";
                 }
 
                 return new ResolvedJournalEntry(
@@ -334,9 +348,12 @@ public partial class RuntimeBridge
                     pair.Key,
                     pair.Value.Title,
                     body,
-                    pair.Value.Title,
+                    pair.Value.Text is null ? pair.Value.Title : categories,
                     images);
             })
+            // A saved source alone is not a notebook entry. Illustration-only
+            // observations still belong here and in the family album.
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.Body) || entry.Images is { Count: > 0 })
             .ToList();
 
         // Only the kernel's separately persisted confirmed status is shown.
@@ -356,7 +373,6 @@ public partial class RuntimeBridge
                 continue;
 
             var sourceLines = new List<string>();
-            string? photoSourceTitle = null;
             foreach (var constituent in constituents.EnumerateArray())
             {
                 if (constituent.ValueKind != JsonValueKind.Object
@@ -368,7 +384,8 @@ public partial class RuntimeBridge
                     continue;
 
                 var kind = kindValue.GetString()!;
-                var source = DescribePhotoWorldSource(sourceIdValue.GetString()!);
+                var sourceId = sourceIdValue.GetString()!;
+                var source = DescribePhotoWorldSource(sourceId);
                 var provenanceKind = constituent.TryGetProperty("provenanceKind", out var provenanceValue)
                     && provenanceValue.ValueKind == JsonValueKind.String
                     ? provenanceValue.GetString()!
@@ -377,19 +394,39 @@ public partial class RuntimeBridge
                     ? PhotoWorldConstituentCategory(kind, provenanceKind, source.IsInsidePhotoWorld,
                         source.IsOriginResolved)
                     : "Источник знания не указан";
-                sourceLines.Add(category + " — " + source.Title);
-                if (photoSourceTitle is null && (kind is "photo-acquired" or "photo-back-read"))
-                    photoSourceTitle = source.Title;
+                // Describe only the sources actually used in this saved comparison.
+                sourceLines.Add((kind, sourceId) switch
+                {
+                    ("fact", "urman.fullgame:interaction/pw-water-old-approach") =>
+                        "Внутри снимка прошёл за мостки и нашёл спуск к воде.",
+                    ("photo-acquired", "urman.fullgame:interaction/pw-bank-copy-source") =>
+                        "В сельсовете взял копию старой схемы мостков.",
+                    ("fact", "urman.fullgame:interaction/pw-winter-piles-inspected") =>
+                        "С берега разглядел старые сваи и сверил их со схемой.",
+                    ("fact", "urman.fullgame:interaction/pw-house-camera-position") =>
+                        "Внутри снимка нашёл место у окна, откуда снят двор.",
+                    ("photo-back-read", "urman.fullgame:interaction/pw-photographer-photo-source") =>
+                        "На обороте семейного снимка написано «Снимала Гөлсинә».",
+                    ("fact", "urman.fullgame:interaction/pw-gulsina-author-talk") =>
+                        "Әби сама рассказала, как снимала у окна и забыла убрать ткань.",
+                    _ => category + " — " + source.Title
+                });
             }
 
             if (sourceLines.Count == 0) continue;
             var entryId = "notebook/photoworlds/evidence/" + evidenceRecord.Name;
+            var (title, sources) = evidenceRecord.Name switch
+            {
+                "E-BANK-OUTSIDE" => ("Спуск к мосткам", "Снимок, схема и сваи на берегу"),
+                "E-PHOTOGRAPHER-OUTSIDE" => ("Кто снимал двор", "Снимок и рассказ әби"),
+                _ => ("Что удалось проверить", "Независимые источники")
+            };
             entries.Add(new ResolvedJournalEntry(
                 entryId,
                 entryId,
-                photoSourceTitle is null ? "Подтверждение из независимых источников" : "Независимая сверка · " + photoSourceTitle,
-                "Сохранённое подтверждение опирается на отдельные источники:\n\n• " + string.Join("\n• ", sourceLines),
-                "Независимые источники",
+                title,
+                "• " + string.Join("\n• ", sourceLines),
+                sources,
                 Status: "confirmed"));
         }
 
@@ -442,7 +479,7 @@ public partial class RuntimeBridge
     {
         var description = provenanceKind switch
         {
-            "family-conversation" or "character-conversation" => "Услышано в разговоре",
+            "family-conversation" or "character-conversation" => "Разговор",
             "character-response" => "Услышан ответ персонажа",
             "family-authorship-confirmation" => "Авторство уточнено в разговоре",
             "shared-witness-conversation" => "Услышано от свидетеля",
@@ -451,10 +488,9 @@ public partial class RuntimeBridge
                 or "family-pc-source-reading" => "Прочитано в источнике",
             "direct-photo-observation" => "Рассмотрена фотография",
             "one-shot-shared-world-event" => "Наблюдалось отдельное событие",
-            "independent-place-observation" => "Осмотрено место",
-            "independent-spatial-observation" => "Осмотрено место съёмки",
-            "direct-player-action" or "direct-world-observation" or "spatial-observation"
-                or "one-shot-return-observation" or "household-object-observation" => "Наблюдение или действие",
+            "independent-place-observation" or "independent-spatial-observation"
+                or "direct-player-action" or "direct-world-observation" or "spatial-observation"
+                or "one-shot-return-observation" or "household-object-observation" => string.Empty,
             _ => null
         };
         return description is null
@@ -480,10 +516,11 @@ public partial class RuntimeBridge
             : PhotoWorldOriginLabel(description, insidePhotoWorld, originResolved);
     }
 
-    private static string PhotoWorldOriginLabel(string description, bool insidePhotoWorld, bool originResolved) =>
-        originResolved
-            ? (insidePhotoWorld ? "Внутри снимка · " : "Вне снимка · ") + description
-            : "Место источника не установлено · " + description;
+    private static string PhotoWorldOriginLabel(string description, bool insidePhotoWorld, bool originResolved)
+    {
+        var place = originResolved ? (insidePhotoWorld ? "Внутри снимка" : "Вне снимка") : "Место не указано";
+        return description.Length == 0 ? place : place + " · " + description;
+    }
 
     private async Task RememberDialogueSpeakerAsync(string dialogueId, CompiledDialogueNodeContent node)
     {

@@ -55,6 +55,10 @@ public partial class Main
         }
         if (projection.ActiveSceneId != HomeSceneId || _connectedWorld is not { IsBuilt: true }
             || bridge.CurrentZoneId != "village_day") return false;
+        // Only a successful, live passenger exit consumes this intent.
+        // Continue at the gate and a refused landing both stay silent.
+        if (_connectedWorld.VehicleFleet?.Vehicles.FirstOrDefault(v => v.Definition.Id == "babay-niva") is { } niva)
+            UiFoley.PlayWorld(niva, niva.ToGlobal(new(.89f, 1.07f, .09f)), "niva_door");
         ActiveZoneScenePath = ZoneScenes["village_day"];
         _hasLoadedInitialZone = true;
         _preserveLoadedPhotoWorldTransform = false;

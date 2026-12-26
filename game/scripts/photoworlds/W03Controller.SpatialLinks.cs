@@ -11,7 +11,6 @@ public partial class W03Controller
     private const float HousePassageGroundTolerance = 0.48f;
     private const float HousePassageExitSweepDistance = 0.36f;
     private const float HousePassageSideEpsilon = 0.05f;
-    private const float HousePassageCooldownClearance = 0.9f;
     private const float HouseViewMaximumDistance = 12f;
     private const float HousePhotographerViewMaximumDistance = 48f;
 
@@ -24,7 +23,6 @@ public partial class W03Controller
     private Node3D? _houseChairWitness;
     private CollisionObject3D? _houseAppleWitnessCollider;
     private CollisionObject3D? _houseChairWitnessCollider;
-    private Node3D? _housePassageCooldownFrame;
     private object? _houseTraversalSession;
     private object? _pendingHouseViewSession;
     private int _pendingHouseViewPair = -1;
@@ -154,19 +152,6 @@ public partial class W03Controller
             return;
         }
 
-        if (_housePassageCooldownFrame is { } cooldown && GodotObject.IsInstanceValid(cooldown))
-        {
-            var cooldownLocal = cooldown.GlobalTransform.AffineInverse() * player.GlobalTransform;
-            if (Math.Abs(cooldownLocal.Origin.Z) < HousePassageCooldownClearance)
-            {
-                ResetHousePassageTracking();
-                TryObservePendingHouseDoorView(bridge, session, player);
-                return;
-            }
-            _housePassageCooldownFrame = null;
-            ResetHousePassageTracking();
-        }
-
         if (TryObservePendingHouseDoorView(bridge, session, player)) return;
 
         for (var index = 0; index < _houseLinkFrames.Count; index++)
@@ -257,8 +242,10 @@ public partial class W03Controller
         var relativeVelocity = binding.Frame.GlobalBasis.Orthonormalized().Inverse() * player.Velocity;
         var destinationVelocity = binding.Other.GlobalBasis.Orthonormalized() * relativeVelocity;
         player.ApplyTraversalTransform(destinationTransform, destinationVelocity);
-        _housePassageCooldownFrame = binding.Other;
-        ResetHousePassageTracking();
+        // The transfer preserves local Z. Keep the landing side so only a
+        // real crossing of the dead band can send us back, even on a short step.
+        _houseTrackedFrame = _houseLinkFrames.FindIndex(candidate => candidate.Frame == binding.Other);
+        _housePreviousPlaneSide = HousePassagePlaneSide(localPlayer.Origin.Z);
     }
 
     private bool TryObservePendingHouseDoorView(
@@ -397,7 +384,6 @@ public partial class W03Controller
         _pendingHouseViewPair = -1;
         _houseViewDispatching = false;
         _houseViewRayExclusions.Clear();
-        _housePassageCooldownFrame = null;
         _twoViewsDispatching = false;
         _twoViewsDispatchSession = null;
         _twoViewsRemarkSession = null;
@@ -422,7 +408,6 @@ public partial class W03Controller
         _houseChairWitness = null;
         _houseAppleWitnessCollider = null;
         _houseChairWitnessCollider = null;
-        _housePassageCooldownFrame = null;
         _houseTraversalSession = null;
         _pendingHouseViewSession = null;
         _pendingHouseViewPair = -1;

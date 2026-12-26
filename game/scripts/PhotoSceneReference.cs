@@ -16,10 +16,12 @@ public partial class PhotoSceneReference : CanvasLayer
     private string _photoId = string.Empty;
     private Texture2D _front = null!;
     private PanelContainer _panel = null!;
+    private Label _caption = null!;
     private Label _hint = null!;
     private AccessibilitySettingsSnapshot? _presentation;
     private bool _dismissed;
-    private string? _forestObservation;
+    private bool _loosePrint;
+    private string? _closeBinding;
 
     internal bool IsRaisedFor(FirstPersonController player, RuntimeBridge bridge, object session, string photoId) =>
         !_dismissed && Visible && ReferenceEquals(_player, player) && ReferenceEquals(_bridge, bridge)
@@ -55,13 +57,15 @@ public partial class PhotoSceneReference : CanvasLayer
             _ => false
         });
 
-    internal void Prepare(FirstPersonController player, RuntimeBridge bridge, object session, string photoId, Texture2D front)
+    internal void Prepare(FirstPersonController player, RuntimeBridge bridge, object session, string photoId, Texture2D front,
+        bool loosePrint = false)
     {
         _player = player;
         _bridge = bridge;
         _session = session;
         _photoId = photoId;
         _front = front;
+        _loosePrint = photoId == "P-WATER" && loosePrint;
     }
 
     public override void _Ready()
@@ -71,31 +75,49 @@ public partial class PhotoSceneReference : CanvasLayer
         var root = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
         AddChild(root);
         root.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        // The only trace of the old landing runs left from the three posts.
+        // The print must leave that side of the water visible for comparison.
+        var compareWater = _photoId == "P-WATER" && !_loosePrint;
         _panel = new PanelContainer
         {
             Name = "AcquiredPhotoFront", MouseFilter = Control.MouseFilterEnum.Ignore,
             ThemeTypeVariation = UrmanUiTheme.Sheet,
-            AnchorLeft = .02f, AnchorTop = .46f, AnchorRight = .38f, AnchorBottom = .96f
+            AnchorLeft = compareWater ? .62f : .02f, AnchorTop = .46f,
+            AnchorRight = compareWater ? .98f : .38f, AnchorBottom = .96f
         };
         root.AddChild(_panel);
         var contents = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        contents.AddThemeConstantOverride("separation", UrmanUiTheme.Space.S);
         _panel.AddChild(contents);
-        contents.AddChild(new Label
-        {
-            Text = _bridge.PhotoBookPhotos().First(photo => photo.PhotoId == _photoId).Title,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = Control.MouseFilterEnum.Ignore
-        });
+        var photo = _bridge.PhotoBookPhotos().First(item => item.PhotoId == _photoId);
         contents.AddChild(new TextureRect
         {
-            Texture = _front, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            Texture = _front, AccessibilityName = photo.Title, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            Material = _loosePrint ? WaterPrint.CloseUpMaterial()
+                : photo.HasTideMark ? WaterPrint.CloseUpMaterial(dried: true) : null,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore
         });
-        _hint = new Label
+        var footer = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        footer.AddThemeConstantOverride("separation", UrmanUiTheme.Space.M);
+        contents.AddChild(footer);
+        _caption = new Label
         {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsStretchRatio = 2.4f,
             AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = Control.MouseFilterEnum.Ignore
         };
-        contents.AddChild(_hint);
+        _caption.AddThemeFontSizeOverride("font_size", 28);
+        _caption.AddThemeColorOverride("font_shadow_color", Colors.Transparent);
+        footer.AddChild(_caption);
+        _hint = new Label
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, HorizontalAlignment = HorizontalAlignment.Right,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        _hint.AddThemeFontOverride("font", UrmanUiTheme.BodyBoldFont);
+        _hint.AddThemeFontSizeOverride("font_size", UrmanUiTheme.Size.Subtitle);
+        _hint.AddThemeColorOverride("font_shadow_color", Colors.Transparent);
+        footer.AddChild(_hint);
         _bridge.RuntimeStateChanged += RefreshAcquiredPhoto;
         RefreshAcquiredPhoto();
         RefreshPresentation();
@@ -146,8 +168,16 @@ public partial class PhotoSceneReference : CanvasLayer
     private void RefreshAcquiredPhoto()
     {
         if (!_bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == _photoId)) Dismiss();
-        _forestObservation = _photoId == "P-FOREST" && _bridge.PhotoWorldFactObserved("forest_camera_back_seen")
-            ? _bridge.ResolveText(W01Controller.ForestCameraBackTextId) : null;
+        _caption.Text = _photoId switch
+        {
+            "P-FOREST" when _bridge.PhotoWorldFactObserved("forest_camera_back_seen") => W01Controller.ForestCameraObservation,
+            "P-FOREST" => "Берёза, жердь и корень в одном кадре.",
+            "P-WATER" when _loosePrint => "Уголок мокрый. А ящик под ним сухой…",
+            "P-WATER" => "Вода слева от трёх столбов.",
+            "P-HOUSE" => "Ремешок на заборе и окно дома.",
+            _ => string.Empty
+        };
+        _caption.Visible = _caption.Text.Length > 0;
     }
 
     private void RefreshPresentation()
@@ -156,16 +186,18 @@ public partial class PhotoSceneReference : CanvasLayer
         {
             _presentation = _player.Accessibility;
             AccessibilityPresentation.ApplyToControl(_panel, _presentation);
+            var contrast = _presentation.HighContrast;
+            if (contrast) _panel.RemoveThemeStyleboxOverride("panel");
+            else _panel.AddThemeStyleboxOverride("panel", UrmanUiTheme.PaperBox(UrmanUiTheme.Space.Xl, UrmanUiTheme.Space.L));
+            _caption.AddThemeFontOverride("font", contrast ? UrmanUiTheme.BodyBoldFont : UrmanUiTheme.HandBoldFont);
+            var ink = contrast ? UrmanUiTheme.HighContrast.Text : UrmanUiTheme.PaperInk;
+            _caption.AddThemeColorOverride("font_color", ink);
+            _hint.AddThemeColorOverride("font_color", ink);
         }
         var close = InputBindingService.ActionHint("pause", _player.CurrentInputDevice == "gamepad");
-        _hint.Text = _photoId switch
-        {
-            "P-FOREST" when _forestObservation is not null => $"{_forestObservation} {close} — опустить снимок",
-            "P-FOREST" => $"Найдите в лесу сразу три ориентира — раздвоенную берёзу, перекладину и дугу корня. {close} — опустить снимок",
-            "P-WATER" => $"На снимке три опоры. В воде слева от их отражений виден край настила. {close} — опустить снимок",
-            "P-HOUSE" => $"Посмотрите на ремешок фотоаппарата, затем на окно дома. Что осталось за краем семейного снимка? {close} — опустить снимок",
-            _ => $"Можно идти и осматриваться. {close} — убрать снимок"
-        };
+        if (_closeBinding == close) return;
+        _closeBinding = close;
+        _hint.Text = (close == "[Escape]" ? "Esc" : close.Trim('[', ']')) + "  Опустить";
     }
 
     internal void Dismiss()

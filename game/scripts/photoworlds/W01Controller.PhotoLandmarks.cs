@@ -12,6 +12,7 @@ public partial class W01Controller
         // The sweeps contain positions and normals only. Keep the upright world
         // projection, with a lighter pigment under the blue forest skylight.
         var pine = PainterlyMaterialLibrary.ForColor("a4acb5", "bark_pine");
+        var landmarkPine = localGround is null ? PainterlyMaterialLibrary.ForColor("c1a083", "bark_pine") : pine;
         var root = PainterlyMaterialLibrary.ForColor("ad9984", "bark_pine");
         var birch = PainterlyMaterialLibrary.ForColor("d8d1c1", "bark_birch_winter");
         var parts = new Dictionary<string, MeshInstance3D>(StringComparer.Ordinal);
@@ -26,7 +27,7 @@ public partial class W01Controller
                 mesh.SetMeta("photoLandmarkDetail", true);
             }
             else if (name.StartsWith("PForest_SplitBirch_", StringComparison.Ordinal)) mesh.MaterialOverride = birch;
-            else if (name.StartsWith("PForest_CentralTrunk_", StringComparison.Ordinal)) mesh.MaterialOverride = pine;
+            else if (name.StartsWith("PForest_CentralTrunk_", StringComparison.Ordinal)) mesh.MaterialOverride = landmarkPine;
             else if (name.StartsWith("PForest_RootArch_", StringComparison.Ordinal)) mesh.MaterialOverride = root;
             else if (name == "PForest_LowCrossbar") mesh.MaterialOverride = PainterlyMaterialLibrary.ForColor("b39f89", "wood_bark");
         }
@@ -71,7 +72,7 @@ public partial class W01Controller
             if (!parts.TryGetValue("PForest_CentralBough_" + id, out var limb)) return;
             var turn = new Basis(Vector3.Up, yaw) * new Basis(Vector3.Back, -.63f * Mathf.Sign(span));
             limb.Transform = new Transform3D(turn, socket - turn * pivot);
-            limb.MaterialOverride = pine;
+            limb.MaterialOverride = landmarkPine;
             limb.SetMeta("photoLandmarkDetail", true);
             var bend = socket + turn * new Vector3(span * .46f, .5f, .1f);
             var end = socket + turn * new Vector3(span, .6f, .2f);

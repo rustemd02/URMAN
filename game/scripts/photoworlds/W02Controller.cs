@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Godot;
 
 namespace Urman.Godot;
@@ -22,8 +23,6 @@ public partial class W02Controller : Node3D
     private const string EncounterInteractionId = "urman.fullgame:interaction/pw-water-encounter";
     private const string DampPrintInteractionId = "urman.fullgame:interaction/pw-water-damp-print";
     private const string ReturnInteractionId = "urman.fullgame:interaction/pw-water-return";
-    private const string BypassLabelTextId = "urman.fullgame:text/pw-label-water-bypass";
-    private const string OldApproachLabelTextId = "urman.fullgame:text/pw-label-water-old-approach";
     private const string EncounterLabelTextId = "urman.fullgame:text/pw-label-water-encounter";
     private const string DampPrintLabelTextId = "urman.fullgame:text/pw-label-water-damp-print";
     private const string RiverExitFallback = "Выйти из снимка";
@@ -87,8 +86,12 @@ public partial class W02Controller : Node3D
     private RuntimeBridge? _bridge;
     private Node3D? _world;
     private ShaderMaterial _bankGrass = null!;
-    private Vector3 _oldApproachWitness;
+    private readonly Vector3[] _oldApproachTops = new Vector3[7];
+    private const float OldApproachTargetRadius = .90f;
     private Vector3 _exitPrintWitness;
+    private MeshInstance3D? _exitPrint;
+    private PhotoSceneReference? _raisedDampPrint;
+    internal bool InspectingDampPrint => _raisedDampPrint is { } print && GodotObject.IsInstanceValid(print) && print.Visible;
     private readonly List<StaticBody3D> _worldBodies = [];
     private readonly List<InteractionTarget> _targets = [];
     private InteractionTarget? _encounterTarget;
@@ -102,6 +105,7 @@ public partial class W02Controller : Node3D
     private bool _boardLifted;
     private bool _encounterWasResolved;
     private bool _reedCurtainOpened;
+    private bool _reedPushHeld;
     private bool _reedCurtainProjectionInitialized;
     private bool _reedCurtainOpening;
     private object? _reedCurtainSessionIdentity;
@@ -143,13 +147,17 @@ public partial class W02Controller : Node3D
     {
         TryBindRuntimeBridge();
         ProcessWaterResponseAudio();
+        // This is the loose sheet on the lid, not another album page.
+        if (InspectingDampPrint && _raisedDampPrint!.GetParent() is FirstPersonController reader
+            && reader.GlobalPosition.DistanceSquaredTo(ToGlobal(_exitPrintWitness)) > 3.5f * 3.5f)
+            _raisedDampPrint.Dismiss();
         var dt = (float)delta;
 
         ProcessEncounterPresentation(delta);
 
-        if (!_encounterCurrentRingsCalming)
+        if (!_encounterCurrentRingsCalming && !EncounterModalOpen())
         {
-            _ringClock += dt;
+            if (!CurrentPlayerUsesReducedMotion()) _ringClock += dt;
             for (var index = 0; index < _encounterRings.Count; index++)
             {
                 var ring = _encounterRings[index];
@@ -158,7 +166,8 @@ public partial class W02Controller : Node3D
                 var scale = Mathf.Lerp(0.5f, 2.6f, cycle);
                 ring.Scale = new Vector3(scale, 1f, scale);
                 if (ring.MaterialOverride is StandardMaterial3D material)
-                    material.AlbedoColor = new Color(material.AlbedoColor, (1f - cycle) * 0.30f);
+                    material.AlbedoColor = new Color(material.AlbedoColor,
+                        .56f * Mathf.SmoothStep(0f, .12f, cycle) * (1f - cycle));
             }
         }
     }
@@ -166,6 +175,7 @@ public partial class W02Controller : Node3D
     public override void _PhysicsProcess(double delta)
     {
         ProcessWaterSafety();
+        ProcessReedContact();
         ProcessReflectionObservation(delta);
         ProcessReflectionContextCue();
     }
@@ -236,7 +246,6 @@ public partial class W02Controller : Node3D
                 ReflectionInteractionId => bridge.PhotoWorldFactObserved(ReflectionFactId),
                 BypassInteractionId => bridge.PhotoWorldFactObserved("water_reed_opened"),
                 OldApproachInteractionId => bridge.PhotoWorldFactObserved("water_old_approach_seen"),
-                DampPrintInteractionId => bridge.PhotoWorldFactObserved("water_damp_print"),
                 _ => false
             };
             target.SetPresentationEnabled(visible && !alreadyCommitted
@@ -275,6 +284,7 @@ public partial class W02Controller : Node3D
         _reedCurtainSessionIdentity = sessionIdentity;
         _reedCurtainProjectionInitialized = false;
         _reedCurtainOpened = false;
+        _reedPushHeld = false;
         SnapReedCurtain(opened: false);
     }
 
@@ -292,7 +302,7 @@ public partial class W02Controller : Node3D
 
         _reedCurtainOpened = opened;
         if (opened)
-            PartReedCurtain(animated: true);
+            PartReedCurtain(animated: !CurrentPlayerUsesReducedMotion());
         else
             SnapReedCurtain(opened: false);
     }
@@ -432,7 +442,13 @@ public partial class W02Controller : Node3D
         var roll = 1.4f
             + 0.9f * MathF.Sin(warpedZ * 0.045f + 0.4f)
             + 0.5f * MathF.Sin(warpedZ * 0.096f - 1.2f);
-        return envelope * MathF.Max(0.18f, roll);
+        // A second crest behind the meadow breaks the flat skyline on the
+        // approach to the reeds. Let it die away before the bend past R08.
+        var shoulder = Smooth((depth - 4f) / 29f) * (1f - Smooth((z - 100f) / 35f));
+        var crest = 3.2f
+            + 1.3f * MathF.Sin(warpedZ * .07f - 1.8f)
+            + .8f * MathF.Sin(warpedZ * .146f + .8f);
+        return envelope * (MathF.Max(.18f, roll) + shoulder * crest);
     }
 
     private static float EastEdgeHeight(float x, float z) => HorizonHeight(x, z) + EastEdgeLift(x, z);
@@ -659,8 +675,11 @@ public partial class W02Controller : Node3D
 
             // Keep the mirrored board, the three posts and the responding rings
             // in sheltered water. Filter the short waves before they alias.
+            vec2 along_glare = vec2(-0.81, 0.59);
+            vec2 from_posts = p - vec2(5.8, 33.4);
+            float bay = length(from_posts - along_glare * clamp(dot(from_posts, along_glare), 0.0, 3.8));
             float shelter = 1.0 - smoothstep(2.4, 5.6,
-                min(distance(p, vec2(5.8, 33.4)), distance(p, vec2(32.4, 84.9))));
+                min(bay, min(distance(p, vec2(32.4, 84.9)), distance(p, vec2(32.8, 65.8)))));
             float detail = (1.0 - shelter) * (1.0 - smoothstep(0.055, 0.24, length(fwidth(p))));
             // Bend the wave fronts with the slower current. The gust pattern
             // breaks up long highlights and leaves patches of quieter water.
@@ -684,9 +703,9 @@ public partial class W02Controller : Node3D
             vec3 reflection = mix(bank, sky_color, open_sky);
             float shelf = clamp(0.10 + 0.72 * shallows + 0.20 * broad_ripple, 0.0, 1.0);
             ALBEDO = mix(mix(deep_color, shelf_color, shelf), reflection, fresnel * 0.74);
-            ALPHA = clamp(alpha_base + fresnel * alpha_fresnel - 0.15 * shallows - 0.05 * shelter, 0.0, 0.94);
-            ROUGHNESS = mix(0.31, 0.21, detail);
-            SPECULAR = mix(0.47, 0.19, shelter);
+            ALPHA = clamp(alpha_base + fresnel * alpha_fresnel - 0.15 * shallows - 0.13 * shelter, 0.0, 0.94);
+            ROUGHNESS = mix(0.36, 0.24, detail) + 0.12 * shelter;
+            SPECULAR = mix(0.34, 0.045, shelter);
         }
         """;
 
@@ -706,9 +725,9 @@ public partial class W02Controller : Node3D
         return source is ShaderMaterial shader ? PainterlyMaterialLibrary.WithoutSnow(shader) : source;
     }
 
-    private static Material DeckMaterial() => Snowless("8a6d47", "wood_cut");
-    private static Material WetPostMaterial() => Snowless("5b4a36", "wood_cut");
-    private static Material OldPlankMaterial() => Snowless("6d6552", "wood_cut");
+    private static Material DeckMaterial() => Snowless("9f805f", "wood");
+    private static Material WetPostMaterial() => Snowless("64513b", "wood_fence");
+    private static Material OldPlankMaterial() => Snowless("7f725c", "wood_prop");
 
     private void BuildDryBoardwalk() =>
         BuildBoardwalk("DryPiers", [new Vector3(0f, 1.26f, 0f), new Vector3(0f, 1.26f, 14f)], 1.9f, DeckMaterial());
@@ -818,18 +837,18 @@ public partial class W02Controller : Node3D
 
         // The hidden line: the old approach the winter eyes never saw. It runs
         // toward the ruined piles and stays below the surface entirely.
+        var firstHead = new Vector3(5f, WaterLevel - .08f, 33.2f);
+        var headStep = new Vector3(.42f, -.04f, .78f);
         for (var step = 0; step < 5; step++)
         {
-            var x = 5.0f + 0.42f * step;
-            var z = 33.2f + 0.78f * step;
-            var top = WaterLevel - 0.08f - 0.04f * step;
+            var head = firstHead + headStep * step;
             var length = 0.62f + 0.05f * step;
+            var tilt = Basis.Identity.Rotated(Vector3.Back, Mathf.DegToRad(-4f + step * 2f));
             var hiddenPile = new MeshInstance3D
             {
                 Name = $"HiddenApproachPile{step + 1}",
-                Mesh = new CylinderMesh { TopRadius = 0.08f, BottomRadius = 0.10f, Height = length, RadialSegments = 6 },
-                Position = new Vector3(x, top - length * 0.5f, z),
-                RotationDegrees = new Vector3(0f, step * 14f, -4f + step * 2f),
+                Mesh = new CylinderMesh { TopRadius = 0.08f, BottomRadius = 0.10f, Height = length, RadialSegments = 10 },
+                Transform = new Transform3D(tilt, head - tilt.Y * (length * .5f)),
                 MaterialOverride = reflected,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             };
@@ -837,17 +856,28 @@ public partial class W02Controller : Node3D
             _reflectionClueMeshes.Add(hiddenPile);
         }
 
+        // The beam falls with the five supports. Its crown stays submerged,
+        // even at the high end. Only a few cross boards still cling to it.
+        var slope = Basis.LookingAt(headStep.Normalized(), Vector3.Up);
         var approachReflection = new MeshInstance3D
         {
             Name = "HiddenApproachWalkway",
-            Mesh = new BoxMesh { Size = new Vector3(0.36f, 0.06f, 2.9f) },
-            Position = new Vector3(5.8f, WaterLevel - 0.16f, 35.1f),
-            RotationDegrees = new Vector3(0f, 28f, -3f),
+            Mesh = new BoxMesh { Size = new Vector3(.23f, .05f, headStep.Length() * 4f + .2f) },
+            Transform = new Transform3D(slope, firstHead + headStep * 2f + slope.Y * .024f),
             MaterialOverride = reflected,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         _world.AddChild(approachReflection);
         _reflectionClueMeshes.Add(approachReflection);
+        foreach (var offset in new[] { .82f, 1.06f, 1.30f, 2.35f, 2.61f, 3.65f })
+        {
+            var plank = RuralPropGeometry.Block(_world, "DrownedTread",
+                new Vector3(.76f + .12f * Mathf.Cos(offset * 5f), .04f, .19f),
+                firstHead + headStep * offset + slope.Y * .069f, reflected, .005f);
+            plank.Basis = slope * Basis.Identity.Rotated(Vector3.Up, .05f * Mathf.Sin(offset * 6f));
+            plank.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            _reflectionClueMeshes.Add(plank);
+        }
         _reflectionObservationPoints =
         [
             chippedReflection.GlobalPosition,
@@ -952,6 +982,11 @@ public partial class W02Controller : Node3D
             var height = 1.67f + (float)random.NextDouble() * .45f + (band == 0 ? .16f : 0f);
             var across = .11f + band * .42f + (float)random.NextDouble() * .12f;
             var depth = (bundle % 8 < 4 ? -.16f : .16f) + (float)random.NextDouble() * .14f - .07f;
+            // The stand thins out towards the dry meadow. Sweep the wet edge
+            // towards the bank, keeping the two centre bundles over the planks.
+            var fringe = band / 3f;
+            height *= 1f - (sign < 0f ? .46f : .13f) * fringe;
+            depth += sign * fringe * fringe * .36f;
             var spread = .12f + (float)random.NextDouble() * .11f;
             var phase = (float)random.NextDouble() * Mathf.Tau;
             var fade = (float)random.NextDouble();
@@ -1015,6 +1050,70 @@ public partial class W02Controller : Node3D
             });
     }
 
+    private void ProcessReedContact()
+    {
+        if (!_waterSafetyActive || _reedCurtainOpened || _reedCurtainOpening
+            || _waterSafetyPlayer is not { } player || _reedCurtainBody is not { } curtain) return;
+
+        // Only a step into the stems over the planks counts. Loading beside
+        // the curtain or brushing its meadow end must leave the path alone.
+        var feet = curtain.ToLocal(player.GlobalPosition);
+        if (Mathf.Abs(feet.X) > .75f + player.BodyRadius || Mathf.Abs(feet.Z) > .32f + player.BodyRadius
+            || Mathf.Abs(feet.Y) > .6f || !player.IsOnFloor())
+        {
+            _reedPushHeld = false;
+            return;
+        }
+        var input = Input.GetVector("move_left", "move_right", "move_forward", "move_backward");
+        var movement = player.GlobalBasis * new Vector3(input.X, 0f, input.Y);
+        if (movement.Dot(curtain.GlobalBasis.Z) * Mathf.Sign(feet.Z) >= -.05f)
+        {
+            _reedPushHeld = false;
+            return;
+        }
+        if (_reedPushHeld) return;
+        for (var slide = 0; slide < player.GetSlideCollisionCount(); slide++)
+        {
+            var contact = player.GetSlideCollision(slide);
+            for (var i = 0; i < contact.GetCollisionCount(); i++)
+            {
+                if (contact.GetCollider(i) != curtain) continue;
+                _reedPushHeld = true;
+                _ = TryPartReedsAsync();
+                return;
+            }
+        }
+    }
+
+    private async Task TryPartReedsAsync()
+    {
+        if (_reedCurtainOpened || _reedCurtainOpening || !_reedCurtainProjectionInitialized
+            || !_waterSafetyActive || _waterSafetyPlayer is not { } player
+            || _bridge is not { } bridge || !IsCurrentRiverObjective(_reedCurtainSessionIdentity)
+            || GetTree().Paused || player.InIntro || IsWaterSafetySuspended(bridge, player)
+            || GetTree().GetFirstNodeInGroup("carry_coordinator") is CarryCoordinator
+                { HeldItem: not null } or CarryCoordinator { ActionInProgress: true }
+            || !bridge.IsInteractionAvailable(BypassInteractionId)) return;
+
+        // Both walking and E use this one checkpoint. A committed projection
+        // takes over the opening lock and changes the tween generation.
+        var generation = _reedCurtainTweenGeneration;
+        _reedCurtainOpening = true;
+        try
+        {
+            await bridge.DispatchInteractionAsync(BypassInteractionId);
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"W02 reed passage failed: {error.Message}");
+        }
+        finally
+        {
+            // A rejected step can be retried by pressing E or stepping again.
+            if (generation == _reedCurtainTweenGeneration) _reedCurtainOpening = false;
+        }
+    }
+
     private void PartReedCurtain(bool animated)
     {
         var leftGoal = new Vector3(-1.35f, 0f, 1.15f);
@@ -1039,11 +1138,12 @@ public partial class W02Controller : Node3D
         var sessionIdentity = _reedCurtainSessionIdentity;
         var tween = CreateTween();
         _reedCurtainTween = tween;
-        tween.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
-        tween.TweenProperty(left, "position", leftGoal, 1.4f);
-        tween.Parallel().TweenProperty(left, "rotation_degrees", new Vector3(0f, -14f, -6f), 1.4f);
-        tween.Parallel().TweenProperty(right, "position", rightGoal, 1.4f);
-        tween.Parallel().TweenProperty(right, "rotation_degrees", new Vector3(0f, 14f, 6f), 1.4f);
+        const float duration = .42f;
+        tween.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(left, "position", leftGoal, duration);
+        tween.Parallel().TweenProperty(left, "rotation_degrees", new Vector3(0f, -14f, -6f), duration);
+        tween.Parallel().TweenProperty(right, "position", rightGoal, duration);
+        tween.Parallel().TweenProperty(right, "rotation_degrees", new Vector3(0f, 14f, 6f), duration);
         tween.Finished += () => FinishReedCurtainOpening(tween, generation, sessionIdentity);
     }
 
@@ -1090,39 +1190,68 @@ public partial class W02Controller : Node3D
         var piles = new Node3D { Name = "OldApproachPiles" };
         _world!.AddChild(piles);
         var random = new Random(20261017);
-        for (var pile = 0; pile < 7; pile++)
+        var timbers = new Act1ConnectedWorld.BankTimbers(Vector3.Right);
+        var postWood = WetPostMaterial();
+        var boards = OldPlankMaterial();
+        // The surviving side beam sags through the waterline. Attach it
+        // to the actual leaning posts rather than their points on the bed.
+        var runner = new Vector3[4];
+        var riverSide = new Vector3(-.85f, 0f, -.62f).Normalized();
+        for (var pile = 0; pile < _oldApproachTops.Length; pile++)
         {
             var x = 34.6f - 0.62f * pile;
             var z = 63.5f + 0.85f * pile;
             var above = 0.28f + (float)random.NextDouble() * 0.34f;
-            piles.AddChild(new MeshInstance3D
-            {
-                Name = $"OldApproachPile{pile + 1}",
-                Mesh = new CylinderMesh { TopRadius = 0.12f, BottomRadius = 0.155f, Height = 1f, RadialSegments = 6 },
-                MaterialOverride = WetPostMaterial(),
-                Position = new Vector3(x, 0f, z)
-            });
-            var pillar = (MeshInstance3D)piles.GetChild(pile);
             var ground = TerrainHeight(x, z);
             var top = WaterLevel + above;
             var bottom = ground - 0.25f;
             var height = top - bottom;
-            pillar.Mesh = new CylinderMesh { TopRadius = 0.12f, BottomRadius = 0.155f, Height = height };
-            pillar.Position = new Vector3(x, bottom + height * 0.5f, z);
-            pillar.RotationDegrees = new Vector3(4f * ((pile % 3) - 1), 20f * pile, 5f + 4f * ((pile % 4) - 1.5f));
-            if (pile == 0) _oldApproachWitness = ToLocal(pillar.ToGlobal(Vector3.Up * (height * .5f)));
+            var pillar = new MeshInstance3D
+            {
+                Name = $"OldApproachPile{pile + 1}",
+                MaterialOverride = postWood,
+                Position = new Vector3(x, bottom + height * 0.5f, z),
+                RotationDegrees = new Vector3(4f * ((pile % 3) - 1), 20f * pile, 5f + 4f * ((pile % 4) - 1.5f))
+            };
+            pillar.Mesh = timbers.Pile(pillar.Transform, height);
+            piles.AddChild(pillar);
+            _oldApproachTops[pile] = ToLocal(pillar.ToGlobal(Vector3.Up * (height * .5f)));
+            if (pile < runner.Length)
+            {
+                var drop = WaterLevel + .14f - .095f * pile - pillar.Position.Y;
+                runner[pile] = pillar.Position + pillar.Basis.Y * (drop / pillar.Basis.Y.Y) + riverSide * .17f;
+            }
         }
 
+        void Beam(string name, Vector3 start, Vector3 end)
+        {
+            var timber = RuralPropGeometry.Block(piles, name, new Vector3(.125f, .14f, start.DistanceTo(end) + .05f),
+                start.Lerp(end, .5f), postWood, .008f);
+            timber.Basis = Basis.LookingAt((end - start).Normalized(), Vector3.Up);
+        }
+
+        for (var i = 1; i < runner.Length; i++)
+            Beam($"OldApproachStringer{i}", runner[i - 1], runner[i]);
+
+        var edge = new Vector3[4];
         for (var plank = 0; plank < 4; plank++)
-            piles.AddChild(new MeshInstance3D
+        {
+            var remnant = new MeshInstance3D
             {
                 Name = $"OldApproachPlank{plank + 1}",
-                Mesh = new BoxMesh { Size = new Vector3(0.17f, 0.05f, 1.5f) },
                 Position = new Vector3(33.2f - plank * 0.55f, WaterLevel + 0.10f + plank * 0.04f,
                     64.1f + 0.35f * plank),
                 RotationDegrees = new Vector3(56f + plank * 6f, 24f - plank * 9f, 14f),
-                MaterialOverride = OldPlankMaterial()
-            });
+                MaterialOverride = boards
+            };
+            remnant.Mesh = timbers.Board(remnant.Transform, new Vector3(.17f, .05f, 1.5f));
+            piles.AddChild(remnant);
+            edge[plank] = remnant.Transform * new Vector3(0f, .08f, .115f + .082f * plank);
+        }
+        Beam("OldApproachOuterRail", edge[0], edge[^1]);
+        Beam("OldApproachCrossTie", runner[1], edge[0]);
+        Beam("OldApproachFallenTie", runner[2], edge[3]);
+        timbers.AddCuts(piles, Snowless("a37c54", "wood_cut"));
     }
 
     private bool IsCurrentRiverObjective(object? identity) => identity is not null
@@ -1130,7 +1259,7 @@ public partial class W02Controller : Node3D
         && bridge.CurrentW02WaterProjection() is { ActiveSceneId: RiverSceneId } route
         && ReferenceEquals(route.SessionIdentity, identity) && ReferenceEquals(bridge.SessionIdentity, identity);
 
-    internal bool TryGetOldApproachObjectiveTarget(object? identity, Vector3 playerPosition, Vector3 witnessPosition,
+    internal bool TryGetOldApproachObjectiveTarget(object? identity, FirstPersonController player, Vector3 witnessPosition,
         out Vector3 point, out string label, out bool inspectionTarget)
     {
         point = default;
@@ -1138,14 +1267,18 @@ public partial class W02Controller : Node3D
         inspectionTarget = false;
         if (!IsCurrentRiverObjective(identity)) return false;
 
-        var feet = ToLocal(playerPosition);
+        var feet = ToLocal(player.GlobalPosition);
         var position = new Vector2(feet.X, feet.Z);
         // The old piles are over water. Stop within ray reach on the dry shelf.
         var stance = new Vector2(36.85f, 63.55f);
-        const float stanceRadius = .30f;
-        if (position.DistanceSquaredTo(stance) <= stanceRadius * stanceRadius)
+        // Approaching from the side can put the player within reach well
+        // before the nominated stance. Never send them back up the bank
+        // while the same ray can already hit the nearest timber.
+        for (var i = 0; i < _oldApproachTops.Length; i++)
         {
-            point = witnessPosition;
+            var top = i == 0 ? witnessPosition : ToGlobal(_oldApproachTops[i]);
+            if (!player.WithinInteractionReach(top, OldApproachTargetRadius - .1f)) continue;
+            point = top;
             label = "Осмотрите старые сваи";
             inspectionTarget = true;
             return true;
@@ -1214,36 +1347,63 @@ public partial class W02Controller : Node3D
         BuildLegRailing("FarPierRail", FarPierRoute, FarPierWidth, south: true, WetPostMaterial());
         BuildLegRailing("FarPierRailNorth", FarPierRoute, FarPierWidth, south: false, WetPostMaterial());
 
-        var board = new MeshInstance3D
-        {
-            Name = "FarPierLooseBoard",
-            Mesh = new BoxMesh { Size = new Vector3(0.24f, 0.045f, 1.15f) },
-            Position = new Vector3(33.4f, 1.42f, 83.9f),
-            RotationDegrees = new Vector3(0f, -128f, 0f),
-            MaterialOverride = DeckMaterial()
-        };
-        _world!.AddChild(board);
-        _looseBoard = board;
-        // The loose plank rests on two real bearers, visible when it is lifted.
+        // Rest across the second plank from the end. Both cleats bridge
+        // three deck boards. The player's footing stays on the fixed deck.
+        var inland = (FarPierRoute[^2] - FarPierRoute[^1]).Normalized();
+        var rest = new Basis(inland, Vector3.Up, inland.Cross(Vector3.Up));
+        var centre = FarPierRoute[^1] + inland * .315f;
+        const float planksTop = .015f + .045f / 2f;
+        const float cleatHeight = .057f;
+        var cleatWood = WetPostMaterial();
+        var iron = Snowless("433b32", "metal");
         foreach (var end in new[] { -.43f, .43f })
-            _world.AddChild(new MeshInstance3D
+        {
+            var cleat = RuralPropGeometry.Block(_world!, end < 0f ? "FarPierBoardSupportNear" : "FarPierBoardSupportFar",
+                new(.424f, cleatHeight, .119f), centre + rest * new Vector3(0, planksTop + cleatHeight * .5f, end),
+                cleatWood, .005f);
+            cleat.Basis = rest;
+            RuralPropGeometry.Block(cleat, "BackStop", new(BoardStopWidth, BoardStopHeight, .102f),
+                new(-BoardStopDistance, (cleatHeight + BoardStopHeight) * .5f, 0f), cleatWood, .002f);
+            foreach (var x in new[] { -BoardStopDistance, BoardStopDistance })
             {
-                Name = end < 0f ? "FarPierBoardSupportNear" : "FarPierBoardSupportFar",
-                Mesh = new BoxMesh { Size = new Vector3(.36f, .06f, .12f) },
-                Position = board.Position + board.Basis * new Vector3(0f, -.0525f, end),
-                RotationDegrees = board.RotationDegrees,
-                MaterialOverride = WetPostMaterial()
-            });
+                var at = new Vector3(x, cleatHeight * .5f + (x < 0f ? BoardStopHeight : 0f), 0f);
+                RuralPropGeometry.Tube(cleat, "NailHead", at, at + Vector3.Up * .003f, .009f, iron, 8);
+            }
+        }
+
+        _boardRest = new Transform3D(rest, centre + Vector3.Up * (planksTop + cleatHeight + BoardHalfThickness));
+        var looseWood = PainterlyMaterialLibrary.WithoutSnow(
+            PainterlyMaterialLibrary.ForLocalWoodPiece("8d8064", Vector3.Zero));
+        var board = RuralPropGeometry.Block(_world!, "FarPierLooseBoard",
+            new(BoardHalfWidth * 2f, BoardHalfThickness * 2f, 1.15f), _boardRest.Origin, looseWood, .003f);
+        board.Transform = _boardRest;
+        _looseBoard = board;
+        // The wet trace travels on the underside, clear of the two bearers.
         var mark = new MeshInstance3D
         {
             Name = "FarPierBoardMark",
-            Mesh = new BoxMesh { Size = new Vector3(0.13f, 0.012f, 0.34f) },
-            Position = new Vector3(33.4f, 1.392f, 83.9f),
-            RotationDegrees = new Vector3(0f, -128f, 0f),
-            MaterialOverride = Snowless("3c4a40", "wood_carved"),
+            Mesh = new PlaneMesh { Size = new(.18f, .65f) },
+            Position = new(0f, -BoardHalfThickness - .0006f, .025f),
+            RotationDegrees = new(180f, 0f, 0f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = new StandardMaterial3D
+            {
+                AlbedoTexture = new GradientTexture2D
+                {
+                    Width = 48, Height = 96, Fill = GradientTexture2D.FillEnum.Radial,
+                    FillFrom = new(.43f, .52f), FillTo = new(.86f, .52f),
+                    Gradient = new Gradient
+                    {
+                        Offsets = [0f, .62f, .84f, 1f],
+                        Colors = [new Color("182c32af"), new Color("28362b8c"), new Color("151f19ba"), new Color("1b271e00")]
+                    }
+                },
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                Roughness = .24f, MetallicSpecular = .62f
+            },
             Visible = false
         };
-        _world.AddChild(mark);
+        board.AddChild(mark);
         _boardMark = mark;
     }
 
@@ -1442,12 +1602,10 @@ public partial class W02Controller : Node3D
         var random = new Random(20261018);
         List<(Transform3D, Color)>[] plants = [new(), new(), new()];
 
-        void Patch(Vector2 bank, Vector2 along, Vector2 water, bool bay)
+        void Patch(Vector2 bank, Vector2 along, Vector2 water, float low, float high, float baseHeight)
         {
             // Follow the visible waterline even where the bank bends. Spread
             // the roots along it in uneven colonies with lower outside shoots.
-            var low = bay ? 1.65f : 2.85f;
-            var high = bay ? 5.2f : 5.7f;
             for (var step = 0; step < 5; step++)
             {
                 var reach = (low + high) * .5f;
@@ -1456,7 +1614,7 @@ public partial class W02Controller : Node3D
             }
             var centre = bank + water * (low - .08f + random.NextSingle() * .23f);
             var radius = .43f + random.NextSingle() * 1.03f;
-            var height = (bay ? .82f : 1.04f) + random.NextSingle() * .75f;
+            var height = baseHeight + random.NextSingle() * .75f;
             var count = 6 + (int)(radius * 6f);
             var dry = random.NextSingle();
             for (var i = 0; i < count; i++)
@@ -1490,7 +1648,7 @@ public partial class W02Controller : Node3D
             var direction = run.Normalized();
             var water = new Vector2(-direction.Y, direction.X);
             for (var along = random.NextSingle() * 2f; along < run.Length(); along += 1.65f + random.NextSingle() * 3.5f)
-                Patch(new Vector2(a.X, a.Z) + direction * along, direction, water, bay: false);
+                Patch(new Vector2(a.X, a.Z) + direction * along, direction, water, 2.85f, 5.7f, 1.04f);
         }
 
         // Two irregular fringes beside the quiet spur leave its deck clear.
@@ -1499,7 +1657,16 @@ public partial class W02Controller : Node3D
         var axis = spur.Normalized();
         foreach (var side in new[] { -1f, 1f })
             for (var s = 2f + random.NextSingle(); s < spur.Length(); s += 1.4f + random.NextSingle() * 2.1f)
-                Patch(start + axis * s, axis, axis.Orthogonal() * side, bay: true);
+                Patch(start + axis * s, axis, axis.Orthogonal() * side, 1.65f, 5.2f, .82f);
+
+        // Beyond the print the bank turns back onto the extended route
+        // axis. Follow the actual triangles there, leaving the view from
+        // the box to the open water clear.
+        var end = new Vector2(RouteNodes[^1].X, RouteNodes[^1].Z);
+        var forward = (end - new Vector2(RouteNodes[^2].X, RouteNodes[^2].Z)).Normalized();
+        var river = new Vector2(-forward.Y, forward.X);
+        foreach (var s in new[] { 5.4f, 6.6f, 8.1f, 11.8f, 13.3f, 16.9f })
+            Patch(end + forward * s, forward, river, -1.5f, 1.5f, 1.22f);
 
         for (var i = 0; i < plants.Length; i++)
             AddReedClump(_world!, $"BankRushes{i}", sprays[i], material, plants[i], shadows: false);
@@ -1775,27 +1942,32 @@ public partial class W02Controller : Node3D
         cutout.AlphaScissorThreshold = .24f;
         cutout.VertexColorUseAsAlbedo = true;
         var zs = FloodplainRows();
-        var willowPlacements = new List<(Transform3D Pose, Color Tint)>(120);
+        const int willowLimit = 120;
+        var willowPlacements = new List<(Transform3D Pose, Color Tint)>(willowLimit);
         var farRandom = new Random(20261118);
         float Range(float min, float max) => Mathf.Lerp(min, max, farRandom.NextSingle());
 
-        void Plant(Vector2 site, float height, float clearance)
+        void Plant(Vector2 site, float height, float clearance, float spread = 1f)
         {
+            if (willowPlacements.Count >= willowLimit) return;
             // Place cards on actual mesh vertices, including the coarse rows
             // beyond either end of the water. Their bases overlap the soil.
             var x = TerrainMinX + RenderStep * Mathf.Round((site.X - TerrainMinX) / RenderStep);
+            if (x < TerrainMinX || x > TerrainMaxX + 42f) return;
+            // BuildEastEdgeContinuation switches to six-metre columns here.
+            if (x > TerrainMaxX + 12f)
+                x = TerrainMaxX + 6f * Mathf.Round((x - TerrainMaxX) / 6f);
             var z = zs.MinBy(row => Mathf.Abs(row - site.Y));
-            if (x < TerrainMinX || x > TerrainMaxX) return;
             foreach (var (pose, _) in willowPlacements)
             {
                 var dx = pose.Origin.X - x;
                 var dz = pose.Origin.Z - z;
                 if (dx * dx + dz * dz < clearance * clearance) return;
             }
-            var ground = HorizonHeight(x, z);
+            var ground = x > TerrainMaxX ? EastEdgeHeight(x, z) : HorizonHeight(x, z);
             if (ground < WaterLevel + .45f) return;
             var yaw = Range(0f, Mathf.Tau);
-            var horizontal = height * Range(.77f, 1.21f) / farBounds.Size.X;
+            var horizontal = height * spread * Range(.77f, 1.21f) / farBounds.Size.X;
             var basis = new Basis(Vector3.Up, yaw) * Basis.FromScale(
                 new Vector3(horizontal, height / visibleSourceHeight, horizontal * Range(.77f, 1.14f)));
             var tint = new Color(.64f, .77f, .69f).Lerp(new Color(1f, .98f, .76f), Range(0, 1));
@@ -1844,6 +2016,24 @@ public partial class W02Controller : Node3D
         foreach (var (x, z, height) in meadowEdge)
             Plant(new(x, z), height, 7.5f);
 
+        // Overlap low, wide crowns under a few taller trees. Keep the gaps
+        // across the water behind the keeper and the sun's reflection open.
+        (float X, float Z, float Height)[] copses =
+        [
+            (126f, 19f, 2.8f), (132f, 22f, 4.7f), (126f, 23f, 3.1f),
+            (120f, 48f, 2.3f), (126f, 51f, 4.8f), (120f, 52f, 3.3f),
+            (126f, 55f, 5.7f), (126f, 58f, 2.7f),
+            (132f, 78f, 3.1f), (138f, 80f, 4.4f), (132f, 82f, 2.6f),
+            (114f, 106f, 2.1f), (120f, 108f, 3.6f), (114f, 109f, 2.8f),
+            (120f, 111f, 4.7f), (120f, 113f, 2.4f),
+
+            (-57f, 37f, 2.1f), (-54f, 39f, 3.4f), (-57f, 42f, 4.2f), (-54f, 43f, 2.3f),
+            (-39f, 66f, 2.6f), (-36f, 67f, 3.3f), (-36f, 70f, 4.3f), (-33f, 72f, 1.8f),
+            (10.5f, 141f, 2.2f), (12f, 144f, 3.7f), (15f, 144f, 2.9f), (16.5f, 146f, 1.9f)
+        ];
+        foreach (var (x, z, height) in copses)
+            Plant(new(x, z), height, 1.5f, height < 3.5f ? 1.45f : 1.05f);
+
         var willowMultimesh = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
@@ -1864,7 +2054,7 @@ public partial class W02Controller : Node3D
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
         GD.Print($"w02-horizon-willows: instances={willowPlacements.Count} triangles={willowPlacements.Count * 4} "
-            + "maxInstances=120 maxTriangles=480 batches=1 surfaces=1 shadows=off");
+            + $"maxInstances={willowLimit} maxTriangles={willowLimit * 4} batches=1 surfaces=1 shadows=off");
         BuildFarBankBackdrop(zs);
         BuildEastEdgeContinuation(zs);
     }
@@ -1919,6 +2109,19 @@ public partial class W02Controller : Node3D
     {
         var original = TerrainHeight(x, z);
         var lastZ = TerrainMinZ + Mathf.Ceil((TerrainMaxZ - TerrainMinZ) / RenderStep) * RenderStep;
+        // Past the pool's outer radius, the existing backdrop rows used
+        // to end in a level line behind the print. Roll the dry ground up
+        // and back down, matching the west strip and the outermost row.
+        var depth = z - lastZ - 45f;
+        if (depth > 0f)
+        {
+            var envelope = Smooth(depth / 30f) * (1f - Smooth((depth - 42f) / 58f))
+                * Smooth((x - TerrainMinX) / 32f) * (1f - Smooth((x - TerrainMaxX - 12f) / 68f));
+            var along = x + depth * .23f;
+            var crest = 7.4f + 3.2f * MathF.Sin(along * .052f + .6f)
+                + 1.5f * MathF.Sin(along * .116f - 1.1f);
+            return original + envelope * crest;
+        }
         var outside = Mathf.Max(x - TerrainMaxX, z - lastZ);
         if (outside <= 0f || z < RouteNodes[^1].Z) return original;
         var end = RouteNodes[^1];
@@ -2060,6 +2263,40 @@ public partial class W02Controller : Node3D
     // The water answer
     // ------------------------------------------------------------------
 
+    // A single crest with a dark trough, losing its reflection in short
+    // stretches. The same thin surface drifts and settles with the current.
+    private static ArrayMesh WaterCrest()
+    {
+        using var surface = new SurfaceTool();
+        surface.Begin(Mesh.PrimitiveType.Triangles);
+        const int steps = 72;
+        ReadOnlySpan<float> radii = [.333f, .352f, .371f, .38f, .4f];
+        ReadOnlySpan<Color> colors =
+        [
+            new(.03f, .10f, .11f, 0), new(.02f, .07f, .09f, .72f),
+            new(.54f, .72f, .66f, .32f), new(.95f, 1f, .91f, 1f), new(.63f, .82f, .75f, 0)
+        ];
+        for (var i = 0; i <= steps; i++)
+        {
+            var angle = (i % steps) * Mathf.Tau / steps;
+            var axis = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+            var drift = .009f * Mathf.Sin(3f * angle) + .004f * Mathf.Sin(7f * angle);
+            var glint = Mathf.Clamp(.66f + .27f * Mathf.Sin(5f * angle) + .23f * Mathf.Cos(3f * angle), 0f, 1f);
+            for (var j = 0; j < radii.Length; j++)
+            {
+                surface.SetColor(new Color(colors[j], colors[j].A * glint));
+                surface.SetNormal(Vector3.Up);
+                surface.AddVertex(axis * (radii[j] + drift));
+                if (i == 0 || j == 0) continue;
+                var b = i * radii.Length + j;
+                var a = b - radii.Length;
+                surface.AddIndex(a - 1); surface.AddIndex(a); surface.AddIndex(b);
+                surface.AddIndex(a - 1); surface.AddIndex(b); surface.AddIndex(b - 1);
+            }
+        }
+        return surface.Commit();
+    }
+
     private void BuildWaterAnswer()
     {
         var presence = new WaterKeeper
@@ -2074,11 +2311,14 @@ public partial class W02Controller : Node3D
         // The first movement is part of the current: pale rings crossing the
         // far pier until the answer arrives.
         var ringRandom = new Random(20261021);
+        var crest = WaterCrest();
         for (var ring = 0; ring < 3; ring++)
         {
             var ringMaterial = new StandardMaterial3D
             {
                 AlbedoColor = new Color(0.82f, 0.9f, 0.86f, 0.3f),
+                VertexColorUseAsAlbedo = true,
+                RenderPriority = 1,
                 Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
                 ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
                 CullMode = BaseMaterial3D.CullModeEnum.Disabled
@@ -2086,8 +2326,9 @@ public partial class W02Controller : Node3D
             var mesh = new MeshInstance3D
             {
                 Name = $"CurrentRing{ring + 1}",
-                Mesh = new TorusMesh { InnerRadius = 0.34f, OuterRadius = 0.42f, Rings = 24, RingSegments = 4 },
-                Position = new Vector3(33f + (float)ringRandom.NextDouble() * 2f - 1f, WaterLevel + 0.02f,
+                Mesh = crest,
+                Rotation = new Vector3(0f, ring * 2.13f, 0f),
+                Position = new Vector3(33f + (float)ringRandom.NextDouble() * 2f - 1f, WaterLevel + .004f,
                     84.5f + (float)ringRandom.NextDouble() * 2f - 1f),
                 Scale = new Vector3(1f, 0.35f, 1f),
                 MaterialOverride = ringMaterial,
@@ -2140,19 +2381,49 @@ public partial class W02Controller : Node3D
                     ToLocal(reflectionStand.GlobalPosition + Vector3.Up * 0.45f), 0.72f);
                 _reflectionTarget.PresentationBeforeDispatch = BeginReflectionComparison;
             }
-            EnsureTarget("WaterBypassTarget", BypassInteractionId,
-                bridge.ResolveText(BypassLabelTextId), new Vector3(25f, 2.2f, 42f), 0.7f);
-            EnsureTarget("WaterOldApproachTarget", OldApproachInteractionId,
-                bridge.ResolveText(OldApproachLabelTextId), _oldApproachWitness, .90f);
+            var reeds = EnsureTarget("WaterBypassTarget", BypassInteractionId,
+                "Раздвинуть камыш", new Vector3(25f, 2.2f, 42f), 0.7f);
+            reeds.PresentationBeforeDispatch = () =>
+            {
+                _ = TryPartReedsAsync();
+                return false;
+            };
+            var piles = EnsureTarget("WaterOldApproachTarget", OldApproachInteractionId,
+                "Осмотреть сваи", _oldApproachTops[0], OldApproachTargetRadius);
+            // One ray target for the surviving row, never an enlarged volume
+            // over the open water. The player's usual reach still applies.
+            var top = new SphereShape3D { Radius = OldApproachTargetRadius };
+            for (var i = 1; i < _oldApproachTops.Length; i++)
+                piles.AddChild(new CollisionShape3D { Position = _oldApproachTops[i] - piles.Position, Shape = top });
+            piles.AfterDispatch = () =>
+            {
+                if (_waterSafetyPlayer is { } player && _waterSafetyActive && !IsWaterSafetySuspended(bridge, player)
+                    && bridge.PhotoWorldFactObserved("water_old_approach_seen"))
+                    player.ShowRemark("Айдар", "Так вот где они к воде спускались…");
+                return Task.FromResult(true);
+            };
             if (_looseBoard is { } board && GodotObject.IsInstanceValid(board))
             {
-                // Attach once at its final owner: reparenting an already-ready
-                // target drops its bridge subscription without running _Ready again.
+                // The grip stays between the fixed cleats. A player at the
+                // edge of reach must be able to put the board back from there.
                 _encounterTarget = EnsureTarget("WaterEncounterTarget", EncounterInteractionId,
-                    "Осмотреть край дощечки", new Vector3(0f, 0.2f, 0f), 0.55f, parent: board);
+                    "Осмотреть край дощечки", _boardRest.Origin + Vector3.Up * .08f, .55f, parent: _world);
             }
-            EnsureTarget("WaterDampPrintTarget", DampPrintInteractionId,
+            var print = EnsureTarget("WaterDampPrintTarget", DampPrintInteractionId,
                 bridge.ResolveText(DampPrintLabelTextId), _exitPrintWitness, .38f);
+            // The quest stays completed. Re-examining the print must not
+            // submit another observation or change the visit checkpoint.
+            print.PresentationBeforeDispatch = () =>
+            {
+                if (!bridge.PhotoWorldFactObserved("water_damp_print")) return true;
+                ShowDampPrint(bridge, print);
+                return false;
+            };
+            print.AfterDispatch = () =>
+            {
+                if (bridge.PhotoWorldFactObserved("water_damp_print")) ShowDampPrint(bridge, print);
+                return Task.FromResult(true);
+            };
             EnsureTarget("WaterReturnTarget", ReturnInteractionId, RiverExitFallback,
                 new Vector3(78f, TerrainHeight(78f, 118.6f) + 1.5f, 118.6f), 0.8f);
         }
@@ -2163,6 +2434,39 @@ public partial class W02Controller : Node3D
         }
 
         UpdateEncounterPrompt(_encounterWasResolved);
+    }
+
+    private void ShowDampPrint(RuntimeBridge bridge, InteractionTarget target)
+    {
+        if (bridge.ActiveSceneId != RiverSceneId || bridge.SessionIdentity is not { } session
+            || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
+            || player.ModalOpen || player.SessionTransitionActive) return;
+        if (_raisedDampPrint is { } raised && GodotObject.IsInstanceValid(raised)
+            && raised.IsRaisedFor(player, bridge, session, "P-WATER"))
+        {
+            raised.Dismiss();
+            return;
+        }
+        if (JournalUi.PhotoBookFrontTexture("P-WATER") is not { } front
+            || !player.TryShowPhotoSceneReference(bridge, session, "P-WATER", front, loosePrint: true)
+            || player.GetChildren().OfType<PhotoSceneReference>()
+                .FirstOrDefault(photo => photo.IsRaisedFor(player, bridge, session, "P-WATER")) is not { } reference)
+        {
+            player.ShowRemark("Айдар", "Уголок мокрый. А ящик под ним сухой…");
+            return;
+        }
+        UiFoley.PlayWorld(this, ToGlobal(_exitPrintWitness), "prints");
+        _raisedDampPrint = reference;
+        if (GodotObject.IsInstanceValid(_exitPrint)) _exitPrint!.Hide();
+        var inspect = target.Prompt;
+        target.Prompt = "Положить снимок на ящик";
+        reference.TreeExiting += () =>
+        {
+            if (!ReferenceEquals(reference, _raisedDampPrint)) return;
+            _raisedDampPrint = null;
+            if (GodotObject.IsInstanceValid(_exitPrint)) _exitPrint!.Show();
+            if (GodotObject.IsInstanceValid(target)) target.Prompt = inspect;
+        };
     }
 
     private void UpdateEncounterPrompt(bool encounterResolved)
@@ -2213,6 +2517,7 @@ public partial class W02Controller : Node3D
             Shape = new BoxShape3D { Size = new(.53f, .70f, .465f) }
         });
         if (WaterPrint.Create() is not { } print) return;
+        _exitPrint = print;
         print.Name = "ExitPrint";
         print.Position = new Vector3(0f, .671f, 0f);
         print.RotationDegrees = new Vector3(-90f, 0f, 4f);
@@ -2313,7 +2618,7 @@ public partial class W02Controller : Node3D
             {
                 var t = along / length;
                 planks.Add(new Transform3D(legBasis,
-                    a + (b - a) * t + new Vector3(0f, 0.02f, 0f)));
+                    a + (b - a) * t + new Vector3(0f, .015f, 0f)));
             }
 
             for (var post = 0.4f; post < length; post += 2.3f)
@@ -2353,7 +2658,7 @@ public partial class W02Controller : Node3D
         var plankMultimesh = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            Mesh = new BoxMesh { Size = new Vector3(width, 0.035f, 0.19f) },
+            Mesh = RuralPropGeometry.ChamferBox(new(width, .045f, .22f), .003f),
             InstanceCount = planks.Count
         };
         for (var index = 0; index < planks.Count; index++)
@@ -2387,11 +2692,11 @@ public partial class W02Controller : Node3D
         _world!.AddChild(root);
         var planks = new List<Transform3D>();
         for (var z = -sizeZ * 0.5f + 0.11f; z < sizeZ * 0.5f; z += 0.235f)
-            planks.Add(new Transform3D(Basis.Identity, center + new Vector3(0f, 0.02f, z)));
+            planks.Add(new Transform3D(Basis.Identity, center + new Vector3(0f, .015f, z)));
         var plankMultimesh = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            Mesh = new BoxMesh { Size = new Vector3(sizeX, 0.035f, 0.19f) },
+            Mesh = RuralPropGeometry.ChamferBox(new(sizeX, .045f, .22f), .003f),
             InstanceCount = planks.Count
         };
         for (var index = 0; index < planks.Count; index++)
@@ -2508,8 +2813,12 @@ public partial class W02Controller : Node3D
             var right = new Vector2(-direction.Y, direction.X);
             var side = south ? 1f : -1f;
             var yaw = Mathf.RadToDeg(MathF.Atan2(direction.X, direction.Y));
-            for (var along = 0.3f; along < length - 0.2f; along += 1.5f)
+            // End each run on a post. The last handrail used to overhang
+            // by more than a metre directly in the player's sightline.
+            var spans = Math.Max(1, Mathf.CeilToInt((length - .36f) / 1.5f));
+            for (var index = 0; index <= spans; index++)
             {
+                var along = Mathf.Lerp(.18f, length - .18f, (float)index / spans);
                 var t = along / length;
                 var at = a + (b - a) * t;
                 var px = at.X + right.X * side * (width * 0.5f - 0.08f);
@@ -2524,15 +2833,9 @@ public partial class W02Controller : Node3D
             }
 
             var midpoint = (a + b) * 0.5f;
-            root.AddChild(new MeshInstance3D
-            {
-                Name = $"{name}Top{leg}",
-                Mesh = new BoxMesh { Size = new Vector3(0.09f, 0.06f, length) },
-                Position = midpoint + new Vector3(right.X * side * (width * 0.5f - 0.08f), 1.02f,
-                    right.Y * side * (width * 0.5f - 0.08f)),
-                RotationDegrees = new Vector3(0f, yaw, 0f),
-                MaterialOverride = material
-            });
+            RuralPropGeometry.Block(root, $"{name}Top{leg}", new(.09f, .06f, length),
+                midpoint + new Vector3(right.X * side * (width * .5f - .08f), 1.02f,
+                    right.Y * side * (width * .5f - .08f)), material, .008f, new Vector3(0, yaw, 0));
         }
     }
 

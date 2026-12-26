@@ -3,7 +3,7 @@ namespace Urman.Godot;
 public partial class RuntimeBridge
 {
     internal const string HouseCameraActionCue = "С места фотографа осмотрите ремешок на заборе и окно дома.";
-    internal const string WaterEncounterActionCue = "На дальних мостках поднимите дощечку и положите обратно. Отступите к берегу, остановитесь и посмотрите на воду.";
+    internal const string WaterEncounterActionCue = "Осмотрите дощечку на краю дальних мостков.";
     internal const string ForestBackInspectionCue = "Пройдите ещё пару шагов и оглянитесь на три ствола у поворота.";
     internal sealed record PhotoWorldHintProjection(string Key, string Question, string Area, string Action);
 
@@ -25,7 +25,6 @@ public partial class RuntimeBridge
                 || !ReferenceEquals(branch.SessionIdentity, session))
                 return null;
 
-            var key = branch.Moved ? "prologue-exit" : "prologue-branch";
             var interactionId = branch.Moved
                 ? "urman.fullgame:interaction/pw-prologue-f03-end"
                 : "urman.fullgame:interaction/pw-prologue-branch-move";
@@ -37,11 +36,9 @@ public partial class RuntimeBridge
                 && main.GetNodeOrNull<W01Controller>("ZoneHost/W01") is { } forest)
                 return forest.StopJournalHint(branch.Moved);
 
-            return new PhotoWorldHintProjection(
-                key,
-                ResolveText($"urman.fullgame:text/pw-hint-{key}-question"),
-                ResolveText($"urman.fullgame:text/pw-hint-{key}-area"),
-                ResolveText($"urman.fullgame:text/pw-hint-{key}-action"));
+            // The controller restores the actual beat (door, call, radio or
+            // escape). Never flash the legacy obstacle text while mounting.
+            return null;
         }
 
         if (!CanInspectReceivedPhotoBook) return null;
@@ -168,6 +165,7 @@ public partial class RuntimeBridge
                 "river-encounter" => WaterEncounterActionCue,
                 "river-exit" => W02Controller.RiverExitPrompt(this),
                 "house-camera" => HouseCameraActionCue,
+                "house-cloth" or "house-frame" or "house-exit" => W03Controller.HousePrompt(this, selected.InteractionId),
                 _ => ResolveText(selected.ActionTextId)
             });
     }
