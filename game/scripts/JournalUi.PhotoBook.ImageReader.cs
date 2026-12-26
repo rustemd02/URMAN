@@ -136,6 +136,7 @@ public partial class JournalUi
         if (_photoBookAlbumSplit is { } albumSplit && GodotObject.IsInstanceValid(albumSplit))
             albumSplit.Visible = false;
         header.Visible = true;
+        RefreshCloseHint();
         reader.ShowPicture(true);
         _focusedPhotoBack = false;
         RefreshFocusedPhotoInspection();
@@ -184,6 +185,7 @@ public partial class JournalUi
         if (_photoBookAlbumSplit is { } albumSplit && GodotObject.IsInstanceValid(albumSplit))
             albumSplit.Visible = false;
         header.Visible = true;
+        RefreshCloseHint();
         reader.ShowPicture(true);
         _focusedPhotoBack = true;
         RefreshFocusedPhotoInspection();
@@ -217,6 +219,7 @@ public partial class JournalUi
         }
         if (_photoBookImageReaderHeader is { } header && GodotObject.IsInstanceValid(header))
             header.Visible = false;
+        if (readerWasOpen && IsInsideTree()) RefreshCloseHint();
         if (_photoBookImageReaderTitle is { } titleLabel && GodotObject.IsInstanceValid(titleLabel))
             titleLabel.Text = string.Empty;
         if (_photoBookRightPane is not null && GodotObject.IsInstanceValid(_photoBookRightPane))

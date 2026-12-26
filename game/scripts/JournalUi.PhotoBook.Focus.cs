@@ -94,6 +94,7 @@ public partial class JournalUi
     {
         if (_photoBookImageReaderHeader?.Visible != true || _photoBookImageReader?.Visible != true) return;
         _focusedPhotoInspection = true;
+        RefreshCloseHint();
         _photoBookImageReader.ShowCanvasTooltip(false);
         RefreshFocusedPhotoInspection();
         RefitToViewport();

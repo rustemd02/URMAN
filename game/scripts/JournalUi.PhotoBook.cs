@@ -244,12 +244,7 @@ public partial class JournalUi
             Visible = false,
             FocusMode = Control.FocusModeEnum.All
         };
-        _photoBookReturnCancel.Pressed += () =>
-        {
-            ClearPhotoBookReturnConfirmation();
-            RefreshPhotoBookActionButtons();
-            _photoBookEnterButton.GrabFocus();
-        };
+        _photoBookReturnCancel.Pressed += CancelPhotoBookReturn;
 
         _photoBookFrontCard = new PanelContainer
         {
@@ -646,10 +641,10 @@ public partial class JournalUi
 
         _photoBookProjection = bridge.PhotoBookPhotos();
         var mission = CurrentPlayerMission(bridge);
-        var missionPhotoId = mission?.BookPhotoId;
+        var missionPhotoId = bridge.CurrentPhotoBookVisitPhotoId ?? mission?.BookPhotoId;
         var previousSelectedId = _photoBookSelectedId;
         var selectedIndex = _photoBookProjection.ToList()
-            .FindIndex(photo => photo.PhotoId == _photoBookSelectedId);
+            .FindIndex(photo => photo.PhotoId == (previousSelectedId ?? missionPhotoId));
         if (selectedIndex < 0 && _photoBookProjection.Count > 0) selectedIndex = 0;
         var selected = selectedIndex < 0 ? null : _photoBookProjection[selectedIndex];
         var nextSelectedId = selected?.PhotoId;
@@ -832,17 +827,15 @@ public partial class JournalUi
             _photoBookComparisonRow.Visible = true;
         }
         _photoBookTitle.Text = photo.Title;
-        var placement = photo.Mounted
-            ? "Место в альбоме: снимок вклеен на свою страницу."
-            : "Место в альбоме: снимок пока не вклеен.";
+        var placement = photo.Mounted ? "В альбоме" : "Ещё не вклеен";
         if (photo.WorldCompleted)
             placement = photo.PhotoId switch
             {
                 "P-FOREST" => "Нашёл место, где стоял фотограф. За поворотом помог Шурале высвободить сумку.",
-                "P-WATER" => "Итог: старый спуск найден, дощечка возвращена.",
-                "P-HOUSE" => "Итог: место фотографа найдено, вид из окна открыт.",
-                "P-COMMON" => "Итог: подпись к общему снимку сохранена.",
-                "P-CELLAR" => "Итог: коробка возвращена на место.",
+                "P-WATER" => "Нашёл старый спуск и вернул дощечку на место.",
+                "P-HOUSE" => "Нашёл место фотографа. Теперь видно, что за окном.",
+                "P-COMMON" => "Подписал общий снимок.",
+                "P-CELLAR" => "Вернул коробку на место.",
                 _ => placement
             };
         if (photo.PhotoId is "P-WATER" or "S-BANK"
@@ -850,7 +843,8 @@ public partial class JournalUi
             placement += "\n\nСтарый подход к мосткам подтверждён. Сверил спуск из снимка со схемой и сваями на зимнем берегу.";
         _photoBookPlacement.Text = string.IsNullOrWhiteSpace(photo.OriginLabel)
             ? placement
-            : $"{placement}\nПроисхождение: {photo.OriginLabel}.";
+            : photo.WorldCompleted ? $"{placement}\n{photo.OriginLabel}."
+                : $"{placement}  ·  {photo.OriginLabel}";
         _photoBookFrontBrief.Text = string.IsNullOrWhiteSpace(photo.FrontBrief)
             ? "Описание снимка пока не добавлено."
             : photo.FrontBrief;
@@ -858,8 +852,9 @@ public partial class JournalUi
             && YardMechanism.Flag(witness.SelectWorldProps(), Act1DemoRoot.MansurForestClue, "heard"))
             _photoBookFrontBrief.Text += "\n\nБабай в машине сказал: с дороги у раздвоенной берёзы видно только конец жерди.";
         RefreshPhotoBookComparison(photo);
+        _photoBookBackHeading.Visible = _photoBookBackText.Visible = photo.BackRead;
         _photoBookBackText.Text = !photo.BackRead
-            ? "Оборот ещё не прочитан."
+            ? string.Empty
             : string.IsNullOrWhiteSpace(photo.BackTextRu)
                 ? "На обороте пока нет записи."
                 : photo.BackTextRu;
@@ -1084,6 +1079,7 @@ public partial class JournalUi
         if (_photoBookAlbumSplit is { } albumSplit && GodotObject.IsInstanceValid(albumSplit))
             albumSplit.Visible = false;
         header.Visible = true;
+        RefreshCloseHint();
         reader.ShowPicture(true);
     }
 
@@ -1203,7 +1199,8 @@ public partial class JournalUi
             if (!canEnter && _photoBookTrackSchoolButton.Visible && entryBridge.SchoolCopyRouteTracked
                 && SchoolCopyMission(entryBridge) is { } school)
                 _photoBookEntryHint.Text = school.Action;
-            _photoBookEntryHint.Visible = _photoBookEntryHint.Text.Length > 0;
+            _photoBookEntryHint.Visible = _photoBookEntryHint.Text.Length > 0
+                && (showReturn || canEnter || selected is not { BackRead: false, CanReadBack: true });
         }
         foreach (var action in new[] { _photoBookReadBackButton, _photoBookMountButton, _photoBookEnterButton })
             action.FocusMode = action.Disabled ? Control.FocusModeEnum.None : Control.FocusModeEnum.All;
@@ -1241,6 +1238,7 @@ public partial class JournalUi
                 : $"Выйти из снимка и вернуться {destination}? Найденное сохранится.";
             _photoBookReturnConfirmation.Visible = true;
             _photoBookReturnCancel.Visible = true;
+            RefreshCloseHint();
             _photoBookActionStatus.Text = string.Empty;
             RefreshPhotoBookActionButtons();
             return;
@@ -1310,8 +1308,10 @@ public partial class JournalUi
             if (GodotObject.IsInstanceValid(this) && IsInsideTree())
             {
                 RefreshPhotoBookActionButtons();
-                if (CurrentUi() && _screen.Visible && _photoBookEnterButton.IsVisibleInTree()
-                    && !_photoBookEnterButton.Disabled) _photoBookEnterButton.GrabFocus();
+                var focus = _focusedPhotoInspection && _focusedPhotoEntry is { } entry
+                    ? entry : _photoBookEnterButton;
+                if (CurrentUi() && _screen.Visible && focus.IsVisibleInTree() && !focus.Disabled)
+                    focus.GrabFocus();
             }
         }
     }
@@ -1324,13 +1324,22 @@ public partial class JournalUi
         && bridge.IsPhotoBookReturnScene
         && StringComparer.Ordinal.Equals(_photoBookReturnSourceScene, bridge.ActiveSceneId);
 
+    private void CancelPhotoBookReturn()
+    {
+        ClearPhotoBookReturnConfirmation();
+        RefreshPhotoBookActionButtons();
+        _photoBookEnterButton.GrabFocus();
+    }
+
     private void ClearPhotoBookReturnConfirmation()
     {
+        var wasOpen = _photoBookReturnSession is not null;
         _photoBookReturnBridge = null;
         _photoBookReturnSession = null;
         _photoBookReturnSourceScene = null;
         if (GodotObject.IsInstanceValid(_photoBookReturnConfirmation)) _photoBookReturnConfirmation.Visible = false;
         if (GodotObject.IsInstanceValid(_photoBookReturnCancel)) _photoBookReturnCancel.Visible = false;
+        if (wasOpen && IsInsideTree()) RefreshCloseHint();
     }
 
     private bool IsCurrentPhotoBookOperation(RuntimeBridge bridge, object session) =>

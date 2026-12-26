@@ -149,7 +149,9 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         }
         else if (_screen.Visible && inputEvent.IsActionPressed("ui_cancel"))
         {
-            Close();
+            if (IsReadingAlbumImage) ClosePhotoBookImageReader(returnFocus: true);
+            else if (IsPhotoBookReturnConfirmationCurrent()) CancelPhotoBookReturn();
+            else Close();
             GetViewport().SetInputAsHandled();
         }
     }
@@ -209,9 +211,13 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         FocusCurrentPage();
     }
 
+    private bool IsReadingAlbumImage => !_focusedPhotoInspection
+        && _photoBookImageReaderHeader?.IsVisibleInTree() == true;
+
     private void RefreshCloseHint() => _close.Text =
         $"Закрыть {InputBindingService.ActionHint("journal", false)} / {InputBindingService.ActionHint("journal", true)}"
-        + (_excerpts.Selecting ? "" : " / [Esc]");
+        + (_excerpts.Selecting ? "" : IsReadingAlbumImage || IsPhotoBookReturnConfirmationCurrent()
+            ? "    Назад [Esc]" : " / [Esc]");
 
     public override void _ExitTree()
     {

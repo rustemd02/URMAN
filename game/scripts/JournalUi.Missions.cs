@@ -380,7 +380,7 @@ public partial class JournalUi
         PlayerMission PlaceTalk() => HomeMission(bridge, "water-place", "Старые мостки", "Спросите Гөлсинә, как спускались к мосткам.", "pw-water-place-talk", "Гөлсинә");
         PlayerMission WaterPermission() => HomeMission(bridge, "water-permission", "Копия снимка у мостков", "Попросите у Гөлсинә разрешение на копию снимка у мостков.", "pw-water-photo-permission", "Гөлсинә");
         PlayerMission Mount() => new("water-mount", "Снимок у мостков", "Вклейте снимок в книгу.", BookPhotoId: waterPhoto!.PhotoId, BookAction: PlayerBookAction.Mount);
-        PlayerMission Back() => new("water-back", "Оборот снимка у мостков", "Прочитайте оборот снимка.", BookPhotoId: waterPhoto!.PhotoId, BookAction: PlayerBookAction.ReadBack);
+        PlayerMission Back() => new("water-back", "Оборот снимка у мостков", "Переверните фотографию и прочитайте подпись.", BookPhotoId: waterPhoto!.PhotoId, BookAction: PlayerBookAction.ReadBack);
         if (placeTold && waterPhoto is { Mounted: true, BackRead: true })
             return EntryMission(bridge, "water-enter", "Старые мостки", waterPhoto, "pw-enter-river", "трём сваям на берегу");
         if (!atHome)
@@ -609,11 +609,17 @@ public partial class JournalUi
         string zone, string? interaction, string? label, string? anchor = null, string? bookPhotoId = null)
     {
         if (bridge.CurrentZoneId == MissionHomeZone && zone == MissionStreetZone)
-            return new(id, title, id is "school-source" or "school-permission"
-                    ? "Выйдите из дома и идите в школу на площади."
-                    : "Выйдите во двор через входную дверь.",
+            return new(id, title, id switch
+                {
+                    "school-source" or "school-permission" => "Выйдите из дома и идите в школу на площади.",
+                    "water-enter" => "Выйдите из дома. На берегу найдите три сваи со снимка.",
+                    "house-enter" => "Выйдите во двор и найдите окно со снимка.",
+                    "common-enter" => "Выйдите из дома и найдите на берегу место общего снимка.",
+                    "cellar-enter" => "Выйдите во двор и подойдите к двери сухих сеней.",
+                    _ => "Выйдите во двор через входную дверь."
+                },
                 "urman.fullgame:interaction/pw-home-exit-house",
-                TargetZoneId: bridge.CurrentZoneId, TargetLabel: "Выход во двор");
+                TargetZoneId: bridge.CurrentZoneId, TargetLabel: "Выход во двор", BookPhotoId: bookPhotoId);
         if (bridge.CurrentZoneId != MissionHomeZone && zone == MissionHomeZone)
             return new(id, title, id == "arrival-tea"
                     ? "Идите к дому бабая на улице Тукая, 17. Гөлсинә ждёт к чаю."
@@ -641,7 +647,7 @@ public partial class JournalUi
                 ("urman.fullgame:scene/pw-prologue", "prologue-coach") =>
                     ("Из Казани", "Дождитесь своей остановки.", null, null, "Остановка"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-hut") =>
-                    ("Встреча с бабаем", "Найдите сторожку за дорогой.", "pw-prologue-hut-door", "ZoneHost/W01/PrologueBearing", "Сторожка"),
+                    ("Встреча с бабаем", "Бабай ждёт в сторожке. Идите по следам к окну за дорогой.", "pw-prologue-hut-door", "ZoneHost/W01/PrologueBearing", "Сторожка"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-phone") =>
                     ("Звонок в лесу", "Найдите звонящий телефон.", null, "ZoneHost/W01/PrologueBearing", "Телефон в снегу"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-call") =>
