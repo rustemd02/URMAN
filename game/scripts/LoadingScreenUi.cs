@@ -202,6 +202,7 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
                 PrintWidth = 485f,
                 ResponsiveLayout = true,
                 MaxVisible = 2,
+                OnlyTopCaption = true,
                 Interval = 5.2,
                 FigureEvery = 2,
                 ReducedMotion = _accessibility.ReducedMotion,

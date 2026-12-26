@@ -58,20 +58,32 @@ public partial class Act1ConnectedWorld
     // Called after the Babai terrain reset and before the mosque's paired
     // render/physics cuts. The first pass above lets foundations and courtyard
     // spans sample the same entrance grade they will finally stand upon.
-    private void PrepareCentralMosqueGround()
+    private IEnumerable<Action> PrepareCentralMosqueGroundJobs()
     {
         var room = _mosqueRoom!;
-        GradeCentralMosqueApproach(room);
-        BuildCentralMosqueAccessPath();
-        // Cover both the occupied shell/annex and the new level garden, without
-        // suppressing the surrounding square or modifying narrative objects.
-        var foliageFrame = new Node3D { Name = "MosqueParcelFoliageFrame", Position = new(1f, 0, 0) };
-        room.AddChild(foliageFrame);
-        SuppressSquareFoliage(foliageFrame, 11.5f, 8f, 8f);
-        RegisterMosqueOccupiedSnowVolumes();
-        var office = GetNode<Node3D>("Act1CoreWorldGreybox/SovkhozSquare/SovkhozOffice");
-        SuppressSquareFoliage(office, 7.2f, 4.7f, 8f);
-        ClipSnowInside(office, new(0, 3f, 0), new(7.2f, 4f, 5f));
+        // Keep the mesh and its collision faces together. The street reads
+        // this final contact before either parcel scans the village foliage.
+        yield return () => GradeCentralMosqueApproach(room);
+        yield return BuildCentralMosqueAccessPath;
+        yield return ClearMosqueParcel;
+        yield return ClearOfficeParcel;
+
+        void ClearMosqueParcel()
+        {
+            // Cover both the occupied shell/annex and the new level garden, without
+            // suppressing the surrounding square or modifying narrative objects.
+            var foliageFrame = new Node3D { Name = "MosqueParcelFoliageFrame", Position = new(1f, 0, 0) };
+            room.AddChild(foliageFrame);
+            SuppressSquareFoliage(foliageFrame, 11.5f, 8f, 8f);
+            RegisterMosqueOccupiedSnowVolumes();
+        }
+
+        void ClearOfficeParcel()
+        {
+            var office = GetNode<Node3D>("Act1CoreWorldGreybox/SovkhozSquare/SovkhozOffice");
+            SuppressSquareFoliage(office, 7.2f, 4.7f, 8f);
+            ClipSnowInside(office, new(0, 3f, 0), new(7.2f, 4f, 5f));
+        }
     }
 
     private static readonly Vector2[] CentralMosqueAccessCorners =

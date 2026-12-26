@@ -50,6 +50,7 @@ public partial class PolaroidWall : Control
     public int FigureEvery { get; set; } = 3;
     public bool ReducedMotion { get; set; }
     public bool ResponsiveLayout { get; set; }
+    public bool OnlyTopCaption { get; set; }
     private readonly Dictionary<Control, (Vector3 Slot, Tween Arrival)> _placement = new();
 
     private readonly List<Control> _live = new();
@@ -90,6 +91,9 @@ public partial class PolaroidWall : Control
     {
         var photo = NextPhoto();
         if (photo is null) return;
+        // On the loading screen the next print develops over the last one.
+        // Fade only one caption in the stack, including during retirement.
+        if (OnlyTopCaption && _live.Count > 0) _live[^1].GetNode<Label>("Caption").Hide();
         if (_live.Count >= MaxVisible) Retire(_live[0]);
         var slot = Slots[_spawned % Slots.Length];
         _spawned++;
@@ -232,6 +236,7 @@ public partial class PolaroidWall : Control
 
         var caption = new Label
         {
+            Name = "Caption",
             Text = photo.Caption,
             Position = new Vector2(pad * 1.2f, pad + imageHeight + PrintWidth * .02f),
             Size = new Vector2(imageSide, PrintWidth * .15f),

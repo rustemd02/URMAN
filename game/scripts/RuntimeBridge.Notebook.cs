@@ -17,6 +17,12 @@ public partial class RuntimeBridge
     public SettlementRegistry? NotebookSettlement =>
         (GetTree().GetFirstNodeInGroup("act1_connected_world") as Act1ConnectedWorld)?.AddressRegistry;
 
+    // A photograph keeps the village zone as its return address. The player's
+    // coordinates in the photograph have no correspondence to that map.
+    internal bool CanExploreSettlementMap =>
+        CurrentZoneId is "village_day" or "zirat_road" or "kara_urman_night"
+        && ActiveSceneId is { } scene && scene != Main.NivaArrivalSceneId && !Main.IsPhotoWorldScene(scene);
+
     internal bool SchoolCopyRouteTracked => _kernel is not null && !IsPhotoBookProjectionDeferred
         && SelectWorldProps().TryGetProperty(SchoolCopyRoute, out var route) && route.ValueKind == JsonValueKind.Object
         && route.TryGetProperty("tracked", out var tracked) && tracked.ValueKind == JsonValueKind.True;
@@ -57,7 +63,7 @@ public partial class RuntimeBridge
     public async Task<bool> RememberMapExplorationCellAsync(Vector2I cell)
     {
         if (_kernel is null || Math.Abs((long)cell.X) > MaximumMapCell || Math.Abs((long)cell.Y) > MaximumMapCell
-            || CurrentZoneId is not ("village_day" or "zirat_road" or "kara_urman_night")
+            || !CanExploreSettlementMap
             || CapturePlayTimeBlocks() != PlayTimeBlock.None
             || FindPlayer() is not { ModalOpen: false } player
             || MapExplorationCell(player.GlobalPosition) != cell)
@@ -69,8 +75,11 @@ public partial class RuntimeBridge
             && prior.TryGetProperty("explored", out var explored) && explored.ValueKind == JsonValueKind.True)
             return true;
         var session = _kernel;
-        if (!await DispatchWorldPropsAsync(new JsonArray(new JsonObject
-            { ["propId"] = propId, ["explored"] = true })) || !ReferenceEquals(session, _kernel)) return false;
+        // Only the map observes these cells. It updates upon success and reads
+        // the saved set when opened. No NPC, prop or interaction has moved.
+        if (!await CommitWorldPropsAsync(new JsonArray(new JsonObject
+            { ["propId"] = propId, ["explored"] = true }), refreshWorld: false)
+            || !ReferenceEquals(session, _kernel)) return false;
         QueueMapExplorationCheckpoint(session);
         return true;
     }
@@ -85,7 +94,7 @@ public partial class RuntimeBridge
     {
         await ToSignal(GetTree().CreateTimer(5f), SceneTreeTimer.SignalName.Timeout);
         if (revision != _mapCheckpointRevision || !ReferenceEquals(session, SessionIdentity)
-            || CurrentZoneId is not ("village_day" or "zirat_road" or "kara_urman_night")
+            || !CanExploreSettlementMap
             || CapturePlayTimeBlocks() != PlayTimeBlock.None
             || FindPlayer() is not { ModalOpen: false }) return;
         await SaveCheckpointAsync(force: true);

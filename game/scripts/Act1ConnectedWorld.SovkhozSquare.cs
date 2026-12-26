@@ -551,6 +551,10 @@ public partial class Act1ConnectedWorld
         });
     }
 
+    private static readonly StringName WinterVariantKey = "winterVariant";
+    private static readonly StringName PlantPositionKey = "plantPosition";
+    private static readonly StringName GeometryOwnerKey = "geometryOwner";
+
     // The school and club shells stand on the arrival composition's tree line:
     // one tall birch root sat at the DK entrance and one linden root stood inside
     // the school corridor, through the new floor. ReconcileBuildingFoliage owns
@@ -562,10 +566,14 @@ public partial class Act1ConnectedWorld
         IReadOnlyList<LaneFootprint>? apron = null)
     {
         GetNode<AgentBAct1ExteriorLayer>("Act1CoreWorldGreybox/AgentBExteriorWorld").ReconcileBuildingFoliage(building);
-        var hidden = 0;
-        foreach (var tree in FindDescendants<Node3D>(this)
-            .Where(node => node.HasMeta("winterVariant") || node.HasMeta("plantPosition")).ToArray())
+        // A single shared body can hold stems from different parcels. Collect
+        // its shapes in the same walk, even when they precede the tree roots.
+        var contacts = new List<CollisionShape3D>();
+        var hiddenOwners = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var tree in FindDescendants<Node3D>(this))
         {
+            if (tree is CollisionShape3D shape && shape.HasMeta(GeometryOwnerKey)) contacts.Add(shape);
+            if (!tree.HasMeta(WinterVariantKey) && !tree.HasMeta(PlantPositionKey)) continue;
             if (HasTrueMeta(tree, "connectedWorldHidden")) continue;
             var global = tree.GlobalPosition;
             var local = building.ToLocal(global);
@@ -578,12 +586,14 @@ public partial class Act1ConnectedWorld
             HidePresentationNode(tree);
             tree.SetMeta("squareFoliageRemoval",
                 "relayout v3: the tree root stood inside the new civic building or on its entrance apron");
-            foreach (var shape in FindDescendants<CollisionShape3D>(this).Where(shape =>
-                shape.HasMeta("geometryOwner")
-                && shape.GetMeta("geometryOwner").AsString() == tree.GetPath().ToString()).ToArray())
-                shape.Disabled = true;
-            hidden++;
+            hiddenOwners.Add(tree.GetPath().ToString());
         }
-        building.SetMeta("squareFoliageRemoved", hidden);
+        if (hiddenOwners.Count > 0)
+        {
+            foreach (var shape in contacts)
+                if (hiddenOwners.Contains(shape.GetMeta(GeometryOwnerKey).AsString()))
+                    shape.Disabled = true;
+        }
+        building.SetMeta("squareFoliageRemoved", hiddenOwners.Count);
     }
 }

@@ -110,7 +110,8 @@ public partial class Act1ConnectedWorld
             // Publish the other occupied cuts against that final terrain.
             ExcludePolicePostTerrain();
         };
-        yield return () => PrepareCentralMosqueGround();
+        foreach (var job in ProfileAuthoredBuildJobs("central-mosque-ground", PrepareCentralMosqueGroundJobs()))
+            yield return job;
         yield return () => ExcludeMosqueHallTerrain();
         yield return () => BuildAct1LanternDetails();
         yield return () => BuildHouseExteriorView();

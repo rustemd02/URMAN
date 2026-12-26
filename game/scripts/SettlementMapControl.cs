@@ -202,7 +202,7 @@ public partial class SettlementMapControl : Control, IAccessibilitySettingsTarge
             && (!ReferenceEquals(_registry, registry) || !ReferenceEquals(_sessionIdentity, session)))
             Bind(registry, bridge.LocatedAddressIds(), bridge.ExploredMapCells(), session);
         if (bridge?.SessionIdentity is not { } activeSession || !ReferenceEquals(_sessionIdentity, activeSession)
-            || _registry is null || bridge.CurrentZoneId is not ("village_day" or "zirat_road" or "kara_urman_night")
+            || _registry is null || !bridge.CanExploreSettlementMap
             || bridge.CapturePlayTimeBlocks() != RuntimeBridge.PlayTimeBlock.None
             || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player || player.ModalOpen)
             return;

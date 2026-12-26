@@ -43,10 +43,11 @@ public partial class Act1ConnectedWorld
 
         try
         {
+            PackedScene packed = null!;
+            yield return () => packed = ResourceLoader.Load<PackedScene>("res://assets/babai_evening/canteen.tscn")
+                ?? throw new System.InvalidOperationException("Missing canteen scene.");
             yield return () =>
             {
-                var packed = ResourceLoader.Load<PackedScene>("res://assets/babai_evening/canteen.tscn")
-                    ?? throw new System.InvalidOperationException("Missing canteen scene.");
                 room = packed.Instantiate<Node3D>()
                     ?? throw new System.InvalidOperationException("Canteen scene did not instantiate.");
                 if (!room.HasMethod("begin_staged_build"))

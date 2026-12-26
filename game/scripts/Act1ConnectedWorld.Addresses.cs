@@ -71,7 +71,6 @@ public partial class Act1ConnectedWorld
 
         const int nodeBatchSize=256;
         var worldNodes=new List<Node3D>();
-        var worldMeshes=new List<MeshInstance3D>();
         var interactionTargets=new List<InteractionTarget>();
         var nodesByName=new Dictionary<string,List<Node3D>>(StringComparer.Ordinal);
         var traversal=new Stack<(Node Parent,int NextChild)>();
@@ -103,7 +102,6 @@ public partial class Act1ConnectedWorld
                     var name=node.Name.ToString();
                     if(!nodesByName.TryGetValue(name,out var matches))nodesByName.Add(name,matches=[]);
                     matches.Add(node);
-                    if(node is MeshInstance3D mesh)worldMeshes.Add(mesh);
                     if(node is InteractionTarget target)interactionTargets.Add(target);
                 }
                 traversalComplete=traversal.Count==0;
@@ -139,7 +137,7 @@ public partial class Act1ConnectedWorld
             _addressRoot.SetMeta("stateOwner","RuntimeBridge");
             AddChild(_addressRoot);
         };
-        yield return () => ImportAddressRoads(registry,worldMeshes,worldNodes);
+        yield return () => ImportAddressRoads(registry,VisibleNodesNamed,worldNodes);
 
         AddressFacadeMount.PreparedWorldFaces? preparedWorldFaces=null;
         yield return () => preparedWorldFaces=AddressFacadeMount.PrepareWorldFaces(this);
@@ -590,7 +588,7 @@ public partial class Act1ConnectedWorld
         node.SetMeta("addressInherited",true);node.SetMeta("settlement_source_key",source);
     }
 
-    private void ImportAddressRoads(SettlementRegistry registry,IReadOnlyList<MeshInstance3D> worldMeshes,IReadOnlyList<Node3D> worldNodes)
+    private void ImportAddressRoads(SettlementRegistry registry,Func<string,IEnumerable<Node3D>> visibleNodesNamed,IReadOnlyList<Node3D> worldNodes)
     {
         void Road(string id,string street,IReadOnlyList<Vector2> points,double width,SettlementTravelMode modes)
         {
@@ -667,7 +665,8 @@ public partial class Act1ConnectedWorld
         registry.Graph.Rebuild(registry.Streets);
         foreach(var (name,street) in new[]{("ZiratWestHoldingAccess","usal"),("EastStreetPlotAccessPath","urman"),("ConnectiveWestHouseDrive","tukay"),("ReturnEastFarmDrive","tukay"),("FapClinicEntryPath","urman")})
         {
-            var mesh=worldMeshes.FirstOrDefault(m=>IsLiveAddressNode(m)&&m.Name==name && m.Mesh is ArrayMesh && m.IsVisibleInTree());
+            // Same-name candidates retain their original depth-first order.
+            var mesh=visibleNodesNamed(name).OfType<MeshInstance3D>().FirstOrDefault(m=>m.Name==name && m.Mesh is ArrayMesh);
             if(mesh?.Mesh is not ArrayMesh array)continue;
             using var plateArrays=array.SurfaceGetArrays(0);
             var vertices=plateArrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
