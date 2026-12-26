@@ -97,10 +97,14 @@ public partial class Act1ConnectedWorld
         yield return BuildMosqueEntranceFurniture;
         yield return BuildPlayerFootwearPlace;
         yield return BuildMosqueWashCorner;
-        var prayerCarpet = BuildMosquePrayerAndLibrary();
+        var prayerCarpetTop = 0f;
+        yield return () =>
+        {
+            var prayerCarpet = BuildMosquePrayerAndLibrary();
+            prayerCarpetTop = prayerCarpet.Position.Y + prayerCarpet.Mesh.GetAabb().End.Y;
+        };
         yield return BuildMosqueSanctuaryQuran;
         yield return () => BuildMosqueImamOffice(complex);
-        var prayerCarpetTop = prayerCarpet.Position.Y + prayerCarpet.Mesh.GetAabb().End.Y;
         FacilityLamp(_mosqueRoom, "MosqueHallLamp", new(-3.35f, 2.63f, -.35f), "ffe0ad", 1.15f, 5.8f);
         FacilityLamp(_mosqueRoom, "MosqueHallSecondLamp", new(.35f, 2.63f, -.35f), "ffe0ad", 1.15f, 5.8f);
         FacilityLamp(_mosqueRoom, "MosqueVestibuleLamp", new(-5.63f, 3.24f, -1.80f), "ffe0b7", .42f, 3.2f);
@@ -113,6 +117,14 @@ public partial class Act1ConnectedWorld
         entrance.Hinge.SetMeta("geometryRepair", "west street entrance; positive 90 degree inward sweep; old angle magnitude retained");
         entrance.Hinge.SetMeta("addressAccessPoint", true);
         yield return () => DressMosqueEntrance(entrance);
+        // A MoveNext that builds the address and dresses the actor as it
+        // leaves this iterator used to charge both to the first exterior job.
+        yield return () => ProfileWorldBuildStep("mosque-address", () => MountMosqueAddress(complex, _mosqueRoom));
+        yield return () => ProfileWorldBuildStep("mosque-resident", () => PlaceMosqueResident(_mosqueRoom, prayerCarpetTop));
+    }
+
+    private void MountMosqueAddress(Node3D complex, Node3D room)
+    {
         var mosqueApproach = ExtendCentralMosqueApproach(BuildMosqueGardenEntrance(complex));
         var mosqueAccess = mosqueApproach[^1];
         // Keep the chosen clear wall explicit after the qibla yaw; the shared
@@ -124,7 +136,7 @@ public partial class Act1ConnectedWorld
         // Its facing is known from the explicitly selected west wall. The generic door-to-building-
         // center heuristic points inward here because the entrance sits west of the complex origin.
         var doorFound=TryAddressDoor(complex,"MosqueEntranceLeaf",out var mosqueDoor,out _);
-        complex.SetMeta(AddressFacadeMount.ReadingFloorMeta,_mosqueRoom.Position);
+        complex.SetMeta(AddressFacadeMount.ReadingFloorMeta,room.Position);
         var mosqueExteriorOutward=complex.GlobalBasis*Vector3.Left;
         mosqueExteriorOutward.Y=0;
         mosqueExteriorOutward=mosqueExteriorOutward.Normalized();
@@ -141,7 +153,7 @@ public partial class Act1ConnectedWorld
             mosqueSign=Vector3.Zero;
             mosqueSignOutward=Vector3.Zero;
         }
-        GD.Print($"mosque-address-mount available={mounted} doorFound={doorFound} door={mosqueDoor} preferredOutward={mosqueExteriorOutward} point={resolvedPoint} readingFloorY={_mosqueRoom.GlobalPosition.Y} readingHeight={resolvedPoint.Y-_mosqueRoom.GlobalPosition.Y} outward={resolvedOutward} owner={mountOwner} failure={mountFailure}");
+        GD.Print($"mosque-address-mount available={mounted} doorFound={doorFound} door={mosqueDoor} preferredOutward={mosqueExteriorOutward} point={resolvedPoint} readingFloorY={room.GlobalPosition.Y} readingHeight={resolvedPoint.Y-room.GlobalPosition.Y} outward={resolvedOutward} owner={mountOwner} failure={mountFailure}");
         complex.SetMeta("addressSignMountAvailable",mounted);
         if(mounted)
         {
@@ -157,10 +169,13 @@ public partial class Act1ConnectedWorld
         RegisterAddressedBuilding(new AddressBuildingRegistration(complex, "act1/mosque", "BLD-MOSQUE", "PAR-MOSQUE", "ADR-MOSQUE",
             "tukay", "23А", "URM-Q01-P0023", mosqueAccess, mosqueSign, mosqueExteriorOutward, ApproachPath: mosqueApproach,
             SignOutward: mosqueSignOutward,SignSurfaceName:"MosqueOfficeConnectionNorth"));
+    }
 
+    private void PlaceMosqueResident(Node3D room, float prayerCarpetTop)
+    {
         // Move the existing actor and his existing interaction together; no duplicate imam.
         var timur = GetNode<Node3D>("Act1CoreWorldGreybox/Act1People/Npc_timur_hazrat");
-        timur.Reparent(_mosqueRoom, false);
+        timur.Reparent(room, false);
         timur.Position = new(-.55f, prayerCarpetTop, -1.67f);
         // Authored character faces +Z; its prayer pose follows the same true bearing as the mihrab.
         timur.Rotation = timur.Rotation with { Y = Mathf.Atan2(MosqueLocalQibla.X, MosqueLocalQibla.Z) };
@@ -171,8 +186,8 @@ public partial class Act1ConnectedWorld
             .Single(target => target.InteractionId == "urman.chapter1:interaction/route-to-mosque");
         conversation.GlobalPosition = timur.GlobalPosition + Vector3.Up * .9f;
         conversation.SetMeta("facility", "mosque");
-        FacilityTarget("MosqueVisit", MosqueVisitInteraction, "Осмотреть прихожую мечети", _mosqueRoom,
-            _mosqueRoom.GetNode<Node3D>("MosqueShoeBench").Position + Vector3.Up * .68f, new(.50f, .34f, 1.7f));
+        FacilityTarget("MosqueVisit", MosqueVisitInteraction, "Осмотреть прихожую мечети", room,
+            room.GetNode<Node3D>("MosqueShoeBench").Position + Vector3.Up * .68f, new(.50f, .34f, 1.7f));
         EnsureFacilityTick();
     }
 

@@ -263,13 +263,15 @@ public static partial class VehicleVisualFactory
             CabinLabel(speedometer, "OdometerTenths", "", new(.0165f, -.038f, .015f), .000325f, new Color("4b211c")));
     }
 
+    private static Shader? _horseCoatShader;
+
     private static Material TrimMaterial(string color,string surface)
     {
         // Skin, vinyl and harness have their own restrained finish. Reusing the
         // image-backed cloth material gave the animal broad board-like stripes.
         if(surface=="horse_coat")
         {
-            var shader=new Shader{Code="""
+            var shader = _horseCoatShader ??= new Shader { Code = """
                 shader_type spatial;
                 render_mode diffuse_burley;
                 uniform vec4 coat_color : source_color;
@@ -514,9 +516,8 @@ public static partial class VehicleVisualFactory
             var corners=0;
             for(var surface=0;surface<mesh.GetSurfaceCount();surface++)
             {
-                using var arrays=mesh.SurfaceGetArrays(surface);
-                var indices=arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
-                corners+=indices.Length>0?indices.Length:arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Length;
+                var indexCount = mesh.SurfaceGetArrayIndexLen(surface);
+                corners += indexCount > 0 ? indexCount : mesh.SurfaceGetArrayLen(surface);
             }
             if(corners!=_expectedCorners||corners%3!=0)
                 throw new InvalidDataException("Vehicle geometry lost triangle indices in "+_name);

@@ -185,20 +185,30 @@ public partial class Act1ConnectedWorld
         // Count construction CPU time, not the frames spent waiting for the
         // main-thread budget. Keep the existing phase log useful for native A/B.
         var elapsed = new System.Diagnostics.Stopwatch();
+        void ReportStall(long before, Action? step)
+        {
+            var usec = (elapsed.ElapsedTicks - before) * 1_000_000L / System.Diagnostics.Stopwatch.Frequency;
+            if (usec >= 200_000)
+                GD.Print($"world-build-stall|{stage}|usec={usec}|step={step?.Method.Name ?? "MoveNext"}");
+        }
         using var iterator = jobs.GetEnumerator();
         while (true)
         {
             bool more;
+            var beforeAdvance = elapsed.ElapsedTicks;
             elapsed.Start();
             try { more = iterator.MoveNext(); }
             finally { elapsed.Stop(); }
+            ReportStall(beforeAdvance, null);
             if (!more) break;
             var job = iterator.Current;
             yield return () =>
             {
+                var beforeJob = elapsed.ElapsedTicks;
                 elapsed.Start();
                 try { job(); }
                 finally { elapsed.Stop(); }
+                ReportStall(beforeJob, job);
             };
         }
         yield return () => GD.Print($"world-build-profile|{stage}|{elapsed.Elapsed.TotalSeconds.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)}s");

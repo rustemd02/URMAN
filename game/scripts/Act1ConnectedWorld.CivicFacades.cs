@@ -4,11 +4,13 @@ namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
+    private static Shader? _civicCladdingShader;
+
     // One UV frame per building. All piers, heads and sills share the bond even
     // when the wall has been cut into dozens of pieces around the openings.
     private static Material CivicCladding(Node3D owner, string tint, bool masonry)
     {
-        var shader = new Shader { Code = """
+        var shader = _civicCladdingShader ??= new Shader { Code = """
             shader_type spatial;
             uniform mat4 to_building;
             uniform vec3 paint : source_color;
