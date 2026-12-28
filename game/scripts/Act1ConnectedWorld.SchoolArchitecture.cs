@@ -160,48 +160,12 @@ public partial class Act1ConnectedWorld
         var action = FacilityTarget("SchoolRegister","urman.chapter1:local/square/SchoolRegister",
             open,school,at+Vector3.Up*.03f,new(.335f,.078f,.235f));
         action.PresentationRepeatAvailable=()=>FacilityExteriorActive;
-        var view = new CanvasLayer { Name="OurMaple", Layer=2, Visible=false };
-        book.AddChild(view);
-        view.AddChild(new TextureRect
+        BindPaperReading(book,lid,action,new(.32f,.22f),page.AlbedoTexture,"Закрыть классный журнал",2.9f,t=>
         {
-            Texture=page.AlbedoTexture, ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,
-            Size=new(900,600), MouseFilter=Control.MouseFilterEnum.Ignore
-        });
-        var watch = new Act1FacilityPresentation { Name="FollowPage" };
-        book.AddChild(watch);
-        watch.SetPhysicsProcess(false);
-        bool opened=false, reading=false;
-        float progress=0;
-        watch.Tick=delta=>
-        {
-            progress=Mathf.MoveToward(progress,opened ? 1f : 0f,(float)delta*2.9f);
-            float t=progress*progress*(3-2*progress);
             // Lay the opened cover flat on the desk behind the journal.
             lid.RotationDegrees=new(-180*t,0,0);
             lid.Position=new(0,.039f-.035f*Mathf.Max(0,2*t-1),-.109f);
-            if (reading && (!book.IsVisibleInTree() || !FacilityExteriorActive ||
-                LifePlayer() is not {ModalOpen:false} player || player.PeekRayTarget()!=action))
-                reading=false;
-            view.Visible=reading && progress==1;
-            if (view.Visible)
-            {
-                var size=GetViewport().GetVisibleRect().Size;
-                var scale=Mathf.Min(size.X*.9f/900,size.Y*.69f/600);
-                view.Scale=Vector2.One*scale;
-                view.Offset=(size*new Vector2(.5f,.4f)-new Vector2(450,300)*scale).Round();
-            }
-            if (!reading && progress==(opened ? 1f : 0f)) watch.SetPhysicsProcess(false);
-        };
-        action.PresentationRepeat=()=>
-        {
-            opened=!opened;
-            reading=opened;
-            view.Visible=false;
-            action.Prompt=opened ? "Закрыть классный журнал" : open;
-            watch.SetPhysicsProcess(true);
-            UiFoley.PlayWorld(book,book.GlobalPosition,opened ? "page" : "book_close",-14,4f,1.3f);
-            if (opened) LessonHint("Одиннадцать фамилий подряд. А на обороте кто-то нарисовал наш клён.");
-        };
+        },"book_close","Одиннадцать фамилий подряд. А на обороте кто-то нарисовал наш клён.");
     }
 
     private void StaffWorkstation(Node3D school,StaticBody3D body)
