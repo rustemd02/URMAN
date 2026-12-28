@@ -324,16 +324,118 @@ public partial class Act1ConnectedWorld
             RotationDegrees = new(0, 90, 0) };
         upper.AddChild(pinboard);
         Block(pinboard, "DrawingMount", new(1.91f, 1.05f, .038f), new(0,0,.019f), Surface("plywood"));
-        for (var i = 0; i < 6; i++)
+        string[] thoughts =
+        [
+            "Кот в окне. Даже усы нарисовали.",
+            "Снегирь на рябине. И все ягоды на месте.",
+            "А кто-то перешёл речку прямо по льду. Вон следы.",
+            "Хорошо придумали. Дать снеговику санки.",
+            "Кто-то раскрасил дорожку в цвет нашей лестницы.",
+            "У самой кромки леса стоит высокий тёмный человек. Подписи нет."
+        ];
+        var drawings = new InteractionTarget[thoughts.Length];
+        var sheets = new AtlasTexture[thoughts.Length];
+        var frames = new Node3D[thoughts.Length];
+        const string inspect = "Рассмотреть рисунок";
+        int looking = -1, favourite = -1;
+        var star = FoldedStar(pinboard);
+        var closeup = new CanvasLayer { Name="DrawingDetail", Layer=2, Visible=false };
+        pinboard.AddChild(closeup);
+        var picture = new TextureRect
         {
-            var point = new Vector3((i%3 - 1) * .59f, i < 3 ? -.225f : .225f, .065f);
-            SPicture(pinboard, $"Drawing{i}", point, 0, new(.43f, .318f), null, "a8c48a");
-            if (i == 5)
-                SquareLook(pinboard, "SchoolDrawings", "Осмотреть рисунки", point + Vector3.Back*.061f, new(.50f, .39f, .13f),
-                    "Дети нарисовали лес: ёлки, снег, солнце. На одном листе у самой кромки стоит высокий тёмный человек. Подписи нет.");
+            Size=new(592,444), ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,
+            MouseFilter=Control.MouseFilterEnum.Ignore
+        };
+        closeup.AddChild(picture);
+        var watch = new Act1FacilityPresentation { Name="LookAtDrawing" };
+        pinboard.AddChild(watch);
+        watch.SetPhysicsProcess(false);
+        void PutBack()
+        {
+            if (looking >= 0) drawings[looking].Prompt = inspect;
+            looking = -1;
+            closeup.Visible = false;
+            watch.SetPhysicsProcess(false);
+        }
+        watch.Tick = _ =>
+        {
+            if (looking < 0 || !pinboard.IsVisibleInTree() || !FacilityExteriorActive ||
+                LifePlayer() is not {ModalOpen:false} player || player.PeekRayTarget()!=drawings[looking])
+            {
+                PutBack();
+                return;
+            }
+            var screen = GetViewport().GetVisibleRect().Size;
+            var scale = Mathf.Min(screen.X*.82f/picture.Size.X,screen.Y*.57f/picture.Size.Y);
+            closeup.Scale = Vector2.One*scale;
+            closeup.Offset = (screen*new Vector2(.5f,.34f)-picture.Size*scale*.5f).Round();
+            closeup.Visible = true;
+        };
+        void Examine(int index)
+        {
+            if (LifePlayer() is not { ModalOpen:false } player) return;
+            UiFoley.PlayWorld(pinboard,frames[index].GlobalPosition,"page",-17,3.2f,1);
+            if (looking == index)
+            {
+                favourite = favourite==index ? -1 : index;
+                star.Visible = favourite >= 0;
+                if (star.Visible) star.Position = frames[index].Position+new Vector3(.155f,-.176f,.017f);
+                PutBack();
+                return;
+            }
+            PutBack();
+            looking = index;
+            drawings[index].Prompt = favourite==index ? "Снять звёздочку" :
+                favourite<0 ? "Оставить звёздочку" : "Перенести звёздочку сюда";
+            picture.Texture = sheets[index];
+            player.ShowRemark("Айдар",thoughts[index]);
+            watch.SetPhysicsProcess(true);
+        }
+        for (var i = 0; i < drawings.Length; i++)
+        {
+            // Each frame and its inspection share the same crop, with a
+            // small gutter against the neighbouring sheet at distant mips.
+            var art = SchoolPrint("fieldpath",.92f);
+            var size = art.AlbedoTexture.GetSize();
+            var cell = size/new Vector2(3,2);
+            var origin = new Vector2(i%3,i/3)*cell + Vector2.One*4;
+            var extent = cell-Vector2.One*8;
+            art.Uv1Scale = new(extent.X/size.X,extent.Y/size.Y,1);
+            art.Uv1Offset = new(origin.X/size.X,origin.Y/size.Y,0);
+            sheets[i] = new AtlasTexture { Atlas=art.AlbedoTexture,Region=new Rect2(origin,extent),FilterClip=true };
+            var point = new Vector3((i%3-1)*.59f,i<3 ? .225f : -.225f,.064f);
+            frames[i] = CivicSurfaceLibrary.FramedFace(pinboard,$"Drawing{i}",point,0,new(.43f,.322f),art);
+            var id = i==5 ? "SchoolDrawings" : $"SchoolDrawing{i}";
+            drawings[i] = ClassGamePiece(pinboard,id,inspect,point+Vector3.Back*.026f,new(.5f,.4f,.078f));
+            int index = i;
+            drawings[i].PresentationRepeat = () => Examine(index);
         }
         CivicSurfaceLibrary.Sign(pinboard, "УРМАН — балалар рәсемнәре\nЛес — рисунки детей",
             new(0,.747f,.031f), 0, new(1.52f,.29f));
+    }
+
+    private static MeshInstance3D FoldedStar(Node3D board)
+    {
+        // A single folded gold paper star pinned to the lower wooden rail.
+        using var foil = new SurfaceTool();
+        foil.Begin(Mesh.PrimitiveType.Triangles);
+        Vector3 Tip(int n)
+        {
+            var a = n*Mathf.Pi/5+.13f;
+            var r = n%2==0 ? .032f : .014f;
+            return new(Mathf.Sin(a)*r,Mathf.Cos(a)*r,n%2==0 ? .003f : 0);
+        }
+        for (int i=0;i<10;i++)
+        {
+            foil.AddVertex(new(0,0,.009f));
+            foil.AddVertex(Tip(i));
+            foil.AddVertex(Tip(i+1));
+        }
+        foil.GenerateNormals();
+        var star = Part(board,"PaperStar",foil.Commit(),Vector3.Zero,
+            new StandardMaterial3D { AlbedoColor=new("ffbc39"), Metallic=.32f,Roughness=.46f });
+        star.Visible = false;
+        return star;
     }
 
     private InteractionTarget ClassGamePiece(Node3D anchor, string name, string prompt, Vector3 at, Vector3 size)
