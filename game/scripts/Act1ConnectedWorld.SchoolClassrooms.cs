@@ -396,6 +396,8 @@ public partial class Act1ConnectedWorld
             // Each frame and its inspection share the same crop, with a
             // small gutter against the neighbouring sheet at distant mips.
             var art = SchoolPrint("fieldpath",.92f);
+            // FramedFace uses the same reverse-wound sheet as CivicSurfaceLibrary.Face.
+            art.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
             var size = art.AlbedoTexture.GetSize();
             var cell = size/new Vector2(3,2);
             var origin = new Vector2(i%3,i/3)*cell + Vector2.One*4;

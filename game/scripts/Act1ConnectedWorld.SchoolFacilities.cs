@@ -77,6 +77,7 @@ public partial class Act1ConnectedWorld
             Block(desk, "Leaves", new(.267f,.033f,.341f), p + Vector3.Right*.004f, paper, .002f, tilt);
         }
         BatchSquareFurniture(desk, "headteacher-desk");
+        SchoolButtonWalk(school);
 
         PublicShelf(school, "OfficeFiles", new(-5.91f,0,-.18f), 1.74f,1.56f,.38f,-90);
         SBox(school, body, "OfficeSafe", new(.48f, .94f, .58f), new(-3.15f,.47f,.83f), Surface("steel", "415150"));
@@ -100,6 +101,101 @@ public partial class Act1ConnectedWorld
                 Part(award, "Scroll", loop, Vector3.Zero, brass, new(0,sign,0));
             BatchSquareFurniture(award, "school-prize");
         }
+    }
+
+    private void SchoolButtonWalk(Node3D school)
+    {
+        var felt = SchoolPrint("needlework", .98f);
+        felt.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+        // The frame sits on the office side of the partition, clear of the safe.
+        var frame = CivicSurfaceLibrary.FramedFace(school, "SewnWalk",
+            new(-2.8f - SchoolPlan.Partition/2 - .026f, 1.69f, -1.38f), -90,
+            new(1.728f,1.152f), felt, paper:false);
+        BatchSquareFurniture(frame, "school-embroidery");
+
+        // Trace the actual path in the 1536 x 1024 embroidery. Distances along
+        // the cord drive both the sliding button and the three places to aim.
+        Vector2[] path =
+        [
+            new(209,663), new(207,697), new(225,724), new(261,754), new(312,780),
+            new(390,807), new(493,836), new(591,851), new(675,843), new(757,818),
+            new(858,780), new(965,754), new(1050,738), new(1146,731), new(1214,728),
+            new(1276,715), new(1334,692), new(1372,661), new(1379,642), new(1370,612)
+        ];
+        var cord = new Curve3D { BakeInterval=.004f };
+        var yarn = Surface("cloth","a36d43");
+        var seam = LessonGroup(frame, "RunningStitch", Vector3.Zero);
+        for (var i=0; i<path.Length; i++)
+        {
+            var p = path[i];
+            var point = new Vector3(p.X-768,512-p.Y,0)*.001125f + Vector3.Back*.008f;
+            cord.AddPoint(point);
+            if (i>0) Tube(seam,"Cord",cord.GetPointPosition(i-1),point,.0021f,yarn,8);
+        }
+        BatchSquareFurniture(seam,"school-button-cord");
+        var button = LessonGroup(frame,"CoatButton",Vector3.Zero);
+        var red = Surface("enamel","ac2019");
+        var thread = Surface("cloth","ffe3a3");
+        var hole = Surface("cloth","391913");
+        Part(button,"RaisedRim",Lathe("SchoolCoatButton",
+            [new(0,0),new(.036f,0),new(.041f,.005f),new(.041f,.014f),new(.038f,.018f),
+             new(.032f,.018f),new(.028f,.011f),new(0,.011f)],32),Vector3.Zero,red,new(90,0,0));
+        foreach (var side in new[]{-1,1})
+        {
+            foreach (var x in new[]{-.011f,.011f})
+                Tube(button,"ButtonHole",new(x,side*.011f,.010f),new(x,side*.011f,.012f),.005f,hole,12);
+            var z = .014f+side*.0016f;
+            Tube(button,"Cross",new(-.011f,side*.011f,z),new(.011f,-side*.011f,z),.002f,thread,10);
+        }
+        BatchSquareFurniture(button,"school-coat-button");
+        var length = cord.GetBakedLength();
+        float[] stops = [0,cord.GetClosestOffset(cord.GetPointPosition(7)),length];
+        string[] labels = ["К калитке", "Остановиться у ели", "К школьному крыльцу"];
+        var targets = new InteractionTarget[stops.Length];
+        int at=0, destination=2;
+        float progress=0;
+        Tween? slide=null;
+        void SetDistance(float distance)
+        {
+            progress=distance;
+            button.Position=cord.SampleBaked(distance)+Vector3.Back*.002f;
+            button.Rotation=new(0,0,.24f-.83f*distance/length);
+        }
+        void Prompts()
+        {
+            for (var i=0;i<targets.Length;i++)
+                targets[i].Prompt = i!=at ? labels[i] : destination==2 ?
+                    "Проводить пуговицу в школу" : "Проводить пуговицу домой";
+        }
+        void MoveTo(int stop)
+        {
+            if (LifePlayer() is not {ModalOpen:false} player) return;
+            if (stop==at) stop=destination;
+            if (slide is not null && slide.IsValid()) slide.Kill();
+            // Stopping under the fir mid-slide should resume in the same
+            // direction, even if the player clicked the far end first.
+            destination=stop==1 ? (progress<stops[1] ? 2 : 0) : 2-stop;
+            at=stop;
+            Prompts();
+            UiFoley.PlayWorld(button,button.GlobalPosition,"strap",-17,3.8f,1.35f);
+            if (player.ReducedMotion) SetDistance(stops[at]);
+            else
+            {
+                slide=button.CreateTween();
+                slide.TweenMethod(Callable.From<float>(SetDistance),progress,stops[at],
+                    Mathf.Max(.12f,Mathf.Abs(stops[at]-progress)*1.12f))
+                    .SetEase(Tween.EaseType.InOut).SetTrans(Tween.TransitionType.Sine);
+            }
+        }
+        for (int i=0; i<stops.Length; i++)
+        {
+            int stop=i;
+            targets[i]=ClassGamePiece(frame,"SewnWalk"+i,labels[i],
+                new Vector3((i-1)*.576f,0,.029f),new(.575f,1.15f,.044f));
+            targets[i].PresentationRepeat=()=>MoveTo(stop);
+        }
+        SetDistance(0);
+        Prompts();
     }
 
     private void BuildSchoolWashroom(Node3D school, StaticBody3D body)
