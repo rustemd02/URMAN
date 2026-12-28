@@ -376,15 +376,8 @@ public partial class Act1ConnectedWorld
         StaffWorkstation(school,body);
         SDesk(school, body, "StaffDesk", new(table.X,0,table.Z), 0, 1.57f, .76f, table.Y);
         SChair(school, "StaffChair", new(-9.01f,0,-3.23f), 143f);
-        var register = table + new Vector3(-.04f,0,.026f);
-        RuralPropGeometry.Block(school,"Register",new(.32f,.04f,.23f),register+Vector3.Up*.02f,RuralPropMaterials.Surface("cloth"),.004f);
-        RuralPropGeometry.Block(school,"JournalCover",new(.32f,.006f,.23f),register+Vector3.Up*.043f,RuralPropMaterials.Surface("upholstery","315442"),.002f);
-        var journal = CivicSurfaceLibrary.Paper(school,"HandmadeJournalTitle",new(.28f,.07f),register+Vector3.Up*.047f,
-            CivicSurfaceLibrary.Face("craft_details_v1_atlas.png",2,4,2),.001f);
-        journal.RotationDegrees = new(-90,0,0);
+        SchoolRegister(school,table + new Vector3(-.014f,0,.102f));
         PublicDocument(school, "school-staff-note", table + new Vector3(.438f,.013f,0), Vector3.Zero, new(.39f,.28f), flat:true);
-        SquareLook(school, "SchoolRegister", "Осмотреть классный журнал", register + Vector3.Up*.052f, new(.335f,.094f,.25f),
-            "Классный журнал. На последней странице подряд одиннадцать фамилий. Между страницами засушен маленький кленовый лист.");
         BuildSchoolPhotoCopyRequest(school);
         PublicShelf(school, "StaffBooks", new(-11.45f,0,.35f), 1.9f, 1.63f, .33f, yaw:-90);
         SPicture(school, "StaffNotice", new(-6.30f, 1.7f, -2.4f), -90, new(.7f,.35f), null, "d9d0b8");
@@ -424,7 +417,7 @@ public partial class Act1ConnectedWorld
         sourceFolder.SetMeta("presentationRole", "school album opens on the table before its photograph can be identified");
         sourceFolder.SetMeta("originalPolicy", "copy/request presentation; existing school originals remain in place");
         SetSchoolPhotoCopyMetadata(sourceFolder, SchoolPhotoCopySourceInteraction);
-        var binding = RuralPropMaterials.Surface("cloth", "a65335");
+        var binding = RuralPropMaterials.Surface("cloth", "801521");
         var pages = Mat("eddbb6", "paper");
         var brass = RuralPropMaterials.Surface("brass", "ffda94");
         RuralPropGeometry.Block(sourceFolder, "FolderBack", new(width, .005f, depth), new(0, .0025f, 0), binding, .0015f);
@@ -437,15 +430,15 @@ public partial class Act1ConnectedWorld
         sourceFolder.AddChild(coverHinge);
         RuralPropGeometry.Block(coverHinge, "FolderCover", new(width, .008f, depth), new(0, 0, halfDepth), binding, .002f);
         RuralPropGeometry.Block(coverHinge, "Endpaper", new(.302f, .001f, .194f), new(0, -.0045f, halfDepth), pages, .0004f);
-        // A stamped frame and folded corner guards distinguish the album from the
-        // green class register. The closed cover never carries the hidden print.
+        // The illustration travels with the hinged lid, independently of the
+        // original print. Its corners tuck under the folded brass guards.
+        RuralPropGeometry.Part(coverHinge,"StampedSchool",new QuadMesh { Size = new(width-.003f,depth-.003f) },
+            new(0,.00425f,halfDepth),SchoolPrint("album",.51f),new(-90,0,0));
         void Foil(float x, float z, float w, float d) =>
             RuralPropGeometry.Part(coverHinge, "BrassTrim", RuralPropGeometry.ChamferBox(new(w, .001f, d), .00025f),
                 new(x, .0045f, halfDepth + z), brass);
         foreach (var side in new[] { -1f, 1f })
         {
-            Foil(0, side * .054f, .164f, .003f);
-            Foil(side * .0805f, 0, .003f, .105f);
             foreach (var end in new[] { -1f, 1f })
             {
                 Foil(side * .136f, end * .097f, .038f, .009f);
@@ -599,7 +592,8 @@ public partial class Act1ConnectedWorld
         // existing female human-kit appearance; role text remains anonymous.
         var staff = GeneratedCharacterKitDressing.Attach(school, "school_staff", "Naila", SchoolPlan.Staff, sheltered: true);
         staff.Name = "Npc_school_staff";
-        staff.RotationDegrees = new(0, 180, 0);
+        // Face the aisle between the two desks, with the album on her right.
+        staff.RotationDegrees = new(0, -30, 0);
         GeneratedCharacterKitDressing.GroundSolesOnAnchor(staff);
         SetSchoolPhotoCopyMetadata(staff, SchoolPhotoCopyPermissionInteraction);
         var staffContact = new StaticBody3D

@@ -28,6 +28,9 @@ public partial class Act1PublicBuildingsSmokeTest : Node
             _demo = ResourceLoader.Load<PackedScene>("res://scenes/act1_demo.tscn").Instantiate<Act1DemoRoot>();
             AddChild(_demo);
             await Frames(10);
+            // The production button ignores a press while slot discovery runs.
+            for (int frame=0; frame<900 && (!_demo.MainMenuVisible || _demo.MainMenu?.IsSaveLookupPending==true); frame++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Require(await this.StartThroughMainMenuAsync(_demo), "ordinary New Game");
             DisplayServer.WindowMoveToForeground();
             _demo._Input(new InputEventAction { Action = "ui_cancel", Pressed = true });
@@ -39,7 +42,6 @@ public partial class Act1PublicBuildingsSmokeTest : Node
             _player = _demo.DemoMain.GetNode<FirstPersonController>("Player");
             _camera = _player.GetNode<Camera3D>("Head/Camera3D");
             Require(!_player.ModalOpen && _world.PublicBuildingRooms.Count == 1 && _world.PublicBuildingRooms[0].Id == "council" && _world.FindChild("schoolBuildingSign", true, false) is null && _world.Market != null, "one council, no duplicate school sign and the market are in the ordinary connected world");
-            CheckNorthHouseholdBindings();
             CheckSchoolDeskContacts();
             var requested = System.Environment.GetEnvironmentVariable("URMAN_PUBLIC_BUILDING");
             var rooms = _world.PublicBuildingRooms.Where(room => string.IsNullOrEmpty(requested) || room.Id == requested).ToArray();
@@ -47,6 +49,9 @@ public partial class Act1PublicBuildingsSmokeTest : Node
             if (string.IsNullOrEmpty(requested) || requested == "shop") await VisitMarket();
             if (string.IsNullOrEmpty(requested) || requested == "school") await VisitCentralSchool();
             foreach (var building in rooms) await Visit(building);
+            // Keep the independent address checks mandatory without losing the
+            // requested building's traversal evidence on an unrelated failure.
+            CheckNorthHouseholdBindings();
             exit = 0;
         }
         catch (Exception error)
@@ -202,6 +207,9 @@ public partial class Act1PublicBuildingsSmokeTest : Node
         await Frames(8);
         var revision = _player.PresentationTransformRevision;
         var recovery = _player.FallRecoveries;
+        await WalkTo(At(0, 7.25f), "central school: climb to the entrance outside the leaf sweep");
+        foreach (var key in new[] { "square/school/entrance-l", "square/school/entrance-r" })
+            await ToggleDoor(Target("urman.chapter1:local/" + key), key, true);
         await WalkTo(At(0, 4.15f), "central school: real treads and entrance aperture");
         Require(_world.PublicInteriorAt(_player.GlobalPosition) == "school", "central school: registry recognises the archive interior");
         await WalkTo(At(-6.4f, 4.15f), "central school: corridor to class photograph");
@@ -213,6 +221,7 @@ public partial class Act1PublicBuildingsSmokeTest : Node
         CheckPhoto("school_class_photo_Source", "res://assets/images/school-class-2005.png");
         await Capture("central_school_archive_photo");
         await WalkTo(At(-7.8f, 4.15f), "central school: corridor to staff-room aperture");
+        await ToggleDoor(Target("urman.chapter1:local/square/school/staff"), "square/school/staff", true);
         await WalkTo(At(-7.8f, 1.6f), "central school: enter staff room through real opening");
         await WalkTo(At(-7.8f, -2.25f), "central school: approach the staff desk");
         var note = Target("urman.chapter1:interaction/school-staff-note");
@@ -230,6 +239,8 @@ public partial class Act1PublicBuildingsSmokeTest : Node
         Require(_player.GlobalPosition.DistanceTo(before) < .15f && _player.IsOnFloor(), "central school: load keeps supported interior position");
         await WalkTo(At(-7.8f, 1.6f), "central school: return along staff-room aisle");
         await WalkTo(At(-7.8f, 4.15f), "central school: return to corridor");
+        // The entire corridor is longer than 210 physics frames at walking speed.
+        await WalkTo(At(-3.36f, 4.15f), "central school: pass the transport notice on foot");
         await WalkTo(At(0, 4.15f), "central school: corridor to entrance");
         await WalkTo(start, "central school: descend treads to the square");
         Require(_world.PublicInteriorAt(_player.GlobalPosition) != "school", "central school: ordinary return reaches the square");
@@ -238,7 +249,7 @@ public partial class Act1PublicBuildingsSmokeTest : Node
     private void CheckSchoolDeskContacts()
     {
         var school = _world.FindChild("OldSchool", true, false) as Node3D ?? throw new InvalidOperationException("Missing central school");
-        var desk = school.FindChild("PupilDesk_1–4 класс_00", true, false) as Node3D ?? throw new InvalidOperationException("Missing actual pupil desk");
+        var desk = school.FindChild("PupilDesk_Primary_00", true, false) as Node3D ?? throw new InvalidOperationException("Missing actual pupil desk");
         using var sphere = new SphereShape3D { Radius = .055f };
         using var query = new PhysicsShapeQueryParameters3D { Shape = sphere, CollisionMask = uint.MaxValue,
             Transform = new(Basis.Identity, desk.ToGlobal(new Vector3(0, .12f, 0))) };

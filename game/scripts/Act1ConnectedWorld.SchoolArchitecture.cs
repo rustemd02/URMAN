@@ -133,7 +133,78 @@ public partial class Act1ConnectedWorld
         SchoolBounce(hall,new(0,5.87f,2.52f),1.27f,4.14f);
     }
 
-    private static void StaffWorkstation(Node3D school,StaticBody3D body)
+    private void SchoolRegister(Node3D school, Vector3 at)
+    {
+        var book = LessonGroup(school,"ClassRegister",at,-4);
+        var cloth = Surface("cloth","275142");
+        var paper = LessonPaper("f5eacd");
+        Block(book,"Back",new(.32f,.004f,.222f),new(0,.002f,0),cloth,.0015f);
+        Block(book,"Entries",new(.313f,.031f,.216f),new(0,.0195f,0),paper,.0015f);
+        Block(book,"Linen",new(.319f,.038f,.008f),new(0,.021f,-.109f),cloth,.002f);
+        Block(book,"SilkRibbon",new(.012f,.001f,.073f),new(.093f,.022f,.134f),Surface("cloth","952d22"),.0003f,new(0,-6,0));
+        var page = SchoolPrint("maple");
+        Part(book,"PressedLeaf",new QuadMesh { Size=new(.311f,.213f) },new(0,.03535f,0),page,new(-90,0,0));
+        var lid = LessonGroup(book,"RegisterCover",new(0,.039f,-.109f));
+        Block(lid,"Board",new(.32f,.006f,.22f),new(0,0,.11f),cloth,.0015f);
+        Block(lid,"Flyleaf",new(.311f,.001f,.212f),new(0,-.0035f,.11f),paper,.0003f);
+        Block(lid,"Nameplate",new(.235f,.001f,.06f),new(0,.0036f,.093f),paper,.0003f);
+        lid.AddChild(new Label3D
+        {
+            Name="Title", Text="КЛАССНЫЙ ЖУРНАЛ", Font=UrmanUiTheme.TitleFont,
+            FontSize=60, PixelSize=.000295f, Position=new(0,.00445f,.093f),
+            RotationDegrees=new(-90,0,0), Shaded=true, DoubleSided=false,
+            OutlineSize=0, Modulate=new("254334")
+        });
+
+        const string open = "Открыть журнал на закладке";
+        var action = FacilityTarget("SchoolRegister","urman.chapter1:local/square/SchoolRegister",
+            open,school,at+Vector3.Up*.03f,new(.335f,.078f,.235f));
+        action.PresentationRepeatAvailable=()=>FacilityExteriorActive;
+        var view = new CanvasLayer { Name="OurMaple", Layer=2, Visible=false };
+        book.AddChild(view);
+        view.AddChild(new TextureRect
+        {
+            Texture=page.AlbedoTexture, ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,
+            Size=new(900,600), MouseFilter=Control.MouseFilterEnum.Ignore
+        });
+        var watch = new Act1FacilityPresentation { Name="FollowPage" };
+        book.AddChild(watch);
+        watch.SetPhysicsProcess(false);
+        bool opened=false, reading=false;
+        float progress=0;
+        watch.Tick=delta=>
+        {
+            progress=Mathf.MoveToward(progress,opened ? 1f : 0f,(float)delta*2.9f);
+            float t=progress*progress*(3-2*progress);
+            // Lay the opened cover flat on the desk behind the journal.
+            lid.RotationDegrees=new(-180*t,0,0);
+            lid.Position=new(0,.039f-.035f*Mathf.Max(0,2*t-1),-.109f);
+            if (reading && (!book.IsVisibleInTree() || !FacilityExteriorActive ||
+                LifePlayer() is not {ModalOpen:false} player || player.PeekRayTarget()!=action))
+                reading=false;
+            view.Visible=reading && progress==1;
+            if (view.Visible)
+            {
+                var size=GetViewport().GetVisibleRect().Size;
+                var scale=Mathf.Min(size.X*.9f/900,size.Y*.69f/600);
+                view.Scale=Vector2.One*scale;
+                view.Offset=(size*new Vector2(.5f,.4f)-new Vector2(450,300)*scale).Round();
+            }
+            if (!reading && progress==(opened ? 1f : 0f)) watch.SetPhysicsProcess(false);
+        };
+        action.PresentationRepeat=()=>
+        {
+            opened=!opened;
+            reading=opened;
+            view.Visible=false;
+            action.Prompt=opened ? "Закрыть классный журнал" : open;
+            watch.SetPhysicsProcess(true);
+            UiFoley.PlayWorld(book,book.GlobalPosition,opened ? "page" : "book_close",-14,4f,1.3f);
+            if (opened) LessonHint("Одиннадцать фамилий подряд. А на обороте кто-то нарисовал наш клён.");
+        };
+    }
+
+    private void StaffWorkstation(Node3D school,StaticBody3D body)
     {
         // The album remains on the original desk. Keep the centre line from
         // the door to the teacher clear even with this chair pulled out.
@@ -176,9 +247,54 @@ public partial class Act1ConnectedWorld
         Block(key,"GreenTag",new(.031f,.005f,.071f),new(0,0,-.046f),Surface("plastic","118354"),.002f);
         Block(key,"Insert",new(.021f,.0009f,.04f),new(0,.003f,-.048f),paper,.0003f);
         Tube(work,"Cable",new(.67f,.013f,-.35f),new(.22f,.01f,-.234f),.004f,ink);
+        Tube(work,"TrailingLead",new(.67f,.013f,-.35f),new(.73f,.008f,-.397f),.004f,ink);
+        Tube(work,"Drop",new(.73f,.008f,-.397f),new(.74f,-.44f,-.486f),.004f,ink);
+        Block(work,"WallOutlet",new(.08f,.082f,.025f),new(.74f,-.44f,-.487f),Surface("ceramic"),.006f);
         Block(work,"Extension",new(.215f,.037f,.053f),new(.12f,.019f,-.235f),Surface("plastic","fff8ea"),.006f);
         foreach(float x in new[]{.05f,.117f,.184f})
             foreach(int s in new[]{-1,1})
                 Tube(work,"Outlet",new(x+s*.009f,.037f,-.234f),new(x+s*.009f,.038f,-.234f),.003f,ink,8);
+        // The key tag, extension strip, clipped notes and pencil pot are kept
+        // together here as on the work table. Leave the far desk for the album.
+        Block(pile,"BinderClip",new(.033f,.021f,.017f),new(-.104f,.008f,-.16f),ink,.002f);
+        var wire=Surface("steel","c8c0ab");
+        foreach (var side in new[]{-1,1})
+            Tube(pile,"FoldedHandle",new(-.104f+side*.014f,.019f,-.151f),
+                new(-.104f+side*.008f,.020f,-.116f),.001f,wire,8);
+        Tube(pile,"ClipLoop",new(-.112f,.02f,-.116f),new(-.096f,.02f,-.116f),.001f,wire,8);
+        Tube(work,"Pencil",new(-.454f,.005f,.184f),new(-.288f,.005f,.124f),.0045f,Surface("enamel","ebb626"),6);
+        Tube(work,"Point",new(-.288f,.005f,.124f),new(-.279f,.005f,.121f),.0025f,ink,6);
+        Tube(work,"Plug",new(.05f,.037f,-.234f),new(.05f,.061f,-.234f),.018f,ink);
+        Vector3[] cable=[new(.05f,.06f,-.234f),new(.033f,.077f,-.25f),new(.002f,.071f,-.27f),
+            new(-.046f,.024f,-.286f),new(-.112f,.006f,-.287f),new(-.186f,.009f,-.236f)];
+        for(int i=1;i<cable.Length;i++) Tube(work,"Flex",cable[i-1],cable[i],.003f,ink,8);
+        var lamp=LessonGroup(work,"MarkingLamp",new(-.219f,0,-.196f),30);
+        var enamel=Surface("enamel","14504a");
+        Part(lamp,"Foot",Lathe("school-lamp-base",[new(0,0),new(.09f,0),new(.091f,.016f),
+            new(.067f,.029f),new(.023f,.031f),new(0,.031f)],32),Vector3.Zero,enamel);
+        Tube(lamp,"Stalk",new(0,.026f,0),new(0,.352f,0),.011f,brass);
+        Tube(lamp,"Arm",new(0,.352f,0),new(0,.401f,.138f),.009f,brass);
+        Tube(lamp,"Pivot",new(-.022f,.352f,0),new(.022f,.352f,0),.018f,enamel);
+        var head=LessonGroup(lamp,"Hood",new(0,.40f,.138f));
+        head.RotationDegrees=new(-21,0,0);
+        Part(head,"Shade",Lathe("school-reading-hood",[new(0,0),new(.046f,0),new(.072f,-.021f),
+            new(.093f,-.072f),new(.111f,-.107f),new(.11f,-.112f),new(.106f,-.112f),
+            new(.089f,-.074f),new(.066f,-.024f),new(0,-.009f)],32),Vector3.Zero,enamel);
+        var diffuser=Tube(head,"Diffuser",new(0,-.108f,0),new(0,-.113f,0),.105f,OfficeGlow("ffdda1",1.3f),32);
+        var light=new SpotLight3D { Name="PageLight",Position=new(0,-.117f,0),RotationDegrees=new(-90,0,0),
+            LightColor=new("ffdfa6"),LightEnergy=.67f,SpotAngle=57,SpotRange=.77f,
+            LightSpecular=.16f,DistanceFadeEnabled=true,DistanceFadeBegin=7,DistanceFadeLength=3 };
+        head.AddChild(light);
+        var toggle=FacilityTarget("MarkingLight","urman.chapter1:local/square/school/marking-light",
+            "Погасить настольную лампу",lamp,new(0,.239f,.11f),new(.235f,.412f,.32f));
+        toggle.PresentationRepeatAvailable=()=>FacilityExteriorActive;
+        toggle.PresentationRepeat=()=>
+        {
+            light.Visible=!light.Visible;
+            diffuser.Visible=light.Visible;
+            toggle.Prompt=light.Visible ? "Погасить настольную лампу" : "Включить настольную лампу";
+            UiFoley.PlayWorld(lamp,lamp.GlobalPosition,"ui_click");
+        };
+        BatchSquareFurniture(work,"school-marking-tools");
     }
 }
