@@ -13,17 +13,22 @@ public partial class Act1ConnectedWorld
         return n;
     }
 
+    private const string LessonPrefix="urman.chapter1:local/square/school/english/";
+
     private InteractionTarget LessonAction(Node3D parent,string name,string prompt,Vector3 centre,Vector3 size)
     {
-        var hit=FacilityTarget(name,"urman.chapter1:local/square/school/english/"+name,prompt,parent,centre,size);
+        var hit=FacilityTarget(name,LessonPrefix+name,prompt,parent,centre,size);
         hit.PresentationRepeatAvailable=()=>FacilityExteriorActive;
+        // FacilityTarget may already have run _Ready before the local repeat
+        // was attached, in particular during a staged arrival in the village.
+        hit.SetPresentationEnabled(true);
         return hit;
     }
 
     private void LessonHint(string message)
     {
         if(GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
-            player.NotifyTraversal(message);
+            player.NotifyTraversal(message,(ulong)Math.Clamp(800+message.Length*62,2200,6200));
     }
 
     private void EnglishLesson(Node3D upper)
@@ -60,22 +65,26 @@ public partial class Act1ConnectedWorld
         var desk=LessonGroup(upper,"ListeningStation",new(6.72f,.76f,1.20f),-90);
         var reader=LessonGroup(desk,"Elsewhere",new(.385f,0,.17f),-4);
         var exercise=LessonGroup(desk,"Workbook",new(-.417f,0,.169f),3);
-        LessonBook(reader,false,true);
-        LessonBook(exercise,true,true);
+        LessonBook(reader,false);
+        LessonBook(exercise,true);
         Tube(desk,"TeacherPen",new(.02f,.006f,.242f),new(.048f,.006f,.101f),.005f,Surface("enamel","bd2c28"),12);
         Tube(desk,"PenCap",new(.02f,.006f,.242f),new(.028f,.006f,.202f),.006f,Surface("enamel","7a1717"),12);
         foreach(var (id,x) in new[]{("00",-.27f),("01",.21f),("11",-.23f),("20",.265f),("21",-.24f)})
         {
             var pupil=upper.GetNode<Node3D>("PupilDesk_English_"+id);
             if(id=="11") CivicPropLibrary.DressDesk(pupil,"PupilDesk_English_11",.74f);
-            LessonBook(LessonGroup(pupil,"Study",new(x,.74f,.002f),x*21),x>0,false);
+            LessonBook(LessonGroup(pupil,"Study",new(x,.74f,.002f),x*21),x>0,id);
         }
+        ListeningDesk(upper,desk);
+    }
 
+    private void ListeningDesk(Node3D upper,Node3D desk)
+    {
         // Two recordings, one transport. Swapping the disc always stops the old take.
         var radio=LessonGroup(desk,"ListeningCD",new(-.403f,0,-.183f));
         var display=LessonRadio(radio);
         var audio=new AudioStreamPlayer3D {Name="Listening",Bus=AudioSettingsService.VoiceBus,
-            UnitSize=2.1f, MaxDistance=6.5f,Position=new(0,.122f,.095f)};
+            UnitSize=3f, MaxDistance=10f,Position=new(0,.122f,.095f)};
         radio.AddChild(audio);
         var tracks=new[] { GD.Load<AudioStream>("res://assets/school18/october.wav"),
             GD.Load<AudioStream>("res://assets/school18/postcard.wav") };
@@ -83,59 +92,143 @@ public partial class Act1ConnectedWorld
         var disc=LessonGroup(desk,"JewelCase",new(-.051f,0,-.17f),-7);
         var discLabel=LessonCase(disc);
         var change=LessonAction(disc,"ChangeDisc","Load 02 · A Postcard Home",new(0,.03f,0),new(.16f,.06f,.164f));
-        int track=0, step=0;
-        var reward = LessonGroup(desk,"PressedFlower",new(-.046f,0,.138f));
-        LessonPrize(reward);
-        reward.Hide();
+        int track=0;
+        bool playing=false;
+        var watch=new Act1FacilityPresentation { Name="ClassroomAcoustics" };
+        radio.AddChild(watch);
+        watch.SetPhysicsProcess(false);
         string[] titles=["01 · The Wrong Season","02 · A Postcard Home"];
         void Refresh()
         {
-            play.Prompt=audio.Playing ? "Stop" : "Play "+titles[track];
-            display.Text=(audio.Playing ? "PLAY  " : "CD  ")+(track==0?"01":"02");
-            display.Modulate=new Color(audio.Playing?"b6ffa2":"ffb65c");
+            play.Prompt=playing ? "Stop" : "Play "+titles[track];
+            display.Text=(playing ? "PLAY  " : "CD  ")+(track==0?"01":"02");
+            display.Modulate=new Color(playing?"b6ffa2":"ffb65c");
             change.Prompt="Load "+titles[1-track];
             discLabel.Text=track==0?"02":"01";
         }
-        audio.Finished+=Refresh;
-        radio.VisibilityChanged+=()=>{if(!radio.IsVisibleInTree() && audio.Playing){audio.Stop();Refresh();}};
+        void Stop()
+        {
+            playing=false;
+            watch.SetPhysicsProcess(false);
+            audio.Stop();
+            Refresh();
+        }
+        // The school shares the village's visibility. A distance-only emitter
+        // also plays on the ground floor directly beneath the teacher's desk.
+        watch.Tick=delta=>
+        {
+            if(!FacilityExteriorActive || !radio.IsVisibleInTree() || LifePlayer() is not { } player)
+            {
+                Stop();
+                return;
+            }
+            var p=upper.ToLocal(player.GlobalPosition);
+            if(p.Y<-.2f || p.Y>SchoolPlan.Level || p.X<2.8f || p.X>7.8f ||
+               p.Z < -SchoolPlan.HalfZ || p.Z>SchoolPlan.CorridorZ+1.1f)
+            {
+                Stop();
+                return;
+            }
+            float target=p.Z<=SchoolPlan.CorridorZ+SchoolPlan.Partition*.5f ? 0f : -48f;
+            audio.VolumeDb=Mathf.MoveToward(audio.VolumeDb,target,180f*(float)delta);
+            if(audio.VolumeDb<=-48f) Stop();
+        };
+        audio.Finished+=Stop;
+        radio.VisibilityChanged+=()=>{if(playing && !radio.IsVisibleInTree()) Stop();};
         play.PresentationRepeat=()=>
         {
-            if(audio.Playing) audio.Stop();
-            else { audio.Stream=tracks[track]; audio.Play(); }
+            if(playing) { Stop(); return; }
+            audio.Stream=tracks[track];
+            audio.VolumeDb=0;
+            audio.Play();
+            playing=true;
+            watch.SetPhysicsProcess(true);
             Refresh();
         };
+        var resetAttempt=LessonSouvenirs(desk,()=>track);
         change.PresentationRepeat=()=>
         {
             UiFoley.PlayWorld(disc,disc.GlobalPosition,"button",-14,4f,1.3f);
-            audio.Stop(); track=1-track; step=0; reward.Hide();
-            Refresh();
+            track=1-track;
+            Stop();
+            resetAttempt();
             LessonHint(track==0?"Which souvenir came home from spring?":"Choose two souvenirs. Where did I write the card, then where did I post it?");
         };
         Refresh();
+    }
+
+    private Action LessonSouvenirs(Node3D desk,Func<int> currentDisc)
+    {
+        Action[] award=[LessonPrize(desk,0,-.055f), LessonPrize(desk,1,-.198f)];
+        bool written=false;
         string[] words=["Taxi","Postbox","Lamb","Boomerang","Maple leaf"];
-        string[] hints=["I caught a cab along a street of brownstone houses.","I posted my letter in England.",
+        string[] hints=["My driver took a wrong turn. Look for his cab in the books by the window.","I posted my letter in England.",
             "A lamb slept beside me on a hill in Ireland.","I brought this back from Sydney.","I pressed this leaf in Canada in autumn."];
+        var slides=new Action<bool>[words.Length];
+        void Reset()
+        {
+            if(written) slides[2](false);
+            written=false;
+        }
         for(int i=0;i<5;i++)
         {
             int chosen=i;
             var token=LessonGroup(desk,words[i],new(.145f+i*.124f,0,-.152f),i==0?-9:i==4?9:0);
             LessonSouvenir(token,i);
             var choice=LessonAction(token,"Souvenir"+i,"Choose · "+words[i],new(0,.066f,0),new(.119f,.132f,.114f));
+            slides[i]=SouvenirSlide(token,choice);
             choice.PresentationRepeat=()=>
             {
-                if(reward.Visible) { reward.Hide(); step=0; }
-                bool right=track==0 ? chosen==3 : step==1 && chosen==1;
-                if(right)
+                int track=currentDisc();
+                if(track==1 && chosen==2)
                 {
-                    reward.Show();
-                    reward.CreateTween().TweenProperty(reward,"scale",Vector3.One,.35).From(Vector3.One*.05f)
-                        .SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
-                    LessonHint(track==0?"Yes! October is spring in Australia. The two hemispheres have opposite seasons.":"From Ireland to England. You followed the letter all the way home.");
+                    written=true;
+                    slides[2](true);
+                    LessonHint("Ireland! Now, where did I post it?");
+                    return;
                 }
-                else if(track==1 && chosen==2) {step=1;LessonHint("Ireland! Now, where did I post it?");}
+                slides[chosen](false);
+                if(track==0 ? chosen==3 : written && chosen==1)
+                {
+                    Reset();
+                    award[track]();
+                    LessonHint(track==0?"October is spring in Australia. The two hemispheres have opposite seasons.":"From Ireland to England. You followed the letter all the way home.");
+                }
+                else if(written) LessonHint("The lamb is waiting. Where did I post the card?");
+                else if(track==1 && chosen==1) LessonHint("That's where I posted it. Where did I write it first?");
                 else LessonHint(hints[chosen]);
             };
         }
+        return Reset;
+    }
+
+    private static Action<bool> SouvenirSlide(Node3D token,InteractionTarget choice)
+    {
+        var rest=token.Position;
+        var local=token.GlobalTransform.AffineInverse()*choice.GlobalTransform;
+        Tween? motion=null;
+        void SetDepth(float z)
+        {
+            token.Position=new(rest.X,rest.Y,z);
+            // Facility targets live under the village, outside the moving prop.
+            choice.GlobalTransform=token.GlobalTransform*local;
+        }
+        return hold=>
+        {
+            if(motion is { } tween && tween.IsValid()) tween.Kill();
+            var slide=Callable.From<float>(SetDepth);
+            float front=rest.Z+.066f;
+            if(hold && token.Position.Z>=front-.001f) { SetDepth(front); return; }
+            motion=token.CreateTween().SetProcessMode(Tween.TweenProcessMode.Physics);
+            if(token.Position.Z<front-.001f)
+            {
+                UiFoley.PlayWorld(token,token.GlobalPosition,"wood_tap",-20,3f,1.2f);
+                motion.TweenMethod(slide,token.Position.Z,front,.18).SetTrans(Tween.TransitionType.Sine);
+            }
+            else SetDepth(front);
+            if(!hold)
+                motion.TweenMethod(slide,front,rest.Z,.27).SetDelay(.16).SetTrans(Tween.TransitionType.Sine);
+        };
     }
 
     // The positions are measured on the full-bleed wall newspaper. Each
@@ -413,7 +506,17 @@ public partial class Act1ConnectedWorld
         AlbedoColor=new Color(tint), Roughness=.85f, Uv1Triplanar=true, Uv1Scale=Vector3.One*3f
     };
 
-    private void LessonBook(Node3D owner,bool workbook,bool readable)
+    private static string BookshopNote(string desk) => desk switch
+    {
+        "00" => "He turned right.\nA cat is asleep on a pile\nof books.\n\nHow do I get a job\nlike that?",
+        "01" => "He turned right.\nThe ginger cat is asleep.\n\nMiss, if the shop closes\nat six, who wakes him up?",
+        "11" => "Right. A sleeping cat.\n\nI tried reading in bed\nlike him. I woke up with\npage twelve on my cheek.",
+        "20" => "He went right.\nThe cat is fast asleep.\n\nOur cat sleeps on my\nhomework. I have proof.",
+        "21" => "He turned right.\nA cat. I call him Chapter.\n\nMiss wrote back,\n“Then the little one\nmust be Footnote.”",
+        _ => throw new ArgumentOutOfRangeException(nameof(desk))
+    };
+
+    private void LessonBook(Node3D owner,bool workbook,string? pupil=null)
     {
         var cover=Surface("cloth",workbook?"fed7b5":"005657");
         var paper=LessonPaper("fff7de");
@@ -423,17 +526,19 @@ public partial class Act1ConnectedWorld
         var closed=LessonGroup(owner,"Cover",Vector3.Zero);
         Block(closed,"Board",new(.197f,.002f,.292f),new(0,.018f,0),cover,.0005f);
         Part(closed,"Illustration",new QuadMesh{Size=new(.196f,.291f)},new(0,.0192f,0),SchoolPrint(workbook?"workbook":"elsewhere",.42f),new(-90,0,0));
-        if(!readable) return;
+        bool story=pupil is not null;
+        string art=story?"bookshop":workbook?"postcards":"spread";
         var open=LessonGroup(owner,"OpenBook",new(-.098f,0,0));
         Block(open,"InsideCover",new(.196f,.002f,.292f),new(-.098f,.001f,0),cover,.0005f);
         Block(open,"TurnedLeaves",new(.193f,.015f,.288f),new(-.097f,.0095f,0),paper,.0008f);
-        Part(open,"Lesson",new QuadMesh{Size=new(.388f,.288f)},new(0,.02f,0),SchoolPrint(workbook?"postcards":"spread"),new(-90,0,0));
+        Part(open,"Lesson",new QuadMesh{Size=new(.388f,.288f)},new(0,.02f,0),SchoolPrint(art),new(-90,0,0));
         var script=LessonGroup(open,"Transcript",new(0,.022f,0));
         Block(script,"Page",new(.388f,.001f,.288f),Vector3.Zero,paper,.0002f);
-        string text=workbook?
+        string text=story?
+            "THE WRONG TURN\n\nI asked the driver to turn\nleft. He turned right.\nThat was how I found\nthe bookshop.\n\nWhich way did he turn?\nWho is asleep in\nthe window?":workbook?
             "02   A POSTCARD HOME\n\nI wrote my card on a hill,\nwith a little white lamb\nasleep beside me.\n\nI crossed the sea before\nI found a red postbox.":
             "01   THE WRONG SEASON\n\nLook at our autumn photos.\nI took them all in October,\non different trips.\n\nIn Canada, I pressed\na red maple leaf between\nthe pages of my book.";
-        string right=workbook?
+        string right=pupil is not null?BookshopNote(pupil):workbook?
             "Which picture shows where\nI wrote the card?\n\nAnd where did we post it?\n\nChoose two souvenirs,\nin the order of the journey.":
             "But in Sydney, purple flowers\nkept falling into my tea.\nI brought home a little\nwooden boomerang.\nAnd a question.\n\nWhy was it spring in Sydney\nwhen it was autumn\nback home?";
         foreach(int side in new[]{-1,1})
@@ -443,13 +548,15 @@ public partial class Act1ConnectedWorld
         }
         Block(open,"Gutter",new(.0018f,.001f,.288f),new(0,.023f,0),LessonPaper("d9bf9f"),.0003f);
         open.Hide();
-        var action=LessonAction(owner,workbook?"Workbook":"StudentBook",workbook?"Open the workbook":"Open the book",
+        var target=story?"PupilBook"+pupil:workbook?"Workbook":"StudentBook";
+        var prompt=story?"Read The Wrong Turn":workbook?"Open the workbook":"Open the book";
+        var action=LessonAction(owner,target,prompt,
             new(0,.027f,0),new(.20f,.052f,.293f));
         var ray=action.GetNode<CollisionShape3D>("SurfaceRay");
         var footprint=(BoxShape3D)ray.Shape;
         var pageView=new CanvasLayer { Name="Reading", Layer=2, Visible=false };
         owner.AddChild(pageView);
-        var pageArt=LessonReadingView(pageView,workbook,text,right);
+        TextureRect? pageArt=null;
         int page=0;
         var watch=new Act1FacilityPresentation { Name="ReadingDistance" };
         owner.AddChild(watch);
@@ -466,7 +573,13 @@ public partial class Act1ConnectedWorld
             // Keep the entire open spread responsive, including the left page.
             ray.Position=page==0 ? Vector3.Zero : Vector3.Left*.098f;
             footprint.Size=new(page==0 ? .20f : .396f,.052f,.293f);
-            action.Prompt=page==0?(workbook?"Open the workbook":"Open the book"):page==1?"Read the transcript":"Close the book";
+            action.Prompt=page switch
+            {
+                0=>prompt,
+                1=>story?"Read the pencilled answer":"Read the transcript",
+                _=>"Close the book"
+            };
+            pageArt??=LessonReadingView(pageView,workbook,text,right,art,story);
             pageArt.Visible=page==1;
             pageView.Visible=page!=0;
             watch.SetPhysicsProcess(page!=0);
@@ -489,8 +602,10 @@ public partial class Act1ConnectedWorld
                 return;
             }
             // A step or a stance change can briefly take the ray off the paper.
-            offPage=player.PeekRayTarget()==action ? 0 : offPage+delta;
-            if(offPage>.14) ShowPage(0);
+            var focus=player.PeekRayTarget();
+            offPage=focus==action ? 0 : offPage+delta;
+            if(offPage>.14 || (offPage>0 && focus?.InteractionId.StartsWith(LessonPrefix,StringComparison.Ordinal)==true))
+                ShowPage(0);
             else FitPage();
         };
         action.PresentationRepeat=()=>
@@ -501,14 +616,19 @@ public partial class Act1ConnectedWorld
         };
     }
 
-    private static TextureRect LessonReadingView(CanvasLayer layer,bool workbook,string text,string right)
+    private static TextureRect LessonReadingView(CanvasLayer layer,bool workbook,string text,string right,string art,bool story)
     {
         // The small 3D print remains on the desk. Use the same press artwork
         // and transcript at viewport resolution, independent of 3D render scale.
         void Strip(Vector2 pos,Vector2 size,string hex) =>
             layer.AddChild(new ColorRect {Position=pos,Size=size,Color=new(hex),MouseFilter=Control.MouseFilterEnum.Ignore});
-        void Type(string copy,Font font,int size,Vector2 at,string colour)
+        void Type(string copy,Font font,int size,Vector2 at,string colour,int height=0)
         {
+            // Respect the gutter even when the handwriting font falls back.
+            var lines=copy.Split('\n');
+            float width=lines.Max(line=>font.GetStringSize(line,fontSize:size).X);
+            if(width>395f) size=(int)(size*395f/width);
+            while(height>0 && size>16 && (font.GetHeight(size)+5)*lines.Length>height) size--;
             var label=new Label {Text=copy,Position=at,MouseFilter=Control.MouseFilterEnum.Ignore};
             label.AddThemeFontOverride("font",font);
             label.AddThemeFontSizeOverride("font_size",size);
@@ -522,14 +642,19 @@ public partial class Act1ConnectedWorld
         Strip(new(0,0),new(960,720),"fff5dc");
         var titleEnd=text.IndexOf('\n');
         Type(text[..titleEnd],UrmanUiTheme.DisplayFont,32,new(40,54),"184844");
-        Type("Listening notes",UrmanUiTheme.HandBoldFont,43,new(521,42),"9a411f");
+        Type(story?"My answer":"Listening notes",UrmanUiTheme.HandBoldFont,43,new(521,42),"9a411f");
         foreach(int x in new[]{40,521}) Strip(new(x,109),new(395,3),"c96943");
-        Type(text[(titleEnd+2)..],UrmanUiTheme.BodyFont,30,new(40,154),"243934");
-        Type(right,UrmanUiTheme.BodyFont,30,new(521,154),"243934");
+        Type(text[(titleEnd+2)..],UrmanUiTheme.BodyFont,30,new(40,154),"243934",458);
+        if(story)
+        {
+            Type(right,UrmanUiTheme.HandFont,34,new(521,154),"284469",381);
+            Type("Try another desk.",UrmanUiTheme.HandBoldFont,32,new(521,546),"9a411f");
+        }
+        else Type(right,UrmanUiTheme.BodyFont,30,new(521,154),"243934",458);
         Type("Elsewhere",UrmanUiTheme.TitleFont,38,new(40,630),"87401d");
-        Type(workbook?"Workbook   /   02":"Student’s Book   /   01",UrmanUiTheme.ItalicFont,25,new(521,642),"184844");
-        var print=new TextureRect {Name="IllustratedPages",Texture=GD.Load<Texture2D>(
-            workbook?"res://assets/school18/postcards.png":"res://assets/school18/spread.png"),
+        Type(story?"Reading   /   The Wrong Turn":workbook?"Workbook   /   02":"Student’s Book   /   01",
+            UrmanUiTheme.ItalicFont,25,new(521,642),"184844");
+        var print=new TextureRect {Name="IllustratedPages",Texture=GD.Load<Texture2D>($"res://assets/school18/{art}.png"),
             ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize, Size=new(960,720),
             MouseFilter=Control.MouseFilterEnum.Ignore};
         layer.AddChild(print);
@@ -588,20 +713,64 @@ public partial class Act1ConnectedWorld
         return n;
     }
 
-    private static void LessonPrize(Node3D owner)
+    private Action LessonPrize(Node3D desk,int disc,float x)
     {
-        Block(owner,"Bookmark",new(.105f,.002f,.189f),new(0,.001f,0),LessonPaper("f7e4c4"),.001f);
-        var label=DiscoveryLabel(owner,"Note","Well done!\nKeep this\nfor your book.",new(0,.003f,.036f),.000211f);
-        label.Font=UrmanUiTheme.HandFont;
-        label.RotationDegrees=new(-90,0,0);
-        var purple=Surface("cloth","8756a9");
-        for(int i=0;i<5;i++)
+        var owner=LessonGroup(desk,disc==0?"PressedFlower":"AirMail",new(x,0,.15f),disc==0?-4:3);
+        owner.Hide();
+        Block(owner,"Bookmark",new(.1f,.0016f,.2f),new(0,.0008f,0),LessonPaper("fff6df"),.0005f);
+        var face=SchoolPrint("bookmarks");
+        face.Uv1Scale=new(.496f,.996f,1);
+        face.Uv1Offset=new(.002f+disc*.5f,.002f,0);
+        Part(owner,"Keepsake",new QuadMesh{Size=new(.1f,.2f)},new(0,.002f,0),face,new(-90,0,0));
+        const string inspect="Look at the bookmark";
+        var action=LessonAction(owner,"Bookmark"+disc,inspect,new(0,.011f,0),new(.106f,.022f,.205f));
+        action.SetPresentationEnabled(false);
+        var view=new CanvasLayer { Name="BookmarkDetail",Layer=2,Visible=false };
+        owner.AddChild(view);
+        var size=face.AlbedoTexture.GetSize();
+        view.AddChild(new TextureRect
         {
-            float a=Mathf.Tau*i/5;
-            Part(owner,"PressedPetal",new SphereMesh{Radius=.017f,Height=.002f,RadialSegments=12,Rings=4},
-                new(.019f*Mathf.Cos(a),.003f+i*.0002f,-.045f+.019f*Mathf.Sin(a)),purple);
+            Size=new(360,720),ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,MouseFilter=Control.MouseFilterEnum.Ignore,
+            Texture=new AtlasTexture { Atlas=face.AlbedoTexture,FilterClip=true,
+                Region=new Rect2(size*new Vector2(face.Uv1Offset.X,.002f),size*new Vector2(.496f,.996f)) }
+        });
+        var watch=new Act1FacilityPresentation { Name="ReadingDistance" };
+        owner.AddChild(watch);
+        watch.SetPhysicsProcess(false);
+        void Read(bool show)
+        {
+            view.Visible=show;
+            action.Prompt=show?"Put it down":inspect;
+            watch.SetPhysicsProcess(show);
         }
-        Tube(owner,"Pollen",new(0,.003f,-.045f),new(0,.005f,-.045f),.006f,LessonPaper("ffae24"));
+        watch.Tick=_=>
+        {
+            if(!owner.IsVisibleInTree() || !FacilityExteriorActive ||
+               LifePlayer() is not {ModalOpen:false} player || player.PeekRayTarget()!=action)
+            {
+                Read(false);
+                return;
+            }
+            var viewport=GetViewport().GetVisibleRect().Size;
+            var scale=Mathf.Min(viewport.X*.9f/360,viewport.Y*.73f/720);
+            view.Scale=Vector2.One*scale;
+            view.Offset=(viewport*new Vector2(.5f,.4f)-new Vector2(180,360)*scale).Round();
+        };
+        action.PresentationRepeat=()=>
+        {
+            Read(!view.Visible);
+            UiFoley.PlayWorld(owner,owner.GlobalPosition,"page",-16,4f,1.3f);
+        };
+        return ()=>
+        {
+            // Each lesson leaves one keepsake, independent of the current disc.
+            if(owner.Visible) return;
+            owner.Show();
+            action.SetPresentationEnabled(true);
+            owner.CreateTween().TweenProperty(owner,"position:y",0f,.34).From(.076f)
+                .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
+            UiFoley.PlayWorld(owner,owner.GlobalPosition,"page",-14,4f,1.3f);
+        };
     }
 
     private static void LessonSouvenir(Node3D owner,int index)

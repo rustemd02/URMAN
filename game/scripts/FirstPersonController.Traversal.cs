@@ -15,10 +15,12 @@ public partial class FirstPersonController
     public string? SaveBlockReason => InIntro ? "Сохранение доступно после вступления."
         : IsClimbingLadder ? "Сохраниться можно на площадке. Сначала сойдите с лестницы." : null;
 
-    internal void NotifyTraversal(string message)
+    internal void NotifyTraversal(string message) => NotifyTraversal(message, 2200);
+
+    internal void NotifyTraversal(string message, ulong durationMsec)
     {
         _traversalNotice = message;
-        _traversalNoticeUntil = Time.GetTicksMsec() + 2200;
+        _traversalNoticeUntil = Time.GetTicksMsec() + durationMsec;
     }
 
     public bool RequestLadderReturn()
