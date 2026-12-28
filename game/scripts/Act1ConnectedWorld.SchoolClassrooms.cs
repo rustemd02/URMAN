@@ -203,7 +203,7 @@ public partial class Act1ConnectedWorld
         fittings.Add(cone);
     }
 
-    private static void SchoolWritingBoard(Node3D upper, float east, string id, bool primary, List<VisualInstance3D> fittings)
+    private void SchoolWritingBoard(Node3D upper, float east, string id, bool primary, List<VisualInstance3D> fittings)
     {
         var board = new Node3D { Name = "TeachingWall_" + id, Position = new(east, 1.55f, -1.32f),
             RotationDegrees = new(0, -90, 0) };
@@ -211,14 +211,29 @@ public partial class Act1ConnectedWorld
         var ivory = Surface("steel", "f9f1d8");
         var rail = Surface("metal");
         Block(board, "Board", new(3.12f, 1.15f, .046f), new(0, 0, .023f), rail);
-        var chalk = CivicSurfaceLibrary.Face("chalkboard_lessons_v1_atlas.png", 1, 2, primary ? 0 : 1);
-        Part(board, "Chalk", new QuadMesh { Size = new(3.08f, 1.105f) }, new(0, 0, .047f), chalk);
+        if (primary)
+        {
+            for (var side = 0; side < 2; side++)
+            {
+                var art = SchoolPrint("repair");
+                art.Uv1Scale = new(.994f,.494f,1);
+                art.Uv1Offset = new(.003f,.003f + .5f * side,0);
+                Part(board, "ChalkDrawing", new QuadMesh { Size = new(1.54f,1.105f) },
+                    new((side-.5f)*1.54f,0,.047f),art);
+            }
+        }
+        else
+            Part(board, "Chalk", new QuadMesh { Size = new(3.08f, 1.105f) }, new(0, 0, .047f),
+                CivicSurfaceLibrary.Face("chalkboard_lessons_v1_atlas.png", 1, 2, 1));
         foreach (var side in new[] { -1f, 1f })
         {
-            // Hinges along the blank margins leave the lesson lettering clear.
-            SBox(board, null, "Fold", new(.012f, 1.11f, .006f), new(side * 1.25f, 0, .051f), rail);
+            // The primary slate has two equal leaves meeting at the centre.
+            var seam = primary ? 0 : side * 1.25f;
+            if (!primary || side < 0)
+                SBox(board, null, "Fold", new(.012f, 1.11f, .006f), new(seam, 0, .051f), rail);
             foreach (var slot in new[] { -.38f, .38f })
-                Tube(board, "Hinge", new(side * 1.25f, slot, .054f), new(side * 1.25f, slot+.085f, .054f), .008f, rail);
+                if (!primary || side < 0)
+                    Tube(board, "Hinge", new(seam, slot, .054f), new(seam, slot+.085f, .054f), .008f, rail);
             foreach (var offset in new[] { -.47f, .47f })
             {
                 var x = .80f * side + offset;
@@ -233,12 +248,74 @@ public partial class Act1ConnectedWorld
         Block(board, "TrayLip", new(3.07f,.029f,.009f), new(0,-.559f,.171f), ivory, .002f);
         Tube(board, "ChalkStub", new(.12f,-.556f,.112f), new(.193f,-.556f,.112f), .0065f, Surface("concrete", "ffffff"), 12);
         Block(board, "FeltEraser", new(.124f,.033f,.067f), new(-.86f,-.546f,.115f), Surface("cloth","96a360"));
-        BatchSquareFurniture(board, "school:lesson-board");
-        if (!primary)
+        BatchSquareFurniture(board, "school:lesson-board:" + id);
+        if (primary)
+            SchoolAlphabetRoller(board);
+        else
         {
             SPicture(board, "TukayPortrait_Tatar", new(0, 1.32f, .031f), 0, new(.39f, .50f), null, "6b5a4a");
             CivicSurfaceLibrary.Sign(board, "Габдулла Тукай", new(0, .948f, .031f), 0, new(.58f, .10f));
         }
+    }
+
+    private void SchoolAlphabetRoller(Node3D board)
+    {
+        const float top = .568f, drop = 1.043f, depth = .153f, radius = .045f;
+        var wood = Surface("wood","bd7843");
+        var brass = Surface("brass");
+        var cord = Surface("cloth","9e2026");
+        var axle = new Node3D { Name = "AlphabetRoll", Position = new(0,top,depth-radius) };
+        board.AddChild(axle);
+        Tube(axle,"Linen",new(-1.54f,0,0),new(1.54f,0,0),radius,Surface("cloth","315443"),32);
+        foreach (var s in new[] { -1,1 })
+        {
+            Tube(axle,"Spindle",new(s*1.54f,0,0),new(s*1.60f,0,0),.024f,wood);
+            Block(board,"Bearing",new(.02f,.092f,.134f),new(s*1.575f,top,.067f),brass,.004f);
+        }
+        // Keep the shared atlas immutable. The sleeve hides the top of
+        // this instance's sheet. The lower edge always keeps its last row.
+        var print = (StandardMaterial3D)CivicSurfaceLibrary.Face("chalkboard_lessons_v1_atlas.png",1,2,0).Duplicate();
+        var scale = print.Uv1Scale;
+        var offset = print.Uv1Offset;
+        var cloth = Part(board,"Alphabet",new QuadMesh { Size = new(3.08f,drop) },Vector3.Zero,print);
+        var hem = new Node3D { Name = "AlphabetHem" };
+        board.AddChild(hem);
+        Tube(hem,"Batten",new(-1.553f,0,0),new(1.553f,0,0),.019f,wood);
+        foreach (var s in new[] { -1,1 })
+            Tube(hem,"Ferrule",new(s*1.518f,0,0),new(s*1.557f,0,0),.021f,brass);
+        Tube(hem,"RedCord",new(0,0,.016f),new(0,-.045f,.058f),.006f,cord,10);
+        Part(hem,"Pull",new TorusMesh { InnerRadius=.035f,OuterRadius=.042f,Rings=24,RingSegments=8 },
+            new(0,-.082f,.058f),brass,new(90,0,0));
+        var action = ClassGamePiece(board,"AlphabetCord","Свернуть таблицу",
+            new(0,0,depth),new(3.08f,1.16f,.16f));
+        void Roll(float raised)
+        {
+            var visible = 1-raised;
+            cloth.Scale = new(1,visible,1);
+            cloth.Position = new(0,top-drop*visible*.5f,depth);
+            print.Uv1Scale = new(scale.X,scale.Y*visible,1);
+            print.Uv1Offset = offset + Vector3.Up*(scale.Y*raised);
+            hem.Position = new(0,top-drop*visible,depth);
+            axle.Rotation = new(-raised*drop/radius,0,0);
+        }
+        const float rolled = .954f;
+        var open = false;
+        Tween? motion = null;
+        Roll(0);
+        action.PresentationRepeat = () =>
+        {
+            if (motion is not null && motion.IsValid() && motion.IsRunning()) return;
+            open = !open;
+            action.Prompt = open ? "Опустить таблицу" : "Свернуть таблицу";
+            UiFoley.PlayWorld(hem,hem.GlobalPosition,"paper_open",-10,4f,1.2f);
+            if (LifePlayer()?.ReducedMotion == true) Roll(open ? rolled : 0);
+            else
+            {
+                motion = board.CreateTween();
+                motion.TweenMethod(Callable.From<float>(Roll),open ? 0 : rolled,open ? rolled : 0,.72)
+                    .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+            }
+        };
     }
 
     private void PrimaryDrawings(Node3D upper, float west)
