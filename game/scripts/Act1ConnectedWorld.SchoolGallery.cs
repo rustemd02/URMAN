@@ -8,7 +8,10 @@ public partial class Act1ConnectedWorld
 {
     // Upper landing. Stop the two shallow plaster vaults at the stair hall,
     // leaving the whole height over the two return flights open.
-    private static void SchoolGallery(Node3D upper, StaticBody3D body)
+    private const uint GalleryReflectionSource = 1u << 9;
+    private const uint GalleryGlass = 1u << 14;
+
+    private static void SchoolGallery(Node3D upper, StaticBody3D body, Node3D frontWall, Node3D eastWall)
     {
         const float span = SchoolPlan.HalfX - 2.72f;
         const float inner = SchoolPlan.CorridorZ + SchoolPlan.Partition/2;
@@ -77,10 +80,10 @@ public partial class Act1ConnectedWorld
             Block(gallery,"Baseboard",new(right-left,.116f,.023f),new((left+right)/2,.058f,inner+.0115f),walnut,.004f);
         BatchSquareFurniture(gallery,"school:upper-gallery");
 
-        GalleryBench(upper,body,8.82f,4.95f,inner+.208f,5);
+        var seatByMirror = GalleryBench(upper,body,8.82f,4.95f,inner+.208f,5);
         GalleryBench(upper,body,-7.26f,2.60f,inner+.208f,3);
         GalleryBench(upper,body,-7.47f,3.58f,SchoolPlan.HalfZ-.208f,4);
-        GalleryBench(upper,body,8.12f,3.58f,SchoolPlan.HalfZ-.208f,4);
+        var seatByWindows = GalleryBench(upper,body,8.12f,3.58f,SchoolPlan.HalfZ-.208f,4);
 
         // These are schoolchildren's forest studies from the game's own
         // classroom atlas. The deep window light catches the inner frame bead.
@@ -93,18 +96,37 @@ public partial class Act1ConnectedWorld
             CivicSurfaceLibrary.Paper(frame,"Study",new(.613f,.613f),new(0,.026f,.0176f),art,.0015f);
         }
         var mirror = GalleryFrame(gallery,8.88f,1.452f,.655f,1.416f,joinery);
-        // Uses the same room reflection capture and platform-specific fallback
-        // as the floor varnish. No characters or photographic images baked in.
         var silver = new StandardMaterial3D { AlbedoColor=new("d9e3de"), Metallic=.96f, Roughness=.085f };
-        Block(mirror,"SilverGlass",new(.652f,1.413f,.011f),new(0,0,.019f),silver,.005f)
-            .CastShadow=GeometryInstance3D.ShadowCastingSetting.Off;
+        var glass = Block(mirror,"SilverGlass",new(.652f,1.413f,.011f),new(0,0,.019f),silver,.005f);
+        glass.CastShadow=GeometryInstance3D.ShadowCastingSetting.Off;
         GalleryLeafletHolder(gallery,8.262f);
         GalleryLeafletHolder(gallery,9.498f);
         CivicSurfaceLibrary.Sign(gallery,"УРМАН — балалар рәсемнәре\nЛес — рисунки детей",
             new(8.88f,2.47f,inner+.027f),0,new(1.61f,.31f));
+
+        // The general school probe looks out from the staircase, behind this
+        // wall. Capture the static corridor once, beside the glass instead.
+        // Exclude the player, changing doors and the silver itself. Only the
+        // glass can receive this probe, including on the Apple winter preset.
+        glass.Layers = GalleryGlass;
+        foreach (var source in new[] { frontWall,eastWall,seatByWindows,seatByMirror,gallery })
+            foreach (var visual in FindDescendants<VisualInstance3D>(source))
+                if (visual != glass && visual.Layers != 0 && visual is GeometryInstance3D or Light3D)
+                    visual.Layers |= GalleryReflectionSource;
+        var eye = mirror.Position + Vector3.Back*.105f;
+        var centreOfBox = new Vector3(2.72f+span*.5f,1.86f,centre-.09f);
+        gallery.AddChild(new ReflectionProbe
+        {
+            Name="GalleryWindowReflection", Position=centreOfBox, OriginOffset=eye-centreOfBox,
+            Size=new(span,3.72f,2*half+.18f), MaxDistance=span, BoxProjection=true,
+            Interior=false, AmbientMode=ReflectionProbe.AmbientModeEnum.Disabled,
+            BlendDistance=.05f, Intensity=.81f, EnableShadows=false,
+            UpdateMode=ReflectionProbe.UpdateModeEnum.Once,
+            CullMask=GalleryReflectionSource, ReflectionMask=GalleryGlass
+        });
     }
 
-    private static void GalleryBench(Node3D upper, StaticBody3D body, float x, float length, float z, int bays)
+    private static Node3D GalleryBench(Node3D upper, StaticBody3D body, float x, float length, float z, int bays)
     {
         var seat = new Node3D { Name="GalleryBench", Position=new(x,0,z) };
         upper.AddChild(seat);
@@ -125,6 +147,7 @@ public partial class Act1ConnectedWorld
             Tube(seat,"DowelCap",new(dx,.437f,sign*.109f),new(dx,.4376f,sign*.109f),.006f,edge,10);
         }
         BatchSquareFurniture(seat,"school:gallery-seat:"+bays);
+        return seat;
     }
 
     private static Node3D GalleryFrame(Node3D owner, float x, float y, float w, float h, Material wood)

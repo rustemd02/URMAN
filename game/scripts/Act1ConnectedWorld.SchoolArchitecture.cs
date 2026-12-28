@@ -133,6 +133,80 @@ public partial class Act1ConnectedWorld
         SchoolBounce(hall,new(0,5.87f,2.52f),1.27f,4.14f);
     }
 
+    // Both birds are on one scarf. Slide the knit over the two hooks, leaving
+    // the total hanging length and the size of every stitch unchanged.
+    private void SchoolScarf(Node3D rail)
+    {
+        var scarf = LessonGroup(rail,"RowanScarf",new(0,1.416f,.106f));
+        const float width=.188f, length=.46f, step=.098f, motif=.558f;
+        var knit = SchoolPrint("bullfinch",.97f);
+        knit.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+        knit.Uv1Scale = new(1,.12f,1);
+        // The middle loop hangs behind the tails. The gathers turn over the
+        // hook stems, leaving the raised metal tips visible from the aisle.
+        var loop = StairFabric(30,8,(u,v)=>new((u-.5f)*.3f,
+            -.047f*v-.115f*4*u*(1-u),-.026f+.009f*v+.004f*Mathf.Sin(10*v)));
+        Part(scarf,"Loop",loop,Vector3.Zero,knit);
+        var tails = new MeshInstance3D[2];
+        var targets = new InteractionTarget[2];
+        var prints = new StandardMaterial3D[2];
+        float shift = -1;
+        Tween? tug = null;
+        void SetDrop(float balance)
+        {
+            for (int i=0;i<2;i++)
+            {
+                var drop = length+(2*i-1)*step*balance;
+                tails[i].Scale = new(1,drop,1);
+                prints[i].Uv1Scale = new(i==0 ? 1 : -1,drop/motif,1);
+                prints[i].Uv1Offset = new(i,1-drop/motif,0);
+                // Aim stays on the hanging end rather than the empty wall.
+                targets[i].GlobalPosition = scarf.ToGlobal(new((2*i-1)*.101f,-.104f-drop+.166f,.054f));
+            }
+        }
+        void Pull(int direction)
+        {
+            if (tug is not null && tug.IsValid() && tug.IsRunning()) return;
+            var before = shift;
+            shift = before == direction ? 0 : before+direction;
+            for (int i=0;i<2;i++)
+                targets[i].Prompt = shift == 2*i-1 ? "Подтянуть длинный конец" : "Потянуть за шарф";
+            UiFoley.PlayWorld(scarf,scarf.GlobalPosition,"strap",-17,3.8f,1.2f);
+            if (LifePlayer()?.ReducedMotion == true) SetDrop(shift);
+            else
+            {
+                tug = scarf.CreateTween();
+                tug.TweenMethod(Callable.From<float>(SetDrop),before,shift,.43)
+                    .SetEase(Tween.EaseType.InOut).SetTrans(Tween.TransitionType.Sine);
+            }
+        }
+        for (var i=0;i<2;i++)
+        {
+            int side = 2*i-1;
+            Vector3 Hem(float u) => new(side*.101f+width*(u-.5f),-.104f,
+                .054f+.006f*Mathf.Sin(9*u+side)+.003f*Mathf.Sin(16*u));
+            var gather = StairFabric(20,16,(u,v)=>
+            {
+                float across=u-.5f;
+                var pin = new Vector3(side*.15f+.057f*across,.002f,-.018f);
+                var bend = new Vector3(side*.15f+.077f*across,.076f-.017f*Mathf.Abs(across),.023f);
+                return pin.Lerp(bend,v).Lerp(bend.Lerp(Hem(u),v),v);
+            });
+            Part(scarf,"Gather",gather,Vector3.Zero,knit);
+            var end = StairFabric(20,16,(u,v)=>
+            {
+                var edge=Hem(u);
+                return new(edge.X,-v,edge.Z+.009f*v*v-.006f*Mathf.Sin(v*5f)*v);
+            });
+            prints[i] = (StandardMaterial3D)knit.Duplicate();
+            tails[i]=Part(scarf,"Tail",end,new(0,-.104f,0),prints[i]);
+            targets[i]=ClassGamePiece(scarf,i==0 ? "ScarfLeft" : "ScarfRight",
+                i==0 ? "Подтянуть длинный конец" : "Потянуть за шарф",Vector3.Zero,new(width,.33f,.068f));
+            targets[i].PresentationRepeat=()=>Pull(side);
+        }
+        SetDrop(shift);
+    }
+
     private void SchoolRegister(Node3D school, Vector3 at)
     {
         var book = LessonGroup(school,"ClassRegister",at,-4);

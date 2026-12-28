@@ -124,7 +124,9 @@ public partial class Act1ConnectedWorld
         school.SetMeta("interiorHalfSize", new Vector2(ix, iz));
         school.SetMeta("interiorCeiling", h);
         school.SetMeta("storeys", 2);
-        InteriorReflectionProbes.Add(school, "SchoolReflectionProbe", new(0, h * .5f, 0), new(ix * 2, h, iz * 2));
+        var roomProbe = InteriorReflectionProbes.Add(school, "SchoolReflectionProbe", new(0, h * .5f, 0), new(ix * 2, h, iz * 2));
+        roomProbe.ReflectionMask &= ~GalleryGlass;
+        roomProbe.CullMask &= ~GalleryGlass;
         AddHallTrim(school, "SchoolHall", ix, iz, h, front: false);
         var front = new List<Opening> { new(0, 0, SchoolPlan.EntranceWidth, SchoolPlan.EntranceHeight, Door: true) };
         var back = new List<Opening>();
@@ -150,7 +152,7 @@ public partial class Act1ConnectedWorld
         Rear(school,7.4f,(4.04f,1.72f),(6.52f,1.72f));
         Rear(rear,-7.4f,(-10.52f,1.52f),(-8.51f,1.52f),(-6.12f,1.52f),(-3.98f,1.52f));
         Rear(rear,7.4f,(4.04f,1.72f),(6.52f,1.72f),(9.77f,2.20f));
-        SWall(school,"EastWall",new((w-t)*.5f,0,0),90,2*iz,h,t,outer,wallDado,trim,
+        var eastWall = SWall(school,"EastWall",new((w-t)*.5f,0,0),90,2*iz,h,t,outer,wallDado,trim,
             [new(-4,1,1.2f,1.98f),new(-4,4.8f,1.2f,1.98f),new(-1.55f,2.7f,1.55f,3.8f),new(.94f,2.7f,1.55f,3.8f),new(3.55f,2.7f,1.55f,3.8f)]);
         SWall(school,"WestWall",new(-(w-t)*.5f,0,0),-90,2*iz,h,t,outer,wallDado,trim,
             [new(-1.23f,1.1f,1.5f,1.86f),new(4,1,1.2f,1.98f),new(4,4.8f,1.2f,1.98f)]);
@@ -210,7 +212,7 @@ public partial class Act1ConnectedWorld
         yield return () => BuildEnglishRoom(upper,upstairsBody);
         yield return () => EnglishLesson(upper);
         yield return () => EnglishFlowers(upper,upstairsBody);
-        yield return () => SchoolGallery(upper,upstairsBody);
+        yield return () => SchoolGallery(upper,upstairsBody,frontWall,eastWall);
         yield return () => BuildSchoolDoorSet(school,frontWall,SchoolLights(school));
         var rangedInteriorVisuals = 0;
         void ApplyInteriorRange(GeometryInstance3D visual)
@@ -305,8 +307,7 @@ public partial class Act1ConnectedWorld
             SBox(mat, null, "Scraper", new(1.6f,.005f,.016f), new(0,.006f,i*.06f), rubber, shadow:false);
         BatchSquareFurniture(mat, "school-boot-mat");
 
-        // The bench moves into the bay between the senior classroom and
-        // museum. Children can change shoes here without blocking the entrance.
+        // West of the staff room door. Keep the low hooks above the bench.
         var rail = new Node3D { Name = "Cloakroom", Position = new(-10.06f,0,corridorZ+.115f) };
         school.AddChild(rail);
         var wood = RuralPropMaterials.Surface("wood", "9e7956");
@@ -321,30 +322,31 @@ public partial class Act1ConnectedWorld
             RuralPropGeometry.Tube(rail, "Hook", new(x,1.42f,.028f), new(x,1.405f,.115f), .009f, hooks, 8);
             RuralPropGeometry.Tube(rail, "HookTip", new(x,1.405f,.115f), new(x,1.448f,.13f), .009f, hooks, 8);
         }
+        SBox(rail,null,"LowRail",new(.86f,.103f,.065f),new(.75f,1.08f,0),wood,shadow:false);
+        foreach (var x in new[] { .75f,1.05f })
+        {
+            RuralPropGeometry.Tube(rail,"SmallHook",new(x,1.08f,.028f),new(x,1.067f,.126f),.006f,hooks,10);
+            RuralPropGeometry.Tube(rail,"SmallTip",new(x,1.067f,.126f),new(x,1.091f,.138f),.006f,hooks,10);
+        }
         BatchSquareFurniture(rail, "school-cloakroom");
         if (!VillageSeason.Summer)
         {
-            var jacket = new Node3D { Name = "CaretakerJacket", Position = new(-.75f,1.42f,.11f) };
-            rail.AddChild(jacket);
-            var fabric = RuralPropMaterials.Surface("cloth", VillageSeason.Winter ? "364f64" : "886548");
-            RuralPropGeometry.Block(jacket, "Back", new(.38f,.71f,.13f), new(0,-.37f,0), fabric,.045f);
-            foreach (var side in new[] { -1, 1 })
-                RuralPropGeometry.Block(jacket, "Sleeve", new(.13f,.555f,.14f),
-                    new(side*.194f,-.322f,.042f), fabric,.04f,new(0,0,side*7f));
-            RuralPropGeometry.Block(jacket, "Collar", new(.23f,.112f,.146f), new(0,-.045f,.017f), fabric,.038f);
-            RuralPropGeometry.Tube(jacket, "Seam", new(0,-.12f,.067f), new(0,-.7f,.067f), .004f, hooks, 8);
-            BatchSquareFurniture(jacket, "school-coat");
+            // The original civic meshes have a sewn loop at y = .307.
+            // Use the school parent for CivicPropLibrary's named fittings.
+            foreach (var (coat,x) in new[] { ("SmallCoat2",-.75f),("SmallCoat1",-.45f) })
+                SBox(school,null,coat,new(.28f,.54f,.10f),rail.Position + new Vector3(x,1.109f,.106f),
+                    RuralPropMaterials.Surface("cloth","364f64"));
+            SchoolScarf(rail);
         }
-        // The blue mitten pair on its string (a reference, not a clue).
-        var mitten = new Node3D { Name = "BlueMittenPair", Position = rail.Position + new Vector3(.45f, 1.13f, .13f) };
+        // MittenString includes the peg, mounting block and both cords.
+        // Its block centre is .161 above the palms, its back at z = -.1225.
+        var mitten = new Node3D { Name = "BlueMittenPair", Position = rail.Position + new Vector3(.45f,.919f,.155f) };
         school.AddChild(mitten);
         SBox(mitten, null, "MittenA", new(.09f, .19f, .04f), new(-.05f, 0, 0), Mat("2f4f8a", "fabric"), new(0, 0, 6), false);
         SBox(mitten, null, "MittenB", new(.09f, .19f, .04f), new(.05f, -.01f, 0), Mat("2f4f8a", "fabric"), new(0, 0, -6), false);
-        SBox(mitten, null, "MittenString", new(.16f, .015f, .015f), new(0, .09f, 0), Mat("d8d2c4", "fabric"), shadow: false);
-        foreach (var side in new[] { -1, 1 })
-            RuralPropGeometry.Tube(mitten, "Cord", new(side*.045f,.09f,.006f), new(0,.31f,0), .004f, Mat("d8d2c4","fabric"),8);
-        SquareLook(school, "SchoolBlueMitten", "Осмотреть варежки", mitten.Position, new(.5f, .5f, .3f),
-            "Синие варежки на верёвочке, детские. Крючок низкий — его повесили под чей-то рост. Чьи, никто не подписал.");
+        SBox(mitten, null, "MittenString", new(.16f,.015f,.015f), Vector3.Zero, Mat("d8d2c4","fabric"), shadow:false);
+        SquareLook(school, "SchoolBlueMitten", "Осмотреть варежки", mitten.Position, new(.30f,.32f,.11f),
+            "До верхних крючков ещё не дотянуться. А эти как раз под чей-то рост.");
         var bench = RuralPropModels.Bench(school, "CloakBench", new(rail.Position.X,0,corridorZ+.45f), 0, 2.16f, backrest:false);
         RuralPropGeometry.AttachMemberContacts(bench, body);
         BatchSquareFurniture(bench, "school-cloak-bench");

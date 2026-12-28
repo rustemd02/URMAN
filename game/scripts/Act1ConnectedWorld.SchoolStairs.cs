@@ -22,7 +22,9 @@ public partial class Act1ConnectedWorld
             var size = new Vector2(right-left, near-back);
             var pos = new Vector3((left+right)*.5f, upper, (back+near)*.5f);
             SSlab(school, name+"Slab", new(size.X,.20f,size.Y), pos-Vector3.Up*.10f, cream);
-            CivicSurfaceLibrary.Floor(school, name+"Parquet", size, pos+Vector3.Up*.002f).MaterialOverride = parquet;
+            var boards = CivicSurfaceLibrary.Floor(school, name+"Parquet", size, pos+Vector3.Up*.002f);
+            boards.MaterialOverride = parquet;
+            if (left >= half) boards.Layers |= GalleryReflectionSource;
         }
         Floor("SchoolUpperWest", -SchoolPlan.HalfX, -half, -SchoolPlan.HalfZ, SchoolPlan.HalfZ);
         Floor("SchoolUpperLink", -half, half, front, SchoolPlan.HalfZ);
