@@ -408,6 +408,41 @@ public partial class Act1ConnectedWorld
         }
     }
 
+    // Both paper folds and the silk bookmark lie on the mount, facing up.
+    // Points are specified in the same x/z plane as the original print.
+    private static ArrayMesh SchoolAlbumInlay(bool ribbon)
+    {
+        using var surface = new SurfaceTool();
+        surface.Begin(Mesh.PrimitiveType.Triangles);
+        void Face(Vector2 a, Vector2 b, Vector2 c)
+        {
+            if ((b-a).Cross(c-a) < 0) (b,c) = (c,b);
+            foreach (var p in new[] { a,b,c })
+            {
+                surface.SetNormal(Vector3.Up);
+                surface.SetUV(new(p.X * 8, p.Y * 8));
+                surface.AddVertex(new(p.X,0,p.Y));
+            }
+        }
+        if (ribbon)
+        {
+            Vector2 a = new(.134f,-.093f), b = new(.147f,-.093f), notch = new(.1405f,.107f);
+            Face(a,b,notch);
+            Face(a,notch,new(.134f,.116f));
+            Face(b,notch,new(.147f,.116f));
+        }
+        else
+        {
+            foreach (var x in new[] { -1,1 })
+            foreach (var z in new[] { -1,1 })
+            {
+                Vector2 corner = new(x*.131f,.003f + z*.088f);
+                Face(corner,corner - new Vector2(x*.021f,0),corner - new Vector2(0,z*.021f));
+            }
+        }
+        return surface.Commit();
+    }
+
     private void BuildSchoolPhotoCopyRequest(Node3D school)
     {
         const float width = .315f, depth = .208f, halfDepth = depth * .5f, stackHeight = .029f, lidHeight = .010f;
@@ -430,6 +465,8 @@ public partial class Act1ConnectedWorld
         sourceFolder.AddChild(coverHinge);
         RuralPropGeometry.Block(coverHinge, "FolderCover", new(width, .008f, depth), new(0, 0, halfDepth), binding, .002f);
         RuralPropGeometry.Block(coverHinge, "Endpaper", new(.302f, .001f, .194f), new(0, -.0045f, halfDepth), pages, .0004f);
+        RuralPropGeometry.Part(coverHinge, "WinterEndpaper", new QuadMesh { Size = new(.301f,.193f) },
+            new(0,-.0053f,halfDepth), SchoolPrint("endpaper"), new(90,0,0));
         // The illustration travels with the hinged lid, independently of the
         // original print. Its corners tuck under the folded brass guards.
         RuralPropGeometry.Part(coverHinge,"StampedSchool",new QuadMesh { Size = new(width-.003f,depth-.003f) },
@@ -464,6 +501,11 @@ public partial class Act1ConnectedWorld
         sourceFolder.AddChild(front);
         front.SetMeta("assetSource", SchoolPhotoCopyFront);
         front.SetMeta("photoId", "S-SCHOOL");
+        var corners = RuralPropGeometry.Part(sourceFolder,"FoldedPhotoCorners",SchoolAlbumInlay(false),
+            new(0,.0289f,0),pages);
+        var bookmark = RuralPropGeometry.Part(sourceFolder,"BirchBookmark",SchoolAlbumInlay(true),
+            new(0,.0285f,0),RuralPropMaterials.Surface("cloth","cc2933"));
+        bookmark.Visible = false;
         var stackSize = new Vector3(width, stackHeight, depth);
         var stackCenter = Vector3.Up * (stackHeight * .5f);
         var contact = AddSchoolCopyContact(sourceFolder, "FolderContact", stackSize);
@@ -497,6 +539,7 @@ public partial class Act1ConnectedWorld
             lidContact.Transform = coverHinge.Transform.TranslatedLocal(new(0, 0, halfDepth));
             lidRay.Transform = lidContact.Transform.Translated(-stackCenter);
             front.Visible = folderOpen;
+            corners.Visible = folderOpen;
             sourceTarget.Prompt = folderOpen ? "Рассмотреть снимок" : "Открыть школьный альбом";
         }
         ApplySourcePose();
@@ -509,7 +552,8 @@ public partial class Act1ConnectedWorld
                 sourceSession = session;
                 folderOpen = false;
             }
-            if (sourceBridge.PhotoWorldFactObserved("school_copy_identified")) folderOpen = true;
+            bookmark.Visible = sourceBridge.PhotoWorldFactObserved("school_copy_identified");
+            if (bookmark.Visible) folderOpen = true;
             permissionTarget.Prompt = sourceBridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-SCHOOL")
                 ? "Снова поговорить о снимке" : requestCopy;
             ApplySourcePose();
@@ -549,22 +593,37 @@ public partial class Act1ConnectedWorld
                 || GetTree().GetFirstNodeInGroup("document_ui") is not DocumentUi reader) return false;
             folderOpen = true;
             ApplySourcePose();
+            Func<bool> thisInspection = InspectionCurrent;
             async Task<bool> ConfirmInspection()
             {
                 if (!InspectionCurrent()
                     || inspectionBridge.CapturePlayTimeBlocks() != RuntimeBridge.PlayTimeBlock.None) return false;
-                return await inspectionBridge.DispatchInteractionAsync(SchoolPhotoCopySourceInteraction);
+                if (!await inspectionBridge.DispatchInteractionAsync(SchoolPhotoCopySourceInteraction)) return false;
+                // The reader releases its modal on return. A new scene, another
+                // document or an already collected copy must suppress the line.
+                Callable.From(() =>
+                {
+                    if (!ReferenceEquals(sourceInspection, thisInspection) || !InspectionCurrent()
+                        || !inspectionBridge.IsInteractionAvailable(SchoolPhotoCopyPermissionInteraction)
+                        || inspectionBridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-SCHOOL")) return;
+                    if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController { ModalOpen: false } player)
+                        player.ShowRemark("Айдар", "Та же берёза! Спрошу у учительницы, можно ли взять копию.");
+                }).CallDeferred();
+                return true;
             }
             var sourceTitle = inspectionBridge.ResolveText("urman.fullgame:text/pw-label-school-copy-source");
             var familyPhoto = inspectionBridge.CanInspectReceivedPhotoBook
                 ? inspectionBridge.PhotoBookPhotos().FirstOrDefault(photo => photo.PhotoId == "P-FOREST") : null;
             var comparison = familyPhoto is null ? null
                 : new DocumentImageContent("P-FOREST", SchoolFamilyPhotoFront, "Из семейной книги");
-            sourceInspection = InspectionCurrent;
+            sourceInspection = thisInspection;
             reader.OpenSourcePhotoInspection(inspectionBridge, "S-SCHOOL", SchoolPhotoCopyFront, sourceTitle,
                 "Найдите на обоих снимках раздвоенную берёзу и низкую перекладину.",
                 sourceInspection, inspectionBridge.PhotoWorldFactObserved("school_copy_identified") ? null : ConfirmInspection,
-                comparison, "Школьный оригинал");
+                comparison, "Школьный оригинал", onDismissed: () =>
+                {
+                    if (ReferenceEquals(sourceInspection, thisInspection)) sourceInspection = null;
+                });
             return false;
         };
         sourceFolder.AddChild(new Act1FacilityPresentation
