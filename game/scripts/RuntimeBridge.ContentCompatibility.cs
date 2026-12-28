@@ -125,6 +125,26 @@ public partial class RuntimeBridge
     private const string FullGameFamilyForestFingerprint = "a0ba9cc39d4c6375b6f6788e8fa5ce08251e929cad757b7edce1fc7e5a7257a5";
     private const string FullGameWaterPrintFingerprint = "189a9bada268b222ad0c2e380fd7ce4c344ac3121853b28ebe56f8a5940af762";
     private const string FullGameForestCaptionFingerprint = "e89ffec2418c23e1fcce56f2ec37562a1b080d533744fa5c1437b78e90412d17";
+    private const string FullGameSchoolDocumentsFingerprint = "aad90c54bd497f66fa99fe100e999a4e2873ce0a406be433a243fc9978c8fbe1";
+    private const string FullGameSchoolMemoriesFingerprint = "5665d83749caecad317688cd498e85a1d2f067fd2592c7a6eb532770e532f4c3";
+
+    // Both school revisions change only displayed prose in each compiled pack.
+    // The standalone chapter uses the original, non-photo-world save directory.
+    private IReadOnlyCollection<SaveGameFingerprintCompatibility>? ChapterSchoolRevisions()
+    {
+        const string current = "ac785447767a147ca8bdf6b18c3fc752a617d8c47713fe6775895dca887788a4";
+        if (_content.CampaignId != "urman.chapter1" || _content.CampaignFingerprint != current)
+            return null;
+        return [
+            new("1758a2627b7dcae2f6a5cfe188c3fb00bd41d90ae92ee8962118a5c951d28f59", current),
+            new("81d4b14b7d83d590ad525d1c659d000a82d9e44c1b0e4451a7a0e1fa77e4309e", current)
+        ];
+    }
+
+    private static bool HasRiverCatalog(string fingerprint) =>
+        fingerprint is FullGameForestRiverLeadFingerprint or FullGameFamilyForestFingerprint
+            or FullGameWaterPrintFingerprint or FullGameForestCaptionFingerprint
+            or FullGameSchoolDocumentsFingerprint or FullGameSchoolMemoriesFingerprint;
 
     private static readonly IReadOnlyCollection<SaveGameFingerprintCompatibility> FullGameTextRevisionCompatibility =
     [
@@ -474,8 +494,7 @@ public partial class RuntimeBridge
 
     private JsonElement PrepareCompatiblePhotoBookCatalog(JsonElement state)
     {
-        if (_content.CampaignId != FullGameCampaignId
-            || _content.CampaignFingerprint is not (FullGameForestRiverLeadFingerprint or FullGameFamilyForestFingerprint or FullGameWaterPrintFingerprint or FullGameForestCaptionFingerprint))
+        if (_content.CampaignId != FullGameCampaignId || !HasRiverCatalog(_content.CampaignFingerprint))
             return state;
 
         // The accepted packs differ only in these two fact declarations. Keep every
@@ -519,7 +538,7 @@ public partial class RuntimeBridge
     private AtomicSaveGameStore CreateCampaignSaveStore(string directory)
     {
         var isFullGame = StringComparer.Ordinal.Equals(_content.CampaignId, FullGameCampaignId);
-        var riverCatalog = _content.CampaignFingerprint is FullGameForestRiverLeadFingerprint or FullGameFamilyForestFingerprint or FullGameWaterPrintFingerprint or FullGameForestCaptionFingerprint;
+        var riverCatalog = HasRiverCatalog(_content.CampaignFingerprint);
         if (isFullGame && (riverCatalog || _content.CampaignFingerprint is FullGameSchoolRouteTextFingerprint or FullGameHomePrintFingerprint or FullGameWinterHutFingerprint))
         {
             var current = _content.CampaignFingerprint;
@@ -541,17 +560,22 @@ public partial class RuntimeBridge
                     .Append(new(FullGameFamilyRequestFingerprint, current))
                     .Append(new(FullGameFamilyDialogueFingerprint, current))
                     .Append(new(FullGameHouseNoteComparisonFingerprint, current));
-            if (current is FullGameFamilyForestFingerprint or FullGameWaterPrintFingerprint or FullGameForestCaptionFingerprint)
+            var school = current is FullGameSchoolDocumentsFingerprint or FullGameSchoolMemoriesFingerprint;
+            if (school || current is FullGameFamilyForestFingerprint or FullGameWaterPrintFingerprint or FullGameForestCaptionFingerprint)
                 compatible = compatible
                     .Append(new(FullGameForestRiverLeadFingerprint, current))
                     .Append(new(FullGameMilyashFingerprint, current))
                     .Append(new(FullGameSchoolAlbumFingerprint, current))
                     .Append(new(FullGameZiratFingerprint, current))
                     .Append(new(FullGameHandoffFingerprint, current));
-            if (current is FullGameWaterPrintFingerprint or FullGameForestCaptionFingerprint)
+            if (school || current is FullGameWaterPrintFingerprint or FullGameForestCaptionFingerprint)
                 compatible = compatible.Append(new(FullGameFamilyForestFingerprint, current));
-            if (current == FullGameForestCaptionFingerprint)
+            if (school || current == FullGameForestCaptionFingerprint)
                 compatible = compatible.Append(new(FullGameWaterPrintFingerprint, current));
+            if (school)
+                compatible = compatible.Append(new(FullGameForestCaptionFingerprint, current));
+            if (current == FullGameSchoolMemoriesFingerprint)
+                compatible = compatible.Append(new(FullGameSchoolDocumentsFingerprint, current));
             return new AtomicSaveGameStore(directory, fingerprintCompatibility: compatible.ToArray());
         }
 

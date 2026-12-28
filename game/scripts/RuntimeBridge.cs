@@ -92,8 +92,9 @@ public partial class RuntimeBridge : Node
         _questCoordinator = new QuestRuntimeCoordinator(_content);
         var playerSaveRoot = ProjectSettings.GlobalizePath("user://savegames");
         var debugSaveRoot = ProjectSettings.GlobalizePath("user://debug-savegames");
-        var existingPlayerStore = new AtomicSaveGameStore(playerSaveRoot);
-        var existingDebugStore = new AtomicSaveGameStore(debugSaveRoot);
+        var chapterRevisions = ChapterSchoolRevisions();
+        var existingPlayerStore = new AtomicSaveGameStore(playerSaveRoot, fingerprintCompatibility: chapterRevisions);
+        var existingDebugStore = new AtomicSaveGameStore(debugSaveRoot, fingerprintCompatibility: chapterRevisions);
         if (_content.PhotoWorldNamespaceId == PhotoWorldState.NamespaceId)
         {
             _incompatiblePhotoWorldSaveStore = existingPlayerStore;

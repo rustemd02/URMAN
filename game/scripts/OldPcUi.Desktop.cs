@@ -266,6 +266,30 @@ public partial class OldPcUi
         MarkDesktopChanged();
     }
 
+    private void RefreshSchoolConversation(RuntimeBridge bridge)
+    {
+        // The desktop caches rendered lines. Refresh the two authored replies
+        // before rendering or indexing history, without delivering nodes again.
+        var chat = bridge.OldPcChats.FirstOrDefault(item => item.Id == "urman.oldpc:chat/alsu");
+        if (chat is null || Thread(SnapshotThreadId(chat), create: false) is not { } thread) return;
+        var messages = thread.Messages;
+        for (var i = 0; i < messages.Count; i++)
+        {
+            var message = messages[i];
+            if (message.From != "npc" || message.NodeId is not ("village" or "school")
+                || !chat.Nodes.TryGetValue(message.NodeId, out var node)) continue;
+            message.Text = bridge.ResolveText(node.TextId);
+
+            // Typed messages get a stub with no node ID. Only the scripted choice
+            // can be followed immediately by the authored school reply.
+            if (node.Id == "school" && i > 0
+                && messages[i - 1] is { From: "player", NodeId: null, Text: "А школа почему закрыта?" } reply
+                && chat.Nodes.TryGetValue("village", out var village)
+                && village.Choices.FirstOrDefault(c => c.Id == "school" && c.NextNodeId == node.Id) is { } choice)
+                reply.Text = bridge.ResolveText(choice.TextId);
+        }
+    }
+
     private void RestoreDesktop(RuntimeBridge bridge)
     {
         _restoringDesktop = true;
@@ -275,6 +299,7 @@ public partial class OldPcUi
         _desktop = snapshot.TryGetProperty("desktop", out var value)
             ? value.Deserialize<OldPcDesktopSnapshot>(OldPcDesktopSnapshot.JsonOptions) ?? new()
             : new();
+        RefreshSchoolConversation(bridge);
         // Older desktops saved web pages as independent programs.
         var legacy = _desktop.Windows.LastOrDefault(w => w.Id is "portal" or "neighbors");
         if (legacy != null)

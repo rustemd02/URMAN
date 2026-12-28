@@ -842,7 +842,7 @@ public partial class Act1Len01FamilyFlowSmokeTest : Node
         await ReadWorldDocument("shop-account-book", "Страница Мансура");
         Require(_bridge.SelectWorldProps().GetRawText() == propsBeforeLedger,
             "Looking at the account book created a purchase or changed item custody.");
-        await ReadWorldDocument("school-transport-notice", "детей осталось мало");
+        await ReadWorldDocument("school-transport-notice", "Школьный автобус останавливается у съезда в деревню");
         await ReadWorldDocument("school-class-photo", "Семеро детей");
         Require(!Known("shop-school-photo-memory"), "Opening a photograph invented Razilya's recognition.");
         await DocumentImageUiProof.VerifyPaperAndJournalAsync(this, _bridge,

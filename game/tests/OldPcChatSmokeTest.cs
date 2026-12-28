@@ -58,7 +58,7 @@ public partial class OldPcChatSmokeTest : Node
             Check(thread.Messages.Count == messagesBefore + 2
                 && thread.Messages[^1].From == "npc"
                 && thread.Messages[^2].From == "player"
-                && log.GetParsedText().Contains("школа закрыта", StringComparison.Ordinal),
+                && log.GetParsedText().Contains("У крыльца два фонаря повесили", StringComparison.Ordinal),
                 "an authored answer adds the player line and the next scripted reply");
             Check(thread.NodeId == "village", "the script waits on the answered node's choices: " + thread.NodeId);
             Check(ui.GetNode<VBoxContainer>(ChoicesPath).GetChildren().OfType<Button>()
