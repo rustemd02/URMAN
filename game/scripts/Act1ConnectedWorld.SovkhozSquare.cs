@@ -31,7 +31,7 @@ public partial class Act1ConnectedWorld
         ShelterInterior(school, SchoolPlan.Width, SchoolPlan.Depth, SchoolPlan.Height, SchoolPlan.Wall);
         var schoolPorch = SquarePorch(school, SchoolPlan.Depth, 3.2f, trim, open: true);
         foreach (var job in BuildSchoolInteriorJobs(school, schoolPlaster, trim)) yield return job;
-        CanopySign(schoolPorch, "КАРА-УРМАН УРТА МӘКТӘБЕ\nКАРА-УРМАНСКАЯ СРЕДНЯЯ ШКОЛА", new(2.1f, .70f));
+        CanopySign(schoolPorch, "КАРА-УРМАН УРТА МӘКТӘБЕ\nКАРА-УРМАНСКАЯ СРЕДНЯЯ ШКОЛА", new(2.04f, .59f));
 
         // A village club with a modest timber entrance canopy and low hall.
         var club = SquareBuilding(square, "HouseOfCulture", new(-37.5f, 48f), ClubPlan.Width, ClubPlan.Depth, ClubPlan.Height, 1, clubPlaster, roofPitch: 12f, hollow: true);
@@ -180,6 +180,8 @@ public partial class Act1ConnectedWorld
             var zinc = PainterlyMaterialLibrary.ForColor("7d8786", "zinc_sheet");
             Box(building, side < 0 ? "BackGutter" : "FrontGutter", new(width + .84f, .105f, .14f),
                 new(0, wallHeight + .21f, side * (depth * .5f + .43f)), zinc);
+            // SchoolMasonry provides both leaders and the two gutter drops.
+            if (name == "OldSchool" && side > 0) continue;
             var drainX = side * (width * .5f - .29f);
             var drainZ = side * (depth * .5f + .14f);
             var foot = building.ToGlobal(new Vector3(drainX, 0, drainZ));
@@ -319,8 +321,9 @@ public partial class Act1ConnectedWorld
     private static void CanopySign(CivicEntrance entrance, string text, Vector2 size)
     {
         var club = entrance.Owner.Name == "HouseOfCulture";
-        var y = club ? 3.61f : entrance.Owner.Name == "OldSchool" ? 3.14f : 2.7f;
-        CivicSurfaceLibrary.Sign(entrance.Owner, text, new(0, y, entrance.Front + (club ? .16f : .12f)), 0, size);
+        var school = entrance.Owner.Name == "OldSchool";
+        var y = club ? 3.61f : school ? SchoolSignHeight : 2.7f;
+        CivicSurfaceLibrary.Sign(entrance.Owner, text, new(0, y, entrance.Front + (club ? .16f : school ? SchoolSignOffset : .12f)), 0, size);
     }
 
     private void BuildBusPavilion(Node3D square, Vector2 at)

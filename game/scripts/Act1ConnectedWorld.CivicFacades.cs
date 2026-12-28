@@ -134,6 +134,8 @@ public partial class Act1ConnectedWorld
                 {
                     j.Part(accent, new(.105f,.22f,(z+.44f)/Mathf.Cos(slope)),
                         new(end*(x+.405f),height+.27f+rise/2,s*(z+.4f)/2),s*pitch);
+                    // The school's front already has brick pilasters and full round leaders.
+                    if (house == school && s > 0) continue;
                     j.Part(ivory,new(.18f,height,.12f),new(end*(x-.09f),height/2,s*(z+.04f)));
                     j.Part(zinc,new(.084f,height+.14f,.085f),new(end*(x-.25f),height/2,s*(z+.12f)));
                     j.Part(zinc,new(.092f,.1f,.35f),new(end*(x-.25f),height+.09f,s*(z+.25f)));
@@ -149,28 +151,32 @@ public partial class Act1ConnectedWorld
             }
             j.Part(zinc,new(width+.96f,.12f,.18f),new(0,ridge+.05f,0));
 
-            var canopyY = house == club ? 3f : 2.65f;
-            var span = house == club ? 9.1f : house == school ? 3.95f : 2.72f;
-            var run = house == club ? 2.05f : 1.54f;
-            Box(house,"Canopy",new(span,.13f,run),new(0,canopyY,z+run/2),zinc);
-            if(VillageSeason.Winter) Box(house,"CanopySnow",new(span,.061f,run),new(0,canopyY+.094f,z+run/2),PainterlyMaterialLibrary.ForColor("e6ebef","snow_roof"));
-            j.Part(accent,new(span+.09f,.16f,.12f),new(0,canopyY-.03f,z+run));
-            j.Part(copper,new(span+.11f,.033f,.14f),new(0,canopyY-.1f,z+run));
-            for (float p=-span/2+.1f;p<span/2;p+=.26f)
-                j.Part(house == club ? copper : accent,new(.055f,.065f,run-.1f),new(p,canopyY-.094f,z+run/2-.05f));
-            var postX = house == club ? 1.43f : house == school ? 1.34f : .98f;
-            foreach (var s in new[] {-1,1})
+            if (house == school) SchoolPortico(house);
+            else
             {
-                const float baseY=0;
-                var pos = new Vector3(s*postX,(canopyY+baseY)/2,z+1.18f);
-                var sz = new Vector3(.135f,canopyY-baseY,.135f);
-                Box(house,$"CanopyPost{s}",sz,pos,accent);
-                house.GetNode<StaticBody3D>("SquareBuildingBody").AddChild(new CollisionShape3D
-                    { Name = "PorchSupport"+s, Position = pos, Shape = new BoxShape3D { Size = sz } });
-                j.Part(stone,new(.23f,.27f,.23f),new(pos.X,baseY+.135f,pos.Z));
-                j.Part(ivory,new(.23f,.095f,.23f),new(pos.X,canopyY-.16f,pos.Z));
-                j.Part(accent,new(.135f,.14f,run),new(pos.X,canopyY-.14f,z+run/2));
-                j.Part(lamp,new(.28f,.035f,.46f),new(s*.64f,canopyY-.144f,z+.73f));
+                var canopyY = house == club ? 3f : 2.65f;
+                var span = house == club ? 9.1f : 2.72f;
+                var run = house == club ? 2.05f : 1.54f;
+                Box(house,"Canopy",new(span,.13f,run),new(0,canopyY,z+run/2),zinc);
+                if(VillageSeason.Winter) Box(house,"CanopySnow",new(span,.061f,run),new(0,canopyY+.094f,z+run/2),PainterlyMaterialLibrary.ForColor("e6ebef","snow_roof"));
+                j.Part(accent,new(span+.09f,.16f,.12f),new(0,canopyY-.03f,z+run));
+                j.Part(copper,new(span+.11f,.033f,.14f),new(0,canopyY-.1f,z+run));
+                for (float p=-span/2+.1f;p<span/2;p+=.26f)
+                    j.Part(house == club ? copper : accent,new(.055f,.065f,run-.1f),new(p,canopyY-.094f,z+run/2-.05f));
+                var postX = house == club ? 1.43f : .98f;
+                foreach (var s in new[] {-1,1})
+                {
+                    const float baseY=0;
+                    var pos = new Vector3(s*postX,(canopyY+baseY)/2,z+1.18f);
+                    var sz = new Vector3(.135f,canopyY-baseY,.135f);
+                    Box(house,$"CanopyPost{s}",sz,pos,accent);
+                    house.GetNode<StaticBody3D>("SquareBuildingBody").AddChild(new CollisionShape3D
+                        { Name = "PorchSupport"+s, Position = pos, Shape = new BoxShape3D { Size = sz } });
+                    j.Part(stone,new(.23f,.27f,.23f),new(pos.X,baseY+.135f,pos.Z));
+                    j.Part(ivory,new(.23f,.095f,.23f),new(pos.X,canopyY-.16f,pos.Z));
+                    j.Part(accent,new(.135f,.14f,run),new(pos.X,canopyY-.14f,z+run/2));
+                    j.Part(lamp,new(.28f,.035f,.46f),new(s*.64f,canopyY-.144f,z+.73f));
+                }
             }
             if (house == school)
             {
@@ -181,7 +187,6 @@ public partial class Act1ConnectedWorld
                 {
                     j.Part(dark,new(2.94f,.49f,.07f),new(0,ridge+.33f,s*.86f));
                     for (var i=-4;i<=4;i++) j.Part(ivory,new(.055f,.55f,.07f),new(i*.35f,ridge+.33f,s*.91f));
-                    if (s>0) j.Part(spruce,new(2.7f,.8f,.095f),new(0,3.14f,z+.052f));
                     for(var k=0;k<4;k++)
                         j.Part(ivory,new(.24f,.2f,.12f),new(s*(x-.13f),.32f+k*.82f,z+.072f));
                 }

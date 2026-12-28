@@ -53,13 +53,18 @@ public partial class Act1ConnectedWorld
                 foreach(var (y,width,depth) in new[]{(.38f,.64f,.205f),(.54f,.56f,.17f),(3.68f,.56f,.17f),(7.13f,.58f,.19f),(7.28f,.69f,.21f)})
                     Block(relief,"Course",new(width,.134f,depth),new(x,y,depth*.5f),burnt);
             }
+            // Clear the projecting window sills and the pier capitals, and
+            // bring each downpipe out to the actual lip of the front gutter.
             float pipe=side*11.257f;
-            Tube(relief,"Leader",new(pipe,.45f,.13f),new(pipe,7.26f,.13f),.063f,copper);
-            Tube(relief,"Shoe",new(pipe,.46f,.13f),new(pipe,.29f,.31f),.066f,copper);
+            const float offset=.268f;
+            Tube(relief,"Leader",new(pipe,.45f,offset),new(pipe,7.46f,offset),.063f,copper);
+            Tube(relief,"Elbow",new(pipe,7.42f,offset),new(pipe,7.64f,.43f),.065f,copper);
+            Tube(relief,"Outlet",new(pipe,7.60f,.43f),new(pipe,SchoolPlan.Height+.19f,.43f),.074f,copper);
+            Tube(relief,"Shoe",new(pipe,.46f,offset),new(pipe,.29f,.45f),.066f,copper);
             foreach(float y in new[]{.5f,2.4f,4.2f,6.3f,7.18f})
             {
-                Tube(relief,"Collar",new(pipe,y,.13f),new(pipe,y+.046f,.13f),.072f,copper);
-                Block(relief,"Clip",new(.094f,.04f,.091f),new(pipe,y+.02f,.04f),copper);
+                Tube(relief,"Collar",new(pipe,y,offset),new(pipe,y+.046f,offset),.072f,copper);
+                Block(relief,"Clip",new(.094f,.04f,.21f),new(pipe,y+.02f,.10f),copper);
             }
             Block(relief,"Plinth",new(11,.26f,.075f),new(6.5f*side,.13f,.03f),burnt);
         }

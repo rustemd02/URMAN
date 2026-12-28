@@ -213,6 +213,7 @@ public partial class Act1ConnectedWorld
         yield return () => EnglishLesson(upper);
         yield return () => EnglishFlowers(upper,upstairsBody);
         yield return () => SchoolGallery(upper,upstairsBody,frontWall,eastWall);
+        if(VillageSeason.Winter) yield return () => SchoolWindowLights(upper,front);
         yield return () => BuildSchoolDoorSet(school,frontWall,SchoolLights(school));
         var rangedInteriorVisuals = 0;
         void ApplyInteriorRange(GeometryInstance3D visual)
