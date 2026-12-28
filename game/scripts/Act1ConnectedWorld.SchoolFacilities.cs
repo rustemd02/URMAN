@@ -301,14 +301,79 @@ public partial class Act1ConnectedWorld
         Channel(.1f,-.064f,new(0,0,90));
         ball.RotationDegrees = new(0,21,17);
         var target = FacilityTarget("SchoolBasketball","urman.chapter1:local/square/school-basketball",
-            "Бросить мяч в кольцо", gym,rest,new(.35f,.31f,.35f));
-        var busy = false;
-        target.PresentationRepeatAvailable = () => FacilityExteriorActive && !busy;
-        target.PresentationRepeat = () =>
+            "Подобрать мяч", gym,rest,new(.35f,.31f,.35f));
+        var ray=(BoxShape3D)target.GetNode<CollisionShape3D>("SurfaceRay").Shape;
+        var tracking=new Act1FacilityPresentation {Name="FreeThrow"};
+        gym.AddChild(tracking);
+        tracking.SetPhysicsProcess(false);
+        var busy=false;
+        var held=false;
+        var streak=0;
+
+        void ReturnBall()
         {
-            if (busy || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player) return;
-            var feet = gym.ToLocal(player.GlobalPosition);
-            var hit = Mathf.Abs(feet.X) < .31f && feet.Z > .36f && feet.Z < 1.65f;
+            held=false;
+            tracking.SetPhysicsProcess(false);
+            ball.Position=rest;
+            ray.Size=new(.35f,.31f,.35f);
+            target.GlobalPosition=gym.ToGlobal(rest);
+            target.Prompt="Подобрать мяч";
+        }
+
+        // Aiming uses a small plane between the shooter and the backboard.
+        // The rim itself is beyond the usual 2.7 m reach of a world action.
+        static bool Marked(Vector3 feet) => Mathf.Abs(feet.X)<.31f && feet.Z>.36f && feet.Z<1.65f;
+        static bool OnTarget(Vector3 feet, Vector3 aim)
+        {
+            var tolerance=Marked(feet) ? .36f : .21f;
+            return Mathf.Abs(aim.X)<tolerance && Mathf.Abs(aim.Y-3.05f)<tolerance+.05f;
+        }
+        bool Aim(FirstPersonController player, out Vector3 feet, out Vector3 aim)
+        {
+            feet=gym.ToLocal(player.GlobalPosition);
+            aim=Vector3.Zero;
+            if(!FacilityExteriorActive || !gym.IsVisibleInTree() || player.ModalOpen || player.HasPhotoBookGrip
+                || player.VehicleControlled || _carryCoordinator is { HeldItem:not null }
+                || Mathf.Abs(feet.X)>1.43f || feet.Z is < -1.65f or > 2.34f || Mathf.Abs(feet.Y)>.72f
+                || GetViewport().GetCamera3D() is not { } camera || !player.IsAncestorOf(camera))
+                return false;
+            var eye=gym.ToLocal(camera.GlobalPosition);
+            var view=gym.GlobalBasis.Inverse()*camera.GlobalBasis;
+            var forward=-view.Z;
+            var towardHoop=(rim-eye).Normalized();
+            var hand=eye+forward*.55f+view.X*.17f-view.Y*.20f;
+            hand.Y=Mathf.Max(.17f,hand.Y);
+            ball.Position=hand;
+            target.GlobalPosition=gym.ToGlobal(eye+towardHoop*1.24f);
+            if(forward.Z<-.1f)
+                aim=eye+forward*((rim.Z-eye.Z)/forward.Z);
+            target.Prompt=OnTarget(feet,aim)?"Бросить в кольцо":"Бросить в щит";
+            return true;
+        }
+
+        tracking.Tick=delta=>
+        {
+            if(LifePlayer() is not { } player || !Aim(player,out _,out _)) ReturnBall();
+        };
+        target.PresentationRepeatAvailable=()=>FacilityExteriorActive && !busy;
+        target.PresentationRepeat=()=>
+        {
+            if(busy || LifePlayer() is not { } player) return;
+            if(!Aim(player,out var feet,out var aim)) { ReturnBall(); return; }
+            if(!held)
+            {
+                held=true;
+                ray.Size=new(.78f,.81f,.07f);
+                tracking.SetPhysicsProcess(true);
+                UiFoley.PlayWorld(ball,ball.GlobalPosition,"basket_floor",-13,11f,2f);
+                player.NotifyTraversal("Целься в кольцо. С красной отметки легче.");
+                return;
+            }
+            if(aim.Z>rim.Z+.1f || Mathf.Abs(aim.X)>2.6f || Mathf.Abs(aim.Y-rim.Y)>2.6f) return;
+            var marked=Marked(feet);
+            var hit=OnTarget(feet,aim);
+            tracking.SetPhysicsProcess(false);
+            held=false;
             busy = true;
             target.SetPresentationEnabled(false);
             var shot = ball.CreateTween();
@@ -324,7 +389,7 @@ public partial class Act1ConnectedWorld
             }
 
             // Each free-flight segment uses gravity. The rim, board and floor redirect the ball.
-            var start = rest;
+            var start = ball.Position;
             var spin = ball.Rotation.X;
             void Flight(Vector3 end, float seconds, float turns)
             {
@@ -339,17 +404,15 @@ public partial class Act1ConnectedWorld
                 spin += turns*Mathf.Tau;
             }
 
-            Sound("basket_floor",-13);
-            Hint("Смотри на кольцо!");
-            Flight(new(Mathf.Clamp(feet.X,-.51f,.51f),1.58f,Mathf.Clamp(feet.Z-.73f,-.6f,.68f)),.55f,.34f);
-            shot.TweenInterval(.45f);
+            var flight=Mathf.Clamp((start-rim).Length()*.17f+.28f,.91f,1.22f);
             if (hit)
             {
-                Flight(rim,1.22f,1.6f);
+                Flight(rim,flight,1.6f);
                 shot.TweenCallback(Callable.From(() =>
                 {
                     Sound("basket_net",-6);
-                    Hint("Чисто в кольцо!");
+                    streak++;
+                    Hint(streak==1?"Чисто в кольцо!":$"Подряд — {streak}!");
                     var swish = net.CreateTween();
                     swish.TweenProperty(net,"scale",new Vector3(1.09f,1.17f,1.09f),.10f);
                     swish.TweenProperty(net,"scale",Vector3.One,.42f).SetTrans(Tween.TransitionType.Elastic).SetEase(Tween.EaseType.Out);
@@ -359,12 +422,13 @@ public partial class Act1ConnectedWorld
             }
             else
             {
-                var dx = feet.X < 0 ? -.57f : .57f;
-                Flight(new(dx,3.35f,-4.607f),1.19f,1.58f);
+                var dx = aim.X < 0 ? -.57f : .57f;
+                Flight(new(dx,Mathf.Clamp(aim.Y,3.24f,3.78f),-4.607f),flight,1.58f);
                 shot.TweenCallback(Callable.From(() =>
                 {
                     Sound("hollow_board",-6);
-                    Hint("Мимо. Попробую с красной отметки.");
+                    streak=0;
+                    Hint(marked?"Мимо. Целься в центр кольца.":"Мимо. Попробую с красной отметки.");
                 }));
                 Flight(new(dx,rest.Y,-3.96f),.52f,.54f);
             }
@@ -378,6 +442,7 @@ public partial class Act1ConnectedWorld
             shot.Parallel().TweenProperty(ball,"rotation:x",spin+1.68f,.31f).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
             shot.TweenCallback(Callable.From(() =>
             {
+                ReturnBall();
                 busy = false;
                 target.SetPresentationEnabled(true);
             }));

@@ -128,7 +128,12 @@ public partial class W01Controller
             phase = step switch { 2 or 3 => Loop.Crossing, (int)Loop.Echo => Loop.Receiver, _ => (Loop)step };
         if (phase >= Loop.Receiver) RevealHutRuin();
         else if (phase != Loop.Door) RestoreHutKnock();
-        SetLoop(phase, !arrived && !DevForestCaptureActive);
+        // Restoring a trail is a read. Only a coach owned by this session
+        // can supply a new arrival; a forest opened on its own has no ride
+        // to commit while the initial save is being written.
+        var arrivedByCoach = _coachSession is not null && ReferenceEquals(_coachSession, bridge.SessionIdentity)
+            && _departingCoach is not null;
+        SetLoop(phase, arrivedByCoach && !arrived && !DevForestCaptureActive);
     }
 
     private void BeginForestLoop()

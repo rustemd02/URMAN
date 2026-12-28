@@ -1,4 +1,5 @@
 using Godot;
+using Urman.Experiments.AgentBAct1;
 
 namespace Urman.Godot;
 
@@ -35,6 +36,78 @@ public partial class Act1ConnectedWorld
             (-5.08f, "ClassB", "class-5-9", "Татар теле"),
             (5.45f, "English", "english", "English")
         ];
+    }
+
+    // The old two classrooms occupied the footprint of the new stairs and
+    // ground floor partitions. Only consider a rejected pose on that old floor.
+    internal bool TryResolveLegacySchoolFeet(FirstPersonController player, out Vector3 feet)
+    {
+        feet = player.GlobalPosition;
+        if (ActiveZoneId != "village_day" || player.VehicleControlled ||
+            _squareSchool is not { } school || !school.IsVisibleInTree() ||
+            school.GetNodeOrNull<StaticBody3D>("SquareBuildingBody") is not { } baseBody ||
+            player.GetNodeOrNull<CollisionShape3D>("CollisionShape3D") is not { Shape: { } shape } capsule)
+            return false;
+        var old = school.ToLocal(feet);
+        if (Mathf.Abs(old.X) > 9.65f || Mathf.Abs(old.Z) > 5.15f) return false;
+
+        // SquareBuilding sampled the same terrain with a narrower 20 × 11 m
+        // grid. Its top could be lower than the enlarged foundation.
+        var oldY = float.MinValue;
+        for (var x = -2; x <= 2; x++)
+        for (var z = -2; z <= 2; z++)
+        {
+            var sample = school.Transform * new Vector3(5f*x, 0, 2.75f*z);
+            oldY = Mathf.Max(oldY, AgentBAct1HeightField.CollisionGround(sample.X, sample.Z) + .25f);
+        }
+        if (Mathf.Abs(feet.Y - oldY) > .012f) return false;
+
+        var space = player.GetWorld3D().DirectSpaceState;
+        var exclude = new global::Godot.Collections.Array<Rid> { player.GetRid() };
+        using var excludeOwner = (global::Godot.Collections.Array)exclude;
+        using var query = new PhysicsShapeQueryParameters3D
+        {
+            Shape = shape, Transform = capsule.GlobalTransform.Translated(Vector3.Up * .004f),
+            CollisionMask = player.CollisionMask, Exclude = exclude, Margin = 0
+        };
+        var hits = space.IntersectShape(query, 32);
+        using var hitsOwner = (global::Godot.Collections.Array)hits;
+        bool changed = false;
+        foreach (var hit in hits)
+        {
+            if (hit["collider"].AsGodotObject() is not StaticBody3D solid || !school.IsAncestorOf(solid))
+                return false;
+            if (solid == baseBody)
+            {
+                changed |= old.Y < -.01f;
+                continue;
+            }
+            var wall = solid.GetParent().Name.ToString();
+            if ((solid.Name == "SchoolFurnitureBody" && old.X > -6.2f) ||
+                wall.StartsWith("RoomWall_", StringComparison.Ordinal) ||
+                wall.StartsWith("CorridorWall", StringComparison.Ordinal) || wall == "WashroomBack")
+                changed = true;
+            else return false;
+        }
+        if (!changed) return false;
+
+        // Prefer the same horizontal position if just the foundation moved.
+        // Otherwise use the clear central aisle, never a desk or the landing.
+        foreach (var point in new[] { new Vector3(old.X, 0, old.Z), new Vector3(0, 0, 3.98f),
+                     new Vector3(-1.96f, 0, 3.98f), new Vector3(1.96f, 0, 3.98f) })
+        {
+            var at = school.ToGlobal(point);
+            using var ray = PhysicsRayQueryParameters3D.Create(at + Vector3.Up*.08f,
+                at - Vector3.Up*.05f, player.CollisionMask, exclude);
+            using var support = space.IntersectRay(ray);
+            if (support.Count == 0 || support["collider"].AsGodotObject() != baseBody ||
+                support["normal"].AsVector3().Dot(Vector3.Up) < .999f) continue;
+            var candidate = support["position"].AsVector3() + Vector3.Up*.003f;
+            if (!player.CanStandAt(candidate)) continue;
+            feet = candidate;
+            return true;
+        }
+        return false;
     }
 
     private IEnumerable<Action> BuildSchoolInteriorJobs(Node3D school, Material outer, Material trim)

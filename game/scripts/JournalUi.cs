@@ -603,7 +603,8 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         if (IsInstanceValid(_photoWorldHintButton))
         {
             _photoWorldHintButton.Visible = false;
-            _photoWorldHintButton.Text = _bridge?.ResolveText("urman.fullgame:text/pw-hint-show") ?? string.Empty;
+            _photoWorldHintButton.Text = _bridge is { IsPhotoWorldsCampaign: true } bridge
+                ? bridge.ResolveText("urman.fullgame:text/pw-hint-show") : string.Empty;
         }
         if (IsInstanceValid(_photoWorldHintText))
         {

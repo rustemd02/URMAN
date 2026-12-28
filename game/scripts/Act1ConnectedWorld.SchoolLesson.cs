@@ -177,15 +177,98 @@ public partial class Act1ConnectedWorld
         open.Hide();
         var action=LessonAction(owner,workbook?"Workbook":"StudentBook",workbook?"Open the workbook":"Open the book",
             new(0,.027f,0),new(.20f,.052f,.293f));
+        var ray=action.GetNode<CollisionShape3D>("SurfaceRay");
+        var footprint=(BoxShape3D)ray.Shape;
+        var pageView=new CanvasLayer { Name="Reading", Layer=2, Visible=false };
+        owner.AddChild(pageView);
+        var pageArt=LessonReadingView(pageView,workbook,text,right);
         int page=0;
+        var watch=new Act1FacilityPresentation { Name="ReadingDistance" };
+        owner.AddChild(watch);
+        watch.SetPhysicsProcess(false);
+        double offPage=0;
+
+        void ShowPage(int next)
+        {
+            page=next;
+            offPage=0;
+            closed.Visible=page==0;
+            open.Visible=page!=0;
+            script.Visible=page==2;
+            // Keep the entire open spread responsive, including the left page.
+            ray.Position=page==0 ? Vector3.Zero : Vector3.Left*.098f;
+            footprint.Size=new(page==0 ? .20f : .396f,.052f,.293f);
+            action.Prompt=page==0?(workbook?"Open the workbook":"Open the book"):page==1?"Read the transcript":"Close the book";
+            pageArt.Visible=page==1;
+            pageView.Visible=page!=0;
+            watch.SetPhysicsProcess(page!=0);
+        }
+        void FitPage()
+        {
+            var viewport=GetViewport().GetVisibleRect().Size;
+            var scale=Mathf.Min(viewport.X*.91f/960f,viewport.Y*.727f/720f);
+            pageView.Scale=Vector2.One*scale;
+            pageView.Offset=(viewport*new Vector2(.5f,.4f)-new Vector2(480,360)*scale).Round();
+        }
+        watch.Tick=delta=>
+        {
+            // Leave all movement and input with the player. Looking up puts the
+            // book down and restores the ordinary prompt for the next object.
+            if(!owner.IsVisibleInTree() || !FacilityExteriorActive
+                || LifePlayer() is not {ModalOpen:false} player)
+            {
+                ShowPage(0);
+                return;
+            }
+            // A step or a stance change can briefly take the ray off the paper.
+            offPage=player.PeekRayTarget()==action ? 0 : offPage+delta;
+            if(offPage>.14) ShowPage(0);
+            else FitPage();
+        };
         action.PresentationRepeat=()=>
         {
-            page=(page+1)%3;
+            FitPage();
+            ShowPage((page+1)%3);
             UiFoley.PlayWorld(owner,owner.GlobalPosition,page==0?"book_close":"page",-14,4f,1.3f);
-            closed.Visible=page==0;open.Visible=page>0;script.Visible=page==2;
-            action.Prompt=page==0?(workbook?"Open the workbook":"Open the book"):page==1?"Read the transcript":"Close the book";
-            if(page==2) LessonHint(workbook?"A lamb on a hill. Then a red postbox.":"A maple leaf in Canada. A wooden boomerang from Sydney.");
         };
+    }
+
+    private static TextureRect LessonReadingView(CanvasLayer layer,bool workbook,string text,string right)
+    {
+        // The small 3D print remains on the desk. Use the same press artwork
+        // and transcript at viewport resolution, independent of 3D render scale.
+        void Strip(Vector2 pos,Vector2 size,string hex) =>
+            layer.AddChild(new ColorRect {Position=pos,Size=size,Color=new(hex),MouseFilter=Control.MouseFilterEnum.Ignore});
+        void Type(string copy,Font font,int size,Vector2 at,string colour)
+        {
+            var label=new Label {Text=copy,Position=at,MouseFilter=Control.MouseFilterEnum.Ignore};
+            label.AddThemeFontOverride("font",font);
+            label.AddThemeFontSizeOverride("font_size",size);
+            label.AddThemeColorOverride("font_color",new Color(colour));
+            label.AddThemeConstantOverride("line_spacing",5);
+            layer.AddChild(label);
+        }
+        Strip(new(-5,9),new(978,727),"160e0680");
+        Strip(new(-6,-5),new(972,736),workbook?"be603c":"164444");
+        Strip(new(0,0),new(960,725),"d7bb8e");
+        Strip(new(0,0),new(960,720),"fff5dc");
+        var titleEnd=text.IndexOf('\n');
+        Type(text[..titleEnd],UrmanUiTheme.DisplayFont,32,new(40,54),"184844");
+        Type("Listening notes",UrmanUiTheme.HandBoldFont,43,new(521,42),"9a411f");
+        foreach(int x in new[]{40,521}) Strip(new(x,109),new(395,3),"c96943");
+        Type(text[(titleEnd+2)..],UrmanUiTheme.BodyFont,30,new(40,154),"243934");
+        Type(right,UrmanUiTheme.BodyFont,30,new(521,154),"243934");
+        Type("Elsewhere",UrmanUiTheme.TitleFont,38,new(40,630),"87401d");
+        Type(workbook?"Workbook   /   02":"Student’s Book   /   01",UrmanUiTheme.ItalicFont,25,new(521,642),"184844");
+        var print=new TextureRect {Name="IllustratedPages",Texture=GD.Load<Texture2D>(
+            workbook?"res://assets/school18/postcards.png":"res://assets/school18/spread.png"),
+            ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize, Size=new(960,720),
+            MouseFilter=Control.MouseFilterEnum.Ignore};
+        layer.AddChild(print);
+        Strip(new(467,0),new(26,720),"63452c0a");
+        Strip(new(474,0),new(12,720),"63452c12");
+        Strip(new(479,0),new(2,720),"63452c50");
+        return print;
     }
 
     private static Label3D LessonRadio(Node3D radio)

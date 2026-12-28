@@ -777,6 +777,18 @@ public partial class RuntimeBridge : Node
                 throw new InvalidDataException("The loaded held item is blocked in the compacted house.");
             GD.Print($"act1-loaded-house-migration: compact-footprint from={original.Position} to={houseFeet}");
         }
+        if (!projectedPhoto && !placedAtNivaArrival && save.CurrentZone.Value == "village_day"
+            && !player.VehicleControlled && !player.FitsRestoredPose()
+            && GetTree().GetFirstNodeInGroup("act1_connected_world") is Act1ConnectedWorld schoolWorld
+            && schoolWorld.TryResolveLegacySchoolFeet(player, out var schoolFeet))
+        {
+            var original = player.CapturePortableTransform();
+            player.ApplyPortableTransform(new PlayerTransform(new(schoolFeet.X, schoolFeet.Y, schoolFeet.Z), original.RotationDegrees));
+            await ProjectPhysicalWorldAsync();
+            if (GetTree().GetFirstNodeInGroup("carry_coordinator") is CarryCoordinator { HeldItem: not null, HasValidHeldPose: false })
+                throw new InvalidDataException("The loaded held item is blocked in the rebuilt school.");
+            GD.Print($"act1-loaded-school-migration: from={original.Position} to={schoolFeet}");
+        }
         // A valid small-space save may require crouching. Reject the placement
         // only when even that real capsule cannot fit after the world is restored.
         if (!player.VehicleControlled && !player.FitsRestoredPose())
