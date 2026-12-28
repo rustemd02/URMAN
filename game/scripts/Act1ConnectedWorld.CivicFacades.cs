@@ -85,7 +85,7 @@ public partial class Act1ConnectedWorld
         var dark = Mat("30363a", "metal");
         var stone = Mat("716e64", "stone_foundation");
         var lamp = OfficeGlow("ffcc83", .72f);
-        Finish(school, 20, 11, 3.4f, 16, "ae5741", spruce);
+        Finish(school, SchoolPlan.Width, SchoolPlan.Depth, SchoolPlan.Height, 16, "ae5741", spruce);
         Finish(club, 16, 12, 4.2f, 12, "246568", wine);
         BuildManorPortico(office);
         Finish(post, 9, 7, 3.1f, 28, "547c98", blue);
@@ -93,7 +93,7 @@ public partial class Act1ConnectedWorld
         void Finish(Node3D house, float width, float depth, float height, float pitch, string tint, Material accent)
         {
             var j = new CivicJoinery(house);
-            var wall = CivicCladding(house, tint, house == school);
+            var wall = house == school ? SchoolBrick() : CivicCladding(house, tint, false);
             var x = width / 2;
             var z = depth / 2;
             var slope = Mathf.DegToRad(pitch);
@@ -108,6 +108,8 @@ public partial class Act1ConnectedWorld
                 if (name.EndsWith("Skin")) mesh.MaterialOverride = wall;
                 if (name.StartsWith("FrameO")) mesh.MaterialOverride = house == school ? spruce : ivory;
                 if (!name.StartsWith("Glass")) continue;
+                // The school already has projecting brick arches on its front.
+                if (house == school && mesh.GetParent().Name == "FrontWall") continue;
                 var pane = mesh.Mesh.GetAabb().Size;
                 var frame = (Node3D)mesh.GetParent();
                 var local = frame.Transform * mesh.Position;
@@ -179,7 +181,7 @@ public partial class Act1ConnectedWorld
                 {
                     j.Part(dark,new(2.94f,.49f,.07f),new(0,ridge+.33f,s*.86f));
                     for (var i=-4;i<=4;i++) j.Part(ivory,new(.055f,.55f,.07f),new(i*.35f,ridge+.33f,s*.91f));
-                    j.Part(spruce,new(2.7f,.8f,.095f),new(0,3.14f,s*(z+.052f)));
+                    if (s>0) j.Part(spruce,new(2.7f,.8f,.095f),new(0,3.14f,z+.052f));
                     for(var k=0;k<4;k++)
                         j.Part(ivory,new(.24f,.2f,.12f),new(s*(x-.13f),.32f+k*.82f,z+.072f));
                 }

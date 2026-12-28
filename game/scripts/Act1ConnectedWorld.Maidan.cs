@@ -49,7 +49,7 @@ public partial class Act1ConnectedWorld
                 lights.Festoon(house.ToGlobal(new(side * 1.94f, y, z)),
                     house.ToGlobal(new(side * span, y, z)), front, seed);
         }
-        Trim("OldSchool", 9.9f, 3.45f, 5.5f, 2);
+        Trim("OldSchool", 11.9f, 3.45f, 5.64f, 2);
         Trim("HouseOfCulture", 7.9f, 4.25f, 6f, 5);
         Trim("PostOffice", 4.42f, 3.16f, 3.5f, 3);
         var root = new Node3D { Name = "MaidanLights" };

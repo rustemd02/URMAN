@@ -653,9 +653,21 @@ public partial class Act1ConnectedWorld
                 Roughness = 1, MetallicSpecular = 0, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic };
             paper.SetMeta("assetSource", image);
         }
-        else if (slug == "school-transport-notice" || slug == "school-staff-note" || slug == "council-sabantuy-poster")
+        else if (slug is "school-transport-notice" or "school-staff-note")
         {
-            var cell = slug == "school-transport-notice" ? 0 : slug == "school-staff-note" ? 1 : 2;
+            paper.MaterialOverride = LessonPaper("fff6df");
+            paper.SetMeta("sourceDocumentId","urman.chapter1:document/"+slug);
+            var staff = slug == "school-staff-note";
+            var excerpt = staff
+                ? "Если переснимаете фотографию,\nпереверните её и снимите оборот тоже.\nДержите обе стороны вместе.\n\nОригиналы верните, пожалуйста,\nкаждый в свой конверт."
+                : "Школьный автобус останавливается\nу съезда в деревню. Просим оставить\nместо для разворота.\n\nДля школьного альбома нужны подписи\nк фотографиям. Копии и конверты\nможно найти в учительской.";
+            var ink = DiscoveryLabel(mount,"Excerpt",excerpt,new(0,-size.Y*.076f,.019f),size.X/1580f);
+            if (staff) ink.Font = UrmanUiTheme.HandFont;
+            ink.Modulate = new Color(staff?"2c4257":"383933");
+        }
+        else if (slug == "council-sabantuy-poster")
+        {
+            const int cell = 2;
             paper.MaterialOverride = CivicSurfaceLibrary.Face("quest_papers_v2_atlas.png",2,2,cell);
             paper.SetMeta("sourceDocumentId","urman.chapter1:document/"+slug);
         }
@@ -666,10 +678,10 @@ public partial class Act1ConnectedWorld
             // The readable title uses the content record; ruled lines are merely
             // the physical paper surface. Opening it presents the complete source.
             var title = PublicText(mount, "DocumentTitle", "urman.chapter1:document/" + slug,
-                new(0, size.Y * .30f, .020f), Math.Min(.0011f, size.X / 560f), true);
+                new(0, size.Y * .30f, .020f), slug.StartsWith("school-",StringComparison.Ordinal) ? size.X/920f : Math.Min(.0011f, size.X / 560f), true);
             title.Modulate = Color.FromHtml("3c443c");
-            if (slug is "school-transport-notice" or "school-staff-note" or "council-sabantuy-poster") title.Visible = false;
-            for (var row = 0; title.Visible && slug != "council-village-plan" && row < 5; row++)
+            if (slug == "council-sabantuy-poster") title.Visible = false;
+            for (var row = 0; title.Visible && slug is not ("council-village-plan" or "school-staff-note" or "school-transport-notice") && row < 5; row++)
                 PublicBox(mount, "WrittenLine" + row, new(size.X * (.75f - row % 2 * .13f), .002f, .001f),
                     new(-size.X * .03f, size.Y * .08f - row * size.Y * .105f, .021f), "8d8977", "paper");
         }

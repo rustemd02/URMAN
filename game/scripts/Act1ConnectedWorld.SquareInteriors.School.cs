@@ -13,21 +13,27 @@ public partial class Act1ConnectedWorld
     // are also waypoints for the existing school-copy and return journeys.
     private static class SchoolPlan
     {
-        public const float Width = 20f, Depth = 11f, Height = 3.4f, Wall = .35f;
+        public const float Width = 24f, Depth = 11f, Level = 3.8f, Height = 2*Level, Wall = .35f;
         public const float HalfX = Width * .5f - Wall, HalfZ = Depth * .5f - Wall;
         public const float CorridorZ = 2.9f, Partition = .16f, DoorWidth = 1.10f, DoorHeight = 2.20f;
         public const float EntranceWidth = 1.7f, EntranceHeight = 2.45f;
-        public const float StaffWall = -6.2f, ClassWall = -.5f, MuseumWall = 5.2f;
-        public const float StaffDoor = -7.8f, JuniorDoor = -2.5f, SeniorDoor = 2.5f, MuseumDoor = 6.4f;
+        public const float StaffDoor = -7.8f, MuseumDoor = 6.4f;
         public const float DeskHeight = .74f;
         public static readonly Vector3 StaffDesk = new(-8f, DeskHeight, -3.9f);
         public static readonly Vector3 Staff = new(-7f, 0, -2.65f);
-        public static readonly (float X, string Name, string Id, string Title)[] Doors =
+        public static readonly (float X, string Name, string Id, string Title)[] Ground =
         [
-            (StaffDoor, "SquareSchoolStaffDoor", "square/school/staff", "Учительская"),
-            (JuniorDoor, "SquareSchoolClassADoor", "square/school/class-1-4", "1–4 класс"),
-            (SeniorDoor, "SquareSchoolClassBDoor", "square/school/class-5-9", "5–9 класс"),
-            (MuseumDoor, "SquareSchoolMuseumDoor", "square/school/museum", "Мәктәп почмагы\nШкольный уголок")
+            (StaffDoor, "Staff", "staff", "Учительская"),
+            (-4.55f, "Director", "director", "Директор"),
+            (3.86f, "Washroom", "washroom", "Санузел"),
+            (MuseumDoor, "Museum", "museum", "Мәктәп почмагы\nШкольный уголок"),
+            (9.6f, "Gym", "gym", "Спортзал")
+        ];
+        public static readonly (float X, string Name, string Id, string Title)[] Upper =
+        [
+            (-9.45f, "ClassA", "class-1-4", "1–4 класс"),
+            (-5.08f, "ClassB", "class-5-9", "Татар теле"),
+            (5.45f, "English", "english", "English")
         ];
     }
 
@@ -37,39 +43,46 @@ public partial class Act1ConnectedWorld
         const float corridorZ = SchoolPlan.CorridorZ, partition = SchoolPlan.Partition;
         var firstInteriorChild = school.GetChildCount();
         const float ix = SchoolPlan.HalfX, iz = SchoolPlan.HalfZ;
-        // P2: warm cream over Soviet school green; the corridor takes a taller green band.
-        var cream = Mat("ebe2c8", "wall_institution");
-        var wallDado = PainterlyMaterialLibrary.ForDadoWall("ebe2c8", "759a80", 1.4f);
-        var mint = PainterlyMaterialLibrary.ForDadoWall("e3e5c9", "6c8f78", 1.5f);
+        var cream = Mat("f2eadc", "wall_institution");
+        var wallDado = PainterlyMaterialLibrary.ForDadoWall("f5eddf", "dec6a7", 1.36f);
         var body = SBody(school, "SchoolFurnitureBody");
         school.SetMeta("footstepSurface", "herringbone_parquet");
         school.SetMeta("woodCreak", true);
         school.SetMeta("interiorHalfSize", new Vector2(ix, iz));
         school.SetMeta("interiorCeiling", h);
-        school.SetMeta("storeys", 1);
+        school.SetMeta("storeys", 2);
         InteriorReflectionProbes.Add(school, "SchoolReflectionProbe", new(0, h * .5f, 0), new(ix * 2, h, iz * 2));
         AddHallTrim(school, "SchoolHall", ix, iz, h, front: false);
         var front = new List<Opening> { new(0, 0, SchoolPlan.EntranceWidth, SchoolPlan.EntranceHeight, Door: true) };
         var back = new List<Opening>();
-        foreach (var x in new[] { -8f, -5f, -2.5f, 2.5f, 5f, 8f })
-            front.Add(new(x, .81f, 1.74f, 1.98f, Lit: true));
-        // A pair of tall windows per classroom. The back wall is rotated
-        // by 180 degrees, so its local X runs in reverse.
-        foreach (var (x, width) in new[] { (-8f, 1.48f), (-4.65f, 1.76f), (-2.05f, 1.76f),
-                     (.99f, 1.76f), (3.71f, 1.76f), (7.5f, 1.6f) })
-            back.Add(new(-x, .88f, width, 1.86f));
-        var frontWall = SWall(school, "FrontWall", new(0, 0, d*.5f-t*.5f), 0, w, h, t, outer, wallDado, trim, front);
-        SWall(school, "BackWall", new(0, 0, -d*.5f+t*.5f), 180, w, h, t, outer, wallDado, trim, back);
-        SWall(school, "EastWall", new(w*.5f-t*.5f, 0, 0), 90, d-t*2, h, t, outer, wallDado, trim,
-            new List<Opening> { new(-3.9f, 1.1f, 1.0f, 1.4f), new(3.1f, 1.1f, 1.15f, 1.4f) });
-        SWall(school, "WestWall", new(-w*.5f+t*.5f, 0, 0), -90, d-t*2, h, t, outer, wallDado, trim,
-            new List<Opening> { new(-1.5f, 1.1f, 1.15f, 1.4f) });
-        Superorganism.Paint(school, new(w*.5f+.009f, 1.65f, .32f), 90, -4, 4.12f,
-            "КТО СТЁР ДОСКУ?\nСУПЕРОРГАНИЗМ");
-        Superorganism.Paint(school, new(-w*.5f-.009f, 1.73f, 2.1f), -90, 4, 3.45f,
-            "Я ВЕРЮ В СУПЕРОРГАНИЗМ");
-        Superorganism.Note(school, new(-1.22f, 1.48f, d*.5f+.004f), new(0, 0, -4), .48f,
-            "Нас в классе 12.\nОн поднял\nтринадцатую руку.", "Кто дежурный?\nСуперорганизм.\nОпять.");
+        foreach (float x in new[]{ -10.35f,-7.95f,-5.35f,-2.83f,2.83f,5.35f,7.95f,10.35f })
+            foreach(float y in new[]{0f,SchoolPlan.Level})
+                front.Add(new(x,y+.86f,1.58f,2.14f));
+        front.Add(new(0,4.60f,SchoolPlan.EntranceWidth,2.31f));
+        var frontWall = SWall(school, "FrontWall", new(0,0,(d-t)*.5f),0,w,h,t,outer,wallDado,trim,front);
+        var rear = new Node3D { Name="GardenStorey", Position=Vector3.Up*SchoolPlan.Level };
+        school.AddChild(rear);
+        // Keep different floor plans independent. The staircase has its own continuous
+        // rear wall, so the intermediate landing sees an uninterrupted window reveal.
+        foreach (float x in new[]{ -1.72f,0f,1.72f })
+        {
+            back.Add(new(x,2.05f,1.28f,2.10f));
+            back.Add(new(x,5.10f,1.28f,1.80f));
+        }
+        SWall(school,"BackWall",new(0,0,-(d-t)*.5f),180,5.6f,h,t,outer,wallDado,trim,back);
+        void Rear(Node3D owner, float centre, params (float x,float width)[] windows) =>
+            SWall(owner,centre<0?"WestGarden":"EastGarden",new(centre,0,-(d-t)*.5f),180,9.2f,
+                SchoolPlan.Level,t,outer,wallDado,trim,windows.Select(p=>new Opening(centre-p.x,.88f,p.width,2.11f)).ToArray());
+        Rear(school,-7.4f,(-10.52f,1.52f),(-8.51f,1.52f),(-4.55f,1.8f));
+        Rear(school,7.4f,(4.04f,1.72f),(6.52f,1.72f));
+        Rear(rear,-7.4f,(-10.52f,1.52f),(-8.51f,1.52f),(-6.12f,1.52f),(-3.98f,1.52f));
+        Rear(rear,7.4f,(4.04f,1.72f),(6.52f,1.72f),(9.77f,2.20f));
+        SWall(school,"EastWall",new((w-t)*.5f,0,0),90,2*iz,h,t,outer,wallDado,trim,
+            [new(-4,1,1.2f,1.98f),new(-4,4.8f,1.2f,1.98f),new(-1.55f,2.7f,1.55f,3.8f),new(.94f,2.7f,1.55f,3.8f),new(3.55f,2.7f,1.55f,3.8f)]);
+        SWall(school,"WestWall",new(-(w-t)*.5f,0,0),-90,2*iz,h,t,outer,wallDado,trim,
+            [new(-1.23f,1.1f,1.5f,1.86f),new(4,1,1.2f,1.98f),new(4,4.8f,1.2f,1.98f)]);
+        yield return () => SchoolMasonry(school,front,outer);
+        yield return () => SchoolYard(school);
         // Painted red-brown floor boards: the same textured planking, tinted.
         var floorPaint = (StandardMaterial3D)CivicSurfaceLibrary.Parquet().Duplicate();
         floorPaint.AlbedoColor = new Color(1f, .66f, .52f);
@@ -78,43 +91,54 @@ public partial class Act1ConnectedWorld
         floorPaint.MetallicSpecular = .25f;
         CivicSurfaceLibrary.Floor(school, "GroundFloor", new(ix*2, iz*2), new(0,.002f,0)).MaterialOverride = floorPaint;
         SBox(school, null, "SchoolCeiling", new(ix*2,.08f,iz*2), new(0,h-.04f,0), cream, shadow:false);
-        var corridorWall = SWall(school, "CorridorWall0", new(0,0,corridorZ), 0, ix*2, h, partition, mint, wallDado, trim,
-            SchoolPlan.Doors.Select(door => new Opening(door.X, 0, SchoolPlan.DoorWidth, SchoolPlan.DoorHeight, Door: true)).ToArray());
-        ToneWallSkins(corridorWall);
-        var rail = Mat("efe6cc", "wood_painted_trim");
-        void Run(float left, float right)
+        var upper = new Node3D { Name="UpperSchool", Position=Vector3.Up*SchoolPlan.Level };
+        school.AddChild(upper);
+        var upstairsBody = SBody(upper,"UpperFurniture");
+        void Divide(Node3D owner, float x, float start=-iz, float end=corridorZ-partition*.5f) =>
+            ToneWallSkins(SWall(owner,"RoomWall_"+x,new(x,0,(start+end)*.5f),90,end-start,SchoolPlan.Level,
+                partition,wallDado,wallDado,trim,Array.Empty<Opening>()));
+        void Rooms(Node3D owner,bool upstairs)
         {
-            SBox(school, null, $"CorridorDadoRail{left}", new(right-left,.052f,.036f),
-                new((left+right)*.5f,1.53f,corridorZ + partition*.5f+.018f), rail, shadow:false);
-            SBox(school, null, $"CorridorSkirt{left}", new(right-left,.12f,.025f),
-                new((left+right)*.5f,.06f,corridorZ + partition*.5f+.0125f), Mat("4b6155","wood_painted_trim"), shadow:false);
+            var doors = upstairs ? SchoolPlan.Upper : SchoolPlan.Ground;
+            foreach (int side in new[]{-1,1})
+            {
+                float middle=side*(ix+2.72f)*.5f;
+                var group=doors.Where(p=>p.X*side>0).ToArray();
+                var wall=SWall(owner,"CorridorWall"+side,new(middle,0,corridorZ),0,ix-2.72f,SchoolPlan.Level,partition,
+                    wallDado,wallDado,trim,group.Select(p=>new Opening(p.X-middle,0,SchoolPlan.DoorWidth,SchoolPlan.DoorHeight,Door:true)).ToArray());
+                ToneWallSkins(wall);
+                foreach(var door in group)
+                {
+                    SchoolRoomPlate(owner,door.Title,new(door.X,2.43f,corridorZ+.104f));
+                    var leaf = SquareInteriorDoor(wall,"SquareSchool"+door.Name+"Door","square/school/"+door.Id,door.X-middle,
+                        SchoolPlan.DoorWidth,SchoolPlan.DoorHeight,partition,-1,-1,.90f);
+                    SchoolPanels(leaf);
+                    if (door.Name=="English") EnglishSnowflakes(leaf.Hinge);
+                }
+                Divide(owner,side*2.8f);
+            }
+            Divide(owner,7.8f);
+            Divide(owner,upstairs?-7.3f:-6.2f);
+            if(!upstairs)
+            {
+                Divide(owner,4.9f,-1.08f);
+                SWall(owner,"WashroomBack",new(3.85f,0,-1),0,1.94f,SchoolPlan.Level,partition,
+                    wallDado,wallDado,trim,Array.Empty<Opening>());
+            }
         }
-        var start = -ix;
-        foreach (var door in SchoolPlan.Doors)
-        {
-            Run(start, door.X - SchoolPlan.DoorWidth * .5f);
-            start = door.X + SchoolPlan.DoorWidth * .5f;
-            CivicSurfaceLibrary.Sign(school, door.Title, new(door.X, 2.46f, corridorZ + partition*.5f + .024f),
-                0, door.X == SchoolPlan.MuseumDoor ? new(1.05f,.33f) : new(.82f,.24f));
-        }
-        Run(start, ix);
-        const float roomEnd = corridorZ - partition*.5f;
-        foreach (var x in new[] { SchoolPlan.StaffWall, SchoolPlan.ClassWall, SchoolPlan.MuseumWall })
-            ToneWallSkins(SWall(school, "RoomWall0_"+x, new(x,0,(roomEnd-iz)*.5f), 90, roomEnd+iz,
-                h, partition, wallDado, wallDado, trim, Array.Empty<Opening>()));
-        foreach (var window in back)
-        {
-            var radiator = RuralPropModels.Radiator(school, "WindowRadiator0_"+(-window.X),
-                new(-window.X, .13f, -iz+.12f), 1.1f);
-            BatchSquareFurniture(radiator, "school-radiator:1.1");
-        }
-        var lamps = SchoolLights(school);
-        yield return () => BuildSchoolCloakroom(school, body);
-        yield return () => BuildSchoolStaffRoom(school, body);
-        yield return () => BuildClassroom(school, body, SchoolPlan.StaffWall+partition*.5f, SchoolPlan.ClassWall-partition*.5f, SchoolPlan.Doors[1].Title, junior:true);
-        yield return () => BuildClassroom(school, body, SchoolPlan.ClassWall+partition*.5f, SchoolPlan.MuseumWall-partition*.5f, SchoolPlan.Doors[2].Title, junior:false);
+        yield return () => Rooms(school,false);
+        yield return () => Rooms(upper,true);
+        yield return () => BuildSchoolStairs(school,body,floorPaint);
+        yield return () => BuildSchoolCloakroom(school,body);
+        yield return () => BuildSchoolStaffRoom(school,body);
+        yield return () => BuildSchoolFacilities(school,body);
         yield return () => BuildSchoolMuseum(school,body);
-        yield return () => BuildSchoolDoorSet(school,frontWall,corridorWall,lamps);
+        yield return () => BuildSchoolClassrooms(upper,upstairsBody);
+        yield return () => BuildEnglishRoom(upper,upstairsBody);
+        yield return () => EnglishLesson(upper);
+        yield return () => EnglishFlowers(upper,upstairsBody);
+        yield return () => SchoolGallery(upper,upstairsBody);
+        yield return () => BuildSchoolDoorSet(school,frontWall,SchoolLights(school));
         var rangedInteriorVisuals = 0;
         void ApplyInteriorRange(GeometryInstance3D visual)
         {
@@ -132,7 +156,7 @@ public partial class Act1ConnectedWorld
             // Keep the wall/opening assembly and room envelope available at every
             // distance. The range applies only to interior detail created below it.
             if (name is "FrontWall" or "BackWall" or "EastWall" or "WestWall"
-                or "CorridorWall0" or "GroundFloor" or "SchoolCeiling"
+                or "WestGarden" or "EastGarden" or "GardenStorey" or "GroundFloor" or "SchoolCeiling" or "BrickRelief"
                 || name.StartsWith("RoomWall0_", StringComparison.Ordinal))
                 continue;
 
@@ -141,7 +165,7 @@ public partial class Act1ConnectedWorld
                 ApplyInteriorRange(visual);
         }
         school.SetMeta("distanceRangedInteriorVisualCount", rangedInteriorVisuals);
-        school.SetMeta("interior", "single-storey school; combined classes, staff tea corner and ground-floor museum");
+        school.SetMeta("interior", "school with two floors, language rooms and a double-height gym");
         AttachSquareShellOccluder(school);
     }
 
@@ -150,7 +174,7 @@ public partial class Act1ConnectedWorld
         var switched = new List<VisualInstance3D>();
         var milkGlass = OfficeGlow(VillageSeason.Autumn || VillageSeason.Cozy ? "ffdda4" : "fff2cd", 1.25f);
         var enamel = RuralPropMaterials.Surface("steel", "e5e3d4");
-        const float y = SchoolPlan.Height - .214f;
+        const float y = SchoolPlan.Level - .414f;
         void Batten(string name, float x, float z, float spread, bool shadow = false)
         {
             // Light is directed straight down. Its cone fits the room even on
@@ -185,9 +209,12 @@ public partial class Act1ConnectedWorld
         };
         school.AddChild(deskBounce);
         switched.Add(deskBounce);
-        Batten("JuniorLamp", -3.35f, -1.26f, 2.66f);
-        Batten("SeniorLamp", 2.35f, -1.26f, 2.66f);
-        Batten("MuseumLamp", 7.46f, -2.96f, 2.06f, shadow:true);
+        Batten("DirectorLamp", -4.55f, -1.26f, 2.66f);
+        Batten("ArchiveLamp", -10.15f, -.3f, 1.9f);
+        switched.Add(SchoolBounce(school,new(-9.55f,2.31f,-2.36f),1.34f,4.27f));
+        switched.Add(SchoolBounce(school,new(-4.3f,2.42f,-.5f),1.03f,3.54f));
+        switched.Add(SchoolBounce(school,new(6.35f,2.26f,.64f),.93f,2.88f));
+        Batten("MuseumLamp", 6.46f, -2.96f, 2.06f, shadow:true);
         Batten("PhotographLamp", -5.55f, 4.05f, 1.03f);
         Batten("EntryLamp", 0, 4.05f, 1.03f);
         Batten("MuseumDoorLamp", SchoolPlan.MuseumDoor, 4.05f, 1.03f);
@@ -207,7 +234,7 @@ public partial class Act1ConnectedWorld
 
         // The bench moves into the bay between the senior classroom and
         // museum. Children can change shoes here without blocking the entrance.
-        var rail = new Node3D { Name = "Cloakroom", Position = new(4.44f,0,corridorZ+.115f) };
+        var rail = new Node3D { Name = "Cloakroom", Position = new(-10.06f,0,corridorZ+.115f) };
         school.AddChild(rail);
         var wood = RuralPropMaterials.Surface("wood", "9e7956");
         var hooks = RuralPropMaterials.Surface("zinc", "686866");
@@ -248,15 +275,12 @@ public partial class Act1ConnectedWorld
         var bench = RuralPropModels.Bench(school, "CloakBench", new(rail.Position.X,0,corridorZ+.45f), 0, 2.16f, backrest:false);
         RuralPropGeometry.AttachMemberContacts(bench, body);
         BatchSquareFurniture(bench, "school-cloak-bench");
-        PublicDocument(school, "school-class-photo", new(-5.6f, 1.55f, corridorZ + .132f),
+        PublicDocument(school, "school-class-photo", new(-6.2f, 1.55f, corridorZ + .132f),
             Vector3.Zero, new(1.1f, .82f), image: "res://assets/images/school-class-2005.png");
-        PublicDocument(school, "school-transport-notice", new(.93f, 1.48f, corridorZ + .132f),
+        PublicDocument(school, "school-transport-notice", new(-3.36f, 1.48f, corridorZ + .132f),
             Vector3.Zero, new(.64f, .48f));
-        SPicture(school, "HonourBoard", new(8.23f,1.55f,corridorZ+.14f), 0, new(2.12f,.60f), null, "5f7462");
-        CivicSurfaceLibrary.Sign(school,"МАКТАУ ТАКТАСЫ\nДОСКА ПОЧЁТА",new(8.23f,2.24f,corridorZ+.105f),0,new(1.37f,.37f));
-        CivicSurfaceLibrary.Sign(school,"Часть рамок снята",new(8.23f,1.03f,corridorZ+.105f),0,new(.81f,.15f));
         // Pencil marks are a unique generated wood-face, kept on the actual jamb.
-        var marks = new Node3D { Name="HeightMarks",Position=new(SchoolPlan.JuniorDoor-SchoolPlan.DoorWidth*.5f+.045f,0,corridorZ+.10f) };school.AddChild(marks);
+        var marks = new Node3D { Name="HeightMarks",Position=new(SchoolPlan.StaffDoor-SchoolPlan.DoorWidth*.5f+.045f,0,corridorZ+.10f) };school.AddChild(marks);
         var growthMat=(StandardMaterial3D)CivicSurfaceLibrary.Face("craft_details_v1_atlas.png",2,4,6).Duplicate();
         growthMat.Uv1Scale=new(.28f/2,.976f/4,1);growthMat.Uv1Offset=new(.38f/2,(3+.012f)/4,0);
         CivicSurfaceLibrary.Paper(marks,"PencilGrowthMarks",new(.085f,.70f),new(0,1.04f,.003f),growthMat,0);
@@ -264,9 +288,9 @@ public partial class Act1ConnectedWorld
         SquareLook(school, "SchoolHeightMarks", "Осмотреть косяк", marks.Position + new Vector3(0, 1.05f, .1f), new(.205f, .88f, .18f),
             "Карандашные отметки роста на косяке: «М.» и «А.». Двое стояли рядом и спорили, кто выше. «М.» — выше на палец.");
         CivicSurfaceLibrary.Sign(school, "УРМАН КАМИЛЛӘРЕ — КАРА-УРМАН МӘКТӘБЕ",
-            new(-5.6f, 2.38f, corridorZ+.105f), 0, new(2.32f,.28f));
-        // Stable inspection ID remains, but this is now the end of the single-storey corridor.
-        SquareLook(school, "SchoolStairWindow", "Выглянуть в окно", new(9.4f, 1.9f, 3.9f), new(.5f, 1.5f, 1.4f),
+            new(-6.2f, 2.38f, corridorZ+.105f), 0, new(2.32f,.28f));
+
+        SquareLook(school, "SchoolStairWindow", "Выглянуть в окно", new(11.48f, 1.9f, 3.9f), new(.5f, 1.5f, 1.4f),
             "Из окна в конце коридора лес виден вплотную: ели стоят почти у ограды.");
     }
 
@@ -274,6 +298,9 @@ public partial class Act1ConnectedWorld
     {
         // The pushed-in chair keeps the sightline to the album clear.
         var table = SchoolPlan.StaffDesk;
+        ClassWindow(school,-10.52f,false,true);
+        ClassWindow(school,-8.51f,false,false);
+        StaffWorkstation(school,body);
         SDesk(school, body, "StaffDesk", new(table.X,0,table.Z), 0, 1.57f, .76f, table.Y);
         SChair(school, "StaffChair", new(-9.01f,0,-3.23f), 143f);
         var register = table + new Vector3(-.04f,0,.026f);
@@ -284,9 +311,9 @@ public partial class Act1ConnectedWorld
         journal.RotationDegrees = new(-90,0,0);
         PublicDocument(school, "school-staff-note", table + new Vector3(.438f,.013f,0), Vector3.Zero, new(.39f,.28f), flat:true);
         SquareLook(school, "SchoolRegister", "Осмотреть классный журнал", register + Vector3.Up*.052f, new(.335f,.094f,.25f),
-            "Классный журнал. На последней странице подряд одиннадцать фамилий. Раньше страницы кончались раньше, чем классы.");
+            "Классный журнал. На последней странице подряд одиннадцать фамилий. Между страницами засушен маленький кленовый лист.");
         BuildSchoolPhotoCopyRequest(school);
-        PublicShelf(school, "StaffBooks", new(-9.45f,0,.35f), 1.9f, 1.63f, .33f, yaw:-90);
+        PublicShelf(school, "StaffBooks", new(-11.45f,0,.35f), 1.9f, 1.63f, .33f, yaw:-90);
         SPicture(school, "StaffNotice", new(-6.30f, 1.7f, -2.4f), -90, new(.7f,.35f), null, "d9d0b8");
         SPicture(school, "CanteenMenu", new(-6.30f, 1.6f, -.4f), -90, new(.7f,.35f), null, "e8e2d0");
         var tea = new Vector3(-6.68f, SchoolPlan.DeskHeight, .01f);
@@ -549,98 +576,23 @@ public partial class Act1ConnectedWorld
         node.SetMeta("runtimeStateOwner", "RuntimeBridge campaign action; no local state write");
     }
 
-    private void BuildClassroom(Node3D school, StaticBody3D body, float x0, float x1, string title, bool junior)
-    {
-        // Children face +X, receiving daylight from the left (-Z). The
-        // writing surface, its casing and chalk tray share one local frame.
-        var board = new Node3D
-        {
-            Name = "TeachingWall_" + title, Position = new(x1,0,-2.16f), RotationDegrees = new(0,180,0)
-        };
-        school.AddChild(board);
-        const float boardX = .031f;
-        RuralPropGeometry.Block(board, "BoardBacking_" + title, new(.06f, 1.25f, 3.3f), new(boardX, 1.55f, -1.0f), RuralPropMaterials.Surface("wood"), .012f);
-        RuralPropGeometry.Block(board, "BoardSheet_" + title, new(.018f, 1.1f, 3.1f), new(boardX + .038f, 1.55f, -1.0f), RuralPropMaterials.Surface("steel", "304839"), .004f);
-        var boardMaterial = new StandardMaterial3D {
-            ResourceName = "SchoolChalkboardUniqueFace", Roughness = .9f, Metallic = 0,
-            AlbedoTexture = ResourceLoader.Load<Texture2D>(CivicSurfaceLibrary.Root + "chalkboard_lessons_v1_atlas.png"),
-            Uv1Scale = new(1,.5f,1), Uv1Offset = new(0,junior ? 0 : .5f,0) };
-        boardMaterial.SetMeta("surfaceUVContract", "one full unique bitmap on actual 3.1 x 1.1 m face; no repeated writing or painted frame");
-        RuralPropGeometry.Part(board, "Chalkboard_" + title, new QuadMesh { Size = new(3.1f, 1.1f) }, new(boardX + .048f, 1.55f, -1), boardMaterial, new(0, 90, 0));
-        // Varnished casing: top ledge and two side stiles stand proud of the slate so the board has depth.
-        var casing = RuralPropMaterials.Surface("wood", "e0b27c");
-        RuralPropGeometry.Block(board, "BoardLedge_" + title, new(.10f, .045f, 3.42f), new(boardX + .05f, 2.2f, -1.0f), casing, .008f);
-        foreach (var zs in new[] { -1f, 1f })
-            RuralPropGeometry.Block(board, $"BoardStile_{title}_{zs}", new(.06f, 1.25f, .11f), new(boardX + .05f, 1.55f, -1.0f + zs * 1.6f), casing, .006f);
-        var tray = RuralPropMaterials.Surface("metal");
-        RuralPropGeometry.Block(board, "ChalkTrayBase_" + title, new(.14f, .012f, 3f), new(boardX + .075f, .96f, -1), tray, .004f);
-        RuralPropGeometry.Block(board, "ChalkTrayLip_" + title, new(.012f, .035f, 3f), new(boardX + .14f, .973f, -1), tray, .004f);
-        RuralPropGeometry.Tube(board, "WhiteChalk_" + title, new(boardX + .09f, .972f, -.85f), new(boardX + .09f, .972f, -.76f), .005f, RuralPropMaterials.Surface("concrete", "fffdf5"), 12);
-
-        BatchSquareFurniture(board, "school-chalkboard");
-        var teacher = new Vector3(x1-.98f,0,.92f);
-        SDesk(school, body, "TeacherDesk_" + title, teacher, 90, 1.18f, .62f);
-        SChair(school, "TeacherChair_" + title, teacher + new Vector3(.49f,0,0), -90);
-        var height = junior ? .68f : .74f;
-        for (var row = 0; row < 3; row++)
-        for (var col = 0; col < 2; col++)
-        {
-            // Three double desks in each bank, 1.88 m between the two
-            // banks. Leave a transverse aisle behind the inward door sweep.
-            var x = x1 - 2.01f - row * 1.03f;
-            var z = col == 0 ? -3.32f : -.24f;
-            SDesk(school, body, $"PupilDesk_{title}_{row}{col}", new(x,0,z), -90, 1.2f,.54f,height);
-            SChair(school, $"PupilChair_{title}_{row}{col}", new(x-.445f,0,z-.30f), 90);
-            SChair(school, $"PupilChair2_{title}_{row}{col}", new(x-.445f,0,z+.30f), 90);
-        }
-        // The lower edge of the portrait and its caption must both clear the
-        // chalkboard. The map legend belongs below its own frame.
-        if (junior)
-        {
-            SPicture(school, "TukayPortrait_" + title, new(x1-.02f,2.77f,-1.16f), -90, new(.44f,.56f), null, "6b5a4a");
-            CivicSurfaceLibrary.Sign(school,"Габдулла Тукай",new(x1-.025f,2.35f,-1.16f),-90,new(.65f,.115f));
-        }
-        SPicture(school, "Map_" + title, new(x0+.022f,1.66f,-1.14f), 90, new(1.48f,1.02f), null, "a8b59a");
-        CivicSurfaceLibrary.Sign(school, junior ? "КАРТА · КАРА-УРМАН" : "ТАТАРСТАН",
-            new(x0+.022f,.98f,-1.14f), 90, new(.89f,.15f));
-        if (junior)
-        {
-            // The sixth card is the dark figure. Put the reading ray over
-            // the actual sheet, beyond the arc of the open classroom door.
-            var boardCentre = new Vector3(x0+1.32f, 1.6f, SchoolPlan.CorridorZ-SchoolPlan.Partition*.5f-.031f);
-            SBox(school,null,"DrawingMount",new(2.07f,1.05f,.04f),boardCentre,Mat("aa8760","wood_furniture"),shadow:false);
-            for (var i = 0; i < 6; i++)
-            {
-                var point = boardCentre + new Vector3((i%3-1)*.63f, i<3 ? -.225f : .225f, -.041f);
-                SPicture(school, $"Drawing{i}", point, 180, new(.44f,.31f), null, "a8c48a");
-                if (i == 5)
-                    SquareLook(school, "SchoolDrawings", "Осмотреть рисунки", point + Vector3.Forward*.06f, new(.50f,.39f,.16f),
-                        "Дети нарисовали лес: ёлки, снег, солнце. На одном листе у самой кромки стоит высокий тёмный человек. Подписи нет.");
-            }
-            CivicSurfaceLibrary.Sign(school,"УРМАН — балалар рәсемнәре\nЛес — рисунки детей",
-                boardCentre + new Vector3(0,.78f,0),180,new(1.58f,.29f));
-        }
-        // Leave the rear window reveal free and the chair backs clear.
-        PublicShelf(school, "ClassShelf_" + title, new(x0+.19f,0,-3.69f), 1.46f,1.6f,.32f,yaw:-90);
-    }
-
     private void BuildSchoolMuseum(Node3D school, StaticBody3D body)
     {
-        PublicShelf(school,"MuseumBooks",new(5.48f,0,-2.39f),1.85f,1.75f,.32f,yaw:-90);
+        PublicShelf(school,"MuseumBooks",new(3.06f,0,-2.6f),1.85f,1.75f,.32f,yaw:-90);
         // Keep the visitor on a continuous loop, with a place to turn at the
         // side window. An open-legged worktable replaces the central barrier.
-        SDesk(school,body,"MuseumTable",new(9.20f,0,.7f),90,1.48f,.64f);
-        SPicture(school,"MuseumEmptyFrame",new(9.625f,1.74f,.7f),-90,new(.90f,.65f),null,"b6ad98");
-        CivicSurfaceLibrary.Sign(school, "Снимок забрали для архива", new(9.625f,1.21f,.7f), -90, new(1.02f,.16f));
-        var linen = CivicSurfaceLibrary.HangingTextile(school,"MuseumTowel",new(.5f,1.2f),new(5.33f,1.7f,.7f),
+        SDesk(school,body,"MuseumTable",new(7.32f,0,.7f),90,1.48f,.64f);
+        SPicture(school,"MuseumEmptyFrame",new(7.704f,1.74f,.7f),-90,new(.90f,.65f),null,"b6ad98");
+        CivicSurfaceLibrary.Sign(school, "Снимок забрали для архива", new(7.704f,1.21f,.7f), -90, new(1.02f,.16f));
+        var linen = CivicSurfaceLibrary.HangingTextile(school,"MuseumTowel",new(.5f,1.2f),new(5.01f,1.7f,.7f),
             CivicSurfaceLibrary.Face("museum_towel_v1_basecolor.png",roughness:.97f));
         linen.RotationDegrees = new(0,90,0);
-        RuralPropGeometry.Tube(school,"TowelDisplayRod",new(5.33f,2.31f,.4f),new(5.33f,2.31f,1f),.012f,RuralPropMaterials.Surface("wood"));
+        RuralPropGeometry.Tube(school,"TowelDisplayRod",new(5.01f,2.31f,.4f),new(5.01f,2.31f,1f),.012f,RuralPropMaterials.Surface("wood"));
         foreach (var z in new[] {.415f,.985f})
-            RuralPropGeometry.Tube(school,"RodEnd",new(5.28f,2.31f,z),new(5.33f,2.31f,z),.01f,RuralPropMaterials.Surface("metal"),10);
+            RuralPropGeometry.Tube(school,"RodEnd",new(4.96f,2.31f,z),new(5.01f,2.31f,z),.01f,RuralPropMaterials.Surface("metal"),10);
 
         // Leave a maintenance gap between the glass case and the radiator.
-        var cabinet = new Node3D { Name = "MuseumCase", Position = new(7.5f,0,-4.25f) };
+        var cabinet = new Node3D { Name = "MuseumCase", Position = new(6.39f,0,-4.25f) };
         school.AddChild(cabinet);
         var glazing = new Node3D { Name = "CaseGlazing" };
         cabinet.AddChild(glazing);
@@ -685,31 +637,16 @@ public partial class Act1ConnectedWorld
         body.AddChild(new CollisionShape3D { Name = "CaseContact", Position = cabinet.Position+Vector3.Up*.55f,
             Shape = new BoxShape3D { Size = new(2f,1.10f,.68f) } });
         SquareLook(school,"SchoolMuseumCase","Осмотреть витрину",cabinet.Position+new Vector3(0,1f,0),new(2.1f,.8f,.8f),
-            "В витрине медали Сабантуя, вымпелы и значки. Дальше в ней пустое место: новые вещи сюда давно не приносили.");
-        SquareLook(school,"SchoolUpperWindow","Выглянуть в окно",new(9.4f,1.9f,-3.1f),new(.4f,1.3f,1.4f),
+            "В витрине медали Сабантуя, вымпелы и значки. Под вымпелом виден выцветший след от ленты.");
+        SquareLook(school,"SchoolUpperWindow","Выглянуть в окно",new(4.04f,1.9f,-4.98f),new(.4f,1.3f,1.4f),
             "За школьной оградой стоит тёмный лес — ровный, до самого неба. Ни одного огня.");
     }
 
-    // Entrance and classroom doors (author 2026-10-04). The entrance is a real
-    // double door opening outward under the porch canopy; the school's closure
-    // announcement is pinned to the left leaf and swings with it. Classroom
-    // doors open into their rooms, where the swing reaches no desk, drawing or
-    // shelf; the corridor side keeps its hooks, bench and wall notices clear.
-    private void BuildSchoolDoorSet(Node3D school, Node3D frontWall, Node3D corridorWall, List<VisualInstance3D> lamps)
+    // The pair of front leaves opens out under the porch canopy.
+    private void BuildSchoolDoorSet(Node3D school, Node3D frontWall, List<VisualInstance3D> lamps)
     {
-        var entrance = SquareInteriorDoor(frontWall, "SquareSchoolEntranceL", "square/school/entrance-l", 0, SchoolPlan.EntranceWidth, SchoolPlan.EntranceHeight, SchoolPlan.Wall, 1, -1, .75f);
-        SquareInteriorDoor(frontWall, "SquareSchoolEntranceR", "square/school/entrance-r", 0, SchoolPlan.EntranceWidth, SchoolPlan.EntranceHeight, SchoolPlan.Wall, 1, 1, .75f);
-        // The sheet is physical and moves with its leaf; the single readable copy
-        // of this text stays the existing school-transport-notice document, so the
-        // paper opens nothing and adds no journal entry.
-        var notice = CivicSurfaceLibrary.Paper(entrance.Hinge, "SquareSchoolEntranceNotice", new(.24f, .32f),
-            new(-.036f, 1.5f, .40f), CivicSurfaceLibrary.Face("quest_papers_v2_atlas.png", 2, 2, 0), .003f);
-        notice.RotationDegrees = new(0, -90, 3.5f);
-        notice.SetMeta("readableText", "Для родителей. Занятия в нашей школе прекращены: детей осталось мало. Оставшихся школьников возят учиться в соседнее село.");
-        notice.SetMeta("physicalDocumentPolicy", "announcement pinned on the entrance leaf; the single readable document remains urman.chapter1:document/school-transport-notice");
-        foreach (var door in SchoolPlan.Doors)
-            SquareInteriorDoor(corridorWall, door.Name, door.Id, door.X, SchoolPlan.DoorWidth,
-                SchoolPlan.DoorHeight, SchoolPlan.Partition, -1, -1, .90f);
+        SchoolPanels(SquareInteriorDoor(frontWall, "SquareSchoolEntranceL", "square/school/entrance-l", 0, SchoolPlan.EntranceWidth, SchoolPlan.EntranceHeight, SchoolPlan.Wall, 1, -1, .75f));
+        SchoolPanels(SquareInteriorDoor(frontWall, "SquareSchoolEntranceR", "square/school/entrance-r", 0, SchoolPlan.EntranceWidth, SchoolPlan.EntranceHeight, SchoolPlan.Wall, 1, 1, .75f));
         SquareLightSwitch(school, "SquareSchoolLightSwitch", "school-light", new(1.3f, 1.42f, 5.1375f), lamps);
         InstallMuseumBells(school);
         EnsureFacilityTick();

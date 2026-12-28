@@ -620,7 +620,8 @@ public partial class Act1DemoRoot
         if (!ObjectiveMarkerTargetAvailable(school, mission, endpoint: true)) return false;
         var local = school!.ToLocal(playerPosition);
         var connectedWorld = _main.ConnectedWorld;
-        // SquareInteriors.School owns the 20 x 11 shell, corridor wall Z2.9 and these four doors.
+        // SquareInteriors.School owns the two-storey 24 x 11 shell. Both corridors
+        // share the same door plane and the upper one bridges the central flight.
         const float corridorZ = 4.05f, staffX = -7.8f, roomSideZ = 2.35f, schoolFront = 5.5f;
         const float frontWallThickness = .35f;
         const float closedDoorStandoffZ = 7.35f;
@@ -628,8 +629,15 @@ public partial class Act1DemoRoot
         // The 1.15 m front windows leave only .45 m of centreline clearance
         // after the .35 m player radius; clear the wall plane before crossing piers.
         var safeLateralZ = schoolFront - frontWallThickness - playerRadius;
-        var inside = Mathf.Abs(local.X) < 9.65f && Mathf.Abs(local.Z) < 5.15f
-            && local.Y > -.2f && local.Y < 3.4f;
+        var inside = Mathf.Abs(local.X) < 11.65f && Mathf.Abs(local.Z) < 5.15f
+            && local.Y > -.2f && local.Y < 7.6f;
+        if (inside && (local.Y >= 3f || (Mathf.Abs(local.X) < 2.8f && local.Z < 2.82f)))
+        {
+            var descent = SchoolDescentWaypoint(local, corridorZ);
+            waypoint = school.ToGlobal(descent.Point);
+            label = descent.Label;
+            return true;
+        }
         var clearingEntrance = Mathf.Abs(local.X) <= .85f && local.Z >= 5.15f && local.Z < exitPorchZ
             && local.Y > -.2f && local.Y < 3.4f;
         if (schoolCopyGoal && !inside && !clearingEntrance
@@ -644,8 +652,8 @@ public partial class Act1DemoRoot
         }
         if (!schoolCopyGoal && !inside && !clearingEntrance) return false;
         if (!schoolCopyGoal) label = clearingEntrance ? "Выход из школы" : "Коридор к выходу";
-        // Between the two central classroom doors there is no bench to
-        // clear. Leave the corridor line as soon as the front opening is safe.
+        // The foot of the stairs faces the entrance. Leave the corridor
+        // line as soon as the front opening is safe.
         if (!schoolCopyGoal && (clearingEntrance || local.Z >= corridorZ
                 || (Mathf.Abs(local.X) <= .85f && local.Z >= 3.4f))
             && connectedWorld?.TryGetSchoolEntranceObjectivePoint(school, 4.65f, exitPorchZ,
@@ -680,10 +688,10 @@ public partial class Act1DemoRoot
         {
             label = "Вход в школу";
             var side = local.X < 0f ? -1f : 1f;
-            if (local.Z < -5.15f && Mathf.Abs(local.X) < 10.45f)
-                destination = new(side * 10.6f, .05f, -6.1f);
-            else if (Mathf.Abs(local.X) >= 9.65f && local.Z < 6.15f)
-                destination = new(side * 10.6f, .05f, 6.3f);
+            if (local.Z < -5.15f && Mathf.Abs(local.X) < 12.45f)
+                destination = new(side * 12.6f, .05f, -6.1f);
+            else if (Mathf.Abs(local.X) >= 11.65f && local.Z < 6.15f)
+                destination = new(side * 12.6f, .05f, 6.3f);
             else if (schoolCopyGoal && local.Z >= schoolFront - frontWallThickness)
             {
                 label = "Вход в школу";
@@ -745,14 +753,28 @@ public partial class Act1DemoRoot
             }
             else
             {
-                // Leave the current class/museum through its own opening, never through a partition.
-                var doorX = local.X < -6.28f ? staffX : local.X < -.5f ? -2.5f : local.X < 5.2f ? 2.5f : 6.4f;
+                // The museum wraps behind the washroom. Cross the back
+                // of that L before turning towards the museum door.
+                var doorX = local.X < -6.2f ? staffX : local.X < -2.8f ? -4.55f
+                    : local.X > 7.8f ? 9.6f : local.X < 4.9f && local.Z > -1f ? 3.86f : 6.4f;
                 label = doorX == staffX ? "Дверь учительской" : "Выход в коридор";
-                // Aim down the aisle while approaching the door instead of
-                // requesting a sideways step by the desk several metres away.
-                destination = Mathf.Abs(local.X - doorX) > .1f
-                    ? new(doorX, .05f, local.X < -6.28f ? roomSideZ : Mathf.Min(local.Z, roomSideZ))
-                    : new(doorX, .05f, corridorZ);
+                if (doorX == staffX && local.Z < -1.14f && local.X > -7.46f)
+                    // Clear the tea table before heading towards the door.
+                    destination = new(staffX, .05f, local.Z);
+                else if (doorX == -4.55f && local.Z < -1.72f)
+                {
+                    // The headteacher's desk leaves a metre along its east end.
+                    destination = new(-3.39f, .05f, local.X < -3.54f ? local.Z : -1.55f);
+                }
+                else if (doorX == 6.4f && local.Z < -.5f && Mathf.Abs(local.X - doorX) > .1f)
+                    destination = new(doorX, .05f, local.Z);
+                else if (local.X < doorX - .18f)
+                    // The open leaf extends into the room from the left jamb.
+                    destination = new(local.Z > 1.43f ? local.X : doorX, .05f, 1.26f);
+                else
+                    destination = Mathf.Abs(local.X - doorX) > .1f
+                        ? new(doorX, .05f, roomSideZ)
+                        : new(doorX, .05f, corridorZ);
             }
         }
         else if (schoolCopyGoal && local.Z > safeLateralZ)
@@ -787,6 +809,72 @@ public partial class Act1DemoRoot
 
         waypoint = school.ToGlobal(destination);
         return true;
+    }
+
+    private static (Vector3 Point, string Label) SchoolDescentWaypoint(Vector3 local, float corridorZ)
+    {
+        const float upper = 3.85f, landing = 1.95f, turnZ = -3.30f;
+        var across = Mathf.Abs(local.X);
+        var wingX = local.X < 0 ? -1.96f : 1.96f;
+        if (local.Z < 2.82f && across < 2.8f)
+        {
+            // SchoolStairs ends the guards at Z -2.28. Bring the entire
+            // capsule past them before crossing onto the central flight.
+            if (local.Z <= -2.85f && across > .62f)
+                return (new(0, landing, turnZ), "К центральной лестнице");
+            if (across > 1.2f)
+                return (new(wingX, landing, turnZ), "На лестничную площадку");
+            return (new(0, .05f, corridorZ), "На первый этаж");
+        }
+
+        if (local.Z < 2.82f)
+        {
+            var doorX = local.X < -7.30f ? -9.45f : local.X < -2.8f ? -5.08f : 5.45f;
+            if (local.X < -2.8f && local.Z < 1.56f)
+            {
+                // In the two west classrooms follow the gaps between
+                // banks to the long aisle by the board, then clear the last desk.
+                var east = local.X < -7.30f ? -7.38f : -2.88f;
+                var aisleX = east - .78f;
+                if (local.X < east - 1.05f)
+                {
+                    var gapZ = local.Z < -1.52f ? -2.58f : local.Z < .60f ? -.46f : 1.72f;
+                    var inGap = Mathf.Abs(local.Z - gapZ) <= .09f;
+                    return (new(inGap ? aisleX : local.X, upper, gapZ), "В проход у доски");
+                }
+                return (new(aisleX, upper, 1.72f), "К двери класса");
+            }
+            if (local.X > 2.8f)
+            {
+                // In English the teacher's desk is by the entrance. Come
+                // around its near corner before turning into the doorway.
+                const float aisleX = 5.95f;
+                if (local.Z < .9f)
+                {
+                    if (local.X < aisleX - .05f)
+                    {
+                        var gapZ = local.Z < -2.09f ? -3.1f : local.Z < -.07f ? -1.08f : 1.08f;
+                        var inGap = Mathf.Abs(local.Z - gapZ) <= .06f;
+                        return (new(inGap ? aisleX : local.X, upper, gapZ), "В проход у доски");
+                    }
+                    if (local.X > aisleX + .05f)
+                        return (new(aisleX, upper, Mathf.Min(local.Z, -.18f)), "К двери класса");
+                    return (new(aisleX, upper, 1.14f), "К двери класса");
+                }
+                if (local.X < doorX - .18f)
+                    return (new(local.Z > 1.43f ? local.X : doorX, upper, 1.26f), "К двери класса");
+            }
+            return (new(doorX, upper, Mathf.Abs(local.X - doorX) > .1f ? 2.15f : corridorZ),
+                "Выход в коридор");
+        }
+
+        // Never aim across the top guard. Approach a return from its
+        // own side of the corridor, with enough space to clear the end post.
+        if (Mathf.Abs(local.X - wingX) <= .22f)
+            return (new(wingX, landing, turnZ), "На лестничную площадку");
+        if (local.Z < 3.75f || local.Z > 4.78f)
+            return (new(local.X, upper, corridorZ), "К лестнице");
+        return (new(wingX, upper, corridorZ), "К лестнице");
     }
 
     private static bool TryGetSchoolStreetApproach(Vector3 player, out Vector3 waypoint, out string label)

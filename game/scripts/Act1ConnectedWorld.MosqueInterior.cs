@@ -50,6 +50,7 @@ public partial class Act1ConnectedWorld
         internal Func<float, float>? LegacyAngleProjection;
         internal Func<bool>? Active;
         internal bool IsWindow;
+        internal bool EnglishRoom => Key == "square/school/english";
         internal bool Open;
         internal bool Blocked;
     }
@@ -436,7 +437,9 @@ public partial class Act1ConnectedWorld
             // stay per-tick writes: ApplyInteractionRouting owns that same layer.
             var pose = door.Hinge.GlobalTransform * new Transform3D(Basis.Identity, new(0, door.Height * .5f, door.Width * .5f));
             if (door.Target.GlobalTransform != pose) door.Target.GlobalTransform = pose;
-            door.Target.Prompt = door.IsWindow
+            door.Target.Prompt = door.EnglishRoom
+                ? door.Blocked ? "Stand clear of the door" : door.Open ? "Close the door" : "Open the door"
+                : door.IsWindow
                 ? door.Blocked ? "Створка упёрлась — освободить место" : door.Open ? "Закрыть окно" : "Открыть окно"
                 : door.Blocked ? "Дверь упёрлась — отступить или убрать вещь" : door.Open ? "Закрыть дверь" : "Открыть дверь";
             door.Target.CollisionLayer = active ? 4u : 0u;
@@ -539,12 +542,13 @@ public partial class Act1ConnectedWorld
         if (!FacilityDoorSweepClear(door, door.Hinge.Rotation.Y, destination, recordProbe: true))
         {
             door.Target.SetMeta("lastDoorActionResult", "blocked-by-full-shape-sweep");
-            player.NotifyTraversal(door.IsWindow
+            player.NotifyTraversal(door.EnglishRoom ? "Please step back from the door." : door.IsWindow
                 ? "Створке мешает человек или вещь. Освободите место перед окном."
                 : "Створке мешает человек или вещь. Нужно освободить место перед дверью.");
             return;
         }
-        var message = door.IsWindow ? door.Open ? "Окно закрыто." : "Окно открыто."
+        var message = door.EnglishRoom ? door.Open ? "Door closed." : "Door open."
+            : door.IsWindow ? door.Open ? "Окно закрыто." : "Окно открыто."
             : door.Open ? "Дверь закрыта." : "Дверь открыта.";
         var committed = await CommitFacilityProps(new JsonArray { FacilityDoorSnapshot(door, !door.Open) },
             message, door.Hinge.GlobalPosition + Vector3.Up, "door_creak", () => FacilityDoorActive(door));

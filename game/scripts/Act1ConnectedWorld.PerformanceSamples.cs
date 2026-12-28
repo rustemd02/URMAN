@@ -28,9 +28,9 @@ public partial class Act1ConnectedWorld
         if (sample == "village_day@school_classroom")
         {
             if (_squareSchool is not { } school ||
-                school.GetNodeOrNull<StaticBody3D>("SquareBuildingBody") is not { } slab ||
-                school.FindChild("Chalkboard_*", true, false) is not Node3D board) return false;
-            view = new(sample, "school", school, school.ToGlobal(new(-3.2f, .06f, -2.12f)),
+                school.GetNodeOrNull<StaticBody3D>("SchoolUpperEastSlabBody") is not { } slab ||
+                school.FindChild("TeachingWall_English", true, false) is not Node3D board) return false;
+            view = new(sample, "school", school, school.ToGlobal(new(3.43f, SchoolPlan.Level + .06f, -1.08f)),
                 board.GlobalPosition, board, slab);
             return true;
         }

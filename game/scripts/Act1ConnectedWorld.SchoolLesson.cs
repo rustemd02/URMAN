@@ -1,0 +1,334 @@
+using Godot;
+using static Urman.Godot.RuralPropGeometry;
+using static Urman.Godot.RuralPropMaterials;
+
+namespace Urman.Godot;
+
+public partial class Act1ConnectedWorld
+{
+    private static Node3D LessonGroup(Node3D owner, string name, Vector3 at, float yaw=0)
+    {
+        var n=new Node3D { Name=name,Position=at,RotationDegrees=new(0,yaw,0) };
+        owner.AddChild(n);
+        return n;
+    }
+
+    private InteractionTarget LessonAction(Node3D parent,string name,string prompt,Vector3 centre,Vector3 size)
+    {
+        var hit=FacilityTarget(name,"urman.chapter1:local/square/school/english/"+name,prompt,parent,centre,size);
+        hit.PresentationRepeatAvailable=()=>FacilityExteriorActive;
+        return hit;
+    }
+
+    private void LessonHint(string message)
+    {
+        if(GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
+            player.NotifyTraversal(message);
+    }
+
+    private void EnglishLesson(Node3D upper)
+    {
+        // A broad wall between the two arched cupboards, facing the writing board.
+        var wall=LessonGroup(upper,"TravelWall",new(2.881f,1.81f,-1.03f),90);
+        var oak=Surface("wood","81512c");
+        var tack=Surface("brass");
+        Block(wall,"Batten",new(2.462f,1.674f,.048f),new(.67f,0,.024f),oak);
+        Block(wall,"Cork",new(2.414f,1.619f,.025f),new(.67f,0,.051f),Surface("plywood","bc875e"));
+        Part(wall,"OurAutumn",new QuadMesh{Size=new(2.33f,1.553f)},new(.67f,0,.065f),SchoolPrint("autumn"));
+        var map = new Vector3(-1.32f,0,.037f);
+        Part(wall,"BritishIsles",new QuadMesh{Size=new(1.116f,1.674f)},map,SchoolPrint("isles"));
+        foreach(int side in new[]{-1,1})
+        {
+            foreach(int corner in new[]{-1,1})
+            {
+                var p=new Vector3(.67f+side*1.133f,corner*.743f,.063f);
+                Tube(wall,"Pin",p,p+Vector3.Back*.015f,.012f,tack,10);
+            }
+            var end=map+Vector3.Up*side*.835f;
+            Tube(wall,"Roller",end-Vector3.Right*.61f,end+Vector3.Right*.61f,.026f,oak);
+            Tube(wall,"String",map+new Vector3(side*.48f,.845f,0),map+new Vector3(0,1.09f,-.027f),.003f,Surface("cloth","90765a"),8);
+        }
+        Tube(wall,"Hook",new(-1.32f,1.09f,0),new(-1.32f,1.09f,.033f),.009f,tack);
+        SquareLook(wall,"TravelPhotos","Read the caption",new(.67f,0,.086f),new(2.33f,1.55f,.038f),
+            "Five journeys. Always October. Which of my souvenirs came home from spring?");
+        SquareLook(wall,"Islands","Trace the crossing",map+Vector3.Back*.022f,new(1.1f,1.66f,.039f),
+            "From the green hills of Ireland, across the Irish Sea, to a village in England.");
+        var memories=LessonGroup(upper,"ClassCollage",new(7.717f,1.87f,1.49f),-90);
+        Block(memories,"Surround",new(1.59f,1.09f,.033f),new(0,0,.017f),oak);
+        Part(memories,"PainlessAndCarefree",new QuadMesh{Size=new(1.524f,1.016f)},new(0,0,.035f),SchoolPrint("classpress"));
+        SquareLook(memories,"ClassMemories","Read the dedication",new(0,0,.052f),new(1.51f,1.01f,.033f),
+            "For our teacher, who always saved a seat for the late ones.");
+        var desk=LessonGroup(upper,"ListeningStation",new(6.72f,.76f,1.20f),-90);
+        var reader=LessonGroup(desk,"Elsewhere",new(.385f,0,.17f),-4);
+        var exercise=LessonGroup(desk,"Workbook",new(-.417f,0,.169f),3);
+        LessonBook(reader,false,true);
+        LessonBook(exercise,true,true);
+        Tube(desk,"TeacherPen",new(.02f,.006f,.242f),new(.048f,.006f,.101f),.005f,Surface("enamel","bd2c28"),12);
+        Tube(desk,"PenCap",new(.02f,.006f,.242f),new(.028f,.006f,.202f),.006f,Surface("enamel","7a1717"),12);
+        foreach(var (id,x) in new[]{("00",-.27f),("01",.21f),("11",-.23f),("20",.265f),("21",-.24f)})
+        {
+            var pupil=upper.GetNode<Node3D>("PupilDesk_English_"+id);
+            if(id=="11") CivicPropLibrary.DressDesk(pupil,"PupilDesk_English_11",.74f);
+            LessonBook(LessonGroup(pupil,"Study",new(x,.74f,.002f),x*21),x>0,false);
+        }
+
+        // Two recordings, one transport. Swapping the disc always stops the old take.
+        var radio=LessonGroup(desk,"ListeningCD",new(-.403f,0,-.183f));
+        var display=LessonRadio(radio);
+        var audio=new AudioStreamPlayer3D {Name="Listening",Bus=AudioSettingsService.VoiceBus,
+            UnitSize=2.1f, MaxDistance=6.5f,Position=new(0,.122f,.095f)};
+        radio.AddChild(audio);
+        var tracks=new[] { GD.Load<AudioStream>("res://assets/school18/october.wav"),
+            GD.Load<AudioStream>("res://assets/school18/postcard.wav") };
+        var play=LessonAction(radio,"CD","Play 01 · The Wrong Season",new(0,.136f,0),new(.496f,.273f,.239f));
+        var disc=LessonGroup(desk,"JewelCase",new(-.051f,0,-.17f),-7);
+        var discLabel=LessonCase(disc);
+        var change=LessonAction(disc,"ChangeDisc","Load 02 · A Postcard Home",new(0,.03f,0),new(.16f,.06f,.164f));
+        int track=0, step=0;
+        var reward = LessonGroup(desk,"PressedFlower",new(-.046f,0,.138f));
+        LessonPrize(reward);
+        reward.Hide();
+        string[] titles=["01 · The Wrong Season","02 · A Postcard Home"];
+        void Refresh()
+        {
+            play.Prompt=audio.Playing ? "Stop" : "Play "+titles[track];
+            display.Text=(audio.Playing ? "PLAY  " : "CD  ")+(track==0?"01":"02");
+            display.Modulate=new Color(audio.Playing?"b6ffa2":"ffb65c");
+            change.Prompt="Load "+titles[1-track];
+            discLabel.Text=track==0?"02":"01";
+        }
+        audio.Finished+=Refresh;
+        radio.VisibilityChanged+=()=>{if(!radio.IsVisibleInTree() && audio.Playing){audio.Stop();Refresh();}};
+        play.PresentationRepeat=()=>
+        {
+            if(audio.Playing) audio.Stop();
+            else { audio.Stream=tracks[track]; audio.Play(); }
+            Refresh();
+        };
+        change.PresentationRepeat=()=>
+        {
+            UiFoley.PlayWorld(disc,disc.GlobalPosition,"button",-14,4f,1.3f);
+            audio.Stop(); track=1-track; step=0; reward.Hide();
+            Refresh();
+            LessonHint(track==0?"Which souvenir came home from spring?":"Choose two souvenirs. Where did I write the card, then where did I post it?");
+        };
+        Refresh();
+        string[] words=["Taxi","Postbox","Lamb","Boomerang","Maple leaf"];
+        string[] hints=["I caught a cab along a street of brownstone houses.","I posted my letter in England.",
+            "A lamb slept beside me on a hill in Ireland.","I brought this back from Sydney.","I pressed this leaf in Canada in autumn."];
+        for(int i=0;i<5;i++)
+        {
+            int chosen=i;
+            var token=LessonGroup(desk,words[i],new(.145f+i*.124f,0,-.152f),i==0?-9:i==4?9:0);
+            LessonSouvenir(token,i);
+            var choice=LessonAction(token,"Souvenir"+i,"Choose · "+words[i],new(0,.066f,0),new(.119f,.132f,.114f));
+            choice.PresentationRepeat=()=>
+            {
+                if(reward.Visible) { reward.Hide(); step=0; }
+                bool right=track==0 ? chosen==3 : step==1 && chosen==1;
+                if(right)
+                {
+                    reward.Show();
+                    reward.CreateTween().TweenProperty(reward,"scale",Vector3.One,.35).From(Vector3.One*.05f)
+                        .SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
+                    LessonHint(track==0?"Yes! October is spring in Australia. The two hemispheres have opposite seasons.":"From Ireland to England. You followed the letter all the way home.");
+                }
+                else if(track==1 && chosen==2) {step=1;LessonHint("Ireland! Now, where did I post it?");}
+                else LessonHint(hints[chosen]);
+            };
+        }
+    }
+
+    private static StandardMaterial3D LessonPaper(string tint) => new()
+    {
+        AlbedoTexture=GD.Load<Texture2D>("res://assets/textures/painterly/book_paper_fibers_v1_albedo.png"),
+        AlbedoColor=new Color(tint), Roughness=.85f, Uv1Triplanar=true, Uv1Scale=Vector3.One*3f
+    };
+
+    private void LessonBook(Node3D owner,bool workbook,bool readable)
+    {
+        var cover=Surface("cloth",workbook?"fed7b5":"005657");
+        var paper=LessonPaper("fff7de");
+        Block(owner,"BackCover",new(.197f,.002f,.292f),new(0,.001f,0),cover,.0006f);
+        Block(owner,"Leaves",new(.193f,.015f,.288f),new(0,.0095f,0),paper,.0008f);
+        Tube(owner,"Binding",new(-.097f,.010f,-.146f),new(-.097f,.010f,.146f),.0096f,cover,16);
+        var closed=LessonGroup(owner,"Cover",Vector3.Zero);
+        Block(closed,"Board",new(.197f,.002f,.292f),new(0,.018f,0),cover,.0005f);
+        Part(closed,"Illustration",new QuadMesh{Size=new(.196f,.291f)},new(0,.0192f,0),SchoolPrint(workbook?"workbook":"elsewhere",.42f),new(-90,0,0));
+        if(!readable) return;
+        var open=LessonGroup(owner,"OpenBook",new(-.098f,0,0));
+        Block(open,"InsideCover",new(.196f,.002f,.292f),new(-.098f,.001f,0),cover,.0005f);
+        Block(open,"TurnedLeaves",new(.193f,.015f,.288f),new(-.097f,.0095f,0),paper,.0008f);
+        Part(open,"Lesson",new QuadMesh{Size=new(.388f,.288f)},new(0,.02f,0),SchoolPrint(workbook?"postcards":"spread"),new(-90,0,0));
+        var script=LessonGroup(open,"Transcript",new(0,.022f,0));
+        Block(script,"Page",new(.388f,.001f,.288f),Vector3.Zero,paper,.0002f);
+        string text=workbook?
+            "02   A POSTCARD HOME\n\nI wrote my card on a hill,\nwith a little white lamb\nasleep beside me.\n\nI crossed the sea before\nI found a red postbox.":
+            "01   THE WRONG SEASON\n\nLook at our autumn photos.\nI took them all in October,\non different trips.\n\nIn Canada, I pressed\na red maple leaf between\nthe pages of my book.";
+        string right=workbook?
+            "Which picture shows where\nI wrote the card?\n\nAnd where did we post it?\n\nChoose two souvenirs,\nin the order of the journey.":
+            "But in Sydney, purple flowers\nkept falling into my tea.\nI brought home a little\nwooden boomerang.\nAnd a question.\n\nWhy was it spring in Sydney\nwhen it was autumn\nback home?";
+        foreach(int side in new[]{-1,1})
+        {
+            var words=DiscoveryLabel(script,"Text",side<0?text:right,new(side*.097f,.001f,0),.000177f);
+            words.RotationDegrees=new(-90,0,0);
+        }
+        Block(open,"Gutter",new(.0018f,.001f,.288f),new(0,.023f,0),LessonPaper("d9bf9f"),.0003f);
+        open.Hide();
+        var action=LessonAction(owner,workbook?"Workbook":"StudentBook",workbook?"Open the workbook":"Open the book",
+            new(0,.027f,0),new(.20f,.052f,.293f));
+        int page=0;
+        action.PresentationRepeat=()=>
+        {
+            page=(page+1)%3;
+            UiFoley.PlayWorld(owner,owner.GlobalPosition,page==0?"book_close":"page",-14,4f,1.3f);
+            closed.Visible=page==0;open.Visible=page>0;script.Visible=page==2;
+            action.Prompt=page==0?(workbook?"Open the workbook":"Open the book"):page==1?"Read the transcript":"Close the book";
+            if(page==2) LessonHint(workbook?"A lamb on a hill. Then a red postbox.":"A maple leaf in Canada. A wooden boomerang from Sydney.");
+        };
+    }
+
+    private static Label3D LessonRadio(Node3D radio)
+    {
+        var ink=Surface("rubber","252b33");
+        var silver=Surface("metal","cac6bd");
+        var shell=Surface("steel","464851");
+        Block(radio,"Casing",new(.477f,.178f,.203f),new(0,.1f,0),shell,.036f);
+        Block(radio,"Face",new(.462f,.161f,.063f),new(0,.097f,.076f),ink,.024f);
+        foreach(int side in new[]{-1,1})
+        {
+            float x=.145f*side;
+            Block(radio,"Foot",new(.073f,.018f,.119f),new(x,.009f,0),ink);
+            Tube(radio,"Rim",new(x,.098f,.104f),new(x,.098f,.112f),.074f,silver,40);
+            Tube(radio,"Cone",new(x,.098f,.112f),new(x,.098f,.116f),.069f,ink,40);
+            Tube(radio,"Cap",new(x,.098f,.116f),new(x,.098f,.119f),.024f,shell,30);
+            for(int i=-7;i<=7;i++)
+            {
+                float y=.0085f*i, dx=Mathf.Sqrt(.066f*.066f-y*y);
+                Tube(radio,"Grille",new(x-dx,.098f+y,.12f),new(x+dx,.098f+y,.12f),.0014f,shell,6);
+            }
+            Tube(radio,"HandleArm",new(side*.199f,.151f,-.04f),new(side*.199f,.258f,-.04f),.012f,ink,12);
+            Tube(radio,"Knob",new(side*.034f,.064f,.106f),new(side*.034f,.064f,.126f),.017f,silver,24);
+            Block(radio,"Indicator",new(.002f,.01f,.002f),new(side*.034f,.075f,.126f),ink);
+        }
+        Tube(radio,"CarryGrip",new(-.209f,.258f,-.04f),new(.209f,.258f,-.04f),.014f,ink,16);
+        Tube(radio,"Lid",new(0,.186f,-.009f),new(0,.194f,-.009f),.078f,ink,44);
+        Tube(radio,"Top",new(0,.194f,-.009f),new(0,.195f,-.009f),.071f,shell,44);
+        for(int i=-2;i<=2;i++)
+            Block(radio,"Transport",new(.024f,.014f,.027f),new(i*.027f,.186f,.074f),i==0?Surface("enamel","e88e47"):silver,.003f);
+        Block(radio,"Screen",new(.112f,.042f,.004f),new(0,.121f,.11f),Surface("rubber","10171b"),.001f);
+        BatchSquareFurniture(radio,"english:radio");
+        var display=DiscoveryLabel(radio,"ScreenText","",new(0,.121f,.113f),.000338f);
+        display.Shaded=false;
+        return display;
+    }
+
+    private static Label3D LessonCase(Node3D disc)
+    {
+        Block(disc,"Tray",new(.144f,.011f,.131f),new(0,.0055f,0),Surface("steel","304352"),.003f);
+        var aluminium = new StandardMaterial3D { Metallic=.63f, Roughness=.26f, AlbedoColor=new("c7dded") };
+        Tube(disc,"CompactDisc",new(0,.011f,0),new(0,.013f,0),.060f,aluminium,56);
+        Tube(disc,"Label",new(0,.013f,0),new(0,.0134f,0),.051f,LessonPaper("d7e8d1"),48);
+        Tube(disc,"Spindle",new(0,.0134f,0),new(0,.016f,0),.009f,Surface("steel","344749"));
+        var series=DiscoveryLabel(disc,"Series","Elsewhere",new(0,.014f,-.023f),.000206f);
+        series.RotationDegrees=new(-90,0,0);
+        var n=DiscoveryLabel(disc,"Number","02",new(0,.014f,.025f),.00029f);
+        n.RotationDegrees=new(-90,0,0);
+        return n;
+    }
+
+    private static void LessonPrize(Node3D owner)
+    {
+        Block(owner,"Bookmark",new(.105f,.002f,.189f),new(0,.001f,0),LessonPaper("f7e4c4"),.001f);
+        var label=DiscoveryLabel(owner,"Note","Well done!\nKeep this\nfor your book.",new(0,.003f,.036f),.000211f);
+        label.Font=UrmanUiTheme.HandFont;
+        label.RotationDegrees=new(-90,0,0);
+        var purple=Surface("cloth","8756a9");
+        for(int i=0;i<5;i++)
+        {
+            float a=Mathf.Tau*i/5;
+            Part(owner,"PressedPetal",new SphereMesh{Radius=.017f,Height=.002f,RadialSegments=12,Rings=4},
+                new(.019f*Mathf.Cos(a),.003f+i*.0002f,-.045f+.019f*Mathf.Sin(a)),purple);
+        }
+        Tube(owner,"Pollen",new(0,.003f,-.045f),new(0,.005f,-.045f),.006f,LessonPaper("ffae24"));
+    }
+
+    private static void LessonSouvenir(Node3D owner,int index)
+    {
+        var wood=Surface("wood","ab7142");
+        var black=Surface("rubber","191818");
+        var brass=Surface("brass");
+        Block(owner,"Foot",new(.113f,.01f,.091f),new(0,.005f,0),wood,.003f);
+        if(index<4)
+        {
+            var photo=SchoolPrint("souvenirs");
+            photo.Uv1Scale=new(.49f,.49f,1);
+            photo.Uv1Offset=new(index%2*.5f+.005f,index/2*.5f+.005f,0);
+            Block(owner,"Flashcard",new(.107f,.107f,.002f),new(0,.062f,-.047f),LessonPaper("f4e3bf"),.0005f,new(-16,0,0));
+            Part(owner,"Picture",new QuadMesh{Size=new(.105f,.105f)},new(0,.0625f,-.0452f),photo,new(-16,0,0));
+        }
+        switch(index)
+        {
+            case 0:
+                var yellow=Surface("enamel","ffbb1d");
+                Block(owner,"Cab",new(.093f,.021f,.034f),new(0,.028f,.011f),yellow,.007f);
+                Block(owner,"Windows",new(.053f,.017f,.03f),new(.003f,.044f,.011f),Surface("steel","41515b"),.006f);
+                Block(owner,"Roof",new(.044f,.004f,.028f),new(.003f,.053f,.011f),yellow,.002f);
+                Block(owner,"TaxiSign",new(.013f,.006f,.009f),new(0,.058f,.011f),brass,.001f);
+                foreach(int s in new[]{-1,1})
+                {
+                    float x=s*.03f;
+                    Tube(owner,"Tyres",new(x,.02f,-.009f),new(x,.02f,.031f),.01f,black,16);
+                    Tube(owner,"Hub",new(x,.02f,.031f),new(x,.02f,.032f),.005f,brass,12);
+                }
+                break;
+            case 1:
+                Part(owner,"PillarBox",Lathe("lesson-post", [new(0,0),new(.021f,0),new(.021f,.007f),new(.017f,.009f),
+                    new(.017f,.064f),new(.022f,.066f),new(.022f,.071f),new(.016f,.075f),new(0,.077f)],24),
+                    new(0,.01f,.011f),Surface("enamel","d9261c"));
+                Block(owner,"Slot",new(.021f,.004f,.004f),new(0,.064f,.027f),black,.001f);
+                Block(owner,"Plate",new(.013f,.017f,.003f),new(0,.047f,.028f),brass,.001f);
+                break;
+            case 2:
+                var glaze=Surface("ceramic","ffefd3");
+                void Bead(string name,Vector3 centre,float radius,float height,Material m) =>
+                    Part(owner,name,new SphereMesh{Radius=radius,Height=height,RadialSegments=16,Rings=8},centre,m);
+                Bead("Fleece",new(0,.042f,.004f),.029f,.054f,glaze);
+                Bead("Head",new(0,.054f,.027f),.016f,.042f,wood);
+                foreach(int s in new[]{-1,1})
+                {
+                    Bead("Ear",new(.017f*s,.064f,.029f),.009f,.01f,wood);
+                    Bead("Eye",new(.007f*s,.058f,.042f),.0025f,.005f,black);
+                    foreach(float z in new[]{-.009f,.018f}) Tube(owner,"Leg",new(.016f*s,.01f,z),new(.016f*s,.036f,z),.006f,glaze,10);
+                }
+                break;
+            case 3:
+                foreach(int side in new[]{-1,1})
+                {
+                    Block(owner,"Wing",new(.063f,.006f,.015f),new(side*.023f,.014f,.008f),wood,.0029f,new(0,-side*33,0));
+                    Block(owner,"Tip",new(.007f,.0064f,.0152f),new(side*.041f,.014f,.0197f),brass,.001f,new(0,-side*33,0));
+                }
+                break;
+            case 4:
+                Block(owner,"Sleeve",new(.103f,.002f,.083f),new(0,.011f,0),LessonPaper("ffefc9"),.0005f);
+                var leaf=Surface("cloth","c13821");
+                Vector2[] rim=[new(0,-35),new(7,-20),new(13,-24),new(12,-5),new(23,-15),new(22,-7),
+                    new(36,-10),new(31,2),new(37,4),new(17,17),new(20,23),new(0,19)];
+                using(var fan=new SurfaceTool())
+                {
+                    fan.Begin(Mesh.PrimitiveType.Triangles);
+                    foreach(int s in new[]{-1,1})
+                    for(int i=1;i<rim.Length;i++)
+                    foreach(var p in new[]{Vector2.Zero,rim[s>0?i-1:i],rim[s>0?i:i-1]})
+                    {
+                        fan.SetUV(p*.01f);
+                        fan.SetNormal(Vector3.Up);
+                        fan.AddVertex(new(p.X*s*.001f,.0123f,p.Y*.001f));
+                    }
+                    Part(owner,"Maple",fan.Commit(),Vector3.Zero,leaf);
+                }
+                Tube(owner,"Stalk",new(0,.013f,-.028f),new(.002f,.013f,.036f),.0007f,wood,6);
+                break;
+        }
+    }
+}

@@ -20,13 +20,13 @@ public partial class Act1ConnectedWorld
         square.SetMeta("scope", "central civic square; school/archive and DK enterable; housing continues north and south");
         core.AddChild(square);
 
-        var schoolPlaster = Mat("973f32", "stone");
+        var schoolPlaster = SchoolBrick();
         var clubPlaster = Mat("246568", "wood_facade");
         var brick = PainterlyMaterialLibrary.ForColor("9a5a45", "stone");
         var trim = PainterlyMaterialLibrary.ForColor("eeeae0", "wood_painted_trim");
 
-        // Small, one-storey village school; rooms are refitted to the smaller shell.
-        var school = SquareBuilding(square, "OldSchool", new(-17.5f, 71.5f), SchoolPlan.Width, SchoolPlan.Depth, SchoolPlan.Height, 1, schoolPlaster, roofPitch: 16f, hollow: true);
+        // The new upper floor keeps the original entrance axis.
+        var school = SquareBuilding(square, "OldSchool", new(-17.5f, 71.5f), SchoolPlan.Width, SchoolPlan.Depth, SchoolPlan.Level, 2, schoolPlaster, roofPitch: 16f, hollow: true);
         _squareSchool = school;
         ShelterInterior(school, SchoolPlan.Width, SchoolPlan.Depth, SchoolPlan.Height, SchoolPlan.Wall);
         var schoolPorch = SquarePorch(school, SchoolPlan.Depth, 3.2f, trim, open: true);
@@ -86,7 +86,7 @@ public partial class Act1ConnectedWorld
                 cadastral, porch.Landing, sign, outward, role, ApproachPath: [porch.Foot, porch.Landing],
                 SignSurfaceName: surface));
         }
-        Address(schoolPorch, "SCHOOL", "12", "URM-Q03-P0001", -6.5f, "Pier1Skin", "school");
+        Address(schoolPorch, "SCHOOL", "12", "URM-Q03-P0001", -6.65f, "Pier2Skin", "school");
         Address(clubPorch, "DK", "14", "URM-Q03-P0002", 4.4f, "Pier4Skin", "culture");
         Address(officePorch, "OFFICE", "16", "URM-Q03-P0003", -4.2f, "Pier1Skin", "office");
         Address(postPorch, "POST", "18", "URM-Q03-P0004", -3.7f, "Walls", "post");
