@@ -17,30 +17,33 @@ public partial class W01Controller
         var split = (BaseMaterial3D)RequireDescendant<MeshInstance3D>(visual,
             "HeroRoot_Trunk_Center_SplitEndGrain_LOD0").Mesh.SurfaceGetMaterial(0);
         // The last strip of the cylindrical UV unwrap crosses almost four
-        // repeats. Project the original painted bark along the fallen local X.
+        // repeats. Align the pine bark and its relief with the fallen local X.
         var bark = (ShaderMaterial)PainterlyMaterialLibrary.PreserveSourceCulling(
-            PainterlyMaterialLibrary.ForLocalWoodPiece("beb4a8", Vector3.Zero, "wood_bark"), original).Duplicate();
-        bark.SetShaderParameter("albedo_texture", original.AlbedoTexture);
-        bark.SetShaderParameter("texture_scale", new Vector2(1.13f, .73f));
+            PainterlyMaterialLibrary.ForLocalWoodPiece("cdb79f", Vector3.Zero, "wood_bark"), original).Duplicate();
+        bark.SetShaderParameter("texture_scale", new Vector2(.86f, .43f));
+        bark.SetShaderParameter("proc_relief_freq", new Vector2(13f, 4f));
+        bark.SetShaderParameter("proc_relief", .84f);
         bark.SetShaderParameter("snow_coverage", VillageSeason.Winter ? .81f : 0f);
-        bark.SetShaderParameter("snow_settle_band", new Vector2(.48f, .84f));
+        bark.SetShaderParameter("snow_settle_band", new Vector2(.58f, .91f));
         var roots = (ShaderMaterial)bark.Duplicate();
         roots.SetShaderParameter("snow_settle_band", new Vector2(.12f, .60f));
         roots.SetShaderParameter("snow_coverage", VillageSeason.Winter ? 1f : 0f);
 
-        // The end discs have radial UVs and the two side logs have inward
-        // normals. Keep the GLB's two-sided finish and the kit's growth rings.
+        // The break has radial UVs. Keep the longitudinal split texture strong
+        // only on the splinters, with the wood_cut rings on the exposed end.
         var grain = (ShaderMaterial)PainterlyMaterialLibrary.PreserveSourceCulling(
-            PainterlyMaterialLibrary.ForColor("b6895c", "wood_cut", sheltered: true), split).Duplicate();
+            PainterlyMaterialLibrary.ForColor("a88b72", "wood_cut", sheltered: true), split).Duplicate();
         grain.SetShaderParameter("albedo_texture", split.AlbedoTexture);
         grain.SetShaderParameter("has_albedo_texture", true);
         grain.SetShaderParameter("authored_uv_texture", true);
-        grain.SetShaderParameter("texture_strength", .24f);
-        var fibres = (ShaderMaterial)grain.Duplicate();
+        grain.SetShaderParameter("texture_strength", .20f);
         grain.SetShaderParameter("vertex_pigment", true);
-        fibres.SetShaderParameter("base_color", new Color("906e4c"));
+        var fibres = (ShaderMaterial)grain.Duplicate();
         fibres.SetShaderParameter("cut_wood_end", false);
-        fibres.SetShaderParameter("texture_strength", .68f);
+        fibres.SetShaderParameter("texture_strength", .84f);
+        fibres.SetShaderParameter("proc_relief", .65f);
+        fibres.SetShaderParameter("proc_relief_freq", new Vector2(24f, 7f));
+        fibres.SetShaderParameter("base_color", new Color("997960"));
         Vector3[]? bole = null;
         foreach (var mesh in Descendants<MeshInstance3D>(visual))
         {
@@ -48,7 +51,11 @@ public partial class W01Controller
             if (name.Contains("_SplitEndGrain_", StringComparison.Ordinal))
             {
                 if (!_rootDetails.TryGetValue(name, out var end))
-                    _rootDetails[name] = end = RootBreakRim(mesh.Mesh);
+                {
+                    var boleName = name.Replace("_SplitEndGrain_", "_", StringComparison.Ordinal);
+                    var shaft = RequireDescendant<MeshInstance3D>(visual, boleName);
+                    _rootDetails[name] = end = RootBreakRim(mesh.Mesh, shaft.Mesh);
+                }
                 mesh.Mesh = end;
                 mesh.MaterialOverride = grain;
             }
@@ -68,22 +75,90 @@ public partial class W01Controller
             }
             else if (name.Contains("Buttress", StringComparison.Ordinal)
                 || name.Contains("RootPlate", StringComparison.Ordinal)
-                || name.EndsWith("_Root_Spur", StringComparison.Ordinal)) mesh.MaterialOverride = roots;
+                || name.EndsWith("_Root_Spur", StringComparison.Ordinal))
+            {
+                if (name is "HeroRoot_EntryButtress_LOD0" or "HeroRoot_CentralButtress_LOD0" or "HeroRoot_ExitButtress_LOD0")
+                    mesh.Mesh = SettleRootButtress(mesh);
+                mesh.MaterialOverride = roots;
+            }
         }
     }
 
-    // The broken disc extends past the round bark in places. Keep its exact
-    // contour but carry the dark outer wood over the torn edge.
-    private static ArrayMesh RootBreakRim(Mesh source)
+    // The two copies sit on different grades. Bed the flared rim of each
+    // support in its own terrain before the collision mesh is derived.
+    private Mesh SettleRootButtress(MeshInstance3D support)
+    {
+        var source = support.Mesh;
+        var toGround = GlobalTransform.AffineInverse() * support.GlobalTransform;
+        var bounds = source.GetAabb();
+        var centre = bounds.GetCenter();
+        var half = bounds.Size * .5f;
+        using var arrays = source.SurfaceGetArrays(0);
+        var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        for (int i = 0; i < points.Length; i++)
+        {
+            var relative = (points[i] - centre) / half;
+            var radius = new Vector2(relative.X, relative.Z).Length();
+            var settle = TerrainSmoothStep(.30f, .83f, radius) * (1f - TerrainSmoothStep(0f, .88f, relative.Y));
+            if (settle <= 0f) continue;
+            var p = toGround * points[i];
+            // Preserve thickness below the lip and leave the crown under the bole intact.
+            var bed = ForestGroundHeight(p.X, p.Z) - .05f + Mathf.Min(0f, relative.Y) * .15f;
+            points[i].Y -= Mathf.Max(0f, p.Y - bed) * settle;
+        }
+        arrays[(int)Mesh.ArrayType.Vertex] = points;
+        using var reshaped = new ArrayMesh();
+        reshaped.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        using var surface = new SurfaceTool();
+        surface.CreateFrom(reshaped, 0);
+        surface.GenerateNormals();
+        surface.SetMaterial(source.SurfaceGetMaterial(0));
+        return surface.Commit();
+    }
+
+    // Each end and its shaft share a local frame. The last U column of the
+    // bark has one matching point per radial spoke, plus the UV seam duplicates.
+    private static Mesh RootBreakRim(Mesh source, Mesh shaft)
     {
         using var arrays = source.SurfaceGetArrays(0);
+        var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
         var uv = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+        var hub = Vector2.One * .5f;
+        var centreIndex = Array.FindIndex(uv, t => t.DistanceSquaredTo(hub) < .000001f);
+        if (centreIndex < 0) return source;
+        var centre = points[centreIndex];
+        using var bark = shaft.SurfaceGetArrays(0);
+        var vertices = bark[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        var wrap = bark[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+        var lastU = wrap.Max(t => t.X);
+        var rim = Enumerable.Range(0, wrap.Length).Where(i => lastU - wrap[i].X < .005f)
+            .Select(i => vertices[i]).Distinct().ToArray();
+        // Match directions rather than importer vertex order. The authored
+        // rays have five rings at .24, .45, .69, .86 and 1 of their own radius.
+        var spokes = Enumerable.Range(0, points.Length).Where(i => i != centreIndex)
+            .GroupBy(i => rim.MaxBy(edge => centre.DirectionTo(edge).Dot(points[i] - centre)));
         var tint = new Color[uv.Length];
-        for (var i = 0; i < tint.Length; i++)
+        Array.Fill(tint, Colors.White);
+        foreach (var spoke in spokes)
         {
-            var radius = (2f * uv[i] - Vector2.One).Length();
-            tint[i] = Colors.White.Lerp(new Color(.22f, .29f, .37f), TerrainSmoothStep(.80f, 1.03f, radius));
+            var rings = spoke.OrderBy(i => uv[i].DistanceSquaredTo(hub)).ToArray();
+            if (rings.Length != 5) return source;
+            var inner = rings[2];
+            var lip = rings[3];
+            var edge = rings[4];
+            // Some fourth rings already project beyond the bark. Refit both
+            // outer rings together to avoid folding triangles back on themselves.
+            const float blend = (.86f - .69f) / (1f - .69f);
+            var scale = centre.DistanceTo(spoke.Key) / centre.DistanceTo(points[edge]);
+            points[edge] = spoke.Key;
+            points[lip] = points[inner].Lerp(spoke.Key, blend);
+            uv[edge] = hub + (uv[edge] - hub) * scale;
+            uv[lip] = uv[inner].Lerp(uv[edge], blend);
+            tint[lip] = new Color(.81f, .74f, .65f);
+            tint[edge] = new Color(.22f, .20f, .18f);
         }
+        arrays[(int)Mesh.ArrayType.Vertex] = points;
+        arrays[(int)Mesh.ArrayType.TexUV] = uv;
         arrays[(int)Mesh.ArrayType.Color] = tint;
         var result = new ArrayMesh();
         result.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
@@ -129,8 +204,8 @@ public partial class W01Controller
         return snow.Commit();
     }
 
-    // Each broad triangular wedge has two matching UV faces. Short, uneven
-    // fibres fill that prism, retaining the seam, width and longest sliver.
+    // Keep the full seam of each paired wedge. The chipped edge tapers
+    // within the original prism, with one shared ridge at each strip join.
     private static Mesh SplitRootFibres(Mesh source)
     {
         using var arrays = source.SurfaceGetArrays(0);
@@ -169,7 +244,10 @@ public partial class W01Controller
             void Corner(Vector3 v)
             {
                 var delta = v - face.A;
-                wood.SetUV(new(delta.Dot(across) * 3f, delta.Dot(along)));
+                var depth = delta.Dot(along);
+                var light = Mathf.Lerp(.57f, 1f, TerrainSmoothStep(0f, .09f, depth));
+                wood.SetColor(new Color(light, light, light));
+                wood.SetUV(new(delta.Dot(across) * 3f, depth));
                 wood.AddVertex(v);
             }
             void Quad(Vector3 v0, Vector3 v1, Vector3 v2, Vector3 v3)
@@ -177,24 +255,30 @@ public partial class W01Controller
                 if (!v1.IsEqualApprox(v2)) { Corner(v0); Corner(v1); Corner(v2); }
                 if (!v0.IsEqualApprox(v3)) { Corner(v0); Corner(v2); Corner(v3); }
             }
-            var previous = face.A;
             const int strips = 14;
-            for (int strip = 0; strip < strips; strip++)
+            var phase = key + face.A.Z * 4.7f + face.A.Y * 8.3f;
+            var p = face.A;
+            var front = p;
+            var rear = p + back;
+            for (int strip = 1; strip <= strips; strip++)
             {
-                float t = strip / (float)strips, next = (strip + 1f) / strips;
-                var rise = .25f + .5f * Mathf.Abs(Mathf.Sin(strip * 7.61f + key));
-                float Reach(float at) => at == .5f ? 1f : (1f - Mathf.Abs(at * 2f - 1f)) * rise;
-                var p = face.A.Lerp(face.B, t);
-                var q = face.A.Lerp(face.B, next);
-                var r = q + length * Reach(next);
-                var s = p + length * Reach(t);
-                Quad(p, q, r, s);
-                Quad(q + back, p + back, s + back, r + back);
-                Quad(s, r, r + back, s + back);
-                if (!previous.IsEqualApprox(s)) Quad(previous, s, s + back, previous + back);
-                previous = r;
+                var t = strip / (float)strips;
+                var q = face.A.Lerp(face.B, t);
+                var peak = .24f + .11f * Mathf.Sin(strip * 2.67f + phase)
+                    + .07f * Mathf.Sin(strip * 1.15f - phase);
+                var reach = (1f - Mathf.Abs(t * 2f - 1f)) * peak;
+                var inset = .41f * TerrainSmoothStep(0f, .22f, reach);
+                var ridge = q + length * reach;
+                var nextFront = ridge + back * inset;
+                var nextRear = ridge + back * (1f - inset);
+                Quad(p, q, nextFront, front);
+                Quad(q + back, p + back, rear, nextRear);
+                Quad(front, nextFront, nextRear, rear);
+                Quad(q, p, p + back, q + back);
+                p = q;
+                front = nextFront;
+                rear = nextRear;
             }
-            Quad(face.B, face.A, face.A + back, face.B + back);
         }
         if (wedges != 4) return source;
         wood.GenerateNormals();

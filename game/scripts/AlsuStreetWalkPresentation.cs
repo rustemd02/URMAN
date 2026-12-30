@@ -96,6 +96,10 @@ public partial class AlsuStreetWalkPresentation : Node3D
     public int Checkpoint => _checkpoint;
     public bool Arrived => _arrived;
     public bool ControlsFacing => _photoBankMeetingMode || _stepping || (_requested && !_arrived);
+    private bool InStepRange => _player is { } player && IsInstanceValid(player)
+        && _actor.GlobalPosition.DistanceSquaredTo(player.GlobalPosition) <= 16f;
+    internal bool WalkingTogether => _requested && !_arrived && !_photoBankMeetingMode
+        && PhysicalAccessReady && _actor.IsVisibleInTree() && InStepRange;
     public float SessionWalkedMetres { get; private set; }
 
     public static AlsuStreetWalkPresentation? Current(SceneTree tree) =>
@@ -198,7 +202,7 @@ public partial class AlsuStreetWalkPresentation : Node3D
         // wait in place. A player can leave, come back, or explicitly defer.
         if (!_stepping)
         {
-            if (_actor.GlobalPosition.DistanceTo(_player.GlobalPosition) > 4.0f) { PlayGait(false); return; }
+            if (!InStepRange) { PlayGait(false); return; }
             if (!BeginStep()) { PlayGait(false); return; }
         }
         AdvanceStep((float)delta);
@@ -270,7 +274,19 @@ public partial class AlsuStreetWalkPresentation : Node3D
         try
         {
             committed = await _bridge!.AdvanceAlsuStreetWalkAsync(next);
-            if (committed && ReferenceEquals(session, _session)) ReadRuntimeState();
+            if (committed && ReferenceEquals(session, _session))
+            {
+                ReadRuntimeState();
+                // Only the live final step owns the goodbye. Restoring her
+                // position at the turn must never replay it.
+                if (_arrived && IsLiveOwner(this) && _player is { ModalOpen: false } player
+                    && !_photoBankMeetingMode && _actor.IsVisibleInTree())
+                {
+                    const string line = "«Вот и поворот. Спасибо, что проводил, Айдар».";
+                    player.ShowRemark(DialogueUi.SpeakerName("alsu"), line, greeting: true);
+                    VillageExpression.BeginLine(GetTree(), "alsu", "alsu-walk-goodbye", line, 0);
+                }
+            }
         }
         catch (Exception error) { GD.PushError("Alsu walk checkpoint failed: " + error.Message); }
         finally { if (ReferenceEquals(session, _session)) _committing = false; }

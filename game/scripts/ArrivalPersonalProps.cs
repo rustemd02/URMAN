@@ -290,6 +290,65 @@ internal partial class ArrivalPersonalProps : Node3D
         print.AddChild(face);
     }
 
+    // Both prints slide along +Z. Their image plane is at 5.8 mm, so the
+    // folded pocket clears the entire stroke, including the wider yard print.
+    private static MeshInstance3D AddEnvelopePocket(Node3D envelope, Material paper, float width, float depth, string tint)
+    {
+        var stock = (ShaderMaterial)paper.Duplicate();
+        stock.SetShaderParameter("base_color", Color.FromHtml(tint));
+        stock.SetShaderParameter("texture_strength", .24f);
+        stock.SetShaderParameter("vertex_pigment", true);
+        RuralPropGeometry.Block(envelope, "EnvelopeBody", new(width, .006f, depth), Vector3.Zero, stock, .001f)
+            .SetMeta("visualOnly", true);
+
+        using var folds = new SurfaceTool();
+        folds.Begin(Mesh.PrimitiveType.Triangles);
+        void Panel(Vector3 outward, float tone, params Vector3[] corners)
+        {
+            void Vertex(Vector3 point, Vector3 normal)
+            {
+                folds.SetNormal(normal);
+                folds.SetUV(new(point.X, point.Z));
+                folds.SetColor(new(tone, tone, tone));
+                folds.AddVertex(point);
+            }
+            for (var i = 2; i < corners.Length; ++i)
+            {
+                var a = corners[0];
+                var b = corners[i - 1];
+                var c = corners[i];
+                if ((b - a).Cross(c - a).Dot(outward) > 0f) (b, c) = (c, b);
+                var normal = (c - a).Cross(b - a).Normalized();
+                Vertex(a, normal);
+                Vertex(b, normal);
+                Vertex(c, normal);
+            }
+        }
+
+        var x = width * .5f - .001f;
+        var z = depth * .5f - .001f;
+        var corner = new Vector3(x, .0065f, -z);
+        var tip = new Vector3(0f, .0072f, .014f);
+        var throat = new Vector3(0f, .008f, .033f);
+        var crease = Vector3.Back * .003f;
+        Panel(Vector3.Up, 1f, corner, new(-x, corner.Y, -z), tip);
+        Panel(Vector3.Forward, .60f, corner, new(-x, corner.Y, -z), new(-x, .003f, -z), new(x, .003f, -z));
+        foreach (var side in new[] { -1, 1 })
+        {
+            var start = new Vector3(side * x, corner.Y, -z);
+            var lip = new Vector3(side * x, .0065f, z);
+            var sideNormal = Vector3.Right * side;
+            Panel(sideNormal, .56f, start, lip, new(lip.X, .003f, z), new(start.X, .003f, -z));
+            Panel(Vector3.Up, .39f, start, tip, tip + crease, start + crease);
+            Panel(Vector3.Up, side < 0 ? .70f : .83f, start + crease, tip + crease, throat - crease, lip - crease);
+            Panel(Vector3.Up, .47f, lip - crease, throat - crease, throat, lip);
+            Panel(Vector3.Back, .27f, lip, throat, throat + Vector3.Down * .0005f, lip + Vector3.Down * .0005f);
+        }
+        var flap = RuralPropGeometry.Part(envelope, "EnvelopeFlap", folds.Commit(), Vector3.Zero, stock);
+        flap.SetMeta("visualOnly", true);
+        return flap;
+    }
+
     // The family envelope with the second print of the old footbridges lies one
     // spot behind the book patch: the grandmother names the place, the player
     // finds the print, she allows the copy, the page is mounted and the open
@@ -351,32 +410,11 @@ internal partial class ArrivalPersonalProps : Node3D
         envelope.SetMeta("presentationRole", "family envelope holding the second print of the old footbridges");
         envelope.SetMeta("assetStatus", "family envelope with the P-WATER album front and authored reverse");
         things.AddChild(envelope);
-        // The washed cloth is near-white, so plain cream stock loses the
-        // envelope completely. Kraft separates it from the pale print.
-        var envelopePaper = paper.Duplicate() as ShaderMaterial;
-        envelopePaper?.SetShaderParameter("base_color", Color.FromHtml("c8b184"));
-        var body = new MeshInstance3D
-        {
-            Name = "EnvelopeBody",
-            Mesh = RuralPropGeometry.BevelBox(new(envelopeWidth, .006f, envelopeDepth), .001f),
-            MaterialOverride = envelopePaper ?? paper
-        };
-        body.SetMeta("visualOnly", true);
-        envelope.AddChild(body);
-        var flap = new MeshInstance3D
-        {
-            Name = "EnvelopeFlap",
-            Position = new(0f, .0043f, -.034f),
-            RotationDegrees = new(9f, 0f, 0f),
-            Mesh = RuralPropGeometry.BevelBox(new(envelopeWidth, .0028f, .058f), .0008f),
-            MaterialOverride = envelopePaper ?? paper
-        };
-        flap.SetMeta("visualOnly", true);
-        envelope.AddChild(flap);
+        var flap = AddEnvelopePocket(envelope, paper, envelopeWidth, envelopeDepth, "be9b69");
         flap.AddChild(new Label3D
         {
             Name = "FamilyEnvelopeLabel", Text = "Семейные\nснимки", Font = UrmanUiTheme.HandFont,
-            Position = new(0f, .0016f, 0f), RotationDegrees = new(-90f, 0f, 180f),
+            Position = new(0f, .0077f, -.031f), RotationDegrees = new(-90f, 0f, 180f),
             FontSize = 42, PixelSize = .00032f, Width = 400, OutlineSize = 0,
             Shaded = true, DoubleSided = false, Modulate = Color.FromHtml("4f4032")
         });
@@ -470,27 +508,7 @@ internal partial class ArrivalPersonalProps : Node3D
             envelope.SetMeta("assetStatus", "P-HOUSE album front and authored reverse, artistic acceptance pending");
             things.AddChild(envelope);
 
-            var envelopePaper = paper.Duplicate() as ShaderMaterial ?? throw new InvalidOperationException(
-                "The family envelope requires the existing paper shader material.");
-            envelopePaper.SetShaderParameter("base_color", Color.FromHtml("87bdd5"));
-            var body = new MeshInstance3D
-            {
-                Name = "EnvelopeBody",
-                Mesh = RuralPropGeometry.BevelBox(new(envelopeWidth, .006f, envelopeDepth), .001f),
-                MaterialOverride = envelopePaper
-            };
-            body.SetMeta("visualOnly", true);
-            envelope.AddChild(body);
-            var flap = new MeshInstance3D
-            {
-                Name = "EnvelopeFlap",
-                Position = new(0f, .0043f, -.034f),
-                RotationDegrees = new(9f, 0f, 0f),
-                Mesh = RuralPropGeometry.BevelBox(new(envelopeWidth, .0028f, .058f), .0008f),
-                MaterialOverride = envelopePaper
-            };
-            flap.SetMeta("visualOnly", true);
-            envelope.AddChild(flap);
+            AddEnvelopePocket(envelope, paper, envelopeWidth, envelopeDepth, "669fcc");
             var print = new Node3D { Name = "HousePhotoPrint", Position = new(0f, .0046f, .024f) };
             print.SetMeta("visualOnly", true);
             envelope.AddChild(print);

@@ -29,6 +29,7 @@ public partial class Act1ConnectedWorld
     private (string? Dialogue, string? Text) _gulsinaLine;
     private double _gulsinaTalkUntil;
     private AlsuStreetWalkPresentation? _alsuWalk;
+    internal bool WalkingWithAlsu => _alsuWalk is { WalkingTogether: true };
 
     // At z = -4.8 the west edge of Tukay is x = -3.16. Keep the boots
     // inside the ploughed edge, west of the walk and clear of the fence drift.
@@ -407,8 +408,17 @@ public partial class Act1ConnectedWorld
                     && _homeDialogue?.CurrentDialogueId is null && !npc.IsQueuedForDeletion()
                     && InFamilyHall(_zoneInstances["house_old_pc"].ToLocal(npc.GlobalPosition)))
                 {
-                    recogniseArrival = !entry.Facing && distance > 2.9f;
-                    _mansurArrival = recogniseArrival ? ArrivalLook.Watching : ArrivalLook.Finished;
+                    // The entry is already in range, but the wall of the seni
+                    // hides Mansur. Save his glance for the turn into the hall.
+                    if (entry.Facing || distance <= 2.9f)
+                        _mansurArrival = ArrivalLook.Finished;
+                    else if (CurrentLifeCamera() is { } camera && _lifePlayer.IsAncestorOf(camera)
+                        && _zoneInstances["house_old_pc"].ToLocal(camera.GlobalPosition).Z < BabaiHousePlan.LobbyBack
+                        && camera.IsPositionInFrustum(npc.GlobalPosition + Vector3.Up * 1.55f))
+                    {
+                        recogniseArrival = true;
+                        _mansurArrival = ArrivalLook.Watching;
+                    }
                 }
                 leavingConversation = _mansurListening && !listening;
                 _mansurListening = listening;

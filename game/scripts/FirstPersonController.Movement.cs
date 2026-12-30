@@ -248,9 +248,9 @@ public partial class FirstPersonController
         _slideLeft = _jumpBuffer = _coyote = 0f;
         _jumpRising = false;
         _landingDip = _landingDipTarget = _headSwayOffset = _headBobOffset = 0f;
-        if (_fovKick != 0f) _camera.Fov = _baseFov;
+        if (_fovKick != 0f || _printLensTime > 0f) _camera.Fov = _baseFov;
         if (_cameraRoll != 0f) _camera.Rotation = new Vector3(_camera.Rotation.X, _camera.Rotation.Y, 0f);
-        _cameraRoll = _fovKick = 0f;
+        _cameraRoll = _fovKick = _printLensTime = 0f;
     }
 
     /// <summary>

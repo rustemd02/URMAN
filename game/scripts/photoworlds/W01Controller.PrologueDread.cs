@@ -283,16 +283,16 @@ public partial class W01Controller
             : _keypadReturn is { } eyes && IsInstanceValid(eyes) ? eyes : GetViewport().GetCamera3D();
         if (camera is null) return;
         UpdateTorch(player, camera, fraction, delta);
-        if (VillageSeason.Winter) UpdateTrailSnow(camera);
+        if (VillageSeason.Winter) UpdateTrailSnow(camera.GlobalPosition);
         if (!_pursuitActive && !_nightmareClimax) UpdateEyes(player, camera, fraction, time, delta);
     }
 
     // The shelter has its own lamp snow. Past the road the same flakes
     // pick up the hand torch, then fall back into blue shadow as it turns.
     // Only the emitter follows Aidar. Falling snow stays in world space.
-    private void UpdateTrailSnow(Camera3D camera)
+    private void UpdateTrailSnow(Vector3 centre, bool roadside = false)
     {
-        if (!_stopLeft || GraphicsQuality.Low || _accessibility.ReducedMotion)
+        if ((!_stopLeft && !roadside) || GraphicsQuality.Low || _accessibility.ReducedMotion)
         {
             StopTrailSnow();
             return;
@@ -303,6 +303,8 @@ public partial class W01Controller
             _trailSnow = new CpuParticles3D
             {
                 Name = "PrologueTrailSnow", Amount = 360, Lifetime = 4f, LocalCoords = false,
+                Position = ToLocal(centre + Vector3.Up * 1.6f),
+                Preprocess = roadside ? 2f : 0,
                 EmissionShape = CpuParticles3D.EmissionShapeEnum.Box,
                 EmissionBoxExtents = new Vector3(8f, 1.6f, 8f),
                 Direction = new Vector3(-.26f, -1f, .12f).Normalized(), Spread = 24f,
@@ -328,7 +330,7 @@ public partial class W01Controller
             _trailSnow.SetMeta("presentationOnly", true);
             AddChild(_trailSnow);
         }
-        _trailSnow.GlobalPosition = camera.GlobalPosition + Vector3.Up * 1.6f;
+        _trailSnow.GlobalPosition = centre + Vector3.Up * 1.6f;
     }
 
     private void StopTrailSnow()
@@ -411,6 +413,20 @@ public partial class W01Controller
             * new Basis(Vector3.Up, Mathf.Cos((float)_nightmareElapsed * 3.05f) * sway * 1.4f);
         // The beam is pointed where he looks, not parallel to it from the hip.
         var aim = eye.Origin - eye.Basis.Z * 10f + eye.Basis.Y * .9f - hand;
+        // The porch collider stands well forward of the boards. Converge on
+        // the actual facade, leaving the choice of door or window to the eye.
+        if (_foresterHut is { } hut && _hutRuin is not { Visible: true }
+            && eye.Origin.DistanceSquaredTo(hut.GlobalPosition) < 49f)
+        {
+            var origin = hut.ToLocal(eye.Origin);
+            var forward = hut.GlobalBasis.Inverse() * -eye.Basis.Z;
+            if (origin.Z > 1.8f && forward.Z < -.2f)
+            {
+                var distance = (1.76f - origin.Z) / forward.Z;
+                var close = 1f - Mathf.SmoothStep(1.7f, 4.2f, distance);
+                aim = aim.Normalized().Lerp((eye.Origin - eye.Basis.Z * distance - hand).Normalized(), close);
+            }
+        }
         var target = Basis.LookingAt(aim.Normalized(), eye.Basis.Y.Normalized()) * wobble;
         var current = torch.GlobalBasis.Orthonormalized();
         var basis = _accessibility.ReducedMotion
@@ -684,42 +700,130 @@ public partial class W01Controller
         GetTree().CreateTimer(3.5).Timeout += () => { if (GodotObject.IsInstanceValid(flakes)) flakes.QueueFree(); };
     }
 
-    /// <summary>Birds go up out of a crown ahead, all at once, from something he cannot see.</summary>
-    private void BirdsBreakCover(float progress)
+    private void KickTrailPowder(Vector3 worldPoint, Vector3 worldDirection)
     {
-        var side = _dreadRng.Randf() < .5f ? -1f : 1f;
-        var from = ToGlobal(PrologueRoutePoint(progress + 9f, side * 3.5f, 6f));
+        if (_trailSnow is not { } snow || !VillageSeason.Winter) return;
+
+        // A low fan of fine powder under the larger, torch-lit crystals.
+        Spray(false);
+        Spray(true);
+        void Spray(bool fine)
+        {
+            var puff = new CpuParticles3D
+            {
+                Name = "RunnerPowder", TopLevel = true, LocalCoords = false,
+                ProcessMode = Node.ProcessModeEnum.Pausable, OneShot = true, Emitting = false,
+                Mesh = fine ? WinterParticleSurfaces.Snow(.34f, .19f) : snow.Mesh,
+                Color = fine ? new Color("7898ba") : Colors.White, ColorRamp = snow.ColorRamp,
+                Amount = fine ? 16 : 48, Lifetime = fine ? .55 : .68,
+                Explosiveness = .94f, LifetimeRandomness = .32f,
+                EmissionShape = CpuParticles3D.EmissionShapeEnum.Box,
+                EmissionBoxExtents = new(.11f, .025f, .11f), Spread = 33f,
+                InitialVelocityMin = fine ? .65f : 1.65f, InitialVelocityMax = fine ? 2f : 4.2f,
+                Gravity = new(0, fine ? -3.1f : -9.8f, 0), ScaleAmountMin = .72f, ScaleAmountMax = fine ? 1.6f : 2.6f,
+                Direction = (Vector3.Up - worldDirection * (fine ? 1.3f : .65f)).Normalized(),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            };
+            snow.AddChild(puff);
+            puff.Finished += puff.QueueFree;
+            puff.GlobalPosition = worldPoint + Vector3.Up * .055f;
+            puff.Emitting = true;
+        }
+    }
+
+    /// <summary>Birds go up from a low bough and cross the gap above the path.</summary>
+    private async void BirdsBreakCover(float progress, float side = 0f)
+    {
+        if (side == 0f) side = _dreadRng.Randf() < .5f ? -1f : 1f;
+        var bend = progress + 5.8f;
+        var origin = PrologueRoutePoint(bend, side * 1.8f, 1.08f);
+        var from = ToGlobal(origin);
         PlayNightmareSample(DreadCrowsStream, from, -6f, 80f, 10f);
         UiFoley.PlayWorld(this, from, "forest/branch_crack", -6f, 50f, 6f);
         if (_accessibility.ReducedMotion) return;
-        var wing = new StandardMaterial3D
+
+        // Flight LOD from AmbientCrow's body and primary feather sections, in metres.
+        // Loading the PackedScene for just these three parts would pull in the entire village kit.
+        static ArrayMesh Part(int wing, params (float axis, float y, float height, float lo, float hi)[] rings)
         {
-            AlbedoColor = new Color(.02f, .02f, .025f), Roughness = 1f,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled
-        };
-        for (var index = 0; index < 7; index++)
-        {
-            var bird = new MeshInstance3D
+            using var surface = new SurfaceTool();
+            surface.Begin(Mesh.PrimitiveType.Triangles);
+            Vector3 Point(int row, int column)
             {
-                Name = "PrologueBird" + index,
-                Mesh = new QuadMesh { Size = new Vector2(.5f, .16f) },
-                MaterialOverride = wing,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            };
-            AddChild(bird);
-            bird.GlobalPosition = from + new Vector3(_dreadRng.RandfRange(-1f, 1f), _dreadRng.RandfRange(-.6f, .6f), _dreadRng.RandfRange(-1f, 1f));
-            bird.RotationDegrees = new Vector3(_dreadRng.RandfRange(-30f, 30f), _dreadRng.RandfRange(0f, 360f), _dreadRng.RandfRange(-25f, 25f));
-            var away = new Vector3(-side * _dreadRng.RandfRange(4f, 9f), _dreadRng.RandfRange(5f, 9f), _dreadRng.RandfRange(-6f, 6f));
-            var seconds = _dreadRng.RandfRange(1.3f, 2f);
-            // The beat of the wings.
-            var beat = bird.CreateTween().SetLoops(Mathf.CeilToInt(seconds / .16f));
-            beat.TweenProperty(bird, "scale:y", .15f, .08);
-            beat.TweenProperty(bird, "scale:y", 1f, .08);
-            var flight = bird.CreateTween();
-            flight.TweenProperty(bird, "global_position", bird.GlobalPosition + away, seconds)
-                .SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
-            flight.TweenCallback(Callable.From(bird.QueueFree));
+                var (axis, y, height, lo, hi) = rings[row];
+                var angle = column * (Mathf.Tau / 8f);
+                var edge = Mathf.Lerp(lo, hi, .5f + .5f * Mathf.Cos(angle));
+                y += height * Mathf.Sin(angle);
+                return wing == 0 ? new Vector3(edge, y, axis) : new Vector3(axis * wing, y, edge);
+            }
+            for (var r = 1; r < rings.Length; r++)
+            for (var j = 0; j < 8; j++)
+            {
+                var a = Point(r - 1, j); var b = Point(r - 1, j + 1);
+                var c = Point(r, j + 1); var d = Point(r, j);
+                surface.AddVertex(a); surface.AddVertex(b); surface.AddVertex(c);
+                surface.AddVertex(a); surface.AddVertex(c); surface.AddVertex(d);
+            }
+            surface.GenerateNormals();
+            return surface.Commit();
         }
+
+        float[] perches = [-1.2f, .25f, 1.4f, -.5f, .9f, 2.1f, .2f];
+        var flock = new Node3D { Name = "PrologueCrows", Position = origin };
+        var plumage = new StandardMaterial3D { AlbedoColor = new Color("252a34"), Roughness = 1f,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled };
+        MultiMesh Batch(Mesh mesh)
+        {
+            var batch = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                Mesh = mesh, InstanceCount = perches.Length, VisibleInstanceCount = 0 };
+            flock.AddChild(new MultiMeshInstance3D { Multimesh = batch, MaterialOverride = plumage,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            return batch;
+        }
+        var body = Batch(Part(0, (-.275f, 0, .003f, -.014f, .014f), (-.255f, .005f, .003f, -.068f, .068f),
+            (-.155f, .009f, .017f, -.023f, .023f), (-.083f, .004f, .045f, -.056f, .056f),
+            (.012f, 0, .070f, -.083f, .083f), (.098f, .005f, .051f, -.053f, .053f),
+            (.142f, .020f, .043f, -.045f, .045f), (.166f, .017f, .025f, -.029f, .029f),
+            (.235f, .003f, .002f, -.002f, .002f)));
+        MultiMesh Wing(int sign) => Batch(Part(sign, (-.051f, -.005f, .015f, -.051f, .051f),
+            (.025f, .002f, .020f, -.124f, .064f), (.106f, .032f, .016f, -.141f, .101f),
+            (.202f, -.008f, .010f, -.146f, .086f), (.275f, -.025f, .005f, -.103f, .076f),
+            (.322f, -.023f, .002f, -.026f, .039f)));
+        var left = Wing(-1);
+        var right = Wing(1);
+        var across = (PrologueRoutePoint(bend, 0f) - origin).Slide(Vector3.Up).Normalized();
+        var forward = across.Cross(Vector3.Up) * side;
+        var session = _nightmareSession;
+        AddChild(flock);
+        var elapsed = 0f;
+        while (elapsed < 3.6f && GodotObject.IsInstanceValid(this) && IsInsideTree()
+               && GodotObject.IsInstanceValid(flock) && ReferenceEquals(session, _nightmareSession)
+               && _nightmareMoodApplied && !_accessibility.ReducedMotion)
+        {
+            var airborne = Math.Min(perches.Length, 1 + (int)(elapsed / .105f));
+            for (var i = 0; i < airborne; i++)
+            {
+                var t = elapsed - i * .105f;
+                var phase = t * (22f + (i * 3) % 7) + i * 2.4f;
+                var velocity = across * (3.6f + i * .14f) + forward * (1.65f + i % 3 * .35f);
+                var position = forward * perches[i] + velocity * t
+                    + Vector3.Up * (.16f * (i % 4 - 1) + t * (1.25f + t * .95f) + .045f * Mathf.Sin(phase));
+                var pose = new Transform3D(Basis.LookingAt(-velocity - Vector3.Up * (1.25f + 1.9f * t), Vector3.Up), position);
+                var flap = .13f + .92f * Mathf.Sin(phase);
+                body.SetInstanceTransform(i, pose);
+                left.SetInstanceTransform(i, pose * new Transform3D(new Basis(Vector3.Back, -flap), new Vector3(-.066f, .022f, .02f)));
+                right.SetInstanceTransform(i, pose * new Transform3D(new Basis(Vector3.Back, flap), new Vector3(.066f, .022f, .02f)));
+            }
+            if (body.VisibleInstanceCount != airborne)
+                body.VisibleInstanceCount = left.VisibleInstanceCount = right.VisibleInstanceCount = airborne;
+            do
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            } while (GodotObject.IsInstanceValid(this) && IsInsideTree() && _nightmareMoodApplied
+                     && ReferenceEquals(session, _nightmareSession) && ProloguePresentationPaused());
+            if (GodotObject.IsInstanceValid(this) && IsInsideTree()) elapsed += (float)GetProcessDeltaTime();
+        }
+        if (GodotObject.IsInstanceValid(flock)) flock.QueueFree();
     }
 
     /// <summary>Something tall crosses the trail at the edge of the torch beam.</summary>
@@ -771,7 +875,7 @@ public partial class W01Controller
     private ShaderMaterial? _watchShade;
     private Skeleton3D? _watchRig;
     private StandardMaterial3D? _footShade;
-    private readonly List<(int Bone, int Child, Vector3 Low, Vector3 Reach)> _watchJoints = new();
+    private readonly List<(string Part, int Bone, int Child, Vector3 Low, Vector3 Reach)> _watchJoints = new();
     private float _watchAge, _watchAgainAt;
     private bool _watchAhead, _watchCanAppear;
     private Vector3 _pursuitSource;
@@ -793,7 +897,7 @@ public partial class W01Controller
         void Limb(string start, string end, Vector3 low, Vector3? reach = null)
         {
             int bone = _watchRig.FindBone("mixamorig_" + start), child = _watchRig.FindBone("mixamorig_" + end);
-            if (bone >= 0 && child >= 0) _watchJoints.Add((bone, child, low, reach ?? low));
+            if (bone >= 0 && child >= 0) _watchJoints.Add((start, bone, child, low, reach ?? low));
         }
         Limb("Spine", "Spine1", new(.07f, 1, -.1f), new(.38f, 1, -.69f));
         Limb("Neck", "Head", new(-.08f, 1, -.27f), new(-.52f, .8f, -.49f));
@@ -807,13 +911,27 @@ public partial class W01Controller
             shader_type spatial;
             render_mode unshaded, depth_prepass_alpha;
             uniform float density = 0.0;
+            uniform vec4 back_light = vec4(0.0);
+            uniform vec3 sky_light = vec3(0.0);
             varying vec3 local;
             void vertex(){ local = VERTEX; }
             void fragment() {
                 float edge = pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),3.0);
                 float ragged = 0.12*sin(local.x*35.+local.y*4.) + 0.07*sin(local.z*26.-local.x*53.);
                 float grain = smoothstep(-.16,.19,density-.08+ragged);
-                ALBEDO = vec3(.0013,.0025,.004)+edge*vec3(.029,.048,.081);
+                bool doorway = sky_light.y > 0.;
+                ALBEDO = vec3(.0013,.0025,.004)+edge*vec3(.029,.048,.081)*(doorway ? .32 : 1.);
+                if (doorway) {
+                    vec3 world_normal = mat3(INV_VIEW_MATRIX) * NORMAL;
+                    float sky = smoothstep(-.06,.96,dot(world_normal,sky_light));
+                    float height = (INV_VIEW_MATRIX * vec4(VERTEX,1.)).y - back_light.y;
+                    ALBEDO += vec3(.012,.024,.044) * sky * (.25+.75*smoothstep(-.4,.15,height));
+                }
+                if (back_light.w > 0.) {
+                    vec3 light_dir = normalize((VIEW_MATRIX * back_light).xyz - VERTEX);
+                    float rim = sqrt(edge) * smoothstep(-.68,.22,dot(NORMAL,light_dir));
+                    ALBEDO += vec3(.10,.055,.018) * rim * smoothstep(.7,.96,-dot(VIEW,light_dir)) * (doorway ? .36 : 1.);
+                }
                 ALPHA = density * grain;
             }
             """ } };
@@ -848,12 +966,18 @@ public partial class W01Controller
         _watchAge = 0;
         _watchAhead = ahead;
         _watchShade!.SetShaderParameter("density", 0f);
+        var source = ahead && _pursuitLights is { } car
+            ? car.ToGlobal(new Vector3(0, .784f, -1.79f)) : _doorSpill?.GlobalPosition;
+        _watchShade.SetShaderParameter("back_light", source is { } light
+            ? new Vector4(light.X, light.Y, light.Z, 1) : Vector4.Zero);
+        _watchShade.SetShaderParameter("sky_light", _doorSpill is { } spill
+            ? spill.GlobalBasis * new Vector3(.73f, .65f, -.21f) : Vector3.Zero);
         _footShade!.AlbedoColor = Colors.Transparent;
         _watchMotion?.Play("noticed");
         actor.Show();
     }
 
-    private void PoseWatchFigure(float age)
+    private void PoseWatchFigure(float age, float stoop = 0f)
     {
         if (_watchRig is not { } rig || _watchFigure is not { } actor || _watchMotion is not { } motion) return;
         float reach = _accessibility.ReducedMotion ? .64f : Mathf.SmoothStep(.32f, .89f, age);
@@ -864,7 +988,13 @@ public partial class W01Controller
         {
             var current = rig.GetBoneGlobalPose(joint.Child).Origin - rig.GetBoneGlobalPose(joint.Bone).Origin;
             var axis = rig.GetBoneGlobalPose(rig.GetBoneParent(joint.Bone)).Basis.Inverse();
-            var target = axes * joint.Low.Lerp(joint.Reach, reach);
+            var direction = joint.Low.Lerp(joint.Reach, reach);
+            // Fold under the lintel with both feet still planted in the prints.
+            if (stoop > 0 && joint.Part == "Spine")
+                direction = direction.Lerp(new Vector3(.12f,1,-1.2f).Lerp(new(.20f,1,-1.38f),reach),stoop);
+            if (stoop > 0 && joint.Part == "Neck")
+                direction = direction.Lerp(new Vector3(-.28f,.8f,-.65f).Lerp(new(-.37f,.78f,-.67f),reach),stoop);
+            var target = axes * direction;
             var turn = new Quaternion((axis * current).Normalized(), (axis * target).Normalized());
             rig.SetBonePoseRotation(joint.Bone, (turn * rig.GetBonePoseRotation(joint.Bone)).Normalized());
         }
@@ -923,10 +1053,13 @@ public partial class W01Controller
     private bool _heardBreath;
     private Vector3 _lastFootfall;
     private Node3D? _pursuitLights;
+    // Impacts in forest/runner_past.wav. The fifth falls on the trail centre.
+    private static readonly float[] PassingStrikes = { .222f, .444f, .649f, .851f, 1.065f, 1.269f, 1.469f, 1.677f, 1.905f };
     private AudioStreamPlayer3D? _passingSound;
-    private float _passingAge;
-    private Vector3 _passingFrom;
-    private Vector3 _passingTo;
+    private float _passingAge = -1f;
+    private int _passingFoot;
+    private Vector3 _passingCentre;
+    private Vector3 _passingDirection;
     private Vector2 _fallOffsets;
     private Tween? _grabTween;
 
@@ -950,6 +1083,7 @@ public partial class W01Controller
         _pursuitLights = null;
         if (_passingSound is { } pass && GodotObject.IsInstanceValid(pass)) pass.QueueFree();
         _passingSound = null;
+        _passingAge = -1f;
     }
 
     // Only metres gained down the trail count. Turning the camera or sprinting
@@ -1060,29 +1194,53 @@ public partial class W01Controller
             _pursuitActive = true;
             _roadBest = _pursuitProgress = p;
             HideDreadActors();
-            RunAcrossTrail(player, p, 8f);
-            _pursuitSide = -1f;
+            // A save near the road has already passed these crossings.
+            _dreadFired[14] = _dreadFired[9] = left < 88f;
+            _dreadFired[10] = left < 46f;
+            _pursuitSide = _dreadFired[9] && !_dreadFired[10] ? 1f : -1f;
             _pursuitStepIn = .36f;
-            UiFoley.PlayWorld(this, ToGlobal(PrologueRoutePoint(p - 4f, -5f, 1f)),
-                "forest/branch_crack", -3f, 26f, 6f);
-            StartNightmareSound(ref _dreadHeart, DreadHeartStream, -26f);
+            StartNightmareSound(ref _dreadHeart, DreadHeartStream);
         }
         var pressure = AdvancePursuer(player, p, dt);
         if (_dreadHeart is { } pulse && GodotObject.IsInstanceValid(pulse))
-            pulse.VolumeDb = Mathf.Lerp(-23f, -9f, pressure);
+            pulse.VolumeDb = Mathf.MoveToward(pulse.VolumeDb, Mathf.Lerp(-23f, -9f, pressure), 14f * Mathf.Min(dt, .1f));
 
+        if (DreadFire(5, !_dreadFired[9] && left > 99f && p > _roadBest + .4f))
+        {
+            RunAcrossTrail(player, p, 8f);
+            UiFoley.PlayWorld(this, ToGlobal(PrologueRoutePoint(p - 4f, -5f, 1f)),
+                "forest/branch_crack", -3f, 26f, 6f);
+        }
         if (DreadFire(9, left < 88f) || DreadFire(10, left < 46f))
         {
-            _passingFrom = ToGlobal(PrologueRoutePoint(p - 3f, 8f * _pursuitSide, 1f));
             _pursuitSide *= -1f;
-            _passingTo = ToGlobal(PrologueRoutePoint(p + 5f, 7f * _pursuitSide, 1f));
+            _passingCentre = PrologueRoutePoint(p + 10f, 0f);
+            var forward = (PrologueRoutePoint(p + 14f, 0f) - PrologueRoutePoint(p + 5f, 0f)).Slide(Vector3.Up).Normalized();
+            _passingDirection = (forward.Cross(Vector3.Up) * _pursuitSide + forward * .22f).Normalized();
             _passingAge = 0f;
-            _passingSound = UiFoley.PlayWorld(this, _passingFrom, "forest/runner_past", -4f, 28f, 6f);
+            _passingFoot = 0;
+            _passingSound = UiFoley.PlayWorld(this, PassingPoint(0f) + Vector3.Up, "forest/runner_past", -4f, 28f, 6f);
         }
-        if (_passingSound is { } pass && GodotObject.IsInstanceValid(pass))
+        if (_passingAge is >= 0f and < 2.4f)
         {
             _passingAge += dt;
-            pass.GlobalPosition = _passingFrom.Lerp(_passingTo, Mathf.Min(1f, _passingAge / .86f));
+            if (_passingSound is { } pass && GodotObject.IsInstanceValid(pass))
+                pass.GlobalPosition = PassingPoint(_passingAge) + Vector3.Up;
+            while (_passingFoot < PassingStrikes.Length && _passingAge >= PassingStrikes[_passingFoot])
+            {
+                var foot = PassingPoint(PassingStrikes[_passingFoot], (_passingFoot % 2 == 0 ? 1f : -1f) * .11f);
+                KickTrailPowder(foot, GlobalBasis * _passingDirection);
+                _passingFoot++;
+            }
+            if (DreadFire(14, _passingAge >= 1.47f)) BirdsBreakCover(p, _pursuitSide);
+        }
+
+        Vector3 PassingPoint(float time, float offset = 0f)
+        {
+            var point = _passingCentre + _passingDirection * ((time - PassingStrikes[4]) * 9f)
+                + _passingDirection.Cross(Vector3.Up) * offset;
+            point.Y = ForestGroundHeight(point.X, point.Z);
+            return ToGlobal(point);
         }
 
         // Hand the last approach to the passing footsteps, headlamps and voice.
@@ -1099,13 +1257,13 @@ public partial class W01Controller
         if (DreadFire(16, !_dreadFired[11] && left > 78f && _roadWait > 6.2f))
             SoundRoadHorn(this, RoadSignalPoint() + Vector3.Up * .8f, distant: true);
 
-        if (DreadFire(14, left < 78f && left > 70f)) BirdsBreakCover(p);
         if (DreadFire(11, left < 65f)) SignalFromRoad();
-        // The next glimpse is on the other side of us, between us and the headlights.
-        if (left < 33f && left > 19f && !_dreadFired[15]
+        // On Continue, wait for a step towards the car before spending the one glimpse.
+        if (left < 33f && left > 16f && !_dreadFired[15]
             && GetViewport().GetCamera3D() is { } view
             && _pursuitLights is { } car
-            && DreadFire(15, -view.GlobalBasis.Z.Dot(view.GlobalPosition.DirectionTo(car.GlobalPosition)) > .78f))
+            && player.Velocity.Dot(player.GlobalPosition.DirectionTo(car.GlobalPosition)) > .55f
+            && DreadFire(15, -view.GlobalBasis.Z.Dot(view.GlobalPosition.DirectionTo(car.GlobalPosition)) > .86f))
         {
             var ahead = ToLocal(view.GlobalPosition).Lerp(car.Position, .45f);
             ahead.Y = ForestGroundHeight(ahead.X, ahead.Z);
@@ -1160,10 +1318,16 @@ public partial class W01Controller
             + _pursuitSource.DirectionTo(player.GlobalPosition).Cross(Vector3.Up).Normalized()
             * (_pursuitStep % 2 == 0 ? .19f : -.19f);
         _lastFootfall = at;
-        var surface = VillageSeason.Winter ? "snow_soft" : "grass";
+        // The pursuer walks in the pressed trail. Cap the crunch when the
+        // source is closer than its five-metre reference distance.
+        var surface = VillageSeason.Winter ? "snow_packed" : "grass";
         var sample = $"res://assets/audio/act1/footsteps/step_{surface}_0{_pursuitStep++ % 3}.wav";
         var step = PlayNightmareSample(sample, at, Mathf.Lerp(-7f, -2f, pressure), 26f, 5f);
-        if (step is not null) step.PitchScale = _dreadRng.RandfRange(.79f, .93f);
+        if (step is not null)
+        {
+            step.PitchScale = _dreadRng.RandfRange(.79f, .93f);
+            if (VillageSeason.Winter) step.MaxDb = -4f;
+        }
     }
 
     private static Vector3 RoadDirection => (PrologueF03 - PrologueF02).Slide(Vector3.Up).Normalized();
@@ -1220,15 +1384,24 @@ public partial class W01Controller
         Shade(0,0,new(3.24f,5.42f));
         foreach (float x in new[]{-.78f,.78f})
         foreach (float z in new[]{-1.18f,1.10f}) Shade(x,z,new(.62f,.93f));
+        if (VillageSeason.Winter)
+            lights.AddChild(new OmniLight3D
+            {
+                Name = "SnowBounce", Position = new Vector3(0, .78f, -2.85f),
+                LightColor = new Color("ffdfb4"), LightEnergy = .24f, LightSpecular = 0f,
+                OmniRange = 2.3f, OmniAttenuation = .65f, ShadowEnabled = false
+            });
         foreach (var side in new[] { -.623f, .623f })
         {
             var lamp = new SpotLight3D
             {
-                Position = new Vector3(side, .784f, -1.87f), LightColor = new Color(1f, .82f, .54f),
-                SpotRange = 46f, SpotAngle = 24f, LightEnergy = 6f, SpotAttenuation = .65f,
-                ShadowEnabled = side < 0 && !GraphicsQuality.Low, ShadowBlur = 1.6f
+                Position = new Vector3(side, .784f, -1.79f), LightColor = new Color(1f, .82f, .54f),
+                RotationDegrees = new Vector3(-3.3f, -Mathf.Sign(side) * 2.1f, 0f),
+                SpotRange = 46f, SpotAngle = 25f, LightEnergy = 6f, SpotAttenuation = .65f, SpotAngleAttenuation = .74f,
+                ShadowEnabled = !GraphicsQuality.Low, ShadowBias = .022f, ShadowNormalBias = .38f, ShadowBlur = .86f
             };
             lights.AddChild(lamp);
+            if (side > 0) AddHeadlightMist(lights, lamp);
             lamp.AddChild(new Sprite3D
             {
                 Texture = glow, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
@@ -1283,8 +1456,10 @@ public partial class W01Controller
         if (!await NightmareWaitAsync(.32, session)) return false;
         // A grip at the shoulder, in the opposite ear to the rush. No reverse
         // shot: did the driver pull him out of the way, or did it catch up?
-        UiFoley.PlayWorld(this, eye + right * .34f, "forest/brush_rustle", 1f, 8f, 2f);
-        UiFoley.PlayWorld(this, eye, "forest/gasp", -2f, 10f, 3f);
+        var coat = UiFoley.PlayWorld(this, eye + right * .34f, "forest/brush_rustle", -12f, 8f, 2f);
+        if (coat is not null) coat.MaxDb = -12f;
+        var gasp = UiFoley.PlayWorld(this, eye, "forest/gasp", -8f, 10f, 3f);
+        if (gasp is not null) gasp.MaxDb = -8f;
         if (!_accessibility.ReducedMotion && camera is not null && GodotObject.IsInstanceValid(camera))
         {
             _fallCamera = camera;
@@ -1299,8 +1474,25 @@ public partial class W01Controller
         PrologueDreamCut.Show(GetTree(), fadeSeconds: .08);
         UiFoley.PlayWorld(this, eye, "forest/body_fall", 1f, 10f, 4f);
         if (!await NightmareWaitAsync(.23, session)) return false;
-        UiFoley.PlayWorld(this, eye, "forest/knockout_ring", -10f, 10f, 4f);
-        return await NightmareWaitAsync(.45, session);
+        var ring = UiFoley.PlayWorld(this, eye, "forest/knockout_ring", -10f, 10f, 4f) as WorldFoleyPlayer;
+        // A sound at the listener can otherwise reach the spatial gain ceiling.
+        if (ring is not null) ring.MaxDb = -10f;
+        try
+        {
+            if (!await NightmareWaitAsync(.45, session, ring)) return false;
+            ReleaseFallCamera(player);
+            PrologueVoice.StopSpatial(this);
+            PrologueDreamCut.PlayVoiceMorph(GetTree());
+            return await NightmareWaitAsync(.9, session, ring, voiceMorph: true);
+        }
+        finally
+        {
+            if (ring is not null && GodotObject.IsInstanceValid(ring) && !ring.IsQueuedForDeletion())
+            {
+                ring.Cancel();
+                ring.QueueFree();
+            }
+        }
     }
 
     private void ReleaseFallCamera(FirstPersonController? player)

@@ -8,7 +8,7 @@ public partial class W01Controller
 {
     private const string BagScenePath = "res://assets/photoworlds/bag/bag-v1.glb";
     private const string BagInteractionId = "urman.fullgame:interaction/pw-forest-bag-release";
-    private const string BagDialogueId = "urman.fullgame:dialogue/pw-forest-shurale-d07";
+    private const string BagDialogueId = RuntimeBridge.ShuraleAnswerDialogue;
     private const string BagPrompt = "Снять петлю с корня";
     private const string BagEncounterFactId = "forest_encounter_resolved";
     private const string BagSnagMarkerPath = "Anchors/F14/BagSnagContact";
@@ -17,6 +17,7 @@ public partial class W01Controller
     private const string BagReleaseAnimation = "strap_release";
     private const string BagPlacedAnimation = "strap_placed_rest";
     private const float BagActionReach = 3.4f;
+    private const float BagTouchdown = .94f;
 
     private enum BagActionPhase { Idle, Releasing, MovingToBoardwalk, Committing }
 
@@ -170,6 +171,16 @@ public partial class W01Controller
         root.AddChild(_bagContactShade);
         _bagAssetSnagContact = assetSnagContact;
         _bagStrap = RequireDescendant<MeshInstance3D>(root, "BagStrap");
+        // Only the webbing shares the dark body canvas. Keep the second
+        // surface's flax stitches and both authored morphs on the same mesh.
+        var tab = Descendants<MeshInstance3D>(root).FirstOrDefault(part => part.Name == "Bag_ClosureTab_Left");
+        if (_bagStrap.Mesh is { } strapMesh && strapMesh.GetSurfaceCount() > 1
+            && tab?.GetActiveMaterial(0)?.Duplicate() is StandardMaterial3D leather)
+        {
+            leather.AlbedoColor = leather.AlbedoColor.Lerp(new Color("e1b580"), .58f);
+            leather.Roughness = .67f;
+            _bagStrap.SetSurfaceOverrideMaterial(0, leather);
+        }
         _bagReleasedShape = _bagStrap.FindBlendShapeByName("Released");
         _bagPlacedShape = _bagStrap.FindBlendShapeByName("Placed");
         _bagAnimation = animation;
@@ -190,6 +201,14 @@ public partial class W01Controller
         {
             Name = "BagRelease_RayShape",
             Shape = new SphereShape3D { Radius = 0.30f }
+        });
+        // The snag sphere catches the loop; this tight proxy covers the pouch
+        // body below it after the bag is yawed around that same contact point.
+        target.AddChild(new CollisionShape3D
+        {
+            Name = "BagBody_RayShape",
+            Position = new Vector3(-0.0016f, -0.279f, 0.0037f),
+            Shape = new BoxShape3D { Size = new Vector3(0.38f, 0.28f, 0.28f) }
         });
         AddChild(target);
         target.GlobalPosition = snagContact.GlobalPosition;
@@ -217,7 +236,7 @@ public partial class W01Controller
         {
             animation.Play(BagReleaseAnimation, fromEnd: true);
             animation.Advance(0.0);
-            if (!BeginBagPlacement())
+            if (_bagActionPhase == BagActionPhase.Releasing && !BeginBagPlacement())
             {
                 CancelBagAction();
                 ApplyBagProjection();
@@ -270,6 +289,7 @@ public partial class W01Controller
         {
             root.GlobalTransform = _bagPlacementEnd;
             UpdateBagContactShade(1f);
+            PlayBagLanding(root);
             animation.Play(BagPlacedAnimation, fromEnd: true);
             animation.Advance(0.0);
             BeginBagCommit();
@@ -294,21 +314,23 @@ public partial class W01Controller
             return;
         }
 
+        var previous = (float)(_bagPlacementElapsed / _bagPlacementDuration);
         _bagPlacementElapsed = Math.Min(_bagPlacementDuration,
             _bagPlacementElapsed + Math.Max(0, delta));
         var progress = (float)(_bagPlacementElapsed / _bagPlacementDuration);
-        // Clear the fork sideways while lifting, then lower and turn in one
+        // Clear the fork sideways before lifting, then lower and turn in one
         // continuous arc. Only the strap finishes settling on the last frames.
         var start = _bagPlacementStart.Origin;
         var end = _bagPlacementEnd.Origin;
-        var position = start.Lerp(end, Mathf.SmoothStep(0f, .68f, progress));
-        var lift = .11f * Mathf.SmoothStep(0f, .22f, progress);
-        position.Y = Mathf.Lerp(start.Y + lift, end.Y, Mathf.SmoothStep(.20f, .94f, progress));
+        var position = start.Lerp(end, Mathf.SmoothStep(0f, .42f, progress));
+        var lift = .11f * Mathf.SmoothStep(.10f, .26f, progress);
+        position.Y = Mathf.Lerp(start.Y + lift, end.Y, Mathf.SmoothStep(.20f, BagTouchdown, progress));
         var turn = Mathf.SmoothStep(.14f, .92f, progress);
         var pose = _bagPlacementStart.InterpolateWith(_bagPlacementEnd, turn);
         pose.Origin = position;
-        root.GlobalTransform = progress >= .94f ? _bagPlacementEnd : pose;
+        root.GlobalTransform = progress >= BagTouchdown ? _bagPlacementEnd : pose;
         UpdateBagContactShade(1f - Mathf.SmoothStep(0f, .46f, position.Y - end.Y));
+        if (previous < BagTouchdown && progress >= BagTouchdown) PlayBagLanding(root);
 
         // The placed clip starts at the snagged shape. Keep the released
         // crown off the fork as the authored Placed curve folds it down.
@@ -376,7 +398,7 @@ public partial class W01Controller
             return;
         }
 
-        OpenPlacedBagDialogue(bridge, _bagRoot);
+        OpenPlacedBagDialogue(bridge);
     }
 
     private bool TryOpenPendingBagDialogue()
@@ -416,16 +438,18 @@ public partial class W01Controller
         SetBagRestPose(placed: true);
         _bagRoot!.Visible = true;
         _bagTarget?.SetPresentationEnabled(false);
-        OpenPlacedBagDialogue(bridge, _bagRoot);
+        OpenPlacedBagDialogue(bridge);
         return true;
     }
 
-    // Both paths reach this only after the checkpoint and session checks.
-    // Restoring an already placed bag never replays the contact.
-    private void OpenPlacedBagDialogue(RuntimeBridge bridge, Node3D bag)
+    // The bag rests on its back. Neither a deferred line nor restoring the
+    // checkpoint should play another landing.
+    private static void PlayBagLanding(Node3D bag) =>
+        UiFoley.PlayWorld(bag, bag.ToGlobal(new Vector3(0, .10f, -.06f)), "bag_set", -14f, 7f, 2f);
+
+    private void OpenPlacedBagDialogue(RuntimeBridge bridge)
     {
         ClearPendingBagDialogue();
-        UiFoley.PlayWorld(bag, bag.GlobalPosition, "bag_set", -14f, 7f, 2f);
         bridge.OpenDialogueUi(BagDialogueId);
     }
 
@@ -524,7 +548,10 @@ public partial class W01Controller
         {
             root.GlobalTransform = Transform3D.Identity;
             var localContact = root.ToLocal(assetContact.GlobalPosition);
-            root.GlobalPosition = snagContact.GlobalPosition - localContact;
+            // Present the flap and buckles to the F13 approach. Pivot about
+            // the actual loop, keeping the back of the bag clear of the fork.
+            var facing = new Basis(Vector3.Up, Mathf.DegToRad(156f));
+            root.GlobalTransform = new Transform3D(facing, snagContact.GlobalPosition - facing * localContact);
         }
 
         UpdateBagContactShade(placed ? 1f : 0f);

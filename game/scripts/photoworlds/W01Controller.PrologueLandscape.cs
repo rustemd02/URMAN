@@ -54,7 +54,7 @@ public partial class W01Controller
         return ForestGroundHeight(x, z) + rise * (1f - cutting) - .025f;
     }
 
-    private void BuildPrologueLandscape(Node3D thicket, Aabb bounds)
+    private List<Transform3D> BuildPrologueLandscape(Node3D thicket, Aabb bounds)
     {
         _prologueLandscapeBounds = bounds;
         var landscape = new Node3D { Name = "ForestBeyondTrail" };
@@ -135,13 +135,14 @@ public partial class W01Controller
         bank.SetMeta("footstepSurface", "snow_soft");
         bank.AddChild(new CollisionShape3D { Shape = contact.Commit().CreateTrimeshShape() });
         landscape.AddChild(bank);
-        BuildPrologueDistantTreeLine(landscape, centre, new Vector2(bounds.Size.X, bounds.Size.Z) * .5f);
+        var roadside = BuildPrologueDistantTreeLine(landscape, centre, new Vector2(bounds.Size.X, bounds.Size.Z) * .5f);
         ContinuePrologueRoad(landscape);
         GD.Print($"w01-night-landscape: terrain_triangles={triangles} contact_triangles={contactTriangles} "
             + "ground_step=4m wooded_rolls=1..5.4m road_continuation=190m");
+        return roadside;
     }
 
-    private void BuildPrologueDistantTreeLine(Node3D owner, Vector2 centre, Vector2 half)
+    private List<Transform3D> BuildPrologueDistantTreeLine(Node3D owner, Vector2 centre, Vector2 half)
     {
         // Reuse the actual winter pine and the thicket's resident-cell/LOD
         // lifecycle. Neither the existing stand seed nor its placements change.
@@ -190,7 +191,24 @@ public partial class W01Controller
             var u = (StopRoadNear + StopRoadFar) * .5f + PrologueRoadBend(v) + lateral;
             Plant(origin + along * u + across * v, rng.RandfRange(15f, 24f), row == 0 && distance < 60f);
         }
+        // The last clearing faces the level snow beyond the Niva. Stagger the
+        // far tree line around a bend before the horizon disappears into fog.
+        var road = new Vector2(RoadDirection.X, RoadDirection.Z);
+        var verge = road.Orthogonal();
+        var endOfTracks = new Vector2(PrologueF03.X, PrologueF03.Z);
+        void BeyondCar(float distance, float side, float height) =>
+            Plant(endOfTracks + road * distance + verge * side, height);
+        BeyondCar(14f, -5.7f, 9.4f);
+        BeyondCar(17f, 4.9f, 6.7f);
+        BeyondCar(18.5f, -4.4f, 4.8f);
+        BeyondCar(21f, 7f, 14f);
+        BeyondCar(23f, -2.6f, 12.5f);
+        BeyondCar(24.6f, -5.3f, 7.3f);
+        BeyondCar(26.4f, -.3f, 6.8f);
+        BeyondCar(28f, 5.4f, 10.1f);
+        BeyondCar(30f, 1.7f, 15f);
         AddThicketLodBatches(owner, "HorizonRoadPines", "PineLod0", "PineLod1", "PineLod2", poses);
+        return poses;
     }
 
     private Vector3 PrologueContinuingRoadPoint(float u, float v, float lift, bool wheelTrack)

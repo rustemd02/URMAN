@@ -92,18 +92,16 @@ public partial class RuntimeBridge : Node
         _questCoordinator = new QuestRuntimeCoordinator(_content);
         var playerSaveRoot = ProjectSettings.GlobalizePath("user://savegames");
         var debugSaveRoot = ProjectSettings.GlobalizePath("user://debug-savegames");
-        var existingPlayerStore = new AtomicSaveGameStore(playerSaveRoot);
-        var existingDebugStore = new AtomicSaveGameStore(debugSaveRoot);
         if (_content.PhotoWorldNamespaceId == PhotoWorldState.NamespaceId)
         {
-            _incompatiblePhotoWorldSaveStore = existingPlayerStore;
+            _incompatiblePhotoWorldSaveStore = new AtomicSaveGameStore(playerSaveRoot);
             _saveStore = CreateCampaignSaveStore(Path.Combine(playerSaveRoot, PhotoWorldState.NamespaceId));
             _debugSaveStore = CreateCampaignSaveStore(Path.Combine(debugSaveRoot, PhotoWorldState.NamespaceId));
         }
         else
         {
-            _saveStore = existingPlayerStore;
-            _debugSaveStore = existingDebugStore;
+            _saveStore = CreateCampaignSaveStore(playerSaveRoot);
+            _debugSaveStore = CreateCampaignSaveStore(debugSaveRoot);
         }
         CreateNewSession();
         if (_content.HasPhotoWorlds)
@@ -1045,14 +1043,16 @@ public partial class RuntimeBridge : Node
                 if (!await DispatchPhotoVisitCommandAsync(session, PhotoWorldCommandHandler.VisitPrepare, id,
                         new { worldId, returnTicket = ticket }) || !Current()) return false;
                 if (!await SaveCheckpointAsync(force: true, cancellationToken: cancellation.Token) || !Current()) return false;
-                resourceLoading = LoadingScreenUi.Show(this, "Открываем снимок", "Подготавливаем место прогулки", cancellation.Cancel);
+                var print = PhotoBookPhotos().FirstOrDefault(photo => photo.Mounted
+                    && PhotoBookEntryInteractionForPhoto(photo.PhotoId) == interaction.Id);
+                resourceLoading = LoadingScreenUi.Show(this, print?.Title ?? "Открываем снимок",
+                    cancel: cancellation.Cancel, showPhotos: false,
+                    entryPhoto: print is null ? null : JournalUi.PhotoBookFrontTexture(print.PhotoId));
                 if (!await main.PreloadPhotoSceneAsync(sourceScene, cancellation.Token,
                         resourceLoading.SetResourceProgress) || !Current()) return false;
                 // Cancellation owns only this preparation. Once narrative entry
                 // begins, finish the normal projection/recovery transaction.
-                resourceLoading.Hide();
-                resourceLoading = LoadingScreenUi.Show(this, "Открываем снимок",
-                    "Восстанавливаем сделанное и проверяем место входа");
+                resourceLoading.FinishPhotoPreload();
                 if (!await DispatchCompiledInteractionAsync(interaction) || !Current()) return false;
                 var projection = await ProjectReservedPhotoWorldAsync(main, session, sourceScene, prepareVisitStart: true);
                 if (!projection.Ready || projection.VisitStartNode is not { } actualStartNode || !Current()) return false;
@@ -1067,7 +1067,13 @@ public partial class RuntimeBridge : Node
             {
                 if (DisplayServer.GetName() != "headless")
                 {
-                    resourceLoading = LoadingScreenUi.Show(this, "Возвращение в деревню", "Сохраняем изменения");
+                    var destination = !completedBankReturn ? PhotoBookReturnDestination() : null;
+                    var print = CurrentPhotoBookVisitPhotoId is { } photoId ? JournalUi.PhotoBookFrontTexture(photoId) : null;
+                    resourceLoading = LoadingScreenUi.Show(this, $"Возвращение {destination ?? "в деревню"}",
+                        showPhotos: false, entryPhoto: print);
+                    if (print is not null && visitOnEntry is { } origin && IsFirstCompletedWaterVisit(origin, session)
+                        && PhotoBookPhotos().Any(p => p.PhotoId == "P-FOREST" && p.Mounted))
+                        resourceLoading.ShowReturnSpread(DevelopForestFieldPrint() ?? JournalUi.PhotoBookFrontTexture("P-FOREST"));
                     // Present the transition before committing the return.
                     await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                 }
@@ -1145,7 +1151,14 @@ public partial class RuntimeBridge : Node
             }
             finally
             {
-                if (resourceLoading is not null && GodotObject.IsInstanceValid(resourceLoading)) resourceLoading.Hide();
+                if (resourceLoading is not null && GodotObject.IsInstanceValid(resourceLoading))
+                {
+                    // The journal still has to save the restored pose and close its page.
+                    if (!succeeded || !Current() || !IsInsideTree()
+                        || GetTree().GetFirstNodeInGroup("journal_ui") is not JournalUi journal
+                        || !journal.HoldPhotoUntilClosed(this, session, resourceLoading))
+                        resourceLoading.Hide();
+                }
                 if (ReferenceEquals(_photoVisitCompletion, completion))
                 {
                     SampleLoadingTime();
@@ -1865,6 +1878,8 @@ public partial class RuntimeBridge : Node
             effects.AddRange(Elements(target.Effects));
         }
 
+        // This recollection changes the conversation at home via dialogueChoices alone.
+        var firstShuraleAnswer = IsFirstShuraleAnswer(dialogueId, choiceId);
         var result = await DispatchContentApplyAsync(
             $"dialogue-choice:{dialogueId}:{nodeId}:{choiceId}:{Interlocked.Increment(ref _interactionSequence):D8}",
             JsonSerializer.SerializeToElement(conditions),
@@ -1882,7 +1897,7 @@ public partial class RuntimeBridge : Node
         // confirms the family's knowledge and records the notebook entry.
         var familyReport = dialogueId == FamilyReturnDialogue
             && choice.NextNodeId is "forest-return-caption" or "water-return-account";
-        if ((effects.Count > 0 || familyReport) && _content.HasPhotoWorlds
+        if ((effects.Count > 0 || familyReport || firstShuraleAnswer) && _content.HasPhotoWorlds
             && ReferenceEquals(session, SessionIdentity) && !_loadingSlot && !_loadPreparing
             && sceneBeforeDispatch is not null && ActiveSceneId == sceneBeforeDispatch)
         {

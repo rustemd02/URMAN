@@ -162,11 +162,23 @@ public partial class Act1DemoRoot
             var inLobby = feet.X < LobbyEast && feet.Z > LobbyBack;
             var offset = Mathf.Abs(feet.X - LobbyAxis);
             var inOpening = offset < LobbyPassage * .5f && feet.Z > walk[0].Z + .12f;
+            var carryingAlbum = target.Name == "PhotoWorldFamilyBookTarget";
+            if (carryingAlbum && inOpening && !inLobby)
+            {
+                // Once the player can round the jamb, lead along the carpet
+                // towards the tea tray instead of back to the doorway centre.
+                var jamb = new Vector2(LobbyAxis + LobbyPassage * .5f, LobbyBack - .06f);
+                var nearest = Geometry2D.GetClosestPointToSegment(jamb,
+                    new Vector2(feet.X, feet.Z), new Vector2(walk[1].X, walk[1].Z));
+                inOpening = nearest.DistanceSquaredTo(jamb) < .35f * .35f;
+            }
             if (!exit && (bedroom || goal.X > LobbyEast || goal.Z < LobbyBack) && (inLobby || inOpening))
             {
-                label = "Пройдите в зал";
+                label = carryingAlbum && !inLobby ? "К столу" : "Пройдите в зал";
+                var throughDoor = carryingAlbum && !inLobby
+                    ? walk[0] with { X = Mathf.Clamp(feet.X, LobbyAxis, LobbyAxis + LobbyPassage * .5f - .40f) } : walk[0];
                 waypoint = home.ToGlobal(inLobby && offset > LobbyPassage * .5f - .40f
-                    ? StyleBenchmarkInteriorFactory.Entry : walk[0]);
+                    ? StyleBenchmarkInteriorFactory.Entry : throughDoor);
                 return true;
             }
             // Turn along the aisle before approaching Mansur or the book.
@@ -176,7 +188,7 @@ public partial class Act1DemoRoot
             {
                 // After speaking to Gulsina the player may already be past
                 // the turn. Don't point back at the doorway from a clear aisle.
-                if (target.Name == "PhotoWorldFamilyBookTarget")
+                if (carryingAlbum)
                 {
                     var from = new Vector2(feet.X, feet.Z);
                     var to = new Vector2(goal.X, goal.Z);

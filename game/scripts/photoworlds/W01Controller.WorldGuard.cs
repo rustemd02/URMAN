@@ -23,6 +23,7 @@ public partial class W01Controller
     private bool _w01AtmosphereOwnerErrorReported;
     private bool _prologueW01EnvironmentCreationAttempted;
     private bool _prologueAtmosphereApplied;
+    private bool _forestDaylightConfigured;
 
     private void ApplyForestWorldGuardProjection(RuntimeBridge.W01BranchProjection? projection)
     {
@@ -122,6 +123,16 @@ public partial class W01Controller
             GraphicsQuality.ConfigureEnvironment(authoredEnvironment);
             GraphicsQuality.ConfigureSun(daylight);
             _prologueAtmosphereApplied = false;
+            _forestDaylightConfigured = true;
+        }
+        else if (!_forestDaylightConfigured && projection is { ActiveSceneId: ForestSceneId }
+            && VillageSeason.Winter && !VillageSeason.Night)
+        {
+            // A fresh album entry skips the prologue restore. LightPhoto leaves
+            // winter daylight authored, so apply only the grade and shadow preset.
+            GraphicsQuality.ApplyWinterPalette(authoredEnvironment);
+            GraphicsQuality.ConfigureSun(daylight);
+            _forestDaylightConfigured = true;
         }
     }
 

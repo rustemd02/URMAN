@@ -147,16 +147,70 @@ public static partial class VehicleVisualFactory
         var isNivaInteriorVinyl = isNivaInterior
             && StringComparer.Ordinal.Equals(parts[0], "302f2b")
             && StringComparer.Ordinal.Equals(parts[1], "vinyl");
+        var rearView = isNivaInterior && authoredName == "9aa8a2__glass";
         // Only the four imported tyre surfaces get this variant. The source
         // vehicle_rubber material stays cached for body, cabin and pedal parts.
         var cacheKey = isNivaTyreRubber
             ? authoredName + "|NivaWheelTyre"
-            : isNivaInteriorVinyl ? authoredName + "|NivaInteriorVinyl" : authoredName;
+            : isNivaInteriorVinyl ? authoredName + "|NivaInteriorVinyl"
+            : rearView ? authoredName + "|NivaRearView" : authoredName;
         if (ModelMaterials.TryGetValue(cacheKey, out var cached)) return cached;
-        var material = ForFinish(parts[0], parts[1]);
+        var material = rearView ? NivaRearViewMaterial() : ForFinish(parts[0], parts[1]);
         if (isNivaTyreRubber) material = NivaTyreRubberMaterial(material);
         else if (isNivaInteriorVinyl) material = NivaInteriorVinylMaterial(material);
         ModelMaterials[cacheKey] = material;
+        return material;
+    }
+
+    private static Material NivaRearViewMaterial()
+    {
+        // Silver backing on the 8° cabin mirror. Limit the sky reflection to
+        // rays that actually clear the roof and pillars (windows.gdshader).
+        var material = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            uniform sampler2D ride_rear : filter_linear, repeat_disable, hint_default_black;
+            varying vec3 cabin;
+            varying vec3 eye;
+            void vertex() {
+                cabin = VERTEX;
+                eye = inverse(MODELVIEW_MATRIX)[3].xyz;
+            }
+            void fragment() {
+                vec3 normal = vec3(0., -.139173, .990268);
+                vec3 ray = reflect(normalize(cabin-eye), normal);
+                float side_t = (.704-sign(ray.x)*cabin.x)/max(abs(ray.x),.0001);
+                float rear_t = (1.74-cabin.z)/max(ray.z,.0001);
+                vec3 hit = cabin + ray*min(side_t,rear_t);
+                float aperture;
+                if (side_t < rear_t) {
+                    float door = min(hit.z+.394, .435+.032*(hit.y-1.2)-hit.z);
+                    float quarter = min(hit.z-.542, 1.393-.29*max(hit.y-1.18,0.)-hit.z);
+                    float top = 1.578-.04*smoothstep(.95,1.25,hit.z);
+                    aperture = min(max(door,quarter),min(hit.y-1.14,top-hit.y));
+                } else {
+                    aperture = min(.523-.12*(hit.y-1.27)-abs(hit.x),min(hit.y-1.253,1.506-hit.y));
+                }
+                float clear = smoothstep(-.012,.012,aperture);
+                vec3 silver = mix(vec3(.064,.061,.055),vec3(.69,.77,.79),clear);
+                float y = dot(cabin.yz-vec2(1.578,-.176),vec2(normal.z,-normal.y));
+                vec2 corner = abs(vec2(cabin.x,y))-vec2(.072,.013);
+                float pane = 1.-smoothstep(.002,.0035,length(max(corner,vec2(0.))));
+                RADIANCE = vec4(0.);
+                if (textureSize(ride_rear,0).x > 8 && ray.z > .1) {
+                    // The passenger sees the driver's side quarter window.
+                    // Project its real reflected ray onto the same lens as the wings.
+                    float depth = .99863*ray.z-.05234*ray.y;
+                    vec2 rear_uv = .5-vec2(ray.x,.99863*ray.y+.05234*ray.z)*vec2(.4502,1.2005)/depth;
+                    vec3 road = texture(ride_rear,rear_uv).rgb;
+                    RADIANCE = vec4(road*road,.88*pane*clear);
+                }
+                ALBEDO = mix(vec3(.014,.017,.018),silver,pane);
+                METALLIC = .97*pane;
+                ROUGHNESS = mix(.36,.095,pane);
+            }
+            """ } };
+        material.SetMeta("surface", "vehicle_glass");
+        material.SetMeta("vehicleFinish", "glass");
         return material;
     }
 

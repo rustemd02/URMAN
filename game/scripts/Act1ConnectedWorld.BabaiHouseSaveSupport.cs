@@ -415,6 +415,11 @@ public partial class Act1ConnectedWorld
                     preferred = new Vector3(BabaiHousePlan.StairX,level+.05f,
                         p.Z > 0 ? BabaiHousePlan.StairStart+.65f : BabaiHousePlan.StairEnd-.70f);
                 }
+                if (room.IsAncestorOf(body) && name == "GulsinaPhysicalContact")
+                {
+                    changedObstacle = true;
+                    preferred = StyleBenchmarkInteriorFactory.GulsinaAnchor + new Vector3(.74f, .05f, .24f);
+                }
                 if (room.IsAncestorOf(body) && (name is "BedroomWardrobe" or "BedroomArchive" or "WritingDeskContact"))
                 {
                     changedObstacle = true;

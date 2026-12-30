@@ -130,7 +130,7 @@ public partial class W01Controller
         BuildPrologueForestLandmarks(thicket);
         BuildBeacons(thicket);
         BuildBranchMist(thicket);
-        BuildPrologueLandscape(thicket, originalGround);
+        var roadside = BuildPrologueLandscape(thicket, originalGround);
         LoadThicketMeshLibrary();
         var dead = _thicketMeshes["DeadTree"];
         var deadBounds = dead.Mesh.GetAabb();
@@ -216,8 +216,18 @@ public partial class W01Controller
             // Set a little into the snow: the modelled root flare stays under the drift.
             var pose = new Transform3D(basis,new Vector3(point.X,ForestGroundHeight(point.X,point.Y)-height*PrologueTreeSink,point.Y));
             (white ? birches : pines).Add(pose);
-            if(lateral<7f)trunks.AddChild(new CollisionShape3D {
-                Position=pose.Origin+Vector3.Up*1.80f,Shape=new CylinderShape3D { Radius=trunk,Height=3f } });
+            if (lateral < 7f)
+            {
+                // The birch widens and leans at eye height. Leave the authored
+                // boot lane clear without reseeding the stand around it.
+                var radiusAtEye = white
+                    ? Mathf.Min(.035f * girth, PrologueRouteProgress(point).Lateral - ForestStandingLaneHalfWidth)
+                    : trunk;
+                trunks.AddChild(new CollisionShape3D {
+                    Position = pose.Origin + Vector3.Up * 1.80f,
+                    Shape = new CylinderShape3D { Radius = radiusAtEye, Height = 3f }
+                });
+            }
             trees++;
         }
         for (var progress=-18f; progress<PrologueRouteLength+25f; progress+=rng.RandfRange(2.6f,4.2f))
@@ -244,11 +254,8 @@ public partial class W01Controller
         var join = Xz(PrologueRoutePoint(46, 0));
         var exitTurn = Xz(HutTrailPoint(1f)
             + Vector3.Up.Cross((HutPathStart - PrologueHutPosition).Slide(Vector3.Up).Normalized()) * 4.4f);
-        void Fir(float u, float v, float height)
+        bool CanPlantFir(Vector2 point, float width)
         {
-            var root = StopPoint(u, v);
-            var point = Xz(root);
-            var width = height * fork.RandfRange(.64f, .8f);
             var clearance = 1.8f + width * .24f;
             if (DistanceToLane(point, threshold, Xz(LoopCrossing)) < clearance
                 || DistanceToLane(point, threshold, exitTurn) < clearance
@@ -257,9 +264,17 @@ public partial class W01Controller
                 || DistanceToLane(point, shelterEye, window) < clearance + .6f
                 || DistanceToLane(point, shoulder, threshold) < clearance
                 || point.DistanceTo(Xz(LoopCrossing)) < clearance + 1f
-                || point.DistanceTo(window) < clearance + 1.5f) return;
+                || point.DistanceTo(window) < clearance + 1.5f) return false;
             foreach (var (at, radius) in planted)
-                if (point.DistanceTo(at) < radius + .9f) return;
+                if (point.DistanceTo(at) < radius + .9f) return false;
+            return true;
+        }
+        void Fir(float u, float v, float height)
+        {
+            var root = StopPoint(u, v);
+            var point = Xz(root);
+            var width = height * fork.RandfRange(.64f, .8f);
+            if (!CanPlantFir(point, width)) return;
             var basis = new Basis(Vector3.Up, fork.RandfRange(0, Mathf.Tau))
                 * Basis.FromScale(new Vector3(width, height, width));
             firs.Add(new Transform3D(basis, root - Vector3.Up * (height * PrologueTreeSink)));
@@ -275,11 +290,56 @@ public partial class W01Controller
         // Low clusters fill the gaps below the crowns, not the walking corridor.
         for (var i = 0; i < 36; i++)
             Fir(fork.RandfRange(29, 48), fork.RandfRange(-4.8f, 4.5f), fork.RandfRange(1.5f, 4f));
+        // Two pockets on the bare left bank, beyond the actual curved boot trail.
+        // Append after the seeded fork so none of its existing trees move.
+        Fir(15f, -9f, 4.6f);
+        Fir(16.5f, -8.1f, 1.7f);
+        Fir(17.7f, -9.6f, 2.4f);
+        Fir(30f, -10.7f, 5.6f);
+        Fir(31.7f, -9.6f, 1.8f);
+        Fir(33f, -11.2f, 3.1f);
+        // The visitor now swings out past the window. Keep the actual prints clear
+        // through F01, including the low boughs. Move only offending firs after
+        // the seeded scatter so the rest of the forest stays exactly in place.
+        if (_escapeTracks is { } escape && _stepsToBranch > 0)
+        {
+            var prints = escape.GetChild<MultiMeshInstance3D>(0).Multimesh;
+            var walk = new Vector2[_stepsToBranch + 1];
+            walk[0] = threshold;
+            for (var i = 0; i < _stepsToBranch; i++)
+                walk[i + 1] = Xz(prints.GetInstanceTransform(i).Origin);
+            bool CoversWalk(Vector2 point, float width)
+            {
+                for (var i = 1; i < walk.Length; i++)
+                    if (DistanceToLane(point, walk[i - 1], walk[i]) < 1.15f + .26f * width) return true;
+                return false;
+            }
+            for (var i = firs.Count - 1; i >= 0; i--)
+            {
+                var pose = firs[i];
+                var at = Xz(pose.Origin);
+                var width = pose.Basis.X.Length();
+                if (!CoversWalk(at, width)) continue;
+                var moved = false;
+                for (var offset = 0; offset < 48; offset++)
+                {
+                    var point = at + Vector2.FromAngle(Mathf.Tau * (offset % 12) / 12f) * (1.4f * (1 + offset / 12));
+                    if (CoversWalk(point, width) || !CanPlantFir(point, width)) continue;
+                    var y = ForestGroundHeight(point.X, point.Y) - pose.Basis.Y.Length() * PrologueTreeSink;
+                    firs[i] = new Transform3D(pose.Basis, new Vector3(point.X, y, point.Y));
+                    planted.Add((point, .022f * width));
+                    moved = true;
+                    break;
+                }
+                if (!moved) firs.RemoveAt(i);
+            }
+        }
         if (firs.Count > 0)
             AddThicketBatches(thicket, "ForkFirs", "PineLod1", firs, castShadow: true, cell: 16f, end: 65f, endMargin: 8f);
         trees += firs.Count;
         AddThicketLodBatches(thicket, "MeshyPine", "PineLod0", "PineLod1", "PineLod2", pines);
         AddThicketLodBatches(thicket, "MeshyBirch", "BirchLod0", "BirchLod1", "BirchLod2", birches);
+        if (VillageSeason.Winter) BuildRoadsideDrifts(thicket, pines, birches, roadside, firs);
         var undergrowth=new List<Transform3D>();
         for(var index=0;index<170;index++)
         {
@@ -356,6 +416,126 @@ public partial class W01Controller
         _thicketTreePlacements = trees;
         GD.Print($"w01-prologue-thicket: trees={trees} undergrowth={undergrowth.Count} snags={snags.Count} "
             + $"fallen={fallen.Count} built={Time.GetTicksMsec() - started}ms");
+    }
+
+    // The passenger window looks towards -u. Keep the powder off the verge,
+    // the bend reflector and the shelter. One surface follows the existing roots.
+    private void BuildRoadsideDrifts(Node3D owner, List<Transform3D> pines,
+        List<Transform3D> birches, List<Transform3D> roadside, List<Transform3D> firs)
+    {
+        var (along, across) = PrologueStopAxes();
+        var start = new Vector2(PrologueTrailNodes[0].X, PrologueTrailNodes[0].Z);
+        using var surface = new SurfaceTool();
+        surface.Begin(Mesh.PrimitiveType.Triangles);
+        surface.SetSmoothGroup(0);
+        // Rank by the actual winding approach. Reserve the other two sets of
+        // tracks as well, even while the walk to the handset is still hidden.
+        var prints = new List<Vector2>();
+        int inbound = 0;
+        foreach (var trail in new[] { _inboundTracks, _crossingTracks, _escapeTracks })
+        {
+            if (trail is null) continue;
+            var soles = trail.GetChild<MultiMeshInstance3D>(0).Multimesh;
+            for (var i = 0; i < soles.InstanceCount; i++)
+            {
+                var at = soles.GetInstanceTransform(i).Origin;
+                prints.Add(new(at.X, at.Z));
+            }
+            if (trail == _inboundTracks) inbound = prints.Count;
+        }
+        var approach = new List<(Vector2 Root, float Foot, float Span, float Range)>();
+        int vertices = 0;
+        void Vertex(Vector2 p, float lift, float shade, float cover)
+        {
+            float y = Mathf.Max(ForestGroundHeight(p.X, p.Y), PrologueLandscapeHeight(p.X, p.Y));
+            surface.SetUV(new Vector2(p.X, -p.Y) / 8f);
+            surface.SetColor(new Color(.94f * shade, .97f * shade, .91f * shade, cover));
+            surface.AddVertex(new Vector3(p.X, y + lift, p.Y));
+            vertices++;
+        }
+        void Triangle(int a, int b, int c)
+        {
+            surface.AddIndex(a); surface.AddIndex(b); surface.AddIndex(c);
+        }
+        void Drift(Transform3D pose, float flare)
+        {
+            var root = new Vector2(pose.Origin.X, pose.Origin.Z);
+            var offset = root - start;
+            float v = offset.Dot(across);
+            float u = offset.Dot(along) - PrologueRoadBend(v);
+            float foot = pose.Basis.X.Length() * flare;
+            if (u is >= 11f and <= 36f && v is >= -15f and <= 3f)
+            {
+                float reach = Mathf.Min(.66f, .19f + foot * 2f);
+                float clear = 1.15f + foot + reach;
+                float nearest = float.MaxValue;
+                for (int i = 0; i < prints.Count; i++)
+                {
+                    float d = root.DistanceSquaredTo(prints[i]);
+                    if (d < clear * clear) return;
+                    if (i < inbound) nearest = Mathf.Min(nearest, d);
+                }
+                if (nearest < 64f) approach.Add((root, foot, reach, nearest));
+                return;
+            }
+            if (v is < -50f or > -8.8f || u is < -18f or > .2f) return;
+            Bank(root, foot, Mathf.Min(.86f, 1.36f - u - foot), 16);
+        }
+        void Bank(Vector2 root, float foot, float span, int spokes)
+        {
+            // The birch flares well beyond its contact cylinder. Scoop the
+            // snow beside the bark, then let it rise on the sheltered side.
+            if (span < .1f) return;
+            float phase = root.X * 2.73f + root.Y * 1.41f;
+            float settled = .5f + .5f * Mathf.Sin(root.X * 1.17f - root.Y * .81f);
+            var wind = Vector2.FromAngle(-.64f + .74f * Mathf.Cos(phase));
+            int centre = vertices;
+            Vertex(root, .035f, .27f, 1f);
+            for (int i = 0; i < spokes; i++)
+            {
+                float angle = Mathf.Tau * i / spokes;
+                var axis = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                float lee = .5f + .5f * axis.Dot(wind);
+                float ripple = Mathf.Sin(3 * angle + phase) + .47f * Mathf.Cos(5 * angle - phase);
+                float tail = span * (.63f + .37f * settled) * (.46f + .40f * lee + .086f * ripple);
+                float bank = settled * lee * lee;
+                float height = .04f + (.145f * bank + .01f * ripple) * Mathf.Min(1, span * 2);
+                Vertex(root + axis * (foot * .77f), .02f + height * .45f, .39f, .93f);
+                Vertex(root + axis * (foot + tail * .18f), height, .54f + .13f * bank, .61f + .16f * bank);
+                // Fade over the actual grain and moon shadows before the edge reaches the snow.
+                Vertex(root + axis * (foot + tail * .57f), .015f + height * .43f, .82f, .09f + .14f * bank);
+                Vertex(root + axis * (foot + tail), .018f, 1f, 0f);
+            }
+            for (int i = 0; i < spokes; i++)
+            {
+                int a = centre + 1 + 4 * i, b = centre + 1 + 4 * ((i + 1) % spokes);
+                Triangle(centre, a, b);
+                for (int ring = 0; ring < 3; ring++, a++, b++)
+                {
+                    Triangle(a, a + 1, b + 1);
+                    Triangle(a, b + 1, b);
+                }
+            }
+        }
+        foreach (var tree in pines) Drift(tree, .029f);
+        foreach (var tree in roadside) Drift(tree, .029f);
+        foreach (var tree in birches) Drift(tree, .052f);
+        foreach (var tree in firs) Drift(tree, .029f);
+        foreach (var bank in approach.OrderBy(b => b.Range).Take(16))
+            Bank(bank.Root, bank.Foot, bank.Span, 10);
+        if (vertices == 0) return;
+        surface.GenerateNormals();
+        owner.AddChild(new MeshInstance3D
+        {
+            Name = "RoadsideRootSnow", Mesh = surface.Commit(),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = new StandardMaterial3D
+            {
+                AlbedoTexture = LoadTexture(FreshSnowTexturePath), VertexColorUseAsAlbedo = true,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha, RenderPriority = -2,
+                Roughness = .96f, MetallicSpecular = .06f
+            }
+        });
     }
 
     // The stream uses the same AABB centre and ring distances as GeometryInstance3D.

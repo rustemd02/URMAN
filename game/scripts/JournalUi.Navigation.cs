@@ -204,26 +204,46 @@ public partial class JournalUi
             "epilogue-talk" or "epilogue-exit" or "campaign-finished" => "S-NOW",
             _ => null
         });
-        // A mission can name a print before it is earned. Only an acquired
-        // front can illustrate it. The village key art is already on the title screen.
-        var photo = _photoBookProjection.FirstOrDefault(item => item.PhotoId == wanted);
-        _taskPhotoId = photo?.PhotoId;
-        _taskPicture.AccessibilityName = photo?.Title ?? "";
+        // Asking for a copy follows inspection of the original in its envelope.
+        // Only these two tasks can show a front outside the acquired album.
+        _taskPhotoId = _photoBookProjection.FirstOrDefault(item => item.PhotoId == wanted)?.PhotoId
+            ?? (mission?.Id switch
+            {
+                "water-permission" => "P-WATER",
+                "house-permission" => "P-HOUSE",
+                _ => null
+            });
         if (_taskPicture.Visible) RefreshTaskPrint();
         else _taskPicture.Show();
     }
 
     private void RefreshTaskPrint()
     {
+        _taskPicture.Material = null;
         if (!_taskPicture.IsVisibleInTree())
         {
             _taskPrint = _taskPaperStock = null;
             return;
         }
-        _taskPrint = _taskPhotoId is { } id && _bridge is { } bridge
-            && _photoBookSession is { } session && IsCurrentPhotoBookOperation(bridge, session)
-            && _photoBookProjection.Any(item => item.PhotoId == id)
-            ? PhotoBookFrontTexture(bridge, id) : null;
+        _taskPrint = null;
+        _taskPicture.AccessibilityName = "";
+        if (_taskPhotoId is { } id && _bridge is { } bridge
+            && _photoBookSession is { } session && IsCurrentPhotoBookOperation(bridge, session))
+        {
+            var photo = _photoBookProjection.FirstOrDefault(item => item.PhotoId == id);
+            var title = photo?.Title ?? (id switch
+            {
+                "P-WATER" when bridge.PhotoWorldFactObserved("water_photo_found") => "Снимок у мостков",
+                "P-HOUSE" when bridge.PhotoWorldFactObserved("house_print_found") => "Снимок семейного двора",
+                _ => null
+            });
+            if (title is not null && PhotoBookFrontTexture(bridge, id) is { } front)
+            {
+                _taskPrint = front;
+                if (photo?.HasTideMark == true) _taskPicture.Material = WaterPrint.CloseUpMaterial(dried: true);
+                _taskPicture.AccessibilityName = title;
+            }
+        }
         _taskPrint ??= ResourceLoader.Load<Texture2D>("res://assets/textures/ui/act1_menu_winter_v1.png");
         _taskPaperStock ??= ResourceLoader.Exists(LeafStock) ? ResourceLoader.Load<Texture2D>(LeafStock) : null;
         _taskPicture.QueueRedraw();

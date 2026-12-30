@@ -28,7 +28,7 @@ public partial class PhotoWorldEpiloguePresence : Node3D
     private MeshInstance3D? _teaCup;
     private Node3D? _gulsina;
     private Node3D? _mansur;
-    private InteractionTarget? _gulsinaBodyTarget;
+    private StaticBody3D? _gulsinaBodyTarget;
     private InteractionTarget? _mansurBodyTarget;
     private InteractionTarget? _houseExit;
     private CollisionObject3D? _tableCollider;
@@ -105,7 +105,7 @@ public partial class PhotoWorldEpiloguePresence : Node3D
         _teaCup = home.GetNodeOrNull<MeshInstance3D>("TeaCup");
         _gulsina = home.FindChild("Npc_gulsina", true, false) as Node3D;
         _mansur = home.FindChild("Npc_mansur", true, false) as Node3D;
-        _gulsinaBodyTarget = home.GetNodeOrNull<InteractionTarget>("GulsinaNpc");
+        _gulsinaBodyTarget = home.GetNodeOrNull<StaticBody3D>("GulsinaPhysicalContact");
         _mansurBodyTarget = home.GetNodeOrNull<InteractionTarget>("MansurNpc");
         _houseExit = home.GetNodeOrNull<InteractionTarget>("HouseExit");
         _tableCollider = home.GetNodeOrNull<CollisionObject3D>("HouseInteriorFurnitureCollision");
@@ -139,9 +139,11 @@ public partial class PhotoWorldEpiloguePresence : Node3D
 
         _cameraStance = new Node3D { Name = "SNowCameraStance", Position = stance };
         AddChild(_cameraStance);
-        var takeNowTarget = CreateTarget(TakeNowTargetName, TakeNowInteractionId, home.ToGlobal(tablePoint), .11f);
+        var takeNowTarget = CreateTarget(TakeNowTargetName, TakeNowInteractionId, home.ToGlobal(tablePoint),
+            new SphereShape3D { Radius = .11f });
         var familyTalkTarget = CreateTarget("HomeEpilogueTalkTarget", FamilyTalkInteractionId,
-            _gulsinaBodyTarget.GlobalPosition, .24f, "urman.fullgame:dialogue/pw-home-epilogue");
+            _gulsinaBodyTarget.GlobalPosition, new CapsuleShape3D { Radius = .24f, Height = 1.90f },
+            "urman.fullgame:dialogue/pw-home-epilogue");
         _takeNowTarget = takeNowTarget;
         _familyTalkTarget = familyTalkTarget;
         takeNowTarget.PresentationGate = () => _familyPhotoRequest is null && CanFrameFamilyTablePhoto();
@@ -154,7 +156,7 @@ public partial class PhotoWorldEpiloguePresence : Node3D
     }
 
     private InteractionTarget CreateTarget(string name, string interactionId, Vector3 globalPosition,
-        float radius, string dialogueId = "")
+        Shape3D shape, string dialogueId = "")
     {
         var target = new InteractionTarget
         {
@@ -169,7 +171,7 @@ public partial class PhotoWorldEpiloguePresence : Node3D
         target.AddChild(new CollisionShape3D
         {
             Name = name + "Ray",
-            Shape = new SphereShape3D { Radius = radius }
+            Shape = shape
         });
         AddChild(target);
         target.GlobalPosition = globalPosition;

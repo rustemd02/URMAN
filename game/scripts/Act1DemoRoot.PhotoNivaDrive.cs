@@ -23,11 +23,11 @@ public partial class Act1DemoRoot
     private const float PhotoNivaFirstBlink = 1.15f;
     private const float PhotoNivaGazeDelay = 2.8f;
     private const float PhotoNivaGazeSeconds = 3.1f;
-    private static readonly Vector2 PhotoNivaLapGaze = new(0f, -37f);
+    private static readonly Vector2 PhotoNivaLapGaze = new(-6f, -32f);
     private static readonly Vector2 PhotoNivaRoadGaze = new(9f, -4f);
     private const float PhotoNivaBarShare = .095f;                        // film bar height, share of the screen
     private const float PhotoNivaTitleBeforeEnd = 46f;                    // metres before the village street
-    private const float PhotoNivaTitleSeconds = 6.5f;
+    private const float PhotoNivaTitleSeconds = 4.65f;
 
     private bool _photoNivaVoiceStarted;
     private double _photoNivaWakeVoiceEnds;
@@ -38,6 +38,9 @@ public partial class Act1DemoRoot
     private uint? _photoNivaVillageMask;
     private TextureRect? _photoNivaJoinImage;
     private Camera3D? _photoNivaJoinLens;
+    private Camera3D? _photoNivaRearLens;
+    private VehicleMirrorCharm? _photoNivaCharm;
+    private float _photoNivaRearAt;
     private bool _photoNivaVillageStarted;
     private float _photoNivaVillageDistance, _photoNivaVillageLength, _photoNivaDriveSpeed;
     private Vector3[] _photoNivaVillagePath = Array.Empty<Vector3>();
@@ -55,6 +58,8 @@ public partial class Act1DemoRoot
     private float _photoNivaTitleClock = -1f;
     private ColorRect? _photoNivaBarTop, _photoNivaBarBottom, _photoNivaGrade;
     private Control? _photoNivaTitle;
+    private static readonly Vector3 PhotoNivaCabinCentre = new(0f, 1.5f, .05f);
+    private const float PhotoNivaFieldLight = .62f;
     private OmniLight3D? _photoNivaCabinLight;
     private float _photoNivaLanguageOpenedAt = -1f;   // the talk about Tatar happens on the road, early
     private float _photoNivaGateClock = -1f;          // the last scene at the gate; -1 until it starts
@@ -138,17 +143,17 @@ public partial class Act1DemoRoot
         _main.AddChild(_approachRoad);
         AlignPhotoNivaApproachToVillage(_approachRoad);
         PlacePhotoNivaOnApproach(_approachRoad, PhotoNivaApproachStartZ, snap: true);
-        _photoNivaDriveAudio = new VehicleMechanicalAudio { Name = "PhotoNivaDriveAudio" };
+        _photoNivaDriveAudio = new VehicleMechanicalAudio { Name = "PhotoNivaDriveAudio", PassengerRide = true };
         visual.Root.AddChild(_photoNivaDriveAudio);
         SetPassengerNivaDrive(visual, _photoNivaDriveSpeed, audio: _photoNivaDriveAudio);
-        // The heater glow of an old cabin; it sinks when the forest takes the daylight.
+        // A warm fill from the snow outside the two side windows.
         _photoNivaCabinLight = new OmniLight3D
         {
             Name = "PhotoNivaCabinLight",
             Layers = 1u | PrologueApproachRoad.PassengerLayer,
-            Position = new(0f, 1.5f, .05f),
+            Position = PhotoNivaCabinCentre,
             LightColor = new Color(1f, .84f, .62f),
-            LightEnergy = .5f,
+            LightEnergy = PhotoNivaFieldLight,
             LightSpecular = 0f,
             OmniRange = 2.6f,
             ShadowEnabled = false
@@ -162,6 +167,8 @@ public partial class Act1DemoRoot
         // The first thing he recognises is the driver behind the voice.
         // The album comes into view after the driver's greeting.
         BuildPhotoNivaLapBook();
+        _photoNivaCharm = visual.Root.GetNode<VehicleMirrorCharm>("MirrorCharm");
+        _photoNivaCharm.SetPhysicsProcess(false); // The passenger car moves on the ride clock.
         if (_rideCamera is { } passenger)
         {
             // Only the presentation car, driver and book belong to both views.
@@ -171,6 +178,7 @@ public partial class Act1DemoRoot
                 if (node is GeometryInstance3D part && (part.Layers & passenger.CullMask) != 0)
                     part.Layers |= PrologueApproachRoad.PassengerLayer;
             passenger.CullMask = PrologueApproachRoad.PassengerLayer;
+            if (!GraphicsQuality.Low) BuildPhotoNivaMirrors(visual.Root, passenger);
         }
         _rideLook = _photoNivaWakeLook = _photoNivaPlayer?.ReducedMotion == true
             ? PhotoNivaRoadGaze : PassengerSpeakerLook();
@@ -216,11 +224,12 @@ public partial class Act1DemoRoot
         var card = new Control { Name = "TitleCard", MouseFilter = Control.MouseFilterEnum.Ignore, Modulate = new Color(1, 1, 1, 0) };
         card.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         var scale = _player?.Accessibility.TextScale ?? 1f;
+        const float titleTop = .116f;
         var title = new Label
         {
-            Name = "Title", Text = "УРМАН", HorizontalAlignment = HorizontalAlignment.Center,
+            Name = "Title", Text = "Возвращение", HorizontalAlignment = HorizontalAlignment.Center,
             MouseFilter = Control.MouseFilterEnum.Ignore,
-            AnchorLeft = 0, AnchorRight = 1, AnchorTop = .19f, AnchorBottom = .19f, OffsetBottom = 150
+            AnchorLeft = 0, AnchorRight = 1, AnchorTop = titleTop, AnchorBottom = titleTop, OffsetBottom = 150
         };
         title.AddThemeFontOverride("font", UrmanUiTheme.TitleFont);
         title.AddThemeFontSizeOverride("font_size", (int)(118 * scale));
@@ -231,20 +240,22 @@ public partial class Act1DemoRoot
         // Legible over snow as well as over the dark of the cabin.
         title.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, .42f));
         title.AddThemeConstantOverride("outline_size", 7);
+        var dividerY = Mathf.Max(158, title.GetCombinedMinimumSize().Y + 8);
         var rule = new ColorRect
         {
             Name = "Rule", Color = new Color(.96f, .93f, .86f, .7f), MouseFilter = Control.MouseFilterEnum.Ignore,
-            AnchorLeft = .5f, AnchorRight = .5f, AnchorTop = .19f, AnchorBottom = .19f,
-            OffsetLeft = -70, OffsetRight = 70, OffsetTop = 158, OffsetBottom = 159.5f
+            AnchorLeft = .5f, AnchorRight = .5f, AnchorTop = titleTop, AnchorBottom = titleTop,
+            OffsetLeft = -70, OffsetRight = 70, OffsetTop = dividerY, OffsetBottom = dividerY + 1.5f
         };
         var place = new Label
         {
-            Name = "Place", Text = "Кара-Урман. Зима.", HorizontalAlignment = HorizontalAlignment.Center,
+            Name = "Place", Text = "Кара-Урман", HorizontalAlignment = HorizontalAlignment.Center,
             MouseFilter = Control.MouseFilterEnum.Ignore,
-            AnchorLeft = 0, AnchorRight = 1, AnchorTop = .19f, AnchorBottom = .19f, OffsetTop = 172, OffsetBottom = 212
+            AnchorLeft = 0, AnchorRight = 1, AnchorTop = titleTop, AnchorBottom = titleTop,
+            OffsetTop = dividerY + 14, OffsetBottom = dividerY + 54
         };
         place.AddThemeFontOverride("font", UrmanUiTheme.HandFont);
-        place.AddThemeFontSizeOverride("font_size", (int)(30 * scale));
+        place.AddThemeFontSizeOverride("font_size", (int)(36 * scale));
         place.AddThemeColorOverride("font_color", new Color(.93f, .89f, .8f));
         place.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, .6f));
         place.AddThemeConstantOverride("shadow_outline_size", 6);
@@ -283,7 +294,9 @@ public partial class Act1DemoRoot
         if (_photoNivaTitle is { } card && IsInstanceValid(card))
         {
             var t = _photoNivaTitleClock;
-            var alpha = t < 0f ? 0f : Mathf.SmoothStep(0f, 1.6f, t) * (1f - Mathf.SmoothStep(PhotoNivaTitleSeconds - 1.8f, PhotoNivaTitleSeconds, t));
+            var alpha = t < 0f ? 0f : Mathf.SmoothStep(0f, 1.15f, t) * (1f - Mathf.SmoothStep(PhotoNivaTitleSeconds - 1.45f, PhotoNivaTitleSeconds, t));
+            if (_photoNivaJourneyCut < 0f && _photoNivaGateClock < 0f)
+                alpha *= 1f - _photoNivaBookInspection;
             card.Modulate = new Color(1, 1, 1, alpha);
         }
     }
@@ -334,7 +347,10 @@ public partial class Act1DemoRoot
         {
             if (_photoNivaJourneyCutPlaced)
             {
+                // Re-centre under the black frame, then lose the fill before the parked view.
+                FadePhotoNivaCabinLight(_photoNivaJourneyCut < 0f ? 0f : _photoNivaJourneyCutDuration - _photoNivaJourneyCut);
                 EndPhotoNivaApproachView();
+                UpdatePhotoNivaMirrors(delta);
                 if (_photoNivaDriveVisual?.SteeringWheel is { } wheel) SetPhotoNivaSteering(wheel, 0f);
             }
             return;
@@ -371,9 +387,7 @@ public partial class Act1DemoRoot
                 PlacePhotoNivaOnApproach(road, PhotoNivaApproachStartZ - _photoNivaApproachDistance, snap: false);
                 SpinRideWheels(visual, before);
                 TickPhotoNivaRoad(delta);
-                // Under the trees the cabin goes dim and warm.
-                if (_photoNivaCabinLight is { } lamp && IsInstanceValid(lamp))
-                    lamp.LightEnergy = Mathf.MoveToward(lamp.LightEnergy, inForest && remaining > 30f ? .26f : .5f, delta * .12f);
+                if (_photoNivaApproachDistance > d) UpdatePhotoNivaCabinLight(road, delta);
                 UpdatePhotoNivaRoadBeats(road, visual, remaining, t);
             }
             if (_photoNivaApproachDistance >= PhotoNivaApproachLength)
@@ -394,30 +408,65 @@ public partial class Act1DemoRoot
             _photoNivaDriveSpeed = Mathf.MoveToward(_photoNivaDriveSpeed, targetSpeed, 1.1f * delta);
             _photoNivaVillageDistance = Mathf.Min(_photoNivaVillageLength,
                 _photoNivaVillageDistance + Mathf.Max(.2f, _photoNivaDriveSpeed) * delta);
-            if (_photoNivaDriveVisual is { } visual)
-            {
-                var before = visual.Root.GlobalPosition;
-                PlaceRideAt(_photoNivaVillageDistance / _photoNivaVillageLength, eased: false, route: _photoNivaVillagePath);
-                // The parked controller grounds its whole hull rather than the
-                // road centre. Ease only that height difference into the last 4m.
-                var settle = Mathf.Clamp(1f - remaining / 4f, 0f, 1f);
-                visual.Root.GlobalPosition = visual.Root.GlobalPosition with
-                {
-                    Y = Mathf.Lerp(visual.Root.GlobalPosition.Y, _photoNivaStopTransform.Origin.Y, settle)
-                };
-                SpinRideWheels(visual, before);
-                TickPhotoNivaRoad(delta);
-            }
+            PlacePhotoNivaOnStreet(delta);
+            FadePhotoNivaCabinLight((_photoNivaVillageLength - _photoNivaVillageDistance) / 3f);
             // Let the last line at the gate finish before the conversation opens.
             if (_photoNivaVillageDistance >= _photoNivaVillageLength && t >= _photoNivaNextBarkReady
                 && _photoNivaEvidenceClock < 0f)
             {
-                if (!PhotoNivaGatePending) FinishPhotoNivaDrive();
-                else if (_photoNivaGateClock < 0f) BeginPhotoNivaGate();
+                if (PhotoNivaGatePending)
+                {
+                    if (_photoNivaGateClock < 0f) BeginPhotoNivaGate();
+                }
+                else if (!PhotoNivaBookInUse && !PhotoNivaBookIsClosing)
+                    FinishPhotoNivaDrive();
             }
         }
         UpdateRideLook(talking || _photoNivaGateClock >= 0f, delta);
         UpdatePhotoNivaApproachView();
+        UpdatePhotoNivaMirrors(delta);
+    }
+
+    private void UpdatePhotoNivaCabinLight(PrologueApproachRoad road, float delta)
+    {
+        if (_photoNivaCabinLight is not { } lamp || !IsInstanceValid(lamp)) return;
+        var d = _photoNivaApproachDistance;
+        var remaining = PhotoNivaApproachLength - d;
+        var daylight = Mathf.Lerp(PhotoNivaFieldLight, .31f,
+            Mathf.SmoothStep(PhotoNivaFieldBeforeForest - 12f, PhotoNivaFieldBeforeForest + 8f, d));
+        var approach = Mathf.SmoothStep(10f, 35f, remaining);
+        var shade = _photoNivaPlayer?.ReducedMotion == true ? Vector2.Zero
+            : road.WindowShade(PhotoNivaApproachStartZ - d) * (1f - .8f * _photoNivaPrintFocus);
+        // The brighter window carries the fill. Keep the broad forest change
+        // independent of individual trees so neighbouring crowns never compound.
+        var offset = .22f * (shade.X - shade.Y) * approach;
+        var energy = Mathf.Lerp(.5f, daylight * (1f - .18f * Mathf.Max(shade.X, shade.Y)), approach);
+        var blend = 1f - MathF.Exp(-8f * delta);
+        lamp.Position = lamp.Position.Lerp(PhotoNivaCabinCentre + Vector3.Right * offset, blend);
+        lamp.LightEnergy = Mathf.Lerp(lamp.LightEnergy, energy, blend);
+    }
+
+    private void FadePhotoNivaCabinLight(float remaining)
+    {
+        if (_photoNivaCabinLight is not { } lamp || !IsInstanceValid(lamp)) return;
+        lamp.Position = PhotoNivaCabinCentre;
+        lamp.LightEnergy = .5f * Mathf.SmoothStep(0f, 1f, remaining);
+    }
+
+    private void PlacePhotoNivaOnStreet(float delta, bool cut = false)
+    {
+        if (_photoNivaDriveVisual is not { } visual) return;
+        var before = visual.Root.GlobalPosition;
+        PlaceRideAt(_photoNivaVillageDistance / _photoNivaVillageLength, eased: false, route: _photoNivaVillagePath);
+        // Settle onto the parked controller's actual hull over the last four metres.
+        var remaining = _photoNivaVillageLength - _photoNivaVillageDistance;
+        var settle = Mathf.Clamp(1f - remaining / 4f, 0f, 1f);
+        visual.Root.GlobalPosition = visual.Root.GlobalPosition with
+        {
+            Y = Mathf.Lerp(visual.Root.GlobalPosition.Y, _photoNivaStopTransform.Origin.Y, settle)
+        };
+        if (!cut) SpinRideWheels(visual, before);
+        TickPhotoNivaRoad(delta);
     }
 
     private void TickPhotoNivaRoad(float delta)
@@ -469,13 +518,12 @@ public partial class Act1DemoRoot
                 _photoNivaNextBarkReady = t + RideBark(_bridge, "prologue-ride-bark-forest") + .7;
             if (gap < 30f) figure.Visible = false;
         }
-        // The forest lets go, the village opens, and the film gets its name.
-        // When the old-save or call gate is pending, the title waits for its black cut.
-        if (!PhotoNivaGatePending && PhotoNivaOnce(7, remaining <= PhotoNivaTitleBeforeEnd))
-        {
+        // Keep the chapter on the distant road. A passenger studying the
+        // print gets it at the existing cut to the gate instead.
+        if (!PhotoNivaGatePending && (!_photoNivaPhotoInspected || _photoNivaBookClosedForHome) && !talking
+            && Mathf.Abs(_rideLook.X) < 30f && _rideLook.Y > -18f
+            && PhotoNivaOnce(7, remaining <= PhotoNivaTitleBeforeEnd))
             _photoNivaTitleClock = 0f;
-            _photoNivaNextBarkReady = Math.Max(_photoNivaNextBarkReady, t + PhotoNivaTitleSeconds + .5);
-        }
     }
 
     private void UpdatePhotoNivaGaze(float delta)
@@ -537,6 +585,58 @@ public partial class Act1DemoRoot
     }
 
     // ---- The road under the car -----------------------------------------------------------
+
+    private void BuildPhotoNivaMirrors(Node3D car, Camera3D passenger)
+    {
+        // One shot behind the bumper for all three panes. The presentation car
+        // owns the texture and lens, never the material cache or the drivable car.
+        var view = new SubViewport
+        {
+            Name = "RearRoad", Size = new(256, 96), World3D = passenger.GetWorld3D(),
+            CanvasCullMask = 0, GuiDisableInput = true, PositionalShadowAtlasSize = 0,
+            MeshLodThreshold = 4f, RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
+        };
+        car.AddChild(view);
+        _photoNivaRearLens = new Camera3D
+        {
+            Near = .3f, Far = 128f, Fov = 96f, KeepAspect = Camera3D.KeepAspectEnum.Width,
+            Environment = passenger.Environment, Attributes = passenger.Attributes
+        };
+        view.AddChild(_photoNivaRearLens);
+        _photoNivaRearLens.Current = true;
+        _photoNivaRearAt = 0f;
+        var texture = view.GetTexture();
+        foreach (var name in new[] { "NivaBody", "NivaInterior" })
+        {
+            var part = car.GetNode<MeshInstance3D>(name);
+            var mesh = (ArrayMesh)part.Mesh;
+            for (int i = 0; i < mesh.GetSurfaceCount(); i++)
+            {
+                if (mesh.SurfaceGetName(i) != "9aa8a2|glass" && mesh.SurfaceGetMaterial(i)?.ResourceName != "NivaTrim") continue;
+                if (part.GetActiveMaterial(i) is not ShaderMaterial pane) continue;
+                if (name == "NivaInterior")
+                {
+                    pane = (ShaderMaterial)pane.Duplicate();
+                    part.SetSurfaceOverrideMaterial(i, pane);
+                }
+                pane.SetShaderParameter("ride_rear", texture);
+            }
+        }
+    }
+
+    private void UpdatePhotoNivaMirrors(float delta)
+    {
+        if (_rideNiva is not { } car) return;
+        if (_photoNivaPlayer?.ReducedMotion != true)
+            _photoNivaCharm?.UpdateSwing(car, _photoNivaDriveSpeed, _photoNivaDriveSpeed > 0f, delta);
+        if (_photoNivaRearLens is not { } lens ||
+            _photoNivaDriveElapsed < _photoNivaRearAt || _photoNivaPrintFocus > .9f) return;
+        _photoNivaRearAt = _photoNivaDriveElapsed + 1f / 15f;
+        lens.CullMask = _photoNivaVillageMask is null ? 1u : PrologueApproachRoad.PassengerLayer;
+        lens.GlobalTransform = car.GlobalTransform * new Transform3D(
+            Basis.FromEuler(new(Mathf.DegToRad(-3), Mathf.Pi, 0)), new(0, 1.36f, 2.45f));
+        ((SubViewport)lens.GetViewport()).RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+    }
 
     // The approach would run through the village's outer forest and backcloth.
     // Keep them out of the passenger's view until the car actually reaches Yar.
@@ -850,6 +950,9 @@ public partial class Act1DemoRoot
     private void ReleasePhotoNivaDrive()
     {
         if (!_photoNivaDriving) return;
+        _photoNivaRearLens = null;
+        if (_photoNivaCharm is { } charm && IsInstanceValid(charm)) charm.Rotation = Vector3.Zero;
+        _photoNivaCharm = null;
         EndPhotoNivaApproachView();
         _photoNivaDriving = false;
         if (_rideActionElapsed >= 0f) _rideLook = _rideFramedLook;

@@ -9,6 +9,7 @@ public partial class W01Controller
     private Node3D? _escapeTracks, _inboundTracks;
     private Node3D? _crossingTracks;
     private int _shelterSteps, _stepsToBranch;
+    private float _escapeTurnAt;
     private void ShowArrivalSteps(int count)
     {
         if (_inboundTracks is not { } tracks || !GodotObject.IsInstanceValid(tracks)) return;
@@ -105,22 +106,23 @@ public partial class W01Controller
         trail.AddChild(_crossingTracks);
         var from = HutTrailPoint(1f);
         var distanceToPhone = from.Slide(Vector3.Up).DistanceTo(LostPhonePoint.Slide(Vector3.Up));
-        for (float d=.55f; d<distanceToPhone-.55f; d+=.87f)
-            Stamp(from.Lerp(LostPhonePoint,d/distanceToPhone),LostPhonePoint,d,1.18f);
+        for (float d=0; d<distanceToPhone-.55f; d+=.87f)
+            Stamp(HandsetTrailPoint(d), HandsetTrailPoint(d+.35f), d, 1.18f);
         AddBootPrints(_crossingTracks,soles,true);
         soles.Clear();
 
-        // The return trail only appears after the encounter. Walk out of the doorway
-        // before turning around the log ends, then join the cleared lane towards F01.
+        // Start at the visitor's feet. Bow out into the snow visible through the
+        // doorway before turning left past the window and joining the lane to F01.
         var escape = _escapeTracks = new Node3D { Name = "FreshEscapeTracks", Visible = false };
         trail.AddChild(escape);
         var front = (HutPathStart - PrologueHutPosition).Slide(Vector3.Up).Normalized();
         var right = Vector3.Up.Cross(front);
-        var porch = HutTrailPoint(1f);
-        const float join = 46f;
-        var bends = new[] { porch - front * .8f, porch + front * .46f,
-            porch + right * 3.64f + front * .41f, porch + right * 4.4f - front * .62f,
-            PrologueRoutePoint(join, 0f) };
+        var hut = PrologueHutPosition;
+        Vector3 Outside(float x, float z) => hut + right * x + front * z;
+        const float join = 44f;
+        // Keep the outside of the bend in sight for the first few strides past the sill.
+        var bends = new[] { Outside(-.94f, 2.92f), Outside(-.65f, 5.64f), Outside(.2f, 7.77f),
+            Outside(1.95f, 8.27f), Outside(3.75f, 7.06f), PrologueRoutePoint(join, 0f) };
         var stride = 0f;
         for (var i = 1; i < bends.Length; i++)
         {
@@ -154,14 +156,33 @@ public partial class W01Controller
         // house. A restored trail is already complete and makes no new sounds.
         var prints = trail.GetChild<MultiMeshInstance3D>(0).Multimesh;
         var count = -1;
+        var seconds = (float)(_nightmareElapsed - _loopSince);
+        if (visible && _revealedBootCount >= 0)
+        {
+            if (_revealedBootCount == 0) _escapeTurnAt = -1;
+            // Hold the turn for a listener still at the radio. Once a player
+            // crosses the sill, stepping back cannot rewind the footsteps.
+            if (_foresterHut is not { } hut || _prologueHudOwner is not { } walker)
+                _revealedBootCount = -1;
+            else
+            {
+                var at = hut.ToLocal(walker.GlobalPosition);
+                if (at.Z is < -1.75f or > 6.2f || at.X < -2.1f
+                    || (_escapeTurnAt < 0 && (at.X > 2.1f || at.Z > 3f)))
+                    _revealedBootCount = -1;
+                else if (_escapeTurnAt < 0 && (at.Z >= 1.15f || _accessibility.ReducedMotion))
+                    _escapeTurnAt = seconds;
+            }
+        }
         if (_revealedBootCount >= 0)
         {
-            var seconds = (float)(_nightmareElapsed - _loopSince);
+            bool animate = !_accessibility.ReducedMotion
+                && (!visible || _revealedBootCount == 0 || prints.VisibleInstanceCount >= 0);
             int nearby = visible ? _stepsToBranch : prints.InstanceCount;
-            // A hesitant first pair at the door, then faster than a walking player.
-            // The second departure is already at a run.
             float strides = visible ? seconds / .224f :
                 seconds < .72f ? seconds / .36f : 2f + (seconds - .72f) / .25f;
+            if (visible)
+                strides = Mathf.Min(strides, 3f + (_escapeTurnAt < 0 ? 0f : (seconds - _escapeTurnAt) / .224f));
             var placed = Mathf.Min(nearby, 1 + Mathf.FloorToInt(strides));
             if (placed > _revealedBootCount)
             {
@@ -173,7 +194,7 @@ public partial class W01Controller
                 _revealedBootCount = placed;
             }
             if (placed >= nearby) _revealedBootCount = -1;
-            else if (!_accessibility.ReducedMotion) count = placed;
+            else if (animate) count = placed;
         }
         if (prints.VisibleInstanceCount == count) return;
         foreach (var child in trail.GetChildren())
@@ -222,14 +243,25 @@ public partial class W01Controller
                     float hollow = min(min(toe,heel),arch)+crest*.54;
                     float edge = clamp(fwidth(hollow),.001,.018);
                     float depth = 1.-smoothstep(-.012-edge,.002+edge,hollow);
+                    float powder = smoothstep(-.012,-.003,hollow) * (1.-smoothstep(-.003,.010,hollow));
                     float band = p.y+abs(p.x)*.46;
                     float tread = smoothstep(.25,.55,cos(band*236.)) *
                         (1.-smoothstep(.004,.017,fwidth(band))) * step(.006,abs(p.x));
-                    float impression = mix(.16,.065,tread)+age*.072+.017*grain;
-                    if (min(toe,heel) > 0.) impression += .19;
-                    vec3 compressed = vec3(.62,.77,1.) * impression;
-                    vec3 snow = vec3(.73,.82,.93) * (.89+.09*sin(seed+boot.y*61.)+.05*grain);
-                    ALBEDO = mix(snow,compressed,depth);
+                    float impression = mix(.22,.15,tread)+age*.045+.014*grain;
+                    if (min(toe,heel) > 0.) impression += .12;
+                    vec3 compressed = vec3(.72,.78,.84) * impression;
+                    vec3 snow = vec3(.77,.83,.88) * (.89+.09*sin(seed+boot.y*61.)+.05*grain);
+                    vec3 albedo = mix(snow,compressed,depth);
+                    albedo = mix(albedo,snow*1.025,powder*.34);
+
+                    // A shallow signed height field gives the pressed centre
+                    // a real scene-light response; the engine lights it once.
+                    float relief = -depth*.004 + powder*.0012;
+                    vec3 displaced = VERTEX + NORMAL*relief;
+                    vec3 relief_normal = normalize(cross(dFdx(displaced),dFdy(displaced)));
+                    if (dot(relief_normal,NORMAL) < 0.) relief_normal = -relief_normal;
+                    NORMAL = normalize(mix(NORMAL,relief_normal,.72));
+                    ALBEDO = albedo;
                     ROUGHNESS = 1.;
                     SPECULAR = 0.;
                     ALPHA = (1.-smoothstep(.001-edge,.016+edge,hollow+crest)) * mix(.56,.98,depth);
@@ -368,9 +400,10 @@ public partial class W01Controller
         {
             _prologueEndNoticed = true;
         }
-        // Reaching the end of the prints is enough: what waits there does not
-        // need to be asked.
-        if (Mathf.Abs(offset.Cross(direction)) < 5f && offset.Dot(direction) is > -4.5f and < 4f)
+        // A player circling the beams can reach the car from behind without
+        // crossing the end of the prints. Catch that approach before the body.
+        if (Mathf.Abs(offset.Cross(direction)) < 5f && offset.Dot(direction) is > -4.5f and < 4f
+            || _pursuitLights is { } car && feet.DistanceSquaredTo(new(car.Position.X, car.Position.Z)) < 3.2f * 3.2f)
             RunNightmareClimaxAsync(bridge, session, player);
     }
 

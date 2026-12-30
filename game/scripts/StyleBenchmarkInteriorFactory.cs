@@ -634,6 +634,9 @@ public static partial class StyleBenchmarkInteriorFactory
         yield return StyleBenchmarkZone.HouseBuildJob("chair-contacts", () =>
         {
         var chair = RuralPropModels.Chair(room, "LivingRoomPlywoodChair", FamilyChairAnchor);
+        var veneer = RuralPropMaterials.Surface("wood");
+        chair.GetNode<MeshInstance3D>("BentPlywoodSeat").MaterialOverride = veneer;
+        chair.GetNode<MeshInstance3D>("BentPlywoodBack").MaterialOverride = veneer;
         var chairBody = new StaticBody3D { Name = "LivingRoomChairContact", CollisionLayer = 1, CollisionMask = 1 };
         chair.AddChild(chairBody);
         chairBody.SetMeta("collisionOwner", "house-interior-floor-furniture");

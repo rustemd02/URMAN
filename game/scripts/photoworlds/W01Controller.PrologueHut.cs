@@ -21,12 +21,13 @@ public partial class W01Controller
     private bool _writingKnock;
     private OmniLight3D? _prologueHutLamp;
     private SpotLight3D? _prologueHutPathLight;
-    private StandardMaterial3D? _prologueHutGlass;
+    private ShaderMaterial? _prologueHutGlass;
+    private MultiMeshInstance3D? _flueSmoke;
     private bool _prologueHutExtinguished;
     private int _hutReplyBeat;
     private double _hutKnockTime;
     private bool _hutArrivalPending;
-    private OmniLight3D? _radioGlow;
+    private SpotLight3D? _radioGlow;
     private StandardMaterial3D? _radioDialGlow;
     private Node3D? _hutDoorLatch;
     private InteractionTarget? _tryHutDoor;
@@ -50,16 +51,34 @@ public partial class W01Controller
         if(generatedLogWood is null)GD.PushWarning("W01 hut log PBR material is missing; retaining its painterly fallback.");
         using var logs=new SurfaceTool(); logs.Begin(Mesh.PrimitiveType.Triangles);
         using var round=new CylinderMesh { TopRadius=.105f,BottomRadius=.105f,Height=1f,RadialSegments=10,Rings=1 };
+        using var cylinder=round.GetMeshArrays();
+        var logPoints=cylinder[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        var logNormals=cylinder[(int)Mesh.ArrayType.Normal].AsVector3Array();
+        var logUv=cylinder[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+        var logIndices=cylinder[(int)Mesh.ArrayType.Index].AsInt32Array();
         var logIndex=0;
         void Log(Vector3 a,Vector3 b)
         {
-            // Roll by whole faces and alternate cut direction. The ten-sided
-            // profile and atlas islands stay intact; knots no longer stack up at the door.
             var index=logIndex++;
             var delta=(index&2)==0?b-a:a-b;
             var roll=new Basis(Vector3.Up,((index*7+index/5)%10)*Mathf.Tau/10f);
-            logs.AppendFrom(round,0,new Transform3D(new Basis(new Quaternion(Vector3.Up,delta.Normalized()))
-                *roll*Basis.FromScale(new Vector3(1,delta.Length(),1)),(a+b)*.5f));
+            var rotation=new Basis(new Quaternion(Vector3.Up,delta.Normalized()))*roll;
+            var length=delta.Length();
+            var basis=rotation*Basis.FromScale(new Vector3(1,length,1));
+            // Run the grain along the whole log without crossing the atlas seam.
+            // The two end-grain islands keep the cylinder's original UVs.
+            var strip=.115f+.27f*(index*7%13)/12f;
+            var span=length*.225f;
+            var startU=.01f+(.98f-span)*(index*5%17)/16f;
+            for(int i=0;i<logPoints.Length;i++)
+            {
+                var p=basis*logPoints[i];
+                logs.SetNormal(rotation*logNormals[i]);
+                logs.SetUV(Mathf.Abs(logNormals[i].Y)>.5f ? logUv[i]
+                    : new Vector2((logPoints[i].Y+.5f)*span+startU,strip-p.Y*.94f));
+                logs.AddVertex((a+b)*.5f+p);
+            }
+            foreach(var i in logIndices) logs.AddIndex(index*logPoints.Length+i);
         }
         for(var row=0;row<12;row++)
         {
@@ -75,6 +94,7 @@ public partial class W01Controller
                 else Log(new(from,y,1.70f),new(to,y,1.70f));
             }
         }
+        logs.GenerateTangents();
         hut.AddChild(new MeshInstance3D { Name="JoinedLogWalls",Mesh=logs.Commit(),MaterialOverride=logWood });
         MeshInstance3D Box(string name,Vector3 size,Vector3 at,string color,string material,Vector3 rotation=default,Node3D? parent=null)
         {
@@ -110,8 +130,8 @@ public partial class W01Controller
         {
             var rotation=new Vector3(side*Mathf.DegToRad(31f),0,0);
             Box("RoofBoards"+side,new(4.50f,.10f,2.20f),new(0,2.89f,side*.94f),"625449","wood_facade",rotation,_hutRoof);
-            Box("SettledRoofSnow"+side,new(4.55f,.075f,2.24f),new(0,2.98f,side*.94f),"bfcad5","snow_roof",rotation,_hutRoof);
         }
+        BuildHutSnow(_hutRoof);
         using(var gables=new SurfaceTool())
         {
             gables.Begin(Mesh.PrimitiveType.Triangles);
@@ -136,6 +156,24 @@ public partial class W01Controller
         var iron=PainterlyMaterialLibrary.ForColor("423f3d","metal");
         RuralPropGeometry.Tube(_hutRoof,"Flue",new(1.07f,2.98f,-.5f),new(1.07f,4.14f,-.5f),.103f,iron,14);
         RuralPropGeometry.Tube(_hutRoof,"FlueCap",new(1.07f,4.14f,-.5f),new(1.07f,4.21f,-.5f),.154f,iron,14);
+        var vapour = new StandardMaterial3D
+        {
+            AlbedoTexture = SoftDot(), AlbedoColor = new(.54f, .64f, .76f, .17f),
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled, BillboardKeepScale = true
+        };
+        _flueSmoke = new MultiMeshInstance3D
+        {
+            Name = "StoveSmoke", Position = new(1.07f, 4.21f, -.5f), Visible = false,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Multimesh = new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true,
+                Mesh = new QuadMesh { Size = Vector2.One, Material = vapour }, InstanceCount = 18
+            }
+        };
+        _hutRoof.AddChild(_flueSmoke);
         foreach (var side in new[]{-1f,1f})
         {
             Box("Fascia",new(4.53f,.13f,.073f),new(0,2.31f,side*1.89f),"68523c","wood_facade",parent:_hutRoof);
@@ -144,12 +182,19 @@ public partial class W01Controller
             Box("RoofEdge",new(.105f,.125f,2.25f),new(-2.23f,2.878f,side*.94f),"8d765b","wood_facade",
                 new(side*Mathf.DegToRad(31f),0,0),_hutRoof);
         }
-        var frost = ResourceLoader.Load<Texture2D>("res://assets/textures/painterly/frost_window_v1_albedo.png");
-        _prologueHutGlass=new StandardMaterial3D { AlbedoColor=new Color("a67742"),Roughness=.56f,
-            AlbedoTexture=frost, EmissionTexture=frost,
-            EmissionEnabled=true,Emission=new Color("ffb15b"),EmissionEnergyMultiplier=1.75f };
-        _hutRoof.AddChild(new MeshInstance3D { Name="WarmWindow",Position=new(.7f,1.47f,1.73f),
-            Mesh=new BoxMesh { Size=new(.88f,.84f,.018f) },MaterialOverride=_prologueHutGlass });
+        // The story lamp must never dim another house sharing the village material.
+        var glass = _prologueHutGlass = (ShaderMaterial)VillageWindowMaterials.For("ForestersWinterHut").Duplicate();
+        var pane = new MeshInstance3D { Name="WarmWindow",Position=new(.7f,1.47f,1.737f),
+            Mesh=new QuadMesh { Size=new(.88f,.84f) },MaterialOverride=glass };
+        _hutRoof.AddChild(pane);
+        // Centre the lamp behind the curtains instead of picking an unlit village room.
+        var origin = pane.GlobalPosition;
+        glass.SetShaderParameter("curtain_phase", 2f + Mathf.PosMod(.55f - origin.X*.327f - origin.Z*.583f, 1f));
+        glass.SetShaderParameter("room_color", new Color("ffad5b"));
+        glass.SetShaderParameter("frost_strength", .79f);
+        glass.SetShaderParameter("day_gain", 1f);
+        glass.SetShaderParameter("television", 0f);
+        glass.SetShaderParameter("lamp_energy", 0f);
         BuildPaneShadow(_hutRoof);
         _prologueHutLamp=new OmniLight3D { Name="WindowLight",Position=new(.7f,1.50f,2.38f),
             LightColor=new Color("ffc884"),LightEnergy=1.05f,LightSpecular=.03f,OmniRange=9f,ShadowEnabled=GraphicsQuality.Preset=="high",LightSize=.22f,
@@ -157,15 +202,18 @@ public partial class W01Controller
         _prologueHutLamp.AddToGroup(GraphicsQuality.SoftShadowLampGroup);
         hut.AddChild(_prologueHutLamp);
         var pathAt = new Vector3(.7f, 1.5f, 2.22f);
-        var pathTarget = new Vector3(-.72f, .08f, 8.3f);
+        var pathTarget = new Vector3(-.46f, .08f, 6.6f);
         _prologueHutPathLight = new SpotLight3D
         {
             Name = "WarmWindowLightOnSnow", Position = pathAt,
-            LightColor = new Color("ffd19a"), LightEnergy = 2.3f, SpotRange = 10.5f,
-            SpotAngle = 43f, SpotAttenuation = .86f, ShadowEnabled = false,
+            LightColor = new Color("ffbd7d"), LightEnergy = 2.3f, SpotRange = 10.5f,
+            SpotAngle = 27f, SpotAttenuation = .86f, ShadowEnabled = GraphicsQuality.Preset == "high",
             LightSpecular = .04f, DistanceFadeEnabled = true, DistanceFadeBegin = 48f,
             DistanceFadeLength = 12f
         };
+        if (_prologueHutPathLight.ShadowEnabled)
+            _prologueHutPathLight.LightProjector = WindowSilhouettes.MakeCurtainProjection();
+        _prologueHutPathLight.AddToGroup(GraphicsQuality.SoftShadowLampGroup);
         _prologueHutPathLight.Basis = Basis.LookingAt((pathTarget - pathAt).Normalized(), Vector3.Up);
         hut.AddChild(_prologueHutPathLight);
         var contact=new StaticBody3D { Name="ClosedHutContact",CollisionLayer=1,CollisionMask=0 };
@@ -201,10 +249,87 @@ public partial class W01Controller
         };
         hut.AddChild(_tryHutDoor);
         _tryHutDoor.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(.96f, 1.92f, .04f) } });
-        // A few stacked firewood lengths are ordinary evidence of use.
-        var stack=new Node3D { Name="CoveredFirewood",Position=new(2.3f,0,-.8f) };hut.AddChild(stack);
-        for(var i=0;i<7;i++)RuralPropGeometry.Tube(stack,"SplitLog"+i,new(-.35f,.13f+i*.085f,-.32f),
-            new(.35f,.13f+i*.085f,.32f),.075f,wood,8);
+        // Tuck the wood store behind the left jamb. The other corner belongs to the escape trail.
+        var foot=hut.Transform * new Vector3(-2.74f,0,1.18f);
+        var stack=new Node3D { Name="CoveredFirewood",
+            Position=new(-2.74f,ForestGroundHeight(foot.X,foot.Z)-hut.Position.Y,1.18f) };
+        hut.AddChild(stack);
+        foreach (var z in new[]{-.21f,.21f})
+        {
+            Box("Sleeper",new(1.36f,.20f,.12f),new(0,.04f,z),"504338","wood_facade",parent:stack);
+            foreach (var x in new[]{-.64f,.64f})
+            {
+                var height=1.34f+x*.25f-.14f;
+                Box("Upright",new(.09f,height,.09f),new(x,.14f+height*.5f,z),"735e47","wood_facade",parent:stack);
+            }
+        }
+        Box("LeanTo",new(1.57f,.064f,.88f),new(0,1.37f,0),"565954","roof_metal",
+            new(0,0,Mathf.Atan(.25f)),stack);
+        RuralPropGeometry.AttachMemberContacts(stack,contact);
+
+        // Flat octagonal faces rest on the sleepers. Keep the uneven cuts and the bark in two draws.
+        using var bark=new SurfaceTool(); bark.Begin(Mesh.PrimitiveType.Triangles);
+        using var cuts=new SurfaceTool(); cuts.Begin(Mesh.PrimitiveType.Triangles);
+        using var billet=new CylinderMesh { TopRadius=.08f,BottomRadius=.08f,Height=1f,RadialSegments=8,Rings=0 };
+        var across=new Basis(Vector3.Right,Mathf.Pi/2)*new Basis(Vector3.Up,Mathf.Pi/8);
+        int[] courses={6,6,5,7,6,7,7,8};
+        for (var col=0;col<courses.Length;col++)
+        for (var row=0;row<courses[col];row++)
+        {
+            float length=.59f+.051f*Mathf.Sin(13.7f*col+4.1f*row);
+            var centre=new Vector3((col-3.5f)*.148f,.214f+row*.148f,length*.5f-.29f);
+            bark.AppendFrom(billet,0,new Transform3D(across.ScaledLocal(new(1,length,1)),centre));
+            for (int face=-1;face<=1;face+=2)
+            {
+                var end=centre+Vector3.Back*(face*(length*.5f+.001f));
+                cuts.SetNormal(Vector3.Back*face);
+                void Cut(Vector2 p)
+                {
+                    cuts.SetUV(Vector2.One*.5f+p*.5f);
+                    cuts.AddVertex(end+new Vector3(p.X,p.Y,0)*.069f);
+                }
+                for (int i=0;i<8;i++)
+                {
+                    Cut(Vector2.Zero);
+                    Cut(Vector2.FromAngle((i+.5f)*Mathf.Pi/4));
+                    Cut(Vector2.FromAngle((i+.5f-face)*Mathf.Pi/4));
+                }
+            }
+        }
+        RuralPropGeometry.Part(stack,"SplitLogs",bark.Commit(),Vector3.Zero,PainterlyMaterialLibrary.ForColor("694c35","wood_split_uv"));
+        RuralPropGeometry.Part(stack,"SawnEnds",cuts.Commit(),Vector3.Zero,PainterlyMaterialLibrary.ForColor("bc905d","wood_cut"));
+        // Keep contact inside the shortest course, clear of the front overhang.
+        Solid(stack.Position+new Vector3(0,.51f,-.02f),new(1.18f,.74f,.53f));
+    }
+
+    private static void BuildHutSnow(Node3D roof)
+    {
+        const int across = 40, along = 32;
+        using var surface = new SurfaceTool();
+        surface.Begin(Mesh.PrimitiveType.Triangles);
+        float slope = Mathf.Tan(Mathf.DegToRad(31f));
+        for (int i = 0; i <= across; i++)
+        for (int j = 0; j <= along; j++)
+        {
+            float u = -Mathf.Cos(Mathf.Pi * i / across);
+            float v = -Mathf.Cos(Mathf.Pi * j / along);
+            float x = 2.315f * u;
+            float z = v * (2.01f + .023f * Mathf.Sin(5.4f*x) + .012f * Mathf.Sin(13f*x));
+            // Follow both boards across the ridge, then curl the wind-packed lip over the fascia.
+            float deck = 2.89f + (.94f - Mathf.Sqrt(z*z + .014f)) * slope;
+            float rim = Mathf.SmoothStep(.94f, 1f, Mathf.Max(Mathf.Abs(u), Mathf.Abs(v)));
+            float drift = .224f + .047f*Mathf.Sin(3.2f*x + z) + .023f*Mathf.Sin(7.7f*x - 3.6f*z)
+                + .014f*Mathf.Cos(13.8f*x + 7f*z);
+            surface.SetUV(new(x, z));
+            surface.AddVertex(new(x - .084f*u*rim, deck + Mathf.Lerp(drift, .043f, rim), z - .136f*v*rim));
+            if (i == 0 || j == 0) continue;
+            int d = i * (along + 1) + j, b = d - along - 1;
+            surface.AddIndex(b-1); surface.AddIndex(d-1); surface.AddIndex(d);
+            surface.AddIndex(b-1); surface.AddIndex(d); surface.AddIndex(b);
+        }
+        surface.GenerateNormals();
+        roof.AddChild(new MeshInstance3D { Name = "SettledRoofSnow", Mesh = surface.Commit(),
+            MaterialOverride = PainterlyMaterialLibrary.ForColor("d2deea", "snow_roof") });
     }
 
     // Wind packs snow along the footing. Leave the walked-in slot by the
@@ -295,8 +420,33 @@ public partial class W01Controller
         if (_prologueHutPathLight is { } pathLight) pathLight.LightEnergy = 0;
         if (_prologueHutGlass is { } glass)
         {
-            glass.EmissionEnabled = false;
-            glass.AlbedoColor = new Color("161a1b");
+            glass.SetShaderParameter("lamp_energy", 0f);
+            glass.SetShaderParameter("occupancy", 0f);
+        }
+    }
+
+    // The prologue clock freezes under the journal. Only smoke already above the flue survives the knock.
+    private void TickStoveSmoke()
+    {
+        if (_flueSmoke is not { } smoke) return;
+        const float life = 5.2f;
+        float elapsed = (float)_nightmareElapsed - 4.8f;
+        float sinceKnock = _prologueHutExtinguished ? (float)(_nightmareElapsed - _hutKnockTime) : 0f;
+        smoke.Visible = elapsed > 0 && !_accessibility.ReducedMotion && !GraphicsQuality.Low
+            && (!_prologueHutExtinguished || (_hutArrivalPending && sinceKnock < life));
+        if (!smoke.Visible) return;
+        var wind = smoke.GlobalBasis.Inverse() * new Vector3(-.25f, 0, .09f);
+        var plume = smoke.Multimesh;
+        int count = plume.InstanceCount;
+        for (int i = 0; i < count; i++)
+        {
+            float age = Mathf.PosMod(elapsed - i*life/count, life);
+            float density = age > elapsed || age < sinceKnock ? 0f
+                : Mathf.SmoothStep(0f, .28f, age) * (1f - Mathf.SmoothStep(.9f, life, age));
+            float drift = age * (.36f + .42f*age + .16f*Mathf.Sin(3.1f*age - elapsed*1.6f));
+            var centre = Vector3.Up * (.62f * age) + wind * drift;
+            plume.SetInstanceTransform(i, new Transform3D(Basis.FromScale(Vector3.One * (.34f + .35f*age)), centre));
+            plume.SetInstanceColor(i, new Color(1f, 1f, 1f, density));
         }
     }
 
@@ -305,6 +455,7 @@ public partial class W01Controller
     private void ProcessPrologueHut()
     {
         if (_foresterHut is not { } hut) return;
+        TickStoveSmoke();
         if (_latchPressedAt >= 0 && _hutDoorLatch is { } latch)
         {
             var elapsed = (float)(_nightmareElapsed - _latchPressedAt);
@@ -316,12 +467,17 @@ public partial class W01Controller
         {
             if (_prologueHutLamp is { LightEnergy: > 0 } && _prologueHutGlass is { } glass)
             {
-                var shimmer = 1f + .035f * Mathf.Sin((float)_nightmareElapsed * 2.4f);
+                var time = (float)_nightmareElapsed;
+                var shimmer = _accessibility.ReducedMotion ? 1f
+                    : 1f + .043f * Mathf.Sin(time*2.4f) + .021f * Mathf.Sin(time*6.7f);
+                if (_paneShadow is { Visible:true } && _paneRiseAt >= 0)
+                    shimmer *= 1f - .29f * Mathf.SmoothStep(0f, .8f, (float)(_nightmareElapsed - _paneRiseAt))
+                        * (1f - Mathf.SmoothStep(2.28f, 2.85f, (float)(_nightmareElapsed - _paneRiseAt)));
                 // A light goes on across the road when the failed call answers in the woods.
                 float answer = Mathf.SmoothStep(4.8f,5.35f,(float)_nightmareElapsed);
                 _prologueHutLamp.LightEnergy = Mathf.Lerp(.14f,.49f,answer) * shimmer;
-                if (_prologueHutPathLight is { } path) path.LightEnergy = Mathf.Lerp(.1f,2.45f,answer);
-                glass.EmissionEnergyMultiplier = Mathf.Lerp(.12f,1.62f,answer) * shimmer;
+                if (_prologueHutPathLight is { } path) path.LightEnergy = Mathf.Lerp(.1f,2.45f,answer) * shimmer;
+                glass.SetShaderParameter("lamp_energy", Mathf.Lerp(.045f,1.32f,answer) * shimmer);
             }
             if (!_hutArrivalPending && GetViewport().GetCamera3D() is { } camera)
             {
@@ -332,16 +488,19 @@ public partial class W01Controller
             }
             return;
         }
-        // The light dies first. A timber creak, then brush in the snow, then the path opens.
+        // A step on the boards inside, then another outside on the way to the phone.
         if (_hutReplyBeat == 0 && _nightmareElapsed - _hutKnockTime >= .48)
         {
             _hutReplyBeat = 1;
-            UiFoley.PlayWorld(this, hut.ToGlobal(new Vector3(.55f, 1.3f, 1.55f)), "door_creak", -12f, 12f, 2f);
+            var boards = hut.ToGlobal(new Vector3(-.95f, .18f, 1.26f));
+            PlayNightmareSample("res://assets/audio/act1/footsteps/step_interior_floor_02.wav", boards, -5, 12, 2);
+            UiFoley.PlayWorld(this, boards, "through_door", -15, 12, 2);
         }
         else if (_hutReplyBeat == 1 && _nightmareElapsed - _hutKnockTime >= 1.55)
         {
             _hutReplyBeat = 2;
-            UiFoley.PlayWorld(this, hut.ToGlobal(new Vector3(1.05f, .2f, -.7f)), "forest/brush_rustle", -10f, 14f, 2f);
+            var step = HandsetTrailPoint(2.4f);
+            PlayNightmareSample("res://assets/audio/act1/footsteps/step_snow_packed_00.wav", ToGlobal(step), -4, 17, 3);
         }
         else if (_hutReplyBeat == 2 && _nightmareElapsed - _hutKnockTime >= 2.65)
         {
@@ -388,17 +547,19 @@ public partial class W01Controller
         {
             intact.Hide();
             broken.Show();
+            SaveLoop(_loop == Loop.Echo ? Loop.Receiver : _loop);
         }
     }
 
-    private void RevealHutRuin(bool openInView = false)
+    private void RevealHutRuin(bool keepRoof, bool restoring = false)
     {
         if (_foresterHut is not { } hut || _hutRoof is not { } roof) return;
         RestoreHutKnock();
         _tryHutDoor?.SetPresentationEnabled(false);
-        roof.Visible = openInView;
-        _doorOpenedAt = openInView ? _nightmareElapsed : -1;
-        if (openInView)
+        // Continue can restore a still-watched roof without replaying the opening.
+        roof.Visible = keepRoof;
+        _doorOpenedAt = keepRoof && !restoring ? _nightmareElapsed : -1;
+        if (_doorOpenedAt >= 0)
             UiFoley.PlayWorld(this, hut.ToGlobal(new(-1.39f,1f,1.72f)), "door_creak", -6, 30, 9);
         else
         {
@@ -408,7 +569,7 @@ public partial class W01Controller
         if (_hutRuin is { } existing)
         {
             existing.Show();
-            if (_brokenRoof is { } broken) broken.Visible = !openInView;
+            if (_brokenRoof is { } broken) broken.Visible = !keepRoof;
             return;
         }
 
@@ -416,14 +577,13 @@ public partial class W01Controller
         var ruin = new Node3D { Name = "WeatheredInterior" };
         hut.AddChild(ruin);
         _hutRuin = ruin;
-        var outside = _brokenRoof = new Node3D { Name="ExposedRafters", Visible=!openInView };
+        var outside = _brokenRoof = new Node3D { Name="ExposedRafters", Visible=!keepRoof };
         ruin.AddChild(outside);
         var timber = PainterlyMaterialLibrary.ForColor("655042","wood_facade");
         var boards = PainterlyMaterialLibrary.ForColor("867159","wood_furniture");
         var snow = PainterlyMaterialLibrary.ForColor("d8e2eb","snow_roof");
         var rust = PainterlyMaterialLibrary.ForColor("6b4d38","metal");
         var shadow = PainterlyMaterialLibrary.ForColor("211d1a","metal");
-        var ivory = PainterlyMaterialLibrary.ForColor("cdc1a1","metal");
         void RoofBlock(string name,Vector3 size,Vector3 at,Material material,Vector3 tilt=default)
             => RuralPropGeometry.Block(outside,name,size,at,material,.004f,tilt);
         void Block(string name,Vector3 size,Vector3 at,Material material,Vector3 tilt=default)
@@ -472,31 +632,46 @@ public partial class W01Controller
         contact.AddChild(new CollisionShape3D { Position=new(-.93f,.46f,-.61f),
             Shape=new BoxShape3D { Size=new(1.22f,.84f,.64f) } });
         var r = RadioCabinetPosition;
-        Block("OldRadio",new(.78f,.36f,.42f),r,timber);
+        var cabinet = new MeshInstance3D { Name = "OldRadio", Position = r };
+        ruin.AddChild(cabinet);
+        var grille = new MeshInstance3D { Name = "RadioGrille", Position = Act1ConnectedWorld.RadioGrilleOffset };
+        cabinet.AddChild(grille);
+        var receiver = Act1ConnectedWorld.DressBabaiRadio(cabinet, cabinet, grille);
+        _radioDialGlow = receiver.Lamp;
+        _radioDialGlow.Emission = new Color("ed9b42");
         Superorganism.Note(ruin, r + new Vector3(-.16f, .183f, .03f), new(-90, -7, 0), .395f,
             "Вынул батарейки.\nСуперорганизм\nсказал спасибо.");
-        Block("Cloth",new(.68f,.24f,.014f),r+new Vector3(0,.025f,.216f),shadow);
-        for (var j=0;j<7;j++)
-            Block("GrilleBar",new(.36f,.009f,.016f),r+new Vector3(-.136f,.12f-j*.029f,.23f),boards);
-        Block("Dial",new(.223f,.073f,.018f),r+new Vector3(.186f,.076f,.229f),ivory);
-        _radioDialGlow = new StandardMaterial3D
+        // A broad bounce from the left edge of the bench grazes the dial,
+        // print and threshold. The woodpile stays behind the cone.
+        _radioGlow = new SpotLight3D
         {
-            AlbedoColor = new Color("694b2d"), EmissionEnabled = true,
-            Emission = new Color("e2a35a"), EmissionEnergyMultiplier = .28f,
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
-        };
-        Block("RadioDialGlass",new(.191f,.052f,.012f),r+new Vector3(.186f,.078f,.242f),_radioDialGlow);
-        _radioGlow = new OmniLight3D
-        {
-            Name = "RadioDialAmberGlow", Position = r + new Vector3(.16f,.12f,.35f),
-            LightColor = new Color("ffbf76"), LightEnergy = .9f, OmniRange = 4.2f,
+            Name = "RadioDialAmberGlow", Position = r + new Vector3(-.59f,.04f,.54f),
+            Basis = Basis.LookingAt(new Vector3(1, -.12f, -.04f).Normalized(), Vector3.Up),
+            LightColor = new Color("ffbf76"), LightEnergy = .82f,
+            SpotRange = 3.25f, SpotAngle = 84f, SpotAngleAttenuation = 4f,
             ShadowEnabled = false, LightSpecular = 0f
         };
         ruin.AddChild(_radioGlow);
-        Block("Needle",new(.009f,.072f,.012f),r+new Vector3(.17f,.076f,.245f),rust);
-        foreach(var x in new[]{.123f,.255f})
-            RuralPropGeometry.Tube(ruin,"ReceiverKnob",r+new Vector3(x,-.045f,.219f),r+new Vector3(x,-.045f,.268f),.036f,rust,12);
         RuralPropGeometry.Tube(ruin,"BentAerial",r+new Vector3(-.24f,.178f,-.107f),r+new Vector3(-.45f,.443f,-.07f),.008f,rust,8);
+
+        // The print glimpsed on the coach catches the light through the doorway.
+        // Pin the top margin to the rear log at y=1.69, leaving the bottom slightly loose.
+        var print = RuralPropGeometry.Part(ruin, "ForestPrintPaper", RuralPropGeometry.Box(new(.38f, .264f, .0014f)),
+            new(r.X + .225f, 1.565f, -1.589f), PainterlyMaterialLibrary.ForColor("e5dac0", "paper", sheltered: true),
+            new(-1.5f, 0, -2.4f));
+        print.AddChild(new MeshInstance3D
+        {
+            Name = "ForestPrint", Position = new(0, 0, .0014f),
+            Mesh = new QuadMesh { Size = new(.36f, .24f) },
+            MaterialOverride = new StandardMaterial3D
+            {
+                AlbedoTexture = LoadTexture(ProloguePhotoTexturePath), AlbedoColor = new("fff5df"),
+                Roughness = .91f, MetallicSpecular = .11f
+            },
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
+        RuralPropGeometry.Tube(print, "PrintTack", new(0, .125f, -.024f), new(0, .125f, .004f), .005f, rust, 10);
+
         var cable = new Vector3(.35f,-.11f,0);
         foreach (var next in new[] { new Vector3(.47f,-.16f,.12f), new Vector3(.51f,-.16f,.36f),
             new Vector3(.51f,-.23f,.39f), new Vector3(.47f,-.44f,.42f) })
@@ -509,11 +684,11 @@ public partial class W01Controller
         // Snow settles on the upper edge, not halfway up the grille.
     }
 
-    private void BeginPrologueWaking()
+    private void BeginPrologueWaking(bool resumingPursuit)
     {
         ReleasePrologueWaking();
         ResetHutDoor();
-        if (_walkedOffCoach) return;
+        if (_walkedOffCoach || resumingPursuit) return;
         var layer=new CanvasLayer { Name="PrologueOpeningEyes",Layer=98 };AddChild(layer);
         _prologueOpeningEyes=layer;
         var dark=new ColorRect { Color=Colors.Black,AnchorRight=1,AnchorBottom=1,MouseFilter=Control.MouseFilterEnum.Ignore };
@@ -540,7 +715,7 @@ public partial class W01Controller
         if (_hutDoorLatch is { } latch) latch.Rotation = Vector3.Zero;
         if(_prologueHutLamp is { } lamp)lamp.LightEnergy=1.05f;
         if(_prologueHutPathLight is { } pathLight)pathLight.LightEnergy=2.3f;
-        if(_prologueHutGlass is { } glass){glass.EmissionEnabled=true;glass.AlbedoColor=new Color("a67742");}
+        _prologueHutGlass?.SetShaderParameter("occupancy", 1f);
     }
 
     private void ReleasePrologueWaking()

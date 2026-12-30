@@ -6,6 +6,7 @@ uniform vec3 origin;
 // Windshield, tailgate, two doors, two rear quarters. xy hit, z severity, w roll.
 uniform vec4 panes[6];
 uniform vec4 climate; // condensation, road film, wipe radius fraction, washer
+instance uniform float morning_ice = 0.;
 uniform float fracture_phase : hint_range(0.,1.) = 1.;
 uniform int fracture_mask = 63;
 varying vec3 local;
@@ -201,6 +202,13 @@ void fragment() {
     float film=climate.y;
     float drops=0.;
     float hair=0.;
+    float rime=0.;
+    if(morning_ice>0.) {
+        // Frost clings to the cold gasket. Use the same glass coordinates as the wipers.
+        vec2 crystals=texture(grain,uv*vec2(.24,.32)).rg;
+        float reach=.015+.057*crystals.r+.022*dust.g+.014*fleck.b;
+        rime=(1.-smoothstep(.004,reach,rim))*(.32+.34*crystals.g+.21*fleck.r);
+    }
     if(panel==0) {
         float arm_x=abs(local.x)-.012;
         vec2 arm=vec2(arm_x,(local.y-1.206)*1.292);
@@ -214,6 +222,12 @@ void fragment() {
         drops=climate.w*smoothstep(.64,.94,fleck.g)*(1.-swept);
         // Faint interrupted arcs where dust has scuffed the glass under the blades.
         vec2 grooves=texture(grain,vec2(arc*6.2,angle*.043)).rg;
+        if(morning_ice>0.) {
+            float ridge=arc+.006*(grooves.g-.5)+.003*(fleck.b-.5);
+            float uncleared=smoothstep(.486,.497,ridge);
+            rime=rime*mix(.08,1.,uncleared)+uncleared*(1.-smoothstep(.498,.517,ridge))*(.07+.15*grooves.r);
+            frost*=mix(.12,1.,uncleared);
+        }
         hair=smoothstep(.80,.98,grooves.r)*smoothstep(.26,.65,grooves.g)
             *smoothstep(.10,.24,arc)*(1.-smoothstep(.418,.455,arc));
     }
@@ -271,8 +285,9 @@ void fragment() {
         }
     }
     float scuff=hair*.027+speck;
-    float deposits=clamp(veil+scuff+.36*drops,0.,.75);
+    float deposits=clamp(veil+scuff+.36*drops+rime,0.,.75);
     vec3 face=mix(base,vec3(.43,.52,.535),deposits);
+    face=mix(face,vec3(.71,.81,.94),rime);
     face=mix(face,vec3(.005,.012,.014),dark);
     face=mix(face,vec3(.52,.68,.72),min(.96,haze+.62*glint+.83*fissure));
     ALBEDO=face;

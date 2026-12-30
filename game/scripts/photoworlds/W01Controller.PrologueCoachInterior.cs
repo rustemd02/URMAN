@@ -10,7 +10,7 @@ public partial class W01Controller
     {
         var metal = PainterlyMaterialLibrary.ForColor("766b5c", "metal", sheltered:true);
         var edge = PainterlyMaterialLibrary.ForColor("584a3c", "leather", sheltered:true);
-        var thread = PainterlyMaterialLibrary.ForColor("967c5f", "cloth", sheltered:true);
+        var thread = new StandardMaterial3D { AlbedoColor = new("c7a779"), Roughness = .89f };
         var cloth = new ShaderMaterial { Shader = new Shader { Code = """
             shader_type spatial;
             render_mode cull_disabled;
@@ -80,28 +80,57 @@ public partial class W01Controller
         BuildCoachDoor(body,metal,glass);
         var row = new Node3D { Name="SeatAhead", Position=new(.718f,.97f,-.79f) };
         body.AddChild(row);
+        // The weave stays in the cushion's metric UVs as the coach moves between worlds.
         var upholstery = new ShaderMaterial { Shader = new Shader { Code = """
             shader_type spatial;
-            varying vec3 p;
-            void vertex(){p=VERTEX;}
+            uniform sampler2D bolt : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+            uniform bool vinyl = false;
             void fragment(){
-                vec2 uv=p.xy;
-                float phase=(uv.x+uv.y*.12)*1040.;
-                float cord=.5+.5*cos(phase)*(1.-smoothstep(1.5,3.2,fwidth(phase)));
-                float stripe=step(.87,fract(uv.x*16.+sin(uv.y*47.)*.115));
-                float slash=smoothstep(.35,.47,abs(fract(uv.y*19.+uv.x*12.)-.5));
-                float worn=.85+.08*sin(uv.y*99.)*sin(uv.x*117.)+.07*cord;
-                ALBEDO=mix(vec3(.027,.073,.080),vec3(.18,.19,.133),stripe*slash)*worn;
-                ROUGHNESS=.93;
+                float grain = texture(bolt, UV * 1.21 + .5).g - .46;
+                if (vinyl) {
+                    float wear = smoothstep(.032, .10, abs(UV.y)) + grain * .46;
+                    ALBEDO = mix(vec3(.106,.049,.028), vec3(.184,.088,.047), wear);
+                    ROUGHNESS = .59 - .14 * wear;
+                    SPECULAR = .29;
+                } else {
+                    vec2 cell = UV * vec2(10.0, 10.8);
+                    cell.x += floor(cell.y) * .5;
+                    vec2 q = fract(cell) - .5;
+                    q.x += .4 * q.y;
+                    float band = abs(q.y + .54 * q.x);
+                    float dash = 1. - smoothstep(.105, .13, abs(q.x));
+                    float echo = 1. - smoothstep(.14, .17, abs(q.x + .21));
+                    float weight = 1. - smoothstep(.04, .13, fwidth(UV.y) * 10.8);
+                    vec3 dye = mix(vec3(.029,.092,.111), vec3(.059,.171,.172), smoothstep(-.25,.25,grain));
+                    dye = mix(dye,vec3(.435,.292,.129),dash * (1.-smoothstep(.064,.090,band)) * weight);
+                    dye = mix(dye,vec3(.096,.231,.215),echo * (1.-smoothstep(.04,.065,abs(q.y+.54*q.x-.17))) * weight);
+                    float joint = smoothstep(.076,.1,abs(UV.x));
+                    float shade = smoothstep(.0,.046,min(.329-UV.y,UV.y+.012));
+                    ALBEDO = dye * (1. + grain * .86) * (1. - joint * .48) * (.55 + .45 * shade);
+                    ROUGHNESS = .88 - grain * .10;
+                    SPECULAR = .17;
+                    RIM = .15;
+                    RIM_TINT = .72;
+                }
             }
             """ } };
-        RuralPropGeometry.Block(row,"SeatBack",new(.745f,.94f,.131f),new(0,0,0),upholstery,.061f);
-        RuralPropGeometry.Block(row,"Headrest",new(.707f,.184f,.148f),new(0,.387f,-.003f),edge,.056f);
-        RuralPropGeometry.Block(row,"Pocket",new(.597f,.297f,.039f),new(0,-.183f,.078f),edge,.014f);
-        RuralPropGeometry.Block(row,"Binding",new(.61f,.018f,.045f),new(0,-.036f,.081f),metal,.006f);
+        upholstery.SetShaderParameter("bolt", ResourceLoader.Load<Texture2D>(
+            "res://assets/textures/painterly/old_fabric_v3_albedo.png"));
+        var leather = (ShaderMaterial)upholstery.Duplicate();
+        leather.SetShaderParameter("vinyl", true);
+        var bolster = VillageFabric.ForPlayer("284247", "canvas");
+        RuralPropGeometry.Block(row,"SeatBack",new(.745f,.94f,.126f),new(0,0,-.01f),bolster,.06f);
+        var pad = RuralPropGeometry.BowedPanel(.198f,.705f,.035f,.023f,-.013f);
+        for (int i = -1; i <= 1; i++)
+            RuralPropGeometry.Part(row,"FlutedPad",pad,new(.2f*i,-.034f,.060f),upholstery);
+        RuralPropGeometry.Block(row,"Headrest",new(.72f,.194f,.166f),new(0,.389f,.013f),leather,.049f);
+        RuralPropGeometry.Tube(row,"LowerWelt",new(-.311f,.319f,.091f),new(.311f,.319f,.091f),.004f,leather,10);
+        RuralPropGeometry.Block(row,"Pocket",new(.597f,.297f,.048f),new(0,-.183f,.077f),leather,.02f);
+        RuralPropGeometry.Block(row,"Binding",new(.6f,.021f,.046f),new(0,-.036f,.083f),leather,.009f);
         foreach(var side in new[]{-1,1})
         {
-            RuralPropGeometry.Tube(row,"Piping",new(.306f*side,-.351f,.065f),new(.306f*side,.296f,.065f),.005f,edge);
+            RuralPropGeometry.Block(row,"SideRoll",new(.084f,.754f,.131f),new(.332f*side,-.052f,.015f),bolster,.04f);
+            RuralPropGeometry.Tube(row,"Piping",new(.299f*side,-.351f,.066f),new(.299f*side,.305f,.066f),.004f,leather);
             RuralPropGeometry.Tube(row,"GripPost",new(.137f*side,.46f,0),new(.137f*side,.52f,0),.014f,metal);
         }
         RuralPropGeometry.Tube(row,"Grip",new(-.138f,.52f,0),new(.138f,.52f,0),.017f,metal);
@@ -110,11 +139,11 @@ public partial class W01Controller
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
             Mesh = new CylinderMesh { TopRadius = .00095f, BottomRadius = .00095f,
                 Height = .006f, RadialSegments = 5, Rings = 1 },
-            InstanceCount = 50
+            InstanceCount = 100
         };
         for (var i = 0; i < stitches.InstanceCount; i++)
             stitches.SetInstanceTransform(i, new Transform3D(new Basis(Vector3.Back, Mathf.Pi * .5f),
-                new(-.287f + i * .0117f, -.059f, .098f)));
+                new(-.287f + (i % 50) * .0117f, i < 50 ? -.059f : .335f, i < 50 ? .101f : .096f)));
         row.AddChild(new MultiMeshInstance3D { Name = "Lockstitch", Multimesh = stitches,
             MaterialOverride = thread, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         _coachReadingLight=new OmniLight3D { Name="ReadingPool",Position=new(.55f,1.43f,.15f),
@@ -244,7 +273,8 @@ public partial class W01Controller
                 Position=new(0,1.228f,0),RotationDegrees=new(0,90,0),MaterialOverride=glass,
                 CastShadow=GeometryInstance3D.ShadowCastingSetting.Off });
         }
-        RuralPropGeometry.Block(body,"TailPost",new(.125f,2.23f,.38f),new(1.23f,1.09f,2.11f),paint);
+        // The curved outer panel already runs down to the rear wheel arch.
+        RuralPropGeometry.Block(body,"TailPost",new(.125f,1.955f,.38f),new(1.23f,1.2275f,2.11f),paint);
         _coachDoorLight=new OmniLight3D { Name="BoardingLight",Position=new(1.07f,1.64f,mid),
             LightColor=new("e2f2ff"), LightEnergy=0, OmniRange=2.9f, LightSpecular=.1f };
         body.AddChild(_coachDoorLight);

@@ -252,10 +252,11 @@ public partial class Act1ConnectedWorld
         public readonly Rect2 Bounds = new Rect2(a, Vector2.Zero).Expand(b).Expand(c).Expand(d);
     }
 
-    private readonly record struct LaneVertex(Vector2 Point, Vector2 UV, float? Ground = null)
+    private readonly record struct LaneVertex(Vector2 Point, Vector2 UV, float? Ground = null, float Shoulder = 0f)
     {
         public LaneVertex Lerp(LaneVertex b, float weight)
-            => new(Point.Lerp(b.Point, weight), UV.Lerp(b.UV, weight), Ground + (b.Ground - Ground) * weight);
+            => new(Point.Lerp(b.Point, weight), UV.Lerp(b.UV, weight), Ground + (b.Ground - Ground) * weight,
+                Mathf.Lerp(Shoulder, b.Shoulder, weight));
     }
 
     private readonly record struct LaneFace(LaneVertex A, LaneVertex B, LaneVertex C)
@@ -378,9 +379,34 @@ public partial class Act1ConnectedWorld
         private readonly List<(LaneFace Face, float Width)> _frontage = [];
         private readonly List<(int Index, Vector2 Point)>? _arrivalVertices = smoothArrival ? new() : null;
 
-        // The level parking apron meets the relocated yard on the walk from
-        // the Niva to the family turn. Keep the extra work on this frontage.
-        private static readonly Rect2 ArrivalGrade = new(-5.5f, -1.5f, 11f, 24f);
+        // Fit the crown through the bend at Tukay 20 as well as the parking apron.
+        // Otherwise isolated triangles of fresh snow break through the wheel lane.
+        private static readonly Rect2 ArrivalGrade = new(-5.5f, -12f, 11f, 34.5f);
+
+        // Only expose the snow underneath the outer shoulders of Tukay.
+        // Reserve a full row either side of a crossing, less for parallel paths.
+        public static float TukayShoulder(Vector2 p, Vector2 side, FarBankRoad[] roads)
+        {
+            if (p.Y < AgentBAct1Layout.FapBranchAxis[0].Y || p.Y > ArrivalGrade.End.Y) return 0f;
+            var clear = 1f;
+            foreach (var road in roads)
+            {
+                if (road.FootOnly || road.Id == "main-axis") continue;
+                var half = road.Width * .5f;
+                for (var i = 1; i < road.Points.Length; i++)
+                {
+                    var a = road.Points[i - 1];
+                    var b = road.Points[i];
+                    var gap = SegmentDistance(p, a, b) - half;
+                    if (gap > 1.1f) continue;
+                    var crossing = Mathf.Abs((b - a).Normalized().Dot(side));
+                    var margin = .025f + .41f * crossing;
+                    if (gap <= margin) return 0f;
+                    clear = Mathf.Min(clear, Mathf.SmoothStep(margin, margin + .07f + .55f * crossing, gap));
+                }
+            }
+            return clear;
+        }
 
         public void Add(LaneFace face, float width, List<LaneFootprint> cuts)
         {
@@ -521,7 +547,22 @@ public partial class Act1ConnectedWorld
             _normals.Add(Vector3.Zero);
             if (_arrivalVertices is not null && ArrivalGrade.HasPoint(p)) _arrivalVertices.Add((index, p));
             _uv.Add(vertex.UV);
-            if (!foot)
+            if (foot && _arrivalVertices is not null)
+            {
+                // The path is clipped at the road. Fade its newly cut end as
+                // well as the first footprints beside the bus stop.
+                var weight = 1f;
+                if (ArrivalGrade.HasPoint(p))
+                {
+                    var road = AgentBAct1Layout.MainRoadAxis;
+                    var distance = float.MaxValue;
+                    for (int i = 1; i < road.Length; i++)
+                        distance = Mathf.Min(distance, SegmentDistance(p, road[i - 1], road[i]));
+                    weight = Mathf.SmoothStep(2.25f, 2.73f, distance) * Mathf.SmoothStep(0f, .52f, vertex.UV.Y);
+                }
+                _tones.Add(new Color(1f, 1f, 1f, weight));
+            }
+            else if (!foot)
             {
                 // Compact wheel lines, a dry centre and broken grass margins.
                 var across = Mathf.Abs(vertex.UV.X - .5f) * width;
@@ -531,7 +572,9 @@ public partial class Act1ConnectedWorld
                 var weight = 1f - press * worn * (VillageSeason.Autumn ? .41f : .29f);
                 var verge = VillageSeason.Winter ? new Color(.93f, .96f, 1f) :
                     VillageSeason.Autumn ? new Color(.75f, .66f, .47f) : new Color(.62f, .82f, .45f);
-                _tones.Add(new Color(weight, weight, weight).Lerp(verge, edge * worn));
+                var tone = new Color(weight, weight, weight).Lerp(verge, edge * worn);
+                tone.A = 1f - vertex.Shoulder;
+                _tones.Add(tone);
             }
             return index;
         }
@@ -553,7 +596,7 @@ public partial class Act1ConnectedWorld
         // The fine road and footpath grids expose individual terrain facets at
         // the parking slope. Light both from the same neighbourhood of snow,
         // keeping the exact clipped surface for footsteps and NPCs.
-        private void SmoothArrivalNormals()
+        private void DressArrivalSnow()
         {
             if (_arrivalVertices is not { Count: > 0 }) return;
             const float reach = 1.6f;
@@ -573,13 +616,13 @@ public partial class Act1ConnectedWorld
         {
             if (_indices.Count == 0) return;
             for (var i = 0; i < _normals.Count; i++) _normals[i] = _normals[i].Normalized();
-            SmoothArrivalNormals();
+            DressArrivalSnow();
             using var arrays = new global::Godot.Collections.Array();
             arrays.Resize((int)Mesh.ArrayType.Max);
             arrays[(int)Mesh.ArrayType.Vertex] = _positions.ToArray();
             arrays[(int)Mesh.ArrayType.Normal] = _normals.ToArray();
             arrays[(int)Mesh.ArrayType.TexUV] = _uv.ToArray();
-            if (!foot) arrays[(int)Mesh.ArrayType.Color] = _tones.ToArray();
+            if (_tones.Count > 0) arrays[(int)Mesh.ArrayType.Color] = _tones.ToArray();
             arrays[(int)Mesh.ArrayType.Index] = _indices.ToArray();
             var mesh = new ArrayMesh();
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
@@ -622,6 +665,7 @@ public partial class Act1ConnectedWorld
             var points = road.Points;
             var sides = LaneMiterOffsets(road, roads);
             var half = road.Width * .5f;
+            var snowShoulder = smoothArrival && road.Id == "main-axis";
             // Put samples at the wheel tracks, independently of street width.
             // A narrow path only needs a centre, two banks and two shoulders.
             float[] across = road.FootOnly ? [-half, -half * .5f, 0, half * .5f, half]
@@ -635,7 +679,12 @@ public partial class Act1ConnectedWorld
             void Row(LaneVertex[] row, Vector2 centre, Vector2 side, float along)
             {
                 for (var k = 0; k < row.Length; k++)
-                    row[k] = new(centre + side * across[k], new(.5f + across[k] / road.Width, along));
+                {
+                    var point = centre + side * across[k];
+                    var shoulder = snowShoulder && (k == 0 || k == row.Length - 1)
+                        ? LaneBatch.TukayShoulder(point, side, roads) : 0f;
+                    row[k] = new(point, new(.5f + across[k] / road.Width, along), Shoulder: shoulder);
+                }
             }
 
             Row(previous, points[0], sides[0], 0);
@@ -670,10 +719,12 @@ public partial class Act1ConnectedWorld
                 walked += length;
             }
         }
-        walks.Publish(owner, prefix + "Union_Walk", PainterlyMaterialLibrary.ForPath("cbd3d8"),
+        walks.Publish(owner, prefix + "Union_Walk", smoothArrival
+                ? PainterlyMaterialLibrary.ForTukaySnow(foot: true) : PainterlyMaterialLibrary.ForPath("cbd3d8"),
             roads.Where(r => r.FootOnly).Select(r => r.Id));
         if (roads.Any(Asphalt)) street.Publish(owner, prefix + "MainStreet", MainStreetPavement(), ["main-axis"]);
-        main.Publish(owner, prefix + "Union_Carriageway", PainterlyMaterialLibrary.ForColor("cdd6dd", "snow_road"),
+        main.Publish(owner, prefix + "Union_Carriageway", smoothArrival
+                ? PainterlyMaterialLibrary.ForTukaySnow(foot: false) : PainterlyMaterialLibrary.ForColor("cdd6dd", "snow_road"),
             roads.Where(r => !r.FootOnly && r.Width >= 3.5f && !Asphalt(r)).Select(r => r.Id));
         lanes.Publish(owner, prefix + "Union_Lane", PainterlyMaterialLibrary.ForColor("bec8cf", "snow_road"),
             roads.Where(r => !r.FootOnly && r.Width < 3.5f).Select(r => r.Id));

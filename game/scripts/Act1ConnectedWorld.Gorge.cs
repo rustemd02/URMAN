@@ -225,9 +225,12 @@ public partial class Act1ConnectedWorld
         var across = gorge ? Vector2.Down : Vector2.Right;
         var count = Mathf.CeilToInt((end - start) / .70f);
         var rock = PainterlyMaterialLibrary.ForColor("60584e", "stone");
-        var wet = PainterlyMaterialLibrary.ForColor(VillageSeason.Autumn ? "634b35" : "645846", "wet_ground");
+        const string iceTint = "859da5";
+        var snowyBank = !gorge && VillageSeason.Winter;
+        var wet = snowyBank ? PainterlyMaterialLibrary.ForPath(iceTint)
+            : PainterlyMaterialLibrary.ForColor(VillageSeason.Autumn ? "634b35" : "645846", "wet_ground");
         var water = PainterlyMaterialLibrary.ForColor(VillageSeason.Autumn ? "495149" : "3d5959", "water");
-        var edge = VillageSeason.Winter ? PainterlyMaterialLibrary.ForColor("859da5", "ice") : water;
+        var edge = VillageSeason.Winter ? PainterlyMaterialLibrary.ForColor(iceTint, "ice") : water;
         var shapes = new[] { GorgeRockMesh(3), GorgeRockMesh(17), GorgeRockMesh(61) };
 
         Vector2 Axis(float d) => gorge ? new Vector2(d, GorgeStreamZ(d)) : new Vector2(RavineCentreX(d), d);
@@ -249,8 +252,10 @@ public partial class Act1ConnectedWorld
                 var lip = half + side * shift;
                 var p = centre + across * (side * lip);
                 var thread = centre + across * (side * lip * open);
-                row[j] = Seat(centre + across * (side * (gorge ? 2.46f + pulse : 2.32f + pulse)), -.018f);
-                row[j - side] = Seat(centre + across * (side * (lip + .36f)), .048f);
+                // In winter leave the actual snowy slope exposed beyond the narrow thaw line.
+                var outer = snowyBank ? lip + .56f + pulse * .16f : (gorge ? 2.46f : 2.32f) + pulse;
+                row[j] = Seat(centre + across * (side * outer), -.018f);
+                row[j - side] = Seat(centre + across * (side * (lip + (snowyBank ? .28f : .36f))), snowyBank ? .025f : .048f);
                 row[j - 2 * side] = new Vector3(p.X, level, p.Y);
                 row[j - 3 * side] = new Vector3(thread.X, level, thread.Y);
             }
@@ -279,7 +284,15 @@ public partial class Act1ConnectedWorld
                 void V(Vector3 v)
                 {
                     target.SetNormal(n);
-                    target.SetUV(new Vector2(v.X, v.Z));
+                    var u = v.X;
+                    if (snowyBank && target == shingle)
+                    {
+                        // Only the soft outer shoulder of the packed-snow shader, beyond both
+                        // footprint lines. Fade to fresh snow before the mesh meets the terrain.
+                        var atIce = v == last[2] || v == last[5] || v == next[2] || v == next[5];
+                        u = atIce ? .735f : 1f;
+                    }
+                    target.SetUV(new Vector2(u, v.Z));
                     target.AddVertex(v);
                 }
                 V(a); V(b); V(c);
@@ -316,6 +329,7 @@ public partial class Act1ConnectedWorld
             }
             void Publish(SurfaceTool tool, string part, Material finish)
             {
+                if (snowyBank && tool == shingle) tool.GenerateNormals();
                 tool.Index();
                 var result = RuralPropGeometry.Part(owner, $"{name}{part}_{offset}", tool.Commit(), Vector3.Zero, finish);
                 result.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;

@@ -68,10 +68,29 @@ public partial class W01Controller
         hand.Visible = true;
     }
     private Node3D? _bearing;
+    private WorldFoleyPlayer? _hutRadioNoise;
     private static Vector3 LoopCrossing => PrologueRoutePoint(27, 2.1f, 1);
+
+    private void PlayHutRadioNoise(float volumeDb, float range, float unitSize)
+    {
+        StopHutRadioNoise();
+        _hutRadioNoise = UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/radio_evp",
+            volumeDb, range, unitSize) as WorldFoleyPlayer;
+        _hutRadioNoise?.AddToGroup(PrologueSampleGroup);
+    }
+
+    private void StopHutRadioNoise()
+    {
+        var noise = _hutRadioNoise;
+        _hutRadioNoise = null;
+        if (noise is null || !GodotObject.IsInstanceValid(noise) || noise.IsQueuedForDeletion()) return;
+        noise.Cancel();
+        noise.QueueFree();
+    }
 
     private void SetLoop(Loop phase, bool save = true)
     {
+        if (phase != Loop.Echo) StopHutRadioNoise();
         ClearThresholdVisitor();
         _paneShadow?.Hide();
         _paneRiseAt = -1;
@@ -92,7 +111,7 @@ public partial class W01Controller
         _bearing.Position = phase switch
         {
             Loop.Crossing => LostPhonePoint,
-            Loop.Receiver => HutRadioPoint,
+            Loop.Receiver or Loop.Echo => HutRadioPoint,
             Loop.Escape => BranchF01,
             _ => HutTrailPoint(1f) + Vector3.Up
         };
@@ -108,7 +127,8 @@ public partial class W01Controller
         {
             if (!await bridge.DispatchWorldPropsAsync(new JsonArray(new JsonObject
                 { ["propId"] = "prologue/coach", ["arrived"] = true, ["trail"] = (int)phase,
-                    ["answered"] = _forestCallAnswered })))
+                    ["answered"] = _forestCallAnswered,
+                    ["roofPending"] = phase >= Loop.Receiver && _hutRoof is { Visible: true } })))
                 GD.PushWarning("Could not save prologue trail position.");
         }
         catch (Exception e) { GD.PushWarning($"Prologue trail: {e.Message}"); }
@@ -126,7 +146,8 @@ public partial class W01Controller
             && value.TryGetInt32(out var step) && step >= (int)Loop.Crossing && step <= (int)Loop.Escape)
             // The two extra walks to the window and shoulder used to occupy slots 2 and 3.
             phase = step switch { 2 or 3 => Loop.Crossing, (int)Loop.Echo => Loop.Receiver, _ => (Loop)step };
-        if (phase >= Loop.Receiver) RevealHutRuin();
+        if (phase >= Loop.Receiver)
+            RevealHutRuin(keepRoof: !moved && YardMechanism.Flag(props, "prologue/coach", "roofPending"), restoring: true);
         else if (phase != Loop.Door) RestoreHutKnock();
         SetLoop(phase, !arrived && !DevForestCaptureActive);
     }
@@ -147,12 +168,22 @@ public partial class W01Controller
         // The radio trigger itself reaches z=1.44. A slow step *into* the
         // room must not count as walking back through the door.
         bool leaving = local.Z > 1.74f || Math.Abs(local.X) > 2.1f;
+        // The dial dies in front of us before the first footfall behind us.
+        if (_hutRadioNoise is { } noise && GodotObject.IsInstanceValid(noise) && !noise.IsQueuedForDeletion())
+            noise.MaxDb = Mathf.Lerp(-3f, -60f, Mathf.SmoothStep(.47f, .75f, (float)age));
         if (age < .75 && !leaving) return false;
         if (_echoBeat == 0)
         {
             _echoBeat = 1;
+            StopHutRadioNoise();
+            if (!leaving)
+                UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "switch", -10, 7, 2)?.AddToGroup(PrologueSampleGroup);
             var gust = UiFoley.PlayWorld(this, hut.ToGlobal(new(-.95f,1.6f,2.8f)), "forest/wind_gust", -7, 18, 5);
-            if (gust is not null) gust.MaxDb = -8f;
+            if (gust is not null)
+            {
+                gust.AddToGroup(PrologueSampleGroup);
+                gust.MaxDb = -8f;
+            }
             if (leaving) return true;
             _doorSpill = new SpotLight3D
             {
@@ -171,6 +202,7 @@ public partial class W01Controller
         {
             if (leaving) return true;
             _echoBeat = 2;
+            if (_bearing is not null) _bearing.Position = HutTrailPoint(1f) + Vector3.Up;
             PlayNightmareSample("res://assets/audio/act1/footsteps/step_snow_packed_02.wav",
                 hut.ToGlobal(at),-4,14,4);
             if (!_accessibility.ReducedMotion)
@@ -182,30 +214,38 @@ public partial class W01Controller
         float plane = (1.7f-local.Z)/(at.Z-local.Z);
         float x = Mathf.Lerp(local.X,at.X,plane);
         if (_shadowSeenAt < 0 && age >= 1.52 && x is > -1.40f and < -.50f
-            && camera.IsPositionInFrustum(shoulder)
-            && (-camera.GlobalBasis.Z).Dot(eye.DirectionTo(shoulder)) > .81f)
-            _shadowSeenAt = age;
+            && camera.IsPositionInFrustum(shoulder))
+        {
+            // A whole figure can already be in the frame well outside a narrow aim cone.
+            var frame = camera.UnprojectPosition(shoulder) / camera.GetViewport().GetVisibleRect().Size;
+            if (frame.X is > .1f and < .9f && frame.Y is > .1f and < .9f)
+                _shadowSeenAt = age;
+        }
         // Reading the note on the radio can take longer than the old eight
         // second timeout. Keep the silhouette until a glance or a physical exit.
         // Without a figure the light and footsteps still play on their own.
         float reaction = _shadowSeenAt >= 0 ? (float)(age - _shadowSeenAt)
             : !_accessibility.ReducedMotion && _watchFigure is { Visible: true } ? 0f : (float)(age - 6.8);
-        float retreat = Mathf.SmoothStep(.68f,1.17f,reaction);
+        const float turnAway = 1.04f;
+        float retreat = Mathf.SmoothStep(turnAway,turnAway + .49f,reaction);
         spill.LightEnergy = 6.2f*Mathf.SmoothStep(.76f,1.29f,(float)age)*(1-retreat);
         if (_echoBeat >= 2 && _watchFigure is { Visible:true } actor)
         {
             actor.GlobalPosition = hut.ToGlobal(at+new Vector3(1.36f*retreat,-.09f,.24f*retreat));
-            PoseWatchFigure(Mathf.Max(0,reaction)+.12f);
+            // The first bend moves the shadow over the print even if the
+            // player is still facing the radio. The hand follows their glance.
+            float stoop = Mathf.SmoothStep(1.38f, 2.26f, (float)age);
+            PoseWatchFigure(Mathf.Max(0,reaction)+.12f,stoop);
             float density = Mathf.SmoothStep(1.32f,1.58f,(float)age)*(1-retreat);
             _watchShade!.SetShaderParameter("density",density);
             _footShade!.AlbedoColor = new Color(.002f,.005f,.012f,.52f*density);
         }
-        if (_echoBeat == 2 && reaction >= .68f)
+        if (_echoBeat == 2 && reaction >= turnAway)
         {
             _echoBeat = 3;
             UiFoley.PlayWorld(this,hut.ToGlobal(at+Vector3.Right*1.4f),"forest/brush_rustle",-6,16,4);
         }
-        return reaction >= 1.23f;
+        return reaction >= turnAway + .55f;
     }
 
     private void ClearThresholdVisitor()
@@ -227,8 +267,12 @@ public partial class W01Controller
         if (_radioGlow is { } radio && GodotObject.IsInstanceValid(radio))
         {
             float pulse = _accessibility.ReducedMotion ? 0 : .095f*Mathf.Sin((float)age*7);
-            radio.LightEnergy = _loop == Loop.Receiver ? .94f + pulse : .045f;
-            if (_radioDialGlow is { } dial) dial.EmissionEnergyMultiplier = _loop == Loop.Receiver ? 1.32f + pulse : .06f;
+            // Let the player take a step inside. One pool of light dies just
+            // as the other starts to stretch across the floor from behind.
+            float on = _loop == Loop.Receiver ? 1f
+                : _loop == Loop.Echo ? 1f - Mathf.SmoothStep(.47f, .87f, (float)age) : 0f;
+            radio.LightEnergy = Mathf.Lerp(.045f, .82f + pulse, on);
+            if (_radioDialGlow is { } dial) dial.EmissionEnergyMultiplier = Mathf.Lerp(.06f, .62f + pulse * .55f, on);
         }
         if (moved) return;
 
@@ -245,8 +289,8 @@ public partial class W01Controller
         if (age >= _nextForestCue && !PhoneVisible && _loop != Loop.Echo)
         {
             _nextForestCue = age + 11.5;
-            if (_loop == Loop.Receiver)
-                UiFoley.PlayWorld(this, ToGlobal(target), "forest/radio_evp", -5, 50, 16);
+            if (_loop == Loop.Receiver && (!inside || gap >= 2.05f))
+                PlayHutRadioNoise(-5, 50, 16);
             else if (_loop == Loop.Escape)
                 PlayNightmareSample(NightmareStepsStream, ToGlobal(target), -4, 55, 14);
         }
@@ -275,15 +319,14 @@ public partial class W01Controller
                 _forestCallEndedAt = _nightmareElapsed;
                 // Do not make the player guess that they must look away.
                 // A watched door swings inward. Only the roof waits for a blind spot.
-                RevealHutRuin(openInView: HutInView(camera));
+                RevealHutRuin(keepRoof: HutInView(camera));
                 SetLoop(Loop.Receiver);
-                UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/radio_evp", -10, 46, 15);
+                PlayHutRadioNoise(-10, 46, 15);
                 PlayPrologueForestVoice(new Vector2(HutRadioPoint.X, HutRadioPoint.Z), "forest-name-call", -1, 45);
                 _prologueHudOwner?.ShowRemark(string.Empty, HutRadioCaption);
                 break;
             case Loop.Receiver when gap < 2.05f && inside:
                 SetLoop(Loop.Echo);
-                UiFoley.PlayWorld(this, ToGlobal(HutRadioPoint), "forest/low_moan", -12, 8, 2);
                 break;
             case Loop.Escape:
                 var (progress,lateral) = PrologueRouteProgress(feet);

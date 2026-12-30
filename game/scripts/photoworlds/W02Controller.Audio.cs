@@ -51,8 +51,7 @@ public partial class W02Controller
             || projection is not { EncounterResolved: true } || !ReferenceEquals(projection.SessionIdentity, session)
             || WaterAudioTransitionActive
             || DisplayServer.GetName() == "headless") return;
-        var ring = _encounterRings.Find(candidate => GodotObject.IsInstanceValid(candidate) && !candidate.IsQueuedForDeletion());
-        if (ring is null || UiFoley.PlayWorld(_world!, ring.GlobalPosition, "ripple",
+        if (UiFoley.PlayWorld(_world!, _world!.ToGlobal(AnswerAtWater), "ripple",
             -12f, 14f, 2f) is not WorldFoleyPlayer player) return;
         player.Name = "W02WaterAnswer";
         _waterResponseFoley.Add(player);

@@ -12,6 +12,7 @@ public partial class Act1DemoRoot
     private float _photoNivaCutFromBlack, _photoNivaCutFromBars;
     private bool _photoNivaJourneyCutPlaced;
     private bool _photoNivaJourneyShowsTitle;
+    private bool _photoNivaRollIn;
 
     private void ResetPhotoNivaJourney()
     {
@@ -21,12 +22,14 @@ public partial class Act1DemoRoot
         _photoNivaBookRechecked = _photoNivaBookClosedForHome = false;
         _photoNivaJourneyCut = -1f;
         _photoNivaJourneyCutPlaced = false;
+        _photoNivaRollIn = false;
     }
 
     private void BeginPhotoNivaJourneyCut(bool requested = false)
     {
-        if (!_photoNivaDriving || _photoNivaJourneyCut >= 0f || _photoNivaGateClock >= 0f
-            || _photoNivaLanguageActive || !_photoNivaLanguageWrite.IsCompleted || PhotoNivaBookIsClosing) return;
+        if (!_photoNivaDriving || _photoNivaGateClock >= 0f
+            || _photoNivaLanguageActive || !_photoNivaLanguageWrite.IsCompleted) return;
+        if (_photoNivaJourneyCut >= 0f && (!requested || !_photoNivaJourneyShowsTitle)) return;
         // The automatic cut can reach its deadline while the village is still
         // loading. Only a passenger request can override a later look at the book.
         if (requested)
@@ -34,14 +37,22 @@ public partial class Act1DemoRoot
             _photoNivaArrivalRequested = true;
             _photoNivaKeepRiding = false;
         }
-        if (!TryPreparePhotoNivaArrival()) return;
+        if (PhotoNivaBookIsClosing || !TryPreparePhotoNivaArrival()) return;
+        if (_photoNivaJourneyCut >= 0f) _photoNivaTitleClock = -1f;
         _photoNivaEvidenceClock = -1f;
         _photoNivaJourneyCut = 0f;
         _rideActionElapsed = -1f;
         _photoNivaCutFromBlack = _prologueBlackout?.Color.A ?? 0f;
         _photoNivaCutFromBars = _photoNivaBars;
         _photoNivaJourneyCutPlaced = false;
-        _photoNivaJourneyShowsTitle = _photoNivaTitleClock < 0f;
+        _photoNivaJourneyShowsTitle = !_photoNivaArrivalRequested && _photoNivaTitleClock < 0f;
+        // Only the short ride needs an establishing shot. Never roll back
+        // down a street the passenger has already travelled.
+        var stop = _photoNivaStopTransform.Origin;
+        var end = _photoNivaVillagePath[^1];
+        _photoNivaRollIn = _photoNivaJourneyShowsTitle && !_photoNivaVillageStarted && !PhotoNivaGatePending
+            && _photoNivaPlayer?.ReducedMotion != true
+            && new Vector2(stop.X - end.X, stop.Z - end.Z).LengthSquared() < .04f;
         _photoNivaJourneyCutDuration = _photoNivaJourneyShowsTitle ? PhotoNivaTitleSeconds + .8f : 1.3f;
         _photoNivaPrimary?.Hide();
         if (_photoNivaEvidenceCue is { } cue) cue.Visible = false;
@@ -64,13 +75,14 @@ public partial class Act1DemoRoot
             && _photoNivaGateClock < 0f && !PhotoNivaDialogueOpen && !_photoNivaLanguageActive
             && _photoNivaEvidenceClock < 0f && _photoNivaDriveElapsed >= _photoNivaNextBarkReady
             && (_photoNivaArrivalRequested
-                || !PhotoNivaBookInUse && _photoNivaDriveElapsed >= _photoNivaLanguageOfferUntil
+                || !_photoNivaVillageStarted && !PhotoNivaBookInUse && _photoNivaDriveElapsed >= _photoNivaLanguageOfferUntil
                     && _photoNivaDriveElapsed >= _photoNivaWokeAt + 16f))
             BeginPhotoNivaJourneyCut();
         if (_photoNivaJourneyCut < 0f) return false;
         _photoNivaJourneyCut += delta;
         var t = _photoNivaJourneyCut;
-        if (!_photoNivaJourneyCutPlaced && t >= .4f)
+        var placing = !_photoNivaJourneyCutPlaced && t >= .4f;
+        if (placing)
         {
             _photoNivaJourneyCutPlaced = true;
             // Relocate only under opaque black, to the real parked Niva's validated pose.
@@ -83,16 +95,35 @@ public partial class Act1DemoRoot
             // The new sightline is established only on the fully covered
             // frame. Keep a deliberate look when arriving without a gate scene.
             if (!_rideLookManual || PhotoNivaGatePending)
-                _rideLook = PhotoNivaGatePending ? PhotoNivaRoadGaze : PassengerSpeakerLook();
+                _rideLook = PhotoNivaGatePending || _photoNivaRollIn ? PhotoNivaRoadGaze : PassengerSpeakerLook();
             ApplyPrologueRideLook();
             if (_photoNivaJourneyShowsTitle) _photoNivaTitleClock = 0f;
         }
-        var fadeOutAt = _photoNivaJourneyCutDuration - .45f;
+        if (_photoNivaRollIn && _photoNivaJourneyCutPlaced)
+        {
+            // Four metres of the authored final straight, braking from 2 m/s.
+            var brake = 1f - Mathf.Clamp((t - .4f) / 4f, 0f, 1f);
+            _photoNivaVillageDistance = _photoNivaVillageLength - 4f * brake * brake;
+            _photoNivaDriveSpeed = 2f * brake;
+            PlacePhotoNivaOnStreet(delta, placing);
+            UpdateRideLook(false, delta);
+            if (!_rideLookManual)
+            {
+                _rideLook = PhotoNivaRoadGaze.Lerp(PassengerSpeakerLook(),
+                    Mathf.SmoothStep(3.92f, _photoNivaJourneyCutDuration, t));
+                ApplyPrologueRideLook();
+            }
+        }
+        // The drive tick supplies running=true every frame. Keep the engine off
+        // once parked, even if a skip restarts the cut, so its queued fade can play.
+        if (!PhotoNivaGatePending && _photoNivaVillageStarted && _photoNivaDriveSpeed == 0f)
+            SetPassengerNivaDrive(_photoNivaDriveVisual, 0f, running: false, audio: _photoNivaDriveAudio);
+        var fadeOutAt = _photoNivaRollIn ? .55f : _photoNivaJourneyCutDuration - .45f;
         var close = Mathf.SmoothStep(0f, .4f, t);
         var alpha = t < .4f ? Mathf.Lerp(_photoNivaCutFromBlack, 1f, close)
-            : 1f - Mathf.SmoothStep(fadeOutAt, _photoNivaJourneyCutDuration, t);
+            : 1f - Mathf.SmoothStep(fadeOutAt, _photoNivaRollIn ? 1.65f : _photoNivaJourneyCutDuration, t);
         if (_prologueBlackout is { } blackout) blackout.Color = Colors.Black with { A = alpha };
-        _photoNivaBars = _photoNivaCutFromBars * (1f - close);
+        _photoNivaBars = _photoNivaCutFromBars * (1f - (_photoNivaRollIn ? Mathf.SmoothStep(3.85f, 5.3f, t) : close));
         LayoutPhotoNivaFrame();
         if (t < _photoNivaJourneyCutDuration) return true;
         _photoNivaJourneyCut = -1f;

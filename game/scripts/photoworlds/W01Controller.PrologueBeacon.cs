@@ -256,7 +256,7 @@ public partial class W01Controller
         if (_crossingLamp is not { } lamp || _crossingBeaconLight is not { } light) return;
         float distance = HutTrailPoint(1f).Slide(Vector3.Up).DistanceTo(LostPhonePoint.Slide(Vector3.Up));
         float walk = Mathf.Clamp((age - .52f) * (.87f / .25f) / distance, 0, 1);
-        var aim = HutTrailPoint(1f).Lerp(LostPhonePoint, walk);
+        var aim = HandsetTrailPoint(distance * walk);
         aim.Y = ForestGroundHeight(aim.X, aim.Z) + .022f
             + 1.25f * (1f - Mathf.SmoothStep(.45f, 1.48f, age));
         float rest = _accessibility.ReducedMotion ? 1 : Mathf.SmoothStep(.78f, 1f, walk);

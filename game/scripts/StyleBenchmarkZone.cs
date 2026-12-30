@@ -14,7 +14,7 @@ public partial class StyleBenchmarkZone : Node3D
         "30483f"  // blue-green distance wash
     ];
 
-    private const string FapClinicKitScenePath =
+    internal const string FapClinicKitScenePath =
         "res://assets/models/act1/urman_fap_clinic_kit.glb";
     private const string FapClinicKitRootName = "URMAN_FapClinicKit";
     private const string FapInteriorSetComponentName = "FapInteriorSet";
@@ -153,14 +153,14 @@ public partial class StyleBenchmarkZone : Node3D
                 ? Color.FromHtml("748a91")
                 // P2 (09.10): warm bounce off painted boards, wallpaper and the stove,
                 // not the cold sky; the windows keep the daylight contrast.
-                : houseInterior ? Color.FromHtml("d2b08a")
+                : houseInterior ? Color.FromHtml("ccb399")
                 // A clean, daylit rural clinic: cool but not dim (P2 interiors, 10.10).
                 : fapInterior ? Color.FromHtml("c2cbc6")
                 : zirat ? Color.FromHtml("99a6a2")
                 : Color.FromHtml("a5b0ab"),
             // Keep the clinic's cold institutional base restrained so the
             // window and document pools can establish the room's depth.
-            AmbientLightEnergy = night ? 0.82f : houseInterior ? 0.46f : fapInterior ? 0.55f : zirat ? 0.72f : 0.78f,
+            AmbientLightEnergy = night ? 0.82f : houseInterior ? 0.38f : fapInterior ? 0.55f : zirat ? 0.72f : 0.78f,
             SsaoEnabled = interior,
             SsaoIntensity = houseInterior ? 1.2f : fapInterior ? 0.95f : 0.55f,
             SsaoRadius = houseInterior ? 0.7f : fapInterior ? 0.6f : 0.30f,
@@ -636,6 +636,19 @@ public partial class StyleBenchmarkZone : Node3D
             "family keeper",
             StyleBenchmarkInteriorFactory.GulsinaAnchor,
             yawDegrees: 28f);
+        if (photoWorlds)
+        {
+            // The greeting ends before the walk to the table. Her body stays
+            // inside all the dialogue boxes that take turns at this anchor.
+            var contact = new StaticBody3D
+            {
+                Name = "GulsinaPhysicalContact", Position = StyleBenchmarkInteriorFactory.GulsinaTalkAnchor,
+                CollisionLayer = 1, CollisionMask = 1
+            };
+            contact.AddChild(new CollisionShape3D { Position = Vector3.Down * .14f,
+                Shape = new CapsuleShape3D { Radius = .21f, Height = 1.62f } });
+            AddChild(contact);
+        }
         MakeInteractionBox(
             "GulsinaNpc",
             new(0.62f, 1.90f, 0.46f),
@@ -647,7 +660,7 @@ public partial class StyleBenchmarkZone : Node3D
             photoWorlds ? "Поздороваться с әби" : "Поговорить с әби",
             dialogueId: photoWorlds
                 ? "urman.fullgame:dialogue/pw-arrival-tea"
-                : "urman.chapter1:dialogue/gulsina_yaramyy");
+                : "urman.chapter1:dialogue/gulsina_yaramyy", rayOnly: photoWorlds);
         });
         yield return HouseBuildJob("home-interactions", () =>
         {
@@ -725,22 +738,27 @@ public partial class StyleBenchmarkZone : Node3D
             LightColor = Color.FromHtml("f0d5ae"), LightEnergy = .74f,
             OmniRange = 1.68f, ShadowEnabled = false, LightSize = .12f
         });
-        // The wall behind the computer is now an interior partition. Daylight
-        // comes in through Front1, while the task light falls on the papers.
-        AddChild(new SpotLight3D
+        // Snow bounce through Front1 crosses both faces on the way to the stove.
+        var window = new SpotLight3D
         {
             Name = "WindowFill", Position = new(1f, 1.85f, BabaiHousePlan.Front-.19f),
-            RotationDegrees = new(-31, 0, 0), SpotRange = 4.85f, SpotAngle = 36f,
-            LightColor = Color.FromHtml(VillageSeason.Winter ? "b1c8dc" : VillageSeason.Autumn ? "edc590" : "dfe2bc"),
-            LightEnergy = .74f, ShadowEnabled = false
-        });
-        AddChild(new SpotLight3D
+            RotationDegrees = new(-7, 28, 0), SpotRange = 6.85f, SpotAngle = 34f,
+            LightColor = Color.FromHtml(VillageSeason.Winter ? "c1d9fa" : VillageSeason.Autumn ? "edc590" : "dfe2bc"),
+            LightEnergy = 3.85f, SpotAttenuation = .48f, LightSize = .16f,
+            ShadowEnabled = !GraphicsQuality.Low, ShadowBlur = 1.15f
+        };
+        window.AddToGroup(GraphicsQuality.SoftShadowLampGroup);
+        AddChild(window);
+        // The album, crockery and tray share one pool of light from the pendant.
+        var table = new SpotLight3D
         {
             Name = "RoomFill", Position = new(0, 2.02f, -1.30f),
-            RotationDegrees = new(-90, 0, 0), LightColor = Color.FromHtml("dfc7a6"),
-            LightEnergy = .68f, SpotRange = 4.45f, SpotAngle = 68f, SpotAttenuation = .6f,
-            ShadowEnabled = false
-        });
+            RotationDegrees = new(-44, -30, 0), LightColor = Color.FromHtml("ffdda9"),
+            LightEnergy = 5.2f, SpotRange = 2.65f, SpotAngle = 39f, SpotAttenuation = .55f,
+            LightSize = .055f, ShadowEnabled = !GraphicsQuality.Low, ShadowBlur = 1.2f
+        };
+        table.AddToGroup(GraphicsQuality.SoftShadowLampGroup);
+        AddChild(table);
         AddChild(new OmniLight3D
         {
             Name = "CrtScreenGlow", Position = oldPcAnchor + pcBasis * new Vector3(0, .04f, .24f),

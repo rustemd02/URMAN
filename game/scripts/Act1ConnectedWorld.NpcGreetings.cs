@@ -26,6 +26,15 @@ public partial class Act1ConnectedWorld
         var state = _greetings.GetValueOrDefault(characterId);
         if (now < state.Until) return;
         var textId = lines[state.Next % lines.Count];
+        // After the walk she already knows when he arrived and no longer
+        // needs to ask him to get moving. Leave room for her farewell.
+        if (_alsuWalk is { Arrived: true } && ReferenceEquals(npc, _alsuWalk.Actor)
+            && (textId is "urman.chapter1:text/greeting-alsu-1" or "urman.chapter1:text/greeting-alsu-3"
+                || _lifePlayer.CurrentRemark.Length != 0))
+        {
+            _greetings[characterId] = (state.Next + 1, now + GreetingCooldownMsec);
+            return;
+        }
         // The house can be rebuilt after a photo visit. The invitation to
         // come in belongs to the arrival, even on the first approach since load.
         if (textId == "urman.chapter1:text/greeting-mansur-1" && bridge.IsPhotoWorldsCampaign

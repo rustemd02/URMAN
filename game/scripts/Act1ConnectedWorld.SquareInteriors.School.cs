@@ -62,7 +62,9 @@ public partial class Act1ConnectedWorld
         SWall(school, "BackWall", new(0, 0, -d*.5f+t*.5f), 180, w, h, t, outer, wallDado, trim, back);
         SWall(school, "EastWall", new(w*.5f-t*.5f, 0, 0), 90, d-t*2, h, t, outer, wallDado, trim,
             new List<Opening> { new(-3.9f, 1.1f, 1.0f, 1.4f), new(3.1f, 1.1f, 1.15f, 1.4f) });
-        SWall(school, "WestWall", new(-w*.5f+t*.5f, 0, 0), -90, d-t*2, h, t, outer, wallDado, trim,
+        // MoveNext and the yielded action share a frame budget. Finish the shell
+        // before the first parquet, sign and civic prop loads reach that budget.
+        yield return () => SWall(school, "WestWall", new(-w*.5f+t*.5f, 0, 0), -90, d-t*2, h, t, outer, wallDado, trim,
             new List<Opening> { new(-1.5f, 1.1f, 1.15f, 1.4f) });
         Superorganism.Paint(school, new(w*.5f+.009f, 1.65f, .32f), 90, -4, 4.12f,
             "КТО СТЁР ДОСКУ?\nСУПЕРОРГАНИЗМ");
@@ -77,7 +79,7 @@ public partial class Act1ConnectedWorld
         floorPaint.Roughness = .62f;
         floorPaint.MetallicSpecular = .25f;
         CivicSurfaceLibrary.Floor(school, "GroundFloor", new(ix*2, iz*2), new(0,.002f,0)).MaterialOverride = floorPaint;
-        SBox(school, null, "SchoolCeiling", new(ix*2,.08f,iz*2), new(0,h-.04f,0), cream, shadow:false);
+        yield return () => SBox(school, null, "SchoolCeiling", new(ix*2,.08f,iz*2), new(0,h-.04f,0), cream, shadow:false);
         var corridorWall = SWall(school, "CorridorWall0", new(0,0,corridorZ), 0, ix*2, h, partition, mint, wallDado, trim,
             SchoolPlan.Doors.Select(door => new Opening(door.X, 0, SchoolPlan.DoorWidth, SchoolPlan.DoorHeight, Door: true)).ToArray());
         ToneWallSkins(corridorWall);
@@ -94,7 +96,7 @@ public partial class Act1ConnectedWorld
         {
             Run(start, door.X - SchoolPlan.DoorWidth * .5f);
             start = door.X + SchoolPlan.DoorWidth * .5f;
-            CivicSurfaceLibrary.Sign(school, door.Title, new(door.X, 2.46f, corridorZ + partition*.5f + .024f),
+            yield return () => CivicSurfaceLibrary.Sign(school, door.Title, new(door.X, 2.46f, corridorZ + partition*.5f + .024f),
                 0, door.X == SchoolPlan.MuseumDoor ? new(1.05f,.33f) : new(.82f,.24f));
         }
         Run(start, ix);
@@ -102,14 +104,22 @@ public partial class Act1ConnectedWorld
         foreach (var x in new[] { SchoolPlan.StaffWall, SchoolPlan.ClassWall, SchoolPlan.MuseumWall })
             ToneWallSkins(SWall(school, "RoomWall0_"+x, new(x,0,(roomEnd-iz)*.5f), 90, roomEnd+iz,
                 h, partition, wallDado, wallDado, trim, Array.Empty<Opening>()));
-        foreach (var window in back)
+        yield return () =>
         {
-            var radiator = RuralPropModels.Radiator(school, "WindowRadiator0_"+(-window.X),
-                new(-window.X, .13f, -iz+.12f), 1.1f);
-            BatchSquareFurniture(radiator, "school-radiator:1.1");
-        }
+            foreach (var window in back)
+            {
+                var radiator = RuralPropModels.Radiator(school, "WindowRadiator0_"+(-window.X),
+                    new(-window.X, .13f, -iz+.12f), 1.1f);
+                BatchSquareFurniture(radiator, "school-radiator:1.1");
+            }
+        };
         var lamps = SchoolLights(school);
         yield return () => BuildSchoolCloakroom(school, body);
+        yield return () => PublicDocument(school, "school-class-photo", new(-5.6f, 1.55f, corridorZ + .132f),
+            Vector3.Zero, new(1.1f, .82f), image: "res://assets/images/school-class-2005.png");
+        yield return () => PublicDocument(school, "school-transport-notice", new(.93f, 1.48f, corridorZ + .132f),
+            Vector3.Zero, new(.64f, .48f));
+        yield return () => BuildSchoolCorridorDisplays(school);
         yield return () => BuildSchoolStaffRoom(school, body);
         yield return () => BuildClassroom(school, body, SchoolPlan.StaffWall+partition*.5f, SchoolPlan.ClassWall-partition*.5f, SchoolPlan.Doors[1].Title, junior:true);
         yield return () => BuildClassroom(school, body, SchoolPlan.ClassWall+partition*.5f, SchoolPlan.MuseumWall-partition*.5f, SchoolPlan.Doors[2].Title, junior:false);
@@ -248,10 +258,11 @@ public partial class Act1ConnectedWorld
         var bench = RuralPropModels.Bench(school, "CloakBench", new(rail.Position.X,0,corridorZ+.45f), 0, 2.16f, backrest:false);
         RuralPropGeometry.AttachMemberContacts(bench, body);
         BatchSquareFurniture(bench, "school-cloak-bench");
-        PublicDocument(school, "school-class-photo", new(-5.6f, 1.55f, corridorZ + .132f),
-            Vector3.Zero, new(1.1f, .82f), image: "res://assets/images/school-class-2005.png");
-        PublicDocument(school, "school-transport-notice", new(.93f, 1.48f, corridorZ + .132f),
-            Vector3.Zero, new(.64f, .48f));
+    }
+
+    private void BuildSchoolCorridorDisplays(Node3D school)
+    {
+        const float corridorZ = SchoolPlan.CorridorZ;
         SPicture(school, "HonourBoard", new(8.23f,1.55f,corridorZ+.14f), 0, new(2.12f,.60f), null, "5f7462");
         CivicSurfaceLibrary.Sign(school,"МАКТАУ ТАКТАСЫ\nДОСКА ПОЧЁТА",new(8.23f,2.24f,corridorZ+.105f),0,new(1.37f,.37f));
         CivicSurfaceLibrary.Sign(school,"Часть рамок снята",new(8.23f,1.03f,corridorZ+.105f),0,new(.81f,.15f));

@@ -76,7 +76,7 @@ public partial class Act1ConnectedWorld
 
     // Rounded lip over a narrow support. Densely sample both ends, where
     // the powder turns under, and close the underside above the slat gaps.
-    private static void AddSettledPowder(Node3D owner, string name, Vector3 contact, Vector3 size, float phase)
+    internal static void AddSettledPowder(Node3D owner, string name, Vector3 contact, Vector3 size, float phase)
     {
         const int columns = 22, rows = 10;
         using var tool = new SurfaceTool();

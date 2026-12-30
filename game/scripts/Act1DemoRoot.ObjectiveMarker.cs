@@ -340,19 +340,23 @@ public partial class Act1DemoRoot
             && TryGetHomeStoreyWaypoint(home, playerPosition, target, out waypoint, out label))
             return true;
         if (mission.InteractionId == RuntimeBridge.PhotoBookForestEntryInteractionId
-            && bridge.CurrentZoneId == "house_old_pc" && target.Name == "PhotoWorldForestEntryTarget"
-            && playerPosition.DistanceSquaredTo(target.GlobalPosition) <= 3f * 3f)
+            && bridge.CurrentZoneId == "house_old_pc" && target.Name == "PhotoWorldForestEntryTarget")
         {
+            // From the left end of the cloth the album is already usable
+            // across the table. Don't send the player around to the other end.
+            var near = playerPosition.DistanceSquaredTo(target.GlobalPosition) <= 3f * 3f;
+            var inView = near || (target.GetParent() is Node3D room
+                && Act1ConnectedWorld.InFamilyHall(room.ToLocal(playerPosition))
+                && GetViewport().GetCamera3D()?.IsPositionInFrustum(target.GlobalPosition) == true);
+            _objectiveBookPrompt = inView && player.IsOnFloor()
+                && RuntimeBridge.IsFacingPhotoBookEntry(player, target.GlobalPosition)
+                && bridge.CanEnterPhotoBookForest(out _);
+            if (!near && !_objectiveBookPrompt) return false;
             waypoint = target.GlobalPosition;
             inspectionTarget = true;
-            if (!RuntimeBridge.IsFacingPhotoBookEntry(player, waypoint))
-                label = "Альбом на столе";
-            else if (player.IsOnFloor() && bridge.CanEnterPhotoBookForest(out _))
-            {
-                _objectiveBookPrompt = true;
-                label = $"{InputBindingService.ActionHint("journal", player.CurrentInputDevice == "gamepad")} Открыть «Люди у леса»";
-            }
-            else label = "Альбом на столе";
+            label = _objectiveBookPrompt
+                ? $"{InputBindingService.ActionHint("journal", player.CurrentInputDevice == "gamepad")} Открыть «Люди у леса»"
+                : "Альбом на столе";
             return true;
         }
         if (mission.InteractionId == PhotoBankApproachPresence.RiverPhotoEntryInteractionId

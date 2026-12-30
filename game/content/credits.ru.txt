@@ -38,6 +38,7 @@ MIT License · Copyright (c) 2025-present Silero Team. Текст лицензи
 callmethefoo — Soft Room Tone, 744447.
 RIFORKA — Ambience_Indoor_RoomTone, 801025.
 bruno.auzet — silent windy pine forest.wav, 670307.
+Garuda1982 — summer meadow with wind, 639459.
 lwdickens — winter wind in trees.wav, 261226.
 
 Живая зимняя деревня (Freesound, CC0 1.0; подготовленные фрагменты HQ preview):
@@ -127,7 +128,7 @@ Freesound, CC0 1.0; подготовленные фрагменты общедо
 JustineOu — steam.WAV, 672248 (ровное шипение пара: комнатный слой и короткий клуб пара у двери).
 Rudmer_Rotteveel — Wood Creak Single V10, 506665 (сухие скрипы дерева в комнатном слое).
 Squidems — Water drops drip, 709949 (капли с деревянной кадки: зацикленный слой).
-AardsReal — Pouring Water Short Free, 842163 (короткий плеск, когда Айдар зачерпывает воду ковшом).
+AardsReal — Pouring Water Short Free, 842163 (плеск в ковше и у свай мостков).
 Треск печи в комнатном слое — банковская запись stove.wav (D.jones 525253, уже в титрах выше); на растопку переиспользована банковская запись stove_kindling.wav (kyles 453472, уже в титрах выше).
 
 Салон «Нивы» · 2026-10-05

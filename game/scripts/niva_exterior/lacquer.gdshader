@@ -20,6 +20,8 @@ varying vec3 pos;
 // For unmodified rev 6 trim, mounting==2 also matches BabayFront but that
 // surface has no geometry in these bounds. Test the original pos before warp.
 uniform vec2 mirror_drop = vec2(0.0);
+uniform sampler2D ride_rear : filter_linear, repeat_disable, hint_default_black;
+varying vec3 wing_glass;
 
 bool wing_mirror(vec3 p) {
     float x = abs(p.x);
@@ -63,7 +65,19 @@ void vertex(){
     bool beam=mounting==2 && (pos.z< -1.60 || pos.z>1.71) && abs(pos.y-.537)<.069;
     float side=sign(pos.x);
     fold_stress=0.;
+    wing_glass=vec3(0.);
     if(mounting==2 && wing_mirror(pos)){
+        // The two panes have different pitch and roll in NivaTrim. Work on
+        // their original flat faces so the rim and stalk keep their finish.
+        vec3 centre = side<0. ? vec3(-.95604,1.20222,-.32555) : vec3(.93141,1.25920,-.34214);
+        vec3 axis = side<0. ? vec3(.16251,-.16071,.97353) : vec3(-.20120,.05680,.97790);
+        vec3 offset = pos-centre;
+        if(abs(dot(offset,axis))<.0004 && dot(NORMAL,axis)>.999){
+            vec3 up = side<0. ? vec3(-.17692,.96593,.18888) : vec3(-.02608,.99765,-.06333);
+            wing_glass=vec3(dot(offset,cross(up,axis)),dot(offset,up),1.);
+            // Slightly convex silver, rotated with the housing on impact.
+            NORMAL=normalize(axis+offset*.67);
+        }
         fold_mirror(VERTEX,NORMAL,origin);
     }else if(origin.z< -1.60 && enamel && crush_phase>=0.) {
         fold_stress=bonnet(VERTEX,NORMAL,origin);
@@ -143,6 +157,27 @@ void fragment(){
     vec2 ripple = (n.rg-.5)*.046 + (grit-.5)*strip*.35;
     vec3 facing=normalize(cross(dFdx(VERTEX),dFdy(VERTEX)));
     if(dot(facing,NORMAL)<0.)facing=-facing;
+    RADIANCE=vec4(0.);
+    if(wing_glass.z>.999){
+        vec2 corner=max(abs(wing_glass.xy)-vec2(.078,.030),vec2(0.));
+        float pane=(1.-smoothstep(.010,.012,length(corner)))*(1.-strip)*(1.-dust);
+        ALBEDO=mix(ALBEDO,vec3(.69,.77,.79),pane);
+        METALLIC=mix(METALLIC,.97,pane);
+        ROUGHNESS=mix(ROUGHNESS,.09+.05*dust,pane);
+        ripple*=1.-pane;
+        if(textureSize(ride_rear,0).x>8){
+            // Share the aft lens, converging the two convex views 18 m back.
+            // Its right is car -X. Both pane axes increase towards car +X, +Y.
+            vec2 aim=vec2(.26*sign(pos.x),-.055)+wing_glass.xy*4.25;
+            vec3 ray=pos+vec3(aim,1.)*18.-vec3(0.,1.36,2.45);
+            float depth=.99863*ray.z-.05234*ray.y;
+            vec2 plane_uv=vec2(ray.x,.99863*ray.y+.05234*ray.z);
+            vec2 rear_uv=.5-plane_uv*vec2(.4502,1.2005)/depth;
+            // Replace sky radiance only. Keep the silver, dirt and sun glint.
+            vec3 rgb=texture(ride_rear,rear_uv).rgb;
+            RADIANCE=vec4(rgb*rgb,.88*pane);
+        }
+    }
     NORMAL=normalize(mix(NORMAL,facing,smoothstep(.026,.55,fold_stress)*.68)
         +vec3(ripple+clamp(slope*.042,vec2(-.55),vec2(.55)),0.));
 }

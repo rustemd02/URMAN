@@ -17,13 +17,12 @@ public partial class W02Controller
     private const float EncounterPresenceAnswerY = 0.15f;
     private const float EncounterLiftSeconds = 0.7f;
     private const float EncounterReturnSeconds = 0.9f;
-    private const float EncounterCurrentFlowSeconds = 2.6f;
-    private const float EncounterCurrentSettleSeconds = 1.1f;
-    private const float EncounterCurrentCalmAlpha = 0.12f;
     private const float EncounterPresencePassSeconds = 3.2f;
+    private const float CrestLifetime = 3f;
+    private const float WakeEnd = EncounterPresencePassSeconds + CrestLifetime;
+    private const float SubmergedAt = WakeEnd - 1f;
+    private static readonly Vector3 AnswerAtWater = new(31.2f, WaterLevel, 85.6f);
     private static readonly Vector3 EncounterPresencePassOffset = new(-3.4f, 0f, 1.3f);
-    private static readonly Vector3 EncounterCurrentFlowOffset = new(12f, 0f, -0.5f);
-    private static readonly Vector3 EncounterCurrentCalmScale = new(1f, 0.35f, 1f);
 
     private enum EncounterPresentationPhase
     {
@@ -32,14 +31,6 @@ public partial class W02Controller
         ReturningBoard,
         AwaitingObservation,
         Committing
-    }
-
-    private enum EncounterCurrentPhase
-    {
-        Ambient,
-        Flowing,
-        Settling,
-        Settled
     }
 
     private EncounterPresentationPhase _encounterPresentationPhase;
@@ -52,21 +43,14 @@ public partial class W02Controller
     private Transform3D _boardRest;
     private float _encounterPresenceStartY;
     private float _encounterPresenceEndY;
-    private Vector3? _encounterPresenceOrigin;
-    private float _encounterPresencePassProgress;
+    private float _departureElapsed;
+    private float _departureSeconds;
+    private float EncounterPassProgress => Mathf.Min(1f, _departureSeconds / EncounterPresencePassSeconds);
     private bool _watchingWaterAnswer;
     private readonly global::Godot.Collections.Array<Rid> _encounterRayExclusions = new();
     private FirstPersonController? _encounterRayExcludedPlayer;
     private bool? _encounterLastModalOpen;
     private bool _encounterBoardInterrupted;
-    private EncounterCurrentPhase _encounterCurrentPhase;
-    private object? _encounterCurrentSession;
-    private string? _encounterCurrentSceneId;
-    private bool _encounterCurrentAnswerArrived;
-    private float _encounterCurrentElapsed;
-    private Vector3[] _encounterCurrentOrigins = [];
-    private Vector3[] _encounterCurrentSettleScales = [];
-    private Color[] _encounterCurrentSettleColors = [];
 
     public bool PhotoBookReturnActionInProgress => _reedCurtainOpening
         || _reflectionComparisonActive
@@ -81,9 +65,6 @@ public partial class W02Controller
         _watchingWaterAnswer && identity is not null && ReferenceEquals(identity, _encounterProjectionSession)
         && !player.Accessibility.ReducedMotion && _suAnasy is { } presence
         && GodotObject.IsInstanceValid(presence) && presence.IsVisibleInTree();
-
-    private bool _encounterCurrentRingsCalming =>
-        _encounterCurrentPhase is EncounterCurrentPhase.Settling or EncounterCurrentPhase.Settled;
 
     /// <summary>
     /// Called by the W02 encounter target before its ordinary interaction
@@ -118,24 +99,16 @@ public partial class W02Controller
         if (_encounterPresentationPhase == EncounterPresentationPhase.Idle)
         {
             var modalOpen = EncounterModalOpen();
-            if (_encounterWasResolved && _suAnasy is { } resolvedPresence
+            if (_encounterWasResolved && _departureSeconds < WakeEnd && _suAnasy is { } resolvedPresence
                 && GodotObject.IsInstanceValid(resolvedPresence) && resolvedPresence.IsVisibleInTree() && !modalOpen)
             {
-                _encounterPresencePassProgress = CurrentPlayerUsesReducedMotion() ? 1f
-                    : Mathf.MoveToward(_encounterPresencePassProgress, 1f,
-                        (float)Math.Clamp(delta, 0d, .1d) / EncounterPresencePassSeconds);
-                SetEncounterPresenceHeight(_suAnasyY);
-                var bob = CurrentPlayerUsesReducedMotion()
-                    ? 0f
-                    : Mathf.Sin((float)Time.GetTicksMsec() * 0.0004f) * 0.045f;
-                resolvedPresence.Position = new Vector3(
-                    resolvedPresence.Position.X, _suAnasyY + bob, resolvedPresence.Position.Z);
-                // Walking on or turning away dismisses the beat for good, even
-                // if the player immediately turns back. The figure keeps moving.
-                if (_watchingWaterAnswer && (_encounterPresencePassProgress >= 1f
+                _departureElapsed = Mathf.Min(WakeEnd, _departureElapsed + (float)Math.Clamp(delta, 0d, .1d));
+                ProjectDeparture();
+                // A sidestep to see past the rail should not cover the departure with the next objective.
+                if (_watchingWaterAnswer && (_departureSeconds >= SubmergedAt
                     || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController observer
-                    || !IsStandingStillOnPier(observer)
-                    || !TryGetWaterAnswerView(observer, out var camera, out var torso, out var head)
+                    || observer.GlobalPosition.DistanceSquaredTo(ToGlobal(FarPierRoute[^1])) > 25f
+                    || !TryGetWaterAnswerView(observer, out var camera, out var torso, out var head, observingPass: true)
                     || (!camera.IsPositionInFrustum(torso) && !camera.IsPositionInFrustum(head))))
                     _watchingWaterAnswer = false;
             }
@@ -148,7 +121,6 @@ public partial class W02Controller
                 else
                     RefreshEncounterTargetAvailability();
             }
-            ProcessEncounterCurrentRings(delta);
             return;
         }
 
@@ -163,7 +135,6 @@ public partial class W02Controller
                 return;
             }
 
-            ProcessEncounterCurrentRings(delta);
             if (committingProjection.EncounterResolved)
                 ProjectResolvedEncounterPose();
             return;
@@ -177,8 +148,6 @@ public partial class W02Controller
             CancelEncounterAction(resetUnresolvedPose: true, interruptedByModal: EncounterModalOpen());
             return;
         }
-
-        ProcessEncounterCurrentRings(delta);
 
         if (_encounterPresentationPhase is EncounterPresentationPhase.LiftingBoard
             or EncounterPresentationPhase.ReturningBoard)
@@ -221,9 +190,6 @@ public partial class W02Controller
         }
 
         _encounterWasResolved = false;
-        if (_encounterPresentationPhase == EncounterPresentationPhase.Idle
-            && (_encounterCurrentPhase is EncounterCurrentPhase.Settling or EncounterCurrentPhase.Settled))
-            ResetEncounterCurrentRings();
         if (_encounterPresentationPhase != EncounterPresentationPhase.Idle)
         {
             _encounterTarget?.SetPresentationEnabled(false);
@@ -256,8 +222,6 @@ public partial class W02Controller
         _encounterActionElapsed = 0f;
         _encounterPresenceStartY = _suAnasyY;
         _encounterPresenceEndY = returning ? EncounterPresenceAnswerY : _suAnasyY;
-
-        if (returning) BeginEncounterCurrentFlow();
 
         if (phase == EncounterPresentationPhase.LiftingBoard && _boardMark is { } mark)
             mark.Visible = true;
@@ -436,22 +400,16 @@ public partial class W02Controller
         {
             // A live answer continues past the place the player freed. A loaded
             // fact restores its result, without replaying the encounter.
-            _encounterPresencePassProgress = _encounterPresentationPhase == EncounterPresentationPhase.Committing
-                && ReferenceEquals(_encounterActionSession, _bridge?.SessionIdentity) ? 0f : 1f;
+            _departureElapsed = _encounterPresentationPhase == EncounterPresentationPhase.Committing
+                && ReferenceEquals(_encounterActionSession, _bridge?.SessionIdentity) ? 0f : WakeEnd;
         }
         CancelEncounterAction(resetUnresolvedPose: false);
-        MarkEncounterCurrentAnswerArrived();
         _encounterWasResolved = true;
         _boardLifted = false;
         SetEncounterBoardRestPose();
-        SetEncounterPresenceHeight(EncounterPresenceAnswerY);
+        ProjectDeparture();
         UpdateEncounterPrompt(encounterResolved: true);
         _encounterTarget?.SetPresentationEnabled(false);
-        if (_encounterCurrentPhase == EncounterCurrentPhase.Settled)
-            ApplyEncounterCurrentCalmPose();
-        else
-            foreach (var ring in _encounterRings)
-                if (GodotObject.IsInstanceValid(ring)) ring.Visible = true;
     }
 
     private void CancelEncounterAction(bool resetUnresolvedPose, bool interruptedByModal = false)
@@ -467,10 +425,9 @@ public partial class W02Controller
 
         if (!resetUnresolvedPose) return;
 
-        ResetEncounterCurrentRings();
         _encounterWasResolved = false;
         _watchingWaterAnswer = false;
-        _encounterPresencePassProgress = 0f;
+        _departureSeconds = _departureElapsed = 0f;
         _boardLifted = false;
         SetEncounterBoardRestPose();
         SetEncounterPresenceHeight(EncounterPresenceRestY);
@@ -478,227 +435,51 @@ public partial class W02Controller
         RefreshEncounterTargetAvailability();
     }
 
-    private void BeginEncounterCurrentFlow()
-    {
-        ResetEncounterCurrentRings();
-        if (_encounterActionSession is null || _encounterActionSceneId != RiverSceneId)
-            return;
+    private static Vector3 WaterlineAt(float seconds) => AnswerAtWater
+        + EncounterPresencePassOffset * Mathf.SmoothStep(0f, EncounterPresencePassSeconds, seconds);
 
-        CaptureEncounterCurrentOrigins();
-        _encounterCurrentSession = _encounterActionSession;
-        _encounterCurrentSceneId = _encounterActionSceneId;
-        _encounterCurrentPhase = EncounterCurrentPhase.Flowing;
-        _encounterCurrentElapsed = 0f;
-        if (CurrentPlayerUsesReducedMotion())
+    private void ProjectDeparture()
+    {
+        // Reduced motion holds the acknowledged pose, then cuts to quiet water.
+        _departureSeconds = _departureElapsed < WakeEnd && CurrentPlayerUsesReducedMotion()
+            ? (_departureElapsed < EncounterPresencePassSeconds ? 0f : WakeEnd) : _departureElapsed;
+        var sink = Mathf.SmoothStep(EncounterPresencePassSeconds, SubmergedAt, _departureSeconds);
+        var bob = .037f * Mathf.Sin(_departureSeconds * 1.8f);
+        SetEncounterPresenceHeight(Mathf.Lerp(EncounterPresenceAnswerY + bob, EncounterPresenceRestY, sink));
+        if (_departureSeconds >= WakeEnd)
         {
-            _encounterCurrentElapsed = EncounterCurrentFlowSeconds;
-            ApplyEncounterCurrentFlowPose(1f);
+            _departureElapsed = WakeEnd;
+            foreach (var (ring, _) in _encounterRings) ring.Hide();
         }
     }
 
-    private void ProcessEncounterCurrentRings(double delta)
+    private void UpdateEncounterRipples(float delta)
     {
-        if (_encounterCurrentPhase == EncounterCurrentPhase.Ambient)
-            return;
-
-        if (EncounterModalOpen())
-            return;
-
-        if (_world is not { } world || !GodotObject.IsInstanceValid(world) || !world.Visible
-            || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge))
+        if (_world is not { Visible: true } || EncounterModalOpen()) return;
+        if (!CurrentPlayerUsesReducedMotion())
         {
-            if (!_encounterWasResolved)
-                ResetEncounterCurrentRings();
-            return;
+            _ringClock += Mathf.Clamp(delta, 0f, .1f);
+            _postReflection.SetShaderParameter("clock", _ringClock);
         }
-
-        var projection = bridge.CurrentW02WaterProjection();
-        if (projection is null
-            || !ReferenceEquals(projection.SessionIdentity, _encounterCurrentSession)
-            || !ReferenceEquals(projection.SessionIdentity, bridge.SessionIdentity)
-            || projection.ActiveSceneId != _encounterCurrentSceneId
-            || projection.ActiveSceneId != RiverSceneId)
-        {
-            if (!_encounterWasResolved)
-                ResetEncounterCurrentRings();
-            return;
-        }
-
-        if (CurrentPlayerUsesReducedMotion())
-        {
-            if (_encounterCurrentPhase == EncounterCurrentPhase.Flowing)
-            {
-                _encounterCurrentElapsed = EncounterCurrentFlowSeconds;
-                ApplyEncounterCurrentFlowPose(1f);
-                if (_encounterCurrentAnswerArrived)
-                    BeginEncounterCurrentSettle();
-            }
-            if (_encounterCurrentPhase == EncounterCurrentPhase.Settling)
-                CompleteEncounterCurrentSettle();
-            if (_encounterCurrentPhase == EncounterCurrentPhase.Settled)
-                ApplyEncounterCurrentCalmPose();
-            return;
-        }
-
-        if (_encounterCurrentPhase == EncounterCurrentPhase.Flowing)
-        {
-            _encounterCurrentElapsed = Mathf.Min(
-                EncounterCurrentFlowSeconds,
-                _encounterCurrentElapsed + (float)Math.Max(0d, delta));
-            var progress = Mathf.Clamp(_encounterCurrentElapsed / EncounterCurrentFlowSeconds, 0f, 1f);
-            ApplyEncounterCurrentFlowPose(Mathf.SmoothStep(0f, 1f, progress));
-            if (progress >= 1f && _encounterCurrentAnswerArrived)
-                BeginEncounterCurrentSettle();
-            return;
-        }
-
-        if (_encounterCurrentPhase == EncounterCurrentPhase.Settling)
-        {
-            _encounterCurrentElapsed = Mathf.Min(
-                EncounterCurrentSettleSeconds,
-                _encounterCurrentElapsed + (float)Math.Max(0d, delta));
-            var progress = Mathf.Clamp(_encounterCurrentElapsed / EncounterCurrentSettleSeconds, 0f, 1f);
-            ApplyEncounterCurrentSettlePose(Mathf.SmoothStep(0f, 1f, progress));
-            if (progress >= 1f)
-                CompleteEncounterCurrentSettle();
-            return;
-        }
-
-        if (_encounterCurrentPhase == EncounterCurrentPhase.Settled)
-            ApplyEncounterCurrentCalmPose();
-    }
-
-    private void MarkEncounterCurrentAnswerArrived()
-    {
-        if (_encounterCurrentPhase == EncounterCurrentPhase.Ambient
-            || !ReferenceEquals(_encounterCurrentSession, _bridge?.SessionIdentity)
-            || _encounterCurrentSceneId != RiverSceneId)
-        {
-            SnapEncounterCurrentSettled();
-            return;
-        }
-
-        _encounterCurrentAnswerArrived = true;
-        if (_encounterCurrentPhase == EncounterCurrentPhase.Flowing
-            && _encounterCurrentElapsed >= EncounterCurrentFlowSeconds)
-            BeginEncounterCurrentSettle();
-    }
-
-    private void BeginEncounterCurrentSettle()
-    {
-        _encounterCurrentSettleScales = new Vector3[_encounterRings.Count];
-        _encounterCurrentSettleColors = new Color[_encounterRings.Count];
+        if (_departureSeconds >= WakeEnd) return;
+        // A receding wake belongs to the last waterline, not the board she left.
+        var rise = _encounterWasResolved ? 1f : Mathf.InverseLerp(EncounterPresenceRestY, EncounterPresenceAnswerY, _suAnasyY);
+        var strength = Mathf.Lerp(.52f, .63f, rise)
+            * (1f - Mathf.SmoothStep(EncounterPresencePassSeconds + 1f, WakeEnd, _departureSeconds));
         for (var index = 0; index < _encounterRings.Count; index++)
         {
-            var ring = _encounterRings[index];
+            var (ring, source) = _encounterRings[index];
             if (!GodotObject.IsInstanceValid(ring)) continue;
-            _encounterCurrentSettleScales[index] = ring.Scale;
+            var cycle = Mathf.PosMod(_ringClock / CrestLifetime + index * .37f, 1f);
+            // Each wave expands from where the hem was when it touched the water.
+            var centre = WaterlineAt(_departureSeconds - cycle * CrestLifetime);
+            ring.Position = source.Lerp(centre + Vector3.Up * .004f, rise);
+            var radius = Mathf.Lerp(.8f, 3.8f, cycle);
+            ring.Scale = new Vector3(radius, 1f, radius * (.94f - cycle * .08f));
             if (ring.MaterialOverride is StandardMaterial3D material)
-                _encounterCurrentSettleColors[index] = material.AlbedoColor;
+                material.AlbedoColor = new Color(material.AlbedoColor,
+                    strength * Mathf.SmoothStep(0f, .12f, cycle) * (1f - cycle));
         }
-
-        _encounterCurrentPhase = EncounterCurrentPhase.Settling;
-        _encounterCurrentElapsed = 0f;
-        if (CurrentPlayerUsesReducedMotion())
-            CompleteEncounterCurrentSettle();
-    }
-
-    private void ApplyEncounterCurrentFlowPose(float easedProgress)
-    {
-        for (var index = 0; index < _encounterRings.Count; index++)
-        {
-            var ring = _encounterRings[index];
-            if (!GodotObject.IsInstanceValid(ring) || index >= _encounterCurrentOrigins.Length) continue;
-            var origin = _encounterCurrentOrigins[index];
-            ring.Position = origin.Lerp(origin + EncounterCurrentFlowOffset, easedProgress);
-        }
-    }
-
-    private void ApplyEncounterCurrentSettlePose(float easedProgress)
-    {
-        for (var index = 0; index < _encounterRings.Count; index++)
-        {
-            var ring = _encounterRings[index];
-            if (!GodotObject.IsInstanceValid(ring)) continue;
-            ring.Visible = true;
-            if (index < _encounterCurrentSettleScales.Length)
-                ring.Scale = _encounterCurrentSettleScales[index].Lerp(EncounterCurrentCalmScale, easedProgress);
-            if (ring.MaterialOverride is StandardMaterial3D material
-                && index < _encounterCurrentSettleColors.Length)
-            {
-                var start = _encounterCurrentSettleColors[index];
-                material.AlbedoColor = new Color(start.R, start.G, start.B,
-                    Mathf.Lerp(start.A, EncounterCurrentCalmAlpha, easedProgress));
-            }
-        }
-    }
-
-    private void CompleteEncounterCurrentSettle()
-    {
-        _encounterCurrentPhase = EncounterCurrentPhase.Settled;
-        _encounterCurrentElapsed = EncounterCurrentSettleSeconds;
-        ApplyEncounterCurrentCalmPose();
-    }
-
-    private void ApplyEncounterCurrentCalmPose()
-    {
-        CaptureEncounterCurrentOrigins();
-        for (var index = 0; index < _encounterRings.Count; index++)
-        {
-            var ring = _encounterRings[index];
-            if (!GodotObject.IsInstanceValid(ring)) continue;
-            ring.Visible = true;
-            if (index < _encounterCurrentOrigins.Length)
-                ring.Position = _encounterCurrentOrigins[index] + EncounterCurrentFlowOffset;
-            ring.Scale = EncounterCurrentCalmScale;
-            if (ring.MaterialOverride is StandardMaterial3D material)
-            {
-                var color = material.AlbedoColor;
-                material.AlbedoColor = new Color(color.R, color.G, color.B, EncounterCurrentCalmAlpha);
-            }
-        }
-    }
-
-    private void SnapEncounterCurrentSettled()
-    {
-        CaptureEncounterCurrentOrigins();
-        _encounterCurrentSession = _bridge?.SessionIdentity;
-        _encounterCurrentSceneId = RiverSceneId;
-        _encounterCurrentAnswerArrived = true;
-        CompleteEncounterCurrentSettle();
-    }
-
-    private void CaptureEncounterCurrentOrigins()
-    {
-        if (_encounterCurrentOrigins.Length == _encounterRings.Count)
-            return;
-
-        _encounterCurrentOrigins = new Vector3[_encounterRings.Count];
-        for (var index = 0; index < _encounterRings.Count; index++)
-        {
-            var ring = _encounterRings[index];
-            if (GodotObject.IsInstanceValid(ring))
-                _encounterCurrentOrigins[index] = ring.Position;
-        }
-    }
-
-    private void ResetEncounterCurrentRings()
-    {
-        for (var index = 0; index < _encounterRings.Count; index++)
-        {
-            var ring = _encounterRings[index];
-            if (!GodotObject.IsInstanceValid(ring)) continue;
-            if (index < _encounterCurrentOrigins.Length)
-                ring.Position = _encounterCurrentOrigins[index];
-        }
-
-        _encounterCurrentPhase = EncounterCurrentPhase.Ambient;
-        _encounterCurrentSession = null;
-        _encounterCurrentSceneId = null;
-        _encounterCurrentAnswerArrived = false;
-        _encounterCurrentElapsed = 0f;
-        _encounterCurrentSettleScales = [];
-        _encounterCurrentSettleColors = [];
     }
 
     private void SetEncounterBoardRestPose()
@@ -717,9 +498,7 @@ public partial class W02Controller
         _suAnasyY = y;
         if (_suAnasy is { } presence && GodotObject.IsInstanceValid(presence))
         {
-            _encounterPresenceOrigin ??= presence.Position;
-            var position = _encounterPresenceOrigin.Value + EncounterPresencePassOffset
-                * Mathf.SmoothStep(0f, 1f, _encounterPresencePassProgress);
+            var position = WaterlineAt(_departureSeconds);
             presence.Position = new Vector3(position.X, y, position.Z);
         }
     }
@@ -860,7 +639,7 @@ public partial class W02Controller
         var eye = camera.GlobalPosition;
         var forward = -camera.GlobalBasis.Z;
         var centreAlignment = forward.Dot(eye.DirectionTo(torso.Lerp(head, .5f)));
-        if (centreAlignment < .97f) return false;
+        if (centreAlignment < .95f) return false;
         var answerAlignment = Mathf.Max(centreAlignment,
             Mathf.Max(forward.Dot(eye.DirectionTo(torso)), forward.Dot(eye.DirectionTo(head))));
         if (answerAlignment <= forward.Dot(eye.DirectionTo(board.GlobalPosition))
@@ -877,7 +656,7 @@ public partial class W02Controller
         board.GetAabb().IntersectsSegment(board.ToLocal(eye), board.ToLocal(point));
 
     private bool TryGetWaterAnswerView(FirstPersonController player, out Camera3D camera,
-        out Vector3 torso, out Vector3 head)
+        out Vector3 torso, out Vector3 head, bool observingPass = false)
     {
         camera = player.GetNodeOrNull<Camera3D>("Head/Camera3D")!;
         torso = head = default;
@@ -891,7 +670,7 @@ public partial class W02Controller
         // that no layer-1 pier/terrain collider lies in front of it.
         torso = presence.GlobalPosition + Vector3.Up * 0.55f;
         head = presence.GlobalPosition + Vector3.Up * 1.19f;
-        return camera.GlobalPosition.DistanceTo(head) <= 8f;
+        return observingPass || camera.GlobalPosition.DistanceTo(head) <= 8f;
     }
 
     private bool HasClearWaterAnswerRay(Camera3D camera, FirstPersonController player, Vector3 point)

@@ -232,7 +232,7 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
             }
         }
         if (_projection.Count == 0 && _tabs.CurrentTab == 0) _tabs.CurrentTab = 2;
-        UiFoley.Play(_foley, "paper_open");
+        UiFoley.Play(_foley, selectedPhotoId is null ? "paper_open" : "album_open");
         _screen.Visible = true;
         UrmanUiTheme.PlayOpen(_book, _accessibility.ReducedMotion);
         SetPlayerModal(true);
@@ -1024,7 +1024,8 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
 
     private void RefitToViewport()
     {
-        if (!IsInsideTree() || _book is null)
+        // The image reader closes as its screen exits, after the book has left the tree.
+        if (!IsInsideTree() || _book is null || !_book.IsInsideTree())
         {
             return;
         }

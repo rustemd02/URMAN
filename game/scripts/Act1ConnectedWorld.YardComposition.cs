@@ -23,15 +23,20 @@ public partial class Act1ConnectedWorld
         // Generated Plant indices change when a street gains a real verge.
         // Match source-confirmed variant/root instead of suppressing whichever
         // unrelated sapling happens to inherit the old numerical name.
+        var plants = core.GetNodeOrNull<Node3D>("AgentBExteriorWorld/AgentB_PlantedFoliage")
+            ?.GetChildren().OfType<Node3D>() ?? Enumerable.Empty<Node3D>();
         foreach (var duplicate in new[]
         {
             (Variant: "WinterBirch_1", Root: new Vector2(-29f, 6.4f), Reason: "bare sapling standing in the yard's working area"),
             (Variant: "WinterWillow_1", Root: new Vector2(-25.704922f, 5.9302864f), Reason: "bare willow standing in the yard's working area")
         })
         {
-            var targets = FindDescendants<Node3D>(core).Where(n => n.GetParent()?.Name == "AgentB_PlantedFoliage" && n.HasMeta("plantVariant")
-                && n.GetMeta("plantVariant").AsString() == duplicate.Variant
-                && new Vector2(n.GlobalPosition.X, n.GlobalPosition.Z).DistanceSquaredTo(duplicate.Root) < .0001f).ToArray();
+            var targets = plants.Where(n =>
+            {
+                var at = n.GlobalPosition;
+                return new Vector2(at.X, at.Z).DistanceSquaredTo(duplicate.Root) < .0001f
+                    && n.HasMeta("plantVariant") && n.GetMeta("plantVariant").AsString() == duplicate.Variant;
+            }).ToArray();
             // The planting follows the street axes; after relayout v3 a sapling may no longer grow here.
             if (targets.Length > 1) throw new InvalidOperationException(
                 $"Yard composition root match count {targets.Length}: {duplicate.Variant}@{duplicate.Root}");
@@ -40,10 +45,20 @@ public partial class Act1ConnectedWorld
 
         // The kit gate planted on the entry path, two metres inside the real gate.
         var entryGate = new Vector2(-22.5f, 2.6f);
-        foreach (var placement in FindDescendants<Node3D>(core).Where(n => n.IsVisibleInTree() && n.GetChildren()
-                     .Any(c => c.Name.ToString().StartsWith("Gate_CrookedTimber", StringComparison.Ordinal))).ToArray())
-            if (new Vector2(placement.GlobalPosition.X, placement.GlobalPosition.Z).DistanceTo(entryGate) < 1.4f)
-                Hide(placement, "kit gate standing on the entry path inside the real gate");
+        var placements = new List<Node3D>();
+        foreach (var gate in core.FindChildren("Gate_CrookedTimber*", "", true, false))
+        {
+            if (gate.GetParent() is not Node3D placement || placement == core || !placement.IsVisibleInTree()) continue;
+            var at = placement.GlobalPosition;
+            if (new Vector2(at.X, at.Z).DistanceTo(entryGate) >= 1.4f || placements.Contains(placement)) continue;
+            // A nested gate can match before its parent's own gate child.
+            // Preserve the original parent-first order before hiding anything.
+            var childIndex = placements.FindIndex(other => placement.IsAncestorOf(other));
+            if (childIndex < 0) placements.Add(placement);
+            else placements.Insert(childIndex, placement);
+        }
+        foreach (var placement in placements)
+            Hide(placement, "kit gate standing on the entry path inside the real gate");
         SetMeta("babaiYardDeclutterHidden", hidden);
         GD.Print($"act1-yard-composition: hidden={hidden}");
     }

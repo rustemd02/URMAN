@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using Godot;
+using Urman.Experiments.AgentBAct1;
 
 namespace Urman.Godot;
 
@@ -6,7 +8,21 @@ public partial class Act1ConnectedWorld
 {
     private void BuildMosqueForecourt(Node3D hall)
     {
-        var terrain = CentralMosqueTerrainFaces();
+        // This is the first grade, before the Babai terrain reset. Keep whole
+        // contact triangles in their original order, including a cell beyond
+        // the planting beds and gate so shared edges resolve exactly as before.
+        var contact = CentralMosqueTerrainFaces();
+        var garden = new Rect2(-11f, -6f, 9f, 11f);
+        var bounds = garden.Grow(AgentBAct1HeightField.Step);
+        var nearby = new List<Vector3>();
+        for (var i = 0; i < contact.Length; i += 3)
+        {
+            var a = contact[i]; var b = contact[i + 1]; var c = contact[i + 2];
+            var face = new Rect2(new(a.X, a.Z), Vector2.Zero).Expand(new(b.X, b.Z)).Expand(new(c.X, c.Z));
+            if (!bounds.Intersects(face, true)) continue;
+            nearby.Add(a); nearby.Add(b); nearby.Add(c);
+        }
+        var terrain = nearby.ToArray();
         using var pickets = new RoofWork();
         using var cap = new RoofWork();
         using var rails = new RoofWork();
@@ -15,7 +31,7 @@ public partial class Act1ConnectedWorld
         using var light = new RoofWork();
         var rng = new Random(2317);
         float R() => (float)rng.NextDouble();
-        Vector3 Foot(float x,float z) => new(x,MosqueTerrainHeight(terrain,x,z),z);
+        Vector3 Foot(float x,float z) => new(x,MosqueTerrainHeight(garden.HasPoint(new(x,z)) ? terrain : contact,x,z),z);
         var up=Vector3.Up;
         void Fence(Vector3 a,Vector3 b,int bays)
         {

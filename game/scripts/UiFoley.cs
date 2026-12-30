@@ -31,6 +31,56 @@ public static class UiFoley
         return player;
     }
 
+    // Bind the tail to the scene, so closing the dialogue does not cut it short.
+    internal static void PlayTitlePhrase(Node? owner, string name, float start, float level,
+        double? end = null, double fadeOut = .6, string sample = "title")
+    {
+        if (owner is null || !GodotObject.IsInstanceValid(owner) || !owner.IsInsideTree()
+            || owner.IsQueuedForDeletion() || DisplayServer.GetName() == "headless"
+            || owner.GetNodeOrNull<AudioStreamPlayer>(name) is not null
+            || LoadStream(sample) is not AudioStreamWav theme || theme.GetLength() <= start) return;
+
+        // Never change the resource shared with the main menu.
+        if (theme.LoopMode != AudioStreamWav.LoopModeEnum.Disabled)
+        {
+            theme = (AudioStreamWav)theme.Duplicate();
+            theme.LoopMode = AudioStreamWav.LoopModeEnum.Disabled;
+        }
+        AudioSettingsService.EnsureBuses();
+        var phrase = new AudioStreamPlayer
+        {
+            Name = name, Stream = theme, Bus = AudioSettingsService.AmbienceBus, VolumeDb = -60f
+        };
+        owner.AddChild(phrase);
+        phrase.Finished += phrase.QueueFree;
+        phrase.Play(start);
+        var fade = phrase.CreateTween();
+        const double attack = .07;
+        fade.TweenProperty(phrase, "volume_db", level, attack);
+        if (end is { } stop)
+        {
+            fade.TweenInterval(stop - start - attack - fadeOut);
+            fade.TweenProperty(phrase, "volume_db", -60f, fadeOut);
+            fade.TweenCallback(Callable.From(phrase.QueueFree));
+        }
+        if (owner.GetTree().GetFirstNodeInGroup("pause_menu") is not PauseMenuUi pause) return;
+        void SetPaused(bool paused)
+        {
+            phrase.StreamPaused = paused;
+            if (!fade.IsValid()) return;
+            if (paused) fade.Pause();
+            else fade.Play();
+        }
+        pause.PauseChanged += SetPaused;
+        pause.ShowMainMenuRequested += phrase.QueueFree;
+        phrase.TreeExiting += () =>
+        {
+            pause.PauseChanged -= SetPaused;
+            pause.ShowMainMenuRequested -= phrase.QueueFree;
+        };
+        if (pause.IsOpen) SetPaused(true);
+    }
+
     /// <summary>Plays a named UI foley sample; silent in headless runs.</summary>
     public static void Play(AudioStreamPlayer? player, string sample)
     {
@@ -55,7 +105,7 @@ public static class UiFoley
         player.VolumeDb = sound switch
         {
             "button" => -18f,
-            "keycap" => -15f,
+            "keycap" or "album_open" => -15f,
             "page" or "prints" or "pencil" => -13f,
             _ => -12f
         };
@@ -174,7 +224,8 @@ public static class UiFoley
     {
         if (!Cache.TryGetValue(sample, out var stream))
         {
-            var path = $"{FoleyDir}/{sample}.wav";
+            var path = sample == "cutlery" ? "res://assets/audio/act1/village_life/cutlery.wav"
+                : $"{FoleyDir}/{sample}.wav";
             stream = AudioSettingsService.LoadSound(path);
             Cache[sample] = stream;
             if (Cache.Count > CacheCapacity)

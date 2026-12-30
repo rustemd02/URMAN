@@ -386,7 +386,7 @@ public partial class W01Controller
 
         if (Fire(16, t > .05))
         {
-            BeginPrologueWaking();
+            BeginPrologueWaking(branchMoved);
             RestoreForestLoop(branchMoved);
         }
         ProcessPrologueHut();
@@ -439,10 +439,6 @@ public partial class W01Controller
             transitionHeld = true;
             cut = true;
             if (!await RunDreadAttackAsync(player, session)) return;
-            ReleaseFallCamera(player);
-            PrologueVoice.StopSpatial(this);
-            PrologueDreamCut.PlayVoiceMorph(GetTree());
-            if (!await NightmareWaitAsync(.9, session)) return;
 
             // RuntimeBridge owns the actual scene transition and its checkpoint.
             player.SetSessionTransition(false);
@@ -472,9 +468,11 @@ public partial class W01Controller
         }
     }
 
-    private async Task<bool> NightmareWaitAsync(double seconds, object session)
+    private async Task<bool> NightmareWaitAsync(double seconds, object session,
+        WorldFoleyPlayer? ring = null, bool voiceMorph = false)
     {
         var elapsed = 0d;
+        var wasPaused = false;
         while (elapsed < seconds)
         {
             if (!GodotObject.IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion()) return false;
@@ -483,10 +481,23 @@ public partial class W01Controller
                 || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
                 || !ReferenceEquals(bridge.SessionIdentity, session) || bridge.ActiveSceneId != PrologueSceneId)
                 return false;
-            if (ProloguePresentationPaused()
-                || GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController { ModalOpen: true, SessionTransitionActive: false })
-                continue;
+            var paused = ProloguePresentationPaused()
+                || GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController { ModalOpen: true, SessionTransitionActive: false };
+            if (paused != wasPaused)
+            {
+                wasPaused = paused;
+                if (voiceMorph) PrologueDreamCut.SetVoicePaused(paused);
+                if (ring is not null && GodotObject.IsInstanceValid(ring) && !ring.IsQueuedForDeletion())
+                    ring.SetWorldPaused(paused);
+            }
+            if (paused) continue;
             elapsed += GetProcessDeltaTime();
+            // Let the first call take over before the listener moves to the cabin.
+            if (voiceMorph && ring is not null && GodotObject.IsInstanceValid(ring) && !ring.IsQueuedForDeletion())
+            {
+                var gain = 1f - Mathf.SmoothStep(0f, .62f, (float)elapsed);
+                ring.MaxDb = ring.VolumeDb = -10f + Mathf.LinearToDb(Mathf.Max(.001f, gain));
+            }
         }
         return true;
     }
@@ -514,7 +525,7 @@ public partial class W01Controller
         StopNightmareSound(ref _dreadHeart, .55);
     }
 
-    private void StartNightmareSound(ref AudioStreamPlayer? slot, string path, float volumeDb)
+    private void StartNightmareSound(ref AudioStreamPlayer? slot, string path, float? volumeDb = null)
     {
         if (DisplayServer.GetName() == "headless" || !ResourceLoader.Exists(path)) return;
         if (slot is { } existing && GodotObject.IsInstanceValid(existing)) return;
@@ -533,8 +544,14 @@ public partial class W01Controller
         };
         AddChild(player);
         player.Play();
-        player.CreateTween().TweenProperty(player, "volume_db", volumeDb, 3.0);
         slot = player;
+        if (volumeDb is not float targetDb) return;
+        // Pursuit takes over the live pulse. Stop clears the slot before fading it out.
+        player.CreateTween().TweenMethod(Callable.From<float>(db =>
+        {
+            if (player == _dreadDrone || (player == _dreadHeart && !_pursuitActive))
+                player.VolumeDb = db;
+        }), player.VolumeDb, targetDb, 3.0);
     }
 
     private static void StopNightmareSound(ref AudioStreamPlayer? slot, double fadeSeconds)

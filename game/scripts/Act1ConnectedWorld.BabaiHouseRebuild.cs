@@ -67,7 +67,11 @@ public partial class Act1ConnectedWorld
         var retiredPaths = new HashSet<string>(StringComparer.Ordinal);
         foreach (var old in FindDescendants<MeshInstance3D>(facade))
         {
-            if (old.Name == "HeroHouse_StreetDoorClosed_LOD0") continue;
+            if (old.Name == "HeroHouse_StreetDoorClosed_LOD0")
+            {
+                DressBabaiStreetDoor(old);
+                continue;
+            }
             retiredPaths.Add(old.GetPath().ToString());
             old.Visible = false;
             old.SetMeta("heroWindowExteriorOriginalVisibility", false);
@@ -88,6 +92,69 @@ public partial class Act1ConnectedWorld
             shape.Disabled = true;
             shape.SetMeta("babaiShellRetired", true);
         }
+    }
+
+    private static void DressBabaiStreetDoor(MeshInstance3D leaf)
+    {
+        // The studio leaf packs its six boards, two rails and grip into one
+        // atlas surface. Leave the multi-material village kit version alone.
+        if (leaf.Mesh is not { } mesh || mesh.GetSurfaceCount() != 1
+            || mesh.GetAabb().Size.DistanceSquaredTo(new Vector3(1.22f, 2.17f, .1725f)) > .000004f
+            || RuralPropMaterials.Surface("wood").AlbedoTexture is not { } wood
+            || RuralPropMaterials.Surface("metal").AlbedoTexture is not { } metal) return;
+
+        var finish = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode cull_disabled;
+            uniform sampler2D oak : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+            uniform sampler2D zinc : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+            varying vec3 p;
+            varying vec2 grain;
+            varying vec3 across;
+            varying float rail;
+            varying float grip;
+            void vertex() {
+                // Metres from the middle of the outside face, before the house rotates.
+                p = VERTEX - vec3(-2.8224,1.371,.986);
+                rail = abs(abs(p.x)-.59)<.004 && abs(p.y)>.69 ? 1. : 0.;
+                grip = abs(p.x-.48)<.031 && abs(p.y+.075)<.079 && p.z>.014 ? 1. : 0.;
+                vec2 face = abs(NORMAL.x)>.5 ? p.zy : (abs(NORMAL.y)>.5 ? p.xz : p.xy);
+                grain = mix(face.yx,face,rail)*vec2(.75,1.12);
+                across = normalize(mat3(MODELVIEW_MATRIX)*mix(vec3(1.,0.,0.),vec3(0.,1.,0.),rail));
+            }
+            void fragment() {
+                float plank_x = clamp(p.x,-.50,.50)*5.;
+                float board = floor(plank_x+.5*step(.008,p.z));
+                vec2 uv = grain + vec2(.271,.137)*mix(board,sign(p.y),rail);
+                vec2 dx = dFdx(grain), dy = dFdy(grain);
+                vec3 timber = textureGrad(oak,uv,dx,dy).rgb;
+                float cut = textureGrad(oak,uv+vec2(0.,.0016),dx,dy).r-timber.r;
+                float seam = abs(fract(plank_x+.5)-.5)*.2;
+                float cleat = abs(abs(p.y+.015)-.77)-.0475;
+                float contact = smoothstep(.005,.017,seam)*smoothstep(-.002,.016,cleat);
+                float shade = mix(.70+.30*contact,1.08,rail);
+                timber *= vec3(1.20,1.21,1.29)*shade;
+
+                // A dark latch plate on the leaf, with brighter edges on the
+                // raised grip. Keep the hardware attached to the original mesh.
+                vec2 latch = p.xy-vec2(.48,-.075);
+                float rim = length(max(abs(latch)-vec2(.031,.094),vec2(0.)))-.012;
+                float aa = max(fwidth(rim),.0005);
+                float plate = (1.-smoothstep(-aa,aa,rim))*step(-.001,p.z);
+                float hardware = max(plate,grip);
+                vec3 steel = texture(zinc,(p.xy+p.z*vec2(.7,-.5))*3.).rgb;
+                float edge = min(.0275-abs(latch.x),.075-abs(latch.y));
+                float polish = grip*(1.-smoothstep(.0,.004,edge));
+                steel *= .42+.36*grip+.44*polish;
+                ALBEDO = mix(timber,steel,hardware);
+                METALLIC = hardware*.78;
+                ROUGHNESS = mix(clamp(.76-timber.r,.45,.75),.48-.14*grip-.09*polish,hardware);
+                NORMAL = normalize(NORMAL+across*clamp(cut*1.6,-.17,.17)*(1.-hardware));
+            }
+            """ } };
+        finish.SetShaderParameter("oak", wood);
+        finish.SetShaderParameter("zinc", metal);
+        leaf.MaterialOverride = finish;
     }
 
     private static void ShelterBabaiLoft(AgentBAct1ExteriorLayer weather, Node3D shell)

@@ -7,12 +7,34 @@ namespace Urman.Godot;
 
 public partial class W01Controller
 {
+    // At F10 the people in the print face the lens. Their boots leave six
+    // depressions, not another walking trail or a new interaction.
+    private static void PlaceGroupPrints(Node3D tableau)
+    {
+        var soles = new List<Transform3D>(6);
+        void Pair(float x, float z, float stance, float yaw, float size)
+        {
+            for (var foot = -1; foot <= 1; foot += 2)
+            {
+                var p = new Vector2(stance * foot, foot * .038f).Rotated(yaw) + new Vector2(x, z);
+                var sole = new Basis(Vector3.Up, -yaw - foot * .13f).Scaled(Vector3.One * size);
+                soles.Add(new(sole, new(p.X, ForestGroundHeight(p.X, p.Y) + .014f, p.Y)));
+            }
+        }
+        Pair(.796f, 39.16f, .121f, .25f, 1.05f);
+        Pair(-.093f, 38.98f, .128f, -.19f, 1f);
+        Pair(-.951f, 39.10f, .114f, -.31f, .91f);
+        AddBootPrints(tableau, soles, false);
+    }
+
     internal static void DressPhotoLandmarks(Node3D tableau, Func<float, float, float>? localGround = null)
     {
         // The sweeps contain positions and normals only. Keep the upright world
         // projection, with a lighter pigment under the blue forest skylight.
         var pine = PainterlyMaterialLibrary.ForColor("a4acb5", "bark_pine");
-        var landmarkPine = localGround is null ? PainterlyMaterialLibrary.ForColor("c1a083", "bark_pine") : pine;
+        var winterPrint = localGround is null && VillageSeason.Winter;
+        var landmarkPine = localGround is null
+            ? PainterlyMaterialLibrary.ForColor(winterPrint ? "91949c" : "c1a083", "bark_pine") : pine;
         var root = PainterlyMaterialLibrary.ForColor("ad9984", "bark_pine");
         var birch = PainterlyMaterialLibrary.ForColor("d8d1c1", "bark_birch_winter");
         var parts = new Dictionary<string, MeshInstance3D>(StringComparer.Ordinal);
@@ -124,11 +146,16 @@ public partial class W01Controller
             Stem(knee, new(x + lean, height, z), radius * .52f, radius * .24f, lift, first);
             Foot(x, z, radius, lift);
             var ground = Ground(x, z);
-            Cap(new(x - radius, ground, z - .12f), new(x + radius * 1.47f, ground + .013f, z), radius * 1.4f, .147f);
+            if (!winterPrint)
+                Cap(new(x - radius, ground, z - .12f), new(x + radius * 1.47f, ground + .013f, z), radius * 1.4f, .147f);
         }
-        Pine(-2.25f, 47.5f, 8.2f, .31f, .20f, left);
-        Pine(.45f, 48f, 9.1f, .37f, -.12f, middle);
-        Pine(2.65f, 47.7f, 8f, .29f, -.28f, right);
+        (float X, float Z, float Height, float Radius, float Lean, float Lift)[] pines =
+        {
+            (-2.25f, 47.5f, 8.2f, .31f, .20f, left),
+            (.45f, 48f, 9.1f, .37f, -.12f, middle),
+            (2.65f, 47.7f, 8f, .29f, -.28f, right)
+        };
+        foreach (var tree in pines) Pine(tree.X, tree.Z, tree.Height, tree.Radius, tree.Lean, tree.Lift);
         Foot(4.1f, 45.8f, .22f, Mathf.Max(birchLeft, birchRight));
         // At distance short dark stubs read as detached dashes on the white
         // bark. Start two continuous forks at the actual GLB ring centres.
@@ -165,11 +192,106 @@ public partial class W01Controller
         Cap(Bank(-6.28f, .8f, 45.89f), Bank(-5.46f, .83f, 45.87f), .36f, .20f);
         Cap(Bank(-4.76f, .82f, 46.14f), Bank(-4.1f, .81f, 46.26f), .28f, .155f);
 
-        void Publish(string name, SurfaceTool surface, Material material)
+        if (winterPrint)
+        {
+            // Follow the swept GLB rings. The bark breaks face both the approach
+            // (-Z) and the side view (+X), even where the white stems diverge.
+            using var scars = new SurfaceTool();
+            scars.Begin(Mesh.PrimitiveType.Triangles);
+            void BirchBark(Vector3 a, Vector3 b, float bottom, float top)
+            {
+                var axis = a.DirectionTo(b);
+                var angle = Range(-2.4f, -.3f);
+                for (float y = Mathf.Max(Ground(a.X, a.Z), a.Y) + Range(.16f, .31f); y < b.Y;
+                    y += Range(.16f, .37f))
+                {
+                    float t = (y - a.Y) / (b.Y - a.Y);
+                    float r = Mathf.Lerp(bottom, top, t);
+                    var face = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)).Slide(axis).Normalized();
+                    var tangent = axis.Cross(face);
+                    var seat = a.Lerp(b, t) + face * (r * .91f);
+                    var width = r * Range(.41f, .7f);
+                    var height = Range(.014f, .049f);
+                    var grain = new Basis(tangent, axis, face) * new Basis(Vector3.Back, Range(-.31f, .31f));
+                    scars.AppendFrom(mound, 0, new Transform3D(grain.ScaledLocal(new(width, height, r * .19f)), seat));
+                    if (Range(0, 1) < .31f)
+                    {
+                        var lip = seat + axis * height * .78f + tangent * Range(-.025f, .025f);
+                        snow.AppendFrom(mound, 0, new Transform3D(grain.ScaledLocal(new(width, .037f, r * .24f)), lip));
+                    }
+                    angle += Range(1.33f, 3.1f);
+                }
+            }
+            BirchBark(new(4.05f,.7f,45.9f), new(4.25f,2.2f,46.1f), .19f, .15f);
+            BirchBark(new(4.25f,2.2f,46.1f), new(4.7f,4.6f,46.3f), .15f, .11f);
+            BirchBark(new(3.85f,.7f,45.9f), new(3.5f,2f,46f), .19f, .15f);
+            BirchBark(new(3.5f,2f,46f), new(2.9f,4.3f,46.2f), .15f, .10f);
+
+            // A shallow hollow at the bark, a higher wind lip and a feathered
+            // edge over the existing ground. Keep the crossbar's exposed end clear.
+            using var drifts = new SurfaceTool();
+            drifts.Begin(Mesh.PrimitiveType.Triangles);
+            drifts.SetSmoothGroup(0);
+            int vertices = 0;
+            void Drift(float x, float z, float radius, float height)
+            {
+                const int spokes = 16;
+                int start = vertices;
+                for (int i = 0; i < spokes; i++)
+                {
+                    var direction = Vector2.FromAngle(Mathf.Tau * i / spokes);
+                    void Rim(float reach, float lift, float shade, float alpha)
+                    {
+                        var p = new Vector2(x, z) + direction * reach;
+                        drifts.SetUV(new Vector2(p.X, -p.Y) / 8f);
+                        drifts.SetColor(new Color(.91f * shade, .94f * shade, .98f * shade, alpha));
+                        drifts.AddVertex(new(p.X, Ground(p.X, p.Y) + lift, p.Y));
+                        vertices++;
+                    }
+                    float lee = (.71f - .3f * direction.X - .16f * direction.Y) * Range(.83f, 1.17f);
+                    Rim(radius * .22f, .018f, .38f, 1f);
+                    Rim(radius + height * lee, height * lee, .86f, .98f);
+                    Rim(radius + height * (1f + 2.8f * lee), .014f, 1f, 0f);
+                }
+                for (int i = 0; i < spokes; i++)
+                for (int ring = 0; ring < 2; ring++)
+                {
+                    int a = start + i * 3 + ring, b = start + (i + 1) % spokes * 3 + ring;
+                    drifts.AddIndex(a); drifts.AddIndex(a + 1); drifts.AddIndex(b + 1);
+                    drifts.AddIndex(a); drifts.AddIndex(b + 1); drifts.AddIndex(b);
+                }
+            }
+            void PineBase(float x, float z, float radius)
+            {
+                var foot = new Vector3(x, Ground(x, z), z);
+                for (int i = 0; i < 5; i++)
+                {
+                    var outwards = Vector3.Forward.Rotated(Vector3.Up, i * Mathf.Tau / 5 + Range(-.34f, .34f));
+                    var toe = foot + outwards * radius * Range(1.5f, 1.96f);
+                    toe.Y = Ground(toe.X, toe.Z) - .07f;
+                    Spur(foot + outwards * radius * .59f + Vector3.Up * Range(.37f, .58f), toe, radius * .39f);
+                }
+                Drift(x, z, radius, .22f);
+            }
+            foreach (var tree in pines) PineBase(tree.X, tree.Z, tree.Radius);
+            Drift(3.95f, 45.94f, .32f, .19f);
+            Drift(3.01f, 46f, .062f, .09f);
+            drifts.GenerateNormals();
+            Publish("PForestBarkScars", scars, PainterlyMaterialLibrary.ForColor("514943", "bark_pine", sheltered: true));
+            Publish("PForestRootDrifts", drifts, new StandardMaterial3D
+            {
+                VertexColorUseAsAlbedo = true, AlbedoTexture = LoadTexture(FreshSnowTexturePath),
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha, RenderPriority = -2,
+                Roughness = .98f, MetallicSpecular = .04f
+            }).CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        }
+
+        MeshInstance3D Publish(string name, SurfaceTool surface, Material material)
         {
             var detail = new MeshInstance3D { Name = name, Mesh = surface.Commit(), MaterialOverride = material };
             detail.SetMeta("photoLandmarkDetail", true);
             tableau.AddChild(detail);
+            return detail;
         }
         Publish("PForestBrokenBranches", wood, pine);
         if (VillageSeason.Winter) Publish("PForestSnowCaps", snow, AgentBKitMaterials.MaterialFor("AB_snow"));

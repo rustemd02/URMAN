@@ -19,16 +19,19 @@ public static class GeneratedCharacterKitDressing
     private static readonly HashSet<string> HumanPrefixes = new(StringComparer.Ordinal) { "Mansur", "Gulsina", "Naila", "TimurHazrat", "Alsu", "Rinat", "Resident", "Tamara", "PhoneGuy" };
     private static PackedScene? _humanKit;
     private static readonly Dictionary<string, PackedScene> ResidentScenes = new(StringComparer.Ordinal);
+    private const int WinterFleece = 6;
+    private const uint StreetSnowBounce = 1u << 8;
 
     // Keep the officer's authored uniform and catalogue seat. The three
     // pupils have independent bodies even though their story prefixes are shared.
-    private static string? ResidentModel(string id, string prefix) => (id, prefix) switch
+    private static string? ResidentModel(string id, string prefix, bool sheltered) => (id, prefix) switch
     {
         ("police-duty-officer", _) => null,
         ("resident-kid-1", "PhoneGuy") => "Kid1",
         ("resident-kid-2", "Alsu") => "Kid2",
         ("resident-kid-3", "PhoneGuy") => "Kid3",
-        (_, "Alsu") when !VillageSeason.Winter && VillageFabric.IsAlsu(id) => "AlsuSummer",
+        // The F08 rig includes her long-sleeved fleece and its own fitted braid.
+        (_, "Alsu") when (!VillageSeason.Winter || !sheltered) && VillageFabric.IsAlsu(id) => "AlsuSummer",
         _ => prefix
     };
 
@@ -83,7 +86,7 @@ public static class GeneratedCharacterKitDressing
         bool sheltered = false)
     {
         var human = UsesHumanKit(prefix);
-        var model = human ? ResidentModel(characterId, prefix) : null;
+        var model = human ? ResidentModel(characterId, prefix, sheltered) : null;
         var source = model != null ? $"res://assets/third_party/rocketbox/{model}.glb"
             : human ? HumanScenePath : ScenePath;
         // VIS-048 step 1: startup is measured in its own phases so a station receipt
@@ -157,6 +160,8 @@ public static class GeneratedCharacterKitDressing
         instance.SetMeta("collisionPolicy", "no character collision meshes; interaction targets and zone colliders own physics");
         parent.AddChild(instance);
 
+        var winterFleece = model == "AlsuSummer" && VillageSeason.Winter;
+        if (winterFleece) FitAlsuKnit(instance);
         var meshes = instance
             .FindChildren("*", nameof(MeshInstance3D), recursive: true, owned: false)
             .OfType<MeshInstance3D>()
@@ -197,7 +202,7 @@ public static class GeneratedCharacterKitDressing
         {
             0 => "526253", 1 => "865043", 2 => "476677", 3 => "967e57", _ => "675968"
         } : null;
-        int outfit = model == "AlsuSummer" ? AlsuOutfit() : -1;
+        int outfit = winterFleece ? WinterFleece : model == "AlsuSummer" ? AlsuOutfit() : -1;
         if (outfit >= 0) instance.SetMeta("alsuOutfit", outfit);
         foreach (var mesh in meshes)
         {
@@ -210,6 +215,7 @@ public static class GeneratedCharacterKitDressing
                 isSelected = piece switch
                 {
                     "Knit" => VillageSeason.Winter && !sheltered,
+                    "Comb" or "Wisps" when winterFleece => false,
                     "Hoodie" or "Hood" or "Cord" or "HoodBraid" => outfit >= 3,
                     "Top" or "Tee" or "Forearms" or "Braid" when outfit >= 0 => outfit < 3,
                     "BenchSkirt" => bench,
@@ -238,6 +244,7 @@ public static class GeneratedCharacterKitDressing
             }
 
             ConfigureVisibilityRange(mesh);
+            if (winterFleece) mesh.Layers |= StreetSnowBounce;
             if (model != null) DressResident(mesh, model, piece, prefix, outfit);
             else if (human) ApplyHumanMaterials(mesh, prefix, characterId, piece, sheltered, coatDye);
             else ApplyPainterlyMaterial(mesh, prefix, sheltered);
@@ -339,6 +346,31 @@ public static class GeneratedCharacterKitDressing
         return instance;
     }
 
+    private static void FitAlsuKnit(Node3D instance)
+    {
+        var rig = instance.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().Single();
+        var mount = new BoneAttachment3D { Name = "WinterCap", BoneName = "Head" };
+        rig.AddChild(mount);
+        // The turned cuff and crown are rigid. Refit both LODs in Alsu's bind
+        // pose and follow her head, without bringing across another skin.
+        var fit = rig.GetBoneGlobalRest(rig.FindBone("Head")).AffineInverse()
+            * new Transform3D(Basis.FromScale(new(1.12f, 1.18f, 1.28f)), new(0, .049f, .006f));
+        var source = LoadResident("res://assets/third_party/rocketbox/Kid2.glb").Instantiate<Node3D>();
+        try
+        {
+            foreach (var cap in source.FindChildren("Alsu_Knit_LOD*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                mount.AddChild(new MeshInstance3D { Name = cap.Name, Mesh = cap.Mesh, Transform = fit });
+        }
+        finally { source.Free(); }
+        instance.AddChild(new OmniLight3D
+        {
+            Name = "SnowBounce", Position = new(-.45f, 1.36f, 1.15f),
+            LightColor = new("fff0df"), LightEnergy = .55f, LightSpecular = .12f,
+            LightCullMask = StreetSnowBounce, OmniRange = 2.25f, DistanceFadeEnabled = true,
+            DistanceFadeBegin = 5f, DistanceFadeLength = 3f
+        });
+    }
+
     // Pick once when the village is built. Story lighting may shift during
     // a conversation, so never re-roll the wardrobe on a light transition.
     private static int AlsuOutfit() => (VillageSeason.Scene, VillageSeason.Light) switch
@@ -359,15 +391,18 @@ public static class GeneratedCharacterKitDressing
         };
         var color = outfit switch {
             0 => "201e26", 1 => "efdabe", 2 => "ab96c7",
-            3 => "17423a", 4 => "432237", _ => "bdc1ce"
+            3 => "17423a", 4 => "432237", WinterFleece => "83374a", _ => "bdc1ce"
         };
         cloth.SetShaderParameter("dye", new Color(color));
         cloth.SetShaderParameter("fleece", outfit >= 3);
-        cloth.SetShaderParameter("printed", piece is "Top" or "Hoodie");
-        cloth.SetShaderParameter("tile", new Vector2(outfit % 3, outfit / 3));
+        if (outfit != WinterFleece && piece is "Top" or "Hoodie")
+        {
+            cloth.SetShaderParameter("printed", true);
+            cloth.SetShaderParameter("tile", new Vector2(outfit % 3, outfit / 3));
+            cloth.SetShaderParameter("prints", ResourceLoader.Load<Texture2D>(
+                "res://assets/third_party/rocketbox/alsu_prints.svg"));
+        }
         if (original.AlbedoTexture != null) cloth.SetShaderParameter("jersey", original.AlbedoTexture);
-        cloth.SetShaderParameter("prints", ResourceLoader.Load<Texture2D>(
-            "res://assets/third_party/rocketbox/alsu_prints.svg"));
         return cloth;
     }
 

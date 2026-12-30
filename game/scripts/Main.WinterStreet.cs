@@ -191,9 +191,10 @@ public partial class Main
         {
             using var presentation = new StagedWorldPresentation(tree, world);
             _zoneHost.AddChild(world);
+            _ = world.PrefetchCanteenTexturesAsync();
             using var jobs = world.BuildJobs(reportStage).GetEnumerator();
             var frameStart = Time.GetTicksUsec();
-            ulong worst = 0;
+            ulong worst = 0, waitUsec = 0;
             int count = 0, yields = 0, worstIndex = 0;
             var worstStep = "none";
             while (true)
@@ -218,6 +219,7 @@ public partial class Main
                 if (!Current() || !IsInstanceValid(world) || !world.IsInsideTree() || world.IsQueuedForDeletion()) return false;
                 yields++;
                 frameStart = Time.GetTicksUsec();
+                waitUsec += frameStart - now;
             }
             if (!Current()) return false;
             var publish = Time.GetTicksUsec();
@@ -228,7 +230,7 @@ public partial class Main
             world.ProcessMode = ProcessModeEnum.Inherit;
             _connectedWorld = world;
             var finished = Time.GetTicksUsec();
-            GD.Print($"village-build-ready|zone={zoneId}|jobs={count}|yields={yields}|wall_usec={finished - started}|worst_job_usec={worst}|publish_usec={finished - publish}|worst_job={worstIndex}|step={worstStep}");
+            GD.Print($"village-build-ready|zone={zoneId}|jobs={count}|yields={yields}|wall_usec={finished - started}|worst_job_usec={worst}|publish_usec={finished - publish}|worst_job={worstIndex}|step={worstStep}|wait_usec={waitUsec}");
             return true;
         }
         catch (Exception error)

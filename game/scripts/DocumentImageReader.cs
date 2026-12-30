@@ -34,6 +34,7 @@ public partial class DocumentImageReader : VBoxContainer
     private Button _descriptionToggle = null!;
     private string _descriptionLabel = "Описание изображения";
     private Texture2D? _reversePaper;
+    private Texture2D? _fieldPrintPaper;
     private bool _reverseHighContrast;
     private RichTextLabel _description = null!;
     private Label _counter = null!;
@@ -173,19 +174,64 @@ public partial class DocumentImageReader : VBoxContainer
         var edge = UrmanUiTheme.PaperBox(0, 0);
         _picturePage.Draw += () =>
         {
-            if (_zoom > 1f || _picture.Texture is null) return;
-            void DrawPrint(Control pane, TextureRect print)
+            if (_picture.Texture is null) return;
+            Rect2 Bounds(Control pane, TextureRect print) =>
+                new(_canvas.Position + pane.Position + print.Position, print.Size);
+            var current = Bounds(_currentCanvas, _picture);
+            if (_comparing && _fieldPrintPaper is { } stock)
             {
-                var rect = new Rect2(_canvas.Position + pane.Position + print.Position, print.Size);
-                _picturePage.DrawStyleBox(edge, rect.Grow(PrintBorder));
+                DrawFieldPrintSpread(stock, Bounds(_referenceCanvas, _referencePicture), current);
+                return;
             }
-            if (_comparing) DrawPrint(_referenceCanvas, _referencePicture);
-            DrawPrint(_currentCanvas, _picture);
+            if (_zoom > 1f) return;
+            if (_comparing)
+                _picturePage.DrawStyleBox(edge, Bounds(_referenceCanvas, _referencePicture).Grow(PrintBorder));
+            _picturePage.DrawStyleBox(edge, current.Grow(PrintBorder));
         };
         _canvas.ItemRectChanged += _picturePage.QueueRedraw;
+        _comparisonCaptions.ItemRectChanged += _picturePage.QueueRedraw;
         _picture.ItemRectChanged += _picturePage.QueueRedraw;
         _picture.Draw += DrawPrintReverse;
         _referencePicture.ItemRectChanged += _picturePage.QueueRedraw;
+    }
+
+    internal void PresentFieldPrintSpread(Texture2D paper, bool highContrast, float textScale)
+    {
+        if (!_familyPhotoLayout || !_comparing) return;
+        _fieldPrintPaper = paper;
+        StyleFieldPrintCaptions(highContrast, textScale);
+        _picturePage.QueueRedraw();
+    }
+
+    internal void StyleFieldPrintCaptions(bool highContrast, float textScale)
+    {
+        if (_fieldPrintPaper is null) return;
+        _referenceCaption.LabelSettings = _currentCaption.LabelSettings = new LabelSettings
+        {
+            Font = highContrast ? UrmanUiTheme.BodyBoldFont : UrmanUiTheme.HandFont,
+            FontColor = highContrast ? Colors.Black : UrmanUiTheme.NotebookInk,
+            FontSize = Mathf.RoundToInt((highContrast ? 27 : 36) * Mathf.Clamp(textScale, .8f, 1.6f))
+        };
+    }
+
+    private void DrawFieldPrintSpread(Texture2D stock, Rect2 reference, Rect2 current)
+    {
+        // Wrap the fitted prints and their live captions, not the full screen.
+        // The gutter is already reserved by LayoutComparisonPictures.
+        var top = Mathf.Max(-PrintBorder,
+            Mathf.Min(reference.Position.Y, current.Position.Y) - _canvas.Position.Y - UrmanUiTheme.Space.L);
+        var bottom = Mathf.Min(_canvas.Size.Y, _comparisonCaptions.GetRect().End.Y + UrmanUiTheme.Space.M);
+        if (bottom <= top || _canvas.Size.X < PrintGap) return;
+        var half = _canvas.Size.X * .5f + UrmanUiTheme.Space.L;
+        var page = new Rect2(_canvas.Position + new Vector2(-UrmanUiTheme.Space.L, top), new Vector2(half, bottom - top));
+        _picturePage.DrawRect(new Rect2(page.Position + new Vector2(2, 4), new Vector2(half * 2, page.Size.Y)),
+            new Color("806849"));
+        JournalUi.DrawAlbumLeaf(_picturePage, page, stock);
+        JournalUi.DrawAlbumLeaf(_picturePage, new Rect2(page.Position + Vector2.Right * half, page.Size), stock, right: true);
+        if (_zoom > 1f) return;
+        JournalUi.DrawAlbumMount(_picturePage, reference, PrintBorder, loose: true);
+        // Keep the entire diagonal of each corner in the white rim behind the image.
+        JournalUi.DrawAlbumMount(_picturePage, current, PrintBorder, loose: false, cornerWidth: 2 * (PrintBorder + 3));
     }
 
     // Use the same authored caption and zoomable print bounds as the SVG.
@@ -279,6 +325,12 @@ public partial class DocumentImageReader : VBoxContainer
 
     private void ClearComparison()
     {
+        if (_fieldPrintPaper is not null)
+        {
+            _fieldPrintPaper = null;
+            _referenceCaption.LabelSettings = _currentCaption.LabelSettings = null;
+            _picturePage.QueueRedraw();
+        }
         _comparing = false;
         _referencePicture.Texture = null;
         _referenceCanvas.Visible = false;

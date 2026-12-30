@@ -36,6 +36,7 @@ public partial class VehicleController : CharacterBody3D
     internal string? ReleaseHint { get; private set; }
     private bool _configured;
     private float _noticeSeconds;
+    private bool _noticeUntilStopped;
     private float _lightSelectionSeconds;
     private string _notice = string.Empty;
     private double _lastDirtyTime;
@@ -316,7 +317,7 @@ public partial class VehicleController : CharacterBody3D
     {
         if (Driver is not { } player) return false;
         if (!AtExitSpeed)
-        { Notice("Сначала остановитесь."); return false; }
+        { Notice("Сначала остановитесь.", untilStopped: true); return false; }
         if (!TryFindSafeExit(out var feet))
         { Notice("Рядом негде встать. Переставьте транспорт."); return false; }
         // An empty vehicle is parked; the ignition and radio retain their actual state.
@@ -394,7 +395,7 @@ public partial class VehicleController : CharacterBody3D
         if (Definition.Kind == VehicleKind.Niva && Driver is { } nivaDriver
             && (_fleet.Suspended || !PlacementAvailable || nivaDriver.ModalOpen || _controlsNeedRelease))
             nivaDriver.PoseNivaDriver(_visual, 0f);
-        _noticeSeconds = Math.Max(0, _noticeSeconds - dt);
+        _noticeSeconds = _noticeUntilStopped && AtExitSpeed ? 0f : Math.Max(0, _noticeSeconds - dt);
         Radio?.SetPaused(_fleet.Suspended || !PlacementAvailable);
         if (_fleet.Suspended || !PlacementAvailable)
         {
@@ -1039,7 +1040,12 @@ public partial class VehicleController : CharacterBody3D
         _cartDriverFigure.Visible = visible;
     }
 
-    private void Notice(string message){_notice=message;_noticeSeconds=2.5f;LastRefusal=message;}
+    private void Notice(string message, bool untilStopped = false)
+    {
+        _notice = LastRefusal = message;
+        _noticeSeconds = 2.5f;
+        _noticeUntilStopped = untilStopped;
+    }
 
     internal string? CurrentNotice => _noticeSeconds > 0 ? _notice : null;
 

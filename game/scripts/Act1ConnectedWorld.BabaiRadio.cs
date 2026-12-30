@@ -12,7 +12,11 @@ public partial class Act1ConnectedWorld
         // SeatOnChest already aligned this set with the actual lid. Its local
         // +Z is the front, including the slight pitch of the chest.
         var cabinet = room.GetNode<Node3D>("OldRadio");
-        var (power, selector, needle, readout, lamp) = DressBabaiRadio(cabinet);
+        var grilleNode = cabinet.GetNode<Node3D>("RadioGrille");
+        grilleNode.Position = RadioGrilleOffset;
+        var (power, selector, needle, readout, lamp) = DressBabaiRadio(cabinet,
+            cabinet.GetChildren().OfType<MeshInstance3D>().Single(),
+            grilleNode.GetChildren().OfType<MeshInstance3D>().Single());
         var grilleOffset = new Vector3(0, .068f, .22f);
         var grille = room.ToLocal(cabinet.ToGlobal(grilleOffset));
         var origin = new Vector2(grille.X, grille.Z);
@@ -295,18 +299,17 @@ public partial class Act1ConnectedWorld
         }
     }
 
-    private static (Node3D Power, Node3D Selector, Node3D Needle, Label3D Readout, StandardMaterial3D Lamp)
-        DressBabaiRadio(Node3D cabinet)
+    internal static readonly Vector3 RadioGrilleOffset = new(0, .068f, .214f);
+
+    // The set in the woods shares the cabinet, but has no station player or controls.
+    internal static (Node3D Power, Node3D Selector, Node3D Needle, Label3D Readout, StandardMaterial3D Lamp)
+        DressBabaiRadio(Node3D cabinet, MeshInstance3D caseMesh, MeshInstance3D fabric)
     {
         var walnut = PainterlyMaterialLibrary.ForColor("69442f", "wood_furniture_interior", sheltered: true);
         var brass = PainterlyMaterialLibrary.ForColor("b38d55", "metal", sheltered: true);
         var bakelite = PainterlyMaterialLibrary.ForColor("362d27", "plastic_abs", sheltered: true);
-        var caseMesh = cabinet.GetChildren().OfType<MeshInstance3D>().Single();
         caseMesh.Mesh = RuralPropGeometry.BevelBox(new(.78f, .36f, .42f), .023f);
         caseMesh.MaterialOverride = walnut;
-        var grille = cabinet.GetNode<Node3D>("RadioGrille");
-        grille.Position = new(0, .068f, .214f);
-        var fabric = grille.GetChildren().OfType<MeshInstance3D>().Single();
         fabric.Mesh = RuralPropGeometry.ChamferBox(new(.683f, .136f, .018f), .004f);
         fabric.MaterialOverride = PainterlyMaterialLibrary.ForColor("5e4834", "fabric_upholstery", sheltered: true);
 

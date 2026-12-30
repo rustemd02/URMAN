@@ -344,7 +344,6 @@ internal static class AddressFacadeMount
             if(ranges.Count==0)continue;
             var bottom=vertices.Min(p=>p.Y)+HalfHeight+.025f;
             var top=vertices.Max(p=>p.Y)-HalfHeight-.025f;
-            var boards=BoardJoints(plane.Owner);
             foreach(var (rangeLo,rangeHi) in ranges)
             foreach(var x in Samples(rangeLo,rangeHi,Math.Clamp(doorAlong,rangeLo,rangeHi),.08f))
             {
@@ -357,7 +356,6 @@ internal static class AddressFacadeMount
                 foreach(var y in Samples(minY,maxY,targetY,.06f))
                 {
                     var center=new Vector2(x,y);
-                    if(!HasMountSupport(plane.Triangles,center,boards))continue;
                     var orientationPenalty=oriented?4f:0f;
                     // Prefer the legal spot closest to the door axis and closest
                     // to the 1.8 m target; the wall plane itself must be the
@@ -368,16 +366,17 @@ internal static class AddressFacadeMount
                 }
             }
         }
-        if(candidates.Count==0){failure="No exterior facade rectangle with supported fasteners; eligible planes="+planes.Count;return false;}
-        // Include sibling porch meshes and nearby buildings, not just eligible
-        // wall owners. Bound the mesh read once, before testing candidates.
-        var bounds=Bounds(candidates.Select(c=>right*c.Center.X+Vector3.Up*c.Center.Y+outward*c.Plane.Depth)).Grow(4.2f);
-        var faces=VisibleFaces(world,bounds,preparedWorldFaces);
+        Face[]? faces=null;
+        var anySupported=false;
         var refusals=new Dictionary<string,int>(StringComparer.Ordinal);
         void Refused(string reason){refusals[reason]=refusals.GetValueOrDefault(reason)+1;}
         foreach(var candidate in candidates.OrderBy(c=>c.Score).ThenBy(c=>c.Plane.Owner,StringComparer.Ordinal))
         {
-            var coverage=Cover(candidate.Plane.Triangles,candidate.Center,BoardJoints(candidate.Plane.Owner));
+            // Test the rim and rivets in preference order, only until a plate fits.
+            var boards=BoardJoints(candidate.Plane.Owner);
+            if(!HasMountSupport(candidate.Plane.Triangles,candidate.Center,boards))continue;
+            anySupported=true;
+            var coverage=CoverInterior(candidate.Plane.Triangles,candidate.Center,boards);
             if(!coverage.Supported){Refused(coverage.Reason+" at "+candidate.Plane.Owner);continue;}
             var p=right*candidate.Center.X+Vector3.Up*candidate.Center.Y+outward*(candidate.Plane.Depth+MountOffset);
             preparedCladdingVertices ??= CaptureVisibleBuildingVertices(building);
@@ -385,10 +384,12 @@ internal static class AddressFacadeMount
             if(mounted.Dot(outward)-candidate.Plane.Depth>MaxCladdingProud
                 &&!TimberFastenersSupported(building,mounted,outward,right))continue;
             // Check from the finished mount, not from behind its own cladding.
+            faces??=VisibleFaces(world,Bounds(candidates.Select(c=>right*c.Center.X+Vector3.Up*c.Center.Y+outward*c.Plane.Depth)).Grow(4.2f),preparedWorldFaces);
             if(Occluder(faces,mounted,outward,right) is { } occluder){Refused("Exterior view blocked by "+occluder);continue;}
             point=mounted;owner=candidate.Plane.Owner;return true;
         }
-        failure=string.Join("; ",refusals.OrderByDescending(r=>r.Value).Take(3).Select(r=>r.Key+" ("+r.Value+" candidates)"));
+        failure=anySupported ? string.Join("; ",refusals.OrderByDescending(r=>r.Value).Take(3).Select(r=>r.Key+" ("+r.Value+" candidates)"))
+            : "No exterior facade rectangle with supported fasteners; eligible planes="+planes.Count;
         return false;
     }
 
@@ -523,6 +524,11 @@ internal static class AddressFacadeMount
     internal static Coverage Cover(IReadOnlyList<Triangle> triangles,Vector2 center,bool allowBoardJoints=false)
     {
         if(!HasMountSupport(triangles,center,allowBoardJoints))return new(false,0,"","unsupported boundary or fastener");
+        return CoverInterior(triangles,center,allowBoardJoints);
+    }
+
+    private static Coverage CoverInterior(IReadOnlyList<Triangle> triangles,Vector2 center,bool allowBoardJoints)
+    {
         var rect=Rectangle(center,HalfWidth,HalfHeight);
         var remaining=new List<List<Vector2>>{rect};
         foreach(var triangle in triangles)

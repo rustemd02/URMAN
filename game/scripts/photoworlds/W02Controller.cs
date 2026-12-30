@@ -101,7 +101,8 @@ public partial class W02Controller : Node3D
     private Node3D? _suAnasy;
     private MeshInstance3D? _looseBoard;
     private MeshInstance3D? _boardMark;
-    private readonly List<MeshInstance3D> _encounterRings = [];
+    private readonly List<(MeshInstance3D Crest, Vector3 Source)> _encounterRings = [];
+    private ShaderMaterial _postReflection = null!;
     private bool _boardLifted;
     private bool _encounterWasResolved;
     private bool _reedCurtainOpened;
@@ -151,25 +152,8 @@ public partial class W02Controller : Node3D
         if (InspectingDampPrint && _raisedDampPrint!.GetParent() is FirstPersonController reader
             && reader.GlobalPosition.DistanceSquaredTo(ToGlobal(_exitPrintWitness)) > 3.5f * 3.5f)
             _raisedDampPrint.Dismiss();
-        var dt = (float)delta;
-
         ProcessEncounterPresentation(delta);
-
-        if (!_encounterCurrentRingsCalming && !EncounterModalOpen())
-        {
-            if (!CurrentPlayerUsesReducedMotion()) _ringClock += dt;
-            for (var index = 0; index < _encounterRings.Count; index++)
-            {
-                var ring = _encounterRings[index];
-                if (!GodotObject.IsInstanceValid(ring)) continue;
-                var cycle = Mathf.PosMod(_ringClock * 0.22f + index * 0.37f, 1f);
-                var scale = Mathf.Lerp(0.5f, 2.6f, cycle);
-                ring.Scale = new Vector3(scale, 1f, scale);
-                if (ring.MaterialOverride is StandardMaterial3D material)
-                    material.AlbedoColor = new Color(material.AlbedoColor,
-                        .56f * Mathf.SmoothStep(0f, .12f, cycle) * (1f - cycle));
-            }
-        }
+        UpdateEncounterRipples((float)delta);
     }
 
     public override void _PhysicsProcess(double delta)
@@ -251,8 +235,8 @@ public partial class W02Controller : Node3D
             target.SetPresentationEnabled(visible && !alreadyCommitted
                 && (!ReferenceEquals(target, _reflectionTarget) || !_reflectionComparisonActive));
         }
-        foreach (var ring in _encounterRings)
-            if (GodotObject.IsInstanceValid(ring)) ring.Visible = visible && projection?.EncounterResolved != true;
+        foreach (var (ring, _) in _encounterRings)
+            if (GodotObject.IsInstanceValid(ring)) ring.Visible = visible;
 
         if (projection is null)
         {
@@ -680,7 +664,8 @@ public partial class W02Controller : Node3D
             float bay = length(from_posts - along_glare * clamp(dot(from_posts, along_glare), 0.0, 3.8));
             float shelter = 1.0 - smoothstep(2.4, 5.6,
                 min(bay, min(distance(p, vec2(32.4, 84.9)), distance(p, vec2(32.8, 65.8)))));
-            float detail = (1.0 - shelter) * (1.0 - smoothstep(0.055, 0.24, length(fwidth(p))));
+            float lee = 1.0 - smoothstep(2.4, 5.6, bay);
+            float detail = (1.0 - shelter + .30 * lee) * (1.0 - smoothstep(0.055, 0.24, length(fwidth(p))));
             // Bend the wave fronts with the slower current. The gust pattern
             // breaks up long highlights and leaves patches of quieter water.
             vec2 q = p + 0.21 * sin(p.yx * vec2(1.9, 2.4) + t * vec2(1.1, -0.8));
@@ -702,7 +687,9 @@ public partial class W02Controller : Node3D
             vec3 bank = vec3(0.033, 0.085, 0.045) * (0.65 + broad_ripple);
             vec3 reflection = mix(bank, sky_color, open_sky);
             float shelf = clamp(0.10 + 0.72 * shallows + 0.20 * broad_ripple, 0.0, 1.0);
-            ALBEDO = mix(mix(deep_color, shelf_color, shelf), reflection, fresnel * 0.74);
+            vec3 bottom = mix(deep_color, shelf_color, shelf);
+            bottom += lee * (vec3(.11, .073, .005) * broad_ripple + vec3(.24, .20, .09) * chop.y);
+            ALBEDO = mix(bottom, reflection, fresnel * 0.74);
             ALPHA = clamp(alpha_base + fresnel * alpha_fresnel - 0.15 * shallows - 0.13 * shelter, 0.0, 0.94);
             ROUGHNESS = mix(0.36, 0.24, detail) + 0.12 * shelter;
             SPECULAR = mix(0.34, 0.045, shelter);
@@ -770,9 +757,62 @@ public partial class W02Controller : Node3D
 
         // The source composition: chipped left post, two standing posts and a
         // diagonal board, with the old approach kept outside the frame to the left.
-        var chippedPost = WaterPost("ReflectionPostChipped", 6.18f, 33.0f, 0.72f, chipped: true);
-        var midPost = WaterPost("ReflectionPostMid", 5.8f, 32.3f, 0.55f);
-        var outerPost = WaterPost("ReflectionPostOuter", 5.42f, 31.6f, 0.66f);
+        // Keep the nominal cylinders and beam for the reflected geometry.
+        // Only the sunlit originals lose fibres at the cut face.
+        var timber = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            uniform sampler2D wood : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+            uniform float river_y;
+            uniform float half_length;
+            instance uniform float post_height = 0.0;
+            varying vec3 stock;
+            varying vec3 face;
+            varying float above;
+            void vertex() {
+                stock = VERTEX;
+                face = NORMAL;
+                if (post_height > 0.0) {
+                    float rim = step(post_height * .5 - .001, stock.y) * smoothstep(.03, .078, length(stock.xz));
+                    float nick = sin(stock.x * 127.0 + stock.z * 68.0 + MODEL_MATRIX[3].x * 9.0);
+                    VERTEX.y -= rim * (.004 + .019 * max(nick, 0.0));
+                } else {
+                    float tip = step(half_length - .001, abs(stock.z));
+                    float splinter = .5 + .5 * sin(stock.x * 151.0 + stock.z * 5.0);
+                    VERTEX.z -= sign(stock.z) * tip * (.003 + .026 * splinter * splinter);
+                    float edge = step(.109, abs(stock.x)) * step(.032, stock.y);
+                    VERTEX.y -= edge * (.004 + .008 * max(sin(stock.z * 47.0 + stock.x * 30.0), 0.0));
+                }
+                above = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y - river_y;
+            }
+            void fragment() {
+                // Leave a centimetre of overlap at the surface. The mirror
+                // has its own material and supplies the submerged silhouette.
+                if (post_height > 0.0 && above < -.01) discard;
+                vec2 uv;
+                float cut;
+                if (post_height > 0.0) {
+                    float depth = post_height * .5 - stock.y;
+                    uv = vec2(.54 - depth * .81 + post_height * .68,
+                        .402 + dot(stock.xz, vec2(.39, .59)));
+                    cut = max(face.y, 1.0 - smoothstep(.003, .026, depth));
+                } else {
+                    uv = vec2(.5 + stock.z * .52, abs(face.y) > .5 ? .583 + stock.x * .64 : .77 + stock.y);
+                    cut = max(abs(face.z), 1.0 - smoothstep(.002, .025, half_length - abs(stock.z)));
+                }
+                vec3 grain = texture(wood, uv).rgb;
+                float damp = 1.0 - smoothstep(.012, .21, above + (grain.g - .18) * .28);
+                vec3 dry = grain * mix(vec3(1.04, .98, .93), vec3(1.43, 1.24, 1.02), cut);
+                ALBEDO = dry * mix(vec3(1.0), vec3(.38, .48, .43), damp);
+                ROUGHNESS = mix(.86, .47, damp);
+                SPECULAR = mix(.15, .32, damp);
+            }
+            """ } };
+        if (WetPostMaterial() is ShaderMaterial wood)
+            timber.SetShaderParameter("wood", wood.GetShaderParameter("albedo_texture"));
+        timber.SetShaderParameter("river_y", _world.ToGlobal(Vector3.Up * WaterLevel).Y);
+        var chippedPost = WaterPost("ReflectionPostChipped", 6.18f, 33.0f, 0.72f, timber, chipped: true);
+        var midPost = WaterPost("ReflectionPostMid", 5.8f, 32.3f, 0.55f, timber);
+        var outerPost = WaterPost("ReflectionPostOuter", 5.42f, 31.6f, 0.66f, timber);
         Vector3 PostTop(MeshInstance3D post) => post.Position
             + post.Basis.Y * (((CylinderMesh)post.Mesh).Height * 0.5f);
         var boardStart = PostTop(chippedPost);
@@ -780,19 +820,45 @@ public partial class W02Controller : Node3D
         var boardDirection = boardEnd - boardStart;
         var boardBasis = Basis.LookingAt(boardDirection.Normalized(), Vector3.Up);
         const float boardThickness = 0.065f;
+        var boardLength = boardDirection.Length() + .16f;
+        timber.SetShaderParameter("half_length", boardLength * .5f);
         var board = new MeshInstance3D
         {
             Name = "ReflectionDiagonalBoard",
-            Mesh = new BoxMesh { Size = new Vector3(0.22f, boardThickness, boardDirection.Length() + 0.16f) },
+            Mesh = new BoxMesh { Size = new Vector3(0.22f, boardThickness, boardLength),
+                SubdivideWidth = 10, SubdivideDepth = 35 },
             Transform = new Transform3D(boardBasis,
                 (boardStart + boardEnd) * 0.5f + boardBasis.Y * (boardThickness * 0.5f)),
-            MaterialOverride = WetPostMaterial()
+            MaterialOverride = timber
         };
         _world!.AddChild(board);
 
         // The reflection tableau: the same supports and the hidden old-approach
         // line read only under the water surface, aligned to the R03 view.
-        var reflected = Snowless("8fa694", "wood_cut");
+        // Disturb only the reflected wood, at the point where each sightline
+        // crosses the surface. The drowned walkway is a real object below it.
+        _postReflection = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode unshaded, world_vertex_coords, cull_disabled;
+            uniform float river_y;
+            uniform float clock;
+            varying float gleam;
+            void vertex() {
+                vec3 ray = CAMERA_POSITION_WORLD - VERTEX;
+                float depth = max(0.0, river_y - VERTEX.y);
+                vec2 at = VERTEX.xz + ray.xz * depth / max(.1, ray.y);
+                float a = dot(at, vec2(19.0, -31.0)) - 2.8 * clock;
+                float b = dot(at, vec2(-44.0, 27.0)) + 3.4 * clock + .7 * sin(a);
+                float ripple = sin(a) + .62 * sin(b) + .29 * cos(2.3 * b);
+                vec2 across = vec2(-ray.z, ray.x) / max(.1, length(ray.xz));
+                VERTEX.xz += across * ripple * depth * .093;
+                gleam = smoothstep(.1, .6, depth) * (.56 + .4 * cos(b));
+            }
+            void fragment() {
+                ALBEDO = mix(vec3(.026, .035, .028), vec3(.24, .28, .18), gleam);
+            }
+            """ } };
+        _postReflection.SetShaderParameter("river_y", _world.ToGlobal(Vector3.Up * WaterLevel).Y);
         float Mirrored(float top) => WaterLevel - (top - WaterLevel);
         MeshInstance3D MirrorPost(string name, MeshInstance3D source)
         {
@@ -810,11 +876,11 @@ public partial class W02Controller : Node3D
                     TopRadius = Mathf.Lerp(sourceMesh.TopRadius, sourceMesh.BottomRadius, length / sourceMesh.Height),
                     BottomRadius = sourceMesh.TopRadius,
                     Height = length,
-                    RadialSegments = 6
+                    RadialSegments = sourceMesh.RadialSegments, Rings = 27
                 },
                 Transform = new Transform3D(Basis.Identity.Rotated(Vector3.Up, Mathf.Pi) * source.Basis,
                     (waterline + mirroredTop) * 0.5f),
-                MaterialOverride = reflected,
+                MaterialOverride = _postReflection,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             };
             _world.AddChild(post);
@@ -831,25 +897,27 @@ public partial class W02Controller : Node3D
             Transform = new Transform3D(
                 Basis.LookingAt(new Vector3(boardDirection.X, -boardDirection.Y, boardDirection.Z).Normalized(), Vector3.Up),
                 new Vector3(board.Position.X, Mirrored(board.Position.Y), board.Position.Z)),
-            MaterialOverride = reflected,
+            MaterialOverride = _postReflection,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
 
         // The hidden line: the old approach the winter eyes never saw. It runs
         // toward the ruined piles and stays below the surface entirely.
+        var drownedWood = Snowless("514d38", "wood_fence");
         var firstHead = new Vector3(5f, WaterLevel - .08f, 33.2f);
         var headStep = new Vector3(.42f, -.04f, .78f);
         for (var step = 0; step < 5; step++)
         {
             var head = firstHead + headStep * step;
-            var length = 0.62f + 0.05f * step;
             var tilt = Basis.Identity.Rotated(Vector3.Back, Mathf.DegToRad(-4f + step * 2f));
+            var bed = _meadowGround!(new(head.X, head.Z));
+            var length = (head.Y - bed + .3f) / tilt.Y.Y;
             var hiddenPile = new MeshInstance3D
             {
                 Name = $"HiddenApproachPile{step + 1}",
                 Mesh = new CylinderMesh { TopRadius = 0.08f, BottomRadius = 0.10f, Height = length, RadialSegments = 10 },
                 Transform = new Transform3D(tilt, head - tilt.Y * (length * .5f)),
-                MaterialOverride = reflected,
+                MaterialOverride = drownedWood,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             };
             _world.AddChild(hiddenPile);
@@ -864,7 +932,7 @@ public partial class W02Controller : Node3D
             Name = "HiddenApproachWalkway",
             Mesh = new BoxMesh { Size = new Vector3(.23f, .05f, headStep.Length() * 4f + .2f) },
             Transform = new Transform3D(slope, firstHead + headStep * 2f + slope.Y * .024f),
-            MaterialOverride = reflected,
+            MaterialOverride = drownedWood,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         _world.AddChild(approachReflection);
@@ -873,7 +941,7 @@ public partial class W02Controller : Node3D
         {
             var plank = RuralPropGeometry.Block(_world, "DrownedTread",
                 new Vector3(.76f + .12f * Mathf.Cos(offset * 5f), .04f, .19f),
-                firstHead + headStep * offset + slope.Y * .069f, reflected, .005f);
+                firstHead + headStep * offset + slope.Y * .069f, drownedWood, .005f);
             plank.Basis = slope * Basis.Identity.Rotated(Vector3.Up, .05f * Mathf.Sin(offset * 6f));
             plank.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             _reflectionClueMeshes.Add(plank);
@@ -948,8 +1016,8 @@ public partial class W02Controller : Node3D
         }
         AddPhotoReeds("ReflectionReedTall", new Vector3(6.9f, 0f, 34.1f), 1.15f, 6, 77);
         AddPhotoReeds("ReflectionReedShort", new Vector3(4.6f, 0f, 31.2f), 0.65f, 5, 78);
-        _reflectionClueMaterial = reflected;
-        _reflectionDiscoveredClueMaterial = Snowless("b9c7a7", "wood_cut");
+        _reflectionClueMaterial = drownedWood;
+        _reflectionDiscoveredClueMaterial = Snowless("ab9867", "wood_fence");
     }
 
     private void BuildReedTurn()
@@ -1372,8 +1440,41 @@ public partial class W02Controller : Node3D
         }
 
         _boardRest = new Transform3D(rest, centre + Vector3.Up * (planksTop + cleatHeight + BoardHalfThickness));
-        var looseWood = PainterlyMaterialLibrary.WithoutSnow(
-            PainterlyMaterialLibrary.ForLocalWoodPiece("8d8064", Vector3.Zero));
+        // Use the knot in the first full strip of the deck atlas. The mark
+        // faces down, so turn its coordinates back into the board's frame.
+        var looseWood = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            uniform sampler2D timber : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+            instance uniform vec3 mark_origin = vec3(0.0);
+            varying vec3 stock;
+            void vertex() {
+                stock = mark_origin.y < 0.0 ? mark_origin + VERTEX * vec3(1.0, -1.0, -1.0) : VERTEX;
+            }
+            void fragment() {
+                vec2 uv = vec2(.5 + .74 * stock.z, .247 + .63 * (stock.x + .26 * stock.y));
+                vec3 grain = texture(timber, uv).rgb;
+                float pore = 1.0 - smoothstep(.08, .27, grain.r);
+                float ends = smoothstep(.45, .59, abs(stock.z) + .038 * pore);
+                vec3 resin = grain * vec3(1.09, .69, .43) * (1.0 - .28 * ends);
+                float wet = 0.0;
+                if (mark_origin.y < 0.0) {
+                    // The damp front runs farther down open fibres, with
+                    // separate broken tongues at each end of the contact.
+                    float z = stock.z - mark_origin.z;
+                    float x = stock.x + .009 * sin(18.0 * z) - .006;
+                    float strand = sin(282.0 * stock.x + 2.4 * sin(64.0 * stock.x) + 4.0 * z);
+                    float reach = .164 + .083 * pore + .045 * strand + .032 * sin(78.0 * x);
+                    float width = .036 + .024 * pore + .008 * sin(31.0 * z);
+                    wet = (1.0 - smoothstep(width - .014, width, abs(x)))
+                        * (1.0 - smoothstep(reach - .052, reach, abs(z)));
+                }
+                ALBEDO = resin * mix(vec3(1.0), vec3(.19, .37, .49), wet);
+                ROUGHNESS = mix(.62 + .14 * pore, .22, wet);
+                SPECULAR = mix(.29, .55, wet);
+            }
+            """ } };
+        if (DeckMaterial() is ShaderMaterial wood)
+            looseWood.SetShaderParameter("timber", wood.GetShaderParameter("albedo_texture"));
         var board = RuralPropGeometry.Block(_world!, "FarPierLooseBoard",
             new(BoardHalfWidth * 2f, BoardHalfThickness * 2f, 1.15f), _boardRest.Origin, looseWood, .003f);
         board.Transform = _boardRest;
@@ -1386,24 +1487,11 @@ public partial class W02Controller : Node3D
             Position = new(0f, -BoardHalfThickness - .0006f, .025f),
             RotationDegrees = new(180f, 0f, 0f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            MaterialOverride = new StandardMaterial3D
-            {
-                AlbedoTexture = new GradientTexture2D
-                {
-                    Width = 48, Height = 96, Fill = GradientTexture2D.FillEnum.Radial,
-                    FillFrom = new(.43f, .52f), FillTo = new(.86f, .52f),
-                    Gradient = new Gradient
-                    {
-                        Offsets = [0f, .62f, .84f, 1f],
-                        Colors = [new Color("182c32af"), new Color("28362b8c"), new Color("151f19ba"), new Color("1b271e00")]
-                    }
-                },
-                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                Roughness = .24f, MetallicSpecular = .62f
-            },
+            MaterialOverride = looseWood,
             Visible = false
         };
         board.AddChild(mark);
+        mark.SetInstanceShaderParameter("mark_origin", mark.Position);
         _boardMark = mark;
     }
 
@@ -1597,10 +1685,15 @@ public partial class W02Controller : Node3D
     private void BuildBankRushes()
     {
         var sprays = ReedSprays(close: false);
+        var nearSprays = ReedSprays(close: true);
         var material = ReedLeafMaterial();
         var groundAt = _meadowGround!;
         var random = new Random(20261018);
         List<(Transform3D, Color)>[] plants = [new(), new(), new()];
+        List<(Transform3D, Color)>[] nearPlants = [new(), new(), new()];
+        // Only the landward fringe between the photo stand and the bend
+        // passes close to the camera. At most 32 × 180 extra triangles.
+        var nearRemaining = 32;
 
         void Patch(Vector2 bank, Vector2 along, Vector2 water, float low, float high, float baseHeight)
         {
@@ -1636,7 +1729,9 @@ public partial class W02Controller : Node3D
                 var basis = Basis.Identity.Rotated(Vector3.Up, random.NextSingle() * Mathf.Tau)
                     .Scaled(new Vector3(spread, rise, spread));
                 var tint = new Color(.71f + dry * .29f, .8f + random.NextSingle() * .2f, .94f - dry * .31f);
-                plants[variant].Add((new Transform3D(basis, foot), tint));
+                var close = nearRemaining > 0 && SampleSegment(RouteNodes[3], RouteNodes[4], p.X, p.Y).Distance <= 3.8f;
+                if (close) nearRemaining--;
+                (close ? nearPlants : plants)[variant].Add((new Transform3D(basis, foot), tint));
             }
         }
 
@@ -1669,7 +1764,10 @@ public partial class W02Controller : Node3D
             Patch(end + forward * s, forward, river, -1.5f, 1.5f, 1.22f);
 
         for (var i = 0; i < plants.Length; i++)
+        {
             AddReedClump(_world!, $"BankRushes{i}", sprays[i], material, plants[i], shadows: false);
+            AddReedClump(_world!, $"BankRushesNear{i}", nearSprays[i], material, nearPlants[i], shadows: false);
+        }
         BuildLandMeadowFringe();
     }
 
@@ -1755,11 +1853,18 @@ public partial class W02Controller : Node3D
         CullMode = BaseMaterial3D.CullModeEnum.Disabled
     };
 
-    private static ArrayMesh[] ReedSprays(bool close) =>
-        [ReedSpray(0, close), ReedSpray(1, close), ReedSpray(2, close)];
+    private ArrayMesh[]? _foldedReeds;
+
+    private ArrayMesh[] ReedSprays(bool close)
+    {
+        if (close && _foldedReeds is not null) return _foldedReeds;
+        ArrayMesh[] sprays = [ReedSpray(0, close), ReedSpray(1, close), ReedSpray(2, close)];
+        if (close) _foldedReeds = sprays;
+        return sprays;
+    }
 
     // Root, narrow sheath, arching blades and an occasional branching seed
-    // head share one opaque surface. Only the moving bundles need folded leaves.
+    // head share one opaque surface. The curtain and near bank share folded leaves.
     private static ArrayMesh ReedSpray(int variant, bool close)
     {
         using var surface = new SurfaceTool();
@@ -1804,8 +1909,9 @@ public partial class W02Controller : Node3D
         }
 
         var blades = close ? 12 : 8;
-        var sections = close ? 5 : 3;
-        var stride = close ? 3 : 2;
+        // Spend the close mesh on the silhouette at eye level. Edge normals
+        // model the fold without a third row of vertices down each blade.
+        var sections = close ? 9 : 3;
         for (var blade = 0; blade < blades; blade++)
         {
             var basal = blade < blades / 2;
@@ -1835,23 +1941,17 @@ public partial class W02Controller : Node3D
                 if (step == sections)
                 {
                     Point(centre, normal, tipColor);
-                    for (var edge = 0; edge < stride - 1; edge++)
-                        Face(start - stride + edge, start, start - stride + edge + 1);
+                    Face(start - 2, start, start - 1);
                     continue;
                 }
                 var cross = (side + normal * (twist * t)).Normalized();
                 var wing = cross * (width * (.3f + 3f * t) * (1f - t));
                 var tint = baseColor.Lerp(pigment, Mathf.Min(1f, 2.5f * t));
                 Point(centre - wing, (normal - cross * .32f).Normalized(), tint.Darkened(.09f));
-                if (close) Point(centre + normal * .004f, normal, tint.Lerp(tipColor, .25f));
                 Point(centre + wing, (normal + cross * .32f).Normalized(), tint);
                 if (step == 0) continue;
-                for (var edge = 0; edge < stride - 1; edge++)
-                {
-                    var previous = start - stride + edge;
-                    Face(previous, start + edge, previous + 1);
-                    Face(previous + 1, start + edge, start + edge + 1);
-                }
+                Face(start - 2, start, start - 1);
+                Face(start - 1, start, start + 1);
             }
         }
 
@@ -1934,13 +2034,76 @@ public partial class W02Controller : Node3D
             || Mathf.Abs(farBounds.Position.Y) > .0001f
             || Mathf.Abs(farBounds.Size.X - farBounds.Size.Z) > .0001f)
             throw new InvalidOperationException("W02 far willow lost its rooted square crosscard envelope.");
-        // The atlas has 1% transparent headroom above the source's visible top.
-        var visibleSourceHeight = farBounds.Size.Y / 1.01f;
-        // On the small mip levels a trunk covers less than half a texel.
-        // Adjust only this batch's cutout, keeping the shared atlas intact.
-        var cutout = (StandardMaterial3D)farMesh.SurfaceGetMaterial(0).Duplicate();
-        cutout.AlphaScissorThreshold = .24f;
-        cutout.VertexColorUseAsAlbedo = true;
+        // Light both atlas views as one rounded crown. The flat card normals
+        // otherwise produce a bright wedge wherever the two planes cross.
+        var cutout = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode cull_disabled, diffuse_lambert_wrap;
+            uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
+            uniform float card_radius;
+            varying vec3 crown_normal;
+            void vertex() {
+                UV.y *= COLOR.a;
+                vec2 eye = CAMERA_POSITION_WORLD.xz - MODEL_MATRIX[3].xz;
+                eye /= max(.001, length(eye));
+                vec2 side = vec2(eye.y, -eye.x);
+                vec2 offset = (mat3(MODEL_MATRIX) * vec3(VERTEX.x, 0.0, VERTEX.z)).xz;
+                float radius = card_radius * max(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[2].xyz));
+                vec2 arc = eye * .82 + side * dot(offset, side) / radius;
+                crown_normal = mat3(VIEW_MATRIX) * vec3(arc.x, 1.08 - 2.7 * UV.y, arc.y);
+            }
+            void fragment() {
+                vec4 leaf = texture(atlas, UV);
+                ALPHA = leaf.a;
+                ALPHA_SCISSOR_THRESHOLD = .24;
+                NORMAL = normalize(crown_normal);
+                ALBEDO = leaf.rgb * COLOR.rgb * (1.06 - .32 * smoothstep(.08, .53, UV.y));
+                ROUGHNESS = .94;
+                SPECULAR = .1;
+            }
+            """ } };
+        var atlas = ((StandardMaterial3D)farMesh.SurfaceGetMaterial(0)).AlbedoTexture;
+        cutout.SetShaderParameter("atlas", atlas);
+        cutout.SetShaderParameter("card_radius", farBounds.Size.X * .5f);
+        // Project each mirrored crown onto the river itself. The bed otherwise
+        // hides the virtual image, and a second camera would redraw the whole bank.
+        var mirror = new ShaderMaterial { RenderPriority = 1, Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled;
+            uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
+            uniform float river_y;
+            varying vec3 projected;
+            varying vec2 surface;
+            varying flat float half_atlas;
+            void vertex() {
+                half_atlas = abs(VERTEX.x) > abs(VERTEX.z) ? 0.0 : 0.5;
+                vec3 tree = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+                float eye = max(.01, CAMERA_POSITION_WORLD.y - river_y);
+                float k = eye / (eye + max(.0, tree.y - river_y));
+                surface = mix(CAMERA_POSITION_WORLD.xz, tree.xz, k);
+                // Keep the original perspective across the two triangles of each card.
+                projected = vec3(UV.x, UV.y * COLOR.a, 1.0) * k;
+                POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(surface.x, river_y, surface.y, 1.0);
+            }
+            void fragment() {
+                vec2 uv = projected.xy / projected.z;
+                vec2 dx = dFdx(uv), dy = dFdy(uv);
+                float span = length(surface - CAMERA_POSITION_WORLD.xz);
+                float wave = dot(surface, vec2(5.3, -3.2)) - TIME * 1.15;
+                float chop = sin(wave + 2.4 * sin(dot(surface, vec2(1.3, .7)) + TIME * .46));
+                float detail = 1.0 - smoothstep(.16, .95, length(fwidth(surface)));
+                vec2 shift = vec2(.011 * chop, .037 * sin(wave * .73 + chop)) * detail;
+                uv.x = clamp(uv.x + shift.x, half_atlas + .012, half_atlas + .488);
+                uv.y += shift.y;
+                vec4 leaf = textureGrad(atlas, uv, dx, dy);
+                float shade = smoothstep(7.0, 15.0, span) * (.36 + .13 * chop * detail);
+                ALBEDO = vec3(.024, .061, .054) + leaf.rgb * COLOR.rgb * .17;
+                ALPHA = leaf.a * shade * smoothstep(.0, .08, uv.y);
+            }
+            """ } };
+        mirror.SetShaderParameter("atlas", atlas);
+        mirror.SetShaderParameter("river_y", _world!.ToGlobal(Vector3.Up * WaterLevel).Y);
+        cutout.NextPass = mirror;
         var zs = FloodplainRows();
         const int willowLimit = 120;
         var willowPlacements = new List<(Transform3D Pose, Color Tint)>(willowLimit);
@@ -1968,40 +2131,60 @@ public partial class W02Controller : Node3D
             if (ground < WaterLevel + .45f) return;
             var yaw = Range(0f, Mathf.Tau);
             var horizontal = height * spread * Range(.77f, 1.21f) / farBounds.Size.X;
+            // Keep the low thickets dense. Expose different lengths of bole
+            // on mature trees without advancing the placement random stream.
+            var crop = spread > 1.7f || height < 3.6f ? .56f : .73f + .09f * Mathf.Sin(2.19f * x + 1.07f * z);
+            var visibleSourceHeight = farBounds.Size.Y * (1f - .01f / (1.01f * crop));
             var basis = new Basis(Vector3.Up, yaw) * Basis.FromScale(
                 new Vector3(horizontal, height / visibleSourceHeight, horizontal * Range(.77f, 1.14f)));
             var tint = new Color(.64f, .77f, .69f).Lerp(new Color(1f, .98f, .76f), Range(0, 1));
+            tint.A = crop; // Opacity comes entirely from the atlas.
             willowPlacements.Add((new Transform3D(basis, new Vector3(x, ground - .16f, z)), tint));
         }
 
-        // One or two uneven stands on each bend. Leave open water views
-        // between them, with lower young trees around the older crowns.
-        Vector2[] bends =
-        [
-            new(-14f, -57f), new(-48f, -34f), new(-57f, -9f), new(-57f, 23f),
-            new(-43f, 52f), new(-24f, 76f), new(-10f, 96f), new(2f, 118f),
-            new(23f, 142f), new(44f, 162f), new(77f, 175f)
-        ];
-        for (var leg = 1; leg < bends.Length; leg++)
+        // The mature trees follow the shoulder of each bend. Short broad
+        // clumps climb from the lip in front, breaking up the bases of the
+        // taller crowns; the two layers separate as the player walks the pier.
+        void Grove(Vector2 start, Vector2 end, float height, int count)
         {
-            var a = bends[leg - 1];
-            var b = bends[leg];
-            var inland = new Vector2(a.Y - b.Y, b.X - a.X).Normalized();
-            var count = leg % 3 == 1 ? 1 : 2;
-            for (var stand = 0; stand < count; stand++)
+            var along = (end - start).Normalized();
+            var inland = new Vector2(-along.Y, along.X);
+            var crest = Range(.24f, .76f);
+            for (var i = 0; i < count; i++)
             {
-                var site = a.Lerp(b, (stand + Range(.19f, .81f)) / count) + inland * Range(2f, 15f);
-                var height = Range(4.6f, 9.3f);
-                Plant(site, height, 4.8f);
-                var phase = Range(0, Mathf.Tau);
-                var neighbours = farRandom.Next(2, 6);
-                for (var j = 0; j < neighbours; j++)
-                {
-                    var offset = Vector2.FromAngle(phase + j * 2.4f) * Range(3.4f, 8.6f);
-                    Plant(site + offset, height * Range(.36f, .88f), 3.3f);
-                }
+                var t = (i + Range(.08f, .92f)) / count;
+                var site = start.Lerp(end, t);
+                var crown = height * (1f - .74f * Mathf.Abs(t - crest)) * Range(.78f, 1.12f);
+                Plant(site + inland * Range(-1.6f, 5.3f), crown, 2.1f, Range(1.11f, 1.49f));
+                if (i % 2 == 0)
+                    Plant(site - inland * Range(3.5f, 6.7f) + along * Range(-2f, 2f),
+                        Range(2.4f, 4.6f), 1.8f, Range(1.8f, 2.7f));
             }
         }
+
+        Grove(new(-10, -62), new(-36, -51), 7.6f, 4);
+        Grove(new(-50, -37), new(-64, -14), 9.2f, 6);
+        Grove(new(-66, -6), new(-64, 14), 10.5f, 5);
+        Grove(new(-65, 23), new(-57, 41), 7.3f, 4);
+        Grove(new(-55, 52), new(-35, 73), 10.7f, 7);
+        Grove(new(-32, 74), new(-22, 91), 8.2f, 6);
+        Grove(new(-20, 94), new(-12, 103), 6.1f, 4);
+        // Keep the low saddle opposite the sunlit water at R06.
+        Grove(new(-5, 124), new(12, 138), 9.5f, 5);
+        Grove(new(23, 151), new(37, 167), 8.1f, 3);
+        Grove(new(43, 173), new(74, 180), 9.4f, 3);
+
+        // Low growth just above the waterline on the far side of the channel.
+        (float X, float Z, float Height)[] thickets =
+        [
+            (-51f, 38f, 2.1f), (-47f, 43f, 2.9f), (-45f, 46f, 1.8f),
+            (-35f, 64f, 2.7f), (-33f, 67f, 3.3f), (-30f, 70f, 1.9f),
+            (-18f, 81f, 3.1f), (-15f, 83f, 2.1f), (-12f, 87f, 3.5f),
+            (-9f, 96f, 2.8f), (-6f, 101f, 2.2f), (-3f, 105.5f, 1.8f),
+            (1.5f, 116f, 1.7f), (0f, 119f, 2.7f)
+        ];
+        foreach (var (x, z, height) in thickets)
+            Plant(new(x, z), height, 1.5f, 2.45f);
 
         // The meadow side is visible at a grazing angle from the far pier.
         // Separate trunks in depth and leave the print's sightline open.
@@ -2025,11 +2208,7 @@ public partial class W02Controller : Node3D
             (126f, 55f, 5.7f), (126f, 58f, 2.7f),
             (132f, 78f, 3.1f), (138f, 80f, 4.4f), (132f, 82f, 2.6f),
             (114f, 106f, 2.1f), (120f, 108f, 3.6f), (114f, 109f, 2.8f),
-            (120f, 111f, 4.7f), (120f, 113f, 2.4f),
-
-            (-57f, 37f, 2.1f), (-54f, 39f, 3.4f), (-57f, 42f, 4.2f), (-54f, 43f, 2.3f),
-            (-39f, 66f, 2.6f), (-36f, 67f, 3.3f), (-36f, 70f, 4.3f), (-33f, 72f, 1.8f),
-            (10.5f, 141f, 2.2f), (12f, 144f, 3.7f), (15f, 144f, 2.9f), (16.5f, 146f, 1.9f)
+            (120f, 111f, 4.7f), (120f, 113f, 2.4f)
         ];
         foreach (var (x, z, height) in copses)
             Plant(new(x, z), height, 1.5f, height < 3.5f ? 1.45f : 1.05f);
@@ -2054,7 +2233,7 @@ public partial class W02Controller : Node3D
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
         GD.Print($"w02-horizon-willows: instances={willowPlacements.Count} triangles={willowPlacements.Count * 4} "
-            + $"maxInstances={willowLimit} maxTriangles={willowLimit * 4} batches=1 surfaces=1 shadows=off");
+            + $"maxInstances={willowLimit} maxTriangles={willowLimit * 4} batches=1 surfaces=1 shadows=off reflectionPass=1");
         BuildFarBankBackdrop(zs);
         BuildEastEdgeContinuation(zs);
     }
@@ -2273,15 +2452,17 @@ public partial class W02Controller : Node3D
         ReadOnlySpan<float> radii = [.333f, .352f, .371f, .38f, .4f];
         ReadOnlySpan<Color> colors =
         [
-            new(.03f, .10f, .11f, 0), new(.02f, .07f, .09f, .72f),
-            new(.54f, .72f, .66f, .32f), new(.95f, 1f, .91f, 1f), new(.63f, .82f, .75f, 0)
+            new(.03f, .10f, .11f, 0), new(.02f, .07f, .09f, .35f),
+            new(.54f, .72f, .66f, .23f), new(.95f, 1f, .91f, .72f), new(.63f, .82f, .75f, 0)
         ];
         for (var i = 0; i <= steps; i++)
         {
             var angle = (i % steps) * Mathf.Tau / steps;
             var axis = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
-            var drift = .009f * Mathf.Sin(3f * angle) + .004f * Mathf.Sin(7f * angle);
-            var glint = Mathf.Clamp(.66f + .27f * Mathf.Sin(5f * angle) + .23f * Mathf.Cos(3f * angle), 0f, 1f);
+            var drift = .012f * Mathf.Sin(3f * angle) + .006f * Mathf.Sin(7f * angle)
+                + .003f * Mathf.Sin(13f * angle);
+            var glint = Mathf.SmoothStep(.35f, .9f, .48f + .34f * Mathf.Sin(5f * angle)
+                + .28f * Mathf.Cos(3f * angle) + .16f * Mathf.Sin(11f * angle));
             for (var j = 0; j < radii.Length; j++)
             {
                 surface.SetColor(new Color(colors[j], colors[j].A * glint));
@@ -2302,14 +2483,13 @@ public partial class W02Controller : Node3D
         var presence = new WaterKeeper
         {
             Name = "SuAnasyPresence",
-            Position = new Vector3(31.2f, EncounterPresenceRestY, 85.6f)
+            Position = AnswerAtWater with { Y = EncounterPresenceRestY }
         };
         presence.Build(this);
         _world!.AddChild(presence);
         _suAnasy = presence;
 
-        // The first movement is part of the current: pale rings crossing the
-        // far pier until the answer arrives.
+        // The first ripples stir under the loose board.
         var ringRandom = new Random(20261021);
         var crest = WaterCrest();
         for (var ring = 0; ring < 3; ring++)
@@ -2335,7 +2515,7 @@ public partial class W02Controller : Node3D
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             };
             _world.AddChild(mesh);
-            _encounterRings.Add(mesh);
+            _encounterRings.Add((mesh, mesh.Position));
         }
     }
 
@@ -2589,6 +2769,76 @@ public partial class W02Controller : Node3D
         });
     }
 
+    private Material? _deckPlankFinish;
+
+    // The treads run along local X, including on the bends. The wood atlas
+    // already has painted joints: take just one intact strip per real plank.
+    private static Material PlankFinish(Material deckMaterial)
+    {
+        if (deckMaterial is not ShaderMaterial source || !source.GetShaderParameter("has_albedo_texture").AsBool())
+            return deckMaterial;
+        var material = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            uniform sampler2D timber : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+            varying vec2 grain_uv;
+            varying vec3 board;
+            void vertex() {
+                float span = VERTEX.x * INSTANCE_CUSTOM.w;
+                float cut = INSTANCE_CUSTOM.x;
+                float along = (cut < .5 ? -span : span) * .78 + .41 + .18 * fract(cut * 2.0);
+                float across = VERTEX.z + (VERTEX.y - .0225) * sign(VERTEX.z);
+                grain_uv = vec2(along, INSTANCE_CUSTOM.y + across * .55);
+                board = vec3(span * 2.0, VERTEX.z, INSTANCE_CUSTOM.z);
+            }
+            void fragment() {
+                vec3 grain = texture(timber, grain_uv).rgb;
+                float value = dot(grain, vec3(.299, .587, .114));
+                float fade = board.z;
+                vec3 dry = mix(grain * vec3(1.09, 1.04, .97), vec3(value) * vec3(1.0, 1.04, 1.10), .12 + .55 * fade);
+                // Moisture wicks into the ends and the sheltered edges.
+                // Darker fibres carry the stain farther towards the worn centre.
+                float wick = (.15 - value) * 1.7 + (fade - .5) * board.x * .31;
+                float ends = smoothstep(.60, 1.01, abs(board.x) + wick);
+                float edge = smoothstep(.093, .110, abs(board.y));
+                float damp = clamp(.75 * ends + .32 * edge, 0.0, 1.0);
+                ALBEDO = dry * (.88 + .35 * fade) * mix(vec3(1.0), vec3(.54, .62, .68), damp);
+                ROUGHNESS = mix(.87, .49, damp);
+                SPECULAR = mix(.15, .31, damp);
+            }
+            """ } };
+        material.SetShaderParameter("timber", source.GetShaderParameter("albedo_texture"));
+        return material;
+    }
+
+    private void AddDeckPlanks(Node3D root, string name, float width, List<Transform3D> planks, Material deckMaterial)
+    {
+        var batch = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            Mesh = RuralPropGeometry.ChamferBox(new(width, .045f, .22f), .003f),
+            UseCustomData = true,
+            InstanceCount = planks.Count
+        };
+        // V centres between the seams of weathered_wood_boards_v4. The
+        // 22 cm face samples ±.0605 in V. Keep neighbouring cuts distinct.
+        ReadOnlySpan<float> rows = [.236f, .418f, .606f, .789f];
+        var random = new Random(7319 + planks.Count);
+        var row = 0;
+        for (var i = 0; i < planks.Count; i++)
+        {
+            row = (row + random.Next(1, rows.Length)) % rows.Length;
+            batch.SetInstanceTransform(i, planks[i]);
+            batch.SetInstanceCustomData(i, new Color((float)random.NextDouble(), rows[row],
+                (float)random.NextDouble(), 1f / width));
+        }
+        root.AddChild(new MultiMeshInstance3D
+        {
+            Name = name + "Planks",
+            Multimesh = batch,
+            MaterialOverride = _deckPlankFinish ??= PlankFinish(deckMaterial)
+        });
+    }
+
     private void BuildBoardwalk(string name, Vector3[] nodes, float width, Material deckMaterial)
     {
         var root = new Node3D { Name = name };
@@ -2651,24 +2901,11 @@ public partial class W02Controller : Node3D
                 Name = $"{name}Stringer{leg + 1}",
                 Mesh = new BoxMesh { Size = new Vector3(width, 0.055f, length) },
                 Transform = new Transform3D(legBasis, midpoint + new Vector3(0f, -0.035f, 0f)),
-                MaterialOverride = deckMaterial
+                MaterialOverride = WetPostMaterial()
             });
         }
 
-        var plankMultimesh = new MultiMesh
-        {
-            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            Mesh = RuralPropGeometry.ChamferBox(new(width, .045f, .22f), .003f),
-            InstanceCount = planks.Count
-        };
-        for (var index = 0; index < planks.Count; index++)
-            plankMultimesh.SetInstanceTransform(index, planks[index]);
-        root.AddChild(new MultiMeshInstance3D
-        {
-            Name = name + "Planks",
-            Multimesh = plankMultimesh,
-            MaterialOverride = deckMaterial
-        });
+        AddDeckPlanks(root, name, width, planks, deckMaterial);
 
         var postMultimesh = new MultiMesh
         {
@@ -2693,26 +2930,13 @@ public partial class W02Controller : Node3D
         var planks = new List<Transform3D>();
         for (var z = -sizeZ * 0.5f + 0.11f; z < sizeZ * 0.5f; z += 0.235f)
             planks.Add(new Transform3D(Basis.Identity, center + new Vector3(0f, .015f, z)));
-        var plankMultimesh = new MultiMesh
-        {
-            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            Mesh = RuralPropGeometry.ChamferBox(new(sizeX, .045f, .22f), .003f),
-            InstanceCount = planks.Count
-        };
-        for (var index = 0; index < planks.Count; index++)
-            plankMultimesh.SetInstanceTransform(index, planks[index]);
-        root.AddChild(new MultiMeshInstance3D
-        {
-            Name = name + "Planks",
-            Multimesh = plankMultimesh,
-            MaterialOverride = deckMaterial
-        });
+        AddDeckPlanks(root, name, sizeX, planks, deckMaterial);
         root.AddChild(new MeshInstance3D
         {
             Name = name + "Stringer",
             Mesh = new BoxMesh { Size = new Vector3(sizeX, 0.055f, sizeZ) },
             Position = center + new Vector3(0f, -0.035f, 0f),
-            MaterialOverride = deckMaterial
+            MaterialOverride = WetPostMaterial()
         });
 
         var posts = new List<Transform3D>();
@@ -2839,7 +3063,7 @@ public partial class W02Controller : Node3D
         }
     }
 
-    private MeshInstance3D WaterPost(string name, float x, float z, float aboveWater, bool chipped = false)
+    private MeshInstance3D WaterPost(string name, float x, float z, float aboveWater, Material timber, bool chipped = false)
     {
         var ground = TerrainHeight(x, z);
         var top = WaterLevel + aboveWater * (chipped ? 0.72f : 1f);
@@ -2848,10 +3072,11 @@ public partial class W02Controller : Node3D
         var post = new MeshInstance3D
         {
             Name = name,
-            Mesh = new CylinderMesh { TopRadius = 0.08f, BottomRadius = 0.10f, Height = height, RadialSegments = 6 },
+            Mesh = new CylinderMesh { TopRadius = 0.08f, BottomRadius = 0.10f, Height = height, RadialSegments = 16 },
             Position = new Vector3(x, bottom + height * 0.5f, z),
-            MaterialOverride = WetPostMaterial()
+            MaterialOverride = timber
         };
+        post.SetInstanceShaderParameter("post_height", height);
         if (chipped)
         {
             post.RotationDegrees = new Vector3(-3f, 0f, 7f);
@@ -2870,10 +3095,10 @@ public partial class W02Controller : Node3D
         if (encounterResolved)
         {
             _encounterWasResolved = true;
-            _encounterPresencePassProgress = 1f;
+            _departureElapsed = WakeEnd;
             _boardLifted = false;
             SetEncounterBoardRestPose();
-            SetEncounterPresenceHeight(0.15f);
+            ProjectDeparture();
             UpdateEncounterPrompt(encounterResolved: true);
         }
     }

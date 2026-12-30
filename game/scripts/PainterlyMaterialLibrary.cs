@@ -312,6 +312,7 @@ public static class PainterlyMaterialLibrary
         }
 
         void fragment() {
+            // TUKAY_COVERAGE
             // PW-032: all pigment layers follow the same authored UV/local surface.
             vec3 pigment_position = bound_uv_pigment ? vec3(UV, 0.0)
                 : (local_wood_texture ? local_wood_position : world_position);
@@ -688,6 +689,7 @@ public static class PainterlyMaterialLibrary
                 float ragged = painter_value_noise(world_position.xz * 1.3)
                     + 0.5 * painter_value_noise(world_position.xz * 4.7) - 0.75;
                 float trodden = 1.0 - smoothstep(0.38, 0.92, across + ragged * 0.32);
+                // TUKAY_FOOTPATH
                 float lines = 1.0 - smoothstep(0.0, 0.14, abs(across - 0.26 + ragged * 0.08));
                 float prints = smoothstep(0.4, 0.8, painter_value_noise(world_position.xz * vec2(3.9, 4.3)));
                 vec3 packed_snow = ALBEDO * (1.0 - 0.1 * lines * prints) * mix(1.0, 0.96, painter_value_noise(world_position.xz * 0.8));
@@ -789,6 +791,7 @@ public static class PainterlyMaterialLibrary
                     float bank = verge + ragged - reach;
                     float drift = (1.0-smoothstep(-0.19,0.09,bank))
                         *valid*(1.0-clamp(trail.a,0.0,1.0));
+                    // TUKAY_SHOULDER
                     float ice = worn*rut*(0.39+0.57*field);
                     ROUGHNESS = mix(ROUGHNESS,0.19,ice);
                     SPECULAR = mix(SPECULAR,0.56,ice);
@@ -903,6 +906,18 @@ public static class PainterlyMaterialLibrary
             .Replace("float snow_up = clamp(normalize(world_normal).y,", "float snow_up = clamp(normalize(world_normal).y * (FRONT_FACING ? 1.0 : -1.0),")
             .Replace("void fragment() {", "uniform sampler2D cutout_texture : filter_linear_mipmap_anisotropic, repeat_disable;\nvoid fragment() {\nALPHA = texture(cutout_texture, UV).a;\nALPHA_SCISSOR_THRESHOLD = 0.2;")
     };
+    // Occluder extraction checks the unprocessed shader text for transparency.
+    // Keep coverage writes out of the shared opaque material, even inside #ifdef.
+    private static readonly Shader TukaySnowShader = new()
+    {
+        Code = ShaderSource
+            .Replace("// TUKAY_COVERAGE", "ALPHA = 1.0; ALPHA_HASH_SCALE = 2.0;")
+            .Replace("// TUKAY_FOOTPATH", "ALPHA = smoothstep(0.06, 0.73, trodden * COLOR.a);")
+            .Replace("// TUKAY_SHOULDER", """
+                float lip = 0.13 + 0.29 * frost_patch + ragged;
+                ALPHA = smoothstep(lip - 0.065, lip + 0.065, COLOR.a);
+                """)
+    };
     private static readonly Shader WheelSnowPatchShader = new()
     {
         Code = ShaderSource.Replace(
@@ -934,8 +949,9 @@ public static class PainterlyMaterialLibrary
 
         float cover_line(float distance_to_line, float half_width) {
             float pixel = max(fwidth(distance_to_line), 0.00005);
-            return (1.0 - smoothstep(half_width - 0.5 * pixel, half_width + 0.5 * pixel,
-                abs(distance_to_line))) * min(1.0, 2.0 * half_width / pixel);
+            // Integrate the strip across the pixel, including subpixel rules.
+            return clamp((half_width - abs(distance_to_line)) / pixel + 0.5,
+                0.0, min(1.0, 2.0 * half_width / pixel));
         }
 
         void fragment() {
@@ -953,39 +969,71 @@ public static class PainterlyMaterialLibrary
             float fabric_value = dot(texture(family_cover_fabric, fabric_uv * 3.2).rgb,
                 vec3(0.299, 0.587, 0.114));
             vec3 cover_color = family_cover_tint * mix(0.59, 1.41, fabric_value);
+            float foil = 0.0;
 
             if (!spine) {
                 vec2 edge = min(cover_uv, cover_size - cover_uv);
-                float rim = min(edge.x, edge.y);
                 float scuff = length(edge * vec2(1.0, 1.25)) + 0.009 * (0.5 - fabric_value);
                 float wear = (1.0 - smoothstep(0.003, 0.025, scuff))
                     * (cover_uv.x > 0.11 ? 0.72 : 0.32);
-                // Blind impression in the cloth and a dark fold beside the hinge.
-                float impression = cover_line(rim - 0.010, 0.0011);
-                float lip = cover_line(rim - 0.0118, 0.00065);
+                // Leave the binding crease free of the stamp on the front board.
+                if (cover_piece < 0.5) edge.x = min(cover_uv.x - 0.015, edge.x);
+                float rim = min(edge.x, edge.y);
+                float impression = cover_line(rim - 0.010, 0.0024);
+                float lip = cover_line(rim - 0.0125, 0.00065);
                 float fold = cover_line(cover_uv.x - 0.018, 0.002);
                 cover_color *= 1.0 - 0.42 * impression + 0.30 * lip - 0.36 * fold;
                 cover_color = mix(cover_color, vec3(0.33, 0.20, 0.12), wear * fabric_value);
                 if (cover_piece < 0.5) {
+                    // A narrower inner rule turns diagonally inside each corner.
+                    float inner = min(rim - 0.016, (edge.x + edge.y - 0.050) * 0.707107);
+                    foil = max(cover_line(rim - 0.010, 0.0015), cover_line(inner, 0.00095));
+                    foil *= 1.0 - 0.75 * wear;
                     // A small dent catches the light as the front board turns.
                     vec2 dent = (cover_uv - vec2(0.151, 0.077)) / vec2(0.018, 0.010);
                     vec2 slope = dent * exp(-dot(dent, dent)) * vec2(-0.15, -0.27);
+                    vec2 inward = edge.x < edge.y ? vec2(sign(0.1175-cover_uv.x),0.0)
+                        : vec2(0.0,sign(0.1425-cover_uv.y));
+                    slope += inward * 0.19 * (cover_line(rim - 0.0085, 0.0008)
+                        - cover_line(rim - 0.0115, 0.0008));
                     vec3 tilt = normalize(MODEL_MATRIX[0].xyz) * slope.x + normalize(MODEL_MATRIX[2].xyz) * slope.y;
                     NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(tilt, 0.0)).xyz);
                 }
             } else {
-                cover_color *= 1.0 + 0.22 * cover_line(abs(cover_local_position.z) - 0.117, 0.0025);
+                float band = abs(cover_local_position.z) - 0.117;
+                foil = cover_line(abs(band) - 0.003, 0.0011);
             }
 
-            ALBEDO = cover_color;
+            // Worn foil breaks along the cloth weave, especially at the fore-edge.
+            float rub = spine ? 0.0 : 0.048 * smoothstep(0.155, 0.210, cover_uv.x);
+            foil *= mix(0.32, 0.96, smoothstep(0.335, 0.495, fabric_value - rub));
+            ALBEDO = mix(cover_color, vec3(0.62, 0.345, 0.115), foil);
             RIM = 0.08;
             RIM_TINT = 0.55;
-            ROUGHNESS = 0.93;
-            SPECULAR = 0.14;
-            METALLIC = 0.0;
+            ROUGHNESS = mix(0.93, 0.38, foil);
+            SPECULAR = mix(0.14, 0.42, foil);
+            METALLIC = 0.60 * foil;
         }
         """;
     private static readonly Shader FamilyBookCoverShader = new() { Code = FamilyBookCoverShaderSource };
+    private static readonly Shader FamilyBookPaperShader = new() { Code = """
+        shader_type spatial;
+        render_mode cull_disabled;
+        uniform sampler2D fibres : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+        uniform vec4 stock : source_color;
+        instance uniform float binding_x = 0.0;
+        varying float from_binding;
+        void vertex() {
+            from_binding = VERTEX.x - binding_x;
+        }
+        void fragment() {
+            // Metric UVs, one repeat per 80 mm, as in the authored paper.
+            vec3 paper = texture(fibres, UV * 12.5).rgb * stock.rgb;
+            float shade = 1.0 - smoothstep(0.0, .017, from_binding);
+            ALBEDO = paper * vec3(1.035, 1.0, .95) * (vec3(1.0) - shade * vec3(.29, .32, .36));
+            ROUGHNESS = .84;
+        }
+        """ };
 
     private static readonly Dictionary<string, (string Path, Vector2 Scale)> SurfaceTextures = new(StringComparer.Ordinal)
     {
@@ -1566,6 +1614,7 @@ public static class PainterlyMaterialLibrary
     // Size and opacity belong to the individual contact, never to the texture.
     private static GradientTexture2D? _snowContact;
     private static ShaderMaterial? _familyBookCoverMaterial;
+    private static ShaderMaterial? _familyBookPaperMaterial;
     internal static GradientTexture2D? SnowContactTexture()
     {
         if (SuppressTextureLoadsForHeadlessTests || DisplayServer.GetName() == "headless") return null;
@@ -1602,10 +1651,51 @@ public static class PainterlyMaterialLibrary
             _familyBookCoverMaterial = coverMaterial;
         }
 
+        var leaf = _familyBookPaperMaterial;
+        var tab = new PrismMesh
+        {
+            Size = new(.014f, .014f, .00038f), LeftToRight = 0f,
+            Material = new StandardMaterial3D { AlbedoColor = new("664330"), Roughness = .84f }
+        };
         foreach (var mesh in model.FindChildren("*", nameof(MeshInstance3D), true, false)
                      .OfType<MeshInstance3D>())
         {
-            var coverPiece = mesh.Name.ToString() switch
+            var name = mesh.Name.ToString();
+            if (name is "AlbumPageLeaf" or "FrontCover_InnerEndpaper" or "BackBoardInnerEndpaper")
+            {
+                if (leaf is null || !GodotObject.IsInstanceValid(leaf))
+                {
+                    if (mesh.GetActiveMaterial(0) is not StandardMaterial3D { AlbedoTexture: { } fibres } paper)
+                        continue;
+                    leaf = new ShaderMaterial { Shader = FamilyBookPaperShader, ResourceName = "FamilyBookPaper" };
+                    leaf.SetShaderParameter("fibres", fibres);
+                    leaf.SetShaderParameter("stock", paper.AlbedoColor);
+                    _familyBookPaperMaterial = leaf;
+                }
+                mesh.MaterialOverride = leaf;
+                // Both hinges turn the local -X edge towards the binding.
+                // The spine ends at book X=-93 mm, 19.5 mm past the leaf pivot.
+                var binding = name switch
+                {
+                    "AlbumPageLeaf" => .0195f,
+                    "BackBoardInnerEndpaper" => -.093f,
+                    _ => mesh.GetAabb().Position.X
+                };
+                mesh.SetInstanceShaderParameter("binding_x", binding);
+                continue;
+            }
+            if (name.StartsWith("PhotoCorner_", StringComparison.Ordinal))
+            {
+                // Fold over the 150 x 100 mm insert, keeping the existing
+                // page hinge. Its four original L strips point outwards.
+                var left = name.EndsWith("Left", StringComparison.Ordinal);
+                var near = name.StartsWith("PhotoCorner_Near", StringComparison.Ordinal);
+                mesh.Mesh = tab;
+                mesh.Position = new(.11f + (left ? -.071f : .071f), .0013f, near ? .046f : -.046f);
+                mesh.RotationDegrees = new(-90f, near ? (left ? 0f : 90f) : (left ? -90f : 180f), 0);
+                continue;
+            }
+            var coverPiece = name switch
             {
                 "FrontClothBoard" => 0,
                 "BackClothBoard" or "FrontClothBoard_Core" => 1,
@@ -1639,6 +1729,7 @@ public static class PainterlyMaterialLibrary
         TrampleMaterials.Clear();
         _snowContact = null;
         _familyBookCoverMaterial = null;
+        _familyBookPaperMaterial = null;
         _indexedMaterialCount = -1;
         _importedRoofSnowMaterial = null;
         _diagnosticNeutral = false;
@@ -1675,11 +1766,25 @@ public static class PainterlyMaterialLibrary
         if (GodotObject.IsInstanceValid(RigidPainterlyShader)) RigidPainterlyShader.Dispose();
         if (GodotObject.IsInstanceValid(TwoSidedPainterlyShader)) TwoSidedPainterlyShader.Dispose();
         if (GodotObject.IsInstanceValid(CutoutShader)) CutoutShader.Dispose();
+        if (GodotObject.IsInstanceValid(TukaySnowShader)) TukaySnowShader.Dispose();
         if (GodotObject.IsInstanceValid(WheelSnowPatchShader)) WheelSnowPatchShader.Dispose();
         if (GodotObject.IsInstanceValid(FamilyBookCoverShader)) FamilyBookCoverShader.Dispose();
+        if (GodotObject.IsInstanceValid(FamilyBookPaperShader)) FamilyBookPaperShader.Dispose();
         if (_importedRoofSnowShader is { } roofSnowShader && GodotObject.IsInstanceValid(roofSnowShader))
             roofSnowShader.Dispose();
         _importedRoofSnowShader = null;
+    }
+
+    internal static Material ForTukaySnow(bool foot)
+    {
+        var key = foot ? "tukay-path" : "tukay-road";
+        if (Materials.TryGetValue(key, out var existing)) return existing;
+        var road = (ShaderMaterial)(foot ? ForPath("cbd3d8") : ForColor("cdd6dd", "snow_road"));
+        var material = (ShaderMaterial)road.Duplicate();
+        material.Shader = TukaySnowShader;
+        if (_snowBase.TryGetValue(road, out var baseline)) _snowBase[material] = baseline;
+        Materials.Add(key, material);
+        return material;
     }
 
     /// <summary>S05: a local wheel-side snow variant. Shared trodden snow stays

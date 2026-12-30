@@ -205,6 +205,8 @@ public partial class PhotoSceneReference : CanvasLayer
         if (_dismissed) return;
         _dismissed = true;
         Visible = false;
+        // W01 looks up the replacement by name before QueueFree runs at frame end.
+        Name = "DismissedPhotoSceneReference";
         QueueFree();
     }
 

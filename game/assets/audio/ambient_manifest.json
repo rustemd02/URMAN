@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kind": "urman.ambient_audio_manifest",
   "status": "runtime-foundation; production-candidate sound-design pass",
-  "note": "All eight active Act I beds use recorded CC0 public HQ previews, prepared as PCM candidates. The future-act water bed remains procedural and inactive in Act I. Source provenance and conversion are documented; final listening, room contrast, mix, loop and cultural review remain open. Physical character voices are a separate unresolved release requirement.",
+  "note": "Act I beds use recorded CC0 public HQ previews, prepared as PCM candidates. W02 mixes a shaped current with recorded water and outdoor air. The legacy water bed stays in the later acts. Final listening, room contrast, mix, loop and cultural review remain open. Physical character voices are a separate unresolved release requirement.",
   "stems": [
     {
       "id": "ambient.village-day",
@@ -113,6 +113,25 @@
       },
       "volumeDb": -14,
       "gainNote": "-3 -> -10 (2026-10-04) -> -14 dB (author: blizzard quieter overall, 2026-10-04 evening)"
+    },
+    {
+      "id": "ambient.photoworld-river",
+      "file": "res://assets/audio/act1/foley/river_piles.wav",
+      "zones": [
+        "fullgame_act2_river@W02"
+      ],
+      "loop": true,
+      "volumeDb": -13,
+      "source": "tools/audio/generate_ambient_audio.py (write_photo_river)",
+      "seed": 20261230,
+      "license": "Project-original mix with CC0-1.0 recordings",
+      "sources": [
+        "act1/banya/credits.json: water_scoop (AardsReal, 842163)",
+        "ambient.photoworld-forest (bruno.auzet, 670307)",
+        "ambient.photoworld-common (Garuda1982, 639459)"
+      ],
+      "design": "A broad stereo current, small wakes cut from recorded water and distant wind in the trees. Two-second equal-power join, 47 s at 24 kHz.",
+      "preparedSha256": "7baa03b436a060a24c4e0363f53904fd3c974908a3997c413e9e508c1fffc654"
     },
     {
       "id": "ambient.water-edge",

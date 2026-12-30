@@ -30,6 +30,7 @@ public partial class W01Controller
     private bool _forestFieldPrintDispatching;
     private bool _shuraleQuestionPending;
     internal const string ForestFieldPrintPrompt = "Сфотографировать Шурале";
+    private const string ForestFramingHint = "Отойдите на шаг, чтобы Шурале попал в кадр";
 
     private void BuildForestFieldPrintTarget()
     {
@@ -49,7 +50,7 @@ public partial class W01Controller
         target.PresentationRepeat = () => BeginForestFieldPrintCapture(target);
         target.PresentationBeforeDispatch = () => BeginForestFieldPrintCapture(target);
         target.PresentationGate = () => CanCaptureForestFieldPrint(target);
-        target.SetMeta("observationBlockedHint", "Наведите кадр на Шурале у корня.");
+        target.SetMeta("observationBlockedHint", ForestFramingHint);
         target.AddChild(new CollisionShape3D
         {
             Name = "ForestFieldPrintRayShape",
@@ -75,6 +76,8 @@ public partial class W01Controller
             subject.Prompt = _shuraleQuestionPending ? "Спросить о снимке"
                 : enabled ? ForestFieldPrintPrompt
                 : bridge.AskedShuraleAboutPhotographer ? "Спросить ещё раз" : ShuralePrompt;
+            if (enabled && !_shuraleQuestionPending) subject.SetMeta("observationBlockedHint", ForestFramingHint);
+            else if (subject.HasMeta("observationBlockedHint")) subject.RemoveMeta("observationBlockedHint");
         }
         if (target.PresentationEnabled != enabled) target.SetPresentationEnabled(enabled);
     }
@@ -113,6 +116,9 @@ public partial class W01Controller
             || !interactionRay.IsColliding() || !ReferenceEquals(interactionRay.GetCollider(), target))
             return false;
 
+        // The only exposure in the album must contain more than a shoulder.
+        if (!camera.IsPositionInFrustum(shurale.ToGlobal(new(0, 2.30f, 0)))
+            || !camera.IsPositionInFrustum(shurale.ToGlobal(new(0, 1.33f, 0)))) return false;
         var shuraleShape = FirstCollisionShape(shuraleContact);
         if (shuraleShape is null || !GodotObject.IsInstanceValid(shuraleShape))
             return false;
@@ -147,6 +153,7 @@ public partial class W01Controller
             return false;
 
         _forestFieldPrintDispatching = true;
+        UiFoley.PlayWorld(this, camera.GlobalPosition - camera.GlobalBasis.Z * .2f, "camera_curtain", -13f, 6f, 2f);
         if (_forestFieldPrintTarget is { } snag && GodotObject.IsInstanceValid(snag))
             snag.SetPresentationEnabled(false);
         _ = CaptureForestFieldPrintAsync(bridge, session, player, camera);
@@ -172,13 +179,14 @@ public partial class W01Controller
         }
 
         if (!IsCurrentForestFieldPrintCapture(bridge, session, player)) return;
-        if (saved && bridge.HasForestFieldPrint)
+        if (bridge.HasForestFieldPrint)
         {
             var journal = InputBindingService.ActionHint("journal", player.CurrentInputDevice == "gamepad");
-            player.NotifyTraversal($"{journal} Сравнить с семейным снимком");
+            player.NotifyTraversal(saved ? $"{journal} Сравнить с семейным снимком"
+                : "Снимок в альбоме. Автосохранение не удалось.");
             ShowForestFieldPrint(bridge, session, player);
         }
-        else if (!bridge.HasForestFieldPrint)
+        else
             player.NotifyTraversal("Снимок не сохранился. Попробуйте ещё раз.");
     }
 
@@ -190,7 +198,6 @@ public partial class W01Controller
         if (!InView() || player.GetNodeOrNull<CanvasLayer>("Hud") is not { Visible: true } hud
             || bridge.ForestFieldPrintThumbnail() is not { } thumbnail) return;
 
-        UiFoley.PlayWorld(this, player.GlobalPosition, "prints", -14f, 6f, 2f);
         // The 1920-wide canvas scales the print to its native 160 × 90 at 720p.
         var paper = new ColorRect
         {
@@ -505,7 +512,11 @@ public partial class W01Controller
             // A save may preserve feet on the far side without the live crossing proof.
             var returning = playerPosition.DistanceSquaredTo(exit.GlobalPosition)
                 < playerPosition.DistanceSquaredTo(entry.GlobalPosition);
-            point = RootPassageApproachCue(returning ? exit : entry, returning ? 1 : 0, playerPosition, out label);
+            var frame = returning ? exit : entry;
+            point = RootPassageApproachCue(frame, returning ? 1 : 0, playerPosition, out label);
+            // Inside the bend the cue steers a few steps ahead of the boots.
+            // It is not a destination with a distance counter.
+            inspectionPoint = Mathf.Abs(frame.ToLocal(playerPosition).Z) <= Mathf.Abs(_rootPassageWalkEntry.Z) + .5f;
             return true;
         }
 
@@ -514,6 +525,7 @@ public partial class W01Controller
             var mouth = _rootPassageObservedExitSide > 0f ? _rootPassageWalkExit : _rootPassageWalkEntry;
             point = exit.ToGlobal(RootPassageRibbonPoint(mouth, Mathf.Max(exitDistance, 0f) + RootPassageCueLookAhead));
             label = "Ещё два шага по тропе";
+            inspectionPoint = true;
             return true;
         }
 
@@ -538,9 +550,7 @@ public partial class W01Controller
             label = "За поворот тропы";
             return frame.ToGlobal(new Vector3(0, 0, -_rootLinkPreviousPlaneSide * RootPassageCueLookAhead));
         }
-        label = Mathf.Abs(position.Z) <= RootPassagePlaneHalfDepth && Mathf.Abs(position.X) < 2.5f
-            ? "Встаньте на следы у сосны"
-            : portal == 1 ? "Вернитесь по тропе" : "Тропа у сосны";
+        label = portal == 1 ? "Вернитесь по тропе" : "Поваленная сосна";
         // A sideways step over the plane outside the lane is not a crossing.
         // Keep the rejoin point on the same set of prints as the player drifts
         // either side of the centre or comes back from a save on the plane.
@@ -548,6 +558,7 @@ public partial class W01Controller
         var mouth = side > 0 ? _rootPassageWalkExit : _rootPassageWalkEntry;
         var length = Mathf.Abs(mouth.Z);
         if (position.Z * side >= length + .5f) return frame.ToGlobal(mouth);
+        label = VillageSeason.Winter ? "По следам за поворот" : "За поворот тропы";
 
         // A step off the outside of the bend must not send the player all the
         // way back to WalkEntry. Project onto this side of the curved trail.
@@ -572,7 +583,12 @@ public partial class W01Controller
 
         // Rejoin before crossing. The physical portal still requires a genuine
         // change of side inside the original walkable volume, in either direction.
-        if (nearest > 2.5f * 2.5f) return frame.ToGlobal(mouth);
+        // On the inside of the bend, a sidestep past the cut end used to
+        // switch the target between the two mouths sixteen metres apart.
+        // Only the far side of the trunk requires going around to the mouth.
+        if (nearest > 2.5f * 2.5f && position.X >= mouth.X) return frame.ToGlobal(mouth);
+        if (Mathf.Abs(position.Z) <= RootPassagePlaneHalfDepth)
+            label = VillageSeason.Winter ? "Встаньте на следы" : "Вернитесь на тропу";
         return frame.ToGlobal(RootPassageRibbonPoint(mouth, Mathf.Max(.85f, distance - RootPassageCueLookAhead)));
     }
 

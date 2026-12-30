@@ -11,11 +11,14 @@ public partial class W02Controller
     // sight points at .55 and 1.19 m even while it looks over its shoulder.
     internal sealed partial class WaterKeeper : Node3D
     {
+        private const uint WaterBounceLayer = 1u << 9;
         private W02Controller _river = null!;
+        private OmniLight3D _waterBounce = null!;
         private MeshInstance3D _head = null!;
         private readonly MeshInstance3D[] _arms = new MeshInstance3D[2];
         private readonly MeshInstance3D[] _forearms = new MeshInstance3D[2];
         private ShaderMaterial _flow = null!;
+        private ShaderMaterial _mirror = null!;
         private bool _shown;
         private float _time;
         private static readonly Vector3 Neck = new(0f, 1.108f, .013f);
@@ -30,32 +33,75 @@ public partial class W02Controller
             };
             // Only the lengths below the shoulders trail in the current.
             // Driving phase locally keeps pause and reduced motion effective.
-            _flow = new ShaderMaterial { Shader = new Shader { Code = """
-                shader_type spatial;
+            const string drape = """
                 uniform float phase = 0.0;
                 uniform float wake = 0.0;
-                varying float wet;
-                void vertex() {
-                    float h = VERTEX.y;
+                float move_cloth(inout vec3 point) {
+                    float h = point.y;
                     float free_end = 1.0 - smoothstep(-.12, .98, h);
-                    float wave = sin(phase * 1.53 + 5.2 * h + 4.1 * VERTEX.x);
-                    float trailing = smoothstep(.08, .52, -VERTEX.z);
-                    VERTEX.x += free_end * (.035 + trailing * .046) * wave;
-                    VERTEX.z -= free_end * (.032 * cos(phase + 4.3 * h) + wake * (.06 + trailing * .13));
-                    VERTEX.y += free_end * .018 * wave;
-                    wet = 1.0 - smoothstep(.0, .35, h + wave * .025);
+                    float wave = sin(phase * 1.53 + 5.2 * h + 4.1 * point.x);
+                    float trailing = smoothstep(.08, .52, -point.z);
+                    point.x += free_end * (.035 + trailing * .046) * wave;
+                    point.z -= free_end * (.032 * cos(phase + 4.3 * h) + wake * (.06 + trailing * .13));
+                    point.y += free_end * .018 * wave;
+                    return 1.0 - smoothstep(.0, .35, h + wave * .025);
                 }
+                """;
+            _flow = new ShaderMaterial { Shader = new Shader { Code = "shader_type spatial;\n" + drape + """
+
+                varying float wet;
+                void vertex() { wet = move_cloth(VERTEX); }
                 void fragment() {
                     ALBEDO = COLOR.rgb * (1.0 - .29 * wet);
                     ROUGHNESS = .78 - .31 * wet;
                     SPECULAR = .17;
                 }
                 """ } };
+            // Reflect the articulated meshes in the same transparent river as the piles.
+            _mirror = new ShaderMaterial { Shader = new Shader { Code = $$"""
+                shader_type spatial;
+                render_mode unshaded, cull_front, shadows_disabled, skip_vertex_transform;
+                {{drape}}
+                uniform float river_y;
+                instance uniform bool cloth = false;
+                varying float height;
+                varying float glint;
+                void vertex() {
+                    if (cloth) { move_cloth(VERTEX); }
+                    vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+                    height = world.y - river_y;
+                    world.y -= 2.0 * height;
+                    vec3 ray = CAMERA_POSITION_WORLD - world;
+                    vec2 at = world.xz + ray.xz * height / max(.1, ray.y);
+                    vec2 across = vec2(-ray.z, ray.x) / max(.1, length(ray.xz));
+                    float ripples = sin(dot(at, vec2(19.0, -31.0)) - phase * 2.8);
+                    float chop = cos(dot(at, vec2(-44.0, 27.0)) + phase * 3.4 + ripples);
+                    world.xz += across * (.032 * ripples + .018 * chop) * height;
+                    glint = smoothstep(.1, 1.3, height) * (.5 + .5 * chop);
+                    VERTEX = (VIEW_MATRIX * vec4(world, 1.0)).xyz;
+                }
+                void fragment() {
+                    if (height <= 0.0) discard;
+                    ALBEDO = mix(COLOR.rgb * vec3(.32, .48, .54), vec3(.10, .22, .21), .55 * glint);
+                }
+                """ } };
+            _mirror.SetShaderParameter("river_y", river._world!.ToGlobal(Vector3.Up * WaterLevel).Y);
+            matte.NextPass = _flow.NextPass = _mirror;
             BuildRobe();
             BuildFace(matte);
             BuildLocks();
             BuildArm(0, -1f, matte);
             BuildArm(1, 1f, matte);
+            // The patch of reflected sky stays beside the pier as she turns
+            // away. Only her meshes receive it, including the articulated hands.
+            _waterBounce = new OmniLight3D
+            {
+                Name = "WaterBounce", Position = new(Position.X + 1.35f, WaterLevel + 1.48f, Position.Z + .18f),
+                LightCullMask = WaterBounceLayer, LightColor = new("d4eee5"),
+                LightEnergy = .74f, LightSpecular = .14f, OmniRange = 3.25f,
+                OmniAttenuation = 1.2f, ShadowEnabled = false, Visible = false
+            };
+            river._world!.AddChild(_waterBounce);
             // Water is translucent. Before the board is returned the only
             // readable movement here should be the approaching current.
             ShowFigure(false);
@@ -75,12 +121,13 @@ public partial class W02Controller
             var show = rise > .001f;
             var changed = show != _shown;
             if (changed) ShowFigure(show);
+            var pass = _river.EncounterPassProgress;
+            _waterBounce.Visible = show && pass < 1f;
             if (!show || (!changed && _river.EncounterModalOpen())) return;
 
             var still = _river.CurrentPlayerUsesReducedMotion();
             if (still) _time = 0f;
             else _time += (float)Math.Min(delta, .1);
-            var pass = _river._encounterPresencePassProgress;
             var turn = Smooth((pass - .05f) / .86f);
             var answer = Smooth(rise) * (1f - Smooth(pass / .67f));
             var wake = Mathf.Sin(pass * Mathf.Pi);
@@ -95,6 +142,8 @@ public partial class W02Controller
             _forearms[1].RotationDegrees = new Vector3(-12f * answer + 7f * wake, 6f * sway, -4f * breath);
             _flow.SetShaderParameter("phase", _time);
             _flow.SetShaderParameter("wake", wake);
+            _mirror.SetShaderParameter("phase", _time);
+            _mirror.SetShaderParameter("wake", wake);
         }
 
         private static Section S(float x, float y, float z, float w, float d = 0f) =>
@@ -102,9 +151,12 @@ public partial class W02Controller
 
         private void BuildRobe()
         {
+            // The river is translucent. Turn both submerged hems back into
+            // the current so their flat end caps don't form a second skirt.
             using var robe = new Shape();
             robe.Profile("295654", 64, 13,
-                S(.052f,-.35f,-.22f,.45f,.34f), S(.035f,.04f,-.112f,.344f,.258f),
+                S(.052f,-.35f,-.25f,.135f,.105f), S(.036f,-.064f,-.14f,.352f,.254f),
+                S(.035f,.04f,-.112f,.344f,.258f),
                 S(.014f,.3f,-.053f,.266f,.201f), S(0,.52f,-.022f,.211f,.147f),
                 S(0,.664f,-.006f,.176f,.134f), S(0,.812f,0,.191f,.145f),
                 S(0,.925f,0,.226f,.133f), S(0,.969f,0,.211f,.111f),
@@ -116,7 +168,8 @@ public partial class W02Controller
 
             // A gathered overlayer, with two unequal folds crossing the front.
             using var skirt = new Shape();
-            skirt.Profile("406c64", 72, 16, S(-.09f,-.25f,-.12f,.422f,.34f),
+            skirt.Profile("406c64", 72, 16, S(-.046f,-.31f,-.218f,.145f,.108f),
+                S(-.048f,-.064f,-.083f,.372f,.265f),
                 S(-.042f,.054f,-.051f,.365f,.274f), S(-.021f,.235f,-.042f,.309f,.238f),
                 S(.005f,.449f,-.023f,.254f,.181f), S(.009f,.593f,-.009f,.208f,.15f),
                 S(0,.679f,-.003f,.167f,.123f));
@@ -128,7 +181,7 @@ public partial class W02Controller
                     S(side*.126f, .988f,.038f,.065f,.042f), S(side*.113f,.92f,.106f,.064f,.034f),
                     S(side*.038f,.786f,.14f,.061f,.028f), S(-side*.076f,.641f,.125f,.067f,.028f),
                     S(-side*.156f,.452f,.111f,.08f,.041f), S(-side*.21f,.226f,.111f,.085f,.042f),
-                    S(-side*.298f,-.12f,.072f,.113f,.033f));
+                    S(-side*.267f,-.12f,-.035f,.052f,.018f));
                 wrap.Attach(this, side < 0 ? "StreamingLayer2" : "StreamingLayer3", _flow);
             }
         }
@@ -354,8 +407,11 @@ public partial class W02Controller
                 _tool.Index();
                 var part = new MeshInstance3D
                 {
-                    Name = name, Position = _pivot - parentPivot, Mesh = _tool.Commit(), MaterialOverride = material
+                    Name = name, Position = _pivot - parentPivot, Mesh = _tool.Commit(), MaterialOverride = material,
+                    ExtraCullMargin = 2.85f
                 };
+                if (material is ShaderMaterial) part.SetInstanceShaderParameter("cloth", true);
+                part.Layers |= WaterBounceLayer;
                 parent.AddChild(part);
                 return part;
             }

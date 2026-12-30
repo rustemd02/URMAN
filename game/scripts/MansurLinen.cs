@@ -25,7 +25,6 @@ internal static class MansurLinen
             return mix(b,.255,smoothstep(.005,.033,aa));
         }
         void fragment() {
-            if(!FRONT_FACING) NORMAL=-NORMAL;
             vec2 uv=UV;
             vec2 edge=min(uv,extent-uv);
             vec2 aa=max(vec2(.00012),fwidth(uv)*.6);

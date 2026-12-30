@@ -10,7 +10,7 @@ public partial class W01Controller
     private const float StopRoadFar = 8.4f;
     private const float StopLeaveAt = 8.9f;       // past the far edge of the road: the rule is broken
     private const float StopLampEnergy = 1.8f;
-    private const float StopLampFillEnergy = .16f;
+    private const float StopLampFillEnergy = .32f;
     private const float StopShelterFillEnergy = .28f;
     private const float StopRoadReach = 62f;      // how far the road is drawn each way
 
@@ -41,7 +41,7 @@ public partial class W01Controller
             Loop.Crossing => new("prologue-phone", "Теперь звонит между сторожкой и дорогой.",
                 "От порога тянется новая цепочка следов. В снегу что-то светится.",
                 "Идите по следам к телефону в снегу."),
-            Loop.Receiver => new("prologue-radio", "Кто открыл дверь?",
+            Loop.Receiver or Loop.Echo when _echoBeat < 2 => new("prologue-radio", "Кто открыл дверь?",
                 "Из сторожки доносится голос. Внутри горит шкала приёмника.",
                 "Подойдите к приёмнику на столе."),
             Loop.Echo => new("prologue-echo", "Кто там, у меня за спиной?",
@@ -197,13 +197,33 @@ public partial class W01Controller
         Piece(shelter, "BackWall", new(3.5f, 2.35f, .14f), new(0f, 1.17f, -.55f), paint, solid: true);
         Piece(shelter, "BackWallBand", new(3.52f, .5f, .15f), new(0f, .25f, -.55f), concrete);
         Piece(shelter, "Side-1.68", new(.14f, 2.35f, 1.6f), new(-1.68f, 1.17f, -.2f), paint, solid: true);
-        Superorganism.Paint(shelter, new(-.24f, 1.63f, -.474f), 0, 4, 2.45f, "ЭТО СУПЕРОРГАНИЗМ");
+        Superorganism.Paint(shelter, new(-1.604f, 1.5f, .06f), 90, 4, .94f, "ЭТО\nСУПЕРОРГАНИЗМ");
         Superorganism.Note(shelter, new(1.25f, 1.24f, -.477f), new(0, 0, -5), .53f,
             "Не садись в последний.\nОн уже в первом.", "Я сел один.\nБилетов пробили два.");
         // The shelter is open towards the road.
         Piece(shelter, "Side1.68", new(.14f, 2.35f, 1.15f), new(1.68f, 1.17f, -.55f), paint, solid: true);
         Piece(shelter, "Roof", new(4.0f, .12f, 2.3f), new(0f, 2.41f, -.05f), concrete, solid: true);
-        if (VillageSeason.Winter) Piece(shelter, "RoofSnow", new(3.9f, .17f, 2.2f), new(0f, 2.55f, -.05f), snowMaterial);
+        if (VillageSeason.Winter)
+        {
+            Act1ConnectedWorld.AddSettledPowder(shelter, "RoofSnow", new(0, 2.47f, -.05f), new(4.14f, .27f, 2.43f), .45f);
+            Act1ConnectedWorld.AddSettledPowder(shelter, "BenchDrift", new(.18f, 0, -.355f), new(3.16f, .22f, .58f), 2.3f);
+            // Meltwater runs off in two places, leaving the middle of the shadow clear.
+            (float x, float length)[] drips = [(-1.73f,.12f), (-1.68f,.24f), (-1.61f,.07f), (-1.47f,.15f),
+                (-1.43f,.09f), (.98f,.10f), (1.13f,.19f), (1.19f,.32f), (1.23f,.16f), (1.34f,.09f)];
+            var ice = new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, InstanceCount = drips.Length,
+                Mesh = new CylinderMesh { TopRadius = .022f, BottomRadius = .002f, Height = 1, RadialSegments = 6, Rings = 0,
+                    Material = new StandardMaterial3D { AlbedoColor = new("a1c9de"), Roughness = .18f } }
+            };
+            for (int i = 0; i < drips.Length; i++)
+            {
+                var (x, length) = drips[i];
+                ice.SetInstanceTransform(i, new(Basis.Identity.Scaled(new(1, length, 1)), new(x, 2.49f - length * .5f, 1.106f)));
+            }
+            shelter.AddChild(new MultiMeshInstance3D { Name = "EaveIcicles", Multimesh = ice,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        }
         RuralPropModels.SlattedBench(shelter, "Bench", Vector3.Zero, 0, 2.5f, .49f, .40f);
         shelterBody.AddChild(new CollisionShape3D
         {
@@ -286,7 +306,7 @@ public partial class W01Controller
         _stopLampFill = new OmniLight3D
         {
             Name = "StopLampFill", Position = head - Vector3.Up * .5f, LightColor = new Color(1f, .9f, .75f),
-            LightEnergy = StopLampFillEnergy, OmniRange = 6f, ShadowEnabled = false, LightSpecular = 0f
+            LightEnergy = StopLampFillEnergy, OmniRange = 9f, ShadowEnabled = false, LightSpecular = .09f
         };
         stop.AddChild(_stopLampFill);
         // Snow turning in the cone of the lamp.
@@ -421,7 +441,7 @@ public partial class W01Controller
     {
         _stopLeft = true;
         _torchOverride = null;
-        UiFoley.PlayWorld(this, player.GlobalPosition, "ui_click", -8f, 6f, 1f);
+        UiFoley.PlayWorld(this, _torch?.GlobalPosition ?? player.GlobalPosition + Vector3.Up, "switch", -9f, 6f, 1f);
         // Behind him the lamp gives one bright stutter and dies.
         if (_stopLamp is { } lamp && GodotObject.IsInstanceValid(lamp))
         {

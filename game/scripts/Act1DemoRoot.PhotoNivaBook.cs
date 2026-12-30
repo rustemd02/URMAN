@@ -78,20 +78,20 @@ public partial class Act1DemoRoot
             + printPoint.Rotated(Vector3.Right, Mathf.DegToRad(PhotoNivaPrintTilt)) - PhotoNivaPrintLean);
         _photoNivaSeatFov = _rideCamera?.Fov ?? 62f;
 
-        // Match the existing 150 x 100 mm AlbumInsert. Its top is local
-        // Y=0.000325; the print stays below the four physical corner pockets.
+        // Leave a narrow strip of ivory stock around the exposure.
+        insert.MaterialOverride = new StandardMaterial3D { AlbedoColor = new("fff6df"), Roughness = .65f };
         insert.AddChild(new MeshInstance3D
         {
             Name = "NivaForestPrint",
-            Position = new(0, .00040f, 0),
+            Position = new(0, .00045f, 0),
             RotationDegrees = new(-90f, 0, 0),
-            Mesh = new QuadMesh { Size = new(.1494f, .0994f) },
+            Mesh = new QuadMesh { Size = new(.143f, .093f) },
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             MaterialOverride = new StandardMaterial3D
             {
                 AlbedoTexture = print,
                 Roughness = 1f,
-                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps
+                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
             }
         });
 
@@ -156,8 +156,16 @@ public partial class Act1DemoRoot
         // The pause menu leaves the tree running. Freeze only the moving
         // cover, leaving the manually sampled hand poses stopped.
         var paused = !book.Visible || PhotoNivaDrivePaused;
-        if (_photoNivaClosingBook is { } close && IsInstanceValid(close) && close.IsPlaying())
-            close.SpeedScale = paused ? 0f : 1f;
+        if (_photoNivaClosingBook is { } close && IsInstanceValid(close))
+        {
+            if (close.IsPlaying()) close.SpeedScale = paused ? 0f : 1f;
+            else if (!paused)
+            {
+                close.MixerApplied -= FitPhotoNivaSleeves;
+                _photoNivaClosingBook = null;
+                UiFoley.PlayWorld(book, book.GlobalPosition, "book_close", -11f, 4f, 1f);
+            }
+        }
         if (paused) return;
         var showing = ShowingPrintToMansur;
         // Keep the reading pose beneath the hand-off so the spread travels
@@ -200,8 +208,8 @@ public partial class Act1DemoRoot
         book.Position = PhotoNivaBookRest.Lerp(new(.52f, 1.278f, -.076f), lift)
             .Lerp(PhotoNivaBookReading, _photoNivaBookInspection)
             .Lerp(new(.29f, 1.20f, .01f), _photoNivaBookShowing);
-        book.RotationDegrees = new(26f * lift * (1f - _photoNivaBookInspection) * (1f - _photoNivaBookShowing)
-                + PhotoNivaPrintTilt * detail,
+        var tilt = Mathf.Lerp(26f * lift, Mathf.Lerp(28f, PhotoNivaPrintTilt, detail), _photoNivaBookInspection);
+        book.RotationDegrees = new(tilt * (1f - _photoNivaBookShowing),
             -14f * _photoNivaBookShowing, 0);
         FitPhotoNivaSleeves();
         if (_driverGazeTarget is { } gaze && IsInstanceValid(gaze))
@@ -344,8 +352,6 @@ public partial class Act1DemoRoot
         FitPhotoNivaSleeves();
         _photoNivaBookClosedForHome = true;
         if (!_rideLookManual) FramePassengerAction(PhotoNivaRoadGaze);
-        _photoNivaKeepRiding = false;
-        _photoNivaArrivalRequested = true;
     }
 
     private void UpdatePhotoNivaEvidence(float delta)

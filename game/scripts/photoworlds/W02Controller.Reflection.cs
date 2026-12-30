@@ -41,6 +41,25 @@ public partial class W02Controller
     private PhotoSceneReference? _reflectionPhotoReference;
     private bool _reflectionPhotoFromAlbum;
 
+    internal bool TryRevealWaterPrint()
+    {
+        if (!IsInsideTree() || IsQueuedForDeletion() || DisplayServer.GetName() == "headless"
+            || _bridge?.ActiveSceneId != RiverSceneId
+            || GetNodeOrNull<Node3D>("Anchors/R00") is not { } entry
+            || entry.GetNodeOrNull<Camera3D>("PWaterPhotoCamera") is not { } lens
+            || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
+            || player.GlobalPosition.DistanceSquaredTo(entry.GlobalPosition) > .25f) return false;
+        UiFoley.PlayTitlePhrase(this, "RiverPrintTheme", 0f, -18f, sample: "river_memory");
+        if (player.Accessibility.ReducedMotion) return false;
+        // KeepAspectCovered crops the 3:2 print vertically on wide screens.
+        // The player's eyes are also 29 cm above the still camera.
+        const float printAspect = 3f / 2f;
+        var crop = Mathf.Min(1f, printAspect / GetViewport().GetVisibleRect().Size.Aspect());
+        var fov = 2f * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(lens.Fov * .5f)) * crop);
+        player.MatchPrintLens(Mathf.RadToDeg(fov), pitch: -28.9f);
+        return true;
+    }
+
     private void LowerReflectionPhoto(bool keepAlbumPhoto = false)
     {
         if ((!keepAlbumPhoto || !_reflectionPhotoFromAlbum)

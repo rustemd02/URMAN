@@ -60,7 +60,7 @@ public partial class RuntimeBridge
             if (bytes is null || !await StoreFieldPrintAsync(FieldPrintKey, bytes, InForest)) return false;
             if (CachedFieldPrint(FieldPrintKey) is not { Jpeg: not null } print) return false;
             print.JustExposed = true;
-            return true;
+            return await SaveCheckpointAsync(force: true) && InForest();
         }
         finally { _exposingFieldPrint = false; }
     }
@@ -193,6 +193,7 @@ public partial class RuntimeBridge
                 cached.Jpeg = null;
                 return null;
             }
+            image.Convert(Image.Format.Rgba8);
             cached.Front = ImageTexture.CreateFromImage(image);
             image.Resize(160, 90, Image.Interpolation.Lanczos);
             cached.Thumbnail = ImageTexture.CreateFromImage(image);

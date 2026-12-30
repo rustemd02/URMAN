@@ -8,7 +8,7 @@ public partial class JournalUi
     private string? _albumInscription;
     private const float LoosePrintTilt = -.052f;
     private bool _loosePrint;
-    private const string LeafStock = "res://assets/textures/painterly/book_paper_fibers_v1_albedo.png";
+    internal const string LeafStock = "res://assets/textures/painterly/book_paper_fibers_v1_albedo.png";
 
     private VBoxContainer BuildAlbumLeaf()
     {
@@ -24,23 +24,54 @@ public partial class JournalUi
             var page = new Rect2(0, 0, size.X - 5, size.Y - 6);
             leaf.DrawRect(new Rect2(5, 6, page.Size), new Color("806849"));
             leaf.DrawRect(new Rect2(2, 3, page.Size), new Color("b19c77"));
-            leaf.DrawRect(page, new Color("dbc9a6"));
-            if (stock is not null)
-                leaf.DrawTextureRect(stock, page, false, new Color(1f, .97f, .92f, .77f));
-            // The outer edges are loose sheets. The inner edge is gathered
-            // under the binding; keep the fold out of the picture itself.
-            for (var i = 0; i < 28; i++)
-            {
-                var shade = .33f * Mathf.Pow(1f - i / 28f, 3f);
-                leaf.DrawRect(new Rect2(page.End.X - i - 1f, 0, 1, page.Size.Y), new Color(.17f, .11f, .06f, shade));
-            }
-            leaf.DrawLine(new Vector2(page.End.X - 21, 0), page.End - new Vector2(21, 0),
-                new Color(.31f, .23f, .14f, .28f), 1.4f);
+            DrawAlbumLeaf(leaf, page, stock);
         };
         var body = new VBoxContainer { Name = "Prints" };
         body.AddThemeConstantOverride("separation", 20);
         leaf.AddChild(body);
         return body;
+    }
+
+    internal static void DrawAlbumLeaf(CanvasItem leaf, Rect2 page, Texture2D? stock, bool right = false)
+    {
+        leaf.DrawRect(page, new Color(right ? "e2d4b8" : "dbc9a6"));
+        if (stock is not null)
+            leaf.DrawTextureRect(stock, page, false, right
+                ? new Color(1f, .99f, .96f, .73f) : new Color(1f, .97f, .92f, .77f));
+        // The outer edges are loose sheets. The inner edge is gathered under the binding.
+        for (var i = 0; i < 28; i++)
+        {
+            var shade = .33f * Mathf.Pow(1f - i / 28f, 3f);
+            var x = right ? page.Position.X + i : page.End.X - i - 1f;
+            leaf.DrawRect(new Rect2(x, page.Position.Y, 1, page.Size.Y), new Color(.17f, .11f, .06f, shade));
+        }
+        var crease = right ? page.Position.X + 21 : page.End.X - 21;
+        leaf.DrawLine(new Vector2(crease, page.Position.Y), new Vector2(crease, page.End.Y),
+            new Color(.31f, .23f, .14f, .28f), 1.4f);
+    }
+
+    internal static void DrawAlbumMount(CanvasItem print, Rect2 bounds, float border, bool loose,
+        float cornerWidth = 40f)
+    {
+        var edge = bounds.Grow(border);
+        print.DrawRect(edge.Grow(2f), new Color(.23f, .14f, .08f, .25f), false, 4f);
+        print.DrawRect(bounds.Grow(border * .5f), new Color("fff7e6"), false, border);
+        if (loose)
+        {
+            print.DrawLine(edge.Position + new Vector2(4, edge.Size.Y + 4), edge.End + new Vector2(5, 4),
+                new Color(.15f, .08f, .03f, .26f), 7f);
+            return;
+        }
+        foreach (var corner in new[] { new Vector2(-1, -1), new Vector2(1, -1),
+            new Vector2(1, 1), new Vector2(-1, 1) })
+        {
+            var o = edge.GetCenter() + (edge.Size * .5f + new Vector2(3, 3)) * corner;
+            var w = Mathf.Min(cornerWidth, bounds.Size.X * .11f);
+            var a = o - new Vector2(corner.X * w, 0);
+            var b = o - new Vector2(0, corner.Y * w);
+            print.DrawColoredPolygon(new[] { o, a, b }, new Color("543b2c"));
+            print.DrawLine(a, b, new Color("a1815d"), 2, true);
+        }
     }
 
     private void FrameAlbumPrint(TextureRect print)
@@ -56,33 +87,16 @@ public partial class JournalUi
             if (size.X < 40 || size.Y < 40) return;
             var bounds = new Rect2((print.Size - size) * .5f, size);
             var border = _photoBookComparisonPhotoColumn.Visible ? 7f : 14f;
-            var edge = bounds.Grow(border);
-            print.DrawRect(edge.Grow(2f), new Color(.23f, .14f, .08f, .25f), false, 4f);
-            print.DrawRect(bounds.Grow(border * .5f), new Color("fff7e6"), false, border);
-            if (print == _photoBookFrontImage && (_loosePrint || _photoBookPlacementTween is not null))
-            {
-                print.DrawLine(edge.Position + new Vector2(4, edge.Size.Y + 4), edge.End + new Vector2(5, 4),
-                    new Color(.15f, .08f, .03f, .26f), 7f);
-                return;
-            }
-            foreach (var corner in new[] { new Vector2(-1, -1), new Vector2(1, -1),
-                new Vector2(1, 1), new Vector2(-1, 1) })
-            {
-                var o = edge.GetCenter() + (edge.Size * .5f + new Vector2(3, 3)) * corner;
-                var w = Mathf.Min(40f, size.X * .11f);
-                var a = o - new Vector2(corner.X * w, 0);
-                var b = o - new Vector2(0, corner.Y * w);
-                print.DrawColoredPolygon(new[] { o, a, b }, new Color("543b2c"));
-                print.DrawLine(a, b, new Color("a1815d"), 2, true);
-            }
-            if (print != _photoBookFrontImage || _photoBookComparisonPhotoColumn.Visible
+            var loose = print == _photoBookFrontImage && (_loosePrint || _photoBookPlacementTween is not null);
+            DrawAlbumMount(print, bounds, border, loose);
+            if (loose || print != _photoBookFrontImage || _photoBookComparisonPhotoColumn.Visible
                 || string.IsNullOrWhiteSpace(_albumInscription)) return;
             var font = _accessibility.HighContrast ? UrmanUiTheme.BodyBoldFont : UrmanUiTheme.HandFont;
             var px = Mathf.RoundToInt((_accessibility.HighContrast ? 29 : 43)
                 * Mathf.Clamp((float)_accessibility.TextScale, .8f, 1.6f));
             var width = font.GetStringSize(_albumInscription, fontSize: px).X;
             if (width > print.Size.X) px = Mathf.FloorToInt(px * print.Size.X / width);
-            print.DrawString(font, new Vector2(0, edge.End.Y + 19 + font.GetAscent(px)),
+            print.DrawString(font, new Vector2(0, bounds.End.Y + border + 19 + font.GetAscent(px)),
                 _albumInscription, HorizontalAlignment.Center, print.Size.X, px, new Color("35281e"));
         };
     }
@@ -115,6 +129,7 @@ public partial class JournalUi
         foreach (var child in actions.GetChildren().OfType<Button>())
         {
             child.Alignment = HorizontalAlignment.Left;
+            child.FocusNeighborLeft = child.GetPathTo(_photoBookList);
             child.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             child.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
             child.CustomMinimumSize = new Vector2(0, 60);
@@ -128,6 +143,7 @@ public partial class JournalUi
     private void ApplyPhotoBookPresentation(AccessibilitySettingsSnapshot settings)
     {
         if (!GodotObject.IsInstanceValid(_photoBookFrontCard)) return;
+        _photoBookImageReader?.StyleFieldPrintCaptions(settings.HighContrast, (float)settings.TextScale);
         var strong = settings.HighContrast;
         var accent = new Color(strong ? "ffdc94" : "dfbc80");
         var text = new Color(strong ? "fffaf0" : "f2e7d3");

@@ -30,6 +30,8 @@ public partial class PrologueApproachRoad : Node3D
     // during the handover. The travel distance is still measured to RoadEndZ.
     internal const uint PassengerLayer = 1u << 10;
     internal bool PassengerApproach { get; init; }
+    private const float ShadeSamplesPerMetre = 2f;
+    private Vector2[] _windowShade = [];
     private float SceneryEndZ => PassengerApproach ? RoadEndZ - 90f : RoadEndZ;
     private float FieldEndZ => PassengerApproach ? SceneryEndZ : -RoadLength - 60f;
     public Node3D? EdgeFigure { get; private set; }
@@ -279,6 +281,8 @@ public partial class PrologueApproachRoad : Node3D
 
     private void BuildRoad()
     {
+        var winterRide = PassengerApproach && VillageSeason.Winter;
+        const float laneCentre = 1.35f;
         using var road = new SurfaceTool();
         using var banks = new SurfaceTool();
         using var ruts = new SurfaceTool();
@@ -304,7 +308,7 @@ public partial class PrologueApproachRoad : Node3D
             // centres on the presentation vehicle are 0.78 m either side.
             for (var wheel = 0; wheel < 2; wheel++)
             {
-                var centre = 1.35f + (wheel == 0 ? -.78f : .78f) + .048f * drift;
+                var centre = laneCentre + (wheel == 0 ? -.78f : .78f) + .048f * drift;
                 var width = .135f + .024f * Mathf.Sin(z * .42f + wheel + side);
                 var lip = .074f + .012f * wind;
                 var i = 1 + wheel * 4;
@@ -321,9 +325,16 @@ public partial class PrologueApproachRoad : Node3D
             row[14] = Point(6.4f, -.34f);
         }
 
-        static void Emit(SurfaceTool surface, Vector3 v)
+        void Emit(SurfaceTool surface, Vector3[] row, int index, float along)
         {
-            surface.SetUV(new Vector2(v.X, v.Z) * .3f);
+            var v = row[index];
+            // Same mapping as village lanes: one U span per carriageway, V in
+            // metres. Mirror at the crown so both halves share U=0 there.
+            // Extend U into the windblown verge: clamping breaks the shader's
+            // width estimate from the UV gradient.
+            surface.SetUV(winterRide && surface == road
+                ? new Vector2(Mathf.Abs(v.X - row[0].X) / (2f * laneCentre), along)
+                : new Vector2(v.X, v.Z) * .3f);
             surface.AddVertex(v);
         }
 
@@ -332,17 +343,24 @@ public partial class PrologueApproachRoad : Node3D
             var previous = new Vector3[samples];
             var current = new Vector3[samples];
             Profile(previous, 40f, side);
+            var along = 0f;
             for (var z = 37f; z >= SceneryEndZ; z -= 3f)
             {
                 Profile(current, z, side);
+                var nextAlong = along + previous[0].DistanceTo(current[0]);
                 for (var i = 0; i < samples - 1; i++)
                 {
-                    var surface = i >= 9 ? banks : i is 2 or 6 ? ruts : road;
+                    var surface = i >= 9 ? banks : !winterRide && (i is 2 or 6) ? ruts : road;
                     var left = side < 0 ? i + 1 : i;
                     var right = side < 0 ? i : i + 1;
-                    Emit(surface, previous[left]); Emit(surface, current[left]); Emit(surface, previous[right]);
-                    Emit(surface, previous[right]); Emit(surface, current[left]); Emit(surface, current[right]);
+                    Emit(surface, previous, left, along);
+                    Emit(surface, current, left, nextAlong);
+                    Emit(surface, previous, right, along);
+                    Emit(surface, previous, right, along);
+                    Emit(surface, current, left, nextAlong);
+                    Emit(surface, current, right, nextAlong);
                 }
+                along = nextAlong;
                 (previous, current) = (current, previous);
             }
         }
@@ -353,9 +371,9 @@ public partial class PrologueApproachRoad : Node3D
             AddChild(new MeshInstance3D { Name = name, Mesh = surface.Commit(),
                 MaterialOverride = PainterlyMaterialLibrary.ForColor(color, material) });
         }
-        Finish(road, "ApproachRoad", "bcc4c9", "snow_road");
+        Finish(road, "ApproachRoad", winterRide ? "bec8cf" : "bcc4c9", "snow_road");
         Finish(banks, "ApproachSnowbanks", "d9dfe2", "snow_ground");
-        Finish(ruts, "ApproachWheelRuts", "929ea6", "snow_road");
+        if (!winterRide) Finish(ruts, "ApproachWheelRuts", "929ea6", "snow_road");
     }
 
     private static (Mesh Mesh, Transform3D Local)? TreeMesh(string scene, string node)
@@ -409,6 +427,7 @@ public partial class PrologueApproachRoad : Node3D
         if (pine is null || pineNear is null || dead is null) return;
         var far = new List<Transform3D>(); var near = new List<Transform3D>(); var bare = new List<Transform3D>();
         var fieldBirches = new List<Transform3D>(); var roadsideBirches = new List<Transform3D>();
+        var winterRide = PassengerApproach && VillageSeason.Winter;
         // The one-metre Meshy pine is already only 0.44 m across. Match the
         // night forest's proportions, leaving the power line and the view
         // towards the figure at the forest entrance as open as before.
@@ -429,11 +448,14 @@ public partial class PrologueApproachRoad : Node3D
         void Tree(float x, float z, float height, bool leafless, bool sapling = false)
         {
             var girth = height * (leafless ? _rng.RandfRange(.36f, .50f) : _rng.RandfRange(.30f, .43f));
-            if (sapling) girth *= 1.55f;
+            // Young pines keep their low whorls. Bury the exposed stem in the
+            // drift rather than shrinking an adult tree to a narrow spike.
+            if (sapling) girth *= winterRide ? 3.1f : 1.55f;
             else if (!leafless && WidenCrown(x, z)) girth *= 2f;
             var ground = PassengerApproach && sapling ? PlantedHeight(x, z) : FieldSurface(x, z);
+            var sink = winterRide && sapling ? height * .16f : .12f;
             var t = new Transform3D(new Basis(Vector3.Up, _rng.RandfRange(0, Mathf.Tau)) * Basis.FromScale(new Vector3(girth, height, girth)),
-                new Vector3(x, ground - .12f, z));
+                new Vector3(x, ground - sink, z));
             if (leafless) bare.Add(t);
             else if (Mathf.Abs(x - RoadX(z)) < 22f) near.Add(t);
             else far.Add(t);
@@ -479,7 +501,17 @@ public partial class PrologueApproachRoad : Node3D
                     var (station, offset, youngHeight) = PassengerVergePines[nextVergePine++];
                     Tree(RoadX(station) + offset, station, youngHeight, false, sapling: true);
                 }
-                else Birch(x, z, height);
+                else
+                {
+                    if (winterRide && centre < -200f)
+                    {
+                        // The two visible birch stands break into a tall pair
+                        // with younger stems on one flank, clear of the wires.
+                        height *= index switch { 0 => .43f, 1 => .68f, 2 => 1.05f, 3 => .91f, _ => .52f };
+                        x += side * (side < 0f ? 5f * along - 3f : 3.2f * (1f - along));
+                    }
+                    Birch(x, z, height);
+                }
             }
         // A single jittered grid caps the forest at 480 candidate instances
         // (40 rows × 6 lanes × 2 sides), rather than 3,750 densely repeated
@@ -542,12 +574,13 @@ public partial class PrologueApproachRoad : Node3D
             // Use only the four-triangle, shadowless pine in the far batches.
             // A separate seed leaves the roadside trees and poles unchanged.
             using var ridge = new RandomNumberGenerator { Seed = 0x52494447 };
-            void RidgePine(float x, float z, float height)
+            void RidgePine(float x, float z, float height, bool young = false)
             {
-                var width = height * ridge.RandfRange(.70f, .90f);
+                var width = height * (young ? ridge.RandfRange(.94f, 1.34f) : ridge.RandfRange(.70f, .90f));
                 var basis = new Basis(Vector3.Up, ridge.RandfRange(0f, Mathf.Tau))
                     * Basis.FromScale(new Vector3(width, height, width));
-                far.Add(new Transform3D(basis, new Vector3(x, PlantedHeight(x, z) - .28f, z)));
+                var sink = young ? height * .17f : .28f;
+                far.Add(new Transform3D(basis, new Vector3(x, PlantedHeight(x, z) - sink, z)));
             }
             foreach (var side in new[] { -1f, 1f })
             for (var centre = -125f; centre > SceneryEndZ + 22f; centre -= ridge.RandfRange(42f, 68f))
@@ -580,6 +613,50 @@ public partial class PrologueApproachRoad : Node3D
                 var height = ridge.RandfRange(6f, 10f) + Mathf.SmoothStep(25f, 65f, offset) * 5f;
                 RidgePine(RoadX(z) + side * offset, z, height);
             }
+            if (winterRide)
+            {
+                // Low fingers of woodland reach down from the ridge. Alternate
+                // banks around the bends, leaving the fields between them open.
+                // Only four-triangle crowns here, beyond the solid verge trees.
+                foreach (var (toe, offset, sweep, count) in new[]
+                {
+                    (-231f, -26f, -16f, 10), (-256f, 32f, 19f, 8),
+                    (-268f, -32f, -23f, 9), (-311f, -25f, 14f, 13),
+                    (-342f, 29f, -18f, 12), (-350f, -37f, 19f, 8),
+                    (-408f, 27f, -14f, 8), (-511f, -28f, 16f, 9)
+                })
+                {
+                    var side = Mathf.Sign(offset);
+                    for (int i = 0; i < count; i++)
+                    {
+                        var rise = (i + ridge.Randf()) / count;
+                        var z = toe + sweep * rise + ridge.RandfRange(-1f, 1f) * (4f + rise * 9f);
+                        var distance = Mathf.Abs(offset) + rise * 31f + ridge.RandfRange(-2f, 2f);
+                        var height = (4.3f + rise * 10.5f) * ridge.RandfRange(.64f, 1.18f);
+                        RidgePine(RoadX(z) + side * distance, z, height, young: true);
+                    }
+                    // A coppice at the foot of the stand moves past the side
+                    // window. Sink the bare trunks so only their forks show.
+                    var foot = side < 0f ? ridge.RandfRange(9f, 16f) : ridge.RandfRange(17f, 21f);
+                    var stems = ridge.RandiRange(2, 4);
+                    for (int i = 0; i < stems; i++)
+                    {
+                        var z = toe + ridge.RandfRange(-2f, 2f);
+                        var x = RoadX(z) + side * (foot + ridge.RandfRange(-1.1f, 1.1f));
+                        var h = ridge.RandfRange(1.7f, 3.8f);
+                        var basis = new Basis(Vector3.Up, ridge.RandfRange(0f, Mathf.Tau))
+                            * new Basis(Vector3.Forward, ridge.RandfRange(-.30f, .30f))
+                            * Basis.FromScale(new Vector3(h * 1.4f, h, h * 1.4f));
+                        bare.Add(new Transform3D(basis, new Vector3(x, PlantedHeight(x, z) - h * .42f, z)));
+                    }
+                }
+            }
+        }
+        if (winterRide)
+        {
+            _windowShade = new Vector2[1 + (int)(-RoadEndZ * ShadeSamplesPerMetre)];
+            BakeWindowShade(near, pineNear.Value, 1f);
+            if (birchNear is { } branches) BakeWindowShade(roadsideBirches, branches, .38f);
         }
         Add("GroveAndForestFar", pine.Value, far);
         Add("ForestNear", pineNear.Value, near);
@@ -589,6 +666,42 @@ public partial class PrologueApproachRoad : Node3D
             Add("FieldBirchFar", farBirch, fieldBirches);
             Add("RoadsideBirchNear", closeBirch, roadsideBirches);
         }
+    }
+
+    // The snow bounce through each window follows the planted crowns. Project
+    // them onto the passenger lane before the transforms become cell-relative.
+    private void BakeWindowShade(List<Transform3D> trees, (Mesh Mesh, Transform3D Local) source, float opacity)
+    {
+        var crown = source.Local * source.Mesh.GetAabb();
+        foreach (var tree in trees)
+        {
+            var bounds = tree * crown;
+            var centre = bounds.GetCenter();
+            var laneX = RoadX(centre.Z) + 1.35f;
+            var offset = centre.X - laneX;
+            var slope = (RoadX(centre.Z + 1f) - RoadX(centre.Z - 1f)) * .5f;
+            var station = -(centre.Z + offset * slope / (1f + slope * slope));
+            var height = Mathf.Max(0f, bounds.End.Y - Ground(laneX, centre.Z) - .8f);
+            var cover = opacity * Mathf.Clamp((height * .5f + bounds.Size.Z * 1.6f) / Mathf.Max(1f, Mathf.Abs(offset)), 0f, 1f);
+            var radius = Mathf.Clamp(2.6f + bounds.Size.Z * .6f, 3.5f, 8f);
+            var first = Mathf.Max(0, Mathf.FloorToInt((station - radius) * ShadeSamplesPerMetre));
+            var last = Mathf.Min(_windowShade.Length - 1, Mathf.CeilToInt((station + radius) * ShadeSamplesPerMetre));
+            for (var i = first; i <= last; i++)
+            {
+                var weight = cover * (1f - Mathf.SmoothStep(0f, radius, Mathf.Abs(i / ShadeSamplesPerMetre - station)));
+                ref var shade = ref _windowShade[i];
+                if (offset < 0f) shade.X = Mathf.Max(shade.X, weight);
+                else shade.Y = Mathf.Max(shade.Y, weight);
+            }
+        }
+    }
+
+    internal Vector2 WindowShade(float localZ)
+    {
+        if (_windowShade.Length == 0) return Vector2.Zero;
+        var sample = Mathf.Clamp(-localZ * ShadeSamplesPerMetre, 0f, _windowShade.Length - 1f);
+        var left = Mathf.Min((int)sample, _windowShade.Length - 2);
+        return _windowShade[left].Lerp(_windowShade[left + 1], sample - left);
     }
 
     private void Add(string name, (Mesh Mesh, Transform3D Local) source, List<Transform3D> transforms)

@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using Environment = Godot.Environment;
 
 namespace Urman.Godot;
 
@@ -77,9 +78,10 @@ public partial class W01Controller
         {
             BuildCoachCabin(body);
             BuildKazan();
+            ForestAir()?.SetForestHush(true);
             // The window is dark through the coach glazing, until the failed call.
             if (_prologueHutLamp is { } lamp) lamp.LightEnergy=.025f;
-            if (_prologueHutGlass is { } pane) pane.EmissionEnergyMultiplier=0;
+            _prologueHutGlass?.SetShaderParameter("lamp_energy", 0f);
             if (_prologueHutPathLight is { } path) path.LightEnergy=0;
             _coachView = new Camera3D { Name = "PassengerSeat", Fov = 60, Near = .035f,
                 Position = new(.36f, 1.29f, .044f), RotationDegrees = new(0, -57, 0) };
@@ -93,6 +95,7 @@ public partial class W01Controller
             _coachCut = new ColorRect { Color = Colors.Black, AnchorRight = 1, AnchorBottom = 1,
                 MouseFilter = Control.MouseFilterEnum.Ignore };
             _coachOverlay.AddChild(_coachCut);
+            BuildCoachExposure(_coachOverlay);
             _coachRider = player;
             _coachPreviousMode = player.ProcessMode;
             // Keep pause available: this isn't a session/load transition.
@@ -238,8 +241,11 @@ public partial class W01Controller
         _coachOverlay!.Visible = !paused;
         if (paused) HideProloguePhone();
         if (_prologueSkipButton is { Visible: true } button) button.Hide();
-        var before = _coachTime - CitySeconds;
+        var previousTime = _coachTime;
+        var before = previousTime - CitySeconds;
         if (!paused) _coachTime += (float)delta;
+        TickCoachScore(paused, previousTime);
+        if (!paused) TickCoachExposure();
         float t = _coachTime - CitySeconds;
         // The last city light fades out. A different engine speed and the dark
         // road arrive before Aidar has opened his eyes again.
@@ -276,6 +282,10 @@ public partial class W01Controller
             DropKazan();
             // Share the world camera's shadow range during the entire approach.
             if (_coachReturn is { } outside) _coachView!.Far=outside.Far;
+            // Separate the moving trunks from the far bank of trees, then
+            // return to the exact playable lighting before the doors open.
+            if (_nightmareEnvironment is { FogEnabled: true, FogMode: Environment.FogModeEnum.Depth } night)
+                _coachView!.Environment = (Environment)night.Duplicate();
             if (_torch is { } torch) torch.LightEnergy=0;
         }
         EnforceNightmareLook();
@@ -287,6 +297,9 @@ public partial class W01Controller
         if (paused) return true;
         float remaining = 42.64f * brake * brake;
         PlaceCoach(body,-3.5f-remaining);
+        if (VillageSeason.Winter && t < 5f)
+            UpdateTrailSnow(body.ToGlobal(new(11,1.15f,-11f*brake)), roadside: true);
+        else if (before < 5f) StopTrailSnow();
         if (before < 8.2f) RollCoachToStop(remaining);
         TickShelterSteps(t);
         TickWaitingShadow(body,t);
@@ -314,9 +327,20 @@ public partial class W01Controller
             LeaveCoach();
             return false;
         }
-        _coachView!.Position = new(.36f,1.29f,.044f);
+        // Begin at the glass, in the trees from the print. The seat and
+        // window frame come back into view as the bus draws up to the stop.
+        float atGlass = calm ? 0 : 1 - Mathf.SmoothStep(2.7f,6.85f,t);
+        if (_coachView!.Environment is { } mist && _nightmareEnvironment is { } woods)
+        {
+            float clear = Mathf.SmoothStep(2.4f,6.3f,t);
+            mist.FogDepthEnd = Mathf.Lerp(27f,woods.FogDepthEnd,clear);
+            mist.FogDepthCurve = Mathf.Lerp(.86f,woods.FogDepthCurve,clear);
+            mist.FogLightColor = new Color("405975").Lerp(woods.FogLightColor,clear);
+            if (clear >= 1) _coachView.Environment = null;
+        }
+        _coachView!.Position = new(.36f+.54f*atGlass,1.29f,.044f-.14f*atGlass);
         _coachView.RotationDegrees = calm ? new(-3,-74,0) :
-            new(-3f-8f*settle,Mathf.Lerp(-59,-83,settle),0);
+            new(-3f-8f*settle+4f*atGlass,Mathf.Lerp(-76,-83,settle),0);
         _coachReadingLight!.LightEnergy = .055f;
         if (t>9.6f) _coachCut.Color = new Color(0,0,0,Mathf.SmoothStep(9.6f,10.6f,t));
         return true;
@@ -398,6 +422,10 @@ public partial class W01Controller
 
     private void ClearCoach(bool keepTrail = false)
     {
+        if (_coachView != null) StopTrailSnow();
+        StopCoachScore();
+        _coachExposure = null;
+        _openingTitle = _kazanCaption = null;
         ClearWaitingShadow();
         if (!keepTrail) ShowArrivalSteps(-1);
         HideProloguePhone();

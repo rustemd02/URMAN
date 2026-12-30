@@ -10,10 +10,16 @@ namespace Urman.Godot;
 public partial class VehicleMechanicalAudio : Node3D
 {
     private const int Rate = 22050;
+    // Village staging left 507 ms between fills. Only the scripted ride needs this reserve.
+    private const float PassengerBufferSeconds = .60f;
+    internal bool PassengerRide { get; init; }
     private AudioStreamPlayer3D? _player;
     private AudioStreamGeneratorPlayback? _playback;
     private AudioCueUi? _cueUi;
-    private readonly Vector2[] _buffer = new Vector2[2048];
+    private Vector2[] _buffer = Array.Empty<Vector2>();
+    private int _passengerCapacity;
+    private long _passengerSkips;
+    private ulong _lastFeedMsec;
     private VehicleKind _kind;
     private bool _running, _paused;
     private float _speed, _throttle, _gain;
@@ -28,9 +34,10 @@ public partial class VehicleMechanicalAudio : Node3D
         SetMeta("listeningAcceptance", "not-run");
         AudioSettingsService.EnsureBuses();
         if (DisplayServer.GetName() == "headless") return;
+        _buffer = new Vector2[PassengerRide ? (int)(Rate * PassengerBufferSeconds) : 2048];
         _player = new AudioStreamPlayer3D { Name="VehicleMechanicalSource",
             Bus=AudioSettingsService.SfxBus, VolumeDb=-10, UnitSize=3, MaxDistance=35,
-            Stream = new AudioStreamGenerator { MixRate=Rate,BufferLength=.15f },Autoplay=false };
+            Stream = new AudioStreamGenerator { MixRate=Rate,BufferLength=PassengerRide ? PassengerBufferSeconds : .15f },Autoplay=false };
         AddChild(_player);
     }
 
@@ -38,6 +45,8 @@ public partial class VehicleMechanicalAudio : Node3D
     // instrument estimates on the same curve.
     internal static float EstimateRpm(VehicleKind kind, float speed, float throttle)
         => (kind == VehicleKind.Motorcycle ? 1100f : 780f) + Math.Abs(throttle) * 360f + Math.Abs(speed) * 210f;
+
+    internal float RollingSpeed => _paused ? 0f : Mathf.Abs(_speed);
 
     public void SetState(VehicleKind kind, bool running, float speed, float throttle, bool paused, float? rpm = null)
     {
@@ -47,8 +56,9 @@ public partial class VehicleMechanicalAudio : Node3D
 
     public void ResetForSession()
     {
+        ReleasePlayback();
         if(_player is not null){_player.Stop();_player.StreamPaused=false;}
-        _playback=null;_running=_paused=false;_gain=_speed=_throttle=0;
+        _running=_paused=false;_gain=_speed=_throttle=0;
         _phase=_wheelPhase=_hoofPhase=0;_hoofEnvelope=_wood=_lowNoise=0;
         _targetRpm = _audibleRpm = _load = 0f;
     }
@@ -67,11 +77,39 @@ public partial class VehicleMechanicalAudio : Node3D
         _player.StreamPaused=_paused;
         if(_paused)return;
         var shouldPlay=(_kind==VehicleKind.HorseCart?_speed>.02f:_running)||_gain>.001f;
-        if(!shouldPlay){if(_player.Playing)_player.Stop();_playback=null;return;}
-        if(!_player.Playing){_player.Play();_playback=_player.GetStreamPlayback() as AudioStreamGeneratorPlayback;}
+        if (!shouldPlay)
+        {
+            // The synthesized fade is already in the passenger queue. Let it
+            // reach the speakers, stopping just before the silent tail runs dry.
+            if (_playback is not null && PassengerRide && _player.Playing
+                && _passengerCapacity - _playback.GetFramesAvailable() > Rate / 20) return;
+            ReleasePlayback();
+            if (_player.Playing) _player.Stop();
+            return;
+        }
+        if (!_player.Playing)
+        {
+            ReleasePlayback();
+            _player.Play();
+        }
+        if (_playback is null && _player.HasStreamPlayback())
+        {
+            _playback = _player.GetStreamPlayback() as AudioStreamGeneratorPlayback;
+            if (PassengerRide && _playback is not null) _passengerCapacity = _playback.GetFramesAvailable();
+        }
         if(_playback is null)return;
-        // One bounded batch per process; producer keeps ahead without an unbounded catch-up loop.
-        var count=Math.Min(_playback.GetFramesAvailable(),_buffer.Length);
+        // Fill the reserve on the first frame and restore only what was consumed.
+        // Native capacity may be rounded up well beyond the requested duration.
+        var available = _playback.GetFramesAvailable();
+        var queued = PassengerRide ? Math.Max(0, _passengerCapacity - available) : 0;
+        if (PassengerRide && OS.IsStdOutVerbose())
+        {
+            var now = Time.GetTicksMsec();
+            if (queued == 0 && _lastFeedMsec != 0 && _playback.GetSkips() > 0)
+                GD.Print($"photo-niva-empty|feed_gap_ms={now - _lastFeedMsec}|skips={_playback.GetSkips()}");
+            _lastFeedMsec = now;
+        }
+        var count = Math.Min(available, _buffer.Length - queued);
         if(count<=0)return;
         for(var i=0;i<count;i++){var sample=Next();_buffer[i]=new(sample,sample);}
         _playback.PushBuffer(_buffer.AsSpan(0,count));
@@ -108,6 +146,23 @@ public partial class VehicleMechanicalAudio : Node3D
         return (float)((exhaust*load+valve+_lowNoise*.10)*_gain*.34);
     }
 
+    private void ReleasePlayback()
+    {
+        if (_playback is null) return;
+        if (PassengerRide && GodotObject.IsInstanceValid(_playback)) _passengerSkips += _playback.GetSkips();
+        _lastFeedMsec = 0;
+        _playback = null;
+    }
+
     public override void _ExitTree()
-    { if(_player is not null&&GodotObject.IsInstanceValid(_player)){_player.Stop();_player.Stream=null;}_playback=null; }
+    {
+        ReleasePlayback();
+        if (PassengerRide && _passengerCapacity > 0 && OS.IsStdOutVerbose())
+            GD.Print($"photo-niva-motor|skips={_passengerSkips}|reserve_frames={Math.Min(_buffer.Length, _passengerCapacity)}|rate={Rate}");
+        if (_player is not null && GodotObject.IsInstanceValid(_player))
+        {
+            _player.Stop();
+            _player.Stream = null;
+        }
+    }
 }

@@ -9,19 +9,32 @@ internal static class WaterPrint
     internal const string TideMark = """
         uniform float spread : hint_range(0.0, 1.0) = 1.0;
         uniform bool dried = false;
+        uniform bool in_album = false;
 
         vec3 damp_paper(vec3 ink, vec2 uv, out float wet) {
             // Leave a narrow unprinted edge. It makes the waterline visible
             // even where it crosses the child's dark coat.
             vec2 cut = min(uv, 1.0 - uv) * vec2(1.5, 1.0);
-            ink = mix(vec3(0.88, 0.84, 0.74), ink, smoothstep(0.023, 0.029, min(cut.x, cut.y)));
+            float margin = in_album ? 0.036 : 0.023;
+            ink = mix(vec3(0.88, 0.84, 0.74), ink, smoothstep(margin, margin + 0.006, min(cut.x, cut.y)));
             // A tide mark wicks inward from the two cut edges of the paper.
             vec2 p = (vec2(1.0) - uv) * vec2(1.5, 1.0);
             float radius = length(p * vec2(0.82, 1.12));
-            float line = radius - mix(0.075, 0.335, spread) + 0.014 * sin(p.x * 47.0 + p.y * 22.0)
+            float reach = mix(0.075, in_album ? 0.385 : 0.335, spread);
+            float line = radius - reach + 0.014 * sin(p.x * 47.0 + p.y * 22.0)
                 + 0.006 * cos(p.y * 126.0) + 0.002 * sin(p.x * 355.0);
             wet = 1.0 - smoothstep(-0.013, 0.008, line);
-            float edge = 1.0 - smoothstep(0.001, 0.009, abs(line));
+            float edge = 1.0 - smoothstep(0.001, in_album ? 0.014 : 0.009, abs(line));
+            if (in_album) {
+                vec3 stain = ink * mix(vec3(1.0), vec3(0.24, 0.37, 0.46), wet);
+                // Follow the curved meniscus as the print tilts towards the sky.
+                float glint = 1.0 - smoothstep(0.02, 0.15, abs(p.x - reach * mix(1.05, 0.48, spread)));
+                stain = mix(stain, vec3(0.76, 0.88, 0.98), edge * (0.24 + 0.64 * glint));
+                vec2 bead = (p - vec2(0.095, 0.165 - 0.082 * spread)) / vec2(0.022, 0.027);
+                float drop = 1.0 - smoothstep(0.82, 1.04, length(bead));
+                float gleam = 1.0 - smoothstep(0.12, 0.52, length(bead - vec2(0.28, 0.39)));
+                return mix(stain, stain * 0.45 + vec3(0.61, 0.78, 0.93) * (gleam + 0.23 * max(-bead.y, 0.0)), drop * wet);
+            }
             vec3 tint = mix(vec3(1.0), dried ? vec3(0.94, 0.89, 0.78) : vec3(0.40, 0.49, 0.55), wet);
             return ink * tint * (1.0 - 0.38 * edge);
         }
@@ -41,10 +54,14 @@ internal static class WaterPrint
 
     private const string CloseUp = "shader_type canvas_item;\n" + TideMark + """
 
+        // The journal draws its mounting corners, paper and lettering on the same canvas.
+        uniform ivec2 print_size;
         void fragment() {
-            float wet;
-            vec3 print_ink = damp_paper(COLOR.rgb, UV, wet);
-            COLOR.rgb = dried ? print_ink : print_ink + wet * vec3(0.028, 0.038, 0.046);
+            if (textureSize(TEXTURE, 0) == print_size) {
+                float wet;
+                vec3 print_ink = damp_paper(COLOR.rgb, UV, wet);
+                COLOR.rgb = dried ? print_ink : print_ink + wet * vec3(0.028, 0.038, 0.046);
+            }
         }
         """;
 
@@ -53,16 +70,19 @@ internal static class WaterPrint
     {
         if (dried && GodotObject.IsInstanceValid(_dryPaper)) return _dryPaper!;
         var material = new ShaderMaterial { Shader = new Shader { Code = CloseUp } };
+        if (JournalUi.PhotoBookFrontTexture("P-WATER") is { } print)
+            material.SetShaderParameter("print_size", new Vector2I(print.GetWidth(), print.GetHeight()));
         material.SetShaderParameter("dried", dried);
         if (dried) _dryPaper = material;
         return material;
     }
 
-    internal static MeshInstance3D? Create()
+    internal static MeshInstance3D? Create(bool returning = false)
     {
         if (JournalUi.PhotoBookFrontTexture("P-WATER") is not { } front) return null;
         var paper = new ShaderMaterial { Shader = new Shader { Code = Paper } };
         paper.SetShaderParameter("front", front);
+        if (returning) paper.SetShaderParameter("in_album", true);
         return new MeshInstance3D
         {
             Name = "WaterPrint",

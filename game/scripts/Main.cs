@@ -357,7 +357,11 @@ public partial class Main : Node3D
         try
         {
             player?.SetSessionTransition(true);
-            if (DisplayServer.GetName() != "headless")
+            // Both sides of the house door are already mounted. A loading
+            // card here lasted just one frame, between the porch and the hall.
+            var homeDoor = _street is null && _connectedWorld is { } mounted
+                && (mounted.ActiveZoneId, zoneId) is ("village_day", "house_old_pc") or ("house_old_pc", "village_day");
+            if (!homeDoor && DisplayServer.GetName() != "headless")
             {
                 loading = LoadingScreenUi.Show(this, "Смена локации", "Готовим новое место в деревне");
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -851,6 +855,8 @@ public partial class Main : Node3D
     {
         if (GetTree().GetFirstNodeInGroup("ambient_audio") is not AmbientAudioDirector ambience) return;
         ambience.SetZone("photoworld_forest", subKey: null, physicalShelter: false);
+        if (GetTree().GetFirstNodeInGroup("photo_exposure") is LoadingScreenUi print)
+            print.HoldForestWind(ambience);
     }
 
     private bool IsMountedW01() => _mountedW01 is { } world
@@ -946,9 +952,8 @@ public partial class Main : Node3D
     private void SetW02Ambience()
     {
         if (GetTree().GetFirstNodeInGroup("ambient_audio") is not AmbientAudioDirector ambience) return;
-        // W02 is the summer bank inside the water print: the manifest's
-        // water-edge bed owns this zone key.
-        ambience.SetZone("fullgame_act2_river", subKey: null, physicalShelter: false);
+        // The summer print has its own current. Leave the later river scene on its original bed.
+        ambience.SetZone("fullgame_act2_river", subKey: "W02", physicalShelter: false);
     }
 
     private void MountW03(RuntimeBridge.FullGamePhotoWorldRouteProjection projection, RuntimeBridge bridge)

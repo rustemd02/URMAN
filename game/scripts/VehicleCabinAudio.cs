@@ -48,6 +48,7 @@ public partial class VehicleCabinAudio : Node3D
     private readonly List<AudioStreamPlayer3D> _movedRadioSpeakers = new(2);
 
     private VehicleController? _controller;
+    private VehicleMechanicalAudio? _rideMotor;
     private AudioStreamPlayer? _bedPlayer;
     private AudioStreamPlayer? _rolling;
     private static System.Threading.Tasks.Task<byte[]>? _rollingPcm;
@@ -114,8 +115,10 @@ public partial class VehicleCabinAudio : Node3D
     private void UpdateRolling(float dt)
     {
         if (_rollingUnavailable) return;
-        var driving = _inside && _controller?.Definition?.Kind == VehicleKind.Niva && !GetTree().Paused;
-        if (!driving && _rolling is null) return;
+        var active = _inside && !GetTree().Paused;
+        var driving = active && _controller?.Definition?.Kind == VehicleKind.Niva;
+        var motor = active && _rideMotor is not null && IsInstanceValid(_rideMotor) ? _rideMotor : null;
+        if (!driving && motor is null && _rolling is null) return;
         if (_rolling is null)
         {
             if (DisplayServer.GetName() == "headless")
@@ -142,7 +145,7 @@ public partial class VehicleCabinAudio : Node3D
         }
 
         // Road noise follows chassis speed even in neutral or with the engine off.
-        var speed = driving ? Mathf.Abs(_controller!.Speed) : 0f;
+        var speed = driving ? Mathf.Abs(_controller!.Speed) : motor?.RollingSpeed ?? 0f;
         _rollingSpeed = Mathf.Lerp(_rollingSpeed, speed, 1f - Mathf.Exp(-dt * 13f));
         if (_rollingSpeed < .2f && speed < .2f)
         {
@@ -158,6 +161,7 @@ public partial class VehicleCabinAudio : Node3D
     public override void _ExitTree()
     {
         _inside = false;
+        _rideMotor = null;
         _rolling?.Stop();
         _rollingSpeed = 0f;
         RemoveAppliedEffects();
@@ -176,6 +180,8 @@ public partial class VehicleCabinAudio : Node3D
     private void ApplyCabinMix()
     {
         AudioSettingsService.EnsureBuses();
+        // The passenger motor joins after _Ready and leaves when the car parks.
+        if (_passengerCar) _rideMotor = GetParent().GetNodeOrNull<VehicleMechanicalAudio>("PhotoNivaDriveAudio");
         // Turning back through the door can reverse an unfinished release.
         if (_applied.Count != 0)
         {

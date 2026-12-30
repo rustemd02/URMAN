@@ -185,7 +185,7 @@ public partial class Act1ConnectedWorld
         }
         """;
 
-    private const string SamovarSteamShader = """
+    internal const string SamovarSteamShader = """
         shader_type spatial;
         render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
         varying float phase;

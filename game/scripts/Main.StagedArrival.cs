@@ -18,6 +18,7 @@ public partial class Main
     private IEnumerator<Action>? _arrivalJobs;
     private string? _arrivalFailure;
     private ulong _arrivalCabinFrame = ulong.MaxValue;
+    private bool _arrivalYieldCabinFrame;
     private DirectionalLight3D? _arrivalApproachSun;
     private ulong _arrivalPublishedPhysics;
     private bool _arrivalPublished, _arrivalPlaced;
@@ -142,6 +143,13 @@ public partial class Main
             || MainMenuUi.AnyUndismissed(GetTree())
             || GetTree().GetFirstNodeInGroup("pause_menu") is PauseMenuUi { IsOpen: true }
             || GetTree().GetFirstNodeInGroup("settings_ui") is SettingsUi { IsOpen: true }) return;
+        // Consume one playable frame, even if a menu intervened. Never wait
+        // for a draw signal while the window is hidden or rendering is suspended.
+        if (_arrivalYieldCabinFrame)
+        {
+            _arrivalYieldCabinFrame = false;
+            return;
+        }
         try
         {
             if (_arrivalJobs is null)
@@ -157,7 +165,10 @@ public partial class Main
                 _arrivalPresentation = new StagedWorldPresentation(GetTree(), _arrivalBuildingWorld);
                 _zoneHost.AddChild(_arrivalBuildingWorld);
                 _arrivalJobs = _arrivalBuildingWorld.BuildJobs().GetEnumerator();
-                var paths = StyleBenchmarkInteriorFactory.BuildResourcePaths().Distinct(StringComparer.Ordinal).ToArray();
+                // Both clinic rooms and the street shell instantiate the same kit.
+                // Hold its PackedScene until the street is published.
+                var paths = StyleBenchmarkInteriorFactory.BuildResourcePaths()
+                    .Append(StyleBenchmarkZone.FapClinicKitScenePath).Distinct(StringComparer.Ordinal).ToArray();
                 var generation = System.Threading.Interlocked.Increment(ref _photoSceneRequestSequence);
                 var tree = GetTree();
                 // Reuse the same engine-token ownership and abandoned-request
@@ -202,6 +213,8 @@ public partial class Main
                 if (elapsed > 25000 && (_arrivalOverruns++ < 20 || elapsed >= 200000))
                     GD.Print($"arrival-build-overrun|job={_arrivalJobCount}|usec={elapsed}|step={(next ? _arrivalJobs.Current.Method.Name : "finish")}");
                 if (!next) { PublishStagedArrival(); break; }
+                // A 35 ms job plus the cabin's ~14 ms is already a 20 FPS frame.
+                if (elapsed >= 35_000) _arrivalYieldCabinFrame = true;
             } while (Time.GetTicksUsec() - frameStart < budgetUsec && IsCurrentArrivalStage(session));
         }
         catch (Exception error) { FailStagedArrival(error); }
@@ -259,6 +272,7 @@ public partial class Main
         _arrivalHousePreload = null;
         _arrivalHouseResources.Clear();
         _arrivalPublished = _arrivalPlaced = false; _arrivalCabinFrame = ulong.MaxValue;
+        _arrivalYieldCabinFrame = false;
         _arrivalJobCount = _arrivalOverruns = 0; _arrivalCpuUsec = _arrivalWorstUsec = 0;
     }
 

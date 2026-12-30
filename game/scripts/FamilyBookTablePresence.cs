@@ -13,6 +13,7 @@ internal partial class FamilyBookTablePresence : Node
     private object? _session;
     private Transform3D _tablePose;
     private bool _carryVisible;
+    private Vector3? _carryDirection;
     private bool _placing;
     private bool _placed;
     private bool _lastBookReceived;
@@ -37,10 +38,28 @@ internal partial class FamilyBookTablePresence : Node
         if (_zone != _bridge.CurrentZoneId) ApplyVisibility();
         else RefreshBookVisibility();
         if (_placing || !_carryVisible) return;
-        if (ArrivalCamera() is not { } camera) { book.Visible = false; return; }
+        if (ArrivalCamera() is not { } camera)
+        {
+            _carryDirection = null;
+            book.Visible = false;
+            return;
+        }
         book.Visible = true;
-        book.GlobalTransform = camera.GlobalTransform * new Transform3D(
-            new Basis(Vector3.Right, Mathf.DegToRad(35f)), new Vector3(.18f, -.40f, -.72f));
+        var pose = new Transform3D(new Basis(Vector3.Right, Mathf.DegToRad(35f)), new Vector3(.18f, -.40f, -.72f));
+        var eyes = camera.GlobalTransform;
+        if (_player is { HeadBobEnabled: true, ModalOpen: false, VehicleControlled: false } player && !GetTree().Paused)
+        {
+            // Forearms steady the album against the actual step and follow a turn just behind the eyes.
+            var aim = -eyes.Basis.Z;
+            var held = (_carryDirection ?? aim).Lerp(aim, 1f - Mathf.Exp(-10f * (float)delta));
+            _carryDirection = held;
+            var lag = eyes.Basis.Inverse() * held;
+            var sway = new Vector3(lag.X, lag.Y, 0).LimitLength(.32f) * .115f - player.StepEyeOffset * .85f;
+            pose.Origin += sway;
+            pose.Basis = new Basis(Vector3.Back, -sway.X * .85f) * pose.Basis;
+        }
+        else _carryDirection = null;
+        book.GlobalTransform = eyes * pose;
     }
 
     private void TryBindBridge()
@@ -66,6 +85,7 @@ internal partial class FamilyBookTablePresence : Node
         if (!ReferenceEquals(_session, bridge.SessionIdentity))
         {
             _session = bridge.SessionIdentity;
+            _carryDirection = null;
             _placed = false;
             _handoffAwaitingPlacement = false;
             _lastBookReceived = bridge.CanInspectReceivedPhotoBook;
@@ -74,9 +94,11 @@ internal partial class FamilyBookTablePresence : Node
         if (!_lastBookReceived && received && _carryVisible && !_placed) _handoffAwaitingPlacement = true;
         _lastBookReceived = received;
         _zone = bridge.CurrentZoneId;
-        _carryVisible = !_placed && bridge.ActiveSceneId == "urman.fullgame:scene/pw-home"
+        var carryVisible = !_placed && bridge.ActiveSceneId == "urman.fullgame:scene/pw-home"
             && _zone == "house_old_pc"
             && (bridge.CanShowFamilyBookOnTable || _handoffAwaitingPlacement);
+        if (_carryVisible != carryVisible) _carryDirection = null;
+        _carryVisible = carryVisible;
         // The received volume remains a real table object after its handoff,
         // including Continue and a return from a photo, unless its real hand
         // model is visible. The reader owns only its modal presentation.
@@ -115,19 +137,21 @@ internal partial class FamilyBookTablePresence : Node
         if (!_carryVisible || _placed) return true;
         if (_book is not { } book || !GodotObject.IsInstanceValid(book)
             || bridge.SessionIdentity is not { } session || ArrivalCamera() is null) return false;
-        if (_player?.ModalOpen == true)
+        var tree = GetTree();
+        var pause = tree.GetFirstNodeInGroup("pause_menu") as PauseMenuUi;
+        if (_player?.ModalOpen == true && pause?.IsOpen != true)
         {
             _placed = true;
             _handoffAwaitingPlacement = false;
             ApplyVisibility();
             return true;
         }
-        var tree = GetTree();
         var start = book.GlobalTransform;
         var destination = book.GetParent<Node3D>().GlobalTransform * _tablePose;
         _placing = true;
+        const double contactAt = .5;
         var elapsed = 0.0;
-        while (elapsed < .65)
+        while (elapsed < contactAt + .15)
         {
             await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             if (!GodotObject.IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion()
@@ -142,11 +166,18 @@ internal partial class FamilyBookTablePresence : Node
                 if (GodotObject.IsInstanceValid(this) && IsInsideTree()) ApplyVisibility();
                 return false;
             }
-            if (tree.Paused) continue;
+            if (tree.Paused || pause is { IsOpen: true } || MainMenuUi.AnyUndismissed(tree)) continue;
+            var previous = elapsed;
             elapsed += GetProcessDeltaTime();
-            var progress = Mathf.SmoothStep(0f, 1f, Mathf.Clamp((float)(elapsed / .5), 0f, 1f));
+            var progress = Mathf.SmoothStep(0f, 1f, Mathf.Clamp((float)(elapsed / contactAt), 0f, 1f));
             book.GlobalTransform = start.InterpolateWith(destination, progress);
-            if (_hands is { } hands) hands.Visible = elapsed < .5;
+            if (_hands is { } hands) hands.Visible = elapsed < contactAt;
+            if (previous < contactAt && elapsed >= contactAt && book.IsVisibleInTree()
+                && !start.Origin.IsEqualApprox(destination.Origin))
+            {
+                var thump = UiFoley.PlayWorld(book, book.GlobalPosition, "book_close", -15f, 5f, 1.4f);
+                if (thump is not null) thump.MaxDb = -15f;
+            }
         }
         _placing = false;
         _placed = true;

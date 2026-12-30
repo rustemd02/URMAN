@@ -109,7 +109,7 @@ public partial class WindowSilhouettes : Node3D
         }
     }
 
-    private static ImageTexture MakeCurtainProjection()
+    internal static ImageTexture MakeCurtainProjection()
     {
         const int size = 96;
         var pixels = new byte[size * size * 4];

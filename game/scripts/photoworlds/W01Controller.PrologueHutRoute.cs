@@ -18,4 +18,14 @@ public partial class W01Controller
         at.Y = ForestGroundHeight(at.X, at.Z);
         return at;
     }
+
+    // At the sill the tracks run square to the door. A straight line from
+    // the handset would send the returning walker into the left jamb.
+    private static Vector3 HandsetTrailPoint(float d)
+    {
+        var from = HutTrailPoint(1f);
+        var front = (HutPathStart - PrologueHutPosition).Slide(Vector3.Up).Normalized();
+        var towardPhone = (LostPhonePoint - from).Slide(Vector3.Up).Normalized();
+        return from + front.Lerp(towardPhone, Mathf.SmoothStep(2f, 7f, d)) * d;
+    }
 }

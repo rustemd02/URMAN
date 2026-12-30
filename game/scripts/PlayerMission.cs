@@ -1,6 +1,6 @@
 namespace Urman.Godot;
 
-internal enum PlayerBookAction { None, Mount, ReadBack, Enter, Return }
+internal enum PlayerBookAction { None, Mount, ReadBack, Enter, Return, Compare }
 
 /// <summary>A read-only presentation of the next earned campaign action.</summary>
 internal sealed record PlayerMission(

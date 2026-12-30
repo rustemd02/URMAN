@@ -117,15 +117,16 @@ public partial class Act1ConnectedWorld
         entrance.Hinge.SetMeta("geometryRepair", "west street entrance; positive 90 degree inward sweep; old angle magnitude retained");
         entrance.Hinge.SetMeta("addressAccessPoint", true);
         yield return () => DressMosqueEntrance(entrance);
-        // A MoveNext that builds the address and dresses the actor as it
-        // leaves this iterator used to charge both to the first exterior job.
-        yield return () => ProfileWorldBuildStep("mosque-address", () => MountMosqueAddress(complex, _mosqueRoom));
+        Vector3[] mosqueApproach = [];
+        yield return () => ProfileWorldBuildStep("mosque-garden", () =>
+            mosqueApproach = ExtendCentralMosqueApproach(BuildMosqueGardenEntrance(complex)));
+        yield return () => ProfileWorldBuildStep("mosque-address", () =>
+            MountMosqueAddress(complex, _mosqueRoom, entrance.Hinge, mosqueApproach));
         yield return () => ProfileWorldBuildStep("mosque-resident", () => PlaceMosqueResident(_mosqueRoom, prayerCarpetTop));
     }
 
-    private void MountMosqueAddress(Node3D complex, Node3D room)
+    private void MountMosqueAddress(Node3D complex, Node3D room, Node3D entranceHinge, Vector3[] mosqueApproach)
     {
-        var mosqueApproach = ExtendCentralMosqueApproach(BuildMosqueGardenEntrance(complex));
         var mosqueAccess = mosqueApproach[^1];
         // Keep the chosen clear wall explicit after the qibla yaw; the shared
         // mount solver checks its full plate contour, fasteners and sightline.
@@ -135,7 +136,7 @@ public partial class Act1ConnectedWorld
         // Mount from the visible FacilityManualDoor leaf so the plate follows the real entrance.
         // Its facing is known from the explicitly selected west wall. The generic door-to-building-
         // center heuristic points inward here because the entrance sits west of the complex origin.
-        var doorFound=TryAddressDoor(complex,"MosqueEntranceLeaf",out var mosqueDoor,out _);
+        var doorFound=TryAddressDoor(entranceHinge,"MosqueEntranceLeaf",out var mosqueDoor,out _);
         complex.SetMeta(AddressFacadeMount.ReadingFloorMeta,room.Position);
         var mosqueExteriorOutward=complex.GlobalBasis*Vector3.Left;
         mosqueExteriorOutward.Y=0;

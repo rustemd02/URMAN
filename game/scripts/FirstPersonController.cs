@@ -75,6 +75,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
     private float _headSwayOffset;
     private float _cameraRoll;
     private float _fovKick;
+    private float _printLensTime, _printLensFov;
     private float _baseFov = 75f;
     internal float ConfiguredFieldOfView => _baseFov;
     private float _landingDip;
@@ -134,6 +135,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
     public string? SessionGraphicsOverride => _sessionGraphicsOverride;
 
     public bool HeadBobEnabled => _headBob && !_accessibility.ReducedMotion;
+    internal Vector3 StepEyeOffset => new(_headSwayOffset, _headBobOffset, 0);
 
     /// <summary>UIUX-010: presentation owners gate nonessential motion on this.</summary>
     public bool ReducedMotion => _accessibility.ReducedMotion;
@@ -223,6 +225,34 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         _sessionGraphicsOverride ??= "performance-rescue";
         ApplyGraphicsPreset();
         return true;
+    }
+
+    // Dialogue shots never move the player's head or the interaction ray.
+    internal Camera3D? OpenReplyView(Node3D stage, float focusDistance)
+    {
+        if (DisplayServer.GetName() == "headless" || !_camera.Current || VehicleControlled) return null;
+        var view = new Camera3D
+        {
+            Name = "ReplyView", Near = .035f, Far = _camera.Far, CullMask = _camera.CullMask,
+            Attributes = GraphicsQuality.Low ? null : new CameraAttributesPractical
+            {
+                DofBlurFarEnabled = true, DofBlurFarDistance = focusDistance,
+                DofBlurFarTransition = 4f, DofBlurAmount = .22f
+            }
+        };
+        stage.AddChild(view);
+        SetCaptureBodyHidden(true);
+        view.MakeCurrent();
+        return view;
+    }
+
+    internal void CloseReplyView(Camera3D? view)
+    {
+        SetCaptureBodyHidden(false);
+        if (!IsInstanceValid(view)) return;
+        if (view!.IsInsideTree() && view.Current && IsInstanceValid(_camera) && _camera.IsInsideTree())
+            _camera.MakeCurrent();
+        view.QueueFree();
     }
 
     public override void _Ready()
@@ -367,7 +397,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
     {
         var tatarLanguageLevel = NormalizeTatarLanguageLevel(settings.TatarLanguageLevel);
         _baseFov = (float)Mathf.Clamp(settings.FieldOfView, 65, 90);
-        _camera.Fov = _baseFov + _fovKick;
+        UpdateWalkLens();
         MouseSensitivity = (float)settings.MouseSensitivity;
         _motionBlur = settings.MotionBlur;
         _headBob = settings.HeadBob;
@@ -645,7 +675,13 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         _prologueHudHidden = hidden;
         _walkCue?.Hide();
         if (GodotObject.IsInstanceValid(_interactionPrompt)) _interactionPrompt.Visible = !hidden;
-        if (GodotObject.IsInstanceValid(_reticle)) _reticle.Modulate = hidden ? Colors.Transparent : Colors.White;
+        RefreshReticleVisibility();
+    }
+
+    private void RefreshReticleVisibility()
+    {
+        if (GodotObject.IsInstanceValid(_reticle))
+            _reticle.Modulate = _prologueHudHidden || ShowingWaterReturn ? Colors.Transparent : Colors.White;
     }
 
     private void RefreshModalHud()
@@ -673,6 +709,18 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         _pitch = Mathf.Clamp(_pitch + pitchDegrees, -82f, 82f);
         _head.RotationDegrees = new Vector3(_pitch, 0, 0);
     }
+
+    internal void MatchPrintLens(float fov, float? pitch = null)
+    {
+        if (ReducedMotion) return;
+        if (pitch.HasValue) RotateView(0f, pitch.Value - _pitch);
+        _printLensTime = 1.45f + LoadingScreenUi.PrintRevealSeconds;
+        _printLensFov = fov;
+        _camera.Fov = fov;
+    }
+
+    private void UpdateWalkLens() => _camera.Fov = Mathf.Lerp(_baseFov + _fovKick, _printLensFov,
+        Mathf.SmoothStep(0f, 1.45f, _printLensTime));
 
     private void UpdateHeadBob(double delta, bool moving)
     {
@@ -710,8 +758,7 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         _landingDip = Mathf.Lerp(_landingDip, _landingDipTarget, Mathf.Clamp(dt * 22f, 0f, 1f));
         _landingDipTarget = Mathf.MoveToward(_landingDipTarget, 0f, dt * .45f);
 
-        _head.Position = _headStancePresentationPosition - Vector3.Up * (_stepEyeDrop + _landingDip)
-            + Vector3.Up * _headBobOffset + Vector3.Right * _headSwayOffset;
+        _head.Position = _headStancePresentationPosition - Vector3.Up * (_stepEyeDrop + _landingDip) + StepEyeOffset;
 
         // Strafe lean and sprint FOV. Mouse look itself is never smoothed.
         var motion = !ReducedMotion && moving;
@@ -730,10 +777,14 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
             _cameraRoll = roll;
             _camera.Rotation = new Vector3(_camera.Rotation.X, _camera.Rotation.Y, roll);
         }
-        if (kick != _fovKick)
+        if (kick != _fovKick || _printLensTime > 0f)
         {
             _fovKick = kick;
-            _camera.Fov = _baseFov + kick;
+            // The print blends into the current walking or sprint lens, even
+            // if the player changes pace halfway through the reveal.
+            if (ReducedMotion) _printLensTime = 0f;
+            else if (!ModalOpen) _printLensTime = Mathf.Max(0f, _printLensTime - dt * (moving ? 2f : 1f));
+            UpdateWalkLens();
         }
     }
 

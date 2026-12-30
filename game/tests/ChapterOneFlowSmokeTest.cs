@@ -176,14 +176,13 @@ public partial class ChapterOneFlowSmokeTest : Node
         await DocumentImageUiProof.VerifyPaperAndJournalAsync(this, bridge, FirstSnowPhoto, "len01_first_snow");
         var core = main.ConnectedWorld.GetNode<Node3D>("Act1CoreWorldGreybox");
         var bypassCollision = main.ConnectedWorld.GetZoneInstance("village_day")!.GetNode<StaticBody3D>("Act1BypassCollision");
-        var mainBypassGate = bypassCollision.GetNode<CollisionShape3D>("MainStreetServiceGate");
+        var mainBypassGate = bypassCollision.GetNodeOrNull<CollisionShape3D>("MainStreetServiceGate");
         var shedBypassGate = bypassCollision.GetNode<CollisionShape3D>("ConnectiveShedBypassGate");
-        var mainBypassHinge = (Node3D)core.FindChild("MainStreetServiceGateHinge", true, false);
         var shedBypassHinge = (Node3D)core.FindChild("ConnectiveVariantCGateHinge", true, false);
         var culvertSnow = core.GetNode<Node3D>("ZiratMemoryField/ZiratLooseBank");
         var culvertBody = main.ConnectedWorld.GetZoneInstance("village_day")!.GetNodeOrNull<StaticBody3D>("ZiratOuterCulvertCollision");
-        if (bypassCollision.CollisionLayer != 0 || !mainBypassGate.Disabled || !shedBypassGate.Disabled
-            || Mathf.Abs(mainBypassHinge.RotationDegrees.Y - 92f) > .1f
+        if (bypassCollision.CollisionLayer != 0 || mainBypassGate is not null || !shedBypassGate.Disabled
+            || KnowledgeStatus(bridge.SelectRuntimeState(), "discovery-main-street-fenced-service-lane") != "confirmed"
             || Mathf.Abs(Mathf.Abs(shedBypassHinge.RotationDegrees.Y) - 92f) > .1f
             || culvertSnow.Visible || culvertBody is not null
             || KnowledgeStatus(bridge.SelectRuntimeState(), "discovery-house-exterior-rear-minaret-view") != "confirmed")
@@ -727,8 +726,8 @@ public partial class ChapterOneFlowSmokeTest : Node
             || Mathf.Abs(careCup.Position.Z - .18f) > .01f || careNapkin.Visible
             || windowHousehold?.Visible != false || windowFog?.Visible != false || handleWrap?.Visible != false)
         { Fail("New Game retained care or street discovery presentation."); return; }
-        if (bypassCollision.CollisionLayer != 1 || mainBypassGate.Disabled || shedBypassGate.Disabled
-            || mainBypassHinge.Rotation.Y != 0 || shedBypassHinge.Rotation.Y != 0
+        if (bypassCollision.CollisionLayer != 1 || mainBypassGate is not null || shedBypassGate.Disabled
+            || shedBypassHinge.Rotation.Y != 0
             || !culvertSnow.Visible || culvertBody is not null
             || new[] { "main-street-fenced-service-lane", "connective-street-shed-bypass", "zirat-outer-culvert-crossing", "house-exterior-rear-minaret-view" }
                 .Any(slug => KnowledgeStatus(bridge.SelectRuntimeState(), "discovery-" + slug) != "hidden"))

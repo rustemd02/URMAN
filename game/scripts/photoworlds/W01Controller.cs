@@ -121,8 +121,23 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             float close = 1.0 - smoothstep(0.012, 0.055, footprint);
             float relief = (1.0 - smoothstep(0.08, 0.29, footprint)) * (1.0 - 0.54 * track);
             vec2 slope = (drift * 0.83 + crystals * 0.48 * close) * relief;
-            NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);
-            if (season != 0) {
+            if (season == 0) {
+                // Long folds follow the chimney smoke. Filter the 4 mm grain
+                // down to broad, soft banks before scaling its shallow normals.
+                vec2 wind = vec2(-.941, .339);
+                vec2 across = vec2(.339, .941);
+                vec2 bank_uv = vec2(dot(ground_xz, wind), dot(ground_xz, across)) * vec2(.084, .193)
+                    + .062 * sin(ground_xz.yx * vec2(.52, .47));
+                float bank_lod = 4.25 + 2.5 * smoothstep(.045, .24, footprint);
+                vec2 bank = textureLod(snow_grain, bank_uv, bank_lod).rg * 2.0 - 1.0;
+                vec2 fold = wind * bank.x * 3.5 + across * bank.y * 7.8;
+                float powder = relief * (1.0 - track) * (1.0 - .28 * track_shoulder);
+                slope += (fold + drift * 1.65 + crystals * 1.4 * close) * powder;
+                // Preserve the cool lee under the canopy where only ambient
+                // light reaches the surface. The boot trail stays undisturbed.
+                float facing = clamp(dot(fold, across) + drift.y * 1.45, -.21, .21);
+                snow *= 1.0 + vec3(1.18, 1.05, .86) * facing * powder;
+            } else {
                 vec2 patch_uv = mat2(vec2(.43, .29), vec2(-.29, .43)) * woodland;
                 vec3 moss = texture(forest_leaves, patch_uv).rgb;
                 float patchiness = sin(ground_xz.x * .64 + 2.3 * moss.g) * sin(ground_xz.y * .83)
@@ -135,6 +150,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
                 float trail = smoothstep(.39, .90, COLOR.r + .11 * drift.y + .08 * patchiness);
                 snow = mix(floor_color, roots * 1.77 + vec3(.058,.034,.013), trail);
             }
+            NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);
             ALBEDO = snow * mix(1.0, 0.88, COLOR.a) * (1.0 + drift.x * 0.24 * relief);
             ROUGHNESS = mix(0.9, 0.68, track) - 0.08 * close * crystals.y;
             SPECULAR = 0.24;
@@ -1375,7 +1391,12 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
                     < clearance * clearance) return true;
             return false;
         });
-        GD.Print($"w01-local-forest:{compositionSummary} F13:removed={removedAtTurn} totalClusters={selectedClusterCandidates.Count}");
+        // Keep the three photographed trunks legible from F10. Cull after sampling
+        // so the neighbouring clusters and the path through the forest stay put.
+        var printGap = new Rect2(-3.6f, 42.8f, 6.8f, 5.7f);
+        var removedAtPrint = VillageSeason.Winter
+            ? selectedClusterCandidates.RemoveAll(tree => printGap.HasPoint(tree.Position)) : 0;
+        GD.Print($"w01-local-forest:{compositionSummary} F10:removed={removedAtPrint} F13:removed={removedAtTurn} totalClusters={selectedClusterCandidates.Count}");
 
         float ClusterRepresentativeHeight(int heightBand) => Mathf.Min(24f, minimumClusterPineHeight
             + (heightBand + 0.5f) * clusterHeightStep);
@@ -1500,6 +1521,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         _photoTableauVisual.Visible = false;
         AddChild(_photoTableauVisual);
         DressPhotoLandmarks(_photoTableauVisual);
+        if (VillageSeason.Winter) PlaceGroupPrints(_photoTableauVisual);
         _photoTableauBody = new StaticBody3D
         {
             Name = "PForestLandmarkContact", CollisionLayer = 0u, CollisionMask = 3u

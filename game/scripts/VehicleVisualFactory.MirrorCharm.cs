@@ -70,33 +70,35 @@ public partial class VehicleMirrorCharm : Node3D
 
     public override void _PhysicsProcess(double delta)
     {
-        var dt = Mathf.Min((float)delta, .05f);
-        if (dt <= 0f) return;
         if (_vehicle is null || !GodotObject.IsInstanceValid(_vehicle) || !_vehicle.IsInsideTree())
         {
             _vehicle = FindVehicle();
             if (_vehicle is null) return;
-            _lastSpeed = _vehicle.Speed;
-            _lastYaw = Yaw(_vehicle);
-            _lastVehiclePosition = _vehicle.GlobalPosition;
+            _lastVehiclePosition = new(float.NaN, 0f, 0f);
         }
-        var position = _vehicle.GlobalPosition;
+        UpdateSwing(_vehicle, _vehicle.Speed, _vehicle.EngineRunning, (float)delta);
+    }
+
+    internal void UpdateSwing(Node3D car, float speed, bool engineRunning, float dt)
+    {
+        if (dt <= 0f) return;
+        dt = Mathf.Min(dt, .05f);
+        var position = car.GlobalPosition;
+        var yaw = Yaw(car);
         // Session boundary or debug spawn: start the pendulum at rest instead
         // of carrying a swing across the loaded pose.
-        if (!float.IsNaN(_lastVehiclePosition.X)
-            && new Vector2(position.X - _lastVehiclePosition.X, position.Z - _lastVehiclePosition.Z).Length() > TeleportDistance)
+        if (float.IsNaN(_lastVehiclePosition.X)
+            || new Vector2(position.X - _lastVehiclePosition.X, position.Z - _lastVehiclePosition.Z).Length() > TeleportDistance)
         {
             _pitch = _pitchRate = _roll = _rollRate = 0f;
             _forwardAccel = _lateralAccel = 0f;
-            _lastSpeed = _vehicle.Speed;
-            _lastYaw = Yaw(_vehicle);
+            _lastSpeed = speed;
+            _lastYaw = yaw;
         }
         _lastVehiclePosition = position;
 
-        var speed = _vehicle.Speed;
         var rawForward = (speed - _lastSpeed) / dt;
         _lastSpeed = speed;
-        var yaw = Yaw(_vehicle);
         var yawRate = Mathf.Wrap(yaw - _lastYaw, -Mathf.Pi, Mathf.Pi) / dt;
         _lastYaw = yaw;
         var blend = dt / (FilterTime + dt);
@@ -116,7 +118,7 @@ public partial class VehicleMirrorCharm : Node3D
         if ((_pitch >= PitchLimit && _pitchRate > 0f) || (_pitch <= -PitchLimit && _pitchRate < 0f)) _pitchRate = 0f;
         if ((_roll >= RollLimit && _rollRate > 0f) || (_roll <= -RollLimit && _rollRate < 0f)) _rollRate = 0f;
 
-        var idleTarget = _vehicle.EngineRunning && Mathf.Abs(speed) < .3f ? 1f : 0f;
+        var idleTarget = engineRunning && Mathf.Abs(speed) < .3f ? 1f : 0f;
         _idleBlend = Mathf.MoveToward(_idleBlend, idleTarget, dt * 4f);
         _idlePhase += dt;
         var idlePitch = _idleBlend * IdlePitch * Mathf.Sin(_idlePhase * Mathf.Tau * IdleFrequency);
@@ -144,7 +146,7 @@ public partial class VehicleMirrorCharm : Node3D
         return null;
     }
 
-    private static float Yaw(VehicleController vehicle)
+    private static float Yaw(Node3D vehicle)
     {
         var forward = -vehicle.GlobalBasis.Z;
         return Mathf.Atan2(forward.X, forward.Z);

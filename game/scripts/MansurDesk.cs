@@ -161,18 +161,31 @@ internal static class MansurDesk
         var kettle = new Parts();
         kettle.Turn(k,Ink,(0,0),(.099f,0),(.106f,.009f),(.106f,.017f));
         kettle.Turn(k,"5e968d",(.102f,.011f),(.115f,.019f),(.122f,.046f),(.125f,.096f),
-            (.117f,.154f),(.1f,.192f),(.083f,.213f),(.067f,.222f),(.067f,.238f),(0,.238f));
+            (.124f,.12f),(.117f,.154f),(.101f,.191f),(.083f,.213f),(.071f,.220f),
+            (.067f,.226f),(.067f,.238f),(0,.238f));
         kettle.Turn(k,Cream,(.125f,.086f),(.126f,.09f),(.126f,.098f),(.125f,.101f));
         kettle.Turn(k,Ink,(.067f,.226f),(.072f,.229f),(.072f,.238f),(.064f,.24f));
-        kettle.Wire(Ink,.014f,k+new Vector3(-.097f,.056f,0),k+new Vector3(-.158f,.062f,0),
-            k+new Vector3(-.181f,.084f,0),k+new Vector3(-.19f,.164f,0),k+new Vector3(-.181f,.196f,0),
+        kettle.Wire(Ink,.014f,k+new Vector3(-.097f,.056f,0),k+new Vector3(-.157f,.062f,0),
+            k+new Vector3(-.174f,.070f,0),k+new Vector3(-.182f,.087f,0),k+new Vector3(-.19f,.164f,0),
+            k+new Vector3(-.187f,.184f,0),k+new Vector3(-.177f,.199f,0),
             k+new Vector3(-.157f,.207f,0),k+new Vector3(-.08f,.201f,0));
+        const string steel = "a8aaa0";
+        kettle.Wire(steel,.017f,k+new Vector3(-.119f,.058f,0),k+new Vector3(-.134f,.060f,0));
+        kettle.Wire(steel,.017f,k+new Vector3(-.089f,.202f,0),k+new Vector3(-.111f,.2035f,0));
+        // The capped sweep ends below the mouth. Turn the rolled lip back
+        // into the spout so the tea-dark interior has actual depth.
+        var mouth = k + new Vector3(.202f,.19f,0);
         kettle.Wire("5e968d",.025f,k+new Vector3(.087f,.055f,0),k+new Vector3(.143f,.09f,0),
-            k+new Vector3(.164f,.122f,0),k+new Vector3(.182f,.174f,0),k+new Vector3(.209f,.205f,0));
-        kettle.Wire(Ink,.026f,k+new Vector3(.207f,.203f,0),k+new Vector3(.212f,.209f,0));
+            k+new Vector3(.165f,.122f,0),k+new Vector3(.19f,.153f,0),k+new Vector3(.202f,.175f,0),mouth);
+        kettle.Turn(mouth,"5e968d",(.024f,-.004f),(.025f,.001f),(.024f,.015f),(.025f,.019f));
+        kettle.Turn(mouth,Ink,(.024f,.015f),(.027f,.018f),(.027f,.022f),(.024f,.025f),(.019f,.024f),(.018f,.021f));
+        kettle.Turn(mouth,"172421",(.018f,.021f),(.017f,.004f),(0,.003f));
         kettle.Replace(zone,furniture("TableKettle"),.25f);
         var lid = new Parts();
-        lid.Turn(k,"6fa59e",(0,.239f),(.075f,.239f),(.077f,.246f),(.068f,.252f),(.036f,.262f),(0,.265f));
+        lid.Turn(k,"6fa59e",(0,.239f),(.074f,.239f),(.074f,.246f),(.069f,.249f),
+            (.064f,.254f),(.052f,.259f),(.036f,.262f),(0,.265f));
+        lid.Turn(k,steel,(.073f,.239f),(.076f,.239f),(.077f,.242f),(.076f,.245f),(.073f,.246f));
+        lid.Turn(k,steel,(.021f,.263f),(.020f,.266f),(.013f,.268f),(.011f,.268f));
         lid.Turn(k,Ink,(.013f,.26f),(.012f,.272f),(.023f,.276f),(.024f,.284f),(.021f,.29f),(0,.292f));
         lid.Replace(zone,furniture("TableKettleLid"),.27f);
 
@@ -194,8 +207,10 @@ internal static class MansurDesk
         var place = new Vector3(1.246f,Tray,-2.423f);
         rim.Turn(place,Cream,(0,0),(.045f,0),(.05f,.005f),(.085f,.015f),(.085f,.02f),(.048f,.01f),(0,.01f));
         Cup(rim,place+Vector3.Up*.01f);
-        rim.Turn(place,"6d361b",(0,.084f),(.047f,.084f),(.047f,.086f),(0,.086f));
+        const float teaLevel = .086f;
+        rim.Turn(place,"6d361b",(0,.084f),(.047f,.084f),(.047f,teaLevel),(0,teaLevel));
         rim.Add(zone,"TeaService",.36f);
+        ArrivalSteam(zone, place + Vector3.Up * teaLevel);
 
         var left = new Parts();
         Cup(left,new(-1.34f,Cloth,-2.62f));
@@ -203,6 +218,45 @@ internal static class MansurDesk
         var surface = zone.GetNode<MeshInstance3D>("TeaSurface");
         surface.Mesh = new CylinderMesh { TopRadius=.047f, BottomRadius=.047f, Height=.003f, RadialSegments=32 };
         surface.Position = new(-1.34f,Cloth+.074f,-2.62f);
+    }
+
+    private static void ArrivalSteam(Node3D zone, Vector3 surface)
+    {
+        if (zone.GetTree().GetFirstNodeInGroup("runtime_bridge") is not RuntimeBridge bridge
+            || !bridge.IsPhotoWorldsCampaign) return;
+        const float height = .225f;
+        var steam = new MeshInstance3D
+        {
+            Name = "ArrivalTeaSteam", Visible = false, VisibilityRangeEnd = 5f,
+            Position = surface + Vector3.Up * (height * .5f),
+            Mesh = new QuadMesh { Size = new(.17f, height),
+                Material = new ShaderMaterial { Shader = new Shader { Code = Act1ConnectedWorld.SamovarSteamShader } } },
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
+        zone.AddChild(steam);
+        // The photograph and cup are in the same close-up. Let the last wisp
+        // dissipate as the album lands instead of cutting it on the handoff.
+        Tween? cooling = null;
+        void Refresh()
+        {
+            if (bridge.CurrentZoneId == "house_old_pc" && bridge.ActiveSceneId == "urman.fullgame:scene/pw-home"
+                && bridge.CanShowFamilyBookOnTable)
+            {
+                cooling?.Kill();
+                cooling = null;
+                steam.Transparency = .14f;
+                steam.Visible = true;
+            }
+            else if (steam.Visible && cooling is null)
+            {
+                cooling = steam.CreateTween();
+                cooling.TweenProperty(steam, "transparency", 1f, 3.2);
+                cooling.TweenCallback(Callable.From(() => { steam.Visible = false; cooling = null; }));
+            }
+        }
+        bridge.RuntimeStateChanged += Refresh;
+        steam.TreeExiting += () => bridge.RuntimeStateChanged -= Refresh;
+        Refresh();
     }
 
     private static void Cup(Parts p, Vector3 c)

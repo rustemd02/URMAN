@@ -127,15 +127,19 @@ internal partial class NpcSoleSupport : SkeletonModifier3D
             _soles = shoes.Select(shoe => Boots.GetValue(shoe.Mesh, _ => ReadBoot(shoe, rig))).ToArray()
         };
         rig.AddChild(support);
-        if (!support._exterior || actor.GetMeta("characterId").AsString() is not ("rinat" or "alsu")
-            || PainterlyMaterialLibrary.SnowContactTexture() is not { } texture) return;
+        var id = actor.GetMeta("characterId").AsString();
+        var castContact = support._exterior
+            ? id is "rinat" or "alsu"
+            : id is ("gulsina" or "mansur") && actor.GetParent()?.GetParent() is
+                StyleBenchmarkZone { ZoneKind: StyleBenchmarkZone.BenchmarkKind.HouseOldPc };
+        if (!castContact || PainterlyMaterialLibrary.SnowContactTexture() is not { } texture) return;
         support._shades = new Decal[2];
         for (var i = 0; i < support._shades.Length; i++)
         {
             var shade = new Decal
             {
                 Name = $"BootShade{i}", TextureAlbedo = texture, Visible = false,
-                Size = new(.31f, .09f, .49f), NormalFade = .72f,
+                Size = id == "gulsina" ? new(.245f, .09f, .39f) : new(.31f, .09f, .49f), NormalFade = .72f,
                 DistanceFadeEnabled = true, DistanceFadeBegin = 8f, DistanceFadeLength = 4f
             };
             actor.AddChild(shade);
@@ -208,7 +212,7 @@ internal partial class NpcSoleSupport : SkeletonModifier3D
             && Mathf.Abs(anchor.Y - AgentBAct1HeightField.CollisionGround(anchor.X, anchor.Z)) < .045f;
         var lift = float.NegativeInfinity;
         Span<Contact> contacts = stackalloc Contact[2];
-        var shadeNear = _shades != null && terrain && distance < 12f * 12f;
+        var shadeNear = _shades != null && (terrain || !_exterior) && distance < 12f * 12f;
         for (var i = 0; i < _soles.Length; i++)
         {
             contacts[i] = Support(_soles[i], rig, frame, anchor.Y, terrain ? _streets : null, shadeNear);
@@ -230,7 +234,9 @@ internal partial class NpcSoleSupport : SkeletonModifier3D
                 if (!planted) continue;
                 // Follow the weighted sole, including the gait and any IK.
                 // The short projection fades out on the lifted foot.
-                shade.Modulate = new Color(1f, 1f, 1f, .67f * (1f - Mathf.SmoothStep(.008f, .055f, gap)));
+                var weight = 1f - Mathf.SmoothStep(.008f, .055f, gap);
+                shade.Modulate = _exterior ? new Color(1f, 1f, 1f, .67f * weight)
+                    : new Color(1f, .76f, .55f, .46f * weight);
                 shade.GlobalTransform = new Transform3D(Basis.LookingAt(contact.Along, Vector3.Up),
                     contact.Centre + Vector3.Up * contact.Lift);
             }

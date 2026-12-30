@@ -125,6 +125,12 @@ public partial class RuntimeBridge
     private const string FullGameFamilyForestFingerprint = "a0ba9cc39d4c6375b6f6788e8fa5ce08251e929cad757b7edce1fc7e5a7257a5";
     private const string FullGameWaterPrintFingerprint = "189a9bada268b222ad0c2e380fd7ce4c344ac3121853b28ebe56f8a5940af762";
     private const string FullGameForestCaptionFingerprint = "e89ffec2418c23e1fcce56f2ec37562a1b080d533744fa5c1437b78e90412d17";
+    // Five strings and the journal summary for the walk on Tukay. No new state or node IDs.
+    private const string FullGameAlsuWalkTextFingerprint = "1dacb187473a794c5e9a967e6cf16e713d5fdcfab9f5973c34ceaa1ad89ad74f";
+    private const string ChapterAlsuWalkTextFingerprint = "05b51a573d96145f264241916393bfd7b7bf339ee4eec1bc8b1084cac9d7be04";
+    // The clinic directions replace the old latch prompt, title and journal text only.
+    private const string FullGameClinicDirectionsFingerprint = "d4d53ef861fc0ac0feb4c2154b055a02ef4ae6f9d5191fa3eb23ff01a5def6a2";
+    private const string ChapterClinicDirectionsFingerprint = "917e9633509cab7b4b96614f852b671cc2b650cb6bfd49c5b2d303e4466c4f50";
 
     private static readonly IReadOnlyCollection<SaveGameFingerprintCompatibility> FullGameTextRevisionCompatibility =
     [
@@ -472,10 +478,13 @@ public partial class RuntimeBridge
             FullGameGulsinaAuthorshipReplyFingerprint)
     ];
 
+    private bool UsesRiverCatalog => _content.CampaignFingerprint is FullGameForestRiverLeadFingerprint
+        or FullGameFamilyForestFingerprint or FullGameWaterPrintFingerprint or FullGameForestCaptionFingerprint
+        or FullGameAlsuWalkTextFingerprint or FullGameClinicDirectionsFingerprint;
+
     private JsonElement PrepareCompatiblePhotoBookCatalog(JsonElement state)
     {
-        if (_content.CampaignId != FullGameCampaignId
-            || _content.CampaignFingerprint is not (FullGameForestRiverLeadFingerprint or FullGameFamilyForestFingerprint or FullGameWaterPrintFingerprint or FullGameForestCaptionFingerprint))
+        if (_content.CampaignId != FullGameCampaignId || !UsesRiverCatalog)
             return state;
 
         // The accepted packs differ only in these two fact declarations. Keep every
@@ -518,8 +527,17 @@ public partial class RuntimeBridge
 
     private AtomicSaveGameStore CreateCampaignSaveStore(string directory)
     {
+        if (_content.CampaignId == "urman.chapter1"
+            && _content.CampaignFingerprint is ChapterAlsuWalkTextFingerprint or ChapterClinicDirectionsFingerprint)
+        {
+            const string original = "1758a2627b7dcae2f6a5cfe188c3fb00bd41d90ae92ee8962118a5c951d28f59";
+            return new AtomicSaveGameStore(directory, fingerprintCompatibility:
+                _content.CampaignFingerprint == ChapterClinicDirectionsFingerprint
+                    ? [new(original, ChapterClinicDirectionsFingerprint), new(ChapterAlsuWalkTextFingerprint, ChapterClinicDirectionsFingerprint)]
+                    : [new(original, ChapterAlsuWalkTextFingerprint)]);
+        }
         var isFullGame = StringComparer.Ordinal.Equals(_content.CampaignId, FullGameCampaignId);
-        var riverCatalog = _content.CampaignFingerprint is FullGameForestRiverLeadFingerprint or FullGameFamilyForestFingerprint or FullGameWaterPrintFingerprint or FullGameForestCaptionFingerprint;
+        var riverCatalog = UsesRiverCatalog;
         if (isFullGame && (riverCatalog || _content.CampaignFingerprint is FullGameSchoolRouteTextFingerprint or FullGameHomePrintFingerprint or FullGameWinterHutFingerprint))
         {
             var current = _content.CampaignFingerprint;
@@ -541,17 +559,23 @@ public partial class RuntimeBridge
                     .Append(new(FullGameFamilyRequestFingerprint, current))
                     .Append(new(FullGameFamilyDialogueFingerprint, current))
                     .Append(new(FullGameHouseNoteComparisonFingerprint, current));
-            if (current is FullGameFamilyForestFingerprint or FullGameWaterPrintFingerprint or FullGameForestCaptionFingerprint)
+            var walkText = current is FullGameAlsuWalkTextFingerprint or FullGameClinicDirectionsFingerprint;
+            var forestCaption = walkText || current == FullGameForestCaptionFingerprint;
+            if (forestCaption || current is FullGameFamilyForestFingerprint or FullGameWaterPrintFingerprint)
                 compatible = compatible
                     .Append(new(FullGameForestRiverLeadFingerprint, current))
                     .Append(new(FullGameMilyashFingerprint, current))
                     .Append(new(FullGameSchoolAlbumFingerprint, current))
                     .Append(new(FullGameZiratFingerprint, current))
                     .Append(new(FullGameHandoffFingerprint, current));
-            if (current is FullGameWaterPrintFingerprint or FullGameForestCaptionFingerprint)
+            if (forestCaption || current == FullGameWaterPrintFingerprint)
                 compatible = compatible.Append(new(FullGameFamilyForestFingerprint, current));
-            if (current == FullGameForestCaptionFingerprint)
+            if (forestCaption)
                 compatible = compatible.Append(new(FullGameWaterPrintFingerprint, current));
+            if (walkText)
+                compatible = compatible.Append(new(FullGameForestCaptionFingerprint, current));
+            if (current == FullGameClinicDirectionsFingerprint)
+                compatible = compatible.Append(new(FullGameAlsuWalkTextFingerprint, current));
             return new AtomicSaveGameStore(directory, fingerprintCompatibility: compatible.ToArray());
         }
 

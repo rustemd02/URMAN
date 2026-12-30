@@ -12,6 +12,7 @@ public partial class Act1DemoRoot
     private const float RideRadioVolumeDb = -14f;
     private AudioStreamPlayer? _rideRadio, _rideRadioHiss, _rideRadioInterference;
     private AudioEffectLowPassFilter? _rideRadioFilter;
+    private bool _ownsRideReceiver;
     private float _rideRadioStartDelay = -1f, _rideRadioFade, _rideReceptionElapsed = -1f;
 
     private static AudioStream RideProgramme()
@@ -42,6 +43,7 @@ public partial class Act1DemoRoot
             AudioServer.AddBus();
             bus = AudioServer.BusCount - 1;
             AudioServer.SetBusName(bus, RideReceiverBus);
+            _ownsRideReceiver = true;
             AudioServer.SetBusSend(bus, VehicleCabinAudio.CabinBus);
             AudioServer.AddBusEffect(bus, new AudioEffectLowPassFilter { CutoffHz = 4200f, Resonance = .5f });
             AudioServer.AddBusEffect(bus, new AudioEffectHighPassFilter { CutoffHz = 180f, Resonance = .5f });
@@ -159,6 +161,26 @@ public partial class Act1DemoRoot
             fade.TweenCallback(Callable.From(player.QueueFree));
         }
         _rideRadio = _rideRadioHiss = _rideRadioInterference = null;
+    }
+
+    private void ShutDownRideReceiver()
+    {
+        // A normal fade relinquishes its fields before playback has stopped.
+        // Include those players while the audio server can still drain them.
+        _rideRadioStartDelay = _rideReceptionElapsed = -1f;
+        foreach (var child in GetChildren())
+        {
+            if (child is not AudioStreamPlayer player || player.Bus != RideReceiverBus) continue;
+            player.Stop();
+            player.Stream = null;
+            player.QueueFree();
+        }
+        _rideRadio = _rideRadioHiss = _rideRadioInterference = null;
+        _rideRadioFilter = null;
+        if (!_ownsRideReceiver) return;
+        var index = AudioServer.GetBusIndex(RideReceiverBus);
+        if (index > 0) AudioServer.RemoveBus(index);
+        _ownsRideReceiver = false;
     }
 
     private void RadioCatchesName()

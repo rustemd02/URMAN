@@ -48,22 +48,27 @@ public partial class Act1DemoRoot
         // The fields belong to the radio and the forest to the engine alone;
         // the score rises as the car comes out of the trees onto the village street.
         if (!_photoNivaVillageStarted && _photoNivaApproachDistance < PhotoNivaApproachLength - 45f) return;
+        var reprise = _photoNivaRollIn && _photoNivaJourneyCutPlaced;
         _photoNivaScoreElapsed += delta;
         if (_photoNivaScore is null)
         {
-            const string track = "res://assets/audio/act1/sound_mood/there-is-a-place-scott-buckley.mp3";
-            if (!ResourceLoader.Exists(track) || GD.Load<AudioStream>(track) is not { } stream) return;
+            var track = reprise ? "res://assets/audio/act1/foley/coach_score.wav"
+                : "res://assets/audio/act1/sound_mood/there-is-a-place-scott-buckley.mp3";
+            if (AudioSettingsService.LoadSound(track) is not { } stream) return;
             AudioSettingsService.EnsureBuses();
             _photoNivaScore = new AudioStreamPlayer
             {
                 Name = "PhotoNivaScore",
-                Bus = AudioSettingsService.AmbienceBus,
+                // The reprise belongs inside the cabin. The exterior bus
+                // filters away the upper strings as if behind the glass.
+                Bus = reprise ? VehicleCabinAudio.CabinBus : AudioSettingsService.AmbienceBus,
                 Stream = stream,
-                VolumeDb = -60f
+                VolumeDb = reprise ? -10f : -60f
             };
             AddChild(_photoNivaScore);
-            _photoNivaScore.Play();
+            _photoNivaScore.Play(reprise ? 16.64f : 0f);
         }
+        if (reprise) return;
         // Full under the village reveal, settling under babai's last lines at the gate.
         var gain = Mathf.SmoothStep(0f, 6f, _photoNivaScoreElapsed)
             * Mathf.Lerp(.42f, 1f, Mathf.SmoothStep(0f, 40f, metresToStop));
@@ -184,6 +189,8 @@ public partial class Act1DemoRoot
                 _rideNiva.Name = "PhotoWorldNivaArrival";
                 _rideNiva.SetMeta("presentationOnly", true);
                 _rideNiva.SetMeta("presentationOwner", nameof(Act1DemoRoot));
+                if (VillageSeason.Winter)
+                    _rideNiva.GetNode<MeshInstance3D>("NivaBody").SetInstanceShaderParameter("morning_ice", 1f);
                 _main.AddChild(_rideNiva);
                 _rideNiva.GlobalTransform = niva?.GlobalTransform
                     ?? new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(definition.YawDegrees)), definition.Spawn);
@@ -271,7 +278,7 @@ public partial class Act1DemoRoot
             && Input.MouseMode == Input.MouseModeEnum.Captured && !_photoNivaExitPending
             && _photoNivaSession is { } lookSession && IsCurrentPhotoNivaArrival(lookSession)
             && !PhotoNivaDrivePaused && !PhotoNivaDialogueOpen
-            && !PhotoNivaBeforeFirstBlink && _photoNivaJourneyCut < 0f
+            && !PhotoNivaBeforeFirstBlink && (_photoNivaJourneyCut < 0f || _photoNivaRollIn && _photoNivaJourneyCutPlaced)
             && (_photoNivaGateClock < 0f || !_photoNivaDriving))
         {
             var sensitivity = _photoNivaPlayer!.MouseSensitivity;

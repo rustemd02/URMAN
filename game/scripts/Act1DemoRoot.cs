@@ -553,6 +553,9 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         if (_pauseMenu is not null) _pauseMenu.PauseChanged -= OnManualPhotoWorldPauseChanged;
 #endif
         ReleasePhotoNivaArrival();
+        // MovieWriter can end the tree without sending the window a close request.
+        if (_orderlyShutdownTree is not null && !_orderlyShutdownRequested)
+            AnimationCatalog.ReleaseForFinalShutdown();
         RestoreOrderlyShutdownHooks();
         StopIntroFlyover();
         StopRendererDiagnostics();
@@ -1391,9 +1394,14 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         _startupGuardLastTicks = now;
         // Measure the playable view, never the menu, scene construction or
         // Metal's first pipeline compilations. A preset change recompiles again.
-        if (GraphicsQuality.AppleWinter && (!_playerSessionSelected || MainMenuVisible
-            || _menuBusy || GetTree().Paused || !DisplayServer.WindowIsFocused())) return;
-        _startupGuardElapsed += delta;
+        if ((UsesPhotoWorldsCampaign || GraphicsQuality.AppleWinter)
+            && (!_playerSessionSelected || MainMenuVisible || _menuBusy || _player is not { ModalOpen: false }
+                || GetTree().Paused || !DisplayServer.WindowIsFocused()))
+        {
+            // The first interval after resuming still includes the blocked frame.
+            _startupGuardWarmupFrames = Math.Max(1, _startupGuardWarmupFrames);
+            return;
+        }
 
         if (_startupGuardWarmupFrames > 0)
         {
@@ -1401,8 +1409,10 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             return;
         }
 
+        _startupGuardElapsed += delta;
         _startupGuardSamples.Add(frameMilliseconds);
-        if (_startupGuardSamples.Count < (GraphicsQuality.AppleWinter ? 60 : 4) && _startupGuardElapsed < 6.0)
+        if (_startupGuardSamples.Count < 4
+            || ((UsesPhotoWorldsCampaign || GraphicsQuality.AppleWinter) && _startupGuardSamples.Count < 60 && _startupGuardElapsed < 6.0))
         {
             return;
         }
@@ -2236,20 +2246,31 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
     private bool MissionCueBlocked() => _objectiveBookPrompt || SideQuestBannerUi.HasVisibleToast
         // Let the actual action take over on approach. At the two doorways
         // in the photograph the separate clue about the tree and chair matters.
-        || ((_bridge?.CurrentZoneId == "house_old_pc" || _mission?.Id is "world-house-shutter" or "world-house-cloth" or "world-house-frame")
+        || ((_bridge?.CurrentZoneId == "house_old_pc" || _mission?.Id is "world-house-shutter" or "world-house-cloth"
+                or "world-house-frame" or "world-river-damp-print")
             && _player is { } currentPlayer && IsInstanceValid(currentPlayer)
             && currentPlayer.ShowingInteractionPrompt(_mission?.InteractionId))
         || (_objectiveMarkerTargetResolved && _mission?.InteractionId is
-            (ForestShuraleInteractionId or "urman.fullgame:interaction/pw-forest-bag-release"))
+            (ForestShuraleInteractionId or "urman.fullgame:interaction/pw-forest-bag-release"
+                or "urman.fullgame:interaction/pw-water-reflection" or "urman.fullgame:interaction/pw-water-bypass"))
         || RouteCueBlockedByModal() || WatchingWaterAnswer() || FacingForestEncounter();
 
-    // The conversation and the shot are optional. Keep the way home available
-    // as soon as the player turns away from an actual, usable interaction.
-    private bool FacingForestEncounter() =>
-        _mission?.InteractionId == ForestReturnInteractionId
-        && _player is { } player && IsInstanceValid(player)
-        && (player.InteractionNoticeActive || player.ShowingInteractionPrompt(ForestShuraleInteractionId)
-            || player.ShowingInteractionPrompt("urman.fullgame:interaction/pw-forest-bag-release"));
+    private bool FacingForestEncounter()
+    {
+        const string release = "urman.fullgame:interaction/pw-forest-bag-release";
+        // The target switches off before the bag leaves the fork. Suppress
+        // its fallback waypoint only while the physical action owns the bag.
+        if (_mission?.InteractionId == release)
+            return _bridge is { } bridge && IsInstanceValid(bridge) && bridge.ActiveSceneId == ForestSceneId
+                && IsInstanceValid(_main) && _main.IsInsideTree()
+                && _main.GetNodeOrNull<W01Controller>("ZoneHost/W01") is { PhotoBookReturnActionInProgress: true };
+
+        // Keep the way home available as soon as the player turns away.
+        return _mission?.InteractionId == ForestReturnInteractionId
+            && _player is { } player && IsInstanceValid(player)
+            && (player.InteractionNoticeActive || player.ShowingInteractionPrompt(ForestShuraleInteractionId)
+                || player.ShowingInteractionPrompt(release));
+    }
 
     private bool WatchingWaterAnswer() =>
         _mission?.InteractionId is ("urman.fullgame:interaction/pw-water-damp-print"
@@ -2344,10 +2365,13 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             || GetViewport().GetCamera3D()?.IsInGroup("canteen_seat_camera") == true) return true;
         // The forest prologue has no tasks and no waypoint: only the prints.
         if (_bridge?.ActiveSceneId == "urman.fullgame:scene/pw-prologue") return true;
+        if (_mission is { Id: "arrival-tea", InteractionId: "urman.fullgame:interaction/pw-home-enter-house" }
+            && _bridge?.CurrentZoneId == "village_day" && _main.ConnectedWorld?.WalkingWithAlsu == true) return true;
         if (_bridge is { } bridge && GodotObject.IsInstanceValid(bridge)
             && (bridge.CapturePlayTimeBlocks() & (PlayTimeBlock.Loading | PlayTimeBlock.NotReady)) != 0) return true;
         var tree = GetTree();
-        if (tree.GetFirstNodeInGroup("journal_ui")?.GetNodeOrNull<Control>("Screen")?.Visible == true
+        if (tree.HasGroup("photo_exposure")
+            || tree.GetFirstNodeInGroup("journal_ui")?.GetNodeOrNull<Control>("Screen")?.Visible == true
             || tree.GetFirstNodeInGroup("dialogue_ui") is DialogueUi { IsOpen: true }
             || tree.GetFirstNodeInGroup("settings_ui") is SettingsUi { IsOpen: true })
         {

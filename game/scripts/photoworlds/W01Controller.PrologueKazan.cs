@@ -18,20 +18,22 @@ public partial class W01Controller
     {
         var city = _kazan = new Node3D { Name = "KazankaEvening", Position = new(0,420,0) };
         AddChild(city);
-        var batches = new Dictionary<string, List<Transform3D>>();
-        void Box(string tint, Vector3 at, Vector3 size, float yaw=0)
+        var batches = new Dictionary<Material, List<Transform3D>>();
+        void Box(Material finish, Vector3 at, Vector3 size, float roll=0)
         {
-            if (!batches.TryGetValue(tint, out var boxes)) batches[tint] = boxes = new();
-            boxes.Add(new Transform3D(new Basis(Vector3.Up,yaw)*Basis.FromScale(size),at));
+            if (!batches.TryGetValue(finish, out var boxes)) batches[finish] = boxes = new();
+            boxes.Add(new Transform3D(new Basis(Vector3.Back,roll)*Basis.FromScale(size),at));
         }
-        StandardMaterial3D Finish(string tint)
+        // The beam and the piers span many metres. Project the same finish
+        // across their joints without changing the village material cache.
+        static StandardMaterial3D Surface(string kind, string tint, float repeat)
         {
-            var glow=tint.StartsWith("ff",System.StringComparison.Ordinal);
-            return new StandardMaterial3D {
-                ShadingMode=BaseMaterial3D.ShadingModeEnum.Unshaded, DisableFog=true,
-                AlbedoColor=new Color(tint), EmissionEnabled=glow,
-                Emission=new Color(tint), EmissionEnergyMultiplier=glow ? 1.15f : 0
-            };
+            var paint = (StandardMaterial3D)RuralPropMaterials.Surface(kind, tint).Duplicate();
+            paint.DisableFog = true;
+            paint.Uv1Triplanar = paint.Uv1WorldTriplanar = true;
+            paint.Uv1Scale = Vector3.One * repeat;
+            paint.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic;
+            return paint;
         }
 
         // A distant curved bank behind the moving traffic. Its angular span
@@ -50,83 +52,170 @@ public partial class W01Controller
             Shore(i,0); Shore(i,1); Shore(i+1,0);
             Shore(i+1,0); Shore(i,1); Shore(i+1,1);
         }
-        var backdrop = Finish("d9e3ef");
-        backdrop.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
-        backdrop.AlbedoTexture = PrologueTextureSlot("kazanka_dusk",null);
+        var backdrop = new StandardMaterial3D {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, DisableFog = true,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled, AlbedoColor = new("d9e3ef"),
+            AlbedoTexture = PrologueTextureSlot("kazanka_dusk",null)
+        };
         city.AddChild(new MeshInstance3D { Name="FarBank", Mesh=bank.Commit(), MaterialOverride=backdrop,
             CastShadow=GeometryInstance3D.ShadowCastingSetting.Off });
 
-        // The near carriageway, slushy verge, and the opposite ramp below it.
-        Box("222d39",new(0,-.31f,-28),new(14,.6f,370));
-        Box("33404c",new(11,-.49f,-28),new(7,.5f,460));
+        var concrete = Surface("concrete", "e3e1dc", .38f);
+        var footing = Surface("concrete", "838783", .72f);
+        var iron = Surface("zinc", "d3d8df", 1.15f);
+        var frame = Surface("steel", "605e5c", 1.2f);
+        var marking = Surface("concrete", "f7e9c3", 1.6f);
+        var lamp = new StandardMaterial3D { AlbedoColor=new("fff0d6"), EmissionEnabled=true,
+            Emission=new("ffbc6e"), EmissionEnergyMultiplier=2.2f };
+        var road = new ShaderMaterial { Shader = new Shader { Code = KazanRoad } };
+        road.SetShaderParameter("to_city",city.GlobalTransform.AffineInverse());
+        if (backdrop.AlbedoTexture is { } skyline) road.SetShaderParameter("skyline", skyline);
+        if (iron.AlbedoTexture is { } grit) road.SetShaderParameter("grit", grit);
+
+        Box(road,new(0,-.31f,-28),new(14,.6f,370));
+        Box(road,new(11,-.49f,-28),new(7,.5f,460));
         for(int i=-32;i<22;i++)
         {
-            Box("8c928e",new(1.95f,.002f,i*6),new(.13f,.01f,2.9f));
-            Box("56616c",new(6,.05f,i*6),new(1,.14f,6));
-            Box("a4b5c3",new(6.39f,.17f,i*6),new(.49f,.12f,6));
+            Box(marking,new(1.95f,-.006f,i*6),new(.13f,.01f,2.9f));
+            Box(footing,new(6.05f,.05f,i*6),new(.9f,.14f,5.98f));
         }
-        Box("344556",new(6.5f,.62f,-28),new(.145f,.24f,370));
-        // Packed snow on the rail picks up the passing pools of sodium light.
-        // An unshaded strip read as one continuous headlight across the glass.
-        Box("a4b5c3",new(6.5f,.755f,-28),new(.17f,.04f,370));
-        Box("364c60",new(14.25f,.14f,-28),new(.12f,.18f,460));
+
+        // Two folds of a W-beam catch the streetlights and passing headlamps separately.
+        for(int fold=0;fold<4;fold++)
+            Box(iron,new(6.39f,.50f+fold*.074f,-28),new(.014f,.111f,370),fold%2==0 ? .77f : -.77f);
+        Box(iron,new(6.45f,.764f,-28),new(.134f,.02f,370));
+        Box(frame,new(14.25f,.14f,-28),new(.12f,.18f,460));
         for(int i=-74;i<=55;i++)
         {
-            Box("334658",new(6.55f,.39f,i*2.3f),new(.12f,.79f,.13f));
-            Box("354b60",new(14.25f,-.35f,i*2.3f),new(.09f,.94f,.09f));
+            var z=i*2.3f;
+            Box(frame,new(6.49f,.376f,z),new(.12f,.75f,.13f));
+            Box(frame,new(14.25f,-.35f,z),new(.09f,.94f,.09f));
+            if (i%3==0)
+            {
+                Box(frame,new(6.34f,.602f,z),new(.035f,.258f,.135f));
+                Box(marking,new(6.316f,.605f,z),new(.014f,.135f,.082f));
+            }
         }
+        if (VillageSeason.Winter) BuildBridgeSnow(city);
+
         for(int i=-7;i<=5;i++)
         {
             var z=i*17.6f+6.6f;
-            if (z < -45f) continue; // The underpass has its own fixtures.
-            Box("2b3a4b",new(6.4f,3.8f,z),new(.17f,7.6f,.17f));
-            Box("445a68",new(6.4f,.82f,z),new(.32f,1.6f,.32f));
-            Box("b5b9b2",new(6.4f,1.42f,z),new(.34f,.19f,.34f));
-            Box("435365",new(4.8f,7.59f,z),new(3.38f,.085f,.115f));
-            Box("ffda9d",new(3.32f,7.44f,z),new(.94f,.19f,.45f));
+            if (z < -45f) continue;
+            Box(iron,new(6.66f,3.8f,z),new(.17f,7.6f,.17f));
+            Box(frame,new(6.66f,.82f,z),new(.29f,1.6f,.29f));
+            Box(marking,new(6.66f,1.42f,z),new(.31f,.095f,.31f));
+            Box(iron,new(4.93f,7.59f,z),new(3.55f,.085f,.115f));
+            Box(lamp,new(3.32f,7.44f,z),new(.94f,.19f,.45f));
             city.AddChild(new OmniLight3D { Name="SodiumPool",Position=new(3.32f,6.9f,z),
                 LightColor=new Color(i%4==0 ? "c0d8ed":"ffc687"),LightEnergy=3.1f,
-                OmniRange=9.35f, OmniAttenuation=1.16f,LightSpecular=.09f,ShadowEnabled=false });
+                OmniRange=9.35f, OmniAttenuation=1.16f,LightSpecular=.54f,ShadowEnabled=false });
         }
-        // End the long river vista with the concrete piers of the interchange.
-        // The last opening between them is still visible as he lowers the phone.
-        Box("202938",new(0,6.65f,-69),new(46,1.2f,48));
-        Box("374152",new(0,6.14f,-45.05f),new(46,.42f,.38f));
-        Box("202838",new(15.9f,2.55f,-81),new(1.1f,6.7f,38));
-        for (int seam=0;seam<10;seam++)
-            Box("111c2b",new(15.32f,2.55f,-62.1f-seam*4),new(.09f,6.7f,.07f));
-        for (int seam=1;seam<5;seam++)
-            Box("111c2b",new(15.32f,seam*1.15f,-81),new(.09f,.05f,38));
+
+        Box(footing,new(0,6.65f,-69),new(46,1.2f,48));
+        Box(concrete,new(0,6.14f,-45.05f),new(46,.42f,.38f));
+        Box(frame,new(15.9f,2.55f,-81),new(1.1f,6.7f,38));
+        for(int panel=0;panel<10;panel++)
+        {
+            var z=-63.95f-panel*3.79f;
+            Box(footing,new(15.27f,2.6f,z),new(.2f,6.8f,3.76f));
+            Box(concrete,new(15.06f,1.92f,z),new(.23f,6.03f,.38f));
+        }
+        Box(frame,new(15.01f,3.86f,-81),new(.16f,.18f,38));
+
         for (var i=0;i<7;i++)
         {
             var z=-46.4f-5.9f*i;
-            Box("344353",new(7.15f,2.67f,z),new(1.02f,6.75f,1.24f));
-            Box("475465",new(7.15f,5.58f,z),new(2.23f,.85f,2.35f));
-            Box("202939",new(7.15f,.68f,z),new(1.14f,1.81f,1.37f));
-            Box("93947f",new(7.15f,1.29f,z),new(1.17f,.17f,1.4f));
-            Box("202939",new(0,5.87f,z),new(44,.4f,.63f));
-            Box("ffb971",new(6.60f,3.75f,z),new(.2f,.16f,.89f));
-            city.AddChild(new OmniLight3D { Name="UnderpassLight",Position=new(5.96f,3.63f,z),
-                LightColor=new("ffaf61"),LightEnergy=2.3f,OmniRange=6.9f,LightSpecular=.08f });
+            Box(concrete,new(7.15f,2.67f,z),new(1.02f,6.75f,1.24f));
+            Box(concrete,new(7.15f,5.58f,z),new(2.23f,.85f,2.35f));
+            Box(footing,new(7.15f,.68f,z),new(1.14f,1.81f,1.37f));
+            Box(footing,new(0,5.87f,z),new(44,.4f,.63f));
+            // Recessed amber fixture below the cap, with a supply conduit and visor.
+            Box(frame,new(6.616f,4.52f,z),new(.065f,1.33f,.068f));
+            Box(frame,new(6.55f,3.75f,z),new(.19f,.31f,.99f));
+            Box(frame,new(6.41f,3.90f,z),new(.17f,.035f,1.03f));
+            Box(lamp,new(6.44f,3.716f,z),new(.055f,.134f,.833f));
+            city.AddChild(new OmniLight3D { Name="UnderpassLight",Position=new(5.96f,3.56f,z),
+                LightColor=new("ffaf61"),LightEnergy=2.3f,OmniRange=6.9f,LightSpecular=.43f });
         }
-        var cube=new BoxMesh { Size=Vector3.One };
-        foreach(var (tint,transforms) in batches)
+
+        foreach(var (paint,transforms) in batches)
         {
-            var paint=Finish(tint);
-            if(tint is "344353" or "475465" or "202939" or "222d39" or "33404c" or "344556" or "a4b5c3")
-            {
-                paint.ShadingMode=BaseMaterial3D.ShadingModeEnum.PerPixel;
-                paint.Roughness=.46f;
-                paint.MetallicSpecular=.3f;
-            }
+            Mesh shape = paint==concrete || paint==frame
+                ? RuralPropGeometry.ChamferBox(Vector3.One,.045f) : RuralPropGeometry.Box(Vector3.One);
             var mesh=new MultiMesh { TransformFormat=MultiMesh.TransformFormatEnum.Transform3D,
-                Mesh=cube, InstanceCount=transforms.Count };
+                Mesh=shape, InstanceCount=transforms.Count };
             for(int i=0;i<transforms.Count;i++) mesh.SetInstanceTransform(i,transforms[i]);
             city.AddChild(new MultiMeshInstance3D { Name="KazankaBuildingsAndBridge", Multimesh=mesh,
                 MaterialOverride=paint,CastShadow=GeometryInstance3D.ShadowCastingSetting.Off });
         }
         BuildKazanTraffic(city);
         TickKazan(0);
+    }
+
+    // Break the reflected bank into broad pools and narrow slush tracks.
+    // Reuse the actual skyline, fading it out where the flyover blocks it.
+    private const string KazanRoad = """
+        shader_type spatial;
+        render_mode fog_disabled;
+        uniform mat4 to_city;
+        uniform sampler2D skyline : source_color, filter_linear_mipmap, repeat_disable;
+        uniform sampler2D grit : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+        varying vec3 p;
+        void vertex() {
+            p = (to_city * MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+        }
+        void fragment() {
+            vec3 eye = (to_city * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
+            vec2 ray = normalize(p.xz - eye.xz);
+            float d = dot(eye.xz, ray);
+            vec2 hit = eye.xz + ray * (sqrt(max(0.0, d*d + 126.0*126.0 - dot(eye.xz,eye.xz))) - d);
+            float u = (atan(hit.y,hit.x) + 0.14) / 3.02 + 0.61;
+            float grain = smoothstep(0.20,0.49,texture(grit,p.xz * vec2(0.49,0.11),1.6).g);
+            float melt = smoothstep(0.24,0.45,texture(grit,p.xz * vec2(0.12,0.035),2.2).g);
+            float lane = p.x < 7.0 ? 3.94 : 9.35;
+            float tyre = abs(abs(p.x - lane + (melt-.5)*.11) - .74);
+            float rut = 1.0 - smoothstep(.10,.24,tyre);
+            float wet = clamp(.13 + melt*.55 + rut*.42,0.,1.);
+            vec3 bank = texture(skyline,vec2(u + (grain-.5)*.007,.60-.048*grain),1.3).rgb;
+            float sky = smoothstep(-50.,-42.,p.z);
+            ALBEDO = vec3(.064,.074,.087) * (.58+.85*grain) * (1.-.56*wet);
+            EMISSION = bank * wet * (.23+.2*grain) * sky;
+            ROUGHNESS = mix(.77,.19,wet);
+            SPECULAR = .45;
+        }
+        """;
+
+    private static void BuildBridgeSnow(Node3D city)
+    {
+        using var bank = new SurfaceTool();
+        bank.Begin(Mesh.PrimitiveType.Triangles);
+        // The plough leaves a dirty scalloped toe at the edge of the passing lane.
+        static Vector3 Point(float z, int band)
+        {
+            float open = Mathf.SmoothStep(-51,-43,z);
+            float drift = open * (.14f + .055f*Mathf.Sin(z*1.72f) + .043f*Mathf.Sin(z*.54f));
+            return band switch {
+                0 => new(5.48f-drift*1.6f,-.024f,z),
+                1 => new(5.57f-drift*.53f,.135f+drift*.49f,z),
+                2 => new(6.14f+drift*.47f,.151f+drift,z),
+                _ => new(6.57f,.126f,z)
+            };
+        }
+        for(int i=-190;i<116;i++)
+        for(int k=0;k<3;k++)
+        {
+            float z=i*.5f;
+            var a=Point(z,k); var b=Point(z,k+1);
+            var c=Point(z+.5f,k); var d=Point(z+.5f,k+1);
+            bank.AddVertex(a);bank.AddVertex(b);bank.AddVertex(c);
+            bank.AddVertex(c);bank.AddVertex(b);bank.AddVertex(d);
+        }
+        bank.Index();
+        bank.GenerateNormals();
+        city.AddChild(new MeshInstance3D { Name="PloughedMedian", Mesh=bank.Commit(),
+            MaterialOverride=PainterlyMaterialLibrary.ForColor("c4ced7", "snow_roof", sheltered:true),
+            CastShadow=GeometryInstance3D.ShadowCastingSetting.Off });
     }
 
     private static void BuildPrologueNiva(Node3D car)
@@ -215,6 +304,7 @@ public partial class W01Controller
 
     private void DropKazan()
     {
+        if (_kazan != null && IsInsideTree()) ForestAir()?.SetForestHush(false);
         _tyreSpray=null;
         _passingWheels.Clear();
         _kazanTraffic.Clear();

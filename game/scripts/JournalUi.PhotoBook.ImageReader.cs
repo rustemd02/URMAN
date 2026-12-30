@@ -98,10 +98,14 @@ public partial class JournalUi
         actions.AddThemeConstantOverride("h_separation", UrmanUiTheme.Space.L);
         _photoBookImageReaderHeader.AddChild(actions);
         actions.AddChild(_photoBookImageReaderReturnButton);
-        _photoBookImageReaderReturnButton.Pressed += () =>
+        _photoBookImageReaderReturnButton.Pressed += async () =>
         {
-            if (_focusedPhotoInspection) Close();
-            else ClosePhotoBookImageReader(returnFocus: true);
+            if (!_focusedPhotoInspection) { ClosePhotoBookImageReader(returnFocus: true); return; }
+            if (!ShowingFirstPrintBack || _bridge is not { SessionIdentity: { } session } bridge
+                || FirstPrintListener(bridge) is not { } listener) { Close(); return; }
+            if (await CloseAsync(session, _photoBookVisibilityGeneration)
+                && ReferenceEquals(session, bridge.SessionIdentity) && InitialHomePhotoTaskPending(bridge)
+                && ReferenceEquals(listener, FirstPrintListener(bridge))) listener.Interact();
         };
         _fieldPrintCompare = new Button { Name = "CompareFieldPrint", Visible = false };
         actions.AddChild(_fieldPrintCompare);
@@ -213,7 +217,11 @@ public partial class JournalUi
         else if (photo.HasTideMark) reader.OverrideImageTexture(front, WaterPrint.CloseUpMaterial(dried: true));
         var fieldPhoto = photo.PhotoId == "P-FOREST" && bridge.HasForestFieldPrint;
         if (compareField && fieldPhoto && bridge.DevelopForestFieldPrint() is { } fieldPrint)
+        {
             reader.CompareWith(fieldPrint, "Снимок Айдара", "Семейный снимок");
+            if (HoldingFieldPrint && ResourceLoader.Exists(LeafStock) && ResourceLoader.Load<Texture2D>(LeafStock) is { } paper)
+                reader.PresentFieldPrintSpread(paper, _accessibility.HighContrast, (float)_accessibility.TextScale);
+        }
         _fieldPrintCompare.Visible = fieldPhoto && bridge.CurrentPhotoBookVisitPhotoId != "P-FOREST"
             && !_focusedPhotoInspection;
         _fieldPrintCompare.Text = reader.ComparingImages ? "Только семейный снимок" : "Сравнить с моим";

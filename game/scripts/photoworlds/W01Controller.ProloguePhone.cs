@@ -210,7 +210,7 @@ public partial class W01Controller
         }
         _phoneArrived=true;
         if (Fire(2,t>=3.35)) CallFailedTone();
-        if (Fire(3,t>=5.02)) RingInForest(HutTrailPoint(1)+Vector3.Up,72);
+        if (Fire(3,t>=5.02)) RingInForest(HutRadioPoint,72);
         var visible=_phonePinned || (!_phoneDismissed && t<4.52);
         var lift=Mathf.MoveToward(_phoneLift,visible?1:0,(float)GetProcessDeltaTime()*3.8f);
         if (lift<=0) { HideProloguePhone(); return; }

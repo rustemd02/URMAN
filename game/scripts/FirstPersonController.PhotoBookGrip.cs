@@ -29,6 +29,7 @@ public partial class FirstPersonController
         var reference = new PhotoSceneReference();
         reference.Prepare(this, bridge, session, photoId, front, loosePrint);
         AddChild(reference);
+        if (_photoBookGripRequested) RefreshPhotoBookGripPresentation(bridge);
         return true;
     }
 
@@ -63,6 +64,7 @@ public partial class FirstPersonController
 
         ClearPhotoBookGrip();
         if (!TryCreatePhotoBookGripModels(out var book, out var hands)) return false;
+        GetNodeOrNull<PhotoSceneReference>("PhotoSceneReference")?.Dismiss();
 
         // The inspection camera looks from (-.10,.38,.26) to (-.10,.015,0):
         // about .46 m away and 54.6° down. Preserve its world-upright book pose,
@@ -203,11 +205,12 @@ public partial class FirstPersonController
         if (_photoBookGripAnchor is not null) return;
 
         _waterReturnSession = null;
-        if (!bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "P-WATER" && photo.Mounted)
+        var photos = bridge.PhotoBookPhotos();
+        if (!photos.Any(photo => photo.PhotoId == "P-WATER" && photo.Mounted)
             || !TryCreatePhotoBookGripModels(out var book, out var hands, opened: true)) return;
         var insert = book.FindChildren("AlbumInsert", nameof(MeshInstance3D), true, false)
             .OfType<MeshInstance3D>().FirstOrDefault();
-        if (insert is null || WaterPrint.Create() is not { } print)
+        if (insert is null || WaterPrint.Create(returning: true) is not { } print)
         {
             book.Free();
             hands.Free();
@@ -216,13 +219,37 @@ public partial class FirstPersonController
         print.Position = new(0, .00065f, 0);
         print.RotationDegrees = new(-90f, 0, 0);
         insert.AddChild(print);
-        var raised = new Vector3(.066f, -.082f, -.284f);
+        if (photos.Any(photo => photo.PhotoId == "P-FOREST" && photo.Mounted)
+            && (bridge.DevelopForestFieldPrint() ?? JournalUi.PhotoBookFrontTexture("P-FOREST")) is { } forest
+            && book.FindChild("FrontCover_InnerEndpaper", owned: false) is MeshInstance3D endpaper)
+        {
+            // The cover opens through 180°. Put a loose print on its inside
+            // face and leave the wider bottom margin of the player's 16:9 shot.
+            var stock = new MeshInstance3D
+            {
+                Name = "ForestPrintStock", Mesh = insert.Mesh, Position = new(0, -.00055f, -.004f),
+                RotationDegrees = new(0, 3f, 180f),
+                MaterialOverride = new StandardMaterial3D { AlbedoColor = new("fff6df"), Roughness = .8f },
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            };
+            const float width = .141f;
+            var height = Mathf.Min(.091f, width * forest.GetHeight() / forest.GetWidth());
+            stock.AddChild(new MeshInstance3D
+            {
+                Name = "ForestExposure", Position = new(0, .00055f, (height - .091f) * .5f),
+                RotationDegrees = new(-90f, 0, 0), Mesh = new QuadMesh { Size = new(width, height) },
+                MaterialOverride = new StandardMaterial3D { AlbedoTexture = forest, Roughness = .82f },
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
+            endpaper.AddChild(stock);
+        }
+        var raised = new Vector3(.052f, -.052f, -.243f);
         var lowered = new Vector3(.092f, -.435f, -.298f);
         var anchor = new Node3D
         {
             Name = "FirstWaterReturn",
             Position = ReducedMotion ? raised : lowered,
-            RotationDegrees = new(61f, -5f, -4f)
+            RotationDegrees = ReducedMotion ? new(67f, -1f, 2f) : new(61f, -5f, -4f)
         };
         anchor.AddChild(book);
         anchor.AddChild(hands);
@@ -233,27 +260,38 @@ public partial class FirstPersonController
         // the player put the book down before interacting with the bank.
         _photoBookGripAnchor = anchor;
         _waterReturnSession = bridge.SessionIdentity;
-        UiFoley.PlayWorld(anchor, print.GlobalPosition, "page", -16f, 3f, .8f);
+        RefreshReticleVisibility();
+        UiFoley.PlayWorld(anchor, print.GlobalPosition, "album_open", -16f, 3f, .8f);
         var tween = anchor.CreateTween().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
         if (!ReducedMotion) tween.TweenProperty(anchor, "position", raised, .46);
+        // The wet print is already visible on the first frame with reduced motion.
+        tween.TweenCallback(Callable.From(() =>
+        {
+            if (!ModalOpen && ReferenceEquals(_photoBookGripAnchor, anchor))
+                UiFoley.PlayTitlePhrase(anchor, "RiverPrintReturn", 2.7f, -21f, sample: "river_memory");
+        }));
         if (!ReducedMotion && print.MaterialOverride is ShaderMaterial paper)
         {
             paper.SetShaderParameter("spread", 0f);
             tween.TweenProperty(paper, "shader_parameter/spread", 1f, 1.9).SetTrans(Tween.TransitionType.Quad)
                 .SetEase(Tween.EaseType.Out);
-            tween.Parallel();
+            tween.Parallel().TweenProperty(anchor, "rotation_degrees", new Vector3(67f, -1f, 2f), 1.9);
         }
-        tween.TweenInterval(4.5);
+        else tween.TweenInterval(1.3);
+        tween.TweenCallback(Callable.From(() =>
+        {
+            if (!ReferenceEquals(_photoBookGripAnchor, anchor) || !GodotObject.IsInstanceValid(bridge)
+                || !ReferenceEquals(bridge.SessionIdentity, _waterReturnSession) || _sessionTransition || ModalOpen
+                || !string.IsNullOrEmpty(CurrentRemark)) return;
+            ShowRemark("Айдар", bridge.PhotoWorldFactObserved("water_damp_print")
+                ? "Мокрый… Я же его на ящике оставил."
+                : "Откуда вода? Страница-то под снимком сухая…");
+        }));
+        tween.TweenInterval(3.2);
         if (!ReducedMotion) tween.TweenProperty(anchor, "position", lowered, .52);
         tween.TweenCallback(Callable.From(() =>
         {
-            if (!ReferenceEquals(_photoBookGripAnchor, anchor)) return;
-            ClearPhotoBookGrip();
-            if (!GodotObject.IsInstanceValid(bridge) || _sessionTransition || ModalOpen
-                || !string.IsNullOrEmpty(CurrentRemark)) return;
-            ShowRemark("Айдар", bridge.PhotoWorldFactObserved("water_damp_print")
-                ? "Тот же уголок, что на снимке с ящика…"
-                : "Откуда вода? Страница-то под снимком сухая…");
+            if (ReferenceEquals(_photoBookGripAnchor, anchor)) ClearPhotoBookGrip();
         }));
     }
 
@@ -262,6 +300,7 @@ public partial class FirstPersonController
         if (_photoBookGripAnchor is not { } anchor || !GodotObject.IsInstanceValid(anchor)) return;
         RefreshCarryCoordinator();
         anchor.Visible = !ModalOpen && !VehicleControlled && !IsClimbingLadder
+            && !HasNode("PhotoSceneReference")
             && _carryCoordinator is not { HeldItem: not null }
             && _carryCoordinator is not { ActionInProgress: true }
             && bridge.CanInspectReceivedPhotoBook
@@ -270,6 +309,7 @@ public partial class FirstPersonController
 
     private void ClearPhotoBookGrip()
     {
+        var wasShowingWater = ShowingWaterReturn;
         if (_photoBookGripAnchor is { } anchor && GodotObject.IsInstanceValid(anchor))
         {
             anchor.Visible = false;
@@ -277,6 +317,7 @@ public partial class FirstPersonController
         }
         _photoBookGripAnchor = null;
         _waterReturnSession = null;
+        if (wasShowingWater) RefreshReticleVisibility();
         _photoBookGripSession = null;
         _photoBookGripRequested = false;
     }

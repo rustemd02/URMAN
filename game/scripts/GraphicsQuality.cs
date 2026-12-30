@@ -10,7 +10,7 @@ namespace Urman.Godot;
 public static class GraphicsQuality
 {
     public static string Preset { get; private set; } = "medium";
-    /// <summary>Interior lamps whose soft shadows follow the preset (on for high only).</summary>
+    /// <summary>Interior lamps whose shadows follow the active preset.</summary>
     public const string SoftShadowLampGroup = "urman_soft_shadow_lamp";
     public static bool Low => Preset == "low";
 
@@ -171,8 +171,8 @@ public static class GraphicsQuality
     public static void Apply(Viewport viewport, string preset)
     {
         Preset = preset is "low" or "high" ? preset : "medium";
-        // Only high multisamples foliage and railings. The FSR pass on
-        // medium and low reconstructs edges without rendering extra samples.
+        // FSR sharpens stair steps on window frames and faces. Medium can
+        // smooth those silhouettes without multisampling the entire village.
         var (msaa, lodThreshold, atlas, positionalAtlas) = Preset switch
         {
             "low" => (Viewport.Msaa.Disabled, 2.4f, 1024, 1024),
@@ -189,7 +189,7 @@ public static class GraphicsQuality
             viewport.TreeExited += () => HookedViewports.Remove(id);
         }
         viewport.Msaa3D = msaa;
-        viewport.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
+        viewport.ScreenSpaceAA = Preset == "medium" ? Viewport.ScreenSpaceAAEnum.Smaa : Viewport.ScreenSpaceAAEnum.Disabled;
         viewport.MeshLodThreshold = lodThreshold;
         viewport.PositionalShadowAtlasSize = positionalAtlas;
         RenderingServer.DirectionalShadowAtlasSetSize(atlas, true);
@@ -227,9 +227,10 @@ public static class GraphicsQuality
         if (viewport.World3D?.Environment is { } environment) ConfigureEnvironment(environment);
         foreach (var sun in viewport.GetTree().Root.FindChildren("*", nameof(DirectionalLight3D), true, false).OfType<DirectionalLight3D>())
             ConfigureSun(sun);
-        // P2: soft lamp shadows in the walk-in rooms cost cube shadow maps, so only high pays.
+        // The hall window and pendant use spot maps. Keep cube maps on high only.
         foreach (var lamp in viewport.GetTree().GetNodesInGroup(SoftShadowLampGroup).OfType<Light3D>())
-            lamp.ShadowEnabled = Preset == "high";
+            lamp.ShadowEnabled = Preset == "high" || (!Low && lamp is SpotLight3D
+                && (lamp.Name == "WindowFill" || lamp.Name == "RoomFill"));
     }
 
     private static bool? _appleSilicon;

@@ -55,8 +55,11 @@ public partial class RuntimeBridge
 
     internal bool HasNivaLanguageResponse => HasDialogueChoice(NivaLanguageDialogueId);
 
-    internal bool AskedShuraleAboutPhotographer =>
-        HasDialogueChoice("urman.fullgame:dialogue/pw-forest-shurale-d07", "d07-02");
+    internal const string ShuraleAnswerDialogue = "urman.fullgame:dialogue/pw-forest-shurale-d07";
+    internal bool AskedShuraleAboutPhotographer => HasDialogueChoice(ShuraleAnswerDialogue, "d07-02");
+
+    internal bool IsFirstShuraleAnswer(string dialogueId, string choiceId) =>
+        dialogueId == ShuraleAnswerDialogue && choiceId == "d07-02" && !AskedShuraleAboutPhotographer;
 
     private bool HasDialogueChoice(string dialogueId, string? choiceId = null) => _kernel is { } session
         && session.SelectState().TryGetProperty("dialogueChoices", out var choices)

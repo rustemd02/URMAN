@@ -50,47 +50,8 @@ public partial class Act1ConnectedWorld
             ?? throw new InvalidOperationException(
                 "The active MainStreet east facade is required for the service lane.");
 
-        var mainFenceStart = BypassMesh(mainFence, "FenceSegment_EndPost_00_LOD0").GlobalPosition;
-        var mainFenceEnd = BypassMesh(mainFence, "FenceSegment_EndPost_02_LOD0").GlobalPosition;
-        var mainGateLeft = BypassMesh(mainGate, "Gate_PostLeft_LOD0").GlobalPosition;
-        var mainGateRight = BypassMesh(mainGate, "Gate_PostRight_LOD0").GlobalPosition;
-        var mainGateLatch = BypassMesh(mainGate, "Gate_LatchPlate_LOD0");
-        var mainGateForward = BypassHorizontal(mainGate.GlobalTransform.Basis.Z);
-
-        var mainPresentation = new Node3D { Name = "MainStreetFencedServiceLane" };
-        SetBypassPresentationMeta(
-            mainPresentation,
-            "existing east parcel gate/fence/facade; route-only presentation, no collision owner");
-        mainStreet.AddChild(mainPresentation);
-
-        _mainStreetServiceGateHinge = ReparentMainStreetGateLeaf(mainGate);
-        _mainStreetServiceGateHinge.SetMeta("activePropPath", mainGate.GetPath().ToString());
-
-        var mainRoadSide = BypassGrounded(mainGateLatch.GlobalPosition - mainGateForward * .80f);
-        var mainInside = BypassGrounded(mainGate.GlobalPosition + mainGateForward * .95f);
-        var mainLaneStart = BypassGrounded(new Vector3(4f, 0f, -6.65f));
-        var mainLaneMid = BypassGrounded(new Vector3(4f, 0f, -9.75f));
-        var mainBranch = BypassGrounded(new Vector3(3.30f, 0f, -11.85f));
-        var mainRoute = new[] { mainRoadSide, mainInside, mainLaneStart, mainLaneMid, mainBranch };
-        mainPresentation.SetMeta("routePolyline", FormatBypassRoute(mainRoute));
-        mainPresentation.SetMeta("routeRole", "gate -> sheltered lane between active fence and east facade -> FAP branch");
-        AddBypassTrack(mainPresentation, "MainStreetServiceLaneGateCrossing", mainRoadSide, mainInside);
-        AddBypassTrack(mainPresentation, "MainStreetServiceLaneTrack0", mainInside, mainLaneStart);
-        AddBypassTrack(mainPresentation, "MainStreetServiceLaneTrack1", mainLaneStart, mainLaneMid);
-        AddBypassTrack(mainPresentation, "MainStreetServiceLaneTrack2", mainLaneMid, mainBranch);
-
-        var mainTarget = DiscoveryTarget(
-            village,
-            MainStreetFencedServiceLaneSlug,
-            new Vector3(.90f, 1.55f, .90f),
-            village.ToLocal(mainRoadSide + Vector3.Up * .72f),
-            journal: false);
-        mainTarget.SetMeta("activePropPath", mainGateLatch.GetPath().ToString());
-        mainTarget.SetMeta("targetWorldPosition", mainRoadSide);
-        mainTarget.WorldFoleySample = "door_creak";
-        mainTarget.SetMeta("physicalAction", "slide the gate latch and use the service lane");
-        mainTarget.SetMeta("routePoints", FormatBypassRoute(mainRoute));
-        mainTarget.SetMeta("reconnectsTo", "MainStreet -> village-to-fap-branch");
+        var retired = mainGate.HasMeta(KitPlacementTakeover.RetiredMeta)
+            || mainFence.HasMeta(KitPlacementTakeover.RetiredMeta);
 
         var connectiveParcel = core.GetNodeOrNull<Node3D>(
                 "Act1AuthoredExteriorKitPresentation/NeighborParcels/ConnectiveStreet/DeepParcel/ConnectiveStreetDeepBanyaYardParcel")
@@ -223,14 +184,12 @@ public partial class Act1ConnectedWorld
         connectiveTarget.SetMeta("routeRole", "house-to-zirat-return -> OpenBay repair bench side pocket; return through the same gate");
 
         _act1BypassCollision = CreateBypassCollisionBody(village);
-        AddBypassCollisionBox(_act1BypassCollision, "MainStreetServiceFence", mainFenceStart, mainFenceEnd, .18f, 1.18f);
-        _mainStreetServiceGateCollision = AddBypassCollisionBox(
-            _act1BypassCollision,
-            "MainStreetServiceGate",
-            mainGateLeft,
-            mainGateRight,
-            .18f,
-            1.30f);
+        // A retired kit node still has transforms. Rebuilding its contacts here
+        // would wall off the new, visibly open cart gate at Tukay 20.
+        if (retired)
+            BuildClinicDirections(village, mainStreet);
+        else
+            BuildMainStreetServiceGate(village, mainStreet, mainGate, mainFence, _act1BypassCollision);
         AddBypassBoundsCollision(
             _act1BypassCollision,
             "MainStreetEastFacade",
@@ -247,11 +206,6 @@ public partial class Act1ConnectedWorld
                 && mesh.Name.ToString().StartsWith("VariantC_Yard_", StringComparison.Ordinal)
                 && mesh.Name.ToString().EndsWith("_LOD0", StringComparison.Ordinal)
                 && !mesh.Name.ToString().Contains("GateBrace", StringComparison.Ordinal)))
-            AddBypassMeshCollision(_act1BypassCollision, mesh);
-        foreach (var mesh in FindDescendants<MeshInstance3D>(mainGate)
-            .Where(mesh => mesh.Name.ToString().EndsWith("_LOD0", StringComparison.Ordinal)
-                && (mesh.Name.ToString().Contains("Gate_Post", StringComparison.Ordinal)
-                    || mesh.Name.ToString().Contains("Gate_Header", StringComparison.Ordinal))))
             AddBypassMeshCollision(_act1BypassCollision, mesh);
         _connectiveShedBypassGateCollision = AddBypassCollisionBox(
             _act1BypassCollision,
@@ -293,6 +247,92 @@ public partial class Act1ConnectedWorld
                 }, forceReadableName: true);
         }
         SetBypassCollisionEnabled(_act1BypassCollision, false);
+    }
+
+    private void BuildClinicDirections(StyleBenchmarkZone village, Node3D street)
+    {
+        if (!VillagePlan.Current.LotsById.TryGetValue("ADR-H049", out var lot)
+            || lot.GatePoint is not { } gate || YardEntrance.From(lot, gate) is not { } entry)
+            throw new InvalidOperationException("The clinic direction plate needs the gate at Tukay 20.");
+        // The fixed rail between the corner and the left gatepost faces Tukay.
+        // Standing on the street, left along the fence leads to the clinic turn.
+        var mid = lot.Corners[0].Lerp(entry.Left, .5f);
+        var centre = BypassGrounded(new(mid.X, 0, mid.Y)) + Vector3.Up * .98f - entry.IntoYard * .10f;
+        var plate = new Node3D { Name = "ClinicDirections" };
+        street.AddChild(plate);
+        plate.GlobalTransform = new(new Basis(entry.Axis, Vector3.Up, -entry.IntoYard), centre);
+        AddVisualBox(plate, "Rim", new(.79f, .25f, .035f), Vector3.Zero, "ebe3c9", "metal");
+        AddVisualBox(plate, "Face", new(.762f, .224f, .012f), new(0, 0, .018f), "234466", "metal");
+        var letters = DiscoveryLabel(plate, "Direction", "←  ФАП", new(0, 0, .029f), .00182f);
+        letters.DoubleSided = false;
+        letters.OutlineSize = 0;
+        letters.Modulate = new Color("fff4db");
+        var target = DiscoveryTarget(village, MainStreetFencedServiceLaneSlug,
+            new(.86f, .38f, .13f), village.ToLocal(centre), journal: false);
+        target.GlobalBasis = plate.GlobalBasis;
+        target.SetMeta("activePropPath", plate.GetPath().ToString());
+        target.SetMeta("targetWorldPosition", centre);
+        target.WorldFoleySample = "pencil";
+    }
+
+    private void BuildMainStreetServiceGate(StyleBenchmarkZone village, Node3D mainStreet,
+        Node3D mainGate, Node3D mainFence, StaticBody3D body)
+    {
+        var mainFenceStart = BypassMesh(mainFence, "FenceSegment_EndPost_00_LOD0").GlobalPosition;
+        var mainFenceEnd = BypassMesh(mainFence, "FenceSegment_EndPost_02_LOD0").GlobalPosition;
+        var mainGateLeft = BypassMesh(mainGate, "Gate_PostLeft_LOD0").GlobalPosition;
+        var mainGateRight = BypassMesh(mainGate, "Gate_PostRight_LOD0").GlobalPosition;
+        var mainGateLatch = BypassMesh(mainGate, "Gate_LatchPlate_LOD0");
+        var mainGateForward = BypassHorizontal(mainGate.GlobalTransform.Basis.Z);
+
+        var mainPresentation = new Node3D { Name = "MainStreetFencedServiceLane" };
+        SetBypassPresentationMeta(
+            mainPresentation,
+            "existing east parcel gate/fence/facade; route-only presentation, no collision owner");
+        mainStreet.AddChild(mainPresentation);
+
+        _mainStreetServiceGateHinge = ReparentMainStreetGateLeaf(mainGate);
+        _mainStreetServiceGateHinge.SetMeta("activePropPath", mainGate.GetPath().ToString());
+
+        var mainRoadSide = BypassGrounded(mainGateLatch.GlobalPosition - mainGateForward * .80f);
+        var mainInside = BypassGrounded(mainGate.GlobalPosition + mainGateForward * .95f);
+        var mainLaneStart = BypassGrounded(new Vector3(4f, 0f, -6.65f));
+        var mainLaneMid = BypassGrounded(new Vector3(4f, 0f, -9.75f));
+        var mainBranch = BypassGrounded(new Vector3(3.30f, 0f, -11.85f));
+        var mainRoute = new[] { mainRoadSide, mainInside, mainLaneStart, mainLaneMid, mainBranch };
+        mainPresentation.SetMeta("routePolyline", FormatBypassRoute(mainRoute));
+        mainPresentation.SetMeta("routeRole", "gate -> sheltered lane between active fence and east facade -> FAP branch");
+        AddBypassTrack(mainPresentation, "MainStreetServiceLaneGateCrossing", mainRoadSide, mainInside);
+        AddBypassTrack(mainPresentation, "MainStreetServiceLaneTrack0", mainInside, mainLaneStart);
+        AddBypassTrack(mainPresentation, "MainStreetServiceLaneTrack1", mainLaneStart, mainLaneMid);
+        AddBypassTrack(mainPresentation, "MainStreetServiceLaneTrack2", mainLaneMid, mainBranch);
+
+        var mainTarget = DiscoveryTarget(
+            village,
+            MainStreetFencedServiceLaneSlug,
+            new Vector3(.56f, .75f, .66f),
+            village.ToLocal(BypassMeshBounds(mainGateLatch).GetCenter() - mainGateForward * .25f),
+            journal: false);
+        mainTarget.SetMeta("activePropPath", mainGateLatch.GetPath().ToString());
+        mainTarget.SetMeta("targetWorldPosition", mainRoadSide);
+        mainTarget.WorldFoleySample = "door_creak";
+        mainTarget.SetMeta("physicalAction", "slide the gate latch and use the service lane");
+        mainTarget.SetMeta("routePoints", FormatBypassRoute(mainRoute));
+        mainTarget.SetMeta("reconnectsTo", "MainStreet -> village-to-fap-branch");
+
+        AddBypassCollisionBox(body, "MainStreetServiceFence", mainFenceStart, mainFenceEnd, .18f, 1.18f);
+        _mainStreetServiceGateCollision = AddBypassCollisionBox(
+            body,
+            "MainStreetServiceGate",
+            mainGateLeft,
+            mainGateRight,
+            .18f,
+            1.30f);
+        foreach (var mesh in FindDescendants<MeshInstance3D>(mainGate)
+            .Where(mesh => mesh.Name.ToString().EndsWith("_LOD0", StringComparison.Ordinal)
+                && (mesh.Name.ToString().Contains("Gate_Post", StringComparison.Ordinal)
+                    || mesh.Name.ToString().Contains("Gate_Header", StringComparison.Ordinal))))
+            AddBypassMeshCollision(body, mesh);
     }
 
     private static CollisionShape3D[] BuildHeroRearBoundaryCollisionShapes(

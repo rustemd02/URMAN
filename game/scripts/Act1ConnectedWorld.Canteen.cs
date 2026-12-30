@@ -6,6 +6,49 @@ namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
+    private const string CanteenTextureDirectory = "res://assets/babai_evening/";
+    private const string CanteenScenePath = CanteenTextureDirectory + "canteen.tscn";
+    private static readonly string[] CanteenTextureNames =
+    [
+        "enamel", "civic", "brick", "tea_house", "tea_set", "booth", "family", "trays",
+        "tulips", "pvc_height", "breakfast", "condensation", "food", "drape_left", "drape_right",
+        "stockpots", "stores", "lunch", "fascia", "painted", "cards"
+    ];
+
+    private List<Texture2D>? _canteenPrefetchedTextures;
+
+    private IEnumerable<string> MissingCanteenTextures()
+    {
+        if (!DeferBuildOnReady || ResourceLoader.HasCached(CanteenScenePath)
+            || ResourceLoader.HasCached(CanteenTextureDirectory + "canteen.gd")) yield break;
+        foreach (var name in CanteenTextureNames)
+        {
+            var path = CanteenTextureDirectory + name + ".png";
+            if (!ResourceLoader.HasCached(path) && ResourceLoader.Exists(path)) yield return path;
+        }
+    }
+
+    internal async Task PrefetchCanteenTexturesAsync()
+    {
+        var prefetched = _canteenPrefetchedTextures = new List<Texture2D>(CanteenTextureNames.Length);
+        bool Current() => ReferenceEquals(prefetched, _canteenPrefetchedTextures)
+            && IsInstanceValid(this) && IsInsideTree() && !IsQueuedForDeletion();
+        try
+        {
+            foreach (var path in MissingCanteenTextures())
+            {
+                if (!Current()) return;
+                if (await Main.PreloadVillageResourceAsync(path, GetTree(), Current) is Texture2D texture
+                    && Current())
+                    prefetched.Add(texture);
+            }
+        }
+        catch (Exception error)
+        {
+            if (Current()) GD.PushWarning($"Canteen texture prefetch failed: {error.Message}");
+        }
+    }
+
     private void BuildCanteen()
     {
         foreach (var job in BuildCanteenJobs()) job();
@@ -13,6 +56,9 @@ public partial class Act1ConnectedWorld
 
     private IEnumerable<Action> BuildCanteenJobs()
     {
+        // Transfer ownership to the scene load and stop any outstanding prefetch.
+        var textures = _canteenPrefetchedTextures ?? new List<Texture2D>();
+        _canteenPrefetchedTextures = null;
         var core = GetNode<Node3D>("Act1CoreWorldGreybox");
         Node3D? room = null;
         Vector3[] faces = [];
@@ -46,34 +92,16 @@ public partial class Act1ConnectedWorld
             PackedScene packed = null!;
             // The scene declares only canteen.gd. Its nested preloads resolve
             // these textures in one cold load, even before Instantiate.
-            const string directory = "res://assets/babai_evening/";
-            const string scenePath = directory + "canteen.tscn";
-            List<Texture2D>? textures = null;
-            if (DeferBuildOnReady && !ResourceLoader.HasCached(scenePath)
-                && !ResourceLoader.HasCached(directory + "canteen.gd"))
-            {
-                string[] names =
-                [
-                    "enamel", "civic", "brick", "tea_house", "tea_set", "booth", "family", "trays",
-                    "tulips", "pvc_height", "breakfast", "condensation", "food", "drape_left", "drape_right",
-                    "stockpots", "stores", "lunch", "fascia", "painted", "cards"
-                ];
-                textures = new List<Texture2D>(names.Length);
-                foreach (var name in names)
+            foreach (var path in MissingCanteenTextures())
+                yield return () =>
                 {
-                    var path = directory + name + ".png";
-                    if (ResourceLoader.HasCached(path) || !ResourceLoader.Exists(path)) continue;
-                    yield return () =>
-                    {
-                        if (ResourceLoader.Load<Texture2D>(path) is { } texture) textures.Add(texture);
-                    };
-                }
-            }
+                    if (ResourceLoader.Load<Texture2D>(path) is { } texture) textures.Add(texture);
+                };
             yield return () =>
             {
-                packed = ResourceLoader.Load<PackedScene>(scenePath)
+                packed = ResourceLoader.Load<PackedScene>(CanteenScenePath)
                     ?? throw new System.InvalidOperationException("Missing canteen scene.");
-                GC.KeepAlive(textures);
+                textures.Clear();
             };
             yield return () =>
             {

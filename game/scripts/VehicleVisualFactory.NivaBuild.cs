@@ -80,7 +80,7 @@ public static partial class VehicleVisualFactory
             var charm = new VehicleMirrorCharm
             { Name = "MirrorCharm", Position = new(.07f, 1.548f, -.19f), Scale = Vector3.One * .82f };
             root.AddChild(charm);
-            NivaModelPart(charm, "NivaCharm", "MirrorCharmMesh");
+            AddBeadCord(NivaModelPart(charm, "NivaCharm", "MirrorCharmMesh"));
             NivaPlate(root, "FrontPlate", new(0, .537f, -1.904f), 180f);
             NivaPlate(root, "RearPlate", new(0, .707f, 1.932f), 0f);
 
@@ -96,6 +96,33 @@ public static partial class VehicleVisualFactory
                 if (z < 0) _frontWheels.Add(wheel);
                 else _rearWheels.Add(wheel);
             }
+        }
+
+        private static void AddBeadCord(MeshInstance3D pendant)
+        {
+            // generate_niva.py builds the beads in pivot space, but the joined
+            // GLB mesh twists about the first bead. Keep the cord in that mesh.
+            var toMesh = pendant.Transform.AffineInverse();
+            PhotoBookHands.Section Ring(Vector3 point) => new(toMesh * point, .00105f, .00105f);
+            const int beads = 33;
+            var loop = new PhotoBookHands.Section[beads + 4];
+            loop[0] = Ring(new(-.009f, .014f, -.003f));
+            loop[1] = Ring(new(-.012f, 0, 0));
+            for (var i = 0; i < beads; i++)
+            {
+                var t = (float)i / (beads - 1);
+                loop[i + 2] = Ring(new(.022f + (t - .5f) * .03f,
+                    -.012f - .16f * Mathf.Sin(Mathf.Pi * t), -.006f + .01f * Mathf.Cos(Mathf.Pi * t)));
+            }
+            loop[^2] = Ring(new(.012f, 0, 0));
+            loop[^1] = Ring(new(.009f, .014f, -.003f));
+
+            using var cord = new SurfaceTool();
+            cord.Begin(Mesh.PrimitiveType.Triangles);
+            PhotoBookHands.Sweep(cord, loop, Vector3.Back, 6);
+            PhotoBookHands.Sweep(cord, [loop[2 + beads / 2], Ring(new(.022f, -.192f, -.006f))], Vector3.Back, 6);
+            cord.Index();
+            RuralPropGeometry.Part(pendant, "BeadCord", cord.Commit(), Vector3.Zero, ModelMaterial("2a2b28__cloth"));
         }
 
         private void PrepareSurfaceFinish()

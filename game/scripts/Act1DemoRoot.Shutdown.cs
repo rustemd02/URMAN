@@ -56,6 +56,7 @@ public partial class Act1DemoRoot
         {
             if (!IsInsideTree()) return;
             tree = GetTree();
+            ShutDownRideReceiver();
             await DrainKnownSessionWorkAsync(tree);
 
             if (_main is { } main && GodotObject.IsInstanceValid(main) && main.IsInsideTree())
@@ -132,11 +133,13 @@ public partial class Act1DemoRoot
     private bool HasKnownSessionWorkPending()
     {
         if (_menuBusy || _menuLookupMenu is not null || _shutdownSavesInFlight != 0
-            // The title screen locks the player until a world is selected.
-            // Once input is disabled that lock cannot clear on its own.
+            // The menu and the staged passenger ride hold input until the
+            // player acts. Neither can finish after shutdown disables input.
             || _player is { } player && GodotObject.IsInstanceValid(player) && player.SessionTransitionActive
                 && !(_bridge is { } session && GodotObject.IsInstanceValid(session)
-                    && (session.NeedsPhysicalRecovery || session.InitialMenuAwaitingWorld)))
+                    && (session.NeedsPhysicalRecovery || session.InitialMenuAwaitingWorld
+                        || session.SessionIdentity is { } ride && GodotObject.IsInstanceValid(_main)
+                            && _main.TryBeginStagedArrival(ride))))
             return true;
 
         if (_pauseMenu is { } pause && GodotObject.IsInstanceValid(pause)

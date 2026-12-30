@@ -93,6 +93,7 @@ public partial class JournalUi
     private object? _photoBookSession;
     private bool _photoBookRefreshing;
     private bool _photoBookActionBusy;
+    private LoadingScreenUi? _photoTransition;
     private Tween? _photoBookPlacementTween;
     private long _photoBookPlacementGeneration;
     private long _photoBookVisibilityGeneration;
@@ -556,6 +557,7 @@ public partial class JournalUi
     {
         PlayerBookAction.Mount => _photoBookMountButton,
         PlayerBookAction.ReadBack => _photoBookReadBackButton,
+        PlayerBookAction.Compare => _photoSceneReferenceButton,
         PlayerBookAction.Enter or PlayerBookAction.Return => _photoBookEnterButton,
         _ => null
     };
@@ -1141,7 +1143,20 @@ public partial class JournalUi
             && _photoBookPreparation.Text.Length > 0 && !_photoBookEnterButton.Visible;
         _photoBookCompareSchoolButton.Visible = !confirming && _photoBookComparisonPhotoColumn.Visible
             && selected?.PhotoId is "P-FOREST" or "S-SCHOOL";
+        // The tab strip is closer to the thumbnails than the action column.
+        // Recompute the right-hand neighbour when the selected print changes.
+        var firstAction = _photoBookEnterButton.GetParent().GetChildren().OfType<Button>()
+            .FirstOrDefault(button => button.Visible && !button.Disabled);
+        _photoBookList.FocusNeighborRight = firstAction is null ? new NodePath("") : _photoBookList.GetPathTo(firstAction);
         RefreshFocusedPhotoInspection();
+    }
+
+    internal bool HoldPhotoUntilClosed(RuntimeBridge bridge, object session, LoadingScreenUi transition)
+    {
+        if (!_photoBookActionBusy || !IsCurrentPhotoBookOperation(bridge, session)
+            || !_screen.Visible || _photoTransition is not null) return false;
+        _photoTransition = transition;
+        return true;
     }
 
     private async Task EnterSelectedPhotoBookAsync()
@@ -1152,7 +1167,10 @@ public partial class JournalUi
             || !_screen.Visible || _tabs.CurrentTab != PhotoBookTabIndex || !_photoBookPage.Visible) return;
         var returning = bridge.IsPhotoBookReturnScene;
         var entryPhotoId = _photoBookSelectedId;
+        var matchedPrint = false;
         if (!returning && (entryPhotoId is null || !IsCurrentMountedPhotoCard(bridge, session, entryPhotoId))) return;
+        var firstWaterEntry = !returning && entryPhotoId == "P-WATER"
+            && _photoBookProjection.Any(photo => photo is { PhotoId: "P-WATER", WorldCompleted: false, HasResumePoint: false });
         string reason;
         var canAct = returning
             ? bridge.CanReturnFromPhotoBook(out reason)
@@ -1187,6 +1205,7 @@ public partial class JournalUi
         bool CurrentUi() => visibilityGeneration == _photoBookVisibilityGeneration
             && IsCurrentPhotoBookOperation(bridge, session);
         _photoBookActionBusy = true;
+        var closed = false;
         var transitionStatus = returning ? "Выхожу из снимка…" : "Вхожу в снимок…";
         _photoBookActionStatus.Text = transitionStatus;
         RefreshPhotoBookActionButtons();
@@ -1210,7 +1229,14 @@ public partial class JournalUi
             }
             if (entered)
             {
-                await CloseAsync(session, visibilityGeneration);
+                closed = await CloseAsync(session, visibilityGeneration);
+                if (closed && !returning && GetTree().GetFirstNodeInGroup("zone_manager") is Main main)
+                {
+                    if (entryPhotoId == "P-FOREST" && main.GetNodeOrNull<W01Controller>("ZoneHost/W01") is { } forest)
+                        matchedPrint = forest.TryRevealForestPrint();
+                    else if (firstWaterEntry && main.GetNodeOrNull<W02Controller>("ZoneHost/W02") is { } river)
+                        matchedPrint = river.TryRevealWaterPrint();
+                }
                 return;
             }
             RefreshPhotoBookPage();
@@ -1244,6 +1270,12 @@ public partial class JournalUi
         finally
         {
             _photoBookActionBusy = false;
+            if (_photoTransition is { } print && IsInstanceValid(print))
+            {
+                if (closed) print.RevealWorld(matchedPrint);
+                else print.Hide();
+            }
+            _photoTransition = null;
             if (GodotObject.IsInstanceValid(this) && IsInsideTree())
             {
                 // A scene change can hide the journal before the await returns.

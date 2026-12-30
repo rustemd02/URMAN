@@ -296,6 +296,13 @@ public partial class Act1ConnectedWorld : Node3D
 
     public override void _ExitTree()
     {
+        // The yard tools wait off-tree for the barn relocation. If the ride
+        // ends during construction, freeing the world cannot reach them yet.
+        if (_carryCoordinator is { } carry && GodotObject.IsInstanceValid(carry) && carry.GetParent() is null)
+        {
+            _carryCoordinator = null;
+            carry.Free();
+        }
         CloseBabaiDominoes();
         VisibilityChanged -= OnConnectedWorldVisibilityChanged;
         RestoreConnectedWorldOcclusionCulling();
@@ -467,7 +474,13 @@ public partial class Act1ConnectedWorld : Node3D
             ? exteriorLayer?.ExteriorAtmosphere
             : _environmentsByZone[zoneId].FirstOrDefault()?.Resource;
         if (previousGrade is { } fromGrade && nextEnvironment is not null)
+        {
+            // Eyes adjust to the exposure across the threshold. Outdoor sky
+            // light shouldn't turn the family blue for the first half-second.
+            if (zoneId == "house_old_pc" || ActiveZoneId == "house_old_pc")
+                fromGrade = fromGrade with { Ambient = nextEnvironment.AmbientLightColor, Energy = nextEnvironment.AmbientLightEnergy };
             BlendAtmosphereGrade(nextEnvironment, fromGrade with { Fog = nextEnvironment.FogDensity });
+        }
 
         ActiveZoneId = zoneId;
         UpdateSummerNight(isKaraNight);
@@ -846,7 +859,8 @@ public partial class Act1ConnectedWorld : Node3D
             CarryableProp.ItemClass.Medium, GroundedYardPoint(new(41.5f, 0f, -27.24f)), 0f, "7a5c3a", "wood",
             size: new(1.16f, .65f, .70f));
         props.Add(gapCrate);
-        var coordinator = CarryCoordinator.Create(props);
+        // Only mount after relocation so _Ready captures the final rest poses.
+        var coordinator = _carryCoordinator = CarryCoordinator.Create(props);
 
         // EX05.1/EX05.2: the authored chain of observation. A line of pressed
         // prints runs from the street to the side gate, the snow at the leaf is
@@ -957,8 +971,6 @@ public partial class Act1ConnectedWorld : Node3D
         // Carried things cross the actual house/FAP portal. They must not be
         // children of the outdoor-only visual root, which is hidden indoors.
         BuildYardMechanisms(core, coordinator);
-        // Mounted after the yard relocation and storage placement so _Ready captures the actual authored pose.
-        _carryCoordinator = coordinator;
         if (_runtimeBridge is not null)
         {
             // The bridge may already be attached when the yard is built, in
@@ -8676,6 +8688,10 @@ public partial class Act1ConnectedWorld : Node3D
         if ((root is Act1ConnectedWorld or StyleBenchmarkZone)
             && (typeof(T) == typeof(StaticBody3D) || typeof(T) == typeof(InteractionTarget)))
             nativeType = nameof(StaticBody3D);
+        else if (root is Act1ConnectedWorld && typeof(T) == typeof(CollisionShape3D))
+            nativeType = nameof(CollisionShape3D);
+        else if (root is Act1ConnectedWorld && typeof(T) == typeof(MultiMeshInstance3D))
+            nativeType = nameof(MultiMeshInstance3D);
         else if (root is StyleBenchmarkZone)
         {
             if (typeof(T) == typeof(Light3D)) nativeType = nameof(Light3D);

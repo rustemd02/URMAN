@@ -720,7 +720,7 @@ public partial class JournalUi
             return new(id, title, id switch
                 {
                     "school-source" or "school-permission" => "Выйдите из дома и идите в школу на площади.",
-                    "water-enter" => "На берегу найдите три сваи со снимка.",
+                    "water-enter" => "Выйдите из дома к воде. У трёх свай откройте альбом.",
                     "house-enter" => "Выйдите во двор и найдите окно со снимка.",
                     "common-enter" => "Выйдите из дома и найдите на берегу место общего снимка.",
                     "cellar-enter" => "Выйдите во двор и подойдите к двери сухих сеней.",
@@ -741,12 +741,20 @@ public partial class JournalUi
     private static PlayerMission? PhotoWorldMission(RuntimeBridge bridge)
     {
         if (bridge.CurrentPhotoWorldHint() is not { } hint) return null;
+        if (bridge.ActiveSceneId == "urman.fullgame:scene/pw-forest" && hint.Key == "camera")
+            return new("world-camera", "Три ориентира на опушке", "Пройдите за раздвоенную берёзу и обернитесь.",
+                "urman.fullgame:interaction/pw-forest-group", "ZoneHost/W01/Anchors/F11",
+                TargetLabel: "Поляна за берёзой", BookPhotoId: "P-FOREST", BookAction: PlayerBookAction.Compare);
         if (bridge.ActiveSceneId == "urman.fullgame:scene/pw-forest" && hint.Key == "exit")
-            return new("forest-take-result-home", "Рассказать Гөлсинә", bridge.HasForestFieldPrint
-                ? "Пройдите через просвет и покажите Гөлсинә снимок."
-                : "Вернитесь через просвет между деревьями.",
+        {
+            var recorded = MissionKnowledgeConfirmed(bridge.SelectRuntimeState(), ForestDiscoveryKnowledgeId);
+            return new("forest-take-result-home", recorded ? "Выход из леса" : "Рассказать Гөлсинә",
+                !recorded && bridge.HasForestFieldPrint
+                    ? "Пройдите через просвет и покажите Гөлсинә снимок."
+                    : "Вернитесь через просвет между деревьями.",
                 "urman.fullgame:interaction/pw-forest-return", "ZoneHost/W01/Anchors/F16",
                 TargetLabel: "Просвет между деревьями", BookPhotoId: "P-FOREST", BookAction: PlayerBookAction.Return);
+        }
         // Keys come from the bridge's current earned hint. This table contains
         // presentation and authored spatial references, never progress rules.
         (string Title, string Action, string? Interaction, string? Anchor, string Label)? target =
@@ -768,10 +776,8 @@ public partial class JournalUi
                     ("Свежие следы", "Идите по следам за сторожку.", null, "ZoneHost/W01/Anchors/F01", "Следы"),
                 ("urman.fullgame:scene/pw-prologue", "prologue-exit") =>
                     ("За поворотом", "Идите по следам до поляны.", "pw-prologue-f03-end", "ZoneHost/W01/Anchors/F03", "Поляна"),
-                ("urman.fullgame:scene/pw-forest", "camera") =>
-                    ("Три ориентира на опушке", "Пройдите за раздвоенную берёзу и обернитесь.", "pw-forest-group", "ZoneHost/W01/Anchors/F11", "Поляна за берёзой"),
                 ("urman.fullgame:scene/pw-forest", "path") =>
-                    ("По другую сторону снимка", "Обойдите сосну и оглянитесь на три ствола.", "pw-forest-photographer", "ZoneHost/W01/Anchors/F13", "Поворот у сосны"),
+                    ("По другую сторону снимка", "Пройдите между поваленными стволами.", "pw-forest-photographer", "ZoneHost/W01/Anchors/F13", "Поворот у сосны"),
                 ("urman.fullgame:scene/pw-forest", "talk") =>
                     ("Поговорить у корней", "Поговорите с незнакомцем.", "pw-forest-shurale", "ZoneHost/W01/Anchors/F14/ShuraleRoot", "Незнакомец у корней"),
                 ("urman.fullgame:scene/pw-forest", "bag") =>
@@ -780,7 +786,7 @@ public partial class JournalUi
                     ("Отражение мостков", "Посмотрите вниз на три столба. Что там под водой, слева от них?",
                         "pw-water-reflection", "ZoneHost/W02/W02World/ReflectionObservationStand", "Площадка у воды"),
                 ("urman.fullgame:scene/pw-river", "river-reed") =>
-                    ("Проход в камыше", "Пройдите по настилу сквозь камыш.", "pw-water-bypass", null, "Камыш у поворота"),
+                    ("Проход в камыше", "Идите вдоль берега до поворота. Там в камыше есть настил.", "pw-water-bypass", null, "По берегу к камышу"),
                 ("urman.fullgame:scene/pw-river", "river-approach") =>
                     ("Старый спуск", "С берега осмотрите покосившиеся сваи.", "pw-water-old-approach", null, "Сваи у берега"),
                 ("urman.fullgame:scene/pw-river", "river-encounter") =>
@@ -833,9 +839,12 @@ public partial class JournalUi
                     ("Вернуться к семье", "Вернитесь к семье через дальний порог сеней.", "pw-cellar-return", null, "Дальний порог сеней"),
                 _ => null
             };
+        var returnPhoto = hint.Key is "river-exit" or "house-exit" or "common-exit" or "cellar-exit"
+            ? bridge.CurrentPhotoBookVisitPhotoId : null;
         return target is { } step
             ? new("world-" + hint.Key, step.Title, step.Action, step.Interaction is null ? null : "urman.fullgame:interaction/" + step.Interaction,
-                step.Anchor, TargetLabel: step.Label)
+                step.Anchor, TargetLabel: step.Label, BookPhotoId: returnPhoto,
+                BookAction: returnPhoto is null ? PlayerBookAction.None : PlayerBookAction.Return)
             : null;
     }
 
