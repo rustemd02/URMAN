@@ -18,6 +18,45 @@ public static class UrmanUiTheme
 {
     public const string FontDirectory = "res://assets/fonts";
 
+    internal static Label ExposureCaption(Node overlay, string text, int size, int spacing)
+    {
+        var label = new Label
+        {
+            Text = text, Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            AnchorRight = 1, AnchorBottom = 1
+        };
+        label.AddThemeFontOverride("font", new FontVariation { BaseFont = TitleFont, SpacingGlyph = spacing });
+        label.AddThemeFontSizeOverride("font_size", size);
+        label.AddThemeColorOverride("font_color", new Color("f6ead0"));
+        label.AddThemeColorOverride("font_shadow_color", new Color(0,0,0,.78f));
+        label.AddThemeConstantOverride("shadow_offset_y", 3);
+        label.AddThemeConstantOverride("shadow_outline_size", 7);
+        overlay.AddChild(label);
+        return label;
+    }
+
+    // The opening carries Marat's print in the letters. The ending carries Aidar's.
+    internal static Label ExposureTitle(Node overlay, Texture2D? photo, int size, int spacing, float centreY = .5f)
+    {
+        var label = ExposureCaption(overlay, "УРМАН", size, spacing);
+        if (photo is null) return label;
+        var silver = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type canvas_item;
+            uniform sampler2D forest : source_color, filter_linear, repeat_disable;
+            uniform float centre_y = .5;
+            void fragment() {
+                vec2 uv = (SCREEN_UV - vec2(.5, centre_y)) * vec2(1.35, 3.05) + vec2(0.5, 0.35);
+                vec3 ink = texture(forest, uv).rgb;
+                COLOR.rgb *= mix(vec3(1.0), vec3(0.35) + ink, 0.58);
+            }
+            """ } };
+        silver.SetShaderParameter("forest", photo);
+        silver.SetShaderParameter("centre_y", centreY);
+        label.Material = silver;
+        return label;
+    }
+
     // Type variations. A screen sets Control.ThemeTypeVariation to one of these.
     public const string Title = "UrmanTitle";
     public const string Heading = "UrmanHeading";

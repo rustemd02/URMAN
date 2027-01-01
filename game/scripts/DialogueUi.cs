@@ -15,11 +15,21 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
     private Button _continue = null!;
     private Label? _continueKey;
     private TextureRect? _familyEvidence;
+    private Tween? _printHandoff;
+    private Vector2? _receivedPrintOffset;
     private Camera3D? _familyView;
     private FirstPersonController? _familyViewer;
+    private const string AlsuPrint = PhotoBankApproachPresence.AlsuBeforeW04DialogueId;
+    private const string AlsuReturn = PhotoBankApproachPresence.AlsuLeafDialogueId;
     private const string ArrivalTea = "urman.fullgame:dialogue/pw-arrival-tea";
+    private const string MansurFilm = "urman.fullgame:dialogue/pw-mansur-film";
+    private const string PhotographerAuthor = "urman.fullgame:dialogue/pw-gulsina-author";
+    private const string WindowMark = "urman.fullgame:dialogue/pw-house-note-comparison";
+    private const string FamilyEpilogue = "urman.fullgame:dialogue/pw-home-epilogue";
     private const string HomeForestPrintDialogue = "urman.fullgame:dialogue/pw-home-forest-print";
     private const string WaterPermissionDialogue = "urman.fullgame:dialogue/pw-water-photo-permission";
+    private const string YardPermissionDialogue = "urman.fullgame:dialogue/pw-house-photo-permission";
+    private const string PrintPermissionDialogue = "urman.fullgame:dialogue/pw-common-file-permission";
     private const string ShuraleInstructions = "urman.fullgame:dialogue/pw-forest-shurale-d06";
     private const string ShuraleAnswer = RuntimeBridge.ShuraleAnswerDialogue;
     private Panel? _waterPaper;
@@ -30,8 +40,11 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
     private CompiledDialogueContent? _dialogue;
     private CompiledDialogueNodeContent? _node;
     private object? _dialogueSessionIdentity;
+    private WeakReference<object>? _heardAuthorHearth;
     private long _openingRevision;
     private bool _choicePending;
+    private bool _offerForestAlbum;
+    private Action? _returnToDesk;
     private bool _continueAsReply;
     private StringName _continueThemeType = null!;
     private HorizontalAlignment _continueAlignment;
@@ -73,6 +86,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
 
     public override void _ExitTree()
     {
+        _returnToDesk = null;
         EndFamilyView();
         EndLine();
         ClearFamilyEvidence();
@@ -112,7 +126,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         _words = new VocabularyMargin(_line, paper: false);
         // «Проявка»: the speaker's name is a strip of paper stuck on a little crooked.
         _speaker.RotationDegrees = -1.6f;
-        _continue.Pressed += Close;
+        _continue.Pressed += ContinueDialogue;
         _continue.FocusEntered += () =>
         {
             if (_continueAsReply && _continueKey is { } key)
@@ -254,17 +268,22 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         _panel.OffsetBottom = -48f;
         if (_familyEvidence is { Texture: not null } print)
         {
+            if (_receivedPrintOffset is { } held)
+            {
+                print.Position = Vector2.Down * viewport.Y + held;
+                return;
+            }
             var usable = Mathf.Max(0f, viewport.Y - height - 144f);
-            var forestReveal = (_dialogue?.Id == HomeForestPrintDialogue
+            var familyReveal = (_dialogue?.Id is ArrivalTea or HomeForestPrintDialogue or PhotographerAuthor or FamilyEpilogue or AlsuPrint or AlsuReturn
                 || (_dialogue?.Id == RuntimeBridge.FamilyReturnDialogue
                     && _node?.Id is ("forest-return-resolved" or "forest-return-school-copy" or "forest-return-caption")))
                 && usable * print.Texture.GetSize().Aspect() >= 220f;
-            if (_waterDetail is not null || forestReveal)
+            if (_waterDetail is not null || familyReveal)
             {
                 // Leave the middle of the view to Gulsina. Fit the entire
                 // print above the actual reply panel, including wrapped answers.
                 var paperAspect = (_waterDetail?.Atlas ?? print.Texture).GetSize().Aspect();
-                var span = forestReveal && _familyView is null ? .29f : .35f;
+                var span = familyReveal && _familyView is null ? .29f : .35f;
                 var widthOnScreen = Mathf.Min(Mathf.Min(viewport.X * span, 690f), usable * paperAspect);
                 print.Visible = widthOnScreen >= 112f;
                 print.Size = new(widthOnScreen, widthOnScreen / paperAspect);
@@ -354,6 +373,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         if (inputEvent.IsActionPressed("ui_cancel"))
         {
             GetViewport().SetInputAsHandled();
+            if (_choicePending && _dialogue?.Id == ShuraleAnswer) return;
             if (!_words.Collapse()) Close();
             return;
         }
@@ -400,9 +420,21 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
             _continue.EmitSignal(Button.SignalName.Pressed);
     }
 
-    public async void Open(RuntimeBridge bridge, string dialogueId)
+    public void Open(RuntimeBridge bridge, string dialogueId) => OpenConversation(bridge, dialogueId, null);
+
+    internal void OpenPrintPermission(RuntimeBridge bridge, Action returnToDesk) =>
+        OpenConversation(bridge, PrintPermissionDialogue, returnToDesk);
+
+    internal void AskShuraleAboutPrint(RuntimeBridge bridge) =>
+        OpenConversation(bridge, ShuraleAnswer, null, returningToShurale: true);
+
+    private async void OpenConversation(RuntimeBridge bridge, string dialogueId, Action? returnToDesk,
+        bool returningToShurale = false)
     {
         if (bridge.SessionIdentity is not { } session) return;
+        if (dialogueId == "urman.chapter1:dialogue/mansur_pc_request" && bridge.IsPhotoWorldsCampaign
+            && JournalUi.CurrentPlayerMission(bridge)?.Id == "common-pc-access")
+            dialogueId = MansurFilm;
         var dialogue = bridge.RequireDialogue(dialogueId);
         EndFamilyView();
         EndLine();
@@ -413,22 +445,25 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         _bridge = bridge;
         _dialogueSessionIdentity = session;
         _dialogue = dialogue;
+        _returnToDesk = returnToDesk;
         _node = null;
         ClearChoices();
         _speaker.Text = string.Empty;
         _line.Text = "…";
         _continue.Visible = false;
         _continue.Disabled = false;
-        if (dialogueId is not (ShuraleInstructions or ShuraleAnswer or ArrivalTea or HomeForestPrintDialogue)
+        if (dialogueId is not (AlsuPrint or AlsuReturn or ShuraleInstructions or ShuraleAnswer or ArrivalTea or HomeForestPrintDialogue or PhotographerAuthor or WindowMark or FamilyEpilogue)
             && !(dialogueId == RuntimeBridge.FamilyReturnDialogue && JournalUi.ForestHomeResultPending(bridge)))
-            UiFoley.Play(_foley, dialogueId == WaterPermissionDialogue ? "prints" : "ui_click");
-        if (dialogueId == WaterPermissionDialogue && _foley is not null) _foley.VolumeDb = -20f;
+            UiFoley.Play(_foley, dialogueId is WaterPermissionDialogue or YardPermissionDialogue ? "prints" : "ui_click");
+        if (dialogueId is (WaterPermissionDialogue or YardPermissionDialogue) && _foley is not null) _foley.VolumeDb = -20f;
         _screen.Visible = true;
         UrmanUiTheme.PlayOpen(_panel, _accessibility.ReducedMotion);
         SetPlayerModal(true);
         try
         {
-            if (await ShowNodeAsync(bridge.ResolveDialogueStartNodeId(dialogue), applyEffects: true, revision)
+            var replay = returningToShurale && bridge.AskedShuraleAboutPhotographer;
+            var start = replay ? "d07-03" : bridge.ResolveDialogueStartNodeId(dialogue);
+            if (await ShowNodeAsync(start, applyEffects: !replay, revision, returningToShurale)
                 || !OwnsOpening(revision, bridge, session)) return;
             ShowUnavailableLine("Айдару пока нечем продолжить этот разговор.");
         }
@@ -466,7 +501,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         _continue.GrabFocus();
     }
 
-    private async Task<bool> ShowNodeAsync(string nodeId, bool applyEffects, long revision)
+    private async Task<bool> ShowNodeAsync(string nodeId, bool applyEffects, long revision, bool returningToShurale = false)
     {
         if (_bridge is not { } bridge || _dialogue is not { } dialogue
             || _dialogueSessionIdentity is not { } session || !OwnsOpening(revision, bridge, session)
@@ -478,11 +513,9 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
 
         _node = node;
         EndLine();
-        if (dialogue.Id == ArrivalTea)
-        {
-            if (node.Id == "home-book-request") FrameFamilyReply(welcome: true);
-            if (node.Id == "home-book-turn") FrameTeaTable();
-        }
+        if (dialogue.Id == ArrivalTea && node.Id == "home-book-request") FrameFamilyReply(welcome: true);
+        if (dialogue.Id is AlsuPrint or AlsuReturn) FrameAlsuReply();
+        var hillPrint = dialogue.Id == AlsuReturn && node.Id == "witnessed" ? bridge.DevelopCommonHillPrint() : null;
         var schoolAfterForest = dialogue.Id == "urman.fullgame:dialogue/pw-school-copy"
             && bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "P-FOREST" && photo.WorldCompleted);
         var forestReturn = dialogue.Id == RuntimeBridge.FamilyReturnDialogue
@@ -491,16 +524,35 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         var showForestPrint = forestReturn && bridge.HasForestFieldPrint;
         // A field photograph is optional. When Gulsina recognises the root,
         // both sides of the conversation need a print they can point to.
-        var familyPrint = dialogue.Id == HomeForestPrintDialogue || (forestReturn && !showForestPrint)
-            ? bridge.PhotoBookPhotos().FirstOrDefault(photo => photo.PhotoId == "P-FOREST") : null;
+        var familyPhotoId = dialogue.Id switch
+        {
+            AlsuPrint when node.Id is "d17_02" or "d17_03" => "P-COMMON",
+            PhotographerAuthor => "P-HOUSE",
+            FamilyEpilogue => "S-NOW",
+            HomeForestPrintDialogue => "P-FOREST",
+            ShuraleAnswer when node.Id == "d07-03" => "P-FOREST",
+            _ when forestReturn && !showForestPrint => "P-FOREST",
+            _ => null
+        };
+        var familyPrint = familyPhotoId is null ? null
+            : bridge.PhotoBookPhotos().FirstOrDefault(photo => photo.PhotoId == familyPhotoId);
         var waterReturn = dialogue.Id == RuntimeBridge.FamilyReturnDialogue
             && node.Id is "water-return" or "water-return-account";
-        var showDampPrint = waterReturn && bridge.PhotoWorldFactObserved("water_damp_print");
+        var worried = waterReturn && node.Id == "water-return-account" && bridge.MentionedRiverWoman;
+        var noticedTideMark = waterReturn && bridge.PhotoWorldFactObserved("water_damp_print");
         var permission = dialogue.Id == WaterPermissionDialogue && bridge.PhotoWorldFactObserved("water_photo_found");
+        var yardPrint = dialogue.Id == YardPermissionDialogue && bridge.PhotoWorldFactObserved("house_print_found")
+            ? JournalUi.PhotoBookFrontTexture("P-HOUSE") : null;
+        if (permission || yardPrint is not null || waterReturn) FrameFamilyReply();
         var alreadySeen = dialogue.Id == "urman.fullgame:dialogue/pw-water-place"
             && bridge.PhotoWorldFactObserved("water_photo_found");
         var showWaterPrint = waterReturn || permission || alreadySeen;
-        if (familyPrint is not null || showForestPrint || showWaterPrint)
+        var childhood = dialogue.Id == ArrivalTea && node.Id == "home-book-request";
+        // Stay at the door with Gulsina. The print in her reply is the one
+        // Aidar will open in the album, even before the handoff is saved.
+        var firstForestPrint = dialogue.Id == ArrivalTea && node.Id is "home-book-turn" or "home-about-marat"
+            ? JournalUi.PhotoBookFrontTexture("P-FOREST") : null;
+        if (childhood || firstForestPrint is not null || familyPrint is not null || showForestPrint || showWaterPrint || hillPrint is not null || yardPrint is not null)
         {
             if (_familyEvidence is null)
             {
@@ -508,57 +560,83 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
                     ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
                 _screen.AddChild(_familyEvidence);
             }
-            if (showWaterPrint && JournalUi.PhotoBookFrontTexture("P-WATER") is { } original)
-                ShowWaterDetail(_familyEvidence, original, node.Id, showDampPrint);
+            if (childhood)
+                _familyEvidence.Texture = new AtlasTexture
+                {
+                    Atlas = ResourceLoader.Load<Texture2D>(ArrivalPersonalProps.ChildhoodPhotoPath),
+                    Region = ArrivalPersonalProps.ChildhoodPrint, FilterClip = true
+                };
+            else if (firstForestPrint is not null) _familyEvidence.Texture = firstForestPrint;
+            else if (hillPrint is not null) _familyEvidence.Texture = hillPrint;
+            else if (yardPrint is not null)
+                ShowPrintDetail(_familyEvidence, yardPrint, node.Id == "offer" ? "apple-tree" : node.Id);
+            else if (showWaterPrint && JournalUi.PhotoBookFrontTexture("P-WATER") is { } original)
+                ShowPrintDetail(_familyEvidence, original, worried ? "water-return" : node.Id, noticedTideMark);
+            else if (dialogue.Id == ShuraleAnswer && familyPrint is not null
+                && JournalUi.PhotoBookFrontTexture(bridge, familyPrint.PhotoId) is { } group)
+            {
+                ShowPrintDetail(_familyEvidence, group, node.Id);
+                UiFoley.Play(_foley, "prints");
+            }
             else if (familyPrint is not null)
                 _familyEvidence.Texture = node.Id == "d01-03"
-                    ? JournalUi.PhotoBookBackTexture(familyPrint) : JournalUi.PhotoBookFrontTexture(familyPrint.PhotoId);
+                    ? JournalUi.PhotoBookBackTexture(familyPrint) : JournalUi.PhotoBookFrontTexture(bridge, familyPrint.PhotoId);
             else
                 _familyEvidence.Texture ??= showWaterPrint
                     ? JournalUi.PhotoBookFrontTexture("P-WATER") : bridge.DevelopForestFieldPrint();
-            if (showDampPrint) _familyEvidence.Material ??= WaterPrint.CloseUpMaterial(dried: true);
+            _familyEvidence.Material ??= WaterPrint.HeldPrint(waterReturn
+                && bridge.PhotoBookPhotos().Any(p => p.PhotoId == "P-WATER" && p.HasTideMark));
             _familyEvidence.Visible = _familyEvidence.Texture is not null;
-            if ((forestReturn || dialogue.Id == HomeForestPrintDialogue) && _familyEvidence.Visible)
+            if ((childhood || firstForestPrint is not null || forestReturn || dialogue.Id is HomeForestPrintDialogue or PhotographerAuthor or FamilyEpilogue or AlsuPrint or AlsuReturn) && _familyEvidence.Visible)
             {
                 // Hold the same shot as Gulsina turns the inscription back to the forest.
-                if (dialogue.Id == HomeForestPrintDialogue && node.Id is ("d01-03" or "d01-05"))
+                if (dialogue.Id is PhotographerAuthor or FamilyEpilogue || dialogue.Id == HomeForestPrintDialogue && node.Id is ("d01-03" or "d01-05"))
                     FrameFamilyReply();
                 ShowPrintPaper(_familyEvidence);
                 _familyEvidence.RotationDegrees = _accessibility.ReducedMotion ? 0f : -2f;
-                if (forestReturn ? _familyView is null : node.Id == "d01-05") UiFoley.Play(_foley, "prints");
+                if (firstForestPrint is not null) UiFoley.Play(_foley, "forest_turn");
+                else if (childhood || forestReturn && _familyView is null || hillPrint is not null || dialogue.Id == AlsuPrint && node.Id == "d17_02")
+                    UiFoley.Play(_foley, "prints");
+                else if (node.Id == "d01-05") UiFoley.Play(_foley, "forest_turn");
             }
         }
         else ClearFamilyEvidence();
-        _speaker.Text = SpeakerName(node.SpeakerRole);
+        _speaker.Text = dialogue.Id == ShuraleInstructions && node.Id == "d06-01" ? "Незнакомец"
+            : _returnToDesk is null ? SpeakerName(node.SpeakerRole) : "Гөлсинә · снизу";
         _line.Text = node.Id switch
         {
+            "d07-01" when returningToShurale => "Покажи-ка. Что там у тебя?",
+            "d07-03" when returningToShurale => "За спиной у фотографа я стоял.",
+            "d07-01" when dialogue.Id == ShuraleAnswer && bridge.OfferedToTakeStrap =>
+                "Ловко ты. Даже шов цел.",
+            "forest-return-caption" when showForestPrint =>
+                "Вижу, улым. Ох, и правда он… А корень-то я знаю! Марат из леса снимал. Чуть не подписали «с дороги».",
+            "witnessed" when hillPrint is not null =>
+                "Ваш, конечно. Я крыльцо узнала. А листок видел? Я и снять не успела.",
+            "permission" when _returnToDesk is not null =>
+                "Он за фотоаппаратом, улым. Печатай. Только подпиши, что Марат снимал.",
             "d04-03" when schoolAfterForest =>
                 "Похоже, на опушке за кладбищем. Видишь жердь у берёзы?",
             "d04-05" when schoolAfterForest =>
                 "Держи. А наш пусть тут останется, в альбоме.",
-            "home-book-turn" when dialogue.Id == ArrivalTea =>
-                "Положи альбом сюда, к чайнику. Найди, где они втроём у берёзы. Может, Марат сзади подписал, где снимал?",
+            "home-book-turn" when dialogue.Id == ArrivalTea
+                && YardMechanism.Flag(bridge.SelectWorldProps(), Act1DemoRoot.MansurForestClue, "heard") =>
+                "Марат. Я уж хотела написать «с дороги», да засомневалась. Ты как думаешь, где он стоял?",
             "place" when alreadySeen =>
                 "Нашёл снимок? Дай погляжу… Мы ведь с другой стороны к мосткам спускались. Видно там нашу тропку?",
-            "old-bridge" when permission =>
-                "Стоят. По этим сваям и узнаешь место. Гляжу на них, а сама слышу, как под досками вода плещется…",
-            "shore" when permission =>
-                "Каждый день туда бегали… А сейчас и не вспомню, где тропка была. Поищи наш спуск, улым. Только на старые доски не ступай.",
             "d01-03" when familyPrint is { BackRead: true } =>
-                "«У леса»… Маратов почерк. Я тогда тоже чай ставила, пока они снимались.",
+                "Маратов почерк. «У леса». Я всё думала, он потом допишет, где именно.",
             "forest-return-school-copy" when showForestPrint =>
-                "А это ты сам снял? Дай-ка сюда, к свету.",
+                "Гляди, на школьном тот же корень. Ой, а это у тебя кто?",
             "forest-return-school-copy" when familyPrint is not null =>
-                "Покажи-ка на нашем, что ты разглядел.",
+                "На школьном и жердь видна. А на нашем что ты разглядел?",
             "forest-return" when dialogue.Id == RuntimeBridge.FamilyReturnDialogue
                 && !bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-SCHOOL") =>
                 "Дай-ка сюда, к свету. Как ты узнал это место?",
-            "forest-return-caption" when forestReturn =>
-                "Шурале?.. Корень-то я помню! Марат снимал из леса, а я думала, с дороги… Может, и с мостками напутала?",
-            "water-return-account" when showDampPrint =>
-                "Уголок-то волной пошёл… За камышом! Вот теперь вспомнила, как мы к воде сбегали. Спасибо, улым. Только на старые доски не ходи, ладно?",
-            "water-return-account" when waterReturn =>
-                "За камышом… Вот ведь, вспомнила! Оттуда мы и сбегали к воде. Спасибо, улым, что сходил. Только на старые доски не ступай.",
+            "water-return-account" when worried =>
+                "Женщину?.. Айдар, глянь на меня. Ты ведь за ней в воду не полез?",
+            "water-return-account" when noticedTideMark =>
+                "Дай-ка… И правда мокрый. Положи сюда, к печке. Ты, улым, на эти доски больше не ходи.",
             _ => bridge.ResolveText(node.TextId)
         };
         SpokenLine = _line.Text;
@@ -572,13 +650,12 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         } : null);
         ClearChoices();
         var replies = node.Choices.Where(choice => bridge.EvaluateConditions(choice.Conditions)).ToArray();
+        var goUpstairs = dialogue.Id == MansurFilm && node.Id != "film";
         foreach (var choice in replies)
         {
             var button = new Button
             {
-                Text = waterReturn && choice.Id == "record-water-account"
-                    ? "Хорошо, әби. Запишу про спуск, пока помню."
-                    : ChoiceText(bridge, choice.TextId, showForestPrint, schoolAfterForest),
+                Text = ChoiceText(bridge, choice.TextId, showForestPrint, schoolAfterForest),
                 ThemeTypeVariation = UrmanUiTheme.ChoiceButton,
                 Alignment = HorizontalAlignment.Left,
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
@@ -618,14 +695,45 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         }
         _choices.Visible = _choices.GetChildCount() > 0;
         MarkReplyShown();
-        var continueAsReply = permission && node.Id == "shore";
-        _continue.Text = continueAsReply ? "Схожу, әби. Вернусь и расскажу." : _continueLabel;
+        var continueAsReply = goUpstairs || permission;
+        _continue.Text = goUpstairs ? "Спасибо, бабай. Я наверх."
+            : continueAsReply ? "Схожу, әби. Вернусь и расскажу." : _continueLabel;
         SetContinueReplyStyle(continueAsReply);
         _continue.Visible = !_choices.Visible;
         ApplyAccessibilitySettings(_accessibility);
+        if ((worried || dialogue.Id == HomeForestPrintDialogue && node.Id == "d01-07")
+            && _familyEvidence is { Visible: true } heldPrint)
+            LowerFamilyPrint(heldPrint);
 
         (_choices.GetChildCount() > 0 ? (Control)_choices.GetChild(0) : _continue).GrabFocus();
+        if (dialogue.Id == PhotographerAuthor && node.Id == "author" && OwnsOpening(revision, bridge, session)
+            && !bridge.PhotoWorldFactObserved("golsina_author_conversation"))
+            PlayAuthorHearth(session);
         return true;
+    }
+
+    private void PlayAuthorHearth(object session)
+    {
+        if (DisplayServer.GetName() == "headless"
+            || (_heardAuthorHearth is { } previous && previous.TryGetTarget(out var heard) && ReferenceEquals(heard, session))
+            || GetTree().GetFirstNodeInGroup("act1_connected_world") is not Act1ConnectedWorld world
+            || world.GetZoneInstance("house_old_pc") is not { } room
+            || room.GetNodeOrNull<Node3D>("Act1NpcPresentation/Npc_gulsina") is not { } actor
+            || !actor.IsVisibleInTree()
+            || AudioSettingsService.LoadSound("res://assets/audio/act1/sound_mood/stove.wav") is not { } stove) return;
+
+        // Skip the loud first snap. The smaller embers settle beside Gulsina
+        // while the player reads her answer, even if they dismiss it quickly.
+        var fire = new WorldFoleyPlayer
+        {
+            Name = "AuthorHearth", Stream = stove, Bus = AudioSettingsService.AmbienceBus,
+            Position = StyleBenchmarkInteriorFactory.StoveAnchor + Vector3.Up * .55f,
+            StartOffsetSeconds = .7f, VolumeDb = -5f, MaxDb = -5f, UnitSize = 2.5f, MaxDistance = 9f
+        };
+        room.AddChild(fire);
+        UiFoley.StartWorldPlayer(fire);
+        UiFoley.PlayTitlePhrase(room, "PhotographerSignature", 11.82f, -18f);
+        _heardAuthorHearth = new(session);
     }
 
     private static string ChoiceText(RuntimeBridge bridge, string textId, bool showForestPrint, bool schoolAfterForest)
@@ -641,14 +749,14 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
                 JournalUi.ForestHomeResultPending(bridge)
                     ? "Можно копию? Покажу әби оба снимка."
                     : "Можно копию? Хочу сравнить с нашей.",
+            "urman.chapter1:text/choice-mansur-offer-help" when bridge.IsPhotoWorldsCampaign =>
+                "Давай помогу, бабай. Что искать?",
+            "urman.chapter1:text/choice-mansur-why" when bridge.IsPhotoWorldsCampaign =>
+                "Я поищу. Тебе с экрана тяжело читать?",
             "urman.fullgame:text/pw-choice-water-place-ask-name" =>
                 "Сейчас посмотрю, әби.",
-            "urman.fullgame:text/pw-choice-water-permission-ask-bridge" =>
-                "Спуска не видно, әби. А эти три столба ещё стоят?",
-            "urman.fullgame:text/pw-choice-water-permission-ask-descent" =>
-                "Часто вы там бывали, әби?",
             "urman.fullgame:text/pw-choice-arrival-book-request" when HeardMansur() =>
-                "Здравствуй, әби. Помогу. Давай с той, где берёза? Мне она приснилась. А бабай всё про Суперорганизм…",
+                "«Казанский, не отставай!» Әби, а троих у берёзы Марат снимал?",
             "urman.fullgame:text/pw-choice-home-forest-print-memory" when HeardMansur() =>
                 "Бабай сказал, с дороги только конец жерди видно. А тут, гляди, әби…",
             "urman.fullgame:text/pw-choice-home-forest-print-memory" =>
@@ -656,17 +764,15 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
             "urman.fullgame:text/pw-choice-home-forest-print-compare"
                 when !bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-SCHOOL") =>
                 "Можно я наш возьму? Поищу, откуда он снимал.",
-            "urman.fullgame:text/pw-choice-home-epilogue-leave-open" =>
-                "Да, әби. Я ещё побуду.",
-            "urman.fullgame:text/pw-choice-forest-shurale-d06-02" =>
-                "Погоди, ты что там держишь?",
             "urman.fullgame:text/pw-choice-water-return-discovery" when bridge.PhotoWorldFactObserved("water_damp_print") =>
-                "Нашёл, әби. За камышом, с другой стороны мостков. Гляди, угол намок, а под ним страница сухая.",
+                "За камышом, әби. Смотри, уголок мокрый. А страница под ним сухая.",
+            "urman.fullgame:text/pw-choice-water-return-record" when bridge.MentionedRiverWoman =>
+                "Нет, әби. Я на мостках остался.",
             "urman.fullgame:text/pw-choice-first-world-home-forest-discovery" =>
                 (showForestPrint
-                    ? "Гляди, әби, я Шурале снял! Он помог мне отцепить сумку от корня."
-                    : "Видишь справа корень дугой? А за поворотом я Шурале встретил.")
-                + (bridge.AskedShuraleAboutPhotographer ? " Говорит, стоял за спиной у фотографа." : ""),
+                    ? "Әби, ты тоже его видишь? Это же Шурале!"
+                    : "Видишь справа корень дугой? Я там с Шурале разговаривал.")
+                + (bridge.AskedShuraleAboutPhotographer ? " Говорит, у фотографа за спиной стоял." : ""),
             _ => bridge.ResolveText(textId)
         };
     }
@@ -681,6 +787,10 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         SetChoicesPending(true);
         try
         {
+            var handOverAlbum = dialogue.Id == HomeForestPrintDialogue && choice.Id == "d01-06"
+                && choice.NextNodeId == "d01-07" && JournalUi.InitialHomePhotoTaskPending(bridge)
+                && bridge.PhotoBookPhotos().Any(photo => photo is { PhotoId: "P-FOREST", Mounted: true,
+                    BackRead: true, HasResumePoint: false, WorldCompleted: false });
             var firstForestAnswer = bridge.IsFirstShuraleAnswer(dialogue.Id, choice.Id);
             var firstHomeAnswer = dialogue.Id == RuntimeBridge.FamilyReturnDialogue
                 && choice.NextNodeId == "forest-return-caption" && !bridge.ToldFamilyAboutForest;
@@ -695,7 +805,14 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
                 async Task ShowAnswerAsync()
                 {
                     if (!await ShowNodeAsync(nextNode, applyEffects: false, revision)
-                        || !(firstForestAnswer || firstHomeAnswer)
+                        || !OwnsOpening(revision, bridge, session)) return;
+                    if (handOverAlbum && _continue.Visible)
+                    {
+                        _offerForestAlbum = true;
+                        _continue.Text = "Вернуться к снимку";
+                        SetContinueReplyStyle(true);
+                    }
+                    if (!(firstForestAnswer || firstHomeAnswer)
                         || GetTree().GetFirstNodeInGroup("zone_manager") is not Main main) return;
                     if (firstForestAnswer)
                         UiFoley.PlayTitlePhrase(main.GetNodeOrNull<W01Controller>("ZoneHost/W01"),
@@ -705,8 +822,14 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
                             "FamilyRecognition", 5.34f, -20f, end: 8.60, fadeOut: .55);
                 }
 
-                if (outcome == RuntimeBridge.DialogueChoiceOutcome.CheckpointFailed
-                    && (firstForestAnswer || dialogue.Id == ArrivalTea && nextNode == "home-book-turn"
+                if ((firstForestAnswer || dialogue.Id == MansurFilm) && outcome == RuntimeBridge.DialogueChoiceOutcome.CheckpointFailed)
+                {
+                    // The answer is committed even if the checkpoint could not be written.
+                    await ShowAnswerAsync();
+                    if (OwnsOpening(revision, bridge, session)) ShowCheckpointRetry(bridge, session, revision);
+                }
+                else if (outcome == RuntimeBridge.DialogueChoiceOutcome.CheckpointFailed
+                    && (handOverAlbum || dialogue.Id == ArrivalTea && nextNode is ("home-book-turn" or "home-about-marat")
                         || dialogue.Id == RuntimeBridge.FamilyReturnDialogue
                         && nextNode is "forest-return-caption" or "water-return-account"))
                     ShowCheckpointRetry(bridge, session, revision, ShowAnswerAsync);
@@ -714,15 +837,48 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
             }
             else if (outcome == RuntimeBridge.DialogueChoiceOutcome.CheckpointFailed)
                 ShowCheckpointRetry(bridge, session, revision);
-            else if (dialogue.Id == RuntimeBridge.FamilyReturnDialogue && choice.Id == "record-water-account"
-                && JournalUi.CurrentPlayerMission(bridge)?.Id == "house-source")
+            else if (dialogue.Id == ShuraleInstructions && choice.Id == "take-strap")
             {
-                // The account is already recorded. Closing this invitation must
-                // never replay the answer or advance another photo's quest.
-                ShowClosingLine("А достань-ка из голубого конверта снимок нашего двора. Как думаешь, откуда его снимали?", sourceNode.SpeakerRole);
-                _continue.Text = "Сейчас, әби. Давай посмотрим.";
+                Close();
+                if (GetTree().GetFirstNodeInGroup("zone_manager") is Main main)
+                    main.GetNodeOrNull<W01Controller>("ZoneHost/W01")?.TakeStrapFromReply();
+            }
+            else if (dialogue.Id == PhotoBankApproachPresence.AlsuLeafDialogueId && choice.Id == "return-together"
+                && GetTree().GetFirstNodeInGroup("act1_connected_world") is Act1ConnectedWorld village)
+            {
+                Close();
+                village.GetNodeOrNull<PhotoBankApproachPresence>(
+                    "Act1CoreWorldGreybox/PhotoBankApproach/PhotoBankApproachPresence")?.LeaveAfterAlsuTalk(bridge);
+            }
+            else if (dialogue.Id == PhotographerAuthor && choice.Id == "record-authorship"
+                && GetTree().GetFirstNodeInGroup("act1_connected_world") is Act1ConnectedWorld world
+                && world.GetZoneInstance("house_old_pc")?.GetNodeOrNull<InteractionTarget>("GulsinaNpc")
+                    is { InteractionId: WaterChainHomePresence.PhotographerVerifyId, IsLiveAvailable: true } table)
+            {
+                // Aidar explicitly asks to lay the prints side by side. A cancelled
+                // conversation or interrupted checkpoint leaves the table usable.
+                Close();
+                table.Interact();
+            }
+            else if (dialogue.Id == RuntimeBridge.FamilyReturnDialogue && choice.Id == "record-water-account"
+                && JournalUi.CurrentPlayerMission(bridge)?.Id is { } next
+                && next is "house-source" or "house-permission" or "house-mount" or "house-back" or "house-enter")
+            {
+                // The player may already have taken both prints at the table.
+                var fetch = next == "house-source";
+                var relief = bridge.MentionedRiverWoman ? "Ох, напугал ты меня… " : "";
+                ShowClosingLine(relief + (fetch
+                    ? "Достань-ка из голубого конверта наш двор. Там под яблоней стул стоит."
+                    : "Покажи-ка лучше двор… Ой, герань-то на окне ещё совсем маленькая."), sourceNode.SpeakerRole);
+                if (!fetch && _familyEvidence is { } print && JournalUi.PhotoBookFrontTexture("P-HOUSE") is { } yard)
+                {
+                    ShowPrintDetail(print, yard, "geranium");
+                    print.Material = WaterPrint.HeldPrint(false);
+                    print.Visible = true;
+                }
+                _continue.Text = fetch ? "Сейчас, достану." : "Она ведь и сейчас там цветёт.";
                 SetContinueReplyStyle(true);
-                UiFoley.Play(_foley, "pencil");
+                UiFoley.Play(_foley, fetch ? "pencil" : "prints");
                 if (_foley is not null) _foley.VolumeDb = -20f;
                 RefitToViewport();
             }
@@ -749,12 +905,15 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
 
     private void ShowCheckpointRetry(RuntimeBridge bridge, object session, long revision, Func<Task>? resume = null)
     {
-        ShowUnavailableLine(resume is null
-            ? "Разговор завершён, но автосохранение не удалось. Повторите сохранение или продолжите игру."
-            : "Не удалось сохранить ответ. Повторите сохранение или вернитесь к разговору позже.");
+        var keepAnswer = _dialogue?.Id == ShuraleAnswer && _node?.Id == "d07-03"
+            || _dialogue?.Id == MansurFilm && _node?.Id is "marat" or "river";
+        if (!keepAnswer)
+            ShowUnavailableLine(resume is null
+                ? "Разговор завершён, но автосохранение не удалось. Повторите сохранение или продолжите игру."
+                : "Не удалось сохранить ответ. Повторите сохранение или вернитесь к разговору позже.");
         var retry = new Button
         {
-            Text = "Повторить сохранение",
+            Text = keepAnswer ? "Не удалось сохранить. Повторить?" : "Повторить сохранение",
             ThemeTypeVariation = UrmanUiTheme.ChoiceButton,
             Alignment = HorizontalAlignment.Left,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
@@ -794,6 +953,8 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         foreach (var child in _choices.GetChildren())
             if (child is Button button) button.Disabled = pending;
         _continue.Disabled = pending;
+        if (_continueAsReply && _continueKey is { } key)
+            RefreshReplyFocus(_continue, key, singleAnswer: true);
     }
 
     private void ClearChoices()
@@ -806,15 +967,41 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         }
     }
 
+    private async void ContinueDialogue()
+    {
+        if (!_offerForestAlbum || _bridge is not { } bridge || _dialogueSessionIdentity is not { } session)
+        {
+            Close();
+            return;
+        }
+        if (_choicePending) return;
+        _choicePending = true;
+        var revision = _openingRevision;
+        // Don't let the key that accepted Gulsina's print also enter the forest.
+        do
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!OwnsOpening(revision, bridge, session)) return;
+        } while (Input.IsActionPressed("ui_accept") || Input.IsActionPressed("interact"));
+        Close();
+        if (IsCurrentSession(bridge, session) && bridge.CurrentZoneId == "house_old_pc"
+            && bridge.CanInspectReceivedPhotoBook
+            && GetTree().GetFirstNodeInGroup("journal_ui") is JournalUi journal)
+            journal.OpenPhotoBook(bridge, "P-FOREST", focusEntry: true);
+    }
+
     private void Close()
     {
+        var resume = _bridge is { } bridge && _dialogueSessionIdentity is { } session
+            && IsCurrentSession(bridge, session) ? _returnToDesk : null;
+        _returnToDesk = null;
         EndFamilyView();
         EndLine();
         _openingRevision++;
         _choicePending = false;
         _words.Clear();
         PrologueVoice.Stop();
-        if (_dialogue?.Id is not (ShuraleInstructions or ShuraleAnswer or ArrivalTea or HomeForestPrintDialogue)
+        if (_dialogue?.Id is not (AlsuPrint or AlsuReturn or ShuraleInstructions or ShuraleAnswer or ArrivalTea or HomeForestPrintDialogue or PhotographerAuthor or WindowMark or FamilyEpilogue)
             && !(_dialogue?.Id == RuntimeBridge.FamilyReturnDialogue
                 && _node?.Id.StartsWith("forest-return", StringComparison.Ordinal) == true))
             UiFoley.Play(_foley, "ui_click");
@@ -825,16 +1012,26 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         _node = null;
         _dialogueSessionIdentity = null;
         SetPlayerModal(false);
+        resume?.Invoke();
     }
 
     private void ClearFamilyEvidence()
     {
+        _offerForestAlbum = false;
         if (IsInstanceValid(_continue))
         {
             _continue.Text = _continueLabel;
             SetContinueReplyStyle(false);
         }
         if (_familyEvidence is not { } print) return;
+        if (_receivedPrintOffset.HasValue)
+        {
+            _printHandoff?.Kill();
+            _printHandoff = null;
+            _receivedPrintOffset = null;
+            _panel.ZIndex--;
+            print.Scale = Vector2.One;
+        }
         _waterFocus?.Kill();
         _waterFocus = null;
         if (_waterPaper is not null) _waterPaper.Visible = false;
@@ -845,6 +1042,23 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         print.Material = null;
         _waterDetail?.Dispose();
         _waterDetail = null;
+    }
+
+    private void FrameAlsuReply()
+    {
+        if (_familyView is not null || AlsuStreetWalkPresentation.Current(GetTree()) is not { PhysicalAccessReady: true } walk
+            || walk.Actor.GetParent() is not Node3D street
+            || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
+            || player.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true } eyes) return;
+        var nearSide = (eyes.GlobalPosition - walk.Actor.GlobalPosition) with { Y = 0 };
+        if (nearSide.LengthSquared() < .01f || player.OpenReplyView(street, 1.5f) is not { } view) return;
+        _familyViewer = player;
+        _familyView = view;
+        var forward = nearSide.Normalized().Rotated(Vector3.Up, Mathf.DegToRad(11f));
+        var face = walk.Actor.GlobalPosition + Vector3.Up * 1.49f;
+        view.GlobalPosition = face + forward * 1.33f + Vector3.Up * .07f;
+        view.Fov = 43f;
+        view.LookAt(face - Vector3.Up * .14f - Vector3.Up.Cross(forward) * .23f);
     }
 
     private void FrameFamilyReply(bool welcome = false)
@@ -862,12 +1076,15 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         if (offset.LengthSquared() < .01f || player.OpenReplyView(room, 1.25f) is not { } view) return;
         _familyViewer = player;
         _familyView = view;
-        var forward = welcome ? offset.Normalized() : offset.Normalized().Rotated(Vector3.Up, Mathf.DegToRad(18f));
+        var seated = _dialogue?.Id == FamilyEpilogue;
+        var forward = seated ? actor.GlobalBasis.Z.Rotated(Vector3.Up, Mathf.DegToRad(-33f)).Normalized()
+            : welcome ? offset.Normalized() : offset.Normalized().Rotated(Vector3.Up, Mathf.DegToRad(18f));
         var side = Vector3.Up.Cross(forward);
-        var subject = actor.GlobalPosition + Vector3.Up * 1.465f;
+        var subject = actor.GlobalPosition + Vector3.Up * (seated ? 1.28f : 1.465f);
         view.GlobalPosition = subject + forward + Vector3.Up * .15f;
         view.Fov = 43;
-        view.LookAt(welcome ? subject - Vector3.Up * .04f : subject - side * .17f);
+        view.LookAt(subject - side * .17f - (welcome ? Vector3.Up * .04f : Vector3.Zero));
+        if (seated) GeneratedCharacterKitDressing.LookAtFamilyPrint(actor, view, _accessibility.ReducedMotion);
         var light = new OmniLight3D
         {
             Name = "LampBounce", LightColor = new("ffdfb6"), LightEnergy = .74f,
@@ -877,26 +1094,41 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         light.GlobalPosition = subject + forward * .9f - side * .64f + Vector3.Up * .69f;
     }
 
-    private void FrameTeaTable()
+    private void LowerFamilyPrint(TextureRect print)
     {
-        if (_familyView is not { } view || !IsInstanceValid(view)
-            || view.GetParent() is not Node3D room
-            || room.GetNodeOrNull<Node3D>("ArrivalTeaSteam") is not { } tea
-            || room.GetNodeOrNull<Node3D>("PhotoWorldForestEntryTarget") is not { } place) return;
-        // Frame the actual resting place of the album and the cup on its far side.
-        view.GetNode<Light3D>("LampBounce").Visible = false;
-        var end = place.Position + new Vector3(-.55f, .52f, .57f);
-        view.Position = end;
-        view.LookAt(room.ToGlobal(place.Position + new Vector3(-.17f, .085f, -.375f)));
-        if (!_accessibility.ReducedMotion)
+        if (_familyView is not { } view || !IsInstanceValid(view) || !view.Current
+            || view.GetParent()?.GetNodeOrNull<Node3D>("Act1NpcPresentation/Npc_gulsina") is not { } actor
+            || print.Size.X < 112f || _receivedPrintOffset.HasValue) return;
+
+        // Take the print by its edge. Keep a corner in Aidar's foreground as
+        // the same camera meets Gulsina's gaze, without moving the player.
+        var face = actor.GlobalPosition + Vector3.Up * 1.465f;
+        var start = view.GlobalTransform;
+        var radial = (start.Origin - face).Slide(Vector3.Up).Normalized();
+        var gaze = actor.GlobalBasis.Z.Slide(Vector3.Up).Normalized();
+        var turn = Mathf.Clamp(radial.SignedAngleTo(gaze, Vector3.Up), -.55f, .55f);
+        var eye = face + radial.Rotated(Vector3.Up, turn) + Vector3.Up * .15f;
+        var end = new Transform3D(Basis.Identity, eye).LookingAt(face - Vector3.Up * .04f, Vector3.Up);
+        var from = print.Position - Vector2.Down * _screen.Size.Y;
+        var to = new Vector2(-print.Size.X * .46f, -print.Size.Y * .38f);
+        _panel.ZIndex++;
+        void Pass(float t)
         {
-            view.Position += new Vector3(.105f, .02f, .03f);
-            view.CreateTween().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out)
-                .TweenProperty(view, "position", end, 2.3);
+            var take = Mathf.SmoothStep(0f, .83f, t);
+            var offset = from.Lerp(to, take);
+            _receivedPrintOffset = offset;
+            print.Position = Vector2.Down * _screen.Size.Y + offset;
+            print.Scale = Vector2.One * (1f + .14f * take);
+            print.RotationDegrees = _accessibility.ReducedMotion ? 0f : -2f - 6f * take;
+            if (IsInstanceValid(view))
+                view.GlobalTransform = start.InterpolateWith(end, Mathf.SmoothStep(.15f, 1f, t));
         }
-        if (UiFoley.PlayWorld(tea, tea.GlobalPosition, "cutlery", -17f, 6f, 1.45f) is { } spoon)
-            spoon.MaxDb = -17f;
+        Pass(_accessibility.ReducedMotion ? 1f : 0f);
+        if (_accessibility.ReducedMotion) return;
+        _printHandoff = CreateTween();
+        _printHandoff.TweenMethod(Callable.From<float>(Pass), 0f, 1f, .84);
     }
+
 
     private void EndFamilyView()
     {
@@ -925,7 +1157,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         _waterPaper.Visible = true;
     }
 
-    private void ShowWaterDetail(TextureRect print, Texture2D original, string node, bool dried)
+    private void ShowPrintDetail(TextureRect print, Texture2D original, string node, bool noticedTideMark = false)
     {
         // Only this conversation owns the crop. The source in the envelope,
         // book and summer scene always renders the complete photograph.
@@ -934,12 +1166,14 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
         var full = new Rect2(Vector2.Zero, size);
         _waterDetail ??= new AtlasTexture { Atlas = original, Region = full, FilterClip = true };
         print.Texture = _waterDetail;
-        // The atlas retains the print's UVs, so the tide mark stays on the
-        // paper as the view moves. Only a witnessed print has that detail.
+        // Keep the full print in the book. Only zoom into details that came up in the conversation.
         var view = node switch
         {
-            "old-bridge" => new Rect2(size * new Vector2(.295f, .29f), size * .42f),
-            "water-return-account" when dried => new Rect2(size * .49f, size * .51f),
+            "d07-03" => new Rect2(size * new Vector2(.282f, .39f), size * .465f),
+            "apple-tree" => new Rect2(0, 0, size.X * .68f, size.Y * .68f),
+            "geranium" => new Rect2(size * new Vector2(.61f, .22f), size * .39f),
+            "offer" => new Rect2(size * new Vector2(.295f, .29f), size * .42f),
+            "water-return-account" when noticedTideMark => new Rect2(size * .49f, size * .51f),
             "water-return-account" => new Rect2(size * new Vector2(0f, .18f), size * .69f),
             _ => full
         };
@@ -956,7 +1190,7 @@ public partial class DialogueUi : CanvasLayer, IAccessibilitySettingsTarget
             _waterFocus.TweenProperty(_waterDetail, "region", view, .48);
             _waterFocus.Parallel().TweenProperty(print, "rotation_degrees", view != full ? -.6f : -2.5f, .48);
         }
-        if (node == "old-bridge")
+        if (node == "offer")
         {
             UiFoley.Play(_foley, "ripple");
             if (_foley is not null)

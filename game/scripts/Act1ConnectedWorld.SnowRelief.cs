@@ -375,6 +375,10 @@ public partial class Act1ConnectedWorld
             if (aperture[0]) meshApertures++;
             apertures += meshApertures;
 
+            // The eastern footway follows the bend just outside the cleared
+            // lane. The boots land on the terrain, never on this visual drift.
+            var eastVerge = mesh.Name.ToString().StartsWith("StreetBankMainE_", StringComparison.Ordinal);
+            var walk = AlsuStreetWalkPresentation.Waypoints;
             var maxRise = 0f;
             for (var s = 0; s < stations; s++)
             {
@@ -394,6 +398,17 @@ public partial class Act1ConnectedWorld
                     // underlying bank has already feathered into the ground.
                     lip *= Mathf.SmoothStep(.01f, .14f, rise) * Mathf.Clamp(3f * clump - 2.25f, .28f, 1f);
                     var next = Mathf.Max(rise * taper * weather * clump + (lip + thrown[s] * crest) * taper, -.02f);
+                    if (eastVerge && world.Z <= walk[0].Y + .72f && world.Z >= walk[^1].Y - .72f)
+                    {
+                        // Clear the turning step too. RefineSnowGrid pins the
+                        // recessed samples so smoothing cannot refill the path.
+                        var p = new Vector2(world.X, world.Z);
+                        var distance = .72f;
+                        for (var k = 1; k < walk.Length; k++)
+                            distance = Mathf.Min(distance, SegmentDistance(p, walk[k - 1], walk[k]));
+                        if (distance < .72f)
+                            next = Mathf.Lerp(-.02f, next, Mathf.SmoothStep(.42f, .72f, distance));
+                    }
                     maxRise = Mathf.Max(maxRise, next);
                     vertices[index] = mesh.ToLocal(new Vector3(world.X, ground + next, world.Z));
                     if (aperture[s] && next > .06f) residualCrossings++;

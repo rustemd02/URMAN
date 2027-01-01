@@ -496,6 +496,11 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
 
         UpdateIntroControls();
         UpdateIntroFlyover(delta);
+        if (_familyFinale is { } finale)
+        {
+            if (MainMenuVisible || _bridge?.CurrentZoneId != "village_day") finale.QueueFree();
+            else finale.Visible = !RouteCueBlockedByModal();
+        }
         UpdateObjectiveMarker(delta);
         if (_routeCue is not null
             && ((_routeCueTween is { } activeCueTween && activeCueTween.IsValid())
@@ -648,6 +653,7 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
     {
         if (boundary == "load-start")
         {
+            _familyFinale?.QueueFree();
             _lastRouteCueMissionId = null;
             _newMissionHeaderSeconds = 0;
             if (_routeCueHeader is not null) _routeCueHeader.Text = "сейчас";
@@ -1967,6 +1973,45 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         StartIntroFlyover();
     }
 
+    private Control? _familyFinale;
+
+    // Only the saved doorstep transition plays this. Loading the yard stays quiet.
+    internal void ShowFamilyFinale()
+    {
+        if (_routeCuePanel is null || _bridge is null || MainMenuVisible || _familyFinale is not null) return;
+        var card = new TextureRect
+        {
+            Name = "FamilyFinale", MouseFilter = Control.MouseFilterEnum.Ignore,
+            AnchorRight = 1, AnchorBottom = 1, Modulate = new Color(1,1,1,0),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            Texture = new GradientTexture2D
+            {
+                FillFrom = new Vector2(0, .35f), FillTo = new Vector2(0, .92f),
+                Gradient = new Gradient { Colors = [new Color("080b1300"), new Color("080b13cf")] }
+            }
+        };
+        _routeCuePanel.GetParent().AddChild(card);
+        _familyFinale = card;
+        card.TreeExiting += () => _familyFinale = null;
+        var highContrast = _player?.Accessibility.HighContrast == true;
+        var print = highContrast ? null : JournalUi.PhotoBookFrontTexture(_bridge, "S-NOW");
+        var scale = Mathf.Min(1, GetViewport().GetVisibleRect().Size.X / 1152f);
+        var title = UrmanUiTheme.ExposureTitle(card, print, (int)(147 * scale), (int)(31 * scale), .706f);
+        title.AnchorTop = .412f;
+        title.Show();
+        var end = UrmanUiTheme.ExposureCaption(card, "Конец первого акта",
+            Mathf.RoundToInt(39 * scale * Mathf.Clamp((float)(_player?.Accessibility.TextScale ?? 1), 1f, 1.5f)), 4);
+        end.AnchorTop = .726f;
+        end.Show();
+        UiFoley.PlayTitlePhrase(card, "HomecomingFinale", 8.68f, -18f, end: 15.60, fadeOut: .7);
+        var fade = card.CreateTween().SetTrans(Tween.TransitionType.Sine);
+        fade.TweenProperty(card, "modulate:a", 1f, 1.35);
+        fade.TweenInterval(3.55);
+        fade.TweenProperty(card, "modulate:a", 0f, 1.7);
+        fade.TweenInterval(.4);
+        fade.TweenCallback(Callable.From(card.QueueFree));
+    }
+
     private void BuildRouteCue()
     {
         var layer = new CanvasLayer { Layer = 85, Name = "Act1DemoRouteCue" };
@@ -2110,13 +2155,15 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
                 && !StringComparer.Ordinal.Equals(previousMissionId, currentMission.Id))
                 _newMissionHeaderSeconds = NewMissionHeaderVisibleSeconds;
             _lastRouteCueMissionId = currentMission.Id;
-            var campaignFinished = currentMission.Id == "campaign-finished";
-            if (campaignFinished) _newMissionHeaderSeconds = 0;
+            if (currentMission.Id == "campaign-finished")
+            {
+                HideRouteCue();
+                return;
+            }
             if (_routeCueHeader is not null)
             {
-                _routeCueHeader.Text = campaignFinished ? "акт I завершён"
-                    : _newMissionHeaderSeconds > 0 ? "новая задача" : "сейчас";
-                _routeCueHeader.Visible = campaignFinished || _newMissionHeaderSeconds > 0;
+                _routeCueHeader.Text = _newMissionHeaderSeconds > 0 ? "новая задача" : "сейчас";
+                _routeCueHeader.Visible = _newMissionHeaderSeconds > 0;
             }
         }
         var routeText = UsesPhotoWorldsCampaign
@@ -2150,6 +2197,7 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
             _routeCueShortcuts!.Visible = (!bridge.IsPhotoBookReturnScene || IsPhotoExitMission)
                 && !(_mission?.BookAction == PlayerBookAction.Enter && _mission.InteractionId is
                     (RuntimeBridge.PhotoBookForestEntryInteractionId or PhotoBankApproachPresence.RiverPhotoEntryInteractionId
+                        or PhotoBankApproachPresence.CommonPhotoEntryInteractionId
                         or HousePhotoEntryInteractionId or RuntimeBridge.PhotoBookCellarEntryInteractionId))
                 && !text.Contains(journalHint, StringComparison.Ordinal);
             RefreshMissionJournalHint();
@@ -2246,14 +2294,13 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
     private bool MissionCueBlocked() => _objectiveBookPrompt || SideQuestBannerUi.HasVisibleToast
         // Let the actual action take over on approach. At the two doorways
         // in the photograph the separate clue about the tree and chair matters.
-        || ((_bridge?.CurrentZoneId == "house_old_pc" || _mission?.Id is "world-house-shutter" or "world-house-cloth"
-                or "world-house-frame" or "world-river-damp-print")
+        || ((_bridge?.CurrentZoneId == "house_old_pc" || _mission?.Id is "world-house-shutter" or "house-enter")
             && _player is { } currentPlayer && IsInstanceValid(currentPlayer)
             && currentPlayer.ShowingInteractionPrompt(_mission?.InteractionId))
-        || (_objectiveMarkerTargetResolved && _mission?.InteractionId is
-            (ForestShuraleInteractionId or "urman.fullgame:interaction/pw-forest-bag-release"
-                or "urman.fullgame:interaction/pw-water-reflection" or "urman.fullgame:interaction/pw-water-bypass"))
-        || RouteCueBlockedByModal() || WatchingWaterAnswer() || FacingForestEncounter();
+        || (_objectiveMarkerTargetResolved && (_mission?.Id is "world-river-reed" or "world-house-shutter" || _mission?.InteractionId is
+            (ForestBeyondFrameInteractionId or ForestShuraleInteractionId or "urman.fullgame:interaction/pw-forest-bag-release"
+                or "urman.fullgame:interaction/pw-water-reflection" or W05Controller.ResponseInteractionId)))
+        || RouteCueBlockedByModal() || WatchingPhotoAnswer() || FacingForestEncounter();
 
     private bool FacingForestEncounter()
     {
@@ -2272,14 +2319,17 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
                 || player.ShowingInteractionPrompt(release));
     }
 
-    private bool WatchingWaterAnswer() =>
-        _mission?.InteractionId is ("urman.fullgame:interaction/pw-water-damp-print"
+    private bool WatchingPhotoAnswer() =>
+        _mission?.InteractionId == W05Controller.ResponseInteractionId
+        ? IsInstanceValid(_main) && _main.IsInsideTree()
+            && _main.GetNodeOrNull<W05Controller>("ZoneHost/W05") is { CellarResponseInProgress: true }
+        : _mission?.InteractionId is ("urman.fullgame:interaction/pw-water-encounter"
             or "urman.fullgame:interaction/pw-water-return")
         && _bridge is { } bridge && IsInstanceValid(bridge)
         && _player is { } player && IsInstanceValid(player)
         && IsInstanceValid(_main) && _main.IsInsideTree()
         && _main.GetNodeOrNull<W02Controller>("ZoneHost/W02") is { } river
-        && river.ShowingWaterAnswer(bridge.PhotoWorldPresentationIdentity, player);
+        && (river.PhotoBookReturnActionInProgress || river.ShowingWaterAnswer(bridge.PhotoWorldPresentationIdentity, player));
 
     private Vector2 RouteCueBearingSize => _objectiveMarker is { Visible: true } && _objectiveMarkerLabelPlate is { Visible: true } plate
         ? plate.Size : Vector2.Zero;
@@ -2370,7 +2420,7 @@ public partial class Act1DemoRoot : Node, IAccessibilitySettingsTarget
         if (_bridge is { } bridge && GodotObject.IsInstanceValid(bridge)
             && (bridge.CapturePlayTimeBlocks() & (PlayTimeBlock.Loading | PlayTimeBlock.NotReady)) != 0) return true;
         var tree = GetTree();
-        if (tree.HasGroup("photo_exposure")
+        if (tree.HasGroup("photo_exposure") || tree.HasGroup("placing_family_book")
             || tree.GetFirstNodeInGroup("journal_ui")?.GetNodeOrNull<Control>("Screen")?.Visible == true
             || tree.GetFirstNodeInGroup("dialogue_ui") is DialogueUi { IsOpen: true }
             || tree.GetFirstNodeInGroup("settings_ui") is SettingsUi { IsOpen: true })

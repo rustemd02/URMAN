@@ -194,7 +194,9 @@ public partial class Main
             }
             // Cooperative budget; the measured worst job includes MoveNext and
             // native resource calls. A single overrun is visible, never called bounded.
-            const ulong budgetUsec = 8000;
+            // Spend more of the frame only while a cut is waiting for this village.
+            var budgetUsec = GetParent() is Act1DemoRoot ride && ride.WaitingForArrival(session)
+                ? 16_000UL : 8_000UL;
             var frameStart = Time.GetTicksUsec();
             do
             {

@@ -22,31 +22,19 @@ public partial class W03Controller
     private const string CameraPositionFactId = "house_camera_position_seen";
     private const string ClothFactId = "cloth_cleared";
     private const string FrameFactId = "house_frame_seen";
-    private const float HousePhotographerStanceRadius = 1.65f;
 
-    private enum HousePhysicalAction { None, Shutter, Cloth }
     private enum HousePhysicalPhase { Idle, Moving, Committing }
 
     private readonly List<InteractionTarget> _houseTargets = [];
     private InteractionTarget? _shutterInteractionTarget;
-    private InteractionTarget? _clothInteractionTarget;
     private Node3D? _shutterPivot;
     private Node3D? _shutterTargetAnchor;
-    private Node3D? _cameraWitness;
+    private ShaderMaterial? _shutterGlass;
+    private SpotLight3D? _shutterBounce;
     private Node3D? _cameraShadowWitness;
-    private Node3D? _cameraWindowWitness;
-    private CollisionObject3D? _cameraShadowCollider;
-    private CollisionObject3D? _cameraWindowCollider;
-    private Node3D? _cloth;
-    private Node3D? _clothHook;
-    private Node3D? _clothShelf;
-    private Node3D? _windowFrame;
     private Node3D? _houseExitAnchor;
     private Transform3D _shutterClosedTransform;
     private Transform3D _shutterOpenTransform;
-    private Transform3D _clothHookTransform;
-    private Transform3D _clothShelfTransform;
-    private HousePhysicalAction _housePhysicalAction;
     private HousePhysicalPhase _housePhysicalPhase;
     private InteractionTarget? _housePhysicalActionTarget;
     private object? _housePhysicalActionSession;
@@ -62,40 +50,28 @@ public partial class W03Controller
     private object? _housePhotographerObservationSession;
     private int _housePhotographerGeneration;
     private bool _housePhotographerDispatching;
-    private bool _houseSawPhotographerShadow;
-    private bool _houseSawPhotographerWindow;
     private bool _houseMissingMarkerWarningSent;
 
     public bool PhotoBookReturnActionInProgress => _housePhysicalPhase != HousePhysicalPhase.Idle
         || _houseViewDispatching
         || _twoViewsDispatching
         || _housePhotographerDispatching
-        || HouseFrameReaderOpen;
+        || HouseFrameReaderOpen || _finderView is not null;
 
     private void BuildHouseGameplay()
     {
         _shutterPivot = RequireHouseMarker("W03World/ShutterPivot");
         _shutterTargetAnchor = RequireHouseMarker("W03World/ShutterPivot/ShutterTarget");
-        _cameraWitness = RequireHouseMarker("W03World/H05PhotographerWitness");
         _cameraShadowWitness = RequireHouseMarker("W03World/H05StrapShadowWitness");
-        _cameraWindowWitness = RequireHouseMarker("W03World/H05WindowCompositionWitness");
-        _cloth = RequireHouseMarker("W03World/H06WindowFrame/Cloth");
-        _clothHook = RequireHouseMarker("W03World/H06WindowFrame/ClothHook");
-        _clothShelf = RequireHouseMarker("W03World/H06WindowFrame/ClothShelf");
-        _windowFrame = RequireHouseMarker("W03World/H06WindowFrame");
+        var window = RequireHouseMarker("W03World/H06WindowFrame");
         _houseExitAnchor = RequireHouseMarker("Anchors/H08");
 
         if (_shutterPivot is { } shutter)
         {
             _shutterClosedTransform = shutter.GlobalTransform;
             _shutterOpenTransform = new Transform3D(
-                shutter.GlobalBasis * new Basis(Vector3.Up, Mathf.DegToRad(-72f)), shutter.GlobalPosition);
+                shutter.GlobalBasis * new Basis(Vector3.Up, Mathf.DegToRad(132f)), shutter.GlobalPosition);
         }
-
-        if (_cloth is { } cloth)
-            _clothHookTransform = cloth.GlobalTransform;
-        if (_clothShelf is { } shelf)
-            _clothShelfTransform = shelf.GlobalTransform;
 
         var bridge = _bridge is { } current && GodotObject.IsInstanceValid(current) ? current : null;
         if (_shutterPivot is not null && _shutterTargetAnchor is not null)
@@ -107,34 +83,20 @@ public partial class W03Controller
                 shutterTarget.PresentationBeforeDispatch = BeginHouseShutterAction;
         }
 
-        _cameraShadowCollider = _cameraShadowWitness is null ? null : FindHouseCollisionAncestor(_cameraShadowWitness);
-        _cameraWindowCollider = _cameraWindowWitness is null ? null : FindHouseCollisionAncestor(_cameraWindowWitness);
-        if (_clothHook is not null)
+        // Both save revisions point to the same pane. Aiming at either
+        // half of the glass reaches the window before the wall contact.
+        var frameTarget = EnsureHouseTarget("HouseFrameInspectionTarget", ClothInteractionId,
+            window, .32f, 1.70f, bridge);
+        if (frameTarget is not null && window is not null)
         {
-            _clothInteractionTarget = EnsureHouseTarget("HouseClothHookTarget", ClothInteractionId,
-                _clothHook, 0.36f, 0f, bridge);
-            if (_clothInteractionTarget is { } clothTarget)
-            {
-                clothTarget.PresentationBeforeDispatch = BeginHouseClothAction;
-                // Aiming at the hanging fabric and at its hook starts the
-                // same lift. Both shapes turn off together as the cloth moves.
-                if (_cloth is { } panel)
-                    clothTarget.AddChild(new CollisionShape3D
-                    {
-                        Name = "HangingClothRay",
-                        Transform = clothTarget.GlobalTransform.AffineInverse() * panel.GlobalTransform,
-                        Shape = new BoxShape3D { Size = new Vector3(.91f, .92f, .06f) }
-                    });
-            }
+            frameTarget.GlobalPosition = window.ToGlobal(new(0f, 1.76f, -.17f));
+            frameTarget.GetChild<CollisionShape3D>(0).Shape = new BoxShape3D { Size = new(1.27f, 1.04f, .08f) };
+            frameTarget.PresentationBeforeDispatch = BeginHouseFrameReading;
         }
-
-        var frameTarget = EnsureHouseTarget("HouseFrameInspectionTarget", FrameInteractionId,
-            _houseFrameInk, 0.32f, 0f, bridge);
-        if (frameTarget is not null) frameTarget.PresentationBeforeDispatch = BeginHouseFrameReading;
         EnsureHouseTarget("HouseReturnTarget", ReturnInteractionId,
             _houseExitAnchor, 0.55f, 1.1f, bridge);
         BuildHouseSpatialLinks();
-        BuildHousePhotographerComparison();
+        BuildHousePhotographerComparison(bridge);
     }
 
     private Node3D? RequireHouseMarker(string path)
@@ -177,10 +139,9 @@ public partial class W03Controller
 
     private void ProcessHouseGameplay(double delta)
     {
-        ProcessHousePhotographerComparison();
-        ProcessHouseFrameReader();
+        ProcessGardenFinder(delta);
+        ProcessHouseFrameReader(delta);
         ProcessHousePhysicalAction(delta);
-        ProcessHousePhotographerObservation();
         TryDispatchHouseTwoViews();
     }
 
@@ -189,7 +150,7 @@ public partial class W03Controller
         ProjectHouseFrameInscription(visible);
         if (!visible || route is null || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge))
         {
-            LowerHousePhotographerPhoto();
+            CloseGardenFinder();
             CancelHousePhysicalAction(restoreCommittedPose: true);
             ResetHouseDoorObservationSession(null);
             ResetHousePhotographerObservationSession(null);
@@ -208,19 +169,14 @@ public partial class W03Controller
         foreach (var target in _houseTargets)
         {
             if (!GodotObject.IsInstanceValid(target)) continue;
-            target.Prompt = HousePrompt(bridge, target.InteractionId);
-            var alreadyCommitted = target.InteractionId switch
+            if (target.InteractionId is ClothInteractionId or FrameInteractionId)
             {
-                ShutterInteractionId => bridge.PhotoWorldFactObserved(ShutterFactId),
-                ClothInteractionId => bridge.PhotoWorldFactObserved(ClothFactId),
-                // The inscription remains a physical source to reread. Its
-                // reader prevents a second fact dispatch after confirmation.
-                FrameInteractionId => false,
-                _ => false
-            };
+                var id = HouseWindowInteraction(bridge);
+                target.SetAuthoredBinding(id, HousePrompt(bridge, id), string.Empty);
+            }
+            else target.Prompt = HousePrompt(bridge, target.InteractionId);
             target.SetPresentationEnabled(!ReferenceEquals(target, _housePhysicalActionTarget)
-                && !alreadyCommitted
-                && (target.InteractionId != FrameInteractionId || bridge.PhotoWorldFactObserved(ClothFactId)));
+                && (target.InteractionId != ShutterInteractionId || !bridge.PhotoWorldFactObserved(ShutterFactId)));
         }
 
         var actionStillOwnsPose = _housePhysicalPhase != HousePhysicalPhase.Idle
@@ -228,8 +184,7 @@ public partial class W03Controller
             && _housePhysicalActionSceneId == HouseSceneId;
         if (actionStillOwnsPose)
         {
-            var actionFact = _housePhysicalAction == HousePhysicalAction.Shutter ? ShutterFactId : ClothFactId;
-            if (_housePhysicalPhase == HousePhysicalPhase.Committing && bridge.PhotoWorldFactObserved(actionFact))
+            if (_housePhysicalPhase == HousePhysicalPhase.Committing && bridge.PhotoWorldFactObserved(ShutterFactId))
                 ApplyCommittedHousePose();
             return;
         }
@@ -243,8 +198,7 @@ public partial class W03Controller
         DoorLeftInteractionId => bridge.ResolveText("urman.fullgame:text/pw-label-house-door-left"),
         DoorRightInteractionId => bridge.ResolveText("urman.fullgame:text/pw-label-house-door-right"),
         CameraPositionInteractionId => bridge.ResolveText("urman.fullgame:text/pw-label-house-camera-position"),
-        ClothInteractionId => "Снять ткань с окна",
-        FrameInteractionId => "Прочитать помету на раме",
+        ClothInteractionId or FrameInteractionId => "Рассмотреть зарубку на раме",
         ReturnInteractionId => bridge.PhotoBookReturnDestination() is { } place
             ? $"Вернуться {place}" : "Выйти из снимка",
         _ => string.Empty
@@ -252,7 +206,7 @@ public partial class W03Controller
 
     private void ExitHouseGameplay()
     {
-        LowerHousePhotographerPhoto();
+        CloseGardenFinder();
         ExitHouseFrameReader();
         CancelHousePhysicalAction(restoreCommittedPose: false);
         ResetHouseDoorObservationSession(null);
@@ -262,63 +216,44 @@ public partial class W03Controller
         _twoViewsDispatchSession = null;
         _houseTargets.Clear();
         _shutterInteractionTarget = null;
-        _clothInteractionTarget = null;
         _shutterPivot = null;
         _shutterTargetAnchor = null;
-        _cameraWitness = null;
+        _shutterGlass = null;
+        _shutterBounce = null;
         _cameraShadowWitness = null;
-        _cameraWindowWitness = null;
-        _cameraShadowCollider = null;
-        _cameraWindowCollider = null;
-        _cloth = null;
-        _clothHook = null;
-        _clothShelf = null;
-        _windowFrame = null;
         _houseExitAnchor = null;
     }
 
-    private bool BeginHouseShutterAction() => BeginHousePhysicalAction(
-        HousePhysicalAction.Shutter, _shutterInteractionTarget, ShutterInteractionId);
-
-    private bool BeginHouseClothAction() => BeginHousePhysicalAction(
-        HousePhysicalAction.Cloth, _clothInteractionTarget, ClothInteractionId);
-
-    private bool BeginHousePhysicalAction(
-        HousePhysicalAction action, InteractionTarget? target, string interactionId)
+    private bool BeginHouseShutterAction()
     {
-        if (action == HousePhysicalAction.None || target is null
+        if (_shutterInteractionTarget is not { } target
             || _housePhysicalPhase != HousePhysicalPhase.Idle
-            || !CanBeginHouseAction(interactionId, out var bridge, out var session)
-            || bridge.PhotoWorldFactObserved(action == HousePhysicalAction.Shutter ? ShutterFactId : ClothFactId)
+            || !CanBeginHouseAction(ShutterInteractionId, out var bridge, out var session)
+            || bridge.PhotoWorldFactObserved(ShutterFactId)
             || !GodotObject.IsInstanceValid(target))
             return false;
 
-        var actionNode = action == HousePhysicalAction.Shutter ? _shutterPivot : _cloth;
-        if (actionNode is null || !GodotObject.IsInstanceValid(actionNode)) return false;
+        if (_shutterPivot is not { } shutter || !GodotObject.IsInstanceValid(shutter)) return false;
 
         _housePhysicalActionGeneration++;
-        _housePhysicalAction = action;
         _housePhysicalPhase = HousePhysicalPhase.Moving;
         _housePhysicalActionTarget = target;
         _housePhysicalActionSession = session;
         _housePhysicalActionSceneId = HouseSceneId;
-        _housePhysicalActionStart = actionNode.GlobalTransform;
-        _housePhysicalActionEnd = action == HousePhysicalAction.Shutter
-            ? new Transform3D(_shutterOpenTransform.Basis, _shutterOpenTransform.Origin)
-            : _clothShelfTransform;
+        _housePhysicalActionStart = shutter.GlobalTransform;
+        _housePhysicalActionEnd = _shutterOpenTransform;
         _housePhysicalActionElapsed = 0;
-        _housePhysicalActionDuration = action == HousePhysicalAction.Shutter ? 0.72 : 0.76;
+        _housePhysicalActionDuration = 0.72;
         target.SetPresentationEnabled(false);
 
         if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController { ReducedMotion: true })
         {
             ApplyHousePhysicalActionPose(1f);
-            var factId = action == HousePhysicalAction.Shutter ? ShutterFactId : ClothFactId;
-            CompleteHousePhysicalAction(bridge, session, _housePhysicalActionGeneration, interactionId, factId);
+            CompleteHousePhysicalAction(bridge, session, _housePhysicalActionGeneration, ShutterInteractionId, ShutterFactId);
         }
 
         // This press starts the physical action; its authored fact is committed only
-        // after the same object reaches the real shutter/shelf pose.
+        // after the shutter reaches its open pose.
         return false;
     }
 
@@ -357,54 +292,22 @@ public partial class W03Controller
         var progress = _housePhysicalActionDuration <= 0
             ? 1f
             : (float)(_housePhysicalActionElapsed / _housePhysicalActionDuration);
-        var shutterBefore = _housePhysicalAction == HousePhysicalAction.Shutter
-            ? _shutterPivot?.GlobalTransform : null;
+        var shutterBefore = _shutterPivot?.GlobalTransform;
         ApplyHousePhysicalActionPose(progress);
         if (shutterBefore is { } before && _shutterPivot is { } shutter
             && before != shutter.GlobalTransform)
             StartHouseShutterAudio();
         if (progress < 1f) return;
 
-        var interactionId = _housePhysicalAction == HousePhysicalAction.Shutter
-            ? ShutterInteractionId : ClothInteractionId;
-        var factId = _housePhysicalAction == HousePhysicalAction.Shutter ? ShutterFactId : ClothFactId;
         CompleteHousePhysicalAction(bridge!, _housePhysicalActionSession!, _housePhysicalActionGeneration,
-            interactionId, factId);
+            ShutterInteractionId, ShutterFactId);
     }
 
     private void ApplyHousePhysicalActionPose(float progress)
     {
-        var node = _housePhysicalAction == HousePhysicalAction.Shutter ? _shutterPivot : _cloth;
-        if (node is null || !GodotObject.IsInstanceValid(node)) return;
+        if (_shutterPivot is not { } node || !GodotObject.IsInstanceValid(node)) return;
         var eased = Mathf.SmoothStep(0f, 1f, Mathf.Clamp(progress, 0f, 1f));
-        if (_housePhysicalAction == HousePhysicalAction.Shutter)
-        {
-            node.GlobalTransform = _housePhysicalActionStart.InterpolateWith(_housePhysicalActionEnd, eased);
-            return;
-        }
-
-        var lift = Vector3.Up * 0.18f;
-        var start = _housePhysicalActionStart;
-        var end = _housePhysicalActionEnd;
-        Transform3D pose;
-        if (eased < 0.22f)
-        {
-            var phase = Mathf.SmoothStep(0f, 1f, eased / 0.22f);
-            pose = new Transform3D(start.Basis, start.Origin + lift * phase);
-        }
-        else if (eased < 0.78f)
-        {
-            var phase = Mathf.SmoothStep(0f, 1f, (eased - 0.22f) / 0.56f);
-            var liftedStart = new Transform3D(start.Basis, start.Origin + lift);
-            var liftedEnd = new Transform3D(end.Basis, end.Origin + lift);
-            pose = liftedStart.InterpolateWith(liftedEnd, phase);
-        }
-        else
-        {
-            var phase = Mathf.SmoothStep(0f, 1f, (eased - 0.78f) / 0.22f);
-            pose = new Transform3D(end.Basis, end.Origin + lift * (1f - phase));
-        }
-        node.GlobalTransform = eased >= 1f ? end : pose;
+        SetShutterPose(node, _housePhysicalActionStart.InterpolateWith(_housePhysicalActionEnd, eased));
     }
 
     private void CompleteHousePhysicalAction(
@@ -455,7 +358,6 @@ public partial class W03Controller
 
         ApplyCommittedHousePose();
         _housePhysicalPhase = HousePhysicalPhase.Idle;
-        _housePhysicalAction = HousePhysicalAction.None;
         _housePhysicalActionTarget?.SetPresentationEnabled(false);
         _housePhysicalActionTarget = null;
         _housePhysicalActionSession = null;
@@ -490,15 +392,14 @@ public partial class W03Controller
         CancelHouseShutterAudio();
         _housePhysicalActionGeneration++;
         if (restoreCommittedPose) ApplyCommittedHousePose();
-        else if (_housePhysicalAction != HousePhysicalAction.None) RestoreHouseActionStartPose();
+        else if (_housePhysicalPhase != HousePhysicalPhase.Idle && _shutterPivot is { } shutter && GodotObject.IsInstanceValid(shutter))
+            SetShutterPose(shutter, _housePhysicalActionStart);
         if (_housePhysicalActionTarget is { } target && GodotObject.IsInstanceValid(target))
         {
-            var factId = _housePhysicalAction == HousePhysicalAction.Shutter ? ShutterFactId : ClothFactId;
             var alreadyCommitted = _bridge is { } bridge && GodotObject.IsInstanceValid(bridge)
-                && bridge.PhotoWorldFactObserved(factId);
+                && bridge.PhotoWorldFactObserved(ShutterFactId);
             target.SetPresentationEnabled(!alreadyCommitted);
         }
-        _housePhysicalAction = HousePhysicalAction.None;
         _housePhysicalPhase = HousePhysicalPhase.Idle;
         _housePhysicalActionTarget = null;
         _housePhysicalActionSession = null;
@@ -507,138 +408,35 @@ public partial class W03Controller
         _housePhysicalActionDuration = 0;
     }
 
-    private void RestoreHouseActionStartPose()
+    private void SetShutterPose(Node3D shutter, Transform3D pose)
     {
-        var node = _housePhysicalAction == HousePhysicalAction.Shutter ? _shutterPivot : _cloth;
-        if (node is not null && GodotObject.IsInstanceValid(node))
-            node.GlobalTransform = _housePhysicalActionStart;
+        shutter.GlobalTransform = pose;
+        // The width still covered by the leaf is proportional to cos(angle).
+        // Drive the reflection from that same pose on load, rollback and skip.
+        var exposed = Mathf.Clamp(1f - _shutterClosedTransform.Basis.X.Dot(pose.Basis.X), 0f, 1f);
+        if (_shutterGlass is { } glass && GodotObject.IsInstanceValid(glass))
+            glass.SetShaderParameter("lamp_energy", .31f * exposed);
+        if (_shutterBounce is { } sun && GodotObject.IsInstanceValid(sun))
+        {
+            sun.LightEnergy = 3.8f * exposed;
+            sun.Visible = exposed > .001f;
+        }
     }
 
     private void ApplyCommittedHousePose()
     {
         if (_shutterPivot is { } shutter && GodotObject.IsInstanceValid(shutter))
-            shutter.GlobalTransform = _bridge?.PhotoWorldFactObserved(ShutterFactId) == true
-                ? _shutterOpenTransform : _shutterClosedTransform;
-        if (_cloth is { } cloth && GodotObject.IsInstanceValid(cloth))
-            cloth.GlobalTransform = _bridge?.PhotoWorldFactObserved(ClothFactId) == true
-                ? _clothShelfTransform : _clothHookTransform;
-    }
-
-    internal bool TryGetHousePhotographerObjectiveTarget(object? session, Vector3 playerPosition,
-        out Vector3 point, out string label)
-    {
-        point = default;
-        label = string.Empty;
-        if (session is null || _bridge is not { } bridge || !IsValidHouseWorldBridge(bridge)
-            || !ReferenceEquals(session, bridge.SessionIdentity) || bridge.ActiveSceneId != HouseSceneId
-            || _cameraWitness is not { } stance || !GodotObject.IsInstanceValid(stance)
-            || !stance.IsVisibleInTree() || playerPosition.DistanceTo(stance.GlobalPosition) > HousePhotographerStanceRadius)
-            return false;
-
-        var sawStrap = ReferenceEquals(_housePhotographerObservationSession, session) && _houseSawPhotographerShadow;
-        var witness = sawStrap ? _cameraWindowWitness : _cameraShadowWitness;
-        if (witness is null || !GodotObject.IsInstanceValid(witness) || !witness.IsVisibleInTree())
-            return false;
-
-        point = witness.GlobalPosition;
-        label = _housePhotoComparisonSession is null ? "У забора"
-            : sawStrap ? "Окно дома" : "Ремешок фотоаппарата";
-        return true;
-    }
-
-    private void ProcessHousePhotographerObservation()
-    {
-        if (_bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
-            || bridge.CurrentFullGamePhotoWorldRouteProjection() is not { ActiveSceneId: HouseSceneId } route
-            || !ReferenceEquals(route.SessionIdentity, bridge.SessionIdentity))
-        {
-            ResetHousePhotographerObservationSession(null);
-            return;
-        }
-
-        ResetHousePhotographerObservationSession(route.SessionIdentity);
-        if (bridge.PhotoWorldFactObserved(CameraPositionFactId))
-        {
-            // Only the live comparison is lowered on success. An already
-            // recorded finding never forces a replay and may be inspected again.
-            if (_housePhotographerDispatching) LowerHousePhotographerPhoto(completed: true);
-            return;
-        }
-        if (!bridge.IsInteractionAvailable(CameraPositionInteractionId))
-        {
-            ClearHousePhotographerSightings();
-            return;
-        }
-        if (_housePhotographerDispatching) return;
-
-        if (_cameraWitness is not { } stance || !GodotObject.IsInstanceValid(stance)
-            || _cameraShadowWitness is not { } shadow || !GodotObject.IsInstanceValid(shadow)
-            || _cameraWindowWitness is not { } window || !GodotObject.IsInstanceValid(window)
-            || !stance.IsVisibleInTree() || !shadow.IsVisibleInTree() || !window.IsVisibleInTree()
-            || HouseActionModalOpen()
-            || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
-            || !GodotObject.IsInstanceValid(player)
-            || player.VehicleControlled || player.IsClimbingLadder || !player.IsOnFloor()
-            || !ReferenceEquals(_housePhotoComparisonSession, route.SessionIdentity)
-            || _housePhotoReference is not { } reference || !GodotObject.IsInstanceValid(reference)
-            || !reference.IsRaisedFor(player, bridge, route.SessionIdentity, "P-HOUSE"))
-        {
-            ClearHousePhotographerSightings();
-            return;
-        }
-
-        if (player.GlobalPosition.DistanceTo(stance.GlobalPosition) > HousePhotographerStanceRadius)
-        {
-            ClearHousePhotographerSightings();
-            return;
-        }
-
-        var camera = player.GetNodeOrNull<Camera3D>("Head/Camera3D");
-        if (camera is not { Current: true })
-        {
-            ClearHousePhotographerSightings();
-            return;
-        }
-
-        if (!_houseViewRayExclusions.Contains(player.GetRid()))
-        {
-            _houseViewRayExclusions.Clear();
-            _houseViewRayExclusions.Add(player.GetRid());
-        }
-
-        var space = GetWorld3D().DirectSpaceState;
-        if (!_houseSawPhotographerShadow
-            && camera.GlobalPosition.DistanceTo(shadow.GlobalPosition) <= HousePhotographerViewMaximumDistance
-            && HouseWitnessFramedAndVisible(camera, shadow.GlobalPosition, _cameraShadowCollider, space))
-            _houseSawPhotographerShadow = true;
-        if (!_houseSawPhotographerWindow
-            && camera.GlobalPosition.DistanceTo(window.GlobalPosition) <= HousePhotographerViewMaximumDistance
-            && HouseWitnessFramedAndVisible(camera, window.GlobalPosition, _cameraWindowCollider, space))
-            _houseSawPhotographerWindow = true;
-
-        if (_houseSawPhotographerShadow && _houseSawPhotographerWindow)
-        {
-            _housePhotographerDispatching = true;
-            var generation = ++_housePhotographerGeneration;
-            DispatchHousePhotographerObservationAsync(bridge, route.SessionIdentity, generation);
-        }
+            SetShutterPose(shutter, _bridge?.PhotoWorldFactObserved(ShutterFactId) == true
+                ? _shutterOpenTransform : _shutterClosedTransform);
     }
 
     private void ResetHousePhotographerObservationSession(object? session)
     {
         if (ReferenceEquals(_housePhotographerObservationSession, session)) return;
-        LowerHousePhotographerPhoto();
-        _houseComparisonFinishedHere = false;
+        CloseGardenFinder();
         _housePhotographerGeneration++;
         _housePhotographerDispatching = false;
         _housePhotographerObservationSession = session;
-        ClearHousePhotographerSightings();
-    }
-
-    private void ClearHousePhotographerSightings()
-    {
-        _houseSawPhotographerShadow = false;
-        _houseSawPhotographerWindow = false;
     }
 
     private async void DispatchHousePhotographerObservationAsync(
@@ -673,16 +471,10 @@ public partial class W03Controller
             && ReferenceEquals(route.SessionIdentity, session)
             && bridge.PhotoWorldFactObserved(CameraPositionFactId))
         {
-            LowerHousePhotographerPhoto(completed: true);
             if (!HouseActionModalOpen() && !bridge.IsPhotoWorldPresentationDeferred
                 && GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
-                player.ShowRemark("Айдар", "Снимок сохранил двор. Тот, кто снимал, остался за краем. Спрошу дома, кто держал фотоаппарат.");
-            return;
+                player.ShowRemark("Айдар", "А если снимал тот, кого хотели посадить на стул?");
         }
-
-        // A rejected commit is earned again by looking away and returning to
-        // both real subjects; the observation itself never becomes saved state.
-        ClearHousePhotographerSightings();
     }
 
     private void TryDispatchHouseTwoViews()
@@ -729,6 +521,9 @@ public partial class W03Controller
             && !bridge.IsPhotoWorldPresentationDeferred && !HouseActionModalOpen()
             && bridge.PhotoWorldFactObserved(TwoViewsFactId)
             && GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
-            player.ShowRemark("Айдар", "Стул тот же. И яблоня. Я просто смотрю с другой стороны. А где стоял фотограф?");
+        {
+            PlayGardenView(secondView: true);
+            player.ShowRemark("Айдар", "А для кого они вынесли сюда один стул?");
+        }
     }
 }

@@ -188,6 +188,12 @@ public partial class FirstPersonController
     // latter still has the journal up until its post-return save completes.
     internal void QueueWaterPrintReturn(object session) => _waterReturnSession = session;
 
+    internal void PresentPendingWaterPrint()
+    {
+        if (_waterReturnSession is not null && _photoBookGripAnchor is null && !ModalOpen)
+            RefreshWaterPrintReturn();
+    }
+
     private void RefreshWaterPrintReturn()
     {
         if (GetTree().GetFirstNodeInGroup("runtime_bridge") is not RuntimeBridge bridge
@@ -256,19 +262,43 @@ public partial class FirstPersonController
         _camera.AddChild(anchor);
         ApplyPhotoBookGripStaticPose(book, "open");
         ApplyPhotoBookGripStaticPose(hands, "hold_open");
+        var restingRotation = anchor.Quaternion;
+        var matchSpread = false;
+        if (!ReducedMotion && print.Mesh is QuadMesh image
+            && GetTree().GetFirstNodeInGroup("photo_exposure") is LoadingScreenUi spread)
+        {
+            // Match the projected centre, width and roll of the river print
+            // before letting the hands tip the page towards the winter sky.
+            var (center, span) = spread.ReturnPrintPose;
+            var width = span.Length();
+            if (width > 1f)
+            {
+                var focal = _camera.GetCameraProjection().X.X * _camera.GetViewport().GetVisibleRect().Size.X * .5f;
+                var depth = Mathf.Max(_camera.Near + .05f, focal * image.Size.X * print.GlobalBasis.X.Length() / width);
+                var localPage = anchor.GlobalBasis.Inverse() * print.GlobalBasis;
+                anchor.Basis = new Basis(Vector3.Back, -span.Angle()) * localPage.Orthonormalized().Inverse();
+                anchor.GlobalPosition += _camera.ProjectPosition(center, depth) - print.GlobalPosition;
+                matchSpread = true;
+            }
+        }
         // A brief, non-blocking look. Never change the carry state or make
         // the player put the book down before interacting with the bank.
         _photoBookGripAnchor = anchor;
         _waterReturnSession = bridge.SessionIdentity;
         RefreshReticleVisibility();
-        UiFoley.PlayWorld(anchor, print.GlobalPosition, "album_open", -16f, 3f, .8f);
+        if (UiFoley.PlayWorld(anchor, print.GlobalPosition, "album_open", -16f, 3f, .8f) is { } rustle)
+            rustle.MaxDb = -13f;
         var tween = anchor.CreateTween().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
-        if (!ReducedMotion) tween.TweenProperty(anchor, "position", raised, .46);
+        if (!ReducedMotion)
+        {
+            tween.TweenProperty(anchor, "position", raised, .46);
+            if (matchSpread) tween.Parallel().TweenProperty(anchor, "quaternion", restingRotation, .46);
+        }
         // The wet print is already visible on the first frame with reduced motion.
         tween.TweenCallback(Callable.From(() =>
         {
             if (!ModalOpen && ReferenceEquals(_photoBookGripAnchor, anchor))
-                UiFoley.PlayTitlePhrase(anchor, "RiverPrintReturn", 2.7f, -21f, sample: "river_memory");
+                UiFoley.PlayTitlePhrase(anchor, "RiverPrintReturn", 1.35f, -21f, end: 5.78, sample: "river_memory");
         }));
         if (!ReducedMotion && print.MaterialOverride is ShaderMaterial paper)
         {

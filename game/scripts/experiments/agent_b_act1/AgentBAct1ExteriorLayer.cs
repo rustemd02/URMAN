@@ -3889,6 +3889,9 @@ public partial class AgentBAct1ExteriorLayer : Node3D
     // it into another viewport. Godot shares the texture and shader resources.
     internal static global::Godot.Environment CreateExteriorEnvironment(DirectionalLight3D sun)
     {
+        // The passenger sees only the approach layer until the street takes over.
+        // Keep both the staging sun and its replacement visible through that lens.
+        sun.Layers |= PrologueApproachRoad.PassengerLayer;
         var sky = new ShaderMaterial
         {
             Shader = ResourceLoader.Load<Shader>("res://assets/materials/act1/winter_sky.gdshader")

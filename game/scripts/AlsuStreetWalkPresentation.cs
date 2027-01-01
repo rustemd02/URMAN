@@ -687,6 +687,7 @@ public partial class AlsuStreetWalkPresentation : Node3D
         }
         // Both feet and the full body are validated before displacement or
         // travelled-distance accounting can make this a completed step.
+        var firstTurnLanding = _turningStep && _stepT < .5f && nextT >= .5f;
         _stepT = nextT;
         _actor.GlobalPosition = at;
         _actor.GlobalRotation = new(0, Mathf.Lerp(_startYaw, _endYaw, t), 0);
@@ -723,11 +724,34 @@ public partial class AlsuStreetWalkPresentation : Node3D
         ApplyWeightTransfer(delta);
         MeasureSupportSoleSlide();
         SetMeta("actualWalkedMetres", SessionWalkedMetres);
+        // A turn replants the leading boot halfway through, then the other at
+        // the end. Only a new, supported landing displaces snow.
+        if (firstTurnLanding) PressSnow(_swing, solePositions[_swing]);
         if (_stepT < 1) return;
         _stepping = false;
+        var landed = _turningStep ? planted : _swing;
+        PressSnow(landed, solePositions[landed]);
         if (!_stepSound.Playing) _stepSound.Play();
         var point = _route[_checkpoint + 1];
         if (new Vector2(at.X, at.Z).DistanceTo(point) < .002f) _pendingCheckpoint = _checkpoint + 1;
+    }
+
+    private void PressSnow(int foot, Vector3 sole)
+    {
+        // A step already in flight still lands if Aidar falls behind.
+        if (!VillageSeason.Winter || !_actor.IsVisibleInTree() || !IsLiveOwner(this) || GetTree().Paused) return;
+        var travel = sole - _initialSoles[foot];
+        var distance = new Vector2(travel.X, travel.Z).LengthSquared();
+        if (distance < .04f * .04f || distance > .65f * .65f) return;
+        // Resolve inside this walk's street. Its replacement can already be
+        // present (but hidden) in the same scene during the arrival handoff.
+        for (Node? node = GetParent(); node is not null; node = node.GetParent())
+        {
+            if (node is not Act1ConnectedWorld world) continue;
+            world.GetNodeOrNull<SnowTrampleField>("Act1CoreWorldGreybox/AgentBExteriorWorld/AgentBSnowTrample")
+                ?.RecordCompanionLanding(_actor.GlobalPosition, sole, _endYaw, _body.GetRid());
+            break;
+        }
     }
 
     internal void SetPhotoRouteTalkOverride(bool active)
@@ -746,7 +770,8 @@ public partial class AlsuStreetWalkPresentation : Node3D
         // The ray shell is a square column round her: it follows where she
         // stands, not which way she faces, so turning to greet someone leaves
         // every interaction target where it was.
-        _target.SetPresentationEnabled(PhysicalAccessReady && _presentationZone == "village_day" && !_photoRouteOwnsTalk);
+        _target.SetPresentationEnabled(PhysicalAccessReady && _presentationZone == "village_day"
+            && !_photoRouteOwnsTalk && !_photoBankMeetingMode);
         _target.CollisionMask = 0;
     }
 

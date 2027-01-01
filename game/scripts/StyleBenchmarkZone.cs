@@ -549,7 +549,7 @@ public partial class StyleBenchmarkZone : Node3D
             oldPcAnchor + pcBasis * new Vector3(.14f, 0, 0),
             "3b403c",
             "urman.chapter1:interaction/oldpc-power",
-            "Включить старый компьютер");
+            "Сесть за компьютер");
         oldPc = GeneratedModularKitDressing.AttachPresentationOnly(
             this,
             "style-house-old-pc",
@@ -738,11 +738,11 @@ public partial class StyleBenchmarkZone : Node3D
             LightColor = Color.FromHtml("f0d5ae"), LightEnergy = .74f,
             OmniRange = 1.68f, ShadowEnabled = false, LightSize = .12f
         });
-        // Snow bounce through Front1 crosses both faces on the way to the stove.
+        // Front1 also catches the side of the sofa and the photo shelf past the stove.
         var window = new SpotLight3D
         {
             Name = "WindowFill", Position = new(1f, 1.85f, BabaiHousePlan.Front-.19f),
-            RotationDegrees = new(-7, 28, 0), SpotRange = 6.85f, SpotAngle = 34f,
+            RotationDegrees = new(-16, -1, 0), SpotRange = 8.8f, SpotAngle = 52f,
             LightColor = Color.FromHtml(VillageSeason.Winter ? "c1d9fa" : VillageSeason.Autumn ? "edc590" : "dfe2bc"),
             LightEnergy = 3.85f, SpotAttenuation = .48f, LightSize = .16f,
             ShadowEnabled = !GraphicsQuality.Low, ShadowBlur = 1.15f
@@ -2221,10 +2221,8 @@ public partial class StyleBenchmarkZone : Node3D
     }
 
     /// <summary>
-    /// The PC's document steps used to be one 1.15 m box in front of the whole
-    /// desk, covering the power target: while any step was open, the player
-    /// could not switch the PC on. Fit the targets to the authored model: the
-    /// power switch is the system unit, the document steps are the CRT screen.
+    /// The computer is one action across the tower, monitor and keyboard.
+    /// The four document targets sit just in front of the glass.
     /// </summary>
     private void FitOldPcTargetsToModel(Node3D oldPc)
     {
@@ -2258,6 +2256,17 @@ public partial class StyleBenchmarkZone : Node3D
         var face = Bounds("OldPc_Glass_LOD0") ?? crt;
         var screen = face.GetCenter() with { X = face.Position.X - .03f };
         var screenSize = new Vector3(.10f, face.Size.Y + .04f, face.Size.Z + .04f);
+        if (GetNodeOrNull<InteractionTarget>("OldPc") is { } pc)
+        {
+            void AddPart(string name, Aabb bounds) => pc.AddChild(new CollisionShape3D
+            {
+                Name = name,
+                Position = bounds.GetCenter() - pc.Position,
+                Shape = new BoxShape3D { Size = bounds.Size + margin }
+            });
+            AddPart("Monitor", crt);
+            if (Bounds("OldPc_Keyboard_LOD0") is { } keyboard) AddPart("Keyboard", keyboard);
+        }
         foreach (var name in new[] { "InternalRegisterToSavedMessage", "SavedMessageToBoundarySource",
                      "BoundarySourceToReread", "RereadToEdgeSketch" })
             Fit(name, screen, screenSize);

@@ -78,12 +78,14 @@ public partial class PhotoSceneReference : CanvasLayer
         // The only trace of the old landing runs left from the three posts.
         // The print must leave that side of the water visible for comparison.
         var compareWater = _photoId == "P-WATER" && !_loosePrint;
+        // Keep the fork on the left of the clearing visible above the paper.
+        var forest = _photoId == "P-FOREST";
         _panel = new PanelContainer
         {
             Name = "AcquiredPhotoFront", MouseFilter = Control.MouseFilterEnum.Ignore,
             ThemeTypeVariation = UrmanUiTheme.Sheet,
-            AnchorLeft = compareWater ? .62f : .02f, AnchorTop = .46f,
-            AnchorRight = compareWater ? .98f : .38f, AnchorBottom = .96f
+            AnchorLeft = compareWater ? .62f : .02f, AnchorTop = forest ? .605f : .46f,
+            AnchorRight = compareWater ? .98f : forest ? .325f : .38f, AnchorBottom = .96f
         };
         root.AddChild(_panel);
         var contents = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -94,7 +96,7 @@ public partial class PhotoSceneReference : CanvasLayer
         {
             Texture = _front, AccessibilityName = photo.Title, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             Material = _loosePrint ? WaterPrint.CloseUpMaterial()
-                : photo.HasTideMark ? WaterPrint.CloseUpMaterial(dried: true) : null,
+                : WaterPrint.HeldPrint(photo.HasTideMark),
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore
         });
@@ -171,10 +173,10 @@ public partial class PhotoSceneReference : CanvasLayer
         _caption.Text = _photoId switch
         {
             "P-FOREST" when _bridge.PhotoWorldFactObserved("forest_camera_back_seen") => W01Controller.ForestCameraObservation,
-            "P-FOREST" => "Берёза, жердь и корень в одном кадре.",
+            "P-FOREST" => "Где стоял Марат?",
             "P-WATER" when _loosePrint => "Уголок мокрый. А ящик под ним сухой…",
             "P-WATER" => "Вода слева от трёх столбов.",
-            "P-HOUSE" => "Ремешок на заборе и окно дома.",
+            "P-HOUSE" => "Под яблоней стоит пустой стул.",
             _ => string.Empty
         };
         _caption.Visible = _caption.Text.Length > 0;

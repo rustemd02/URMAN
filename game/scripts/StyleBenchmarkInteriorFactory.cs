@@ -38,7 +38,7 @@ public static partial class StyleBenchmarkInteriorFactory
     public static Vector3 GulsinaTalkAnchor => GulsinaAnchor + Vector3.Up * .95f;
     internal static readonly Vector3 FamilyChairAnchor = new(-1.25f, 0, -1.20f);
     public static readonly Vector3 RinatAnchor = new(3.02f, 0, -1.315f);
-    public static readonly Vector3 PhotoAnchor = new(-3.60f, 1.47f, -2.50f);
+    public static readonly Vector3 PhotoAnchor = new(-3.60f, 1.47f, -2.70f);
     public const float PhotoYawDegrees = 90f;
     public static readonly Vector3 TinAnchor = new(-1.25f, .85f, 2.78f);
     public static readonly Vector3 StoveAnchor = new(-3.15f, 0, -.45f);
@@ -69,7 +69,7 @@ public static partial class StyleBenchmarkInteriorFactory
         yield return HomeCupboardPbrModelPath;
         yield return BabaiHousePlan.JoineryScene;
         yield return Act1ConnectedWorld.YardCatScenePath;
-        yield return "res://assets/images/arrival_marat_childhood_existing_v1.png";
+        yield return ArrivalPersonalProps.ChildhoodPhotoPath;
         yield return "res://assets/textures/painterly/old_fabric_v3_albedo.png";
         foreach (var path in ArrivalPersonalProps.FamilyBookResourcePaths()) yield return path;
         foreach (var path in PainterlyMaterialLibrary.DynamicResourcePaths(

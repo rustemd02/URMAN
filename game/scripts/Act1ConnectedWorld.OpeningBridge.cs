@@ -62,6 +62,7 @@ public partial class Act1ConnectedWorld
         _intactOpeningBridge = new StaticBody3D { Name = "RavineBridgeIntact", CollisionLayer = 2, CollisionMask = 0 };
         ravine.AddChild(_intactOpeningBridge);
         _intactOpeningBridge.SetMeta("stateOwner", "RuntimeBridge/world.props/act1/opening");
+        _intactOpeningBridge.SetMeta("footstepSurface", "wood");
         var abutments = new Node3D { Name = "RavineBridgeAbutments", Position = _collapsedOpeningBridge!.Position };
         ravine.AddChild(abutments);
         foreach (var crib in _collapsedOpeningBridge.GetChildren().OfType<Node3D>()

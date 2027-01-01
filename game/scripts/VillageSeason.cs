@@ -117,7 +117,7 @@ internal static class VillageSeason
                 AmbientSky = 0f, Exposure = night ? 1.21f : 1.16f,
                 SunColor = new Color(night ? "abcaff" : "ffe2bc"),
                 SunEnergy = night ? .32f : .73f, ShadowOpacity = .74f,
-                SunRotation = new Vector3(night ? -29 : -18, -173, 0),
+                SunRotation = new Vector3(night ? -29 : -18, night ? -173 : -162, 0),
                 SunAngleMax = 5.2f,
                 FogColor = new Color(night ? "34466a" : "5b688e"),
                 FogDensity = night ? .006f : .0039f,

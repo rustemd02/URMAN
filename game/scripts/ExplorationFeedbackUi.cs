@@ -160,6 +160,9 @@ public partial class ExplorationFeedbackUi : CanvasLayer, IAccessibilitySettings
 
     internal void QueuePhotoAcquired(object session, string photoId, string title)
     {
+        // These discoveries are shown in hand or on screen. Don't replay a queue
+        // of old titles when the album or printer view finally closes.
+        if (photoId is "S-HAND" or "P-CELLAR" or "S-BANK" or "S-PRINT" or "P-COMMON") return;
         if (session is null || string.IsNullOrWhiteSpace(photoId) || string.IsNullOrWhiteSpace(title)
             || !IsInsideTree() || IsQueuedForDeletion() || _bridge is null
             || !GodotObject.IsInstanceValid(_bridge) || _bridge.IsQueuedForDeletion()

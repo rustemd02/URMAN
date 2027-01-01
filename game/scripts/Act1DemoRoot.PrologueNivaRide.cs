@@ -177,7 +177,7 @@ public partial class Act1DemoRoot
                 _photoNivaLanguageActive = false;
                 _photoNivaLanguageWrite = Task.FromResult(true);
                 _photoNivaPhotoInspected = _photoNivaPhotoShown = false;
-                _photoNivaBookRechecked = _photoNivaBookClosedForHome = false;
+                _photoNivaBookClosedForHome = false;
                 _photoNivaBookInspection = _photoNivaBookShowing = 0f;
                 _photoNivaEvidenceClock = -1f;
                 var openingProps = bridge.SelectWorldProps();
@@ -278,7 +278,9 @@ public partial class Act1DemoRoot
             && Input.MouseMode == Input.MouseModeEnum.Captured && !_photoNivaExitPending
             && _photoNivaSession is { } lookSession && IsCurrentPhotoNivaArrival(lookSession)
             && !PhotoNivaDrivePaused && !PhotoNivaDialogueOpen
-            && !PhotoNivaBeforeFirstBlink && (_photoNivaJourneyCut < 0f || _photoNivaRollIn && _photoNivaJourneyCutPlaced)
+            && !PhotoNivaBeforeFirstBlink && (_photoNivaJourneyCut < 0f
+                || _photoNivaJourneyCut == 0f && !_photoNivaArrivalRequested && PhotoNivaBookIsClosing
+                || _photoNivaRollIn && _photoNivaJourneyCutPlaced)
             && (_photoNivaGateClock < 0f || !_photoNivaDriving))
         {
             var sensitivity = _photoNivaPlayer!.MouseSensitivity;
@@ -289,12 +291,15 @@ public partial class Act1DemoRoot
             return true;
         }
         if (HandlePhotoNivaEvidenceInput(inputEvent)) return true;
-        if (_photoNivaDriving && _photoNivaWoke && _photoNivaJourneyCut < 0f && _photoNivaGateClock < 0f
-            && !PhotoNivaDrivePaused && !PhotoNivaDialogueOpen && inputEvent is not InputEventKey { Echo: true }
-            && inputEvent.IsActionPressed("move_forward"))
+        if (_photoNivaDriving && _photoNivaRideChoiceShown && PhotoNivaRideChoiceDue
+            && _photoNivaJourneyCut < 0f && _photoNivaGateClock < 0f && _photoNivaArrivalFailure is null
+            && _photoNivaPrimary is { } choice && choice.IsVisibleInTree()
+            && !PhotoNivaDrivePaused && !PhotoNivaDialogueOpen
+            && inputEvent.IsActionPressed("move_forward") && Input.IsActionJustPressed("move_forward"))
         {
             _photoNivaKeepRiding = true;
-            _photoNivaArrivalRequested = false;
+            _photoNivaRideChoiceShown = false;
+            choice.Hide();
             GetViewport().SetInputAsHandled();
             return true;
         }
@@ -424,9 +429,9 @@ public partial class Act1DemoRoot
         ReleasePhotoNivaLapBook();
         ReleasePrologueOverlay();
         var player = _photoNivaPlayer;
-        var releaseTransition = _photoNivaStagedArrival && _photoNivaStagedPlaced
-            && ReferenceEquals(_photoNivaSession, _bridge?.SessionIdentity)
+        var passengerLanded = _photoNivaSession is not null && ReferenceEquals(_photoNivaSession, _bridge?.SessionIdentity)
             && _bridge?.ActiveSceneId == "urman.fullgame:scene/pw-home";
+        var releaseTransition = _photoNivaStagedArrival && _photoNivaStagedPlaced && passengerLanded;
         ReleasePhotoNivaStagingLight();
         _photoNivaStagedArrival = _photoNivaStagedPlaced = false;
         _photoNivaArrivalFailure = null;
@@ -445,6 +450,11 @@ public partial class Act1DemoRoot
             _driver = null;
             _driverSkeleton = null;
             _driverGazeTarget = null;
+            // ApplyZoneSpawn starts crouched. The passenger's physics tick is
+            // suspended until after the camera cut, but this landing is live.
+            if (passengerLanded && player is not null && IsInstanceValid(player) && player.IsInsideTree()
+                && !player.VehicleControlled)
+                player.ResolveRestoredStance();
             ReleasePrologueRide(restoreSessionTransition: false);
         }
         else if (IsInstanceValid(presentation)) presentation.QueueFree();

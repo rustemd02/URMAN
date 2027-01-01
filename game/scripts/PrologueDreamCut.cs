@@ -21,14 +21,15 @@ internal static class PrologueDreamCut
         && layer.IsInsideTree() && !layer.IsQueuedForDeletion() && layer.GetTree() == tree;
 
     /// <summary>Covers the frame before the world is replaced.</summary>
-    internal static void Show(SceneTree tree, double fadeSeconds)
+    internal static void Show(SceneTree tree, double fadeSeconds, Camera3D? camera, Node3D? signal, Func<bool> paused)
     {
         if (IsActive(tree)) return;
         var layer = _layer = new CanvasLayer { Name = "PrologueDreamCut", Layer = 120 };
         var black = new ColorRect
         {
             Name = "Black",
-            Color = Colors.Black with { A = 0f },
+            Color = Colors.Black,
+            Modulate = Colors.White with { A = 0f },
             MouseFilter = Control.MouseFilterEnum.Ignore,
             AnchorRight = 1f,
             AnchorBottom = 1f
@@ -36,13 +37,85 @@ internal static class PrologueDreamCut
         layer.AddChild(black);
         tree.Root.AddChild(layer);
         _coverFade = black.CreateTween();
-        _coverFade.TweenProperty(black, "color:a", 1f, fadeSeconds)
+        // The lens trace inherits this exact fade, even on a long frame.
+        _coverFade.TweenProperty(black, "modulate:a", 1f, fadeSeconds)
             .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+        if (camera is not null && GodotObject.IsInstanceValid(camera) && camera.IsInsideTree() && camera.Current
+            && signal is not null && GodotObject.IsInstanceValid(signal) && signal.IsVisibleInTree())
+            RetainHeadlights(tree, layer, black, camera, signal, paused);
 
         tree.CreateTimer(SafetyReleaseSeconds).Timeout += () =>
         {
             if (ReferenceEquals(layer, _layer)) Release(fadeSeconds: .6);
         };
+    }
+
+    // Sample the lenses once, at the player's last actual sightline. Their
+    // dim trace takes over only as the scene beneath it is covered.
+    private static void RetainHeadlights(SceneTree tree, CanvasLayer layer, ColorRect black,
+        Camera3D camera, Node3D signal, Func<bool> paused)
+    {
+        var view = camera.GetCameraTransform();
+        if (camera.GetWorld3D().DirectSpaceState is not { } space) return;
+        var exclude = new global::Godot.Collections.Array<Rid>();
+        if (tree.GetFirstNodeInGroup("player_controller") is FirstPersonController player)
+            exclude.Add(player.GetRid());
+        Node2D? trace = null;
+        foreach (var child in signal.GetChildren())
+        {
+            if (child is not SpotLight3D lamp || !lamp.IsVisibleInTree() || lamp.LightEnergy <= 0f) continue;
+            foreach (var part in lamp.GetChildren())
+            {
+                if (part is not Sprite3D { Texture: { } texture } lens || !lens.IsVisibleInTree()
+                    || (camera.CullMask & lens.Layers) == 0) continue;
+                var point = lens.GlobalPosition;
+                if (!camera.IsPositionInFrustum(point)) continue;
+                var facing = -lamp.GlobalBasis.Z.Dot(point.DirectionTo(view.Origin));
+                // The luminous lens is visible from outside the narrow beam
+                // it throws onto the snow, especially on the last bend.
+                var lensFacing = Mathf.SmoothStep(0f, .95f, facing);
+                if (lensFacing <= 0f) continue;
+                using var ray = PhysicsRayQueryParameters3D.Create(view.Origin, point, 3u, exclude);
+                using var hit = space.IntersectRay(ray);
+                if (hit.Count != 0) continue;
+                var centre = camera.UnprojectPosition(point);
+                var pixel = centre.DistanceTo(camera.UnprojectPosition(point + view.Basis.X * lens.PixelSize));
+                var strength = Mathf.Min(.16f, .08f * lamp.LightEnergy * lens.Modulate.A) * lensFacing;
+                trace ??= new Node2D { Name = "LensTrace" };
+                trace.AddChild(new Sprite2D
+                {
+                    Texture = texture, Position = centre, Scale = Vector2.One * (pixel * 2.4f),
+                    Modulate = lamp.LightColor with { A = strength }
+                });
+            }
+        }
+        if (trace is null) return;
+        black.AddChild(trace);
+        var age = 0f;
+        var held = false;
+        void Fade()
+        {
+            if (!ReferenceEquals(layer, _layer) || !GodotObject.IsInstanceValid(signal) || !signal.IsInsideTree())
+            {
+                trace.Hide();
+                trace.QueueFree();
+                return;
+            }
+            var hold = paused();
+            if (held != hold && _coverFade is { } cover && GodotObject.IsInstanceValid(cover) && cover.IsValid())
+            {
+                if (hold) cover.Pause();
+                else cover.Play();
+            }
+            held = hold;
+            if (held) return;
+            age += (float)trace.GetProcessDeltaTime();
+            var remaining = Mathf.Max(0f, 1f - age / .76f);
+            trace.Modulate = Colors.White with { A = remaining * remaining };
+            if (remaining <= 0f) trace.QueueFree();
+        }
+        tree.ProcessFrame += Fade;
+        trace.TreeExiting += () => tree.ProcessFrame -= Fade;
     }
 
     private const string VoiceDir = "res://assets/audio/act1/voice_preview/";
@@ -178,8 +251,9 @@ internal static class PrologueDreamCut
             layer.QueueFree();
             return;
         }
+        black.GetNodeOrNull<Node2D>("LensTrace")?.Hide();
         var fade = layer.CreateTween();
-        fade.TweenProperty(black, "color:a", 0f, fadeSeconds)
+        fade.TweenProperty(black, "modulate:a", 0f, fadeSeconds)
             .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
         fade.TweenCallback(Callable.From(layer.QueueFree));
     }

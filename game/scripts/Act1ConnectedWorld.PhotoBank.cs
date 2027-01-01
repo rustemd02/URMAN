@@ -72,12 +72,11 @@ public partial class Act1ConnectedWorld
 
     // The pair of street gates just before the turn are easy to mistake
     // for the side road. Come back around the open leaves on the yard side.
-    private bool TryGetBankYardExit(Vector2 position, out Vector2 next, out string label)
+    private bool TryGetTukayYardExit(Vector2 position, out Vector2 next, out string label)
     {
         next = default;
         label = "Выход на Тукая";
-        if (_builtYardLots is null || position.Y <= AgentBAct1Layout.FapBranchAxis[0].Y
-            || position.Y > 0 || position.X is < 2f or > 10f) return false;
+        if (_builtYardLots is null || position.X is < 2f or > 10f) return false;
         foreach (var lot in _builtYardLots)
         {
             if (lot.Kind != "parcel" || !lot.Contains(position, 1.4f)
@@ -154,7 +153,8 @@ public partial class Act1ConnectedWorld
             : z >= destination.Z + 4f && z <= PhotoBankTrailStartZ + 2f;
         if (returning && TryGetClinicYardReturn(position, out next, out var clinicLabel))
             label = clinicLabel;
-        else if (TryGetBankYardExit(position, out next, out var exitLabel))
+        else if (position.Y > AgentBAct1Layout.FapBranchAxis[0].Y && position.Y <= 0
+            && TryGetTukayYardExit(position, out next, out var exitLabel))
             label = exitLabel;
         else if (!returning && z >= -27f && z <= -23.5f && position.X is >= 40.6f and < 42.55f)
         {
@@ -245,7 +245,8 @@ public partial class Act1ConnectedWorld
                 // six metres ahead which can look like a nearer turn.
                 next = Mathf.Abs(playerPosition.X - streetX) > 1.7f && Mathf.Abs(z - junction.Y) > 4f
                     ? new(streetX, z + Mathf.Sign(junction.Y - z) * 2f) : junction;
-                label = next == junction ? "Поворот к ФАПу" : "На улицу Тукая";
+                label = "Поворот к ФАПу";
+                routeDistance = position.DistanceTo(next) + next.DistanceTo(junction);
             }
             else return false;
         }
@@ -319,6 +320,8 @@ public partial class Act1ConnectedWorld
         // The individual timbers remain the observation targets. Only the
         // exposed end grain is shared, in the bank's coordinate system.
         var timbers = new BankTimbers(Vector3.Left);
+        Span<Vector3> runner = stackalloc Vector3[3];
+        var channelSide = new Vector3(.85f, 0f, -.62f).Normalized();
         for (var pile = 0; pile < 7; pile++)
         {
             var sourceX = sourcePileOriginX - .62f * pile;
@@ -338,8 +341,14 @@ public partial class Act1ConnectedWorld
             var actualTop = AddPhotoBankPile(bank, $"OldApproachPile{pile + 1}",
                 mapped.X, mapped.Y, floor - .25f, topY, sourceTilt, timbers);
             if (pile == 0) nearPileTop = actualTop;
+            // Same riverward face as W02, reflected across X. Follow each
+            // leaning shaft below its split cap, not the bed of the ravine.
+            if (pile < runner.Length)
+                runner[pile] = actualTop - ReflectOldApproachBasis(sourceTilt).Y * (.20f + .055f * pile)
+                    + channelSide * .17f;
         }
 
+        Vector3 fallenHeel = default;
         for (var board = 0; board < 4; board++)
         {
             var sourceX = 33.2f - board * .55f;
@@ -349,9 +358,31 @@ public partial class Act1ConnectedWorld
             var winterIceDatum = Mathf.Max(floor, (float)AgentBAct1HeightField.Ground(mapped.X, mapped.Y)) + .14f;
             var centerY = winterIceDatum + .10f + board * .04f;
             var sourceRotation = new Vector3(56f + board * 6f, 24f - board * 9f, 14f);
-            AddPhotoBankBrokenBoard(bank, $"OldApproachBrokenBoard{board + 1}",
+            var pose = AddPhotoBankBrokenBoard(bank, $"OldApproachBrokenBoard{board + 1}",
                 new Vector3(mapped.X, centerY, mapped.Y), sourceRotation, timbers);
+            if (board == 3)
+                fallenHeel = pose * new Vector3(.045f, .065f, .28f);
         }
+        // The last tie has dropped with the fourth plank. Leave the broken
+        // tips and the rest of the span open, with no walking surface.
+        using var frame = new SurfaceTool();
+        frame.Begin(Mesh.PrimitiveType.Triangles);
+        void Timber(Vector3 a, Vector3 b, float width, float depth)
+        {
+            var axis = b - a;
+            var basis = Basis.LookingAt(axis.Normalized(), Vector3.Up)
+                .ScaledLocal(new(width, depth, axis.Length() + .045f));
+            TimberHomeStyle.AppendChamferedBox(frame, new Transform3D(basis, a.Lerp(b, .5f)), .009f);
+        }
+        Timber(runner[0], runner[1], .125f, .14f);
+        Timber(runner[1], runner[2], .125f, .14f);
+        Timber(runner[2], fallenHeel, .11f, .105f);
+        frame.Index();
+        bank.AddChild(new MeshInstance3D
+        {
+            Name = "BankLandingWreck", Mesh = frame.Commit(),
+            MaterialOverride = PainterlyMaterialLibrary.ForColor("715944", "wood_split_uv")
+        });
         timbers.AddCuts(bank, PainterlyMaterialLibrary.ForColor("a37c54", "wood_cut", sheltered: true));
 
         var entryMarker = new Marker3D
@@ -369,15 +400,19 @@ public partial class Act1ConnectedWorld
         AddBankMarker(bank, "BankReturnWitness", new Vector3(returnX,
             AgentBAct1HeightField.CollisionGround(returnX, returnZ) + .05f, returnZ));
 
+        // The leaning birch frames the left edge of Marat's print in both seasons.
+        var birch = AddAuthoredWinterTree(bank, "CommonBankBirch", new(47.07f, 0, -56.6f), 10f, "WinterBirch");
+        birch.Basis = new Basis(Vector3.Right, Mathf.DegToRad(10f)) * new Basis(Vector3.Up, Mathf.DegToRad(182f));
+
         var leafGround = AgentBAct1HeightField.CollisionGround(entryX - 1.4f, entryZ);
         var twigBase = new Vector3(entryX - 1.4f, leafGround + .015f, entryZ);
         var twigTip = twigBase + new Vector3(-.11f, .55f, .08f);
-        AddBankTimber(bank, "PersistentLeafTwig", twigBase, twigTip, .025f, "514336");
+        AddBankLeafTwig(bank, "PersistentLeafTwig", twigBase, twigTip, .025f);
         var leafPivot = new Node3D
         {
             Name = "PersistentLeafRevealPivot",
             Position = twigTip,
-            RotationDegrees = new Vector3(12f, 18f, -27f),
+            RotationDegrees = new Vector3(-38f, 72f, -16f),
             Visible = false
         };
         leafPivot.SetMeta("physicalSubject", "single seasonal leaf revealed on a bare winter twig, then moved to its snow landing");
@@ -387,7 +422,12 @@ public partial class Act1ConnectedWorld
         {
             Name = "PersistentWinterLeaf",
             Mesh = BuildPersistentLeafMesh(),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("5d7351", "foliage")
+            MaterialOverride = new StandardMaterial3D
+            {
+                VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true,
+                CullMode = BaseMaterial3D.CullModeEnum.Disabled, Roughness = .73f, MetallicSpecular = .21f,
+                BacklightEnabled = true, Backlight = Color.FromHtml("749538")
+            }
         };
         leaf.SetMeta("physicalSubject", "thin asymmetrical leaf blade with a tapered tip and folded midrib ridge");
         leafPivot.AddChild(leaf);
@@ -395,7 +435,7 @@ public partial class Act1ConnectedWorld
         {
             Name = "PersistentLeafMidrib",
             Mesh = BuildPersistentLeafMidribMesh(),
-            MaterialOverride = PainterlyMaterialLibrary.ForColor("89926b", "foliage")
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = Color.FromHtml("d3cf72"), Roughness = .86f }
         });
         var leafWitnessLocal = new Vector3(.17f, .004f, .014f);
         var leafWitness = new Marker3D
@@ -406,8 +446,9 @@ public partial class Act1ConnectedWorld
         leafPivot.AddChild(leafWitness);
         AddBankMarker(bank, "LeafWitness", leafPivot.Transform * leafWitnessLocal);
 
-        var landingX = entryX - 2.0f;
-        var landingZ = entryZ + .35f;
+        // Drift toward Alsu's boots, clear of the stem from the trail.
+        var landingX = entryX - 1.88f;
+        var landingZ = entryZ - .68f;
         var landing = AddBankMarker(bank, "LeafLanding", new Vector3(landingX,
             AgentBAct1HeightField.CollisionGround(landingX, landingZ) + .012f, landingZ));
         landing.RotationDegrees = new Vector3(-90f, 28f, 0f);
@@ -461,41 +502,69 @@ public partial class Act1ConnectedWorld
     private static ArrayMesh BuildPersistentLeafMesh()
     {
         ReadOnlySpan<float> x = [0f, .052f, .118f, .190f, .258f, .320f];
-        ReadOnlySpan<float> halfWidth = [0f, .036f, .061f, .057f, .031f, 0f];
         ReadOnlySpan<float> curve = [0f, .003f, -.004f, .006f, .001f, 0f];
+        // The narrow rows straddle a vein. Sweep them towards the tip, so
+        // relief, pigment and the points of the margin stay on the same fold.
+        ReadOnlySpan<float> spacing = [0f, .105f, .55f, .895f];
+        ReadOnlySpan<float> margin = [1.025f, 1f, .955f, 1f];
+        const int rows = 40, wing = 5, stride = wing * 2 + 1;
+        var deep = new Color("285529");
+        var green = new Color("83b435");
+        var thin = new Color("b3cb50");
+        var rib = new Color("c7d777");
         using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
-        for (var section = 0; section < x.Length - 1; section++)
+        for (var row = 0; row <= rows; row++)
         {
-            var left = new Vector3(x[section], curve[section] - halfWidth[section], 0f);
-            var ridge = new Vector3(x[section], curve[section], .008f);
-            var right = new Vector3(x[section], curve[section] + halfWidth[section], 0f);
-            var nextLeft = new Vector3(x[section + 1], curve[section + 1] - halfWidth[section + 1], 0f);
-            var nextRidge = new Vector3(x[section + 1], curve[section + 1], .008f);
-            var nextRight = new Vector3(x[section + 1], curve[section + 1] + halfWidth[section + 1], 0f);
-            var u = (float)section / (x.Length - 1);
-            var nextU = (float)(section + 1) / (x.Length - 1);
-            AddDoubleSidedLeafTriangle(surface, left, nextLeft, ridge, new(u, 0f), new(nextU, 0f), new(u, .5f));
-            AddDoubleSidedLeafTriangle(surface, ridge, nextLeft, nextRidge, new(u, .5f), new(nextU, 0f), new(nextU, .5f));
-            AddDoubleSidedLeafTriangle(surface, ridge, nextRidge, right, new(u, .5f), new(nextU, .5f), new(u, 1f));
-            AddDoubleSidedLeafTriangle(surface, right, nextRidge, nextRight, new(u, 1f), new(nextU, .5f), new(nextU, 1f));
+            var u = (row / 4 + spacing[row % 4]) * .1f;
+            var vein = row % 4 == 0;
+            for (var col = -wing; col <= wing; col++)
+            {
+                var v = (float)col / wing;
+                var r = Mathf.Abs(v);
+                var t = Mathf.Clamp(u + Mathf.Sin(Mathf.Pi * u) * r * (.115f + .032f * r + .016f * v), 0f, 1f);
+                var i = Mathf.Min(4, (int)(t * 5f));
+                var along = Mathf.Lerp(x[i], x[i + 1], t * 5f - i);
+                var centre = Mathf.Lerp(curve[i], curve[i + 1], t * 5f - i);
+                var spread = Mathf.Max(0f, Mathf.Sin(Mathf.Pi * t));
+                var blade = Mathf.SmoothStep(.028f, .12f, t);
+                var width = Mathf.Lerp(.002f, .00025f + spread * (.066f - .009f * t), blade);
+                if (v > 0f) width *= .96f;
+                if (r == 1f) width *= margin[row % 4];
+                var ripple = Mathf.Sin(27f * t + 3f * v);
+                var fold = blade * Mathf.Min(1f, 3f * spread);
+                var depth = .008f - fold * r * (.0068f + .0012f * ripple - (vein ? .0009f : 0f));
+                var tint = deep.Lerp(green, .18f + .42f * r + .22f * t + .10f * ripple + .08f * v);
+                if (vein) tint = tint.Lerp(rib, .72f - .46f * r);
+                if (r == 1f) tint = tint.Lerp(thin, .58f);
+                surface.SetColor(tint);
+                surface.SetUV(new Vector2(t, .5f + .5f * v));
+                surface.AddVertex(new Vector3(along, centre + v * width, depth));
+                if (row == 0 || col == -wing) continue;
+                var b = row * stride + col + wing - 1;
+                var a = b - stride;
+                surface.AddIndex(a); surface.AddIndex(a + 1); surface.AddIndex(b);
+                surface.AddIndex(a + 1); surface.AddIndex(b + 1); surface.AddIndex(b);
+            }
         }
+        surface.GenerateNormals();
         return surface.Commit();
     }
 
     private static ArrayMesh BuildPersistentLeafMidribMesh()
     {
+        const float relief = .0087f;
         ReadOnlySpan<float> x = [0f, .052f, .118f, .190f, .258f, .320f];
-        ReadOnlySpan<float> width = [.0035f, .0035f, .0032f, .0028f, .0019f, 0f];
+        ReadOnlySpan<float> width = [.0034f, .003f, .0024f, .0018f, .0011f, .0002f];
         ReadOnlySpan<float> curve = [0f, .003f, -.004f, .006f, .001f, 0f];
         using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
         for (var section = 0; section < x.Length - 1; section++)
         {
-            var left = new Vector3(x[section], curve[section] - width[section], .011f);
-            var right = new Vector3(x[section], curve[section] + width[section], .011f);
-            var nextLeft = new Vector3(x[section + 1], curve[section + 1] - width[section + 1], .011f);
-            var nextRight = new Vector3(x[section + 1], curve[section + 1] + width[section + 1], .011f);
+            var left = new Vector3(x[section], curve[section] - width[section], relief);
+            var right = new Vector3(x[section], curve[section] + width[section], relief);
+            var nextLeft = new Vector3(x[section + 1], curve[section + 1] - width[section + 1], relief);
+            var nextRight = new Vector3(x[section + 1], curve[section + 1] + width[section + 1], relief);
             var u = (float)section / (x.Length - 1);
             var nextU = (float)(section + 1) / (x.Length - 1);
             AddDoubleSidedLeafTriangle(surface, left, nextLeft, right, new(u, 0f), new(nextU, 0f), new(u, 1f));
@@ -507,7 +576,7 @@ public partial class Act1ConnectedWorld
     private static void AddDoubleSidedLeafTriangle(SurfaceTool surface,
         Vector3 a, Vector3 b, Vector3 c, Vector2 uvA, Vector2 uvB, Vector2 uvC)
     {
-        var normal = (b - a).Cross(c - a).Normalized();
+        var normal = (c - a).Cross(b - a).Normalized();
         AddLeafVertex(surface, a, uvA, normal);
         AddLeafVertex(surface, b, uvB, normal);
         AddLeafVertex(surface, c, uvC, normal);
@@ -641,7 +710,7 @@ public partial class Act1ConnectedWorld
         return wood.Build();
     }
 
-    private static void AddPhotoBankBrokenBoard(Node3D parent, string name,
+    private static Transform3D AddPhotoBankBrokenBoard(Node3D parent, string name,
         Vector3 center, Vector3 sourceRotationDegrees, BankTimbers timbers)
     {
         var basis = ReflectOldApproachBasis(sourceRotationDegrees);
@@ -673,6 +742,7 @@ public partial class Act1ConnectedWorld
             Shape = new BoxShape3D { Size = size }
         });
         parent.AddChild(body);
+        return pose;
     }
 
     private static ArrayMesh PhotoBankBrokenBoardMesh(Transform3D pose, Vector3 size, BabaiShellSurface cuts)
@@ -728,7 +798,75 @@ public partial class Act1ConnectedWorld
         return new Basis(-ReflectX(source.X), ReflectX(source.Y), ReflectX(source.Z));
     }
 
-    private static void AddBankTimber(Node3D parent, string name, Vector3 from, Vector3 to, float radius, string colour)
+    private static ArrayMesh BuildBankShoot(float height, float radius)
+    {
+        var wood = new FrontageMesh();
+        var bark = new Color("805c46").SrgbToLinear();
+        var growth = new Color("a56845").SrgbToLinear();
+        var bud = new Color("c48c58").SrgbToLinear();
+        // Ring centres share the local axis of the original contact. Keep
+        // the crown open towards +X, where the single leaf unfolds.
+        void Shoot(Color colour, params (Vector3 At, float Radius)[] knots)
+        {
+            const int sides = 7;
+            var axis = knots[0].At.DirectionTo(knots[^1].At);
+            var u = Vector3.Right.Slide(axis).Normalized();
+            var v = axis.Cross(u);
+            Vector3 Radial(int i) => u.Rotated(axis, i * Mathf.Tau / sides);
+            for (int i = 0; i < sides; i++)
+            {
+                var a = Radial(i);
+                var b = Radial((i + 1) % sides);
+                var normal = (a + b).Normalized();
+                var tint = colour.Darkened(.09f * (1f + normal.Dot(v)));
+                for (int j = 1; j < knots.Length; j++)
+                {
+                    var (p, r) = knots[j - 1];
+                    var (q, s) = knots[j];
+                    wood.Quad(p + a * r, p + b * r, q + b * s, q + a * s, normal, tint);
+                }
+            }
+        }
+        void Bud(Vector3 p, Vector3 direction)
+        {
+            var offset = direction.Normalized() * .023f;
+            Shoot(bud, (p, .003f), (p + offset * .38f, .0065f), (p + offset, .0005f));
+        }
+
+        var root = Vector3.Down * (height * .5f);
+        var low = root + new Vector3(-.007f, .135f, .005f);
+        var fork = root + new Vector3(.008f, .242f, -.005f);
+        var neck = root + new Vector3(-.010f, .377f, .007f);
+        var tip = -root;
+        Shoot(bark, (root + Vector3.Down * .048f, radius), (low, .016f), (fork, .013f),
+            (neck, .009f), (root + new Vector3(.004f, .469f, .003f), .006f), (tip, .003f));
+
+        var elbow = root + new Vector3(-.045f, .292f, .137f);
+        var left = root + new Vector3(-.048f, .412f, .182f);
+        var spur = elbow + new Vector3(-.077f, .056f, .032f);
+        Shoot(growth, (low, .010f), (low + new Vector3(-.007f, .065f, .078f), .008f),
+            (elbow, .005f), (left, .0025f));
+        Shoot(growth, (elbow, .004f), (spur, .002f));
+        Bud(left, left - elbow);
+        Bud(spur, spur - elbow);
+        Bud(elbow.Lerp(left, .58f), new(.38f, .7f, .45f));
+
+        var bend = root + new Vector3(-.070f, .344f, -.095f);
+        var right = root + new Vector3(-.124f, .447f, -.131f);
+        var side = bend + new Vector3(-.018f, .046f, -.095f);
+        Shoot(growth, (fork, .009f), (fork + new Vector3(-.021f, .065f, -.056f), .007f),
+            (bend, .005f), (right, .0025f));
+        Shoot(growth, (bend, .004f), (side, .002f));
+        Bud(right, right - bend);
+        Bud(side, side - bend);
+        var crown = root + new Vector3(-.10f, .523f, .042f);
+        Shoot(growth, (neck, .005f), (neck + new Vector3(-.073f, .078f, .013f), .004f), (crown, .002f));
+        Bud(crown, new(-.23f, 1f, .25f));
+        Bud(tip, new(-.42f, 1f, .1f));
+        return wood.Commit(new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = .92f });
+    }
+
+    private static void AddBankLeafTwig(Node3D parent, string name, Vector3 from, Vector3 to, float radius)
     {
         var axis = to - from;
         if (axis.LengthSquared() <= .0001f) return;
@@ -737,22 +875,13 @@ public partial class Act1ConnectedWorld
         var x = side.Cross(up).Normalized();
         var z = x.Cross(up).Normalized();
         var transform = new Transform3D(new Basis(x, up, z), (from + to) * .5f);
-        var mesh = new CylinderMesh
-        {
-            TopRadius = radius * .72f,
-            BottomRadius = radius,
-            Height = axis.Length(),
-            RadialSegments = 10,
-            Rings = 1
-        };
         var visual = new MeshInstance3D
         {
             Name = name,
             Transform = transform,
-            Mesh = mesh,
-            MaterialOverride = PainterlyMaterialLibrary.ForColor(colour, "wood")
+            Mesh = BuildBankShoot(axis.Length(), radius)
         };
-        visual.SetMeta("physicalSubject", "weathered timber support of the older bank approach");
+        visual.SetMeta("physicalSubject", "forked winter shoot carrying the single bank leaf");
         parent.AddChild(visual);
 
         var body = new StaticBody3D

@@ -1,0 +1,20 @@
+{
+  "photo_id": "S-BANK",
+  "asset": "game/assets/textures/photobook/s-bank-plan-v1.svg",
+  "source_kind": "fictional_game_plan_detail",
+  "source_svg": "game/assets/textures/photobook/s-bank-front-v1.svg",
+  "source_svg_sha256": "6b24fb44cecae6c5328a7186d7aa5c7c44aae5ed6fa9b09d50614761f2b9f793",
+  "dimensions_px": [1575, 1050],
+  "view_box": [1210, 335, 525, 350],
+  "geometry": {
+    "source": "game/scripts/photoworlds/W02Controller.cs#BuildOldApproach",
+    "viewpoint": "game/scenes/photoworlds/W02/W02.tscn#Anchors/R05",
+    "projection": "u = 1690 + 48 * (x - 40), v = 642 - 48 * (z - 63)",
+    "marks": "Seven pile centres, four plank footprints and the viewpoint diamond retain their original sheet coordinates. Legend symbols and labels are omitted.",
+    "scope": "The drawing records plan positions and board yaw. The in-game timbers also lean and sit at different heights."
+  },
+  "artwork": "The blue wash ends at the intersection of W02 BuildTerrain triangles with WaterLevel (0.15 m). The short ink strokes denote the slope on the dry side. The diamond marks R05, not a measured camera position. No external fonts or bitmaps.",
+  "runtime_use": "Right pane of the enlarged S-BANK front in DocumentImageReader. The left pane shows the river illustration cropped from s-bank-front-v2.png.",
+  "rights_note": "Fictional map drawn from the project's own scene and print layout.",
+  "sha256_svg": "ae214fa2e421807e09130378d6896840289696569611d0e2a928be0092d35b91"
+}

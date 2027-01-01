@@ -192,6 +192,14 @@ public partial class Main
             using var presentation = new StagedWorldPresentation(tree, world);
             _zoneHost.AddChild(world);
             _ = world.PrefetchCanteenTexturesAsync();
+            var stage = Act1ConnectedWorld.VillageStage.Interiors;
+            ulong[]? stageUsec = null;
+            ulong suspendUsec = 0;
+            if (OS.IsStdOutVerbose())
+            {
+                stageUsec = new ulong[Enum.GetValues<Act1ConnectedWorld.VillageStage>().Length];
+                reportStage += value => stage = value;
+            }
             using var jobs = world.BuildJobs(reportStage).GetEnumerator();
             var frameStart = Time.GetTicksUsec();
             ulong worst = 0, waitUsec = 0;
@@ -205,9 +213,16 @@ public partial class Main
                     if (!jobs.MoveNext()) break;
                     jobs.Current();
                 }
+                var suspendStart = stageUsec is null ? 0UL : Time.GetTicksUsec();
                 presentation.SuspendPending();
                 count++;
                 var now = Time.GetTicksUsec();
+                if (stageUsec is not null)
+                {
+                    // Iterators can build geometry while advancing to the next job.
+                    stageUsec[(int)stage] += suspendStart - jobStart;
+                    suspendUsec += now - suspendStart;
+                }
                 if (now - jobStart > worst)
                 {
                     worst = now - jobStart;
@@ -230,7 +245,10 @@ public partial class Main
             world.ProcessMode = ProcessModeEnum.Inherit;
             _connectedWorld = world;
             var finished = Time.GetTicksUsec();
-            GD.Print($"village-build-ready|zone={zoneId}|jobs={count}|yields={yields}|wall_usec={finished - started}|worst_job_usec={worst}|publish_usec={finished - publish}|worst_job={worstIndex}|step={worstStep}|wait_usec={waitUsec}");
+            var breakdown = stageUsec is null ? string.Empty : $"|suspend_usec={suspendUsec}" +
+                string.Concat(stageUsec.Select((elapsed, index) =>
+                    $"|{((Act1ConnectedWorld.VillageStage)index).ToString().ToLowerInvariant()}_usec={elapsed}"));
+            GD.Print($"village-build-ready|zone={zoneId}|jobs={count}|yields={yields}|wall_usec={finished - started}|worst_job_usec={worst}|publish_usec={finished - publish}|worst_job={worstIndex}|step={worstStep}|wait_usec={waitUsec}{breakdown}");
             return true;
         }
         catch (Exception error)

@@ -28,17 +28,18 @@ background_mode = 2
 sky = SubResource("Sky_W04")
 ambient_light_source = 3
 ambient_light_color = Color(0.7059, 0.6941, 0.8275, 1)
-ambient_light_energy = 0.72
+ambient_light_sky_contribution = 0.52
+ambient_light_energy = 0.6
 tonemap_mode = 3
-tonemap_exposure = 1.0
+tonemap_exposure = 0.94
 fog_enabled = true
-fog_light_color = Color(0.8118, 0.7137, 0.7569, 1)
-fog_density = 0.003
-fog_height = 2.0
-fog_height_density = 0.014
-fog_aerial_perspective = 0.36
-fog_sky_affect = 0.24
-fog_sun_scatter = 0.12
+fog_light_color = Color(0.5922, 0.6314, 0.7255, 1)
+fog_density = 0.00135
+fog_height = 0.5
+fog_height_density = 0.0035
+fog_aerial_perspective = 0.18
+fog_sky_affect = 0.1
+fog_sun_scatter = 0.08
 
 [node name="W04" type="Node3D"]
 script = ExtResource("1_w04")
@@ -55,9 +56,9 @@ shadow_opacity = 0.72
 
 [node name="Anchors" type="Node3D" parent="."]
 
-; Entry forward is +Z. The panorama is the same read from the far C05 stance.
+; Marat's print looks across the water. The climb starts behind the player.
 [node name="C00" type="Marker3D" parent="Anchors"]
-rotation_degrees = Vector3(0, 180, 0)
+rotation_degrees = Vector3(0, 24, 0)
 
 [node name="C01" type="Marker3D" parent="Anchors"]
 position = Vector3(-25, 3, 25)
@@ -84,4 +85,4 @@ position = Vector3(25, 6, 143)
 position = Vector3(0, 5, 170)
 
 [node name="PW_COMMON_ENTRY" type="Marker3D" parent="Anchors"]
-rotation_degrees = Vector3(0, 180, 0)
+rotation_degrees = Vector3(0, 24, 0)

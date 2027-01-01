@@ -192,7 +192,9 @@ public partial class WindowSilhouettes : Node3D
                         float angle = smoothstep(.08,.58,abs(dot(VIEW,NORMAL)));
                         float lamp = (.26+.41*centre+.21*rim)*(.64+.36*room);
                         ALBEDO = vec3(1.,.405,.107)*pleats;
-                        ALPHA = lamp*angle;
+                        // From the porch let the actual table and curtains show through.
+                        float street = smoothstep(2.4, 8.0, length(VERTEX));
+                        ALPHA = lamp * angle * mix(.10 + .29 * rim, 1., street);
                     }
                     """ } };
                 pane.MaterialOverlay = lamplight;

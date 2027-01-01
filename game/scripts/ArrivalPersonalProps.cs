@@ -7,6 +7,8 @@ namespace Urman.Godot;
 // Knowledge, replies and save state remain owned by RuntimeBridge.
 internal partial class ArrivalPersonalProps : Node3D
 {
+    internal const string ChildhoodPhotoPath = "res://assets/images/arrival_marat_childhood_existing_v1.png";
+    internal static readonly Rect2 ChildhoodPrint = new(142, 42, 781, 933);
     private const float FamilyBookWidth = .220f;
     private const float FamilyBookThickness = .038f;
     private const float FamilyBookDepth = .285f;
@@ -14,7 +16,9 @@ internal partial class ArrivalPersonalProps : Node3D
     // patch between the paper/phone and the front edge. Runtime still verifies
     // triangle support and visible-prop clearance before creating the volume.
     private const float FamilyBookPlacementYawDegrees = 90f;
-    internal const float EnvelopeTargetLift = .06f;
+    internal const float EnvelopeTargetLift = .004f;
+    // Allow 15 mm around the paper without a tall ray box over the tablecloth.
+    private static Vector3 EnvelopeTargetSize(float width, float depth) => new(width + .03f, .02f, depth + .03f);
     private static readonly Vector2 FamilyBookTablePosition = new(.712f, -2.1025f);
 
     internal static IEnumerable<string> FamilyBookResourcePaths()
@@ -36,7 +40,7 @@ internal partial class ArrivalPersonalProps : Node3D
             "res://assets/textures/photobook/backs-v1/s-hand-back.svg",
             "res://assets/textures/photobook/backs-v1/s-photographer-back.svg",
             "res://assets/textures/photobook/p-cellar-front-v1.png",
-            "res://assets/textures/photobook/s-photographer-front-v1.png"
+            JournalUi.SPhotographerFrontImagePath
         })
             if (ResourceLoader.Exists(path)) yield return path;
         foreach (var path in RuralPropMaterials.DynamicResourcePaths(["rubber", "plastic"])) yield return path;
@@ -60,7 +64,7 @@ internal partial class ArrivalPersonalProps : Node3D
         };
         things.AddChild(arrivalPhoto);
         Box(arrivalPhoto, "PhotoPaper", new(.194f, .230f, .004f), Vector3.Zero, "d8cdb2", "paper");
-        var photograph = ResourceLoader.Load<Texture2D>("res://assets/images/arrival_marat_childhood_existing_v1.png")
+        var photograph = ResourceLoader.Load<Texture2D>(ChildhoodPhotoPath)
             ?? throw new InvalidOperationException("The authored arrival photograph has not been packaged.");
         // Keep the untouched archival scan in the reader. The world print maps
         // its paper rectangle, excluding the scanner's black surround.
@@ -71,8 +75,8 @@ internal partial class ArrivalPersonalProps : Node3D
             MaterialOverride = new StandardMaterial3D
             {
                 AlbedoTexture = photograph, Roughness = 1f,
-                Uv1Offset = new(142f / 1024f, 42f / 1024f, 0f),
-                Uv1Scale = new(781f / 1024f, 933f / 1024f, 1f),
+                Uv1Offset = new(ChildhoodPrint.Position.X / 1024f, ChildhoodPrint.Position.Y / 1024f, 0f),
+                Uv1Scale = new(ChildhoodPrint.Size.X / 1024f, ChildhoodPrint.Size.Y / 1024f, 1f),
                 TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
             }
         });
@@ -224,7 +228,7 @@ internal partial class ArrivalPersonalProps : Node3D
             var patchCentre = new Vector3(.67f, clothTop + .044f, edge - .17f);
             var target = house.MakeInteractionBox("PhotoWorldFamilyBookTarget", new(.44f, .086f, .34f),
                 patchCentre, "674b45", "urman.fullgame:interaction/pw-book-handoff",
-                "Положить альбом", rayOnly: true);
+                "Открыть альбом", rayOnly: true);
             target.AddChild(new CollisionShape3D
             {
                 Name = "OpenTablecloth", Position = new Vector3(-.125f, patchCentre.Y, edge - .51f) - patchCentre,
@@ -237,8 +241,19 @@ internal partial class ArrivalPersonalProps : Node3D
                     && tree.GetFirstNodeInGroup("journal_ui") is JournalUi journal)
                 {
                     var session = bridge.SessionIdentity;
-                    if (book.GetNodeOrNull<FamilyBookTablePresence>("PhotoWorldFamilyBookTablePresence") is { } presence
-                        && !await presence.PlaceForArrivalAsync(bridge)) return false;
+                    if (book.GetNodeOrNull<FamilyBookTablePresence>("PhotoWorldFamilyBookTablePresence") is { } presence)
+                    {
+                        // The book is already opening. Don't advertise a second J press as it lands.
+                        presence.AddToGroup("placing_family_book");
+                        try
+                        {
+                            if (!await presence.PlaceForArrivalAsync(bridge)) return false;
+                        }
+                        finally
+                        {
+                            if (GodotObject.IsInstanceValid(presence)) presence.RemoveFromGroup("placing_family_book");
+                        }
+                    }
                     if (!GodotObject.IsInstanceValid(house) || !house.IsInsideTree()
                         || !GodotObject.IsInstanceValid(bridge) || !bridge.IsInsideTree()
                         || !GodotObject.IsInstanceValid(journal) || !journal.IsInsideTree()
@@ -437,13 +452,14 @@ internal partial class ArrivalPersonalProps : Node3D
             && ResourceLoader.Load<Texture2D>(printBackPath) is { } backTexture)
             AddEnvelopePrintFace(print, backTexture, new(.116f, .080f), front: false);
 
-        var envelopeCenter = envelopePosition + Vector3.Up * EnvelopeTargetLift;
-        var source = house.MakeInteractionBox("WaterPhotoSourceTarget", new(.26f, .14f, .24f),
-            envelopeCenter, "cfc4a8", "urman.fullgame:interaction/pw-water-photo-source",
+        var envelopePose = things.Transform * envelope.Transform;
+        var source = house.MakeInteractionBox("WaterPhotoSourceTarget", EnvelopeTargetSize(envelopeWidth, envelopeDepth),
+            envelopePose.Origin + Vector3.Up * EnvelopeTargetLift, "cfc4a8", "urman.fullgame:interaction/pw-water-photo-source",
             "Достать снимок мостков", rayOnly: true);
+        source.Basis = envelopePose.Basis;
         // On a return visit the print is already pulled out. Cover it and the
         // envelope close to the paper so aiming at the cloth beyond them misses.
-        var repeatCenter = things.Transform * envelope.Transform * new Vector3(0f, .012f, .032f);
+        var repeatCenter = envelopePose * new Vector3(0f, .012f, .032f);
         var entry = house.MakeInteractionBox("WaterRiverEntryTarget", new(.30f, .036f, .26f),
             repeatCenter, "8fa694", "urman.fullgame:interaction/pw-enter-river",
             "Снова открыть «Дети у мостков»", rayOnly: true);
@@ -454,14 +470,14 @@ internal partial class ArrivalPersonalProps : Node3D
             dialogueId: "urman.fullgame:dialogue/pw-water-place", rayOnly: true);
         var permission = house.MakeInteractionBox("WaterPhotoPermissionTarget", new(.62f, 1.90f, .46f),
             npcAnchor, "6f6257", "urman.fullgame:interaction/pw-water-photo-permission",
-            "Попросить копию снимка",
+            "Попросить снимок мостков",
             dialogueId: "urman.fullgame:dialogue/pw-water-photo-permission", rayOnly: true);
         // The same әби keeps the later family-file question. Only one of the
         // three boxes at this anchor is projected at a time, so the ray never
         // has to choose between the water chain and the common file.
         var filePermission = house.MakeInteractionBox("CommonFilePermissionTarget", new(.62f, 1.90f, .46f),
             npcAnchor, "6f6257", "urman.fullgame:interaction/pw-common-file-permission",
-            "Попросить разрешённую копию файла Марата",
+            "Спросить про снимок Марата",
             dialogueId: "urman.fullgame:dialogue/pw-common-file-permission", rayOnly: true);
 
         var presence = new WaterChainHomePresence
@@ -527,16 +543,17 @@ internal partial class ArrivalPersonalProps : Node3D
                 ?? throw new InvalidOperationException("The authored P-HOUSE back has not been packaged.");
             AddEnvelopePrintFace(print, backTexture, new(.150f, .100f), front: false);
 
-            var entryTargetPosition = things.Transform * envelope.Transform
-                * new Vector3(0f, .06f, presence.PrintOutLocalZ);
+            var envelopePose = things.Transform * envelope.Transform;
+            var entryTargetPosition = envelopePose * new Vector3(0f, .06f, presence.PrintOutLocalZ);
             house.MakeInteractionBox("HousePhotoEntryTarget", new(.30f, .16f, .26f),
                 entryTargetPosition, "8fa694", "urman.fullgame:interaction/pw-enter-house",
                 "Открыть снимок двора", rayOnly: true);
 
-            var source = house.MakeInteractionBox("HousePhotoSourceTarget", new(.26f, .14f, .24f),
-                envelopePosition + Vector3.Up * EnvelopeTargetLift, "cfc4a8",
+            var source = house.MakeInteractionBox("HousePhotoSourceTarget", EnvelopeTargetSize(envelopeWidth, envelopeDepth),
+                envelopePose.Origin + Vector3.Up * EnvelopeTargetLift, "cfc4a8",
                 "urman.fullgame:interaction/pw-house-photo-source", "Узнать старый снимок собственного двора",
                 rayOnly: true);
+            source.Basis = envelopePose.Basis;
             source.SetPresentationEnabled(false);
             var npcAnchor = StyleBenchmarkInteriorFactory.GulsinaTalkAnchor;
             var homeTalk = house.MakeInteractionBox("FirstWorldHomeTalkTarget", new(.62f, 1.90f, .46f),

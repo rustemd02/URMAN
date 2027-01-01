@@ -114,9 +114,11 @@ public partial class Act1ConnectedWorld
             cell.Lantern(root, shell.ToGlobal(new(door - 1.04f, 2.13f, 4.88f)), outward);
         }
 
-        root.PrepareLights();
-        var hardware = new BoxMesh { Material = new ShaderMaterial { Shader = new Shader { Code = WinterFixtureShader } } };
-        var glow = new QuadMesh { Material = new ShaderMaterial { Shader = new Shader { Code = WinterHaloShader } } };
+        var fixture = new ShaderMaterial { Shader = new Shader { Code = WinterFixtureShader } };
+        var halo = new ShaderMaterial { Shader = new Shader { Code = WinterHaloShader } };
+        root.PrepareLights(fixture, halo);
+        var hardware = new BoxMesh { Material = fixture };
+        var glow = new QuadMesh { Material = halo };
         foreach (var (key, cell) in cells)
         {
             cell.Publish(root, hardware, cell.Parts, $"Fixtures_{key.X}_{key.Y}");
@@ -145,7 +147,8 @@ public partial class Act1ConnectedWorld
         private readonly int[] _target = new int[Capacity];
         private readonly float[] _levels = new float[Capacity];
         private double _elapsed = 1;
-        private float _energy;
+        private float _energy = 2.3f;
+        private ShaderMaterial? _fixture, _halo;
         private Vector3 _previousEye, _lastEye, _lastLead;
         private ulong _cameraId;
         private int _lastLimit;
@@ -161,9 +164,10 @@ public partial class Act1ConnectedWorld
             return points;
         }
 
-        public void PrepareLights()
+        public void PrepareLights(ShaderMaterial? fixture = null, ShaderMaterial? halo = null)
         {
-            _energy = VillageSeason.Summer ? 1.45f : 2.3f;
+            _fixture = fixture;
+            _halo = halo;
             var count = Math.Min(Capacity, _points.Count);
             Array.Fill(_bound, -1);
             Array.Fill(_target, -1);
@@ -173,7 +177,27 @@ public partial class Act1ConnectedWorld
                 AddChild(lamp);
                 _lights.Add(lamp);
             }
+            UpdateDaylight();
             SetProcess(_lights.Count > 0);
+        }
+
+        private void UpdateDaylight()
+        {
+            // The cached arrival street already contains the village_day materials.
+            // Only the full world's row can change zones after it has been built.
+            bool day = VillageSeason.Winter && !VillageSeason.IsNight(
+                GetParent() is Act1ConnectedWorld { ActiveZoneId: "kara_urman_night" });
+            float energy = VillageSeason.Summer ? 1.45f : day ? .28f : 2.3f;
+            if (energy == _energy) return;
+            _fixture?.SetShaderParameter("winter_day", day);
+            _halo?.SetShaderParameter("winter_day", day);
+            for (int i = 0; i < _lights.Count; i++)
+            {
+                _levels[i] *= energy / _energy;
+                _lights[i].LightEnergy = _levels[i];
+                _lights[i].OmniRange = day ? 2.25f : 4.9f;
+            }
+            _energy = energy;
         }
 
         private void SelectLights(Camera3D camera)
@@ -249,6 +273,7 @@ public partial class Act1ConnectedWorld
             if (_elapsed >= .1)
             {
                 if (GetViewport().GetCamera3D() is not { } camera) return;
+                UpdateDaylight();
                 SelectLights(camera);
                 _elapsed = 0;
             }
@@ -375,19 +400,37 @@ public partial class Act1ConnectedWorld
 
     private const string WinterFixtureShader = """
         shader_type spatial;
+        uniform bool winter_day = false;
+        varying vec3 pane;
+        void vertex() {
+            // The same batch contains 94 mm festoon bulbs, 277 mm panes and ironwork.
+            bool lantern = winter_day && COLOR.a > 0.5 && length(MODEL_MATRIX[1].xyz) > 0.2;
+            pane = vec3(abs(NORMAL.x) > 0.5 ? VERTEX.z : VERTEX.x, VERTEX.y, lantern ? 1.0 : 0.0);
+        }
         void fragment() {
             ALBEDO = COLOR.rgb;
             EMISSION = COLOR.rgb * COLOR.a * 4.4;
             ROUGHNESS = 0.64;
+            if (pane.z > 0.5) {
+                // Frosted amber glass, with the brightest part behind the centre of each face.
+                vec2 d = pane.xy * vec2(5.2, 2.9);
+                ALBEDO = vec3(0.028, 0.016, 0.007);
+                SPECULAR = 0.1;
+                EMISSION = vec3(0.26, 0.12, 0.032) + vec3(1.46, 0.91, 0.33) * exp(-dot(d, d));
+            }
         }
         """;
 
     private const string WinterHaloShader = """
         shader_type spatial;
         render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+        uniform bool winter_day = false;
+        varying flat float day_lantern;
         void vertex() {
             vec3 centre = MODELVIEW_MATRIX[3].xyz;
-            POSITION = PROJECTION_MATRIX * vec4(centre + vec3(VERTEX.xy, 0.0) * length(MODEL_MATRIX[0].xyz), 1.0);
+            float size = length(MODEL_MATRIX[0].xyz);
+            day_lantern = winter_day && size > 1.0 ? 1.0 : 0.0;
+            POSITION = PROJECTION_MATRIX * vec4(centre + vec3(VERTEX.xy, 0.0) * mix(size, 0.56, day_lantern), 1.0);
         }
         void fragment() {
             vec2 p = abs(floor((UV - 0.5) * 25.0 + 0.5) / 12.5);
@@ -395,6 +438,10 @@ public partial class Act1ConnectedWorld
             float star = (1.0 - step(0.06, min(p.x, p.y))) * max(0.0, 1.0 - r * 2.6);
             ALBEDO = COLOR.rgb;
             ALPHA = 0.48 * max(0.0, exp(-5.5 * r) - 0.005) + 0.22 * star;
+            if (day_lantern > 0.5) {
+                vec2 d = UV - 0.5;
+                ALPHA = 0.12 * exp(-22.0 * dot(d, d));
+            }
         }
         """;
 }

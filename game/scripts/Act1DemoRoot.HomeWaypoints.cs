@@ -9,6 +9,7 @@ public partial class Act1DemoRoot
 {
     private const float StairDoorZ = StairStart + StairWidth * .5f;
     private const float UpperFloor = Storey + .05f;
+    private const float LobbyClearance = .40f; // 35 cm capsule plus room to turn past the jamb
     private const int StairFoot = 6, StairHead = 9, BedroomTurn = 13;
 
     // Standing points in house_old_pc. The same passage works in reverse
@@ -86,10 +87,11 @@ public partial class Act1DemoRoot
     }
 
     private static bool TryGetHomeStoreyWaypoint(Node3D home, Vector3 player, Node3D target,
-        out Vector3 waypoint, out string label)
+        out Vector3 waypoint, out string label, out float? routeDistance)
     {
         waypoint = default;
         label = string.Empty;
+        routeDistance = null;
         var feet = home.ToLocal(player);
         var goal = home.ToLocal(target.GlobalPosition);
         var bedroom = goal.Y >= Storey && goal.Y < Loft && goal.X < .08f && goal.Z < -3.25f;
@@ -162,6 +164,15 @@ public partial class Act1DemoRoot
             var inLobby = feet.X < LobbyEast && feet.Z > LobbyBack;
             var offset = Mathf.Abs(feet.X - LobbyAxis);
             var inOpening = offset < LobbyPassage * .5f && feet.Z > walk[0].Z + .12f;
+            // Beside the chest, the nearest leg points diagonally through
+            // SeniReturn. Follow the wall back to the carpet until the whole
+            // capsule clears the near face of the 12 cm partition.
+            if (exit && feet.X >= LobbyEast && feet.X < walk[1].X && feet.Z > LobbyBack - .06f - LobbyClearance)
+            {
+                waypoint = home.ToGlobal(walk[0] with { X = feet.X });
+                label = "К выходу из дома";
+                return true;
+            }
             var carryingAlbum = target.Name == "PhotoWorldFamilyBookTarget";
             if (carryingAlbum && inOpening && !inLobby)
             {
@@ -202,7 +213,7 @@ public partial class Act1DemoRoot
                         && Clears(StyleBenchmarkInteriorFactory.FamilyChairAnchor)) return false;
                     label = "К столу";
                 }
-                else label = "Пройдите в зал";
+                else label = target.Name == "MansurNpc" ? "К бабаю" : "Пройдите в зал";
                 waypoint = home.ToGlobal(walk[1]);
                 return true;
             }
@@ -214,10 +225,18 @@ public partial class Act1DemoRoot
                 // Check the line to the door where it crosses the jamb. On a
                 // diagonal approach the player's current X can still be outside.
                 var jambX = Mathf.Lerp(feet.X, goal.X, (LobbyBack - feet.Z) / (goal.Z - feet.Z));
-                atLobby |= Mathf.Abs(jambX - LobbyAxis) <= LobbyPassage * .5f - .35f;
+                atLobby |= Mathf.Abs(jambX - LobbyAxis) <= LobbyPassage * .5f - LobbyClearance;
             }
             if (!bedroom && (feet.Z < 1.5f || feet.X < .55f)
-                && (!exit || atLobby || (feet.Z < 0f && feet.X < walk[1].X))) return false;
+                && (!exit || atLobby || (feet.Z < 0f && feet.X < walk[1].X)))
+            {
+                if (!exit) return false;
+                // Keep the same door destination while the authored interior
+                // route hands over from the hall to the final approach.
+                waypoint = target.GlobalPosition;
+                label = "К выходу из дома";
+                return true;
+            }
             if (bedroom && feet.Z < 1.55f && HomeStairAisle(feet) is { } aisle)
             {
                 label = "К лестнице наверх";
@@ -247,11 +266,57 @@ public partial class Act1DemoRoot
         // Step past a reached corner in the intended direction, even at
         // the shared endpoint of two legs or following a mid-flight load.
         if (remaining < .17f && closest < .27f * .27f) next += bedroom ? 1 : -1;
-        if (next < 0 || next >= walk.Count || (bedroom && !pc && next == walk.Count - 1)) return false;
+        if (next < 0 || next >= walk.Count || (bedroom && !pc && next == walk.Count - 1))
+        {
+            if (!exit) return false;
+            waypoint = target.GlobalPosition;
+            label = "К выходу из дома";
+            return true;
+        }
         label = upstairs
             ? !bedroom ? "К лестнице вниз" : next <= BedroomTurn + 1 ? "В спальню" : pc ? "К компьютеру" : "К полке"
             : bedroom ? "К лестнице наверх" : exit ? "К выходу из дома" : "Пройдите в зал";
+        if (exit && !upstairs) routeDistance = HomeExitRouteDistance(feet, goal, walk);
         waypoint = home.ToGlobal(walk[next]);
         return true;
+    }
+
+    private static float HomeExitRouteDistance(Vector3 feet, Vector3 goal, IReadOnlyList<Vector3> walk)
+    {
+        // Once the player has reached the entrance lobby, the exit is directly
+        // ahead of the same doorway route. Projecting back to HomePcWalk[0]
+        // first adds a false detour through the hall (the door can read 6 m
+        // while it is already in reach).
+        var lobbyOffset = Mathf.Abs(feet.X - LobbyAxis);
+        var inLobby = feet.X < LobbyEast && feet.Z > LobbyBack;
+        var atLobby = lobbyOffset < .30f || inLobby;
+        if (feet.Z >= walk[0].Z - .3f && feet.Z <= LobbyBack && goal.Z > LobbyBack)
+        {
+            var jambX = Mathf.Lerp(feet.X, goal.X, (LobbyBack - feet.Z) / (goal.Z - feet.Z));
+            atLobby |= Mathf.Abs(jambX - LobbyAxis) <= LobbyPassage * .5f - LobbyClearance;
+        }
+        if (feet.Y < Storey * .5f && (feet.Z < 1.5f || feet.X < .55f)
+            && (atLobby || (feet.Z < 0f && feet.X < walk[1].X)))
+            return feet.DistanceTo(goal);
+
+        var closest = float.PositiveInfinity;
+        var remaining = float.PositiveInfinity;
+        for (var i = 0; i < walk.Count - 1; i++)
+        {
+            var leg = walk[i + 1] - walk[i];
+            var t = Mathf.Clamp((feet - walk[i]).Dot(leg) / leg.LengthSquared(), 0f, 1f);
+            var point = walk[i] + leg * t;
+            var distance = feet.DistanceTo(point);
+            if (distance >= closest) continue;
+
+            closest = distance;
+            var alongToLobby = t * leg.Length();
+            for (var previous = i - 1; previous >= 0; previous--)
+                alongToLobby += walk[previous + 1].DistanceTo(walk[previous]);
+            remaining = distance + alongToLobby
+                + walk[0].DistanceTo(StyleBenchmarkInteriorFactory.Entry)
+                + StyleBenchmarkInteriorFactory.Entry.DistanceTo(goal);
+        }
+        return remaining;
     }
 }

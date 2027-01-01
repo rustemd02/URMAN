@@ -23,6 +23,7 @@ public partial class AmbientAudioDirector : Node
     private readonly AudioStreamPlayer[] _players = new AudioStreamPlayer[2];
     private readonly string?[] _recordings = new string?[2];
     private Tween? _crossfadeTween;
+    private LoadingScreenUi? _houseWindow;
     private Tween? _voiceDuckTween;
     private float _activeStemVolumeDb = TargetVolumeDb;
     private bool _bedEnabled = true;
@@ -130,6 +131,7 @@ public partial class AmbientAudioDirector : Node
         }
 
         _lifecycleReady = false;
+        _houseWindow = null;
         _crossfadeTween?.Kill();
         _voiceDuckTween?.Kill();
         RemoveEffects(ExteriorBuses, _wallFilter, _wallLevel);
@@ -173,7 +175,7 @@ public partial class AmbientAudioDirector : Node
 
         // Never fight an authored fade: crossfades and the panel's on/off
         // toggle own the volume while they run.
-        if (_crossfadeTween?.IsValid() == true)
+        if (_houseWindow is not null || _crossfadeTween?.IsValid() == true)
         {
             return;
         }
@@ -238,6 +240,7 @@ public partial class AmbientAudioDirector : Node
 
     public void StopForEnding()
     {
+        _houseWindow = null;
         _crossfadeTween?.Kill();
         foreach (var player in _players) ReleasePlayer(player);
         _activePlayerIndex = -1;
@@ -387,7 +390,51 @@ public partial class AmbientAudioDirector : Node
         return CurrentZoneId == zoneId && CurrentStemId == stemId;
     }
 
-    private void ApplyZone(string zoneId, string? subKey)
+    internal void LeadHouseWind(LoadingScreenUi print, JsonElement snapshot)
+    {
+        // The window leads only to the outdoor winter yard. Older mismatched
+        // tickets still go through the ordinary restoration path unchanged.
+        if (_headless || !_lifecycleReady || !VillageSeason.Winter
+            || !snapshot.TryGetProperty("zoneId", out var zone) || zone.ValueKind != JsonValueKind.String || !zone.ValueEquals("village_day")
+            || !snapshot.TryGetProperty("physicalSheltered", out var shelter) || shelter.ValueKind != JsonValueKind.False
+            || !snapshot.TryGetProperty("stemId", out var stem) || stem.ValueKind != JsonValueKind.String
+            || !snapshot.TryGetProperty("spawnPointId", out var spawn) || spawn.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)
+            || !_stemsByZone.TryGetValue("village_day@from_house", out var yard)
+            || !_stemsByZone.TryGetValue(ResolveBedKey("village_day", spawn.GetString()), out var saved)
+            || !stem.ValueEquals(saved.Id) || saved.File != yard.File) return;
+
+        LeadWinterWind(print, W03Controller.CourtyardAmbienceZoneId, "from_house");
+    }
+
+    internal void LeadBankWind(LoadingScreenUi print, RuntimeBridge bridge)
+    {
+        const string bank = "urman.fullgame:scene/pw-bank-approach";
+        if (CurrentZoneId != "photoworld_common" || bridge.ActiveSceneId != bank
+            || bridge.SessionIdentity is not { } session) return;
+        LeadWinterWind(print, "photoworld_common", "pw-bank-approach",
+            () => IsInstanceValid(bridge) && !bridge.IsQueuedForDeletion()
+                && ReferenceEquals(session, bridge.SessionIdentity) && bridge.ActiveSceneId == bank);
+    }
+
+    private void LeadWinterWind(LoadingScreenUi print, string summerZone, string spawn, Func<bool>? stillReturning = null)
+    {
+        if (_headless || !_lifecycleReady || !VillageSeason.Winter
+            || !_stemsByZone.TryGetValue(ResolveBedKey("village_day", spawn), out var winter)) return;
+        // The lamp or spread has come into view. A faster load removes this
+        // tween with the print, or has already handed the bed to the village.
+        var lead = print.CreateTween();
+        lead.TweenInterval(15d * .63);
+        lead.TweenCallback(Callable.From(() =>
+        {
+            if (!IsInstanceValid(this) || !_lifecycleReady || print.IsQueuedForDeletion()
+                || !VillageSeason.Winter || !_bedEnabled || _physicalShelter || _houseWindow is not null
+                || CurrentZoneId != summerZone || stillReturning?.Invoke() == false
+                || GetActivePlayer() is not { Playing: true } || CurrentStreamPath == winter.File) return;
+            ApplyZone("village_day", spawn, print);
+        }));
+    }
+
+    private void ApplyZone(string zoneId, string? subKey, LoadingScreenUi? window = null)
     {
         var bedKey = _physicalShelter ? ResolveBedKey("house_old_pc", null) : ResolveBedKey(zoneId, subKey);
         if (!_stemsByZone.TryGetValue(bedKey, out var stem))
@@ -409,6 +456,10 @@ public partial class AmbientAudioDirector : Node
         var index = continuing ? _activePlayerIndex : _activePlayerIndex < 0 ? 0 : 1 - _activePlayerIndex;
         var incoming = GetPlayer(index);
         if (incoming is null) return;
+        var claimWind = _houseWindow is not null && zoneId == "village_day"
+            && (CurrentZoneId, subKey) is (W03Controller.CourtyardAmbienceZoneId, "from_house")
+                or ("photoworld_common", "pw-bank-approach")
+            && incoming.Playing && _recordings[index] == path;
         // A quick step back through a doorway can reverse a running fade.
         // Reuse both playheads, including the one still fading out.
         if (!incoming.Playing || _recordings[index] != path)
@@ -430,6 +481,19 @@ public partial class AmbientAudioDirector : Node
             active.Bus = AudioSettingsService.OutdoorBus;
         incoming.Bus = !interior && _shelterMix > 0f
             ? AudioSettingsService.OutdoorBus : AudioSettingsService.AmbienceBus;
+        if (window is not null)
+        {
+            if (active is null || !incoming.Playing) return;
+            // Keep the summer playhead and the visit's logical stem intact
+            // until the actual spawn claims this same second player.
+            FadeBed(incoming, active, window, gain);
+            window.TreeExiting += () =>
+            {
+                if (_lifecycleReady && ReferenceEquals(_houseWindow, window))
+                    FadeBed(active, incoming);
+            };
+            return;
+        }
         _activeStemVolumeDb = gain;
         var transition = active?.Playing == true;
         CurrentZoneId = zoneId;
@@ -443,6 +507,14 @@ public partial class AmbientAudioDirector : Node
         SetMeta("activePlayerIndex", index);
         SetMeta("ambientTransition", transition ? "crossfade" : "initial-or-headless");
         SetMeta("ambientStatus", _headless ? "godot-audiostream-ready-headless" : "godot-audiostream-playing");
+        if (claimWind)
+        {
+            // A fast build can finish mid-dissolve. Let that envelope finish
+            // at its original speed rather than starting a second transition.
+            _houseWindow = null;
+            if (_crossfadeTween?.IsValid() != true) ReleasePlayer(active);
+            return;
+        }
         FadeBed(incoming, GetPlayer(1 - index));
     }
 
@@ -461,10 +533,12 @@ public partial class AmbientAudioDirector : Node
         return (summer.File, summer.VolumeDb - (yard ? 3f : 1f));
     }
 
-    private void FadeBed(AudioStreamPlayer incoming, AudioStreamPlayer? outgoing)
+    private void FadeBed(AudioStreamPlayer incoming, AudioStreamPlayer? outgoing,
+        LoadingScreenUi? window = null, float windowGain = MutedVolumeDb)
     {
         _crossfadeTween?.Kill();
-        var target = BedTargetDb;
+        _houseWindow = window;
+        var target = window is null ? BedTargetDb : windowGain;
         if (_headless || !incoming.Playing)
         {
             incoming.VolumeDb = target;
@@ -487,8 +561,11 @@ public partial class AmbientAudioDirector : Node
             incoming.VolumeDb = Gain(Mathf.Lerp(start, end, mix));
             if (outgoing?.Playing == true)
                 outgoing.VolumeDb = Gain(Mathf.Lerp(old, floor, mix));
-        }), 0f, 1f, CrossfadeDurationSeconds);
-        _crossfadeTween.TweenCallback(Callable.From(() => ReleasePlayer(outgoing)));
+        }), 0f, 1f, window is null ? CrossfadeDurationSeconds : 15d * (.98 - .63));
+        _crossfadeTween.TweenCallback(Callable.From(() =>
+        {
+            if (_houseWindow is null) ReleasePlayer(outgoing);
+        }));
     }
 
     private static bool UsesWeatherBreath(string stemId) => stemId is

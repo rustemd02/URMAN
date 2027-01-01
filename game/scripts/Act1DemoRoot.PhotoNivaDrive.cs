@@ -30,6 +30,7 @@ public partial class Act1DemoRoot
     private const float PhotoNivaTitleSeconds = 4.65f;
 
     private bool _photoNivaVoiceStarted;
+    private bool _photoNivaWakeCaptionPending;
     private double _photoNivaWakeVoiceEnds;
     private bool _photoNivaDriving;
     private float _photoNivaDriveElapsed;
@@ -117,6 +118,7 @@ public partial class Act1DemoRoot
         _photoNivaVillageStarted = false;
         _photoNivaVillageDistance = _photoNivaVillageLength = 0f;
         Array.Clear(_photoNivaBeat);
+        _photoNivaDreamReplyUntil = -1;
         _photoNivaWoke = false;
         _photoNivaWokeAt = 0f;
         _photoNivaPhotoInspected = _photoNivaPhotoShown = false;
@@ -188,6 +190,8 @@ public partial class Act1DemoRoot
         // Reveal the driver while the distant call becomes his voice.
         // Only the next line waits for the sound blend to finish.
         _photoNivaVoiceStarted = false;
+        _photoNivaWakeCaptionPending = false;
+        _photoNivaWakeVoiceEnds = 0;
         _photoNivaNextBarkReady = double.PositiveInfinity;
         if (!PrologueDreamCut.MorphActive) StartPhotoNivaWakeVoice();
         HideRouteCue();
@@ -224,7 +228,9 @@ public partial class Act1DemoRoot
         var card = new Control { Name = "TitleCard", MouseFilter = Control.MouseFilterEnum.Ignore, Modulate = new Color(1, 1, 1, 0) };
         card.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         var scale = _player?.Accessibility.TextScale ?? 1f;
-        const float titleTop = .116f;
+        // The dashboard stays dark through the roll-in. Leave the skyline,
+        // mirror and first view down Tukaya clear above the chapter.
+        var titleTop = .615f - .12f * Mathf.Max(0f, (float)scale - 1f);
         var title = new Label
         {
             Name = "Title", Text = "Возвращение", HorizontalAlignment = HorizontalAlignment.Center,
@@ -340,6 +346,7 @@ public partial class Act1DemoRoot
         if (_photoNivaJourneyCut < 0f)
         {
             UpdatePhotoNivaWake(t);
+            if (_photoNivaLanguageActive) UpdatePhotoNivaLanguage(t, talking);
             UpdatePhotoNivaEvidence(delta);
         }
         if (_photoNivaTitleClock >= 0f) _photoNivaTitleClock += delta;
@@ -388,7 +395,8 @@ public partial class Act1DemoRoot
                 SpinRideWheels(visual, before);
                 TickPhotoNivaRoad(delta);
                 if (_photoNivaApproachDistance > d) UpdatePhotoNivaCabinLight(road, delta);
-                UpdatePhotoNivaRoadBeats(road, visual, remaining, t);
+                road.UpdatePassengerSky(t, _photoNivaApproachDistance, _photoNivaPlayer?.ReducedMotion == true);
+                if (_photoNivaJourneyCut < 0f) UpdatePhotoNivaRoadBeats(road, visual, remaining, t);
             }
             if (_photoNivaApproachDistance >= PhotoNivaApproachLength)
             {
@@ -412,7 +420,7 @@ public partial class Act1DemoRoot
             FadePhotoNivaCabinLight((_photoNivaVillageLength - _photoNivaVillageDistance) / 3f);
             // Let the last line at the gate finish before the conversation opens.
             if (_photoNivaVillageDistance >= _photoNivaVillageLength && t >= _photoNivaNextBarkReady
-                && _photoNivaEvidenceClock < 0f)
+                && _photoNivaEvidenceClock < 0f && !_photoNivaLanguageActive)
             {
                 if (PhotoNivaGatePending)
                 {
@@ -480,26 +488,31 @@ public partial class Act1DemoRoot
                 Mathf.SmoothStep(0f, 1f, _photoNivaPrintFocus));
     }
 
+    // A reply begun at the treeline may finish after the car enters the village.
+    private void UpdatePhotoNivaLanguage(float t, bool talking)
+    {
+        // Development captures have nobody to answer: the question is shown, then let go.
+        if (talking && PhotoNivaUnattended && t > _photoNivaLanguageOpenedAt + 7f)
+            (GetTree().GetFirstNodeInGroup("dialogue_ui") as DialogueUi)?.CloseIfDialogue(PrologueRideDialogue);
+        if (talking || t < _photoNivaLanguageOpenedAt + .6f || !_photoNivaLanguageWrite.IsCompleted) return;
+        // Esc only ends the offer; an answer has already been written by its own checkpoint.
+        var saved = FinishPhotoNivaLanguageChoice();
+        if (saved && _bridge?.NivaLanguageReply is { } reply)
+        {
+            var seconds = Math.Clamp(reply.Length / 18.0, 2.2, 5.2);
+            ShowPrologueCaption("Мансур бабай: " + reply, seconds);
+            _photoNivaNextBarkReady = t + seconds + .2;
+        }
+        else _photoNivaNextBarkReady = saved ? t : t + 4;
+    }
+
     /// <summary>The road, in the order it happens. Each beat fires once; babai never talks over himself.</summary>
     private void UpdatePhotoNivaRoadBeats(PrologueApproachRoad road, VehicleVisualFactory.Visual visual, float remaining, float t)
     {
         var talking = PhotoNivaDialogueOpen;
         var ready = _photoNivaWoke && !talking && _photoNivaEvidenceClock < 0f && t >= _photoNivaNextBarkReady;
         if (PhotoNivaOnce(0, _photoNivaWoke && t >= _photoNivaWokeAt + 2.2f)) StartRideRadio();
-        // This question opens only when the player deliberately addresses babai.
-        if (_photoNivaLanguageActive && _photoNivaBeat[0])
-        {
-            // Development captures have nobody to answer: the question is shown, then let go.
-            if (talking && PhotoNivaUnattended && t > _photoNivaLanguageOpenedAt + 7f)
-                (GetTree().GetFirstNodeInGroup("dialogue_ui") as DialogueUi)?.CloseIfDialogue(PrologueRideDialogue);
-            if (talking || t < _photoNivaLanguageOpenedAt + .6f || !_photoNivaLanguageWrite.IsCompleted) return;
-            // Esc only ends the offer; an answer has already been written by its own checkpoint.
-            var saved = FinishPhotoNivaLanguageChoice();
-            if (saved && _bridge is { HasNivaLanguageResponse: true })
-                ShowPrologueCaption("Мансур бабай: «Хорошо, улым».", 2.2);
-            _photoNivaNextBarkReady = t + (saved ? 2.5 : 4);
-            return;
-        }
+        if (_photoNivaLanguageActive) return;
         // The short ride also gets the echo. Never start the receiver again
         // over a player-initiated conversation about the photograph.
         if (!_photoNivaPhotoInspected && !talking && _photoNivaVoiceStarted && _rideRadio is not null
@@ -512,12 +525,26 @@ public partial class Act1DemoRoot
         if (figure is { Visible: true })
         {
             var gap = visual.Root.GlobalPosition.DistanceTo(figure.GlobalPosition);
-            var watched = _rideCamera is { } camera
-                && (-camera.GlobalBasis.Z).Dot((figure.GlobalPosition - camera.GlobalPosition).Normalized()) > .94f;
-            if (ready && _photoNivaEvidenceClock < 0f && PhotoNivaOnce(4, watched && gap < 62f))
+            var watched = _rideLookManual && _rideCamera is { } camera
+                && (-camera.GlobalBasis.Z).Dot((figure.GlobalPosition - camera.GlobalPosition).Normalized()) > .985f;
+            if (ready && !_photoNivaArrivalRequested && PhotoNivaOnce(4, watched && gap is > 23f and < 53f))
                 _photoNivaNextBarkReady = t + RideBark(_bridge, "prologue-ride-bark-forest") + .7;
-            if (gap < 30f) figure.Visible = false;
+            road.PassEdgeFigure(gap, _photoNivaPlayer?.ReducedMotion == true);
         }
+
+        // The figure has just slipped out of view. Leave the answer to the passenger.
+        if (ready && !_photoNivaBeat[4] && !_photoNivaPhotoInspected && !_photoNivaArrivalRequested
+            && !_photoNivaLanguageActive && !CanOfferPhotoNivaLanguage && _bridge is { } driver
+            && PhotoNivaOnce(1, _photoNivaApproachDistance - PhotoNivaFieldBeforeForest is >= 17f and < 46f))
+        {
+            var level = driver.TatarLanguageLevel;
+            var duration = PrologueVoice.PlayText(this, "ride-dream", level);
+            if (duration <= 0 || _photoNivaPlayer is { Accessibility.Subtitles: true })
+                ShowPrologueCaption(level == "fluent" ? "Мансур бабай: «Төшеңә нәрсә керде?»" : "Мансур бабай: «Что приснилось?»", 2.5);
+            _photoNivaNextBarkReady = t + Math.Max(2.5, duration);
+            _photoNivaDreamReplyUntil = _photoNivaNextBarkReady + 7;
+        }
+
         // Keep the chapter on the distant road. A passenger studying the
         // print gets it at the existing cut to the gate instead.
         if (!PhotoNivaGatePending && (!_photoNivaPhotoInspected || _photoNivaBookClosedForHome) && !talking
@@ -551,17 +578,30 @@ public partial class Act1DemoRoot
     // ---- Waking ---------------------------------------------------------------------------
 
     // The voice leads the image. Leave the first blink free of overlay text.
-    private void StartPhotoNivaWakeVoice()
+    private void StartPhotoNivaWakeVoice(bool afterCall = false)
     {
         _photoNivaVoiceStarted = true;
-        var waking = PrologueVoice.PlayClip(this, "forest-wake-v2");
+        // Mansur already called his name in the dream. Join this take in
+        // the breath before «Уян», keeping the full greeting on a cold start.
+        var waking = PrologueVoice.PlayClip(this, "forest-wake-v2", afterCall ? 5.22f : 0f, 8.74,
+            out _photoNivaWakeCaptionPending);
         _photoNivaWakeVoiceEnds = _photoNivaDriveElapsed + waking;
         _photoNivaNextBarkReady = _photoNivaWakeVoiceEnds + 3.2;
     }
 
     private void UpdatePhotoNivaWake(float t)
     {
-        if (!_photoNivaVoiceStarted && !PrologueDreamCut.MorphActive) StartPhotoNivaWakeVoice();
+        // Only a live voice hand-off deferred playback in BeginPhotoNivaDrive.
+        if (!_photoNivaVoiceStarted && !PrologueDreamCut.MorphActive)
+            StartPhotoNivaWakeVoice(afterCall: _photoNivaSession is { } session && IsCurrentPhotoNivaArrival(session));
+        if (_photoNivaWakeCaptionPending && t >= PhotoNivaFirstBlink + .4f)
+        {
+            _photoNivaWakeCaptionPending = false;
+            if (_photoNivaPlayer is { Accessibility.Subtitles: true } passenger && t < _photoNivaWakeVoiceEnds)
+                ShowPrologueCaption(passenger.TatarLanguageLevel == "fluent"
+                    ? "Мансур бабай: «Уян. Килеп җитәбез»"
+                    : "Мансур бабай: «Проснись. Уже подъезжаем»", _photoNivaWakeVoiceEnds - t);
+        }
         if (_prologueBlackout is { } blackout)
         {
             // Two lids: a first heavy blink, a second, and the cabin stays.

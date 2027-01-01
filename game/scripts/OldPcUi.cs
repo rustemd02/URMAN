@@ -68,6 +68,8 @@ public partial class OldPcUi : CanvasLayer, IAccessibilitySettingsTarget
     }
 
     private AudioStreamPlayer? _foley;
+    private Camera3D? _printView;
+    private FirstPersonController? _printViewer;
 
     private void PlayFoley(string sample) => UiFoley.Play(_foley, sample);
 
@@ -91,6 +93,7 @@ public partial class OldPcUi : CanvasLayer, IAccessibilitySettingsTarget
 
     public override void _ExitTree()
     {
+        EndPrintView();
         if (_bridge is not null) _bridge.RuntimeStateChanged -= OnRuntimeStateChanged;
         // AUDIO-010 hygiene: release the foley stream before teardown so a
         // still-playing sample cannot leak renderer resources at exit.
@@ -118,6 +121,7 @@ public partial class OldPcUi : CanvasLayer, IAccessibilitySettingsTarget
 
     public void Open(RuntimeBridge bridge)
     {
+        EndPrintView();
         _readerVersion++;
         _excerpts.Clear();
         if (_bridge is not null) _bridge.RuntimeStateChanged -= OnRuntimeStateChanged;
@@ -132,7 +136,7 @@ public partial class OldPcUi : CanvasLayer, IAccessibilitySettingsTarget
         _activeDocumentId = null;
         _images.SetImages(null);
         _documentTitle.Text = "АРХИВ КАРА-УРМАНА";
-        _reader.Text = "Введите слово или выберите запись слева. ✓ — запись уже открывали. Закрытые записи появятся после связанной улики или понятого татарского слова.";
+        _reader.Text = "Выберите запись слева или введите слово для поиска.";
         _status.Text = "Локальный архив · Кара-Урман";
         _save.Disabled = true;
         _query.Text = bridge.OldPcState().GetProperty("query").GetString() ?? string.Empty;
@@ -318,8 +322,44 @@ public partial class OldPcUi : CanvasLayer, IAccessibilitySettingsTarget
         }
     }
 
+    // Keep the computer's modal ownership until the sheet lands or the player skips the shot.
+    internal void ShowPrintTray(RuntimeBridge bridge, Node3D printer)
+    {
+        var familyPhoto = _focusedWindow == "files" && _desktop.Folder == "family" && _familyShownFile == "marat-file";
+        if (_bridge != bridge || !_screen.IsVisibleInTree() || (_focusedWindow != "notepad" && !familyPhoto)
+            || !ReferenceEquals(_desktopSession, bridge.SessionIdentity)
+            || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
+            || player.OpenReplyView(printer, .42f) is not { } view) return;
+
+        _printViewer = player;
+        _printView = view;
+        _screen.Hide();
+        Input.MouseMode = Input.MouseModeEnum.Hidden;
+        view.Position = new(0f, .256f, .324f);
+        view.LookAt(printer.ToGlobal(new(0f, .05f, .21f)));
+        view.Fov = 34f;
+        var shot = CreateTween();
+        if (!_accessibility.ReducedMotion)
+        {
+            var close = view.Position;
+            view.Position += view.Basis.Z * .12f;
+            shot.TweenProperty(view, "position", close, 2.4).SetTrans(Tween.TransitionType.Sine);
+        }
+        shot.TweenInterval(_accessibility.ReducedMotion ? 3.8 : 1.4);
+        shot.TweenCallback(Callable.From(() => { if (_printView == view) Close(); }));
+    }
+
+    private void EndPrintView()
+    {
+        if (_printViewer is { } player && IsInstanceValid(player)) player.CloseReplyView(_printView);
+        else if (IsInstanceValid(_printView)) _printView!.QueueFree();
+        _printView = null;
+        _printViewer = null;
+    }
+
     private void Close()
     {
+        EndPrintView();
         PersistDesktop();
         _browserVersion++;
         _pictureVersion++;

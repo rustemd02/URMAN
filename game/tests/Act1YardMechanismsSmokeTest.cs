@@ -57,13 +57,16 @@ public partial class Act1YardMechanismsSmokeTest : Node
             var frost = Mechanism("window-thaw");
             await Approach(frost);
             await Press("interact");
-            Require(!frost.Solved, "empty hand does not thaw the window");
+            Require(frost.Solved && frost.CollisionLayer == 0, "an empty hand clears the frost");
             await Take("carry-cloth");
-            await Approach(frost);
+            var cupboard = Mechanism("cabinet-thaw");
+            await Approach(cupboard);
             await Press("interact");
-            Require(!frost.Solved && !Item("carry-cloth").IsWarm, "cold cloth explains refusal without an effect");
-            await Capture("01_cold_cloth_refusal");
+            Require(cupboard.Solved && !Item("carry-cloth").IsWarm, "the latch also opens with a dry cloth");
+            await Capture("01_cleared_window_open_cabinet");
 
+            await Load("yard-mechanisms-pristine", false);
+            await Take("carry-cloth");
             await Act1ArrivalFlowProof.CompleteAsync(this, _bridge);
             Require(await _bridge.DispatchInteractionAsync("urman.chapter1:interaction/arrival-enter-house"), "ordinary house entry gate");
             _demo.DemoMain.SwitchZone("house_old_pc", "entry");
@@ -109,7 +112,6 @@ public partial class Act1YardMechanismsSmokeTest : Node
             Require(Item("carry-lantern").LightOn, "mapped lamp switch works while aiming at the glass");
             await Press("interact");
             Require(glass.Solved, "actual lit unobstructed lamp reveals the repair detail");
-            var cupboard = Mechanism("cabinet-thaw");
             await Approach(cupboard);
             await Press("interact");
             Require(!cupboard.Solved, "light does not melt the frozen latch");

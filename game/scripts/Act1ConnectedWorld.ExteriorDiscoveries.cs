@@ -11,18 +11,14 @@ public partial class Act1ConnectedWorld
     private Action? _fitArrivalWell;
     private static readonly Vector3 WellDetailSize = new(.46f, .52f, .40f);
     private static readonly Vector3 SignFaceSize = new(1.31f, .48f, .23f);
-    private Node3D? _mainStreetSignBoard;
-    private Node3D? _mainStreetSignReverseSide;
-    private InteractionTarget? _mainStreetSignTarget;
+    private Node3D? _chapterSignBoard;
     private bool? _arrivalBenchFound;
     private InteractionTarget? _benchStart;
     private Tween? _benchRun;
     private Label3D? _benchFinish;
     private float _benchBest = float.PositiveInfinity;
     private bool? _arrivalWellFound;
-    private bool? _mainStreetSignFound;
     private Tween? _arrivalWellMittenTurn;
-    private Tween? _mainStreetSignTurn;
     private StaticBody3D? _arrivalDiscoveryCollision;
 
     private void BuildAct1ExteriorDiscoveries(Node3D? streetWell = null)
@@ -41,7 +37,7 @@ public partial class Act1ConnectedWorld
         var signFoot = new Vector3(signX, AgentBAct1HeightField.CollisionGround(signX, signZ), signZ);
         BuildArrivalBenchDiscovery(arrival, benchGround);
         if (handle is not null) BuildArrivalWellDiscovery(mainStreet, village, handle);
-        BuildMainStreetSignDiscovery(mainStreet, signFoot);
+        BuildMainStreetSignDiscovery(mainStreet, village, signFoot);
         _arrivalDiscoveryCollision = new StaticBody3D { Name = "ArrivalDiscoveryCollision" };
         // These contacts and their props already use the final street frame.
         _arrivalDiscoveryCollision.SetMeta("babaiRelocated", true);
@@ -66,17 +62,6 @@ public partial class Act1ConnectedWorld
         _benchStart.PresentationRepeatAvailable = () => _arrivalBenchFound == true
             && ActiveZoneId == "village_day" && IsInstanceValid(_babaiYardSideGatePivot);
         _benchStart.PresentationRepeat = StartBenchRun;
-        var board = _mainStreetSignBoard!;
-        var face = board.GetNode<MeshInstance3D>("BoardFace");
-        // The authored action still records the word. Leave the turning board in view.
-        var sign = DiscoveryTarget(village, "main-street-sign-reverse", SignFaceSize,
-            village.ToLocal(board.GlobalPosition), journal: false);
-        _mainStreetSignTarget = sign;
-        sign.GlobalBasis = board.GlobalBasis;
-        // The fixed target's +Z faces the street both before and after the board turns.
-        sign.PresentationGate = () => GetViewport().GetCamera3D() is { } camera
-            && camera.GlobalPosition.X > BabaiFenceX && ObservationMeshPresent(face, camera)
-            && sign.ToLocal(camera.GlobalPosition).Normalized().Z > .25f;
     }
 
     private void EndBenchRun()
@@ -234,7 +219,7 @@ public partial class Act1ConnectedWorld
 
     private const float SignVergeYaw = 29f;
 
-    private void BuildMainStreetSignDiscovery(Node3D parent, Vector3 signFoot)
+    private void BuildMainStreetSignDiscovery(Node3D parent, StyleBenchmarkZone village, Vector3 signFoot)
     {
         var sign = new Node3D
         {
@@ -248,35 +233,48 @@ public partial class Act1ConnectedWorld
         parent.AddChild(sign);
 
         AddVisualBox(sign, "Post", new(.11f, 1.80f, .11f), new(0f, .90f, 0f), "594939", "wood");
-        _mainStreetSignBoard = new Node3D
+        var board = new Node3D
         {
             Name = "Board",
-            // Move the board face clear of the centered post so both sides
-            // remain readable before and after the 180-degree turn.
             Position = new(0f, 1.68f, .16f),
             RotationDegrees = new(0f, -4f, 0f)
         };
-        sign.AddChild(_mainStreetSignBoard);
-        AddVisualBox(_mainStreetSignBoard, "BoardFace", new(1.15f, .28f, .08f),
+        sign.AddChild(board);
+        var face = AddVisualBox(board, "BoardFace", new(1.15f, .28f, .08f),
             Vector3.Zero, "806b4f", "wood");
-        var frontArrow = DiscoveryLabel(_mainStreetSignBoard, "FrontArrow", "→", new(.36f, 0f, .058f), .0015f);
+        var frontArrow = DiscoveryLabel(board, "FrontArrow", "→", new(.36f, 0f, .058f), .0015f);
         frontArrow.Modulate = new Color("c8b794");
-        var frontText = DiscoveryLabel(_mainStreetSignBoard, "FrontText", "ФАП",
+        var frontText = DiscoveryLabel(board, "FrontText", "ФАП",
             new(-.23f, 0f, .058f), .0015f);
         frontText.Modulate = new Color("c8b794");
 
-        _mainStreetSignReverseSide = new Node3D { Name = "ReverseSide", Visible = false };
-        _mainStreetSignBoard.AddChild(_mainStreetSignReverseSide);
-        AddVisualBox(_mainStreetSignReverseSide, "PeelingPaintStrip", new(.74f, .045f, .012f),
-            new(0f, .10f, -.047f), "d1c3a0", "wood_furniture");
-        var reverseArrow = DiscoveryLabel(_mainStreetSignReverseSide, "ReverseArrow", "←",
-            new(-.38f, 0f, -.058f), .0015f);
+        var family = GetTree().GetFirstNodeInGroup("runtime_bridge") is RuntimeBridge { IsPhotoWorldsCampaign: true };
+        var reverse = new Node3D { Name = "ReverseSide", Visible = family };
+        board.AddChild(reverse);
+        // The post hides the centre from behind. Keep the old paint together
+        // on the open, street-side half, within reach from the footpath.
+        AddVisualBox(reverse, "PeelingPaintStrip", new(.46f, .024f, .004f),
+            new(.30f, .092f, -.041f), "bfaf89", "wood_furniture", rollDegrees: -3f);
+        var reverseArrow = DiscoveryLabel(reverse, "ReverseArrow", "←",
+            new(.43f, 0f, -.047f), .0015f);
         reverseArrow.RotationDegrees = new(0f, 180f, 0f);
         reverseArrow.Modulate = new Color("e2d5b8");
-        var reverseText = DiscoveryLabel(_mainStreetSignReverseSide, "ReverseText", "юл",
-            new(-.08f, 0f, -.058f), .0015f);
+        var reverseText = DiscoveryLabel(reverse, "ReverseText", "юл",
+            new(.21f, 0f, -.047f), .0015f);
         reverseText.RotationDegrees = new(0f, 180f, 0f);
         reverseText.Modulate = new Color("e2d5b8");
+
+        var target = DiscoveryTarget(village, "main-street-sign-reverse",
+            family ? new Vector3(.56f, .31f, .046f) : SignFaceSize,
+            village.ToLocal(family ? board.ToGlobal(new(.29f, 0f, -.047f)) : board.GlobalPosition), journal: false);
+        target.GlobalBasis = board.GlobalBasis;
+        // The chapter-one return dialogue still uses the original street-facing
+        // target. The family route never turns the working sign away from the road.
+        target.PresentationGate = () => GetViewport().GetCamera3D() is { } camera
+            && camera.GlobalPosition.X > BabaiFenceX && ObservationMeshPresent(face, camera)
+            && target.ToLocal(camera.GlobalPosition).Normalized().Z * (family ? -1f : 1f) > .25f;
+        if (family) target.AfterDispatch = () => YardRemark("«Юл»… Дорога.");
+        else _chapterSignBoard = board;
     }
 
     // The arrival sector and full world can project different subsets. Each
@@ -304,7 +302,7 @@ public partial class Act1ConnectedWorld
         {
             EndBenchRun();
             _benchBest = float.PositiveInfinity;
-            _arrivalBenchFound = _arrivalWellFound = _mainStreetSignFound = null;
+            _arrivalBenchFound = _arrivalWellFound = null;
         }
         if (_arrivalDiscoveryCollision is not null)
             _arrivalDiscoveryCollision.CollisionLayer = ActiveZoneId is "village_day" or "zirat_road" or "kara_urman_night" ? 1u : 0u;
@@ -340,25 +338,11 @@ public partial class Act1ConnectedWorld
             _arrivalWellFound = wellFound;
         }
 
-        if (_mainStreetSignTarget is not null)
-            _mainStreetSignTarget.Prompt = "Повернуть указатель";
-        if (_mainStreetSignBoard is not null && _mainStreetSignReverseSide is not null
-            && _mainStreetSignFound != Found("main-street-sign-reverse"))
+        if (_chapterSignBoard is { } chapterBoard)
         {
             var signFound = Found("main-street-sign-reverse");
-            _mainStreetSignTurn?.Kill();
-            var targetYaw = Mathf.DegToRad(signFound ? 176f : -4f);
-            _mainStreetSignReverseSide.Visible = signFound;
-            if (_mainStreetSignFound == false && signFound && ActiveZoneId == "village_day" && CanAnimateDiscovery())
-            {
-                _mainStreetSignTurn = CreateTween();
-                _mainStreetSignTurn.TweenProperty(_mainStreetSignBoard, "rotation:y", targetYaw, .60f);
-            }
-            else
-            {
-                _mainStreetSignBoard.Rotation = new(0f, targetYaw, 0f);
-            }
-            _mainStreetSignFound = signFound;
+            chapterBoard.GetNode<Node3D>("ReverseSide").Visible = signFound;
+            chapterBoard.RotationDegrees = new(0f, signFound ? 176f : -4f, 0f);
         }
     }
 }

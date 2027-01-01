@@ -16,7 +16,8 @@ public partial class W01Controller
     private bool _rootPassageObservationDispatching;
     private long _rootPassageObservationGeneration;
     private float _rootPassageObservedExitSide;
-    private (Vector3 Point, CollisionShape3D Contact)[] _rootPassageObservationSubjects = [];
+    private const float RootPassageViewRadius = 38f;
+    private (Vector3 Point, CollisionShape3D Contact, Vector3? UpperPoint)[] _rootPassageObservationSubjects = [];
     private int _rootPassageSeenSubjects;
     private PlayerTransform? _rootPassageRestoredPose;
     private bool _rootPassageObservationFailed;
@@ -30,6 +31,7 @@ public partial class W01Controller
     private bool _forestFieldPrintDispatching;
     private bool _shuraleQuestionPending;
     internal const string ForestFieldPrintPrompt = "Сфотографировать Шурале";
+    private const string ShuraleRepeatPrompt = "Спросить ещё раз";
     private const string ForestFramingHint = "Отойдите на шаг, чтобы Шурале попал в кадр";
 
     private void BuildForestFieldPrintTarget()
@@ -49,7 +51,7 @@ public partial class W01Controller
         target.PresentationRepeatAvailable = IsForestFieldPrintActionPending;
         target.PresentationRepeat = () => BeginForestFieldPrintCapture(target);
         target.PresentationBeforeDispatch = () => BeginForestFieldPrintCapture(target);
-        target.PresentationGate = () => CanCaptureForestFieldPrint(target);
+        target.PresentationGate = () => CanCaptureForestFieldPrint(target, out _);
         target.SetMeta("observationBlockedHint", ForestFramingHint);
         target.AddChild(new CollisionShape3D
         {
@@ -75,7 +77,7 @@ public partial class W01Controller
                 && !bridge.AskedShuraleAboutPhotographer;
             subject.Prompt = _shuraleQuestionPending ? "Спросить о снимке"
                 : enabled ? ForestFieldPrintPrompt
-                : bridge.AskedShuraleAboutPhotographer ? "Спросить ещё раз" : ShuralePrompt;
+                : bridge.AskedShuraleAboutPhotographer ? ShuraleRepeatPrompt : ShuralePrompt;
             if (enabled && !_shuraleQuestionPending) subject.SetMeta("observationBlockedHint", ForestFramingHint);
             else if (subject.HasMeta("observationBlockedHint")) subject.RemoveMeta("observationBlockedHint");
         }
@@ -93,8 +95,9 @@ public partial class W01Controller
             && !current.HasForestFieldPrint;
     }
 
-    private bool CanCaptureForestFieldPrint(InteractionTarget target)
+    private bool CanCaptureForestFieldPrint(InteractionTarget target, out bool cropped)
     {
+        cropped = false;
         // The actual ray hit owns reach. A player facing Shurale can step back
         // to frame him even when the old strap snag is farther away.
         if (!IsForestFieldPrintActionPending()
@@ -117,8 +120,9 @@ public partial class W01Controller
             return false;
 
         // The only exposure in the album must contain more than a shoulder.
-        if (!camera.IsPositionInFrustum(shurale.ToGlobal(new(0, 2.30f, 0)))
-            || !camera.IsPositionInFrustum(shurale.ToGlobal(new(0, 1.33f, 0)))) return false;
+        cropped = !camera.IsPositionInFrustum(shurale.ToGlobal(new(0, 2.30f, 0)))
+            || !camera.IsPositionInFrustum(shurale.ToGlobal(new(0, 1.33f, 0)));
+        if (cropped) return false;
         var shuraleShape = FirstCollisionShape(shuraleContact);
         if (shuraleShape is null || !GodotObject.IsInstanceValid(shuraleShape))
             return false;
@@ -145,7 +149,7 @@ public partial class W01Controller
 
     private bool BeginForestFieldPrintCapture(InteractionTarget target)
     {
-        if (_forestFieldPrintDispatching || !CanCaptureForestFieldPrint(target)
+        if (_forestFieldPrintDispatching || !CanCaptureForestFieldPrint(target, out _)
             || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
             || bridge.SessionIdentity is not { } session
             || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
@@ -253,9 +257,8 @@ public partial class W01Controller
             || bridge.PhotoWorldFactObserved(ForestBeyondFrameFactId)) return null;
 
         var seen = _rootPassageSeenSubjects;
-        // If all three views are in flight, require a fresh look at one
-        // subject after Continue. Loading alone must never commit the fact.
-        if (seen == 0b111) seen &= 0b011;
+        // An in-flight pair still needs a fresh sighting after Continue.
+        if ((seen & (seen - 1)) != 0) seen &= -seen;
         return new ForestPassageObservationSnapshot(visitId, (int)_rootPassageObservedExitSide, seen);
     }
 
@@ -274,7 +277,26 @@ public partial class W01Controller
         _rootPassageRestoredPose = player.CapturePortableTransform();
     }
 
-    /// <summary>Projects the F11 observation route from the live W01 presentation without recording progress.</summary>
+    // The print was taken from the clearing. Match its left-to-right order
+    // and spread, leaving the old view of the pole's end by the road valid.
+    private bool ForestPrintView(Vector3 feet, out Vector3 pole)
+    {
+        var here = new Vector2(feet.X, feet.Z);
+        var side = here - MainSpawnRouteF11;
+        if (Mathf.Abs(side.X) <= 1.5f && Mathf.Abs(side.Y) <= 1.5f)
+        {
+            pole = _forestCrossbarObservationPoint;
+            return true;
+        }
+
+        // Inside the exposed length of PForest_LowCrossbar, clear of the fork.
+        pole = new Vector3(3.25f, 1.15f, 45.987f);
+        var birch = new Vector2(_forestSplitBirchObservationPoint.X, _forestSplitBirchObservationPoint.Z) - here;
+        var root = new Vector2(_forestRootArchObservationPoint.X, _forestRootArchObservationPoint.Z) - here;
+        return here.DistanceSquaredTo(MainSpawnRouteF10) <= 36f
+            && Mathf.RadToDeg(birch.AngleTo(root)) is >= 30f and <= 72f;
+    }
+
     internal bool TryGetForestCameraBackObjectiveTarget(
         object? identity,
         Vector3 playerPosition,
@@ -291,7 +313,7 @@ public partial class W01Controller
             || bridge.CurrentW01BranchProjection() is not { ActiveSceneId: ForestSceneId } projection
             || !ReferenceEquals(projection.SessionIdentity, identity)
             || !ReferenceEquals(bridge.SessionIdentity, identity)
-            || GetNodeOrNull<Marker3D>("Anchors/F11") is not { } frame
+            || GetNodeOrNull<Marker3D>("Anchors/F10") is not { } frame
             || !GodotObject.IsInstanceValid(frame))
             return false;
 
@@ -309,14 +331,9 @@ public partial class W01Controller
             }
         }
 
-        // Preserve the observation owner's existing ±1.5 m square around F11.
-        // Outside it, keep the route cue at F11; inside it, point at a real
-        // tableau landmark or the next unframed landmark while comparing.
         point = frame.GlobalPosition;
-        label = "Поляна за берёзой";
-        var offset = playerPosition - frame.GlobalPosition;
-        if (Math.Abs(offset.X) > 1.5f || Math.Abs(offset.Z) > 1.5f)
-            return true;
+        label = "Опушка напротив берёзы";
+        if (!ForestPrintView(playerPosition, out var pole)) return true;
 
         if (_photoTableauVisual is not { Visible: true } tableau
             || !GodotObject.IsInstanceValid(tableau) || !tableau.IsVisibleInTree()
@@ -334,8 +351,8 @@ public partial class W01Controller
         {
             if (!_forestComparisonCueValid || !ReferenceEquals(_forestComparisonCueSession, session))
             {
-                point = _forestCrossbarObservationPoint;
-                label = "Сверьте три ориентира вместе";
+                point = pole;
+                label = "Берёза слева, корень справа";
                 inspectionPoint = true;
                 return true;
             }
@@ -347,29 +364,29 @@ public partial class W01Controller
                     label = ForestLandmarkCue(camera, point, "Берёза");
                     break;
                 case 2:
-                    point = _forestCrossbarObservationPoint;
-                    label = ForestLandmarkCue(camera, point, "Перекладина");
+                    point = pole;
+                    label = ForestLandmarkCue(camera, point, "Жердь");
                     break;
                 case 3:
                     point = _forestRootArchObservationPoint;
-                    label = ForestLandmarkCue(camera, point, "Дуга корня");
+                    label = ForestLandmarkCue(camera, point, "Корень");
                     break;
                 case 4:
-                    point = _forestCrossbarObservationPoint;
-                    label = "Сместитесь и повторите сравнение";
+                    point = pole;
+                    label = "Попробуйте с другого места";
                     break;
                 default:
-                    point = _forestCrossbarObservationPoint;
-                    label = "Сверьте три ориентира вместе";
+                    point = pole;
+                    label = "Берёза слева, корень справа";
                     break;
             }
             inspectionPoint = true;
             return true;
         }
 
-        point = _forestCrossbarObservationPoint;
+        point = pole;
         label = player?.FocusedInteractionId == ForestCameraBackInteractionId
-            ? "Сверьте лес со снимком" : "Повернитесь к берёзе";
+            ? "Берёза на опушке" : "Повернитесь к берёзе";
         inspectionPoint = true;
         return true;
     }
@@ -415,7 +432,6 @@ public partial class W01Controller
     {
         if (_forestPhotoComparisonTarget is null || !GodotObject.IsInstanceValid(_forestPhotoComparisonTarget)) return;
 
-        var frame = GetNodeOrNull<Marker3D>("Anchors/F11");
         var player = GetTree().GetFirstNodeInGroup("player_controller") as FirstPersonController;
         var shouldPresent = false;
         if (_bridge is { } bridge && GodotObject.IsInstanceValid(bridge)
@@ -424,22 +440,17 @@ public partial class W01Controller
             && !bridge.PhotoWorldFactObserved(ForestCameraBackFactId)
             && bridge.CanInspectReceivedPhotoBook
             && !GetTree().Paused && !MainMenuUi.AnyUndismissed(GetTree())
-            && frame is not null && GodotObject.IsInstanceValid(frame)
             && player is not null && GodotObject.IsInstanceValid(player)
             && !player.ModalOpen && !player.VehicleControlled && !player.IsClimbingLadder
             && player.GetNodeOrNull<Camera3D>("Head/Camera3D") is { Current: true } eye
             && !ForestPhotoReferenceRaised(player, bridge, session))
         {
-            shouldPresent = Math.Abs(player.GlobalPosition.X - frame.GlobalPosition.X) <= 1.5f
-                && Math.Abs(player.GlobalPosition.Z - frame.GlobalPosition.Z) <= 1.5f;
+            shouldPresent = ForestPrintView(player.GlobalPosition, out var pole);
             if (shouldPresent)
             {
-                // Raising a print happens at arm's reach. A fixed plane ahead of
-                // F11 could be behind the player at the near corners of the stance.
-                // Face the landmark, never the player's changing look direction.
-                var towardPhoto = (_forestCrossbarObservationPoint - eye.GlobalPosition).Normalized();
+                var towardPhoto = (pole - eye.GlobalPosition).Normalized();
                 _forestPhotoComparisonTarget.LookAtFromPosition(
-                    eye.GlobalPosition + towardPhoto * 1.6f, _forestCrossbarObservationPoint, Vector3.Up);
+                    eye.GlobalPosition + towardPhoto * 1.6f, pole, Vector3.Up);
             }
         }
         if (_forestPhotoComparisonTarget.PresentationEnabled != shouldPresent)
@@ -449,14 +460,14 @@ public partial class W01Controller
     internal void BuildForestPhotoComparisonTarget()
     {
         if (_forestPhotoComparisonTarget is { } current && GodotObject.IsInstanceValid(current)) return;
-        if (GetNodeOrNull<Marker3D>("Anchors/F11") is not { } frame
+        if (GetNodeOrNull<Marker3D>("Anchors/F10") is not { } frame
             || !GodotObject.IsInstanceValid(frame)) return;
 
         var target = new InteractionTarget
         {
             Name = "ForestPhotoComparisonTarget",
             InteractionId = ForestCameraBackInteractionId,
-            Prompt = "Поднять снимок",
+            Prompt = "Сверить со снимком",
             CollisionLayer = 4u,
             CollisionMask = 0u
         };
@@ -506,7 +517,8 @@ public partial class W01Controller
             || _rootPassageObservationSubjects.Length != 3)
             return false;
 
-        var exitDistance = exit.ToLocal(playerPosition).Z * _rootPassageObservedExitSide;
+        var exitLocal = exit.ToLocal(playerPosition);
+        var exitDistance = exitLocal.Z * _rootPassageObservedExitSide;
         if (_rootPassageObservedExitSide == 0f || exitDistance < -RootPassagePlaneHalfDepth)
         {
             // A save may preserve feet on the far side without the live crossing proof.
@@ -520,22 +532,26 @@ public partial class W01Controller
             return true;
         }
 
+        if (!InRootPassageViewRange(exitLocal))
+        {
+            point = exit.ToGlobal(_rootPassageObservedExitSide > 0f ? _rootPassageWalkExit : _rootPassageWalkEntry);
+            label = "Вернитесь к поваленной сосне";
+            return true;
+        }
+
         if (exitDistance <= RootPassagePlaneHalfDepth)
         {
             var mouth = _rootPassageObservedExitSide > 0f ? _rootPassageWalkExit : _rootPassageWalkEntry;
             point = exit.ToGlobal(RootPassageRibbonPoint(mouth, Mathf.Max(exitDistance, 0f) + RootPassageCueLookAhead));
-            label = "Ещё два шага по тропе";
+            label = "За поворот";
             inspectionPoint = true;
             return true;
         }
 
-        // The first side established the individual landmarks. Here the discovery
-        // is seeing the shape of the same group from behind, not counting them again.
-        point = Vector3.Zero;
-        foreach (var subject in _rootPassageObservationSubjects) point += subject.Point;
-        point /= _rootPassageObservationSubjects.Length;
-        label = "Оглянитесь на три ствола";
-        inspectionPoint = true;
+        if (_shuraleRoot is not { Visible: true } figure || !GodotObject.IsInstanceValid(figure)) return false;
+        point = figure.GlobalPosition;
+        inspectionPoint = playerPosition.DistanceSquaredTo(point) <= ShuraleNoticeDistance * ShuraleNoticeDistance;
+        label = inspectionPoint ? "Незнакомец у корня" : "Конец тропы";
         return true;
     }
 
@@ -587,8 +603,6 @@ public partial class W01Controller
         // switch the target between the two mouths sixteen metres apart.
         // Only the far side of the trunk requires going around to the mouth.
         if (nearest > 2.5f * 2.5f && position.X >= mouth.X) return frame.ToGlobal(mouth);
-        if (Mathf.Abs(position.Z) <= RootPassagePlaneHalfDepth)
-            label = VillageSeason.Winter ? "Встаньте на следы" : "Вернитесь на тропу";
         return frame.ToGlobal(RootPassageRibbonPoint(mouth, Mathf.Max(.85f, distance - RootPassageCueLookAhead)));
     }
 
@@ -601,13 +615,16 @@ public partial class W01Controller
         return new Vector3(mouth.X * bow * bow, mouth.Y * Mathf.SmoothStep(0f, 1f, progress), mouth.Z * progress);
     }
 
+    private static bool InRootPassageViewRange(Vector3 local) =>
+        local.X * local.X + local.Z * local.Z <= RootPassageViewRadius * RootPassageViewRadius;
+
     private void BuildRootPassageObservationSubjects()
     {
         if (_heroRootAtF13 is not { } visual || _heroRootContactAtF13 is not { } contact)
             return;
 
         var names = new[] { "HeroRoot_Trunk_Center_LOD0", "HeroRoot_Trunk_Left_LOD0", "HeroRoot_Trunk_Right_LOD0" };
-        _rootPassageObservationSubjects = new (Vector3, CollisionShape3D)[names.Length];
+        _rootPassageObservationSubjects = new (Vector3, CollisionShape3D, Vector3?)[names.Length];
         for (var index = 0; index < names.Length; index++)
         {
             var mesh = RequireDescendant<MeshInstance3D>(visual, names[index]);
@@ -615,16 +632,19 @@ public partial class W01Controller
             // These are solid trunks, not an arch: a point inside each lower
             // bole lets the ray prove that its actual visible surface is clear.
             var point = bounds.Position + bounds.Size * new Vector3(0.5f, 0.35f, 0.5f);
+            // From F14 the near buttress hides the foot of the right trunk.
+            // Its exposed shoulder is still part of the very same collision shape.
+            Vector3? upper = names[index] == "HeroRoot_Trunk_Right_LOD0"
+                ? mesh.ToGlobal(bounds.Position + bounds.Size * new Vector3(.5f, .70f, .5f)) : null;
             _rootPassageObservationSubjects[index] = (mesh.ToGlobal(point),
-                RequireDescendant<CollisionShape3D>(contact, $"{names[index]}_Contact"));
+                RequireDescendant<CollisionShape3D>(contact, $"{names[index]}_Contact"), upper);
         }
     }
 
     /// <summary>Crossing arms inspection; it does not itself award the finding.</summary>
     private void ArmRootPassageObservation(float exitSide)
     {
-        // The live marker switches from walking to looking back as soon as the
-        // player clears the seam. A timed walking prompt would outlive that step.
+        if (exitSide != 0f) PlayShuraleBoughCue();
         _rootPassageObservedExitSide = exitSide;
         _rootPassageSeenSubjects = 0;
         _rootPassageRestoredPose = null;
@@ -667,7 +687,7 @@ public partial class W01Controller
         // Walk out of the bend on the crossed side, then inspect freely from
         // its surroundings; there is no hidden E target or exact stand point.
         if (exitLocal.Z * _rootPassageObservedExitSide <= RootPassagePlaneHalfDepth
-            || new Vector2(exitLocal.X, exitLocal.Z).LengthSquared() > 24f * 24f)
+            || !InRootPassageViewRange(exitLocal))
             return;
 
         // A restored aim can already frame the missing trunk. Wait for a new look or step;
@@ -703,14 +723,30 @@ public partial class W01Controller
             if ((_rootPassageSeenSubjects & bit) != 0) continue;
             var subject = _rootPassageObservationSubjects[index];
             if (ForestLandmarkFramedAndVisible(camera, camera.GlobalPosition, subject.Point,
-                    subject.Contact, contact, space))
+                    subject.Contact, contact, space)
+                || (subject.UpperPoint is { } upper && ForestLandmarkFramedAndVisible(camera,
+                    camera.GlobalPosition, upper, subject.Contact, contact, space)))
                 _rootPassageSeenSubjects |= bit;
         }
-        if ((_rootPassageSeenSubjects & (_rootPassageSeenSubjects - 1)) == 0) return;
+        // On the far side the stranger himself is another discovery beyond the print.
+        // Looking back remains possible, but never a prerequisite for speaking to him.
+        var lookedBack = (_rootPassageSeenSubjects & (_rootPassageSeenSubjects - 1)) != 0;
+        if (!lookedBack && !CanSeeStrangerAtRoot(player, camera, space)) return;
 
         var generation = _rootPassageObservationGeneration;
         _rootPassageObservationDispatching = true;
-        _ = DispatchRootPassageObservationAsync(bridge, session, player, position, forward, generation);
+        _ = DispatchRootPassageObservationAsync(bridge, session, player, position, forward, generation, lookedBack);
+    }
+
+    private bool CanSeeStrangerAtRoot(FirstPersonController player, Camera3D camera, PhysicsDirectSpaceState3D space)
+    {
+        if (_shuraleRoot is not { Visible: true } figure || !GodotObject.IsInstanceValid(figure)
+            || _shuraleContact is not { } body || FirstCollisionShape(body) is not { } shape
+            || player.GlobalPosition.DistanceSquaredTo(figure.GlobalPosition) > 12f * 12f) return false;
+
+        var eye = camera.GlobalPosition;
+        return ForestLandmarkFramedAndVisible(camera, eye, figure.ToGlobal(new(0f, 2.08f, 0f)), shape, body, space)
+            || ForestLandmarkFramedAndVisible(camera, eye, body.GlobalPosition, shape, body, space);
     }
 
     /// <summary>Invalidates pending passage feedback when its W01 presentation/session is reset or exits.</summary>
@@ -734,7 +770,8 @@ public partial class W01Controller
         FirstPersonController player,
         Vector3 position,
         Vector3 forward,
-        long generation)
+        long generation,
+        bool lookedBack)
     {
         var committed = false;
         try
@@ -769,7 +806,7 @@ public partial class W01Controller
             return;
         }
 
-        player.NotifyTraversal("Те же три ствола… Как я с этой стороны оказался?");
+        if (lookedBack) player.NotifyTraversal("Те же три ствола… Как я с этой стороны оказался?");
     }
 
     private bool IsCurrentRootPassageObservation(RuntimeBridge bridge, object session, long generation)

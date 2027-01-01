@@ -257,7 +257,7 @@ public partial class OldPcUi
         if (id == "chat") RefreshChat();
         if (id == "vocabulary") RefreshVocabulary();
         if (id == "tetris") _tetris.Resume();
-        if (id is "notepad" or "writer") RestoreEditor(id == "writer");
+        if (id is "notepad" or "writer") RestoreEditor(id == "writer", openCaption: !wasOpen || _captionOnly);
         RefreshPhotoCaptionAction();
         if (id == "browser" && (!wasOpen || _browserHistoryAddress is null))
             ShowBrowserAddress(CurrentBrowserAddress(), _desktop.BrowserIndex < 0, restoreOnly: true);
@@ -306,7 +306,12 @@ public partial class OldPcUi
             window.Task.Hide();
         }
         if (_desktop.Windows.Count == 0)
-            _desktop.Windows.Add(new OldPcWindowSnapshot { Id = "archive", X = .19f, Y = .04f, Width = .79f, Height = .9f });
+        {
+            var family = bridge.IsPhotoWorldsCampaign && JournalUi.CurrentPlayerMission(bridge)?.Id is
+                "common-contact-sheet" or "common-contact-copy" or "common-file" or "common-permission" or "common-caption" or "common-print";
+            if (family) _desktop.Folder = "family";
+            _desktop.Windows.Add(new OldPcWindowSnapshot { Id = family ? "files" : "archive", X = .19f, Y = .04f, Width = .79f, Height = .9f });
+        }
         foreach (var saved in _desktop.Windows)
         {
             if (!_windows.TryGetValue(saved.Id, out var window)) continue;
@@ -320,7 +325,7 @@ public partial class OldPcUi
         RefreshFileList(false);
         RefreshFileList(true);
         RefreshPictures();
-        RestoreEditor(false);
+        RestoreEditor(false, openCaption: true);
         RestoreEditor(true);
         RefreshVocabulary();
         if (_windows["browser"].Open) ShowBrowserAddress(CurrentBrowserAddress(), _desktop.BrowserIndex < 0, restoreOnly: true);
@@ -486,6 +491,16 @@ public partial class OldPcUi
 
     public override void _Input(InputEvent input)
     {
+        if (_printView is not null)
+        {
+            if (input.IsActionPressed("ui_cancel") || input.IsActionPressed("ui_accept")
+                || input.IsActionPressed("interact") || input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
+            {
+                GetViewport().SetInputAsHandled();
+                Close();
+            }
+            return;
+        }
         if (_screen is null || !_screen.Visible) return;
         if (_focusedWindow == "browser" && input is InputEventKey { Pressed: true, Echo: false } key
             && _windows["browser"].Panel.Visible && !_startMenu.Visible)

@@ -340,7 +340,9 @@ func coating(part, i, color, metallic, roughness, enamel=false):
         mat.set_shader_parameter("mounting",1)
     if part.name=="BabayFront" or (part.name=="NivaBody" and slot=="NivaTrim"):
         mat.set_shader_parameter("mounting",2)
-    if enamel and part.name=="NivaHood": sheet_material=mat
+    if enamel and part.name=="NivaHood":
+        sheet_material=mat
+        mat.set_shader_parameter("winter_hood",bool(part.get_meta("urmanWinterHood",false)))
     marks.materials.append(mat)
     part.set_surface_override_material(i,mat)
 
@@ -556,6 +558,8 @@ func drive(dt,engine,speed,rpm,gear,braking,occupied,throttle,steering,high,ligh
     if state.signal!=indicators: blink_time=0.
     state.signal=indicators
     state.glove=glove
+    if state.winter != winter and sheet_material:
+        sheet_material.set_shader_parameter("winter_hood",winter)
     state.winter=winter
     state.wipers=wipers or washer
     state.horn=horn

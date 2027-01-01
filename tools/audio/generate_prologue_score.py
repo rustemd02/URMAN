@@ -1,7 +1,7 @@
-"""Render the coach and river cues, album and camera with URMAN's own foley.
+"""Render the coach, forest and river cues, album and camera.
 
-The felt strings and metal contacts come from eng/compose_foley.py. No
-recordings of other performers, speech or external instruments are used.
+The felt strings and metal contacts come from eng/compose_foley.py. The
+teaspoon in forest() is OwlStorm's CC0 cutlery from village_life/credits.json.
 """
 from pathlib import Path
 import wave
@@ -101,6 +101,20 @@ def score():
     save("coach_score", cue * (.79 / np.abs(cue).max()))
 
 
+def dream_question():
+    # Keep Mansur's breath and question. Leave the explanation of the trip
+    # in the original preview takes, which are still used by the long intro.
+    for suffix, start, end, duration in (("", 5.60, 7.70, 11.78),
+                                         (".lvl-some", 5.08, 7.24, 11.26),
+                                         (".lvl-fluent", 6.50, 8.52, 13.90)):
+        take = source(f"../voice_preview/prologue-ride-bark-nightmare{suffix}")
+        assert len(take) == round(duration * RATE)
+        line = take[round(start * RATE):round(end * RATE)]
+        line[:240] *= np.linspace(0, 1, 240)[:, None]
+        line[-480:] *= np.linspace(1, 0, 480)[:, None]
+        save(f"../voice_preview/ride-dream{suffix}", line)
+
+
 def release():
     # Two curtains, then the softer mirror return. The existing shutter.wav
     # is the loose wooden shutter of a house.
@@ -122,6 +136,45 @@ def album():
     insert(x, .28, source("book_close")*.48)
     x[-1200:] *= np.linspace(1., 0., 1200)[:, None]
     save("album_open", x)
+
+
+def forest():
+    # The cup at Gulsina's table rings at 1900 Hz. Slow that same strike down
+    # to A5 as the edge of the print settles, then carry it into the snow.
+    spoon = source("../village_life/cutlery")[round(.17*RATE):round(.42*RATE), 0]
+    glass = np.interp(np.arange(0, len(spoon), 880/1900), np.arange(len(spoon)), spoon)
+    glass *= 1-rise(np.arange(len(glass))/RATE, .38, .53)
+    turn = np.zeros((round(.84*RATE), 1))
+    insert(turn, 0, source("paper_open")*1.8)
+    paper = source("prints")[:, 0]
+    curl = np.interp(np.arange(0, len(paper), .78), np.arange(len(paper)), paper)
+    insert(turn, .012, (curl*(1-rise(np.arange(len(curl))/RATE, .23, .42)))[:, None]*.52)
+    insert(turn, .274, source("book_close")[::2]*.26)
+    insert(turn, .297, glass[:, None]*.24)
+    save("forest_turn", turn*(.52/np.abs(turn).max()))
+
+    # The print clears at 1.15 s and the lens settles at 2.60 s. Land the
+    # final A of the title there, then answer with the B from its opening.
+    rng = np.random.default_rng(31127)
+    t = np.arange(round(6.6*RATE))/RATE
+    cue = np.zeros((len(t), 2))
+    title = source("title")
+    insert(cue, .092, glass[:, None]*.39)
+    opening = title[round(11.82*RATE):]
+    insert(cue, .35, opening*rise(t[:len(opening)], 0, .09)[:, None]*.82)
+    answer = title[round(2.05*RATE):round(5.36*RATE)]
+    insert(cue, 2.47, answer*(rise(t[:len(answer)], 0, .12)
+        * (1-rise(t[:len(answer)], 2.7, 3.30)))[:, None]*.46)
+    bowed(cue, rng, .02, 2.33, (45, 52, 64), .056)
+    bowed(cue, rng, 1.17, 3.84, (41, 52, 60, 69), .046)
+    direct = np.fft.rfft(cue.mean(axis=1), n=2**18)
+    for channel in cue.T:
+        local = t[:RATE*3]
+        room = rng.normal(size=len(local))*rise(local, .024, .17)*np.exp(-local/.68)
+        ir = np.fft.rfft(room / np.linalg.norm(room), n=2**18)
+        channel += .61*np.fft.irfft(direct*ir)[:len(t)]
+    cue *= (1-rise(t, 4.15, 6.53))[:, None]
+    save("forest_memory", cue*(.59/np.abs(cue).max()))
 
 
 def river():
@@ -148,6 +201,8 @@ def river():
 
 if __name__ == "__main__":
     score()
+    dream_question()
     release()
     album()
+    forest()
     river()

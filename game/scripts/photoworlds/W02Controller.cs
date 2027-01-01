@@ -9,7 +9,7 @@ namespace Urman.Godot;
 /// <summary>
 /// W02 «Мостки» — the summer bank inside the water print. One river lies west
 /// of the walking bank: dry piers, a bay platform, a reflection outcrop, the
-/// reed curtain the place grew over, the ruined old approach, the far pier
+/// reed bend, the ruined old approach, the far pier
 /// where the water answers, and the summer meadow that opens back to the
 /// winter bank. Presentation only — every knowledge commitment stays in the
 /// compiled graph.
@@ -23,7 +23,6 @@ public partial class W02Controller : Node3D
     private const string EncounterInteractionId = "urman.fullgame:interaction/pw-water-encounter";
     private const string DampPrintInteractionId = "urman.fullgame:interaction/pw-water-damp-print";
     private const string ReturnInteractionId = "urman.fullgame:interaction/pw-water-return";
-    private const string EncounterLabelTextId = "urman.fullgame:text/pw-label-water-encounter";
     private const string DampPrintLabelTextId = "urman.fullgame:text/pw-label-water-damp-print";
     private const string RiverExitFallback = "Выйти из снимка";
     private const string SummerWillowScenePath = "res://assets/photoworlds/W02/summer-willow-near-2k-v1.glb";
@@ -94,24 +93,17 @@ public partial class W02Controller : Node3D
     internal bool InspectingDampPrint => _raisedDampPrint is { } print && GodotObject.IsInstanceValid(print) && print.Visible;
     private readonly List<StaticBody3D> _worldBodies = [];
     private readonly List<InteractionTarget> _targets = [];
+    private InteractionTarget? _oldApproachTarget;
+    private double _oldApproachLook;
     private InteractionTarget? _encounterTarget;
-    private Node3D? _reedCurtainLeft;
-    private Node3D? _reedCurtainRight;
-    private StaticBody3D? _reedCurtainBody;
     private Node3D? _suAnasy;
     private MeshInstance3D? _looseBoard;
     private MeshInstance3D? _boardMark;
     private readonly List<(MeshInstance3D Crest, Vector3 Source)> _encounterRings = [];
     private ShaderMaterial _postReflection = null!;
-    private bool _boardLifted;
     private bool _encounterWasResolved;
-    private bool _reedCurtainOpened;
-    private bool _reedPushHeld;
-    private bool _reedCurtainProjectionInitialized;
-    private bool _reedCurtainOpening;
-    private object? _reedCurtainSessionIdentity;
-    private Tween? _reedCurtainTween;
-    private int _reedCurtainTweenGeneration;
+    private object? _riverSession;
+    private bool _passedReeds, _recordingPassage;
     private float _suAnasyY = -1.35f;
     private float _ringClock;
 
@@ -132,7 +124,6 @@ public partial class W02Controller : Node3D
         BuildViewPlatform();
         BuildBaySpur();
         BuildReflectionOutcrop();
-        BuildReedTurn();
         BuildOldApproach();
         BuildFarPier();
         BuildSummerBank();
@@ -159,7 +150,8 @@ public partial class W02Controller : Node3D
     public override void _PhysicsProcess(double delta)
     {
         ProcessWaterSafety();
-        ProcessReedContact();
+        ObserveReedBend();
+        ObserveOldApproach(delta);
         ProcessReflectionObservation(delta);
         ProcessReflectionContextCue();
     }
@@ -170,9 +162,7 @@ public partial class W02Controller : Node3D
         SetPhysicsProcess(false);
         if (_bridge is { } bridge && GodotObject.IsInstanceValid(bridge))
             bridge.RuntimeStateChanged -= ApplyProjection;
-        CancelReedCurtainTween();
-        _reedCurtainSessionIdentity = null;
-        _reedCurtainProjectionInitialized = false;
+        _riverSession = null;
         ResetReflectionObservation(null);
         ExitEncounterPresentation();
         ReleaseWaterSafety();
@@ -201,9 +191,11 @@ public partial class W02Controller : Node3D
             return;
 
         var sessionIdentity = bridge.PhotoWorldPresentationIdentity;
-        if (!ReferenceEquals(_reedCurtainSessionIdentity, sessionIdentity))
+        if (!ReferenceEquals(_riverSession, sessionIdentity))
         {
-            ResetReedCurtainSession(sessionIdentity);
+            _oldApproachLook = 0;
+            _riverSession = sessionIdentity;
+            _passedReeds = _recordingPassage = false;
             ResetReflectionObservation(sessionIdentity);
         }
 
@@ -228,7 +220,6 @@ public partial class W02Controller : Node3D
             var alreadyCommitted = target.InteractionId switch
             {
                 ReflectionInteractionId => bridge.PhotoWorldFactObserved(ReflectionFactId),
-                BypassInteractionId => bridge.PhotoWorldFactObserved("water_reed_opened"),
                 OldApproachInteractionId => bridge.PhotoWorldFactObserved("water_old_approach_seen"),
                 _ => false
             };
@@ -240,14 +231,12 @@ public partial class W02Controller : Node3D
 
         if (projection is null)
         {
-            SnapReedCurtain(_reedCurtainProjectionInitialized && _reedCurtainOpened);
             ApplyEncounterProjection(null, visible);
             return;
         }
 
-        // The reeds answer the authored fact once; a restored save stands open.
-        ApplyReedCurtainProjection(projection.ReedOpened);
-
+        _passedReeds = projection.ReedOpened;
+        ProjectExitPrint(projection.EncounterResolved);
         ApplyEncounterProjection(projection, visible);
     }
 
@@ -257,68 +246,8 @@ public partial class W02Controller : Node3D
         foreach (var body in _worldBodies)
         {
             if (!GodotObject.IsInstanceValid(body)) continue;
-            var reedCanBlock = !ReferenceEquals(body, _reedCurtainBody)
-                || !_reedCurtainOpened || _reedCurtainOpening;
-            body.CollisionLayer = visible && reedCanBlock ? 1u : 0u;
+            body.CollisionLayer = visible ? 1u : 0u;
         }
-    }
-
-    private void ResetReedCurtainSession(object? sessionIdentity)
-    {
-        _reedCurtainSessionIdentity = sessionIdentity;
-        _reedCurtainProjectionInitialized = false;
-        _reedCurtainOpened = false;
-        _reedPushHeld = false;
-        SnapReedCurtain(opened: false);
-    }
-
-    private void ApplyReedCurtainProjection(bool opened)
-    {
-        if (!_reedCurtainProjectionInitialized)
-        {
-            _reedCurtainProjectionInitialized = true;
-            _reedCurtainOpened = opened;
-            SnapReedCurtain(opened);
-            return;
-        }
-
-        if (_reedCurtainOpened == opened) return;
-
-        _reedCurtainOpened = opened;
-        if (opened)
-            PartReedCurtain(animated: !CurrentPlayerUsesReducedMotion());
-        else
-            SnapReedCurtain(opened: false);
-    }
-
-    private void SnapReedCurtain(bool opened)
-    {
-        CancelReedCurtainTween();
-        var leftGoal = opened ? new Vector3(-1.35f, 0f, 1.15f) : Vector3.Zero;
-        var rightGoal = opened ? new Vector3(1.35f, 0f, 1.15f) : Vector3.Zero;
-        if (_reedCurtainLeft is { } left && GodotObject.IsInstanceValid(left))
-        {
-            left.Position = leftGoal;
-            left.RotationDegrees = opened ? new Vector3(0f, -14f, -6f) : Vector3.Zero;
-        }
-        if (_reedCurtainRight is { } right && GodotObject.IsInstanceValid(right))
-        {
-            right.Position = rightGoal;
-            right.RotationDegrees = opened ? new Vector3(0f, 14f, 6f) : Vector3.Zero;
-        }
-
-        SetReedCurtainCollision(blocking: !opened);
-    }
-
-    private void SetReedCurtainCollision(bool blocking)
-    {
-        if (_reedCurtainBody is not { } body || !GodotObject.IsInstanceValid(body)) return;
-        body.CollisionLayer = blocking && _world is { } world && GodotObject.IsInstanceValid(world) && world.Visible
-            ? 1u
-            : 0u;
-        foreach (var child in body.GetChildren())
-            if (child is CollisionShape3D shape && GodotObject.IsInstanceValid(shape))
-                shape.Disabled = !blocking;
     }
 
     private StaticBody3D TrackBody(StaticBody3D body)
@@ -1020,153 +949,24 @@ public partial class W02Controller : Node3D
         _reflectionDiscoveredClueMaterial = Snowless("ab9867", "wood_fence");
     }
 
-    private void BuildReedTurn()
+    private void ObserveReedBend()
     {
-        // Reed curtain across the walk; it moves aside when the place allows it.
-        var curtainRoot = new Node3D { Name = "ReedCurtain", Position = new Vector3(25f, 1.06f, 42f) };
-        curtainRoot.RotationDegrees = new Vector3(0f, -125f, 0f);
-        _world!.AddChild(curtainRoot);
-        _reedCurtainLeft = new Node3D { Name = "ReedCurtainLeft" };
-        _reedCurtainRight = new Node3D { Name = "ReedCurtainRight" };
-        curtainRoot.AddChild(_reedCurtainLeft);
-        curtainRoot.AddChild(_reedCurtainRight);
-        var reeds = ReedSprays(close: true);
-        var material = ReedLeafMaterial();
-        var groundAt = _meadowGround!;
-        float Footing(Vector3 local)
-        {
-            var p = curtainRoot.Transform * local;
-            return groundAt(new Vector2(p.X, p.Z)) - curtainRoot.Position.Y;
-        }
-        var random = new Random(20261016);
-        // Two staggered rows overlap at the seam. Narrow the spread there
-        // so the existing parting motion clears both edges of the old walk.
-        // Keep the original draw order for the six planks below.
-        for (var bundle = 0; bundle < 16; bundle++)
-        {
-            var side = bundle < 8 ? _reedCurtainLeft : _reedCurtainRight;
-            var sign = bundle < 8 ? -1f : 1f;
-            var band = bundle % 4;
-            var height = 1.67f + (float)random.NextDouble() * .45f + (band == 0 ? .16f : 0f);
-            var across = .11f + band * .42f + (float)random.NextDouble() * .12f;
-            var depth = (bundle % 8 < 4 ? -.16f : .16f) + (float)random.NextDouble() * .14f - .07f;
-            // The stand thins out towards the dry meadow. Sweep the wet edge
-            // towards the bank, keeping the two centre bundles over the planks.
-            var fringe = band / 3f;
-            height *= 1f - (sign < 0f ? .46f : .13f) * fringe;
-            depth += sign * fringe * fringe * .36f;
-            var spread = .12f + (float)random.NextDouble() * .11f;
-            var phase = (float)random.NextDouble() * Mathf.Tau;
-            var fade = (float)random.NextDouble();
-            var count = 2 + random.Next(3);
-            var shoots = new List<(Transform3D, Color)>(count);
-            var opened = new Transform3D(Basis.FromEuler(new Vector3(0f, sign * Mathf.DegToRad(14f),
-                sign * Mathf.DegToRad(6f))), new Vector3(sign * 1.35f, 0f, 1.15f));
-            for (var i = 0; i < count; i++)
-            {
-                var rise = height * (.84f + (float)random.NextDouble() * .23f);
-                var drift = Vector2.FromAngle(phase + i * 2.4f) * spread * (.55f + (float)random.NextDouble() * .45f);
-                var heading = (float)random.NextDouble() * Mathf.Tau;
-                var shade = (float)random.NextDouble();
-                var x = band == 0 && i == 0 ? .026f : Mathf.Max(.018f, across + drift.X);
-                var foot = new Vector3(sign * x, 0f, depth + drift.Y);
-                // The side rolls as it retreats onto the slope. Extend each
-                // heel below both terrain triangles, including that roll.
-                var moved = opened * foot;
-                var closedY = Footing(foot);
-                var openY = (Footing(moved) - moved.Y) / opened.Basis.Y.Y;
-                foot.Y = Mathf.Min(closedY, openY) - .04f;
-                var width = Mathf.Min(.41f + x, .82f + shade * .24f);
-                var basis = Basis.Identity.Rotated(Vector3.Up, heading)
-                    .Scaled(new Vector3(width, rise + (closedY - foot.Y) * .5f, width));
-                shoots.Add((new Transform3D(basis, foot),
-                    new Color(.76f + fade * .24f, .78f + shade * .22f, .72f + shade * .23f)));
-            }
-            AddReedClump(side, $"CurtainStalk{bundle + 1:00}", reeds[(bundle * 7 + bundle / 4) % 3],
-                material, shoots, shadows: true);
-        }
+        if (!_waterSafetyActive || _passedReeds || _recordingPassage || _riverSession is not { } session
+            || _waterSafetyPlayer is not { } player || !player.IsOnFloor() || player.SessionTransitionActive
+            || player.InIntro || new Vector2(player.Velocity.X, player.Velocity.Z).LengthSquared() < .04f) return;
 
-        _reedCurtainBody = TrackBody(new StaticBody3D
-        {
-            Name = "ReedCurtainContact",
-            CollisionLayer = 1u,
-            CollisionMask = 1u,
-            Position = new Vector3(25f, 1.06f, 42f),
-            RotationDegrees = new Vector3(0f, -125f, 0f)
-        });
-        _world.AddChild(_reedCurtainBody);
-        _reedCurtainBody.AddChild(new CollisionShape3D
-        {
-            Name = "ReedCurtainBox",
-            Position = new Vector3(0f, 1f, 0f),
-            Shape = new BoxShape3D { Size = new Vector3(3.6f, 2f, 0.5f) }
-        });
-
-        // The old, half-buried walkway the reeds grew over.
-        var oldPlanks = new Node3D { Name = "ReedTurnOldWalkway", Position = new Vector3(25f, 1.02f, 42f) };
-        oldPlanks.RotationDegrees = new Vector3(0f, -125f, 0f);
-        _world.AddChild(oldPlanks);
-        for (var plank = 0; plank < 6; plank++)
-            oldPlanks.AddChild(new MeshInstance3D
-            {
-                Name = $"OldPlank{plank + 1}",
-                Mesh = new BoxMesh { Size = new Vector3(1.5f, 0.05f, 0.22f) },
-                Position = new Vector3((float)random.NextDouble() * 0.3f - 0.15f, 0f, -1.1f + plank * 0.42f),
-                RotationDegrees = new Vector3(0f, (float)random.NextDouble() * 5f - 2.5f,
-                    (float)random.NextDouble() * 3f - 1.5f),
-                MaterialOverride = OldPlankMaterial()
-            });
+        // A walker can take either verge. Old saves may already be past the
+        // bend, so never require crossing an invisible line a second time.
+        var feet = ToLocal(player.GlobalPosition);
+        if (feet.Z < RouteNodes[4].Z - 1f || feet.X < RouteNodes[4].X - 2f
+            || _bridge is not { } bridge || IsWaterSafetySuspended(bridge, player)
+            || !bridge.IsInteractionAvailable(BypassInteractionId) || !IsCurrentRiverObjective(session)) return;
+        _ = RecordPassageAsync(bridge, session);
     }
 
-    private void ProcessReedContact()
+    private async Task RecordPassageAsync(RuntimeBridge bridge, object session)
     {
-        if (!_waterSafetyActive || _reedCurtainOpened || _reedCurtainOpening
-            || _waterSafetyPlayer is not { } player || _reedCurtainBody is not { } curtain) return;
-
-        // Only a step into the stems over the planks counts. Loading beside
-        // the curtain or brushing its meadow end must leave the path alone.
-        var feet = curtain.ToLocal(player.GlobalPosition);
-        if (Mathf.Abs(feet.X) > .75f + player.BodyRadius || Mathf.Abs(feet.Z) > .32f + player.BodyRadius
-            || Mathf.Abs(feet.Y) > .6f || !player.IsOnFloor())
-        {
-            _reedPushHeld = false;
-            return;
-        }
-        var input = Input.GetVector("move_left", "move_right", "move_forward", "move_backward");
-        var movement = player.GlobalBasis * new Vector3(input.X, 0f, input.Y);
-        if (movement.Dot(curtain.GlobalBasis.Z) * Mathf.Sign(feet.Z) >= -.05f)
-        {
-            _reedPushHeld = false;
-            return;
-        }
-        if (_reedPushHeld) return;
-        for (var slide = 0; slide < player.GetSlideCollisionCount(); slide++)
-        {
-            var contact = player.GetSlideCollision(slide);
-            for (var i = 0; i < contact.GetCollisionCount(); i++)
-            {
-                if (contact.GetCollider(i) != curtain) continue;
-                _reedPushHeld = true;
-                _ = TryPartReedsAsync();
-                return;
-            }
-        }
-    }
-
-    private async Task TryPartReedsAsync()
-    {
-        if (_reedCurtainOpened || _reedCurtainOpening || !_reedCurtainProjectionInitialized
-            || !_waterSafetyActive || _waterSafetyPlayer is not { } player
-            || _bridge is not { } bridge || !IsCurrentRiverObjective(_reedCurtainSessionIdentity)
-            || GetTree().Paused || player.InIntro || IsWaterSafetySuspended(bridge, player)
-            || GetTree().GetFirstNodeInGroup("carry_coordinator") is CarryCoordinator
-                { HeldItem: not null } or CarryCoordinator { ActionInProgress: true }
-            || !bridge.IsInteractionAvailable(BypassInteractionId)) return;
-
-        // Both walking and E use this one checkpoint. A committed projection
-        // takes over the opening lock and changes the tween generation.
-        var generation = _reedCurtainTweenGeneration;
-        _reedCurtainOpening = true;
+        _recordingPassage = true;
         try
         {
             await bridge.DispatchInteractionAsync(BypassInteractionId);
@@ -1177,80 +977,40 @@ public partial class W02Controller : Node3D
         }
         finally
         {
-            // A rejected step can be retried by pressing E or stepping again.
-            if (generation == _reedCurtainTweenGeneration) _reedCurtainOpening = false;
+            if (ReferenceEquals(_riverSession, session)) _recordingPassage = false;
         }
     }
 
-    private void PartReedCurtain(bool animated)
+    // From the path the broken landing is a row of timbers, visible long
+    // before any single post is close enough for the hand interaction.
+    private void ObserveOldApproach(double delta)
     {
-        var leftGoal = new Vector3(-1.35f, 0f, 1.15f);
-        var rightGoal = new Vector3(1.35f, 0f, 1.15f);
-        if (!animated)
+        if (_oldApproachTarget is not { } target || !target.IsSemanticallyAvailable()
+            || !_waterSafetyActive || _waterSafetyPlayer is not { } player
+            || player.GlobalPosition.DistanceSquaredTo(target.GlobalPosition) > 144f
+            || _bridge is not { } bridge || player.InIntro || player.SessionTransitionActive
+            || !player.IsOnFloor() || IsWaterSafetySuspended(bridge, player)
+            || player.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true } eyes)
         {
-            SnapReedCurtain(opened: true);
+            _oldApproachLook = 0;
             return;
         }
 
-        CancelReedCurtainTween();
-        if (_reedCurtainLeft is not { } left || !GodotObject.IsInstanceValid(left)
-            || _reedCurtainRight is not { } right || !GodotObject.IsInstanceValid(right))
+        var print = RaisedReflectionPhoto(player);
+        var visible = 0;
+        foreach (var post in _oldApproachTops)
         {
-            SnapReedCurtain(opened: true);
+            var top = ToGlobal(post);
+            if (!eyes.IsPositionInFrustum(top) || print?.CoversWorldPoint(eyes, top) == true
+                || !HasClearWaterAnswerRay(eyes, player, top)) continue;
+            if (++visible < 2) continue;
+            _oldApproachLook += Math.Clamp(delta, 0, .1);
+            if (_oldApproachLook < .4) return;
+            _oldApproachLook = 0;
+            if (IsCurrentRiverObjective(_riverSession)) target.Interact();
             return;
         }
-
-        _reedCurtainOpening = true;
-        SetReedCurtainCollision(blocking: true);
-        var generation = _reedCurtainTweenGeneration;
-        var sessionIdentity = _reedCurtainSessionIdentity;
-        var tween = CreateTween();
-        _reedCurtainTween = tween;
-        const float duration = .42f;
-        tween.SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
-        tween.TweenProperty(left, "position", leftGoal, duration);
-        tween.Parallel().TweenProperty(left, "rotation_degrees", new Vector3(0f, -14f, -6f), duration);
-        tween.Parallel().TweenProperty(right, "position", rightGoal, duration);
-        tween.Parallel().TweenProperty(right, "rotation_degrees", new Vector3(0f, 14f, 6f), duration);
-        tween.Finished += () => FinishReedCurtainOpening(tween, generation, sessionIdentity);
-    }
-
-    private void FinishReedCurtainOpening(Tween tween, int generation, object? sessionIdentity)
-    {
-        if (generation != _reedCurtainTweenGeneration || !ReferenceEquals(_reedCurtainTween, tween)) return;
-
-        _reedCurtainTween = null;
-        _reedCurtainOpening = false;
-        var bridge = _bridge;
-        var projection = bridge is { } currentBridge && GodotObject.IsInstanceValid(currentBridge)
-            ? currentBridge.CurrentW02WaterProjection()
-            : null;
-        if (bridge is null || !GodotObject.IsInstanceValid(bridge))
-        {
-            SnapReedCurtain(_reedCurtainProjectionInitialized && _reedCurtainOpened);
-            return;
-        }
-
-        if (sessionIdentity is null
-            || !ReferenceEquals(sessionIdentity, bridge.SessionIdentity)
-            || projection is null
-            || !ReferenceEquals(projection.SessionIdentity, sessionIdentity)
-            || !projection.ReedOpened)
-        {
-            ApplyProjection();
-            return;
-        }
-
-        SetReedCurtainCollision(blocking: false);
-    }
-
-    private void CancelReedCurtainTween()
-    {
-        _reedCurtainTweenGeneration++;
-        if (_reedCurtainTween is { } tween && GodotObject.IsInstanceValid(tween) && tween.IsValid())
-            tween.Kill();
-        _reedCurtainTween = null;
-        _reedCurtainOpening = false;
+        _oldApproachLook = 0;
     }
 
     private void BuildOldApproach()
@@ -1347,7 +1107,7 @@ public partial class W02Controller : Node3D
             var top = i == 0 ? witnessPosition : ToGlobal(_oldApproachTops[i]);
             if (!player.WithinInteractionReach(top, OldApproachTargetRadius - .1f)) continue;
             point = top;
-            label = "Осмотрите старые сваи";
+            label = "Старый спуск";
             inspectionTarget = true;
             return true;
         }
@@ -1358,7 +1118,7 @@ public partial class W02Controller : Node3D
         var onApproach = fromBank.Dot(towardsStance) >= -.65f && Mathf.Abs(fromBank.Cross(towardsStance)) <= 1.2f;
         var destination = onApproach ? stance : bank;
         point = ToGlobal(new Vector3(destination.X, TerrainHeight(destination.X, destination.Y), destination.Y));
-        label = onApproach ? "Точка осмотра на берегу" : "Тропа вдоль берега";
+        label = onApproach ? "К воде" : "Тропа вдоль берега";
         return true;
     }
 
@@ -1447,6 +1207,13 @@ public partial class W02Controller : Node3D
             uniform sampler2D timber : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
             instance uniform vec3 mark_origin = vec3(0.0);
             varying vec3 stock;
+            // Echo the bead on the damp photographic paper. The drop stays
+            // on the wood while the reflection slides across its curved face.
+            float bead(vec2 q, float eye) {
+                float drop = 1.0 - smoothstep(.72, 1.04, length(q));
+                float gleam = 1.0 - smoothstep(.11, .65, length(q - vec2(.23 + .38 * eye, .36)));
+                return drop * (gleam + .32 * max(-q.y, 0.0));
+            }
             void vertex() {
                 stock = mark_origin.y < 0.0 ? mark_origin + VERTEX * vec3(1.0, -1.0, -1.0) : VERTEX;
             }
@@ -1457,6 +1224,7 @@ public partial class W02Controller : Node3D
                 float ends = smoothstep(.45, .59, abs(stock.z) + .038 * pore);
                 vec3 resin = grain * vec3(1.09, .69, .43) * (1.0 - .28 * ends);
                 float wet = 0.0;
+                float shine = 0.0;
                 if (mark_origin.y < 0.0) {
                     // The damp front runs farther down open fibres, with
                     // separate broken tongues at each end of the contact.
@@ -1464,11 +1232,20 @@ public partial class W02Controller : Node3D
                     float x = stock.x + .009 * sin(18.0 * z) - .006;
                     float strand = sin(282.0 * stock.x + 2.4 * sin(64.0 * stock.x) + 4.0 * z);
                     float reach = .164 + .083 * pore + .045 * strand + .032 * sin(78.0 * x);
-                    float width = .036 + .024 * pore + .008 * sin(31.0 * z);
-                    wet = (1.0 - smoothstep(width - .014, width, abs(x)))
-                        * (1.0 - smoothstep(reach - .052, reach, abs(z)));
+                    float width = .043 + .021 * pore + .008 * sin(31.0 * z);
+                    float front = max(abs(x) - width, (abs(z) - reach) * .36);
+                    wet = 1.0 - smoothstep(-.014, .002, front);
+                    vec3 axis = (VIEW_MATRIX * MODEL_MATRIX * vec4(0.0, 0.0, -1.0, 0.0)).xyz;
+                    float eye = dot(VIEW, axis);
+                    float lip = 1.0 - smoothstep(.001, .009, abs(front + .009));
+                    float catch_sky = 1.0 - smoothstep(.016, .14, abs(z + .09 - .29 * eye));
+                    shine = lip * (.10 + .52 * catch_sky)
+                        + bead(vec2(z + .102, x + .021) / vec2(.020, .022), eye)
+                        + bead(vec2(z + .058, x + .014) / vec2(.011, .013), eye)
+                        + bead(vec2(z - .087, x + .017) / vec2(.015, .019), eye);
                 }
-                ALBEDO = resin * mix(vec3(1.0), vec3(.19, .37, .49), wet);
+                ALBEDO = resin * mix(vec3(1.0), vec3(.19, .37, .49), wet)
+                    + vec3(.53, .78, .83) * shine;
                 ROUGHNESS = mix(.62 + .14 * pore, .22, wet);
                 SPECULAR = mix(.29, .55, wet);
             }
@@ -1745,6 +1522,12 @@ public partial class W02Controller : Node3D
             for (var along = random.NextSingle() * 2f; along < run.Length(); along += 1.65f + random.NextSingle() * 3.5f)
                 Patch(new Vector2(a.X, a.Z) + direction * along, direction, water, 2.85f, 5.7f, 1.04f);
         }
+
+        // The tall stand follows the wet bank around R04, leaving the dry trail open.
+        var bend = new Vector2(RouteNodes[4].X, RouteNodes[4].Z);
+        var tangent = new Vector2(RouteNodes[5].X - RouteNodes[3].X, RouteNodes[5].Z - RouteNodes[3].Z).Normalized();
+        foreach (var s in new[] { -3.2f, -1.6f, -.7f, .4f, 1.8f, 3.7f })
+            Patch(bend + tangent * s, tangent, new Vector2(-tangent.Y, tangent.X), 2.85f, 6f, 1.98f);
 
         // Two irregular fringes beside the quiet spur leave its deck clear.
         var start = new Vector2(RouteNodes[SpurA].X, RouteNodes[SpurA].Z);
@@ -2561,14 +2344,7 @@ public partial class W02Controller : Node3D
                     ToLocal(reflectionStand.GlobalPosition + Vector3.Up * 0.45f), 0.72f);
                 _reflectionTarget.PresentationBeforeDispatch = BeginReflectionComparison;
             }
-            var reeds = EnsureTarget("WaterBypassTarget", BypassInteractionId,
-                "Раздвинуть камыш", new Vector3(25f, 2.2f, 42f), 0.7f);
-            reeds.PresentationBeforeDispatch = () =>
-            {
-                _ = TryPartReedsAsync();
-                return false;
-            };
-            var piles = EnsureTarget("WaterOldApproachTarget", OldApproachInteractionId,
+            var piles = _oldApproachTarget = EnsureTarget("WaterOldApproachTarget", OldApproachInteractionId,
                 "Осмотреть сваи", _oldApproachTops[0], OldApproachTargetRadius);
             // One ray target for the surviving row, never an enlarged volume
             // over the open water. The player's usual reach still applies.
@@ -2584,10 +2360,9 @@ public partial class W02Controller : Node3D
             };
             if (_looseBoard is { } board && GodotObject.IsInstanceValid(board))
             {
-                // The grip stays between the fixed cleats. A player at the
-                // edge of reach must be able to put the board back from there.
                 _encounterTarget = EnsureTarget("WaterEncounterTarget", EncounterInteractionId,
-                    "Осмотреть край дощечки", _boardRest.Origin + Vector3.Up * .08f, .55f, parent: _world);
+                    bridge.ResolveText("urman.fullgame:text/pw-label-water-encounter"), _boardRest.Origin + Vector3.Up * .08f, .55f, parent: _world);
+                _encounterTarget.PresentationBeforeDispatch = BeginEncounterAction;
             }
             var print = EnsureTarget("WaterDampPrintTarget", DampPrintInteractionId,
                 bridge.ResolveText(DampPrintLabelTextId), _exitPrintWitness, .38f);
@@ -2607,13 +2382,6 @@ public partial class W02Controller : Node3D
             EnsureTarget("WaterReturnTarget", ReturnInteractionId, RiverExitFallback,
                 new Vector3(78f, TerrainHeight(78f, 118.6f) + 1.5f, 118.6f), 0.8f);
         }
-
-        if (_encounterTarget is { } encounter)
-        {
-            encounter.PresentationBeforeDispatch = BeginEncounterAction;
-        }
-
-        UpdateEncounterPrompt(_encounterWasResolved);
     }
 
     private void ShowDampPrint(RuntimeBridge bridge, InteractionTarget target)
@@ -2649,18 +2417,14 @@ public partial class W02Controller : Node3D
         };
     }
 
-    private void UpdateEncounterPrompt(bool encounterResolved)
+    private void ProjectExitPrint(bool encounterResolved)
     {
-        if (_encounterTarget is not { } target || !GodotObject.IsInstanceValid(target)) return;
-        if (encounterResolved)
-        {
-            target.Prompt = "Дощечка на месте";
-            return;
-        }
-
-        target.Prompt = _boardLifted
-            ? _bridge?.ResolveText(EncounterLabelTextId) ?? "Вернуть дощечку на место"
-            : _encounterBoardInterrupted ? "Снова осмотреть край дощечки" : "Осмотреть край дощечки";
+        if (_exitPrint is not { } print || !GodotObject.IsInstanceValid(print)) return;
+        // The sheet is already on the box if the player walks past the pier.
+        // Observing it records the discovery, not the moment it became wet.
+        if (print.MaterialOverride is ShaderMaterial paper)
+            paper.SetShaderParameter("spread", encounterResolved ? 1f : 0f);
+        print.Visible = !GodotObject.IsInstanceValid(_raisedDampPrint);
     }
 
     private void BuildExitStand()
@@ -2702,6 +2466,7 @@ public partial class W02Controller : Node3D
         print.Position = new Vector3(0f, .671f, 0f);
         print.RotationDegrees = new Vector3(-90f, 0f, 4f);
         stand.AddChild(print);
+        ProjectExitPrint(encounterResolved: false);
     }
 
     // ------------------------------------------------------------------
@@ -3089,17 +2854,14 @@ public partial class W02Controller : Node3D
     /// <summary>Capture-only state switch; the running game always projects runtime facts.</summary>
     internal void ApplyCaptureFacts(bool reedOpened, bool encounterResolved)
     {
-        _reedCurtainOpened = reedOpened;
-        _reedCurtainProjectionInitialized = true;
-        SnapReedCurtain(reedOpened);
+        _passedReeds = reedOpened;
+        ProjectExitPrint(encounterResolved);
         if (encounterResolved)
         {
             _encounterWasResolved = true;
             _departureElapsed = WakeEnd;
-            _boardLifted = false;
             SetEncounterBoardRestPose();
             ProjectDeparture();
-            UpdateEncounterPrompt(encounterResolved: true);
         }
     }
 }

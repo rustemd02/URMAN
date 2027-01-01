@@ -315,6 +315,7 @@ public partial class DocumentImageReader : VBoxContainer
     public void CompareWith(Texture2D texture, string referenceCaption, string currentCaption)
     {
         if (_images.Count != 1 || _picture.Texture is null) return;
+        _referencePicture.FlipH = false;
         _referencePicture.Texture = texture;
         _referenceCaption.Text = referenceCaption;
         _currentCaption.Text = currentCaption;
@@ -332,6 +333,7 @@ public partial class DocumentImageReader : VBoxContainer
             _picturePage.QueueRedraw();
         }
         _comparing = false;
+        _referencePicture.FlipH = false;
         _referencePicture.Texture = null;
         _referenceCanvas.Visible = false;
         _comparisonCaptions.Visible = false;
@@ -358,12 +360,26 @@ public partial class DocumentImageReader : VBoxContainer
         _index = Mathf.Clamp(index, 0, _images.Count - 1);
         var image = _images[_index];
         _picture.Material = null;
-        _picture.Texture = ResourceLoader.Load<Texture2D>(image.ResourcePath);
         _description.Text = image.Description;
         _counter.Text = _images.Count > 1 ? $"{_index + 1} / {_images.Count}" : string.Empty;
         _previous.Visible = _next.Visible = _images.Count > 1;
         _previous.Disabled = _index == 0;
         _next.Disabled = _index == _images.Count - 1;
+        // Only enlarge the face of the council copy. The sketch's own inset
+        // has extra pile marks, so pair the river view with the surveyed plan.
+        const string riverView = "res://assets/textures/photobook/s-bank-front-v2.png";
+        _picture.Texture = ResourceLoader.Load<Texture2D>(image.ResourcePath);
+        if (_images.Count == 1 && !_comparing && image.AssetId == "S-BANK"
+            && image.ResourcePath == JournalUi.SBankFrontImagePath && _picture.Texture is not null
+            && ResourceLoader.Exists(riverView) && ResourceLoader.Load<Texture2D>(riverView) is { } sketch)
+        {
+            // From BankEntry the row recedes to the right. Mirror only the
+            // painted view inside the sheet, clear of its lettering and edges.
+            CompareWith(new AtlasTexture { Atlas = sketch, Region = new Rect2(36, 118, 1052, 856), FilterClip = true },
+                "Вид с берега", "Схема мостков");
+            _referencePicture.FlipH = true;
+            return;
+        }
         if (_picture.Texture is null)
         {
             GD.PushError($"Document image is missing from the game: {image.AssetId} ({image.ResourcePath})");

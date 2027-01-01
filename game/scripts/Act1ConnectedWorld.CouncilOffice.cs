@@ -4,6 +4,8 @@ namespace Urman.Godot;
 
 public partial class Act1ConnectedWorld
 {
+    internal const float CouncilBlotterTop = .768f;
+
     private void FurnishCouncilOffice(PublicBuildingRoom building)
     {
         var room = building.Room;
@@ -26,7 +28,7 @@ public partial class Act1ConnectedWorld
         // Front of the pedestal desk. Its top is the original interactive surface.
         var desk = room.GetNode<Node3D>("CouncilDesk");
         desk.GetNode<MeshInstance3D>("Top").MaterialOverride=oak;
-        j.Part(hide,new(.99f,.006f,.49f),new(-1.24f,.765f,-1.56f));
+        j.Part(hide,new(.99f,.006f,.49f),new(-1.24f,CouncilBlotterTop - .003f,-1.56f));
         j.Part(walnut,new(1.37f,.09f,.59f),new(-1.24f,.68f,-1.56f));
         j.Part(brass,new(1.375f,.009f,.595f),new(-1.24f,.698f,-1.56f));
         FacilitySolid(desk,"DeskFront",new(1.22f,.51f,.065f),new(0,.43f,.208f),"502f24","wood_furniture");

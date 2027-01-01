@@ -55,9 +55,5 @@ public static partial class StyleBenchmarkInteriorFactory
             new(.496f,.63f,-.483f),new(.514f,.466f,-.493f),new(.54f,.385f,-.592f),new(.56f,.438f,-.674f)];
         for(int i=1;i<wire.Length;i++)
             RuralPropGeometry.Tube(desk,"PcCord"+i,wire[i-1],wire[i],.006f,rubber,7);
-        var mouse = RuralPropGeometry.Part(desk,"Mouse",new SphereMesh { Radius=.048f, Height=.096f,
-            RadialSegments=12, Rings=6 }, new(.39f,PcDesktopHeight+.019f,.23f), ivory);
-        mouse.Scale = new(.92f,.40f,1.31f);
-        RuralPropGeometry.Tube(desk,"MouseLead",new(.39f,.8f,.17f),new(.43f,.789f,.06f),.0025f,rubber,6);
     }
 }

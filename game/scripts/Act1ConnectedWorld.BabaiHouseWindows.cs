@@ -74,6 +74,8 @@ public partial class Act1ConnectedWorld
         // Mirroring the 100 mm hinge offset also clears the 60 mm jamb face
         // with the 65 mm swept contact. The other leaves open into the room.
         var overChest = name == "Front0";
+        // The 108 mm foot fits the inner ledge (Z −189…−60 mm), clear of the outward sash.
+        if (overChest) DressBabaiWindowGeranium(root, new(.255f, -height * .5f, -.127f));
         var hinge = new Node3D { Name = "SashHinge", Position = new(-leafWidth * .5f, -leafHeight * .5f, overChest ? .10f : -.10f),
             RotationDegrees = new(0, 90, 0) };
         root.AddChild(hinge);
@@ -153,6 +155,61 @@ public partial class Act1ConnectedWorld
         _facilityDoors.Add(window);
         _facilityProjectionApplied = false;
         EnsureFacilityTick();
+    }
+
+    internal static Node3D DressBabaiWindowGeranium(Node3D frame, Vector3 at)
+    {
+        var pot = BuildSillGeranium(frame, at);
+        BatchSquareFurniture(pot, "babai-sill-geranium");
+        var flowers = new FrontageMesh();
+        var stem = new Color("76954b").SrgbToLinear();
+        var deep = new Color("568445").SrgbToLinear();
+        var green = new Color("a5c958").SrgbToLinear();
+        // Scalloped, cupped leaves face outwards on both sides of the pane.
+        for (var i = 0; i < 11; i++)
+        {
+            var radial = RoofRadial(i * 2.4f);
+            var side = radial.Cross(Vector3.Up);
+            var normal = (radial + Vector3.Up * .82f).Normalized();
+            var vein = side.Cross(normal);
+            var hub = radial * (i < 6 ? .118f : .07f) + Vector3.Up * ((i < 6 ? .235f : .314f) + i % 3 * .022f);
+            flowers.Bar(new(0,.126f,0), hub, .005f, side, stem);
+            Vector3 Rim(int k)
+            {
+                var a = k * Mathf.Tau / 16;
+                return hub + (side * Mathf.Cos(a) + vein * Mathf.Sin(a)) * (k % 2 == 0 ? .054f : .066f)
+                    + normal * (.009f + .005f * Mathf.Cos(a * 3));
+            }
+            for (var k = 0; k < 16; k += 2)
+                flowers.Quad(hub, Rim(k), Rim(k+1), Rim(k+2), normal, deep.Lerp(green, .42f + .30f * Mathf.Sin((k+1) * Mathf.Tau / 16) + .09f * (i % 3)));
+        }
+        var red = new Color("ed3828").SrgbToLinear();
+        var coral = new Color("ff9270").SrgbToLinear();
+        foreach (var head in new[] { new Vector3(-.09f,.498f,.005f), new Vector3(.099f,.462f,-.013f), new Vector3(.005f,.395f,.07f) })
+        {
+            flowers.Bar(new(0,.124f,0), head, .008f, Vector3.Right, stem);
+            // Two overlapping rings and the crown keep a solid silhouette from below.
+            for (var i = 0; i < 16; i++)
+            {
+                var angle = i * Mathf.Tau / (i < 9 ? 9 : 6) + head.X * 5;
+                var side = new Vector3(-Mathf.Sin(angle), 0, Mathf.Cos(angle));
+                var face = i == 15 ? Vector3.Up : (RoofRadial(angle) + Vector3.Up * (i < 9 ? -.12f : .92f)).Normalized();
+                var tip = head + face * .038f;
+                flowers.Bar(head, tip, .0025f, side, stem);
+                for (var j = 0; j < 5; j++)
+                {
+                    var ray = side.Rotated(face, j * Mathf.Tau / 5 + i);
+                    var edge = face.Cross(ray) * .015f;
+                    var mid = tip + ray * .017f + face * .005f;
+                    flowers.Quad(tip, mid - edge, mid + ray * .011f, mid + edge, face, red.Lerp(coral, ((i + j) % 4) * .22f));
+                }
+            }
+        }
+        var petals = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = .89f,
+            BacklightEnabled = true, Backlight = new Color("92745d"), MetallicSpecular = .16f,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled };
+        pot.AddChild(new MeshInstance3D { Name = "ScarletBloom", Mesh = flowers.Commit(petals) });
+        return pot;
     }
 
     private void RegisterBabaiWindowBody(StaticBody3D body, string key)

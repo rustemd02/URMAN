@@ -35,6 +35,41 @@ public partial class CarryCoordinator
         return fractions.Length >= 2 && fractions[0] >= .999f;
     }
 
+    // The box is carried below the shelf lip. Reverse the low draw used by
+    // CanPullFromRest: raise it on the accessible side, slide it in, set it down.
+    private bool CanSetBoxOnShelf(CarryableProp prop, Vector3 point)
+    {
+        var start = prop.GlobalPosition;
+        var height = Mathf.Max(start.Y, point.Y + .04f);
+        var raised = start with { Y = height };
+        var above = point with { Y = height };
+        var yaw = prop.YawDegrees;
+        return ClearVolume(prop, start, yaw, raised - start, margin: .001f)
+            && ClearVolume(prop, raised, yaw, above - raised, margin: .001f)
+            && ClearVolume(prop, above, yaw, point - above, margin: .001f)
+            && ClearVolume(prop, point, yaw, includePlayer: true, margin: .001f);
+    }
+
+    private CarryableProp? VisibleBoxNearAim(Vector3 origin, Vector3 forward, float hitDistance)
+    {
+        if (BoxShelf is null) return null;
+        foreach (var box in _props)
+        {
+            if (!IsShelfBox(box) || box.IsConcealed || !box.IsVisibleInTree()
+                || box.State is not (CarryableProp.CarryState.World or CarryableProp.CarryState.Placed)) continue;
+            var centre = box.GlobalPosition + Vector3.Up * (box.Height * .5f);
+            var offset = centre - origin;
+            var along = offset.Dot(forward);
+            if (along <= 0f || offset.LengthSquared() > Reach * Reach
+                || along > hitDistance + box.Size.Length() * .5f
+                || (offset - forward * along).LengthSquared() > .16f * .16f) continue;
+            // A near miss may select the lid, never a box behind the bench or another object.
+            using var sight = Trace(origin, centre, 7u);
+            if (sight.Count > 0 && sight["collider"].AsGodotObject() == box) return box;
+        }
+        return null;
+    }
+
     // Recovery uses a short list of landing points around the last accepted
     // held pose. It never detaches at the hand point or skips the ordinary
     // support, endpoint, visibility, and full-volume path checks.
@@ -305,6 +340,15 @@ public partial class CarryCoordinator
         var forward = (-_camera!.GlobalBasis.Z) with { Y = 0 };
         forward = forward.Normalized();
         var right = new Vector3(-forward.Z, 0, forward.X);
+        if (IsShelfBox(prop))
+        {
+            // Let the lid stay in sight without covering the reticle. Tuck
+            // the hand in on the same side before retreating from a shelf.
+            var hand = desired - forward * .31f;
+            return new[] { hand + right * .22f, hand + right * .11f, hand,
+                desired - forward * .47f, desired - forward * .18f, desired,
+                desired + right * .22f, desired - right * .22f };
+        }
         return new[] { desired, desired - forward * .18f, desired - forward * .35f,
             desired + right * .22f, desired - right * .22f };
     }

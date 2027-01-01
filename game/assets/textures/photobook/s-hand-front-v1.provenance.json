@@ -1,0 +1,30 @@
+{
+  "photo_id": "S-HAND",
+  "kind": "Original fictional in-game album illustration. No real person or historical event depicted.",
+  "tool": "OpenAI ImageGen",
+  "brief": "content/campaigns/urman.fullgame/photoworlds-sources/photos.spec.json#S-HAND",
+  "reference": {
+    "path": "game/assets/textures/photobook/p-cellar-front-v1.png",
+    "sha256": "946f76c5975657663117ae0fe9c048037445eef87f87e42f1fee728a304a27c7"
+  },
+  "prompt": "Use case: original game illustration, companion print to an existing family photograph in URMAN.\nUse the supplied P-CELLAR image as visual and material reference for a DIFFERENT candid close up taken in this same entry hall a moment earlier. The resulting image is itself the complete photograph, full bleed 3:2 landscape. Match the confident opaque painterly brush strokes, quietly luminous daylight from upper right, natural blue-grey shadows and worn wood exactly. This is a private ordinary family moment in a present-day rural home in Tatarstan. The point is to recognize the exact same plain, closed, warm brown wooden photograph box with its distinct small pale chipped corner on the front right of the lid, and the same ring stain on the tabletop.\nCamera closer in now, looking obliquely down at the table from the same side as the reference. In the center a pair of convincing weathered bare hands of ONE adult in soft faded blue cotton shirt sleeves, reaching into the frame from the right, have just begun sliding the rectangular wooden box to clear the table. The nearer hand supports the front edge of the box and the other hand lightly steadies the top at its far edge. Tell the story through the way the hands gently handle a familiar object. Visible aged knuckles, realistic anatomy, correct fingers, natural weight and convincing contact shadows. The entire lid and distinctive chipped near-right corner remain easy to recognize, as does a single circular tea cup mark on the wood to the left. Box approximately 20 cm long, 14 cm deep and 10 cm high. The wall with the shelf and door are only a thin out-of-focus glimpse at the top. Quiet and intimate like a family member caught by the camera. No face, no torso, no writing or watermark, no frame or margins, no mat, no ornate details, no cup or extra props, no open lid, no other hands, no jewelry. No fantasy light. Keep the texture and visible brushwork of the reference.",
+  "outputs": [
+    {
+      "path": "game/assets/textures/photobook/s-hand-front-v1.png",
+      "size_px": [
+        1536,
+        1024
+      ],
+      "sha256": "52809c6dfe8276a92e7fecc112c87c1df0838e97fb6638c6655b7a25831509b5"
+    },
+    {
+      "path": "game/assets/textures/photobook/s-hand-front-v1-thumbnail.png",
+      "size_px": [
+        256,
+        170
+      ],
+      "recipe": "sips --resampleWidth 256",
+      "sha256": "fc3263c3457ba59bfe8f96c5a87a34717b3619b832dfff6f8cce92e9e9416e33"
+    }
+  ]
+}

@@ -34,7 +34,8 @@ public partial class PrologueApproachRoad : Node3D
     private Vector2[] _windowShade = [];
     private float SceneryEndZ => PassengerApproach ? RoadEndZ - 90f : RoadEndZ;
     private float FieldEndZ => PassengerApproach ? SceneryEndZ : -RoadLength - 60f;
-    public Node3D? EdgeFigure { get; private set; }
+    private W01Controller.WatchSilhouette? _edge;
+    public Node3D? EdgeFigure => _edge?.Actor;
     public float EdgeFigureZ { get; private set; }
 
     public static float RoadX(float z) => 13f * Mathf.Sin(z / 95f) + 5f * Mathf.Sin(z / 38f + .7f);
@@ -60,6 +61,7 @@ public partial class PrologueApproachRoad : Node3D
         CallDeferred(nameof(BuildDistantGround));
         BuildRoad();
         BuildTrees();
+        if (PassengerApproach && VillageSeason.Winter && !GraphicsQuality.Low) BuildDriftingSnow();
         BuildPowerLine();
         BuildBusStop();
         BuildVillageSign();
@@ -668,6 +670,112 @@ public partial class PrologueApproachRoad : Node3D
         }
     }
 
+    // Wind scours the exposed fields, leaving the cut through the forest still.
+    // Integrate only the air between the windscreen and the first solid surface.
+    private void BuildDriftingSnow()
+    {
+        var material = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode unshaded, cull_front, depth_test_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+            uniform sampler2D depth_map : hint_depth_texture, filter_nearest, repeat_disable;
+            uniform sampler2D snow : filter_linear_mipmap, repeat_enable;
+            uniform vec3 sun_axis;
+            uniform vec3 sun_color : source_color;
+            uniform float wind;
+            varying vec3 eye;
+            varying vec3 corner;
+            void vertex() {
+                eye = transpose(mat3(MODEL_MATRIX)) * (CAMERA_POSITION_WORLD - MODEL_MATRIX[3].xyz);
+                corner = VERTEX;
+            }
+            void fragment() {
+                vec3 ray = normalize(corner-eye);
+                vec3 extent = vec3(24.,2.,12.);
+                vec3 a = (-extent-eye)/(ray+vec3(.000001));
+                vec3 b = (extent-eye)/(ray+vec3(.000001));
+                vec3 front = min(a,b);
+                float start = max(max(front.x, front.z),max(front.y,2.4));
+                float depth = textureLod(depth_map,SCREEN_UV,0.).r;
+                #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+                    depth = depth*2.-1.;
+                #endif
+                vec4 pos = INV_PROJECTION_MATRIX * vec4(SCREEN_UV*2.-1.,depth,1.);
+                float end = min(length(corner-eye),length(pos.xyz)/max(.00001,pos.w));
+                if (start >= end) discard;
+                float step_size = (end-start)*.2;
+                float powder = 0.;
+                float glint = 0.;
+                for (int i=0; i<5; i++) {
+                    vec3 p = eye + ray*(start+(float(i)+.5)*step_size);
+                    vec2 flow = p.xz + vec2(-wind, .13*wind+.28*p.x);
+                    float roll = textureLod(snow,flow*vec2(.036,.103),3.).r;
+                    float lift = p.y+.92-.23*roll-.23*sin(.46*p.z+.23*p.x-.16*wind);
+                    float edge = 1.-smoothstep(.42,1.,max(abs(p.x)/24.,abs(p.z)/12.));
+                    float layer = (1.-smoothstep(.04,.40+roll*.68,abs(lift)))*edge;
+                    float grains = textureLod(snow,flow*vec2(.12,.46) + p.y*.4,2.).g;
+                    powder += layer*(.22+roll)*grains;
+                    glint += layer*roll*roll;
+                }
+                float against = smoothstep(.62,1.,dot(normalize(mat3(MODEL_MATRIX)*ray),sun_axis));
+                vec3 warm = sun_color*(.6+.6*glint/max(.5,powder));
+                ALBEDO = mix(vec3(.33,.46,.66),warm,.75*against);
+                ALPHA = (1.-exp(-.094*powder*step_size))*(1.-smoothstep(66.,92.,start));
+            }
+            """ } };
+        var profile = VillageSeason.Exterior(false);
+        material.SetShaderParameter("sun_axis", Basis.FromEuler(profile.SunRotation * (Mathf.Pi / 180f)).Z);
+        material.SetShaderParameter("sun_color", profile.SunColor);
+        material.SetShaderParameter("snow", ResourceLoader.Load<Texture2D>("res://assets/textures/painterly/snow_micro_response.png"));
+        _snowDrift = material;
+        var bank = new BoxMesh { Size = new(48f, 4f, 24f), Material = material };
+        foreach (var (z, side, yaw) in new[] { (-242f, 5f, -.26f), (-303f, -7f, .29f),
+            (-365f, 5f, -.34f), (-555f, -4f, .16f), (-626f, 6f, -.16f) })
+            AddChild(new MeshInstance3D
+            {
+                Name = "GroundDrift", Mesh = bank, Position = new(RoadX(z) + side, 1.53f, z),
+                Rotation = new(0f, yaw, 0f), VisibilityRangeEnd = 124f,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
+    }
+
+    private ShaderMaterial? _snowDrift;
+    private W01Controller.CrowFlight? _wireCrows;
+    private float _takeoffAt = -1f;
+
+    internal void UpdatePassengerSky(float seconds, float distance, bool still)
+    {
+        if (!still) _snowDrift?.SetShaderParameter("wind", seconds * 2.8f);
+        if (_wireCrows is not { } birds) return;
+        if (still || (_takeoffAt >= 0f && seconds - _takeoffAt > 5f))
+        {
+            birds.Root.QueueFree();
+            _wireCrows = null;
+            return;
+        }
+        if (distance < 49f) return;
+        if (_takeoffAt < 0f) _takeoffAt = seconds;
+        PoseWireCrows(birds, seconds - _takeoffAt);
+    }
+
+    private static void PoseWireCrows(W01Controller.CrowFlight birds, float age)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            var t = Mathf.Max(0f, age - i * .24f);
+            var leap = Mathf.SmoothStep(0f, .22f, t);
+            var beat = t * (23f + i * 1.6f);
+            var speed = 7.4f - i * .53f;
+            // Drop off the crossarm before gaining height over the road.
+            var climb = .88f + i * .24f;
+            var position = new Vector3((i - 1) * .54f - speed * t + 1.1f * (1f - Mathf.Exp(-4f * t)),
+                .105f + (i == 1 ? .45f : 0f) + climb * t - 1.65f * (1f - Mathf.Exp(-2f * t))
+                    + .05f * Mathf.Sin(beat) * leap, -(2f + i) * t);
+            var heading = new Vector3(-speed, leap * (climb - 3.3f * Mathf.Exp(-2f * t)), -2f - i);
+            var pose = new Transform3D(Basis.LookingAt(-heading, Vector3.Up), position);
+            birds.Pose(i, pose, (.12f + .94f * Mathf.Sin(beat)) * leap, 1.35f * (1f - leap));
+        }
+    }
+
     // The snow bounce through each window follows the planted crowns. Project
     // them onto the passenger lane before the transforms become cell-relative.
     private void BakeWindowShade(List<Transform3D> trees, (Mesh Mesh, Transform3D Local) source, float opacity)
@@ -751,6 +859,14 @@ public partial class PrologueApproachRoad : Node3D
             var crossarm = foot + pole.Basis.Y * 7.9f;
             AddChild(new MeshInstance3D { Position = crossarm, Mesh = new BoxMesh { Size = new Vector3(1.6f, .1f, .1f) }, MaterialOverride = wood });
             var top = crossarm + Vector3.Up * .05f;
+            if (PassengerApproach && z == -292f)
+            {
+                _wireCrows = new W01Controller.CrowFlight(3);
+                _wireCrows.Root.Position = top;
+                PoseWireCrows(_wireCrows, 0f);
+                _wireCrows.Show(3);
+                AddChild(_wireCrows.Root);
+            }
             if (previous is { } last)
             {
                 foreach (var side in new[] { -.7f, .7f })
@@ -809,11 +925,30 @@ public partial class PrologueApproachRoad : Node3D
     private void BuildEdgeFigure()
     {
         EdgeFigureZ = ForestStart - 30f;
-        var x = RoadX(EdgeFigureZ) - 26f;
-        EdgeFigure = new Node3D { Name = "ForestEdgeFigure", Position = new Vector3(x, Ground(x, EdgeFigureZ), EdgeFigureZ) };
-        var dark = new StandardMaterial3D { AlbedoColor = new Color(.03f, .03f, .035f), Roughness = 1f };
-        EdgeFigure.AddChild(new MeshInstance3D { Position = new Vector3(0, 1.6f, 0), Scale = new Vector3(.6f, 1f, .5f), Mesh = new CapsuleMesh { Radius = .28f, Height = 3.2f }, MaterialOverride = dark });
-        EdgeFigure.AddChild(new MeshInstance3D { Position = new Vector3(0, 3.35f, 0), Mesh = new SphereMesh { Radius = .17f, Height = .36f }, MaterialOverride = dark });
-        AddChild(EdgeFigure);
+        if (DisplayServer.GetName() == "headless") return;
+        // On the passenger road the far treeline is behind the mirror charm.
+        var x = RoadX(EdgeFigureZ) - (PassengerApproach ? 6.6f : 26f);
+        _edge = new W01Controller.WatchSilhouette("ForestEdgeFigure");
+        var actor = _edge.Actor;
+        actor.Position = new Vector3(x, PlantedHeight(x, EdgeFigureZ) - .09f, EdgeFigureZ);
+        _edge.Skin.MaterialOverride = new StandardMaterial3D { AlbedoColor = new("272b35"), Roughness = .92f };
+        AddChild(actor);
+        var bend = EdgeFigureZ + 52f;
+        actor.LookAt(ToGlobal(new Vector3(RoadX(bend), actor.Position.Y, bend)), Vector3.Up);
+        _edge.Motion?.Play("noticed");
+        _edge.Pose(0f);
+        actor.Show();
+    }
+
+    // The hand follows the car through the clearing, even when the passenger
+    // is reading. Keep the gesture on the ride clock, independent of the bark.
+    internal void PassEdgeFigure(float gap, bool reducedMotion)
+    {
+        if (_edge is null || gap >= 61f) return;
+        if (gap <= 17f) { _edge.Actor.Hide(); return; }
+        float reach = Mathf.SmoothStep(0f, 1f, (61f - gap) / 16f);
+        float withdraw = Mathf.SmoothStep(0f, 1f, (35f - gap) / 12f);
+        if (!reducedMotion) _edge.Pose(reach * (1f - withdraw), withdraw);
+        _edge.Skin.Transparency = Mathf.SmoothStep(0f, 1f, (23f - gap) / 6f);
     }
 }

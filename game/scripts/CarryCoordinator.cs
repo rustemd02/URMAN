@@ -49,6 +49,9 @@ public partial class CarryCoordinator : Node
     private string? _placementPreviewHint;
 
     internal CarryableProp? HeldItem => _held;
+    internal StaticBody3D? BoxShelf { get; set; }
+    private bool IsShelfBox(CarryableProp? prop) => BoxShelf is not null
+        && prop is { Kind: CarryableProp.ItemKind.Crate, Class: CarryableProp.ItemClass.Light };
     internal IReadOnlyList<CarryableProp> Items => _props;
     internal bool ActionInProgress => _busy || _registering;
     internal bool IsRegisteredForSession(object session)
@@ -123,6 +126,12 @@ public partial class CarryCoordinator : Node
 
         using var hit = Trace(camera.GlobalPosition, camera.GlobalPosition - camera.GlobalBasis.Z * Reach, 7u);
         var target = hit.Count == 0 ? null : hit["collider"].AsGodotObject();
+        if (_held is null && BoxShelf is not null
+            && target is not (InteractionTarget or CarryableProp or YardUseTarget or YardMechanism))
+        {
+            var distance = hit.Count == 0 ? Reach : camera.GlobalPosition.DistanceTo(hit["position"].AsVector3());
+            target = VisibleBoxNearAim(camera.GlobalPosition, -camera.GlobalBasis.Z, distance) ?? target;
+        }
         if (_held is not null) UpdateHeld();
         if (_busy)
         {
@@ -155,13 +164,15 @@ public partial class CarryCoordinator : Node
         }
         if (_held is not null)
         {
+            var shelfBox = IsShelfBox(_held);
             // A commit may finish synchronously and clear _held. Finish this
             // input branch before consulting it again, and never replace the
             // accepted action's task with a second same-frame rejection.
             if (Input.IsActionJustPressed("carry_place"))
             {
-                prompt = "Поставить предмет";
+                prompt = shelfBox ? PlacementHint() : "Поставить предмет";
                 PendingAction = PlaceAsync();
+                if (shelfBox && Time.GetTicksMsec() < _feedbackUntil) prompt = _feedback;
                 return true;
             }
             if (Input.IsActionJustPressed("carry_rotate"))
@@ -189,7 +200,8 @@ public partial class CarryCoordinator : Node
             }
             else
             {
-                prompt = $"{PlacementHint()} · {Hint("carry_rotate")} повернуть" + RecoveryPlacementHint();
+                prompt = shelfBox ? PlacementHint()
+                    : $"{PlacementHint()} · {Hint("carry_rotate")} повернуть" + RecoveryPlacementHint();
                 if (_held.Kind == CarryableProp.ItemKind.Lantern)
                 {
                     prompt = $"{Hint("carry_use")} {(_held.LightOn ? "выключить" : "включить")} фонарь · " + prompt;
@@ -199,19 +211,21 @@ public partial class CarryCoordinator : Node
             }
             if (Time.GetTicksMsec() < _feedbackUntil) prompt = _feedback;
             else if (Time.GetTicksMsec() < _movementObstructedUntil)
-                prompt = "Предмет упирается в преграду. Отойдите назад или в сторону.\n" + prompt;
+                prompt = shelfBox ? "Шкатулка задевает край. Отступите на шаг."
+                    : "Предмет упирается в преграду. Отойдите назад или в сторону.\n" + prompt;
             return true;
         }
 
-        if (target is CarryableProp prop && !prop.IsConcealed && prop.IsVisibleInTree()
-            && prop.State is CarryableProp.CarryState.World or CarryableProp.CarryState.Placed or CarryableProp.CarryState.Combined)
+        if (target is CarryableProp prop && CanPickUp(prop))
         {
-            prompt = $"{player.InteractionHint} Взять: {prop.PromptName}";
+            prompt = IsShelfBox(prop) ? $"{player.InteractionHint} Взять шкатулку"
+                : $"{player.InteractionHint} Взять: {prop.PromptName}";
             if (interact) PendingAction = TakeAsync(prop);
             if (Time.GetTicksMsec() < _feedbackUntil) prompt = _feedback;
             return true;
         }
-        if (target is YardUseTarget needed && !needed.Completed)
+        if (target is YardUseTarget needed && !needed.Completed
+            && (needed.UseId != "woodpile" || !_bridge.IsPhotoWorldsCampaign))
         {
             prompt = $"{needed.Prompt} — нужна {needed.Tool.ToolName.ToLowerInvariant()}";
             if (interact) Feedback($"Возьмите {needed.Tool.ToolName.ToLowerInvariant()} и поднесите к этому месту.");
@@ -253,12 +267,15 @@ public partial class CarryCoordinator : Node
             || _placementPreviewTransformRevision != _player.PresentationTransformRevision
             || now >= _placementPreviewUntil)
         {
-            _placementPreviewValid = TryPlacement(_held, out _, out _placementPreviewReason);
+            _placementPreviewValid = TryPlacement(_held, out _, out _placementPreviewReason, out var onShelf);
             _placementPreviewItem = _held.ItemId;
             _placementPreviewYaw = _held.YawDegrees;
             _placementPreviewTransformRevision = _player.PresentationTransformRevision;
             _placementPreviewUntil = now + 100;
             _placementPreviewHint = null;
+            if (IsShelfBox(_held))
+                _placementPreviewHint = !_placementPreviewValid ? string.Empty
+                    : onShelf ? $"{Hint("carry_place")} Поставить на полку" : $"{Hint("carry_place")} Поставить здесь";
         }
         return _placementPreviewHint ??= _placementPreviewValid
             ? $"{Hint("carry_place")} поставить здесь"
@@ -266,7 +283,7 @@ public partial class CarryCoordinator : Node
     }
 
     private string RecoveryPlacementHint() => _held is { Kind: not CarryableProp.ItemKind.Lantern }
-        && !_placementPreviewValid
+        && !IsShelfBox(_held) && !_placementPreviewValid
         ? $" · {Hint("carry_use")} безопасно опустить рядом" : string.Empty;
 
     private global::Godot.Collections.Dictionary Trace(Vector3 from, Vector3 to, uint mask = 3u)
@@ -339,7 +356,9 @@ public partial class CarryCoordinator : Node
 
     private Vector3 SeatGripAgainstBody(CarryableProp prop, Vector3 pose)
     {
-        if (_player is null || _camera is null) return pose;
+        // A small box rests in the extended hand. Pulling it to the coat
+        // moves its entire lid below the view while aiming at the shelf.
+        if (_player is null || _camera is null || IsShelfBox(prop)) return pose;
         var forward = -_camera.GlobalBasis.Z;
         var facing = new Vector3(forward.X, 0f, forward.Z);
         if (facing.LengthSquared() < .000001f || !_player.TryGetCarryGrip(facing, out var grip))
@@ -409,10 +428,17 @@ public partial class CarryCoordinator : Node
         prop.SetMeta("carryGripStatus", status);
     }
 
+    // Keep unused props in custody and on their supports. A saved held or
+    // placed item retains its ordinary controls, even back at its original spot.
+    private bool CanPickUp(CarryableProp prop) =>
+        !prop.IsConcealed && prop.IsVisibleInTree()
+        && prop.State is (CarryableProp.CarryState.World or CarryableProp.CarryState.Placed or CarryableProp.CarryState.Combined)
+        && (prop.ItemId is not ("carry-cloth" or "carry-bucket" or "carry-axe") || prop.HasOwnDeviation
+            || _bridge?.IsPhotoWorldsCampaign != true);
+
     private Task<bool> TakeAsync(CarryableProp prop) => CommitAsync(async () =>
     {
-        if (_held is not null || prop.IsConcealed || !prop.IsVisibleInTree()
-            || prop.State is not (CarryableProp.CarryState.World or CarryableProp.CarryState.Placed or CarryableProp.CarryState.Combined)) return false;
+        if (_held is not null || !CanPickUp(prop)) return false;
         if (IsSupportingSomething(prop))
         {
             Feedback("Сначала сойдите с опоры и снимите с неё вещи.");
@@ -512,8 +538,12 @@ public partial class CarryCoordinator : Node
         finally { _approvedHeldPose = null; _busy = false; }
     }
 
-    internal bool TryPlacement(CarryableProp prop, out Vector3 point, out string reason)
+    internal bool TryPlacement(CarryableProp prop, out Vector3 point, out string reason) =>
+        TryPlacement(prop, out point, out reason, out _);
+
+    private bool TryPlacement(CarryableProp prop, out Vector3 point, out string reason, out bool onShelf)
     {
+        onShelf = false;
         point = Vector3.Zero;
         reason = "Нужна ровная свободная опора";
         if (_camera is null || _player is null) return false;
@@ -526,7 +556,11 @@ public partial class CarryCoordinator : Node
         using var aimed = Trace(origin, origin + forward * Reach);
         if (aimed.Count > 0 && aimed["normal"].AsVector3().Y >= SlopeLimit
             && (aimed["position"].AsVector3() - _player.GlobalPosition).Length() > .7f)
-            probe = aimed["position"].AsVector3() + Vector3.Up * .5f;
+        {
+            onShelf = IsShelfBox(prop) && aimed["collider"].AsGodotObject() == BoxShelf;
+            probe = onShelf ? BoxShelf!.GlobalPosition : aimed["position"].AsVector3() + Vector3.Up * .5f;
+        }
+        else if (IsShelfBox(prop)) { reason = "Наведитесь на ровную поверхность"; return false; }
         point = new(probe.X, probe.Y, probe.Z);
         var basis = Basis.FromEuler(new(0, Mathf.DegToRad(prop.YawDegrees), 0));
         var minY = float.PositiveInfinity;
@@ -543,6 +577,8 @@ public partial class CarryCoordinator : Node
             var foot = point + basis * offset;
             using var support = Trace(new(foot.X, origin.Y + .3f, foot.Z), new(foot.X, origin.Y - 3f, foot.Z));
             if (support.Count == 0 || support["normal"].AsVector3().Y < SlopeLimit) return false;
+            if (onShelf && support["collider"].AsGodotObject() != BoxShelf)
+            { reason = "На полке не хватает места"; return false; }
             var y = support["position"].AsVector3().Y;
             minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
         }
@@ -567,8 +603,12 @@ public partial class CarryCoordinator : Node
         // thing in our hands. Use the same full body sweep as carried motion;
         // the endpoint above already checks overlap with the player as well.
         if (!ClearVolume(prop, prop.GlobalPosition, prop.YawDegrees,
-                motion: point - prop.GlobalPosition, margin: .001f))
-        { reason = "Предмет не проходит к этой опоре"; return false; }
+                motion: point - prop.GlobalPosition, margin: .001f)
+            && !(onShelf && CanSetBoxOnShelf(prop, point)))
+        {
+            reason = IsShelfBox(prop) ? "Шкатулка не проходит. Отступите на шаг." : "Предмет не проходит к этой опоре";
+            return false;
+        }
         reason = string.Empty;
         return true;
     }
@@ -576,7 +616,7 @@ public partial class CarryCoordinator : Node
     private void Feedback(string message)
     {
         _feedback = message;
-        _feedbackUntil = Time.GetTicksMsec() + 1800;
+        _feedbackUntil = message.Length == 0 ? 0 : Time.GetTicksMsec() + 1800;
     }
 
     public void ApplyWorldState() => ApplyWorldState(registerItems: true);
@@ -670,7 +710,13 @@ public partial class CarryCoordinator : Node
             }
             else if (state is "placed" or "combined"
                 && record.TryGetProperty("x", out var x) && record.TryGetProperty("y", out var y) && record.TryGetProperty("z", out var z))
-                prop.Place(new(x.GetSingle(), y.GetSingle(), z.GetSingle()), yaw, state == "combined");
+            {
+                var point = new Vector3(x.GetSingle(), y.GetSingle(), z.GetSingle());
+                // A box left on the old bench or outside the new walls
+                // stays at its authored spot on the table. Custody is unchanged.
+                if (!IsShelfBox(prop) || W05Controller.ContainsBoxPlacement(point))
+                    prop.Place(point, yaw, state == "combined");
+            }
             else if (state == "attached") prop.SetConcealed(true);
             if (record.TryGetProperty("light", out var light)) prop.SetLight(light.GetBoolean());
             if (record.TryGetProperty("zone", out var zone)) prop.PlacementZone = zone.GetString() ?? string.Empty;
@@ -714,8 +760,21 @@ public partial class CarryCoordinator : Node
                 || (string.IsNullOrEmpty(prop.PlacementZone) ? _exterior : prop.PlacementZone == _zoneId));
         foreach (var tool in _tools)
         foreach (var target in tool.Targets) target.SetWorldEnabled(_exterior);
+        var family = _bridge?.IsPhotoWorldsCampaign == true;
         foreach (var mechanism in _mechanisms)
-            mechanism.SetWorldEnabled(string.IsNullOrEmpty(mechanism.ZoneId) ? _exterior : mechanism.ZoneId == _zoneId);
+        {
+            // Disable only the thin interaction surface. A returned hook or
+            // board keeps its own body and must be reachable through the rest.
+            var inZone = string.IsNullOrEmpty(mechanism.ZoneId) ? _exterior : mechanism.ZoneId == _zoneId;
+            var available = mechanism.StateKey switch
+            {
+                "yard/high-shelf-box" when family => !mechanism.Solved && _held?.Kind == CarryableProp.ItemKind.Pole,
+                "yard/board-rest" when family => !mechanism.Solved && _held?.Kind == CarryableProp.ItemKind.Board,
+                "yard/hook-rest" when family => !mechanism.Solved && _held is { Kind: CarryableProp.ItemKind.Pole, HasHook: true },
+                _ => mechanism.Action != YardMechanism.Operation.WarmCloth || _held?.Kind == CarryableProp.ItemKind.Cloth
+            };
+            mechanism.SetWorldEnabled(inZone && available);
+        }
     }
 
     private async Task RegisterSessionAsync(object session)

@@ -202,7 +202,7 @@ public partial class W01Controller
         _prologueHutLamp.AddToGroup(GraphicsQuality.SoftShadowLampGroup);
         hut.AddChild(_prologueHutLamp);
         var pathAt = new Vector3(.7f, 1.5f, 2.22f);
-        var pathTarget = new Vector3(-.46f, .08f, 6.6f);
+        var pathTarget = WindowPathAim;
         _prologueHutPathLight = new SpotLight3D
         {
             Name = "WarmWindowLightOnSnow", Position = pathAt,
@@ -239,7 +239,7 @@ public partial class W01Controller
         _tryHutDoor = new InteractionTarget
         {
             Name = "TryHutDoor", InteractionId = "urman.fullgame:local/try-hut-door",
-            Prompt = "Открыть дверь", ShowPromptInPrologue = true,
+            Prompt = "Дёрнуть ручку", ShowPromptInPrologue = true,
             CollisionLayer = 4, CollisionMask = 0, Position = new(-.95f, 1.02f, 2.46f),
             PresentationRepeatAvailable = () => true,
             PresentationGate = () => hut.IsVisibleInTree() && _nightmareMoodApplied && !_nightmareClimax
@@ -700,6 +700,8 @@ public partial class W01Controller
         UiFoley.PlayWorld(this, GlobalPosition, "forest/wind_gust", -10f, 30f, 6f);
     }
 
+    private static readonly Vector3 WindowPathAim = new(-.46f, .08f, 6.6f);
+
     private void ResetHutDoor()
     {
         _doorOpenedAt=-1;
@@ -714,7 +716,11 @@ public partial class W01Controller
         if (_hutHinge is { } hinge) hinge.Rotation=Vector3.Zero;
         if (_hutDoorLatch is { } latch) latch.Rotation = Vector3.Zero;
         if(_prologueHutLamp is { } lamp)lamp.LightEnergy=1.05f;
-        if(_prologueHutPathLight is { } pathLight)pathLight.LightEnergy=2.3f;
+        if (_prologueHutPathLight is { } pathLight)
+        {
+            pathLight.Basis = Basis.LookingAt(WindowPathAim - pathLight.Position, Vector3.Up);
+            pathLight.LightEnergy = 2.3f;
+        }
         _prologueHutGlass?.SetShaderParameter("occupancy", 1f);
     }
 

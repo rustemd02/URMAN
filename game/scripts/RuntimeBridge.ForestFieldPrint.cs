@@ -10,6 +10,7 @@ namespace Urman.Godot;
 public partial class RuntimeBridge
 {
     private const string FieldPrintKey = "photobook/forest-field-print";
+    private const string CommonHillPrintKey = "photobook/common-hill-print";
     private const int PrintWidth = 640, PrintHeight = 360, MaxPrintBytes = 64 * 1024;
     private const string FamilyNowPrintKey = "photobook/family-now-print";
     private const string FamilyNowShutterId = "urman.fullgame:interaction/pw-take-now-photo";
@@ -93,6 +94,35 @@ public partial class RuntimeBridge
         finally { _exposingFieldPrint = false; }
     }
 
+    internal async Task<CommonNoteSaveResult> TakeCommonHillPhotoAsync(Camera3D camera, Func<bool> physicalStillValid)
+    {
+        if (!TryGetCommonNoteVisit(out var session, out var visit)) return CommonNoteSaveResult.Stale;
+        if (_exposingFieldPrint) return CommonNoteSaveResult.Rejected;
+        bool Current() => IsInstanceValid(this) && FieldPrintContextCurrent(session, CommonNoteScene)
+            && IsCommonNoteVisitCurrent(session, visit);
+        bool Ready() => Current() && !PhotoWorldFactObserved(CommonNoteFact)
+            && IsInteractionAvailable(CommonNoteInteraction) && physicalStillValid();
+        _exposingFieldPrint = true;
+        try
+        {
+            // The authored note requires the observed horizon. Freeze only the
+            // player's camera and verify the same visit again after the write.
+            var bytes = await ExposeFieldPrintAsync(camera, Ready);
+            if (bytes is null || !await StoreFieldPrintAsync(CommonHillPrintKey, bytes, Ready) || !Ready()
+                || CachedFieldPrint(CommonHillPrintKey)?.Jpeg is not { } stored || !stored.AsSpan().SequenceEqual(bytes))
+                return Current() ? CommonNoteSaveResult.Rejected : CommonNoteSaveResult.Stale;
+            return await ConfirmCommonFrameNoteAsync(session, visit, W04Controller.DefaultCommonNote, hillPrint: true);
+        }
+        catch (Exception error)
+        {
+            GD.PushWarning($"Could not keep the hill photograph: {error.Message}");
+            if (!Current()) return CommonNoteSaveResult.Stale;
+            return ReadCommonFrameNote(session.SelectState(), requireHillPrint: true).Length > 0
+                ? CommonNoteSaveResult.CommittedNotSaved : CommonNoteSaveResult.Rejected;
+        }
+        finally { _exposingFieldPrint = false; }
+    }
+
     private async Task<byte[]?> ExposeFieldPrintAsync(Camera3D camera, Func<bool> current)
     {
         if (!current() || !IsInstanceValid(camera) || !camera.Current || camera != GetViewport().GetCamera3D()
@@ -156,6 +186,9 @@ public partial class RuntimeBridge
     internal Texture2D? ForestFieldPrintThumbnail() => DevelopFieldPrint(FieldPrintKey, thumbnail: true);
     internal Texture2D? DevelopFamilyNowPhoto(bool thumbnail = false) => FamilyNowPhotoAcquired
         ? DevelopFieldPrint(FamilyNowPrintKey, thumbnail) : null;
+    internal Texture2D? DevelopCommonHillPrint() => !IsPhotoBookProjectionDeferred && SessionIdentity is { } session
+        && _content.HasPhotoWorlds && ReadCommonFrameNote(session.SelectState(), requireHillPrint: true).Length > 0
+        ? DevelopFieldPrint(CommonHillPrintKey, thumbnail: false) : null;
 
     private FieldPrintImage? CachedFieldPrint(string key)
     {

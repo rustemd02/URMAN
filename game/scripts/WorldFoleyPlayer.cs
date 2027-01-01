@@ -9,6 +9,7 @@ namespace Urman.Godot;
 /// </summary>
 public partial class WorldFoleyPlayer : AudioStreamPlayer3D
 {
+    internal float StartOffsetSeconds { get; set; }
     private bool _pendingStart;
     private bool _paused;
 
@@ -32,7 +33,7 @@ public partial class WorldFoleyPlayer : AudioStreamPlayer3D
         if (!paused && _pendingStart)
         {
             _pendingStart = false;
-            Play();
+            Play(StartOffsetSeconds);
         }
         // While a queued start becomes native, apply the requested state to
         // the newly created playback as well. Ordinary playback needs no poll.

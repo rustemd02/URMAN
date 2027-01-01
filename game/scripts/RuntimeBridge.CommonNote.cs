@@ -21,20 +21,32 @@ public partial class RuntimeBridge
         return normalized.Length is >= 1 and <= 120 && !normalized.Any(char.IsControl);
     }
 
-    internal string CommonFrameNoteText() => SessionIdentity is { } session
-        ? ReadCommonFrameNote(session.SelectState()) : string.Empty;
+    internal string CommonFrameNoteText(bool? requireHillPrint = null) => SessionIdentity is { } session
+        ? ReadCommonFrameNote(session.SelectState(), requireHillPrint) : string.Empty;
 
-    private static string ReadCommonFrameNote(JsonElement state) =>
+    private static string ReadCommonFrameNote(JsonElement state, bool? requireHillPrint = null) =>
         CommonNoteConfirmed(state)
         && state.TryGetProperty(WorldPropsStateKey, out var props) && props.ValueKind == JsonValueKind.Object
         && props.TryGetProperty(CommonNoteProp, out var note)
         && note.ValueKind == JsonValueKind.Object
+        && (requireHillPrint is null || requireHillPrint == (note.TryGetProperty("hillPrint", out var marker)
+            && marker.ValueKind == JsonValueKind.True))
         && note.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String
         && TryNormalizeCommonNote(text.GetString()!, out var normalized)
         ? normalized : string.Empty;
 
     private static bool CommonNoteConfirmed(JsonElement state) => ContentRuleEngine.Evaluate(
         JsonSerializer.SerializeToElement(new { op = "photoworlds.fact.observed", factId = CommonNoteFact }), state);
+
+    // The negative identifies the photographer. A handwritten note can
+    // accompany that credit but never replaces it, including on old prints.
+    internal const string CommonFrameCredit = "Снимал Марат";
+
+    internal static string CommonPrintLabel(string note) => note.Trim() switch
+    {
+        "" or CommonFrameCredit => CommonFrameCredit,
+        var text => $"{CommonFrameCredit} · «{text}»"
+    };
 
     internal string PreparedCommonCaptionText() => SessionIdentity is { } session
         && session.SelectState().GetProperty("photoworlds").GetProperty("captions")
@@ -88,6 +100,15 @@ public partial class RuntimeBridge
         if (CommonNoteConfirmed(context.State))
             return new(Rejection: new("CommonNoteAlreadyConfirmed", "Помета уже записана."));
 
+        // A cancelled shutter can leave an unclaimed JPEG. Only the note
+        // committed by the shutter may expose it, even for identical prose.
+        var hillPrint = command.Payload.TryGetProperty("hillPrint", out var marker) && marker.ValueKind == JsonValueKind.True;
+        if (hillPrint && (text != W04Controller.DefaultCommonNote
+            || !context.State.TryGetProperty(WorldPropsStateKey, out var props) || props.ValueKind != JsonValueKind.Object
+            || !props.TryGetProperty(CommonHillPrintKey, out var print) || print.ValueKind != JsonValueKind.Object
+            || !print.TryGetProperty("jpeg", out var jpeg) || jpeg.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(jpeg.GetString())))
+            return new(Rejection: new("CommonHillPrintMissing", "Снимок не сохранился."));
+
         var conditions = Elements(interaction.Conditions).Append(JsonSerializer.SerializeToElement(new
             { op = "location.is", locationId = CommonNoteScene }));
         var effects = Elements(_content.RequireScene(CommonNoteScene).OnExit).Concat(Elements(interaction.Effects));
@@ -102,7 +123,7 @@ public partial class RuntimeBridge
         if (plan.Rejection is not null || plan.Effects is null) return plan;
         var placement = JsonSerializer.SerializeToElement(new[] { new
         {
-            propId = CommonNoteProp, text, photoId = "P-COMMON", sourceId = CommonNoteInteraction,
+            propId = CommonNoteProp, text, hillPrint, photoId = "P-COMMON", sourceId = CommonNoteInteraction,
             preparedById = _content.PhotoWorldCatalog.GetProperty("playerId").GetString()
         } });
         return plan with { Effects = plan.Effects.Append(new StateEffect(StateEffectOperation.Set,
@@ -110,20 +131,20 @@ public partial class RuntimeBridge
     }
 
     internal async Task<CommonNoteSaveResult> ConfirmCommonFrameNoteAsync(
-        RuntimeKernel session, string? visitId, string entered)
+        RuntimeKernel session, string? visitId, string entered, bool hillPrint = false)
     {
         if (!TryNormalizeCommonNote(entered, out var text)) return CommonNoteSaveResult.Rejected;
         if (!IsCommonNoteVisitCurrent(session, visitId)) return CommonNoteSaveResult.Stale;
         var committedText = CommonFrameNoteText();
         if (PhotoWorldFactObserved(CommonNoteFact))
         {
-            if (!StringComparer.Ordinal.Equals(committedText, text)) return CommonNoteSaveResult.Rejected;
+            if (hillPrint || !StringComparer.Ordinal.Equals(committedText, text)) return CommonNoteSaveResult.Rejected;
         }
         else
         {
             var result = await session.DispatchAsync(new GameCommand(
                 $"{CommonNoteCommand}:{Interlocked.Increment(ref _interactionSequence):D8}", CommonNoteCommand,
-                JsonSerializer.SerializeToElement(new { text, visitId })));
+                JsonSerializer.SerializeToElement(new { text, visitId, hillPrint })));
             if (!IsCommonNoteVisitCurrent(session, visitId)) return CommonNoteSaveResult.Stale;
             if (result.Status != CommandStatus.Committed) return CommonNoteSaveResult.Rejected;
         }

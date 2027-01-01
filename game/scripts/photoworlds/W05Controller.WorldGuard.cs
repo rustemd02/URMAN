@@ -51,6 +51,12 @@ public partial class W05Controller
         _guardSession = null;
     }
 
+    internal static bool ContainsBoxPlacement(Vector3 position) =>
+        position.X > FloorMinX && position.X < FloorMaxX
+        && position.Z > FloorMinZ && position.Z < FloorMaxZ
+        && !(position.X is > -14.93f and < -13.56f && position.Z is > 19.42f and < 20.58f
+            && position.Y is > .65f and < .68f);
+
     private (Vector3 Position, float Ground) ClampToCellar(Vector3 position)
     {
         if (_guardSession is null || !TryCurrentCellar(out _, out var session)
@@ -58,10 +64,9 @@ public partial class W05Controller
             return (position, position.Y);
         var local = _world.ToLocal(position);
         // Stay inside the visible perimeter walls, including the player's capsule.
-        var x = Mathf.Clamp(local.X, FloorMinX + 1.1f, FloorMaxX - 1.1f);
-        var z = Mathf.Clamp(local.Z, FloorMinZ + 1.1f, FloorMaxZ - 1.1f);
+        var x = Mathf.Clamp(local.X, FloorMinX + .36f, FloorMaxX - .36f);
+        var z = Mathf.Clamp(local.Z, FloorMinZ + .36f, FloorMaxZ - .36f);
         var clamped = _world.ToGlobal(new Vector3(x, local.Y, z));
-        var ground = _world.ToGlobal(new Vector3(x, CellarFloorHeight(z), z));
-        return (new Vector3(clamped.X, position.Y, clamped.Z), ground.Y);
+        return (new Vector3(clamped.X, position.Y, clamped.Z), _world.GlobalPosition.Y);
     }
 }

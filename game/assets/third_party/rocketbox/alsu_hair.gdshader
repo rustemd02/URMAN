@@ -27,7 +27,7 @@ void fragment() {
     float thread = sin(11.57*x + 1.25*sin(3.43*x+5.*v))*(1.-smoothstep(.085,.38,aa));
     float fiber = 1. + .39*strand + .23*lock + .121*wave + .14*curl + .17*thread;
     vec3 tint = mix(COLOR.rgb, vec3(dot(COLOR.rgb,vec3(.29,.60,.11))),.16);
-    ALBEDO = tint * vec3(.102,.131,.185) * max(.11, fiber);
+    ALBEDO = tint * vec3(.20,.15,.11) * max(.11, fiber);
     // UV2 stays on the head through the idle, speaking and walking clips.
     // Keep fine crossing strands and the split roots from the portrait
     // while letting the scene supply the broad directional highlight.

@@ -273,15 +273,20 @@ internal static class PhotoBookHands
         private void Regrip(float closure)
         {
             if (_left is not { } left || _right is not { } right) return;
-            // Lift the actual cover for the first 38 degrees. Let it pass,
-            // lower the palm *outside* the spine, then slide the fingers under.
-            var carry = Mathf.Min(.66f, closure * Mathf.Pi);
+            // Closure is the sampled hinge angle divided by pi. Support the
+            // outer edge past vertical, until the board can fall on its own.
+            const float letGo = .575f;
+            var carry = Mathf.Min(letGo, closure) * Mathf.Pi;
             var pivot = Vector3.Right * Hinge;
             var raised = pivot + new Basis(Vector3.Back, -carry) * (Vector3.Right * OpenLeftEdge - pivot);
-            var around = Mathf.SmoothStep(.24f, .65f, closure);
-            var under = Mathf.SmoothStep(.65f, .95f, closure);
-            left.Anchor.Position = raised.Lerp(new Vector3(-.174f, -.009f, .024f), around)
-                .Lerp(Vector3.Left * CoverEdge, under);
+            // Clear the rim with the thumb, then arc outside the spine before
+            // sliding the four supporting fingers under the closed album.
+            var around = Mathf.SmoothStep(letGo, .875f, closure);
+            var under = Mathf.SmoothStep(.875f, 1f, closure);
+            var clearRim = Mathf.SmoothStep(letGo, .635f, closure) * (1f - Mathf.SmoothStep(.635f, .76f, closure));
+            var freeHand = raised.Lerp(new Vector3(-.174f, -.009f, .024f), around)
+                + Vector3.Up * (.028f * clearRim) + Vector3.Left * (.045f * 4f * around * (1f - around));
+            left.Anchor.Position = freeHand.Lerp(Vector3.Left * CoverEdge, under);
             left.Anchor.Rotation = new Vector3(0, 0, -carry * (1f - around));
 
             static void Pinch(BookGrip grip, int side, float top, float angle)
@@ -291,7 +296,7 @@ internal static class PhotoBookHands
                 grip.Shade.Position = new Vector3(-side * .0215f, top + .00045f, .026f);
                 grip.Shade.Visible = angle < .045f;
             }
-            var release = Mathf.SmoothStep(.13f, .33f, closure);
+            var release = Mathf.SmoothStep(.535f, .635f, closure);
             Pinch(left, -1, Mathf.Lerp(LeftPaper, ClosedTop, release),
                 .84f * release * (1f - Mathf.SmoothStep(.84f, 1f, closure)));
             // The right hand keeps taking the weight. Its thumb lifts to

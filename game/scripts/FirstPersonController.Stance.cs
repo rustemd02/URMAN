@@ -34,7 +34,7 @@ public partial class FirstPersonController
         _restoreStancePending = true;
     }
 
-    private void ResolveRestoredStance()
+    internal void ResolveRestoredStance()
     {
         if (!_restoreStancePending) return;
         _restoreStancePending = false;

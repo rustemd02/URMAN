@@ -77,14 +77,14 @@ public partial class Act1ConnectedWorld
             frost.MaterialOverride = frostPaneMaterial;
         }
         var windowThaw = YardMechanism.Create("window-thaw", YardMechanism.Operation.Thaw, frost,
-            "Протереть обмерзшее стекло", "Нужна тёплая ткань", "Отошёл иней. За стеклом видна отогнутая жестяная полоска.",
+            "Стереть иней", "Рука занята.", "За стеклом видна отогнутая полоска жести.",
             solved => frost.Visible = !solved);
         carry.Register(windowThaw);
         var repairStrip = MechanismVisual(yard, "OldWindowRepairStrip", new(.032f, .49f, .018f), new(.21f, 1.39f, -.787f), "aaa18d", "metal");
         repairStrip.RotationDegrees = new(0, -18, -9);
         var windowRead = YardMechanism.Create("window-light", YardMechanism.Operation.ReadByLight, glass,
-            "Рассмотреть старый ремонт на просвет", "Сначала очистите стекло",
-            "Свет отражается от жести. Узкая светлая черта — след ремонта; за ней обычная оконная рама.");
+            "Рассмотреть раму", "Стекло в инее.",
+            "На свету видно, как полоской жести залатали раму.");
         windowRead.PrerequisiteKey = windowThaw.StateKey;
         carry.Register(windowRead);
 
@@ -100,14 +100,14 @@ public partial class Act1ConnectedWorld
         MechanismSolid(hinge, "Door", new(.58f, 1.14f, .035f), new(.29f, .585f, 0), "6c7066");
         var latch = MechanismVisual(hinge, "IcedLatch", new(.12f, .085f, .048f), new(.49f, .80f, .04f), "b9c8c9", "snow");
         carry.Register(YardMechanism.Create("cabinet-thaw", YardMechanism.Operation.Thaw, latch,
-            "Отогреть примерзшую защёлку", "Нужна тёплая ткань", "Защёлка освободилась. Дверца шкафа открывается без усилия.",
+            "Расшевелить защёлку", "Рука занята.", "Защёлка поддалась.",
             solved => hinge.RotationDegrees = new(0, solved ? -110 : 0, 0)));
         var card = MechanismVisual(cabinet, "RepairCard", new(.25f, .12f, .008f), new(.02f, .83f, -.216f), "a79574", "paper");
         for (var i = 0; i < 3; i++)
             MechanismVisual(cabinet, $"PencilNotch{i}", new(.09f - i * .018f, .006f, .003f), new(-.02f, .85f - i * .026f, -.209f), "4d4336", "wood");
         var cabinetRead = YardMechanism.Create("cabinet-light", YardMechanism.Operation.ReadByLight, card,
-            "Осветить затёртую карточку", "Нужен фонарь",
-            "Три длины для ремонта: полка, оконный запор, перекладина. На шесте сохранились такие же зарубки.");
+            "Прочесть карточку", "Шкаф закрыт.",
+            "Три мерки для полки, оконного запора и перекладины. На шесте такие же зарубки.");
         cabinetRead.PrerequisiteKey = "yard/cabinet-thaw";
         carry.Register(cabinetRead);
 
@@ -125,10 +125,10 @@ public partial class Act1ConnectedWorld
         var shutter = MechanismSolid(yard, "LooseUpperShutter", new(.66f, .26f, .035f), new(.71f, 2.35f, -.72f), "7b6c57");
         var highLatch = MechanismVisual(yard, "UpperShutterLatch", new(.16f, .08f, .04f), new(.78f, 2.22f, -.682f), "5f6866", "metal");
         var latchAction = YardMechanism.Create("upper-latch", YardMechanism.Operation.HookLatch, highLatch,
-            "Подцепить запор верхней створки", "Нужен крючок или устойчивая ступень",
-            "Створка прижата. Металлический дребезг стих; щель стала частью окна, а не отдельным звуком.",
+            "Закрепить створку", "Снизу нужен шест с крючком.",
+            "Створка больше не дребезжит.",
             solved => shutter.RotationDegrees = new(solved ? 0 : -12, 0, 0));
-        latchAction.SoundSample = "metal_rattle"; latchAction.SoundCaption = "Сверху: дребезжит железный запор"; latchAction.MovingPart = shutter;
+        latchAction.SoundSample = "metal_rattle"; latchAction.SoundCaption = "Наверху дребезжит запор"; latchAction.MovingPart = shutter;
         latchAction.CueCause = YardMechanism.SoundCause.Wind;
         carry.Register(latchAction);
         // The tapping board actually rests on two little spacers; the dark
@@ -151,8 +151,10 @@ public partial class Act1ConnectedWorld
         var house = _zoneInstances["house_old_pc"];
         var bowl = MechanismBowl(house, StyleBenchmarkInteriorFactory.WarmWaterAnchor);
         var warm = YardMechanism.Create("warm-water", YardMechanism.Operation.WarmCloth, bowl,
-            "Смочить ткань тёплой водой", "Нужна чистая ткань", "Ткань тёплая и влажная. Можно размягчить иней или освободить небольшую защёлку.");
+            "Смочить ткань", "Нужна чистая ткань", "Ткань тёплая и влажная.");
         warm.ZoneId = "house_old_pc";
+        // Only ApplyZonePresentation can arm the ray after restoring a held cloth.
+        warm.SetWorldEnabled(false);
         carry.Register(warm);
         yard.SetMeta("sourceBasis", "fictional household repair arrangement; existing research and material library; winter 2026");
     }
@@ -186,9 +188,10 @@ public partial class Act1ConnectedWorld
             piece.RotationDegrees = new(0, -12 + shim * 8, 0);
         }
         MechanismVisual(front, "WornPushMark", new(.12f, .027f, .004f), new(.04f, -.018f, .009f), "b6a382");
+        var family = yard.GetTree().GetFirstNodeInGroup("runtime_bridge") is RuntimeBridge { IsPhotoWorldsCampaign: true };
         var shelf = YardMechanism.Create("high-shelf-box", YardMechanism.Operation.Nudge, front,
             "Подвинуть коробку к краю полки", "До дальней стороны коробки дотянется длинный шест",
-            "Коробка теперь у края полки. Над бортом видны тонкие деревянные прокладки — такими выравнивают полки и настил.",
+            family ? string.Empty : "В коробке — деревянные прокладки.",
             solved => tray.Position = solved ? near : rear);
         shelf.MovingPart = tray;
         shelf.SoundSample = "wood_tap";

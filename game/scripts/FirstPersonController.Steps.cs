@@ -75,6 +75,23 @@ public partial class FirstPersonController
             && TestMove(from, Vector3.Down * .025f, _stepSweep, .001f, true, 4))) return false;
         if (!TestMove(from, forward, _stepObstacle, .001f, false, 4)) return false;
         var direction = forward.Normalized();
+        // A grazing side contact can be reported before the tread. Slide the
+        // request along that face and sweep again, including all clearance checks.
+        if (!IsSliding && _carryCoordinator is not { HeldItem: not null } and not { ActionInProgress: true }
+            && _stepObstacle.GetTravel().LengthSquared() <= .001f * .001f)
+        {
+            for (var i = 0; i < _stepObstacle.GetCollisionCount(); i++)
+            {
+                var face = _stepObstacle.GetNormal(i);
+                if (Mathf.Abs(face.Y) > .05f || face.Dot(direction) is not (> -.35f and < 0f)
+                    || _stepObstacle.GetPosition(i).Y <= from.Origin.Y + MaximumStepHeight) continue;
+                forward = forward.Slide(new Vector3(face.X, 0, face.Z).Normalized());
+                Velocity = new Vector3(forward.X / delta, Velocity.Y, forward.Z / delta);
+                if (!TestMove(from, forward, _stepObstacle, .001f, false, 4)) return false;
+                direction = forward.Normalized();
+                break;
+            }
+        }
         var floorNormalY = Mathf.Cos(FloorMaxAngle);
         var riser = -1;
         for (var index = 0; index < _stepObstacle.GetCollisionCount(); index++)

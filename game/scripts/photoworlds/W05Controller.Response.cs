@@ -21,8 +21,11 @@ public partial class W05Controller
     private bool _responsePoseCaptured;
     private bool _missingBichuraReported;
     private uint _responseCupCollisionLayer;
+    private readonly global::Godot.Collections.Array<Rid> _cupViewExclusions = new();
+    private double _cupLookTime;
+    private bool _cupNeedsManualRetry;
 
-    private bool CellarResponseInProgress => _responsePhase is not (CellarResponsePhase.Idle or CellarResponsePhase.Ready);
+    internal bool CellarResponseInProgress => _responsePhase is not (CellarResponsePhase.Idle or CellarResponsePhase.Ready);
     private bool CellarResponseReady => _bichuraActor is { } actor
         && GodotObject.IsInstanceValid(actor) && _bichuraGrip is { } grip && GodotObject.IsInstanceValid(grip)
         && _bichuraAnimation is { } animation && GodotObject.IsInstanceValid(animation);
@@ -69,16 +72,57 @@ public partial class W05Controller
     private bool InspectCellarResponse()
     {
         if (!CellarResponseReady || !CanUseCellarAction(ResponseInteractionId, out var bridge, out var session)
-            || bridge.PhotoWorldFactObserved(ResponseFactId)) return false;
+            || !ReferenceEquals(_session, session) || bridge.PhotoWorldFactObserved(ResponseFactId)
+            || !CanSeeCellarCup(bridge)) return false;
+        _cupLookTime = 0;
         if (_responsePhase == CellarResponsePhase.Ready)
-            return ReferenceEquals(_responseSession, session)
-                && _responseObject.GlobalPosition.DistanceTo(_responseRest.GlobalPosition) <= .01f;
+        {
+            if (ReferenceEquals(_responseSession, session)
+                && _responseObject.GlobalPosition.DistanceTo(_responseRest.GlobalPosition) <= .01f)
+            {
+                // A failed save/dispatch must not start a retry on each frame.
+                _cupNeedsManualRetry = true;
+                CommitCellarActionAsync(bridge, session, ResponseInteractionId);
+            }
+            return false;
+        }
         if (_responsePhase != CellarResponsePhase.Idle || !_responsePoseCaptured) return false;
+        _cupNeedsManualRetry = false;
         _responseSession = session;
         _bichuraActor!.Visible = true;
         PlayBichuraClip(CellarResponsePhase.Entering, "enter");
         ProjectCellarResponseTarget(bridge);
         return false;
+    }
+
+    private bool CanSeeCellarCup(RuntimeBridge bridge)
+    {
+        if (_committing || GetTree().Paused || !_responseObject.IsVisibleInTree()
+            || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
+            || player.ModalOpen || player.InIntro || player.HasPhotoBookGrip || player.VehicleControlled
+            || player.IsClimbingLadder || !player.IsOnFloor() || IsCarryingFamilyBox
+            || player.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true } camera
+            || GetViewport().GetCamera3D() != camera) return false;
+
+        var cup = _responseObject.GlobalTransform * CupGripOffset;
+        var toCup = cup - camera.GlobalPosition;
+        // The shelf lies another metre and a half across the table. Don't
+        // require the player to chase the cup with the reticle after the move.
+        var starting = _responsePhase == CellarResponsePhase.Idle;
+        var reach = starting ? 3.5f : 5f;
+        if (toCup.LengthSquared() > reach * reach || !camera.IsPositionInFrustum(cup)
+            || (starting && (-camera.GlobalBasis.Z).Dot(toCup.Normalized()) < .95f)
+            || bridge.IsPhotoWorldPresentationDeferred || CellarModalOpen()
+            || bridge.GetNodeOrNull<LoadingScreenUi>("LoadingScreenUi") is not null) return false;
+
+        if (_cupViewExclusions.Count == 0 || _cupViewExclusions[0] != player.GetRid())
+        {
+            _cupViewExclusions.Clear();
+            _cupViewExclusions.Add(player.GetRid());
+        }
+        using var ray = PhysicsRayQueryParameters3D.Create(camera.GlobalPosition, cup, 3u, _cupViewExclusions);
+        using var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
+        return hit.Count == 0 || ReferenceEquals(hit["collider"].AsGodotObject(), _responseObject);
     }
 
     private void ProcessCellarResponse(double delta, RuntimeBridge bridge, object session)
@@ -104,6 +148,17 @@ public partial class W05Controller
             AdvanceBichuraResponse(finished);
         }
         ProjectCellarResponseTarget(bridge);
+        // A brief, uninterrupted look and a deliberate E use the same gate.
+        // Only a new look at the real cup after 'leave' can complete the beat.
+        if (!_responseTarget.PresentationEnabled || _cupNeedsManualRetry || !CanSeeCellarCup(bridge))
+        {
+            _cupLookTime = 0;
+            return;
+        }
+        _cupLookTime += Math.Clamp(delta, 0d, .1d);
+        if (_cupLookTime < .24) return;
+        _cupLookTime = 0;
+        _responseTarget.Interact();
     }
 
     private void PlayBichuraClip(CellarResponsePhase phase, string clip)
@@ -151,6 +206,7 @@ public partial class W05Controller
                 _responsePlacedPose = new Transform3D(new Basis(up.Cross(forward), up, forward), _responseRest.GlobalPosition);
                 RestoreResponseCupParent();
                 _responseObject.GlobalTransform = _responsePlacedPose;
+                PlayCellarCupSet();
                 PlayBichuraClip(CellarResponsePhase.Leaving, "leave");
                 break;
             case CellarResponsePhase.Leaving when clip == "leave":
@@ -169,6 +225,7 @@ public partial class W05Controller
     {
         GD.PushWarning($"W05 A-BICHURA {clip} did not reach the actual cup grip within 3 cm; response remains uncommitted.");
         CancelCellarResponse();
+        _cupNeedsManualRetry = true;
         // A missed contact leaves the cup on the table. The next explicit
         // inspection can retry the full motion, never grant the result here.
         ApplyCommittedCellarPoses(_bridge);
@@ -178,9 +235,9 @@ public partial class W05Controller
     {
         var ready = _responsePhase == CellarResponsePhase.Ready;
         _responseTarget.GlobalPosition = _responseObject.GlobalTransform * CupGripOffset;
-        _responseTarget.Prompt = ready ? "Осмотреть чашку на полке" : "Осмотреть чашку";
+        _responseTarget.Prompt = ready ? "Осмотреть чашку на табурете" : "Осмотреть чашку";
         _responseTarget.SetPresentationEnabled(_active && CellarResponseReady && !CellarResponseInProgress
-            && !bridge.PhotoWorldFactObserved(ResponseFactId));
+            && !_committing && bridge.PhotoWorldFactObserved(BoxFactId) && !bridge.PhotoWorldFactObserved(ResponseFactId));
     }
 
     private void RestoreResponseCupParent()
@@ -192,13 +249,16 @@ public partial class W05Controller
 
     private void CancelCellarResponse()
     {
+        _cupLookTime = 0;
+        _cupNeedsManualRetry = false;
         _missingBichuraReported = false;
         _responseSession = null;
         _bichuraFinishedClip = null;
         _responsePhase = CellarResponsePhase.Idle;
         if (_bichuraAnimation is { } animation && GodotObject.IsInstanceValid(animation)) animation.Stop();
         if (_bichuraActor is { } actor && GodotObject.IsInstanceValid(actor)) actor.Visible = false;
-        if (_responsePoseCaptured) RestoreResponseCupParent();
+        if (_responsePoseCaptured && GodotObject.IsInstanceValid(_responseObject) && _responseObject.IsInsideTree())
+            RestoreResponseCupParent();
     }
 
     private void ApplyCommittedCellarPoses(RuntimeBridge? bridge)

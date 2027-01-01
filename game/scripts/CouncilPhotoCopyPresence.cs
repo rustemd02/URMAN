@@ -1,4 +1,8 @@
 using Godot;
+using System;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Urman.Core.Narrative;
 
 namespace Urman.Godot;
 
@@ -6,14 +10,18 @@ namespace Urman.Godot;
 public partial class CouncilPhotoCopyPresence : Node3D
 {
     private const string BankSceneId = "urman.fullgame:scene/pw-bank-approach";
+    private const string HomeSceneId = "urman.fullgame:scene/pw-home";
     private const string SourceInteractionId = "urman.fullgame:interaction/pw-bank-copy-source";
     private const string PermissionInteractionId = "urman.fullgame:interaction/pw-bank-copy-permission";
     private const string SourceLabelId = "urman.fullgame:text/pw-label-bank-copy-source";
-    private const string PermissionLabelId = "urman.fullgame:text/pw-label-bank-copy-permission";
+    internal const string PermissionLabelId = "urman.fullgame:text/pw-label-bank-copy-permission";
     private const string BankCopyFoundFactId = "bank_copy_found";
-    private const string FrontTexturePath = "res://assets/textures/photobook/s-bank-front-v1.png";
+    private const string FrontTexturePath = JournalUi.SBankFrontImagePath;
+    private static readonly JsonElement CopyAcquired = JsonSerializer.SerializeToElement(
+        new { op = "photoworlds.photo.state", photoId = "S-BANK", state = "acquired" });
 
     private RuntimeBridge? _bridge;
+    private Func<bool>? _inspection;
     private Node3D _desk = null!;
     private Node3D _print = null!;
     private InteractionTarget _sourceTarget = null!;
@@ -30,8 +38,8 @@ public partial class CouncilPhotoCopyPresence : Node3D
         presence.CreatePhysicalCopy();
         presence._sourceTarget = presence.CreateTarget(presence._print, "SBankCopySourceTarget",
             SourceInteractionId, new(0, .009f, 0));
-        presence._permissionTarget = presence.CreateTarget(desk, "SBankCopyPermissionTarget",
-            PermissionInteractionId, new(.49f, .806f, .02f));
+        presence._permissionTarget = presence.CreateTarget(presence._print, "SBankCopyPermissionTarget",
+            PermissionInteractionId, presence._sourceTarget.Position);
         return presence;
     }
 
@@ -41,7 +49,73 @@ public partial class CouncilPhotoCopyPresence : Node3D
         // Restore their configured ray layer after their own Ready callbacks.
         _sourceTarget.ConfigureRayOnly();
         _permissionTarget.ConfigureRayOnly();
+        _sourceTarget.AfterDispatch = () => Task.FromResult(InspectCopy());
+        // A dismissed inspection or a save between discovery and permission
+        // reopens the same sheet without recording its discovery a second time.
+        _permissionTarget.PresentationBeforeDispatch = () =>
+        {
+            InspectCopy();
+            return false;
+        };
         SetProcess(true);
+    }
+
+    public override void _ExitTree()
+    {
+        if (_inspection is { } current)
+            (GetTree().GetFirstNodeInGroup("document_ui") as DocumentUi)?.CloseSourcePhotoInspection(current);
+        _inspection = null;
+    }
+
+    private bool InspectCopy()
+    {
+        if (_bridge is not { } bridge || bridge.SessionIdentity is not { } session
+            || !IsInteractionWindowOpen()
+            || GetTree().GetFirstNodeInGroup("document_ui") is not DocumentUi reader) return false;
+        var scene = bridge.ActiveSceneId;
+        bool SameVisit() => GodotObject.IsInstanceValid(this) && IsInsideTree() && !IsQueuedForDeletion()
+            && _permissionTarget.IsPresentationCurrent(bridge, session)
+            && bridge.ActiveSceneId == scene && IsBankSceneCurrent();
+        Func<bool> current = () => SameVisit()
+            && bridge.PhotoWorldFactObserved(BankCopyFoundFactId) && !HasAcquiredSBank(bridge)
+            && IsInteractionReady(bridge, PermissionInteractionId);
+        bool CanContinue() => ReferenceEquals(_inspection, current) && SameVisit()
+            && bridge.CapturePlayTimeBlocks() == RuntimeBridge.PlayTimeBlock.None;
+        void ReleaseInspection()
+        {
+            if (ReferenceEquals(_inspection, current)) _inspection = null;
+        }
+        async Task<bool> TakeCopy()
+        {
+            if (!CanContinue() || !current() || !await bridge.DispatchInteractionAsync(PermissionInteractionId))
+                return false;
+
+            // Permission has its own checkpoint. A cancelled or declined comparison
+            // must leave the acquired copy available for a later look in the album.
+            try
+            {
+                if (!CanContinue() || !HasAcquiredSBank(bridge) || JournalUi.HasConfirmedBankEvidence(bridge)
+                    || !IsInteractionReady(bridge, PhotoBankApproachPresence.VerifyBankInteractionId)
+                    || GetTree().GetFirstNodeInGroup("journal_ui") is not JournalUi journal) return true;
+
+                // The runtime notification may already have retired this reader.
+                // Close only our sheet before giving the album control of the modal.
+                if (GodotObject.IsInstanceValid(reader)) reader.CloseSourcePhotoInspection(current);
+                if (IsInteractionWindowOpen()
+                    && await bridge.DispatchInteractionAsync(PhotoBankApproachPresence.VerifyBankInteractionId)
+                    && CanContinue() && IsInteractionWindowOpen() && GodotObject.IsInstanceValid(journal)
+                    && journal.IsInsideTree() && !journal.IsQueuedForDeletion())
+                    journal.OpenBankEvidenceResult(bridge);
+            }
+            catch (Exception error) { GD.PushWarning("Council bank comparison failed: " + error.Message); }
+            finally { ReleaseInspection(); }
+            return true;
+        }
+        if (!reader.OpenSourcePhotoInspection(bridge, "S-BANK", FrontTexturePath, "Мостки",
+                "Семь свай уходят от берега в реку. У первой лежат четыре доски. Ромбом отмечено место съёмки.", current, TakeCopy,
+                onDismissed: ReleaseInspection)) return false;
+        _inspection = current;
+        return true;
     }
 
     public override void _Process(double delta)
@@ -54,25 +128,27 @@ public partial class CouncilPhotoCopyPresence : Node3D
             return;
         }
 
-        _print.Visible = true;
         var bridge = _bridge!;
-        _sourceTarget.Prompt = bridge.ResolveText(SourceLabelId);
-        _permissionTarget.Prompt = bridge.ResolveText(PermissionLabelId);
-
-        var interactionWindowOpen = IsInteractionWindowOpen();
         var copyFound = bridge.PhotoWorldFactObserved(BankCopyFoundFactId);
+        _print.Visible = !copyFound || !HasAcquiredSBank(bridge);
+        var interactionWindowOpen = _print.Visible && IsInteractionWindowOpen();
+        if (interactionWindowOpen && _sourceTarget.Prompt.Length == 0)
+            _sourceTarget.Prompt = _permissionTarget.Prompt = bridge.ResolveText(SourceLabelId);
         SetTarget(_sourceTarget,
             interactionWindowOpen && !copyFound && IsInteractionReady(bridge, SourceInteractionId));
         SetTarget(_permissionTarget,
-            interactionWindowOpen && copyFound && !HasAcquiredSBank(bridge)
-                && IsInteractionReady(bridge, PermissionInteractionId));
+            interactionWindowOpen && copyFound && IsInteractionReady(bridge, PermissionInteractionId));
     }
 
     private void CreatePhysicalCopy()
     {
         var texture = ResourceLoader.Load<Texture2D>(FrontTexturePath)
             ?? throw new System.InvalidOperationException("The published S-BANK front is missing: " + FrontTexturePath);
-        _print = new Node3D { Name = "SBankAuthorizedCopy", Position = new(.26f, .764f, .02f), Visible = false };
+        _print = new Node3D
+        {
+            Name = "SBankAuthorizedCopy", Position = new(.26f, Act1ConnectedWorld.CouncilBlotterTop + .0015f, .02f),
+            RotationDegrees = new(0, -7, 0), Visible = false
+        };
         _print.SetMeta("photoId", "S-BANK");
         _print.SetMeta("assetSource", FrontTexturePath);
         _desk.AddChild(_print);
@@ -148,17 +224,19 @@ public partial class CouncilPhotoCopyPresence : Node3D
     private bool IsBankRouteCurrent()
         => IsBankSceneCurrent() && IsInteractionWindowOpen();
 
+    internal static bool IsCouncilRoute(RuntimeBridge bridge) =>
+        bridge.CurrentZoneId == "village_day" && bridge.ActiveSceneId is HomeSceneId or BankSceneId
+        && bridge.CanInspectReceivedPhotoBook;
+
     private bool IsBankSceneCurrent()
     {
-        if (_bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
-            || !bridge.IsPhotoWorldsCampaign || bridge.CurrentZoneId != "village_day")
+        if (_bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge) || !IsCouncilRoute(bridge))
             return false;
 
         var route = bridge.CurrentFullGamePhotoWorldRouteProjection();
         var session = bridge.SessionIdentity;
         return route is not null && session is not null
             && ReferenceEquals(route.SessionIdentity, session)
-            && route.ActiveSceneId == BankSceneId
             && bridge.ActiveSceneId == route.ActiveSceneId;
     }
 
@@ -168,12 +246,8 @@ public partial class CouncilPhotoCopyPresence : Node3D
     private static bool IsInteractionReady(RuntimeBridge bridge, string interactionId) =>
         bridge.IsInteractionAvailable(interactionId) && bridge.CanPhysicallyUseInteraction(interactionId);
 
-    private static bool HasAcquiredSBank(RuntimeBridge bridge)
-    {
-        foreach (var photo in bridge.PhotoBookPhotos())
-            if (photo.PhotoId == "S-BANK") return true;
-        return false;
-    }
+    private static bool HasAcquiredSBank(RuntimeBridge bridge) =>
+        PhotoWorldState.EvaluateCondition(CopyAcquired, bridge.SelectRuntimeState());
 
     private static void SetTarget(InteractionTarget target, bool enabled) =>
         target.SetPresentationEnabled(enabled);

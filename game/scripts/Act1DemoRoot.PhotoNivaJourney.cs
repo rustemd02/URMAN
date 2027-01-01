@@ -5,6 +5,21 @@ namespace Urman.Godot;
 public partial class Act1DemoRoot
 {
     private bool _photoNivaKeepRiding;
+    private float PhotoNivaAutomaticCutAt => _photoNivaWokeAt + 16f;
+    private bool PhotoNivaRideChoiceDue => !_photoNivaKeepRiding && !_photoNivaArrivalRequested
+        && !_photoNivaVillageStarted && !_photoNivaLanguageActive && _rideCaptionRemaining <= 0
+        && _photoNivaDriveElapsed >= _photoNivaNextBarkReady && _photoNivaDriveElapsed >= _photoNivaLanguageOfferUntil
+        && PhotoNivaAutomaticCutAt - _photoNivaDriveElapsed is > 0f and <= 3.5f;
+    private bool PhotoNivaCutDue => _photoNivaJourneyCut < 0f && !_photoNivaKeepRiding && _photoNivaWoke
+        && _photoNivaGateClock < 0f && !PhotoNivaDialogueOpen && !_photoNivaLanguageActive
+        && (_photoNivaArrivalRequested
+            || _photoNivaEvidenceClock < 0f && _photoNivaDriveElapsed >= _photoNivaNextBarkReady
+                && (_photoNivaPhotoInspected || _photoNivaDriveElapsed >= _photoNivaDreamReplyUntil)
+                && !_photoNivaVillageStarted && !PhotoNivaBookInUse && _photoNivaDriveElapsed >= _photoNivaLanguageOfferUntil
+                && _photoNivaDriveElapsed >= PhotoNivaAutomaticCutAt);
+    internal bool WaitingForArrival(object session) => ReferenceEquals(session, _photoNivaSession)
+        && _photoNivaDriving && _photoNivaStagedArrival && !_photoNivaStagedPlaced
+        && !PhotoNivaBookIsClosing && (PhotoNivaCutDue || PhotoNivaWaitingAtVillage);
     private bool _photoNivaArrivalRequested;
     private float _photoNivaLanguageOfferUntil;
     private float _photoNivaJourneyCut = -1f;
@@ -19,7 +34,7 @@ public partial class Act1DemoRoot
         _photoNivaKeepRiding = false;
         _photoNivaArrivalRequested = false;
         _photoNivaLanguageOfferUntil = -1f;
-        _photoNivaBookRechecked = _photoNivaBookClosedForHome = false;
+        _photoNivaBookClosedForHome = false;
         _photoNivaJourneyCut = -1f;
         _photoNivaJourneyCutPlaced = false;
         _photoNivaRollIn = false;
@@ -37,7 +52,7 @@ public partial class Act1DemoRoot
             _photoNivaArrivalRequested = true;
             _photoNivaKeepRiding = false;
         }
-        if (PhotoNivaBookIsClosing || !TryPreparePhotoNivaArrival()) return;
+        if ((_photoNivaJourneyCut < 0f && PhotoNivaBookIsClosing) || !TryPreparePhotoNivaArrival()) return;
         if (_photoNivaJourneyCut >= 0f) _photoNivaTitleClock = -1f;
         _photoNivaEvidenceClock = -1f;
         _photoNivaJourneyCut = 0f;
@@ -46,6 +61,11 @@ public partial class Act1DemoRoot
         _photoNivaCutFromBars = _photoNivaBars;
         _photoNivaJourneyCutPlaced = false;
         _photoNivaJourneyShowsTitle = !_photoNivaArrivalRequested && _photoNivaTitleClock < 0f;
+        // The short ride has committed to the cut. Let the cover settle while
+        // the road still moves, without counting an inspection or a hand-off.
+        if (!_photoNivaArrivalRequested && !_photoNivaPhotoInspected && !_photoNivaBookClosedForHome
+            && _photoNivaBookOffer > 0f && !PhotoNivaGatePending && _photoNivaPlayer?.ReducedMotion != true)
+            ClosePhotoNivaBookForHome();
         // Only the short ride needs an establishing shot. Never roll back
         // down a street the passenger has already travelled.
         var stop = _photoNivaStopTransform.Origin;
@@ -64,21 +84,20 @@ public partial class Act1DemoRoot
 
     private bool UpdatePhotoNivaJourney(float delta)
     {
+        // Both the full drive and the short roll-in traverse this straight.
+        // A cut straight to the parked pose never supplies a moving axle.
+        if (VillageSeason.Winter && _photoNivaVillageStarted && _parkedNivaForRide is { } parked
+            && _rideNiva is { } ride && PhotoNivaOnce(8,
+                _photoNivaVillageLength - _photoNivaVillageDistance is > 0f and <= VehicleSnowTracks.ArrivalMetres))
+            parked.GetNodeOrNull<VehicleSnowTracks>("VehicleVisual/VehicleSnowTracks")?.FollowArrival(ride);
+
         // Keep the offer while the passenger is looking at Mansur, including
         // the moment the village finishes loading. Looking away restores the
         // normal cut after a short grace period. Enter always remains available.
-        if (_photoNivaBookRechecked && (_photoNivaLanguageOfferUntil < 0f || CanOfferPhotoNivaLanguage)
-            && !_photoNivaBookClosedForHome && _photoNivaDriveElapsed >= _photoNivaNextBarkReady
-            && !PhotoNivaBookInUse && _bridge is { HasNivaLanguageResponse: false })
-            _photoNivaLanguageOfferUntil = _photoNivaDriveElapsed + 7f;
-        if (_photoNivaJourneyCut < 0f && !_photoNivaKeepRiding && _photoNivaWoke
-            && _photoNivaGateClock < 0f && !PhotoNivaDialogueOpen && !_photoNivaLanguageActive
-            && _photoNivaEvidenceClock < 0f && _photoNivaDriveElapsed >= _photoNivaNextBarkReady
-            && (_photoNivaArrivalRequested
-                || !_photoNivaVillageStarted && !PhotoNivaBookInUse && _photoNivaDriveElapsed >= _photoNivaLanguageOfferUntil
-                    && _photoNivaDriveElapsed >= _photoNivaWokeAt + 16f))
-            BeginPhotoNivaJourneyCut();
-        if (_photoNivaJourneyCut < 0f) return false;
+        if (CanOfferPhotoNivaLanguage && !_photoNivaBookClosedForHome && _photoNivaEvidenceClock < 0f)
+            _photoNivaLanguageOfferUntil = _photoNivaDriveElapsed + 1.5f;
+        if (PhotoNivaCutDue) BeginPhotoNivaJourneyCut();
+        if (_photoNivaJourneyCut < 0f || (!_photoNivaArrivalRequested && PhotoNivaBookIsClosing)) return false;
         _photoNivaJourneyCut += delta;
         var t = _photoNivaJourneyCut;
         var placing = !_photoNivaJourneyCutPlaced && t >= .4f;

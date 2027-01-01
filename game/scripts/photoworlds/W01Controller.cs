@@ -56,10 +56,13 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
     private const string ProloguePhotoSourceLabelTextId = "urman.fullgame:text/pw-label-prologue-photo-source";
     private const string PrologueEndLabelTextId = "urman.fullgame:text/pw-label-prologue-f03-end";
     private const string PrologueSkipLabelTextId = "urman.fullgame:text/pw-label-prologue-skip";
-    internal const string ForestCameraObservation = "Та самая берёза. Даже жердь на месте.";
+    internal const string ForestCameraObservation = "С дороги жердь так не видна. Марат снимал из леса.";
     private const double ForestObservationPollSeconds = 0.2;
     private const float ForestStandingLaneHalfWidth = 1.05f;
-    private const float RootPassageCenterHalfWidth = 0.72f;
+    // Both bends have the same local bank at X -1.5 and broken wood at X +3.56.
+    // Leave room for the .35 m capsule on either side of the open snow.
+    private const float RootPassageBankLimit = -1f;
+    private const float RootPassageTrunkLimit = 3f;
     private const float RootPassageGroundTolerance = 0.32f;
     private const float RootPassagePlaneHalfDepth = 1.15f;
     private const float RootPassageExitSweepDistance = 0.36f;
@@ -562,7 +565,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         // First approach the trigger from the trail. Only after the exit
         // tracker observes that side does the marker go beyond the plane.
         var crossing = ReferenceEquals(session, _forestExitSessionIdentity) && _forestExitPreviousPlaneSide < 0
-            && IsInsideCrossingVolume(atExit, ForestStandingLaneHalfWidth);
+            && IsInsideCrossingVolume(atExit, -ForestStandingLaneHalfWidth, ForestStandingLaneHalfWidth);
         point = exit.ToGlobal(new Vector3(0f, 0f, crossing ? .65f : -.65f));
         label = crossing ? "Пройдите в просвет" : "Подойдите к просвету";
         return true;
@@ -602,7 +605,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         }
 
         var local = exitFrame.GlobalTransform.AffineInverse() * player.GlobalTransform;
-        if (!IsInsideCrossingVolume(local.Origin, ForestStandingLaneHalfWidth))
+        if (!IsInsideCrossingVolume(local.Origin, -ForestStandingLaneHalfWidth, ForestStandingLaneHalfWidth))
         {
             _forestExitPreviousPlaneSide = 0;
             return;
@@ -735,11 +738,14 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         var destinationTransform = destinationFrame.GlobalTransform * localTransform;
         var destinationMotion = destinationFrame.GlobalBasis.Z.Normalized()
             * crossingDirection * RootPassageExitSweepDistance;
-        // Keep the capsule clearance sweep on the authored grade without bypassing terrain contacts.
+        // Off the shared ribbon the two snowfields differ by a few cm at the
+        // seam. Clear the receiving ground without lowering feet through the ribbon.
         var sweepStartLocal = ToLocal(destinationTransform.Origin);
         var sweepEndLocal = ToLocal(destinationTransform.Origin + destinationMotion);
-        destinationMotion.Y = ForestGroundHeight(sweepEndLocal.X, sweepEndLocal.Z)
-            - ForestGroundHeight(sweepStartLocal.X, sweepStartLocal.Z);
+        var receivingGround = ForestGroundHeight(sweepStartLocal.X, sweepStartLocal.Z);
+        if (sweepStartLocal.Y < receivingGround)
+            destinationTransform.Origin = ToGlobal(sweepStartLocal with { Y = receivingGround });
+        destinationMotion.Y = ForestGroundHeight(sweepEndLocal.X, sweepEndLocal.Z) - receivingGround;
         if (player.TestMove(destinationTransform, destinationMotion, _rootLinkExitSweep, .001f, false, 4))
             return;
 
@@ -760,8 +766,9 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         return 0;
     }
 
-    private static bool IsInsideCrossingVolume(Vector3 point, float halfWidth = RootPassageCenterHalfWidth) =>
-        Math.Abs(point.X) <= halfWidth
+    private static bool IsInsideCrossingVolume(Vector3 point,
+        float minX = RootPassageBankLimit, float maxX = RootPassageTrunkLimit) =>
+        point.X >= minX && point.X <= maxX
             && Math.Abs(point.Y) <= RootPassageGroundTolerance
             && Math.Abs(point.Z) <= RootPassagePlaneHalfDepth;
 
@@ -1496,7 +1503,11 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
                 origin, representativeHeight, transforms, cell, heightBand, bounds, nearCut);
         }
 
-        if (!VillageSeason.Winter)
+        if (VillageSeason.Winter && _rootLinkFrameF12 is { } entry)
+            BuildSnowboundWoodland(_forestVisual, lightPineMesh,
+                placedTreeRoots.Concat(selectedClusterCandidates.Select(c => c.Position)), RouteDistance,
+                TouchesPhotoSightline, _forestVisual.ToLocal(entry.GlobalPosition), trail);
+        else if (!VillageSeason.Winter)
             BuildEpisodeWoodland(_forestVisual, birchMeshes[1],
                 placedTreeRoots.Concat(selectedClusterCandidates.Select(c => c.Position)), RouteDistance, TouchesPhotoSightline);
         kit.QueueFree();
@@ -1687,8 +1698,7 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             return;
         }
 
-        // The existing F11 fact belongs to an explicit comparison with the
-        // acquired physical print. Looking at the tableau alone cannot record it.
+        // The player has to raise the print and see all three actual landmarks.
         if (player.GetNodeOrNull<PhotoSceneReference>("PhotoSceneReference") is not { } photo
             || !photo.IsRaisedFor(player, bridge, session, "P-FOREST"))
         {
@@ -1698,17 +1708,14 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
         }
 
         var camera = player.GetNodeOrNull<Camera3D>("Head/Camera3D");
-        var f11 = GetNodeOrNull<Marker3D>("Anchors/F11");
-        if (camera is null || !GodotObject.IsInstanceValid(camera) || !camera.Current
-            || f11 is null || !GodotObject.IsInstanceValid(f11))
+        if (camera is null || !GodotObject.IsInstanceValid(camera) || !camera.Current)
         {
             ClearForestComparisonCue();
             return;
         }
 
         var playerPosition = player.GlobalPosition;
-        var offset = playerPosition - f11.GlobalPosition;
-        if (Math.Abs(offset.X) > 1.5f || Math.Abs(offset.Z) > 1.5f)
+        if (!ForestPrintView(playerPosition, out var pole))
         {
             ClearForestComparisonCue();
             _forestObservationFailedSession = null;
@@ -1748,8 +1755,8 @@ public partial class W01Controller : Node3D, IAccessibilitySettingsTarget
             SetForestComparisonCue(session, 1);
             return;
         }
-        if (photo.CoversWorldPoint(camera, _forestCrossbarObservationPoint)
-            || !ForestLandmarkFramedAndVisible(camera, eye, _forestCrossbarObservationPoint,
+        if (photo.CoversWorldPoint(camera, pole)
+            || !ForestLandmarkFramedAndVisible(camera, eye, pole,
                 crossbarContact, tableauBody, space))
         {
             SetForestComparisonCue(session, 2);

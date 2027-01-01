@@ -1,0 +1,44 @@
+{
+  "photo_id": "S-BANK",
+  "asset": "game/assets/textures/photobook/s-bank-front-v2.png",
+  "source_kind": "fictional_generated_field_illustration_candidate",
+  "source_asset_reference": "game/assets/textures/photobook/s-bank-front-v1.png",
+  "source_asset_reference_role": "geometry and story reference only; original interface screenshot not retained",
+  "source_spec": "content/campaigns/urman.fullgame/photoworlds-sources/photos.spec.json#S-BANK",
+  "generation_tool": "built-in image_gen",
+  "generation_attempts": 2,
+  "dimensions_px": [1536, 1024],
+  "physical_size_mm": [150, 100],
+  "visible_text": ["Старые мостки"],
+  "visual_review": {
+    "large_view": "Warm paper, ink and restrained watercolor; the main view visibly contains seven piles and four loose boards.",
+    "plan_inset": "The inset has nine pile marks and an approximate camera position. It is excluded from the enlarged view.",
+    "status": "The river illustration is used only within the crop below. The full raster remains unchanged."
+  },
+  "runtime_crop": {
+    "reader": "game/scripts/DocumentImageReader.cs",
+    "region_xywh_px": [36, 118, 1052, 856],
+    "flip_h": true,
+    "role": "Left pane of the enlarged S-BANK front. The right pane uses game/assets/textures/photobook/s-bank-plan-v1.svg."
+  },
+  "code_geometry_reference": {
+    "posts_xz": [
+      [34.6, 63.5],
+      [33.98, 64.35],
+      [33.36, 65.2],
+      [32.74, 66.05],
+      [32.12, 66.9],
+      [31.5, 67.75],
+      [30.88, 68.6]
+    ],
+    "plank_centers_xz_yaw_degrees": [
+      [33.2, 64.1, 24],
+      [32.65, 64.45, 15],
+      [32.1, 64.8, 6],
+      [31.55, 65.15, -3]
+    ],
+    "photographer_anchor_xz": [40, 63]
+  },
+  "rights_note": "Generated fictional game artwork based on the project's own code-derived geometry and the existing fictional print reference; no external or real-world archive material used.",
+  "sha256_png": "4cd7c11527b91b4257ab3e44bd078494c52308d23ac6559f8baf294314aae71b"
+}

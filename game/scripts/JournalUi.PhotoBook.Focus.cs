@@ -63,7 +63,7 @@ public partial class JournalUi
                 RefreshFocusedPhotoInspection();
             }
             if (_focusedPhotoBack) UiFoley.Play(_foley, "prints");
-            if (CanAskAboutFirstPrint() && _photoBookImageReaderReturnButton is { Disabled: false, Visible: true } close)
+            if (ShowingFamilyPrintBack && _photoBookImageReaderReturnButton is { Disabled: false, Visible: true } close)
                 close.GrabFocus();
             else if (_focusedPhotoEntry is { Disabled: false, Visible: true } entry) entry.GrabFocus();
             else _focusedPhotoFlip?.GrabFocus();
@@ -119,19 +119,26 @@ public partial class JournalUi
         && _bridge is { ActiveSceneId: "urman.fullgame:scene/pw-home", IsPhotoBookProjectionDeferred: false } bridge
         && bridge.IsInteractionAvailable(InitialPhotoTalkId) && InitialHomePhotoTaskPending(bridge);
 
-    private InteractionTarget? FirstPrintListener(RuntimeBridge bridge)
+    private InteractionTarget? FamilyPrintListener(RuntimeBridge bridge, string? photoId)
     {
         if (bridge.CurrentZoneId != "house_old_pc" || FindPlayer() is not { } player
             || GetTree().GetFirstNodeInGroup("act1_connected_world") is not Act1ConnectedWorld world
             || world.GetZoneInstance("house_old_pc") is not { } room
             || !Act1ConnectedWorld.InFamilyHall(room.ToLocal(player.GlobalPosition))
             || room.GetNodeOrNull<InteractionTarget>("GulsinaNpc") is not
-                { InteractionId: InitialPhotoTalkId, IsLiveAvailable: true } target) return null;
+                { IsLiveAvailable: true } target) return null;
+        if (photoId == "P-FOREST")
+        {
+            if (target.InteractionId != InitialPhotoTalkId || !InitialHomePhotoTaskPending(bridge)) return null;
+        }
+        else if (photoId != "S-PHOTOGRAPHER" || target.InteractionId != WaterChainHomePresence.PhotographerAuthorId)
+            return null;
         return player.WithinInteractionReach(target.GlobalPosition + Vector3.Up * .4f, .30f) ? target : null;
     }
 
-    private bool ShowingFirstPrintBack => _focusedPhotoBack && CanAskAboutFirstPrint()
-        && _photoBookProjection.Any(photo => photo.PhotoId == "P-FOREST" && photo.BackRead);
+    private bool ShowingFamilyPrintBack => _focusedPhotoBack
+        && (CanAskAboutFirstPrint() || _photoBookSelectedId == "S-PHOTOGRAPHER")
+        && _photoBookProjection.Any(photo => photo.PhotoId == _photoBookSelectedId && photo.BackRead);
 
     private void RefreshFocusedPhotoInspection()
     {
@@ -151,10 +158,11 @@ public partial class JournalUi
         // document Text/Image tabs add no choice while holding this one photo.
         if (_photoBookImageReader?.GetNodeOrNull<Control>("Tabs") is { } readerTabs) Hide(readerTabs);
         var selected = _photoBookProjection.FirstOrDefault(photo => photo.PhotoId == _photoBookSelectedId);
-        var askAtTable = ShowingFirstPrintBack;
+        var askAtTable = ShowingFamilyPrintBack && _bridge is { } listenerBridge
+            && FamilyPrintListener(listenerBridge, _photoBookSelectedId) is not null;
         if (_photoBookImageReaderReturnButton is { } close)
             close.Text = HoldingFieldPrint ? "Вернуться в лес"
-                : askAtTable && _bridge is { } bridge && FirstPrintListener(bridge) is not null ? "Показать әби" : "К столу";
+                : !askAtTable ? "К столу" : _photoBookSelectedId == "S-PHOTOGRAPHER" ? "А стул для кого?" : "Показать әби";
         if (_photoBookImageReaderTitle is { } title && selected is not null)
             title.Text = HoldingFieldPrint ? "По обе стороны снимка"
                 : selected.Title + (_focusedPhotoBack ? " · оборот" : string.Empty);
@@ -175,7 +183,10 @@ public partial class JournalUi
         {
             // This view hides the album's objective. Keep the location hint
             // when the entry action is unavailable away from its anchor.
-            status.Text = !askAtTable && !_photoBookActionBusy && _photoBookEnterButton.Disabled
+            status.Text = selected is { PhotoId: "S-PHOTOGRAPHER", BackRead: false, CanReadBack: true }
+                && !_photoBookActionBusy && string.IsNullOrEmpty(_photoBookActionStatus.Text)
+                ? "«Бери, улым. Там сзади посмотри, кто снимал»"
+                : !askAtTable && !_photoBookActionBusy && _photoBookEnterButton.Disabled
                 && !string.IsNullOrWhiteSpace(_photoBookEntryHint.Text)
                 && selected is not { BackRead: false, CanReadBack: true }
                 ? _photoBookEntryHint.Text : _photoBookActionStatus.Text;

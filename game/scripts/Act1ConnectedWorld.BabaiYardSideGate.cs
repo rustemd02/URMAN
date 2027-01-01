@@ -38,6 +38,7 @@ public partial class Act1ConnectedWorld
 
     // The arrival path and the fence are in the final street frame. The
     // opening follows their intersection, including a revised street survey.
+    internal static Vector3 BabaiGateOpening => BabaiFenceStation(BabaiEntryZ);
     private static float BabaiEntryZ
     {
         get
@@ -112,7 +113,7 @@ public partial class Act1ConnectedWorld
     {
         var gate = core.GetNode<Node3D>("Act1AuthoredExteriorKitPresentation/BabaiYardAuthoredGate");
         gate.SetMeta("babaiRelocated", true);
-        gate.GlobalPosition = GroundedYardPoint(BabaiFenceStation(BabaiEntryZ));
+        gate.GlobalPosition = GroundedYardPoint(BabaiGateOpening);
         gate.GlobalRotationDegrees = new Vector3(0, 90, 0);
         // Keep the actual kit leaf, including its diagonal repair. It rests
         // inside the left jamb. The independent loose side board still moves.

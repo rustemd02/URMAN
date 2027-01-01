@@ -120,8 +120,13 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
     {
         photoId = bridge.CurrentPhotoBookVisitPhotoId
             ?? (mission is { BookAction: not PlayerBookAction.None } ? mission.BookPhotoId : null);
-        return bridge.CanInspectReceivedPhotoBook
-            && (photoId is not null || mission is { InteractionId: null, AnchorPath: null });
+        if (!bridge.CanInspectReceivedPhotoBook) return false;
+        // The porch is also the ordinary front door. Keep E for the house.
+        if (photoId is null && bridge.CurrentZoneId == MissionStreetZone
+            && bridge.ActiveSceneId == "urman.fullgame:scene/pw-home"
+            && bridge.AtUnfinishedCellarEntry())
+            photoId = "P-CELLAR";
+        return photoId is not null || mission is { InteractionId: null, AnchorPath: null };
     }
 
     public override void _Input(InputEvent inputEvent)
@@ -163,7 +168,8 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
             {
                 var mission = CurrentPlayerMission(bridge);
                 if (JournalOpensBook(bridge, mission, out var photoId))
-                    OpenPhotoBook(bridge, photoId);
+                    OpenPhotoBook(bridge, photoId, focusEntry: photoId == "P-CELLAR"
+                        && mission?.BookPhotoId != photoId);
                 else
                 {
                     if (mission is not null) _tabs.CurrentTab = 2;
@@ -206,6 +212,8 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
             _tabs.CurrentTab = 0;
         }
         Refresh();
+        if (selectedPhotoId is null && selectedEntryId is null && _taskPhotoId == "S-NOW")
+            selectedPhotoId = _taskPhotoId;
         if (selectedPhotoId is { } requestedPhotoId
             && !_notesLoadInProgress
             && !bridge.IsPhotoBookProjectionDeferred
@@ -276,7 +284,15 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         // A candidate kernel is provisional until physical load validation has
         // succeeded. Tab changes and state callbacks share this same boundary.
         if (_notesLoadInProgress || _bridge?.SessionIdentity is null) return;
-        _sourceProjection = _bridge?.JournalEntries() ?? [];
+        var sources = _bridge.JournalEntries();
+        // Keep both discoveries in the save. Once the detail is known it replaces the question here.
+        _sourceProjection = _bridge.IsPhotoWorldsCampaign ? sources.Where(entry => entry.EntryId switch
+        {
+            "urman.chapter1:knowledge/observation-bench-plank" => !sources.Any(e => e.EntryId == "urman.chapter1:knowledge/discovery-zirat-outer-rest-bench"),
+            "urman.chapter1:knowledge/observation-well-tie" => !sources.Any(e => e.EntryId == "urman.chapter1:knowledge/discovery-arrival-insulated-well"),
+            "urman.chapter1:knowledge/observation-branch-overlap" => !sources.Any(e => e.EntryId == "urman.chapter1:knowledge/discovery-kara-branch-profile"),
+            _ => true
+        }).ToArray() : sources;
         _projection = NotebookProjection();
         RefreshNotebookPages();
         RefreshPhotoBookPage();
@@ -294,20 +310,21 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         var canCompareRecords = (_bridge?.JournalActions([AlsuAccountId, MaratNoticeId]).Count ?? 0) > 0;
         var objectiveTitles = objectives
             .Where(objective => mission is null || objective.QuestId != photoWorldQuestId)
+            .Where(objective => mission?.Id != "campaign-finished" || objective.QuestId != "urman.fullgame:quest/pw-w05")
             .Select(objective =>
             objective.QuestId == "urman.chapter1:quest/quest_marat_first_contradiction"
                 && objective.ObjectiveId == "find-contradiction" && !canCompareRecords
                 ? "Выяснить, что случилось с Маратом."
                 : objective.Title).ToList();
+        if (mission?.Id == "campaign-finished" && _bridge is { } home
+            && home.PhotoWorldFactObserved("family_box_opened") && PhotoBookCellarMission(home) is { } extra)
+            objectiveTitles.Add(extra.Action);
         // The task row below already shows the delivered count.
         var fence = _bridge?.TamaraFenceSnapshotNow();
         if (fence is { Crashed: true, Repaired: false } && _bridge is { } fenceBridge)
         {
             var genericTitle = fenceBridge.ResolveText("urman.chapter1:text/objective-tamara-fence-boards");
             objectiveTitles.RemoveAll(title => title == genericTitle);
-            objectiveTitles.Add(fence.Carried > 0
-                ? "Вернуться к Тамаре Геннадьевне с досками"
-                : "Найти целые доски в деревне");
         }
         // The arrival is still a personal scene. Present its authored next action
         // before the investigation objective, without creating another quest state.
@@ -394,7 +411,7 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         }
         _taskRows.Clear();
         PrepareTaskSpread(mission);
-        if (titles.Count == 0
+        if (titles.Count == 0 && fence is not { Crashed: true }
             && !(photoWorldHint is { } prologueHint && prologueHint.Key.StartsWith("prologue-", StringComparison.Ordinal)
                 && _bridge?.SessionIdentity is not null
                 && photoWorldHintContextKey is not null
@@ -429,11 +446,11 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         }
         else if (fence is { Crashed: true })
         {
-            AddTaskRow("•", $"Забор Тамары Геннадьевны — досок у Тамары: {fence.Delivered} / 6",
+            AddTaskRow("•", $"Забор Тамары Геннадьевны · Передано {fence.Delivered} из 6 · С собой {fence.Carried}",
                 new Color(.86f, .82f, .72f), 18, indent: 12);
             AddTaskRow("·", fence.Carried + fence.Delivered >= 6
-                    ? $"Целых досок при себе: {fence.Carried} — отнести Тамаре Геннадьевне."
-                    : $"При себе: {fence.Carried}. Ищите доски у сараев и у придорожной поленницы по пути к дому бабая.",
+                    ? "Отнесите доски Тамаре Геннадьевне."
+                    : "Поищите целые доски у сараев и поленницы по дороге к дому бабая.",
                 new Color(.66f, .62f, .52f), 16, indent: 26);
         }
 
@@ -649,6 +666,7 @@ public partial class JournalUi : CanvasLayer, IAccessibilitySettingsTarget
         "urman.fullgame:scene/pw-river" => "urman.fullgame:quest/pw-w02",
         "urman.fullgame:scene/pw-house" => "urman.fullgame:quest/pw-w03",
         "urman.fullgame:scene/pw-common" => "urman.fullgame:quest/pw-w04",
+        "urman.fullgame:scene/pw-cellar" => "urman.fullgame:quest/pw-w05",
         _ => null
     };
 

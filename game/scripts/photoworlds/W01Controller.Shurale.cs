@@ -52,14 +52,16 @@ public partial class W01Controller
     private bool _shuraleInstructionsHeard;
     private bool _shuraleEncounterResolved;
     private bool _shuraleApproachTriggered;
-    private bool _shuraleHasDistanceSample;
-    private float _shuralePreviousDistance;
+    private double _shuraleLookSeconds = -1;
+    private bool _shuraleTwigReleased;
+    private CpuParticles3D? _shuralePowder;
     private string? _shuraleCurrentAnimation;
     private string? _shuraleActiveDialogueId;
     private string? _shuraleActiveDialogueNodeId;
     private ShuraleAnimationPhase _shuraleAnimationPhase;
     private readonly RandomNumberGenerator _shuraleWorkAudioRandom = new();
     private WorldFoleyPlayer? _shuraleWorkFoley;
+    private bool _shuraleBoughCuePlayed;
     private double _shuralePreviousWorkAudioPhase = -1;
     private int _shuraleWorkCyclesUntilAudio;
     private double _shuraleNoticeHoldRemaining;
@@ -220,16 +222,25 @@ public partial class W01Controller
             Position = new Vector3(0f, 1.95f, 0f)
         };
         target.ConfigureRayOnly();
-        target.PresentationGate = () => !_forestFieldPrintDispatching && IsShuraleInteractionGateOpen()
-            && (_shuraleQuestionPending || !IsForestFieldPrintActionPending() || CanCaptureForestFieldPrint(target));
+        target.PresentationGate = () =>
+        {
+            if (_forestFieldPrintDispatching || !IsShuraleInteractionGateOpen()) return false;
+            if (_shuraleQuestionPending || !IsForestFieldPrintActionPending()) return true;
+            // Only a cropped view of the speaker offers his answer again.
+            // The empty snag remains a photo target, never a dialogue target.
+            var framed = CanCaptureForestFieldPrint(target, out var cropped);
+            target.Prompt = cropped ? ShuraleRepeatPrompt : ForestFieldPrintPrompt;
+            return framed || cropped;
+        };
         target.AfterDispatch = () => Task.FromResult(IsShuraleInteractionGateOpen());
         target.PresentationRepeatAvailable = CanRepeatShuraleResponse;
         target.PresentationRepeat = () =>
         {
             if (_forestFieldPrintDispatching || !CanRepeatShuraleResponse() || !IsShuraleInteractionGateOpen()) return;
             if (_bridge is not { } current) return;
-            if (_shuraleQuestionPending || current.HasForestFieldPrint)
-                current.OpenDialogueUi(BagDialogueId);
+            if (_shuraleQuestionPending || current.HasForestFieldPrint
+                || (!CanCaptureForestFieldPrint(target, out var cropped) && cropped))
+                GetShuraleDialogueUi()?.AskShuraleAboutPrint(current);
             else BeginForestFieldPrintCapture(target);
         };
         target.AddChild(new CollisionShape3D
@@ -264,7 +275,7 @@ public partial class W01Controller
         if (projection is not { ActiveSceneId: ForestSceneId } current
             || !ReferenceEquals(current.SessionIdentity, _shuraleSessionIdentity))
         {
-            _shuraleHasDistanceSample = false;
+            _shuraleLookSeconds = -1;
             EndShuraleView();
             ResetShuraleGaze();
             return;
@@ -278,10 +289,12 @@ public partial class W01Controller
 
         if (GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
             || !GodotObject.IsInstanceValid(player)
-            || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder
+            || GetTree().Paused || player.SessionTransitionActive || player.ModalOpen
+            || player.VehicleControlled || player.IsClimbingLadder
+            || _shuraleActiveDialogueId is not null || GetShuraleDialogueUi() is { IsOpen: true }
             || !player.IsOnFloor())
         {
-            _shuraleHasDistanceSample = false;
+            if (_shuraleLookSeconds > 0) _shuraleLookSeconds = 0;
             return;
         }
 
@@ -294,25 +307,46 @@ public partial class W01Controller
             {
                 _shuraleApproachTriggered = false;
                 _shuraleNoticeHoldRemaining = 0;
-                _shuralePreviousDistance = distance;
-                _shuraleHasDistanceSample = true;
+                _shuraleLookSeconds = 0;
                 SetShuraleRestPose(instructionsHeard: false, encounterResolved: false);
             }
 
             return;
         }
 
-        if (!_shuraleHasDistanceSample)
+        if (distance > ShuraleNoticeDistance)
         {
-            _shuralePreviousDistance = distance;
-            _shuraleHasDistanceSample = true;
+            _shuraleLookSeconds = 0;
             return;
         }
 
-        var enteredNoticeRange = _shuralePreviousDistance > ShuraleNoticeDistance
-            && distance <= ShuraleNoticeDistance;
-        _shuralePreviousDistance = distance;
-        if (enteredNoticeRange) BeginShuraleApproach();
+        if (player.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true } camera
+            || camera != GetViewport().GetCamera3D() || ShuraleModalOpen()) return;
+        var face = root.ToGlobal(new(0f, 2.08f, 0f));
+        var eye = camera.GlobalPosition;
+        if (-camera.GlobalBasis.Z.Dot((face - eye).Normalized()) < .82f
+            || !camera.IsPositionInFrustum(face)
+            || _shuraleWorkBranch is not MeshInstance3D branch
+            || !camera.IsPositionInFrustum(branch.ToGlobal(branch.GetAabb().GetCenter())))
+        {
+            _shuraleLookSeconds = 0;
+            return;
+        }
+
+        // A saved view already on his face is not a new approach. Wait for
+        // a real step or a fresh look, and ignore a single long loading frame.
+        if (_shuraleLookSeconds < 0 && new Vector2(player.Velocity.X, player.Velocity.Z).LengthSquared() < .04f) return;
+        _shuraleLookSeconds = Math.Max(0, _shuraleLookSeconds) + Math.Clamp(delta, 0, .06);
+        if (_shuraleLookSeconds < .16) return;
+        _shuraleLookSeconds = 0;
+        if (_shuraleContact is not { } body || FirstCollisionShape(body) is not { } shape) return;
+        if (!_forestObservationRayExclusions.Contains(player.GetRid()))
+        {
+            _forestObservationRayExclusions.Clear();
+            _forestObservationRayExclusions.Add(player.GetRid());
+        }
+        if (ForestLandmarkFramedAndVisible(camera, eye, face, shape, body, GetWorld3D().DirectSpaceState))
+            BeginShuraleApproach();
     }
 
     private void ProcessShuraleDialogueAnimation()
@@ -322,12 +356,18 @@ public partial class W01Controller
         if (dialogueId == ShuraleDialogueId || dialogueId == BagDialogueId)
         {
             _shuraleNoticeHoldRemaining = 0;
-            if (dialogueId == ShuraleDialogueId) _shuraleApproachTriggered = true;
+            if (dialogueId == ShuraleDialogueId) _shuraleApproachTriggered = _shuraleTwigReleased = true;
             var dialogueChanged = _shuraleActiveDialogueId != dialogueId;
             var nodeChanged = _shuraleActiveDialogueNodeId != dialogueUi?.CurrentNodeId;
             _shuraleActiveDialogueId = dialogueId;
             _shuraleActiveDialogueNodeId = dialogueUi?.CurrentNodeId;
             if (dialogueChanged || nodeChanged) FrameShuraleReply();
+            // The live release already started the open-palm gesture. Let it
+            // finish and hold through the first line without replaying it on a revisit.
+            if (dialogueId == BagDialogueId && _shuraleActiveDialogueNodeId == "d07-01"
+                && _shuraleCurrentAnimation == "yield" && !_accessibility.ReducedMotion)
+                return;
+
             var staticPose = dialogueId == ShuraleDialogueId ? "gesture" : "yield";
             if (_accessibility.ReducedMotion || dialogueUi?.CurrentSpeakerRole != ShuraleSpeakerRole)
             {
@@ -402,12 +442,19 @@ public partial class W01Controller
             view.Fov = 46;
             view.LookAt(snag.GlobalPosition + Vector3.Down * .07f);
         }
+        else if (_shuraleActiveDialogueNodeId == "d07-03")
+        {
+            // Keep the left side clear for the three men in the family print.
+            view.Position = new(-1.14f, 1.91f, -1.80f);
+            view.Fov = 33;
+            view.LookAt(root.ToGlobal(new(.42f, 1.89f, -.32f)));
+        }
         else
         {
-            var answer = _shuraleActiveDialogueNodeId == "d07-03";
+            var palm = _shuraleActiveDialogueNodeId == "d07-01" && _shuraleCurrentAnimation == "yield";
             view.Position = new(-1.35f, 1.91f, -1.34f);
-            view.Fov = answer ? 33 : 44;
-            view.LookAt(root.ToGlobal(new(-.10f, answer ? 1.89f : 1.78f, -.10f)));
+            view.Fov = palm ? 46 : 44;
+            view.LookAt(root.ToGlobal(new(-.10f, palm ? 1.74f : 1.78f, -.10f)));
         }
     }
 
@@ -480,7 +527,7 @@ public partial class W01Controller
             _shuraleEncounterResolved = encounterResolved;
             _shuraleProjectionInitialized = true;
             _shuraleApproachTriggered = instructionsHeard || encounterResolved;
-            _shuraleHasDistanceSample = false;
+            _shuraleLookSeconds = -1;
             SetShuraleRestPose(instructionsHeard, encounterResolved);
         }
         else if (!_shuraleWasVisible)
@@ -488,7 +535,7 @@ public partial class W01Controller
             _shuraleInstructionsHeard = instructionsHeard;
             _shuraleEncounterResolved = encounterResolved;
             _shuraleApproachTriggered |= instructionsHeard || encounterResolved;
-            _shuraleHasDistanceSample = false;
+            _shuraleLookSeconds = -1;
             SetShuraleRestPose(instructionsHeard, encounterResolved);
         }
         else if (encounterResolved && !_shuraleEncounterResolved)
@@ -499,7 +546,7 @@ public partial class W01Controller
             _shuraleHelpGazeRemaining = _accessibility.ReducedMotion ? 0 : 2.45;
             _shuraleInstructionsHeard = instructionsHeard;
             _shuraleApproachTriggered = true;
-            _shuraleHasDistanceSample = false;
+            _shuraleLookSeconds = -1;
             _shuraleNoticeHoldRemaining = 0;
             SetShuraleRestPose(instructionsHeard, encounterResolved: true);
         }
@@ -507,7 +554,7 @@ public partial class W01Controller
         {
             _shuraleInstructionsHeard = true;
             _shuraleApproachTriggered = true;
-            _shuraleHasDistanceSample = false;
+            _shuraleLookSeconds = -1;
             _shuraleNoticeHoldRemaining = 0;
             if (GetShuraleDialogueUi()?.CurrentDialogueId != ShuraleDialogueId)
                 SetShuraleTerminalPose("gesture");
@@ -588,7 +635,7 @@ public partial class W01Controller
         _shuraleInstructionsHeard = false;
         _shuraleEncounterResolved = false;
         _shuraleApproachTriggered = false;
-        _shuraleHasDistanceSample = false;
+        _shuraleLookSeconds = -1;
         _shuraleNoticeHoldRemaining = 0;
         _shuraleCurrentAnimation = null;
         _shuraleActiveDialogueId = null;
@@ -602,12 +649,14 @@ public partial class W01Controller
         StopShuraleClip();
         ResetShuraleGaze();
         _shuraleSessionIdentity = sessionIdentity;
+        _shuraleBoughCuePlayed = false;
         _shuraleProjectionInitialized = false;
         _shuraleWasVisible = false;
         _shuraleInstructionsHeard = false;
         _shuraleEncounterResolved = false;
         _shuraleApproachTriggered = false;
-        _shuraleHasDistanceSample = false;
+        _shuraleLookSeconds = -1;
+        _shuraleTwigReleased = false;
         _shuraleNoticeHoldRemaining = 0;
         _shuraleActiveDialogueId = null;
         _shuraleActiveDialogueNodeId = null;
@@ -623,7 +672,7 @@ public partial class W01Controller
         StopShuraleClip();
         _shuraleWasVisible = false;
         _shuraleApproachTriggered = false;
-        _shuraleHasDistanceSample = false;
+        _shuraleLookSeconds = -1;
         _shuraleNoticeHoldRemaining = 0;
         _shuraleActiveDialogueId = null;
         _shuraleActiveDialogueNodeId = null;
@@ -660,6 +709,8 @@ public partial class W01Controller
     {
         _shuraleApproachTriggered = true;
         _shuraleNoticeHoldRemaining = 0;
+        var release = !_shuraleTwigReleased;
+        _shuraleTwigReleased = true;
         if (_accessibility.ReducedMotion)
         {
             SetShuraleTerminalPose("gesture");
@@ -667,6 +718,32 @@ public partial class W01Controller
         }
 
         PlayShuraleClip("noticed", ShuraleAnimationPhase.Noticing);
+        if (!release || _shuraleRoot is not { } root
+            || _f14OldRootSupportVisual is not { Visible: true } fork) return;
+
+        // Upper lip of the snowy fork where the rooted shoot joins the hands,
+        // in F14_OldRootSupport_LOD0 space. Powder spills off its open side.
+        var at = fork.ToGlobal(new(2.164f, 1.303f, .464f));
+        if (_shuraleWorkFoley is null) PlayShuraleWoodSound(root, at, release: true);
+        if (!VillageSeason.Winter) return;
+        var powder = new CpuParticles3D
+        {
+            Name = "F14TwigPowder", ProcessMode = Node.ProcessModeEnum.Pausable,
+            OneShot = true, Emitting = false, LocalCoords = false,
+            Mesh = WinterParticleSurfaces.Snow(.085f, .84f), ColorRamp = WinterParticleSurfaces.Fade(),
+            Amount = GraphicsQuality.Low ? 22 : 46, Lifetime = .72, LifetimeRandomness = .27f,
+            Explosiveness = .76f, EmissionShape = CpuParticles3D.EmissionShapeEnum.Box,
+            EmissionBoxExtents = new(.069f, .021f, .036f),
+            Direction = new Vector3(.13f, -.26f, -1f).Normalized(), Spread = 33f,
+            InitialVelocityMin = .38f, InitialVelocityMax = 1.04f, Gravity = new(0, -5.3f, 0),
+            ScaleAmountMin = .36f, ScaleAmountMax = 1.54f,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
+        root.AddChild(powder);
+        powder.GlobalTransform = new(fork.GlobalBasis, at);
+        powder.Finished += powder.QueueFree;
+        _shuralePowder = powder;
+        powder.Emitting = true;
     }
 
     private void ProcessShuraleNoticeHold(double delta)
@@ -688,7 +765,8 @@ public partial class W01Controller
     private void PlayShuraleClip(string clip, ShuraleAnimationPhase phase)
     {
         if (_shuraleAnimation is not { } animation || !GodotObject.IsInstanceValid(animation)) return;
-        CancelShuraleWorkAudio();
+        // Let an existing stroke ring out once, even if he stops mid-stroke.
+        if (phase != ShuraleAnimationPhase.Noticing) CancelShuraleWorkAudio();
         _shuralePreviousWorkAudioPhase = -1;
         _shuraleWorkCyclesUntilAudio = 0;
         animation.Play(clip, customBlend: 0.18);
@@ -724,7 +802,8 @@ public partial class W01Controller
             || _shuraleWorkBranch is not MeshInstance3D { Mesh: not null } branch
             || !GodotObject.IsInstanceValid(branch) || !branch.IsVisibleInTree()
             || _shuraleAnimation is not { } animation || !GodotObject.IsInstanceValid(animation)
-            || _shuraleCurrentAnimation != "work" || animation.CurrentAnimation != "work" || !animation.IsPlaying()
+            || _shuraleCurrentAnimation is not ("work" or "noticed")
+            || animation.CurrentAnimation != _shuraleCurrentAnimation || !animation.IsPlaying()
             || animation.CurrentAnimationLength <= 0
             || _accessibility.ReducedMotion || GetTree().Paused || ShuraleModalOpen()
             || _shuraleBridgeIsCurrent()?.CurrentW01BranchProjection() is not { ActiveSceneId: ForestSceneId } projection
@@ -737,6 +816,7 @@ public partial class W01Controller
             return;
         }
 
+        if (_shuraleCurrentAnimation == "noticed") return;
         var at = branch.ToGlobal(branch.GetAabb().GetCenter());
         if (_shuraleWorkFoley is { } foley)
         {
@@ -758,6 +838,24 @@ public partial class W01Controller
             || player.GlobalPosition.DistanceSquaredTo(at) > 8f * 8f || _shuraleWorkFoley is not null)
             return;
         _shuraleWorkCyclesUntilAudio = _shuraleWorkAudioRandom.RandiRange(12, 28);
+        PlayShuraleWoodSound(root, at, release: false);
+    }
+
+    // Called only on the live crossing. The creak belongs to the branch,
+    // including when reduced motion holds the hands still.
+    private void PlayShuraleBoughCue()
+    {
+        if (_shuraleBoughCuePlayed || _shuraleInstructionsHeard || _shuraleEncounterResolved
+            || GetTree().Paused || ShuraleModalOpen()
+            || _shuraleBridgeIsCurrent() is not { ActiveSceneId: ForestSceneId }
+            || _shuraleRoot is not { } root || !IsInstanceValid(root) || !root.IsVisibleInTree()
+            || _shuraleWorkBranch is not MeshInstance3D branch || !IsInstanceValid(branch)
+            || !branch.IsVisibleInTree() || branch.Mesh is null) return;
+        PlayShuraleWoodSound(root, branch.ToGlobal(branch.GetAabb().GetCenter()), release: false, passage: true);
+    }
+
+    private void PlayShuraleWoodSound(Node3D root, Vector3 at, bool release, bool passage = false)
+    {
         if (DisplayServer.GetName() == "headless"
             || ResourceLoader.Load<AudioStreamWav>(ShuraleWorkAudioPath) is not { } source) return;
         var stream = (AudioStreamWav)source.Duplicate();
@@ -766,20 +864,35 @@ public partial class W01Controller
         var sound = new WorldFoleyPlayer
         {
             Name = "W01ShuraleWoodwork", Stream = stream, Bus = AudioSettingsService.SfxBus,
-            VolumeDb = -20f, MaxDistance = 8f, UnitSize = 1.5f
+            StartOffsetSeconds = release ? .36f : 0f,
+            VolumeDb = release ? -14f : -20f, MaxDistance = 8f, UnitSize = 1.5f
         };
         sound.SetMeta("audioProvenance", "Branch Crack by lukabea, CC0; forest_branch.wav credits.json. Provisional woodwork accent, not a branch-break event.");
-        sound.AddToGroup("world_foley");
+        if (passage)
+        {
+            // F13 is 33 m away. Only this stroke carries across the clearing.
+            _shuraleBoughCuePlayed = true;
+            if (_accessibility.AudioDescriptions
+                && GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player
+                && string.IsNullOrEmpty(player.CurrentRemark))
+                player.ShowRemark(string.Empty, "[В конце тропы скрипит ветка]");
+            sound.UnitSize = 24f;
+            sound.MaxDistance = 68f;
+            sound.VolumeDb = -7f;
+            sound.MaxDb = -14f;
+        }
+        else _shuraleWorkFoley = sound;
         root.AddChild(sound);
         sound.GlobalPosition = at;
-        sound.Finished += () => sound.QueueFree();
         sound.TreeExited += () => stream.Dispose();
-        _shuraleWorkFoley = sound;
-        sound.RequestPlay(paused: false);
+        UiFoley.StartWorldPlayer(sound);
     }
 
     private void CancelShuraleWorkAudio()
     {
+        if (_shuralePowder is { } powder && GodotObject.IsInstanceValid(powder) && !powder.IsQueuedForDeletion())
+            powder.QueueFree();
+        _shuralePowder = null;
         if (_shuraleWorkFoley is { } sound && GodotObject.IsInstanceValid(sound) && !sound.IsQueuedForDeletion())
         {
             sound.Cancel();

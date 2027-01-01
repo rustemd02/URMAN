@@ -1,4 +1,5 @@
 using Godot;
+using System.Linq;
 using System.Threading.Tasks;
 using Urman.Core.Narrative;
 
@@ -15,8 +16,8 @@ public partial class PhotoBankApproachPresence : Node3D
     internal const string RiverPhotoEntryInteractionId = "urman.fullgame:interaction/pw-enter-river";
     internal const string CommonPhotoEntryInteractionId = "urman.fullgame:interaction/pw-enter-common";
     internal const string EnterBankInteractionId = "urman.fullgame:interaction/pw-enter-bank-approach";
-    private const string WinterPilesInteractionId = "urman.fullgame:interaction/pw-winter-piles-inspected";
-    private const string VerifyBankInteractionId = "urman.fullgame:interaction/pw-verify-bank-evidence";
+    internal const string WinterPilesInteractionId = "urman.fullgame:interaction/pw-winter-piles-inspected";
+    internal const string VerifyBankInteractionId = "urman.fullgame:interaction/pw-verify-bank-evidence";
     private const string BankReturnInteractionId = "urman.fullgame:interaction/pw-bank-return";
     private const string BankToEpilogueInteractionId = "urman.fullgame:interaction/pw-bank-to-epilogue";
     internal const string LeafWitnessInteractionId = "urman.fullgame:interaction/pw-witness-summer-leaf";
@@ -24,10 +25,13 @@ public partial class PhotoBankApproachPresence : Node3D
     private const string AlsuBeforeW04InteractionId = "urman.fullgame:interaction/pw-alsu-before-w04-talk";
     private const string WinterPilesFactId = "winter_piles_inspected";
     private const string LeafWitnessFactId = "outside_leaf_witnessed";
-    private const string AlsuLeafDialogueId = "urman.fullgame:dialogue/pw-alsu-leaf";
-    private const string AlsuBeforeW04DialogueId = "urman.fullgame:dialogue/pw-alsu-before-w04";
+    internal const string AlsuLeafDialogueId = "urman.fullgame:dialogue/pw-alsu-leaf";
+    internal const string AlsuBeforeW04DialogueId = "urman.fullgame:dialogue/pw-alsu-before-w04";
 
     private RuntimeBridge? _bridge;
+    private object? _returnAttempt;
+    private object? _bookResultSession;
+    private bool _bookResultRecorded;
     private Node3D? _bankApproach;
     private Node3D? _bankEntryWitness;
     private Node3D? _oldPilesWitness;
@@ -58,16 +62,23 @@ public partial class PhotoBankApproachPresence : Node3D
         }
         ApplyProjection();
         ProcessLeafWitness(delta);
-        ProcessPilesObservation();
+        UpdateLeafReply(delta);
+        ProcessPilesObservation(delta);
     }
 
     private bool TryBindBridge()
     {
         if (_bridge is { } current && GodotObject.IsInstanceValid(current)) return true;
         _bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
-        if (_bridge is not null) _bridge.PlayTimeBoundary += OnPilesPlayTimeBoundary;
+        if (_bridge is not null)
+        {
+            _bridge.PlayTimeBoundary += OnPilesPlayTimeBoundary;
+            _bridge.RuntimeStateChanged += InvalidateBookResult;
+        }
         return _bridge is not null;
     }
+
+    private void InvalidateBookResult() => _bookResultSession = null;
 
     private bool EnsureBankTargets()
     {
@@ -102,11 +113,8 @@ public partial class PhotoBankApproachPresence : Node3D
         {
             _winterPilesTarget = CreateTarget("WinterPilesTarget", WinterPilesInteractionId,
                 "urman.fullgame:text/pw-label-winter-piles-inspected", piles, .52f, .30f);
-            if (_winterPilesTarget is { } pilesTarget)
-            {
-                pilesTarget.PresentationBeforeDispatch = BeginPilesObservation;
-                pilesTarget.PresentationGate = () => _pilesObservationSession is null && !_pilesCommitting;
-            }
+            // A navigation anchor only. Looking at the wood supplies the observation.
+            if (_winterPilesTarget is { } pilesTarget) pilesTarget.PresentationGate = static () => false;
         }
         if (_verifyBankTarget is null && _oldPilesWitness is { } verifyPiles)
         {
@@ -130,24 +138,20 @@ public partial class PhotoBankApproachPresence : Node3D
         if (_bankReturnTarget is null && _bankReturnWitness is { } bankReturn)
             _bankReturnTarget = CreateTarget("BankReturnTarget", BankReturnInteractionId,
                 "urman.fullgame:text/pw-label-bank-return", bankReturn, .55f, .82f);
-        if (_bankToEpilogueTarget is null && _bankReturnWitness is { } epilogue)
-            _bankToEpilogueTarget = CreateTarget("BankToEpilogueTarget", BankToEpilogueInteractionId,
-                "urman.fullgame:text/pw-label-bank-to-epilogue", epilogue, .55f, .82f);
 
         EnsureAlsuTarget();
         EnsureLeafPresentationNodes();
         return _riverPhotoEntryTarget is not null && _commonPhotoEntryTarget is not null
             && _enterBankTarget is not null && _winterPilesTarget is not null && _verifyBankTarget is not null
-            && _bankReturnTarget is not null && _bankToEpilogueTarget is not null;
+            && _bankReturnTarget is not null;
     }
 
-    // The entry marker reserves the supported standing area; the first surviving
-    // pile is the visible subject of the river photograph, not a point at our feet.
-    internal bool TryGetRiverPhotoEntryFrame(out Node3D stance, out Node3D witness)
+    // Both photographs face the water from different spots on the same path.
+    internal bool TryGetBankPhotoEntryFrame(bool common, out Node3D stance, out Node3D witness)
     {
         stance = witness = null!;
         if (!IsInsideTree() || IsQueuedForDeletion()
-            || _bankEntryWitness is not { } entry || !GodotObject.IsInstanceValid(entry)
+            || (common ? _bankReturnWitness : _bankEntryWitness) is not { } entry || !GodotObject.IsInstanceValid(entry)
             || !entry.IsInsideTree() || entry.IsQueuedForDeletion() || !entry.IsVisibleInTree()
             || _oldPilesWitness is not { } piles || !GodotObject.IsInstanceValid(piles)
             || !piles.IsInsideTree() || piles.IsQueuedForDeletion() || !piles.IsVisibleInTree()
@@ -168,13 +172,25 @@ public partial class PhotoBankApproachPresence : Node3D
         }
         if (walk?.Actor is not { } actor) return;
 
-        if (_alsuLeafTarget is null && _bankReturnWitness is { } bankReturn)
+        if (_alsuLeafTarget is null)
+        {
             _alsuLeafTarget = CreateTarget("AlsuLeafTalkTarget", AlsuLeafInteractionId,
-                "urman.fullgame:text/pw-label-alsu-leaf-talk", bankReturn, .52f, .82f,
+                "urman.fullgame:text/pw-label-alsu-leaf-talk", actor, .46f, 1.05f,
                 AlsuLeafDialogueId);
+            if (_alsuLeafTarget is { } talk) talk.PresentationBeforeDispatch = BeginLeafReply;
+        }
+        if (_bankToEpilogueTarget is null)
+        {
+            _bankToEpilogueTarget = CreateTarget("BankToEpilogueTarget", BankToEpilogueInteractionId,
+                "urman.fullgame:text/pw-label-bank-to-epilogue", actor, .46f, 1.05f);
+            if (_bankToEpilogueTarget is { } departure)
+                departure.PresentationBeforeDispatch = () =>
+                    AlsuStreetWalkPresentation.SessionOwner(GetTree()) is { PhysicalAccessReady: true } owner
+                    && ReferenceEquals(owner, _alsuWalk) && owner.Actor.IsVisibleInTree();
+        }
         if (_alsuBeforeW04Target is null)
             _alsuBeforeW04Target = CreateTarget("AlsuBeforeW04TalkTarget", AlsuBeforeW04InteractionId,
-                "urman.fullgame:text/pw-label-alsu-before-w04-talk", actor, .52f, .84f,
+                "urman.fullgame:text/pw-label-alsu-before-w04-talk", actor, .46f, 1.05f,
                 AlsuBeforeW04DialogueId);
     }
 
@@ -201,7 +217,9 @@ public partial class PhotoBankApproachPresence : Node3D
         target.AddChild(new CollisionShape3D
         {
             Name = name + "Ray",
-            Shape = new SphereShape3D { Radius = radius }
+            Shape = witness == _alsuWalk?.Actor
+                ? new CapsuleShape3D { Radius = radius, Height = 1.76f }
+                : new SphereShape3D { Radius = radius }
         });
         AddChild(target);
         target.GlobalPosition = witness.GlobalPosition + Vector3.Up * verticalOffset;
@@ -212,12 +230,20 @@ public partial class PhotoBankApproachPresence : Node3D
     private void OpenBankEvidenceResult()
     {
         if (!IsInsideTree() || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
-            || bridge.ActiveSceneId != BankSceneId || bridge.CurrentZoneId != "village_day"
+            || bridge.ActiveSceneId is not (BankSceneId or HomeSceneId) || bridge.CurrentZoneId != "village_day"
             || !JournalUi.HasConfirmedBankEvidence(bridge) || MainMenuUi.AnyUndismissed(GetTree())
             || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController { ModalOpen: false, VehicleControlled: false })
             return;
         if (GetTree().GetFirstNodeInGroup("journal_ui") is JournalUi journal)
             journal.OpenBankEvidenceResult(bridge);
+    }
+
+    internal void LeaveAfterAlsuTalk(RuntimeBridge bridge)
+    {
+        // The conversation held the interaction layer closed until this reply.
+        if (_bridge != bridge || !IsInsideTree() || IsQueuedForDeletion()) return;
+        ApplyProjection();
+        if (_bankToEpilogueTarget is { IsLiveAvailable: true } target) target.Interact();
     }
 
     private void ApplyProjection()
@@ -251,49 +277,96 @@ public partial class PhotoBankApproachPresence : Node3D
             homeRouteActive && interactionWindowOpen && !waterCompleted
                 && IsInteractionReady(bridge, RiverPhotoEntryInteractionId));
         var commonCompleted = session is not null && PhotoWorldState.IsWorldCompleted(session.SelectState(), "W04");
+        if (villagePhotoWorldRouteActive && !bridge.IsPhotoBookProjectionDeferred && !ReferenceEquals(_bookResultSession, session))
+        {
+            _bookResultRecorded = commonCompleted && PhotoWorldEpiloguePresence.HasRecordedBookResult(bridge);
+            _bookResultSession = session;
+        }
+        var afterEpilogue = commonCompleted && _bookResultRecorded;
+        var matched = villagePhotoWorldRouteActive && JournalUi.HasConfirmedBankEvidence(bridge);
         var commonEntryReady = homeRouteActive && interactionWindowOpen && !commonCompleted
             && IsInteractionReady(bridge, CommonPhotoEntryInteractionId);
         SetTarget(_commonPhotoEntryTarget, bridge, "urman.fullgame:text/pw-label-enter-common", commonEntryReady);
         // The two bank witnesses are close enough that their ray spheres overlap.
         // Prefer the unfinished photo only while its real entry is available.
+        var inspectPiles = !commonCompleted && !matched && !bridge.PhotoWorldFactObserved(WinterPilesFactId);
         SetTarget(_enterBankTarget, bridge, "urman.fullgame:text/pw-label-enter-bank-approach",
-            homeRouteActive && interactionWindowOpen && !commonEntryReady
+            homeRouteActive && interactionWindowOpen && !commonEntryReady && !afterEpilogue && (inspectPiles || commonCompleted)
                 && IsInteractionReady(bridge, EnterBankInteractionId));
+        if (_enterBankTarget is { PresentationEnabled: true } enter)
+        {
+            enter.Prompt = commonCompleted ? "Встретиться с Алсу" : "Рассмотреть старые мостки";
+            ProjectPilesEntry(enter, player!, inspectPiles);
+        }
 
         SetTarget(_winterPilesTarget, bridge, "urman.fullgame:text/pw-label-winter-piles-inspected",
             bankRouteActive && interactionWindowOpen && !bridge.PhotoWorldFactObserved(WinterPilesFactId)
                 && IsInteractionReady(bridge, WinterPilesInteractionId));
         SetTarget(_verifyBankTarget, bridge, "urman.fullgame:text/pw-label-verify-bank-evidence",
-            bankRouteActive && interactionWindowOpen && IsInteractionReady(bridge, VerifyBankInteractionId));
-        if (_verifyBankTarget is { } verifyTarget && JournalUi.HasConfirmedBankEvidence(bridge))
-            verifyTarget.Prompt = "Посмотреть результат сверки мостков";
-        var epilogueReady = bankRouteActive && interactionWindowOpen
+            (bankRouteActive || homeRouteActive && matched && !commonEntryReady && (!commonCompleted || afterEpilogue))
+                && interactionWindowOpen && _pilesObservationSession is null
+                && IsInteractionReady(bridge, VerifyBankInteractionId));
+        if (_verifyBankTarget is { } verifyTarget && matched)
+            verifyTarget.Prompt = "Открыть схему мостков";
+        // A save from an earlier build may already be back here after the family talk.
+        // Keep the walk and the plan available, with the regular exit instead of another goodbye.
+        var epilogueReady = bankRouteActive && interactionWindowOpen && !afterEpilogue
             && IsInteractionReady(bridge, BankToEpilogueInteractionId);
-        SetTarget(_bankToEpilogueTarget, bridge, "urman.fullgame:text/pw-label-bank-to-epilogue", epilogueReady);
+        if (!bankRouteActive) _returnAttempt = null;
+        var canLeave = bankRouteActive && interactionWindowOpen && !epilogueReady
+            && IsInteractionReady(bridge, BankReturnInteractionId);
         SetTarget(_bankReturnTarget, bridge, "urman.fullgame:text/pw-label-bank-return",
-            bankRouteActive && interactionWindowOpen && !epilogueReady
-                && IsInteractionReady(bridge, BankReturnInteractionId));
+            canLeave && (commonCompleted || ReferenceEquals(_returnAttempt, session)));
 
         var actor = _alsuWalk?.Actor;
         var alsuReady = actor is not null && GodotObject.IsInstanceValid(actor)
             && actor.IsVisibleInTree()
             && _alsuWalk is { PhysicalAccessReady: true };
+        var showLeaf = bankRouteActive && commonCompleted && !afterEpilogue
+            && !bridge.PhotoWorldFactObserved(LeafWitnessFactId);
         var alsuTalkReady = bankRouteActive && interactionWindowOpen && alsuReady
-            && IsInteractionReady(bridge, AlsuLeafInteractionId);
+            && IsInteractionReady(bridge, showLeaf ? LeafWitnessInteractionId : AlsuLeafInteractionId);
         var alsuBeforeW04Available = homeRouteActive && alsuReady
             && IsInteractionReady(bridge, AlsuBeforeW04InteractionId);
         var alsuBeforeW04Ready = alsuBeforeW04Available && interactionWindowOpen;
         if (actor is not null && GodotObject.IsInstanceValid(actor))
         {
-            var talkPoint = actor.GlobalPosition + Vector3.Up * .84f;
+            var talkPoint = actor.GlobalPosition + Vector3.Up * 1.05f;
             if (_alsuLeafTarget is { } leafTarget && GodotObject.IsInstanceValid(leafTarget))
                 leafTarget.GlobalPosition = talkPoint;
+            if (_bankToEpilogueTarget is { } departure && GodotObject.IsInstanceValid(departure))
+                departure.GlobalPosition = talkPoint;
             if (_alsuBeforeW04Target is { } beforeTarget && GodotObject.IsInstanceValid(beforeTarget))
                 beforeTarget.GlobalPosition = talkPoint;
         }
-        SetTarget(_alsuLeafTarget, bridge, "urman.fullgame:text/pw-label-alsu-leaf-talk", alsuTalkReady);
+        if (_alsuLeafTarget is { } talk && IsInstanceValid(talk))
+        {
+            talk.SetAuthoredBinding(showLeaf ? LeafWitnessInteractionId : AlsuLeafInteractionId,
+                bridge.ResolveText("urman.fullgame:text/pw-label-alsu-leaf-talk"), showLeaf ? "" : AlsuLeafDialogueId);
+            talk.SetPresentationEnabled(alsuTalkReady);
+        }
+        SetTarget(_bankToEpilogueTarget, bridge, "urman.fullgame:text/pw-label-bank-to-epilogue",
+            epilogueReady && alsuReady);
         SetTarget(_alsuBeforeW04Target, bridge, "urman.fullgame:text/pw-label-alsu-before-w04-talk", alsuBeforeW04Ready);
         UpdateAlsuTalkOverride(bankRouteActive || alsuBeforeW04Available);
+
+        // The bank is part of the village. Release its story context after the
+        // comparison or when the player walks away, without moving the player.
+        if (canLeave && !commonCompleted && _returnAttempt is null && !_pilesCommitting
+            && !bridge.IsPhotoWorldPresentationDeferred && !LeafModalOpen() && !GetTree().Paused
+            && player is { IsClimbingLadder: false } && player.IsOnFloor()
+            && (matched || (_bankEntryWitness is { } stance
+                && player.GlobalPosition.DistanceSquaredTo(stance.GlobalPosition) > 7f * 7f)))
+        {
+            _returnAttempt = session;
+            LeaveBankAsync(bridge);
+        }
+    }
+
+    private async void LeaveBankAsync(RuntimeBridge bridge)
+    {
+        try { await bridge.DispatchInteractionAsync(BankReturnInteractionId); }
+        catch (System.Exception error) { GD.PushWarning("Leaving the winter bank failed: " + error.Message); }
     }
 
     private static bool IsInteractionReady(RuntimeBridge bridge, string interactionId) =>
@@ -315,6 +388,7 @@ public partial class PhotoBankApproachPresence : Node3D
 
     private void DeactivateBankPresentation()
     {
+        CloseLeafReply();
         ResetPilesObservation();
         if (_bankApproach is { } bankApproach && GodotObject.IsInstanceValid(bankApproach))
             bankApproach.Visible = false;
@@ -348,7 +422,11 @@ public partial class PhotoBankApproachPresence : Node3D
     {
         DeactivateBankPresentation();
         if (_bridge is { } bridge && GodotObject.IsInstanceValid(bridge))
+        {
             bridge.PlayTimeBoundary -= OnPilesPlayTimeBoundary;
+            bridge.RuntimeStateChanged -= InvalidateBookResult;
+        }
+        _bookResultSession = null;
         _bridge = null;
     }
 }

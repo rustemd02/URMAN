@@ -11,10 +11,12 @@ uniform vec3 pigment : source_color;
 uniform float metal;
 uniform float finish;
 uniform bool enamel;
+uniform bool winter_hood = false;
 uniform int mounting;
 uniform float mud;
 uniform float wet;
 varying vec3 pos;
+varying float winter_hood_top;
 
 // Left is local -X. Both channels are independent normalized bend amounts.
 // For unmodified rev 6 trim, mounting==2 also matches BabayFront but that
@@ -95,6 +97,7 @@ void vertex(){
         warp_metal(VERTEX,NORMAL,origin);
         VERTEX -= NORMAL*d*.009;
     }
+    winter_hood_top = winter_hood ? smoothstep(.44,.84,NORMAL.y) : 0.;
 }
 void fragment(){
     // Do not render a badge suspended across a failed centre section.
@@ -152,6 +155,22 @@ void fragment(){
     if(enamel){
         CLEARCOAT = .73*(1.-strip)*(1.-dust)*(1.-primer);
         CLEARCOAT_ROUGHNESS = .205 + .10*n.b;
+    }
+    if(winter_hood){
+        // The separate NivaHood mesh spans x ±.852 m and car-space z
+        // -1.735..-.703 m. Frost gathers at the perimeter and cowl; the warm
+        // centre stays lacquered. The existing enamel grain breaks it into
+        // soft, partly thawed patches without a second texture or overlay.
+        float side_edge = smoothstep(.68,.84,abs(pos.x));
+        float nose_edge = 1.-smoothstep(-1.735,-1.55,pos.z);
+        float cowl_edge = .58*smoothstep(-.88,-.70,pos.z);
+        float edge = max(side_edge,max(nose_edge,cowl_edge));
+        float breakup = textureLod(grain,plane*vec2(.24,.38)+vec2(.37,.11),3.).r;
+        float frost = edge*winter_hood_top*smoothstep(.34,.68,breakup)*.68;
+        ALBEDO = mix(ALBEDO,vec3(.68,.72,.75),frost*.55);
+        ROUGHNESS = mix(ROUGHNESS,.86,frost);
+        CLEARCOAT *= 1.-frost*.88;
+        CLEARCOAT_ROUGHNESS = mix(CLEARCOAT_ROUGHNESS,.58,frost);
     }
     vec2 slope = vec2(dFdx(scar.g),dFdy(scar.g))/max(vec2(length(dFdx(pos)),length(dFdy(pos))),vec2(.0001));
     vec2 ripple = (n.rg-.5)*.046 + (grit-.5)*strip*.35;

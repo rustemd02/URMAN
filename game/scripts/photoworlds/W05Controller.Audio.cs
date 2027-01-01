@@ -13,6 +13,7 @@ public partial class W05Controller
     private Vector3 _cellarAudioPreviousPosition;
     private bool _cellarAudioPrimed;
     private bool _cellarAudioHeldThisVisit;
+    private bool _cellarCupReplyPending;
     private double _cellarSettleRemaining;
     private int _cellarPreviousCreak = -1;
 
@@ -29,18 +30,27 @@ public partial class W05Controller
             CancelCellarAudio();
             _cellarAudioSession = session;
             _cellarAudioRandom.Randomize();
-            _cellarSettleRemaining = _cellarAudioRandom.RandfRange(45f, 90f);
+            _cellarSettleRemaining = _cellarAudioRandom.RandfRange(18f, 32f);
         }
         PruneCellarFoley();
-        ObserveCellarBoxContact();
+        // ProcessCellarBox dispatches after audio. Only answer a fresh placement
+        // once the shelf checkpoint has succeeded, never a restored fact.
+        if (_cellarCupReplyPending && !_committing)
+        {
+            _cellarCupReplyPending = false;
+            if (bridge.PhotoWorldFactObserved(BoxFactId) && !bridge.PhotoWorldFactObserved(ResponseFactId)
+                && _responsePhase == CellarResponsePhase.Idle && CellarResponseReady && BoxOnAuthoredRest())
+                PlayCellarCupSet(distant: true);
+        }
+        ObserveCellarBoxContact(bridge);
         _cellarSettleRemaining -= Math.Max(0, delta);
         if (_cellarSettleRemaining > 0) return;
         // Drop elapsed intervals rather than catching up after a paused/slow frame.
         _cellarSettleRemaining = _cellarAudioRandom.RandfRange(45f, 90f);
-        PlayCellarWoodSettle();
+        if (_cellarFoley.Count == 0 && !_committing && !CellarResponseInProgress) PlayCellarWoodSettle();
     }
 
-    private void ObserveCellarBoxContact()
+    private void ObserveCellarBoxContact(RuntimeBridge bridge)
     {
         if (_carryCoordinator.ActionInProgress) return;
         var action = _carryCoordinator.PendingAction;
@@ -72,36 +82,63 @@ public partial class W05Controller
             && state == CarryableProp.CarryState.Placed && _cellarAudioHeldThisVisit)
         {
             PlayCellarFoley(position, "box_set", -15f);
+            _cellarCupReplyPending = !bridge.PhotoWorldFactObserved(BoxFactId) && BoxOnAuthoredRest();
         }
         if (state != CarryableProp.CarryState.Held) _cellarAudioHeldThisVisit = false;
         _cellarAudioPreviousState = state;
         _cellarAudioPreviousPosition = position;
     }
 
+    private void PlayCellarCupSet(bool distant = false)
+    {
+        if (_cellarAudioSession is null || !ReferenceEquals(_cellarAudioSession, _session)
+            || GetTree().Paused || DisplayServer.GetName() == "headless") return;
+        if (AudioServer.GetBusIndex(AudioSettingsService.SfxBus) < 0) AudioSettingsService.EnsureBuses();
+        if (AudioServer.IsBusMute(AudioServer.GetBusIndex(AudioSettingsService.SfxBus))
+            || AudioServer.IsBusMute(AudioServer.GetBusIndex(AudioSettingsService.MasterBus))
+            || AudioSettingsService.LoadSound("res://assets/audio/act1/village_life/cutlery.wav") is not { } china) return;
+
+        // The first clink comes from the actual cup across the cellar. Keep
+        // its short lead-in after the box thud, but sync the close one to release.
+        var sound = new WorldFoleyPlayer
+        {
+            Name = "CellarCup", Stream = china, Bus = AudioSettingsService.SfxBus,
+            StartOffsetSeconds = distant ? 0f : .16f, PitchScale = distant ? 1f : .9f,
+            VolumeDb = distant ? -12f : -13f, MaxDb = distant ? -16f : -13f,
+            UnitSize = distant ? 4.25f : 3.6f, MaxDistance = distant ? 13.5f : 12f
+        };
+        _world.AddChild(sound);
+        sound.GlobalPosition = _responseObject.GlobalPosition;
+        _cellarFoley.Add(sound);
+        UiFoley.StartWorldPlayer(sound);
+    }
+
     private void PlayCellarWoodSettle()
     {
         if (GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
             || !GodotObject.IsInstanceValid(player)) return;
-        // These are existing physical timber members beside the three linger
-        // compositions, not an ambient emitter following the listener.
+        // Pick a point on the nearest timber once, at ear height for the distance test.
+        var listener = GetViewport().GetCamera3D()?.GlobalPosition ?? player.GlobalPosition;
         Vector3? nearest = null;
-        var nearestDistance = 8f;
+        var nearestDistance = 5f;
         void ConsiderTimber(MeshInstance3D? timber)
         {
             if (timber is not { Mesh: { } mesh }) return;
             var bounds = mesh.GetAabb();
-            var localListener = timber.ToLocal(player.GlobalPosition);
+            var localListener = timber.ToLocal(listener);
             var localSource = bounds.GetCenter();
             localSource.X = Mathf.Clamp(localListener.X, bounds.Position.X, bounds.End.X);
             localSource.Z = Mathf.Clamp(localListener.Z, bounds.Position.Z, bounds.End.Z);
             var source = timber.ToGlobal(localSource);
-            var distance = source.DistanceTo(player.GlobalPosition);
+            var distance = source.DistanceTo(listener);
             if (distance >= nearestDistance) return;
             nearestDistance = distance;
             nearest = source;
         }
-        ConsiderTimber(_world.GetNodeOrNull<MeshInstance3D>("SupportedTimberEnvelope/RoofCrossbeam10"));
-        ConsiderTimber(_world.GetNodeOrNull<MeshInstance3D>("SupportedTimberEnvelope/RoofCrossbeam58"));
+        ConsiderTimber(_world.GetNodeOrNull<MeshInstance3D>("SupportedTimberEnvelope/RoofCrossbeam16"));
+        ConsiderTimber(_world.GetNodeOrNull<MeshInstance3D>("SupportedTimberEnvelope/RoofCrossbeam22"));
+        ConsiderTimber(_world.GetNodeOrNull<MeshInstance3D>("SupportedTimberEnvelope/RoofCrossbeam29"));
+        ConsiderTimber(_world.GetNodeOrNull<MeshInstance3D>("B04CrossingBeam/LowBeam"));
         if (_world.GetNodeOrNull<Node3D>("B05DaylightBoards") is { } daylightFrame)
             foreach (var child in daylightFrame.GetChildren())
                 if (child is MeshInstance3D member && member.Name.ToString().StartsWith("LightOpeningEdge", StringComparison.Ordinal))
@@ -110,7 +147,7 @@ public partial class W05Controller
         var variant = (int)_cellarAudioRandom.RandiRange(0, _cellarPreviousCreak < 0 ? 2 : 1);
         if (_cellarPreviousCreak >= 0 && variant >= _cellarPreviousCreak) variant++;
         _cellarPreviousCreak = variant;
-        PlayCellarFoley(at, $"parquet/creak_{variant:00}", -29f);
+        PlayCellarFoley(at, $"parquet/creak_{variant:00}", -23f);
     }
 
     private void PlayCellarFoley(Vector3 at, string sample, float volumeDb)
@@ -138,6 +175,7 @@ public partial class W05Controller
         _cellarAudioSession = null;
         _cellarAudioPrimed = false;
         _cellarAudioHeldThisVisit = false;
+        _cellarCupReplyPending = false;
         _cellarSettleRemaining = 0;
     }
 }

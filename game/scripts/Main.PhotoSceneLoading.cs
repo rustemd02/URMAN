@@ -27,9 +27,12 @@ public partial class Main
         away = away.Normalized();
         var start = player.GlobalTransform;
         start.Origin += Vector3.Up * .025f;
-        for (var step = 1; step <= 3; step++)
+        // A reader leaning over the left side can have a chair directly
+        // behind the book. Try a short step back from the gaze first.
+        for (var step = 0; step <= 3; step++)
         {
-            var motion = away * (.35f * step);
+            var motion = step == 0 ? player.GlobalBasis.Z.Slide(Vector3.Up).Normalized() * .10f
+                : away * (.35f * step);
             var candidate = feet + motion;
             if (player.TestMove(start, motion) || !PhotoVisitPoseHasSupport(player, candidate)) continue;
             feet = candidate;

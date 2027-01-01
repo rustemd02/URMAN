@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Godot;
 using Urman.Experiments.AgentBAct1;
 
@@ -9,6 +10,8 @@ public partial class PhotoBankApproachPresence
     private object? _pilesObservationSession;
     private int _pilesObservationGeneration;
     private int _pilesSeen;
+    private double _lookSeconds;
+    private bool _pilesHadPlan;
     private bool _pilesCommitting;
     private MeshInstance3D? _brokenDeck;
     private MeshInstance3D? _nearPile;
@@ -17,6 +20,9 @@ public partial class PhotoBankApproachPresence
     private readonly CollisionObject3D?[] _deckBodies = new CollisionObject3D?[4];
     private readonly global::Godot.Collections.Array<Rid> _pilesRayExclusions = new();
 
+    internal Vector3 PilesLookout(Node3D stance) =>
+        stance.GlobalPosition + _bankApproach!.GlobalBasis.X * 1.6f;
+
     internal bool TryGetPilesObservationObjective(object? identity, FirstPersonController player, string interactionId,
         out Vector3 point, out string label, out bool inspectionTarget)
     {
@@ -24,19 +30,30 @@ public partial class PhotoBankApproachPresence
         label = string.Empty;
         inspectionTarget = false;
         if (_bridge is not { } bridge || identity is null || !ReferenceEquals(identity, bridge.SessionIdentity)
-            || !PilesContextCurrent() || _bankEntryWitness is not { } stance || _oldPilesWitness is null)
+            || _bankEntryWitness is not { } stance || _oldPilesWitness is null)
             return false;
+        if (interactionId == EnterBankInteractionId)
+        {
+            if (_enterBankTarget is not { PresentationEnabled: true, PresentationGate: not null }
+                || !AtPilesStance(player)) return false;
+        }
+        else if (!PilesContextCurrent()) return false;
         if (!AtPilesStance(player))
         {
             point = stance.GlobalPosition;
-            label = "Берег у старого подхода";
+            label = "Старые мостки";
             return true;
         }
         inspectionTarget = true;
-        var verifying = interactionId == VerifyBankInteractionId;
-        if (verifying || !ReferenceEquals(_pilesObservationSession, identity))
+        if (player.HasPhotoBookGrip)
         {
-            var target = verifying ? _verifyBankTarget : _winterPilesTarget;
+            point = _oldPilesWitness.GlobalPosition;
+            label = "Уберите книгу";
+            return true;
+        }
+        if (interactionId == VerifyBankInteractionId)
+        {
+            var target = _verifyBankTarget;
             if (target is null) return false;
             if (player.GetNodeOrNull<Camera3D>("Head/Camera3D") is { } camera
                 && player.GetNodeOrNull<RayCast3D>("Head/Camera3D/InteractionRay") is { } ray
@@ -49,8 +66,18 @@ public partial class PhotoBankApproachPresence
                 return true;
             }
             point = target.GlobalPosition;
-            label = (verifying ? "Сверьте сваи со схемой " : "Начните осмотр свай ")
+            label = "Сверьте сваи со схемой "
                 + InputBindingService.ActionHint("interact", player.CurrentInputDevice == "gamepad");
+            return true;
+        }
+        // From the entry the timber is visible between the rails, but the
+        // sightline still crosses their guard. At the rail it clears the top.
+        var lookout = PilesLookout(stance);
+        if (new Vector2(player.GlobalPosition.X - lookout.X, player.GlobalPosition.Z - lookout.Z).LengthSquared() > .52f * .52f)
+        {
+            point = lookout;
+            label = "К перилам";
+            inspectionTarget = false;
             return true;
         }
         return TryCurrentPilesWitness(out point, out label);
@@ -66,7 +93,7 @@ public partial class PhotoBankApproachPresence
             && bridge.ActiveSceneId == BankSceneId;
     }
 
-    private bool AtPilesStance(FirstPersonController player)
+    internal bool AtPilesStance(FirstPersonController player)
     {
         if (_bankApproach is not { } bank || _bankEntryWitness is not { } stance) return false;
         var at = bank.ToLocal(player.GlobalPosition);
@@ -78,7 +105,48 @@ public partial class PhotoBankApproachPresence
             && fromChannel <= entryFromChannel + 2f;
     }
 
-    private bool BeginPilesObservation()
+    private void ProjectPilesEntry(InteractionTarget enter, FirstPersonController player, bool inspectTimber)
+    {
+        var stance = _bankEntryWitness!;
+        var shape = enter.GetChild<CollisionShape3D>(0);
+        if (!inspectTimber)
+        {
+            if (enter.PresentationGate is null) return;
+            enter.PresentationGate = null;
+            enter.GlobalPosition = stance.GlobalPosition + Vector3.Up * .82f;
+            shape.Position = Vector3.Zero;
+            shape.Disabled = false;
+            return;
+        }
+
+        // Keep navigation on dry ground. Only the ray contact follows the
+        // visible wood, which can be well beyond the player's 2.7 m reach.
+        if (enter.PresentationGate is null)
+        {
+            enter.GlobalPosition = PilesLookout(stance);
+            enter.PresentationGate = () => GetTree().GetFirstNodeInGroup("player_controller")
+                is FirstPersonController current && PilesEntrySight(current) is not null;
+        }
+        var contact = PilesEntrySight(player);
+        if (contact is { } point) shape.GlobalPosition = point;
+        if (shape.Disabled != !contact.HasValue) shape.Disabled = !contact.HasValue;
+    }
+
+    private Vector3? PilesEntrySight(FirstPersonController player)
+    {
+        if (player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder || player.HasPhotoBookGrip
+            || !player.IsOnFloor() || !AtPilesStance(player) || GetTree().Paused || LeafModalOpen()
+            || _bridge is not { ActiveSceneId: HomeSceneId, IsPhotoWorldPresentationDeferred: false }
+            || player.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true } camera
+            || camera.GetViewport().GetCamera3D() != camera || !TryCurrentPilesWitness(out _, out _)) return null;
+        ExcludePilesViewer(player);
+        var subject = VisibleTimber(camera, pile: true, 11f) ?? VisibleTimber(camera, pile: false, 11f);
+        return subject is { } point
+            ? camera.GlobalPosition + (point - camera.GlobalPosition).LimitLength(1.6f)
+            : null;
+    }
+
+    private void BeginPilesObservation()
     {
         if (_pilesCommitting || _pilesObservationSession is not null || _bridge is not { } bridge
             || !PilesContextCurrent() || LeafModalOpen() || bridge.IsPhotoWorldPresentationDeferred
@@ -86,13 +154,13 @@ public partial class PhotoBankApproachPresence
             || bridge.PhotoWorldFactObserved(WinterPilesFactId)
             || bridge.SessionIdentity is not { } session
             || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
-            || player.ModalOpen || player.VehicleControlled
+            || player.ModalOpen || player.VehicleControlled || player.HasPhotoBookGrip
             || !player.IsOnFloor() || player.IsClimbingLadder || !AtPilesStance(player)
-            || !TryCurrentPilesWitness(out _, out _)) return false;
+            || !TryCurrentPilesWitness(out _, out _)) return;
         _pilesObservationSession = session;
         _pilesSeen = 0;
+        _pilesHadPlan = bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-BANK");
         _pilesObservationGeneration++;
-        return false;
     }
 
     private bool TryCurrentPilesWitness(out Vector3 point, out string label)
@@ -112,7 +180,7 @@ public partial class PhotoBankApproachPresence
         if ((_pilesSeen & 1) == 0)
         {
             point = _oldPilesWitness.GlobalPosition;
-            label = "Посмотрите на ближнюю сваю";
+            label = "Ближняя свая";
             return true;
         }
         var bounds = mesh.GetAabb();
@@ -121,65 +189,75 @@ public partial class PhotoBankApproachPresence
         var a = _brokenDeck.ToGlobal(new Vector3(center.X, bounds.End.Y, bounds.Position.Z + bounds.Size.Z * .1f));
         var b = _brokenDeck.ToGlobal(new Vector3(center.X, bounds.End.Y, bounds.End.Z - bounds.Size.Z * .1f));
         point = a.Y > b.Y ? a : b;
-        label = "Посмотрите на сломанный настил";
+        label = "Обломки настила";
         return true;
     }
 
-    private void ProcessPilesObservation()
+    private void ProcessPilesObservation(double delta)
     {
+        if (_pilesObservationSession is null && _winterPilesTarget is { PresentationEnabled: true })
+            BeginPilesObservation();
         if (_pilesObservationSession is null) return;
         if (_bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
             || !ReferenceEquals(_pilesObservationSession, bridge.SessionIdentity)
             || !PilesContextCurrent() || bridge.IsPhotoWorldPresentationDeferred)
         { ResetPilesObservation(); return; }
-        if (_pilesCommitting) return;
         if (LeafModalOpen()
             || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
-            || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder
-            || bridge.PhotoWorldFactObserved(WinterPilesFactId))
+            || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder || player.HasPhotoBookGrip)
         { ResetPilesObservation(); return; }
-        if (!player.IsOnFloor() || !AtPilesStance(player)) return;
-        if (!TryCurrentPilesWitness(out _, out var cue)) return;
-        _winterPilesTarget!.Prompt = cue;
-        _winterPilesTarget.PresentationGateHint = cue;
-        if (player.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true } camera) return;
-        if (!_pilesRayExclusions.Contains(player.GetRid()))
-        {
-            _pilesRayExclusions.Clear();
-            _pilesRayExclusions.Add(player.GetRid());
-        }
-        if (!PilesVisibleArea(camera)) return;
+        if (_pilesCommitting) return;
+        if (bridge.PhotoWorldFactObserved(WinterPilesFactId)) { ResetPilesObservation(); return; }
+        if (!player.IsOnFloor() || !AtPilesStance(player)
+            || player.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true } camera
+            || camera.GetViewport().GetCamera3D() != camera)
+        { ResetPilesObservation(); return; }
+        ExcludePilesViewer(player);
+        if (VisibleTimber(camera, _pilesSeen == 0, 18f) is null) { _lookSeconds = 0; return; }
+        // A sweep past the river is not a look at the pile and broken boards.
+        _lookSeconds += Math.Min(delta, .075);
+        if (_lookSeconds < .25) return;
+        _lookSeconds = 0;
         if (_pilesSeen == 0) { _pilesSeen = 1; return; }
         _pilesSeen = 3;
         _pilesCommitting = true;
         CommitPilesObservationAsync(bridge, _pilesObservationSession, _pilesObservationGeneration);
     }
 
-    private bool PilesVisibleArea(Camera3D camera)
+    private void ExcludePilesViewer(FirstPersonController player)
     {
-        bool VisiblePoint(Vector3 point)
+        if (_pilesRayExclusions.Contains(player.GetRid())) return;
+        _pilesRayExclusions.Clear();
+        _pilesRayExclusions.Add(player.GetRid());
+    }
+
+    private Vector3? VisibleTimber(Camera3D camera, bool pile, float halfAngle)
+    {
+        var minDot = Mathf.Cos(Mathf.DegToRad(halfAngle));
+        Vector3? VisiblePoint(Vector3 point)
         {
             var direction = point - camera.GlobalPosition;
             // A broad viewing area, not a reticle lock on one thin board's centre.
             if (!camera.IsPositionInFrustum(point) || direction.LengthSquared() > 12f * 12f
-                || direction.Normalized().Dot(-camera.GlobalBasis.Z) < Mathf.Cos(Mathf.DegToRad(18f))) return false;
+                || direction.Normalized().Dot(-camera.GlobalBasis.Z) < minDot) return null;
             using var ray = PhysicsRayQueryParameters3D.Create(camera.GlobalPosition, point, 3u, _pilesRayExclusions);
             using var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
-            if (hit.Count == 0) return true;
+            if (hit.Count == 0) return point;
             var body = hit["collider"].AsGodotObject();
-            if (_pilesSeen == 0) return ReferenceEquals(body, _nearPileBody);
+            if (pile) return ReferenceEquals(body, _nearPileBody) ? point : null;
             // A nearer broken board is the same visible subject, not an obstruction.
             foreach (var deckBody in _deckBodies)
-                if (ReferenceEquals(body, deckBody)) return true;
-            return false;
+                if (ReferenceEquals(body, deckBody)) return point;
+            return null;
         }
-        if (_pilesSeen == 0)
+        if (pile)
         {
-            var bounds = _nearPile!.Mesh!.GetAabb();
+            if (_nearPile is null || !_nearPile.IsVisibleInTree()) return null;
+            var bounds = _nearPile.Mesh!.GetAabb();
             var center = bounds.GetCenter();
             return VisiblePoint(_oldPilesWitness!.GlobalPosition)
-                || VisiblePoint(_nearPile.ToGlobal(center + new Vector3(bounds.Size.X * .2f, bounds.Size.Y * .25f, 0)))
-                || VisiblePoint(_nearPile.ToGlobal(center + new Vector3(-bounds.Size.X * .2f, bounds.Size.Y * .25f, 0)));
+                ?? VisiblePoint(_nearPile.ToGlobal(center + new Vector3(bounds.Size.X * .2f, bounds.Size.Y * .25f, 0)))
+                ?? VisiblePoint(_nearPile.ToGlobal(center + new Vector3(-bounds.Size.X * .2f, bounds.Size.Y * .25f, 0)));
         }
         foreach (var visual in _deckVisuals)
         {
@@ -187,30 +265,46 @@ public partial class PhotoBankApproachPresence
             var bounds = mesh.GetAabb();
             for (var sample = 0; sample < 3; sample++)
                 if (VisiblePoint(visual.ToGlobal(new Vector3(bounds.GetCenter().X, bounds.End.Y,
-                    bounds.Position.Z + bounds.Size.Z * (.1f + .4f * sample))))) return true;
+                    bounds.Position.Z + bounds.Size.Z * (.1f + .4f * sample)))) is { } point) return point;
         }
-        return false;
+        return null;
     }
 
     private async void CommitPilesObservationAsync(RuntimeBridge bridge, object session, int generation)
     {
-        var committed = false;
-        try { committed = await bridge.DispatchInteractionAsync(WinterPilesInteractionId); }
-        catch (Exception error) { GD.PushWarning("Winter bank observation failed: " + error.Message); }
-        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion()
-            || generation != _pilesObservationGeneration) return;
-        var current = GodotObject.IsInstanceValid(bridge) && ReferenceEquals(session, bridge.SessionIdentity)
+        bool Current() => GodotObject.IsInstanceValid(this) && IsInsideTree() && !IsQueuedForDeletion()
+            && generation == _pilesObservationGeneration && _pilesSeen == 3
+            && GodotObject.IsInstanceValid(bridge) && ReferenceEquals(session, bridge.SessionIdentity)
             && PilesContextCurrent() && !LeafModalOpen() && !bridge.IsPhotoWorldPresentationDeferred;
-        ResetPilesObservation();
-        if (committed && current && bridge.PhotoWorldFactObserved(WinterPilesFactId)
-            && GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
+        try
         {
-            var hasCopy = false;
-            foreach (var photo in bridge.PhotoBookPhotos())
-                if (photo.PhotoId == "S-BANK") hasCopy = true;
-            player.ShowRemark("Айдар", hasCopy
-                ? "Один ряд свай. И косые обломки настила. Сверю со схемой из сельсовета."
-                : "Один ряд свай. И косые обломки настила. Надо поискать старую схему этого места.");
+            if (!await bridge.DispatchInteractionAsync(WinterPilesInteractionId) || !Current()
+                || !bridge.PhotoWorldFactObserved(WinterPilesFactId)
+                || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
+                || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder
+                || !player.IsOnFloor() || !AtPilesStance(player)) return;
+            if (_brokenDeck is { } deck && IsInstanceValid(deck) && deck.IsInsideTree())
+                UiFoley.PlayWorld(this, deck.GlobalPosition, "winter_piles", -6f, 10f, 4f);
+            if (!_pilesHadPlan)
+            {
+                player.ShowRemark("Айдар", bridge.PhotoWorldFactObserved("bank_copy_found")
+                    ? "Четыре доски у первой сваи. Надо было взять ту схему со стола."
+                    : "А вот и настил. Может, в сельсовете осталась старая схема?");
+                return;
+            }
+
+            // Only this uninterrupted look can continue into comparison. A restored
+            // observation or a plan collected later still uses the manual pile target.
+            if (JournalUi.HasConfirmedBankEvidence(bridge) || !IsInteractionReady(bridge, VerifyBankInteractionId)
+                || !bridge.CanInspectReceivedPhotoBook || GetTree().GetFirstNodeInGroup("journal_ui") is not JournalUi
+                || JournalUi.PhotoBookFrontTexture("S-BANK") is null) return;
+            if (await bridge.DispatchInteractionAsync(VerifyBankInteractionId) && Current())
+                OpenBankEvidenceResult();
+        }
+        catch (Exception error) { GD.PushWarning("Winter bank observation failed: " + error.Message); }
+        finally
+        {
+            if (generation == _pilesObservationGeneration) ResetPilesObservation();
         }
     }
 
@@ -219,13 +313,17 @@ public partial class PhotoBankApproachPresence
         if (_pilesObservationSession is null && !_pilesCommitting) return;
         _pilesObservationGeneration++;
         _pilesObservationSession = null;
+        _lookSeconds = 0;
         _pilesSeen = 0;
+        _pilesHadPlan = false;
         _pilesCommitting = false;
         _pilesRayExclusions.Clear();
     }
 
     private void OnPilesPlayTimeBoundary(string boundary)
     {
-        if (boundary == "load-start") ResetPilesObservation();
+        if (boundary != "load-start") return;
+        CloseLeafReply();
+        ResetPilesObservation();
     }
 }

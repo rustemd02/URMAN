@@ -13,6 +13,8 @@ public partial class VehicleMechanicalAudio : Node3D
     // Village staging left 507 ms between fills. Only the scripted ride needs this reserve.
     private const float PassengerBufferSeconds = .60f;
     internal bool PassengerRide { get; init; }
+    internal float PassengerRadioFocus { get; set; }
+    private float _radioDipDb;
     private AudioStreamPlayer3D? _player;
     private AudioStreamGeneratorPlayback? _playback;
     private AudioCueUi? _cueUi;
@@ -59,6 +61,7 @@ public partial class VehicleMechanicalAudio : Node3D
         ReleasePlayback();
         if(_player is not null){_player.Stop();_player.StreamPaused=false;}
         _running=_paused=false;_gain=_speed=_throttle=0;
+        PassengerRadioFocus = _radioDipDb = 0f;
         _phase=_wheelPhase=_hoofPhase=0;_hoofEnvelope=_wood=_lowNoise=0;
         _targetRpm = _audibleRpm = _load = 0f;
     }
@@ -67,12 +70,13 @@ public partial class VehicleMechanicalAudio : Node3D
     {
         if(_player is null)return;
         // One cue presenter per scene, resolved through a validity-checked cache so
-        // the three vehicle instances stop querying the group every frame. The
-        // target is exactly -18f or -10f, so re-storing the identical value is
-        // unobservable and only an actual duck change reaches the audio server.
+        // the three vehicle instances stop querying the group every frame.
         if(_cueUi is not null&&!GodotObject.IsInstanceValid(_cueUi))_cueUi=null;
         _cueUi??=GetTree().GetFirstNodeInGroup("audio_cue_ui") as AudioCueUi;
-        var targetDb=_cueUi is { IsPresenting:true }?-18f:-10f;
+        // Ease the engine back even when the ride is interrupted mid-note.
+        if (PassengerRide && !_paused)
+            _radioDipDb = Mathf.MoveToward(_radioDipDb, 3f * PassengerRadioFocus, 5f * (float)Math.Min(delta, .1));
+        var targetDb = _cueUi is { IsPresenting: true } ? -18f : -10f - _radioDipDb;
         if(_player.VolumeDb!=targetDb)_player.VolumeDb=targetDb;
         _player.StreamPaused=_paused;
         if(_paused)return;

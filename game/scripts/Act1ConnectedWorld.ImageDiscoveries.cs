@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Godot;
 using Urman.Core.Narrative;
 using Urman.Experiments.AgentBAct1;
@@ -54,9 +55,16 @@ public partial class Act1ConnectedWorld
     private void BindWellObservation(StyleBenchmarkZone street, MeshInstance3D handle, Node3D detail,
         MeshInstance3D hook, MeshInstance3D mitten)
     {
-        var well = DiscoveryTarget(street, "arrival-insulated-well", WellDetailSize, street.ToLocal(hook.GlobalPosition), true);
+        var family = GetTree().GetFirstNodeInGroup("runtime_bridge") is RuntimeBridge { IsPhotoWorldsCampaign: true };
+        var well = DiscoveryTarget(street, "arrival-insulated-well", WellDetailSize, street.ToLocal(hook.GlobalPosition), journal: !family);
         var wellQuestion = ObservationTarget(street, "observe-well-tie", WellDetailSize, mitten.GlobalPosition);
-        wellQuestion.DialogueId = "urman.chapter1:dialogue/well_observation";
+        if (family)
+        {
+            wellQuestion.Prompt = "Рассмотреть варежку";
+            wellQuestion.AfterDispatch = () => YardRemark("Шнурок за дужку уходит…");
+            well.AfterDispatch = () => YardRemark("Ага, на крючке. Чтоб рука к железу не примёрзла.");
+        }
+        else wellQuestion.DialogueId = "urman.chapter1:dialogue/well_observation";
         // FitYardSweepWell seats the bucket after the household has moved.
         // The cached street already supplies the same final handle transform.
         _fitArrivalWell = () =>
@@ -79,36 +87,65 @@ public partial class Act1ConnectedWorld
         wellQuestion.PresentationGate = () => CanInspect(wellQuestion);
         ObserveGuard(wellQuestion, "", camera => InYard(camera)
             && ObservationNear(camera, mitten.GlobalPosition, 3.2f));
-        ObserveGuard(well, "Спереди крепления не видно. Обойди колодец и посмотри на крючок сзади.",
+        ObserveGuard(well, family ? "Заглянуть за ведро" : "Спереди крепления не видно. Обойди колодец и посмотри на крючок сзади.",
             camera => InYard(camera) && camera.GlobalPosition.Z < hook.GlobalPosition.Z - .30f
                 && ObservationNear(camera, hook.GlobalPosition, 2.8f));
     }
 
+    // Called only after the aimed interaction committed. Loading the same
+    // discovery or walking past the prop does not replay the recollection.
+    private Task<bool> YardRemark(string line)
+    {
+        if (IsYardSpinnerExteriorZone() && LifePlayer() is { SessionTransitionActive: false } player)
+            player.ShowRemark("Айдар", line);
+        return Task.FromResult(true);
+    }
+
     private void BuildObservationQuestions(StyleBenchmarkZone street)
     {
+        var bridge = GetTree().GetFirstNodeInGroup("runtime_bridge") as RuntimeBridge;
         var bench = ObservationExistingTarget("discover-zirat-outer-rest-bench");
         var benchQuestion = ObservationTarget(street, "observe-bench-plank", new(1.9f, .20f, .52f), bench.GlobalPosition);
-        benchQuestion.DialogueId = "urman.chapter1:dialogue/bench_observation";
-        ObserveGuard(benchQuestion, "Нужно рассмотреть светлую полоску на сиденье.",
-            camera => ObservationNear(camera, bench.GlobalPosition + Vector3.Up * .06f, 3f));
-        ObserveGuard(bench, "Подойди к сиденью и посмотри на снег сверху; поддевать прибитую планку не нужно.",
-            camera => camera.GlobalPosition.Y > bench.GlobalPosition.Y + .30f
-                && ObservationNear(camera, bench.GlobalPosition + Vector3.Up * .06f, 2.4f));
+        bool CanBrushSnow(Camera3D camera) => camera.GlobalPosition.Y > bench.GlobalPosition.Y + .30f
+            && ObservationNear(camera, bench.GlobalPosition + Vector3.Up * .06f, 2.4f);
+        if (bridge is { IsPhotoWorldsCampaign: true })
+        {
+            // Both save stages offer the same gesture. Dispatch rechecks reach after the first checkpoint.
+            benchQuestion.SetMeta("discoverySlug", bench.GetMeta("discoverySlug"));
+            ObserveGuard(benchQuestion, "", CanBrushSnow);
+            ObserveGuard(bench, "", CanBrushSnow);
+            benchQuestion.AfterDispatch = () => bridge.IsInteractionAvailable(bench.InteractionId)
+                ? bridge.DispatchInteractionAsync(bench.InteractionId) : Task.FromResult(false);
+        }
+        else
+        {
+            benchQuestion.DialogueId = "urman.chapter1:dialogue/bench_observation";
+            ObserveGuard(benchQuestion, "Нужно рассмотреть светлую полоску на сиденье.",
+                camera => ObservationNear(camera, bench.GlobalPosition + Vector3.Up * .06f, 3f));
+            ObserveGuard(bench, "Подойди к сиденью и посмотри на снег сверху; поддевать прибитую планку не нужно.", CanBrushSnow);
+        }
         bench.SetMeta("observationReferenceEye", bench.GlobalPosition + new Vector3(0, .95f, 1.15f));
         bench.SetMeta("observationLookAt", bench.GlobalPosition + Vector3.Up * .06f);
 
         var profile = ObservationExistingTarget("discover-kara-branch-profile");
         var profileQuestion = ObservationTarget(street, "observe-branch-profile", new(2.1f, 2.25f, 1.65f), profile.GlobalPosition);
-        profileQuestion.DialogueId = "urman.chapter1:dialogue/profile_observation";
+        var family = bridge?.IsPhotoWorldsCampaign == true;
+        if (family)
+        {
+            profileQuestion.Prompt = "Приглядеться к силуэту";
+            profileQuestion.AfterDispatch = () => YardRemark("Там кто-то стоит?..");
+            profile.AfterDispatch = () => YardRemark("Да это ветка. Чуть не поздоровался.");
+        }
+        else profileQuestion.DialogueId = "urman.chapter1:dialogue/profile_observation";
         var firstStem = ObservationFindNode("KaraBranchProfileTrunk");
         var secondStem = ObservationFindNode("KaraBranchProfileSecondaryStemBase");
         var stemA = ObservationMeshCenter(firstStem);
         var stemB = ObservationMeshCenter(secondStem);
         var betweenStems = (stemA + stemB) * .5f;
         var separation = ObservationHorizontal(stemA - stemB).Normalized();
-        ObserveGuard(profileQuestion, "Остановись на тропе и проследи контур у двух стволов.",
+        ObserveGuard(profileQuestion, family ? "" : "Остановись на тропе и проследи контур у двух стволов.",
             camera => ObservationNear(camera, profile.GlobalPosition, 4.3f));
-        ObserveGuard(profile, "С этого ракурса линии перекрываются. Сместись вдоль доступной тропы и проследи оба основания.",
+        ObserveGuard(profile, family ? "Сбоку виднее" : "С этого ракурса линии перекрываются. Сместись вдоль доступной тропы и проследи оба основания.",
             camera =>
             {
                 var side = ObservationHorizontal(camera.GlobalPosition - betweenStems);
@@ -137,7 +174,7 @@ public partial class Act1ConnectedWorld
             $"BabaiActiveWindowFront{index}/Babai_WindowFront{index}_StructuralFrame")).ToArray();
         if (GetTree().GetFirstNodeInGroup("runtime_bridge") is RuntimeBridge { IsPhotoWorldsCampaign: true })
         {
-            BuildHousePhotoEntry(facade, frames[1]);
+            BuildHousePhotoEntry(facade, frames[0]);
             if (_housePhotoEntryTarget is { } entry) _observationRayExclusions.Add(entry.GetRid());
         }
         var hinge = gate.GetNode<Node3D>(BabaiStreetLeaf);
@@ -322,8 +359,14 @@ public partial class Act1ConnectedWorld
         var sledAt = BabaiRelocation.Transform * sled.GlobalPosition;
         var returnDirection = ObservationHorizontal(gate.GlobalPosition - sledAt).Normalized();
         var yard = ObservationTarget(street, "return-yard-loop", new(.82f, .82f, 1.1f), sled.GlobalPosition);
-        yard.JournalEntryId = "urman.chapter1:knowledge/clue_yard_loop_return";
-        ObserveGuard(yard, "Боковой проход выводит обратно к санкам. Посмотри на двор со стороны этого прохода.",
+        var family = GetTree().GetFirstNodeInGroup("runtime_bridge") is RuntimeBridge { IsPhotoWorldsCampaign: true };
+        if (family)
+        {
+            yard.Prompt = "Рассмотреть санки";
+            yard.AfterDispatch = () => YardRemark("Вот этой синей краской я тогда обе рукавицы и измазал.");
+        }
+        else yard.JournalEntryId = "urman.chapter1:knowledge/clue_yard_loop_return";
+        ObserveGuard(yard, family ? "" : "Боковой проход выводит обратно к санкам. Посмотри на двор со стороны этого прохода.",
             camera => ObservationNear(camera, sled.GlobalPosition, 3f)
                 && ObservationHorizontal(camera.GlobalPosition - sled.GlobalPosition).Normalized()
                     .Dot(ObservationHorizontal(gate.GlobalPosition - sled.GlobalPosition).Normalized()) > .35f);
@@ -371,18 +414,16 @@ public partial class Act1ConnectedWorld
             || !window.IsInsideTree() || window.IsQueuedForDeletion())
         {
             var frameName = facade.HasMeta("rebuiltBabaiHouse")
-                ? "Babai_WindowFront1_StructuralFrame" : "HeroHouse_Street_Window2_Glass_LOD0";
+                ? "Babai_WindowFront0_StructuralFrame" : "HeroHouse_Street_Window1_Glass_LOD0";
             _housePhotoEntryWindow = FindDescendants<MeshInstance3D>(facade)
                 .SingleOrDefault(mesh => mesh.Name == frameName);
         }
         if (_housePhotoEntryWindow is not { Mesh: { } mesh } currentWindow) return false;
         var center = currentWindow.GlobalTransform * mesh.GetAabb().GetCenter();
         var front = ObservationHorizontal(facade.GlobalBasis.Z).Normalized();
-        var side = ObservationHorizontal(facade.GlobalBasis.X).Normalized();
-        if (front.LengthSquared() < .5f || side.LengthSquared() < .5f) return false;
-        // Leave the standing capsule clear of the post and the deck edge
-        // (0.72 m to the edge at the current Front1 opening).
-        var foot = center + front * 1.2f - side * 1.9f;
+        if (front.LengthSquared() < .5f) return false;
+        // The print shows the window beside the porch. Stand clear of its outward swing.
+        var foot = center + front * 1.8f;
         foot.Y = AgentBAct1HeightField.CollisionGround(foot.X, foot.Z) + .05f;
         var towardWindow = center - foot;
         towardWindow.Y = 0f;

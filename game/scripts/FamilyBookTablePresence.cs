@@ -108,7 +108,11 @@ internal partial class FamilyBookTablePresence : Node
             _hands = PhotoBookHands.Create();
             book.AddChild(_hands);
         }
-        if (_hands is { } hands) hands.Visible = _carryVisible || _placing;
+        if (_hands is { } hands && !_placing)
+        {
+            hands.Transform = Transform3D.Identity;
+            hands.Visible = _carryVisible;
+        }
         if (!_carryVisible && !_placing) book.Transform = _tablePose;
     }
 
@@ -136,7 +140,7 @@ internal partial class FamilyBookTablePresence : Node
         if (_placing) return false;
         if (!_carryVisible || _placed) return true;
         if (_book is not { } book || !GodotObject.IsInstanceValid(book)
-            || bridge.SessionIdentity is not { } session || ArrivalCamera() is null) return false;
+            || bridge.SessionIdentity is not { } session || ArrivalCamera() is not { } camera) return false;
         var tree = GetTree();
         var pause = tree.GetFirstNodeInGroup("pause_menu") as PauseMenuUi;
         if (_player?.ModalOpen == true && pause?.IsOpen != true)
@@ -148,6 +152,12 @@ internal partial class FamilyBookTablePresence : Node
         }
         var start = book.GlobalTransform;
         var destination = book.GetParent<Node3D>().GlobalTransform * _tablePose;
+        // Release at the near edge. The tabletop turn belongs to the cover,
+        // not to the forearms, which withdraw towards the player's chest.
+        const float letGo = .24f;
+        var release = start;
+        release.Origin = start.Origin.Lerp(destination.Origin, Mathf.SmoothStep(0f, 1f, letGo));
+        var withdraw = camera.GlobalBasis * new Vector3(0f, -.23f, .29f);
         _placing = true;
         const double contactAt = .5;
         var elapsed = 0.0;
@@ -169,9 +179,16 @@ internal partial class FamilyBookTablePresence : Node
             if (tree.Paused || pause is { IsOpen: true } || MainMenuUi.AnyUndismissed(tree)) continue;
             var previous = elapsed;
             elapsed += GetProcessDeltaTime();
-            var progress = Mathf.SmoothStep(0f, 1f, Mathf.Clamp((float)(elapsed / contactAt), 0f, 1f));
-            book.GlobalTransform = start.InterpolateWith(destination, progress);
-            if (_hands is { } hands) hands.Visible = elapsed < contactAt;
+            var t = (float)(elapsed / contactAt);
+            book.GlobalTransform = new Transform3D(
+                start.Basis.Slerp(destination.Basis, Mathf.SmoothStep(letGo, 1f, t)),
+                start.Origin.Lerp(destination.Origin, Mathf.SmoothStep(0f, 1f, t)));
+            if (_hands is { } hands)
+            {
+                hands.Visible = t < .58f;
+                if (t > letGo && hands.Visible)
+                    hands.GlobalTransform = release.Translated(withdraw * Mathf.SmoothStep(letGo, .58f, t));
+            }
             if (previous < contactAt && elapsed >= contactAt && book.IsVisibleInTree()
                 && !start.Origin.IsEqualApprox(destination.Origin))
             {

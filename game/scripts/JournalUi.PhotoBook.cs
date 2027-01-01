@@ -10,7 +10,7 @@ public partial class JournalUi
     private const string SGardenPhotoId = "S-GARDEN";
     private const string SGardenPageId = "PAGE-GARDEN";
     private const string SGardenFrontImagePath = "res://assets/textures/photobook/s-garden-front-v1.png";
-    private const string SBankFrontImagePath = "res://assets/textures/photobook/s-bank-front-v1.png";
+    internal const string SBankFrontImagePath = "res://assets/textures/photobook/s-bank-plan-v1.svg";
     private const string PForestFrontImagePath = "res://assets/textures/photobook/p-forest-front-v2.png";
     private const string PForestThumbnailPath = "res://assets/textures/photobook/p-forest-front-v2-thumbnail.png";
     private const string PWaterFrontImagePath = "res://assets/textures/photobook/p-water-front-v1.png";
@@ -21,8 +21,10 @@ public partial class JournalUi
     private const string PCommonThumbnailPath = "res://assets/textures/photobook/p-common-front-v1-thumbnail.png";
     private const string PCellarFrontImagePath = "res://assets/textures/photobook/p-cellar-front-v1.png";
     private const string PCellarThumbnailPath = "res://assets/textures/photobook/p-cellar-front-v1-thumbnail.png";
-    private const string SPhotographerFrontImagePath = "res://assets/textures/photobook/s-photographer-front-v1.png";
-    private const string SPhotographerThumbnailPath = "res://assets/textures/photobook/s-photographer-front-v1-thumbnail.png";
+    internal const string SHandFrontImagePath = "res://assets/textures/photobook/s-hand-front-v1.png";
+    private const string SHandThumbnailPath = "res://assets/textures/photobook/s-hand-front-v1-thumbnail.png";
+    internal const string SPhotographerFrontImagePath = "res://assets/textures/photobook/s-photographer-front-v2.png";
+    private const string SPhotographerThumbnailPath = "res://assets/textures/photobook/s-photographer-front-v2-thumbnail.png";
     private const string SSchoolFrontImagePath = "res://assets/textures/photobook/s-school-front-v2.png";
     private const string SSchoolThumbnailPath = "res://assets/textures/photobook/s-school-front-v2-thumbnail.png";
     private const string SPrintFrontImagePath = "res://assets/textures/photobook/s-print-front-v1.png";
@@ -75,7 +77,6 @@ public partial class JournalUi
     private Label _photoBookForestDiscovery = null!;
     private Label _photoBookCommonNote = null!;
     private TextureRect _photoBookCommonRelationsStudy = null!;
-    private Label _photoBookCommonRelationsCaption = null!;
     private Button _photoBookCommonRelationsInspectButton = null!;
     private Button _photoBookReadBackButton = null!;
     private Button _photoBookInspectBackButton = null!;
@@ -355,7 +356,7 @@ public partial class JournalUi
         _photoBookInspectFrontButton.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _photoBookInspectFrontButton.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _photoBookInspectFrontButton.CustomMinimumSize = new Vector2(0, 44);
-        BindPhotoBookPreview(_photoBookFrontImage, _photoBookInspectFrontButton, OpenSelectedPhotoBookFrontReader);
+        BindPhotoBookPreview(_photoBookFrontImage, _photoBookInspectFrontButton, InspectAlbumPrint);
         _photoBookForestDiscovery = new Label
         {
             Name = "ForestInsideDiscovery", Visible = false,
@@ -385,13 +386,6 @@ public partial class JournalUi
             Visible = false
         };
         _photoBookSpread.AddChild(_photoBookCommonRelationsStudy);
-        _photoBookCommonRelationsCaption = new Label
-        {
-            Name = "CommonRelationsCaption", Visible = false,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, FocusMode = Control.FocusModeEnum.All
-        };
-        _photoBookSpread.AddChild(_photoBookCommonRelationsCaption);
         _photoBookCommonRelationsInspectButton = new Button
         {
             Name = "InspectCommonRelationsStudy", Text = "Рассмотреть наброски",
@@ -523,7 +517,11 @@ public partial class JournalUi
             if (!_focusedPhotoInspection) BeginFocusedPhotoInspection();
             return;
         }
-        // A physical entry anchor explicitly selects this print's action.
+        // After the hill note the thumbnail would consume Enter and enlarge
+        // the print. Keep the comparison optional, even on a restored visit.
+        if (photoId == "P-COMMON" && bridge.CurrentPhotoBookVisitPhotoId == photoId
+            && bridge.PhotoWorldFactObserved("common_note_finished"))
+            focusEntry = true;
         if (focusEntry && photoId is not null && _photoBookSelectedId == photoId)
         {
             if (!_photoBookEnterButton.Disabled && _photoBookEnterButton.IsVisibleInTree())
@@ -547,9 +545,10 @@ public partial class JournalUi
 
     private void FocusPhotoBookMission(RuntimeBridge bridge, string? photoId)
     {
-        if (photoId is null || CurrentPlayerMission(bridge) is not { } mission
-            || mission.BookPhotoId != photoId || _photoBookSelectedId != photoId) return;
-        var button = PhotoBookActionButton(mission.BookAction);
+        if (photoId is null || _photoBookSelectedId != photoId) return;
+        var button = photoId == "S-BANK" ? _photoBookInspectFrontButton
+            : CurrentPlayerMission(bridge) is { } mission && mission.BookPhotoId == photoId
+                ? PhotoBookActionButton(mission.BookAction) : _photoBookMountButton;
         if (button is { Disabled: false } && button.IsVisibleInTree()) button.GrabFocus();
     }
 
@@ -557,6 +556,7 @@ public partial class JournalUi
     {
         PlayerBookAction.Mount => _photoBookMountButton,
         PlayerBookAction.ReadBack => _photoBookReadBackButton,
+        PlayerBookAction.Compare when _photoBookSelectedId == "S-BANK" => _photoBookInspectFrontButton,
         PlayerBookAction.Compare => _photoSceneReferenceButton,
         PlayerBookAction.Enter or PlayerBookAction.Return => _photoBookEnterButton,
         _ => null
@@ -615,8 +615,9 @@ public partial class JournalUi
             // A strip of front prints. Labels are only necessary for unillustrated items.
             var thumbnail = PhotoBookFrontTexture(bridge, photo.PhotoId, thumbnail: true);
             var current = photo.PhotoId == missionPhotoId;
-            _photoBookList.AddItem(thumbnail is null ? photo.Title : string.Empty, thumbnail);
-            _photoBookList.SetItemTooltip(index, current ? $"Сейчас · {photo.Title}" : photo.Title);
+            var displayTitle = PhotoBookDisplayTitle(photo);
+            _photoBookList.AddItem(thumbnail is null ? displayTitle : string.Empty, thumbnail);
+            _photoBookList.SetItemTooltip(index, current ? $"Сейчас · {displayTitle}" : displayTitle);
         }
 
         var hasPhotos = selectedIndex >= 0;
@@ -695,7 +696,8 @@ public partial class JournalUi
         var applies = selected is not null && mission?.BookPhotoId == selected.PhotoId;
         // Put the next real action first. Browsing a finished photo starts with
         // the print, never an unsolicited return to a completed scene.
-        var primary = applies ? PhotoBookActionButton(mission!.BookAction) : null;
+        var primary = selected?.PhotoId == "S-BANK" ? _photoBookInspectFrontButton
+            : applies ? PhotoBookActionButton(mission!.BookAction) : null;
         _photoBookPreparation.Text = applies && primary is null ? mission!.Action : string.Empty;
         // Keep both sides of the print together, ahead of optional revisits.
         var row = _photoBookInspectFrontButton.GetParent();
@@ -740,6 +742,7 @@ public partial class JournalUi
             "P-HOUSE" => thumbnail ? PHouseThumbnailPath : PHouseFrontImagePath,
             "P-COMMON" => thumbnail ? PCommonThumbnailPath : PCommonFrontImagePath,
             "P-CELLAR" => thumbnail ? PCellarThumbnailPath : PCellarFrontImagePath,
+            "S-HAND" => thumbnail ? SHandThumbnailPath : SHandFrontImagePath,
             "S-PHOTOGRAPHER" => thumbnail ? SPhotographerThumbnailPath : SPhotographerFrontImagePath,
             "S-SCHOOL" => thumbnail ? SSchoolThumbnailPath : SSchoolFrontImagePath,
             "S-PRINT" => thumbnail ? SPrintThumbnailPath : SPrintFrontImagePath,
@@ -747,6 +750,14 @@ public partial class JournalUi
             _ => null
         };
     }
+
+    private static string PhotoBookDisplayTitle(RuntimeBridge.PhotoBookPhoto photo) =>
+        photo.PhotoId switch
+        {
+            "S-BANK" => "Схема старых мостков",
+            "S-NOW" => "Бабай и әби за чаем",
+            _ => photo.Title
+        };
 
     internal static Texture2D? PhotoBookFrontTexture(string photoId, bool thumbnail = false)
     {
@@ -771,9 +782,17 @@ public partial class JournalUi
             _photoBookComparisonRow.Visible = true;
         }
         var forestDiscovery = CurrentForestDiscovery();
-        _photoBookTitle.Text = photo.Title;
-        _albumInscription = forestDiscovery?.Title;
-        if (_albumInscription is null && photo is { Mounted: true, BackRead: true, BackTextRu.Length: > 0 and <= 36 })
+        _photoBookTitle.Text = PhotoBookDisplayTitle(photo);
+        _albumInscription = photo.PhotoId == "S-NOW" ? "Снимал Айдар" : forestDiscovery?.Title;
+        var printedCaption = photo.PhotoId == "P-COMMON" && _bridge is { HasPrintedCommonPhoto: true } printer
+            ? printer.PreparedCommonCaptionText().Trim() : string.Empty;
+        // A signature belongs to the print it was written on, even after the last talk.
+        var showCaption = printedCaption.Length > 0 && (_bridge is null
+            || !PhotoWorldEpiloguePresence.HasRecordedBookResult(_bridge));
+        if (printedCaption.Length > 0 && _photoBookFrontImage.Visible)
+            _albumInscription = RuntimeBridge.CommonFrameCredit;
+        else if (printedCaption.Length == 0 && _albumInscription is null
+            && photo is { Mounted: true, BackRead: true, BackTextRu.Length: > 0 and <= 36 })
             _albumInscription = photo.BackTextRu;
         _loosePrint = photo is { Mounted: false, CanMount: true };
         if (_photoBookPlacementTween is null)
@@ -785,20 +804,30 @@ public partial class JournalUi
         if (photo.WorldCompleted && forestDiscovery is null)
             placement = photo.PhotoId switch
             {
-                "P-FOREST" => "Нашёл место, где стоял фотограф. За поворотом помог Шурале высвободить сумку.",
-                "P-WATER" => "Нашёл старый спуск и вернул дощечку на место.",
-                "P-HOUSE" => "Нашёл место фотографа. Теперь видно, что за окном.",
-                "P-COMMON" => "Подписал общий снимок.",
-                "P-CELLAR" => "Вернул коробку на место.",
+                "P-FOREST" when _bridge?.AskedShuraleAboutPhotographer == true =>
+                    "Никто из троих не смотрит в объектив. Шурале говорит, что стоял за спиной у фотографа.",
+                "P-FOREST" => "Узнал берёзу и жердь. За поворотом встретил Шурале.",
+                "P-WATER" when _bridge?.MentionedRiverWoman == true && !WaterHomeResultPending(_bridge) =>
+                    "Сказал әби про женщину у мостков. Она первым делом спросила, не полез ли я за ней в воду.",
+                "P-WATER" => "Спуск за камышом, по ту сторону мостков. Отсюда его не разглядеть.",
+                "P-HOUSE" => _bridge?.PhotoWorldFactObserved("golsina_author_conversation") == true
+                    ? "Марат вынес стул для әби. А она забрала у него фотоаппарат."
+                    : "В объективе — пустой стул под яблоней.",
+                "P-COMMON" => string.Empty, // The page carries the player's actual note below.
+                "P-CELLAR" => "Я убрал за әби шкатулку, а он — чашку.",
                 _ => placement
             };
         var confirmedBank = photo.PhotoId is "P-WATER" or "S-BANK"
             && _bridge is { } bridge && HasConfirmedBankEvidence(bridge);
         if (confirmedBank)
-            placement = "За камышом остались те самые сваи. На схеме спуск в том же месте.";
+            placement = photo.PhotoId == "S-BANK"
+                ? "Вот и четыре доски у первой сваи. Спуск с той стороны, как ты и говорила, әби."
+                : "Схема подтверждает спуск к старым мосткам.";
         // Source and full description are available on the enlarged print.
         // On the page keep only the consequence of a visit, not a catalogue entry.
-        _photoBookPlacement.Text = !photo.Mounted && !photo.CanMount
+        _photoBookPlacement.Text = photo is { PhotoId: "P-CELLAR", Mounted: false, CanMount: true }
+            ? "Гөлсинә: «Бери оба. Шкатулку я всегда на полку ставила. А чашку вечно на столе забывала. Вон и круг остался.»"
+            : !photo.Mounted && !photo.CanMount
             ? photo.OriginLabel ?? string.Empty
             : (photo.WorldCompleted && forestDiscovery is null || confirmedBank) ? placement : string.Empty;
         _photoBookPlacement.Visible = !string.IsNullOrWhiteSpace(_photoBookPlacement.Text);
@@ -829,9 +858,12 @@ public partial class JournalUi
             _photoBookForestDiscovery.Text = "Әби сразу узнала корень. А ведь она думала, что Марат снимал с дороги.";
             _photoBookForestDiscovery.Visible = true;
         }
-        var commonNote = photo.PhotoId == "P-COMMON" ? _bridge?.CommonFrameNoteText() : null;
-        _photoBookCommonNote.Text = string.IsNullOrEmpty(commonNote) ? string.Empty : "Моя помета:\n" + commonNote;
-        _photoBookCommonNote.Visible = !string.IsNullOrEmpty(commonNote);
+        var commonNote = photo.PhotoId == "P-COMMON" ? _bridge?.CommonFrameNoteText(requireHillPrint: false) : null;
+        var lines = showCaption && printedCaption != _albumInscription ? printedCaption : string.Empty;
+        if (!string.IsNullOrEmpty(commonNote) && commonNote != printedCaption)
+            lines += (lines.Length == 0 ? "" : "\n\n") + commonNote;
+        _photoBookCommonNote.Text = lines;
+        _photoBookCommonNote.Visible = lines.Length > 0;
         RefreshPhotoBookEpilogueResult(photo);
         RefreshPhotoBookCommonRelationsStudy();
         RefreshPhotoBookImageReaderAction(photo);
@@ -849,8 +881,6 @@ public partial class JournalUi
         {
             _photoBookCommonRelationsStudy.Texture = null;
             _photoBookCommonRelationsStudy.Visible = false;
-            _photoBookCommonRelationsCaption.Text = string.Empty;
-            _photoBookCommonRelationsCaption.Visible = false;
             _photoBookCommonRelationsInspectButton.Visible = false;
             _photoBookCommonRelationsInspectButton.Disabled = true;
         }
@@ -997,8 +1027,6 @@ public partial class JournalUi
         }
         _photoBookCommonRelationsStudy.Texture = texture;
         _photoBookCommonRelationsStudy.Visible = true;
-        _photoBookCommonRelationsCaption.Text = "Три взгляда с одной площадки.";
-        _photoBookCommonRelationsCaption.Visible = true;
         _photoBookCommonRelationsInspectButton.Visible = true;
         _photoBookCommonRelationsInspectButton.Disabled = false;
     }
@@ -1056,8 +1084,9 @@ public partial class JournalUi
         }
         // With only one print there is no thumbnail column. Keep the requested
         // action reachable directly, without activating it on opening the page.
-        var primary = _bridge is { } bridge && CurrentPlayerMission(bridge) is { } mission
-            && mission.BookPhotoId == _photoBookSelectedId ? PhotoBookActionButton(mission.BookAction) : null;
+        var primary = _photoBookSelectedId == "S-BANK" ? _photoBookInspectFrontButton
+            : _bridge is { } bridge && CurrentPlayerMission(bridge) is { } mission
+                && mission.BookPhotoId == _photoBookSelectedId ? PhotoBookActionButton(mission.BookAction) : null;
         foreach (var button in new[] { primary, _photoBookMountButton, _photoBookInspectFrontButton,
                      _photoBookReadBackButton, _photoBookInspectBackButton, _photoBookEnterButton })
             if (button is { Disabled: false } && button.IsVisibleInTree())
@@ -1088,13 +1117,15 @@ public partial class JournalUi
         var confirming = _photoBookReturnSession is not null;
         _photoBookReadBackButton.Visible = !confirming && selected is { BackRead: false, CanReadBack: true };
         _photoBookMountButton.Visible = !confirming && selected is { Mounted: false, CanMount: true };
-        _photoBookMountButton.Text = CanReadAndMount(selected) ? "Прочесть и вклеить" : "Вклеить снимок";
+        _photoBookMountButton.Text = selected?.PhotoId == "S-BANK" ? "Вклеить схему"
+            : CanReadAndMount(selected) ? "Прочесть и вклеить" : "Вклеить снимок";
         _photoBookInspectFrontButton.Visible = !confirming && selected is not null && !_photoBookInspectFrontButton.Disabled;
         _photoBookInspectBackButton.Visible = !confirming && selected is not null && !_photoBookInspectBackButton.Disabled;
         _photoBookReadBackButton.Disabled = _photoBookActionBusy || selected?.CanReadBack != true;
         _photoBookMountButton.Disabled = _photoBookActionBusy || selected?.CanMount != true;
         _photoBookCompareSchoolButton.Disabled = _photoBookActionBusy || !currentProjection;
-        var showEntry = !showReturn && selected is { Mounted: true }
+        var showEntry = !showReturn && _bridge?.ActiveSceneId != PhotoWorldEpiloguePresence.EpilogueSceneId
+            && selected is { Mounted: true }
             && (selected.PhotoId is "P-FOREST" or "P-WATER" or "P-HOUSE" or "P-COMMON" or "P-CELLAR" || selected.WorldCompleted);
         _photoBookEnterButton.Text = showReturn && _bridge is { } returnBridge
             ? _photoBookReturnSession is not null ? "Вернуться"
@@ -1171,6 +1202,10 @@ public partial class JournalUi
         if (!returning && (entryPhotoId is null || !IsCurrentMountedPhotoCard(bridge, session, entryPhotoId))) return;
         var firstWaterEntry = !returning && entryPhotoId == "P-WATER"
             && _photoBookProjection.Any(photo => photo is { PhotoId: "P-WATER", WorldCompleted: false, HasResumePoint: false });
+        var firstCourtyardEntry = !returning && entryPhotoId == "P-HOUSE"
+            && _photoBookProjection.Any(photo => photo is { PhotoId: "P-HOUSE", WorldCompleted: false, HasResumePoint: false });
+        var firstHillEntry = !returning && entryPhotoId == "P-COMMON"
+            && _photoBookProjection.Any(photo => photo is { PhotoId: "P-COMMON", WorldCompleted: false, HasResumePoint: false });
         string reason;
         var canAct = returning
             ? bridge.CanReturnFromPhotoBook(out reason)
@@ -1236,6 +1271,15 @@ public partial class JournalUi
                         matchedPrint = forest.TryRevealForestPrint();
                     else if (firstWaterEntry && main.GetNodeOrNull<W02Controller>("ZoneHost/W02") is { } river)
                         matchedPrint = river.TryRevealWaterPrint();
+                    else if (firstCourtyardEntry && main.GetNodeOrNull<W03Controller>("ZoneHost/W03") is { } courtyard)
+                        matchedPrint = courtyard.TryRevealCourtyardPrint();
+                    else if (firstHillEntry && FindPlayer() is { ReducedMotion: false } player
+                        && main.GetNodeOrNull<Node3D>("ZoneHost/W04/Anchors/C00") is { } entry
+                        && player.GlobalPosition.DistanceSquaredTo(entry.GlobalPosition) <= .25f)
+                    {
+                        player.MatchPrintLens(38f, pitch: -3f);
+                        matchedPrint = true;
+                    }
                 }
                 return;
             }
@@ -1378,6 +1422,7 @@ public partial class JournalUi
         if (photo is null || (readBack ? !photo.CanReadBack : !photo.CanMount)) return;
 
         var photoId = photo.PhotoId;
+        var physicalFlip = _focusedPhotoInspection;
         var visibilityGeneration = _photoBookVisibilityGeneration;
         _photoBookActionBusy = true;
         _photoBookActionStatus.Text = readBack ? "Читаю оборот…" : "Вклеиваю снимок…";
@@ -1435,6 +1480,7 @@ public partial class JournalUi
         OpenSelectedPhotoBookBackReader();
         if (_photoBookImageReaderHeader?.Visible == true)
         {
+            if (!physicalFlip) UiFoley.Play(_foley, "prints");
             if (_photoBookMountButton is { Visible: true, Disabled: false }
                 && CurrentPlayerMission(bridge) is { BookAction: PlayerBookAction.Mount } next
                 && next.BookPhotoId == photoId)
@@ -1447,7 +1493,10 @@ public partial class JournalUi
                 if (visibilityGeneration == _photoBookVisibilityGeneration
                     && IsCurrentPhotoBookOperation(bridge, session) && _photoBookSelectedId == photoId
                     && _photoBookBackText.IsVisibleInTree())
+                {
                     _photoBookScroll.EnsureControlVisible(_photoBookBackText);
+                    if (!physicalFlip) UiFoley.Play(_foley, "prints");
+                }
             }).CallDeferred();
     }
 }

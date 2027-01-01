@@ -50,7 +50,7 @@ public static class Act1WorldLayout
             false,
             SpawnPoints(
                 ("arrival", new SpawnTransform(new(0f, 0.05f, 9f), 0f)),
-                ("from_house", new SpawnTransform(AgentBAct1Layout.HouseDoorApproach, AgentBAct1Layout.HouseDoorYawDegrees + 180f)),
+                ("from_house", FromHouse()),
                 ("from_fap", new SpawnTransform(new(28f, 0.05f, -25f), 80f)),
                 ("from_forest", new SpawnTransform(new(1.8f, 0.05f, -12.5f), 180f)),
                 ("pw-bank-approach", new SpawnTransform(
@@ -195,6 +195,13 @@ public static class Act1WorldLayout
 
         worldSpawn = new(placement.Origin + localSpawn.Position, localSpawn.YawDegrees);
         return true;
+    }
+
+    private static SpawnTransform FromHouse()
+    {
+        var gate = Act1ConnectedWorld.BabaiGateOpening;
+        var feet = AgentBAct1Layout.HouseDoorApproach;
+        return new(feet, Mathf.RadToDeg(Mathf.Atan2(feet.X - gate.X, feet.Z - gate.Z)));
     }
 
     private static IReadOnlyDictionary<string, SpawnTransform> SpawnPoints(

@@ -54,8 +54,14 @@ public partial class RuntimeBridge
     }
 
     internal bool HasNivaLanguageResponse => HasDialogueChoice(NivaLanguageDialogueId);
+    internal string? NivaLanguageReply =>
+        HasDialogueChoice(NivaLanguageDialogueId, "answer-none") ? ResolveText("urman.chapter1:text/prologue-niva-none-reply") :
+        HasDialogueChoice(NivaLanguageDialogueId, "answer-some") ? ResolveText("urman.chapter1:text/prologue-niva-some-reply") :
+        HasDialogueChoice(NivaLanguageDialogueId, "answer-fluent") ? ResolveText("urman.chapter1:text/prologue-niva-fluent-reply") :
+        null;
 
     internal const string ShuraleAnswerDialogue = "urman.fullgame:dialogue/pw-forest-shurale-d07";
+    internal bool OfferedToTakeStrap => HasDialogueChoice("urman.fullgame:dialogue/pw-forest-shurale-d06", "take-strap");
     internal bool AskedShuraleAboutPhotographer => HasDialogueChoice(ShuraleAnswerDialogue, "d07-02");
 
     internal bool IsFirstShuraleAnswer(string dialogueId, string choiceId) =>

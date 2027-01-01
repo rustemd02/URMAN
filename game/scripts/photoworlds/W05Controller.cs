@@ -24,12 +24,13 @@ public partial class W05Controller : Node3D
     {
         yield return CellarWoodTexturePath;
         yield return BichuraScenePath;
+        yield return "res://assets/generated/village_bench.glb";
     }
 
     public override void _Ready()
     {
         if (GetNodeOrNull<WorldEnvironment>("WorldEnvironment")?.Environment is { } cellar)
-            GraphicsQuality.ApplyWinterPalette(cellar);
+            GraphicsQuality.ConfigureEnvironment(cellar, authoredSsao: true, interiorGi: true);
         AddToGroup("w05_presentation");
         BuildCellarWorld();
         BuildCellarGameplay();

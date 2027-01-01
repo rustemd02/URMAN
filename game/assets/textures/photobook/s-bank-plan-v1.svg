@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1575" height="1050" viewBox="1210 335 525 350">
+  <defs>
+    <radialGradient id="paper" cx="47%" cy="43%" r="74%">
+      <stop stop-color="#f8e9d1"/>
+      <stop offset=".76" stop-color="#eed9b9"/>
+      <stop offset=".96" stop-color="#e6c89e"/>
+      <stop offset="1" stop-color="#d0a878"/>
+    </radialGradient>
+    <linearGradient id="water" x1="0%" y1="20%" x2="90%" y2="65%">
+      <stop stop-color="#6c969c" stop-opacity=".63"/>
+      <stop offset=".62" stop-color="#78a4a4" stop-opacity=".44"/>
+      <stop offset="1" stop-color="#8caeac" stop-opacity=".25"/>
+    </linearGradient>
+    <linearGradient id="fold">
+      <stop stop-color="#ad8150" stop-opacity="0"/>
+      <stop offset=".46" stop-color="#ad8150" stop-opacity=".12"/>
+      <stop offset=".53" stop-color="#fff5df" stop-opacity=".54"/>
+      <stop offset="1" stop-color="#fff5df" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="endgrain" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#f1d8ae"/>
+      <stop offset="1" stop-color="#ad8562"/>
+    </linearGradient>
+  </defs>
+  <rect x="1210" y="335" width="525" height="350" fill="url(#paper)"/>
+  <!-- W02 terrain at the waterline, in the same projection as the timbers. -->
+  <path fill="url(#water)" stroke="#497278" stroke-width="2.1" stroke-linejoin="round"
+        d="M1206 330 H1612 L1609.61 335 1584.94 387.06 1583.01 402 1570 421.78 1551.06 474 1535.52 508.48 1526.57 546 1498 581.83 1473.56 618 1426 680.92 1423.06 685 1420 690 H1206Z"/>
+  <g fill="none" stroke="#527c7e" stroke-linecap="round" stroke-width="1.7" opacity=".69">
+    <path d="M1593 349 Q1576 376 1574 395 L1560 416 M1551 433 L1537 477 1524 502 M1520 514 L1514 540 1487 575 1462 613 M1452 624 L1412 677"/>
+    <path d="M1539 424 L1528 454 M1508 504 L1500 532 1488 548 M1458 594 L1452 603 M1435 636 L1416 659"/>
+    <path d="M1322 374 l16 -2 9 2 18 -1 M1339 382 l20 1 M1424 457 l17 1 11 -3 24 2 M1443 465 l20 -1 M1230 625 l18 2 12 -3 26 1 M1253 634 l21 1"/>
+  </g>
+  <path fill="none" stroke="#926b45" stroke-width="1.8" opacity=".52"
+        d="M1594 370 l13 5 M1589 380 l21 9 M1586 395 l9 3 M1566 436 l15 8 M1561 448 l28 11 M1556 461 l22 9 M1551 475 l12 4 M1524 550 l10 8 M1516 562 l20 14 M1507 573 l13 9 M1472 622 l23 17 M1464 633 l15 12 M1457 644 l9 6"/>
+  <path fill="url(#fold)" d="M1484 335 L1493 335 1492 413 1493 488 1491 576 1492 685 1483 685 1482 574 1484 477 1483 402Z"/>
+  <path fill="none" stroke="#aa8050" stroke-opacity=".38" stroke-width="1.2"
+        d="M1211 382 L1212 338 1304 336 1451 337 1584 336 1732 337 1734 411 M1733 597 L1732 682 1573 684 1448 683 1352 684 1212 682 1211 623"/>
+
+  <!-- The plan uses the original sheet coordinates, including the R05 viewpoint. -->
+  <g fill="url(#endgrain)" stroke="#59402b" stroke-width="3">
+    <circle cx="1430.80" cy="618.00" r="7"/>
+    <circle cx="1401.04" cy="577.20" r="7"/>
+    <circle cx="1371.28" cy="536.40" r="7"/>
+    <circle cx="1341.52" cy="495.60" r="7"/>
+    <circle cx="1311.76" cy="454.80" r="7"/>
+    <circle cx="1282.00" cy="414.00" r="7"/>
+    <circle cx="1252.24" cy="373.20" r="7"/>
+  </g>
+  <g fill="#c59b6c" stroke="#59402b" stroke-width="1.5" stroke-linejoin="round">
+    <polygon points="1345.23,620.43 1374.52,554.65 1381.97,557.97 1352.68,623.75"/>
+    <polygon points="1323.94,606.12 1342.58,536.57 1350.46,538.68 1331.82,608.23"/>
+    <polygon points="1302.98,590.98 1310.51,519.37 1318.62,520.22 1311.09,591.83"/>
+    <polygon points="1282.21,574.96 1278.44,503.06 1286.59,502.64 1290.36,574.54"/>
+  </g>
+  <path fill="none" stroke="#765231" stroke-width="1" stroke-linecap="round" opacity=".8"
+        d="M1351 620 L1378 560 M1330 604 L1347 541 M1309 588 L1316 523 M1287 571 L1284 507"/>
+  <polygon points="1690.00,632.00 1700.00,642.00 1690.00,652.00 1680.00,642.00"
+           fill="#975437" stroke="#543a28" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>

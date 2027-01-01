@@ -206,11 +206,27 @@ public partial class Main : Node3D
         }
         if (GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player) return false;
         if (completedBankReturn)
-            return worldId == "W04" && bridge!.ActiveSceneId == BankApproachSceneId
-                && _connectedWorld is { ActiveZoneId: "village_day" }
-                && bridge.CurrentZoneId == "village_day" && bridge.CurrentSpawnPointId == "pw-bank-approach"
-                && IsMountedZone("village_day") && ActiveZoneScenePath == ZoneScenes["village_day"]
-                && PhotoVisitPoseHasSupport(player, player.GlobalPosition);
+        {
+            if (worldId != "W04" || bridge!.ActiveSceneId != BankApproachSceneId
+                || _connectedWorld is not { ActiveZoneId: "village_day" } bankWorld
+                || bridge.CurrentZoneId != "village_day" || bridge.CurrentSpawnPointId != "pw-bank-approach"
+                || !IsMountedZone("village_day") || ActiveZoneScenePath != ZoneScenes["village_day"]
+                || !PhotoVisitPoseHasSupport(player, player.GlobalPosition)) return false;
+
+            // Only the first live C08 exit faces Alsu. Keep the shared pile-inspection
+            // spawn and restored views intact, and leave the downward glance to the player.
+            if (player.SessionTransitionActive && bankWorld.GetNodeOrNull<Marker3D>(
+                    "Act1CoreWorldGreybox/PhotoBankApproach/AlsuMeeting") is { } meeting)
+            {
+                var subject = meeting.GlobalPosition;
+                if (meeting.GetNodeOrNull<Marker3D>("../LeafWitness") is { } leaf)
+                    subject = subject.Lerp(leaf.GlobalPosition, .57f);
+                var direction = subject - player.GlobalPosition;
+                LastSpawnYawDegrees = Mathf.RadToDeg(Mathf.Atan2(-direction.X, -direction.Z));
+                player.RotationDegrees = player.RotationDegrees with { Y = LastSpawnYawDegrees };
+            }
+            return true;
+        }
         if (originTicket is not { } ticket)
         {
             var targetMounted = worldId switch
@@ -380,10 +396,15 @@ public partial class Main : Node3D
                 && !await companion.FlushForSaveAsync()) return false;
             if (!IsInsideTree() || IsQueuedForDeletion() || !ReferenceEquals(session, bridge.SessionIdentity))
                 return false;
+            // Only the live walk through the front door owns this first look.
+            // A load or a return from a print projects its own camera pose.
+            var faceGulsina = zoneId == "house_old_pc" && spawnPointId == "entry"
+                && bridge.CurrentZoneId == "village_day" && !bridge.IsPhotoWorldSaveRestoreInProgress
+                && bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-arrival-tea-talk");
             var fromStreet = _street is not null;
             if (fromStreet && !await PrepareConnectedWorldAsync(zoneId,
                     () => IsInstanceValid(bridge) && ReferenceEquals(bridge.SessionIdentity, session))) return false;
-            SwitchZone(zoneId, spawnPointId);
+            SwitchZoneCore(zoneId, spawnPointId, faceGulsina);
             if (fromStreet) await bridge.ProjectPhysicalWorldAsync();
             return bridge.CurrentZoneId == zoneId && bridge.CurrentSpawnPointId == spawnPointId;
         }
@@ -396,7 +417,10 @@ public partial class Main : Node3D
         }
     }
 
-    public void SwitchZone(string zoneId, string spawnPointId)
+    public void SwitchZone(string zoneId, string spawnPointId) =>
+        SwitchZoneCore(zoneId, spawnPointId, faceGulsina: false);
+
+    private void SwitchZoneCore(string zoneId, string spawnPointId, bool faceGulsina)
     {
         if (!ZoneScenes.TryGetValue(zoneId, out var scenePath))
         {
@@ -433,8 +457,14 @@ public partial class Main : Node3D
             ActiveZoneScenePath = scenePath;
             if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController connectedPlayer)
             {
-                connectedPlayer.ApplyZoneSpawn(connectedSpawn.Position, connectedSpawn.YawDegrees);
-                LastSpawnYawDegrees = connectedSpawn.YawDegrees;
+                var yaw = connectedSpawn.YawDegrees;
+                if (faceGulsina && _connectedWorld.GetZoneInstance(zoneId) is { } room)
+                {
+                    var direction = room.ToGlobal(StyleBenchmarkInteriorFactory.GulsinaAnchor) - connectedSpawn.Position;
+                    yaw = Mathf.RadToDeg(Mathf.Atan2(-direction.X, -direction.Z));
+                }
+                connectedPlayer.ApplyZoneSpawn(connectedSpawn.Position, yaw);
+                LastSpawnYawDegrees = yaw;
             }
 
             if (GetTree().GetFirstNodeInGroup("runtime_bridge") is RuntimeBridge connectedBridge)
@@ -715,7 +745,17 @@ public partial class Main : Node3D
             var needsZonePresentation = !IsMountedZone(targetZone)
                 || bridge.CurrentZoneId != targetZone
                 || bridge.CurrentSpawnPointId != targetSpawn;
-            if (needsZonePresentation)
+            // Looking over the rail changes the story location in the same village.
+            // A live inspection must not respawn the player facing away from the boards.
+            if (needsZonePresentation && projection.ActiveSceneId == BankApproachSceneId
+                && _lastFullGameRouteScene == HomeSceneId && ReferenceEquals(_lastFullGameRouteSession, projection.SessionIdentity)
+                && bridge.CurrentZoneId == targetZone && IsMountedZone(targetZone)
+                && _connectedWorld?.GetNodeOrNull<PhotoBankApproachPresence>(
+                    "Act1CoreWorldGreybox/PhotoBankApproach/PhotoBankApproachPresence") is { } bank
+                && GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController viewer
+                && viewer.IsOnFloor() && bank.AtPilesStance(viewer) && !bridge.PhotoWorldFactObserved("winter_piles_inspected"))
+                bridge.SetWorldLocation(targetZone, targetSpawn);
+            else if (needsZonePresentation)
                 SwitchZone(targetZone, targetSpawn);
 
             if (!IsMountedZone(targetZone) || bridge.CurrentZoneId != targetZone

@@ -157,7 +157,8 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         try
         {
             var current = first;
-            for (var depth = 0; depth < 3 && current is { IsRepeatOnly: true }; depth++)
+            // Up to four finished documents can share the glass of Mansur's CRT.
+            for (var depth = 0; depth < 4 && current is { IsRepeatOnly: true }; depth++)
             {
                 _interactionRay.AddException(current);
                 skipped.Add(current);
@@ -717,6 +718,14 @@ public partial class FirstPersonController : CharacterBody3D, IAccessibilitySett
         _printLensTime = 1.45f + LoadingScreenUi.PrintRevealSeconds;
         _printLensFov = fov;
         _camera.Fov = fov;
+    }
+
+    // The same lens eases back to the configured FOV when the house leaves the view.
+    internal void FrameHillPrint(double delta)
+    {
+        if (ReducedMotion || ModalOpen) return;
+        _printLensFov = 20f;
+        _printLensTime = Mathf.Min(1.45f, _printLensTime + 2.65f * Mathf.Min(.06f, (float)delta));
     }
 
     private void UpdateWalkLens() => _camera.Fov = Mathf.Lerp(_baseFov + _fovKick, _printLensFov,

@@ -21,15 +21,23 @@ public partial class OldPcUi
     private HBoxContainer _familySearchRow = null!;
     private LineEdit _familySearch = null!;
     private RichTextLabel _familyReader = null!;
+    private TextureRect _familyPreview = null!;
     private Button _familyCopyButton = null!;
+    private Button _familyEditCaption = null!;
     private string? _familyShownFile;
     private long _familyReaderVersion;
+    private bool _familyReaderBusy;
+    private bool _openFrameFromSheet;
     private readonly Dictionary<string, TextEdit> _editors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LineEdit> _editorNames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Label> _editorStatuses = new(StringComparer.Ordinal);
     private Button? _photoCaptionButton;
     private Label? _photoCaptionHint;
     private Button? _photoPrintButton;
+    private OldPcNoteSnapshot? _notepadNote;
+    private bool _captionOnly;
+    private bool _newCaptionSource;
+    private string? _captionDraft;
     private bool _photoCaptionPending;
     private long _photoCaptionRequestVersion;
     private object? _photoCaptionRequestSession;
@@ -226,9 +234,19 @@ public partial class OldPcUi
             SizeFlagsVertical = Control.SizeFlags.ExpandFill, ScrollActive = true,
             SelectionEnabled = true, FocusMode = Control.FocusModeEnum.All };
         body.AddChild(_familyReader);
+        // Fit the whole photograph even when the file window isn't maximized.
+        _familyPreview = new TextureRect { Name = "FamilyPhoto", MouseFilter = Control.MouseFilterEnum.Ignore,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered };
+        _familyReader.AddChild(_familyPreview);
+        _familyPreview.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         _familyCopyButton = DesktopButton(body, "FamilyCopy",
-            "Сохранить разрешённую копию контактного листа", SaveFamilyContactSheetCopy);
+            "Сохранить лист в альбом", UseFamilyFile);
+        _familyCopyButton.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _familyCopyButton.Visible = false;
+        _familyEditCaption = DesktopButton(body, "EditFrameCaption", "Добавить пометку…", EditFrameCaption);
+        _familyEditCaption.Flat = true;
+        _familyEditCaption.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
+        _familyEditCaption.Hide();
         _fileStatus = new Label { Name = "Status", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         body.AddChild(_fileStatus);
         var trash = CreateDesktopWindow("trash", "Корзина · Чүплек", out _);
@@ -297,6 +315,11 @@ public partial class OldPcUi
     // contact sheet and the file it names. Both open through their authored
     // interactions, so no fact, photo or permission is granted by the shell.
     private const string FamilyMaratFileName = "общий_кадр.jpg";
+    private const string FamilySheetCopyId = "urman.fullgame:interaction/pw-contact-sheet-permission";
+    private const string FamilyFrameSourceId = "urman.fullgame:interaction/pw-common-file-source";
+    private const string FamilyPrintPermissionId = "urman.fullgame:interaction/pw-common-file-permission";
+    private const string FamilyPrintId = "urman.fullgame:interaction/pw-print-common-photo";
+    private const string SuggestedCaption = RuntimeBridge.CommonFrameCredit;
 
     private static bool HasFamilyFile(RuntimeBridge bridge, string file) => file switch
     {
@@ -308,48 +331,88 @@ public partial class OldPcUi
     private void ClearFamilyReader()
     {
         _familyReaderVersion++;
+        _familyReaderBusy = false;
+        _familyCopyButton.Hide();
+        _familyEditCaption.Hide();
         _familyShownFile = null;
+        _familyPreview.Texture = null;
         _familyReader.Clear();
         _familyReader.Hide();
     }
 
-    private bool IsCurrentFamilyFolder(RuntimeBridge bridge, object session) =>
-        IsInsideTree() && _screen.Visible && _bridge == bridge && _desktop.Folder == "family"
-        && _windows["files"].Open && ReferenceEquals(session, bridge.SessionIdentity);
+    private bool IsCurrentFamilyFolder(RuntimeBridge bridge, object session, bool visible = true) =>
+        IsInstanceValid(this) && IsInsideTree() && !IsQueuedForDeletion() && IsInstanceValid(bridge)
+        && _screen.Visible == visible && _bridge == bridge && _desktop.Folder == "family"
+        && _windows["files"].Open && !bridge.IsPhotoBookProjectionDeferred
+        && ReferenceEquals(session, _desktopSession) && ReferenceEquals(session, bridge.SessionIdentity);
 
     private void RefreshFamilyFolder(ItemList list)
     {
         if (_bridge is not { } bridge) return;
         if (bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-contact-sheet-source"))
-            AddFileRow(list, "Контактный лист · плёнка «лето»", "family:contact-sheet");
-        if (bridge.PhotoWorldFactObserved("common_marat_file_found"))
-            AddFileRow(list, FamilyMaratFileName, "family:marat-file");
-        var sheetSaved = bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-PRINT");
-        var commonPhoto = bridge.PhotoBookPhotos().FirstOrDefault(photo => photo.PhotoId == "P-COMMON");
-        var copyAcquired = commonPhoto is not null;
-        _fileStatus.Text = list.ItemCount == 0
-            ? "Семейная папка. Сохранённые снимки появятся здесь."
-            : commonPhoto?.Mounted == true
-                ? "Общий кадр уже вклеен в семейную книгу. Исходный файл остаётся здесь."
-                : bridge.HasPrintedCommonPhoto
-                    ? "Лист лежит в лотке принтера. Вклейте снимок в семейную книгу."
-                    : copyAcquired
-                        ? "Семья разрешила копию файла. Подпишите снимок в блокноте — и его можно напечатать."
-                        : bridge.PhotoWorldFactObserved("common_marat_file_found")
-                            ? "Файл «" + FamilyMaratFileName + "» найден. Копию можно сохранить только с разрешения семьи."
-                            : sheetSaved
-                                ? "Копия контактного листа сохранена в книгу. Имя нужного файла — на самом листе."
-                                : "Дважды нажмите файл, чтобы открыть его. Часть файлов ищется по имени с контактного листа.";
+            AddFileRow(list, "Контактный лист · плёнка «Лето»", "family:contact-sheet");
+        var found = HasFamilyFile(bridge, "marat-file");
+        var listed = found || bridge.IsInteractionAvailable(FamilyFrameSourceId);
+        if (listed) AddFileRow(list, FamilyMaratFileName, "family:marat-file");
+        var photos = bridge.PhotoBookPhotos();
+        var common = photos.FirstOrDefault(photo => photo.PhotoId == "P-COMMON");
+        _fileStatus.Text = common switch
+        {
+            { Mounted: true } => "Снимок в альбоме.",
+            not null when bridge.HasPrintedCommonPhoto => "Снимок в лотке принтера.",
+            not null => "Откройте кадр 12 для печати.",
+            _ when found => "Спросите у әби, можно ли взять копию.",
+            _ when photos.Any(photo => photo.PhotoId == "S-PRINT") => "Контактный лист в альбоме.",
+            _ => string.Empty
+        };
     }
 
     private void RefreshFamilyCopyAction()
     {
         if (_familyCopyButton is null || _bridge is not { } bridge) return;
-        var canSave = _desktop.Folder == "family"
-            && bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-contact-sheet-permission")
-            && !bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-PRINT");
-        _familyCopyButton.Visible = canSave;
-        _familyCopyButton.Disabled = !canSave;
+        var canSign = _desktop.Folder == "family" && _familyShownFile == "marat-file"
+            && !_familyReaderBusy && CanSignFrame(bridge);
+        _familyEditCaption.Visible = canSign;
+        if (_desktop.Folder != "family" || _familyShownFile is null)
+        {
+            _familyCopyButton.Hide();
+            return;
+        }
+        if (_familyReaderBusy) { _familyCopyButton.Disabled = true; return; }
+        if (_familyShownFile == "marat-file")
+        {
+            if (canSign)
+            {
+                var caption = bridge.PreparedCommonCaptionText();
+                var unfinished = HasUnfinishedCaption(caption);
+                _familyCopyButton.Text = unfinished ? "Напечатать снимок"
+                    : caption.Length == 0 || caption == SuggestedCaption
+                        ? $"Напечатать с подписью «{SuggestedCaption}»" : "Напечатать с моей пометкой";
+                _familyCopyButton.Disabled = _photoCaptionPending || unfinished
+                    || (caption.Length > 0 && !bridge.IsInteractionAvailable(FamilyPrintId));
+                _familyCopyButton.Show();
+                _familyEditCaption.Disabled = _photoCaptionPending;
+                _fileStatus.Text = unfinished ? "Перед печатью сохраните пометку." : string.Empty;
+                return;
+            }
+            _familyCopyButton.Text = "Әби, и тут Марата нет. Дом за речкой печатать?";
+            _familyCopyButton.Visible = CanAskForFamilyPrint(bridge);
+            if (_familyCopyButton.Visible) _fileStatus.Text = "«Черновик. Подпись не закончена»";
+            _familyCopyButton.Disabled = !_familyCopyButton.Visible;
+            return;
+        }
+        _fileStatus.Text = $"Кадр 12 · {FamilyMaratFileName}";
+        var copied = bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-PRINT");
+        var canSave = !copied && bridge.IsInteractionAvailable(FamilySheetCopyId);
+        // The sheet can be collected early. Only offer the combined action
+        // on the main route, and check the actual file gate again after saving.
+        _openFrameFromSheet = copied
+            ? HasFamilyFile(bridge, "marat-file") || bridge.IsInteractionAvailable(FamilyFrameSourceId)
+            : canSave && JournalUi.CurrentPlayerMission(bridge)?.Id == "common-contact-copy";
+        _familyCopyButton.Text = copied ? "Открыть кадр 12"
+            : _openFrameFromSheet ? "Сохранить лист и открыть кадр 12" : "Сохранить лист в альбом";
+        _familyCopyButton.Visible = canSave || _openFrameFromSheet;
+        _familyCopyButton.Disabled = !_familyCopyButton.Visible;
     }
 
     // The name comes from the contact sheet. It stays Russian until the Tatar
@@ -357,7 +420,7 @@ public partial class OldPcUi
     // to the match below without touching the folder or its rows.
     private async void RunFamilySearch()
     {
-        if (_bridge is not { } bridge || _familySearch is null) return;
+        if (_bridge is not { } bridge || _familySearch is null || _familyReaderBusy) return;
         var query = _familySearch.Text.Trim();
         if (query.Length == 0)
         {
@@ -373,9 +436,10 @@ public partial class OldPcUi
             _fileStatus.Text = $"По запросу «{query}» в семейной папке ничего не найдено. Сверьтесь с именем на контактном листе.";
             return;
         }
-        if (!bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-common-file-source"))
+        if (!HasFamilyFile(bridge, "marat-file")
+            && !bridge.IsInteractionAvailable(FamilyFrameSourceId))
         {
-            _fileStatus.Text = $"Файл «{FamilyMaratFileName}» в папке пока нет.";
+            _fileStatus.Text = "Этого файла пока нет в папке.";
             return;
         }
         await ReadFamilyFileAsync(bridge, "marat-file");
@@ -389,84 +453,139 @@ public partial class OldPcUi
 
     private async Task ReadFamilyFileAsync(RuntimeBridge bridge, string file)
     {
-        if (bridge.SessionIdentity is not { } session) return;
+        if (_familyReaderBusy || bridge.SessionIdentity is not { } session || !IsCurrentFamilyFolder(bridge, session)) return;
         var version = ++_familyReaderVersion;
         var contactSheet = file == "contact-sheet";
         if (!HasFamilyFile(bridge, file))
+        {
+            _familyReaderBusy = true;
+            _familyCopyButton.Disabled = true;
             await DispatchFamilyStepAsync(bridge, contactSheet
                 ? "urman.fullgame:interaction/pw-contact-sheet-source"
-                : "urman.fullgame:interaction/pw-common-file-source");
+                : FamilyFrameSourceId);
+            if (_familyReaderVersion != version) return;
+            _familyReaderBusy = false;
+        }
         if (!IsCurrentFamilyFolder(bridge, session) || _familyReaderVersion != version) return;
         if (!HasFamilyFile(bridge, file))
         {
+            RefreshFamilyCopyAction();
             _fileStatus.Text = "Файл не открылся — попробуйте ещё раз.";
             return;
         }
-        if (contactSheet) ShowFamilyContactSheet(bridge);
-        else ShowFamilyMaratFile(bridge);
+        if (contactSheet) ShowFamilyContactSheet();
+        else ShowFamilyMaratFile();
         RefreshFileList(false);
     }
 
-    private void ShowFamilyContactSheet(RuntimeBridge bridge)
+    private void ShowFamilyContactSheet()
     {
         _familyShownFile = "contact-sheet";
-        var saved = bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-PRINT");
-        _familyReader.Text = string.Join('\n',
-            "Контактный лист · плёнка «лето»",
-            "Семейная папка · сохранённая копия",
-            "12. Общий кадр — сохранён отдельным файлом: " + FamilyMaratFileName,
-            saved ? "Копия листа сохранена в книгу." : "Копию листа можно сохранить в книгу.",
-            "");
-        if (JournalUi.PhotoBookFrontTexture("S-PRINT") is { } front)
-        {
-            _familyReader.AddImage(front, 96f, 0f, widthUnit: RichTextLabel.ImageUnit.Percent,
-                altText: "Миниатюры семейной плёнки «лето»");
-            _familyReader.AddText("\n");
-        }
-        _familyReader.AddText(string.Join('\n',
-            "Кадры плёнки:",
-            "1–3. Двор со ставней.",
-            "4–6. Дети у мостов.",
-            "7–9. Соседский сад.",
-            "10–11. Люди у леса."));
+        const string description = "Контактный лист плёнки «Лето». Кадры 1–3 — двор со ставней. "
+            + "4–6 — дети у мостков. 7–9 — соседский сад. 10–11 — трое у заснеженного леса.";
+        _familyReader.AccessibilityName = $"{description} Кадр 12 сохранён отдельно в файле {FamilyMaratFileName}.";
+        _familyReader.SizeFlagsStretchRatio = 3f;
+        _familyPreview.Texture = JournalUi.PhotoBookFrontTexture("S-PRINT");
+        _familyReader.Text = _familyPreview.Texture is null ? description : string.Empty;
     }
 
-    private void ShowFamilyMaratFile(RuntimeBridge bridge)
+    private void ShowFamilyMaratFile()
     {
         _familyShownFile = "marat-file";
-        var commonPhoto = bridge.PhotoBookPhotos().FirstOrDefault(photo => photo.PhotoId == "P-COMMON");
-        var copyAcquired = commonPhoto is not null;
-        _familyReader.Text = string.Join('\n', new List<string>
+        const string description = "Берёзы у воды. На другом берегу, у края леса, виден дом.";
+        _familyReader.Text = string.Empty;
+        _familyReader.AccessibilityName = FamilyMaratFileName + ". " + description;
+        _familyReader.SizeFlagsStretchRatio = 3f;
+        _familyPreview.Texture = JournalUi.PhotoBookFrontTexture("P-COMMON");
+        if (_familyPreview.Texture is null) _familyReader.Text = description;
+    }
+
+    private static bool CanAskForFamilyPrint(RuntimeBridge bridge) =>
+        bridge.CurrentZoneId == "house_old_pc" && HasFamilyFile(bridge, "marat-file")
+        && !bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "P-COMMON")
+        && bridge.IsInteractionAvailable(FamilyPrintPermissionId)
+        && bridge.CanPhysicallyUseInteraction(FamilyPrintPermissionId);
+
+    private static bool CanSignFrame(RuntimeBridge bridge) =>
+        bridge.CurrentZoneId == "house_old_pc" && HasFamilyFile(bridge, "marat-file")
+        && bridge.CanPreparePhotoWorldCaption("P-COMMON");
+
+    private bool AtFamilyFrame(RuntimeBridge bridge, object session) =>
+        IsCurrentFamilyFolder(bridge, session) && _focusedWindow == "files" && _familyReader.IsVisibleInTree()
+        && _familyShownFile == "marat-file" && !_familyReaderBusy
+        && bridge.CapturePlayTimeBlocks() == RuntimeBridge.PlayTimeBlock.None;
+
+    private async Task AskForFamilyPrintAsync(RuntimeBridge bridge, object session)
+    {
+        bool AtFrame() => AtFamilyFrame(bridge, session) && CanAskForFamilyPrint(bridge);
+        if (!AtFrame() || GetTree().GetFirstNodeInGroup("dialogue_ui") is not DialogueUi dialogue) return;
+        var version = ++_familyReaderVersion;
+        _familyReaderBusy = true;
+        _familyCopyButton.Disabled = true;
+        if (_desktopDirty) PersistDesktop();
+        var requested = await DispatchFamilyStepAsync(bridge, FamilyPrintPermissionId);
+        if (version != _familyReaderVersion || !IsCurrentFamilyFolder(bridge, session)) return;
+        _familyReaderBusy = false;
+        RefreshFamilyCopyAction();
+        if (!requested || !AtFrame() || !IsInstanceValid(dialogue) || !dialogue.IsInsideTree()
+            || dialogue.IsQueuedForDeletion()) return;
+
+        // Keep the desktop intact while the conversation owns input. Only
+        // the actual reply can grant the common print, not asking or Esc.
+        _screen.Hide();
+        dialogue.OpenPrintPermission(bridge, () =>
         {
-            FamilyMaratFileName,
-            "Семейные снимки · сохранённый файл",
-            "",
-            "Общий кадр с плёнки «лето»: проём, берег и дальний дом.",
-            "На файле черновая подпись: «Черновик. Подпись не закончена».",
-            "",
-            commonPhoto?.Mounted == true
-                ? "Общий кадр уже вклеен в семейную книгу. Исходный файл сохранён."
-                : bridge.HasPrintedCommonPhoto
-                    ? "Лист лежит в лотке принтера. Вклейте снимок в семейную книгу."
-                    : copyAcquired
-                        ? "Семья разрешила копию. Составьте свою подпись в блокноте — и снимок можно напечатать."
-                        : "Копию можно сохранить только с разрешения семьи. Поговорите с әби."
+            if (version != _familyReaderVersion || !IsCurrentFamilyFolder(bridge, session, visible: false)
+                || bridge.CurrentZoneId != "house_old_pc") return;
+            _screen.Show();
+            SetPlayerModal(true);
+            RefreshFileList(false);
+            _familyReader.GrabFocus();
         });
     }
 
-    private async void SaveFamilyContactSheetCopy()
+    private void EditFrameCaption()
     {
-        if (_bridge is not { } bridge || _familyCopyButton is null) return;
-        if (bridge.SessionIdentity is not { } session) return;
-        if (!bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-contact-sheet-permission")) return;
-        var version = _familyReaderVersion;
-        _familyCopyButton.Disabled = true;
-        var saved = await DispatchFamilyStepAsync(bridge, "urman.fullgame:interaction/pw-contact-sheet-permission");
-        if (!IsCurrentFamilyFolder(bridge, session)) return;
-        if (_familyShownFile == "contact-sheet") ShowFamilyContactSheet(bridge);
-        RefreshFileList(false);
-        if (!saved && _familyReaderVersion == version && !bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-PRINT"))
-            _fileStatus.Text = "Копию сохранить не удалось — попробуйте ещё раз.";
+        if (_bridge is not { } bridge || bridge.SessionIdentity is not { } session || _photoCaptionPending
+            || !AtFamilyFrame(bridge, session) || !CanSignFrame(bridge)) return;
+        RestoreEditor(false, openCaption: true);
+        LaunchApplication("notepad");
+        if (_captionOnly) _editors["notepad"].GrabFocus();
+    }
+
+    private async void UseFamilyFile()
+    {
+        if (_bridge is not { } bridge || bridge.SessionIdentity is not { } session
+            || _familyReaderBusy || _familyCopyButton.Disabled || !_familyCopyButton.IsVisibleInTree()
+            || !IsCurrentFamilyFolder(bridge, session)) return;
+        if (_familyShownFile == "marat-file")
+        {
+            if (_familyEditCaption.Visible) await PrintCommonPhotoAsync(bridge, fromFrame: true);
+            else await AskForFamilyPrintAsync(bridge, session);
+            return;
+        }
+        if (_familyShownFile != "contact-sheet" || !HasFamilyFile(bridge, "contact-sheet")) return;
+        var openFrame = _openFrameFromSheet;
+        if (!bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-PRINT"))
+        {
+            if (!bridge.IsInteractionAvailable(FamilySheetCopyId)) return;
+            var version = ++_familyReaderVersion;
+            _familyReaderBusy = true;
+            _familyCopyButton.Disabled = true;
+            var saved = await DispatchFamilyStepAsync(bridge, FamilySheetCopyId);
+            if (_familyReaderVersion != version) return;
+            _familyReaderBusy = false;
+            if (!IsCurrentFamilyFolder(bridge, session)) return;
+            RefreshFileList(false);
+            if (!saved || !bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "S-PRINT"))
+            {
+                _fileStatus.Text = "Копию сохранить не удалось — попробуйте ещё раз.";
+                return;
+            }
+        }
+        if (openFrame && _familyReader.IsVisibleInTree() && _focusedWindow == "files"
+            && (HasFamilyFile(bridge, "marat-file") || bridge.IsInteractionAvailable(FamilyFrameSourceId)))
+            await ReadFamilyFileAsync(bridge, "marat-file");
     }
 
     private static async Task<bool> DispatchFamilyStepAsync(RuntimeBridge bridge, string interactionId)
@@ -510,6 +629,7 @@ public partial class OldPcUi
             if (note is null) return;
             if (note.RichText) _desktop.WriterId = note.Id; else _desktop.NoteId = note.Id;
             LaunchApplication(note.RichText ? "writer" : "notepad");
+            if (!note.RichText) RestoreEditor(false);
         }
         else if (selected.StartsWith("family:", StringComparison.Ordinal))
         {
@@ -542,7 +662,7 @@ public partial class OldPcUi
         note.Deleted = true;
         if (_desktop.NoteId == note.Id) _desktop.NoteId = null;
         if (_desktop.WriterId == note.Id) _desktop.WriterId = null;
-        RestoreEditor(false);
+        RestoreEditor(false, openCaption: _captionOnly);
         RestoreEditor(true);
         RefreshFileList(false);
         RefreshFileList(true);
@@ -568,7 +688,13 @@ public partial class OldPcUi
         var row = new HBoxContainer { Name = "Tools" };
         body.AddChild(row);
         DesktopButton(row, "New", "Новый", () => NewPersonalFile(rich));
-        DesktopButton(row, "Save", "Сохранить", () => { UpdatePersonalFile(rich); PersistDesktop(); });
+        void Save()
+        {
+            if (!rich && _captionOnly && _photoCaptionButton?.Visible == true)
+                PreparePhotoCaptionFromNote();
+            else { UpdatePersonalFile(rich); PersistDesktop(); }
+        }
+        DesktopButton(row, "Save", "Сохранить", Save);
         _editorNames[app] = new LineEdit { Name = "Filename", PlaceholderText = "Имя файла",
             MaxLength = 96, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         row.AddChild(_editorNames[app]);
@@ -597,13 +723,15 @@ public partial class OldPcUi
             {
                 Name = "PhotoCaptionHint",
                 Visible = false,
+                MaxLinesVisible = 2,
                 AutowrapMode = TextServer.AutowrapMode.WordSmart
             };
             body.AddChild(_photoCaptionHint);
-            _photoCaptionButton = DesktopButton(body, "PreparePhotoCaption", "Составить подпись", PreparePhotoCaptionFromNote);
+            _photoCaptionButton = DesktopButton(body, "PreparePhotoCaption", "Сохранить пометку",
+                () => PreparePhotoCaptionFromNote(suggest: true));
             _photoCaptionButton.Visible = false;
             _photoPrintButton = DesktopButton(body, "PrintPhotoCommon",
-                "Напечатать подписанный снимок для книги", PrintCommonPhotoFromNote);
+                "Напечатать снимок", PrintCommonPhotoFromNote);
             _photoPrintButton.Visible = false;
         }
         if (rich)
@@ -617,15 +745,19 @@ public partial class OldPcUi
             AutowrapMode = TextServer.AutowrapMode.WordSmart };
         body.AddChild(_editorStatuses[app]);
         RefreshPhotoCaptionAction();
-        edit.TextChanged += () => UpdatePersonalFile(rich);
+        edit.TextChanged += () =>
+        {
+            UpdatePersonalFile(rich);
+            if (!rich && !_settingEditor) RefreshCaptionDraft();
+        };
+        if (!rich) edit.TextSet += () => { if (!_settingEditor) RefreshCaptionDraft(); };
         _editorNames[app].TextChanged += _ => UpdatePersonalFile(rich);
         edit.GuiInput += input =>
         {
             if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.S } key
                 && (key.CtrlPressed || key.MetaPressed))
             {
-                UpdatePersonalFile(rich);
-                PersistDesktop();
+                Save();
                 edit.AcceptEvent();
             }
         };
@@ -644,40 +776,67 @@ public partial class OldPcUi
         if (rich) _desktop.WriterId = note.Id; else _desktop.NoteId = note.Id;
         LaunchApplication(rich ? "writer" : "notepad");
         RestoreEditor(rich);
+        if (!rich) _newCaptionSource = _photoCaptionButton?.Visible == true;
         RefreshFileList(false);
         MarkDesktopChanged();
         _editors[rich ? "writer" : "notepad"].GrabFocus();
     }
 
-    private void RestoreEditor(bool rich)
+    private void RestoreEditor(bool rich, bool openCaption = false)
     {
         var app = rich ? "writer" : "notepad";
         if (!_editors.TryGetValue(app, out var edit)) return;
         var id = rich ? _desktop.WriterId : _desktop.NoteId;
         var note = _desktop.Files.FirstOrDefault(item => item.Id == id && !item.Deleted);
+        // LaunchApplication can restore this same editor again when changing the caption.
+        // Until the note fits, its only complete copy is still in the TextEdit.
+        if (!rich && !_restoringDesktop && note is not null && ReferenceEquals(note, _notepadNote)
+            && NoteOverLimit(app, edit.Text)) return;
+        // The caption isn't a personal file. Keep NoteId intact even with all
+        // 32 slots full, and never carry a draft over to a restored session.
+        var captionOnly = !rich && (openCaption || note is null)
+            && _bridge?.CanPreparePhotoWorldCaption("P-COMMON") == true;
+        if (captionOnly && _captionOnly && !_restoringDesktop) return;
+        var resetHistory = !rich && (_captionOnly != captionOnly || _restoringDesktop);
+        if (!rich)
+        {
+            if (_restoringDesktop) _captionDraft = null;
+            else if (_captionOnly) _captionDraft = edit.Text;
+            _notepadNote = captionOnly ? null : note;
+            _captionOnly = captionOnly;
+            _newCaptionSource = false;
+        }
         _settingEditor = true;
-        edit.Text = note?.Text ?? string.Empty;
-        edit.Editable = note is not null;
-        _editorNames[app].Text = note?.Title ?? string.Empty;
-        _editorNames[app].Editable = note is not null;
-        _editorStatuses[app].Text = note is null ? "Нажмите «Новый», чтобы начать свою заметку." : "Заметка хранится на компьютере.";
+        edit.Text = captionOnly ? _captionDraft ?? _bridge!.PreparedCommonCaptionText() : note?.Text ?? string.Empty;
+        if (resetHistory) edit.ClearUndoHistory();
+        edit.Editable = note is not null || captionOnly;
+        if (!rich) edit.PlaceholderText = captionOnly ? "Добавить пометку к снимку" : string.Empty;
+        _editorNames[app].Text = captionOnly ? "Пометка к кадру 12" : note?.Title ?? string.Empty;
+        _editorNames[app].Editable = !captionOnly && note is not null;
+        _editorStatuses[app].Text = captionOnly ? string.Empty
+            : note is null ? "Нажмите «Новый», чтобы начать свою заметку." : "Заметка хранится на компьютере.";
         if (rich) _writerPreview.Text = edit.Text;
         _settingEditor = false;
+        if (!rich) RefreshCaptionDraft();
+    }
+
+    private bool NoteOverLimit(string app, string text)
+    {
+        const int limit = 32_768;
+        if (text.Length <= limit) return false;
+        _editorStatuses[app].Text = $"Заметка не сохранена. Лимит — 32 768 знаков, лишних — {text.Length - limit}.";
+        return true;
     }
 
     private void UpdatePersonalFile(bool rich)
     {
-        if (_settingEditor) return;
+        if (_settingEditor || (!rich && _captionOnly)) return;
         var app = rich ? "writer" : "notepad";
         var id = rich ? _desktop.WriterId : _desktop.NoteId;
         var note = _desktop.Files.FirstOrDefault(item => item.Id == id && !item.Deleted);
         if (note is null) return;
         var text = _editors[app].Text;
-        if (text.Length > 32768)
-        {
-            _editorStatuses[app].Text = "Заметка слишком длинная: максимум 32 768 знаков. Сократите текст, чтобы сохранить.";
-            return;
-        }
+        if (NoteOverLimit(app, text)) return;
         note.Text = text;
         var name = _editorNames[app].Text.Trim();
         if (name.Length > 0) note.Title = name;
@@ -688,7 +847,6 @@ public partial class OldPcUi
 
     private void RefreshPhotoCaptionAction()
     {
-        RefreshPhotoPrintAction();
         if (_photoCaptionButton is null || _photoCaptionHint is null) return;
         if (_photoCaptionPending && !ReferenceEquals(_photoCaptionRequestSession, _bridge?.SessionIdentity))
         {
@@ -696,29 +854,64 @@ public partial class OldPcUi
             _photoCaptionRequestSession = null;
             _photoCaptionRequestVersion++;
         }
-        var isPhotoWorlds = _bridge?.IsPhotoWorldsCampaign == true;
-        _photoCaptionButton.Visible = isPhotoWorlds;
-        _photoCaptionHint.Visible = isPhotoWorlds;
-        if (!isPhotoWorlds) return;
-
-        var ready = _bridge!.CanPreparePhotoWorldCaption("P-COMMON");
+        RefreshPhotoPrintAction();
+        var ready = _bridge?.CanPreparePhotoWorldCaption("P-COMMON") == true;
+        _photoCaptionButton.Visible = _photoCaptionHint.Visible = ready;
         _photoCaptionButton.Disabled = _photoCaptionPending || !ready || !_editors["notepad"].Editable;
-        _photoCaptionHint.Text = _bridge.PhotoBookPhotos().Any(photo => photo.PhotoId == "P-COMMON" && photo.Mounted)
-            ? "Снимок уже вклеен в семейную книгу. Исходный файл и подпись сохранены."
-            : _bridge.HasPrintedCommonPhoto
-                ? "Лист лежит в лотке принтера. Вклейте снимок в семейную книгу."
-                : ready
-                    ? "Разрешённый файл Марата найден. Составь собственную подпись; бумажный отпечаток можно будет напечатать отдельно."
-                    : "Подпись откроется после получения разрешённого файла Марата.";
+        if (!ready) return;
+        var caption = _bridge!.PreparedCommonCaptionText();
+        _photoCaptionHint.TooltipText = RuntimeBridge.CommonPrintLabel(caption);
+        _photoCaptionHint.Text = caption.Length == 0 ? $"{SuggestedCaption} · пометка до 280 знаков"
+            : _photoCaptionHint.TooltipText;
+        RefreshCaptionDraft();
     }
 
-    private async void PreparePhotoCaptionFromNote()
+    // Only a newly created note can supply its text directly. Reopening an
+    // existing note always offers the separate draft, never its private text.
+    private bool CanUseNewNoteAsCaption => _newCaptionSource && _editors["notepad"].Text.Length is > 0 and <= 280;
+
+    private bool HasUnfinishedCaption(string saved) =>
+        (_captionOnly ? _editors["notepad"].Text : _captionDraft) is { } draft && draft != saved;
+
+    private void RefreshCaptionDraft()
     {
-        if (_bridge is not { } bridge || _photoCaptionButton is null) return;
-        var caption = _editors["notepad"].Text;
+        if (_familyShownFile == "marat-file") RefreshFamilyCopyAction();
+        if (_photoCaptionButton is not { Visible: true } button) return;
+        var editor = _editors["notepad"];
+        button.Text = (_captionOnly && editor.Text.Length > 0) || CanUseNewNoteAsCaption
+            ? "Сохранить пометку" : "Добавить пометку";
+        // A personal note may be unrelated to the saved caption. Only the
+        // dedicated caption draft has to match the paper before printing.
+        if (_photoPrintButton is { Visible: true } print)
+        {
+            var changed = _bridge is { } bridge && HasUnfinishedCaption(bridge.PreparedCommonCaptionText());
+            print.Disabled = _photoCaptionPending || changed;
+            if (_captionOnly && !_photoCaptionPending)
+                _editorStatuses["notepad"].Text = changed ? "Перед печатью сохраните пометку." : string.Empty;
+        }
+    }
+
+    private async void PreparePhotoCaptionFromNote(bool suggest = false)
+    {
+        if (_bridge is not { } bridge || _photoCaptionButton is not { Disabled: false }
+            || _photoCaptionPending || !bridge.CanPreparePhotoWorldCaption("P-COMMON")) return;
+        var editor = _editors["notepad"];
+        var openDraft = !_captionOnly && !CanUseNewNoteAsCaption;
+        if (openDraft)
+        {
+            if (!suggest) return;
+            RestoreEditor(false, openCaption: true);
+            if (!_captionOnly) return;
+        }
+        if (suggest && _captionOnly && (openDraft || editor.Text.Length == 0))
+        {
+            editor.GrabFocus();
+            return;
+        }
+        var caption = editor.Text;
         if (string.IsNullOrWhiteSpace(caption) || caption.Length > 280)
         {
-            _editorStatuses["notepad"].Text = "Введите подпись длиной от 1 до 280 знаков.";
+            _editorStatuses["notepad"].Text = "В пометке должно быть от 1 до 280 знаков.";
             return;
         }
 
@@ -730,36 +923,30 @@ public partial class OldPcUi
         _photoCaptionPending = true;
         _photoCaptionButton.Disabled = true;
         RefreshPhotoCaptionAction();
-        bool prepared;
-        try
-        {
-            prepared = await bridge.PreparePhotoWorldCaptionAsync("P-COMMON", caption);
-        }
-        catch (Exception error)
-        {
-            if (!IsCurrentPhotoCaptionRequest(bridge, session, version)) return;
-            _photoCaptionPending = false;
-            _photoCaptionRequestSession = null;
-            _editorStatuses["notepad"].Text = "Не удалось сохранить подпись. Текст остался в заметке — попробуй ещё раз.";
-            GD.PushWarning("PhotoWorlds caption submission failed: " + error.Message);
-            RefreshPhotoCaptionAction();
-            return;
-        }
-
+        var prepared = await SaveCommonCaptionAsync(bridge, caption);
         if (!IsCurrentPhotoCaptionRequest(bridge, session, version)) return;
         _photoCaptionPending = false;
         _photoCaptionRequestSession = null;
         if (!prepared)
         {
-            _editorStatuses["notepad"].Text = "Подпись не принята. Проверь, что копия получена, и попробуй снова.";
             RefreshPhotoCaptionAction();
+            _editorStatuses["notepad"].Text = "Не удалось сохранить пометку. Попробуйте ещё раз.";
             return;
         }
 
-        _editorStatuses["notepad"].Text = bridge.HasPrintedCommonPhoto
-            ? "Подпись сохранена отдельно от исходного файла Марата."
-            : "Подпись сохранена отдельно от исходного файла Марата. Её можно напечатать позднее.";
+        _captionDraft = caption;
+        _editorStatuses["notepad"].Text = "Пометка сохранена.";
         RefreshPhotoCaptionAction();
+    }
+
+    private static async Task<bool> SaveCommonCaptionAsync(RuntimeBridge bridge, string caption)
+    {
+        try { return await bridge.PreparePhotoWorldCaptionAsync("P-COMMON", caption); }
+        catch (Exception error)
+        {
+            GD.PushWarning("PhotoWorlds caption submission failed: " + error.Message);
+            return false;
+        }
     }
 
     private bool IsCurrentPhotoCaptionRequest(RuntimeBridge bridge, object? session, long version) =>
@@ -779,14 +966,14 @@ public partial class OldPcUi
             return;
         }
         var printed = bridge.HasPrintedCommonPhoto;
-        var available = bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-print-common-photo");
+        var available = bridge.IsInteractionAvailable(FamilyPrintId);
         _photoPrintButton.Visible = available && !printed;
-        _photoPrintButton.Disabled = printed || !available;
+        _photoPrintButton.Disabled = _photoCaptionPending || printed || !available;
     }
 
     private async void PrintCommonPhotoFromNote()
     {
-        if (_bridge is not { } bridge || _photoPrintButton is null) return;
+        if (_bridge is not { } bridge || _photoPrintButton is not { Disabled: false } || _photoCaptionPending) return;
         if (bridge.HasPrintedCommonPhoto)
         {
             RefreshPhotoPrintAction();
@@ -795,19 +982,55 @@ public partial class OldPcUi
                 : "Лист уже лежит в лотке принтера. Вклейте снимок в семейную книгу.";
             return;
         }
-        if (!bridge.IsInteractionAvailable("urman.fullgame:interaction/pw-print-common-photo"))
+        await PrintCommonPhotoAsync(bridge, fromFrame: false);
+    }
+
+    private async Task PrintCommonPhotoAsync(RuntimeBridge bridge, bool fromFrame)
+    {
+        if (_photoCaptionPending || bridge.SessionIdentity is not { } session || bridge.HasPrintedCommonPhoto) return;
+        if (fromFrame && (!AtFamilyFrame(bridge, session) || !CanSignFrame(bridge))) return;
+        var caption = bridge.PreparedCommonCaptionText();
+        if (HasUnfinishedCaption(caption)) return;
+        if (_desktopDirty) PersistDesktop();
+        var reader = _familyReaderVersion;
+        var version = ++_photoCaptionRequestVersion;
+        _photoCaptionRequestSession = session;
+        _photoCaptionPending = true;
+        RefreshPhotoCaptionAction();
+        bool Current() => version == _photoCaptionRequestVersion && (fromFrame
+            ? reader == _familyReaderVersion && AtFamilyFrame(bridge, session)
+            : IsCurrentPhotoCaptionRequest(bridge, session, version));
+        var message = "Сначала сохраните пометку.";
+        try
         {
-            _editorStatuses["notepad"].Text = "Печать откроется после собственной подписи и разрешённого файла.";
-            return;
+            // Only the explicit print button under the photo offers the default.
+            // Never copy text from the personal note that might be open behind it.
+            if (fromFrame && caption.Length == 0)
+            {
+                var saved = await SaveCommonCaptionAsync(bridge, SuggestedCaption);
+                message = "Не удалось сохранить подпись. Попробуйте ещё раз.";
+                if (!saved || version != _photoCaptionRequestVersion || _bridge != bridge
+                    || !ReferenceEquals(session, bridge.SessionIdentity)
+                    || bridge.PreparedCommonCaptionText() != SuggestedCaption || HasUnfinishedCaption(string.Empty)) return;
+                _captionDraft = caption = SuggestedCaption;
+                if (_captionOnly) _editors["notepad"].Text = caption;
+            }
+            if (!Current() || string.IsNullOrWhiteSpace(caption) || caption.Length > 280) return;
+            message = "Напечатать не удалось — попробуйте ещё раз.";
+            if (!bridge.IsInteractionAvailable(FamilyPrintId)) return;
+            var printed = await DispatchFamilyStepAsync(bridge, FamilyPrintId);
+            if (printed && Current() && bridge.HasPrintedCommonPhoto) message = "Снимок в лотке принтера.";
         }
-        var session = bridge.SessionIdentity;
-        _photoPrintButton.Disabled = true;
-        var printed = await DispatchFamilyStepAsync(bridge, "urman.fullgame:interaction/pw-print-common-photo");
-        if (!IsInsideTree() || _bridge != bridge || !ReferenceEquals(session, bridge.SessionIdentity)) return;
-        RefreshPhotoPrintAction();
-        _editorStatuses["notepad"].Text = printed && bridge.HasPrintedCommonPhoto
-            ? "Лист лежит в лотке принтера. Вклейте снимок в семейную книгу."
-            : "Напечатать не удалось — попробуйте ещё раз.";
+        finally
+        {
+            if (version == _photoCaptionRequestVersion && IsInsideTree() && _screen.Visible && _bridge == bridge)
+            {
+                _photoCaptionPending = false;
+                _photoCaptionRequestSession = null;
+                RefreshPhotoCaptionAction();
+                if (Current()) (fromFrame ? _fileStatus : _editorStatuses["notepad"]).Text = message;
+            }
+        }
     }
 
     private void FormatSelection(string open, string? close = null)

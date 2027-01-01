@@ -89,8 +89,8 @@ public partial class JournalUi
             var border = _photoBookComparisonPhotoColumn.Visible ? 7f : 14f;
             var loose = print == _photoBookFrontImage && (_loosePrint || _photoBookPlacementTween is not null);
             DrawAlbumMount(print, bounds, border, loose);
-            if (loose || print != _photoBookFrontImage || _photoBookComparisonPhotoColumn.Visible
-                || string.IsNullOrWhiteSpace(_albumInscription)) return;
+            if ((loose && _photoBookSelectedId != "P-COMMON") || print != _photoBookFrontImage
+                || _photoBookComparisonPhotoColumn.Visible || string.IsNullOrWhiteSpace(_albumInscription)) return;
             var font = _accessibility.HighContrast ? UrmanUiTheme.BodyBoldFont : UrmanUiTheme.HandFont;
             var px = Mathf.RoundToInt((_accessibility.HighContrast ? 29 : 43)
                 * Mathf.Clamp((float)_accessibility.TextScale, .8f, 1.6f));

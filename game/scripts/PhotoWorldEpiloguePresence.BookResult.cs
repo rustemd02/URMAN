@@ -91,7 +91,7 @@ public partial class PhotoWorldEpiloguePresence
         _resultBookTarget = new InteractionTarget
         {
             Name = "FamilyBookResultTarget", InteractionId = FamilyTalkInteractionId,
-            Prompt = "Открыть итоговый разворот", Position = new(0f, top + .035f, 0f),
+            Prompt = "Посмотреть семейный снимок", Position = new(0f, top + .035f, 0f),
             CollisionLayer = 4u, CollisionMask = 0u
         };
         _resultBookTarget.ConfigureRayOnly();

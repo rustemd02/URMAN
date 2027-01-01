@@ -4,7 +4,7 @@ namespace Urman.Godot;
 
 /// <summary>
 /// Close-range tooling for Mansur's desktop. Coordinates in mm, measured from
-/// the tablecloth below the CRT. Keep the imported nodes (including the movable
+/// the writing desk below the CRT. Keep the imported nodes (including the movable
 /// keyboard), their pivots, LOD ranges and ownership. No new collision objects.
 /// </summary>
 internal static class BabaiComputer
@@ -27,11 +27,9 @@ internal static class BabaiComputer
     public static void Install(Node3D oldPc)
     {
         var zone = oldPc.GetParent<Node3D>();
-        // The tea tray starts at X=.520. Leave the entire cable (outermost
-        // point .644) on the cloth and out of the tray and its tea parcel.
-        const float shift = -.16f;
-        oldPc.Position += Vector3.Right * shift;
-        var desk = StyleBenchmarkInteriorFactory.PcAnchor with { X = shift, Y = .894f };
+        // The interaction targets are fitted to these same meshes after baking.
+        var desk = new Transform3D(StyleBenchmarkInteriorFactory.PcBasis.Scaled(Vector3.One * .001f),
+            StyleBenchmarkInteriorFactory.OnPcDesk(0, 0, -.08f));
         var finish = new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true,
             Roughness = .62f, MetallicSpecular = .29f };
 
@@ -39,8 +37,7 @@ internal static class BabaiComputer
         {
             var tooling = new Press();
             form(tooling);
-            var toPart = part.GlobalTransform.AffineInverse() * zone.GlobalTransform *
-                new Transform3D(Basis.FromScale(Vector3.One * .001f), desk);
+            var toPart = part.GlobalTransform.AffineInverse() * zone.GlobalTransform * desk;
             part.Mesh = tooling.Bake(toPart);
             part.MaterialOverride = material ?? finish;
         }
@@ -61,13 +58,8 @@ internal static class BabaiComputer
         var accessories = new MeshInstance3D { Name = "DesktopAudioAndLeads",
             VisibilityRangeEnd = 8, VisibilityRangeEndMargin = 1 };
         oldPc.AddChild(accessories);
-        Replace(accessories, DesktopAudio);
+        Replace(accessories, p => { DesktopAudio(p); Mouse(p); });
         accessories.SetMeta("visualOnly", true);
-        if (zone.GetNodeOrNull<MeshInstance3D>("Mouse") is { } mouse)
-        {
-            mouse.Scale = Vector3.One;
-            Replace(mouse, Mouse);
-        }
     }
 
     private static void Monitor(Press p)
@@ -438,7 +430,6 @@ internal static class BabaiComputer
     private static void Mouse(Press p)
     {
         p.Up();
-        // Front edge at Z = -2.235, clear of the album starting at -2.2125.
         p.Slab(454,-335,0,257,220,4,19,Ink);
         p.Slab(454,-335,4,253,216,2,18,Teal);
         p.Slab(454,-335,6,244,207,1,16,"355563");

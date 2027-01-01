@@ -47,8 +47,8 @@ public partial class RuntimeBridge
             "PW_FOREST_ENTRY" => "на опушку у трёх стволов",
             "PW_RIVER_ENTRY" => "на берег к старым мосткам",
             "PW_HOME_PHOTO_ENTRY" => "во двор семейного дома",
-            "PW_COMMON_ENTRY" => "на берег к месту общего снимка",
-            "PW_CELLAR_ENTRY" => "к двери сухих сеней",
+            "PW_COMMON_ENTRY" => "на берег к старым мосткам",
+            "PW_CELLAR_ENTRY" => "к крыльцу",
             "PW_HOME_TABLE" => "к столу в семейном доме",
             _ => null
         };
@@ -63,6 +63,21 @@ public partial class RuntimeBridge
         "urman.fullgame:scene/pw-cellar" => PhotoBookCellarReturnInteractionId,
         _ => null
     };
+
+    private bool ShouldUseCompletedW04BankReturn(JsonElement? visit)
+    {
+        if (CurrentPhotoBookReturnInteractionId != PhotoBookCommonReturnInteractionId
+            || visit is not { } active
+            || active.GetProperty("worldId").GetString() != "W04"
+            || !active.TryGetProperty("worldCompletedOnEntry", out var completedOnEntry)
+            || completedOnEntry.ValueKind != JsonValueKind.False)
+            return false;
+
+        // The first completed common-photo return should enter the authored C08
+        // bank scene directly. Legacy and calm-revisit visits retain the ticket
+        // return to home and cannot replay this first route.
+        return IsInteractionAvailable("urman.fullgame:interaction/pw-common-return");
+    }
 
     private static string? PhotoVisitWorldForInteraction(string interactionId) => interactionId switch
     {
@@ -170,20 +185,61 @@ public partial class RuntimeBridge
         if (!CanReturnFromPhotoBook(out _) || SessionIdentity is not { } session
             || CurrentPhotoBookReturnInteractionId is not { } returnId)
             return PhotoBookReturnOutcome.Failed;
+        var completedW04BankReturn = ShouldUseCompletedW04BankReturn(ActivePhotoVisit());
         _photoBookBusySession = session;
         try
         {
             if (!await DispatchInteractionAsync(returnId)
                 || !ReferenceEquals(session, SessionIdentity) || _loadingSlot || _loadPreparing
-                || ActiveSceneId != "urman.fullgame:scene/pw-home")
+                || ActiveSceneId != (completedW04BankReturn
+                    ? "urman.fullgame:scene/pw-bank-approach"
+                    : "urman.fullgame:scene/pw-home"))
                 return PhotoBookReturnOutcome.Failed;
 
-            return await CompletePhotoBookHomeReturnAsync(session);
+            return completedW04BankReturn
+                ? await CompletePhotoBookBankReturnAsync(session)
+                : await CompletePhotoBookHomeReturnAsync(session);
         }
         finally
         {
             if (ReferenceEquals(_photoBookBusySession, session)) _photoBookBusySession = null;
         }
+    }
+
+    private async Task<PhotoBookReturnOutcome> CompletePhotoBookBankReturnAsync(RuntimeKernel session)
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!IsInsideTree() || IsQueuedForDeletion() || _loadingSlot || _loadPreparing
+            || !ReferenceEquals(session, SessionIdentity)
+            || ActiveSceneId != "urman.fullgame:scene/pw-bank-approach")
+            return PhotoBookReturnOutcome.Failed;
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!IsInsideTree() || IsQueuedForDeletion() || _loadingSlot || _loadPreparing
+            || !ReferenceEquals(session, SessionIdentity)
+            || ActiveSceneId != "urman.fullgame:scene/pw-bank-approach"
+            || GetTree().GetFirstNodeInGroup("zone_manager") is not Main { ConnectedWorld: { } world }
+            || world.ActiveZoneId != "village_day"
+            || CurrentZoneId != "village_day" || CurrentSpawnPointId != "pw-bank-approach"
+            || FindPlayer() is not { SessionTransitionActive: false } player
+            || !player.CanStandAt(player.GlobalPosition))
+            return PhotoBookReturnOutcome.Failed;
+
+        var checkpointSaved = false;
+        try
+        {
+            checkpointSaved = await SaveCheckpointAsync(force: true);
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"Photo book bank-return checkpoint failed: {exception.GetType().Name}");
+        }
+
+        if (!ReferenceEquals(session, SessionIdentity) || _loadingSlot || _loadPreparing
+            || ActiveSceneId != "urman.fullgame:scene/pw-bank-approach")
+            return PhotoBookReturnOutcome.Failed;
+        return checkpointSaved
+            ? PhotoBookReturnOutcome.ReturnedAndSaved
+            : PhotoBookReturnOutcome.ReturnedSaveFailed;
     }
 
     private async Task<PhotoBookReturnOutcome> CompletePhotoBookHomeReturnAsync(RuntimeKernel session)
@@ -221,7 +277,10 @@ public partial class RuntimeBridge
             : PhotoBookReturnOutcome.ReturnedSaveFailed;
     }
 
-    internal bool CanEnterPhotoBookCellar(out string reason) => CanEnterPhotoBookPhoto("P-CELLAR", out reason);
+    internal bool AtUnfinishedCellarEntry() =>
+        !IsCompletedPhotoBookEntry(PhotoBookCellarEntryInteractionId)
+        && IsInteractionAvailable(PhotoBookCellarEntryInteractionId)
+        && CanEnterPhotoBookPhoto("P-CELLAR", out _);
     internal Task<bool> EnterPhotoBookCellarAsync() => EnterPhotoBookPhotoAsync("P-CELLAR");
     internal bool CanEnterPhotoBookForest(out string reason) => CanEnterPhotoBookPhoto("P-FOREST", out reason);
     internal Task<bool> EnterPhotoBookForestAsync() => EnterPhotoBookPhotoAsync("P-FOREST");
@@ -239,7 +298,7 @@ public partial class RuntimeBridge
         {
             var state = session.SelectState();
             reason = photoId == "P-CELLAR"
-                ? "Получите разрешённый снимок подполья и семейный комментарий, затем вклейте снимок в книгу."
+                ? "Покажите әби оба снимка из ящика и вклейте в книгу снимок сеней."
                 : !BookReceived(state)
                 ? "Примите семейную книгу у Гөлсинә."
                 : photoId == "P-FOREST" && !PhotoFlag(state, "P-FOREST", "mounted")
@@ -278,9 +337,11 @@ public partial class RuntimeBridge
         var cellarOrigin = originAnchor == "PW_CELLAR_ENTRY";
         var hasSchoolCopy = forestOrigin && PhotoFlag(_kernel.SelectState(), "S-SCHOOL", "acquired");
         var returnToOrigin = hasSchoolCopy ? "Вернитесь к опушке у трёх стволов со снимка."
-            : cellarOrigin ? "Вернитесь к двери сухих сеней семейного дома."
-                : houseOrigin ? "Вернитесь во двор семейного дома к наружному окну со снимка."
-                    : commonOrigin ? "Вернитесь к месту общего снимка у берега и найдите три ориентира."
+            : cellarOrigin ? "Встаньте у крыльца во дворе и посмотрите на дверь."
+                : houseOrigin ? "Вернитесь во двор к окну с геранью."
+                    : commonOrigin ? IsInteractionAvailable("urman.fullgame:interaction/pw-alsu-before-w04-talk")
+                        ? "Покажите Алсу этот снимок."
+                        : "У старых мостков повернитесь к воде и откройте снимок."
                         : riverOrigin ? "Подойдите к трём сваям на берегу."
                             : "Вернитесь к домашнему столу с книгой.";
         var world = GetTree().GetFirstNodeInGroup("act1_connected_world") as Act1ConnectedWorld;
@@ -307,10 +368,10 @@ public partial class RuntimeBridge
                 || !target.IsVisibleInTree() || target.InteractionId != interactionId)
                 return returnToOrigin;
             anchor = outdoorAnchor;
-            if (riverOrigin)
+            if (riverOrigin || commonOrigin)
             {
                 if (target.GetParent() is not PhotoBankApproachPresence river
-                    || !river.TryGetRiverPhotoEntryFrame(out var riverStance, out var piles)
+                    || !river.TryGetBankPhotoEntryFrame(commonOrigin, out var riverStance, out var piles)
                     || !ReferenceEquals(riverStance, outdoorAnchor))
                     return returnToOrigin;
                 facingPoint = piles.GlobalPosition;
@@ -353,23 +414,29 @@ public partial class RuntimeBridge
             ? !Main.TryGetPhotoReturnStance(player, originAnchor, anchor, out _)
             : !player.IsOnFloor() || !player.CanStandAt(player.GlobalPosition))
             return forestOrigin ? "Встаньте на свободное место у трёх стволов на опушке."
-                : cellarOrigin ? "Встаньте на свободное место перед дверью сухих сеней."
-                    : houseOrigin ? "Встаньте на свободное место во дворе у наружного окна семейного дома."
-                        : commonOrigin ? "Встаньте на свободное место у точки общего снимка на берегу."
+                : cellarOrigin ? "Встаньте перед нижней ступенькой крыльца."
+                    : houseOrigin ? "Встаньте во дворе перед окном с геранью."
+                        : commonOrigin ? "Встаньте на тропе у старых мостков."
                             : riverOrigin ? "Встаньте на берегу возле трёх свай."
                                 : "Встаньте на свободное место у домашнего стола.";
         if (outOfReach) return forestOrigin
             ? "Подойдите ближе к трём стволам на опушке."
-            : cellarOrigin ? "Подойдите ближе к двери сухих сеней семейного дома."
-                : houseOrigin ? "Подойдите ближе к наружному окну семейного дома со стороны двора."
-                    : commonOrigin ? "Подойдите ближе к месту общего снимка у берега."
+            : cellarOrigin ? "Подойдите к крыльцу со стороны двора."
+                : houseOrigin ? "Подойдите к окну с геранью со стороны двора."
+                    : commonOrigin ? returnToOrigin
                         : riverOrigin ? "Подойдите ближе к трём сваям на берегу."
                             : "Подойдите ближе к домашнему столу с книгой.";
-        if (!revisit && !IsFacingPhotoBookEntry(player, facingPoint ?? anchor.GlobalPosition))
+        // The print rests at the right edge. Players can put it down from
+        // the whole clear surface and read it there without turning again.
+        if (!revisit && !IsFacingPhotoBookEntry(player, facingPoint ?? anchor.GlobalPosition)
+            && !(originAnchor == "PW_HOME_TABLE" && interactionId == PhotoBookForestEntryInteractionId
+                && anchor.GetParent()?.GetNodeOrNull<CollisionShape3D>("PhotoWorldFamilyBookTarget/OpenTablecloth") is { } cloth
+                && player.WithinInteractionReach(cloth.GlobalPosition, .12f)
+                && IsFacingPhotoBookEntry(player, cloth.GlobalPosition)))
             return forestOrigin ? "Закройте альбом и повернитесь к трём стволам на опушке."
-                : cellarOrigin ? "Закройте альбом и повернитесь к двери сухих сеней."
-                    : houseOrigin ? "Закройте альбом и повернитесь к наружному окну семейного дома."
-                        : commonOrigin ? "Закройте альбом и повернитесь к месту общего снимка у берега."
+                : cellarOrigin ? "Закройте альбом и повернитесь к входной двери."
+                    : houseOrigin ? "Повернитесь к окну с геранью у крыльца."
+                        : commonOrigin ? "Повернитесь к воде у старых мостков."
                             : riverOrigin ? "Закройте альбом и повернитесь к старой свае у мостков."
                                 : "Закройте альбом и повернитесь к домашнему столу с книгой.";
         return null;
@@ -413,6 +480,8 @@ public partial class RuntimeBridge
     internal bool CanShowFamilyBookOnTable => !_loadingSlot && !_loadPreparing
         && _content.HasPhotoWorlds && SessionIdentity is { } session
         && !BookReceived(session.SelectState());
+
+    internal const string PhotographerWindowDescription = "У открытой голубой ставни висит светлая ткань с красными полосками.";
 
     internal sealed record PhotoBookPhoto(
         string PhotoId,
@@ -498,8 +567,9 @@ public partial class RuntimeBridge
                 && startNode != entryNode;
             var photo = new PhotoBookPhoto(
                 definition.Id,
-                string.IsNullOrWhiteSpace(definition.Title) ? "Найденный снимок" : definition.Title.Trim(),
-                definition.FrontBrief,
+                definition.Id == "S-PHOTOGRAPHER" ? "У окна" :
+                    string.IsNullOrWhiteSpace(definition.Title) ? "Найденный снимок" : definition.Title.Trim(),
+                definition.Id == "S-PHOTOGRAPHER" ? PhotographerWindowDescription : definition.FrontBrief,
                 definition.BackTextRu,
                 backRead,
                 mounted)

@@ -181,14 +181,15 @@ public partial class RuntimeBridge
     public IReadOnlyList<ResolvedJournalEntry> NotebookPeople()
     {
         if (_kernel is null) return [];
-        var found = new Dictionary<string, (string Dialogue, string Node)>(StringComparer.Ordinal);
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
         var props = SelectWorldProps();
         foreach (var prop in props.EnumerateObject())
         {
             if (!prop.Name.StartsWith("notebook/person/", StringComparison.Ordinal)
                 || !prop.Value.TryGetProperty("dialogueId", out var dialogue)
                 || !prop.Value.TryGetProperty("nodeId", out var node)) continue;
-            found.TryAdd(prop.Name["notebook/person/".Length..], (dialogue.GetString()!, node.GetString()!));
+            var first = _content.RequireDialogue(dialogue.GetString()!).Nodes[node.GetString()!];
+            found.TryAdd(prop.Name["notebook/person/".Length..], ResolveText(first.TextId));
         }
         // Old saves already contain actual answered lines. Project those without
         // migrating them into a second conversation log or granting new knowledge.
@@ -199,14 +200,28 @@ public partial class RuntimeBridge
             var dialogueId = row.GetProperty("dialogueId").GetString()!;
             var nodeId = row.GetProperty("nodeId").GetString()!;
             if (!_content.RequireDialogue(dialogueId).Nodes.TryGetValue(nodeId, out var node)) continue;
-            if (node.SpeakerRole is not ("aidar" or "narrator" or "")) found.TryAdd(node.SpeakerRole, (dialogueId, nodeId));
+            var role = node.SpeakerRole;
+            if (role is "aidar" or "narrator" or "") continue;
+            // Keep the first encounter until a saved reply gives Aidar something more specific.
+            var memory = (dialogueId, row.TryGetProperty("choiceId", out var choice) ? choice.GetString() : null) switch
+            {
+                (ShuraleAnswerDialogue, "d07-02") =>
+                    "Шурале стоял за спиной у фотографа. Вот на кого смотрели все трое.",
+                ("urman.fullgame:dialogue/pw-gulsina-author", "record-authorship") =>
+                    "«Ты мне в прошлый раз полголовы срезал. Дай-ка сюда». Так әби и сняла пустой стул.",
+                ("urman.fullgame:dialogue/pw-mansur-film", "marat" or "river") =>
+                    "Бабай хранит Маратову плёнку на компьютере, в «Семейных снимках».",
+                (PhotoBankApproachPresence.AlsuBeforeW04DialogueId, "agree_to_show_view") =>
+                    "Обещал Алсу снять наш дом с холма за рекой.",
+                (PhotoBankApproachPresence.AlsuLeafDialogueId, "return-together") => ResolveText(node.TextId),
+                ("urman.fullgame:dialogue/pw-home-epilogue", "leave-open") => ResolveText(node.TextId),
+                _ => null
+            };
+            if (memory is not null) found[role] = memory;
+            else if (!found.ContainsKey(role)) found.Add(role, ResolveText(node.TextId));
         }
-        return found.Select(pair =>
-        {
-            var node = _content.RequireDialogue(pair.Value.Dialogue).Nodes[pair.Value.Node];
-            return new ResolvedJournalEntry("notebook/person/" + pair.Key, "notebook/person/" + pair.Key,
-                DialogueUi.SpeakerName(pair.Key), "Из нашего разговора:\n\n" + ResolveText(node.TextId), "Личный разговор");
-        }).ToArray();
+        return found.Select(pair => new ResolvedJournalEntry("notebook/person/" + pair.Key, "notebook/person/" + pair.Key,
+            DialogueUi.SpeakerName(pair.Key), pair.Value, "Личный разговор")).ToArray();
     }
 
     /// <summary>
@@ -243,41 +258,29 @@ public partial class RuntimeBridge
         static (string Title, string Text)? Observation(string fact, string source) => (fact, source) switch
         {
             ("forest_camera_back_seen", "urman.fullgame:interaction/pw-forest-group") =>
-                ("У трёх стволов", "Узнал раздвоенную берёзу и жердь с нашего снимка."),
-            ("prologue_branch_moved", "urman.fullgame:interaction/pw-forest-branch-move") =>
-                ("Ветка на тропе", "Отвёл ветку и уложил её на корни."),
+                ("У трёх стволов", "Из леса видны и жердь, и корень справа, как на снимке. Все трое смотрят мимо объектива."),
             ("forest_beyond_frame_seen", "urman.fullgame:interaction/pw-forest-photographer") =>
-                ("За поворотом", "Оглянулся. Те же три ствола с другой стороны."),
+                ("За поворотом", "За поваленной сосной тропа идёт дальше. На снимке этого уже не видно."),
             ("forest_shurale_instructions_heard", "urman.fullgame:interaction/pw-forest-shurale") =>
                 ("У корня", "Шурале держал ветку. Ремень сумки зацепился за корень."),
             ("forest_encounter_resolved", "urman.fullgame:interaction/pw-forest-bag-release") =>
-                ("Старая сумка", "Снял петлю с корня и положил сумку рядом."),
+                ("Старая сумка", "Ремень освободил. Сумку оставил возле корня."),
             ("water_reflection_relation_seen", reflectionSourceId) =>
                 ("Отражение у мостков", sketchDescription),
-            ("water_reed_opened", "urman.fullgame:interaction/pw-water-bypass") =>
-                ("За камышом", "Раздвинул камыш, а там проход."),
             ("water_old_approach_seen", "urman.fullgame:interaction/pw-water-old-approach") =>
-                ("Старый спуск", "За мостками нашёл ещё один спуск к воде."),
+                ("Старый спуск", "За камышом ещё один спуск к воде. С мостков его не видно."),
             ("water_encounter_resolved", "urman.fullgame:interaction/pw-water-encounter") =>
-                ("Дальние мостки", "Положил дощечку обратно на оба упора."),
+                ("Дальние мостки", "Приподнял доску. Когда я поднял голову, у мостков стояла женщина. По пояс в воде."),
             ("water_damp_print", "urman.fullgame:interaction/pw-water-damp-print") =>
                 ("Снимок мостков", "Уголок фотографии отсырел."),
-            ("house_shutter_opened", "urman.fullgame:interaction/pw-house-shutter") =>
-                ("Ставня на веранде", "Ставню заедало, но я её открыл."),
-            ("house_door_left_seen", "urman.fullgame:interaction/pw-house-door-left") =>
-                ("Дверь в сад", "Посмотрел на двор со стороны сада."),
-            ("house_door_right_seen", "urman.fullgame:interaction/pw-house-door-right") =>
-                ("Дверь у окна", "Посмотрел на двор из двери у окна."),
             ("house_two_views_seen", "urman.fullgame:interaction/pw-house-two-views") =>
-                ("Два проёма", "Из каждой двери наш двор выглядит по-разному."),
+                ("Стул под яблоней", "От белой калитки яблоня слева от стула, как на снимке."),
             ("house_camera_position_seen", "urman.fullgame:interaction/pw-house-camera-position") =>
-                ("Место у окна", "Отсюда двор выглядит как на снимке."),
-            ("cloth_cleared", "urman.fullgame:interaction/pw-house-cloth") =>
-                ("Ткань на окне", "Снял ткань с окна и положил на столик."),
+                ("Стул под яблоней", "У забора висит фотоаппарат. Кто должен был сесть на стул под яблоней?"),
             ("house_frame_seen", "urman.fullgame:interaction/pw-house-frame") =>
-                ("Карандашом на рамке", "«Ткань приподними, а то крючок вырвешь»."),
+                ("Зарубка на раме", "Рядом вырезана буква «М»."),
             ("house_note_comparison_recorded", "urman.fullgame:interaction/pw-house-note-comparison") =>
-                ("На рамке и на обороте снимка", "Әби говорит, обе пометы про одну ставню. Ткань цеплялась за крючок. Про фотографа ни слова."),
+                ("Буква «М»", "А я про Мансура бабая даже не подумал."),
             _ => null
         };
 
@@ -315,6 +318,12 @@ public partial class RuntimeBridge
             }
         }
 
+        // The answer replaces the question here. Journal comparisons still
+        // use the original sources, and the saved facts stay independent.
+        if (sourceEntries.TryGetValue("urman.fullgame:interaction/pw-house-camera-position", out var camera)
+            && camera.Text is not null)
+            sourceEntries.Remove("urman.fullgame:interaction/pw-house-two-views");
+
         var entries = sourceEntries
             .OrderBy(pair => pair.Value.Title, StringComparer.CurrentCulture)
             .ThenBy(pair => pair.Key, StringComparer.Ordinal)
@@ -334,9 +343,10 @@ public partial class RuntimeBridge
                 if (savedCommonRelationsObservation
                     && StringComparer.Ordinal.Equals(pair.Key, commonRelationsSourceId))
                 {
-                    const string studyDescription = "Три схематические зарисовки с одной площадки: деревянный проём и неровная линия дальнего леса; деревянный проём и низкая поверхность воды у берегового склона; деревянный проём и фасад дома под двускатной крышей с дверью и окнами. Лесной край, вода и дом остаются частями одного места. Наброски показывают увиденные ориентиры, а не карту пути.";
-                    if (body.Length > 0) body += "\n\n";
-                    body += studyDescription + " Наброски также находятся на развороте «Общий кадр» в фотоальбоме.";
+                    const string studyDescription = "Опушка с берёзами, излучина реки и бревенчатый дом на том берегу.";
+                    body = facts.TryGetProperty("common_horizon_seen", out _)
+                        ? "Сверху узнал наше крыльцо."
+                        : "За речкой, между деревьями, видна крыша.";
                     images = [new DocumentImageContent(
                         "urman.fullgame:asset/w04-common-relations-study",
                         "res://assets/photoworlds/W04/common-relations-study.svg",
@@ -346,9 +356,9 @@ public partial class RuntimeBridge
                 return new ResolvedJournalEntry(
                     "notebook/photoworlds/source/" + pair.Key,
                     pair.Key,
-                    pair.Value.Title,
+                    images is not null && pair.Key == commonRelationsSourceId ? "С холма" : pair.Value.Title,
                     body,
-                    pair.Value.Text is null ? pair.Value.Title : categories,
+                    categories,
                     images);
             })
             // A saved source alone is not a notebook entry. Illustration-only
@@ -385,6 +395,9 @@ public partial class RuntimeBridge
 
                 var kind = kindValue.GetString()!;
                 var sourceId = sourceIdValue.GetString()!;
+                if (kind == "fact" && sourceId is "urman.fullgame:interaction/pw-house-camera-position"
+                    or "urman.fullgame:interaction/pw-water-old-approach")
+                    entries.RemoveAll(entry => entry.SourceId == sourceId);
                 var source = DescribePhotoWorldSource(sourceId);
                 var provenanceKind = constituent.TryGetProperty("provenanceKind", out var provenanceValue)
                     && provenanceValue.ValueKind == JsonValueKind.String
@@ -398,17 +411,17 @@ public partial class RuntimeBridge
                 sourceLines.Add((kind, sourceId) switch
                 {
                     ("fact", "urman.fullgame:interaction/pw-water-old-approach") =>
-                        "Внутри снимка прошёл за мостки и нашёл спуск к воде.",
+                        "На снимке за камышом нашёлся второй спуск.",
                     ("photo-acquired", "urman.fullgame:interaction/pw-bank-copy-source") =>
-                        "В сельсовете взял копию старой схемы мостков.",
+                        "На схеме из сельсовета у самой воды отмечены четыре доски.",
                     ("fact", "urman.fullgame:interaction/pw-winter-piles-inspected") =>
-                        "С берега разглядел старые сваи и сверил их со схемой.",
+                        "Изо льда у первой сваи торчат обломки настила.",
                     ("fact", "urman.fullgame:interaction/pw-house-camera-position") =>
-                        "Внутри снимка нашёл место у окна, откуда снят двор.",
+                        "Объектив направлен на пустой стул под яблоней.",
                     ("photo-back-read", "urman.fullgame:interaction/pw-photographer-photo-source") =>
-                        "На обороте семейного снимка написано «Снимала Гөлсинә».",
+                        "На обороте второго снимка написано «Снимала Гөлсинә».",
                     ("fact", "urman.fullgame:interaction/pw-gulsina-author-talk") =>
-                        "Әби сама рассказала, как снимала у окна и забыла убрать ткань.",
+                        "Марат поставил тот стул для әби. Она побоялась, что он опять срежет ей полголовы, и забрала фотоаппарат.",
                     _ => category + " — " + source.Title
                 });
             }
@@ -425,7 +438,7 @@ public partial class RuntimeBridge
                 entryId,
                 entryId,
                 title,
-                "• " + string.Join("\n• ", sourceLines),
+                string.Join(" ", sourceLines),
                 sources,
                 Status: "confirmed"));
         }
@@ -480,14 +493,14 @@ public partial class RuntimeBridge
         var description = provenanceKind switch
         {
             "family-conversation" or "character-conversation" => "Разговор",
-            "character-response" => "Услышан ответ персонажа",
-            "family-authorship-confirmation" => "Авторство уточнено в разговоре",
-            "shared-witness-conversation" => "Услышано от свидетеля",
-            "neighbor-consent" => "Получено согласие участника",
+            "character-response" => "Разговор",
+            "family-authorship-confirmation" => "Семейный разговор",
+            "shared-witness-conversation" => "Рассказ очевидца",
+            "neighbor-consent" => "С разрешения хозяев",
             "source-reading" or "archive-source-reading" or "permissioned-source-reading"
-                or "family-pc-source-reading" => "Прочитано в источнике",
-            "direct-photo-observation" => "Рассмотрена фотография",
-            "one-shot-shared-world-event" => "Наблюдалось отдельное событие",
+                or "family-pc-source-reading" => "Из архива",
+            "direct-photo-observation" => "Фотография",
+            "one-shot-shared-world-event" => string.Empty,
             "independent-place-observation" or "independent-spatial-observation"
                 or "direct-player-action" or "direct-world-observation" or "spatial-observation"
                 or "one-shot-return-observation" or "household-object-observation" => string.Empty,
@@ -507,8 +520,8 @@ public partial class RuntimeBridge
         if (kind == "fact") return PhotoWorldSourceCategory(provenanceKind, insidePhotoWorld, originResolved);
         var description = kind switch
         {
-            "photo-acquired" => "Фотография получена из разрешённого источника",
-            "photo-back-read" => "Прочитан оборот фотографии",
+            "photo-acquired" => "Копия снимка",
+            "photo-back-read" => "Оборот снимка",
             _ => null
         };
         return description is null

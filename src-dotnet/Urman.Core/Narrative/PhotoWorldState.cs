@@ -1003,6 +1003,16 @@ public static class PhotoWorldState
         }
     }
 
+    private static readonly JsonElement CommonPrintCompleted = JsonSerializer.SerializeToElement(new
+    {
+        op = "beat.state", beatId = "urman.fullgame:beat/pw-b06-authored-caption-and-print", state = "completed"
+    });
+
+    // Older saves could mount the print before the separate printing beat existed.
+    private static bool CaptionOnPaper(JsonElement state, string photoId) => photoId == "P-COMMON"
+        && (PhotoStateIs(World(state), photoId, "mounted")
+            || (state.TryGetProperty("beats", out _) && ContentRuleEngine.Evaluate(CommonPrintCompleted, state)));
+
     public static JsonElement PrepareCaption(
         JsonElement state,
         string photoId,
@@ -1016,6 +1026,8 @@ public static class PhotoWorldState
         var photo = PhotoState(world, photoId);
         if (!Bool(photo, "acquired"))
             throw new InvalidOperationException("A caption can be prepared only for an acquired, permissioned photo file.");
+        if (CaptionOnPaper(state, photoId))
+            throw new InvalidOperationException("The caption on a printed photograph cannot be changed.");
         if (RequiredString(world["catalog"]!.AsObject(), "playerId") != RequireContentId(preparedById))
             throw new InvalidOperationException("The campaign caption producer must record the actual player character.");
         if (string.IsNullOrWhiteSpace(captionText) || captionText.Length > 280)
@@ -1039,7 +1051,7 @@ public static class PhotoWorldState
         if (!state.TryGetProperty("photoworlds", out var world) || world.ValueKind != JsonValueKind.Object)
             return false;
         if (!world.GetProperty("photos").TryGetProperty(photoId, out var photo)) return false;
-        if (!photo.GetProperty("acquired").GetBoolean()) return false;
+        if (!photo.GetProperty("acquired").GetBoolean() || CaptionOnPaper(state, photoId)) return false;
         var authored = PhotoDefinition(WorldObject(world), photoId);
         return authored.TryGetProperty("captionable", out var captionable) && captionable.ValueKind == JsonValueKind.True;
     }

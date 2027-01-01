@@ -120,6 +120,7 @@ public static partial class VehicleVisualFactory
         }
         part.SetMeta("assetSource", NivaModelPath);
         part.SetMeta("collisionAuthority", "none; vehicle or parked body owns collision");
+        if (partName == "NivaHood") part.SetMeta("urmanWinterHood", VillageSeason.Winter);
         parent.AddChild(part);
         return part;
     }

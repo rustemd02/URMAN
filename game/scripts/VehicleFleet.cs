@@ -416,7 +416,13 @@ public partial class VehicleFleet : Node3D
         _projectionFailure=null;_restorePlayerHeld=false;
         _sessionProjectionPending=true;_placementValidationDeferred=true;
         foreach(var vehicle in _vehicles)
-        { vehicle.Radio?.SetPaused(true);vehicle.ResetAuthored(); }
+        {
+            // A loaded session can reuse this fleet at exactly the same parking spot.
+            if (_session is not null && !ReferenceEquals(_session, session) && vehicle.Definition.Kind == VehicleKind.Niva)
+                vehicle.GetNodeOrNull<VehicleSnowTracks>("VehicleVisual/VehicleSnowTracks")?.ResetForSession();
+            vehicle.Radio?.SetPaused(true);
+            vehicle.ResetAuthored();
+        }
         _session=session;_dirty=false;_commitDelay=0;_pending=Task.FromResult(true);
         IceSurfaces.Clear();
         var props=_bridge!.SelectWorldProps();

@@ -101,7 +101,8 @@ public static class UiFoley
         var stream = LoadStream(sound);
         if (stream is null) return;
 
-        player.PitchScale = .966f + Variation.NextSingle() * .068f;
+        // The print carries the same tuned cup resonance as the forest cue.
+        player.PitchScale = sound == "forest_turn" ? 1f : .966f + Variation.NextSingle() * .068f;
         player.VolumeDb = sound switch
         {
             "button" => -18f,

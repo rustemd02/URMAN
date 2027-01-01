@@ -95,11 +95,15 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
         RefitToViewport();
         var envelope = InspectingEnvelope;
         _documentView.Theme = envelope ? UrmanUiTheme.For(settings) : UrmanUiTheme.Notebook;
-        _status.GetParent<Control>().Visible = !envelope;
+        // Keep the footer alive for source-photo confirmation. Envelope-style
+        // readers hide only the status label; the action button remains below
+        // the spread and can still be reached by keyboard or controller.
+        _status.Visible = !envelope;
         _close.ThemeTypeVariation = envelope ? UrmanUiTheme.ChoiceButton : "";
         AccessibilityPresentation.ApplyToControl(_documentView, settings);
         if (envelope)
         {
+            _envelopeImages?.StyleFieldPrintCaptions(settings.HighContrast, (float)settings.TextScale);
             if (settings.HighContrast) _documentView.RemoveThemeStyleboxOverride("panel");
             else _documentView.AddThemeStyleboxOverride("panel",
                 UrmanUiTheme.PlateBox(UrmanUiTheme.NotebookCover.Darkened(.62f) with { A = .96f },
@@ -222,22 +226,30 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
         _excerpts.Clear();
         _title.Text = title;
         _body.Text = title == description ? title : title + "\n\n" + description;
-        var envelope = photoId is "P-WATER" or "P-HOUSE" && comparison is null && confirm is null
+        var bankCopy = photoId == "S-BANK" && confirm is not null;
+        var envelope = bankCopy
+            || (photoId is "S-PHOTOGRAPHER" or "S-HAND" || photoId is "P-WATER" or "P-HOUSE" && comparison is null)
+            && confirm is null
             && bridge.ActiveSceneId == "urman.fullgame:scene/pw-home";
         var reader = envelope ? EnvelopeReader() : _images;
         reader.SetImages([new DocumentImageContent(photoId, imagePath, description)]);
-        if (comparison is not null) reader.CompareWith(comparison, comparisonCaption ?? title);
+        if (comparison is not null)
+            reader.CompareWith(comparison, comparisonCaption ?? title);
+        if (envelope && reader.ComparingImages && ResourceLoader.Exists(JournalUi.LeafStock)
+            && ResourceLoader.Load<Texture2D>(JournalUi.LeafStock) is { } paper)
+            reader.PresentFieldPrintSpread(paper, _accessibility.HighContrast, (float)_accessibility.TextScale);
         if (envelope) ApplyAccessibilitySettings(_accessibility);
         else RefitToViewport();
         var comparing = reader.ComparingImages;
-        _status.Text = envelope ? string.Empty : comparing
+        _status.Text = envelope || bankCopy ? string.Empty : comparing
             ? confirm is null ? "Место съёмки уже отмечено." : "Если место совпадает, отметьте находку."
             : confirm is null
             ? "Осмотр снимка"
             : "Рассмотрите снимок, чтобы отметить находку.";
         _save.Visible = confirm is not null;
         _save.Disabled = confirm is null;
-        _save.Text = confirm is null ? _saveLabel : comparing ? "Место совпадает" : "Рассмотреть снимок";
+        _save.Text = bankCopy ? bridge.ResolveText(CouncilPhotoCopyPresence.PermissionLabelId)
+            : confirm is null ? _saveLabel : comparing ? "Место совпадает" : "Рассмотреть снимок";
         ShowReader();
         reader.ShowPicture(true);
         (confirm is null ? _close : _save).GrabFocus();
@@ -322,7 +334,11 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
             }
             else
             {
-                _status.Text = "Не удалось записать находку. Попробуйте ещё раз.";
+                var activeReader = InspectingEnvelope ? _envelopeImages : _images;
+                _status.Text = activeReader?.ActiveAssetId == "S-BANK"
+                    ? "Не удалось взять копию. Попробуйте ещё раз."
+                    : "Не удалось записать находку. Попробуйте ещё раз.";
+                _status.Visible = true;
                 _save.Disabled = false;
                 _save.GrabFocus();
             }
@@ -399,7 +415,9 @@ public partial class DocumentUi : CanvasLayer, IAccessibilitySettingsTarget
     {
         var gamepad = FindPlayer()?.CurrentInputDevice == "gamepad";
         // While selecting, ui_cancel returns to the text instead of closing it.
-        var close = _sourcePhotoInspectionConfirm is null ? "Закрыть" : "Закрыть без записи";
+        var activeAssetId = InspectingEnvelope ? _envelopeImages?.ActiveAssetId : _images.ActiveAssetId;
+        var close = _sourcePhotoInspectionConfirm is null || activeAssetId == "S-BANK"
+            ? "Закрыть" : "Закрыть без записи";
         var cancel = InputBindingService.ActionHint("ui_cancel", gamepad);
         if (InspectingEnvelope && cancel == "[Escape]") cancel = "[Esc]";
         _close.Text = _excerpts.Selecting ? close : $"{close} {cancel}";

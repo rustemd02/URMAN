@@ -12,7 +12,6 @@ public partial class PhotoWorldEpiloguePresence : Node3D
     private const string HouseExitInteractionId = "urman.fullgame:interaction/pw-home-exit-house";
     internal const string TakeNowInteractionId = "urman.fullgame:interaction/pw-take-now-photo";
     internal const string TakeNowTargetName = "TakeNowPhotoTarget";
-    internal const float CameraStanceRadius = .70f;
     internal const string PhotoContextGroup = "epilogue_photo_context";
     private const string FamilyTalkInteractionId = "urman.fullgame:interaction/pw-home-epilogue-talk";
     internal const string ReturnHomeInteractionId = "urman.fullgame:interaction/pw-epilogue-return-home";
@@ -23,7 +22,9 @@ public partial class PhotoWorldEpiloguePresence : Node3D
     private RuntimeBridge? _bridge;
     private InteractionTarget? _takeNowTarget;
     private InteractionTarget? _familyTalkTarget;
-    private Node3D? _cameraStance;
+    private Node3D? _secondChair;
+    private Transform3D _standingGulsina;
+    private Transform3D _standingMansur;
     private MeshInstance3D? _table;
     private MeshInstance3D? _teaCup;
     private Node3D? _gulsina;
@@ -62,6 +63,8 @@ public partial class PhotoWorldEpiloguePresence : Node3D
         var bridge = _bridge!;
         ProcessBookResult();
         var epilogueCurrent = IsEpilogueCurrent(bridge, out _);
+        if (epilogueCurrent != (_secondChair is not null))
+            SetFamilyTable((StyleBenchmarkZone)GetParent(), epilogueCurrent);
         var interactionWindowOpen = epilogueCurrent && IsInteractionWindowOpen();
         var hasNowPhoto = epilogueCurrent && HasNowPhoto(bridge);
 
@@ -78,11 +81,10 @@ public partial class PhotoWorldEpiloguePresence : Node3D
         SetPhotoContextEnabled(takeNowReady && _familyPhotoRequest is null);
         if (_takeNowTarget is { } takeNow && GodotObject.IsInstanceValid(takeNow))
         {
-            takeNow.PresentationGateHint = "Встаньте у стола и наведите камеру на близких и чай.";
             takeNow.SetPresentationEnabled(takeNowReady);
         }
 
-        var familyTalkReady = epilogueCurrent && interactionWindowOpen && hasNowPhoto
+        var familyTalkReady = epilogueCurrent && interactionWindowOpen && hasNowPhoto && !_bookResultRecorded
             && IsInteractionReady(bridge, FamilyTalkInteractionId);
         _familyTalkTarget?.SetPresentationEnabled(familyTalkReady);
     }
@@ -133,26 +135,81 @@ public partial class PhotoWorldEpiloguePresence : Node3D
         var minX = topVertices.Min(vertex => vertex.X);
         var maxX = topVertices.Max(vertex => vertex.X);
         var maxZ = topVertices.Max(vertex => vertex.Z);
-        var tablePoint = new Vector3(minX + Mathf.Min(.25f, (maxX - minX) * .35f), top + .035f, maxZ - .04f);
-        // Frame from the short end, behind the storage basket's floor contact.
-        var stance = new Vector3(minX - 1.9f, 0f, maxZ - .60f);
-
-        _cameraStance = new Node3D { Name = "SNowCameraStance", Position = stance };
-        AddChild(_cameraStance);
+        var tablePoint = new Vector3((minX + maxX) * .5f, top + .035f, maxZ - .04f);
+        // Suggested view from the rug. This marker never gates the shutter.
+        AddChild(new Marker3D { Name = "SNowCameraStance", Position = new Vector3(0f, .05f, maxZ + 2.85f) });
         var takeNowTarget = CreateTarget(TakeNowTargetName, TakeNowInteractionId, home.ToGlobal(tablePoint),
             new SphereShape3D { Radius = .11f });
         var familyTalkTarget = CreateTarget("HomeEpilogueTalkTarget", FamilyTalkInteractionId,
-            _gulsinaBodyTarget.GlobalPosition, new CapsuleShape3D { Radius = .24f, Height = 1.90f },
+            _gulsinaBodyTarget.GlobalPosition, new CapsuleShape3D { Radius = .37f, Height = 1.22f },
             "urman.fullgame:dialogue/pw-home-epilogue");
         _takeNowTarget = takeNowTarget;
         _familyTalkTarget = familyTalkTarget;
         takeNowTarget.PresentationGate = () => _familyPhotoRequest is null && CanFrameFamilyTablePhoto();
         takeNowTarget.PresentationBeforeDispatch = BeginFamilyPhoto;
-        takeNowTarget.PresentationGateHint = "Встаньте у стола и наведите камеру на близких и чай.";
+        takeNowTarget.PresentationGateHint = "В кадре должны быть оба.";
         takeNowTarget.SetMeta("physicalSource", "existing family tea table surface; kernel action owns S-NOW");
         familyTalkTarget.SetMeta("physicalSource", "existing Gulsina at the family tea table");
         _worldReferencesResolved = true;
         return true;
+    }
+
+    internal void ProjectLoadedSeating()
+    {
+        if (ResolveWorldReferences() && TryBindBridge())
+        {
+            var seated = IsEpilogueCurrent(_bridge!, out _);
+            if (seated != (_secondChair is not null)) SetFamilyTable((StyleBenchmarkZone)GetParent(), seated);
+        }
+    }
+
+    private void SetFamilyTable(StyleBenchmarkZone home, bool seated)
+    {
+        var chair = home.GetNode<Node3D>("LivingRoomPlywoodChair");
+        var chairBody = chair.GetNode<StaticBody3D>("LivingRoomChairContact");
+        var gulsina = _gulsina!;
+        var mansur = _mansur!;
+        GeneratedCharacterKitDressing.SetFamilySeated(gulsina, seated);
+        GeneratedCharacterKitDressing.SetFamilySeated(mansur, seated);
+        var body = _gulsinaBodyTarget!;
+        var shape = (CapsuleShape3D)body.GetChild<CollisionShape3D>(0).Shape;
+        SetFamilyTea(seated);
+        if (!seated)
+        {
+            _secondChair!.GetParent().RemoveChild(_secondChair);
+            _secondChair.QueueFree();
+            _secondChair = null;
+            chair.Transform = new Transform3D(Basis.Identity, StyleBenchmarkInteriorFactory.FamilyChairAnchor);
+            chairBody.RemoveMeta("familyPhotoSeat");
+            gulsina.Transform = _standingGulsina;
+            mansur.Transform = _standingMansur;
+            body.Position = StyleBenchmarkInteriorFactory.GulsinaTalkAnchor;
+            shape.Height = 1.62f;
+            _mansurBodyTarget!.Position = StyleBenchmarkInteriorFactory.MansurAnchor + Vector3.Up * .9f;
+            return;
+        }
+
+        _standingGulsina = gulsina.Transform;
+        _standingMansur = mansur.Transform;
+        chairBody.SetMeta("familyPhotoSeat", true);
+        _secondChair = (Node3D)chair.Duplicate(0);
+        _secondChair.Name = "MansurTeaChair";
+        _secondChair.GetNode<StaticBody3D>("LivingRoomChairContact").SetMeta("familyPhotoSeat", true);
+        home.AddChild(_secondChair);
+
+        static void Seat(Node3D actor, Node3D seat, float x, float yaw)
+        {
+            seat.Position = new Vector3(x, 0f, -1.40f);
+            seat.RotationDegrees = new Vector3(0f, yaw, 0f);
+            actor.GlobalPosition = seat.GlobalPosition;
+            actor.GlobalRotation = seat.GlobalRotation;
+        }
+        Seat(gulsina, chair, -1.25f, 104f);
+        Seat(mansur, _secondChair, 1.25f, -104f);
+        body.GlobalPosition = chair.GlobalPosition + Vector3.Up * .83f;
+        shape.Height = 1.38f;
+        _familyTalkTarget!.GlobalPosition = chair.GlobalPosition + Vector3.Up * 1.01f;
+        _mansurBodyTarget!.GlobalPosition = _secondChair.GlobalPosition + Vector3.Up * .90f;
     }
 
     private InteractionTarget CreateTarget(string name, string interactionId, Vector3 globalPosition,
@@ -179,34 +236,20 @@ public partial class PhotoWorldEpiloguePresence : Node3D
         return target;
     }
 
-    private void ShowNewFamilyPhoto()
-    {
-        if (!IsInsideTree() || IsQueuedForDeletion()
-            || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
-            || !IsEpilogueCurrent(bridge, out _)
-            || bridge.IsPhotoBookProjectionDeferred || !HasNowPhoto(bridge)
-            || !IsInteractionWindowOpen())
-            return;
-
-        if (GetTree().GetFirstNodeInGroup("journal_ui") is JournalUi journal)
-            journal.OpenPhotoBook(bridge, "S-NOW");
-    }
-
     private bool CanFrameFamilyTablePhoto()
     {
         if (_bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)
             || !IsEpilogueCurrent(bridge, out var session)
             || !IsInteractionReady(bridge, TakeNowInteractionId)
-            || _cameraStance is not { } stance || !GodotObject.IsInstanceValid(stance)
+            || _secondChair is null || GetParent() is not StyleBenchmarkZone home
             || _takeNowTarget is not { } target || !GodotObject.IsInstanceValid(target))
             return false;
 
         if (GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
             || !GodotObject.IsInstanceValid(player) || player.ModalOpen || player.VehicleControlled
             || player.IsClimbingLadder || !player.IsOnFloor() || player.HasPhotoBookGrip
-            || player.GlobalPosition.DistanceTo(stance.GlobalPosition) > CameraStanceRadius
-            || player.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true } camera
-            || player.GetNodeOrNull<RayCast3D>("Head/Camera3D/InteractionRay") is not { } interactionRay)
+            || !Act1ConnectedWorld.InFamilyHall(home.ToLocal(player.GlobalPosition))
+            || player.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true } camera)
             return false;
 
         if (MainMenuUi.AnyUndismissed(GetTree())
@@ -214,15 +257,10 @@ public partial class PhotoWorldEpiloguePresence : Node3D
                 { HeldItem: not null } or CarryCoordinator { ActionInProgress: true })
             return false;
 
-        // As with W01's field print, prove ordinary interaction range without
-        // pinning the centre of a personal photograph to an invisible button.
-        if (camera.GlobalPosition.DistanceTo(target.GlobalPosition) > interactionRay.TargetPosition.Length() + .3f)
-            return false;
-
         var tablePoint = target.GlobalPosition;
-        var gulsinaPoint = _gulsina!.GlobalPosition + Vector3.Up * 1.35f;
-        var mansurPoint = _mansur!.GlobalPosition + Vector3.Up * 1.35f;
-        var teaPoint = _teaCup!.GlobalPosition + Vector3.Up * .04f;
+        var gulsinaPoint = _gulsina!.GlobalPosition + Vector3.Up * 1.28f;
+        var mansurPoint = _mansur!.GlobalPosition + Vector3.Up * 1.37f;
+        var teaPoint = FamilyTeaPoint;
         if (!camera.IsPositionInFrustum(tablePoint) || !camera.IsPositionInFrustum(teaPoint)
             || !camera.IsPositionInFrustum(gulsinaPoint) || !camera.IsPositionInFrustum(mansurPoint))
             return false;

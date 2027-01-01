@@ -41,6 +41,17 @@ public partial class W02Controller
                 meadow *= 1.0 + .20 * wash;
                 float grit = (soil.r - .18) * .59 + (broad.g - .09) * .36;
                 float wear = 1.0 - smoothstep(.19, .48, COLOR.a + grit + wash * .078);
+                // R05 branches off before the bend. Follow the shallow bank
+                // triangles to a dry foothold short of the broken landing.
+                if (abs(p.x - 37.15) < 2.9 && abs(p.y - 61.9) < 1.5) {
+                    float t = clamp((39.0 - p.x) / 3.7, 0.0, 1.0);
+                    vec2 track = vec2(39.0 - 3.7 * t, 61.6 + .52 * t);
+                    track.y += t * (1.0 - t) * (.50 + .24 * wash);
+                    float edge = length(p - track) / mix(.80, .40, t);
+                    edge += clamp(1.45 * grit + .12 * wash, -.14, .26);
+                    float tread = 1.0 - smoothstep(.37, 1.0, edge);
+                    wear = max(wear, tread * mix(.99, .78, t));
+                }
                 // Exposed earth on the cut face. The same three samples also
                 // break up the grass at the edge of the trampled track.
                 vec3 face = normalize(cross(dFdx(bank_position), dFdy(bank_position)));

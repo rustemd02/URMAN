@@ -24,7 +24,9 @@ internal partial class ArrivalPersonalProps
         var shelfBounds = PublicBuildingShell.Bounds(house, shelf);
         var shelfTransform = house.GlobalTransform.AffineInverse() * shelf.GlobalTransform;
         var shelfFaces = shelf.Mesh!.GetFaces().Select(face => shelfTransform * face).ToArray();
-        var boxCenter = new Vector2(shelfBounds.Position.X + .18f, shelfBounds.Position.Z + shelfBounds.Size.Z * .5f);
+        // Leave the near end for the box. Its open lid clears the turning
+        // photograph, and the cellar print can slide out onto the shelf.
+        var boxCenter = new Vector2(shelfBounds.End.X - .21f, shelfBounds.End.Z - .235f);
         const float supportMargin = .003f;
         var supportPoints = new[]
         {
@@ -68,18 +70,23 @@ internal partial class ArrivalPersonalProps
         box.SetMeta("assetStatus", "project-original box; no unproduced photo front art is synthesized");
         things.AddChild(box);
 
-        var wood = RuralPropMaterials.Surface("wood", "765842");
+        var wood = RuralPropMaterials.Surface("plywood", "fff5df");
+        var edging = RuralPropMaterials.Surface("plywood", "ba8a65");
+        var brass = RuralPropMaterials.Surface("brass");
+        const float sideHeight = boxSideHeight - boxBottomThickness;
+        const float sideY = boxBottomThickness + sideHeight * .5f;
+        const float sideX = boxWidth * .5f - .006f;
         RuralPropGeometry.Block(box, "BoxBottom", new(boxWidth, boxBottomThickness, boxDepth),
-            new(0f, boxBottomThickness * .5f, 0f), wood, .0015f);
-        RuralPropGeometry.Block(box, "BoxBack", new(boxWidth, boxSideHeight, .008f),
-            new(0f, boxSideHeight * .5f, -boxDepth * .5f + .004f), wood, .001f);
-        RuralPropGeometry.Block(box, "BoxLeft", new(.008f, boxSideHeight, boxDepth - .008f),
-            new(-boxWidth * .5f + .004f, boxSideHeight * .5f, .004f), wood, .001f);
-        RuralPropGeometry.Block(box, "BoxRight", new(.008f, boxSideHeight, boxDepth - .008f),
-            new(boxWidth * .5f - .004f, boxSideHeight * .5f, .004f), wood, .001f);
-        // A low front lip leaves a visible, reachable slot for the tucked photo.
-        RuralPropGeometry.Block(box, "BoxFrontLip", new(boxWidth - .016f, .024f, .008f),
-            new(0f, .012f, boxDepth * .5f - .004f), wood, .001f);
+            new(0f, boxBottomThickness * .5f, 0f), edging, .0015f);
+        RuralPropGeometry.Block(box, "BoxBack", new(boxWidth - .004f, sideHeight, .008f),
+            new(0f, sideY, -boxDepth * .5f + .004f), wood, .001f);
+        RuralPropGeometry.Block(box, "BoxLeft", new(.008f, sideHeight, boxDepth - .008f),
+            new(-sideX, sideY, .004f), wood, .001f);
+        RuralPropGeometry.Block(box, "BoxRight", new(.008f, sideHeight, boxDepth - .008f),
+            new(sideX, sideY, .004f), wood, .001f);
+        // The sliding print crosses the front at 15–17 mm above the shelf.
+        RuralPropGeometry.Block(box, "BoxFrontLip", new(boxWidth - .020f, .004f, .008f),
+            new(0f, .010f, boxDepth * .5f - .004f), edging, .0008f);
 
         var lidPivot = new Node3D
         {
@@ -87,8 +94,46 @@ internal partial class ArrivalPersonalProps
             Position = new(0f, boxSideHeight, -boxDepth * .5f + .004f)
         };
         box.AddChild(lidPivot);
-        RuralPropGeometry.Block(lidPivot, "BoxLid", new(boxWidth, boxLidThickness, boxDepth),
-            new(0f, boxLidThickness * .5f, boxDepth * .5f - .004f), wood, .002f);
+        const float lidStock = boxLidThickness - .002f;
+        const float lidZ = boxDepth * .5f - .004f;
+        RuralPropGeometry.Block(lidPivot, "BoxLid", new(boxWidth, lidStock, boxDepth),
+            new(0f, lidStock * .5f, lidZ), wood, .002f);
+        // Recess the apron so its lower edge stays inside the footprint on opening.
+        RuralPropGeometry.Block(lidPivot, "BoxFrontApron", new(boxWidth - .022f, .042f, .007f),
+            new(0f, -.021f, boxDepth - .0115f), wood, .001f);
+        foreach (var sign in new[] { -1, 1 })
+        {
+            var side = sign < 0 ? "Left" : "Right";
+            var joint = lidPivot.Position;
+            RuralPropGeometry.Part(box, side + "HingeLeaf",
+                RuralPropGeometry.ChamferBox(new(.0015f, .021f, .013f), .0005f),
+                joint + new Vector3(sign * .10875f, -.0105f, .003f), brass);
+            RuralPropGeometry.Tube(box, side + "HingePin", joint + Vector3.Right * (sign * .103f),
+                joint + Vector3.Right * (sign * .110f), .0035f, brass, 12);
+        }
+
+        // Empty photo corners and a lighter patch where a print shielded the
+        // card from daylight. No photograph or caption is visible on the lid.
+        RuralPropGeometry.Part(lidPivot, "LidPrintMount",
+            RuralPropGeometry.ChamferBox(new(.138f, .0012f, .116f), .0003f),
+            new(0f, lidStock + .0006f, lidZ), PainterlyMaterialLibrary.ForColor("b89c74", "paper", sheltered: true));
+        RuralPropGeometry.Part(lidPivot, "LidUnfadedStock",
+            RuralPropGeometry.ChamferBox(new(.124f, .0004f, .102f), .00015f),
+            new(0f, lidStock + .0014f, lidZ), paper);
+        using var corners = new SurfaceTool();
+        corners.Begin(Mesh.PrimitiveType.Triangles);
+        corners.SetNormal(Vector3.Up);
+        foreach (var x in new[] { -1, 1 })
+        foreach (var z in new[] { -1, 1 })
+        {
+            var tip = new Vector3(x * .071f, boxLidThickness, lidZ + z * .060f);
+            var a = tip - Vector3.Right * (x * .026f);
+            var b = tip - Vector3.Back * (z * .026f);
+            corners.AddVertex(tip);
+            corners.AddVertex(x == z ? a : b);
+            corners.AddVertex(x == z ? b : a);
+        }
+        RuralPropGeometry.Part(lidPivot, "LidPrintCorners", corners.Commit(), Vector3.Zero, edging);
 
         var photographerCardY = boxBottomThickness + .001f;
         var handCardY = photographerCardY + CellarPhotoStockThickness + CellarPhotoBackOffset + CellarPhotoStackGap;
@@ -96,8 +141,15 @@ internal partial class ArrivalPersonalProps
         var handCard = BuildCellarBackCard(box, "HandPhotoCard",
             new(0f, handCardY, -.054f),
             "res://assets/textures/photobook/backs-v1/s-hand-back.svg",
-            "S-HAND", paper, "authored back face; front art is not produced");
+            "S-HAND", paper, "authored S-HAND reverse");
         handCard.Visible = false;
+        // Until the print is packaged, leave the original reverse facing up.
+        if (JournalUi.PhotoBookFrontTexture("S-HAND") is { } handTexture)
+        {
+            AddCellarPhotoFront(handCard, handTexture.ResourcePath, handTexture, backOnUnderside: true);
+            handCard.SetMeta("presentationRole", "physical S-HAND print with the family inscription underneath");
+            handCard.SetMeta("assetStatus", "S-HAND front and authored reverse");
+        }
         var cellarCard = BuildCellarBackCard(box, "CellarPhotoCard",
             new(0f, cellarCardY, .055f),
             "res://assets/textures/photobook/backs-v1/p-cellar-back.svg",
@@ -106,51 +158,18 @@ internal partial class ArrivalPersonalProps
         const string cellarFrontPath = "res://assets/textures/photobook/p-cellar-front-v1.png";
         var cellarFrontTexture = ResourceLoader.Load<Texture2D>(cellarFrontPath)
             ?? throw new InvalidOperationException("The P-CELLAR front has not been packaged.");
-        var cellarFront = new MeshInstance3D
-        {
-            Name = "PhotoFront",
-            Position = Vector3.Up * (CellarPhotoBackOffset - .0002f),
-            RotationDegrees = new(-90f, 0f, 180f),
-            Mesh = new QuadMesh { Size = new(.150f, .100f) },
-            MaterialOverride = new StandardMaterial3D
-            {
-                AlbedoTexture = cellarFrontTexture,
-                Roughness = 1f,
-                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps
-            }
-        };
-        cellarFront.SetMeta("visualOnly", true);
-        cellarFront.SetMeta("assetSource", cellarFrontPath);
+        var cellarFront = AddCellarPhotoFront(cellarCard, cellarFrontPath, cellarFrontTexture, backOnUnderside: true);
         cellarFront.SetMeta("assetStatus", "project-generated P-CELLAR front candidate; author artistic/cultural acceptance pending");
-        cellarCard.AddChild(cellarFront);
         cellarCard.SetMeta("presentationRole", "physical two-sided P-CELLAR print; front faces up, authored reverse is on the underside");
-        var cellarBack = cellarCard.GetNode<MeshInstance3D>("PhotoBack");
-        cellarBack.Position = Vector3.Down * CellarPhotoBackOffset;
-        cellarBack.RotationDegrees = new(90f, 0f, 0f);
         var photographerCard = BuildCellarBackCard(box, "PhotographerPhotoCard",
             new(0f, photographerCardY, -.010f),
             "res://assets/textures/photobook/backs-v1/s-photographer-back.svg",
-            "S-PHOTOGRAPHER", paper, "authored back; generated neighboring P-HOUSE front candidate, runtime and author acceptance pending");
-        const string photographerFrontPath = "res://assets/textures/photobook/s-photographer-front-v1.png";
+            "S-PHOTOGRAPHER", paper, "Golsina's second view of the summer window, with the striped linen still on its hooks");
+        const string photographerFrontPath = JournalUi.SPhotographerFrontImagePath;
         var photographerFrontTexture = ResourceLoader.Load<Texture2D>(photographerFrontPath)
             ?? throw new InvalidOperationException("The S-PHOTOGRAPHER front has not been packaged.");
         // The existing gated back overlays the front only after its caption is read.
-        var photographerFront = new MeshInstance3D
-        {
-            Name = "PhotoFront",
-            Position = Vector3.Up * (CellarPhotoBackOffset - .0002f),
-            RotationDegrees = new(-90f, 0f, 180f),
-            Mesh = new QuadMesh { Size = new(.150f, .100f) },
-            MaterialOverride = new StandardMaterial3D
-            {
-                AlbedoTexture = photographerFrontTexture,
-                Roughness = 1f,
-                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps
-            }
-        };
-        photographerFront.SetMeta("visualOnly", true);
-        photographerFront.SetMeta("assetSource", photographerFrontPath);
-        photographerCard.AddChild(photographerFront);
+        AddCellarPhotoFront(photographerCard, photographerFrontPath, photographerFrontTexture, backOnUnderside: false);
         photographerCard.SetMeta("presentationRole", "physical S-PHOTOGRAPHER front; authored back presentation remains caption-gated");
         photographerCard.Visible = false;
         photographerCard.GetNode<MeshInstance3D>("PhotoBack").Visible = false;
@@ -182,6 +201,33 @@ internal partial class ArrivalPersonalProps
         presence.HandPhotoCard = handCard;
         presence.CellarPhotoCard = cellarCard;
         presence.PhotographerPhotoCard = photographerCard;
+    }
+
+    private static MeshInstance3D AddCellarPhotoFront(Node3D card, string path, Texture2D texture, bool backOnUnderside)
+    {
+        var back = card.GetNode<MeshInstance3D>("PhotoBack");
+        var front = new MeshInstance3D
+        {
+            Name = "PhotoFront",
+            Position = Vector3.Up * (CellarPhotoBackOffset - .0002f),
+            Basis = back.Basis,
+            Mesh = back.Mesh,
+            MaterialOverride = new StandardMaterial3D
+            {
+                AlbedoTexture = texture,
+                Roughness = 1f,
+                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps
+            }
+        };
+        front.SetMeta("visualOnly", true);
+        front.SetMeta("assetSource", path);
+        card.AddChild(front);
+        if (backOnUnderside)
+        {
+            back.Position = Vector3.Down * CellarPhotoBackOffset;
+            back.RotationDegrees = new(90f, 0f, 0f);
+        }
+        return front;
     }
 
     private static Node3D BuildCellarBackCard(Node3D parent, string name, Vector3 position,

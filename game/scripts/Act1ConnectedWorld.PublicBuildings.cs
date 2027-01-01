@@ -256,12 +256,35 @@ public partial class Act1ConnectedWorld
 
         var sills = new List<(Vector3 Size, Vector3 At)>();
         var interiorSills = new List<(Vector3 Size, Vector3 At)>();
+        var linings = new CivicTrim(building);
         foreach (var mesh in kit)
         {
             var name = mesh.Name.ToString();
             if (name.EndsWith("_Wall_LOD0", StringComparison.Ordinal)) mesh.MaterialOverride = paint;
             else if (name.Contains("_BoardedGable_", StringComparison.Ordinal))
                 mesh.MaterialOverride = timber;
+            else if (name.Contains("_Window", StringComparison.Ordinal) && name.EndsWith("_Recess_LOD0", StringComparison.Ordinal)
+                && mesh.GetParent().GetNodeOrNull<MeshInstance3D>(name.Replace("_Recess_LOD0", "_Glass_LOD0", StringComparison.Ordinal)) is { } glass)
+            {
+                // Variant A's recess is an opaque backing card filling the wall cut.
+                // The glass owns the contact. Retain the kit mullion and outer casing.
+                HidePresentationNode(mesh);
+                var opening = mesh.GetAabb().Size;
+                var paneSize = glass.GetAabb().Size;
+                var frame = building.GlobalTransform.AffineInverse() * mesh.GlobalTransform;
+                var yaw = frame.Basis.GetEuler().Y;
+                // The card is 15 mm into a 200 mm wall. Line the full depth and
+                // cover the bevelled edge of the inset glass by another 14 mm.
+                var jamb = (opening.X - paneSize.X) * .5f + .014f;
+                var rail = (opening.Y - paneSize.Y) * .5f + .014f;
+                foreach (var side in new[] { -1f, 1f })
+                {
+                    linings.Add(cream, new(jamb, opening.Y, .208f),
+                        frame * new Vector3(side * (opening.X - jamb) * .5f, 0, .085f), yaw);
+                    linings.Add(cream, new(opening.X - 2 * jamb, rail, .208f),
+                        frame * new Vector3(0, side * (opening.Y - rail) * .5f, .085f), yaw);
+                }
+            }
             else if (name.Contains("_Corner_", StringComparison.Ordinal) || name.Contains("_Verge", StringComparison.Ordinal)
                 || name.Contains("_Window", StringComparison.Ordinal) && !name.EndsWith("_Glass_LOD0", StringComparison.Ordinal))
                 mesh.MaterialOverride = cream;
@@ -292,6 +315,7 @@ public partial class Act1ConnectedWorld
                     new(x, pane.Position.Y - council.Room.Position.Y - .022f, council.HalfSize.Y - .024f)));
             }
         }
+        linings.Publish("CouncilWindowLinings");
         CouncilJoinery(streetSide, "PaintedSillNoses", sills, cream);
         CouncilJoinery(council.Room, "WindowBoards", interiorSills, Mat("e1d8b8", "wood_painted_trim"));
 

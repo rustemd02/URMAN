@@ -4,9 +4,17 @@ namespace Urman.Godot;
 
 public partial class W04Controller
 {
-    private Label3D? _commonObservationCue;
-    private object? _commonObservationInputSession;
-    private bool _commonObservationNeedsRelease = true;
+    private bool _hillPhotoNeedsRelease = true;
+
+    public override void _Notification(int what)
+    {
+        // A paused tree stops _Process before it can clear a partial look.
+        if (what == NotificationPaused)
+        {
+            _horizonViewElapsed = 0;
+            _hillPhotoNeedsRelease = true;
+        }
+    }
 
     private bool TryGetCommonObservationInput(out string interactionId, out FirstPersonController player)
     {
@@ -14,7 +22,7 @@ public partial class W04Controller
         player = null!;
         if (!HasCurrentCommonRoute() || _bridge is not { } bridge || bridge.IsPhotoBookProjectionDeferred
             || GetTree().Paused || CommonActionModalOpen()
-            || _clothPhase != ClothPhase.Idle || _relationsDispatching || _horizonDispatching
+            || _approachDispatching || _relationsDispatching || _horizonDispatching
             || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController current
             || current.SessionTransitionActive || current.InIntro || current.VehicleControlled
             || current.IsClimbingLadder || !current.IsOnFloor()
@@ -22,108 +30,41 @@ public partial class W04Controller
                 { HeldItem: not null } or CarryCoordinator { ActionInProgress: true })
             return false;
 
-        if (!bridge.PhotoWorldFactObserved(RelationsFactId)
-            && _relationsAnchor is { } relations && GodotObject.IsInstanceValid(relations)
-            && current.GlobalPosition.DistanceSquaredTo(relations.GlobalPosition)
-                <= ObservationStanceRadius * ObservationStanceRadius
-            && _world.ToLocal(current.GlobalPosition).Z >= EntryFrameZ + .45f
-            && bridge.IsInteractionAvailable(RelationsInteractionId))
-            interactionId = RelationsInteractionId;
-        else if (!bridge.PhotoWorldFactObserved(HorizonFactId)
-            && _horizonAnchor is { } horizon && GodotObject.IsInstanceValid(horizon)
-            && current.GlobalPosition.DistanceSquaredTo(horizon.GlobalPosition)
-                <= ObservationStanceRadius * ObservationStanceRadius
-            && bridge.IsInteractionAvailable(HorizonInteractionId))
-            interactionId = HorizonInteractionId;
-        else return false;
+        if (bridge.PhotoWorldFactObserved(HorizonFactId)
+            || _horizonAnchor is not { } horizon || !GodotObject.IsInstanceValid(horizon)
+            || current.GlobalPosition.DistanceSquaredTo(horizon.GlobalPosition)
+                > ObservationStanceRadius * ObservationStanceRadius
+            || !bridge.IsInteractionAvailable(HorizonInteractionId)) return false;
+        interactionId = HorizonInteractionId;
         player = current;
         return true;
     }
 
     private void ProcessCommonObservationInput()
     {
-        var session = _bridge?.SessionIdentity;
-        if (!ReferenceEquals(_commonObservationInputSession, session))
-        {
-            _commonObservationInputSession = session;
-            _commonObservationNeedsRelease = true;
-        }
         if (!Input.IsActionPressed("interact") && !Input.IsActionJustPressed("interact"))
-            _commonObservationNeedsRelease = false;
-        if (!TryGetCommonObservationInput(out var interactionId, out var player))
-        {
-            _commonObservationNeedsRelease = true;
-            if (!_relationsDispatching && _relationsArmed)
-            {
-                _relationsArmed = false;
-                _relationsSeenMask = 0;
-                UpdateCommonObservationTarget(_relationsTarget, RelationsInteractionId, RelationsFactId, false);
-            }
-            if (!_horizonDispatching && _horizonArmed)
-            {
-                _horizonArmed = false;
-                _horizonViewElapsed = 0;
-                UpdateCommonObservationTarget(_horizonTarget, HorizonInteractionId, HorizonFactId, false);
-            }
-            if (_commonObservationCue is { } hidden) hidden.Visible = false;
-            return;
-        }
-
-        var armed = interactionId == RelationsInteractionId ? _relationsArmed : _horizonArmed;
-        if (!armed && player.ShowingInteractionPrompt(interactionId))
-        {
-            if (_commonObservationCue is { } duplicate) duplicate.Visible = false;
-            return;
-        }
-        if (_commonObservationCue is null)
-        {
-            _commonObservationCue = new Label3D
-            {
-                Name = "CommonObservationCue", Font = ThemeDB.FallbackFont, FontSize = 38,
-                PixelSize = .0018f, Width = 760, AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Shaded = false,
-                Modulate = new Color("f5efdd"), OutlineModulate = new Color("354037"), OutlineSize = 5
-            };
-            _world.AddChild(_commonObservationCue);
-        }
-        var hint = InputBindingService.ActionHint(armed ? "ui_cancel" : "interact", player.CurrentInputDevice == "gamepad");
-        var text = armed ? $"{hint} Прервать осмотр" : $"{hint} Начать осмотр";
-        if (_commonObservationCue.Text != text) _commonObservationCue.Text = text;
-        if (player.GetNodeOrNull<Camera3D>("Head/Camera3D") is { Current: true } camera)
-        {
-            // A local cue in the player's current view; no invisible target at
-            // the stance has to be found before they can turn to the landscape.
-            _commonObservationCue.GlobalPosition = camera.GlobalPosition - camera.GlobalBasis.Z * 1.8f
-                - camera.GlobalBasis.Y * .55f;
-            _commonObservationCue.Visible = true;
-        }
-        else _commonObservationCue.Visible = false;
-    }
-
-    private bool TryCancelCommonObservation()
-    {
-        if ((!_relationsArmed && !_horizonArmed)
-            || !TryGetCommonObservationInput(out var interactionId, out _)
-            || !(interactionId == RelationsInteractionId ? _relationsArmed : _horizonArmed)) return false;
-        _commonObservationNeedsRelease = true;
-        _relationsArmed = _horizonArmed = false;
-        _relationsSeenMask = 0;
-        _horizonViewElapsed = 0;
-        UpdateCommonObservationTarget(_relationsTarget, RelationsInteractionId, RelationsFactId, false);
-        UpdateCommonObservationTarget(_horizonTarget, HorizonInteractionId, HorizonFactId, false);
-        return true;
+            _hillPhotoNeedsRelease = false;
+        var available = TryGetCommonObservationInput(out var interactionId, out _);
+        // On the hill it is turning back towards the village that reveals
+        // the composition. Apply the same input gates before counting any time.
+        if (available && interactionId == HorizonInteractionId)
+            ProcessCommonHorizonObservation(GetProcessDeltaTime());
+        else _horizonViewElapsed = 0;
+        ProcessHillShutter();
     }
 
     public override void _UnhandledInput(InputEvent inputEvent)
     {
-        if (inputEvent is InputEventKey { Echo: true } || CommonNoteOpen || inputEvent.IsActionPressed("pause")) return;
-        if (_commonObservationNeedsRelease || !inputEvent.IsActionPressed("interact")
-            || !TryGetCommonObservationInput(out var interactionId, out _)) return;
-        if (interactionId == RelationsInteractionId) BeginCommonRelationsObservation();
-        else BeginCommonHorizonObservation();
-        if (!_relationsArmed && !_horizonArmed) return;
-        _commonObservationNeedsRelease = true;
-        GetViewport().SetInputAsHandled();
+        if (inputEvent is InputEventKey { Echo: true } || GetTree().Paused
+            || CommonNoteOpen || inputEvent.IsActionPressed("pause")) return;
+        if (!inputEvent.IsActionPressed("interact"))
+        {
+            if (!Input.IsActionPressed("interact")) _hillPhotoNeedsRelease = false;
+            return;
+        }
+        if (_hillPhotoNeedsRelease) return;
+        _hillPhotoNeedsRelease = true;
+        if (inputEvent.IsActionPressed("interact") && TryTakeHillPhoto())
+            GetViewport().SetInputAsHandled();
     }
 }

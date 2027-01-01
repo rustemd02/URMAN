@@ -15,10 +15,13 @@ public partial class W03Controller : Node3D
     {
         yield return HouseKitScenePath;
         yield return HouseForestEdgeScenePath;
+        yield return YardSwardPath;
+        yield return YardEarthPath;
         foreach (var path in PainterlyMaterialLibrary.DynamicResourcePaths(
-            ["terrain", "wood_log_uv", "wood_cut", "wood_facade", "wood_painted_trim", "roof_metal", "wood_fence_vertical"]))
+            ["wood_log_uv", "wood_cut", "wood_facade", "wood_painted_trim", "roof_metal", "wood_fence_vertical",
+                "wood_floor_painted", "bark_spruce"]))
             yield return path;
-        foreach (var path in RuralPropMaterials.DynamicResourcePaths(["wood", "concrete", "metal", "cloth"]))
+        foreach (var path in RuralPropMaterials.DynamicResourcePaths(["wood", "concrete", "metal", "cloth", "brass", "ceramic"]))
             yield return path;
     }
 

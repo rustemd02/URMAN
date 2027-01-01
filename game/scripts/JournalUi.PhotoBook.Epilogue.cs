@@ -34,22 +34,23 @@ public partial class JournalUi
             _epiloguePropsCommitted = false;
             _epiloguePendingPhotoId = _epiloguePendingKind = null;
         }
-        RefreshEpilogueKeepsakeChoice(bridge, photo);
-        if (photo.PhotoId != "S-NOW") return;
-
-        var prepared = bridge.PreparedCommonCaptionText();
-        var final = bridge.CommonFrameNoteText();
-        var result = "Итоговый разворот\n\nДо общего снимка:\n"
-            + (string.IsNullOrWhiteSpace(prepared) ? "Подписи нет." : prepared)
-            + "\n\nПосле возвращения:\n"
-            + (string.IsNullOrWhiteSpace(final) ? "Пометы нет." : final);
-        if (!_epilogueSelectionPending && TryReadEpilogueKeepsake(bridge,
-                out var label, out var texture, out var response))
+        if (photo.PhotoId != "S-NOW")
         {
-            _photoBookComparisonHeading.Text = "Сегодня и выбранное";
-            _photoBookComparisonHeading.Visible = true;
+            RefreshEpilogueKeepsakeChoice(bridge, photo, null);
+            return;
+        }
+
+        string? keepsakeId = null;
+        _photoBookCommonNote.Text = string.Empty;
+        if (!_epilogueSelectionPending && TryReadEpilogueKeepsake(bridge,
+                out var label, out var texture, out var photoId, out var signed))
+        {
+            keepsakeId = photoId;
+            // The heading belongs to the forest / school pair on the same control.
+            _photoBookComparisonHeading.Visible = false;
             _photoBookComparisonRow.Visible = true;
-            _photoBookSelectedPhotoLabel.Text = "Сегодняшний снимок";
+            _photoBookSelectedPhotoLabel.Text = "Снимал Айдар";
+            if (signed) _photoBookCommonNote.Text = bridge.PreparedCommonCaptionText();
             _photoBookSelectedPhotoLabel.Visible = true;
             _photoBookComparisonPhotoColumn.Visible = true;
             _photoBookComparisonPhotoLabel.Text = label;
@@ -57,13 +58,11 @@ public partial class JournalUi
             _photoBookComparisonImage.Texture = texture;
             _photoBookComparisonImage.Visible = true;
             _photoBookSharedLandmark.Visible = false;
-            result += "\n\nГөлсинә: " + response;
         }
         else ClearEpiloguePhotoPair();
 
-        result += "\n\nСегодняшний снимок добавлен в семейную книгу. О смерти Марата новых сведений не нашлось.";
-        _photoBookCommonNote.Text = result;
-        _photoBookCommonNote.Visible = true;
+        _photoBookCommonNote.Visible = _photoBookCommonNote.Text.Length > 0;
+        RefreshEpilogueKeepsakeChoice(bridge, photo, keepsakeId);
     }
 
     private void EnsureEpilogueKeepsakeSection()
@@ -75,9 +74,8 @@ public partial class JournalUi
             Visible = false
         };
         _epilogueKeepsakeSection.AddThemeConstantOverride("separation", 8);
-        _photoBookSpread.AddChild(new HSeparator { Name = "FamilyEpilogueKeepsakeSeparator" });
         _photoBookSpread.AddChild(_epilogueKeepsakeSection);
-        _epilogueKeepsakeSection.AddChild(new Label { Text = "Семейный альбом", ThemeTypeVariation = UrmanUiTheme.Heading });
+        _epilogueKeepsakeSection.AddChild(new HSeparator { Name = "FamilyEpilogueKeepsakeSeparator" });
         _epilogueKeepsakePrompt = new Label
         {
             Name = "KeepsakePrompt", AutowrapMode = TextServer.AutowrapMode.WordSmart,
@@ -93,10 +91,10 @@ public partial class JournalUi
             MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false
         };
         _epilogueKeepsakeSection.AddChild(_epilogueFieldPrintPreview);
-        _epilogueKeepFieldButton = new Button { Text = "Положить мой снимок из леса рядом" };
+        _epilogueKeepFieldButton = new Button { Text = "Положить рядом мой снимок из леса", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _epilogueKeepFieldButton.Pressed += () => _ = SaveEpilogueKeepsakeAsync("forest-field", "photo");
         _epilogueKeepsakeSection.AddChild(_epilogueKeepFieldButton);
-        _epilogueKeepPhotoButton = new Button { Text = "Положить этот снимок рядом" };
+        _epilogueKeepPhotoButton = new Button { Text = "Положить рядом с сегодняшним снимком", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _epilogueKeepPhotoButton.Pressed += () =>
         {
             if (_photoBookSelectedId is { } photoId) _ = SaveEpilogueKeepsakeAsync(photoId, "photo");
@@ -108,7 +106,7 @@ public partial class JournalUi
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Visible = false
         };
         _epilogueKeepsakeSection.AddChild(_epilogueKeepsakeCaption);
-        _epilogueKeepCaptionButton = new Button { Text = "Положить мою подпись рядом" };
+        _epilogueKeepCaptionButton = new Button { Text = "Оставить рядом мою подпись", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _epilogueKeepCaptionButton.Pressed += () => _ = SaveEpilogueKeepsakeAsync("P-COMMON", "caption");
         _epilogueKeepsakeSection.AddChild(_epilogueKeepCaptionButton);
         _epilogueKeepsakeStatus = new Label
@@ -127,8 +125,8 @@ public partial class JournalUi
         _photoBookComparisonHeading.Visible = false;
         var hasTodayPhoto = _photoBookFrontImage.Visible && _photoBookFrontImage.Texture is not null;
         _photoBookComparisonRow.Visible = hasTodayPhoto;
-        _photoBookSelectedPhotoLabel.Text = hasTodayPhoto ? "Сегодняшний снимок" : string.Empty;
-        _photoBookSelectedPhotoLabel.Visible = hasTodayPhoto;
+        _photoBookSelectedPhotoLabel.Text = string.Empty;
+        _photoBookSelectedPhotoLabel.Visible = false;
         _photoBookComparisonPhotoColumn.Visible = false;
         _photoBookComparisonPhotoLabel.Text = string.Empty;
         _photoBookComparisonPhotoLabel.Visible = false;
@@ -137,45 +135,29 @@ public partial class JournalUi
         _photoBookSharedLandmark.Visible = false;
     }
 
-    private void RefreshEpilogueKeepsakeChoice(RuntimeBridge bridge, RuntimeBridge.PhotoBookPhoto photo)
+    private void RefreshEpilogueKeepsakeChoice(RuntimeBridge bridge, RuntimeBridge.PhotoBookPhoto photo, string? keepsakeId)
     {
         _epilogueKeepsakeSection!.Visible = true;
         _epilogueKeepPhotoButton!.Visible = photo.PhotoId != "S-NOW"
             && PhotoBookFrontTexture(bridge, photo.PhotoId) is not null;
-        var caption = photo.PhotoId == "P-COMMON" ? bridge.PreparedCommonCaptionText() : string.Empty;
-        _epilogueKeepsakeCaption!.Text = string.IsNullOrWhiteSpace(caption)
-            ? string.Empty : "Моя подпись к этому снимку:\n" + caption;
-        _epilogueKeepsakeCaption.Visible = photo.PhotoId == "P-COMMON" && !string.IsNullOrWhiteSpace(caption);
-        _epilogueKeepCaptionButton!.Visible = photo.PhotoId == "P-COMMON"
-            && !string.IsNullOrWhiteSpace(caption) && PhotoBookFrontTexture("P-COMMON") is not null;
+        var caption = photo.PhotoId == "P-COMMON" ? bridge.PreparedCommonCaptionText().Trim() : string.Empty;
+        var personal = caption.Length > 0 && caption != RuntimeBridge.CommonFrameCredit;
+        _epilogueKeepsakeCaption!.Text = caption;
+        _epilogueKeepsakeCaption.Visible = personal;
+        _epilogueKeepCaptionButton!.Visible = personal && PhotoBookFrontTexture("P-COMMON") is not null;
 
-        var fieldPrint = photo.PhotoId == "S-NOW" && bridge.HasForestFieldPrint
+        var fieldPrint = photo.PhotoId == "S-NOW" && keepsakeId != "forest-field" && bridge.HasForestFieldPrint
             ? bridge.DevelopForestFieldPrint() : null;
         _epilogueFieldPrintPreview!.Texture = fieldPrint;
-        _epilogueFieldPrintPreview.Visible = fieldPrint is not null;
+        _epilogueFieldPrintPreview.Visible = fieldPrint is not null && keepsakeId is null;
         _epilogueKeepFieldButton!.Visible = fieldPrint is not null;
 
-        if (photo.PhotoId == "S-NOW")
-        {
-            var currentLabel = string.Empty;
-            var hasSelection = !_epilogueSelectionPending
-                && TryReadEpilogueKeepsake(bridge, out currentLabel, out _, out _);
-            var hasOtherPhoto = bridge.PhotoBookPhotos().Any(item => item.PhotoId != "S-NOW"
-                && PhotoBookFrontTexture(bridge, item.PhotoId) is not null);
-            const string choosePhoto = "Выберите снимок слева, чтобы оставить его рядом с сегодняшним.";
-            const string keepFieldPrint = "Свой лесной кадр можно положить здесь.";
-            if (hasSelection)
-                _epilogueKeepsakePrompt!.Text = $"Сейчас рядом: {currentLabel}."
-                    + (hasOtherPhoto ? " Выберите другой отпечаток слева, чтобы заменить его." : string.Empty);
-            else if (hasOtherPhoto)
-                _epilogueKeepsakePrompt!.Text = fieldPrint is null ? choosePhoto : choosePhoto + " " + keepFieldPrint;
-            else
-                _epilogueKeepsakePrompt!.Text = fieldPrint is null ? "Сегодняшний снимок останется в альбоме." : keepFieldPrint;
-        }
-        else _epilogueKeepsakePrompt!.Text = $"Выбран «{photo.Title}». Положить рядом с сегодняшним снимком?";
+        _epilogueKeepsakePrompt!.Visible = photo.PhotoId == "S-NOW" && keepsakeId is null && bridge.PhotoBookPhotos()
+            .Any(item => item.PhotoId != "S-NOW" && PhotoBookFrontTexture(bridge, item.PhotoId) is not null);
+        _epilogueKeepsakePrompt.Text = "Выберите в альбоме снимок для соседней страницы.";
 
         _epilogueKeepRetryButton!.Visible = _epiloguePendingPhotoId is not null && !_photoBookActionBusy;
-        if (!_photoBookActionBusy && !_epilogueKeepRetryButton.Visible) _epilogueKeepsakeStatus!.Visible = false;
+        if (_epiloguePendingPhotoId is null) _epilogueKeepsakeStatus!.Visible = false;
         SetEpilogueKeepsakeButtonsDisabled(_photoBookActionBusy);
     }
 
@@ -194,7 +176,7 @@ public partial class JournalUi
         _epiloguePropsCommitted = false;
         _epilogueSelectionPending = false;
         _photoBookActionBusy = true;
-        _epilogueKeepsakeStatus!.Text = "Сохраняю семейный разворот…";
+        _epilogueKeepsakeStatus!.Text = "Сохранение…";
         _epilogueKeepsakeStatus.Visible = true;
         _epilogueKeepRetryButton!.Visible = false;
         SetEpilogueKeepsakeButtonsDisabled(true);
@@ -247,7 +229,7 @@ public partial class JournalUi
         {
             _photoBookSelectedId = "S-NOW";
             RefreshPhotoBookPage();
-            _photoBookActionStatus.Text = "Выбор сохранён в семейной книге.";
+            _photoBookActionStatus.Text = "Сохранено.";
         }
     }
 
@@ -299,9 +281,10 @@ public partial class JournalUi
     };
 
     private static bool TryReadEpilogueKeepsake(RuntimeBridge bridge, out string label,
-        out Texture2D texture, out string response)
+        out Texture2D texture, out string photoId, out bool signed)
     {
-        label = response = string.Empty;
+        signed = false;
+        label = photoId = string.Empty;
         texture = null!;
         var props = bridge.SelectWorldProps();
         if (!props.TryGetProperty(EpilogueKeepsakePropId, out var record)
@@ -310,32 +293,31 @@ public partial class JournalUi
             || photo.ValueKind != JsonValueKind.String
             || !record.TryGetProperty("kind", out var kind)
             || kind.ValueKind != JsonValueKind.String) return false;
-        var photoId = photo.GetString() ?? string.Empty;
+        photoId = photo.GetString() ?? string.Empty;
         var type = kind.GetString() ?? string.Empty;
         if (!CanSelectEpilogueKeepsake(bridge, photoId, type)) return false;
         if (photoId == "forest-field")
         {
             label = "Мой снимок из леса";
             texture = bridge.DevelopForestFieldPrint()!;
-            response = "Ты сам снял это место. Пусть твой кадр останется в книге.";
         }
         else if (type == "caption")
         {
-            label = "Подпись к снимку двора";
+            signed = bridge.PreparedCommonCaptionText().Trim() != RuntimeBridge.CommonFrameCredit;
+            label = RuntimeBridge.CommonFrameCredit;
             texture = PhotoBookFrontTexture("P-COMMON")!;
-            response = "Эти слова твои. Оставим их рядом с отпечатком.";
         }
         else
         {
-            var selected = bridge.PhotoBookPhotos().FirstOrDefault(item => item.PhotoId == photoId);
-            label = string.IsNullOrWhiteSpace(selected?.Title) ? "Снимок из семейной книги" : selected.Title;
-            texture = PhotoBookFrontTexture(bridge, photoId)!;
-            response = photoId switch
+            var selectedId = photoId;
+            var selected = bridge.PhotoBookPhotos().FirstOrDefault(item => item.PhotoId == selectedId);
+            label = photoId switch
             {
-                "P-FOREST" => "Лесной снимок оставим рядом с сегодняшним.",
-                "P-COMMON" => "Этот отпечаток оставим рядом с сегодняшним.",
-                _ => "Хорошо, этот снимок останется рядом."
+                "P-HOUSE" when bridge.PhotoWorldFactObserved("golsina_author_conversation") => "Снимала Гөлсинә",
+                "P-COMMON" => RuntimeBridge.CommonFrameCredit,
+                _ => selected is null ? "Из семейной книги" : PhotoBookDisplayTitle(selected)
             };
+            texture = PhotoBookFrontTexture(bridge, photoId)!;
         }
         return true;
     }

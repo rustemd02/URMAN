@@ -63,6 +63,73 @@ def write_wav(path: Path, samples: list[float]) -> None:
         stream.writeframes(frames)
 
 
+def recording(name):
+    import numpy as np
+
+    with wave.open(str(OUT / (name + ".wav")), "rb") as stream:
+        if (stream.getnchannels(), stream.getsampwidth(), stream.getframerate()) != (1, 2, SAMPLE_RATE):
+            raise ValueError(f"{name}: expected mono PCM16 at {SAMPLE_RATE} Hz")
+        return np.frombuffer(stream.readframes(stream.getnframes()), "<i2").astype(float) / 32768
+
+
+def write_river_wake() -> None:
+    """Moving mono source for the W02 pass. CC0 pour by AardsReal and wet
+    step by RutgerMuller. See act1/{banya,bath_spirit}/credits.json.
+    """
+    import numpy as np
+
+    rate = SAMPLE_RATE
+    rng = np.random.default_rng(3112026)
+    water = recording("act1/banya/water_scoop")
+    spray = recording("act1/bath_spirit/spirit_wet_step")[round(.24 * rate):]
+    wake = np.zeros(6 * rate)
+
+    def wash(at, duration, count, speed, width, gain, material=spray):
+        # A change in the depth of the displaced water changes both the
+        # length and the pitch of the little breaking waves.
+        for _ in range(count):
+            age = rng.random()
+            start = round(rate * (at + duration * age))
+            scale = speed * rng.uniform(.72, 1.24)
+            size = round(rate * width * rng.uniform(.6, 1.2))
+            offset = rng.uniform(0, len(material) - size * scale)
+            grain = np.interp(offset + scale * np.arange(size), np.arange(len(material)), material)
+            grain *= np.hanning(size)
+            grain *= gain * (1 - age)**1.4 / max(.013, grain.std())
+            wake[start:start + size] += grain
+
+    # A small breach, then the comb draws the wet lock through its teeth.
+    wash(.0, .32, 24, .62, .18, .017)
+    wash(.06, .29, 11, .83, .13, .021, water)
+    wash(.54, 1.38, 84, 1.21, .075, .013)
+
+    # The hem sweeps round. At 3.2 s she begins to sink. The head crosses
+    # the surface near 4.65 s; the last beads land before the wake clears.
+    wash(1.13, 1.97, 52, .43, .48, .014)
+    wash(1.49, 1.09, 28, .82, .19, .023, water)
+    wash(3.21, 1.61, 58, .34, .57, .013)
+    wash(3.42, 1.16, 22, .71, .35, .014, water)
+    wash(4.29, .72, 42, .27, .61, .020)
+    wash(4.49, .85, 23, .57, .27, .026, water)
+    wash(4.76, 1.0, 25, .79, .19, .018)
+    # Follow the displacement with a diffuse wash. Keep the individual
+    # drops articulate without repeating the hard slap of the source step.
+    window = np.hanning(round(rate * .15))
+    depth = np.sqrt(np.convolve(wake**2, window / window.sum(), mode="same"))
+    freq = np.fft.rfftfreq(len(wake), 1 / rate)
+    flow = np.fft.rfft(rng.normal(size=len(wake))) * (freq / (freq + 90))**2 / (1 + (freq / 670)**1.65)
+    current = np.fft.irfft(flow)
+    wake = .61 * wake + .58 * depth * current / current.std()
+    for at, pitch, strength in ((.76, 1.05, .30), (1.12, .89, .22), (1.67, .69, .16), (5.35, .68, .14)):
+        edge = np.arange(round(.14 * rate))
+        drop = np.interp(.061 * rate + (edge - len(edge)/2) * pitch, np.arange(len(water)), water)
+        start = round(at * rate)
+        wake[start:start + len(edge)] += drop * np.hanning(len(edge)) * strength
+    wake = np.tanh(wake * 2.8)
+    wake[:960] *= np.linspace(0, 1, 960)
+    write_wav(OUT / "act1/foley/river_wake.wav", wake * (.77 / np.abs(wake).max()))
+
+
 def write_photo_river() -> None:
     """Stereo current and small wakes against the piles. Use only shipped PCM."""
     import numpy as np
@@ -71,12 +138,6 @@ def write_photo_river() -> None:
     frames, overlap = 47 * rate, 2 * rate
     size = frames + overlap
     rng = np.random.default_rng(20261230)
-
-    def recording(name):
-        with wave.open(str(OUT / (name + ".wav")), "rb") as stream:
-            if (stream.getnchannels(), stream.getsampwidth(), stream.getframerate()) != (1, 2, rate):
-                raise ValueError(f"{name}: expected mono PCM16 at {rate} Hz")
-            return np.frombuffer(stream.readframes(stream.getnframes()), "<i2").astype(float) / 32768
 
     # Keep one distant bank across both ears. The meadow carries its own birds.
     air = recording("kara_urman_edge_ambience")[62*rate:62*rate+size]
@@ -134,6 +195,7 @@ def main() -> None:
         write_wav(OUT / filename, make_stem(kind, seed))
         print(f"ambient-audio: {filename} {SAMPLE_RATE}Hz/{DURATION_SECONDS}s seed={seed}")
     write_photo_river()
+    write_river_wake()
 
 
 if __name__ == "__main__":

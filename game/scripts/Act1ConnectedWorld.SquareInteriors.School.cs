@@ -310,8 +310,13 @@ public partial class Act1ConnectedWorld
         if (VillageSeason.Cozy)
             BatchSquareFurniture(RuralPropModels.Cup(school, "GuestCup", tea + new Vector3(.09f,0,.43f)), "school-cup");
         // A single plant on the actual 22 cm sill leaves the side window clear.
-        var pot = new Node3D { Name = "Geranium", Position = new(-SchoolPlan.HalfX+.08f,1.105f,-1.23f) };
-        school.AddChild(pot);
+        BuildSillGeranium(school, new(-SchoolPlan.HalfX+.08f,1.105f,-1.23f));
+    }
+
+    private static Node3D BuildSillGeranium(Node3D owner, Vector3 at)
+    {
+        var pot = new Node3D { Name = "Geranium", Position = at };
+        owner.AddChild(pot);
         RuralPropGeometry.Part(pot,"ClayPot",RuralPropGeometry.Lathe("school-geranium",
             [new(0,0),new(.054f,0),new(.074f,.115f),new(.08f,.116f),new(.08f,.14f),new(.069f,.14f),new(.066f,.125f),new(0,.125f)],16),
             Vector3.Zero,Mat("a2573d","stone"));
@@ -324,6 +329,7 @@ public partial class Act1ConnectedWorld
             RuralPropGeometry.Part(pot,"Leaf",RuralPropGeometry.BowedPanel(.077f,.068f,.002f,.025f,.008f),
                 tip,green,new(-64,angle,0));
         }
+        return pot;
     }
 
     private void BuildSchoolPhotoCopyRequest(Node3D school)

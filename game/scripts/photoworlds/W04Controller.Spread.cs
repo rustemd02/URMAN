@@ -7,21 +7,17 @@ namespace Urman.Godot;
 
 public partial class W04Controller
 {
-    private sealed record CaptionSource(string PhotoId, string FactId, string Title, string Observation, string ImagePath);
+    private sealed record CaptionSource(string PhotoId, string FactId, string Title, string ImagePath);
     private static readonly CaptionSource[] CommonCaptionSources =
     [
-        new("P-FOREST", "forest_encounter_resolved", "Лесной снимок",
-            "За корнями я освободил ремень сумки.", "res://assets/textures/photobook/p-forest-front-v2.png"),
-        new("P-WATER", "water_encounter_resolved", "Снимок у воды",
-            "У воды я вернул дощечку на место.", "res://assets/textures/photobook/p-water-front-v1.png"),
-        new("P-HOUSE", "house_two_views_seen", "Снимок двора",
-            "Во дворе я увидел те же вещи с другой стороны.", "res://assets/textures/photobook/p-house-front-v1.png")
+        new("P-FOREST", "forest_encounter_resolved", "Лес", "res://assets/textures/photobook/p-forest-front-v2.png"),
+        new("P-WATER", "water_encounter_resolved", "Река", "res://assets/textures/photobook/p-water-front-v1.png"),
+        new("P-HOUSE", "house_two_views_seen", "Двор", "res://assets/textures/photobook/p-house-front-v1.png")
     ];
     private readonly List<(CaptionSource Source, MeshInstance3D Print)> _commonSpreadCards = [];
-    private readonly List<Button> _commonSourceButtons = [];
     private Node3D? _commonSpreadDesk;
     private InteractionTarget? _commonSpreadTarget;
-    private VBoxContainer _commonNoteSources = null!;
+    private HBoxContainer _commonNoteSources = null!;
     private object? _commonSpreadSession;
     private bool _commonSpreadExpanded;
     private bool _commonSpreadMoving;
@@ -44,7 +40,7 @@ public partial class W04Controller
         _commonSpreadTarget = new InteractionTarget
         {
             Name = "CommonPhotoSpreadTarget", InteractionId = NoteInteractionId,
-            Prompt = "Разложить снимки рядом с листом", Position = CommonStackPosition(0) + Vector3.Up * .025f,
+            Prompt = "Разложить снимки", Position = CommonStackPosition(0) + Vector3.Up * .025f,
             CollisionLayer = 4u, CollisionMask = 0u
         };
         _commonSpreadTarget.ConfigureRayOnly();
@@ -117,8 +113,6 @@ public partial class W04Controller
                 {
                     _commonSpreadMoving = false;
                     _commonSpreadExpanded = true;
-                    if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
-                        player.ShowRemark("Айдар", "Вот что я сделал в этих снимках. Теперь можно подобрать свою строку.");
                 }
             }
         }
@@ -136,7 +130,8 @@ public partial class W04Controller
         {
             target.Position = _commonSpreadExpanded ? CommonSpreadPosition(1) + Vector3.Up * .025f
                 : CommonStackPosition(0) + Vector3.Up * .025f;
-            target.Prompt = _commonSpreadExpanded ? "Сверить снимки с моей строкой" : "Разложить снимки рядом с листом";
+            target.Prompt = bridge.PhotoWorldFactObserved(NoteFactId) ? "Прочитать помету"
+                : _commonSpreadExpanded ? "Записать, откуда снят кадр" : "Разложить снимки";
         }
     }
 
@@ -158,34 +153,18 @@ public partial class W04Controller
     private void RefreshCommonCaptionSources(RuntimeBridge bridge)
     {
         foreach (var child in _commonNoteSources.GetChildren()) { _commonNoteSources.RemoveChild(child); child.QueueFree(); }
-        _commonSourceButtons.Clear();
-        var current = _commonSpreadExpanded && ReferenceEquals(_commonSpreadSession, bridge.SessionIdentity);
-        _commonNoteSources.Visible = current;
-        if (!current) return;
-        foreach (var source in EarnedCommonCaptionSources(bridge))
+        _commonNoteSources.Visible = _commonSpreadExpanded && _commonSpreadCards.Count > 0
+            && ReferenceEquals(_commonSpreadSession, bridge.SessionIdentity);
+        if (!_commonNoteSources.Visible) return;
+        foreach (var (source, print) in _commonSpreadCards)
         {
-            var row = new VBoxContainer();
-            row.AddChild(new Label { Text = source.Title + ": " + source.Observation,
-                AutowrapMode = TextServer.AutowrapMode.WordSmart, FocusMode = Control.FocusModeEnum.All });
-            var use = new Button { Text = "Взять за основу: " + source.Title.ToLowerInvariant() };
-            use.Pressed += () =>
+            if (print.MaterialOverride is not StandardMaterial3D { AlbedoTexture: { } texture }) continue;
+            _commonNoteSources.AddChild(new TextureRect
             {
-                if (!CommonNoteContextCurrent() || _commonNoteSaving || _commonNoteReadOnly) return;
-                var text = _commonNoteText.Text.Trim();
-                var combined = string.IsNullOrEmpty(text) ? source.Observation : text + " " + source.Observation;
-                if (!RuntimeBridge.TryNormalizeCommonNote(combined, out var normalized))
-                {
-                    _commonNoteStatus.Text = "В строке осталось мало места. Сократите её или напишите по-своему.";
-                    return;
-                }
-                _commonNoteText.Text = normalized;
-                _commonNoteText.GrabFocus();
-                _commonNoteText.CaretColumn = normalized.Length;
-                _commonNoteStatus.Text = "Это начало строки. Можно изменить его или написать своё.";
-            };
-            _commonSourceButtons.Add(use);
-            row.AddChild(use);
-            _commonNoteSources.AddChild(row);
+                Texture = texture, AccessibilityName = source.Title, MouseFilter = Control.MouseFilterEnum.Ignore,
+                CustomMinimumSize = new Vector2(0, 100), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered
+            });
         }
     }
 

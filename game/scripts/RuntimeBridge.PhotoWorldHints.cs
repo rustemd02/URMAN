@@ -2,9 +2,8 @@ namespace Urman.Godot;
 
 public partial class RuntimeBridge
 {
-    internal const string HouseCameraActionCue = "С места фотографа осмотрите ремешок на заборе и окно дома.";
-    internal const string WaterEncounterActionCue = "Осмотрите дощечку на краю дальних мостков.";
-    internal const string ForestBackInspectionCue = "Пройдите ещё пару шагов и оглянитесь на три ствола у поворота.";
+    internal const string HouseCameraActionCue = "Загляните в видоискатель.";
+    internal const string WaterEncounterActionCue = "Под дальними мостками что-то плещется.";
     internal sealed record PhotoWorldHintProjection(string Key, string Question, string Area, string Action);
 
     internal PhotoWorldHintProjection? CurrentPhotoWorldHint()
@@ -83,8 +82,6 @@ public partial class RuntimeBridge
                 return null;
 
             var action = ResolveText($"urman.fullgame:text/pw-hint-forest-{key}-action");
-            if (key == "path")
-                action += " " + ForestBackInspectionCue;
 
             return new PhotoWorldHintProjection(
                 key,
@@ -110,8 +107,6 @@ public partial class RuntimeBridge
                     "urman.fullgame:interaction/pw-water-old-approach", "urman.fullgame:text/pw-label-water-old-approach")
                 ?? Next("river-encounter", "pw-hint-river-encounter", "water_encounter_resolved",
                     "urman.fullgame:interaction/pw-water-encounter", "urman.fullgame:text/pw-label-water-encounter")
-                ?? Next("river-damp-print", "pw-hint-river-damp-print", "water_damp_print",
-                    "urman.fullgame:interaction/pw-water-damp-print", "urman.fullgame:text/pw-label-water-damp-print")
                 ?? ("river-exit", "pw-hint-river-exit", "urman.fullgame:interaction/pw-water-return", "urman.fullgame:text/pw-label-water-return"),
             "urman.fullgame:scene/pw-house" =>
                 Next("house-shutter", "pw-hint-house-shutter", "house_shutter_opened",
@@ -124,16 +119,12 @@ public partial class RuntimeBridge
                     "urman.fullgame:interaction/pw-house-two-views", "urman.fullgame:text/pw-label-house-two-views")
                 ?? Next("house-camera", "pw-hint-house-camera", "house_camera_position_seen",
                     "urman.fullgame:interaction/pw-house-camera-position", "urman.fullgame:text/pw-label-house-camera-position")
-                ?? Next("house-cloth", "pw-hint-house-cloth", "cloth_cleared",
-                    "urman.fullgame:interaction/pw-house-cloth", "urman.fullgame:text/pw-label-house-cloth")
-                ?? Next("house-frame", "pw-hint-house-frame", "house_frame_seen",
-                    "urman.fullgame:interaction/pw-house-frame", "urman.fullgame:text/pw-label-house-frame")
                 ?? ("house-exit", "pw-hint-house-exit", "urman.fullgame:interaction/pw-house-return", "urman.fullgame:text/pw-label-house-return"),
             "urman.fullgame:scene/pw-common" =>
                 Next("common-places", "pw-hint-common-places", "common_three_relations_seen",
                     "urman.fullgame:interaction/pw-common-three-places", "urman.fullgame:text/pw-label-common-three-places")
-                ?? Next("common-cloth", "pw-hint-common-cloth", "common_view_uncovered",
-                    "urman.fullgame:interaction/pw-common-cloth", "urman.fullgame:text/pw-label-common-cloth")
+                ?? Next("common-horizon", "pw-hint-common-horizon", "common_view_uncovered",
+                    "urman.fullgame:interaction/pw-common-cloth", "urman.fullgame:text/pw-label-common-horizon")
                 ?? Next("common-horizon", "pw-hint-common-horizon", "common_horizon_seen",
                     "urman.fullgame:interaction/pw-common-horizon", "urman.fullgame:text/pw-label-common-horizon")
                 ?? Next("common-note", "pw-hint-common-note", "common_note_finished",
@@ -146,8 +137,6 @@ public partial class RuntimeBridge
                     "urman.fullgame:interaction/pw-cellar-object", "urman.fullgame:text/pw-label-cellar-object")
                 ?? Next("cellar-response", "pw-hint-cellar-response", "cellar_response_seen",
                     "urman.fullgame:interaction/pw-cellar-response", "urman.fullgame:text/pw-label-cellar-response")
-                ?? Next("cellar-niche", "pw-hint-cellar-niche", "cellar_niche_seen",
-                    "urman.fullgame:interaction/pw-cellar-niche", "urman.fullgame:text/pw-label-cellar-niche")
                 ?? ("cellar-exit", "pw-hint-cellar-exit", "urman.fullgame:interaction/pw-cellar-return", "urman.fullgame:text/pw-label-cellar-return"),
             _ => null
         };
@@ -165,7 +154,7 @@ public partial class RuntimeBridge
                 "river-encounter" => WaterEncounterActionCue,
                 "river-exit" => W02Controller.RiverExitPrompt(this),
                 "house-camera" => HouseCameraActionCue,
-                "house-cloth" or "house-frame" or "house-exit" => W03Controller.HousePrompt(this, selected.InteractionId),
+                "house-exit" => W03Controller.HousePrompt(this, selected.InteractionId),
                 _ => ResolveText(selected.ActionTextId)
             });
     }

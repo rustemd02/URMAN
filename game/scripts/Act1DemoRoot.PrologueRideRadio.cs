@@ -78,11 +78,21 @@ public partial class Act1DemoRoot
                     Stream = RideProgramme(), VolumeDb = -60f };
                 AddChild(_rideRadio);
                 _rideRadioFade = 0f;
-                _rideRadio.Play();
+                // The disc opens with a clipped voice and an empty groove until
+                // 14 s. Join the bow in flight, its held C just after Mansur.
+                var archiveRide = _photoNivaDriving && _rideRadio.Stream is AudioStreamWav;
+                var lead = Mathf.Clamp((float)(_photoNivaWakeVoiceEnds - _photoNivaDriveElapsed), 3.2f, 7f);
+                _rideRadio.Play(archiveRide ? 75.24f - lead : 0f);
             }
         }
         if (_rideRadio is not { } radio || !IsInstanceValid(radio)) return;
         _rideRadioFade = Mathf.Min(1f, _rideRadioFade + delta / 3f);
+        var violin = _photoNivaDriving && radio.Stream is AudioStreamWav;
+        // Hold the answer until the opening between the trees. The last
+        // five metres take the bow away just before the receiver clicks off.
+        var field = violin ? Mathf.SmoothStep(30f, 35f, PhotoNivaFieldBeforeForest - _photoNivaApproachDistance) : 1f;
+        var answer = 0f;
+        var turnOff = field <= 0f;
         var signal = 1f;
         if (_rideReceptionElapsed >= 0f)
         {
@@ -112,23 +122,44 @@ public partial class Act1DemoRoot
                     AddChild(_rideRadioInterference);
                     _rideRadioInterference.Play();
                 }
-                var loss = Mathf.SmoothStep(0f, 3.2f, t);
+                // Lose the station just long enough for the three familiar notes.
+                // Let the same performance come back, still running underneath.
+                var recovery = violin ? Mathf.SmoothStep(2.84f, 4f, t) : 0f;
+                answer = recovery * field;
+                var loss = Mathf.SmoothStep(0f, violin ? 1.55f : 3.2f, t) * (1f - recovery);
                 var flutter = .5f + .5f * Mathf.Sin(t * 5.2f + .45f * Mathf.Sin(t * 2.1f));
                 signal = Mathf.Lerp(1f, .045f, loss) * Mathf.Lerp(1f, .55f + .45f * flutter, loss);
                 if (_rideRadioFilter is { } filter) filter.CutoffHz = Mathf.Lerp(4200f, 1300f, loss);
-                _rideRadioHiss.VolumeDb = -31f + Mathf.LinearToDb(Mathf.Max(.001f, Mathf.SmoothStep(0f, .8f, t)));
-                if (t >= 3.6f)
-                {
-                    if (_rideNiva is { } niva && IsInstanceValid(niva))
-                        UiFoley.PlayWorld(this, niva.ToGlobal(new Vector3(0, 1.05f, -.55f)), "switch", -16f, 6f, 2f);
-                    StopRideRadio(.22);
-                    return;
-                }
+                var hiss = Mathf.SmoothStep(0f, .8f, t) * (1f - recovery);
+                _rideRadioHiss.VolumeDb = -31f + Mathf.LinearToDb(Mathf.Max(.001f, hiss));
+                turnOff |= !violin && t >= 3.6f;
             }
         }
-        // The close-miked local vocals run hotter than the archive violin.
-        var trim = radio.Stream is AudioStreamPlaylist ? -5f : 0f;
+        if (turnOff)
+        {
+            if (_rideNiva is { } niva && IsInstanceValid(niva))
+                UiFoley.PlayWorld(this, niva.ToGlobal(new Vector3(0, 1.05f, -.55f)), "switch", -16f, 6f, 2f);
+            StopRideRadio(.22);
+            return;
+        }
+        if (violin)
+        {
+            var afterWake = (float)(_photoNivaDriveElapsed - _photoNivaWakeVoiceEnds);
+            signal *= field * Mathf.Lerp(.32f, 1f, Mathf.SmoothStep(-.55f, .08f, afterWake));
+            SetRideRadioFocus(radio.Playing ? answer : 0f);
+        }
+        // The reply is softer than the held C. Ride the whole phrase,
+        // leaving the greeting, the ring and the playlist alone.
+        var trim = radio.Stream is AudioStreamPlaylist ? -5f : 6.5f * answer;
         radio.VolumeDb = RideRadioVolumeDb + trim + Mathf.LinearToDb(Mathf.Max(.001f, signal * _rideRadioFade));
+    }
+
+    private void SetRideRadioFocus(float amount)
+    {
+        if (_photoNivaDriveAudio is not { PassengerRide: true } motor || !IsInstanceValid(motor)) return;
+        var bus = AudioServer.GetBusIndex(VehicleCabinAudio.CabinBus);
+        motor.PassengerRadioFocus = amount > 0f && bus >= 0 && !AudioServer.IsBusMute(bus)
+            ? amount * Mathf.Clamp(Mathf.DbToLinear(AudioServer.GetBusVolumeDb(bus)), 0f, 1f) : 0f;
     }
 
     // Band-limited by the receiver bus. Continuous low-level noise has no
@@ -151,6 +182,7 @@ public partial class Act1DemoRoot
 
     private void StopRideRadio(double fadeSeconds)
     {
+        SetRideRadioFocus(0f);
         _rideRadioStartDelay = _rideReceptionElapsed = -1f;
         foreach (var player in new[] { _rideRadio, _rideRadioHiss, _rideRadioInterference })
         {
@@ -165,6 +197,7 @@ public partial class Act1DemoRoot
 
     private void ShutDownRideReceiver()
     {
+        SetRideRadioFocus(0f);
         // A normal fade relinquishes its fields before playback has stopped.
         // Include those players while the audio server can still drain them.
         _rideRadioStartDelay = _rideReceptionElapsed = -1f;

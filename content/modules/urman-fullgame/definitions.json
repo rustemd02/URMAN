@@ -2905,9 +2905,8 @@
             "op": "photoworlds.book.received"
           },
           {
-            "op": "photoworlds.photo.state",
-            "photoId": "S-HAND",
-            "state": "acquired"
+            "op": "photoworlds.fact.observed",
+            "factId": "family_box_opened"
           }
         ],
         "effects": [
@@ -2922,6 +2921,11 @@
         "id": "urman.fullgame:interaction/pw-cellar-photo-permission",
         "labelTextId": "urman.fullgame:text/pw-label-cellar-photo-permission",
         "conditions": [
+          {
+            "op": "photoworlds.photo.state",
+            "photoId": "S-HAND",
+            "state": "acquired"
+          },
           {
             "op": "photoworlds.fact.observed",
             "factId": "cellar_photo_found"
@@ -3845,7 +3849,19 @@
       {
         "id": "urman.fullgame:interaction/pw-bank-copy-source",
         "labelTextId": "urman.fullgame:text/pw-label-bank-copy-source",
+        "worldLocations": ["village_day"],
         "conditions": [
+          {
+            "op": "any",
+            "conditions": [
+              { "op": "location.is", "locationId": "urman.fullgame:scene/pw-home" },
+              { "op": "location.is", "locationId": "urman.fullgame:scene/pw-bank-approach" }
+            ]
+          },
+          {
+            "op": "not",
+            "condition": { "op": "photoworlds.fact.observed", "factId": "bank_copy_found" }
+          },
           {
             "op": "photoworlds.book.received"
           }
@@ -3861,7 +3877,19 @@
       {
         "id": "urman.fullgame:interaction/pw-bank-copy-permission",
         "labelTextId": "urman.fullgame:text/pw-label-bank-copy-permission",
+        "worldLocations": ["village_day"],
         "conditions": [
+          {
+            "op": "any",
+            "conditions": [
+              { "op": "location.is", "locationId": "urman.fullgame:scene/pw-home" },
+              { "op": "location.is", "locationId": "urman.fullgame:scene/pw-bank-approach" }
+            ]
+          },
+          {
+            "op": "not",
+            "condition": { "op": "photoworlds.photo.state", "photoId": "S-BANK", "state": "acquired" }
+          },
           {
             "op": "photoworlds.fact.observed",
             "factId": "bank_copy_found"
@@ -3895,7 +3923,15 @@
       {
         "id": "urman.fullgame:interaction/pw-verify-bank-evidence",
         "labelTextId": "urman.fullgame:text/pw-label-verify-bank-evidence",
+        "worldLocations": ["village_day", "house_old_pc"],
         "conditions": [
+          {
+            "op": "any",
+            "conditions": [
+              { "op": "location.is", "locationId": "urman.fullgame:scene/pw-home" },
+              { "op": "location.is", "locationId": "urman.fullgame:scene/pw-bank-approach" }
+            ]
+          },
           {
             "op": "photoworlds.fact.observed",
             "factId": "water_old_approach_seen"
@@ -4120,9 +4156,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-prologue-branch-move",
     "value": {
-      "default": "Отвести ветку и продолжить путь",
+      "default": "Пройти за сторожку",
       "translations": {
-        "ru": "Отвести ветку и продолжить путь"
+        "ru": "Пройти за сторожку"
       }
     },
     "purpose": "ui"
@@ -4208,9 +4244,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-water-place-place",
     "value": {
-      "default": "Помнишь, как там доски за зиму выгибало? Мы к мосткам с другой стороны спускались. Погляди на снимок из конверта. Видно там наш спуск?",
+      "default": "Помню, доски за зиму выгибало. Мы тогда с другой стороны спускались. Глянь в бежевом конверте на столе. На снимке нашу тропку видно?",
       "translations": {
-        "ru": "Помнишь, как там доски за зиму выгибало? Мы к мосткам с другой стороны спускались. Погляди на снимок из конверта. Видно там наш спуск?"
+        "ru": "Помню, доски за зиму выгибало. Мы тогда с другой стороны спускались. Глянь в бежевом конверте на столе. На снимке нашу тропку видно?"
       }
     },
     "purpose": "dialogue"
@@ -4326,53 +4362,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-water-permission-offer",
     "value": {
-      "default": "Бери, улым. У меня ещё такой есть.",
+      "default": "Бери, улым. От наших мостков три сваи осталось. Мы туда босиком бегали… Сходишь, поглядишь, тропка ещё цела?",
       "translations": {
-        "ru": "Бери, улым. У меня ещё такой есть."
-      }
-    },
-    "purpose": "dialogue"
-  },
-  {
-    "schemaVersion": 1,
-    "id": "urman.fullgame:text/pw-choice-water-permission-ask-bridge",
-    "value": {
-      "default": "Әби, а эти три столба ещё стоят?",
-      "translations": {
-        "ru": "Әби, а эти три столба ещё стоят?"
-      }
-    },
-    "purpose": "dialogue"
-  },
-  {
-    "schemaVersion": 1,
-    "id": "urman.fullgame:text/pw-dialogue-water-permission-old-bridge",
-    "value": {
-      "default": "Стоят. По этим сваям теперь и узнаешь, где мостки были.",
-      "translations": {
-        "ru": "Стоят. По этим сваям теперь и узнаешь, где мостки были."
-      }
-    },
-    "purpose": "dialogue"
-  },
-  {
-    "schemaVersion": 1,
-    "id": "urman.fullgame:text/pw-choice-water-permission-ask-descent",
-    "value": {
-      "default": "Смотри, тут одни мостки. А как к ним подойти, не видно.",
-      "translations": {
-        "ru": "Смотри, тут одни мостки. А как к ним подойти, не видно."
-      }
-    },
-    "purpose": "dialogue"
-  },
-  {
-    "schemaVersion": 1,
-    "id": "urman.fullgame:text/pw-dialogue-water-permission-shore",
-    "value": {
-      "default": "А ведь мы туда каждый день бегали… Сходи на берег, погляди. Только на старые доски не ступай.",
-      "translations": {
-        "ru": "А ведь мы туда каждый день бегали… Сходи на берег, погляди. Только на старые доски не ступай."
+        "ru": "Бери, улым. От наших мостков три сваи осталось. Мы туда босиком бегали… Сходишь, поглядишь, тропка ещё цела?"
       }
     },
     "purpose": "dialogue"
@@ -4390,38 +4382,6 @@
         "id": "offer",
         "speakerRole": "gulsina",
         "textId": "urman.fullgame:text/pw-dialogue-water-permission-offer",
-        "conditions": [],
-        "effects": [],
-        "choices": [
-          {
-            "id": "ask-bridge",
-            "textId": "urman.fullgame:text/pw-choice-water-permission-ask-bridge",
-            "conditions": [],
-            "effects": [],
-            "nextNodeId": "old-bridge"
-          }
-        ]
-      },
-      {
-        "id": "old-bridge",
-        "speakerRole": "gulsina",
-        "textId": "urman.fullgame:text/pw-dialogue-water-permission-old-bridge",
-        "conditions": [],
-        "effects": [],
-        "choices": [
-          {
-            "id": "ask-descent",
-            "textId": "urman.fullgame:text/pw-choice-water-permission-ask-descent",
-            "conditions": [],
-            "effects": [],
-            "nextNodeId": "shore"
-          }
-        ]
-      },
-      {
-        "id": "shore",
-        "speakerRole": "gulsina",
-        "textId": "urman.fullgame:text/pw-dialogue-water-permission-shore",
         "conditions": [],
         "effects": [],
         "choices": []
@@ -4476,9 +4436,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-first-world-home-forest-return",
     "value": {
-      "default": "Ну как, тот школьный отпечаток не зря брали? Давай сюда, к свету.",
+      "default": "Что, помог школьный снимок? Дай-ка к свету.",
       "translations": {
-        "ru": "Ну как, тот школьный отпечаток не зря брали? Давай сюда, к свету."
+        "ru": "Что, помог школьный снимок? Дай-ка к свету."
       }
     },
     "purpose": "dialogue"
@@ -4487,9 +4447,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-first-world-home-forest-resolved",
     "value": {
-      "default": "Айдар, ты весь в снегу. Сядь. Что там было?",
+      "default": "Айдар, у тебя на плечах снег. Где ты был?",
       "translations": {
-        "ru": "Айдар, ты весь в снегу. Сядь. Что там было?"
+        "ru": "Айдар, у тебя на плечах снег. Где ты был?"
       }
     },
     "purpose": "dialogue"
@@ -4509,9 +4469,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-first-world-home-forest-discovery",
     "value": {
-      "default": "За корнем зацепилась сумка. Я снял ремень, а ветку держал Шурале. Говорит, стоял у Марата за спиной.",
+      "default": "Видишь справа корень дугой? Я там с Шурале разговаривал.",
       "translations": {
-        "ru": "За корнем зацепилась сумка. Я снял ремень, а ветку держал Шурале. Говорит, стоял у Марата за спиной."
+        "ru": "Видишь справа корень дугой? Я там с Шурале разговаривал."
       }
     },
     "purpose": "dialogue"
@@ -4520,9 +4480,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-first-world-home-caption",
     "value": {
-      "default": "Шурале?.. Постой, этот корень я помню. Значит, Марат снимал со стороны леса. А я всё думала, с дороги. Надо и снимок у старых мостков проверить.",
+      "default": "С Шурале?.. Погоди, а корень-то я знаю. Марат из леса снимал! Чуть не подписали «с дороги».",
       "translations": {
-        "ru": "Шурале?.. Постой, этот корень я помню. Значит, Марат снимал со стороны леса. А я всё думала, с дороги. Надо и снимок у старых мостков проверить."
+        "ru": "С Шурале?.. Погоди, а корень-то я знаю. Марат из леса снимал! Чуть не подписали «с дороги»."
       }
     },
     "purpose": "dialogue"
@@ -4542,9 +4502,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-first-world-home-ask-bridges",
     "value": {
-      "default": "А как мы к тем мосткам спускались, әби?",
+      "default": "А дорогу к мосткам ты помнишь? Я вот забыл.",
       "translations": {
-        "ru": "А как мы к тем мосткам спускались, әби?"
+        "ru": "А дорогу к мосткам ты помнишь? Я вот забыл."
       }
     },
     "purpose": "dialogue"
@@ -4853,6 +4813,18 @@
             "conditions": [],
             "effects": [],
             "nextNodeId": "water-return-account"
+          },
+          {
+            "id": "describe-water-woman",
+            "textId": "urman.fullgame:text/pw-choice-water-return-woman",
+            "conditions": [
+              {
+                "op": "photoworlds.fact.observed",
+                "factId": "water_encounter_resolved"
+              }
+            ],
+            "effects": [],
+            "nextNodeId": "water-return-account"
           }
         ]
       },
@@ -4905,9 +4877,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-house-photo-permission",
     "value": {
-      "default": "Попросить копию снимка двора",
+      "default": "Показать әби снимок двора",
       "translations": {
-        "ru": "Попросить копию снимка двора"
+        "ru": "Показать әби снимок двора"
       }
     },
     "purpose": "ui"
@@ -4916,9 +4888,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-house-permission-offer",
     "value": {
-      "default": "Узнал наш двор?",
+      "default": "Помнишь эту яблоню? Ты с неё всё зелёные яблоки таскал.",
       "translations": {
-        "ru": "Узнал наш двор?"
+        "ru": "Помнишь эту яблоню? Ты с неё всё зелёные яблоки таскал."
       }
     },
     "purpose": "dialogue"
@@ -4927,9 +4899,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-house-permission-ask-copy",
     "value": {
-      "default": "Да. Можно взять копию для книги?",
+      "default": "А ты соль на блюдечке выносила. Дашь мне копию?",
       "translations": {
-        "ru": "Да. Можно взять копию для книги?"
+        "ru": "А ты соль на блюдечке выносила. Дашь мне копию?"
       }
     },
     "purpose": "dialogue"
@@ -4938,9 +4910,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-house-permission-copy",
     "value": {
-      "default": "Бери. На обороте тоже посмотри — там подпись.",
+      "default": "Бери. Только ты мне потом скажи, откуда снято.",
       "translations": {
-        "ru": "Бери. На обороте тоже посмотри — там подпись."
+        "ru": "Бери. Только ты мне потом скажи, откуда снято."
       }
     },
     "purpose": "dialogue"
@@ -5020,9 +4992,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-contact-sheet-source",
     "value": {
-      "default": "Посмотреть лист миниатюр на компьютере",
+      "default": "Открыть контактный лист",
       "translations": {
-        "ru": "Посмотреть лист миниатюр на компьютере"
+        "ru": "Открыть контактный лист"
       }
     },
     "purpose": "ui"
@@ -5031,9 +5003,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-contact-sheet-permission",
     "value": {
-      "default": "Попросить копию листа миниатюр",
+      "default": "Сохранить лист в альбом",
       "translations": {
-        "ru": "Попросить копию листа миниатюр"
+        "ru": "Сохранить лист в альбом"
       }
     },
     "purpose": "ui"
@@ -5086,9 +5058,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-photographer-photo-source",
     "value": {
-      "default": "Посмотреть отпечаток и подпись на обороте",
+      "default": "Открыть шкатулку",
       "translations": {
-        "ru": "Посмотреть отпечаток и подпись на обороте"
+        "ru": "Открыть шкатулку"
       }
     },
     "purpose": "ui"
@@ -5097,9 +5069,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-photographer-photo-permission",
     "value": {
-      "default": "Попросить копию отпечатка",
+      "default": "Әби, а этот снимок можно взять?",
       "translations": {
-        "ru": "Попросить копию отпечатка"
+        "ru": "Әби, а этот снимок можно взять?"
       }
     },
     "purpose": "ui"
@@ -5108,20 +5080,75 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-gulsina-author-talk",
     "value": {
-      "default": "Спросить әби, кто снимал двор",
+      "default": "Для кого стоял стул?",
       "translations": {
-        "ru": "Спросить әби, кто снимал двор"
+        "ru": "Для кого стоял стул?"
       }
     },
     "purpose": "ui"
   },
   {
     "schemaVersion": 1,
+    "id": "urman.fullgame:text/pw-dialogue-mansur-film",
+    "value": {
+      "default": "Кого ты там всё высматриваешь, улым?",
+      "translations": {
+        "ru": "Кого ты там всё высматриваешь, улым?"
+      }
+    },
+    "purpose": "dialogue"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "urman.fullgame:text/pw-choice-mansur-film-marat",
+    "value": {
+      "default": "Марата. Бабай, он сам хоть на одном снимке есть?",
+      "translations": {
+        "ru": "Марата. Бабай, он сам хоть на одном снимке есть?"
+      }
+    },
+    "purpose": "dialogue"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "urman.fullgame:text/pw-choice-mansur-film-river",
+    "value": {
+      "default": "Я мостки нашёл. А что ещё Марат у реки снимал?",
+      "translations": {
+        "ru": "Я мостки нашёл. А что ещё Марат у реки снимал?"
+      }
+    },
+    "purpose": "dialogue"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "urman.fullgame:text/pw-dialogue-mansur-film-marat",
+    "value": {
+      "default": "Самого Марата? Он же из рук аппарат не выпускал. Глянь наверху на компьютере, в «Семейных снимках». Может, я пропустил.",
+      "translations": {
+        "ru": "Самого Марата? Он же из рук аппарат не выпускал. Глянь наверху на компьютере, в «Семейных снимках». Может, я пропустил."
+      }
+    },
+    "purpose": "dialogue"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "urman.fullgame:text/pw-dialogue-mansur-film-river",
+    "value": {
+      "default": "Мостки помню, наш двор помню. А дальше… Глянь наверху на компьютере. В «Семейных снимках» вся плёнка.",
+      "translations": {
+        "ru": "Мостки помню, наш двор помню. А дальше… Глянь наверху на компьютере. В «Семейных снимках» вся плёнка."
+      }
+    },
+    "purpose": "dialogue"
+  },
+  {
+    "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-gulsina-author-author",
     "value": {
-      "default": "Я снимала у окна. Ставню открыли, а ткань я убрать забыла. Так и осталась на снимке.",
+      "default": "Для меня. Марат говорит: «Сядь, я тебя сниму». А я ему: «Ты мне в прошлый раз полголовы срезал. Дай-ка сюда». Вот я сама и сняла.",
       "translations": {
-        "ru": "Я снимала у окна. Ставню открыли, а ткань я убрать забыла. Так и осталась на снимке."
+        "ru": "Для меня. Марат говорит: «Сядь, я тебя сниму». А я ему: «Ты мне в прошлый раз полголовы срезал. Дай-ка сюда». Вот я сама и сняла."
       }
     },
     "purpose": "dialogue"
@@ -5130,9 +5157,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-gulsina-author-record-authorship",
     "value": {
-      "default": "Ты даже эту ткань помнишь.",
+      "default": "Погоди, вот же он, стул. Давай обе рядом положим.",
       "translations": {
-        "ru": "Ты даже эту ткань помнишь."
+        "ru": "Погоди, вот же он, стул. Давай обе рядом положим."
       }
     },
     "purpose": "dialogue"
@@ -5141,9 +5168,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-house-note-comparison",
     "value": {
-      "default": "Сверить помету с оборотом семейного снимка",
+      "default": "Спросить про букву на раме",
       "translations": {
-        "ru": "Сверить помету с оборотом семейного снимка"
+        "ru": "Спросить про букву на раме"
       }
     },
     "purpose": "ui"
@@ -5152,9 +5179,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-house-note-comparison-ask",
     "value": {
-      "default": "На рамке было: «Ткань приподними, а то крючок вырвешь». А на обороте нашего дворового снимка: «Ставня опять заедала». Это про одну ставню? Ты помнишь, кто снимал двор?",
+      "default": "Әби, на раме у вас буква «М» вырезана.",
       "translations": {
-        "ru": "На рамке было: «Ткань приподними, а то крючок вырвешь». А на обороте нашего дворового снимка: «Ставня опять заедала». Это про одну ставню? Ты помнишь, кто снимал двор?"
+        "ru": "Әби, на раме у вас буква «М» вырезана."
       }
     },
     "purpose": "dialogue"
@@ -5163,9 +5190,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-house-note-comparison-show",
     "value": {
-      "default": "Показать әби обе записи.",
+      "default": "Марат, да?",
       "translations": {
-        "ru": "Показать әби обе записи."
+        "ru": "Марат, да?"
       }
     },
     "purpose": "dialogue"
@@ -5174,9 +5201,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-house-note-comparison-answer",
     "value": {
-      "default": "Да, про ту ставню. Она всё время заедала, а ткань цеплялась за крючок. Но по этим строкам не понять, кто стоял за камерой.",
+      "default": "А бабая твоего как зовут?",
       "translations": {
-        "ru": "Да, про ту ставню. Она всё время заедала, а ткань цеплялась за крючок. Но по этим строкам не понять, кто стоял за камерой."
+        "ru": "А бабая твоего как зовут?"
       }
     },
     "purpose": "dialogue"
@@ -5185,9 +5212,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-house-note-comparison-record",
     "value": {
-      "default": "Запомню: эти строки говорят о ставне, но не о том, кто снимал.",
+      "default": "Мансур… А я и не подумал.",
       "translations": {
-        "ru": "Запомню: эти строки говорят о ставне, но не о том, кто снимал."
+        "ru": "Мансур… А я и не подумал."
       }
     },
     "purpose": "dialogue"
@@ -5238,6 +5265,70 @@
             "nextNodeId": null
           }
         ]
+      }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "id": "urman.fullgame:dialogue/pw-mansur-film",
+    "participantRoles": [
+      "aidar",
+      "mansur"
+    ],
+    "startNodeId": "film",
+    "nodes": [
+      {
+        "id": "film",
+        "speakerRole": "mansur",
+        "textId": "urman.fullgame:text/pw-dialogue-mansur-film",
+        "conditions": [],
+        "effects": [],
+        "choices": [
+          {
+            "id": "marat",
+            "textId": "urman.fullgame:text/pw-choice-mansur-film-marat",
+            "conditions": [],
+            "effects": [],
+            "nextNodeId": "marat"
+          },
+          {
+            "id": "river",
+            "textId": "urman.fullgame:text/pw-choice-mansur-film-river",
+            "conditions": [],
+            "effects": [],
+            "nextNodeId": "river"
+          }
+        ]
+      },
+      {
+        "id": "marat",
+        "speakerRole": "mansur",
+        "textId": "urman.fullgame:text/pw-dialogue-mansur-film-marat",
+        "conditions": [],
+        "effects": [
+          {
+            "op": "npc.set-state",
+            "characterId": "urman.chapter1:character/mansur",
+            "stateKey": "pc_access_granted",
+            "value": true
+          }
+        ],
+        "choices": []
+      },
+      {
+        "id": "river",
+        "speakerRole": "mansur",
+        "textId": "urman.fullgame:text/pw-dialogue-mansur-film-river",
+        "conditions": [],
+        "effects": [
+          {
+            "op": "npc.set-state",
+            "characterId": "urman.chapter1:character/mansur",
+            "stateKey": "pc_access_granted",
+            "value": true
+          }
+        ],
+        "choices": []
       }
     ]
   },
@@ -5311,9 +5402,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-enter-bank-approach",
     "value": {
-      "default": "Проверить старый подход к берегу",
+      "default": "Спуститься к старым мосткам",
       "translations": {
-        "ru": "Проверить старый подход к берегу"
+        "ru": "Спуститься к старым мосткам"
       }
     },
     "purpose": "ui"
@@ -5344,9 +5435,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-forest-branch-move",
     "value": {
-      "default": "Уложить ветку на боковые корни",
+      "default": "Пройти по следам",
       "translations": {
-        "ru": "Уложить ветку на боковые корни"
+        "ru": "Пройти по следам"
       }
     },
     "purpose": "ui"
@@ -5421,9 +5512,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-water-bypass",
     "value": {
-      "default": "Отвести камыш и открыть проход",
+      "default": "Пройти за камыши",
       "translations": {
-        "ru": "Отвести камыш и открыть проход"
+        "ru": "Пройти за камыши"
       }
     },
     "purpose": "ui"
@@ -5454,9 +5545,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-water-encounter",
     "value": {
-      "default": "Вернуть дощечку на место",
+      "default": "Приподнять доску",
       "translations": {
-        "ru": "Вернуть дощечку на место"
+        "ru": "Приподнять доску"
       }
     },
     "purpose": "ui"
@@ -5487,9 +5578,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-house-two-views",
     "value": {
-      "default": "Сравнить двор из двух дверей",
+      "default": "Узнать стул с фотографии",
       "translations": {
-        "ru": "Сравнить двор из двух дверей"
+        "ru": "Узнать стул с фотографии"
       }
     },
     "purpose": "ui"
@@ -5498,9 +5589,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-house-door-left",
     "value": {
-      "default": "Осмотреть вид из двери к саду",
+      "default": "Посмотреть на стул от синей калитки",
       "translations": {
-        "ru": "Осмотреть вид из двери к саду"
+        "ru": "Посмотреть на стул от синей калитки"
       }
     },
     "purpose": "ui"
@@ -5509,9 +5600,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-house-door-right",
     "value": {
-      "default": "Осмотреть вид из двери к окну",
+      "default": "Посмотреть на стул от белой калитки",
       "translations": {
-        "ru": "Осмотреть вид из двери к окну"
+        "ru": "Посмотреть на стул от белой калитки"
       }
     },
     "purpose": "ui"
@@ -5520,9 +5611,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-house-camera-position",
     "value": {
-      "default": "Осмотреть место фотографа у окна",
+      "default": "Заглянуть в видоискатель",
       "translations": {
-        "ru": "Осмотреть место фотографа у окна"
+        "ru": "Заглянуть в видоискатель"
       }
     },
     "purpose": "ui"
@@ -5531,9 +5622,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-house-cloth",
     "value": {
-      "default": "Снять ткань и положить на столик",
+      "default": "Выглянуть во двор",
       "translations": {
-        "ru": "Снять ткань и положить на столик"
+        "ru": "Выглянуть во двор"
       }
     },
     "purpose": "ui"
@@ -5542,9 +5633,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-house-frame",
     "value": {
-      "default": "Прочитать надпись внутри рамки",
+      "default": "Выглянуть во двор",
       "translations": {
-        "ru": "Прочитать надпись внутри рамки"
+        "ru": "Выглянуть во двор"
       }
     },
     "purpose": "ui"
@@ -5553,9 +5644,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-house-return",
     "value": {
-      "default": "Вернуться и сверить помету с семейным снимком",
+      "default": "Вернуться домой",
       "translations": {
-        "ru": "Вернуться и сверить помету с семейным снимком"
+        "ru": "Вернуться домой"
       }
     },
     "purpose": "ui"
@@ -5564,9 +5655,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-bank-copy-source",
     "value": {
-      "default": "Посмотреть старую схему свай",
+      "default": "Рассмотреть схему мостков",
       "translations": {
-        "ru": "Посмотреть старую схему свай"
+        "ru": "Рассмотреть схему мостков"
       }
     },
     "purpose": "ui"
@@ -5575,9 +5666,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-bank-copy-permission",
     "value": {
-      "default": "Попросить копию схемы",
+      "default": "Взять копию схемы",
       "translations": {
-        "ru": "Попросить копию схемы"
+        "ru": "Взять копию схемы"
       }
     },
     "purpose": "ui"
@@ -5597,9 +5688,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-verify-bank-evidence",
     "value": {
-      "default": "Сверить сваи со схемой и снимком",
+      "default": "Сверить сваи со схемой",
       "translations": {
-        "ru": "Сверить сваи со схемой и снимком"
+        "ru": "Сверить сваи со схемой"
       }
     },
     "purpose": "ui"
@@ -5619,9 +5710,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-verify-photographer-evidence",
     "value": {
-      "default": "Сверить место съёмки с подписью и рассказом әби",
+      "default": "Положить снимки рядом",
       "translations": {
-        "ru": "Сверить место съёмки с подписью и рассказом әби"
+        "ru": "Положить снимки рядом"
       }
     },
     "purpose": "ui"
@@ -5641,9 +5732,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-common-file-source",
     "value": {
-      "default": "Найти снимок Марата по листу миниатюр",
+      "default": "Открыть снимок Марата",
       "translations": {
-        "ru": "Найти снимок Марата по листу миниатюр"
+        "ru": "Открыть снимок Марата"
       }
     },
     "purpose": "ui"
@@ -5652,9 +5743,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-common-file-permission",
     "value": {
-      "default": "Спросить, можно ли скопировать файл Марата",
+      "default": "Спросить у әби, можно ли распечатать снимок",
       "translations": {
-        "ru": "Спросить, можно ли скопировать файл Марата"
+        "ru": "Спросить у әби, можно ли распечатать снимок"
       }
     },
     "purpose": "ui"
@@ -5663,9 +5754,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-common-file-permission-permission",
     "value": {
-      "default": "Бери, Марат оставил здесь файл. Распечатаешь — подпиши его имя. А рядом добавишь, что сам заметил.",
+      "default": "Бери, конечно. Только подпиши, что снимал Марат. А то я уж половину сама перепутала.",
       "translations": {
-        "ru": "Бери, Марат оставил здесь файл. Распечатаешь — подпиши его имя. А рядом добавишь, что сам заметил."
+        "ru": "Бери, конечно. Только подпиши, что снимал Марат. А то я уж половину сама перепутала."
       }
     },
     "purpose": "dialogue"
@@ -5674,9 +5765,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-common-file-permission-accept-copy",
     "value": {
-      "default": "Сохранить копию файла Марата",
+      "default": "Подпишу, әби.",
       "translations": {
-        "ru": "Сохранить копию файла Марата"
+        "ru": "Подпишу, әби."
       }
     },
     "purpose": "dialogue"
@@ -5741,9 +5832,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-enter-common",
     "value": {
-      "default": "Открыть общий кадр",
+      "default": "Открыть «Дом за рекой»",
       "translations": {
-        "ru": "Открыть общий кадр"
+        "ru": "Открыть «Дом за рекой»"
       }
     },
     "purpose": "ui"
@@ -5752,9 +5843,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-common-three-places",
     "value": {
-      "default": "Рассмотреть воду, лес и дом из трёх проёмов",
+      "default": "Посмотреть на другой берег",
       "translations": {
-        "ru": "Рассмотреть воду, лес и дом из трёх проёмов"
+        "ru": "Посмотреть на другой берег"
       }
     },
     "purpose": "ui"
@@ -5763,9 +5854,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-common-cloth",
     "value": {
-      "default": "Снять ткань, закрывающую вид",
+      "default": "Подняться на холм",
       "translations": {
-        "ru": "Снять ткань, закрывающую вид"
+        "ru": "Подняться на холм"
       }
     },
     "purpose": "ui"
@@ -5774,9 +5865,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-common-horizon",
     "value": {
-      "default": "Осмотреть вид с площадки",
+      "default": "Осмотреться с холма",
       "translations": {
-        "ru": "Осмотреть вид с площадки"
+        "ru": "Осмотреться с холма"
       }
     },
     "purpose": "ui"
@@ -5785,9 +5876,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-common-note",
     "value": {
-      "default": "Записать, что видно на общем снимке",
+      "default": "Записать, откуда снят кадр",
       "translations": {
-        "ru": "Записать, что видно на общем снимке"
+        "ru": "Записать, откуда снят кадр"
       }
     },
     "purpose": "ui"
@@ -5796,9 +5887,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-common-return",
     "value": {
-      "default": "Вернуться к Алсу на берег",
+      "default": "Выйти из снимка",
       "translations": {
-        "ru": "Вернуться к Алсу на берег"
+        "ru": "Выйти из снимка"
       }
     },
     "purpose": "ui"
@@ -5807,9 +5898,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-witness-summer-leaf",
     "value": {
-      "default": "Рассмотреть зелёный лист на зимней ветке",
+      "default": "Присмотреться к ветке",
       "translations": {
-        "ru": "Рассмотреть зелёный лист на зимней ветке"
+        "ru": "Присмотреться к ветке"
       }
     },
     "purpose": "ui"
@@ -5818,9 +5909,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-alsu-leaf-talk",
     "value": {
-      "default": "Поговорить с Алсу о листе",
+      "default": "Заговорить с Алсу",
       "translations": {
-        "ru": "Поговорить с Алсу о листе"
+        "ru": "Заговорить с Алсу"
       }
     },
     "purpose": "ui"
@@ -5829,9 +5920,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-alsu-leaf-leaf",
     "value": {
-      "default": "На ветку посмотри. Лист зелёный… Ты видишь?",
+      "default": "Видишь? На снегу зелёный листок.",
       "translations": {
-        "ru": "На ветку посмотри. Лист зелёный… Ты видишь?"
+        "ru": "Видишь? На снегу зелёный листок."
       }
     },
     "purpose": "dialogue"
@@ -5840,9 +5931,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-alsu-leaf-witnessed",
     "value": {
-      "default": "Он сейчас вырос?",
+      "default": "Видел? Прямо на глазах листок развернулся. Хотела снять, а он уже на снегу.",
       "translations": {
-        "ru": "Он сейчас вырос?"
+        "ru": "Видел? Прямо на глазах листок развернулся. Хотела снять, а он уже на снегу."
       }
     },
     "purpose": "dialogue"
@@ -5851,9 +5942,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-alsu-leaf-witness",
     "value": {
-      "default": "Ты тоже видела?",
+      "default": "Видел. Я вот всё собираюсь бабая с әби вместе снять. Думаю, успею ещё.",
       "translations": {
-        "ru": "Ты тоже видела?"
+        "ru": "Видел. Я вот всё собираюсь бабая с әби вместе снять. Думаю, успею ещё."
       }
     },
     "purpose": "dialogue"
@@ -5862,9 +5953,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-alsu-leaf-confirmed",
     "value": {
-      "default": "Видела. Прямо на голой ветке… Пойдём домой?",
+      "default": "Они сейчас оба дома? Так иди сними. Только камеру сразу не доставай, а то бабай по стойке смирно встанет.",
       "translations": {
-        "ru": "Видела. Прямо на голой ветке… Пойдём домой?"
+        "ru": "Они сейчас оба дома? Так иди сними. Только камеру сразу не доставай, а то бабай по стойке смирно встанет."
       }
     },
     "purpose": "dialogue"
@@ -5873,9 +5964,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-alsu-leaf-agree-to-return",
     "value": {
-      "default": "Вижу. Пойдём домой вместе.",
+      "default": "Вижу. Я домой, Алсу. До завтра!",
       "translations": {
-        "ru": "Вижу. Пойдём домой вместе."
+        "ru": "Вижу. Я домой, Алсу. До завтра!"
       }
     },
     "purpose": "dialogue"
@@ -5884,9 +5975,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-alsu-leaf-return-together",
     "value": {
-      "default": "Пойдём вместе.",
+      "default": "Это он умеет. Ладно, я домой. До завтра!",
       "translations": {
-        "ru": "Пойдём вместе."
+        "ru": "Это он умеет. Ладно, я домой. До завтра!"
       }
     },
     "purpose": "dialogue"
@@ -5895,9 +5986,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-alsu-before-w04-talk",
     "value": {
-      "default": "Поговорить с Алсу перед общим снимком",
+      "default": "Показать Алсу снимок Марата",
       "translations": {
-        "ru": "Поговорить с Алсу перед общим снимком"
+        "ru": "Показать Алсу снимок Марата"
       }
     },
     "purpose": "ui"
@@ -5906,9 +5997,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-alsu-before-w04-d17-01",
     "value": {
-      "default": "Ты ещё со снимками? Я к берегу иду.",
+      "default": "Айдар, а что это у тебя за снимок? Дай гляну.",
       "translations": {
-        "ru": "Ты ещё со снимками? Я к берегу иду."
+        "ru": "Айдар, а что это у тебя за снимок? Дай гляну."
       }
     },
     "purpose": "dialogue"
@@ -5917,9 +6008,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-alsu-before-w04-d17-02",
     "value": {
-      "default": "Ещё не разобрался со снимком Марата: на нём видны и лес, и берег, и наш дом. Хочу понять, откуда он снимал.",
+      "default": "Марат снимал. Вон там, справа, за ветками… Это наш дом или мне кажется?",
       "translations": {
-        "ru": "Ещё не разобрался со снимком Марата: на нём видны и лес, и берег, и наш дом. Хочу понять, откуда он снимал."
+        "ru": "Марат снимал. Вон там, справа, за ветками… Это наш дом или мне кажется?"
       }
     },
     "purpose": "dialogue"
@@ -5928,9 +6019,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-alsu-before-w04-d17-03",
     "value": {
-      "default": "Я тогда буду у берега. Если найдёшь место, покажешь? Только до темноты вернись.",
+      "default": "А ты с холма посмотри, где тропа расходится. Там весь берег видно. Снимешь мне оттуда?",
       "translations": {
-        "ru": "Я тогда буду у берега. Если найдёшь место, покажешь? Только до темноты вернись."
+        "ru": "А ты с холма посмотри, где тропа расходится. Там весь берег видно. Снимешь мне оттуда?"
       }
     },
     "purpose": "dialogue"
@@ -5939,9 +6030,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-alsu-before-w04-continue",
     "value": {
-      "default": "Продолжить разговор",
+      "default": "Дальше",
       "translations": {
-        "ru": "Продолжить разговор"
+        "ru": "Дальше"
       }
     },
     "purpose": "dialogue"
@@ -5950,9 +6041,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-alsu-before-w04-agree",
     "value": {
-      "default": "Хорошо. К берегу приду.",
+      "default": "Сниму. Встретимся у мостков.",
       "translations": {
-        "ru": "Хорошо. К берегу приду."
+        "ru": "Сниму. Встретимся у мостков."
       }
     },
     "purpose": "dialogue"
@@ -6097,9 +6188,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-bank-to-epilogue",
     "value": {
-      "default": "Вернуться домой вместе",
+      "default": "Попрощаться с Алсу",
       "translations": {
-        "ru": "Вернуться домой вместе"
+        "ru": "Попрощаться с Алсу"
       }
     },
     "purpose": "ui"
@@ -6108,9 +6199,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-take-now-photo",
     "value": {
-      "default": "Сделать новый снимок за домашним столом",
+      "default": "Сфотографировать бабая и әби",
       "translations": {
-        "ru": "Сделать новый снимок за домашним столом"
+        "ru": "Сфотографировать бабая и әби"
       }
     },
     "purpose": "ui"
@@ -6119,9 +6210,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-home-epilogue-talk",
     "value": {
-      "default": "Выпить чаю и поговорить о книге",
+      "default": "Показать әби фотографию",
       "translations": {
-        "ru": "Выпить чаю и поговорить о книге"
+        "ru": "Показать әби фотографию"
       }
     },
     "purpose": "ui"
@@ -6130,9 +6221,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-home-epilogue-reflection",
     "value": {
-      "default": "И сегодняшний снимок сюда положим. Спасибо, что помог, Айдар. Я одна всё никак не решалась книгу разобрать. Чаю ещё?",
+      "default": "Вот мы с бабаем. А ты-то где, фотограф?",
       "translations": {
-        "ru": "И сегодняшний снимок сюда положим. Спасибо, что помог, Айдар. Я одна всё никак не решалась книгу разобрать. Чаю ещё?"
+        "ru": "Вот мы с бабаем. А ты-то где, фотограф?"
       }
     },
     "purpose": "dialogue"
@@ -6141,9 +6232,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-home-epilogue-leave-open",
     "value": {
-      "default": "Добавить итоговую запись в книгу",
+      "default": "За фотоаппаратом, әби. Как ты тогда.",
       "translations": {
-        "ru": "Добавить итоговую запись в книгу"
+        "ru": "За фотоаппаратом, әби. Как ты тогда."
       }
     },
     "purpose": "dialogue"
@@ -6191,15 +6282,15 @@
     "id": "urman.fullgame:knowledge/pw-marat-death-question-remains-open",
     "kind": "fact",
     "title": {
-      "default": "Книга завершена; вопрос о смерти Марата остаётся открытым",
+      "default": "За чаем",
       "translations": {
-        "ru": "Книга завершена; вопрос о смерти Марата остаётся открытым"
+        "ru": "За чаем"
       }
     },
     "summary": {
-      "default": "Работу с семейными снимками мы закончили: нашли места съёмки, проверили подписи и сохранили имя Марата на его снимке. Новых сведений о его смерти книга не дала.",
+      "default": "На нашем снимке нет меня. На том, со стулом, нет әби. Теперь я знаю, кто снимал. А как погиб Марат, так и не узнал.",
       "translations": {
-        "ru": "Работу с семейными снимками мы закончили: нашли места съёмки, проверили подписи и сохранили имя Марата на его снимке. Новых сведений о его смерти книга не дала."
+        "ru": "На нашем снимке нет меня. На том, со стулом, нет әби. Теперь я знаю, кто снимал. А как погиб Марат, так и не узнал."
       }
     },
     "initialStatus": "hidden",
@@ -6249,9 +6340,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-family-box-source",
     "value": {
-      "default": "Посмотреть семейную коробку фотографий",
+      "default": "Открыть ящик со снимками",
       "translations": {
-        "ru": "Посмотреть семейную коробку фотографий"
+        "ru": "Открыть ящик со снимками"
       }
     },
     "purpose": "ui"
@@ -6260,9 +6351,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-family-box-permission",
     "value": {
-      "default": "Попросить копию снимка рук за столом",
+      "default": "Спросить у әби, можно ли взять оба снимка",
       "translations": {
-        "ru": "Попросить копию снимка рук за столом"
+        "ru": "Спросить у әби, можно ли взять оба снимка"
       }
     },
     "purpose": "ui"
@@ -6271,9 +6362,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-cellar-photo-source",
     "value": {
-      "default": "Найти снимок домашних полок в коробке",
+      "default": "Посмотреть второй снимок",
       "translations": {
-        "ru": "Найти снимок домашних полок в коробке"
+        "ru": "Посмотреть второй снимок"
       }
     },
     "purpose": "ui"
@@ -6282,9 +6373,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-cellar-photo-permission",
     "value": {
-      "default": "Попросить копию снимка полок",
+      "default": "Попросить у әби второй снимок",
       "translations": {
-        "ru": "Попросить копию снимка полок"
+        "ru": "Попросить у әби второй снимок"
       }
     },
     "purpose": "ui"
@@ -6304,9 +6395,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-cellar-order",
     "value": {
-      "default": "Осмотреть переставленные вещи",
+      "default": "Взять шкатулку",
       "translations": {
-        "ru": "Осмотреть переставленные вещи"
+        "ru": "Взять шкатулку"
       }
     },
     "purpose": "ui"
@@ -6315,9 +6406,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-cellar-object",
     "value": {
-      "default": "Вернуть коробку на пустую опору",
+      "default": "Вернуть шкатулку на полку",
       "translations": {
-        "ru": "Вернуть коробку на пустую опору"
+        "ru": "Вернуть шкатулку на полку"
       }
     },
     "purpose": "ui"
@@ -6326,9 +6417,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-label-cellar-response",
     "value": {
-      "default": "Посмотреть, кто двигает вещи",
+      "default": "Рассмотреть чашку",
       "translations": {
-        "ru": "Посмотреть, кто двигает вещи"
+        "ru": "Рассмотреть чашку"
       }
     },
     "purpose": "ui"
@@ -6436,9 +6527,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-quest-w04-objective",
     "value": {
-      "default": "Убрать ткань, рассмотреть общий вид и дописать подпись",
+      "default": "Снять для Алсу дом за рекой",
       "translations": {
-        "ru": "Убрать ткань, рассмотреть общий вид и дописать подпись"
+        "ru": "Снять для Алсу дом за рекой"
       }
     },
     "purpose": "ui"
@@ -6458,9 +6549,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-quest-w05-objective",
     "value": {
-      "default": "Вернуть коробку на место и осмотреть открывшуюся нишу",
+      "default": "Узнать, кто ещё наводит порядок в сенях",
       "translations": {
-        "ru": "Вернуть коробку на место и осмотреть открывшуюся нишу"
+        "ru": "Узнать, кто ещё наводит порядок в сенях"
       }
     },
     "purpose": "ui"
@@ -6695,10 +6786,6 @@
               {
                 "op": "photoworlds.fact.observed",
                 "factId": "house_camera_position_seen"
-              },
-              {
-                "op": "photoworlds.fact.observed",
-                "factId": "house_frame_seen"
               }
             ],
             "completionEffects": [
@@ -6901,10 +6988,6 @@
               {
                 "op": "photoworlds.fact.observed",
                 "factId": "cellar_response_seen"
-              },
-              {
-                "op": "photoworlds.fact.observed",
-                "factId": "cellar_niche_seen"
               }
             ],
             "completionEffects": [
@@ -7305,8 +7388,29 @@
             "conditions": [],
             "effects": [],
             "nextNodeId": "home-book-turn"
+          },
+          {
+            "id": "ask-about-marat",
+            "textId": "urman.fullgame:text/pw-choice-arrival-about-marat",
+            "conditions": [],
+            "effects": [],
+            "nextNodeId": "home-about-marat"
           }
         ]
+      },
+      {
+        "id": "home-about-marat",
+        "speakerRole": "gulsina",
+        "textId": "urman.fullgame:text/pw-dialogue-arrival-about-marat",
+        "conditions": [],
+        "effects": [
+          {
+            "op": "beat.set-state",
+            "beatId": "urman.fullgame:beat/pw-b01-warm-arrival",
+            "state": "completed"
+          }
+        ],
+        "choices": []
       },
       {
         "id": "home-book-turn",
@@ -7406,9 +7510,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-forest-shurale-d06-01",
     "value": {
-      "default": "Тише. Дёрнешь — ремень лопнет.",
+      "default": "Эй, парень! Подсоби, пока держу.",
       "translations": {
-        "ru": "Тише. Дёрнешь — ремень лопнет."
+        "ru": "Эй, парень! Подсоби, пока держу."
       }
     },
     "purpose": "dialogue"
@@ -7417,9 +7521,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-forest-shurale-d06-02",
     "value": {
-      "default": "А ты зачем его тянешь?",
+      "default": "Ты… Шурале?",
       "translations": {
-        "ru": "А ты зачем его тянешь?"
+        "ru": "Ты… Шурале?"
       }
     },
     "purpose": "dialogue"
@@ -7428,9 +7532,20 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-forest-shurale-d06-03",
     "value": {
-      "default": "Я ветку держу. Сними петлю с корня, пока я не отпустил.",
+      "default": "Ага. Видишь, ремень за корень зацепился? Я ветку приподниму, а ты сними петлю.",
       "translations": {
-        "ru": "Я ветку держу. Сними петлю с корня, пока я не отпустил."
+        "ru": "Ага. Видишь, ремень за корень зацепился? Я ветку приподниму, а ты сними петлю."
+      }
+    },
+    "purpose": "dialogue"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "urman.fullgame:text/pw-choice-forest-shurale-take-strap",
+    "value": {
+      "default": "Держи крепче. Я сниму.",
+      "translations": {
+        "ru": "Держи крепче. Я сниму."
       }
     },
     "purpose": "dialogue"
@@ -7439,9 +7554,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-forest-shurale-d06-04",
     "value": {
-      "default": "Это твоя сумка?",
+      "default": "А пальцы мне не прищемишь?",
       "translations": {
-        "ru": "Это твоя сумка?"
+        "ru": "А пальцы мне не прищемишь?"
       }
     },
     "purpose": "dialogue"
@@ -7450,9 +7565,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-forest-shurale-d06-05",
     "value": {
-      "default": "Нет. Положи рядом. Я когтем кожу распорю.",
+      "default": "Мне бы свои уберечь. Я ж когтем ремень распорю. Давай, держу!",
       "translations": {
-        "ru": "Нет. Положи рядом. Я когтем кожу распорю."
+        "ru": "Мне бы свои уберечь. Я ж когтем ремень распорю. Давай, держу!"
       }
     },
     "purpose": "dialogue"
@@ -7490,6 +7605,19 @@
         "effects": [],
         "choices": [
           {
+            "id": "take-strap",
+            "textId": "urman.fullgame:text/pw-choice-forest-shurale-take-strap",
+            "conditions": [],
+            "effects": [
+              {
+                "op": "photoworlds.fact.observe",
+                "factId": "forest_shurale_instructions_heard",
+                "sourceId": "urman.fullgame:interaction/pw-forest-shurale"
+              }
+            ],
+            "nextNodeId": null
+          },
+          {
             "id": "d06-04",
             "textId": "urman.fullgame:text/pw-choice-forest-shurale-d06-04",
             "conditions": [],
@@ -7518,9 +7646,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-forest-shurale-d07-01",
     "value": {
-      "default": "Вот так. Даже шов цел.",
+      "default": "Ну вот. И ремень цел. И пальцы.",
       "translations": {
-        "ru": "Вот так. Даже шов цел."
+        "ru": "Ну вот. И ремень цел. И пальцы."
       }
     },
     "purpose": "dialogue"
@@ -7529,9 +7657,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-forest-shurale-d07-02",
     "value": {
-      "default": "На снимке тебя нет. Ты тогда здесь был?",
+      "default": "Глянь, все трое мимо объектива смотрят. Ты тогда здесь был?",
       "translations": {
-        "ru": "На снимке тебя нет. Ты тогда здесь был?"
+        "ru": "Глянь, все трое мимо объектива смотрят. Ты тогда здесь был?"
       }
     },
     "purpose": "dialogue"
@@ -7608,9 +7736,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-prologue-branch-area",
     "value": {
-      "default": "Голос доносится с тропы за поваленной веткой.",
+      "default": "За сторожкой к поляне ведут следы.",
       "translations": {
-        "ru": "Голос доносится с тропы за поваленной веткой."
+        "ru": "За сторожкой к поляне ведут следы."
       }
     },
     "purpose": "ui"
@@ -7619,9 +7747,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-prologue-branch-action",
     "value": {
-      "default": "Идите на голос. Отведите ветку, чтобы пройти.",
+      "default": "Идите на голос.",
       "translations": {
-        "ru": "Идите на голос. Отведите ветку, чтобы пройти."
+        "ru": "Идите на голос."
       }
     },
     "purpose": "ui"
@@ -7663,9 +7791,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-forest-camera-question",
     "value": {
-      "default": "Откуда снимали людей у трёх стволов?",
+      "default": "Где стоял Марат?",
       "translations": {
-        "ru": "Откуда снимали людей у трёх стволов?"
+        "ru": "Где стоял Марат?"
       }
     },
     "purpose": "ui"
@@ -7674,9 +7802,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-forest-camera-area",
     "value": {
-      "default": "Начни у трёх стволов рядом с местом, где стояла группа.",
+      "default": "На снимке берёза слева, а справа над снегом торчит корень.",
       "translations": {
-        "ru": "Начни у трёх стволов рядом с местом, где стояла группа."
+        "ru": "На снимке берёза слева, а справа над снегом торчит корень."
       }
     },
     "purpose": "ui"
@@ -7685,9 +7813,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-forest-camera-action",
     "value": {
-      "default": "У трёх стволов подними снимок. Сравни расположение деревьев с фотографией.",
+      "default": "Поднимите снимок и сравните его с опушкой.",
       "translations": {
-        "ru": "У трёх стволов подними снимок. Сравни расположение деревьев с фотографией."
+        "ru": "Поднимите снимок и сравните его с опушкой."
       }
     },
     "purpose": "ui"
@@ -7729,9 +7857,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-forest-talk-question",
     "value": {
-      "default": "Кто занят работой у старого корня?",
+      "default": "Кто там у корня?",
       "translations": {
-        "ru": "Кто занят работой у старого корня?"
+        "ru": "Кто там у корня?"
       }
     },
     "purpose": "ui"
@@ -7740,9 +7868,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-forest-talk-area",
     "value": {
-      "default": "Ищи площадку у старого корня, откуда доносится стук.",
+      "default": "За поворотом тропа выходит к корням поваленного дерева.",
       "translations": {
-        "ru": "Ищи площадку у старого корня, откуда доносится стук."
+        "ru": "За поворотом тропа выходит к корням поваленного дерева."
       }
     },
     "purpose": "ui"
@@ -7751,9 +7879,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-forest-talk-action",
     "value": {
-      "default": "У корня кто-то есть. Подойдите ближе и окликните его.",
+      "default": "Окликните незнакомца.",
       "translations": {
-        "ru": "У корня кто-то есть. Подойдите ближе и окликните его."
+        "ru": "Окликните незнакомца."
       }
     },
     "purpose": "ui"
@@ -7762,9 +7890,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-forest-bag-question",
     "value": {
-      "default": "Что зацепилось за корень и мешает пройти?",
+      "default": "Как помочь Шурале?",
       "translations": {
-        "ru": "Что зацепилось за корень и мешает пройти?"
+        "ru": "Как помочь Шурале?"
       }
     },
     "purpose": "ui"
@@ -7773,9 +7901,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-forest-bag-area",
     "value": {
-      "default": "Осмотри ремень старой сумки, зацепившийся за корень.",
+      "default": "Сумка висит под веткой. Петля затянулась на корне.",
       "translations": {
-        "ru": "Осмотри ремень старой сумки, зацепившийся за корень."
+        "ru": "Сумка висит под веткой. Петля затянулась на корне."
       }
     },
     "purpose": "ui"
@@ -7784,9 +7912,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-forest-bag-action",
     "value": {
-      "default": "Отцепи ремень от корня и положи сумку сбоку.",
+      "default": "Снимите петлю с корня.",
       "translations": {
-        "ru": "Отцепи ремень от корня и положи сумку сбоку."
+        "ru": "Снимите петлю с корня."
       }
     },
     "purpose": "ui"
@@ -7795,9 +7923,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-forest-exit-question",
     "value": {
-      "default": "Где выход из лесного снимка?",
+      "default": "Как вернуться домой?",
       "translations": {
-        "ru": "Где выход из лесного снимка?"
+        "ru": "Как вернуться домой?"
       }
     },
     "purpose": "ui"
@@ -7806,9 +7934,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-forest-exit-area",
     "value": {
-      "default": "Обратная тропа уходит под кроны, к просвету.",
+      "default": "Тропа уходит под кроны. Дальше между деревьями виден просвет.",
       "translations": {
-        "ru": "Обратная тропа уходит под кроны, к просвету."
+        "ru": "Тропа уходит под кроны. Дальше между деревьями виден просвет."
       }
     },
     "purpose": "ui"
@@ -7817,9 +7945,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-forest-exit-action",
     "value": {
-      "default": "Иди по тропе к просвету под кронами, чтобы вернуться домой.",
+      "default": "Пройдите через просвет или вернитесь через альбом.",
       "translations": {
-        "ru": "Иди по тропе к просвету под кронами, чтобы вернуться домой."
+        "ru": "Пройдите через просвет или вернитесь через альбом."
       }
     },
     "purpose": "ui"
@@ -7839,9 +7967,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-river-reflection-area",
     "value": {
-      "default": "С открытого берега сравни в воде опоры и край настила с отпечатком на снимке.",
+      "default": "Посмотрите на отражение трёх свай и на доски слева под водой.",
       "translations": {
-        "ru": "С открытого берега сравни в воде опоры и край настила с отпечатком на снимке."
+        "ru": "Посмотрите на отражение трёх свай и на доски слева под водой."
       }
     },
     "purpose": "ui"
@@ -7850,9 +7978,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-river-reed-question",
     "value": {
-      "default": "Что скрывает камышовый поворот?",
+      "default": "Куда ведут затопленные доски?",
       "translations": {
-        "ru": "Что скрывает камышовый поворот?"
+        "ru": "Куда ведут затопленные доски?"
       }
     },
     "purpose": "ui"
@@ -7861,9 +7989,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-river-reed-area",
     "value": {
-      "default": "Связка сухого камыша у прохода.",
+      "default": "Дальше по берегу тропа огибает камыши.",
       "translations": {
-        "ru": "Связка сухого камыша у прохода."
+        "ru": "Дальше по берегу тропа огибает камыши."
       }
     },
     "purpose": "ui"
@@ -7872,9 +8000,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-river-approach-question",
     "value": {
-      "default": "Откуда можно подойти к дальним мосткам?",
+      "default": "Где тут спуск к воде?",
       "translations": {
-        "ru": "Откуда можно подойти к дальним мосткам?"
+        "ru": "Где тут спуск к воде?"
       }
     },
     "purpose": "ui"
@@ -7883,9 +8011,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-river-approach-area",
     "value": {
-      "default": "Старые опоры за открывшимся проходом.",
+      "default": "За камышами из воды торчит ряд старых свай.",
       "translations": {
-        "ru": "Старые опоры за открывшимся проходом."
+        "ru": "За камышами из воды торчит ряд старых свай."
       }
     },
     "purpose": "ui"
@@ -7894,9 +8022,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-river-encounter-question",
     "value": {
-      "default": "Что сдвинуто на настиле у дальних мостков?",
+      "default": "Кто там плещется?",
       "translations": {
-        "ru": "Что сдвинуто на настиле у дальних мостков?"
+        "ru": "Кто там плещется?"
       }
     },
     "purpose": "ui"
@@ -7905,9 +8033,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-river-encounter-area",
     "value": {
-      "default": "Сдвинутая дощечка настила у дальних мостков.",
+      "default": "На самом краю мостков лежит рыжая доска.",
       "translations": {
-        "ru": "Сдвинутая дощечка настила у дальних мостков."
+        "ru": "На самом краю мостков лежит рыжая доска."
       }
     },
     "purpose": "ui"
@@ -7916,9 +8044,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-house-shutter-question",
     "value": {
-      "default": "Что изменится, если открыть ставню?",
+      "default": "Куда выходит окно?",
       "translations": {
-        "ru": "Что изменится, если открыть ставню?"
+        "ru": "Куда выходит окно?"
       }
     },
     "purpose": "ui"
@@ -7927,9 +8055,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-house-shutter-area",
     "value": {
-      "default": "Открытая веранда, у ставни с видимым креплением.",
+      "default": "На веранде одна ставня закрыта.",
       "translations": {
-        "ru": "Открытая веранда, у ставни с видимым креплением."
+        "ru": "На веранде одна ставня закрыта."
       }
     },
     "purpose": "ui"
@@ -7938,9 +8066,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-house-doors-question",
     "value": {
-      "default": "Как выглядит двор из каждой двери?",
+      "default": "С какой стороны яблоня на снимке?",
       "translations": {
-        "ru": "Как выглядит двор из каждой двери?"
+        "ru": "С какой стороны яблоня на снимке?"
       }
     },
     "purpose": "ui"
@@ -7949,9 +8077,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-house-doors-area",
     "value": {
-      "default": "Два дверных проёма у открытой веранды.",
+      "default": "В саду две калитки, синяя и белая.",
       "translations": {
-        "ru": "Два дверных проёма у открытой веранды."
+        "ru": "В саду две калитки, синяя и белая."
       }
     },
     "purpose": "ui"
@@ -7960,9 +8088,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-house-camera-question",
     "value": {
-      "default": "Где стоял человек, снимавший двор?",
+      "default": "Что видно в объектив?",
       "translations": {
-        "ru": "Где стоял человек, снимавший двор?"
+        "ru": "Что видно в объектив?"
       }
     },
     "purpose": "ui"
@@ -7971,9 +8099,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-house-camera-area",
     "value": {
-      "default": "Осмотри место у забора и окна.",
+      "default": "На столбе у забора висит фотоаппарат.",
       "translations": {
-        "ru": "Осмотри место у забора и окна."
+        "ru": "На столбе у забора висит фотоаппарат."
       }
     },
     "purpose": "ui"
@@ -7982,9 +8110,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-house-cloth-question",
     "value": {
-      "default": "Что мешает рассмотреть внутреннюю сторону рамки?",
+      "default": "Что видно из окна?",
       "translations": {
-        "ru": "Что мешает рассмотреть внутреннюю сторону рамки?"
+        "ru": "Что видно из окна?"
       }
     },
     "purpose": "ui"
@@ -7993,9 +8121,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-house-cloth-area",
     "value": {
-      "default": "Лёгкая ткань зацепилась у окна.",
+      "default": "На внутренней стороне рамы осталась зарубка.",
       "translations": {
-        "ru": "Лёгкая ткань зацепилась у окна."
+        "ru": "На внутренней стороне рамы осталась зарубка."
       }
     },
     "purpose": "ui"
@@ -8004,9 +8132,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-house-frame-question",
     "value": {
-      "default": "Что написано внутри рамки?",
+      "default": "Что видно из окна?",
       "translations": {
-        "ru": "Что написано внутри рамки?"
+        "ru": "Что видно из окна?"
       }
     },
     "purpose": "ui"
@@ -8015,9 +8143,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-house-frame-area",
     "value": {
-      "default": "Освобождённая от ткани рамка у окна.",
+      "default": "На раме со стороны комнаты видна зарубка.",
       "translations": {
-        "ru": "Освобождённая от ткани рамка у окна."
+        "ru": "На раме со стороны комнаты видна зарубка."
       }
     },
     "purpose": "ui"
@@ -8026,9 +8154,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-common-places-question",
     "value": {
-      "default": "Что видно из каждого проёма?",
+      "default": "Откуда лучше видно дом?",
       "translations": {
-        "ru": "Что видно из каждого проёма?"
+        "ru": "Откуда лучше видно дом?"
       }
     },
     "purpose": "ui"
@@ -8037,9 +8165,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-common-places-area",
     "value": {
-      "default": "Три проёма у начала общей тропы.",
+      "default": "От реки тропа идёт на холм. С вершины оглянитесь на берег.",
       "translations": {
-        "ru": "Три проёма у начала общей тропы."
+        "ru": "От реки тропа идёт на холм. С вершины оглянитесь на берег."
       }
     },
     "purpose": "ui"
@@ -8048,9 +8176,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-common-cloth-question",
     "value": {
-      "default": "Что закрывает вид со средней тропы?",
+      "default": "По какой тропе идти?",
       "translations": {
-        "ru": "Что закрывает вид со средней тропы?"
+        "ru": "По какой тропе идти?"
       }
     },
     "purpose": "ui"
@@ -8059,9 +8187,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-common-cloth-area",
     "value": {
-      "default": "Ткань закреплена на средней тропе.",
+      "default": "Обе тропинки ведут на вершину.",
       "translations": {
-        "ru": "Ткань закреплена на средней тропе."
+        "ru": "Обе тропинки ведут на вершину."
       }
     },
     "purpose": "ui"
@@ -8070,9 +8198,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-common-horizon-question",
     "value": {
-      "default": "Что видно с широкой площадки?",
+      "default": "Где дом со снимка Марата?",
       "translations": {
-        "ru": "Что видно с широкой площадки?"
+        "ru": "Где дом со снимка Марата?"
       }
     },
     "purpose": "ui"
@@ -8081,9 +8209,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-common-horizon-area",
     "value": {
-      "default": "Обзорная площадка дальше по средней тропе.",
+      "default": "Обернитесь к реке. В просвете между деревьями видна крыша.",
       "translations": {
-        "ru": "Обзорная площадка дальше по средней тропе."
+        "ru": "Обернитесь к реке. В просвете между деревьями видна крыша."
       }
     },
     "purpose": "ui"
@@ -8092,9 +8220,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-common-note-question",
     "value": {
-      "default": "Что записать к общему снимку?",
+      "default": "Что показать Алсу?",
       "translations": {
-        "ru": "Что записать к общему снимку?"
+        "ru": "Что показать Алсу?"
       }
     },
     "purpose": "ui"
@@ -8103,9 +8231,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-common-note-area",
     "value": {
-      "default": "Столик с отпечатком на краю луга.",
+      "default": "Снимите дом за рекой с вершины холма.",
       "translations": {
-        "ru": "Столик с отпечатком на краю луга."
+        "ru": "Снимите дом за рекой с вершины холма."
       }
     },
     "purpose": "ui"
@@ -8169,9 +8297,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-river-exit-question",
     "value": {
-      "default": "Что рассказать дома?",
+      "default": "Как вернуться к әби?",
       "translations": {
-        "ru": "Что рассказать дома?"
+        "ru": "Как вернуться к әби?"
       }
     },
     "purpose": "ui"
@@ -8180,9 +8308,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-river-exit-area",
     "value": {
-      "default": "Выход на летнем берегу, рядом с сырым снимком.",
+      "default": "Через альбом можно вернуться прямо с мостков.",
       "translations": {
-        "ru": "Выход на летнем берегу, рядом с сырым снимком."
+        "ru": "Через альбом можно вернуться прямо с мостков."
       }
     },
     "purpose": "ui"
@@ -8191,9 +8319,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-house-exit-question",
     "value": {
-      "default": "Кто узнает этот двор?",
+      "default": "Кто стоял за камерой?",
       "translations": {
-        "ru": "Кто узнает этот двор?"
+        "ru": "Кто стоял за камерой?"
       }
     },
     "purpose": "ui"
@@ -8202,9 +8330,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-house-exit-area",
     "value": {
-      "default": "Вернитесь через выход из снимка и расспросите Гөлсинә.",
+      "default": "У әби остались другие снимки. Спросите её про этот двор.",
       "translations": {
-        "ru": "Вернитесь через выход из снимка и расспросите Гөлсинә."
+        "ru": "У әби остались другие снимки. Спросите её про этот двор."
       }
     },
     "purpose": "ui"
@@ -8213,9 +8341,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-common-exit-question",
     "value": {
-      "default": "Что изменилось снаружи?",
+      "default": "Где ждёт Алсу?",
       "translations": {
-        "ru": "Что изменилось снаружи?"
+        "ru": "Где ждёт Алсу?"
       }
     },
     "purpose": "ui"
@@ -8224,9 +8352,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-common-exit-area",
     "value": {
-      "default": "Выход из общего снимка ведёт обратно на зимний берег.",
+      "default": "Из альбома можно сразу вернуться к старым мосткам.",
       "translations": {
-        "ru": "Выход из общего снимка ведёт обратно на зимний берег."
+        "ru": "Из альбома можно сразу вернуться к старым мосткам."
       }
     },
     "purpose": "ui"
@@ -8235,9 +8363,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-cellar-order-question",
     "value": {
-      "default": "Как здесь привыкли оставлять вещи?",
+      "default": "Что убирала әби?",
       "translations": {
-        "ru": "Как здесь привыкли оставлять вещи?"
+        "ru": "Что убирала әби?"
       }
     },
     "purpose": "ui"
@@ -8246,9 +8374,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-cellar-order-area",
     "value": {
-      "default": "На столе видны сухой круг, затёртый край и сложенная ткань.",
+      "default": "У шкатулки на столе отбит угол, как на снимке.",
       "translations": {
-        "ru": "На столе видны сухой круг, затёртый край и сложенная ткань."
+        "ru": "У шкатулки на столе отбит угол, как на снимке."
       }
     },
     "purpose": "ui"
@@ -8257,9 +8385,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-cellar-object-question",
     "value": {
-      "default": "Куда вернуть коробку?",
+      "default": "Где стояла шкатулка?",
       "translations": {
-        "ru": "Куда вернуть коробку?"
+        "ru": "Где стояла шкатулка?"
       }
     },
     "purpose": "ui"
@@ -8268,9 +8396,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-cellar-object-area",
     "value": {
-      "default": "Пустая подставка стоит возле полки.",
+      "default": "На средней полке между кувшинами и тарелками осталась пустая подставка.",
       "translations": {
-        "ru": "Пустая подставка стоит возле полки."
+        "ru": "На средней полке между кувшинами и тарелками осталась пустая подставка."
       }
     },
     "purpose": "ui"
@@ -8279,9 +8407,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-cellar-response-question",
     "value": {
-      "default": "Что изменилось на столе?",
+      "default": "Что там звякнуло?",
       "translations": {
-        "ru": "Что изменилось на столе?"
+        "ru": "Что там звякнуло?"
       }
     },
     "purpose": "ui"
@@ -8290,9 +8418,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-cellar-response-area",
     "value": {
-      "default": "После возвращения коробки проверьте чашку.",
+      "default": "За полкой стоит низкий столик. Посмотрите на чашку.",
       "translations": {
-        "ru": "После возвращения коробки проверьте чашку."
+        "ru": "За полкой стоит низкий столик. Посмотрите на чашку."
       }
     },
     "purpose": "ui"
@@ -8323,9 +8451,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-cellar-exit-question",
     "value": {
-      "default": "Что осталось в семейном ящике?",
+      "default": "Как вернуться домой?",
       "translations": {
-        "ru": "Что осталось в семейном ящике?"
+        "ru": "Как вернуться домой?"
       }
     },
     "purpose": "ui"
@@ -8334,9 +8462,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-hint-cellar-exit-area",
     "value": {
-      "default": "Выход находится у порога сеней.",
+      "default": "Откройте книгу или пройдите в дальнюю дверь.",
       "translations": {
-        "ru": "Выход находится у порога сеней."
+        "ru": "Откройте книгу или пройдите в дальнюю дверь."
       }
     },
     "purpose": "ui"
@@ -8356,9 +8484,20 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-water-return-discovery",
     "value": {
-      "default": "Да, за камышом, с другой стороны мостков. На фотографии его не видно.",
+      "default": "Нашёл, за камышом. Вот здесь, сбоку. На снимке тропинку не видно.",
       "translations": {
-        "ru": "Да, за камышом, с другой стороны мостков. На фотографии его не видно."
+        "ru": "Нашёл, за камышом. Вот здесь, сбоку. На снимке тропинку не видно."
+      }
+    },
+    "purpose": "dialogue"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "urman.fullgame:text/pw-choice-water-return-woman",
+    "value": {
+      "default": "За камышом. Әби, у самых мостков женщина стояла. По пояс в воде.",
+      "translations": {
+        "ru": "За камышом. Әби, у самых мостков женщина стояла. По пояс в воде."
       }
     },
     "purpose": "dialogue"
@@ -8367,9 +8506,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-water-return-account",
     "value": {
-      "default": "Да, оттуда и ходили к мосткам. Только берег с тех пор изменился. На старые доски не ступай.",
+      "default": "Тропка-то осталась… А я уж думала, заросла. Ты только на эти доски больше не ходи, улым.",
       "translations": {
-        "ru": "Да, оттуда и ходили к мосткам. Только берег с тех пор изменился. На старые доски не ступай."
+        "ru": "Тропка-то осталась… А я уж думала, заросла. Ты только на эти доски больше не ходи, улым."
       }
     },
     "purpose": "dialogue"
@@ -8378,9 +8517,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-water-return-record",
     "value": {
-      "default": "Записать, где был старый спуск",
+      "default": "Не пойду, әби. Обещаю.",
       "translations": {
-        "ru": "Записать, где был старый спуск"
+        "ru": "Не пойду, әби. Обещаю."
       }
     },
     "purpose": "dialogue"
@@ -8396,9 +8535,9 @@
       }
     },
     "summary": {
-      "default": "Внутри речного снимка нашёл спуск за камышом. Гөлсинә узнала место: с этой стороны они подходили к мосткам. Её воспоминание относится к прежнему берегу; сохранившиеся зимние сваи — отдельный источник.",
+      "default": "Нашёл тропинку, по которой әби сбегала к воде. Она уходит за камыши с другой стороны мостков.",
       "translations": {
-        "ru": "Внутри речного снимка нашёл спуск за камышом. Гөлсинә узнала место: с этой стороны они подходили к мосткам. Её воспоминание относится к прежнему берегу; сохранившиеся зимние сваи — отдельный источник."
+        "ru": "Нашёл тропинку, по которой әби сбегала к воде. Она уходит за камыши с другой стороны мостков."
       }
     },
     "initialStatus": "hidden",
@@ -8481,9 +8620,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-arrival-book-request",
     "value": {
-      "default": "Айдар, родной… Дай на тебя погляжу. Садись, чай ещё горячий. Поможешь мне разобрать Маратовы фотографии?",
+      "default": "Айдар, родной… Иногда во дворе мяч стучит, и я всё жду, что вы с Маратом сейчас вбежите.",
       "translations": {
-        "ru": "Айдар, родной… Дай на тебя погляжу. Садись, чай ещё горячий. Поможешь мне разобрать Маратовы фотографии?"
+        "ru": "Айдар, родной… Иногда во дворе мяч стучит, и я всё жду, что вы с Маратом сейчас вбежите."
       }
     },
     "purpose": "dialogue"
@@ -8492,9 +8631,31 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-choice-arrival-book-request",
     "value": {
-      "default": "Здравствуй, әби. Конечно. С какой начнём?",
+      "default": "«Казанский, не отставай!» До сих пор его слышу.",
       "translations": {
-        "ru": "Здравствуй, әби. Конечно. С какой начнём?"
+        "ru": "«Казанский, не отставай!» До сих пор его слышу."
+      }
+    },
+    "purpose": "dialogue"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "urman.fullgame:text/pw-choice-arrival-about-marat",
+    "value": {
+      "default": "Әби, ты знаешь, как погиб Марат?",
+      "translations": {
+        "ru": "Әби, ты знаешь, как погиб Марат?"
+      }
+    },
+    "purpose": "dialogue"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "urman.fullgame:text/pw-dialogue-arrival-about-marat",
+    "value": {
+      "default": "Не знаю, улым. Всё его снимки перебираю. Хоть бы понять, куда он ходил… Ты вот эту берёзу не узнаёшь?",
+      "translations": {
+        "ru": "Не знаю, улым. Всё его снимки перебираю. Хоть бы понять, куда он ходил… Ты вот эту берёзу не узнаёшь?"
       }
     },
     "purpose": "dialogue"
@@ -8503,9 +8664,9 @@
     "schemaVersion": 1,
     "id": "urman.fullgame:text/pw-dialogue-arrival-book-turn",
     "value": {
-      "default": "Положи книгу к чайнику. Найди троих у леса. Лица помню, а где стоят — забыла. Переверни снимок, вдруг Марат подписал.",
+      "default": "И с фотоаппаратом так же носился. Помоги мне подписать его снимки, улым. Вот этих троих я знаю. А где Марат их снял?",
       "translations": {
-        "ru": "Положи книгу к чайнику. Найди троих у леса. Лица помню, а где стоят — забыла. Переверни снимок, вдруг Марат подписал."
+        "ru": "И с фотоаппаратом так же носился. Помоги мне подписать его снимки, улым. Вот этих троих я знаю. А где Марат их снял?"
       }
     },
     "purpose": "dialogue"

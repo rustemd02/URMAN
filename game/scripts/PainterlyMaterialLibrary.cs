@@ -1022,13 +1022,26 @@ public static class PainterlyMaterialLibrary
         uniform sampler2D fibres : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
         uniform vec4 stock : source_color;
         instance uniform float binding_x = 0.0;
+        instance uniform bool inside_cover = false;
         varying float from_binding;
+        varying vec2 page;
         void vertex() {
             from_binding = VERTEX.x - binding_x;
+            page = VERTEX.xz;
         }
         void fragment() {
             // Metric UVs, one repeat per 80 mm, as in the authored paper.
             vec3 paper = texture(fibres, UV * 12.5).rgb * stock.rgb;
+            if (inside_cover) {
+                // Light has yellowed the exposed stock around a missing 10 x 15 print.
+                vec2 q = abs(mat2(vec2(.9998,-.019),vec2(.019,.9998)) * page);
+                vec2 edge = vec2(.075,.050) - q;
+                float grain = texture(fibres, page * 8.0).r - .7;
+                float covered = smoothstep(-.0018,.0012,min(edge.x,edge.y) + grain * .002);
+                float tab = 1.0 - smoothstep(.005,.0075,abs(edge.x-.003)+abs(edge.y-.003));
+                paper *= mix(vec3(.86,.785,.685),vec3(1.03,1.015,.995),covered);
+                paper *= 1.0 - tab * clamp(.29 + grain * 1.6, .08, .42);
+            }
             float shade = 1.0 - smoothstep(0.0, .017, from_binding);
             ALBEDO = paper * vec3(1.035, 1.0, .95) * (vec3(1.0) - shade * vec3(.29, .32, .36));
             ROUGHNESS = .84;
@@ -1682,6 +1695,7 @@ public static class PainterlyMaterialLibrary
                     _ => mesh.GetAabb().Position.X
                 };
                 mesh.SetInstanceShaderParameter("binding_x", binding);
+                if (name == "FrontCover_InnerEndpaper") mesh.SetInstanceShaderParameter("inside_cover", true);
                 continue;
             }
             if (name.StartsWith("PhotoCorner_", StringComparison.Ordinal))

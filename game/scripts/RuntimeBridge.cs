@@ -690,14 +690,28 @@ public partial class RuntimeBridge : Node
         ResetAudioCuePresentation();
         RestoreSession(save);
         IsDebugSession = debugSession;
-        if (_content.HasPhotoWorlds && TamaraFenceSnapshotNow() is { Crashed: true, Delivered: 6 })
+        if (_content.HasPhotoWorlds)
         {
-            // SessionIdentity stays hidden by the load reservation; reconcile only this saved sidequest.
+            // A player may already have left through the book before either optional inspection.
+            await ReconcileRestoredQuestAsync("urman.fullgame:quest/pw-w03", "house_camera_position_seen");
+            await ReconcileRestoredQuestAsync("urman.fullgame:quest/pw-w05", "cellar_response_seen");
+            if (TamaraFenceSnapshotNow() is { Crashed: true, Delivered: 6 })
+                await ReconcileRestoredQuestAsync(TamaraQuestId);
+        }
+
+        async Task ReconcileRestoredQuestAsync(string questId, string? factId = null)
+        {
+            var state = save.Runtime.State;
+            if (factId is not null && (!state.GetProperty("quests").TryGetProperty(questId, out var quest)
+                || quest.GetProperty("status").GetString() != QuestStatuses.Active
+                || !PhotoWorldState.EvaluateCondition(JsonSerializer.SerializeToElement(new
+                    { op = "photoworlds.fact.observed", factId }), state))) return;
+            // SessionIdentity stays hidden by the load reservation.
             var restoredSession = _kernel!;
             await _questCoordinator.ReconcileAsync(restoredSession,
-                prefix => $"{prefix}:{Interlocked.Increment(ref _interactionSequence):D8}", TamaraQuestId);
+                prefix => $"{prefix}:{Interlocked.Increment(ref _interactionSequence):D8}", questId);
             if (!ReferenceEquals(restoredSession, _kernel))
-                throw new InvalidDataException("The runtime session changed while restoring the saved fence task.");
+                throw new InvalidDataException($"The runtime session changed while restoring {questId}.");
         }
         var projectedPhoto = false;
         var placedAtNivaArrival = false;
@@ -974,6 +988,20 @@ public partial class RuntimeBridge : Node
         var bookReturn = interaction.Id == CurrentPhotoBookReturnInteractionId;
         var visitOnEntry = ActivePhotoVisit();
         var returnInteraction = interaction;
+        if (bookReturn && ShouldUseCompletedW04BankReturn(visitOnEntry))
+        {
+            const string commonBankReturnId = "urman.fullgame:interaction/pw-common-return";
+            if (!_content.TryGetInteraction(commonBankReturnId, out var bankReturn)
+                || bankReturn.SourceSceneId != sourceScene
+                || bankReturn.TargetSceneId != "urman.fullgame:scene/pw-bank-approach"
+                || bankReturn.Effects.GetArrayLength() != 0)
+                return false;
+
+            // Keep bookReturn true for the album's post-transition save, while
+            // using the same checked bank route as the first physical C08 exit.
+            returnInteraction = bankReturn;
+            completedBankReturn = true;
+        }
         if (completedBankReturn && visitOnEntry is { } calmVisit
             && calmVisit.GetProperty("worldId").GetString() == "W04"
             && calmVisit.TryGetProperty("worldCompletedOnEntry", out var completedOnEntry)
@@ -1030,6 +1058,7 @@ public partial class RuntimeBridge : Node
         var succeeded = false;
         var returnCheckpointSaved = false;
         var firstRiverReturn = false;
+        var throughWindow = false;
         string? ownedVisitId = null;
         LoadingScreenUi? resourceLoading = null;
         player.SetSessionTransition(true);
@@ -1067,13 +1096,21 @@ public partial class RuntimeBridge : Node
             {
                 if (DisplayServer.GetName() != "headless")
                 {
-                    var destination = !completedBankReturn ? PhotoBookReturnDestination() : null;
+                    var destination = completedBankReturn ? "к Алсу на берег" : PhotoBookReturnDestination();
                     var print = CurrentPhotoBookVisitPhotoId is { } photoId ? JournalUi.PhotoBookFrontTexture(photoId) : null;
                     resourceLoading = LoadingScreenUi.Show(this, $"Возвращение {destination ?? "в деревню"}",
                         showPhotos: false, entryPhoto: print);
-                    if (print is not null && visitOnEntry is { } origin && IsFirstCompletedWaterVisit(origin, session)
+                    if (completedBankReturn && print is not null && DevelopCommonHillPrint() is { } ownPhoto)
+                        resourceLoading.ShowReturnSpread(ownPhoto);
+                    else if (print is not null && visitOnEntry is { } origin && IsFirstCompletedWaterVisit(origin, session)
                         && PhotoBookPhotos().Any(p => p.PhotoId == "P-FOREST" && p.Mounted))
                         resourceLoading.ShowReturnSpread(DevelopForestFieldPrint() ?? JournalUi.PhotoBookFrontTexture("P-FOREST"));
+                    else if (print is not null && !bookReturn && worldId == "W03" && visitOnEntry is { } house
+                        && house.GetProperty("returnTicket").GetProperty("originAnchorId").GetString() == "PW_HOME_PHOTO_ENTRY")
+                    {
+                        throughWindow = true;
+                        resourceLoading.ShowHouseWindow(house.GetProperty("returnTicket").GetProperty("originAudioSnapshot"));
+                    }
                     // Present the transition before committing the return.
                     await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                 }
@@ -1154,7 +1191,12 @@ public partial class RuntimeBridge : Node
                 if (resourceLoading is not null && GodotObject.IsInstanceValid(resourceLoading))
                 {
                     // The journal still has to save the restored pose and close its page.
-                    if (!succeeded || !Current() || !IsInsideTree()
+                    if (throughWindow && succeeded && Current() && IsInsideTree())
+                    {
+                        player.MatchPrintLens(49f);
+                        resourceLoading.RevealWorld(true);
+                    }
+                    else if (!succeeded || !Current() || !IsInsideTree()
                         || GetTree().GetFirstNodeInGroup("journal_ui") is not JournalUi journal
                         || !journal.HoldPhotoUntilClosed(this, session, resourceLoading))
                         resourceLoading.Hide();
@@ -1641,7 +1683,8 @@ public partial class RuntimeBridge : Node
 
     internal bool ToldFamilyAboutForest => HasDialogueChoice(FamilyReturnDialogue, "record-forest-discovery")
         || HasDialogueChoice(FamilyReturnDialogue, "record-school-forest-discovery");
-    internal bool ToldFamilyAboutWater => HasDialogueChoice(FamilyReturnDialogue, "describe-water-descent");
+    internal bool MentionedRiverWoman => HasDialogueChoice(FamilyReturnDialogue, "describe-water-woman");
+    internal bool ToldFamilyAboutWater => MentionedRiverWoman || HasDialogueChoice(FamilyReturnDialogue, "describe-water-descent");
 
     public string ResolveDialogueStartNodeId(CompiledDialogueContent dialogue)
     {

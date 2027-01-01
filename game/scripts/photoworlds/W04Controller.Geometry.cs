@@ -7,6 +7,7 @@ namespace Urman.Godot;
 public partial class W04Controller
 {
     private const string KaraForestKitPath = "res://assets/models/act1/urman_kara_forest_edge_kit.glb";
+    private const string CommonBirchPath = "res://assets/models/act1/urman_winter_birch_meshy_v2.glb";
     private const string HouseKitPath = "res://assets/models/act1/urman_village_exterior_kit.glb";
     private const float GroundMinX = -90f;
     private const float GroundMaxX = 90f;
@@ -14,8 +15,8 @@ public partial class W04Controller
     private const float GroundMaxZ = 190f;
     private const float GroundStep = 1f;
     private const float GroundAnchorSigma = 22f;
-    private const float EntryFrameZ = 8f;
     private const float EntryForkZ = 10f;
+    private const float CommonHouseGround = 2.45f;
 
     private static readonly Vector3[] GroundAnchors =
     [
@@ -29,7 +30,9 @@ public partial class W04Controller
         [new(0f, 0f), new(0f, EntryForkZ)],
         [new(0f, EntryForkZ), new(-25f, 25f)], [new(0f, EntryForkZ), new(24f, 30f)],
         [new(-25f, 25f), new(0f, 54f)], [new(24f, 30f), new(0f, 54f)],
-        [new(0f, 54f), new(0f, 83f)], [new(0f, 83f), new(0f, 112f)],
+        [new(0f, 54f), new(1.7f, 64f)], [new(1.7f, 64f), new(1.35f, 74f)],
+        [new(1.35f, 74f), new(0f, 83f)], [new(0f, 83f), new(-2.2f, 94f)],
+        [new(-2.2f, 94f), new(-2.5f, 102f)], [new(-2.5f, 102f), new(0f, 112f)],
         [new(0f, 112f), new(-22f, 140f)], [new(0f, 112f), new(25f, 143f)],
         [new(-22f, 140f), new(0f, 170f)], [new(25f, 143f), new(0f, 170f)]
     ];
@@ -46,11 +49,12 @@ public partial class W04Controller
 
         BuildCommonGround();
         BuildCommonHorizon();
+        BuildCommonValley();
         BuildCommonFoliage();
+        BuildHillBirch();
+        BuildCommonUphillRidge();
         BuildCommonVerge();
         BuildCommonHouse();
-        BuildCommonFrames();
-        BuildCommonClothAndSupport();
         BuildCommonCaptionDesk();
     }
 
@@ -86,7 +90,7 @@ public partial class W04Controller
             var point = positions[index];
             surface.SetNormal(normals[index]);
             surface.SetColor(colors[index]);
-            surface.SetUV(new Vector2(point.X, point.Z) * .12f);
+            surface.SetUV(new Vector2(point.X, point.Z));
             surface.AddVertex(point);
         }
         void Emit(int index)
@@ -106,17 +110,14 @@ public partial class W04Controller
             Emit(a); Emit(c); Emit(d);
         }
 
-        var meadow = (ShaderMaterial)PainterlyMaterialLibrary.WithoutSnow(
-            (ShaderMaterial)PainterlyMaterialLibrary.ForColor("c4b686", "grass")).Duplicate();
-        meadow.SetShaderParameter("vertex_pigment", true);
         var ground = new MeshInstance3D
         {
             Name = "W04GroundSurface",
             Mesh = surface.Commit(),
-            MaterialOverride = meadow,
+            MaterialOverride = CommonMeadowMaterial(),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
-        ground.SetMeta("presentationRole", "continuous shaped meadow and all ten broad walking links");
+        ground.SetMeta("presentationRole", "continuous shaped meadow with paths to the crest");
         ground.SetMeta("footstepSurface", "grass");
         ground.SetMeta("passportBoundsMetres", "180x200; x[-90,90], z[-10,190]");
         _world.AddChild(ground);
@@ -191,17 +192,54 @@ public partial class W04Controller
         return weights;
     }
 
+    private const string CommonSwardPath = "res://assets/textures/painterly/grass_verge_v2_albedo.png";
+    private const string CommonEarthPath = "res://assets/textures/painterly/damp_earth_v6_albedo.png";
+
+    private static ShaderMaterial CommonMeadowMaterial()
+    {
+        var material = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            uniform sampler2D sward : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+            uniform sampler2D earth : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+            void fragment() {
+                // UV is in metres across both the field and the distant shoulders.
+                vec2 warp = .06 * sin(UV.yx * vec2(.89, .67) + UV * .29);
+                vec2 patch_uv = mat2(vec2(.091, .065), vec2(-.065, .091)) * UV + warp;
+                vec3 broad = texture(sward, patch_uv).rgb;
+                vec3 leaves = texture(sward, UV * .39 - warp).rgb;
+                vec3 soil = texture(earth, UV * vec2(.34, .27) + warp).rgb;
+                // These two paintings ship without mipmaps. Let the small strokes
+                // dissolve first, then the broad wash into its linear mean.
+                float span = length(fwidth(UV));
+                float fine = 1.0 - smoothstep(.009, .052, span);
+                broad = mix(broad, vec3(.076, .085, .045), smoothstep(.036, .17, span));
+                soil = mix(vec3(.162, .120, .072), soil, fine) * (.88 + .16 * COLOR.r + .56 * broad.g);
+                vec3 turf = mix(broad, leaves, .70 * fine);
+                float fringe = (turf.g - .085) * 3.2 + (soil.r - .162) * 1.8;
+                float worn = 1.0 - smoothstep(.71, 1.88, 2.5 * COLOR.a + fringe);
+                vec3 meadow = turf * (vec3(.50, .91, .75) + COLOR.rgb * 1.28);
+                vec3 track = soil * mix(vec3(.83, .91, .89), vec3(1.59, 1.58, 1.49), worn);
+                ALBEDO = mix(meadow, track, worn);
+                ROUGHNESS = .96 - .07 * worn;
+                SPECULAR = .14;
+            }
+            """ } };
+        material.SetShaderParameter("sward", ResourceLoader.Load<Texture2D>(CommonSwardPath));
+        material.SetShaderParameter("earth", ResourceLoader.Load<Texture2D>(CommonEarthPath));
+        return material;
+    }
+
     private static Color CommonGroundColor(float x, float z)
     {
         var distance = CommonRouteDistance(new Vector2(x, z));
         var edge = Mathf.Sin(1.43f * z - .86f * x) * Mathf.Sin(.79f * z + 1.36f * x);
-        var track = 1f - Mathf.SmoothStep(1.15f, 3.28f, distance + edge * .42f);
+        var verge = Mathf.Clamp((distance + edge * .25f) / 2.5f, 0f, 1f);
         var brush = .5f + .3f * Mathf.Sin(x * .083f + z * .061f + .46f * edge)
             + .2f * Mathf.Sin(z * .197f - x * .139f);
-        var meadow = new Color(.26f, .52f, .24f).Lerp(new Color(.94f, .88f, .41f), brush);
-        var path = new Color(.85f + brush * .15f, .64f + brush * .15f, .48f + brush * .17f);
-        return meadow.Lerp(path, track);
+        return new Color(.16f, .47f, .32f, verge).Lerp(new Color(.89f, .97f, .28f, verge), brush);
     }
+
+    private const float RiverLevel = -.85f;
 
     private void BuildCommonVerge()
     {
@@ -217,7 +255,7 @@ public partial class W04Controller
                 var side = i % 2 == 0 ? 1f : -1f;
                 var band = random.NextSingle();
                 point += across * side * (2f + band * band * 7f);
-                var dry = .5f + .28f * Mathf.Sin(point.X * .18f - point.Y * .31f);
+                var dry = .22f + .19f * Mathf.Sin(point.X * .18f - point.Y * .31f);
                 for (var j = 0; j < 5; j++)
                 {
                     var p = point + Vector2.FromAngle(random.NextSingle() * Mathf.Tau) * random.NextSingle();
@@ -228,6 +266,14 @@ public partial class W04Controller
                         height, dry + random.NextSingle() * .2f);
                 }
             }
+        }
+        // Keep the crest of the near bank low so the river reads from eye level.
+        for (var i = 0; i < 540; i++)
+        {
+            var x = random.NextSingle() * 32f - 22f;
+            var z = -9.85f + 2.4f * random.NextSingle();
+            var height = .15f + .22f * random.NextSingle() + .10f * Mathf.Cos(x * 1.8f);
+            grasses.Add(random, new Vector3(x, CommonGroundHeightAt(x, z), z), height, .16f);
         }
         grasses.Plant(_world, "CommonVerge");
     }
@@ -245,96 +291,32 @@ public partial class W04Controller
         return closest;
     }
 
-    private void BuildCommonFrames()
-    {
-        // Keep the entrance wide enough for the C03 view back through it to
-        // the family house. It belongs on the common approach before the fork.
-        BuildCommonFrame("C00EntryFrame", new Vector3(0f, CommonGroundHeightAt(0f, EntryFrameZ), EntryFrameZ),
-            "726049", "697586", postX: 3.2f);
-        foreach (var (name, anchorName, wood, blue) in new[]
-        {
-            ("C01ForestFrame", "C01", "765b42", "60777a"),
-            ("C02RiverFrame", "C02", "6e5740", "55747b"),
-            ("C03HouseFrame", "C03", "765843", "697586")
-        })
-        {
-            var anchor = GetNodeOrNull<Node3D>($"Anchors/{anchorName}")
-                ?? throw new InvalidOperationException($"W04 is missing its fixed passport anchor: {anchorName}");
-            BuildCommonFrame(name, _world.ToLocal(anchor.GlobalPosition), wood, blue);
-        }
-    }
-
-    private void BuildCommonFrame(string name, Vector3 origin, string woodTint, string blueTint, float postX = 1.76f)
-    {
-        var extraWidth = 2f * (postX - 1.76f);
-        var frame = new StaticBody3D
-        {
-            Name = name,
-            Position = origin,
-            CollisionLayer = 1u,
-            CollisionMask = 1u
-        };
-        frame.SetMeta("presentationRole", "full-scale timber sight frame with a physical passage");
-        frame.SetMeta("footstepSurface", "grass");
-        frame.SetMeta("apertureWidthMetres", 3.2f + extraWidth);
-        frame.SetMeta("apertureHeadroomMetres", 3.8f);
-        _world.AddChild(frame);
-
-        var timber = RuralPropMaterials.Surface("wood", woodTint);
-        var blue = RuralPropMaterials.Surface("wood", blueTint);
-        var stone = RuralPropMaterials.Surface("concrete", "c9beaa");
-        const float postHeight = 3.9f;
-        foreach (var side in new[] { -1f, 1f })
-        {
-            var x = side * postX;
-            var groundDelta = CommonGroundHeightAt(origin.X + x, origin.Z) - origin.Y;
-            AddCommonSolidBlock(frame, side < 0 ? "WestFoot" : "EastFoot",
-                new Vector3(.52f, .18f, .58f), new Vector3(x, groundDelta + .09f, 0f), stone, .025f);
-            AddCommonSolidBlock(frame, side < 0 ? "WestPost" : "EastPost",
-                new Vector3(.28f, postHeight, .32f), new Vector3(x, groundDelta + postHeight * .5f + .12f, 0f), timber, .022f);
-            AddCommonSolidBlock(frame, side < 0 ? "WestBlueCollar" : "EastBlueCollar",
-                new Vector3(.34f, .20f, .36f), new Vector3(x, groundDelta + .38f, .015f), blue, .014f);
-            AddCommonSolidTube(frame, side < 0 ? "WestShoulderBrace" : "EastShoulderBrace",
-                new Vector3(side * (postX - .21f), 2.95f, .08f),
-                new Vector3(side * (postX - .84f), 3.82f, .08f), .065f, timber);
-        }
-
-        AddCommonSolidBlock(frame, "DeepTimberLintel", new Vector3(3.98f + extraWidth, .38f, .48f),
-            new Vector3(0f, 4.06f, 0f), timber, .028f);
-        AddCommonSolidBlock(frame, "BlueLintelInlay", new Vector3(2.32f + extraWidth, .09f, .51f),
-            new Vector3(0f, 4.08f, .015f), blue, .015f);
-    }
-
     private void BuildCommonHorizon()
     {
+        var hillside = new ShaderMaterial { Shader = new Shader { Code = ValleyHillShader } };
+        hillside.SetShaderParameter("exposure", VillageSeason.Night ? .20f : 1f);
+        hillside.SetShaderParameter("sward", ResourceLoader.Load<Texture2D>(CommonSwardPath));
+        hillside.SetShaderParameter("earth", ResourceLoader.Load<Texture2D>(CommonBankEarthPath));
+        hillside.SetShaderParameter("waterline", RiverLevel);
         var horizon = new MeshInstance3D
         {
             Name = "CommonDistantPanorama",
             Mesh = CreateCommonPanoramaMesh(),
-            MaterialOverride = new StandardMaterial3D
-            {
-                VertexColorUseAsAlbedo = true,
-                Roughness = .98f,
-                CullMode = BaseMaterial3D.CullModeEnum.Disabled
-            },
+            MaterialOverride = hillside,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
-        horizon.SetMeta("presentationRole", "one continuous inaccessible ridgeline shared by the three C05 apertures");
+        horizon.SetMeta("presentationRole", "meadow, river and house belong to the same valley");
         horizon.SetMeta("accessPolicy", "visual-only beyond the north edge of the continuous W04 ground");
         _world.AddChild(horizon);
 
-        AddCommonWitness("C01FrameWitness", new Vector3(-100.5f, 4.12f, -62.58f),
-            "upper surface of the actual far forest mass visible through C01 from C03",
-            "C03 eye ray crosses the centre of the C01 aperture and ends on the shared forest subject");
-        AddCommonWitness("C02FrameWitness", new Vector3(117f, 1.55f, -63f),
-            "actual distant water surface visible through C02 from C03",
-            "C03 eye ray crosses the centre of the C02 aperture and ends on the shared water subject");
-        AddCommonWitness("C03FrameWitness", new Vector3(-4.2f, 1f, -62f),
-            "front-door surface of the actual shared hero house beyond C03",
-            "C03 eye ray begins in the centre of the C03 aperture and ends on the shared house");
-        AddCommonWitness("CommonHorizonWitness", new Vector3(-16.5f, -2.1272123f, -56f),
-            "actual lower-slope surface of the continuous shared panorama, viewed from C05",
-            "C05 eye ray intersects the hanging C04 cloth before reaching this real panorama surface");
+        AddCommonWitness("C01FrameWitness", new Vector3(-48f, 5f, -62f),
+            "trees above the bend", "western forest mass");
+        AddCommonWitness("C02FrameWitness", new Vector3(26f, RiverLevel, -34f),
+            "reflected sky", "middle of the bend below the house");
+        AddCommonWitness("C03FrameWitness", new Vector3(-4.2f, CommonHouseGround + .22f, -62f),
+            "centre of the house footing", "the facade faces the hill");
+        AddCommonWitness("CommonHorizonWitness", new Vector3(-18f, 1.82f, -55f),
+            "far bank between the wood and the yard", "view from the crest");
 
         BuildCommonDistantWater();
         BuildCommonDistantSubjects();
@@ -354,31 +336,57 @@ public partial class W04Controller
             var x = -120f + column * 1.5f;
             var profile = 10.6f + 2.6f * Mathf.Sin(x * .028f + .4f)
                 + 1.8f * Mathf.Sin(x * .071f - .8f) + 1.1f * Mathf.Cos(x * .013f);
-            ridge[column, 0] = new Vector3(x, -3f, -55f);
-            ridge[column, 1] = new Vector3(x, profile * .72f, -66f + Mathf.Sin(x * .022f) * 1.6f);
+            // The front two rows form one level patch under the rotated sill and porch.
+            var yard = 1f - Mathf.SmoothStep(8f, 13f, Mathf.Abs(x + 4.2f));
+            var bank = Mathf.Lerp(1.82f, CommonHouseGround, yard);
+            ridge[column, 0] = new Vector3(x, bank, -55f);
+            ridge[column, 1] = new Vector3(x, Mathf.Lerp(profile * .72f, CommonHouseGround, yard),
+                Mathf.Lerp(-66f + Mathf.Sin(x * .022f) * 1.6f, -69f, yard));
             ridge[column, 2] = new Vector3(x, profile, -81f + Mathf.Cos(x * .018f) * 1.5f);
             ridge[column, 3] = new Vector3(x, -3f, -94f);
             var variation = .5f + .5f * Mathf.Sin(x * .11f) * Mathf.Sin(x * .037f + 1.2f);
-            color[column, 0] = new Color(.26f + variation * .035f, .36f + variation * .04f, .34f + variation * .035f);
-            color[column, 1] = new Color(.34f + variation * .04f, .44f + variation * .04f, .44f + variation * .045f);
-            color[column, 2] = new Color(.46f + variation * .06f, .49f + variation * .05f, .59f + variation * .07f);
-            color[column, 3] = new Color(.25f + variation * .035f, .33f + variation * .035f, .38f + variation * .04f);
+            color[column, 0] = new Color(.051f, .079f, .036f).Lerp(new Color(.148f, .161f, .062f), variation);
+            color[column, 1] = new Color(.024f, .049f, .035f).Lerp(new Color(.082f, .114f, .041f), variation);
+            color[column, 2] = new Color(.048f, .078f, .084f);
+            color[column, 3] = new Color(.028f, .048f, .048f);
         }
 
         float RiverRadius(Vector3 point)
         {
             var dz = point.Z + 63f;
             var dx = point.X - 117f - .5f * Mathf.Sin(dz * .6f);
-            return Mathf.Sqrt(dx * dx / 64f + dz * dz / 16f);
+            var inlet = Mathf.Sqrt(dx * dx / 64f + dz * dz / 16f);
+            // Continue the water past the house and around the wooded spur.
+            var x = point.X;
+            var bend = Mathf.SmoothStep(67f, 115f, x);
+            var centre = -34f - 18.5f * bend + 1.8f * Mathf.Sin(x * .13f) + .42f * Mathf.Sin(x * .51f);
+            var halfWidth = 19.8f - 7.3f * bend + 1.3f * Mathf.Sin(x * .21f + .3f);
+            var along = Mathf.Max(0f, Mathf.Max(-53f - x, x - 106f)) / 20f;
+            var across = (point.Z - centre) / halfWidth;
+            var reach = 1f + 2.5f * (Mathf.Sqrt(along * along + across * across) - 1f);
+            // The rear bank turns into the finely tessellated C02 terrain at
+            // x=96. Roll back to the untouched ground before z=-10.
+            // Undercut the outer bends and leave small spits in the shallows.
+            // At the house even the deepest cut finishes short of the Z=-55 sill.
+            var spit = .49f + .70f * Mathf.Sin(.21f * x + .48f) + .27f * Mathf.Sin(.65f * x - .37f)
+                + .14f * Mathf.Cos(1.17f * x + .8f);
+            var lip = -49f + spit * (1f - Mathf.SmoothStep(70f, 95f, x));
+            reach = Mathf.Max(reach, 1f + (lip - point.Z) * .29f - 3.6f * Mathf.SmoothStep(96f, 114f, x));
+            reach = Mathf.Max(reach, 1f + (point.Z + 13f) * .50f);
+            return Mathf.Min(inlet, Mathf.Max(0f, reach));
         }
 
-        Vector3 CarveRiver(Vector3 point)
+        Vector3 CarveRiver(Vector3 point, float radius)
         {
-            var radius = RiverRadius(point);
             if (radius >= 2.5f) return point;
-            var bed = 1.55f + .12f * (radius - 1f) - .58f * Mathf.Pow(Mathf.Max(0f, 1f - radius), 2f);
-            point.Y = Mathf.Lerp(bed, point.Y,
-                Mathf.SmoothStep(0f, 1f, Mathf.Clamp((radius - 1.75f) / .75f, 0f, 1f)));
+            var bed = RiverLevel + .34f * (radius - 1f) - .58f * Mathf.Pow(Mathf.Max(0f, 1f - radius), 2f);
+            var toe = 1.75f;
+            if (point.Z is > -55f and < -42f && radius > 1f)
+            {
+                var roll = 1.34f + .21f * Mathf.Sin(point.X * .33f) + .09f * Mathf.Sin(point.X * 1.19f);
+                toe = Mathf.Lerp(roll, toe, Mathf.SmoothStep(70f, 95f, point.X));
+            }
+            point.Y = Mathf.Lerp(bed, point.Y, Mathf.SmoothStep(toe, 2.5f, radius));
             return point;
         }
 
@@ -405,36 +413,63 @@ public partial class W04Controller
             return clipped;
         }
 
+        void SoilVertex((Vector3 Point, Color Color) vertex)
+        {
+            surface.SetColor(vertex.Color);
+            surface.SetUV(new Vector2(vertex.Point.X, vertex.Point.Z) * .08f);
+            surface.AddVertex(vertex.Point);
+        }
+
+        void RiverVertex(Vector3 point)
+        {
+            water.SetUV(new Vector2(point.X, point.Z));
+            water.SetUV2(new Vector2(RiverLevel - point.Y, 0f));
+            water.AddVertex(new Vector3(point.X - 117f, 0f, point.Z + 63f));
+        }
+
+        (Vector3 Point, Color Color, bool Wet) BankPoint(Vector3 point, Color tint)
+        {
+            var radius = RiverRadius(point);
+            var shore = 1f - Mathf.SmoothStep(1.05f, 1.65f, radius);
+            return (CarveRiver(point, radius), tint.Lerp(new Color(.039f, .062f, .036f), shore), radius <= 1f);
+        }
+
+        void BankTriangle((Vector3 Point, Color Color, bool Wet) a, (Vector3 Point, Color Color, bool Wet) b,
+            (Vector3 Point, Color Color, bool Wet) c)
+        {
+            if ((b.Point - a.Point).Cross(c.Point - a.Point).LengthSquared() < 1e-10f) return;
+            SoilVertex((a.Point, a.Color));
+            SoilVertex((b.Point, b.Color));
+            SoilVertex((c.Point, c.Color));
+            if (!a.Wet && !b.Wet && !c.Wet) return;
+            if (a.Wet && b.Wet && c.Wet)
+            {
+                RiverVertex(a.Point);
+                RiverVertex(b.Point);
+                RiverVertex(c.Point);
+                return;
+            }
+            // Only a shoreline triangle needs clipping. Both surfaces share its exact edge.
+            var wet = Clip([(a.Point, a.Color), (b.Point, b.Color), (c.Point, c.Color)], 1, RiverLevel, below: true);
+            for (var i = 1; i + 1 < wet.Count; i++)
+            {
+                var p = wet[0].Point;
+                var q = wet[i].Point;
+                var r = wet[i + 1].Point;
+                if (Mathf.Abs((q - p).Cross(r - p).Y) < .00001f) continue;
+                RiverVertex(p);
+                RiverVertex(q);
+                RiverVertex(r);
+            }
+        }
+
         void Emit(List<(Vector3 Point, Color Color)> polygon)
         {
-            var carved = polygon.Select(vertex => (Point: CarveRiver(vertex.Point), vertex.Color)).ToList();
-            for (var index = 1; index + 1 < carved.Count; index++)
-            {
-                var triangle = new List<(Vector3 Point, Color Color)> { carved[0], carved[index], carved[index + 1] };
-                if ((triangle[1].Point - triangle[0].Point).Cross(triangle[2].Point - triangle[0].Point).LengthSquared() < 1e-10f)
-                    continue;
-                foreach (var vertex in triangle)
-                {
-                    surface.SetColor(vertex.Color);
-                    surface.SetUV(new Vector2(vertex.Point.X, vertex.Point.Z) * .08f);
-                    surface.AddVertex(vertex.Point);
-                }
-                // Clip the water against these exact bed triangles: every shore
-                // vertex touches the same continuous landscape at water height.
-                if (!triangle.Any(vertex => RiverRadius(vertex.Point) < 1.25f)) continue;
-                var wet = Clip(triangle, 1, 1.55f, below: true);
-                for (var waterIndex = 1; waterIndex + 1 < wet.Count; waterIndex++)
-                {
-                    var points = new[] { wet[0], wet[waterIndex], wet[waterIndex + 1] }
-                        .Select(vertex => new Vector3(vertex.Point.X, 1.55f, vertex.Point.Z)).ToArray();
-                    if ((points[1] - points[0]).Cross(points[2] - points[0]).LengthSquared() < 1e-10f) continue;
-                    foreach (var point in points)
-                    {
-                        water.SetUV(new Vector2(point.X, point.Z) * .08f);
-                        water.AddVertex(point - new Vector3(117f, 1.55f, -63f));
-                    }
-                }
-            }
+            if (polygon.Count < 3) return;
+            var first = BankPoint(polygon[0].Point, polygon[0].Color);
+            for (var i = 1; i + 1 < polygon.Count; i++)
+                BankTriangle(first, BankPoint(polygon[i].Point, polygon[i].Color),
+                    BankPoint(polygon[i + 1].Point, polygon[i + 1].Color));
         }
 
         void SubdivideRiverTriangle(List<(Vector3 Point, Color Color)> triangle)
@@ -513,6 +548,40 @@ public partial class W04Controller
             Emit([a, c, b]);
             Emit([a, d, c]);
         }
+        // Join the ridge's 1.5 m knots to the exact 1 m edge of the walkable
+        // meadow. Cache just two rows, including the turn into the inlet.
+        var previousRow = new (Vector3 Point, Color Color, bool Wet)[259];
+        var nextRow = new (Vector3 Point, Color Color, bool Wet)[259];
+        var meadowEdge = Enumerable.Range(-120, nextRow.Length).Select(x => CommonGroundHeightAt(x, GroundMinZ)).ToArray();
+        // Halve the step on the exposed slope only. The meadow and house
+        // retain their knots, including the original colour at the ridge seam.
+        for (var row = 0; row <= 21; row++)
+        {
+            var offset = row <= 6 ? row * 1.25f : (row - 3) * 2.5f;
+            var z = -55f + offset;
+            for (var i = 0; i < nextRow.Length; i++)
+            {
+                var x = i - 120f;
+                if (row == 0) x = 1.5f * Mathf.Round(x / 1.5f);
+                var knot = Mathf.Clamp(Mathf.RoundToInt((x + 120f) / 1.5f), 0, columns - 1);
+                var y = Mathf.Lerp(ridge[knot, 0].Y, meadowEdge[i], offset / 45f);
+                if (row is > 0 and < 5)
+                {
+                    var hummock = .22f * Mathf.Sin(.53f * x + .35f * offset) + .14f * Mathf.Cos(1.31f * x - .62f * offset);
+                    var open = Mathf.SmoothStep(8f, 13f, Mathf.Abs(x + 4.2f));
+                    y += Mathf.Min(hummock, open * .36f) * (1f - Mathf.SmoothStep(1.25f, 6.25f, offset))
+                        * (1f - Mathf.SmoothStep(70f, 95f, x));
+                }
+                var light = .5f + .5f * Mathf.Sin(.19f * x + .24f * z) * Mathf.Sin(.51f * x - .12f * z);
+                var tint = row == 0 ? color[knot, 0] :
+                    new Color(.035f, .065f, .042f).Lerp(new Color(.146f, .160f, .059f), light);
+                nextRow[i] = BankPoint(new Vector3(x, y, z), tint);
+                if (i == 0 || row == 0) continue;
+                BankTriangle(previousRow[i - 1], previousRow[i], nextRow[i]);
+                BankTriangle(previousRow[i - 1], nextRow[i], nextRow[i - 1]);
+            }
+            (previousRow, nextRow) = (nextRow, previousRow);
+        }
         surface.GenerateNormals();
         water.GenerateNormals();
         _commonRiverWaterMesh = water.Commit();
@@ -521,43 +590,166 @@ public partial class W04Controller
 
     private void BuildCommonDistantWater()
     {
+        var reflection = new ShaderMaterial { Shader = new Shader { Code = CommonRiverShader } };
+        reflection.SetShaderParameter("exposure", VillageSeason.Night ? .20f : 1f);
         var water = new MeshInstance3D
         {
             Name = "CommonDistantWater",
             Mesh = _commonRiverWaterMesh,
-            Position = new Vector3(117f, 1.55f, -63f),
-            MaterialOverride = new StandardMaterial3D
-            {
-                AlbedoColor = Color.FromHtml("#547b85"),
-                Roughness = .32f,
-                Metallic = 0f,
-                MetallicSpecular = .42f,
-                CullMode = BaseMaterial3D.CullModeEnum.Disabled
-            },
+            Position = new Vector3(117f, RiverLevel, -63f),
+            MaterialOverride = reflection,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
-        water.SetMeta("presentationRole", "quiet blue water behind the C02 frame, within the inaccessible distant view");
+        water.SetMeta("presentationRole", "the C02 inlet turns below the house into the common C05 view");
         _world.AddChild(water);
     }
+
+    // The entire bend is only about 23 pixels deep through the C05 lens.
+    // Filter the small waves separately, before they can shimmer at walking FOV.
+    private const string CommonRiverShader = """
+        shader_type spatial;
+        render_mode unshaded, cull_disabled, fog_disabled;
+        uniform float exposure;
+
+        void fragment() {
+            float t = TIME * .29;
+            float a = dot(UV, vec2(.15, .36)) + t;
+            float b = dot(UV, vec2(-.29, .57)) - t * .76;
+            float c = dot(UV, vec2(.86, 1.19)) + 1.35 * sin(a) - t * 2.6;
+            float swell = 1.0 - smoothstep(2.1, 4.0, fwidth(a));
+            float detail = 1.0 - smoothstep(.9, 3.0, fwidth(b));
+            float ripple = sin(c) * (1.0 - smoothstep(1.0, 3.0, fwidth(c)));
+            vec2 slope = .017 * vec2(.42, 1.0) * cos(a) * swell
+                       + .013 * vec2(-.51, 1.0) * cos(b) * detail
+                       + .012 * vec2(.72, 1.0) * ripple;
+            vec3 wave = normalize(vec3(-slope.x, 1.0, -slope.y));
+            vec3 reflected = reflect(-(INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz, wave);
+            float sky = smoothstep(.009, .098, reflected.y);
+            // The sun is behind the viewer. Mirror the bright gap in the
+            // peach cloud bank west of the house, not a second solar disc.
+            float gap = dot(reflected.xz, vec2(.995, -.10)) + .016 * ripple;
+            float blush = 1.0 / (1.0 + 51.0 * gap * gap);
+            float glint = 1.0 / (1.0 + 1030.0 * gap * gap);
+            vec3 water = mix(vec3(.061,.108,.143), vec3(.217,.286,.368), sky);
+            water = mix(water, vec3(.51,.32,.294), blush * (.18 + .59 * sky) * exposure);
+            water += vec3(.93,.59,.31) * glint * (.07 + .93 * sky * sky) * exposure;
+
+            float grove = .5 + .5 * sin(UV.x * .27 + 1.7 * sin(.09 * UV.x));
+            float shadow = 1.0 - smoothstep(-48.0, -36.0, UV.y - 4.8 * grove + slope.y * 113.0);
+            vec3 bank = mix(vec3(.046,.070,.072), vec3(.093,.126,.112), grove);
+            float deep = smoothstep(.002, .16, UV2.x);
+            ALBEDO = mix(bank, water, deep * (1.0 - .88 * shadow)) * exposure;
+        }
+        """;
 
     private void BuildCommonDistantSubjects()
     {
         BuildKaraComponents(
         [
             ("DistantForestMass_Tall", "CommonForestMassTall", new Vector3(-48f, 2f, -62f), -4f, Vector3.One * .90f),
-            // The source-local top centre of DeepCanopy_00 lands exactly on the C01 witness.
-            ("DistantForestMass_Low", "CommonForestMassLow", new Vector3(-90.292f, 2.3424f, -63.5656f), 0f, Vector3.One * .88f)
+            // Stagger the low mass behind the nearer trees.
+            ("DistantForestMass_Low", "CommonForestMassLow", new Vector3(-90.292f, 2.3424f, -63.5656f), 0f, Vector3.One * .88f),
+            // Root the opposite silhouette in the narrow raised bank, beyond
+            // the water. Keep the centre of the composition open to the house.
+            ("DistantForestMass_Tall", "CommonRiverGrove", new Vector3(36f, 1.48f, -53.1f), -2f, new Vector3(.88f, .73f, .69f))
         ]);
     }
 
     private void BuildCommonFoliage()
     {
+        BuildCommonEntryBirch();
         BuildKaraComponents(
         [
             ("MixedTreeCluster_Left", "C01NearMixedTrees", new Vector3(-39f, CommonGroundHeightAt(-39f, 24f), 24f), -12f, Vector3.One * .92f),
             ("BirchEdgeMass", "C02NearBirchEdge", new Vector3(39f, CommonGroundHeightAt(39f, 35f), 35f), 15f, Vector3.One * .95f),
             ("CrookedPineMass", "C06FarCrookedPines", new Vector3(-57f, CommonGroundHeightAt(-57f, 123f), 123f), 9f, Vector3.One * .82f)
         ]);
+    }
+
+    private void BuildCommonEntryBirch()
+    {
+        // The uphill tree marks the fork when the player turns inland.
+        // Its lowest spray bends towards the viewer, clear of the fork.
+        const float x = 5.9f, z = 5.2f;
+        var birch = new StaticBody3D
+        {
+            Name = "C00BankBirch", CollisionLayer = 1u, CollisionMask = 1u,
+            Position = new Vector3(x, CommonGroundHeightAt(x, z) - .20f, z),
+            Basis = new Basis(Vector3.Back, Mathf.DegToRad(-10f)) * new Basis(Vector3.Up, Mathf.DegToRad(92f))
+        };
+        _world.AddChild(birch);
+        birch.AddChild(new CollisionShape3D
+        {
+            Name = "LeaningTrunk", Position = Vector3.Up * 1.8f,
+            Shape = new CylinderShape3D { Radius = .32f, Height = 3.6f }
+        });
+
+        var source = ResourceLoader.Load<PackedScene>(CommonBirchPath).Instantiate<Node3D>();
+        Mesh Tier(int lod) => FindCommonNode<MeshInstance3D>(source, $"WinterBirch_LOD{lod}")?.Mesh
+            ?? throw new InvalidOperationException($"Missing rooted birch LOD{lod} in {CommonBirchPath}.");
+        Mesh near, far;
+        try { near = Tier(0); far = Tier(1); }
+        finally { source.Free(); }
+        var size = new Vector3(10f, 13.6f, 10f);
+        var bounds = near.GetAabb().Merge(far.GetAabb());
+        var split = GraphicsQuality.Low ? 0f : 24f;
+        if (split > 0f)
+            birch.AddChild(new MeshInstance3D
+            {
+                Name = "BirchNear", Mesh = near, Scale = size, CustomAabb = bounds,
+                VisibilityRangeEnd = split, VisibilityRangeEndMargin = 0f
+            });
+        birch.AddChild(new MeshInstance3D
+        {
+            Name = "BirchFar", Mesh = far, Scale = size, CustomAabb = bounds,
+            VisibilityRangeBegin = split, VisibilityRangeBeginMargin = 0f
+        });
+
+        // The shared crown finder covers the upper tree. These lower forks on
+        // the same rooted mesh are the ones actually visible at eye level.
+        var tips = Act1ConnectedWorld.ForestBranchTips(far);
+        Vector3[] forks =
+        [
+            new(.142f, .236f, -.129f), new(.206f, .281f, -.166f), new(.251f, .255f, -.028f),
+            new(.175f, .333f, -.112f), new(.220f, .374f, .084f), new(-.141f, .355f, -.005f),
+            new(-.211f, .425f, -.006f), new(.040f, .422f, .069f)
+        ];
+        var leaves = Act1ConnectedWorld.ForestLeafCluster();
+        if (leaves.SurfaceGetMaterial(0) is ShaderMaterial summer)
+        {
+            summer.SetShaderParameter("shade", new Color("244937"));
+            summer.SetShaderParameter("sun", new Color("8ba554"));
+        }
+        var crown = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = leaves,
+            InstanceCount = tips.Length + forks.Length
+        };
+        for (int i = 0; i < crown.InstanceCount; i++)
+        {
+            var upper = i >= forks.Length;
+            var point = upper ? tips[i - forks.Length] * new Vector3(.84f, .94f, .84f) : forks[i];
+            var width = upper ? 4.4f + .38f * (i % 3) : 1.55f + .18f * i;
+            var span = new Vector3(width, width * (upper ? 1.1f : .63f), width * .81f);
+            crown.SetInstanceTransform(i, new Transform3D(
+                new Basis(Vector3.Up, 2.4f * i) * Basis.FromScale(span), point * size));
+        }
+        birch.AddChild(new MultiMeshInstance3D
+        {
+            Name = "SummerSprays", Multimesh = crown, ExtraCullMargin = .24f,
+            CastShadow = GraphicsQuality.Low ? GeometryInstance3D.ShadowCastingSetting.Off
+                : GeometryInstance3D.ShadowCastingSetting.On
+        });
+
+        const float bankX = -9.7f, bankZ = -9.3f;
+        var bank = (StaticBody3D)birch.Duplicate(0);
+        bank.Name = "C00PrintBirch";
+        bank.Position = new Vector3(bankX, CommonGroundHeightAt(bankX, bankZ) - .20f, bankZ);
+        bank.Basis = new Basis(Vector3.Back, Mathf.DegToRad(13f)) * new Basis(Vector3.Up, Mathf.DegToRad(-82f));
+        // Keep a gap beside the upright trunk for the sight line from the crest.
+        foreach (var child in bank.GetChildren())
+            if (child is GeometryInstance3D growth) growth.Scale *= new Vector3(1f, 1.2f, .55f);
+        _world.AddChild(bank);
     }
 
     private void BuildKaraComponents((string Source, string Name, Vector3 Position, float Yaw, Vector3 Scale)[] placements)
@@ -613,12 +805,14 @@ public partial class W04Controller
         Act1ConnectedWorld.ClearExtractedSceneOwnership(component);
         importedRoot.Free();
 
-        var door = new Vector3(-4.2f, 1.0f, -62f);
+        // The kit origin is off-centre. Pivot the +Z street facade about the actual footing.
+        var target = _world.GetNode<Marker3D>("C03FrameWitness").Position;
+        var footing = new Vector3(1.658f, 0f, -2.634f);
+        var turn = new Basis(Vector3.Up, Mathf.DegToRad(26f));
         var placement = new Node3D
         {
             Name = "CommonHousePlacement",
-            Position = new Vector3(door.X - 1.1644f, door.Y - .215f, door.Z + 2.3f),
-            RotationDegrees = new Vector3(0f, 180f, 0f)
+            Transform = new Transform3D(turn, new Vector3(target.X, CommonHouseGround, target.Z) - turn * (importedBasis * footing))
         };
         placement.SetMeta("assetSource", HouseKitPath);
         placement.SetMeta("componentSource", "HeroHouse_TimberPlaster");
@@ -626,11 +820,38 @@ public partial class W04Controller
         component.Transform = new Transform3D(importedBasis, Vector3.Zero);
         placement.AddChild(component);
 
+        // The kit's log and trim slots are white placeholders. Only some logs have UVs.
+        // At this distance the roof, log courses and casings read as broad bands of tone.
+        static StandardMaterial3D Finish(string tint) => new()
+        {
+            AlbedoColor = Color.FromHtml(tint),
+            Roughness = .88f,
+            MetallicSpecular = .16f,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled
+        };
+        var finishes = new Dictionary<string, Material>(StringComparer.Ordinal)
+        {
+            ["URMAN_Hero_Log"] = Finish("74503a"),
+            ["URMAN_Hero_LogEnd"] = Finish("987450"),
+            ["URMAN_Hero_Trim_Teal"] = Finish("447064"),
+            ["URMAN_Hero_Trim_Ivory"] = Finish("e6d9bb"),
+            ["URMAN_Roof_WetSlate"] = Finish("465565"),
+            ["URMAN_Window_DimGlass"] = Finish("21333b"),
+            ["URMAN_Wood_WetShadow"] = Finish("392c26")
+        };
         foreach (var mesh in FindCommonNodes<MeshInstance3D>(component))
         {
-            if (!IsCommonWinterDecoration(mesh.Name.ToString())) continue;
-            mesh.Visible = false;
-            mesh.SetMeta("seasonalFilter", "only confirmed snow caps and icicles removed from the summer copy");
+            if (IsCommonWinterDecoration(mesh.Name.ToString()))
+            {
+                mesh.Visible = false;
+                mesh.SetMeta("seasonalFilter", "only confirmed snow caps and icicles removed from the summer copy");
+                continue;
+            }
+            if (mesh.Mesh is not { } geometry) continue;
+            for (var surface = 0; surface < geometry.GetSurfaceCount(); surface++)
+                if (geometry.SurfaceGetMaterial(surface) is { } source
+                    && finishes.TryGetValue(source.ResourceName, out var finish))
+                    mesh.SetSurfaceOverrideMaterial(surface, finish);
         }
 
         var body = new StaticBody3D { Name = "CommonHouseBody", CollisionLayer = 1u, CollisionMask = 1u };
@@ -652,91 +873,6 @@ public partial class W04Controller
         }
         if (contacts == 0) throw new InvalidOperationException("The W04 imported hero house produced no authored collision surfaces.");
         body.SetMeta("authoredContactSurfaceCount", contacts);
-    }
-
-    private void BuildCommonClothAndSupport()
-    {
-        const float clothX = -2.85f;
-        const float clothZ = 81f;
-        var ground = CommonGroundHeightAt(clothX, clothZ);
-        var rack = new StaticBody3D
-        {
-            Name = "C04ClothRackBody",
-            Position = new Vector3(clothX, ground, clothZ),
-            CollisionLayer = 1u,
-            CollisionMask = 1u
-        };
-        rack.SetMeta("footstepSurface", "wood");
-        rack.SetMeta("presentationRole", "physical drying rail beside the clear C03-C04-C05 route");
-        _world.AddChild(rack);
-        var wood = RuralPropMaterials.Surface("wood", "765b43");
-        foreach (var side in new[] { -1f, 1f })
-        {
-            var x = side * 1.0f;
-            var supportHeight = CommonGroundHeightAt(clothX + x, clothZ) - ground;
-            AddCommonSolidBlock(rack, "ClothRackPost" + (side < 0 ? "Left" : "Right"),
-                new Vector3(.14f, 2.45f, .14f), new Vector3(x, supportHeight + 1.225f, 0f), wood, .014f);
-        }
-        AddCommonSolidBlock(rack, "ClothHangingRail", new Vector3(2.2f, .13f, .16f),
-            new Vector3(0f, 2.34f, 0f), wood, .012f);
-
-        var panel = new StaticBody3D
-        {
-            Name = "C04ClothPanel",
-            Position = new Vector3(clothX, ground + 1.58f, clothZ),
-            CollisionLayer = 1u,
-            CollisionMask = 1u
-        };
-        panel.SetMeta("presentationRole", "single supported cloth that interrupts the C05 horizon ray and folds onto the nearby table");
-        panel.SetMeta("contactPolicy", "physical sight blocker on collision layer 1; fully off the C03-C05 walking corridor");
-        _world.AddChild(panel);
-        var wovenCloth = RuralPropGeometry.Part(panel, "WovenCloth", RuralPropGeometry.BowedPanel(1.62f, 1.36f, .026f, .06f, .085f),
-            Vector3.Zero, RuralPropMaterials.Surface("cloth", "73838a"));
-        var clothHem = RuralPropGeometry.Tube(panel, "UpperClothHem", new Vector3(-.78f, .68f, .02f), new Vector3(.78f, .68f, .02f),
-            .024f, RuralPropMaterials.Surface("wood", "8f775b"), 10);
-        var wovenBounds = wovenCloth.GetAabb();
-        var clothBounds = wovenBounds;
-        var hemBounds = clothHem.GetAabb();
-        for (var index = 0; index < 8; index++)
-            clothBounds = clothBounds.Expand(clothHem.Transform * hemBounds.GetEndpoint(index));
-        panel.AddChild(new CollisionShape3D
-        {
-            Name = "ClothSightContact",
-            Shape = new BoxShape3D { Size = clothBounds.Size },
-            Position = clothBounds.GetCenter()
-        });
-        var clothWitness = new Marker3D { Name = "ClothInteractionWitness" };
-        clothWitness.SetMeta("presentationRole", "actual woven-cloth interaction surface");
-        panel.AddChild(clothWitness);
-
-        const float tableX = -4.55f;
-        const float tableZ = 84.7f;
-        var tableGround = CommonGroundHeightAt(tableX, tableZ);
-        var table = new StaticBody3D
-        {
-            Name = "C04ClothFoldTable",
-            Position = new Vector3(tableX, tableGround, tableZ),
-            CollisionLayer = 1u,
-            CollisionMask = 1u
-        };
-        table.SetMeta("presentationRole", "accessible solid support for the folded family cloth");
-        table.SetMeta("footstepSurface", "wood");
-        _world.AddChild(table);
-        AddCommonSolidBlock(table, "FoldTableTop", new Vector3(1.82f, .08f, 1.52f),
-            new Vector3(0f, .84f, 0f), wood, .012f);
-        foreach (var x in new[] { -.76f, .76f })
-        foreach (var z in new[] { -.61f, .61f })
-            AddCommonSolidBlock(table, "FoldTableLeg", new Vector3(.12f, .80f, .12f),
-                new Vector3(x, .40f, z), wood, .01f);
-
-        var foldSupport = new Marker3D
-        {
-            Name = "C04ClothFoldSupport",
-            Position = new Vector3(tableX, tableGround + .88f - wovenBounds.Position.Z, tableZ),
-            RotationDegrees = new Vector3(-90f, 0f, 0f)
-        };
-        foldSupport.SetMeta("presentationRole", "cloth resting on the physical table top with its existing soft bow facing upward");
-        _world.AddChild(foldSupport);
     }
 
     private void BuildCommonCaptionDesk()
@@ -812,20 +948,6 @@ public partial class W04Controller
                 Shape = new BoxShape3D { Size = size },
                 Position = at,
                 RotationDegrees = rotation
-            });
-        return mesh;
-    }
-
-    private static MeshInstance3D AddCommonSolidTube(
-        Node3D parent, string name, Vector3 start, Vector3 end, float radius, Material material)
-    {
-        var mesh = RuralPropGeometry.Tube(parent, name, start, end, radius, material, 14);
-        if (parent is StaticBody3D body)
-            body.AddChild(new CollisionShape3D
-            {
-                Name = name + "Contact",
-                Shape = new CylinderShape3D { Radius = radius + .012f, Height = start.DistanceTo(end) },
-                Transform = mesh.Transform
             });
         return mesh;
     }

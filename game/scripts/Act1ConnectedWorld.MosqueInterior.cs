@@ -51,7 +51,11 @@ public partial class Act1ConnectedWorld
         internal Func<bool>? Active;
         internal bool IsWindow;
         internal bool Open;
-        internal bool Blocked;
+        internal string? BlockedHint;
+
+        internal string ObstructionHint(bool playerInWay) => playerInWay
+            ? "Отступите на шаг."
+            : IsWindow ? "Створке что-то мешает." : "Двери что-то мешает.";
     }
 
     private IEnumerable<Action> BuildMosqueInteriorJobs()
@@ -334,7 +338,7 @@ public partial class Act1ConnectedWorld
                 var angle = (float)FacilityNumber(_facilityProps, door.Key, "angle", fallback);
                 if (legacy) angle = door.LegacyAngleProjection!(angle);
                 door.Hinge.Rotation = new(0, Mathf.Clamp(angle, Math.Min(door.RestYaw, door.OpenYaw), Math.Max(door.RestYaw, door.OpenYaw)), 0);
-                door.Blocked = false;
+                door.BlockedHint = null;
             }
         }
         ApplyBathhouseState();
@@ -428,8 +432,9 @@ public partial class Act1ConnectedWorld
             var next = Mathf.MoveToward(door.Hinge.Rotation.Y, door.Open ? door.OpenYaw : door.RestYaw, (float)delta * 2.8f);
             if ((!door.IsWindow || active) && !paused && !Mathf.IsEqualApprox(next, door.Hinge.Rotation.Y))
             {
-                door.Blocked = !FacilityDoorSweepClear(door, door.Hinge.Rotation.Y, next);
-                if (!door.Blocked) door.Hinge.Rotation = new(0, next, 0);
+                var clear = FacilityDoorSweepClear(door, door.Hinge.Rotation.Y, next, out var playerInWay);
+                door.BlockedHint = clear ? null : door.ObstructionHint(playerInWay);
+                if (clear) door.Hinge.Rotation = new(0, next, 0);
             }
             // W4/P1: the pose only changes while the hinge turns; while it stands
             // still the recomputed product is identical, so the physics-server
@@ -437,9 +442,9 @@ public partial class Act1ConnectedWorld
             // stay per-tick writes: ApplyInteractionRouting owns that same layer.
             var pose = door.Hinge.GlobalTransform * new Transform3D(Basis.Identity, new(0, door.Height * .5f, door.Width * .5f));
             if (door.Target.GlobalTransform != pose) door.Target.GlobalTransform = pose;
-            door.Target.Prompt = door.IsWindow
-                ? door.Blocked ? "Створка упёрлась — освободить место" : door.Open ? "Закрыть окно" : "Открыть окно"
-                : door.Blocked ? "Дверь упёрлась — отступить или убрать вещь" : door.Open ? "Закрыть дверь" : "Открыть дверь";
+            door.Target.Prompt = door.BlockedHint ?? (door.IsWindow
+                ? door.Open ? "Закрыть окно" : "Открыть окно"
+                : door.Open ? "Закрыть дверь" : "Открыть дверь");
             door.Target.CollisionLayer = active ? 4u : 0u;
         }
         TickBathhouse(paused);
@@ -537,12 +542,10 @@ public partial class Act1ConnectedWorld
             left = Input.GetActionStrength("move_left"), right = Input.GetActionStrength("move_right") }));
         if (_facilityBusy || _runtimeBridge is null || player is null || !FacilityDoorActive(door)) return;
         var destination = door.Open ? door.RestYaw : door.OpenYaw;
-        if (!FacilityDoorSweepClear(door, door.Hinge.Rotation.Y, destination, recordProbe: true))
+        if (!FacilityDoorSweepClear(door, door.Hinge.Rotation.Y, destination, out var playerInWay, recordProbe: true))
         {
             door.Target.SetMeta("lastDoorActionResult", "blocked-by-full-shape-sweep");
-            player.NotifyTraversal(door.IsWindow
-                ? "Створке мешает человек или вещь. Освободите место перед окном."
-                : "Створке мешает человек или вещь. Нужно освободить место перед дверью.");
+            player.NotifyTraversal(door.ObstructionHint(playerInWay));
             return;
         }
         var message = door.IsWindow ? door.Open ? "Окно закрыто." : "Окно открыто."
@@ -552,8 +555,9 @@ public partial class Act1ConnectedWorld
         if (IsInsideTree()) door.Target.SetMeta("lastDoorActionResult", committed ? "committed" : "commit-rejected");
     }
 
-    private bool FacilityDoorSweepClear(FacilityDoor door, float from, float to, bool recordProbe = false)
+    private bool FacilityDoorSweepClear(FacilityDoor door, float from, float to, out bool playerInWay, bool recordProbe = false)
     {
+        playerInWay = false;
         // Tip travel between samples is below half the leaf thickness. The
         // complete shape is checked again every physics tick, including the
         // player entering its path after the initial button press.
@@ -576,10 +580,11 @@ public partial class Act1ConnectedWorld
             using var hitsOwner = (global::Godot.Collections.Array)hits;
             if (hits.Count != 0)
             {
+                var hit = hits[0];
+                var collider = hit["collider"].AsGodotObject() as Node;
+                playerInWay = collider is FirstPersonController;
                 if (recordProbe)
                 {
-                    var hit = hits[0];
-                    var collider = hit["collider"].AsGodotObject() as Node;
                     var shapeIndex = hit["shape"].AsInt32();
                     var contact = collider is CollisionObject3D physical
                         ? physical.ShapeOwnerGetOwner(physical.ShapeFindOwner(shapeIndex)) as Node : null;

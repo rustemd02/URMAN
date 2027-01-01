@@ -43,6 +43,7 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
     private bool _showPhotos = true;
     private Texture2D? _entryPhoto;
     private bool _returnSpread;
+    internal (Vector2 Center, Vector2 Span) ReturnPrintPose { get; private set; }
     private AmbientAudioDirector? _forestWind;
 
     public override void _Ready()
@@ -96,6 +97,11 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
     internal void ShowVillageStage(Act1ConnectedWorld.VillageStage stage)
     {
         if (_hidden || IsQueuedForDeletion() || !IsInstanceValid(_detail)) return;
+        // The story route is committed before the first village job, even
+        // when an older album has no developed hill print for the spread.
+        if (_stage == 0 && _entryPhoto is not null && GetParent() is RuntimeBridge bridge
+            && GetTree().GetFirstNodeInGroup("ambient_audio") is AmbientAudioDirector ambience)
+            ambience.LeadBankWind(this, bridge);
         // These are construction passes, not the player's destination.
         _stage = (int)stage + 1;
         _resourceFraction = null;
@@ -167,6 +173,30 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
         _cancelPointerPressed = false;
         SetProcessInput(false);
         SetProcessUnhandledInput(false);
+        // The physical exit queues the print just after Hide, in the same
+        // callback. Keep the spread up until that callback has unwound.
+        if (_returnSpread && IsInsideTree())
+        {
+            Callable.From(FinishWaterCut).CallDeferred();
+            return;
+        }
+        FinishHide();
+    }
+
+    private void FinishWaterCut()
+    {
+        if (!IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion()) return;
+        try
+        {
+            if (GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player
+                && !player.IsQueuedForDeletion())
+                player.PresentPendingWaterPrint();
+        }
+        finally { FinishHide(); }
+    }
+
+    private void FinishHide()
+    {
         if (GodotObject.IsInstanceValid(_screen)) _screen.Hide();
         QueueFree();
     }
@@ -242,12 +272,52 @@ public partial class LoadingScreenUi : CanvasLayer, IAccessibilitySettingsTarget
             book.Rotation = -.036f * pull;
             var centre = frame.Size * new Vector2(.5f, Mathf.Lerp(.33f, .426f, pull));
             book.Position = centre - mounted.GetCenter().Rotated(book.Rotation) * (book.Scale.X - end * pull);
+            ReturnPrintPose = (book.Transform * mounted.GetCenter(), book.Transform.X * mounted.Size.X);
             light.SetShaderParameter("daylight", progress);
         }
         frame.Resized += Compose;
         Compose();
         if (!_accessibility.ReducedMotion)
             CreateTween().TweenMethod(Callable.From<float>(u => { progress = u; Compose(); }), 0f, 1f, 16d);
+    }
+
+    internal void ShowHouseWindow(System.Text.Json.JsonElement originAudio)
+    {
+        if (GetTree().GetFirstNodeInGroup("ambient_audio") is AmbientAudioDirector ambience)
+            ambience.LeadHouseWind(this, originAudio);
+        if (_accessibility.ReducedMotion) return;
+        // Move across P-HOUSE to the lit sash the player stood beside before entering.
+        // Keep the original framing of the photograph on the first frame at any aspect.
+        var frame = _screen.GetNode<TextureRect>("EntryPhoto");
+        frame.StretchMode = TextureRect.StretchModeEnum.Scale;
+        var dusk = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type canvas_item;
+            uniform float time_home;
+            void fragment() {
+                float aspect = SCREEN_PIXEL_SIZE.y * TEXTURE_PIXEL_SIZE.x / (SCREEN_PIXEL_SIZE.x * TEXTURE_PIXEL_SIZE.y);
+                vec2 page = min(vec2(1.0), vec2(aspect, 1.0/aspect));
+                vec2 sash = vec2(.822, .438);
+                vec2 crop = page / clamp(page.y / .256, 1.0, 2.91);
+                vec2 start = .5 + (UV - .5) * page;
+                vec2 finish = clamp(sash - vec2(.5,.645) * crop, vec2(0.), 1.0 - crop) + UV * crop;
+                vec2 p = mix(start, finish, smoothstep(0.0, .87, time_home));
+                vec3 print_color = texture(TEXTURE, p).rgb;
+                float evening = smoothstep(.3, 1.0, time_home);
+                vec3 colour = print_color * mix(vec3(1.), vec3(.38,.60,.83), evening);
+                vec2 glass = abs(p - sash) / vec2(.037, .091);
+                float panes = 1.0 - smoothstep(.92, 1.1, max(glass.x, glass.y));
+                float light = panes * (1.0 - smoothstep(.33, .65, print_color.r)) * (1.0 - smoothstep(.47, .52, p.y));
+                colour += vec3(.29,.145,.045) * (.44 + 1.6 * print_color.r) * light * smoothstep(.63,.98,time_home);
+                // Clear the middle first so the two differently sized sashes never hang over each other.
+                float exposed = (1.0 - COLOR.a) * 1.22 - length((UV - .5) * vec2(1.48,1.0));
+                COLOR = vec4(colour, 1.0 - smoothstep(0.0,.22,exposed));
+            }
+            """ } };
+        frame.Material = dusk;
+        var shade = _screen.GetNode<Control>("PhotoShade");
+        var close = CreateTween();
+        close.TweenMethod(Callable.From<float>(u => dusk.SetShaderParameter("time_home", u)), 0f, 1f, 15d);
+        close.Parallel().TweenProperty(shade, "modulate:a", .48f, 12d);
     }
 
     internal void RevealWorld(bool matchedPrint)

@@ -11,6 +11,7 @@ var winter := false
 var wick: OmniLight3D
 var crt: OmniLight3D
 var song: AudioStreamPlayer3D
+var window_song_played := false
 var clock := 0.0
 var check := 0.0
 var wood: ShaderMaterial
@@ -61,14 +62,15 @@ func _process(delta: float) -> void:
 						tree.material_overlay = bark_materials[i]
 					elif not near_tree and tree.material_overlay == bark_materials[i]:
 						tree.material_overlay = null
-		if is_instance_valid(song):
-			var camera := get_viewport().get_camera_3d()
-			var near := camera and camera.is_inside_tree() and song.is_inside_tree() and song.global_position.distance_squared_to(camera.global_position) < 121.
-			if near and is_instance_valid(night) and night.is_visible_in_tree() and song.is_visible_in_tree():
-				if not song.playing:
-					song.play()
-			elif song.playing:
-				song.stop()
+		if not window_song_played and is_instance_valid(song) and _window_song_audible():
+			window_song_played = true
+			song.volume_db = -60.0
+			song.play()
+	if is_instance_valid(song) and song.playing:
+		var audible := _window_song_audible()
+		song.volume_db = move_toward(song.volume_db, -20.0 if audible else -60.0, delta * (90.0 if audible else 190.0))
+		if not audible and song.volume_db <= -60.0:
+			song.stop()
 	if compact_render:
 		_budget()
 	if not is_instance_valid(night) or not night.is_inside_tree():
@@ -89,6 +91,25 @@ func _process(delta: float) -> void:
 		var level := .55 + .26*sin(cut*43.3) + .1*sin(clock*23.) + .04*sin(clock*49.)
 		crt.light_energy = level
 		crt.light_color = Color("7ea9ff").lerp(Color("d3dcff"), .5+.48*sin(cut*17.))
+
+func _window_song_audible() -> bool:
+	if get_tree().paused or not song.is_inside_tree() or not song.is_visible_in_tree():
+		return false
+	if not is_instance_valid(night) or not night.is_visible_in_tree():
+		return false
+	# The windows stay visible from the family table, even in the house zone.
+	if not is_instance_valid(current) or not current.get_meta("activeExteriorAtmosphere", false):
+		return false
+	if current.get_meta("physicalInterior", "") != "":
+		return false
+	var camera := get_viewport().get_camera_3d()
+	if not camera or not camera.is_inside_tree():
+		return false
+	if song.global_position.distance_squared_to(camera.global_position) >= song.max_distance * song.max_distance:
+		return false
+	var player := get_tree().get_first_node_in_group("player_controller")
+	return (player != null and player.is_ancestor_of(camera) and not player.get("ModalOpen")
+		and not player.get("VehicleControlled") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED)
 
 func _dress(world: Node) -> void:
 	wood = ShaderMaterial.new()
@@ -144,11 +165,11 @@ func _dress(world: Node) -> void:
 		crt.position = Vector3(0, -.12, -.46)
 		crt.omni_range = 2.45
 		closest.add_child(crt)
+		window_song_played = false
 		song = AudioStreamPlayer3D.new()
 		song.stream = preload("res://assets/audio/act1/sound_mood/song_kubalek.wav")
 		song.position = Vector3(0, -.27, -1.35)
 		song.bus = "Ambience"
-		song.volume_db = -20
 		song.unit_size = 1.8
 		song.max_distance = 11
 		song.attenuation_filter_cutoff_hz = 1550

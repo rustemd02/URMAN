@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Godot;
@@ -388,6 +389,7 @@ public partial class Act1ConnectedWorld
         }
         var changedObstacle = false;
         Vector3? preferred = null;
+        var familySeatCandidates = new List<Vector3>(10);
         if (!fits
             && player.GetNodeOrNull<CollisionShape3D>("CollisionShape3D") is { Shape: { } shape } capsule)
         {
@@ -419,6 +421,26 @@ public partial class Act1ConnectedWorld
                 {
                     changedObstacle = true;
                     preferred = StyleBenchmarkInteriorFactory.GulsinaAnchor + new Vector3(.74f, .05f, .24f);
+                }
+                if (body is StaticBody3D contact && room.IsAncestorOf(body) && name == "LivingRoomChairContact"
+                    && body.HasMeta("familyPhotoSeat") && body.GetMeta("familyPhotoSeat").AsBool())
+                {
+                    // The epilogue moves two real chair contacts into the family
+                    // photo. Only a saved capsule that actually overlaps one of
+                    // those explicitly marked solids may be moved around it.
+                    changedObstacle = true;
+                    var seat = room.ToLocal(contact.GlobalPosition);
+                    var away = new Vector3(p.X - seat.X, 0f, p.Z - seat.Z);
+                    if (away.LengthSquared() < .04f)
+                        away = new Vector3(seat.X < 0f ? -1f : 1f, 0f, 0f);
+                    away = away.Normalized();
+                    var clearance = player.BodyRadius + .80f;
+                    familySeatCandidates.Add(new Vector3(seat.X + away.X * clearance, p.Y,
+                        seat.Z + away.Z * clearance));
+                    familySeatCandidates.Add(new Vector3(seat.X - clearance, p.Y, seat.Z));
+                    familySeatCandidates.Add(new Vector3(seat.X + clearance, p.Y, seat.Z));
+                    familySeatCandidates.Add(new Vector3(seat.X, p.Y, seat.Z - clearance));
+                    familySeatCandidates.Add(new Vector3(seat.X, p.Y, seat.Z + clearance));
                 }
                 if (room.IsAncestorOf(body) && (name is "BedroomWardrobe" or "BedroomArchive" or "WritingDeskContact"))
                 {
@@ -463,6 +485,14 @@ public partial class Act1ConnectedWorld
             }
         }
         if (!removedFloor && !changedObstacle) return false;
+        familySeatCandidates.Sort((left, right) => left.DistanceSquaredTo(p).CompareTo(right.DistanceSquaredTo(p)));
+        foreach (var local in familySeatCandidates)
+        {
+            var candidate = room.ToGlobal(local);
+            if (!player.CanStandAt(candidate) || !HouseFloorSupports(candidate)) continue;
+            destination = candidate;
+            return true;
+        }
         if (preferred is { } nearby)
         {
             var candidate = room.ToGlobal(nearby);

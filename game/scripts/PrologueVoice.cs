@@ -18,20 +18,28 @@ internal static class PrologueVoice
     /// <summary>Plays the clip of a content text id; returns its length in seconds (0 = none).</summary>
     public static double PlayText(Node host, string textId, string languageLevel)
     {
+        if (OutdatedReply(textId))
+        {
+            Stop();
+            return 0;
+        }
         var shortId = textId.StartsWith(TextPrefix, System.StringComparison.Ordinal) ? textId[TextPrefix.Length..] : textId;
         if (languageLevel is "some" or "fluent" && Exists($"{shortId}.lvl-{languageLevel}"))
             return PlayClip(host, $"{shortId}.lvl-{languageLevel}");
         return PlayClip(host, shortId);
     }
 
+    // The preview recordings continue into a language lesson that is no longer in the script.
+    private static bool OutdatedReply(string textId) =>
+        textId.StartsWith(TextPrefix + "prologue-niva-", StringComparison.Ordinal)
+        && textId.EndsWith("-reply", StringComparison.Ordinal);
+
     // A notebook entry may also be a document, starting knowledge, or a
     // dialogue node. Only a heard line with its own recording can be replayed.
     internal static bool CanReplaySource(string sourceId) =>
         sourceId.StartsWith(TextPrefix, StringComparison.Ordinal)
         && sourceId.Length > TextPrefix.Length
-        // The old answer recordings predate the shortened in-car replies.
-        && !(sourceId.StartsWith(TextPrefix + "prologue-niva-", StringComparison.Ordinal)
-            && sourceId.EndsWith("-reply", StringComparison.Ordinal))
+        && !OutdatedReply(sourceId)
         && sourceId.AsSpan(TextPrefix.Length).IndexOfAnyExcept(
             "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") < 0
         && Exists(sourceId[TextPrefix.Length..]);
@@ -57,8 +65,12 @@ internal static class PrologueVoice
     }
 
     /// <summary>Plays a clip by file id; returns its length in seconds (0 = none).</summary>
-    public static double PlayClip(Node host, string clipId)
+    public static double PlayClip(Node host, string clipId) => PlayClip(host, clipId, 0f, 0, out _);
+
+    // A cut belongs to a particular take. A replacement gets its entire line.
+    internal static double PlayClip(Node host, string clipId, float from, double takeLength, out bool usedCut)
     {
+        usedCut = false;
         Stop();
         if (!Exists(clipId) || host.GetTree() is not { } tree) return 0;
         var stream = ResourceLoader.Load<AudioStream>(Dir + clipId + ".wav");
@@ -68,15 +80,18 @@ internal static class PrologueVoice
             _player = new AudioStreamPlayer { Name = "PrologueVoice", Bus = AudioSettingsService.VoiceBus, VolumeDb = -2f };
             tree.Root.AddChild(_player);
         }
+        var length = stream.GetLength();
+        usedCut = from > 0f && from < length && Math.Abs(length - takeLength) < .01;
+        var start = usedCut ? from : 0f;
         _player.Stream = stream;
-        _player.Play();
-        return stream.GetLength();
+        _player.Play(start);
+        return length - start;
     }
 
     /// <summary>
     /// Plays a clip from a point in the world (a voice calling from among the trees);
     /// returns its length in seconds (0 = none). It frees itself and, unlike
-    /// <see cref="PlayClip"/>, does not cut off the speaking voice.
+    /// <see cref="PlayClip(Node, string)"/>, does not cut off the speaking voice.
     /// </summary>
     public static double PlayAt(Node host, Vector3 globalPosition, string clipId, float volumeDb = 0f, float maxDistance = 70f)
     {

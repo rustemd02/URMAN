@@ -19,7 +19,7 @@ public partial class W01Controller
             || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
             || player.GlobalPosition.DistanceSquaredTo(entry.GlobalPosition) > .25f) return false;
         if (entry.GetNodeOrNull<Camera3D>("PForestPhotoCamera") is { } lens) player.MatchPrintLens(lens.Fov);
-        UiFoley.PlayTitlePhrase(this, "ForestPrintTheme", 11.82f, -14f);
+        UiFoley.PlayTitlePhrase(this, "ForestPrintTheme", 0f, -18f, sample: "forest_memory");
         return true;
     }
 

@@ -6,66 +6,77 @@ namespace Urman.Godot;
 
 public partial class W03Controller : IAccessibilitySettingsTarget
 {
-    // Author-approved household note, adapted to the actual cloth and forged hook.
-    private const string HouseFrameInscription = "Ткань приподними, а то крючок вырвешь.";
-    private Label3D? _houseFrameInk;
+    private const string HouseFrameInscription = "Рядом с зарубкой на раме вырезано «М.». На заборе за окном висит фотоаппарат.";
+    private static readonly Vector3 HouseFrameMark = new(-.19f, 1.70f, .146f);
+    private Marker3D? _houseFrameInk;
+    private Camera3D? _houseFrameView;
     private CanvasLayer? _houseFrameReader;
     private ColorRect _houseFrameShade = null!;
     private PanelContainer _houseFramePanel = null!;
     private Label _houseFrameText = null!, _houseFrameStatus = null!;
-    private Button _houseFrameRead = null!, _houseFrameClose = null!;
+    private Button _houseFrameClose = null!;
     private RuntimeBridge? _houseFrameBridge;
     private object? _houseFrameSession, _houseFrameRequest;
     private FirstPersonController? _houseFramePlayer;
     private Viewport? _houseFrameViewport;
     private bool _houseFrameSaving;
+    private double _houseFrameLookSeconds;
+    private ulong _houseFrameLastDrawn;
     private AccessibilitySettingsSnapshot _houseFrameAccessibility = AccessibilitySettingsSnapshot.Default;
     private bool HouseFrameReaderOpen => _houseFrameReader is { Visible: true };
 
     private void BuildHouseFrameInscription(Node3D window)
     {
-        _houseFrameInk = new Label3D
-        {
-            Name = "InnerFramePencilNote", Text = HouseFrameInscription,
-            Position = new Vector3(0f, 1.70f, -.181f), RotationDegrees = new(0f, 180f, 0f),
-            Font = UrmanUiTheme.HandFont, FontSize = 64, PixelSize = .00065f,
-            OutlineSize = 0, Shaded = true, DoubleSided = false,
-            Modulate = Color.FromHtml("292721"), Visible = false
-        };
+        // The visible cut is part of the inner rail's wood material.
+        _houseFrameInk = new Marker3D { Name = "InnerFramePencilNote", Position = HouseFrameMark };
         window.AddChild(_houseFrameInk);
     }
 
     private void ProjectHouseFrameInscription(bool visible)
     {
-        if (_houseFrameInk is { } ink && GodotObject.IsInstanceValid(ink))
-            ink.Visible = visible && _bridge?.PhotoWorldFactObserved(ClothFactId) == true;
         if (HouseFrameReaderOpen && (!visible || !HouseFrameReaderCurrent())) CloseHouseFrameReader();
     }
 
+    private static string HouseWindowInteraction(RuntimeBridge bridge) =>
+        bridge.PhotoWorldFactObserved(ClothFactId) ? FrameInteractionId : ClothInteractionId;
+
     private bool BeginHouseFrameReading()
     {
-        if (HouseFrameReaderOpen || !CanBeginHouseAction(FrameInteractionId, out var bridge, out var session)
-            || !bridge.PhotoWorldFactObserved(ClothFactId)
+        if (HouseFrameReaderOpen || _bridge is not { } current || !IsInstanceValid(current)
+            || !CanBeginHouseAction(HouseWindowInteraction(current), out var bridge, out var session)
+            || !bridge.PhotoWorldFactObserved(CameraPositionFactId)
             || _houseFrameInk is not { } ink || !ink.IsVisibleInTree()
+            || _cameraShadowWitness is not { } strap || !strap.IsVisibleInTree()
             || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
-            || !player.IsOnFloor() || player.VehicleControlled || player.IsClimbingLadder) return false;
+            || !player.IsOnFloor() || player.SessionTransitionActive || player.VehicleControlled || player.IsClimbingLadder) return false;
         BuildHouseFrameReader();
         _houseFrameBridge = bridge;
         _houseFrameSession = session;
         _houseFramePlayer = player;
         _houseFrameRequest = new object();
         _houseFrameSaving = false;
-        var recorded = bridge.PhotoWorldFactObserved(FrameFactId);
-        _houseFrameRead.Visible = !recorded;
-        _houseFrameRead.Disabled = false;
+        _houseFrameLookSeconds = bridge.PhotoWorldFactObserved(FrameFactId) ? -1 : 0;
+        _houseFrameLastDrawn = (ulong)Engine.GetFramesDrawn();
         _houseFrameClose.Disabled = false;
-        _houseFrameStatus.Text = recorded ? "Помета уже прочитана." : "Карандашом по дереву, на внутренней стороне рамки.";
+        _houseFrameStatus.Visible = false;
+        // Look back at the real H05 camera through the left pane. The rear
+        // boarding starts at z=.82. Keep both depths in focus for comparison.
+        if (ink.GetParent() is Node3D window && player.OpenReplyView(window, 16f) is { } view)
+        {
+            _houseFrameView = view;
+            view.KeepAspect = Camera3D.KeepAspectEnum.Height;
+            view.Fov = 34f;
+            view.Position = new(HouseFrameMark.X, 1.876f, .75f);
+            var toMark = (ink.GlobalPosition - view.GlobalPosition).Normalized();
+            var toStrap = (strap.GlobalPosition - view.GlobalPosition).Normalized();
+            view.LookAt(view.GlobalPosition + toMark.Lerp(toStrap, .43f));
+            view.ResetPhysicsInterpolation();
+        }
         ApplyAccessibilitySettings(player.Accessibility);
         bridge.PlayTimeBoundary += OnHouseFrameBoundary;
         _houseFrameReader!.Visible = true;
         player.SetModalOpen(true);
-        if (recorded) _houseFrameClose.GrabFocus(); else _houseFrameRead.GrabFocus();
-        // Reading, rather than merely uncovering the note, owns the existing fact.
+        _houseFrameClose.GrabFocus();
         return false;
     }
 
@@ -80,32 +91,25 @@ public partial class W03Controller : IAccessibilitySettingsTarget
         _houseFrameShade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         _houseFramePanel = new PanelContainer { ThemeTypeVariation = UrmanUiTheme.Plate };
         _houseFrameShade.AddChild(_houseFramePanel);
-        var margin = new MarginContainer();
-        foreach (var side in new[] { "left", "right", "top", "bottom" })
-            margin.AddThemeConstantOverride("margin_" + side, 24);
-        _houseFramePanel.AddChild(margin);
         var layout = new VBoxContainer();
         layout.AddThemeConstantOverride("separation", 18);
-        margin.AddChild(layout);
-        layout.AddChild(new Label { Text = "Внутри оконной рамки", AutowrapMode = TextServer.AutowrapMode.WordSmart });
+        _houseFramePanel.AddChild(layout);
         _houseFrameText = new Label
         {
             Text = HouseFrameInscription, AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
-        _houseFrameText.AddThemeFontOverride("font", UrmanUiTheme.HandFont);
+        _houseFrameText.AddThemeFontOverride("font", UrmanUiTheme.BodyFont);
         layout.AddChild(_houseFrameText);
         _houseFrameStatus = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         layout.AddChild(_houseFrameStatus);
-        var buttons = new HBoxContainer();
+        var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         buttons.AddThemeConstantOverride("separation", 14);
         layout.AddChild(buttons);
-        _houseFrameRead = new Button { Text = "Запомнить помету" };
-        _houseFrameClose = new Button { Text = "Закрыть" };
-        buttons.AddChild(_houseFrameRead);
+        _houseFrameClose = new Button { Text = "Назад", ThemeTypeVariation = UrmanUiTheme.ChoiceButton };
         buttons.AddChild(_houseFrameClose);
-        _houseFrameRead.Pressed += ConfirmHouseFrameReading;
-        _houseFrameClose.Pressed += CloseHouseFrameReader;
+        _houseFrameClose.Pressed += LeaveHouseFrameReading;
         _houseFrameViewport = GetViewport();
         _houseFrameViewport.SizeChanged += RefitHouseFrameReader;
     }
@@ -114,10 +118,13 @@ public partial class W03Controller : IAccessibilitySettingsTarget
     {
         _houseFrameAccessibility = settings;
         if (_houseFrameReader is null) return;
-        _houseFrameShade.Color = (settings.HighContrast ? UrmanUiTheme.HighContrast : UrmanUiTheme.Normal).Shade;
+        var transcript = settings.HighContrast || settings.TextScale > 1 || !IsInstanceValid(_houseFrameView);
+        _houseFrameText.Visible = transcript;
+        _houseFrameShade.Color = transcript ? (settings.HighContrast ? UrmanUiTheme.HighContrast : UrmanUiTheme.Normal).Shade : Colors.Transparent;
         _houseFramePanel.Theme = UrmanUiTheme.For(settings);
         AccessibilityPresentation.ApplyToControl(_houseFramePanel, settings);
-        _houseFrameText.AddThemeFontSizeOverride("font_size", (int)(36 * settings.TextScale));
+        _houseFrameText.AddThemeFontSizeOverride("font_size", (int)(42 * settings.TextScale));
+        _houseFrameClose.AddThemeFontSizeOverride("font_size", (int)(26 * settings.TextScale));
         RefitHouseFrameReader();
     }
 
@@ -126,17 +133,21 @@ public partial class W03Controller : IAccessibilitySettingsTarget
         if (_houseFrameReader is null || !IsInsideTree()) return;
         var viewport = GetViewport().GetVisibleRect().Size;
         var scale = (float)_houseFrameAccessibility.TextScale;
-        var size = new Vector2(Math.Max(1, Math.Min(viewport.X - 32, 720 * scale)),
-            Math.Max(1, Math.Min(viewport.Y - 32, 350 * scale)));
-        _houseFramePanel.SetAnchorsPreset(Control.LayoutPreset.Center);
+        var transcript = _houseFrameText.Visible;
+        var size = new Vector2(Math.Max(1, Math.Min(viewport.X - 32, (transcript ? 900 : _houseFrameStatus.Visible ? 460 : 180) * scale)),
+            Math.Max(1, Math.Min(viewport.Y - 32, (transcript ? 320 : _houseFrameStatus.Visible ? 180 : 104) * scale)));
+        _houseFramePanel.SetAnchorsPreset(transcript ? Control.LayoutPreset.Center : Control.LayoutPreset.CenterBottom);
         _houseFramePanel.OffsetLeft = -size.X / 2; _houseFramePanel.OffsetRight = size.X / 2;
-        _houseFramePanel.OffsetTop = -size.Y / 2; _houseFramePanel.OffsetBottom = size.Y / 2;
+        _houseFramePanel.OffsetTop = transcript ? -size.Y / 2 : -size.Y - 48;
+        _houseFramePanel.OffsetBottom = transcript ? size.Y / 2 : -48;
     }
 
     public override void _Input(InputEvent inputEvent)
     {
-        if (!HouseFrameReaderOpen || !inputEvent.IsActionPressed("ui_cancel")) return;
-        if (!_houseFrameSaving) CloseHouseFrameReader();
+        if (!inputEvent.IsActionPressed("ui_cancel")) return;
+        if (_finderView is not null) FinishGardenFinder();
+        else if (HouseFrameReaderOpen) LeaveHouseFrameReading();
+        else return;
         GetViewport().SetInputAsHandled();
     }
 
@@ -151,15 +162,40 @@ public partial class W03Controller : IAccessibilitySettingsTarget
         && _houseFrameBridge is { } bridge && GodotObject.IsInstanceValid(bridge)
         && ReferenceEquals(_bridge, bridge) && !bridge.IsPhotoWorldPresentationDeferred
         && IsHousePhysicalActionCurrent(bridge, _houseFrameSession, allowModal: true)
-        && bridge.PhotoWorldFactObserved(ClothFactId)
+        && bridge.PhotoWorldFactObserved(CameraPositionFactId)
         && _houseFramePlayer is { } player && GodotObject.IsInstanceValid(player)
         && ReferenceEquals(GetTree().GetFirstNodeInGroup("player_controller"), player)
-        && player.ModalOpen && !player.VehicleControlled && !player.IsClimbingLadder
+        && player.ModalOpen && !player.SessionTransitionActive && !player.VehicleControlled && !player.IsClimbingLadder
+        && _world.IsVisibleInTree() && !GetTree().Paused
         && !OtherHouseFrameModalOpen();
 
-    private void ProcessHouseFrameReader()
+    private bool HouseFrameShown() => DisplayServer.WindowIsFocused() &&
+        (_houseFrameText.IsVisibleInTree()
+         || _houseFrameView is { Current: true } view && GetViewport().GetCamera3D() == view
+            && _houseFrameInk is { } mark && mark.IsVisibleInTree() && view.IsPositionInFrustum(mark.GlobalPosition));
+
+    private void ProcessHouseFrameReader(double delta)
     {
-        if (HouseFrameReaderOpen && !HouseFrameReaderCurrent()) CloseHouseFrameReader();
+        if (!HouseFrameReaderOpen) return;
+        if (!HouseFrameReaderCurrent()) { CloseHouseFrameReader(); return; }
+        if (_houseFrameSaving || _houseFrameLookSeconds < 0) return;
+        var drawn = (ulong)Engine.GetFramesDrawn();
+        if (drawn == _houseFrameLastDrawn) return;
+        _houseFrameLastDrawn = drawn;
+        if (!HouseFrameShown()) return;
+        // A slow frame, a hidden view or a press immediately followed by
+        // Back cannot stand in for actually seeing the mark.
+        _houseFrameLookSeconds += Math.Clamp(delta, 0, .1);
+        if (_houseFrameLookSeconds >= (_houseFrameText.Visible ? 5.0 : 1.8))
+            ConfirmHouseFrameReading();
+    }
+
+    private void LeaveHouseFrameReading()
+    {
+        if (_houseFrameSaving || !HouseFrameReaderOpen) return;
+        if (_houseFrameLookSeconds >= .55 && HouseFrameReaderCurrent() && HouseFrameShown())
+            ConfirmHouseFrameReading();
+        else CloseHouseFrameReader();
     }
 
     private void OnHouseFrameBoundary(string boundary)
@@ -174,23 +210,40 @@ public partial class W03Controller : IAccessibilitySettingsTarget
         var request = _houseFrameRequest;
         var session = _houseFrameSession;
         _houseFrameSaving = true;
-        _houseFrameRead.Disabled = _houseFrameClose.Disabled = true;
+        _houseFrameLookSeconds = -1;
+        _houseFrameClose.Disabled = true;
         var committed = false;
-        try { committed = await bridge.DispatchInteractionAsync(FrameInteractionId); }
+        try
+        {
+            // The authored frame fact still requires the legacy clearance
+            // fact. A save between commits resumes at the second step.
+            if (!bridge.PhotoWorldFactObserved(ClothFactId))
+                await bridge.DispatchInteractionAsync(ClothInteractionId);
+            if (!IsInstanceValid(this) || !ReferenceEquals(request, _houseFrameRequest)) return;
+            if (HouseFrameReaderCurrent() && HouseFrameShown() && bridge.PhotoWorldFactObserved(ClothFactId)
+                && !bridge.PhotoWorldFactObserved(FrameFactId) && bridge.IsInteractionAvailable(FrameInteractionId))
+                committed = await bridge.DispatchInteractionAsync(FrameInteractionId);
+        }
         catch (Exception error) { GD.PushWarning($"W03 frame reading failed: {error.Message}"); }
         if (!GodotObject.IsInstanceValid(this) || !ReferenceEquals(request, _houseFrameRequest)) return;
         _houseFrameSaving = false;
         if (!HouseFrameReaderCurrent()) { CloseHouseFrameReader(); return; }
         if (!committed || !bridge.PhotoWorldFactObserved(FrameFactId))
         {
-            _houseFrameStatus.Text = "Не удалось отметить помету. Можно попробовать ещё раз.";
-            _houseFrameRead.Disabled = _houseFrameClose.Disabled = false;
+            _houseFrameStatus.Text = "Не удалось сохранить запись.";
+            _houseFrameStatus.Visible = true;
+            RefitHouseFrameReader();
+            _houseFrameClose.Disabled = false;
+            _houseFrameClose.GrabFocus();
             return;
         }
         var player = _houseFramePlayer;
         CloseHouseFrameReader();
         if (ReferenceEquals(session, bridge.SessionIdentity) && player is not null && GodotObject.IsInstanceValid(player))
-            player.ShowRemark("Айдар", "Почерк знакомый. Дома сравню с подписью на снимке.");
+        {
+            UiFoley.PlayTitlePhrase(this, "FrameMemory", 8.73f, -18f, end: 11.73, fadeOut: .4);
+            player.ShowRemark("Айдар", "«М»… Спрошу у әби.");
+        }
     }
 
     private void CloseHouseFrameReader()
@@ -204,6 +257,9 @@ public partial class W03Controller : IAccessibilitySettingsTarget
             && ReferenceEquals(GetTree().GetFirstNodeInGroup("player_controller"), player)
             && !OtherHouseFrameModalOpen();
         if (bridge is not null && GodotObject.IsInstanceValid(bridge)) bridge.PlayTimeBoundary -= OnHouseFrameBoundary;
+        if (_houseFrameView is { } view && IsInstanceValid(player)) player!.CloseReplyView(view);
+        else if (IsInstanceValid(_houseFrameView)) _houseFrameView!.QueueFree();
+        _houseFrameView = null;
         _houseFrameReader!.Visible = false;
         _houseFrameBridge = null; _houseFrameSession = null; _houseFramePlayer = null;
         _houseFrameRequest = null; _houseFrameSaving = false;

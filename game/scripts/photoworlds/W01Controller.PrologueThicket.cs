@@ -213,6 +213,11 @@ public partial class W01Controller
             var basis = new Basis(Vector3.Up,rng.RandfRange(0,Mathf.Tau))
                 * new Basis(Vector3.Right,Lean(white ? 4f : 2f))
                 * Basis.FromScale(new Vector3(girth,height,girth));
+            // Open the inside of the last bend towards the headlights. Keep the
+            // original scatter reservations, then move both roots and their contacts.
+            if (!white && (point.DistanceSquaredTo(new(67.27f, 127.32f)) < .04f
+                || point.DistanceSquaredTo(new(71.03f, 133.95f)) < .04f))
+                point.X -= 1.5f;
             // Set a little into the snow: the modelled root flare stays under the drift.
             var pose = new Transform3D(basis,new Vector3(point.X,ForestGroundHeight(point.X,point.Y)-height*PrologueTreeSink,point.Y));
             (white ? birches : pines).Add(pose);

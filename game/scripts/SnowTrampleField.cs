@@ -49,6 +49,8 @@ public partial class SnowTrampleField : Node3D
     private int _footSide = 1;
     private int _transformRevision = -1;
     private int _totalStamps;
+    private int _companionStamps;
+    private (Vector2 Foot, float Support, float Rotation, ulong Frame)? _companionLanding;
     private int _pendingRefineStamps;
     private int _refinedStampTotal;
     private bool _enabled = true;
@@ -115,7 +117,7 @@ public partial class SnowTrampleField : Node3D
         _hasSupportReference = false;
         ResetStep();
         Redraw(true);
-        SetMeta("snowTrampleStampCount", _totalStamps);
+        SetMeta("snowTrampleStampCount", _totalStamps - _companionStamps);
         SetMeta("snowTrampleWindowStamps", 0);
     }
 
@@ -123,6 +125,7 @@ public partial class SnowTrampleField : Node3D
 
     private void ResetStep()
     {
+        _companionLanding = null;
         _sliding = false;
         _lastPosition = null;
         _fallbackTravel = 0f;
@@ -135,7 +138,31 @@ public partial class SnowTrampleField : Node3D
         _mask?.Dispose();
     }
 
+    internal void RecordCompanionLanding(Vector3 centre, Vector3 sole, float yaw, Rid body)
+    {
+        if (!_enabled || !_surfacesBound || !IsVisibleInTree() || !CanProcess() || IsQueuedForDeletion()
+            || _player is null || !IsInstanceValid(_player) || _lastPosition is null
+            || _player.SessionTransitionActive || _transformRevision != _player.PresentationTransformRevision)
+            return;
+        var foot = new Vector2(sole.X, sole.Z);
+        var origin = new Vector2(centre.X, centre.Z);
+        if (!TrySnowSupport(foot, out var support, sole.Y, body)
+            || Mathf.Abs(support - sole.Y) > .01f
+            || !SnowTrackObstruction.SupportMatches(support, centre.Y)
+            || SnowTrackObstruction.CrossesSolid(GetWorld3D(), origin, foot, centre.Y, body)) return;
+        // The rig faces local +Z, while the mask measures angles from +X in XZ.
+        _companionLanding = (foot, support, Mathf.Pi * .5f - yaw, Engine.GetPhysicsFrames());
+    }
+
     public override void _PhysicsProcess(double delta)
+    {
+        var before = _totalStamps;
+        CollectLandings(delta);
+        // Share a single mask upload and terrain refinement even on a joint step.
+        if (_totalStamps != before) PublishLandings(_totalStamps - before);
+    }
+
+    private void CollectLandings(double delta)
     {
         if (!_enabled) return;
         if (_player is null || !IsInstanceValid(_player))
@@ -171,6 +198,17 @@ public partial class SnowTrampleField : Node3D
         _sliding = _player.IsSliding;
         // Also reject direct debug teleports that bypass the shared spawn/load method.
         if (distance > Mathf.Max(.5f, _player.Velocity.Length() * (float)delta * 2f + .1f)) { ResetStep(); return; }
+        // The actor may process just before or just after the field. Consume
+        // the contact once, even when the player is standing still.
+        if (_companionLanding is { } landing)
+        {
+            _companionLanding = null;
+            if (Engine.GetPhysicsFrames() - landing.Frame <= 1 && VillageSeason.Winter && !GetTree().Paused)
+            {
+                AddStamp(landing.Foot, landing.Support, landing.Rotation);
+                SetMeta("snowTrampleCompanionStamps", ++_companionStamps);
+            }
+        }
         if (distance < .0001f) return;
         if (_sliding)
         {
@@ -214,13 +252,33 @@ public partial class SnowTrampleField : Node3D
         // VIS-016, obstruction: the foot and the previous foot can straddle the corner of a
         // fence, a wall or a stack between two frames. Nothing is drawn through an object.
         if (SnowTrackObstruction.CrossesSolid(GetWorld3D(), previous, foot, _player.GlobalPosition.Y,
-                _player.GetRid().Id))
+                _player.GetRid()))
         {
             _rejectedByObstruction++;
             SetMeta("snowTrampleRejectedObstruction", _rejectedByObstruction);
             return;
         }
         _footSide = -_footSide;
+        var rotation = Mathf.Atan2(direction.Y, direction.X);
+        var loose = AddStamp(foot, support, rotation);
+        SetMeta("snowTrampleLastFootSide", -_footSide);
+        SetMeta("snowTrampleLastPosition", foot);
+        SetMeta("snowTrampleLastRotation", rotation);
+        if (_puffs is not null && !_player.ReducedMotion)
+        {
+            var pace = distance / Mathf.Max(.0001f, (float)delta * _player.WalkSpeed);
+            var kick = Mathf.SmoothStep(.15f, 1.65f, pace);
+            var lift = loose * (.45f + .55f * kick);
+            // Eject behind the moving boot and a little outwards. The side
+            // was advanced above, so the planted foot is the opposite one.
+            var trail = -direction * (.25f + kick * .58f)
+                - new Vector2(-direction.Y, direction.X) * (_footSide * .28f);
+            EmitPowder(foot, support, trail, lift);
+        }
+    }
+
+    private float AddStamp(Vector2 foot, float support, float rotation)
+    {
         if (!_surfacesBound) BindSurfaces();
         var road = AgentBAct1HeightField.RoadInfo(foot.X, foot.Y);
         var packed = road.Distance < road.HalfWidth
@@ -230,9 +288,16 @@ public partial class SnowTrampleField : Node3D
         // heel strike lifts less powder on the return trip through a yard.
         var loose = packed ? .18f : LooseSnowAt(foot, support);
         var strength = .85f + .08f * Mathf.Sin(_totalStamps * 1.71f);
-        _stamps.Add((foot, Mathf.Atan2(direction.Y, direction.X), strength, support, packed ? .010f : .035f));
+        _stamps.Add((foot, rotation, strength, support, packed ? .010f : .035f));
         _totalStamps++;
-        var rebuild = _stamps.Count == 1 || position.DistanceTo(_windowCentre) > WindowExtent * .2f;
+        return loose;
+    }
+
+    private void PublishLandings(int added)
+    {
+        var playerPosition = _player!.GlobalPosition;
+        var position = new Vector2(playerPosition.X, playerPosition.Z);
+        var rebuild = _stamps.Count == added || position.DistanceTo(_windowCentre) > WindowExtent * .2f;
         if (rebuild)
         {
             var pixel = WindowExtent / _mask.GetWidth();
@@ -259,9 +324,9 @@ public partial class SnowTrampleField : Node3D
             SetMeta("snowTrampleWindowStampPeak", _windowStampPeak);
         }
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        Redraw(rebuild, expired);
+        Redraw(rebuild, expired, added);
         var redrawn = System.Diagnostics.Stopwatch.GetTimestamp();
-        _pendingRefineStamps++;
+        _pendingRefineStamps += added;
         if (rebuild || expired.HasValue || _pendingRefineStamps >= RefineEveryStamps)
         {
             RefineGround(rebuild || expired.HasValue);
@@ -271,23 +336,10 @@ public partial class SnowTrampleField : Node3D
         SetMeta("snowTrampleMeshMs", System.Diagnostics.Stopwatch.GetElapsedTime(redrawn).TotalMilliseconds);
         SetMeta("snowTrampleUpdateMs", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         SetMeta("snowTrampleWindowCentre", _windowCentre);
-        SetMeta("snowTrampleStampCount", _totalStamps);
+        // This count and the last boot diagnostics follow the player's stride.
+        SetMeta("snowTrampleStampCount", _totalStamps - _companionStamps);
         SetMeta("snowTrampleWindowStamps", _stamps.Count);
         SetMeta("snowTramplePackedCorridorStamps", _packedCorridorStamps);
-        SetMeta("snowTrampleLastFootSide", -_footSide);
-        SetMeta("snowTrampleLastPosition", foot);
-        SetMeta("snowTrampleLastRotation", Mathf.Atan2(direction.Y, direction.X));
-        if (_puffs is not null && !_player.ReducedMotion)
-        {
-            var pace = distance / Mathf.Max(.0001f, (float)delta * _player.WalkSpeed);
-            var kick = Mathf.SmoothStep(.15f, 1.65f, pace);
-            var lift = loose * (.45f + .55f * kick);
-            // Eject behind the moving boot and a little outwards. The side
-            // was advanced above, so the planted foot is the opposite one.
-            var trail = -direction * (.25f + kick * .58f)
-                - new Vector2(-direction.Y, direction.X) * (_footSide * .28f);
-            EmitPowder(foot, support, trail, lift);
-        }
     }
 
     private void EmitPowder(Vector2 foot, float support, Vector2 trail, float lift)
@@ -306,15 +358,16 @@ public partial class SnowTrampleField : Node3D
         }
     }
 
-    private bool TrySnowSupport(Vector2 point, out float height)
+    private bool TrySnowSupport(Vector2 point, out float height, float? soleY = null, Rid? walker = null)
     {
         height = 0;
-        var origin = new Vector3(point.X, _player!.GlobalPosition.Y + .25f, point.Y);
+        var origin = new Vector3(point.X, (soleY ?? _player!.GlobalPosition.Y) + .25f, point.Y);
         // Caller-owned copies only: Create(), the exclude Array and
         // IntersectRay() each hand out fresh ref-counted values, and the query
         // already consumed the list, so releasing them changes no hit value.
         using var ray = PhysicsRayQueryParameters3D.Create(origin, origin - Vector3.Up * .65f, 1u);
-        var exclude = new global::Godot.Collections.Array<Rid> { _player.GetRid() };
+        var exclude = new global::Godot.Collections.Array<Rid> { _player!.GetRid() };
+        if (walker is { } bodyRid) exclude.Add(bodyRid);
         using var excludeOwner = (global::Godot.Collections.Array)exclude;
         ray.Exclude = exclude;
         using var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
@@ -344,7 +397,7 @@ public partial class SnowTrampleField : Node3D
         return Mathf.Lerp(1f, .18f, Mathf.Clamp(old.A, 0f, 1f));
     }
 
-    private void Redraw(bool rebuild, Vector2? expired = null)
+    private void Redraw(bool rebuild, Vector2? expired = null, int added = 1)
     {
         if (rebuild) _mask.Fill(new Color(0f, 0f, 0f, 0f));
         var size = _mask.GetWidth();
@@ -366,12 +419,12 @@ public partial class SnowTrampleField : Node3D
             replay = Bounds((position - origin) / pixel).Intersection(window);
             _mask.FillRect(replay, new Color(0f, 0f, 0f, 0f));
         }
-        var last = _stamps.Count - 1;
-        for (var index = rebuild || expired.HasValue ? 0 : last; index <= last; index++)
+        var firstNew = _stamps.Count - added;
+        for (var index = rebuild || expired.HasValue ? 0 : firstNew; index < _stamps.Count; index++)
         {
             var stamp = _stamps[index];
             var centre = (stamp.Position - origin) / pixel;
-            var area = Bounds(centre).Intersection(index == last ? window : replay);
+            var area = Bounds(centre).Intersection(index >= firstNew ? window : replay);
             if (!area.HasArea()) continue;
             var cosine = Mathf.Cos(stamp.Rotation);
             var sine = Mathf.Sin(stamp.Rotation);

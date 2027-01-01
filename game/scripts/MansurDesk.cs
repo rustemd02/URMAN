@@ -142,17 +142,20 @@ internal static class MansurDesk
         tray.Box(new(1.055f,.935f,-2.62f),new(1.07f,.05f,.68f),"67432b",.012f);
         foreach (float x in new[]{.58f,1.53f})
             tray.Box(new(x,.902f,-2.62f),new(.038f,.016f,.563f),"472f22",.005f);
-        tray.Replace(zone,furniture("TableTray"),.58f);
+        var trayBase = furniture("TableTray");
+        tray.Replace(zone,trayBase,.58f);
+        // Keep the raised lip out of the support bounds used by ShopUses.
+        // White vertices mark the brass in this one batch of edge fittings.
         var rim = new Parts();
         foreach (float z in new[]{-2.95f,-2.29f})
         {
             rim.Box(new(1.055f,.969f,z),new(1.065f,.026f,.017f),"9e653c",.004f);
-            rim.Box(new(1.055f,.977f,z+.009f),new(1.04f,.002f,.002f),Brass);
+            rim.Box(new(1.055f,.977f,z+.009f),new(1.04f,.002f,.002f),"ffffff");
         }
         foreach(float x in new[]{.53f,1.58f})
         {
             rim.Box(new(x,.969f,-2.62f),new(.017f,.026f,.644f),"9e653c",.004f);
-            rim.Wire(Brass,.005f,new(x,.98f,-2.701f),new(x,1.017f,-2.696f),new(x,1.025f,-2.685f),
+            rim.Wire("ffffff",.005f,new(x,.98f,-2.701f),new(x,1.017f,-2.696f),new(x,1.025f,-2.685f),
                 new(x,1.025f,-2.555f),new(x,1.017f,-2.544f),new(x,.98f,-2.539f));
         }
 
@@ -190,6 +193,7 @@ internal static class MansurDesk
         lid.Replace(zone,furniture("TableKettleLid"),.27f);
 
         var bowl = new Parts();
+        var service = new Parts();
         var fruit = new Vector3(1.384f,Tray,-2.745f);
         bowl.Turn(fruit,Cream,(0,0),(.066f,0),(.068f,.011f),(.105f,.034f),(.131f,.065f),
             (.14f,.094f),(.134f,.099f),(.119f,.065f),(.082f,.03f),(0,.018f));
@@ -200,16 +204,17 @@ internal static class MansurDesk
             (-.041f,.025f,.045f,"ac4024"),(.046f,.026f,.047f,"adad42"),(.003f,.084f,0f,"be4129")})
         {
             var c = fruit + new Vector3(x,y,z);
-            rim.Turn(c,skin,(0,.004f),(.02f,0),(.032f,.009f),(.04f,.035f),(.039f,.055f),(.025f,.072f),(.013f,.072f),(0,.066f));
-            rim.Wire("5b402a",.0022f,c+new Vector3(0,.064f,0),c+new Vector3(.007f,.085f,.003f));
+            service.Turn(c,skin,(0,.004f),(.02f,0),(.032f,.009f),(.04f,.035f),(.039f,.055f),(.025f,.072f),(.013f,.072f),(0,.066f));
+            service.Wire("5b402a",.0022f,c+new Vector3(0,.064f,0),c+new Vector3(.007f,.085f,.003f));
         }
 
         var place = new Vector3(1.246f,Tray,-2.423f);
-        rim.Turn(place,Cream,(0,0),(.045f,0),(.05f,.005f),(.085f,.015f),(.085f,.02f),(.048f,.01f),(0,.01f));
-        Cup(rim,place+Vector3.Up*.01f);
+        DressTray(zone,trayBase,rim.Add(zone,"TrayEdging",.36f),k,fruit,place);
+        service.Turn(place,Cream,(0,0),(.045f,0),(.05f,.005f),(.085f,.015f),(.085f,.02f),(.048f,.01f),(0,.01f));
+        Cup(service,place+Vector3.Up*.01f);
         const float teaLevel = .086f;
-        rim.Turn(place,"6d361b",(0,.084f),(.047f,.084f),(.047f,teaLevel),(0,teaLevel));
-        rim.Add(zone,"TeaService",.36f);
+        service.Turn(place,"6d361b",(0,.084f),(.047f,.084f),(.047f,teaLevel),(0,teaLevel));
+        service.Add(zone,"TeaService",.36f);
         ArrivalSteam(zone, place + Vector3.Up * teaLevel);
 
         var left = new Parts();
@@ -218,6 +223,56 @@ internal static class MansurDesk
         var surface = zone.GetNode<MeshInstance3D>("TeaSurface");
         surface.Mesh = new CylinderMesh { TopRadius=.047f, BottomRadius=.047f, Height=.003f, RadialSegments=32 };
         surface.Position = new(-1.34f,Cloth+.074f,-2.62f);
+    }
+
+    private static void DressTray(Node3D zone, MeshInstance3D tray, MeshInstance3D edge,
+        Vector3 kettle, Vector3 bowl, Vector3 saucer)
+    {
+        var shader = new Shader { Code = """
+            shader_type spatial;
+            uniform sampler2D oak : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+            uniform mat4 to_room;
+            uniform vec3 kettle;
+            uniform vec3 bowl;
+            uniform vec3 saucer;
+            uniform float raised;
+            varying vec3 p;
+            void vertex() { p = (to_room * vec4(VERTEX, 1.0)).xyz; }
+            void fragment() {
+                vec3 stock = p - vec3(1.055, .960, -2.62);
+                vec2 clearance = vec2(.535, .34) - abs(stock.xz);
+                // Run the two short rails with the grain, not across it.
+                vec2 uv = mix(stock.xz, stock.zx, raised * step(clearance.x, clearance.y));
+                uv.y += stock.y * 1.36;
+                vec3 oak_color = texture(oak, uv * vec2(.91, 1.55) + vec2(.27, .38)).rgb;
+                float fibre = clamp((oak_color.r - .12) * 4.0, -.32, .35);
+                float lip = min(clearance.x, clearance.y);
+                float foot = length(p.xz - kettle.xz) - .099;
+                float gap = min(foot, min(length(p.xz - bowl.xz) - .066, length(p.xz - saucer.xz) - .045));
+                float contact = 1.0 - smoothstep(-.003, .037, min(gap, lip - .017));
+                float hot = 1.0 - smoothstep(.003, .013, abs(foot - .009 + fibre * .012));
+                float deck = (1.0 - raised) * smoothstep(-.009, -.002, stock.y);
+                vec3 honey = oak_color * vec3(1.62, 1.56, 1.38) * (1.0 + .48 * raised);
+                honey *= 1.0 - deck * (.49 * contact + hot * (.15 + fibre * .26));
+                float brass = step(.9, COLOR.b);
+                ALBEDO = mix(honey, vec3(.63, .37, .125) * (1.0 + .24 * fibre), brass);
+                ROUGHNESS = mix(.46 + fibre * .24 + deck * hot * .12, .31 + .12 * fibre, brass);
+                METALLIC = .82 * brass;
+                SPECULAR = .32;
+            }
+            """ };
+        var oak = RuralPropMaterials.Surface("wood").AlbedoTexture;
+        foreach (var piece in new[] { tray, edge })
+        {
+            var finish = new ShaderMaterial { Shader = shader };
+            finish.SetShaderParameter("oak", oak);
+            finish.SetShaderParameter("raised", piece == edge ? 1f : 0f);
+            finish.SetShaderParameter("to_room", zone.GlobalTransform.AffineInverse() * piece.GlobalTransform);
+            finish.SetShaderParameter("kettle", kettle);
+            finish.SetShaderParameter("bowl", bowl);
+            finish.SetShaderParameter("saucer", saucer);
+            piece.MaterialOverride = finish;
+        }
     }
 
     private static void ArrivalSteam(Node3D zone, Vector3 surface)
@@ -354,11 +409,12 @@ internal static class MansurDesk
             }
         }
 
-        internal void Add(Node3D parent,string name,float roughness)
+        internal MeshInstance3D Add(Node3D parent,string name,float roughness)
         {
             var part = new MeshInstance3D { Name=name, VisibilityRangeEnd=16f, VisibilityRangeEndMargin=1f };
             parent.AddChild(part);
             Replace(parent,part,roughness);
+            return part;
         }
 
         internal void Replace(Node3D parent, MeshInstance3D part,float roughness)

@@ -30,8 +30,11 @@ public partial class Act1ConnectedWorld
             SetMeta("worldSpacePlacementPolicy", "fixed deterministic child origins; connected root remains stable across logical transitions");
         };
         reportStage?.Invoke(VillageStage.Interiors);
+        // Instantiated nodes keep meshes alive, not their source PackedScene.
+        // Keep the shared kits through the last consumer in the catalogue.
+        var streetKits = new List<PackedScene>(3);
         foreach (var placement in Act1WorldLayout.Placements)
-            foreach (var job in BuildLogicalPlacementJobs(placement)) yield return job;
+            foreach (var job in BuildLogicalPlacementJobs(placement, streetKits)) yield return job;
         yield return () => BuildConnectorPresentation();
         yield return () =>
         {
@@ -45,10 +48,6 @@ public partial class Act1ConnectedWorld
         yield return () => _dwellingThresholdWorst = 0f;
         yield return () => _dwellingThresholdWorstPlacement = string.Empty;
         reportStage?.Invoke(VillageStage.Roads);
-        // Instantiated nodes keep meshes alive, not the source PackedScene.
-        // The street, individual parcels and catalogue all use these same
-        // two kits. Hold them across the yields between those consumers.
-        var streetKits = new List<PackedScene>(2);
         foreach (var job in ProfileAuthoredBuildJobs("core", BuildCoreWorldJobs(streetKits))) yield return job;
         yield return () => AlignFapClinicArchitecture();
         yield return () =>
@@ -264,7 +263,8 @@ public partial class Act1ConnectedWorld
         AuthoredWorld?.ActivateAfterBuild();
     }
 
-    private IEnumerable<Action> BuildLogicalPlacementJobs(Act1WorldLayout.ZonePlacement placement)
+    private IEnumerable<Action> BuildLogicalPlacementJobs(Act1WorldLayout.ZonePlacement placement,
+        List<PackedScene>? streetKits = null)
     {
         PackedScene packed = null!;
         Node3D zone = null!;
@@ -294,6 +294,12 @@ public partial class Act1ConnectedWorld
         });
         yield return StyleBenchmarkZone.HouseBuildJob(placement.ZoneId + "/add-child-ready", () =>
         {
+            // The passenger drive already holds this kit. On a cold return,
+            // retain it before the clinic's _Ready extracts the interior.
+            if (placement.ZoneId == "fap_clinic" && streetKits is not null && DeferBuildOnReady && !_studioPreview
+                && !ResourceLoader.HasCached(FapClinicKitScenePath)
+                && ResourceLoader.Load<PackedScene>(FapClinicKitScenePath) is { } clinic)
+                streetKits.Add(clinic);
             AddChild(zone);
             // Capture before the scheduler clears pending WorldEnvironments.
             // The resource binding must survive the subsequent house-content jobs.

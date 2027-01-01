@@ -7,17 +7,15 @@ namespace Urman.Godot;
 
 public partial class W04Controller : IAccessibilitySettingsTarget
 {
-    private const string DefaultCommonNote = "Это не весь вид";
+    internal const string DefaultCommonNote = "С холма у реки. Отсюда виден наш дом.";
     private Label3D? _commonNoteInk;
     private AudioStreamPlayer? _pencil;
     private CanvasLayer? _commonNoteLayer;
     private ColorRect _commonNoteScreen = null!;
     private PanelContainer _commonNotePanel = null!;
     private Label _commonNotePriorCaption = null!;
-    private Button _commonNoteUseCaption = null!;
     private Label _commonNoteStatus = null!;
     private LineEdit _commonNoteText = null!;
-    private Button _commonNoteDefault = null!;
     private Button _commonNoteConfirm = null!;
     private Button _commonNoteClose = null!;
     private FirstPersonController? _commonNotePlayer;
@@ -46,25 +44,18 @@ public partial class W04Controller : IAccessibilitySettingsTarget
         _commonNoteRequest = new object();
         _commonNotePlayer = player;
         _commonNoteReadOnly = bridge.PhotoWorldFactObserved(NoteFactId);
-        _commonNoteText.PlaceholderText = _commonNoteReadOnly ? string.Empty : "Моя строка к этому виду";
         var prior = bridge.PreparedCommonCaptionText();
         _commonNotePriorCaption.Visible = !string.IsNullOrWhiteSpace(prior);
-        _commonNotePriorCaption.Text = "Подпись на снимке\n" + prior;
-        // The epilogue keeps both lines. Copy only on request, never truncate
-        // a longer PC caption or pre-confirm the player's second observation.
-        _commonNoteUseCaption.Visible = !_commonNoteReadOnly && bridge.HasPrintedCommonPhoto
-            && RuntimeBridge.TryNormalizeCommonNote(prior, out _);
+        _commonNotePriorCaption.Text = RuntimeBridge.CommonPrintLabel(prior);
         RefreshCommonCaptionSources(bridge);
-        _commonNoteText.Text = _commonNoteReadOnly ? bridge.CommonFrameNoteText() : string.Empty;
+        // Keep the printed credit and the place on separate lines. The draft
+        // is never written to the album until the player accepts or edits it.
+        _commonNoteText.Text = _commonNoteReadOnly ? bridge.CommonFrameNoteText() : DefaultCommonNote;
         _commonNoteRetrySave = _commonNoteReadOnly && !string.IsNullOrEmpty(_commonNoteText.Text);
-        _commonNoteStatus.Text = _commonNoteReadOnly
-            ? string.IsNullOrEmpty(_commonNoteText.Text)
-                ? "В этой старой записи текст пометы не сохранился."
-                : "Моя помета внесена в книгу и доступна на развороте «Общий кадр»."
-            : "Что вы заметили теперь? Одна строка, до 120 знаков.";
+        _commonNoteStatus.Text = _commonNoteReadOnly && _commonNoteText.Text.Length == 0
+            ? "В старом сохранении нет текста пометы." : string.Empty;
         _commonNoteConfirm.Visible = !_commonNoteReadOnly || _commonNoteRetrySave;
-        _commonNoteDefault.Visible = !_commonNoteReadOnly;
-        _commonNoteConfirm.Text = _commonNoteRetrySave ? "Сохранить игру" : "Записать помету";
+        _commonNoteConfirm.Text = _commonNoteRetrySave ? "Сохранить игру" : "Записать в альбом";
         _commonNoteClose.Text = _commonNoteReadOnly ? "Закрыть" : "Отмена";
         _commonNoteSaving = false;
         RefreshCommonNoteControls();
@@ -73,7 +64,11 @@ public partial class W04Controller : IAccessibilitySettingsTarget
         _commonNoteLayer!.Visible = true;
         player.SetModalOpen(true);
         if (_commonNoteReadOnly) _commonNoteClose.GrabFocus();
-        else _commonNoteText.GrabFocus();
+        else
+        {
+            _commonNoteText.GrabFocus();
+            _commonNoteText.SelectAll();
+        }
         return false;
     }
 
@@ -104,40 +99,28 @@ public partial class W04Controller : IAccessibilitySettingsTarget
         var content = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         content.AddThemeConstantOverride("separation", 12);
         scroll.AddChild(content);
-        content.AddChild(new Label { Text = "Помета к общему кадру", ThemeTypeVariation = UrmanUiTheme.Heading,
+        content.AddChild(new Label { Text = "Общий кадр", ThemeTypeVariation = UrmanUiTheme.Heading,
             AutowrapMode = TextServer.AutowrapMode.WordSmart });
         _commonNotePriorCaption = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart,
             FocusMode = Control.FocusModeEnum.All };
         content.AddChild(_commonNotePriorCaption);
-        _commonNoteUseCaption = new Button { Text = "Взять за основу мою подпись" };
-        content.AddChild(_commonNoteUseCaption);
-        _commonNoteUseCaption.Pressed += () =>
-        {
-            if (_commonNoteReadOnly || _commonNoteSaving || !CommonNoteContextCurrent()
-                || _commonNoteBridge is not { } bridge || !bridge.HasPrintedCommonPhoto
-                || !RuntimeBridge.TryNormalizeCommonNote(bridge.PreparedCommonCaptionText(), out var draft)) return;
-            SetCommonNoteDraft(draft);
-        };
-        _commonNoteSources = new VBoxContainer();
+        _commonNoteSources = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         _commonNoteSources.AddThemeConstantOverride("separation", 8);
         content.AddChild(_commonNoteSources);
-        content.AddChild(new Label { Text = "Моя итоговая помета", AutowrapMode = TextServer.AutowrapMode.WordSmart });
+        content.AddChild(new Label { Text = "Что видно с холма?", AutowrapMode = TextServer.AutowrapMode.WordSmart });
         _commonNoteText = new LineEdit { Name = "FinalNote", MaxLength = 120,
-            PlaceholderText = DefaultCommonNote, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            PlaceholderText = "Место съёмки", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         content.AddChild(_commonNoteText);
         _commonNoteStatus = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart,
             FocusMode = Control.FocusModeEnum.All };
         content.AddChild(_commonNoteStatus);
-        _commonNoteDefault = new Button { Text = $"Выбрать помету: «{DefaultCommonNote}»" };
-        layout.AddChild(_commonNoteDefault);
         var actions = new HBoxContainer();
         actions.AddThemeConstantOverride("separation", 12);
         layout.AddChild(actions);
-        _commonNoteConfirm = new Button { Text = "Записать помету", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _commonNoteConfirm = new Button { Text = "Записать в альбом", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _commonNoteClose = new Button { Text = "Отмена", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         actions.AddChild(_commonNoteConfirm);
         actions.AddChild(_commonNoteClose);
-        _commonNoteDefault.Pressed += () => SetCommonNoteDraft(DefaultCommonNote);
         _commonNoteText.TextChanged += _ => RefreshCommonNoteControls();
         _commonNoteText.TextSubmitted += _ => ConfirmCommonNote();
         _commonNoteConfirm.Pressed += ConfirmCommonNote;
@@ -162,7 +145,7 @@ public partial class W04Controller : IAccessibilitySettingsTarget
         var viewport = GetViewport().GetVisibleRect().Size;
         var scale = (float)_commonNoteAccessibility.TextScale;
         var size = new Vector2(Math.Max(1, Math.Min(viewport.X - 32, 740 * scale)),
-            Math.Max(1, Math.Min(viewport.Y - 32, 460 * scale)));
+            Math.Max(1, Math.Min(viewport.Y - 32, (_commonNoteSources.Visible ? 414 : 300) * scale)));
         _commonNotePanel.SetAnchorsPreset(Control.LayoutPreset.Center);
         _commonNotePanel.OffsetLeft = -size.X / 2;
         _commonNotePanel.OffsetRight = size.X / 2;
@@ -175,11 +158,8 @@ public partial class W04Controller : IAccessibilitySettingsTarget
         if (!inputEvent.IsActionPressed("ui_cancel")) return;
         // Esc is also Pause. Consume a real cancel before PauseMenuUi's
         // _UnhandledInput, leaving dedicated Pause bindings and the next Esc free.
-        if (CommonNoteOpen)
-        {
-            if (!_commonNoteSaving) CloseCommonNote();
-        }
-        else if (!TryCancelCommonObservation()) return;
+        if (!CommonNoteOpen) return;
+        if (!_commonNoteSaving) CloseCommonNote();
         GetViewport().SetInputAsHandled();
     }
 
@@ -215,24 +195,13 @@ public partial class W04Controller : IAccessibilitySettingsTarget
         if (boundary == "load-start") CloseCommonNote();
     }
 
-    private void SetCommonNoteDraft(string draft)
-    {
-        _commonNoteText.Text = draft;
-        _commonNoteText.GrabFocus();
-        _commonNoteText.CaretColumn = draft.Length;
-        RefreshCommonNoteControls();
-    }
-
     private void RefreshCommonNoteControls()
     {
         if (_commonNoteLayer is null) return;
         _commonNoteText.Editable = !_commonNoteSaving && !_commonNoteReadOnly;
-        _commonNoteUseCaption.Disabled = _commonNoteSaving || _commonNoteReadOnly;
-        _commonNoteDefault.Disabled = _commonNoteSaving || _commonNoteReadOnly;
         _commonNoteClose.Disabled = _commonNoteSaving;
         _commonNoteConfirm.Disabled = _commonNoteSaving
             || !RuntimeBridge.TryNormalizeCommonNote(_commonNoteText.Text, out _);
-        foreach (var button in _commonSourceButtons) button.Disabled = _commonNoteSaving || _commonNoteReadOnly;
     }
 
     private async void ConfirmCommonNote()
@@ -250,7 +219,7 @@ public partial class W04Controller : IAccessibilitySettingsTarget
         var request = _commonNoteRequest;
         _commonNoteSaving = true;
         RefreshCommonNoteControls();
-        _commonNoteStatus.Text = "Записываю помету…";
+        _commonNoteStatus.Text = "Сохраняю…";
         RuntimeBridge.CommonNoteSaveResult result;
         try
         {
@@ -274,18 +243,17 @@ public partial class W04Controller : IAccessibilitySettingsTarget
             UiFoley.Play(_pencil ??= UiFoley.Attach(this), "pencil");
         _commonNoteReadOnly = committed;
         _commonNoteText.Text = committed ? text : _commonNoteText.Text;
-        _commonNoteDefault.Visible = !committed;
         _commonNoteClose.Text = committed ? "Закрыть" : "Отмена";
         _commonNoteStatus.Text = result switch
         {
-            RuntimeBridge.CommonNoteSaveResult.Saved => "Помета сохранена. Она осталась на развороте книги.",
+            RuntimeBridge.CommonNoteSaveResult.Saved => string.Empty,
             RuntimeBridge.CommonNoteSaveResult.CommittedNotSaved => "Помета появилась в книге, но сохранить игру не удалось. Повторите сохранение.",
-            _ => "Помета не принята. Текст остался здесь — можно попробовать снова."
+            _ => "Не удалось записать. Попробуйте ещё раз."
         };
         // A failed checkpoint retries the same confirmed text, without another authored action.
         _commonNoteRetrySave = result == RuntimeBridge.CommonNoteSaveResult.CommittedNotSaved;
         _commonNoteConfirm.Visible = result != RuntimeBridge.CommonNoteSaveResult.Saved;
-        _commonNoteConfirm.Text = committed ? "Повторить сохранение" : "Записать помету";
+        _commonNoteConfirm.Text = committed ? "Повторить сохранение" : "Записать в альбом";
         RefreshCommonNoteControls();
         _commonNoteClose.GrabFocus();
         ProjectCommonWrittenNote();

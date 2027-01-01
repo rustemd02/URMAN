@@ -29,13 +29,15 @@ public partial class W02Controller
             var matte = new StandardMaterial3D
             {
                 VertexColorUseAsAlbedo = true, VertexColorIsSrgb = false,
-                Roughness = .81f, MetallicSpecular = .14f
+                Roughness = .72f, MetallicSpecular = .19f,
+                RimEnabled = true, Rim = .29f, RimTint = .53f
             };
             // Only the lengths below the shoulders trail in the current.
             // Driving phase locally keeps pause and reduced motion effective.
             const string drape = """
                 uniform float phase = 0.0;
                 uniform float wake = 0.0;
+                instance uniform bool tress = false;
                 float move_cloth(inout vec3 point) {
                     float h = point.y;
                     float free_end = 1.0 - smoothstep(-.12, .98, h);
@@ -44,6 +46,15 @@ public partial class W02Controller
                     point.x += free_end * (.035 + trailing * .046) * wave;
                     point.z -= free_end * (.032 * cos(phase + 4.3 * h) + wake * (.06 + trailing * .13));
                     point.y += free_end * .018 * wave;
+                    if (tress) {
+                        // The ends drag behind the turning shoulders. The lock
+                        // drawn through the comb falls back across the wrap.
+                        float drag = free_end * trailing;
+                        point.x += drag * (.28 * wake + .085 * sin(phase * 1.08 + 4.0 * h));
+                        point.z -= drag * (.10 + .24 * wake);
+                        float loose = smoothstep(.02, .10, point.z) * smoothstep(.06, .13, -point.x);
+                        point.z += loose * free_end * wake * .16;
+                    }
                     return 1.0 - smoothstep(.0, .35, h + wave * .025);
                 }
                 """;
@@ -52,9 +63,16 @@ public partial class W02Controller
                 varying float wet;
                 void vertex() { wet = move_cloth(VERTEX); }
                 void fragment() {
-                    ALBEDO = COLOR.rgb * (1.0 - .29 * wet);
-                    ROUGHNESS = .78 - .31 * wet;
-                    SPECULAR = .17;
+                    // The low sun behind the figure catches the wet lengths
+                    // and the thinnest folds. Keep the centre of the robe matte.
+                    float edge = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+                    float gloss = tress ? .88 : .16 + .58 * wet;
+                    ALBEDO = COLOR.rgb * (1.0 - .35 * wet);
+                    ROUGHNESS = .79 - .52 * gloss;
+                    SPECULAR = .19 + .27 * gloss;
+                    RIM = .15 + .35 * gloss;
+                    RIM_TINT = .37;
+                    BACKLIGHT = vec3(.65, .42, .20) * edge * edge * (.42 + gloss);
                 }
                 """ } };
             // Reflect the articulated meshes in the same transparent river as the piles.
@@ -128,16 +146,22 @@ public partial class W02Controller
             var still = _river.CurrentPlayerUsesReducedMotion();
             if (still) _time = 0f;
             else _time += (float)Math.Min(delta, .1);
-            var turn = Smooth((pass - .05f) / .86f);
+            // Hold the gaze until the player gives her room. The stroke starts
+            // on that acknowledgement, even if they took time to look up.
+            var stroke = Smooth(pass / .18f) * (1f - Smooth((pass - .21f) / .40f));
+            var lower = Smooth((pass - .23f) / .46f);
+            var turn = Smooth((pass - .15f) / .75f);
             var answer = Smooth(rise) * (1f - Smooth(pass / .67f));
             var wake = Mathf.Sin(pass * Mathf.Pi);
             var breath = Mathf.Sin(_time * 1.61f);
             var sway = Mathf.Sin(_time * .94f);
-            RotationDegrees = new Vector3(0f, 148f - 19f * answer + 91f * turn + 1.6f * sway, 0f);
-            _head.RotationDegrees = new Vector3(9f - 24f * answer + 1.8f * breath,
-                -12f - 14f * wake - 23f * turn + 2.4f * sway, -4f + 6f * turn + breath);
-            _arms[0].RotationDegrees = new Vector3(5f - 12f * answer, 5f * wake, -6f + 9f * answer - 2f * sway);
-            _forearms[0].RotationDegrees = new Vector3(26f - 31f * answer + 2f * breath, -8f * turn, 3f * sway);
+            var approach = Mathf.SmoothStep(-ApproachSeconds, 0f, _river._departureSeconds);
+            RotationDegrees = new Vector3(0f, 148f - (19f + 20f * approach) * answer + 134f * turn + 1.6f * sway, 0f);
+            _head.RotationDegrees = new Vector3(9f - 24f * answer + 9f * stroke + 1.8f * breath,
+                -12f - 12f * stroke - 35f * wake + 2.4f * sway, -4f + 6f * turn + breath);
+            _arms[0].RotationDegrees = new Vector3(11f * lower, 4f * lower, -2f * sway);
+            _forearms[0].RotationDegrees = new Vector3(18f * (1f - stroke) + 56f * lower
+                + 28f * (1f - Smooth(rise)) + 1.5f * breath, -8f * turn, 2f * sway);
             _arms[1].RotationDegrees = new Vector3(8f * wake - 3f * breath, -9f * wake, 6f * answer + 3f * sway);
             _forearms[1].RotationDegrees = new Vector3(-12f * answer + 7f * wake, 6f * sway, -4f * breath);
             _flow.SetShaderParameter("phase", _time);
@@ -254,13 +278,14 @@ public partial class W02Controller
                 if (i is 0 or 8)
                 {
                     var hand = i == 0 ? -1f : 1f;
-                    hair.Curve("354c48", 18, Vector3.Right,
+                    hair.Curve("435d54", 18, Vector3.Right,
                         S(hand*.092f,1.197f,.018f,.033f), S(hand*.113f,1.089f,.042f,.047f,.039f),
-                        S(hand*.144f,.974f,.093f,.053f,.042f), S(hand*.11f,.866f,.147f,.049f,.034f),
+                        S(hand*(i == 0 ? .177f : .144f),.974f,.093f,.053f,.042f), S(hand*.11f,.866f,.147f,.049f,.034f),
                         S(hand*.145f,.712f,.146f,.044f,.032f), S(hand*.127f,.574f,.153f,.037f,.024f),
                         S(hand*.186f,.415f,.149f,.022f), S(hand*.182f,.281f+.101f*hand,.157f,.003f));
                 }
-                hair.Attach(this, $"HairStrand{i + 1}", _flow);
+                var strand = hair.Attach(this, $"HairStrand{i + 1}", _flow);
+                strand.SetInstanceShaderParameter("tress", true);
             }
         }
 
@@ -268,9 +293,10 @@ public partial class W02Controller
         {
             var shoulder = new Vector3(side * .18f, .935f, .002f);
             var elbow = new Vector3(side * .284f, .669f, .083f);
-            var wrist = side < 0f ? new Vector3(-.157f, .76f, .302f) : new Vector3(.413f, .478f, .214f);
+            var wrist = side < 0f ? new Vector3(-.344f, .914f, .165f) : new Vector3(.413f, .478f, .214f);
             var reach = (wrist - elbow).Normalized();
-            var across = Vector3.Up.Cross(reach).Normalized() * side;
+            var across = side < 0f ? new Vector3(.94f, .27f, -.32f).Slide(reach).Normalized()
+                : Vector3.Up.Cross(reach).Normalized();
             using var sleeve = new Shape(shoulder);
             sleeve.Curve("3b665f", 24, Vector3.Right,
                 new(shoulder + Vector3.Up * .049f, .031f, .042f),
@@ -286,6 +312,19 @@ public partial class W02Controller
                 Along(.985f,.037f,.034f));
             lower.Curve("739080", 20, across, Along(.83f,.059f,.056f), Along(.87f,.059f,.055f),
                 Along(.94f,.047f,.044f));
+            if (side < 0f)
+            {
+                using var comb = new Shape(elbow);
+                MakeCombGrip(lower, comb, wrist, reach, across);
+                _forearms[index] = lower.Attach(_arms[index], $"Forearm{index + 1}", matte, shoulder);
+                comb.Attach(_forearms[index], "RiverComb", new StandardMaterial3D
+                {
+                    VertexColorUseAsAlbedo = true, VertexColorIsSrgb = false,
+                    Metallic = .38f, Roughness = .29f, RimEnabled = true, Rim = .38f, RimTint = .7f,
+                    NextPass = _mirror
+                }, elbow);
+                return;
+            }
             Vector3 Palm(float u, float v, float drop = 0f) => wrist + reach * u + across * v + Vector3.Down * drop;
             lower.Curve("bd906d", 14, across, new(Palm(-.029f,0),.029f,.021f),
                 new(wrist,.03f,.021f), new(Palm(.049f,0),.041f,.018f), new(Palm(.086f,0,.005f),.036f,.013f));
@@ -302,6 +341,41 @@ public partial class W02Controller
                 new(Palm(.046f,-.038f,.005f),.014f,.014f), new(Palm(.081f,-.058f,.018f),.011f,.01f),
                 new(Palm(.095f,-.057f,.025f),.006f,.006f));
             _forearms[index] = lower.Attach(_arms[index], $"Forearm{index + 1}", matte, shoulder);
+        }
+
+        // The narrow end sits inside the closed fingers. The long tooth meets
+        // the lock by the shoulder when the elbow reaches the top of its arc.
+        private static void MakeCombGrip(Shape hand, Shape comb, Vector3 wrist, Vector3 reach, Vector3 across)
+        {
+            var outwards = across.Cross(reach).Normalized();
+            Vector3 At(float u, float v, float z) => wrist + reach * u + across * v + outwards * z;
+            hand.Curve("bd906d", 14, across, new(At(-.029f,0,0),.029f,.021f),
+                new(wrist,.03f,.021f), new(At(.046f,0,0),.041f,.017f), new(At(.078f,0,0),.036f,.013f));
+            for (var i = 0; i < 4; i++)
+            {
+                var v = (i - 1.5f) * .0185f;
+                var tip = .114f - .003f * Mathf.Abs(i - 2);
+                hand.Curve("c19471", 8, across, new(At(.068f,v,0),.01f,.011f),
+                    new(At(tip-.012f,v,0),.009f,.009f), new(At(tip,v,-.014f),.009f,.009f),
+                    new(At(tip-.007f,v,-.031f),.008f,.008f), new(At(.077f,v,-.037f),.006f,.006f));
+            }
+            hand.Curve("c19471", 10, across, new(At(.018f,.018f,0),.019f,.017f),
+                new(At(.038f,.04f,-.005f),.016f,.016f), new(At(.066f,.047f,-.013f),.012f,.012f),
+                new(At(.083f,.042f,-.026f),.007f,.007f));
+
+            Section Ridge(float x, float y, float width, float depth) => new(At(.084f+y,x,-.016f),width,depth);
+            comb.Curve("d19544", 12, reach, Ridge(-.055f,0,.005f,.004f), Ridge(-.045f,0,.012f,.008f),
+                Ridge(.046f,0,.012f,.008f), Ridge(.074f,.002f,.021f,.01f), Ridge(.15f,.011f,.027f,.009f),
+                Ridge(.226f,.002f,.021f,.009f), Ridge(.237f,0,.005f,.005f));
+            comb.Curve("ffda87", 8, reach, Ridge(.055f,.012f,.002f,.003f), Ridge(.084f,.024f,.005f,.007f),
+                Ridge(.15f,.036f,.005f,.007f), Ridge(.218f,.024f,.005f,.007f), Ridge(.235f,.008f,.002f,.003f));
+            for (var i = 0; i < 9; i++)
+            {
+                var x = .073f + i * .019f;
+                var tip = .065f + .012f * Mathf.Sin(Mathf.Pi * i / 8f);
+                comb.Curve("ebbb64", 8, across, Ridge(x,-.009f,.007f,.006f),
+                    Ridge(x,-.033f,.006f,.005f), Ridge(x,-tip,.003f,.003f));
+            }
         }
 
         private sealed class Shape : IDisposable

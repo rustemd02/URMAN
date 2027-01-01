@@ -78,7 +78,7 @@ public partial class Act1ConnectedWorld
         var host = StageStreetPeople();
         _gulsinaNpc = _zoneInstances["house_old_pc"]
             .GetNode<Node3D>("Act1NpcPresentation/Npc_gulsina");
-        _gulsinaRestYaw = _gulsinaNpc.Rotation.Y;
+        _gulsinaRestYaw = ConversationRestYaw(_gulsinaNpc);
 
         _rinatCoreHost = host;
         _rinatHouseHost = _zoneInstances["house_old_pc"]
@@ -106,14 +106,16 @@ public partial class Act1ConnectedWorld
                 && IsInstanceValid(elder) && _conversationFacing.TryGetValue(elder, out var arrival))
             {
                 arrival.Turn?.Kill();
-                elder.Rotation = new Vector3(0f, arrival.RestYaw, 0f);
+                if (!elder.HasMeta(GeneratedCharacterKitDressing.FamilyStandingYaw))
+                    elder.Rotation = new Vector3(0f, arrival.RestYaw, 0f);
                 _conversationFacing[elder] = (arrival.RestYaw, false, null, 0);
             }
             _mansurArrival = ArrivalLook.Waiting;
             _arrivalTeaPending = false;
             _gulsinaWarningHeard = null;
             _gulsinaTurn?.Kill();
-            _gulsinaNpc.Rotation = new Vector3(0f, _gulsinaRestYaw, 0f);
+            if (!_gulsinaNpc.HasMeta(GeneratedCharacterKitDressing.FamilyStandingYaw))
+                _gulsinaNpc.Rotation = new Vector3(0f, _gulsinaRestYaw, 0f);
             if (_runtimeBridge.IsPhotoWorldsCampaign)
             {
                 if (_conversationFacing.TryGetValue(_gulsinaNpc, out var previous)) previous.Turn?.Kill();
@@ -243,6 +245,32 @@ public partial class Act1ConnectedWorld
     private readonly System.Collections.Generic.List<Node3D> _conversationFacingSnapshot = new();
     private bool _conversationFacingResolved;
 
+    private static float ConversationRestYaw(Node3D actor) =>
+        actor.GetMeta(GeneratedCharacterKitDressing.FamilyStandingYaw, actor.Rotation.Y).AsSingle();
+
+    // Cancel an in-flight turn immediately: tweens run after the room's
+    // _Process and could otherwise overwrite the chair's yaw on the first frame.
+    internal void StopFamilyTurn(Node3D actor)
+    {
+        if (_conversationFacing.TryGetValue(actor, out var entry))
+        {
+            entry.Turn?.Kill();
+            _conversationFacing[actor] = (entry.RestYaw, false, null, 0);
+        }
+        if (ReferenceEquals(actor, _gulsinaNpc))
+        {
+            _gulsinaTurn?.Kill();
+            _gulsinaTurn = null;
+            _gulsinaLine = default;
+            _gulsinaTalkUntil = 0;
+        }
+        if (ReferenceEquals(actor, _dominoesMansur))
+        {
+            _mansurListening = false;
+            if (_mansurArrival == ArrivalLook.Watching) _mansurArrival = ArrivalLook.Finished;
+        }
+    }
+
     // The entrance is 3 m from Gulsina. Exclude the kitchen, larder and
     // the floor directly above the same point in the hall.
     internal static bool InFamilyHall(Vector3 p) =>
@@ -281,7 +309,7 @@ public partial class Act1ConnectedWorld
             {
                 if (FindChild(name, recursive: true, owned: false) is Node3D npc)
                 {
-                    _conversationFacing[npc] = (npc.Rotation.Y, false, null, 0);
+                    _conversationFacing[npc] = (ConversationRestYaw(npc), false, null, 0);
                 }
             }
 
@@ -328,6 +356,8 @@ public partial class Act1ConnectedWorld
                 continue;
             }
 
+            if ((ReferenceEquals(npc, _gulsinaNpc) || ReferenceEquals(npc, _dominoesMansur))
+                && npc.HasMeta(GeneratedCharacterKitDressing.FamilyStandingYaw)) continue;
             var entry = _conversationFacing[npc];
             if (ReferenceEquals(npc, _rinatNpc) && (!OpenVillageView || GetTree().Paused
                 || _lifePlayer.ModalOpen || _lifePlayer.InIntro || _lifePlayer.VehicleControlled
@@ -371,8 +401,16 @@ public partial class Act1ConnectedWorld
                             var current = listener.SignedAngleTo(npc.GlobalBasis.Z.Slide(Vector3.Up), Vector3.Up);
                             if (Mathf.Abs(current) > Mathf.DegToRad(20f)) angle = Mathf.Sign(current) * Mathf.Abs(angle);
                         }
+                        // Keep eye contact while the album is still across the
+                        // room. As Aidar reaches the tea table, let Gulsina's
+                        // existing slow turn settle toward the actual place
+                        // she just indicated, instead of holding a fixed
+                        // in-between stare for the whole approach.
+                        var bookApproach = 1f - Mathf.SmoothStep(1.15f, 3.8f, listener.DistanceTo(book));
+                        var lookWeight = Mathf.Lerp(.18f, .92f, bookApproach);
                         var limit = Mathf.DegToRad(55f);
-                        focus = npc.GlobalPosition + listener.Rotated(Vector3.Up, Mathf.Clamp(angle * .6f, -limit, limit));
+                        focus = npc.GlobalPosition + listener.Rotated(Vector3.Up,
+                            Mathf.Clamp(angle * lookWeight, -limit, limit));
                         indicateBook = true;
                     }
                 }
@@ -471,7 +509,7 @@ public partial class Act1ConnectedWorld
 
     private void UpdateGulsinaSpeech(Node3D actor, bool together)
     {
-        if (_runtimeBridge is not { } bridge) return;
+        if (_runtimeBridge is not { } bridge || actor.HasMeta(GeneratedCharacterKitDressing.FamilyStandingYaw)) return;
         if (together && _homeDialogue is { } ui && IsInstanceValid(ui)
             && ui.CurrentDialogueId is { } dialogue && ui.SpokenLine is { } text
             && ui.CurrentSpeakerRole == _gulsinaSpeaker)
@@ -481,7 +519,10 @@ public partial class Act1ConnectedWorld
                 _gulsinaLine = (dialogue, text);
                 // Let the gesture settle while Aidar considers a reply, even
                 // when the same caption stays on screen for a long time.
-                if (_gulsinaTalkUntil > 0 || GeneratedCharacterKitDressing.PlayClip(actor, "Talk", .16))
+                var worried = dialogue == RuntimeBridge.FamilyReturnDialogue && ui.CurrentNodeId == "water-return-account"
+                    && bridge.MentionedRiverWoman;
+                if ((!worried && _gulsinaTalkUntil > 0)
+                    || GeneratedCharacterKitDressing.PlayClip(actor, worried ? "Tension" : "Talk", .16))
                     _gulsinaTalkUntil = bridge.PlayTimeSeconds + Math.Clamp(.9 + text.Length * .055, 1.5, 6);
             }
             if (_gulsinaTalkUntil > bridge.PlayTimeSeconds) return;

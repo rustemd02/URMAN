@@ -94,10 +94,10 @@ public partial class W01Controller
             Stamp(here, next, t * 40, 1.08f);
             t += (.56f + .067f * Mathf.Sin(t * 37f) + .047f * Mathf.Sin(t * 143f)) * .01f / Mathf.Max(speed,.1f);
         }
-        BuildTroddenTrail(trail);
         _inboundTracks = new Node3D { Name="ShelterToPorch" };
         trail.AddChild(_inboundTracks);
         AddBootPrints(_inboundTracks, soles, false);
+        BuildTroddenTrail(_inboundTracks);
         soles.Clear();
 
         // The same invisible walker that left the bench breaks away from the
@@ -144,6 +144,23 @@ public partial class W01Controller
         AddBootPrints(escape, soles, true);
     }
 
+    // The light that went out at the knock returns through the empty
+    // window. Hold the bend in the doorway until the player steps outside.
+    private void SweepEscapeTracks(SpotLight3D beam, float seconds)
+    {
+        if (_escapeTracks is not { } trail || _stepsToBranch < 13) return;
+        var prints = trail.GetChild<MultiMeshInstance3D>(0).Multimesh;
+        var turn = _escapeTurnAt < 0 ? 0f : _accessibility.ReducedMotion || _revealedBootCount < 0
+            ? 1f : Mathf.SmoothStep(0f, 1.65f, seconds - _escapeTurnAt);
+        var at = Mathf.Lerp(5f, 11f, turn);
+        var index = (int)at;
+        var aim = prints.GetInstanceTransform(index).Origin.Lerp(
+            prints.GetInstanceTransform(index + 1).Origin, at - index);
+        beam.LookAt(trail.ToGlobal(aim));
+        beam.LightEnergy = 9f * Mathf.SmoothStep(0f, .47f, seconds)
+            * Mathf.SmoothStep(4f, 10f, _nearestCue);
+    }
+
     private void TickEscapeTracks(bool visible)
     {
         if (_escapeTracks is { } tracks && tracks.Visible != visible) tracks.Visible = visible;
@@ -157,9 +174,8 @@ public partial class W01Controller
         var prints = trail.GetChild<MultiMeshInstance3D>(0).Multimesh;
         var count = -1;
         var seconds = (float)(_nightmareElapsed - _loopSince);
-        if (visible && _revealedBootCount >= 0)
+        if (visible && (_revealedBootCount >= 0 || _escapeTurnAt < 0))
         {
-            if (_revealedBootCount == 0) _escapeTurnAt = -1;
             // Hold the turn for a listener still at the radio. Once a player
             // crosses the sill, stepping back cannot rewind the footsteps.
             if (_foresterHut is not { } hut || _prologueHudOwner is not { } walker)
@@ -167,11 +183,10 @@ public partial class W01Controller
             else
             {
                 var at = hut.ToLocal(walker.GlobalPosition);
-                if (at.Z is < -1.75f or > 6.2f || at.X < -2.1f
-                    || (_escapeTurnAt < 0 && (at.X > 2.1f || at.Z > 3f)))
-                    _revealedBootCount = -1;
-                else if (_escapeTurnAt < 0 && (at.Z >= 1.15f || _accessibility.ReducedMotion))
+                if (_escapeTurnAt < 0 && (at.Z >= 1.15f || Mathf.Abs(at.X) > 2.1f || at.Z < -1.75f))
                     _escapeTurnAt = seconds;
+                if (at.Z is < -1.75f or > 11.5f || at.X < -3.2f || at.X > 8f)
+                    _revealedBootCount = -1;
             }
         }
         if (_revealedBootCount >= 0)

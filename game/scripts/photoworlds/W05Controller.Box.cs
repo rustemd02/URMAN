@@ -64,36 +64,26 @@ public partial class W05Controller
 
     private void ProcessCellarBox(RuntimeBridge bridge, object session)
     {
-        if (!_carryAttached || _committing || bridge.PhotoWorldFactObserved(BoxFactId)) return;
-        if (_familyBox.State == CarryableProp.CarryState.Held) _boxHeldThisVisit = true;
+        if (!_carryAttached || _committing || _carryCoordinator.ActionInProgress || bridge.PhotoWorldFactObserved(BoxFactId)) return;
+        // Picking up the chipped box on the table is the inspection. A bare
+        // tabletop no longer needs a second interaction before the shelf works.
+        if (_familyBox.State == CarryableProp.CarryState.Held)
+        {
+            _boxPlacementWasEligible = false;
+            if (_boxHeldThisVisit) return;
+            var inspect = !bridge.PhotoWorldFactObserved(OrderFactId);
+            if (inspect && !CanUseCellarAction(OrderInteractionId, out _, out _)) return;
+            _boxHeldThisVisit = true;
+            if (inspect) CommitCellarActionAsync(bridge, session, OrderInteractionId);
+            return;
+        }
         var eligible = BoxOnAuthoredRest();
         // A fresh canonical placement after ordinary pickup is the only trigger. Rejected
         // commits wait for another deliberate pickup/place, never an every-frame retry.
-        if (!eligible) { _boxPlacementWasEligible = false; return; }
+        if (!eligible) { _boxPlacementWasEligible = false; _boxHeldThisVisit = false; return; }
         if (_boxPlacementWasEligible || !_boxHeldThisVisit) return;
         if (!CanUseCellarAction(BoxInteractionId, out _, out _)) return;
         _boxPlacementWasEligible = true;
-        _actionSession = session;
-        _committing = true;
-        CommitCellarBoxAsync(bridge, session, ++_actionGeneration);
-    }
-
-    private async void CommitCellarBoxAsync(RuntimeBridge bridge, object session, int generation)
-    {
-        try
-        {
-            await bridge.DispatchInteractionAsync(BoxInteractionId);
-        }
-        catch (Exception error)
-        {
-            GD.PushWarning($"W05 family box authored commit failed: {error.Message}");
-        }
-        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion()
-            || generation != _actionGeneration || !TryCurrentCellar(out var current, out var identity)
-            || !ReferenceEquals(current, bridge) || !ReferenceEquals(identity, session)) return;
-        _committing = false;
-        _actionSession = null;
-        // The fact never sets a physical transform: the existing custody snapshot owns it.
-        ApplyProjection();
+        CommitCellarActionAsync(bridge, session, BoxInteractionId);
     }
 }

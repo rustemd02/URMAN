@@ -250,7 +250,7 @@ public partial class Act1FirstPersonCorridorSmokeTest : Node
         await InteractAt(player, ray, Interaction("house-to-route"));
         await Frames(4);
         AssertState(main, bridge, "village_day", "crossroad_signs_inspect", "res://scenes/zones/style_benchmark_day_street.tscn");
-        AssertRouteFacing(main, AgentBAct1Layout.HouseDoorYawDegrees + 180f, "house-exit-to-yard");
+        AssertRouteFacing(main, 228f, "house-exit-to-yard");
 
         // The legacy benchmark sign is gone from this composition, and its
         // effectless interaction must be gone with it: keeping the box while

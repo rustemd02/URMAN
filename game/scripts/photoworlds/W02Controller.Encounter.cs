@@ -16,18 +16,23 @@ public partial class W02Controller
     private const float EncounterPresenceRestY = -1.35f;
     private const float EncounterPresenceAnswerY = 0.15f;
     private const float EncounterLiftSeconds = 0.7f;
+    private const float EncounterInspectSeconds = 1.15f;
     private const float EncounterReturnSeconds = 0.9f;
     private const float EncounterPresencePassSeconds = 3.2f;
     private const float CrestLifetime = 3f;
     private const float WakeEnd = EncounterPresencePassSeconds + CrestLifetime;
     private const float SubmergedAt = WakeEnd - 1f;
-    private static readonly Vector3 AnswerAtWater = new(31.2f, WaterLevel, 85.6f);
-    private static readonly Vector3 EncounterPresencePassOffset = new(-3.4f, 0f, 1.3f);
+    // She rises beside the plank, then comes into the opening between the rails.
+    private const float ApproachSeconds = 1.45f;
+    private static readonly Vector3 BesidePier = new(31.2f, WaterLevel, 85.6f);
+    private static readonly Vector3 AnswerAtWater = new(30.65f, WaterLevel, 84f);
+    private static readonly Vector3 EncounterPresencePassOffset = new(-3.4f, 0f, .65f);
 
     private enum EncounterPresentationPhase
     {
         Idle,
         LiftingBoard,
+        InspectingBoard,
         ReturningBoard,
         AwaitingObservation,
         Committing
@@ -45,17 +50,18 @@ public partial class W02Controller
     private float _encounterPresenceEndY;
     private float _departureElapsed;
     private float _departureSeconds;
-    private float EncounterPassProgress => Mathf.Min(1f, _departureSeconds / EncounterPresencePassSeconds);
+    private float EncounterPassProgress => Mathf.Clamp(_departureSeconds / EncounterPresencePassSeconds, 0f, 1f);
     private bool _watchingWaterAnswer;
     private readonly global::Godot.Collections.Array<Rid> _encounterRayExclusions = new();
     private FirstPersonController? _encounterRayExcludedPlayer;
     private bool? _encounterLastModalOpen;
-    private bool _encounterBoardInterrupted;
+    private bool _pierRippleHeard;
 
-    public bool PhotoBookReturnActionInProgress => _reedCurtainOpening
+    public bool PhotoBookReturnActionInProgress => _recordingPassage
         || _reflectionComparisonActive
         || _reflectionObservationDispatching
         || (_encounterPresentationPhase is EncounterPresentationPhase.LiftingBoard
+            or EncounterPresentationPhase.InspectingBoard
             or EncounterPresentationPhase.ReturningBoard
             or EncounterPresentationPhase.Committing);
 
@@ -68,7 +74,7 @@ public partial class W02Controller
 
     /// <summary>
     /// Called by the W02 encounter target before its ordinary interaction
-    /// dispatch. Both presses are local until the board is back and the answer
+    /// dispatch. The lift and return stay local until the board is back and the answer
     /// has actually entered the player's view.
     /// </summary>
     private bool BeginEncounterAction()
@@ -80,15 +86,13 @@ public partial class W02Controller
             || _looseBoard is not { } board || !GodotObject.IsInstanceValid(board))
             return false;
 
-        _encounterBoardInterrupted = false;
         _encounterActionSession = projection.SessionIdentity;
         _encounterActionSceneId = projection.ActiveSceneId;
         _encounterActionGeneration++;
         _encounterActionElapsed = 0f;
         _encounterTarget?.SetPresentationEnabled(false);
 
-        BeginBoardMotion(_boardLifted ? EncounterPresentationPhase.ReturningBoard
-            : EncounterPresentationPhase.LiftingBoard);
+        BeginBoardMotion(EncounterPresentationPhase.LiftingBoard);
 
         return false;
     }
@@ -113,14 +117,9 @@ public partial class W02Controller
                     _watchingWaterAnswer = false;
             }
 
-            if (_encounterLastModalOpen != modalOpen)
-            {
-                _encounterLastModalOpen = modalOpen;
-                if (modalOpen && _boardLifted)
-                    CancelEncounterAction(resetUnresolvedPose: true, interruptedByModal: true);
-                else
-                    RefreshEncounterTargetAvailability();
-            }
+            if (_encounterLastModalOpen != modalOpen) RefreshEncounterTargetAvailability();
+            if (!_encounterWasResolved && !_pierRippleHeard && !modalOpen)
+                TryPlayPierRipple();
             return;
         }
 
@@ -140,12 +139,25 @@ public partial class W02Controller
             return;
         }
 
-        if (!TryGetCurrentEncounterProjection(allowModal: false, allowResolved: false, out var projection)
+        var awaitingObservation = _encounterPresentationPhase == EncounterPresentationPhase.AwaitingObservation;
+        if (!TryGetCurrentEncounterProjection(allowModal: awaitingObservation, allowResolved: false, out var projection)
             || projection is null
             || !ReferenceEquals(projection.SessionIdentity, _encounterActionSession)
-            || projection.ActiveSceneId != _encounterActionSceneId)
+            || projection.ActiveSceneId != _encounterActionSceneId
+            || (awaitingObservation && MainMenuUi.AnyUndismissed(GetTree()))
+            || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
+            || player.SessionTransitionActive || player.GlobalPosition.DistanceSquaredTo(ToGlobal(FarPierRoute[^1])) > 49f)
         {
-            CancelEncounterAction(resetUnresolvedPose: true, interruptedByModal: EncounterModalOpen());
+            CancelEncounterAction(resetUnresolvedPose: true);
+            return;
+        }
+
+        // Keep the wet grain visible even when reduced motion skips both swings.
+        if (_encounterPresentationPhase == EncounterPresentationPhase.InspectingBoard)
+        {
+            _encounterActionElapsed += (float)Math.Clamp(delta, 0d, .1d);
+            if (_encounterActionElapsed >= EncounterInspectSeconds)
+                BeginBoardMotion(EncounterPresentationPhase.ReturningBoard);
             return;
         }
 
@@ -156,11 +168,19 @@ public partial class W02Controller
             return;
         }
 
-        if (_encounterPresentationPhase == EncounterPresentationPhase.AwaitingObservation
-            && IsWaterAnswerFramed())
+        // The plank is back in place. Hold her approach while reading or paused,
+        // then require a fresh view of the water before committing the encounter.
+        if (!awaitingObservation || player.ModalOpen || GetTree().Paused
+            || GetTree().GetFirstNodeInGroup("pause_menu") is PauseMenuUi { IsOpen: true }) return;
+        if (_departureSeconds < 0f)
         {
-            BeginEncounterCommit(projection.SessionIdentity, projection.ActiveSceneId);
+            _departureSeconds = CurrentPlayerUsesReducedMotion() ? 0f
+                : Mathf.Min(0f, _departureSeconds + (float)Math.Clamp(delta, 0d, .1d));
+            SetEncounterPresenceHeight(EncounterPresenceAnswerY);
+            if (_departureSeconds < 0f) return;
         }
+        if (IsWaterAnswerFramed(player))
+            BeginEncounterCommit(projection.SessionIdentity, projection.ActiveSceneId);
     }
 
     /// <summary>
@@ -173,6 +193,7 @@ public partial class W02Controller
         if (!ReferenceEquals(_encounterProjectionSession, projectionSession))
         {
             _encounterProjectionSession = projectionSession;
+            _pierRippleHeard = false;
             CancelEncounterAction(resetUnresolvedPose: true);
         }
 
@@ -196,10 +217,8 @@ public partial class W02Controller
             return;
         }
 
-        if (!_boardLifted)
-            SetEncounterBoardRestPose();
+        SetEncounterBoardRestPose();
         SetEncounterPresenceHeight(EncounterPresenceRestY);
-        UpdateEncounterPrompt(encounterResolved: false);
         RefreshEncounterTargetAvailability();
     }
 
@@ -222,6 +241,7 @@ public partial class W02Controller
         _encounterActionElapsed = 0f;
         _encounterPresenceStartY = _suAnasyY;
         _encounterPresenceEndY = returning ? EncounterPresenceAnswerY : _suAnasyY;
+        if (returning) _departureSeconds = CurrentPlayerUsesReducedMotion() ? 0f : -ApproachSeconds;
 
         if (phase == EncounterPresentationPhase.LiftingBoard && _boardMark is { } mark)
             mark.Visible = true;
@@ -295,14 +315,8 @@ public partial class W02Controller
         if (_encounterPresentationPhase == EncounterPresentationPhase.LiftingBoard)
         {
             PlayEncounterBoardContact();
-            _boardLifted = true;
-            _encounterPresentationPhase = EncounterPresentationPhase.Idle;
-            _encounterActionSession = null;
-            _encounterActionSceneId = null;
+            _encounterPresentationPhase = EncounterPresentationPhase.InspectingBoard;
             _encounterActionElapsed = 0f;
-            UpdateEncounterPrompt(encounterResolved: false);
-            RefreshEncounterTargetAvailability();
-            ShowEncounterBoardRemark("Снизу мокро…");
             return;
         }
 
@@ -311,26 +325,13 @@ public partial class W02Controller
             SetEncounterBoardRestPose();
             PlayEncounterBoardContact();
             SetEncounterPresenceHeight(EncounterPresenceAnswerY);
-            _boardLifted = false;
             _encounterPresentationPhase = EncounterPresentationPhase.AwaitingObservation;
             _encounterActionElapsed = 0f;
-            ShowEncounterBoardRemark(GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player
-                && HasSteppedBackFromBoard(player)
-                ? "Легла ровно. А по воде круги пошли…"
-                : "Легла ровно. Отойду на шаг, дам ей место.");
         }
     }
 
     private void BeginEncounterCommit(object session, string sceneId)
     {
-        if (_encounterPresentationPhase != EncounterPresentationPhase.AwaitingObservation
-            || !TryGetCurrentEncounterProjection(allowModal: false, allowResolved: false, out var projection)
-            || projection is null
-            || !ReferenceEquals(projection.SessionIdentity, session)
-            || projection.ActiveSceneId != sceneId
-            || !IsWaterAnswerFramed())
-            return;
-
         var bridge = _bridge;
         if (bridge is null || !GodotObject.IsInstanceValid(bridge))
         {
@@ -376,7 +377,6 @@ public partial class W02Controller
             && ReferenceEquals(projection.SessionIdentity, session))
         {
             ApplyProjection();
-            CompleteWaterAnswerAudio(dispatched, session, generation);
             return;
         }
 
@@ -402,20 +402,21 @@ public partial class W02Controller
             // fact restores its result, without replaying the encounter.
             _departureElapsed = _encounterPresentationPhase == EncounterPresentationPhase.Committing
                 && ReferenceEquals(_encounterActionSession, _bridge?.SessionIdentity) ? 0f : WakeEnd;
+            // The committed fact can be visible while the checkpoint is still
+            // writing. Start the sound with this first live pose, never on load.
+            if (_departureElapsed == 0f && _encounterActionSession is { } session)
+                PlayWaterAnswerAudio(session, _encounterActionGeneration);
         }
         CancelEncounterAction(resetUnresolvedPose: false);
         _encounterWasResolved = true;
-        _boardLifted = false;
         SetEncounterBoardRestPose();
         ProjectDeparture();
-        UpdateEncounterPrompt(encounterResolved: true);
         _encounterTarget?.SetPresentationEnabled(false);
     }
 
-    private void CancelEncounterAction(bool resetUnresolvedPose, bool interruptedByModal = false)
+    private void CancelEncounterAction(bool resetUnresolvedPose)
     {
         if (resetUnresolvedPose) CancelWaterResponseAudio();
-        _encounterBoardInterrupted = interruptedByModal;
         _encounterActionGeneration++;
         _encounterPresentationPhase = EncounterPresentationPhase.Idle;
         _encounterActionSession = null;
@@ -428,21 +429,20 @@ public partial class W02Controller
         _encounterWasResolved = false;
         _watchingWaterAnswer = false;
         _departureSeconds = _departureElapsed = 0f;
-        _boardLifted = false;
         SetEncounterBoardRestPose();
         SetEncounterPresenceHeight(EncounterPresenceRestY);
-        UpdateEncounterPrompt(encounterResolved: false);
         RefreshEncounterTargetAvailability();
     }
 
-    private static Vector3 WaterlineAt(float seconds) => AnswerAtWater
-        + EncounterPresencePassOffset * Mathf.SmoothStep(0f, EncounterPresencePassSeconds, seconds);
+    private static Vector3 WaterlineAt(float seconds) => seconds < 0f
+        ? BesidePier.Lerp(AnswerAtWater, Mathf.SmoothStep(-ApproachSeconds, 0f, seconds))
+        : AnswerAtWater + EncounterPresencePassOffset * Mathf.SmoothStep(0f, EncounterPresencePassSeconds, seconds);
 
     private void ProjectDeparture()
     {
         // Reduced motion holds the acknowledged pose, then cuts to quiet water.
         _departureSeconds = _departureElapsed < WakeEnd && CurrentPlayerUsesReducedMotion()
-            ? (_departureElapsed < EncounterPresencePassSeconds ? 0f : WakeEnd) : _departureElapsed;
+            ? (_departureSeconds <= 0f && _departureElapsed < EncounterPresencePassSeconds ? 0f : WakeEnd) : _departureElapsed;
         var sink = Mathf.SmoothStep(EncounterPresencePassSeconds, SubmergedAt, _departureSeconds);
         var bob = .037f * Mathf.Sin(_departureSeconds * 1.8f);
         SetEncounterPresenceHeight(Mathf.Lerp(EncounterPresenceAnswerY + bob, EncounterPresenceRestY, sink));
@@ -456,9 +456,11 @@ public partial class W02Controller
     private void UpdateEncounterRipples(float delta)
     {
         if (_world is not { Visible: true } || EncounterModalOpen()) return;
-        if (!CurrentPlayerUsesReducedMotion())
+        var still = CurrentPlayerUsesReducedMotion();
+        var step = Mathf.Clamp(delta, 0f, .1f);
+        if (!still)
         {
-            _ringClock += Mathf.Clamp(delta, 0f, .1f);
+            _ringClock += step;
             _postReflection.SetShaderParameter("clock", _ringClock);
         }
         if (_departureSeconds >= WakeEnd) return;
@@ -471,9 +473,9 @@ public partial class W02Controller
             var (ring, source) = _encounterRings[index];
             if (!GodotObject.IsInstanceValid(ring)) continue;
             var cycle = Mathf.PosMod(_ringClock / CrestLifetime + index * .37f, 1f);
-            // Each wave expands from where the hem was when it touched the water.
-            var centre = WaterlineAt(_departureSeconds - cycle * CrestLifetime);
-            ring.Position = source.Lerp(centre + Vector3.Up * .004f, rise);
+            // Anchor each new crest at the hem. Existing waves stay put while she waits.
+            if (rise < 1f || still || cycle * CrestLifetime < step)
+                ring.Position = source.Lerp(WaterlineAt(_departureSeconds) + Vector3.Up * .004f, rise);
             var radius = Mathf.Lerp(.8f, 3.8f, cycle);
             ring.Scale = new Vector3(radius, 1f, radius * (.94f - cycle * .08f));
             if (ring.MaterialOverride is StandardMaterial3D material)
@@ -503,26 +505,6 @@ public partial class W02Controller
         }
     }
 
-    private void ShowEncounterBoardRemark(string text)
-    {
-        if (!EncounterModalOpen() && GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
-            player.ShowRemark("Айдар", text);
-    }
-
-    private bool HasSteppedBackFromBoard(FirstPersonController player)
-    {
-        if (_looseBoard is not { } board || !GodotObject.IsInstanceValid(board)) return false;
-        var inland = ToGlobal(FarPierRoute[^2]) - ToGlobal(FarPierRoute[^1]);
-        inland.Y = 0f;
-        inland = inland.Normalized();
-        var offset = player.GlobalPosition - board.GlobalPosition;
-        offset.Y = 0f;
-        return offset.Dot(inland) >= 1.1f;
-    }
-
-    private static bool IsStandingStillOnPier(FirstPersonController player) =>
-        player.IsOnFloor() && new Vector2(player.Velocity.X, player.Velocity.Z).LengthSquared() <= .09f;
-
     private bool TryGetEncounterObjectiveTarget(object? identity, FirstPersonController player,
         out Vector3 point, out string label, out bool inspectionTarget)
     {
@@ -533,15 +515,20 @@ public partial class W02Controller
             || _looseBoard is not { } board || !GodotObject.IsInstanceValid(board))
             return false;
 
-        if (_encounterPresentationPhase == EncounterPresentationPhase.Idle)
+        if (_encounterPresentationPhase == EncounterPresentationPhase.Idle
+            && _encounterTarget is { } plank && GodotObject.IsInstanceValid(plank)
+            && player.WithinInteractionReach(plank.GlobalPosition, .55f))
         {
-            if (!_boardLifted && !_encounterBoardInterrupted) return false;
-            point = board.GlobalPosition;
-            label = _boardLifted ? "Верните дощечку на оба упора" : "Снова осмотрите край дощечки";
+            var inland = (FarPierRoute[^2] - FarPierRoute[^1]).Normalized();
+            var overBoard = (ToLocal(player.GlobalPosition) - _boardRest.Origin).Dot(inland) < .35f;
+            point = overBoard ? ToGlobal(_boardRest.Origin + inland * 1.3f) : plank.GlobalPosition;
+            label = overBoard ? "Отступите от края" : "Доска у края";
+            inspectionTarget = true;
             return true;
         }
 
-        if (_encounterPresentationPhase == EncounterPresentationPhase.LiftingBoard
+        if (_encounterPresentationPhase is not (EncounterPresentationPhase.AwaitingObservation
+                or EncounterPresentationPhase.Committing)
             || !ReferenceEquals(identity, _encounterActionSession) || _encounterActionSceneId != RiverSceneId)
             return false;
 
@@ -556,20 +543,18 @@ public partial class W02Controller
 
         // The last leg's centre is a safe fallback, not an extra observation gate.
         // A player with a clear view elsewhere on the deck may look from there.
-        var steppedBack = HasSteppedBackFromBoard(player);
-        if (!steppedBack || !TryGetWaterAnswerView(player, out var camera, out var torso, out var head)
-            || (_encounterPresentationPhase == EncounterPresentationPhase.AwaitingObservation
-                && (BoardBlocksView(board, camera.GlobalPosition, torso.Lerp(head, .5f))
-                    || !HasClearWaterAnswerRay(camera, player, torso) || !HasClearWaterAnswerRay(camera, player, head))))
+        if (!TryGetWaterAnswerView(player, out var camera, out var torso, out var head)
+            || BoardBlocksView(board, camera.GlobalPosition, torso.Lerp(head, .5f))
+            || !HasClearWaterAnswerRay(camera, player, torso) || !HasClearWaterAnswerRay(camera, player, head))
         {
             point = ToGlobal(FarPierRoute[^1].Lerp(FarPierRoute[^2], .55f));
-            label = steppedBack ? "К месту обзора на мостках" : "Отступите по настилу к берегу";
+            label = "Просвет между перилами";
             return true;
         }
 
         point = torso.Lerp(head, .5f);
         inspectionTarget = true;
-        label = IsStandingStillOnPier(player) ? "Посмотрите на силуэт у мостков" : "Остановитесь на мостках";
+        label = "Круги на воде";
         return true;
     }
 
@@ -578,21 +563,12 @@ public partial class W02Controller
         if (_encounterTarget is not { } target || !GodotObject.IsInstanceValid(target)) return;
         var modalOpen = EncounterModalOpen();
         _encounterLastModalOpen = modalOpen;
-        if (modalOpen && _boardLifted
-            && _encounterPresentationPhase == EncounterPresentationPhase.Idle)
-        {
-            CancelEncounterAction(resetUnresolvedPose: true, interruptedByModal: true);
-            return;
-        }
-
         var activeUnresolvedScene = _world is { } world
             && GodotObject.IsInstanceValid(world)
             && world.Visible
             && !_encounterWasResolved;
         var busy = _encounterPresentationPhase != EncounterPresentationPhase.Idle;
         target.SetPresentationEnabled(activeUnresolvedScene && !busy && !modalOpen);
-        if (activeUnresolvedScene && !busy && !modalOpen)
-            UpdateEncounterPrompt(_encounterWasResolved);
     }
 
     private bool TryGetCurrentEncounterProjection(
@@ -624,25 +600,21 @@ public partial class W02Controller
         && GodotObject.IsInstanceValid(player)
         && player.Accessibility.ReducedMotion;
 
-    private bool IsWaterAnswerFramed()
+    private bool IsWaterAnswerFramed(FirstPersonController player)
     {
-        if (GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
-            || !GodotObject.IsInstanceValid(player)
-            || player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder
-            || !IsStandingStillOnPier(player) || !HasSteppedBackFromBoard(player)
+        if (player.ModalOpen || player.VehicleControlled || player.IsClimbingLadder
+            || !player.IsOnFloor()
             || _looseBoard is not { } board
             || !TryGetWaterAnswerView(player, out var camera, out var torso, out var head))
             return false;
 
-        // From farther back the plank and figure fit in the same view cone.
-        // Let the player look at either the face or the body, even crouched.
+        // The player can follow the ripples at her feet. Both head and torso
+        // must still be in view, with the plank out of the sightline.
         var eye = camera.GlobalPosition;
         var forward = -camera.GlobalBasis.Z;
-        var centreAlignment = forward.Dot(eye.DirectionTo(torso.Lerp(head, .5f)));
-        if (centreAlignment < .95f) return false;
-        var answerAlignment = Mathf.Max(centreAlignment,
+        var answerAlignment = Mathf.Max(forward.Dot(eye.DirectionTo(_suAnasy!.GlobalPosition)),
             Mathf.Max(forward.Dot(eye.DirectionTo(torso)), forward.Dot(eye.DirectionTo(head))));
-        if (answerAlignment <= forward.Dot(eye.DirectionTo(board.GlobalPosition))
+        if (answerAlignment < .92f || answerAlignment <= forward.Dot(eye.DirectionTo(board.GlobalPosition))
             || BoardBlocksView(board, eye, eye + forward * eye.DistanceTo(torso)))
             return false;
 

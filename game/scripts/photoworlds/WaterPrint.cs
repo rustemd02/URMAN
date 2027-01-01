@@ -17,6 +17,12 @@ internal static class WaterPrint
             vec2 cut = min(uv, 1.0 - uv) * vec2(1.5, 1.0);
             float margin = in_album ? 0.036 : 0.023;
             ink = mix(vec3(0.88, 0.84, 0.74), ink, smoothstep(margin, margin + 0.006, min(cut.x, cut.y)));
+            // Before the encounter the loose sheet is dry. The album's
+            // return animation starts with a small bead already on the edge.
+            if (!in_album && spread <= 0.0) {
+                wet = 0.0;
+                return ink;
+            }
             // A tide mark wicks inward from the two cut edges of the paper.
             vec2 p = (vec2(1.0) - uv) * vec2(1.5, 1.0);
             float radius = length(p * vec2(0.82, 1.12));
@@ -56,16 +62,29 @@ internal static class WaterPrint
 
         // The journal draws its mounting corners, paper and lettering on the same canvas.
         uniform ivec2 print_size;
+        uniform sampler2D paper_fibers : source_color, filter_linear_mipmap, repeat_enable;
+        uniform bool paper_surface = false;
         void fragment() {
-            if (textureSize(TEXTURE, 0) == print_size) {
+            if (paper_surface || textureSize(TEXTURE, 0) == print_size) {
                 float wet;
                 vec3 print_ink = damp_paper(COLOR.rgb, UV, wet);
+                if (paper_surface) {
+                    vec3 stock = texture(paper_fibers, UV * vec2(1.875, 1.25)).rgb;
+                    vec3 fiber = clamp(stock / vec3(0.90, 0.87, 0.79), vec3(0.84), vec3(1.16));
+                    print_ink *= mix(vec3(1.0), fiber, 0.10);
+                    float paper_light = smoothstep(0.60, 0.82, dot(print_ink, vec3(0.2126, 0.7152, 0.0722)));
+                    float edge = min(min(UV.x, 1.0 - UV.x), min(UV.y, 1.0 - UV.y));
+                    float rim = 1.0 - smoothstep(0.002, 0.018, edge);
+                    float room_light = 1.0 - smoothstep(0.18, 0.75, UV.x + UV.y * 0.75);
+                    print_ink = mix(print_ink, vec3(1.0, 0.96, 0.88), rim * room_light * paper_light * 0.055);
+                }
                 COLOR.rgb = dried ? print_ink : print_ink + wet * vec3(0.028, 0.038, 0.046);
             }
         }
         """;
 
     private static ShaderMaterial? _dryPaper;
+
     internal static ShaderMaterial CloseUpMaterial(bool dried = false)
     {
         if (dried && GodotObject.IsInstanceValid(_dryPaper)) return _dryPaper!;
@@ -75,6 +94,18 @@ internal static class WaterPrint
         material.SetShaderParameter("dried", dried);
         if (dried) _dryPaper = material;
         return material;
+    }
+
+    internal static ShaderMaterial HeldPrint(bool tideMark)
+    {
+        var paper = (ShaderMaterial)CloseUpMaterial(dried: true).Duplicate();
+        paper.SetShaderParameter("spread", tideMark ? 1f : 0f);
+        if (ResourceLoader.Exists(JournalUi.LeafStock) && ResourceLoader.Load<Texture2D>(JournalUi.LeafStock) is { } stock)
+        {
+            paper.SetShaderParameter("paper_fibers", stock);
+            paper.SetShaderParameter("paper_surface", true);
+        }
+        return paper;
     }
 
     internal static MeshInstance3D? Create(bool returning = false)

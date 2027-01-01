@@ -421,6 +421,13 @@ public static class GeneratedCharacterKitDressing
                 surface.VertexColorIsSrgb = false;
                 surface.MetallicSpecular = face ? .16f : .22f;
                 surface.Roughness = face ? .74f : .81f;
+                if (prefix == "Mansur" && piece == "Beard")
+                {
+                    // Keep the glTF's per-vertex strand variation while muting its chalk-white default.
+                    surface.AlbedoColor = new Color(.70f, .66f, .58f);
+                    surface.Roughness = .92f;
+                    surface.MetallicSpecular = .12f;
+                }
                 if (piece is "Silver" or "Comb")
                 {
                     surface.Metallic = .62f;
@@ -628,17 +635,80 @@ public static class GeneratedCharacterKitDressing
         }
     }
 
+    // The room can be posed before the staged village has registered its
+    // conversation actors. Keep the standing yaw for that late registration.
+    internal const string FamilyStandingYaw = "familyStandingYaw";
+
+    internal static void SetFamilySeated(Node3D actor, bool seated)
+    {
+        if (actor.HasMeta(FamilyStandingYaw) == seated
+            || actor.GetMeta("characterId", "").AsString() is not ("gulsina" or "mansur")) return;
+        var prefix = actor.GetMeta("characterPrefix").AsString();
+        if (StartClip(actor, seated ? "Bench" : "Idle", 0) is not { } player) return;
+        if (seated)
+        {
+            actor.SetMeta(FamilyStandingYaw, actor.Rotation.Y);
+            if (actor.GetParent()?.GetParent() is StyleBenchmarkZone home && home.GetParent() is Act1ConnectedWorld world)
+                world.StopFamilyTurn(actor);
+        }
+        else actor.RemoveMeta(FamilyStandingYaw);
+
+        if (prefix == "Gulsina")
+        {
+            foreach (MeshInstance3D skirt in actor.FindChildren("Gulsina_*Skirt_LOD*", nameof(MeshInstance3D), true, false))
+            {
+                var folded = NodeName(skirt).StartsWith("Gulsina_BenchSkirt_", StringComparison.Ordinal);
+                if (folded && seated && !skirt.HasMeta("visibilityRange"))
+                {
+                    // This cut was hidden when the standing wardrobe was dressed.
+                    ConfigureVisibilityRange(skirt);
+                    DressResident(skirt, prefix, "BenchSkirt", prefix, -1);
+                }
+                skirt.Visible = folded == seated;
+                skirt.SetMeta("generatedCharacterVisible", skirt.Visible);
+            }
+        }
+        if (actor.FindChild("NpcSoleSupport", true, false) is NpcSoleSupport support)
+        {
+            support.Active = !seated;
+            if (seated)
+                foreach (Decal shade in actor.FindChildren("BootShade*", nameof(Decal), false, false))
+                    shade.Visible = false;
+        }
+        // Both seated takes use the same motion. Offset them once, before the
+        // first rendered frame, without restarting either at each refresh.
+        player.Seek(seated && prefix == "Mansur" ? player.CurrentAnimationLength * .43 : 0, update: true);
+    }
+
+    internal static void LookAtFamilyPrint(Node3D actor, Camera3D view, bool reducedMotion)
+    {
+        if (!actor.HasMeta(FamilyStandingYaw)
+            || actor.FindChild("Gulsina_FaceEyes_LOD0", true, false) is not MeshInstance3D face
+            || face.GetNodeOrNull<Skeleton3D>(face.Skeleton) is not { } rig) return;
+        var head = rig.FindBone("Head");
+        if (head < 0 || rig.GetBoneParent(head) < 0) return;
+        if (rig.GetNodeOrNull<FamilyReplyGlance>("FamilyReplyGlance") is not { } glance)
+        {
+            glance = new FamilyReplyGlance { Name = "FamilyReplyGlance", Active = false };
+            rig.AddChild(glance);
+        }
+        glance.Focus(actor, view, head, reducedMotion);
+    }
+
     /// <summary>
     /// Select one of the authored presentation clips without touching runtime
     /// narrative state. The caller supplies the suffix used by the Blender
     /// source (for example, <c>Idle</c> or <c>Tension</c>).
     /// </summary>
-    public static bool PlayClip(Node3D instance, string clipSuffix, double blendSeconds = -1)
+    public static bool PlayClip(Node3D instance, string clipSuffix, double blendSeconds = -1) =>
+        StartClip(instance, clipSuffix, blendSeconds) is not null;
+
+    private static AnimationPlayer? StartClip(Node3D instance, string clipSuffix, double blendSeconds)
     {
         var prefix = instance.GetMeta("characterPrefix").AsString();
         if (prefix.Length == 0 || clipSuffix.Length == 0)
         {
-            return false;
+            return null;
         }
 
         if (clipSuffix == "Idle" && instance.HasMeta("fittedBench")) clipSuffix = "Bench";
@@ -646,13 +716,13 @@ public static class GeneratedCharacterKitDressing
         var player = FindAnimationPlayer(instance, prefix);
         if (player is null || !player.HasAnimation(clip))
         {
-            return false;
+            return null;
         }
 
         player.Play(clip, blendSeconds);
         instance.SetMeta("animationClip", clip);
         instance.SetMeta("animationStatus", $"godot-animationplayer-{clipSuffix.ToLowerInvariant()}-playing");
-        return true;
+        return player;
     }
 
     private static void ConfigureVisibilityRange(MeshInstance3D mesh)
@@ -1351,5 +1421,58 @@ public static class GeneratedCharacterKitDressing
             _instance.SetMeta("kitWorkDecisionMicrosecondsMax", _decisionMicrosecondsMax);
             _instance.SetMeta("kitWorkCycleSeconds", _cycleSeconds);
         }
+    }
+}
+
+// Follow the reply lens over the seated clip. Only Head moves: the kerchief
+// is weighted to it, and the hands and shoulders keep the bench performance.
+internal partial class FamilyReplyGlance : SkeletonModifier3D
+{
+    private Node3D _actor = null!;
+    private Camera3D? _view;
+    private int _head;
+    private bool _reducedMotion;
+    private float _weight;
+    private Vector3 _target;
+
+    internal void Focus(Node3D actor, Camera3D view, int head, bool reducedMotion)
+    {
+        _actor = actor;
+        _view = view;
+        _head = head;
+        _reducedMotion = reducedMotion;
+        _target = view.GlobalPosition;
+        Active = true;
+    }
+
+    public override void _ProcessModificationWithDelta(double delta)
+    {
+        if (GetSkeleton() is not { } rig) return;
+        var seated = _actor.HasMeta(GeneratedCharacterKitDressing.FamilyStandingYaw);
+        if (seated && _view is { } view && IsInstanceValid(view)
+            && !view.IsQueuedForDeletion() && view.IsInsideTree() && view.Current)
+            _target = view.GlobalPosition;
+        else _view = null;
+        var goal = _view is null ? 0f : 1f;
+        _weight = !seated || _reducedMotion ? goal
+            : Mathf.MoveToward(_weight, goal, (float)delta / (goal > 0 ? .43f : .52f));
+        if (_weight <= 0f)
+        {
+            Active = _view is not null;
+            return;
+        }
+
+        // The GLB's head axis tilts down by nine degrees in bind pose.
+        // Undo that bias and aim from eye level, a little below the lens.
+        var pose = rig.GetBoneGlobalPose(_head);
+        var face = (pose.Basis * rig.GetBoneGlobalRest(_head).Basis.Inverse()).Orthonormalized();
+        var aim = rig.ToLocal(_target) - pose.Origin - Vector3.Up * .115f;
+        var yaw = Mathf.Clamp(Mathf.Atan2(aim.X, aim.Z), -.70f, .70f);
+        var pitch = Mathf.Clamp(Mathf.Atan2(aim.Y, aim.Slide(Vector3.Up).Length()), -.14f, .16f);
+        var direction = new Vector3(0, Mathf.Sin(pitch), Mathf.Cos(pitch)).Rotated(Vector3.Up, yaw);
+        var parent = rig.GetBoneGlobalPose(rig.GetBoneParent(_head)).Basis.Orthonormalized().Inverse();
+        var turn = new Quaternion((parent * face.Z).Normalized(), (parent * direction).Normalized());
+        var correction = Quaternion.Identity.Slerp(turn, .94f * Mathf.SmoothStep(0f, 1f, _weight));
+        rig.SetBonePoseRotation(_head, (correction * rig.GetBonePoseRotation(_head)).Normalized());
     }
 }

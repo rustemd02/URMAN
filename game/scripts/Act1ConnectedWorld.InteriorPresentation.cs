@@ -15,6 +15,9 @@ public partial class Act1ConnectedWorld
                 room.Call("restore_entrance", feet);
             Market?.RestoreAutomaticEntrance(feet);
         }
+        // Publish the seated family and both chairs before validating saved feet.
+        GetZoneInstance("house_old_pc")?.GetNodeOrNull<PhotoWorldEpiloguePresence>(
+            nameof(PhotoWorldEpiloguePresence))?.ProjectLoadedSeating();
         _carryCoordinator?.ProjectLoadedState();
         ProjectLoadedFacilities();
         UpdateAct1Discoveries();

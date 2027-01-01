@@ -1,0 +1,34 @@
+{
+  "asset_id": "S-PHOTOGRAPHER",
+  "status": "fictional_game_print_author_acceptance_pending",
+  "created_date": "2026-12-31",
+  "tool": "image_gen.imagegen",
+  "generation_id": "exec-aa798e1b-6eaa-4945-bb12-a0ec01e6d7b7",
+  "generation_count": 1,
+  "method": "Second view of the same family house. The striped linen on two hooks matches the object the player removes in W03 and the photographer's recollection. No historical photograph or third-party source.",
+  "inputs": [
+    {
+      "path": "game/assets/textures/photobook/s-photographer-front-v1.png",
+      "sha256": "1f139ea5454e341b647feacb825df88fb7f71c1470aa7cfd6ccbc98d3d16a9dc",
+      "role": "House, window, geraniums, light and painterly style"
+    },
+    {
+      "path": "local:15-linen/frames/s714.png",
+      "sha256": "ae7967b3bb36b8fa9df23d151467f255a01f064fb34c2912b77b531cfbffa7f4",
+      "role": "In-game W03 cloth, stripe placement, hooks and folds only"
+    }
+  ],
+  "outputs": [
+    {
+      "path": "game/assets/textures/photobook/s-photographer-front-v2.png",
+      "sha256": "bfb2e70a4a245be59cf7a48497e0268d125db4c58f6056080135d27e0035ecbb",
+      "size": [1536, 1024]
+    },
+    {
+      "path": "game/assets/textures/photobook/s-photographer-front-v2-thumbnail.png",
+      "sha256": "9c7d45b03593e8a95bd62a0f66cb7b436d23fb31797bbef79bcea3ebd69bef23",
+      "size": [256, 170],
+      "method": "sips --resampleWidth 256"
+    }
+  ]
+}

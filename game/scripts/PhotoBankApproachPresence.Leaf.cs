@@ -65,6 +65,70 @@ public partial class PhotoBankApproachPresence
         return true;
     }
 
+    private Camera3D? _leafView;
+    private FirstPersonController? _leafViewer;
+    private double _leafViewTime;
+
+    private bool BeginLeafReply()
+    {
+        if (_alsuLeafTarget?.InteractionId == AlsuLeafInteractionId) return true;
+        if (_leafView is not null || !_leafNodesInitialized || _bridge is not { } bridge
+            || bridge.SessionIdentity is not { } session || bridge.PhotoWorldFactObserved(LeafWitnessFactId)
+            || !TryGetLeafEventContext(bridge, session, out var player, out _, out var alsu)
+            || !AlsuCanSeeTwig(alsu) || player.OpenReplyView(this, 1.65f) is not { } view) return false;
+
+        // A cut to the real branch and Alsu's boots. Only the ordinary
+        // observation below can record a sighting and unlock her reply.
+        var centre = _leafInitialTransform.Origin.Lerp(_leafLanding!.GlobalPosition, .55f);
+        view.GlobalPosition = centre + new Vector3(1.24f, .66f, .36f);
+        view.Fov = 43f;
+        view.LookAt(centre);
+        _leafView = view;
+        _leafViewer = player;
+        _leafViewTime = 0;
+        player.SetModalOpen(true);
+        Input.MouseMode = Input.MouseModeEnum.Captured;
+        return false;
+    }
+
+    private void UpdateLeafReply(double delta)
+    {
+        if (_leafView is not { } view) return;
+        _leafViewTime += delta;
+        if (!IsInstanceValid(view) || !view.Current || _bridge is not { } bridge
+            || !ReferenceEquals(bridge.SessionIdentity, _leafSession) || bridge.ActiveSceneId != BankSceneId
+            || !IsInstanceValid(_leafViewer) || _leafViewer!.SessionTransitionActive || LeafModalOpen()
+            || _leafViewTime > LeafRevealDuration + LeafFallDuration + 2.0)
+        {
+            CloseLeafReply();
+            return;
+        }
+        if (_leafPhase != LeafPhase.Landed || !bridge.PhotoWorldFactObserved(LeafWitnessFactId)) return;
+        CloseLeafReply();
+        ApplyProjection();
+        if (_alsuLeafTarget is { InteractionId: AlsuLeafInteractionId, IsLiveAvailable: true } talk)
+            talk.Interact();
+    }
+
+    public override void _Input(InputEvent inputEvent)
+    {
+        if (_leafView is null || !inputEvent.IsActionPressed("pause")) return;
+        CloseLeafReply();
+        GetViewport().SetInputAsHandled();
+    }
+
+    private void CloseLeafReply()
+    {
+        if (_leafView is null) return;
+        var player = _leafViewer;
+        var view = _leafView;
+        _leafView = null;
+        _leafViewer = null;
+        if (player is null || !IsInstanceValid(player)) return;
+        player.CloseReplyView(view);
+        if (player.IsInsideTree() && !LeafModalOpen()) player.SetModalOpen(false);
+    }
+
     private void ProcessLeafWitness(double delta)
     {
         if (!_leafNodesInitialized || _bridge is not { } bridge || !GodotObject.IsInstanceValid(bridge)) return;
@@ -129,10 +193,12 @@ public partial class PhotoBankApproachPresence
             _leafPhase = LeafPhase.Falling;
             _leafObservationGeneration++;
             SynchronizeLeafWitnessProxy();
-            return;
         }
 
-        if (!LeafFullyFramedAndVisible(camera, player)) return;
+        // Once it breaks free it must reach the snow even if the player
+        // looks up at Alsu. Seeing the landing still gates the conversation.
+        var release = player.ReducedMotion ? .5f : LeafRevealDuration;
+        if ((_leafFallElapsed < release || _leafLandingShown) && !LeafFullyFramedAndVisible(camera, player)) return;
         if (_leafLandingShown)
         {
             _leafPhase = LeafPhase.Committing;
@@ -140,11 +206,15 @@ public partial class PhotoBankApproachPresence
             return;
         }
 
+        var step = (float)Math.Max(0, delta);
+        if (_leafFallElapsed < release && _leafFallElapsed + step >= release)
+            UiFoley.PlayWorld(this, _leafInitialTransform.Origin, "leaves", -19f, 9f, 2.5f);
+
         if (player.ReducedMotion)
         {
             // Show the branch and the resulting snow trace long enough to read
             // without the arcing fall or rotation.
-            _leafFallElapsed += (float)Math.Max(0, delta);
+            _leafFallElapsed += step;
             _leafRevealPivot!.GlobalTransform = _leafFallElapsed < .5f
                 ? _leafInitialTransform : _leafLanding!.GlobalTransform;
             _leafLandingShown = _leafFallElapsed >= 1f;
@@ -153,7 +223,7 @@ public partial class PhotoBankApproachPresence
         }
 
         _leafFallElapsed = Math.Min(LeafRevealDuration + LeafFallDuration,
-            _leafFallElapsed + (float)Math.Max(0, delta));
+            _leafFallElapsed + step);
         if (_leafFallElapsed < LeafRevealDuration)
         {
             var opening = Mathf.Lerp(.08f, 1f,
@@ -196,10 +266,11 @@ public partial class PhotoBankApproachPresence
             || !IsInteractionReady(bridge, LeafWitnessInteractionId)
             || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController currentPlayer
             || !GodotObject.IsInstanceValid(currentPlayer)
-            || currentPlayer.ModalOpen || currentPlayer.VehicleControlled || currentPlayer.IsClimbingLadder
+            || currentPlayer.SessionTransitionActive || currentPlayer.VehicleControlled || currentPlayer.IsClimbingLadder
+            || currentPlayer.ModalOpen && !ReferenceEquals(currentPlayer, _leafViewer)
             || !currentPlayer.IsOnFloor() || currentPlayer.HasPhotoBookGrip
             || LeafModalOpen()
-            || currentPlayer.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true } currentCamera
+            || (_leafView ?? currentPlayer.GetNodeOrNull<Camera3D>("Head/Camera3D")) is not { Current: true } currentCamera
             || currentCamera.GetViewport().GetCamera3D() != currentCamera
             || !currentWalk.PhysicalAccessReady
             || !GodotObject.IsInstanceValid(currentAlsu)
@@ -258,6 +329,8 @@ public partial class PhotoBankApproachPresence
         if (ReferenceEquals(_leafExcludedPlayer, player)) return;
         _leafPlayerRayExclusions.Clear();
         _leafPlayerRayExclusions.Add(player.GetRid());
+        // The leaf crosses its own stem as it opens. Other occluders still stop the observation.
+        _leafPlayerRayExclusions.Add(_leafTwigBody!.GetRid());
         _leafExcludedPlayer = player;
     }
 

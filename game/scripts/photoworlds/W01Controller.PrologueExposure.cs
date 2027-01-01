@@ -59,37 +59,9 @@ public partial class W01Controller
         };
         overlay.AddChild(_coachExposure);
 
-        Label Caption(string text, int size, int spacing)
-        {
-            var label = new Label
-            {
-                Text = text, Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                AnchorRight = 1, AnchorBottom = 1
-            };
-            label.AddThemeFontOverride("font", new FontVariation { BaseFont = UrmanUiTheme.TitleFont, SpacingGlyph = spacing });
-            label.AddThemeFontSizeOverride("font_size", size);
-            label.AddThemeColorOverride("font_color", new Color("f6ead0"));
-            label.AddThemeColorOverride("font_shadow_color", new Color(0,0,0,.78f));
-            label.AddThemeConstantOverride("shadow_offset_y", 3);
-            label.AddThemeConstantOverride("shadow_outline_size", 7);
-            overlay.AddChild(label);
-            return label;
-        }
-        _kazanCaption = Caption("КАЗАНЬ", 52, 16);
+        _kazanCaption = UrmanUiTheme.ExposureCaption(overlay, "КАЗАНЬ", 52, 16);
         _kazanCaption.AnchorTop = .46f;
-        _openingTitle = Caption("УРМАН", 204, 48);
-        var silver = new ShaderMaterial { Shader = new Shader { Code = """
-            shader_type canvas_item;
-            uniform sampler2D forest : source_color, filter_linear, repeat_disable;
-            void fragment() {
-                vec2 uv = (SCREEN_UV - 0.5) * vec2(1.35, 3.05) + vec2(0.5, 0.35);
-                vec3 ink = texture(forest, uv).rgb;
-                COLOR.rgb *= mix(vec3(1.0), vec3(0.35) + ink, 0.58);
-            }
-            """ } };
-        silver.SetShaderParameter("forest", photo);
-        _openingTitle.Material = silver;
+        _openingTitle = UrmanUiTheme.ExposureTitle(overlay, photo, 204, 48);
     }
 
     private void TickCoachExposure()

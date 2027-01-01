@@ -196,6 +196,57 @@ public partial class Act1ConnectedWorld
         return false;
     }
 
+    internal bool TryGetCouncilStreetWaypoint(PublicBuildingRoom council, Vector3 feet, bool leaving,
+        out Vector3 waypoint, out string label)
+    {
+        waypoint = default;
+        label = string.Empty;
+        if (_bakchaEast is not { Length: >= 2 } street
+            || !VillagePlan.Current.LotsById.TryGetValue(council.AddressId, out var lot)
+            || FrontEntrance(lot) is not { } gate) return false;
+        var position = new Vector2(feet.X, feet.Z);
+        var turn = street[0];
+        Vector2 next;
+        var offset = position - gate.Centre;
+        var depth = offset.Dot(gate.Inward);
+        if (leaving)
+        {
+            if (depth < -2.35f || !lot.Contains(position, 2.5f)) return false;
+            next = gate.Centre - gate.Inward * 3.75f;
+            label = "Выход на Бакча";
+        }
+        else if (position.Y < turn.Y - 1.45f)
+        {
+            // The open gate immediately before Bakcha leads to a fenced yard.
+            if (position.Y > AgentBAct1Layout.MainRoadAxis[4].Y && TryGetTukayYardExit(position, out next, out label))
+            {
+                waypoint = new(next.X, AgentBAct1HeightField.CollisionGround(next.X, next.Y) + .05f, next.Y);
+                return true;
+            }
+            if (Mathf.Abs(position.X) > 4f)
+                return Market?.TryGetExitWaypoint(feet, out waypoint, out label) == true
+                    || TryGetSquareStreetWaypoint(feet, out waypoint, out label);
+            next = turn;
+            label = "По Тукая до Бакча";
+        }
+        else if (position.X < gate.Centre.X - 1.25f && position.Y < turn.Y + 3.5f)
+        {
+            var first = 1;
+            while (first + 1 < street.Length && street[first].X < position.X + 1f) first++;
+            var end = NextStreetBend(street, position, first, reverse: false);
+            next = street[end].X < gate.Centre.X - 1.25f ? street[end] : gate.Centre - gate.Inward * 3.75f;
+            label = "По Бакча к сельсовету";
+        }
+        else if (depth <= .75f && Mathf.Abs(offset.Dot(gate.Along)) < lot.Size.X * .5f)
+        {
+            next = gate.Centre + gate.Inward * 1.4f;
+            label = "Ворота сельсовета";
+        }
+        else return false;
+        waypoint = new(next.X, AgentBAct1HeightField.CollisionGround(next.X, next.Y) + .05f, next.Y);
+        return true;
+    }
+
     internal bool TryGetSquareStreetWaypoint(Vector3 feet, out Vector3 waypoint, out string label)
     {
         waypoint = default;
@@ -292,24 +343,32 @@ public partial class Act1ConnectedWorld
         }
         else
         {
-            // Both arms of Bakcha start at Tukay. West of the school a
-            // direct diagonal to the square crosses its wall.
-            var road = cross is { Length: >= 2 } && (west || position.Y >= cross[0].Y - 2f)
-                ? cross : lane;
-            // North of Bakcha the same path narrows between two garden fences.
-            if (garden is { Length: >= 2 } && position.Y > garden[0].Y + 1.5f)
-                road = garden;
+            // The council-side shoulder is closer to Bakcha than the lane
+            // behind the canteen. Keep both sides of the street on this route.
+            var road = lane;
             var closest = float.PositiveInfinity;
             var segment = 0;
-            for (var i = 0; i + 1 < road.Length; ++i)
+            void Consider(Vector2[] path)
             {
-                var onLane = Geometry2D.GetClosestPointToSegment(position, road[i], road[i + 1]);
-                var distance = position.DistanceSquaredTo(onLane);
-                if (distance >= closest) continue;
-                closest = distance;
-                segment = i;
+                for (var i = 0; i + 1 < path.Length; ++i)
+                {
+                    var pointOnPath = Geometry2D.GetClosestPointToSegment(position, path[i], path[i + 1]);
+                    var distance = position.DistanceSquaredTo(pointOnPath);
+                    if (distance >= closest) continue;
+                    closest = distance;
+                    road = path;
+                    segment = i;
+                }
             }
-            if (closest > 2.45f * 2.45f) return false;
+            if (garden is { Length: >= 2 } && position.Y > garden[0].Y + 1.5f)
+                Consider(garden);
+            else
+            {
+                if (cross is { Length: >= 2 }) Consider(cross);
+                if (!west || cross is not { Length: >= 2 }) Consider(lane);
+            }
+            var captureRadius = road == cross && !west ? 3.5f : 2.45f;
+            if (closest > captureRadius * captureRadius) return false;
             if (segment > 0 && position.DistanceSquaredTo(road[segment]) < 1f) segment--;
             segment = NextStreetBend(road, position, segment, reverse: true);
             label = road == garden ? segment == 0 ? "К перекрёстку с Бакча" : "По тропе вдоль огородов"
@@ -321,4 +380,5 @@ public partial class Act1ConnectedWorld
         waypoint = new(point.X, AgentBAct1HeightField.CollisionGround(point.X, point.Y) + .05f, point.Y);
         return true;
     }
+
 }

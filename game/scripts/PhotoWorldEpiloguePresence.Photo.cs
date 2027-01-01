@@ -19,6 +19,7 @@ public partial class PhotoWorldEpiloguePresence
 
         var request = new object();
         _familyPhotoRequest = request;
+        UiFoley.PlayWorld(this, camera.GlobalPosition - camera.GlobalBasis.Z * .2f, "camera_curtain", -13f, 6f, 2f);
         _ = TakeFamilyPhotoAsync(bridge, session, player, camera, request);
         // The bridge owns exposure -> stored pixels -> authored S-NOW action.
         // The ordinary target must never dispatch the grant ahead of exposure.
@@ -55,9 +56,7 @@ public partial class PhotoWorldEpiloguePresence
         var current = FamilyPhotoRequestCurrent(bridge, session, player, request);
         if (GodotObject.IsInstanceValid(this) && ReferenceEquals(_familyPhotoRequest, request))
             _familyPhotoRequest = null;
-        if (!current) return;
-        if (taken && HasNowPhoto(bridge)) ShowNewFamilyPhoto();
-        else if (IsInteractionWindowOpen())
-            player.NotifyTraversal("Снимок не получился. Наведите камеру на близких и чай и попробуйте ещё раз.");
+        if (current && (!taken || !HasNowPhoto(bridge)) && IsInteractionWindowOpen())
+            player.NotifyTraversal("Снимок не сохранился. Попробуйте ещё раз.");
     }
 }

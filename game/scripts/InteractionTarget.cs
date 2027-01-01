@@ -153,6 +153,8 @@ public partial class InteractionTarget : StaticBody3D
 
         var interactionId = InteractionId;
         var dialogueId = DialogueId;
+        // A successful action can immediately rebind this prop to its next role.
+        var afterDispatch = AfterDispatch;
 
         if (PresentationBeforeDispatch is { } beforeDispatch && !beforeDispatch())
         {
@@ -173,7 +175,7 @@ public partial class InteractionTarget : StaticBody3D
             return;
         }
 
-        if (AfterDispatch is { } ownerTransaction)
+        if (afterDispatch is { } ownerTransaction)
         {
             if (!await ownerTransaction() || !IsPresentationCurrent(bridge, session))
             {
@@ -239,8 +241,19 @@ public partial class InteractionTarget : StaticBody3D
         // The scene transition checkpoints indoors before SwitchZoneAsync.
         // Capture the successful yard placement for a cold Continue as well.
         if (main is not null && interactionId == PhotoWorldEpiloguePresence.ReturnHomeInteractionId
-            && IsPresentationCurrent(bridge, session))
-            await bridge.SaveCheckpointAsync(force: true);
+            && IsReturnedToEpilogueYard())
+        {
+            var saved = await bridge.SaveCheckpointAsync(force: true);
+            if (saved && IsReturnedToEpilogueYard()
+                && GetTree().GetFirstNodeInGroup("act1_demo_root") is Act1DemoRoot demoRoot
+                && GodotObject.IsInstanceValid(demoRoot))
+                demoRoot.ShowFamilyFinale();
+        }
+
+        bool IsReturnedToEpilogueYard() => IsPresentationCurrent(bridge, session)
+            && bridge.ActiveSceneId == "urman.fullgame:scene/pw-home"
+            && bridge.CurrentZoneId == "village_day"
+            && bridge.CurrentSpawnPointId == "from_house";
     }
 
     // Persistence can finish after load/restart, menu return, or zone disposal.

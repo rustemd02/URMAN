@@ -732,6 +732,78 @@ public partial class W01Controller
     }
 
     /// <summary>Birds go up from a low bough and cross the gap above the path.</summary>
+    internal sealed class CrowFlight
+    {
+        internal readonly Node3D Root = new() { Name = "PrologueCrows" };
+        private readonly MultiMesh _body, _left, _right;
+
+        internal CrowFlight(int count)
+        {
+            // Flight LOD from AmbientCrow's body and primary feather sections, in metres.
+            // Loading the PackedScene for just these three parts would pull in the entire village kit.
+            static ArrayMesh Part(int wing, params (float axis, float y, float height, float lo, float hi)[] rings)
+            {
+                using var surface = new SurfaceTool();
+                surface.Begin(Mesh.PrimitiveType.Triangles);
+                Vector3 Point(int row, int column)
+                {
+                    var (axis, y, height, lo, hi) = rings[row];
+                    var angle = column * (Mathf.Tau / 8f);
+                    var edge = Mathf.Lerp(lo, hi, .5f + .5f * Mathf.Cos(angle));
+                    y += height * Mathf.Sin(angle);
+                    return wing == 0 ? new Vector3(edge, y, axis) : new Vector3(axis * wing, y, edge);
+                }
+                for (var r = 1; r < rings.Length; r++)
+                for (var j = 0; j < 8; j++)
+                {
+                    var a = Point(r - 1, j); var b = Point(r - 1, j + 1);
+                    var c = Point(r, j + 1); var d = Point(r, j);
+                    surface.AddVertex(a); surface.AddVertex(b); surface.AddVertex(c);
+                    surface.AddVertex(a); surface.AddVertex(c); surface.AddVertex(d);
+                }
+                surface.GenerateNormals();
+                return surface.Commit();
+            }
+
+            var plumage = new StandardMaterial3D { AlbedoColor = new Color("252a34"), Roughness = 1f,
+                CullMode = BaseMaterial3D.CullModeEnum.Disabled };
+            MultiMesh Batch(Mesh mesh)
+            {
+                var batch = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                    Mesh = mesh, InstanceCount = count, VisibleInstanceCount = 0 };
+                Root.AddChild(new MultiMeshInstance3D { Multimesh = batch, MaterialOverride = plumage,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                return batch;
+            }
+            _body = Batch(Part(0, (-.275f, 0, .003f, -.014f, .014f), (-.255f, .005f, .003f, -.068f, .068f),
+                (-.155f, .009f, .017f, -.023f, .023f), (-.083f, .004f, .045f, -.056f, .056f),
+                (.012f, 0, .070f, -.083f, .083f), (.098f, .005f, .051f, -.053f, .053f),
+                (.142f, .020f, .043f, -.045f, .045f), (.166f, .017f, .025f, -.029f, .029f),
+                (.235f, .003f, .002f, -.002f, .002f)));
+            MultiMesh Wing(int sign) => Batch(Part(sign, (-.051f, -.005f, .015f, -.051f, .051f),
+                (.025f, .002f, .020f, -.124f, .064f), (.106f, .032f, .016f, -.141f, .101f),
+                (.202f, -.008f, .010f, -.146f, .086f), (.275f, -.025f, .005f, -.103f, .076f),
+                (.322f, -.023f, .002f, -.026f, .039f)));
+            _left = Wing(-1);
+            _right = Wing(1);
+        }
+
+        internal void Show(int count)
+        {
+            if (_body.VisibleInstanceCount != count)
+                _body.VisibleInstanceCount = _left.VisibleInstanceCount = _right.VisibleInstanceCount = count;
+        }
+
+        internal void Pose(int i, Transform3D pose, float flap, float fold = 0f)
+        {
+            _body.SetInstanceTransform(i, pose);
+            var wing = new Basis(Vector3.Up, fold) * new Basis(Vector3.Back, flap);
+            _right.SetInstanceTransform(i, pose * new Transform3D(wing, new Vector3(.066f, .022f, .02f)));
+            wing = new Basis(Vector3.Up, -fold) * new Basis(Vector3.Back, -flap);
+            _left.SetInstanceTransform(i, pose * new Transform3D(wing, new Vector3(-.066f, .022f, .02f)));
+        }
+    }
+
     private async void BirdsBreakCover(float progress, float side = 0f)
     {
         if (side == 0f) side = _dreadRng.Randf() < .5f ? -1f : 1f;
@@ -742,55 +814,10 @@ public partial class W01Controller
         UiFoley.PlayWorld(this, from, "forest/branch_crack", -6f, 50f, 6f);
         if (_accessibility.ReducedMotion) return;
 
-        // Flight LOD from AmbientCrow's body and primary feather sections, in metres.
-        // Loading the PackedScene for just these three parts would pull in the entire village kit.
-        static ArrayMesh Part(int wing, params (float axis, float y, float height, float lo, float hi)[] rings)
-        {
-            using var surface = new SurfaceTool();
-            surface.Begin(Mesh.PrimitiveType.Triangles);
-            Vector3 Point(int row, int column)
-            {
-                var (axis, y, height, lo, hi) = rings[row];
-                var angle = column * (Mathf.Tau / 8f);
-                var edge = Mathf.Lerp(lo, hi, .5f + .5f * Mathf.Cos(angle));
-                y += height * Mathf.Sin(angle);
-                return wing == 0 ? new Vector3(edge, y, axis) : new Vector3(axis * wing, y, edge);
-            }
-            for (var r = 1; r < rings.Length; r++)
-            for (var j = 0; j < 8; j++)
-            {
-                var a = Point(r - 1, j); var b = Point(r - 1, j + 1);
-                var c = Point(r, j + 1); var d = Point(r, j);
-                surface.AddVertex(a); surface.AddVertex(b); surface.AddVertex(c);
-                surface.AddVertex(a); surface.AddVertex(c); surface.AddVertex(d);
-            }
-            surface.GenerateNormals();
-            return surface.Commit();
-        }
-
         float[] perches = [-1.2f, .25f, 1.4f, -.5f, .9f, 2.1f, .2f];
-        var flock = new Node3D { Name = "PrologueCrows", Position = origin };
-        var plumage = new StandardMaterial3D { AlbedoColor = new Color("252a34"), Roughness = 1f,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled };
-        MultiMesh Batch(Mesh mesh)
-        {
-            var batch = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-                Mesh = mesh, InstanceCount = perches.Length, VisibleInstanceCount = 0 };
-            flock.AddChild(new MultiMeshInstance3D { Multimesh = batch, MaterialOverride = plumage,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-            return batch;
-        }
-        var body = Batch(Part(0, (-.275f, 0, .003f, -.014f, .014f), (-.255f, .005f, .003f, -.068f, .068f),
-            (-.155f, .009f, .017f, -.023f, .023f), (-.083f, .004f, .045f, -.056f, .056f),
-            (.012f, 0, .070f, -.083f, .083f), (.098f, .005f, .051f, -.053f, .053f),
-            (.142f, .020f, .043f, -.045f, .045f), (.166f, .017f, .025f, -.029f, .029f),
-            (.235f, .003f, .002f, -.002f, .002f)));
-        MultiMesh Wing(int sign) => Batch(Part(sign, (-.051f, -.005f, .015f, -.051f, .051f),
-            (.025f, .002f, .020f, -.124f, .064f), (.106f, .032f, .016f, -.141f, .101f),
-            (.202f, -.008f, .010f, -.146f, .086f), (.275f, -.025f, .005f, -.103f, .076f),
-            (.322f, -.023f, .002f, -.026f, .039f)));
-        var left = Wing(-1);
-        var right = Wing(1);
+        var birds = new CrowFlight(perches.Length);
+        var flock = birds.Root;
+        flock.Position = origin;
         var across = (PrologueRoutePoint(bend, 0f) - origin).Slide(Vector3.Up).Normalized();
         var forward = across.Cross(Vector3.Up) * side;
         var session = _nightmareSession;
@@ -810,12 +837,9 @@ public partial class W01Controller
                     + Vector3.Up * (.16f * (i % 4 - 1) + t * (1.25f + t * .95f) + .045f * Mathf.Sin(phase));
                 var pose = new Transform3D(Basis.LookingAt(-velocity - Vector3.Up * (1.25f + 1.9f * t), Vector3.Up), position);
                 var flap = .13f + .92f * Mathf.Sin(phase);
-                body.SetInstanceTransform(i, pose);
-                left.SetInstanceTransform(i, pose * new Transform3D(new Basis(Vector3.Back, -flap), new Vector3(-.066f, .022f, .02f)));
-                right.SetInstanceTransform(i, pose * new Transform3D(new Basis(Vector3.Back, flap), new Vector3(.066f, .022f, .02f)));
+                birds.Pose(i, pose, flap);
             }
-            if (body.VisibleInstanceCount != airborne)
-                body.VisibleInstanceCount = left.VisibleInstanceCount = right.VisibleInstanceCount = airborne;
+            birds.Show(airborne);
             do
             {
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -870,43 +894,89 @@ public partial class W01Controller
 
     // Keep this instance separate from F14. No interaction target, work prop,
     // physics body, facial details or changes to the shared animation clips.
-    private Node3D? _watchFigure;
-    private AnimationPlayer? _watchMotion;
+    private WatchSilhouette? _watch;
+    private Node3D? _watchFigure => _watch?.Actor;
+    private AnimationPlayer? _watchMotion => _watch?.Motion;
     private ShaderMaterial? _watchShade;
-    private Skeleton3D? _watchRig;
     private StandardMaterial3D? _footShade;
-    private readonly List<(string Part, int Bone, int Child, Vector3 Low, Vector3 Reach)> _watchJoints = new();
     private float _watchAge, _watchAgainAt;
     private bool _watchAhead, _watchCanAppear;
     private Vector3 _pursuitSource;
 
+    // Both glimpses use the same body and gesture. Only the nightmare owns
+    // a torch, a shadow-only pass, or any of the pursuit state.
+    internal sealed class WatchSilhouette
+    {
+        internal readonly Node3D Actor;
+        internal readonly MeshInstance3D Skin;
+        internal readonly AnimationPlayer? Motion;
+        private readonly Skeleton3D _rig;
+        private readonly List<(string Part, int Bone, int Child, Vector3 Low, Vector3 Reach)> _joints = new();
+
+        internal WatchSilhouette(string name)
+        {
+            Actor = LoadScene(ShuraleScenePath).Instantiate<Node3D>();
+            Actor.Name = name;
+            Actor.Visible = false;
+            RequireDescendant<Node3D>(Actor, "ShuraleWorkBranch").Hide();
+            RequireDescendant<MeshInstance3D>(Actor, "ShuraleBody_LOD0").Hide();
+            Skin = RequireDescendant<MeshInstance3D>(Actor, "ShuraleBody_LOD1");
+            Skin.Show();
+            Skin.CastShadow = GeometryInstance3D.ShadowCastingSetting.On;
+            _rig = Skin.GetNode<Skeleton3D>(Skin.Skeleton);
+            // Release the working grip from the later scene. The torso folds
+            // towards the listener first, the longer arm comes after it.
+            void Limb(string start, string end, Vector3 low, Vector3? reach = null)
+            {
+                int bone = _rig.FindBone("mixamorig_" + start), child = _rig.FindBone("mixamorig_" + end);
+                if (bone >= 0 && child >= 0) _joints.Add((start, bone, child, low, reach ?? low));
+            }
+            Limb("Spine", "Spine1", new(.07f, 1, -.1f), new(.38f, 1, -.69f));
+            Limb("Neck", "Head", new(-.08f, 1, -.27f), new(-.52f, .8f, -.49f));
+            Limb("LeftArm", "LeftForeArm", new(-.28f, -1, .08f));
+            Limb("LeftForeArm", "LeftHand", new(-.12f, -1, -.4f));
+            Limb("LeftHand", "LeftHandIndex1", new(-.16f, -1, -.14f));
+            Limb("RightArm", "RightForeArm", new(.42f, -1, .12f), new(.58f, -.42f, -.86f));
+            Limb("RightForeArm", "RightHand", new(.05f, -1, -.56f), new(-.07f, .16f, -1));
+            Limb("RightHand", "RightHandIndex1", new(.18f, -1, -.17f), new(-.09f, -.41f, -.91f));
+            foreach (var motion in Descendants<AnimationPlayer>(Actor))
+            {
+                Motion = motion;
+                motion.CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Manual;
+                break;
+            }
+        }
+
+        internal void Pose(float reach, float stoop = 0f)
+        {
+            if (Motion is not { } motion) return;
+            var rig = _rig;
+            // Sample the glance towards the listener, then adjust this instance only.
+            motion.Seek((1 - reach) * motion.CurrentAnimationLength, true);
+            var axes = rig.GlobalBasis.Inverse() * Actor.GlobalBasis;
+            foreach (var joint in _joints)
+            {
+                var current = rig.GetBoneGlobalPose(joint.Child).Origin - rig.GetBoneGlobalPose(joint.Bone).Origin;
+                var axis = rig.GetBoneGlobalPose(rig.GetBoneParent(joint.Bone)).Basis.Inverse();
+                var direction = joint.Low.Lerp(joint.Reach, reach);
+                // Fold under the lintel with both feet still planted in the prints.
+                if (stoop > 0 && joint.Part == "Spine")
+                    direction = direction.Lerp(new Vector3(.12f,1,-1.2f).Lerp(new(.20f,1,-1.38f),reach),stoop);
+                if (stoop > 0 && joint.Part == "Neck")
+                    direction = direction.Lerp(new Vector3(-.28f,.8f,-.65f).Lerp(new(-.37f,.78f,-.67f),reach),stoop);
+                var target = axes * direction;
+                var turn = new Quaternion((axis * current).Normalized(), (axis * target).Normalized());
+                rig.SetBonePoseRotation(joint.Bone, (turn * rig.GetBonePoseRotation(joint.Bone)).Normalized());
+            }
+        }
+    }
+
     private void EnsureWatchFigure()
     {
         if (_watchFigure is not null || DisplayServer.GetName() == "headless") return;
-        var actor = LoadScene(ShuraleScenePath).Instantiate<Node3D>();
-        actor.Name = "InTheTrees";
-        actor.Visible = false;
-        RequireDescendant<Node3D>(actor, "ShuraleWorkBranch").Hide();
-        RequireDescendant<MeshInstance3D>(actor, "ShuraleBody_LOD0").Hide();
-        var skin = RequireDescendant<MeshInstance3D>(actor, "ShuraleBody_LOD1");
-        skin.Show();
-        skin.CastShadow = GeometryInstance3D.ShadowCastingSetting.On;
-        _watchRig = skin.GetNode<Skeleton3D>(skin.Skeleton);
-        // Release the working grip from the later scene. The torso folds
-        // towards the listener first, the longer arm comes after it.
-        void Limb(string start, string end, Vector3 low, Vector3? reach = null)
-        {
-            int bone = _watchRig.FindBone("mixamorig_" + start), child = _watchRig.FindBone("mixamorig_" + end);
-            if (bone >= 0 && child >= 0) _watchJoints.Add((start, bone, child, low, reach ?? low));
-        }
-        Limb("Spine", "Spine1", new(.07f, 1, -.1f), new(.38f, 1, -.69f));
-        Limb("Neck", "Head", new(-.08f, 1, -.27f), new(-.52f, .8f, -.49f));
-        Limb("LeftArm", "LeftForeArm", new(-.28f, -1, .08f));
-        Limb("LeftForeArm", "LeftHand", new(-.12f, -1, -.4f));
-        Limb("LeftHand", "LeftHandIndex1", new(-.16f, -1, -.14f));
-        Limb("RightArm", "RightForeArm", new(.42f, -1, .12f), new(.58f, -.42f, -.86f));
-        Limb("RightForeArm", "RightHand", new(.05f, -1, -.56f), new(-.07f, .16f, -1));
-        Limb("RightHand", "RightHandIndex1", new(.18f, -1, -.17f), new(-.09f, -.41f, -.91f));
+        _watch = new WatchSilhouette("InTheTrees");
+        var actor = _watch.Actor;
+        var skin = _watch.Skin;
         _watchShade = new ShaderMaterial { Shader = new Shader { Code = """
             shader_type spatial;
             render_mode unshaded, depth_prepass_alpha;
@@ -948,14 +1018,7 @@ public partial class W01Controller
                 Mesh = imprint, Position = new Vector3(side, .122f, -.04f),
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             });
-        foreach (var motion in Descendants<AnimationPlayer>(actor))
-        {
-            _watchMotion = motion;
-            motion.CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Manual;
-            break;
-        }
         AddChild(actor);
-        _watchFigure = actor;
     }
 
     private void ShowWatchFigure(Vector3 at, Vector3 eye, bool ahead)
@@ -977,28 +1040,8 @@ public partial class W01Controller
         actor.Show();
     }
 
-    private void PoseWatchFigure(float age, float stoop = 0f)
-    {
-        if (_watchRig is not { } rig || _watchFigure is not { } actor || _watchMotion is not { } motion) return;
-        float reach = _accessibility.ReducedMotion ? .64f : Mathf.SmoothStep(.32f, .89f, age);
-        // Sample the glance towards the listener, then adjust this instance only.
-        motion.Seek((1 - reach) * motion.CurrentAnimationLength, true);
-        var axes = rig.GlobalBasis.Inverse() * actor.GlobalBasis;
-        foreach (var joint in _watchJoints)
-        {
-            var current = rig.GetBoneGlobalPose(joint.Child).Origin - rig.GetBoneGlobalPose(joint.Bone).Origin;
-            var axis = rig.GetBoneGlobalPose(rig.GetBoneParent(joint.Bone)).Basis.Inverse();
-            var direction = joint.Low.Lerp(joint.Reach, reach);
-            // Fold under the lintel with both feet still planted in the prints.
-            if (stoop > 0 && joint.Part == "Spine")
-                direction = direction.Lerp(new Vector3(.12f,1,-1.2f).Lerp(new(.20f,1,-1.38f),reach),stoop);
-            if (stoop > 0 && joint.Part == "Neck")
-                direction = direction.Lerp(new Vector3(-.28f,.8f,-.65f).Lerp(new(-.37f,.78f,-.67f),reach),stoop);
-            var target = axes * direction;
-            var turn = new Quaternion((axis * current).Normalized(), (axis * target).Normalized());
-            rig.SetBonePoseRotation(joint.Bone, (turn * rig.GetBonePoseRotation(joint.Bone)).Normalized());
-        }
-    }
+    private void PoseWatchFigure(float age, float stoop = 0f) =>
+        _watch?.Pose(_accessibility.ReducedMotion ? .64f : Mathf.SmoothStep(.32f, .89f, age), stoop);
 
     private bool TickWatchFigure(float p, float left, float dt)
     {
@@ -1471,7 +1514,8 @@ public partial class W01Controller
                 .SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
         }
         if (!await NightmareWaitAsync(.18, session)) return false;
-        PrologueDreamCut.Show(GetTree(), fadeSeconds: .08);
+        PrologueDreamCut.Show(GetTree(), fadeSeconds: .08, camera: _accessibility.ReducedMotion ? null : camera,
+            signal: _pursuitLights, paused: ProloguePresentationPaused);
         UiFoley.PlayWorld(this, eye, "forest/body_fall", 1f, 10f, 4f);
         if (!await NightmareWaitAsync(.23, session)) return false;
         var ring = UiFoley.PlayWorld(this, eye, "forest/knockout_ring", -10f, 10f, 4f) as WorldFoleyPlayer;

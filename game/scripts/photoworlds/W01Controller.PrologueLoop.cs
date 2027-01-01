@@ -99,6 +99,7 @@ public partial class W01Controller
         _nextPassageTry = 0;
         _phoneReachedAt = -1;
         _revealedBootCount = -1;
+        _escapeTurnAt = -1;
         _loop = phase;
         _loopSince = _nightmareElapsed;
         _echoBeat = 0;
@@ -263,6 +264,11 @@ public partial class W01Controller
         TickHutReveal(camera);
         TickBranchMist(moved,age);
         TickEscapeTracks(_loop == Loop.Escape || moved);
+        if (_loop == Loop.Escape && _prologueHutPathLight is { } beam)
+        {
+            if (moved) beam.LightEnergy = 0;
+            else SweepEscapeTracks(beam, (float)age);
+        }
         TickBeacons(_loop == Loop.Crossing, age);
         if (_radioGlow is { } radio && GodotObject.IsInstanceValid(radio))
         {
@@ -292,7 +298,20 @@ public partial class W01Controller
             if (_loop == Loop.Receiver && (!inside || gap >= 2.05f))
                 PlayHutRadioNoise(-5, 50, 16);
             else if (_loop == Loop.Escape)
-                PlayNightmareSample(NightmareStepsStream, ToGlobal(target), -4, 55, 14);
+            {
+                // Back towards the stop, call from the actual print just past
+                // the turn outside the window (nine 81 cm strides from the sill).
+                const int turnStep = 9;
+                if (gap > 24f && feet.Dot(PrologueStopAxes().Along) < 30f
+                    && _escapeTracks is { } tracks && _stepsToBranch > turnStep)
+                {
+                    var prints = tracks.GetChild<MultiMeshInstance3D>(0).Multimesh;
+                    var turn = tracks.ToGlobal(prints.GetInstanceTransform(turnStep).Origin);
+                    var steps = PlayNightmareSample(NightmareStepsStream, turn, -4, 68, 24);
+                    if (steps is not null) steps.MaxDb = -8f;
+                }
+                else PlayNightmareSample(NightmareStepsStream, ToGlobal(target), -4, 55, 14);
+            }
         }
         if (_loop == Loop.Door && !_prologueHutExtinguished) TickPaneShadow(gap,camera);
         switch (_loop)
@@ -305,7 +324,7 @@ public partial class W01Controller
                     && hut.ToLocal(camera.GlobalPosition) is { Z: > 1.6f and < 5f, X: > -2.5f and < 2.5f }
                     && camera.GlobalBasis.Z.Dot(camera.GlobalPosition.DirectionTo(ToGlobal(target))) > .3f
                     && _prologueHudOwner is { } player && string.IsNullOrEmpty(player.CurrentRemark) && Fire(4, true))
-                    player.ShowRemark("Айдар", "Теперь звонит на тропе…");
+                    player.ShowRemark(string.Empty, "[За спиной звонит телефон]");
                 // Looking along the last few steps is enough. Walking over
                 // the tiny screen or putting it under a crosshair is optional.
                 var phoneRay = camera.GlobalPosition.DirectionTo(ToGlobal(LostPhonePoint));

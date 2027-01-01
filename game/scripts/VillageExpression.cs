@@ -28,6 +28,7 @@ internal partial class VillageExpression : Node
     private Vector3 _pin, _pinSpeed;
     private bool _pinTracked;
     private const string Speakers = "village_speaking_face";
+    private const float ListeningGazeReleaseSeconds = .55f;
 
     public VillageExpression() { }
 
@@ -267,7 +268,9 @@ internal partial class VillageExpression : Node
                 _fixation = new Vector2(.108f*Mathf.Sin(4.2f*_glanceCount),
                     .048f*Mathf.Sin(1.89f*_glanceCount) - (_glanceCount % 5 == 0 ? .105f : 0));
             }
-            aim = _fixation * (1-.73f*Mathf.SmoothStep(0,.30f,_listening));
+            // Hold the first returned look, then blend it back into the
+            // speaker's own fixation over the rest of the listening beat.
+            aim = _fixation * (1-.73f*Mathf.SmoothStep(0,ListeningGazeReleaseSeconds,_listening));
         }
         bool listening = _alsu && _combined && clip.EndsWith("_Idle", StringComparison.Ordinal);
         if (_head >= 0 && (_talk > 0 || listening || _silver != null))
@@ -282,7 +285,7 @@ internal partial class VillageExpression : Node
             var view = head.AffineInverse() * camera.GlobalPosition - pivot;
             if (view.Z > .2f)
             {
-                var contact = Mathf.Max(_talk, Mathf.SmoothStep(0,.35f,_listening));
+                var contact = Mathf.Max(_talk, Mathf.SmoothStep(0,ListeningGazeReleaseSeconds,_listening));
                 if (listening)
                 {
                     float near = 1 - Mathf.SmoothStep(2f, 3.8f, view.Length());

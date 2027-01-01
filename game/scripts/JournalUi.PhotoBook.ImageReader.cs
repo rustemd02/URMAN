@@ -101,18 +101,19 @@ public partial class JournalUi
         _photoBookImageReaderReturnButton.Pressed += async () =>
         {
             if (!_focusedPhotoInspection) { ClosePhotoBookImageReader(returnFocus: true); return; }
-            if (!ShowingFirstPrintBack || _bridge is not { SessionIdentity: { } session } bridge
-                || FirstPrintListener(bridge) is not { } listener) { Close(); return; }
+            var photoId = _photoBookSelectedId;
+            if (!ShowingFamilyPrintBack || _bridge is not { SessionIdentity: { } session } bridge
+                || FamilyPrintListener(bridge, photoId) is not { } listener) { Close(); return; }
             if (await CloseAsync(session, _photoBookVisibilityGeneration)
-                && ReferenceEquals(session, bridge.SessionIdentity) && InitialHomePhotoTaskPending(bridge)
-                && ReferenceEquals(listener, FirstPrintListener(bridge))) listener.Interact();
+                && ReferenceEquals(session, bridge.SessionIdentity)
+                && ReferenceEquals(listener, FamilyPrintListener(bridge, photoId))) listener.Interact();
         };
         _fieldPrintCompare = new Button { Name = "CompareFieldPrint", Visible = false };
         actions.AddChild(_fieldPrintCompare);
         _fieldPrintCompare.Pressed += () =>
         {
             if (_photoBookActionBusy || _notesLoadInProgress || !_fieldPrintCompare.IsVisibleInTree()
-                || _photoBookSelectedId != "P-FOREST") return;
+                || _photoBookSelectedId is not ("P-FOREST" or "P-COMMON")) return;
             var source = _photoBookImageReaderLaunchButton;
             OpenPhotoFrontReader(_photoBookImageReader?.ComparingImages != true);
             _photoBookImageReaderLaunchButton = source;
@@ -158,7 +159,12 @@ public partial class JournalUi
             var available = path is not null && PhotoBookFrontTexture(_bridge, photo.PhotoId) is not null;
             frontButton.Visible = available;
             frontButton.Disabled = !available;
-            frontButton.Text = "Рассмотреть";
+            frontButton.Text = photo.PhotoId switch
+            {
+                "S-BANK" when _bridge is { } owner && CanCompareBankPlan(owner) => "Сверить со сваями",
+                "P-COMMON" when available && _bridge?.DevelopCommonHillPrint() is not null => "Сравнить с моим",
+                _ => "Рассмотреть"
+            };
         }
 
         if (_photoBookInspectBackButton is { } backButton
@@ -181,8 +187,43 @@ public partial class JournalUi
         }
     }
 
+    private static bool CanCompareBankPlan(RuntimeBridge bridge) =>
+        bridge.CanInspectReceivedPhotoBook && !HasConfirmedBankEvidence(bridge)
+        && bridge.IsInteractionAvailable(PhotoBankApproachPresence.VerifyBankInteractionId)
+        && bridge.CanPhysicallyUseInteraction(PhotoBankApproachPresence.VerifyBankInteractionId);
+
+    private async void InspectAlbumPrint()
+    {
+        if (_photoBookActionBusy || _notesLoadInProgress || !_photoBookInspectFrontButton.IsVisibleInTree()
+            || _bridge is not { } bridge || bridge.SessionIdentity is not { } session
+            || !IsCurrentPhotoBookOperation(bridge, session)) return;
+        if (_photoBookSelectedId != "S-BANK" || !CanCompareBankPlan(bridge))
+        {
+            OpenSelectedPhotoBookFrontReader();
+            return;
+        }
+
+        var generation = _photoBookVisibilityGeneration;
+        _photoBookActionBusy = true;
+        try
+        {
+            var matched = await bridge.DispatchInteractionAsync(PhotoBankApproachPresence.VerifyBankInteractionId);
+            if (!IsCurrentPhotoBookOperation(bridge, session) || generation != _photoBookVisibilityGeneration
+                || _photoBookSelectedId != "S-BANK" || !_screen.Visible || _tabs.CurrentTab != PhotoBookTabIndex) return;
+            RefreshPhotoBookPage();
+            if (matched) OpenSelectedPhotoBookFrontReader();
+            else _photoBookActionStatus.Text = "Не удалось сверить схему. Попробуйте ещё раз.";
+        }
+        catch (Exception error) { GD.PushWarning("Album bank comparison failed: " + error.Message); }
+        finally
+        {
+            _photoBookActionBusy = false;
+            if (IsCurrentPhotoBookOperation(bridge, session)) RefreshPhotoBookActionButtons();
+        }
+    }
+
     private void OpenSelectedPhotoBookFrontReader() =>
-        OpenPhotoFrontReader(_bridge?.CurrentPhotoBookVisitPhotoId == "P-FOREST");
+        OpenPhotoFrontReader(_photoBookSelectedId == "P-COMMON" || _bridge?.CurrentPhotoBookVisitPhotoId == "P-FOREST");
 
     private void OpenPhotoFrontReader(bool compareField)
     {
@@ -205,26 +246,30 @@ public partial class JournalUi
         }
 
         CloseBookInspection();
-        var description = string.IsNullOrWhiteSpace(photo.FrontBrief) ? photo.Title : _photoBookFrontBrief.Text;
+        var displayTitle = PhotoBookDisplayTitle(photo);
+        var description = string.IsNullOrWhiteSpace(photo.FrontBrief) ? displayTitle : _photoBookFrontBrief.Text;
         if (!string.IsNullOrWhiteSpace(photo.OriginLabel)) description += "\n\n" + photo.OriginLabel;
-        body.Text = photo.Title + "\n\n" + description;
-        if (_photoBookImageReaderTitle is { } titleLabel) titleLabel.Text = photo.Title;
+        body.Text = displayTitle + "\n\n" + description;
+        if (_photoBookImageReaderTitle is { } titleLabel) titleLabel.Text = displayTitle;
         reader.SetImages(new[]
         {
             new DocumentImageContent(photo.PhotoId, path, description)
         });
         if (photo.PhotoId == "S-NOW") reader.OverrideImageTexture(front);
         else if (photo.HasTideMark) reader.OverrideImageTexture(front, WaterPrint.CloseUpMaterial(dried: true));
-        var fieldPhoto = photo.PhotoId == "P-FOREST" && bridge.HasForestFieldPrint;
-        if (compareField && fieldPhoto && bridge.DevelopForestFieldPrint() is { } fieldPrint)
+        var forestPhoto = photo.PhotoId == "P-FOREST" && bridge.HasForestFieldPrint;
+        var hillPrint = photo.PhotoId == "P-COMMON" ? bridge.DevelopCommonHillPrint() : null;
+        if (compareField && (forestPhoto ? bridge.DevelopForestFieldPrint() : hillPrint) is { } fieldPrint)
         {
-            reader.CompareWith(fieldPrint, "Снимок Айдара", "Семейный снимок");
-            if (HoldingFieldPrint && ResourceLoader.Exists(LeafStock) && ResourceLoader.Load<Texture2D>(LeafStock) is { } paper)
+            reader.CompareWith(fieldPrint, "Снимок Айдара", forestPhoto ? "Семейный снимок" : "Снимок Марата");
+            if ((HoldingFieldPrint || hillPrint is not null) && ResourceLoader.Exists(LeafStock)
+                && ResourceLoader.Load<Texture2D>(LeafStock) is { } paper)
                 reader.PresentFieldPrintSpread(paper, _accessibility.HighContrast, (float)_accessibility.TextScale);
         }
-        _fieldPrintCompare.Visible = fieldPhoto && bridge.CurrentPhotoBookVisitPhotoId != "P-FOREST"
-            && !_focusedPhotoInspection;
-        _fieldPrintCompare.Text = reader.ComparingImages ? "Только семейный снимок" : "Сравнить с моим";
+        _fieldPrintCompare.Visible = !_focusedPhotoInspection
+            && (hillPrint is not null || forestPhoto && bridge.CurrentPhotoBookVisitPhotoId != "P-FOREST");
+        _fieldPrintCompare.Text = !reader.ComparingImages ? "Сравнить с моим"
+            : forestPhoto ? "Только семейный снимок" : "Только снимок Марата";
         _photoBookImageReaderLaunchButton = _photoBookInspectFrontButton;
         _photoBookRightPane.Visible = false;
         if (_photoBookAlbumSplit is { } albumSplit && GodotObject.IsInstanceValid(albumSplit))
@@ -269,7 +314,7 @@ public partial class JournalUi
         CloseBookInspection();
         _fieldPrintCompare.Visible = false;
         body.Text = authoredBack.Caption;
-        if (_photoBookImageReaderTitle is { } titleLabel) titleLabel.Text = photo.Title + " · оборот";
+        if (_photoBookImageReaderTitle is { } titleLabel) titleLabel.Text = PhotoBookDisplayTitle(photo) + " · оборот";
         reader.SetImages(new[]
         {
             new DocumentImageContent(photo.PhotoId, authoredBack.Path, authoredBack.Caption)

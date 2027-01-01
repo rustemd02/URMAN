@@ -12,7 +12,6 @@ public partial class W03Controller
     private const float HousePassageExitSweepDistance = 0.36f;
     private const float HousePassageSideEpsilon = 0.05f;
     private const float HouseViewMaximumDistance = 12f;
-    private const float HousePhotographerViewMaximumDistance = 48f;
 
     private readonly record struct HouseLinkFrame(Node3D Frame, Node3D Other, int PairIndex, bool IsEntry);
 
@@ -24,8 +23,7 @@ public partial class W03Controller
     private CollisionObject3D? _houseAppleWitnessCollider;
     private CollisionObject3D? _houseChairWitnessCollider;
     private object? _houseTraversalSession;
-    private object? _pendingHouseViewSession;
-    private int _pendingHouseViewPair = -1;
+    private int _lastHouseViewAttempt = -1;
     private int _houseTrackedFrame = -1;
     private int _housePreviousPlaneSide;
     private bool _houseViewDispatching;
@@ -43,35 +41,38 @@ public partial class W03Controller
             || _houseLinkFrames.Count != 4)
             return false;
 
-        // The crossing already arms one view. Point to the actual witnesses,
-        // even when the player took the two entrances in the opposite order.
-        if (_pendingHouseViewPair >= 0 && ReferenceEquals(_pendingHouseViewSession, session)
-            && _houseAppleWitness is { } apple && GodotObject.IsInstanceValid(apple)
-            && _houseChairWitness is { } chair && GodotObject.IsInstanceValid(chair))
-        {
-            point = (apple.GlobalPosition + chair.GlobalPosition) * .5f;
-            label = "Посмотрите на яблоню и стул";
-            inspectionPoint = true;
-            return true;
-        }
-
-        // A save can restore the player in the garden without the unearned
-        // view. Use the nearest real passage to send them back to an entrance.
+        // Keep both views accessible inside the orchard, including on Continue.
         HouseLinkFrame? nearest = null;
+        HouseLinkFrame? requested = null;
         var distance = float.PositiveInfinity;
         foreach (var binding in _houseLinkFrames)
         {
             if (!GodotObject.IsInstanceValid(binding.Frame)) continue;
+            if (!binding.IsEntry && binding.PairIndex == targetPair) requested = binding;
             var offset = playerPosition - binding.Frame.GlobalPosition;
             var horizontalDistance = offset.X * offset.X + offset.Z * offset.Z;
             if (horizontalDistance >= distance) continue;
             nearest = binding;
             distance = horizontalDistance;
         }
-        if (nearest is { IsEntry: false } gardenPassage)
+        if (nearest is { IsEntry: false } garden && requested is { } other)
         {
-            point = gardenPassage.Frame.GlobalPosition;
-            label = "Вернитесь через проём";
+            var gate = bridge.PhotoWorldFactObserved(garden.PairIndex == 0 ? DoorLeftFactId : DoorRightFactId)
+                ? other : garden;
+            if (InsideGardenView(gate.Frame, playerPosition)
+                && _houseAppleWitness is { } apple && GodotObject.IsInstanceValid(apple)
+                && _houseChairWitness is { } chair && GodotObject.IsInstanceValid(chair))
+            {
+                point = (apple.GlobalPosition + chair.GlobalPosition) * .5f;
+                label = "Стул под яблоней";
+                inspectionPoint = true;
+            }
+            else
+            {
+                // Lead to the side of the open gate, outside its transfer plane.
+                point = gate.Frame.ToGlobal(new Vector3(gate.PairIndex == 0 ? 1.25f : -1.25f, 0, 2.25f));
+                label = gate.PairIndex == 0 ? "У синей калитки" : "У белой калитки";
+            }
             return true;
         }
 
@@ -152,7 +153,7 @@ public partial class W03Controller
             return;
         }
 
-        if (TryObservePendingHouseDoorView(bridge, session, player)) return;
+        TryObserveHouseDoorView(bridge, session, player);
 
         for (var index = 0; index < _houseLinkFrames.Count; index++)
         {
@@ -200,23 +201,6 @@ public partial class W03Controller
         RuntimeBridge bridge,
         object session)
     {
-        // Once an observation dispatch has started, the actual view has already
-        // been witnessed. Do not let a later step through another frame revoke
-        // that in-flight reducer action or start a duplicate proof.
-        if (!_houseViewDispatching && binding.IsEntry && crossingDirection > 0f)
-        {
-            _pendingHouseViewPair = binding.PairIndex;
-            _pendingHouseViewSession = session;
-            _houseViewDispatchGeneration++;
-        }
-        else if (!_houseViewDispatching && _pendingHouseViewPair >= 0)
-        {
-            // A return through a landing frame, or leaving via another portal,
-            // cancels only the uncommitted observation proof. Recorded facts
-            // remain kernel-owned and are never rolled back here.
-            ClearPendingHouseDoorView();
-        }
-
         var projection = bridge.CurrentFullGamePhotoWorldRouteProjection();
         if (!ReferenceEquals(bridge.SessionIdentity, session)
             || projection is not { ActiveSceneId: HouseSceneId }
@@ -232,9 +216,7 @@ public partial class W03Controller
             * crossingDirection * HousePassageExitSweepDistance;
         if (player.TestMove(destinationTransform, destinationMotion, _housePassageSweep, .001f, false, 4))
         {
-            // Keep the portal uncommitted when the matching exit cannot accept
-            // the real player capsule; no hidden progress or fallback placement.
-            if (!_houseViewDispatching) ClearPendingHouseDoorView();
+            // Keep the portal uncommitted if the landing is blocked.
             ResetHousePassageTracking();
             return;
         }
@@ -248,29 +230,38 @@ public partial class W03Controller
         _housePreviousPlaneSide = HousePassagePlaneSide(localPlayer.Origin.Z);
     }
 
-    private bool TryObservePendingHouseDoorView(
-        RuntimeBridge bridge, object session, FirstPersonController player)
+    private static bool InsideGardenView(Node3D gate, Vector3 feet)
     {
-        var pair = _pendingHouseViewPair;
-        if (pair is < 0 or > 1 || !ReferenceEquals(_pendingHouseViewSession, session))
-            return false;
-        if (bridge.PhotoWorldFactObserved(pair == 0 ? DoorLeftFactId : DoorRightFactId))
+        // Both landing frames point into the orchard. The two sight lines
+        // stay on opposite sides of the chair, including after a saved game.
+        var local = gate.ToLocal(feet);
+        return Math.Abs(local.X) <= 3.2f && local.Z is >= 0f and <= 5.2f;
+    }
+
+    private void TryObserveHouseDoorView(RuntimeBridge bridge, object session, FirstPersonController player)
+    {
+        if (_houseViewDispatching) return;
+        var pair = -1;
+        foreach (var gate in _houseLinkFrames)
         {
-            ClearPendingHouseDoorView();
-            return false;
+            if (gate.IsEntry || !GodotObject.IsInstanceValid(gate.Frame)
+                || !InsideGardenView(gate.Frame, player.GlobalPosition)) continue;
+            pair = gate.PairIndex;
+            break;
         }
-        if (_houseViewDispatching
+        if (pair != _lastHouseViewAttempt) _lastHouseViewAttempt = -1;
+        if (pair < 0 || pair == _lastHouseViewAttempt
+            || !bridge.PhotoWorldFactObserved(ShutterFactId)
+            || bridge.PhotoWorldFactObserved(pair == 0 ? DoorLeftFactId : DoorRightFactId)
             || _houseAppleWitness is not { } apple || !GodotObject.IsInstanceValid(apple)
             || _houseChairWitness is not { } chair || !GodotObject.IsInstanceValid(chair)
-            || !IsHouseDoorObservationContextCurrent(bridge, session, player))
-            return false;
+            || player.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true } camera)
+            return;
 
-        var camera = player.GetNodeOrNull<Camera3D>("Head/Camera3D");
-        if (camera is not { Current: true }) return false;
         var eye = camera.GlobalPosition;
         if (eye.DistanceTo(apple.GlobalPosition) > HouseViewMaximumDistance
             || eye.DistanceTo(chair.GlobalPosition) > HouseViewMaximumDistance)
-            return false;
+            return;
 
         if (!_houseViewRayExclusions.Contains(player.GetRid()))
         {
@@ -281,15 +272,15 @@ public partial class W03Controller
         var space = GetWorld3D().DirectSpaceState;
         if (!HouseWitnessFramedAndVisible(camera, apple.GlobalPosition, _houseAppleWitnessCollider, space)
             || !HouseWitnessFramedAndVisible(camera, chair.GlobalPosition, _houseChairWitnessCollider, space))
-            return false;
+            return;
 
         if (bridge.PhotoWorldFactObserved(pair == 0 ? DoorRightFactId : DoorLeftFactId)
             && !bridge.PhotoWorldFactObserved(TwoViewsFactId))
             _twoViewsRemarkSession = session;
+        _lastHouseViewAttempt = pair;
         _houseViewDispatching = true;
         var generation = ++_houseViewDispatchGeneration;
         DispatchHouseDoorObservationAsync(bridge, session, pair, generation);
-        return true;
     }
 
     private bool HouseWitnessFramedAndVisible(
@@ -311,17 +302,6 @@ public partial class W03Controller
         for (Node? current = node; current is not null; current = current.GetParent())
             if (current is CollisionObject3D collision) return collision;
         return null;
-    }
-
-    private bool IsHouseDoorObservationContextCurrent(
-        RuntimeBridge bridge, object session, FirstPersonController player)
-    {
-        var projection = bridge.CurrentFullGamePhotoWorldRouteProjection();
-        return ReferenceEquals(bridge.SessionIdentity, session)
-            && projection is { ActiveSceneId: HouseSceneId }
-            && ReferenceEquals(projection.SessionIdentity, session)
-            && !HouseActionModalOpen()
-            && !player.VehicleControlled && !player.IsClimbingLadder && player.IsOnFloor();
     }
 
     private async void DispatchHouseDoorObservationAsync(
@@ -355,24 +335,17 @@ public partial class W03Controller
             && ReferenceEquals(projection.SessionIdentity, session)
             && bridge.PhotoWorldFactObserved(factId))
         {
-            _pendingHouseViewPair = -1;
-            _pendingHouseViewSession = null;
+            if (!bridge.PhotoWorldFactObserved(pair == 0 ? DoorRightFactId : DoorLeftFactId))
+            {
+                PlayGardenView(secondView: false);
+                if (!bridge.IsPhotoWorldPresentationDeferred && !HouseActionModalOpen()
+                    && GetTree().GetFirstNodeInGroup("player_controller") is FirstPersonController player)
+                    player.ShowRemark("Айдар", pair == 0
+                        ? "Яблоня справа… А на снимке слева."
+                        : "Вот так и на снимке. Яблоня слева от стула.");
+            }
             TryDispatchHouseTwoViews();
-            return;
         }
-
-        // A failed/rejected observation must be earned again by crossing forward;
-        // retaining a stale camera sample could silently award it later.
-        _pendingHouseViewPair = -1;
-        _pendingHouseViewSession = null;
-    }
-
-    private void ClearPendingHouseDoorView()
-    {
-        _pendingHouseViewPair = -1;
-        _pendingHouseViewSession = null;
-        _houseViewDispatchGeneration++;
-        _houseViewDispatching = false;
     }
 
     private void ResetHouseDoorObservationSession(object? session)
@@ -380,8 +353,7 @@ public partial class W03Controller
         if (session is not null && ReferenceEquals(_houseTraversalSession, session)) return;
         _houseViewDispatchGeneration++;
         _houseTraversalSession = session;
-        _pendingHouseViewSession = null;
-        _pendingHouseViewPair = -1;
+        _lastHouseViewAttempt = -1;
         _houseViewDispatching = false;
         _houseViewRayExclusions.Clear();
         _twoViewsDispatching = false;
@@ -409,8 +381,7 @@ public partial class W03Controller
         _houseAppleWitnessCollider = null;
         _houseChairWitnessCollider = null;
         _houseTraversalSession = null;
-        _pendingHouseViewSession = null;
-        _pendingHouseViewPair = -1;
+        _lastHouseViewAttempt = -1;
         _houseTrackedFrame = -1;
         _housePreviousPlaneSide = 0;
         _houseViewDispatching = false;

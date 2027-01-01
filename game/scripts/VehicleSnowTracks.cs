@@ -39,7 +39,8 @@ namespace Urman.Godot;
 ///
 /// Exclusion contract: a stamp needs the wheel on the exterior terrain surface
 /// (CollisionGround under the wheel hub within GroundTolerance and no ice/water
-/// mesh at snow level), off the authored packed carriageway, and outside every
+/// mesh at snow level), off the authored packed carriageway except for the
+/// passenger Niva pulling clear of the main ruts at the gate, and outside every
 /// interior (an interior floor is not the exterior height field, so the hub
 /// check rejects it). Bridge decks are separate layer-2 bodies above the gorge
 /// floor, so the hub check rejects them as well.
@@ -47,6 +48,7 @@ namespace Urman.Godot;
 public partial class VehicleSnowTracks : Node3D
 {
     public const int QuadBudget = 512;
+    internal const float ArrivalMetres = 3.8f;
     private const float StationSpacing = .42f;
     private const float MinimumSegment = .06f;
     // VIS-050: the pressed snow is the tyre plus what the shoulder squeezes out,
@@ -75,6 +77,8 @@ public partial class VehicleSnowTracks : Node3D
     private MultiMesh _multimesh = null!;
     private ShaderMaterial _material = null!;
     private VehicleController? _vehicle;
+    private VehicleSnowTracks? _arrival;
+    private NpcWalkSurface? _arrivalStreet;
     private Vector3[] _last = Array.Empty<Vector3>();
     private bool[] _hasLast = Array.Empty<bool>();
     private bool?[] _lastOffRoad = Array.Empty<bool?>();
@@ -117,7 +121,7 @@ public partial class VehicleSnowTracks : Node3D
         SetMeta("navigationOwner", "none");
         SetMeta("interactionOwner", "none");
         SetMeta("savePolicy", "session-only ruts; never serialized");
-        SetMeta("trackPolicy", "two rear-wheel ruts; skips packed carriageway, ice/water, interiors and bridge decks; distance-faded");
+        SetMeta("trackPolicy", "two rear-wheel ruts; skips packed lanes except winter arrival, ice/water, interiors and bridge decks; distance-faded");
         SetMeta("vehicleTrackSegments", 0);
         SetMeta("vehicleTrackBudget", QuadBudget);
         SetMeta("vehicleTrackMeters", 0f);
@@ -189,6 +193,19 @@ public partial class VehicleSnowTracks : Node3D
         GD.Print($"vehicle-snow-tracks: segments=0 budget={QuadBudget}");
     }
 
+    // Keep the prints in the parked car's world-space batch when the passenger
+    // duplicate goes away. Only its moving hubs supply the actual contact path.
+    internal void FollowArrival(Node3D ride)
+    {
+        if (_segments != 0 || _arrival is not null || NpcWalkSurface.For(this) is not { } street
+            || ride.GetNodeOrNull<VehicleSnowTracks>("VehicleSnowTracks") is not { } source
+            || source.TrackedWheels.Length != TrackedWheels.Length) return;
+        _arrival = source;
+        _arrivalStreet = street;
+        Array.Clear(_hasLast);
+        Array.Clear(_lastOffRoad);
+    }
+
     public override void _PhysicsProcess(double delta)
     {
         if (TrackedWheels.Length == 0) return;
@@ -197,14 +214,31 @@ public partial class VehicleSnowTracks : Node3D
         _vehicle ??= FindVehicle();
         if (_vehicle is null || !GodotObject.IsInstanceValid(_vehicle) || !_vehicle.IsInsideTree()) return;
         var speed = _vehicle.Speed;
-        var rolling = Mathf.Abs(speed) >= MinimumSpeed;
+        var hubs = TrackedWheels;
+        if (_arrival is { } source)
+        {
+            if (!VillageSeason.Winter || _vehicle.Visible || !IsInstanceValid(source) || !source.IsInsideTree())
+            {
+                _arrival = null;
+                _arrivalStreet = null;
+                _wasRolling = false;
+                Array.Clear(_hasLast);
+            }
+            else
+            {
+                var gap = source.GlobalPosition - _vehicle.GlobalPosition;
+                // Close the last chord under the wheels that will remain after exit.
+                if (gap.X * gap.X + gap.Z * gap.Z > .0004f) hubs = source.TrackedWheels;
+            }
+        }
+        var rolling = hubs != TrackedWheels || Mathf.Abs(speed) >= MinimumSpeed;
         var stopping = _wasRolling && !rolling;
         _wasRolling = rolling;
         var wheels = Mathf.Min(TrackedWheels.Length, _last.Length);
         var moved = false;
         for (var index = 0; index < wheels; index++)
         {
-            var wheel = TrackedWheels[index];
+            var wheel = hubs[index];
             if (wheel is null || !GodotObject.IsInstanceValid(wheel)) continue;
             var position = wheel.GlobalPosition;
             var here = new Vector2(position.X, position.Z);
@@ -216,6 +250,13 @@ public partial class VehicleSnowTracks : Node3D
             var distance = movement.Length();
             if (distance < .0001f && !stopping) continue;
             moved = true;
+            // A passenger skip can still cut to the gate during braking.
+            if (_arrival is not null && distance > StationSpacing)
+            {
+                _station[index] = here;
+                _lastOffRoad[index] = null;
+                continue;
+            }
             // Session boundaries and debug spawns teleport the car; the previous
             // session's ruts are dropped exactly like the footprint window resets.
             if (distance > Mathf.Max(MaximumFrameTravel, Mathf.Abs(speed) * dt * 2f + .2f)) { ClearRuts(); return; }
@@ -253,6 +294,11 @@ public partial class VehicleSnowTracks : Node3D
         }
         // Keep fading the old prints while travelling over packed roads or ice.
         if (moved && _segments > 0) UpdateWindow();
+        if (hubs == TrackedWheels && _arrival is not null)
+        {
+            _arrival = null;
+            _arrivalStreet = null;
+        }
     }
 
     private VehicleController? FindVehicle()
@@ -269,16 +315,21 @@ public partial class VehicleSnowTracks : Node3D
         if (length < MinimumSegment || length > MaximumFrameTravel) return false;
         if (!WithinTerrain(here) || !WithinTerrain(previous)) return false;
         var hubHeight = wheelWorld.Y - _radius[index];
-        var support = (float)AgentBAct1HeightField.CollisionGround(here.X, here.Y);
+        float Surface(Vector2 p) => _arrivalStreet?.Height(new(p.X, 0f, p.Y))
+            ?? AgentBAct1HeightField.CollisionGround(p.X, p.Y);
+        var support = Surface(here);
         if (Mathf.Abs(hubHeight - support) > GroundTolerance) return false;
-        var previousSupport = (float)AgentBAct1HeightField.CollisionGround(previous.X, previous.Y);
+        var previousSupport = Surface(previous);
         if (Mathf.Abs(hubHeight - previousSupport) > GroundTolerance + .08f) return false;
-        var offRoad = OutsideLane(here);
-        // The packed carriageway owns its own authored ruts; start and stop the
-        // decal at its verge instead of bridging the packed lane.
+        // The narrow footpath can be nearer than the centre of the wider road.
+        bool OffRoad(Vector2 point) => _arrival is null ? OutsideLane(point)
+            : !AgentBAct1HeightField.IsVillageRoadAt(point.X, point.Y, .05f);
+        var offRoad = OffRoad(here);
+        // Only the witnessed pull-over prints on packed snow. It never
+        // crosses the verge; normal driving keeps the existing edge clipping.
         _lastOffRoad[index] = offRoad;
-        var fromSnow = startOffRoad ?? OutsideLane(previous);
-        if (!offRoad && !fromSnow) return false;
+        var fromSnow = startOffRoad ?? OffRoad(previous);
+        if (_arrival is not null ? offRoad || fromSnow : !offRoad && !fromSnow) return false;
         if (offRoad != fromSnow)
         {
             // Only crossing chords pay for refinement. Keep the snow-side
@@ -305,8 +356,8 @@ public partial class VehicleSnowTracks : Node3D
         // straight segment between two wheel stations can cut the corner of a fence, a wall
         // or a stack; a rut that crosses one of those claims a drive that never happened, so
         // the stamp is dropped and the chain restarts on the next station.
-        if (SnowTrackObstruction.CrossesSolid(GetWorld3D(), previous, here, hubHeight,
-                _vehicle?.GetRid().Id ?? 0UL))
+        if (_vehicle is null || SnowTrackObstruction.CrossesSolid(GetWorld3D(), previous, here, hubHeight,
+                _vehicle.GetRid(), _arrival is null ? null : _vehicle.GetNodeOrNull<InteractionTarget>("PhotoWorldNivaStop")))
         {
             _rejectedByObstruction++;
             SetMeta("vehicleTrackRejectedObstruction", _rejectedByObstruction);
@@ -317,10 +368,13 @@ public partial class VehicleSnowTracks : Node3D
         // wheel metadata bound in _Ready, never from a second constant.
         var rutWidth = _rutWidth[index];
         var side = new Vector2(-direction.Y, direction.X) * (rutWidth * .5f);
-        var left = (float)AgentBAct1HeightField.CollisionGround(here.X + side.X, here.Y + side.Y);
-        var right = (float)AgentBAct1HeightField.CollisionGround(here.X - side.X, here.Y - side.Y);
+        var rise = Surface(here - side) - Surface(here + side);
+        // The parking apron changes crossfall within one tread segment.
+        // Match both wheel stations so the downhill edge stays above the snow.
+        if (_arrival is not null)
+            rise = .5f * (rise + Surface(previous - side) - Surface(previous + side));
         var along = Mathf.Atan2(support - previousSupport, length);
-        var roll = Mathf.Atan2(right - left, rutWidth);
+        var roll = Mathf.Atan2(rise, rutWidth);
         var basis = new Basis(Vector3.Up, Mathf.Atan2(direction.X, direction.Y));
         basis = basis.Rotated(basis.X, -along);
         basis = basis.Rotated(basis.Z, roll);
@@ -346,7 +400,14 @@ public partial class VehicleSnowTracks : Node3D
             tread.X / rutWidth, VillageSeason.Winter ? Mathf.Min(.42f, tread.Z / (2f * pitch)) : 0f));
         _treadPhase[index] = phase + cycles - Mathf.Floor(phase + cycles);
         var tint = .97f + .03f * Mathf.Sin(_metres * 2.3f + index);
-        _multimesh.SetInstanceColor(slot, new Color(tint, tint, tint, 1f));
+        var opacity = 1f;
+        if (_arrival is not null)
+        {
+            var hub = TrackedWheels[index].GlobalPosition;
+            opacity = Mathf.Clamp((ArrivalMetres - previous.DistanceTo(new Vector2(hub.X, hub.Z))) / 1.4f, 0f, .95f);
+            tint *= .60f;
+        }
+        _multimesh.SetInstanceColor(slot, new Color(tint, tint, tint, opacity));
         // VIS-050: keep the centre of the last print of every tracked wheel. The
         // rut is stamped at the midpoint of the segment the tyre itself travelled,
         // so this is the pair of numbers the contract is actually about: the print
@@ -451,6 +512,16 @@ public partial class VehicleSnowTracks : Node3D
         }
     }
 
+    internal void ResetForSession()
+    {
+        _arrival = null;
+        _arrivalStreet = null;
+        _fadeOrigin = _aabbOrigin = new Vector3(float.NaN, 0f, 0f);
+        _rejectedByObstruction = 0;
+        SetMeta("vehicleTrackRejectedObstruction", 0);
+        ClearRuts();
+    }
+
     private void ClearRuts()
     {
         for (var index = 0; index < _hasLast.Length; index++)
@@ -459,10 +530,11 @@ public partial class VehicleSnowTracks : Node3D
         Array.Clear(_treadPhase);
         for (var index = 0; index < _hasStamp.Length; index++)
         { _hasStamp[index] = false; _stampCentre[index] = Vector2.Zero; _stamps[index] = 0; }
+        // Slots fill from zero until the ring is full.
+        for (var index = 0; index < _segments; index++) _multimesh.SetInstanceTransform(index, Hidden);
         _cursor = 0;
         _segments = 0;
         _metres = 0f;
-        for (var index = 0; index < QuadBudget; index++) _multimesh.SetInstanceTransform(index, Hidden);
         SetMeta("vehicleTrackSegments", 0);
         SetMeta("vehicleTrackMeters", 0f);
     }
@@ -483,7 +555,7 @@ public partial class VehicleSnowTracks : Node3D
     // mask write; nothing else is added to the low-spec frame.
     private const string RutShader = """
         shader_type spatial;
-        render_mode blend_mix, depth_draw_never, cull_disabled, shadows_disabled, diffuse_burley, specular_schlick_ggx;
+        render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_burley, specular_schlick_ggx;
         uniform sampler2D snow_texture : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
         uniform vec4 snow_tint : source_color = vec4(0.91, 0.93, 0.94, 1.0);
         uniform float snow_texture_scale = 1.6;
@@ -492,38 +564,59 @@ public partial class VehicleSnowTracks : Node3D
         uniform float fade_far = 58.0;
         varying vec3 rut_world;
         varying vec4 rut_instance;
-        varying vec3 tread;
+        varying vec4 tread;
+        varying vec3 across_view;
         void vertex() {
-            tread = vec3(INSTANCE_CUSTOM.x + (VERTEX.z + 0.5) * INSTANCE_CUSTOM.y, INSTANCE_CUSTOM.zw);
+            tread = vec4(INSTANCE_CUSTOM.x + (VERTEX.z + 0.5) * INSTANCE_CUSTOM.y,
+                INSTANCE_CUSTOM.zw, VERTEX.x * 2.0);
             rut_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+            vec3 axis = MODELVIEW_MATRIX[0].xyz;
+            across_view = axis / max(length(axis), 0.001); // Unused slots have zero scale.
             rut_instance = COLOR;
+            if (COLOR.a < 0.99) {
+                float travel = (VERTEX.z + 0.5) * length(MODEL_MATRIX[2].xyz);
+                rut_instance.a = smoothstep(0.0, 0.95, COLOR.a + travel / 1.4);
+            }
         }
         void fragment() {
             vec3 detail = texture(snow_texture, rut_world.xz * snow_texture_scale).rgb;
-            float across = abs(UV.x - 0.5) * 2.0;
+            // Only winter arrivals have both a tread width in phase space
+            // and the darker instance tint. Sample the same snow across joints.
+            float fresh = step(0.001, tread.z) * (1.0 - step(0.8, rut_instance.r));
+            float grain = smoothstep(0.44, 0.50, detail.r);
+            float across = abs(tread.w) + fresh * (grain - 0.5) * 0.11;
             float edge = 1.0 - smoothstep(0.55, 1.0, across);
             float press = 1.0 - smoothstep(0.30, 0.72, across);
             ALBEDO = snow_tint.rgb * (vec3(0.90) + detail * 0.12)
                 * mix(vec3(1.0), rut_instance.rgb, 0.35) * mix(1.0, 0.93, press);
-            // A compressed icy floor with a bright rim of displaced powder.
             float rim = smoothstep(0.42, 0.63, across) * (1.0 - smoothstep(0.65, 0.88, across));
-            ALBEDO *= 1.0 + 0.10 * rim - 0.055 * press;
+            ALBEDO *= 1.0 + 0.10 * rim * (1.0 - fresh) - 0.055 * press;
             ROUGHNESS = 0.84 + 0.10 * rim - 0.23 * press;
             // Fade fine grooves before their pitch falls below a few pixels.
             // The original snow sample breaks up the pressed edges.
             float footprint = fwidth(tread.x);
             float resolved = 1.0 - smoothstep(0.14, 0.44, footprint);
-            float aa = clamp(footprint * 0.5, 0.025, 0.22);
+            float aa = clamp(footprint * 0.5, 0.025 + 0.045 * fresh, 0.22);
             float band = abs(fract(tread.x + 0.5) - 0.5);
             float block = 1.0 - smoothstep(tread.z - aa, tread.z + aa, band);
             float shoulder = 1.0 - smoothstep(tread.y - 0.08, tread.y + 0.04, across);
             float imprint = block * shoulder * resolved * step(0.001, tread.z);
-            ALBEDO *= 1.0 - imprint * (0.045 + 0.035 * detail.r);
+            ALBEDO *= 1.0 - imprint * mix(0.045 + 0.035 * detail.r, 0.16 - 0.13 * grain, fresh);
             ROUGHNESS -= 0.11 * imprint;
             SPECULAR = 0.25;
             METALLIC = 0.0;
             float fade = 1.0 - smoothstep(fade_near, fade_far, distance(rut_world.xz, fade_origin.xz));
-            ALPHA = edge * fade;
+            ALPHA = edge * fade * rut_instance.a;
+            if (fresh > 0.5) {
+                // Let the packed road show through the hollow. The inner and
+                // outer faces of each snow lip catch light from opposite sides.
+                ALBEDO *= mix(vec3(0.87, 0.92, 0.98), vec3(0.75, 0.82, 0.92), press);
+                ALPHA *= 0.51 + 0.13 * press + 0.12 * (0.5 - grain);
+                float inner = smoothstep(0.34, 0.68, across);
+                float outer = smoothstep(0.68, 0.94, across);
+                float slope = 0.96 * inner * (1.0 - inner) - 0.60 * outer * (1.0 - outer);
+                NORMAL = normalize(NORMAL - across_view * sign(tread.w) * slope * (0.7 + 0.45 * grain));
+            }
         }
         """;
 }

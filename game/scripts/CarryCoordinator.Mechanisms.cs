@@ -30,6 +30,17 @@ public partial class CarryCoordinator
         }
         if (aimed is not YardMechanism target) return false;
         var reason = MechanismRefusal(target);
+        if (reason is not null && target.Action is (YardMechanism.Operation.WarmCloth or YardMechanism.Operation.Thaw
+            or YardMechanism.Operation.ReadByLight or YardMechanism.Operation.HookLatch))
+        {
+            if (target.Action == YardMechanism.Operation.WarmCloth && _held?.Kind != CarryableProp.ItemKind.Cloth)
+                return false;
+            // Keep the ray here: falling through would place the held item or toggle the lamp on E.
+            prompt = !target.Solved && !string.IsNullOrEmpty(target.SoundCaption)
+                ? $"{target.SoundCaption} · {reason}" : reason;
+            if (Time.GetTicksMsec() < _feedbackUntil) prompt = _feedback;
+            return true;
+        }
         prompt = $"{_player!.InteractionHint} {target.Prompt}";
         if (target.Solved) prompt = target.ResultText;
         else if (reason is not null) prompt += " — " + reason;
@@ -56,19 +67,19 @@ public partial class CarryCoordinator
         var kind = _held?.Kind;
         return target.Action switch
         {
-            YardMechanism.Operation.WarmCloth => kind != CarryableProp.ItemKind.Cloth
-                ? "Нужна чистая ткань; в миске тёплая вода" : null,
-            YardMechanism.Operation.Thaw => kind != CarryableProp.ItemKind.Cloth || !_held!.IsWarm
-                ? "Нужна тёплая влажная ткань. Свет фонаря не растопит лёд" : null,
-            YardMechanism.Operation.ReadByLight => LightRefusal(target.GlobalPosition),
+            YardMechanism.Operation.WarmCloth when kind != CarryableProp.ItemKind.Cloth => target.RequirementText,
+            YardMechanism.Operation.WarmCloth when _held!.IsWarm => "Ткань ещё тёплая.",
+            YardMechanism.Operation.Thaw when kind is not null && kind != CarryableProp.ItemKind.Cloth =>
+                target.RequirementText,
+            YardMechanism.Operation.ReadByLight => LightRefusal(target),
             YardMechanism.Operation.Nudge => kind != CarryableProp.ItemKind.Pole
                 && !(kind is null && target.AlternativeApproach is { } side
                     && _player!.GlobalPosition.DistanceTo(side) < 1.25f)
                 ? target.RequirementText : null,
-            YardMechanism.Operation.HookLatch => !(kind == CarryableProp.ItemKind.Pole && _held!.HasHook)
-                && !(kind is null && _player!.IsOnFloor()
-                    && target.GlobalPosition.Y - _player.GlobalPosition.Y < 1.75f)
-                ? "Нужен шест с крючком; с верхней площадки можно открыть рукой" : null,
+            YardMechanism.Operation.HookLatch when kind == CarryableProp.ItemKind.Pole && _held!.HasHook => null,
+            YardMechanism.Operation.HookLatch when _player!.IsOnFloor()
+                && target.GlobalPosition.Y - _player.GlobalPosition.Y < 1.75f => kind is null ? null : "Рука занята.",
+            YardMechanism.Operation.HookLatch => target.RequirementText,
             YardMechanism.Operation.RestBoard => kind != CarryableProp.ItemKind.Board
                 ? "На две устойчивые опоры можно положить доску" : null,
             YardMechanism.Operation.DetachHook => kind != CarryableProp.ItemKind.Pole || !_held!.HasHook
@@ -79,9 +90,10 @@ public partial class CarryCoordinator
         };
     }
 
-    private string? LightRefusal(Vector3 point)
+    private string? LightRefusal(YardMechanism target)
     {
         if (_camera is null) return "Поднесите включённый фонарь";
+        var point = target.GlobalPosition;
         var nearby = false;
         foreach (var lamp in _props.Where(item => item.Kind == CarryableProp.ItemKind.Lantern
             && item.LightOn && item.IsVisibleInTree()))
@@ -96,9 +108,10 @@ public partial class CarryCoordinator
             using var hit = _camera.GetWorld3D().DirectSpaceState.IntersectRay(ray);
             if (hit.Count == 0 || hit["position"].AsVector3().DistanceTo(point) < .08f) return null;
         }
-        return nearby
-            ? "Свет перекрыт. Присядьте или поставьте фонарь напротив карточки"
-            : "Поднесите включённый фонарь или поставьте его рядом с этой стороной";
+        if (nearby) return target.StateKey == "yard/cabinet-light"
+            ? "Свет не падает на карточку. Опустите фонарь ниже." : "Свет не попадает на раму.";
+        if (_held is { Kind: CarryableProp.ItemKind.Lantern, LightOn: false }) return "Фонарь выключен.";
+        return target.StateKey == "yard/cabinet-light" ? "В тени надпись не разобрать." : "Рама в тени.";
     }
 
     private Task<bool> UseMechanismAsync(YardMechanism target) => CommitAsync(async () =>
@@ -109,8 +122,9 @@ public partial class CarryCoordinator
         JsonArray? moves = null;
         if (target.Action == YardMechanism.Operation.WarmCloth)
             changes.Add(new JsonObject { ["propId"] = _held!.ItemId, ["warm"] = true });
-        else if (target.Action == YardMechanism.Operation.Thaw)
-            changes.Add(new JsonObject { ["propId"] = _held!.ItemId, ["warm"] = false });
+        else if (target.Action == YardMechanism.Operation.Thaw
+            && _held is { Kind: CarryableProp.ItemKind.Cloth, IsWarm: true } cloth)
+            changes.Add(new JsonObject { ["propId"] = cloth.ItemId, ["warm"] = false });
         else if (target.Action == YardMechanism.Operation.RestBoard)
         {
             var board = _held!;

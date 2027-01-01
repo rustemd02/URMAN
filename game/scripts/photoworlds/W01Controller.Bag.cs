@@ -17,7 +17,8 @@ public partial class W01Controller
     private const string BagReleaseAnimation = "strap_release";
     private const string BagPlacedAnimation = "strap_placed_rest";
     private const float BagActionReach = 3.4f;
-    private const float BagTouchdown = .94f;
+    private const float BagTouchdown = .90f;
+    private static readonly Basis BagFacing = new(Vector3.Up, Mathf.DegToRad(156f));
 
     private enum BagActionPhase { Idle, Releasing, MovingToBoardwalk, Committing }
 
@@ -64,7 +65,10 @@ public partial class W01Controller
             return;
         }
 
-        if (_bagActionPhase == BagActionPhase.MovingToBoardwalk)
+        if (_bagActionPhase == BagActionPhase.Releasing && _bagRoot is { } bag
+            && _bagAnimation is { CurrentAnimationLength: > 0 } release)
+            PoseBagInTransit(bag, (float)(release.CurrentAnimationPosition / release.CurrentAnimationLength) - 1f);
+        else if (_bagActionPhase == BagActionPhase.MovingToBoardwalk)
             AdvanceBagPlacement(delta);
     }
 
@@ -196,25 +200,56 @@ public partial class W01Controller
             CollisionMask = 0u
         };
         target.ConfigureRayOnly();
+        target.PresentationGate = IsPlayerWithinBagReach;
         target.PresentationBeforeDispatch = BeginBagAction;
         target.AddChild(new CollisionShape3D
         {
             Name = "BagRelease_RayShape",
             Shape = new SphereShape3D { Radius = 0.30f }
         });
-        // The snag sphere catches the loop; this tight proxy covers the pouch
-        // body below it after the bag is yawed around that same contact point.
+        // Follow the hanging pouch, with a little room around the flap and buckles.
         target.AddChild(new CollisionShape3D
         {
             Name = "BagBody_RayShape",
-            Position = new Vector3(-0.0016f, -0.279f, 0.0037f),
-            Shape = new BoxShape3D { Size = new Vector3(0.38f, 0.28f, 0.28f) }
+            Transform = new Transform3D(BagFacing, root.ToGlobal(Vector3.Up * .1f) - snagContact.GlobalPosition),
+            Shape = new BoxShape3D { Size = new Vector3(.54f, .40f, .40f) }
+        });
+        // After the request Shurale holds the last frame of "gesture". These
+        // hand centres are relative to the snag in F14, not to the turned bag.
+        var hand = new SphereShape3D { Radius = .23f };
+        target.AddChild(new CollisionShape3D
+        {
+            Name = "BagHoldingHand_RayShape",
+            Position = snagContact.GlobalBasis * new Vector3(.053f, .463f, .039f),
+            Shape = hand
+        });
+        target.AddChild(new CollisionShape3D
+        {
+            Name = "BagPointingHand_RayShape",
+            Position = snagContact.GlobalBasis * new Vector3(.174f, .225f, -.724f),
+            Shape = hand
         });
         AddChild(target);
         target.GlobalPosition = snagContact.GlobalPosition;
         target.SetPresentationEnabled(false);
         _bagTarget = target;
         return true;
+    }
+
+    // The reply is an explicit offer to take the strap. From the other side
+    // of the trunk, leave the same action available once Aidar walks around.
+    internal void TakeStrapFromReply()
+    {
+        EndShuraleView();
+        if (_bagTarget is not { IsLiveAvailable: true } target
+            || GetTree().GetFirstNodeInGroup("player_controller") is not FirstPersonController player
+            || !player.WithinInteractionReach(target.GlobalPosition, .30f)
+            || player.GetNodeOrNull<Camera3D>("Head/Camera3D") is not { Current: true } eye
+            || !eye.IsPositionInFrustum(target.GlobalPosition)) return;
+
+        using var ray = PhysicsRayQueryParameters3D.Create(eye.GlobalPosition, target.GlobalPosition, 7u, [player.GetRid()]);
+        using var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
+        if (hit.Count != 0 && ReferenceEquals(hit["collider"].AsGodotObject(), target)) target.Interact();
     }
 
     private bool BeginBagAction()
@@ -225,9 +260,13 @@ public partial class W01Controller
             || bridge.CurrentW01BranchProjection() is not { ActiveSceneId: ForestSceneId } projection
             || bridge.PhotoWorldFactObserved(BagEncounterFactId)
             || BagModalOpen() || !IsPlayerWithinBagReach()
+            || _bagRoot is not { } root || !GodotObject.IsInstanceValid(root)
+            || _bagPlacementGround is not { } ground || !GodotObject.IsInstanceValid(ground)
             || _bagAnimation is not { } animation || !GodotObject.IsInstanceValid(animation))
             return false;
 
+        _bagPlacementStart = root.GlobalTransform;
+        _bagPlacementEnd = CreateBagPlacementTransform(ground);
         _bagActionSession = projection.SessionIdentity;
         _bagActionSceneId = projection.ActiveSceneId;
         _bagActionPhase = BagActionPhase.Releasing;
@@ -244,6 +283,7 @@ public partial class W01Controller
         }
         else
         {
+            UiFoley.PlayWorld(root, root.GlobalPosition, "strap", -12f, 7f, 2f);
             animation.Play(BagReleaseAnimation);
         }
         return false;
@@ -278,10 +318,6 @@ public partial class W01Controller
             || !animation.HasAnimation(BagPlacedAnimation))
             return false;
 
-        if (!_accessibility.ReducedMotion)
-            UiFoley.PlayWorld(root, root.GlobalPosition, "strap", -12f, 7f, 2f);
-        _bagPlacementStart = root.GlobalTransform;
-        _bagPlacementEnd = CreateBagPlacementTransform(ground);
         _bagPlacementElapsed = 0;
         _bagPlacementDuration = Math.Max(0.001, animation.GetAnimation(BagPlacedAnimation).Length);
 
@@ -303,6 +339,20 @@ public partial class W01Controller
         return true;
     }
 
+    // Both strap clips have the same duration. Lift the pouch while the loop
+    // is still caught (-1..0), then lay it straight back on the snow (0..1).
+    private void PoseBagInTransit(Node3D root, float phase)
+    {
+        var start = _bagPlacementStart.Origin;
+        var end = _bagPlacementEnd.Origin;
+        var position = start.Lerp(end, Mathf.SmoothStep(-.94f, -.01f, phase));
+        var lift = .045f * Mathf.SmoothStep(-.98f, -.61f, phase);
+        position.Y = Mathf.Lerp(start.Y + lift, end.Y, Mathf.SmoothStep(-.57f, BagTouchdown, phase));
+        var pose = _bagPlacementStart.InterpolateWith(_bagPlacementEnd, Mathf.SmoothStep(-.06f, BagTouchdown, phase));
+        pose.Origin = position;
+        root.GlobalTransform = phase >= BagTouchdown ? _bagPlacementEnd : pose;
+    }
+
     private void AdvanceBagPlacement(double delta)
     {
         if (_bagRoot is not { } root || !GodotObject.IsInstanceValid(root)
@@ -318,18 +368,8 @@ public partial class W01Controller
         _bagPlacementElapsed = Math.Min(_bagPlacementDuration,
             _bagPlacementElapsed + Math.Max(0, delta));
         var progress = (float)(_bagPlacementElapsed / _bagPlacementDuration);
-        // Clear the fork sideways before lifting, then lower and turn in one
-        // continuous arc. Only the strap finishes settling on the last frames.
-        var start = _bagPlacementStart.Origin;
-        var end = _bagPlacementEnd.Origin;
-        var position = start.Lerp(end, Mathf.SmoothStep(0f, .42f, progress));
-        var lift = .11f * Mathf.SmoothStep(.10f, .26f, progress);
-        position.Y = Mathf.Lerp(start.Y + lift, end.Y, Mathf.SmoothStep(.20f, BagTouchdown, progress));
-        var turn = Mathf.SmoothStep(.14f, .92f, progress);
-        var pose = _bagPlacementStart.InterpolateWith(_bagPlacementEnd, turn);
-        pose.Origin = position;
-        root.GlobalTransform = progress >= BagTouchdown ? _bagPlacementEnd : pose;
-        UpdateBagContactShade(1f - Mathf.SmoothStep(0f, .46f, position.Y - end.Y));
+        PoseBagInTransit(root, progress);
+        UpdateBagContactShade(1f - Mathf.SmoothStep(0f, .46f, root.GlobalPosition.Y - _bagPlacementEnd.Origin.Y));
         if (previous < BagTouchdown && progress >= BagTouchdown) PlayBagLanding(root);
 
         // The placed clip starts at the snagged shape. Keep the released
@@ -506,7 +546,7 @@ public partial class W01Controller
 
     private Transform3D CreateBagPlacementTransform(Node3D ground)
     {
-        var basis = Basis.FromEuler(new Vector3(-Mathf.Pi * 0.5f, ground.GlobalRotation.Y, 0f));
+        var basis = BagFacing * new Basis(Vector3.Right, -Mathf.Pi * .5f);
         return new Transform3D(basis, ground.GlobalPosition + Vector3.Up * 0.060f);
     }
 
@@ -523,7 +563,7 @@ public partial class W01Controller
         // Project the centre of the moving body (its origin is the bottom seam).
         var centre = ground.ToLocal(root.ToGlobal(Vector3.Up * .10f));
         centre.Y = .004f;
-        shade.GlobalTransform = new Transform3D(ground.GlobalBasis, ground.ToGlobal(centre));
+        shade.GlobalTransform = new Transform3D(BagFacing, ground.ToGlobal(centre));
         if (shade.MaterialOverride is StandardMaterial3D material)
             material.AlbedoColor = F14ContactColor(strength);
         shade.Show();
@@ -550,8 +590,7 @@ public partial class W01Controller
             var localContact = root.ToLocal(assetContact.GlobalPosition);
             // Present the flap and buckles to the F13 approach. Pivot about
             // the actual loop, keeping the back of the bag clear of the fork.
-            var facing = new Basis(Vector3.Up, Mathf.DegToRad(156f));
-            root.GlobalTransform = new Transform3D(facing, snagContact.GlobalPosition - facing * localContact);
+            root.GlobalTransform = new Transform3D(BagFacing, snagContact.GlobalPosition - BagFacing * localContact);
         }
 
         UpdateBagContactShade(placed ? 1f : 0f);
